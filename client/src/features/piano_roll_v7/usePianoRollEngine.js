@@ -12,12 +12,12 @@ const KEYBOARD_WIDTH = 80;
 const TOTAL_KEYS = 128;
 const STEPS_PER_BAR = 16;
 const TOTAL_BARS = 1000;
-const BASE_STEP_WIDTH = 40;
-const BASE_KEY_HEIGHT = 20;
-const MIN_ZOOM_X = 0.05;
-const MAX_ZOOM_X = 20.0;
-const MIN_ZOOM_Y = 1.0;
-const MAX_ZOOM_Y = 2.5;
+const BASE_STEP_WIDTH = 20; // 100% zoom = 320px/bar (~3-4 bars comfortably visible)
+const BASE_KEY_HEIGHT = 20; // 100% vertical zoom = 20px/key (~1.5-2 octaves visible)
+const MIN_ZOOM_X = 0.15;    // ~20 bars visible without collapsing notes to dust
+const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
+const MIN_ZOOM_Y = 0.6;     // 12px/key compact overview
+const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
 const SMOOTHNESS = 0.2; // Yumuşaklık faktörü
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
@@ -122,52 +122,46 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     }, []);
 
     const handleWheel = useCallback((e) => {
-        // ✅ UX FIX 1 & 5: Ctrl + wheel (zoom) has priority over Alt
-        // This allows Ctrl + Alt + wheel to work for zoom
+        // ✅ PRO DAW ZOOM:
+        // - Ctrl/Cmd + Wheel = HORIZONTAL zoom ONLY (time axis, anchored at cursor)
+        // - Ctrl/Cmd + Alt + Wheel = VERTICAL zoom ONLY (pitch row height, anchored at cursor)
         if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
             const { deltaY, offsetX, offsetY } = e;
             const vp = viewportRef.current;
 
-            const zoomFactor = 1 - deltaY * 0.005;
-            const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, vp.zoomX * zoomFactor));
-            const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, vp.zoomY * zoomFactor));
-            const mouseX = offsetX - KEYBOARD_WIDTH;
-            const mouseY = offsetY - RULER_HEIGHT;
+            // Smooth exponential zoom factor (consistent across mouse wheel & trackpad)
+            const clampedDelta = Math.max(-180, Math.min(180, deltaY));
+            const zoomFactor = Math.exp(-clampedDelta * 0.0022);
+            const mouseX = Math.max(0, offsetX - KEYBOARD_WIDTH);
+            const mouseY = Math.max(0, offsetY - RULER_HEIGHT);
 
-            // ✅ FIX: scrollX is stored in screen coordinates
-            // After translate(-scrollX), screen x=0 corresponds to world x=scrollX
-            // Screen x=mouseX corresponds to world x=scrollX + mouseX
-            // To keep the same world point under the mouse after zoom:
-            // Current: worldX = scrollX + mouseX (scrollX in screen, mouseX in screen)
-            // After zoom: stepWidth changes, but worldX should stay the same
-            // newScrollX + mouseX = worldX = scrollX + mouseX
-            // newScrollX = scrollX (scrollX stays in screen coordinates)
-            // But wait, we need to account for zoom change in world coordinates
-            // Current worldX = (scrollX + mouseX) / oldZoomX * BASE_STEP_WIDTH
-            // New worldX should be same: (newScrollX + mouseX) / newZoomX * BASE_STEP_WIDTH
-            // So: (scrollX + mouseX) / oldZoomX = (newScrollX + mouseX) / newZoomX
-            // newScrollX = (scrollX + mouseX) * (newZoomX / oldZoomX) - mouseX
-            const worldX = (vp.scrollX + mouseX) / vp.zoomX;
-            const worldY = (vp.scrollY + mouseY) / vp.zoomY;
+            if (e.altKey) {
+                // Vertical zoom ONLY (piano key row height)
+                const oldZoomY = vp.zoomY;
+                const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, oldZoomY * zoomFactor));
+                const worldY = (vp.scrollY + mouseY) / oldZoomY;
+                const maxScrollY = Math.max(0, (TOTAL_KEYS * BASE_KEY_HEIGHT * newZoomY) - Math.max(1, viewportSize.height - RULER_HEIGHT));
+                const newScrollY = Math.max(0, Math.min(maxScrollY, (worldY * newZoomY) - mouseY));
 
-            // Keep the same world point under the mouse, clamped >= 0 so zooming out never goes negative!
-            const maxScrollX = Math.max(0, (dimensions.totalSteps * BASE_STEP_WIDTH * newZoomX) - Math.max(1, viewportSize.width - KEYBOARD_WIDTH));
-            const maxScrollY = Math.max(0, (128 * BASE_KEY_HEIGHT * newZoomY) - Math.max(1, viewportSize.height - RULER_HEIGHT));
-            const newScrollX = Math.max(0, Math.min(maxScrollX, (worldX * newZoomX) - mouseX));
-            const newScrollY = Math.max(0, Math.min(maxScrollY, (worldY * newZoomY) - mouseY));
+                vp.scrollY = newScrollY;
+                vp.zoomY = newZoomY;
+                vp.targetScrollY = newScrollY;
+                vp.targetZoomY = newZoomY;
+            } else {
+                // Horizontal zoom ONLY (time axis) — never blows up piano key height!
+                const oldZoomX = vp.zoomX;
+                const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, oldZoomX * zoomFactor));
+                const worldX = (vp.scrollX + mouseX) / oldZoomX;
+                const maxScrollX = Math.max(0, (TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH * newZoomX) - Math.max(1, viewportSize.width - KEYBOARD_WIDTH));
+                const newScrollX = Math.max(0, Math.min(maxScrollX, (worldX * newZoomX) - mouseX));
 
-            // Animasyon yerine direkt değerleri güncelle (zoom sırasında smooth animation'ı devre dışı bırak)
-            vp.scrollX = newScrollX;
-            vp.scrollY = newScrollY;
-            vp.zoomX = newZoomX;
-            vp.zoomY = newZoomY;
-            vp.targetScrollX = newScrollX;
-            vp.targetScrollY = newScrollY;
-            vp.targetZoomX = newZoomX;
-            vp.targetZoomY = newZoomY;
+                vp.scrollX = newScrollX;
+                vp.zoomX = newZoomX;
+                vp.targetScrollX = newScrollX;
+                vp.targetZoomX = newZoomX;
+            }
 
-            // Immediate render trigger for zoom changes
             setRenderTrigger(Date.now());
             return;
         }
@@ -318,6 +312,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         const totalSteps = TOTAL_BARS * STEPS_PER_BAR;
         return {
             keyHeight, stepWidth,
+            baseStepWidth: BASE_STEP_WIDTH,
+            baseKeyHeight: BASE_KEY_HEIGHT,
             totalKeys: TOTAL_KEYS, totalSteps,
             totalWidth: totalSteps * stepWidth,
             totalHeight: TOTAL_KEYS * keyHeight,
@@ -326,12 +322,11 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
 
     const lod = useMemo(() => {
         const stepWidth = BASE_STEP_WIDTH * viewportData.zoomX;
-        // Adjusted thresholds for earlier optimization
-        if (stepWidth < 2) return 4;   // Ultra zoomed out
-        if (stepWidth < 5) return 3;   // Very zoomed out
-        if (stepWidth < 15) return 2;  // Zoomed out (Flat colors)
-        if (stepWidth < 30) return 1;  // Normal/Slightly zoomed out (No shadows)
-        return 0; // High detail
+        if (stepWidth < 2.5) return 4;  // Ultra zoomed out (~25+ bars)
+        if (stepWidth < 5) return 3;    // Far out (~12-25 bars)
+        if (stepWidth < 10) return 2;   // Overview (~6-12 bars)
+        if (stepWidth < 18) return 1;   // Standard (~3-6 bars)
+        return 0;                       // Detailed (<=3 bars)
     }, [viewportData.zoomX]);
 
     const visibleSteps = useMemo(() => {

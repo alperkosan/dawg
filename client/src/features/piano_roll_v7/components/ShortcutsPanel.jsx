@@ -33,7 +33,8 @@ const SHORTCUTS_BY_LOCALE = {
         'Gezinme & Görünüm': [
             { keys: ['Tekerlek'], description: 'Dikey kaydır (perde/oktav)' },
             { keys: ['Shift', 'Tekerlek'], description: 'Yatay kaydır (zaman çizelgesi)' },
-            { keys: ['Ctrl', 'Tekerlek'], description: 'İmleç noktasına yakınlaştır / uzaklaştır' },
+            { keys: ['Ctrl', 'Tekerlek'], description: 'Yatay yakınlaştır / uzaklaştır (zaman ekseni)' },
+            { keys: ['Ctrl', 'Alt', 'Tekerlek'], description: 'Dikey yakınlaştır / uzaklaştır (tuş yüksekliği)' },
             { keys: ['Orta Tık Sürükle'], description: 'Tuvali serbestçe kaydır (pan)' },
             { keys: ['Ctrl', 'Shift', 'D'], description: 'Performans (FPS/LOD) göstergesini aç/kapat' },
             { keys: ['?', '/', 'H'], description: 'Bu kısayol penceresini aç/kapat' },
@@ -77,7 +78,8 @@ const SHORTCUTS_BY_LOCALE = {
         'Navigation & View': [
             { keys: ['Wheel'], description: 'Vertical scroll (pitch)' },
             { keys: ['Shift', 'Wheel'], description: 'Horizontal scroll (timeline)' },
-            { keys: ['Ctrl', 'Wheel'], description: 'Zoom in / out around cursor' },
+            { keys: ['Ctrl', 'Wheel'], description: 'Horizontal zoom in / out around cursor (time axis)' },
+            { keys: ['Ctrl', 'Alt', 'Wheel'], description: 'Vertical zoom in / out (piano key row height)' },
             { keys: ['Middle Drag'], description: 'Pan canvas freely' },
             { keys: ['Ctrl', 'Shift', 'D'], description: 'Toggle developer FPS/LOD performance HUD' },
             { keys: ['?', '/', 'H'], description: 'Toggle this shortcuts guide' },

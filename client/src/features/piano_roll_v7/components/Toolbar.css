@@ -4,9 +4,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 44px;
-  padding: 5px 10px;
+  gap: 6px;
+  min-height: 40px;
+  padding: 4px 8px;
   background: var(--zenith-bg-primary);
   border-bottom: 1px solid var(--zenith-border-medium);
   font-family: var(--font-body);
@@ -19,7 +19,7 @@
 .prv7-toolbar-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
 }
 
@@ -37,7 +37,7 @@
 
 .prv7-divider {
   width: 1px;
-  height: 20px;
+  height: 18px;
   background: var(--zenith-border-subtle);
   flex-shrink: 0;
 }
@@ -833,12 +833,20 @@
   border-color: var(--zenith-accent-cool);
 }
 
-/* Compact responsiveness */
-@media (max-width: 1080px) {
+/* Compact responsiveness — keep single row on standard 900px+ Piano Roll panels */
+@media (max-width: 1180px) {
   .prv7-pill-label {
     display: none;
   }
+  .prv7-seg-hotkey {
+    display: none;
+  }
   .prv7-inst-pill {
-    max-width: 150px;
+    max-width: 120px;
+  }
+  .prv7-scale-name {
+    max-width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }

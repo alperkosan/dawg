@@ -358,14 +358,18 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return stack.subscribe((info) => setHistoryInfo(info));
     }, []);
 
-    // Persist viewport zoomX when user zooms with Ctrl+Wheel (debounced)
+    // Persist viewport zoomX & zoomY when user zooms with Ctrl+Wheel / Ctrl+Alt+Wheel (debounced)
     const liveZoomX = engine.viewport?.zoomX || 1.0;
+    const liveZoomY = engine.viewport?.zoomY || 1.0;
     useEffect(() => {
         const timer = setTimeout(() => {
-            savePianoRollPrefs({ zoomX: Number(liveZoomX.toFixed(2)) });
+            savePianoRollPrefs({
+                zoomX: Number(liveZoomX.toFixed(2)),
+                zoomY: Number(liveZoomY.toFixed(2)),
+            });
         }, 300);
         return () => clearTimeout(timer);
-    }, [liveZoomX]);
+    }, [liveZoomX, liveZoomY]);
 
     // Compute per-instrument note counts for Instrument Switcher dropdown
     const noteCountByInstrument = useMemo(() => {
@@ -1404,9 +1408,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     }, []);
 
     const handleZoomChange = useCallback((newZoom) => {
-        const clamped = Math.max(0.25, Math.min(8.0, Number(newZoom) || 1.0));
+        const clamped = Math.max(0.15, Math.min(6.0, Number(newZoom) || 1.0));
         requestViewportUpdate({ zoomX: clamped, smooth: false });
         savePianoRollPrefs({ zoomX: clamped });
+    }, [requestViewportUpdate]);
+
+    const handleResetZoom = useCallback(() => {
+        requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0, smooth: false });
+        savePianoRollPrefs({ zoomX: 1.0, zoomY: 1.0 });
     }, [requestViewportUpdate]);
 
     const handleFitToNotes = useCallback(() => {
@@ -1414,13 +1423,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         if (!currentEngine?.viewport || !currentEngine?.dimensions) return;
         const gridW = Math.max(200, (currentEngine.viewport.width || 800) - KEYBOARD_WIDTH);
         const gridH = Math.max(160, (currentEngine.viewport.height || 400) - RULER_HEIGHT);
-        const keyH = currentEngine.dimensions.keyHeight || 20;
+        const baseStepW = currentEngine.dimensions.baseStepWidth || 20;
+        const baseKeyH = currentEngine.dimensions.baseKeyHeight || 20;
         const currentNotes = noteInteractions.notes || [];
 
         if (currentNotes.length === 0) {
-            const c4Y = (127 - 60) * keyH - gridH / 2;
-            requestViewportUpdate({ zoomX: 1.0, scrollX: 0, scrollY: Math.max(0, c4Y), smooth: true });
-            savePianoRollPrefs({ zoomX: 1.0 });
+            const c4Y = (127 - 60) * baseKeyH - gridH / 2;
+            requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0, scrollX: 0, scrollY: Math.max(0, c4Y), smooth: true });
+            savePianoRollPrefs({ zoomX: 1.0, zoomY: 1.0 });
             return;
         }
 
@@ -1440,21 +1450,29 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             if (start + len > maxTime) maxTime = start + len;
         });
 
+        // Comfortably frame pitch range (at least 14 keys tall so keys never become giant bricks!)
+        const pitchSpan = Math.max(14, (maxPitch - minPitch) + 6);
+        const targetZoomY = Math.max(0.75, Math.min(1.4, gridH / (pitchSpan * baseKeyH)));
+        const targetKeyH = baseKeyH * targetZoomY;
         const midPitch = (minPitch + maxPitch) / 2;
-        const targetScrollY = Math.max(0, (127 - midPitch) * keyH - gridH / 2);
+        const targetScrollY = Math.max(0, (127 - midPitch) * targetKeyH - gridH / 2);
 
-        const spanSteps = Math.max(8, (maxTime - minTime) + 4);
-        const targetZoomX = Math.max(0.4, Math.min(2.5, gridW / (spanSteps * 40)));
-        const targetStepWidth = 40 * targetZoomX;
+        // Comfortably frame time span (minimum 1 bar = 16 steps)
+        const spanSteps = Math.max(16, (maxTime - minTime) + 4);
+        const targetZoomX = Math.max(0.25, Math.min(2.5, gridW / (spanSteps * baseStepW)));
+        const targetStepWidth = baseStepW * targetZoomX;
         const targetScrollX = Math.max(0, (minTime - 1) * targetStepWidth);
 
+        const nextZoomX = Number(targetZoomX.toFixed(2));
+        const nextZoomY = Number(targetZoomY.toFixed(2));
         requestViewportUpdate({
-            zoomX: Number(targetZoomX.toFixed(2)),
+            zoomX: nextZoomX,
+            zoomY: nextZoomY,
             scrollX: targetScrollX,
             scrollY: targetScrollY,
             smooth: true
         });
-        savePianoRollPrefs({ zoomX: Number(targetZoomX.toFixed(2)) });
+        savePianoRollPrefs({ zoomX: nextZoomX, zoomY: nextZoomY });
     }, [noteInteractions.notes, requestViewportUpdate]);
 
     // Auto-center vertical view on notes (or C4) when switching instrument
@@ -1970,6 +1988,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onToolChange={handleToolChange}
                 zoom={engine.viewport?.zoomX || 1.0}
                 onZoomChange={handleZoomChange}
+                onResetZoom={handleResetZoom}
                 onFitToNotes={handleFitToNotes}
                 selectedCount={selectedNoteIds.size}
                 canUndo={historyInfo.canUndo}

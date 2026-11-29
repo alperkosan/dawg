@@ -73,8 +73,8 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
     // ⚡ ADAPTIVE: Skip black keys in low quality mode
     const skipBlackKeys = qualityLevel === 'low' && lod >= 2;
 
-    // ✅ IMPROVED: Draw scale highlighting rows FIRST (background layer) with simple visual distinction
-    if (scaleHighlight && scaleHighlight.getScale() && lod < 3) {
+    // ✅ Scale highlighting rows depend ONLY on vertical keyHeight (never vanish on horizontal zoom out!)
+    if (scaleHighlight && scaleHighlight.getScale() && keyHeight >= 8) {
         const { startKey, endKey } = viewport.visibleKeys;
 
         for (let i = startKey; i <= endKey; i++) {
@@ -83,34 +83,24 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
             const y = i * keyHeight;
 
             if (isInScale) {
-                // ✅ Simple highlight for scale notes
-                const gradient = ctx.createLinearGradient(0, y, 0, y + keyHeight);
-                gradient.addColorStop(0, 'rgba(255, 255, 255, 0.08)');
-                gradient.addColorStop(0.5, 'rgba(255, 255, 255, 0.05)');
-                gradient.addColorStop(1, 'rgba(255, 255, 255, 0.03)');
-                ctx.fillStyle = gradient;
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
                 ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
             } else {
-                // ✅ Simple dimming for out-of-scale notes
-                const gradient = ctx.createLinearGradient(0, y, 0, y + keyHeight);
-                gradient.addColorStop(0, 'rgba(0, 0, 0, 0.25)');
-                gradient.addColorStop(0.5, 'rgba(0, 0, 0, 0.20)');
-                gradient.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
-                ctx.fillStyle = gradient;
+                ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
                 ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
             }
         }
     }
 
-    // Draw black key rows (piano key colors)
-    // ✅ UX FIX: Skip black key rows when scale highlighting is active - scale highlighting already provides visual distinction
-    if (lod < 3 && !skipBlackKeys && !scaleHighlight) {
+    // Draw black key rows (piano key colors) — vertical keyHeight-driven
+    if (keyHeight >= 8 && !scaleHighlight) {
         const bgSecondary = globalStyleCache.get('--zenith-bg-secondary');
         ctx.fillStyle = bgSecondary || '#202229';
         ctx.globalAlpha = 1.0;
         const { startKey, endKey } = viewport.visibleKeys;
         for (let i = startKey; i <= endKey; i++) {
-            if ([1, 3, 6, 8, 10].includes(i % 12)) {
+            const midi = 127 - i;
+            if ([1, 3, 6, 8, 10].includes(midi % 12)) {
                 ctx.fillRect(0, i * keyHeight, dimensions.totalWidth, keyHeight);
             }
         }
@@ -301,12 +291,12 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
         ctx.stroke();
     }
 
-    // ⚡ PERFORMANCE: Batch horizontal grid lines
-    if (lod < 3) {
+    // ⚡ PERFORMANCE: Batch horizontal grid lines (vertical keyHeight-driven — never vanish on horizontal zoom out!)
+    if (keyHeight >= 8) {
         const { startKey, endKey } = viewport.visibleKeys;
         ctx.beginPath();
         const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || `rgba(100, 116, 139, ${lod < 2 ? 0.3 : 0.2})`;
+        ctx.strokeStyle = borderMedium || 'rgba(100, 116, 139, 0.26)';
         ctx.lineWidth = 0.5;
         const gridWidth = dimensions.totalWidth;
         for (let key = startKey; key <= endKey; key++) {
@@ -324,14 +314,14 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
 
         // Only draw if the preview note is in visible range
         if (previewKey >= viewport.visibleKeys.startKey && previewKey <= viewport.visibleKeys.endKey) {
-            // FL Studio Style: Red keyboard highlight
-            ctx.fillStyle = 'rgba(255, 0, 0, 0.2)';
-            ctx.globalAlpha = 0.1;
+            const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '78, 205, 196';
+            ctx.fillStyle = `rgba(${accentCoolRgb}, 0.2)`;
+            ctx.globalAlpha = 0.25;
             ctx.fillRect(0, previewY, dimensions.totalWidth, keyHeight);
 
             // Draw top and bottom borders
-            ctx.globalAlpha = 0.6;
-            ctx.strokeStyle = 'rgba(255, 0, 0, 0.8)';
+            ctx.globalAlpha = 0.7;
+            ctx.strokeStyle = `rgba(${accentCoolRgb}, 0.85)`;
             ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(0, previewY);
@@ -347,113 +337,112 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
     ctx.restore();
 }
 
-function drawTimeline(ctx, { viewport, dimensions, lod, snapValue }) {
-    // ✅ OPTIMIZED: Using StyleCache
+function drawTimeline(ctx, { viewport, dimensions }) {
+    // ✅ SINGLE CLEAN PIXEL-ADAPTIVE RULER (zero overlapping numbers at any zoom level!)
     ctx.save();
     ctx.translate(KEYBOARD_WIDTH, 0);
     ctx.beginPath();
     ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, RULER_HEIGHT);
     ctx.clip();
     ctx.translate(-viewport.scrollX, 0);
+
     const bgSecondary = globalStyleCache.get('--zenith-bg-secondary');
     ctx.fillStyle = bgSecondary || '#202229';
-    ctx.fillRect(0, 0, dimensions.totalWidth, RULER_HEIGHT);
-    ctx.textAlign = 'left';
+    ctx.fillRect(viewport.scrollX, 0, viewport.width - KEYBOARD_WIDTH + 2, RULER_HEIGHT);
 
     const { startStep, endStep } = viewport.visibleSteps;
+    const stepWidth = dimensions.stepWidth;
+    const barPixelWidth = stepWidth * 16;
+    const beatPixelWidth = stepWidth * 4;
 
-    // LOD bazlı minimum bar increment
-    let lodBarIncrement = 1;
-    if (lod === 4) lodBarIncrement = 32;
-    else if (lod === 3) lodBarIncrement = 8;
-    else if (lod === 2) lodBarIncrement = 4;
-    else if (lod === 1) lodBarIncrement = 2;
+    // Choose clean bar label interval purely from pixel width so numbers never collide
+    let barLabelInterval = 1;
+    if (barPixelWidth < 14) barLabelInterval = 16;
+    else if (barPixelWidth < 26) barLabelInterval = 8;
+    else if (barPixelWidth < 46) barLabelInterval = 4;
+    else if (barPixelWidth < 80) barLabelInterval = 2;
 
-    // Snap value'ya göre timeline step increment'i (grid ile tutarlı)
-    let timelineSnapIncrement = snapValue || 1;
+    const firstBar = Math.max(0, Math.floor(startStep / 16));
+    const lastBar = Math.ceil(endStep / 16);
 
-    // Convert triplet string to numeric value
-    if (typeof snapValue === 'string' && snapValue.endsWith('T')) {
-        timelineSnapIncrement = parseFloat(snapValue.replace('T', ''));
-    }
+    const barTicks = [];
+    const beatTicks = [];
+    const barLabels = [];
+    const beatLabels = [];
 
-    // Use the same increment calculation as grid for consistency
-    let timelineStepIncrement = timelineSnapIncrement;
+    const showBeatTicks = beatPixelWidth >= 14;
+    const showBeatLabels = beatPixelWidth >= 48;
 
-    // Apply same LOD filtering as grid for perfect sync
-    const isTripletSnapTimeline = typeof snapValue === 'string' && snapValue.endsWith('T');
+    for (let bar = firstBar; bar <= lastBar; bar++) {
+        const barStep = bar * 16;
+        const barX = barStep * stepWidth;
+        barTicks.push(barX);
 
-    if (isTripletSnapTimeline) {
-        if (lod >= 3) timelineStepIncrement = 16; // Bars only
-        else if (lod >= 2) timelineStepIncrement = 4; // Beat level
-        else timelineStepIncrement = timelineSnapIncrement; // Use triplet increment
-    } else {
-        if (lod >= 3) timelineStepIncrement = Math.max(4, timelineSnapIncrement * 2);
-        else timelineStepIncrement = timelineSnapIncrement;
-    }
+        if (bar % barLabelInterval === 0) {
+            barLabels.push({ x: barX, text: String(bar + 1) });
+        }
 
-    // Timeline'da integer step increment garantisi
-    timelineStepIncrement = Math.max(1, Math.round(timelineStepIncrement));
-    const barIncrement = Math.max(lodBarIncrement, Math.ceil(timelineStepIncrement / 16));
-
-    // Timeline loop - sadece integer step'lerle
-    const startTimelineStep = Math.floor(startStep / timelineStepIncrement) * timelineStepIncrement;
-    // ⚡ PERFORMANCE: Batch timeline bar/beat lines
-    const timelineBarLines = [];
-    const timelineBeatLines = [];
-    const timelineLabels = [];
-
-    for (let step = startTimelineStep; step < endStep; step += timelineStepIncrement) {
-        const x = step * dimensions.stepWidth;
-        const isBar = step % 16 === 0;
-        const isBeat = step % 4 === 0;
-        if (isBar) {
-            const barNumber = step / 16 + 1;
-            timelineBarLines.push(x);
-            if (barNumber % barIncrement === 0) {
-                timelineLabels.push({ x, text: barNumber });
+        if (showBeatTicks) {
+            for (let beat = 1; beat < 4; beat++) {
+                const bx = (barStep + beat * 4) * stepWidth;
+                beatTicks.push(bx);
+                if (showBeatLabels) {
+                    beatLabels.push({ x: bx, text: `${bar + 1}.${beat + 1}` });
+                }
             }
-        } else if (isBeat && lod < 2 && timelineStepIncrement <= 4) {
-            timelineBeatLines.push(x);
         }
     }
 
-    // Draw bar lines
-    if (timelineBarLines.length > 0) {
+    // Draw bar tick marks
+    if (barTicks.length > 0) {
         ctx.beginPath();
         const borderStrong = globalStyleCache.get('--zenith-border-strong');
-        ctx.strokeStyle = borderStrong || `rgba(148, 163, 184, ${lod > 2 ? 0.4 : 0.8})`;
-        ctx.lineWidth = lod > 2 ? 0.8 : 1.2;
-        const barLineY = RULER_HEIGHT - (lod > 1 ? 8 : 12);
-        for (const x of timelineBarLines) {
-            ctx.moveTo(x, barLineY);
+        ctx.strokeStyle = borderStrong || 'rgba(148, 163, 184, 0.75)';
+        ctx.lineWidth = 1;
+        for (const x of barTicks) {
+            ctx.moveTo(x, RULER_HEIGHT - 12);
             ctx.lineTo(x, RULER_HEIGHT);
         }
         ctx.stroke();
     }
 
-    // Draw beat lines
-    if (timelineBeatLines.length > 0) {
+    // Draw beat tick marks
+    if (beatTicks.length > 0) {
         ctx.beginPath();
         const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || 'rgba(100, 116, 139, 0.6)';
-        ctx.lineWidth = 0.5;
-        for (const x of timelineBeatLines) {
-            ctx.moveTo(x, RULER_HEIGHT - 5);
+        ctx.strokeStyle = borderMedium || 'rgba(100, 116, 139, 0.5)';
+        ctx.lineWidth = 0.75;
+        for (const x of beatTicks) {
+            ctx.moveTo(x, RULER_HEIGHT - 6);
             ctx.lineTo(x, RULER_HEIGHT);
         }
         ctx.stroke();
     }
 
-    // Draw labels (can't batch text)
-    if (timelineLabels.length > 0) {
-        ctx.font = lod < 1 ? '12px sans-serif' : lod < 2 ? '10px sans-serif' : '9px sans-serif';
+    // Draw bar numbers (always crisp, left-aligned just past the bar line)
+    if (barLabels.length > 0) {
+        ctx.font = '600 11px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
         const textPrimary = globalStyleCache.get('--zenith-text-primary');
-        ctx.fillStyle = textPrimary || `rgba(226, 232, 240, ${lod > 2 ? 0.7 : 1.0})`;
-        for (const { x, text } of timelineLabels) {
-            ctx.fillText(text, x + 5, RULER_HEIGHT - 9);
+        ctx.fillStyle = textPrimary || '#e2e8f0';
+        for (const { x, text } of barLabels) {
+            ctx.fillText(text, x + 5, 11);
         }
     }
+
+    // Draw subtle beat sub-labels when zoomed in closely
+    if (beatLabels.length > 0) {
+        ctx.font = '500 9.5px Inter, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const textTertiary = globalStyleCache.get('--zenith-text-tertiary');
+        ctx.fillStyle = textTertiary || 'rgba(148, 163, 184, 0.65)';
+        for (const { x, text } of beatLabels) {
+            ctx.fillText(text, x + 4, 13);
+        }
+    }
+
     ctx.restore();
 }
 
@@ -498,11 +487,12 @@ function drawTimeRangeSelection(ctx, engine) {
         return;
     }
 
-    // ✅ FL STUDIO RED palette
-    const gridOverlayColor = 'rgba(255, 0, 0, 0.05)';
-    const gridBorderColor = 'rgba(255, 0, 0, 0.4)';
-    const rulerColor = 'rgba(255, 0, 0, 0.3)';
-    const rulerBorderColor = 'rgba(255, 0, 0, 0.8)';
+    // Theme-reactive time range selection palette
+    const accentHotRgb = globalStyleCache.get('--zenith-accent-hot-rgb') || '255, 107, 53';
+    const gridOverlayColor = `rgba(${accentHotRgb}, 0.07)`;
+    const gridBorderColor = `rgba(${accentHotRgb}, 0.45)`;
+    const rulerColor = `rgba(${accentHotRgb}, 0.28)`;
+    const rulerBorderColor = `rgba(${accentHotRgb}, 0.85)`;
 
     // 1. Draw Grid Overlay (Full height below ruler)
     ctx.fillStyle = gridOverlayColor;
@@ -561,10 +551,11 @@ function drawLoopRegionOnTimeline(ctx, engine) {
         return;
     }
 
-    // Palette (Matching drawTimeRangeSelection)
-    const overlayColor = 'rgba(255, 0, 0, 0.05)';
-    const rulerColor = 'rgba(255, 0, 0, 0.2)';
-    const borderColor = 'rgba(255, 0, 0, 0.4)';
+    // Theme-reactive loop region palette
+    const accentWarmRgb = globalStyleCache.get('--zenith-accent-warm-rgb') || '255, 182, 39';
+    const overlayColor = `rgba(${accentWarmRgb}, 0.06)`;
+    const rulerColor = `rgba(${accentWarmRgb}, 0.22)`;
+    const borderColor = `rgba(${accentWarmRgb}, 0.5)`;
 
     // 1. Grid Overlay
     ctx.fillStyle = overlayColor;
@@ -587,8 +578,8 @@ function drawLoopRegionOnTimeline(ctx, engine) {
     ctx.restore();
 }
 
-function drawKeyboard(ctx, { viewport, dimensions, lod, activeKeyboardNote }) {
-    // ✅ OPTIMIZED: Using StyleCache
+function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
+    // ✅ Keyboard rendering & labels depend ONLY on vertical keyHeight — NEVER on horizontal zoom/LOD!
     ctx.save();
     ctx.translate(0, RULER_HEIGHT);
     ctx.beginPath();
@@ -599,80 +590,67 @@ function drawKeyboard(ctx, { viewport, dimensions, lod, activeKeyboardNote }) {
     ctx.fillStyle = bgTertiary || '#2d3748';
     ctx.fillRect(0, 0, KEYBOARD_WIDTH, dimensions.totalHeight);
 
-    if (lod < 4) {
-        const { startKey, endKey } = viewport.visibleKeys;
-        const bgPrimary = globalStyleCache.get('--zenith-bg-primary');
-        const textPrimary = globalStyleCache.get('--zenith-text-primary');
-        const accentCool = globalStyleCache.get('--zenith-accent-cool');
+    const { startKey, endKey } = viewport.visibleKeys;
+    const keyHeight = dimensions.keyHeight;
+    const bgPrimary = globalStyleCache.get('--zenith-bg-primary');
+    const textPrimary = globalStyleCache.get('--zenith-text-primary');
+    const accentCool = globalStyleCache.get('--zenith-accent-cool');
 
-        for (let key = startKey; key <= endKey; key++) {
-            const y = key * dimensions.keyHeight;
-            const midiNote = 127 - key;
-            // ✅ FIX: Use midiNote % 12 (not key % 12) for correct black key detection
-            // C#=1, D#=3, F#=6, G#=8, A#=10 in MIDI note space
-            const isBlack = [1, 3, 6, 8, 10].includes(midiNote % 12);
-            const isActive = activeKeyboardNote !== null && activeKeyboardNote !== undefined && midiNote === activeKeyboardNote;
+    const showAllLabels = keyHeight >= 15;
+    const showOctaveLabels = keyHeight >= 9;
 
-            // ✅ KEYBOARD PREVIEW: Highlight active key
-            if (isActive) {
-                // Active key gets accent color
-                ctx.fillStyle = accentCool || '#3b82f6';
-                ctx.globalAlpha = isBlack ? 0.8 : 0.6;
-                ctx.fillRect(0, y, KEYBOARD_WIDTH, dimensions.keyHeight);
-                ctx.globalAlpha = 1.0;
+    for (let key = startKey; key <= endKey; key++) {
+        const y = key * keyHeight;
+        const midiNote = 127 - key;
+        const pitchClass = midiNote % 12;
+        const isBlack = [1, 3, 6, 8, 10].includes(pitchClass);
+        const isC = pitchClass === 0;
+        const isActive = activeKeyboardNote !== null && activeKeyboardNote !== undefined && midiNote === activeKeyboardNote;
 
-                // Add glow effect
-                ctx.shadowColor = accentCool || '#3b82f6';
-                ctx.shadowBlur = 10;
-                ctx.fillRect(0, y, KEYBOARD_WIDTH, dimensions.keyHeight);
-                ctx.shadowBlur = 0;
+        if (isActive) {
+            ctx.fillStyle = accentCool || '#3b82f6';
+            ctx.globalAlpha = isBlack ? 0.85 : 0.65;
+            ctx.fillRect(0, y, KEYBOARD_WIDTH, keyHeight);
+            ctx.globalAlpha = 1.0;
+        } else {
+            ctx.fillStyle = isBlack ? '#111318' : '#eceff4';
+            ctx.fillRect(0, y, KEYBOARD_WIDTH, keyHeight);
+        }
+
+        // Draw crisp note labels based purely on vertical keyHeight
+        if (showAllLabels || (showOctaveLabels && isC)) {
+            const octave = Math.floor(midiNote / 12) - 1;
+            const noteName = NOTES[pitchClass];
+            const pitchLabel = `${noteName}${octave}`;
+
+            const fontSize = keyHeight >= 22 ? 10.5 : keyHeight >= 15 ? 9.5 : 8.5;
+            ctx.font = `${isC ? '700' : '500'} ${fontSize}px Inter, sans-serif`;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+
+            const labelX = KEYBOARD_WIDTH - 6;
+            const labelY = y + keyHeight / 2;
+
+            if (isBlack) {
+                ctx.fillStyle = textPrimary || '#e2e8f0';
+                ctx.globalAlpha = 0.88;
             } else {
-                // ✅ FIXED COLORS: White keys = white, Black keys = black (not theme colors)
-                ctx.fillStyle = isBlack ? '#000000' : '#ffffff';
-                ctx.fillRect(0, y, KEYBOARD_WIDTH, dimensions.keyHeight);
+                ctx.fillStyle = bgPrimary || '#14171f';
+                ctx.globalAlpha = isC ? 0.95 : 0.72;
             }
-
-            // Draw note labels - ALL keys with pitch values (e.g., D6, A4)
-            if (lod < 2 && dimensions.keyHeight >= 10) {
-                const octave = Math.floor(midiNote / 12) - 1;
-                const noteName = NOTES[midiNote % 12];
-                const pitchLabel = `${noteName}${octave}`; // Full pitch value (e.g., D6, A4)
-
-                // Same font for all keys
-                const fontSize = lod < 1 ? 10 : 9;
-                ctx.font = `${fontSize}px sans-serif`;
-                ctx.textAlign = 'right';
-
-                // Same X position for all keys (aligned)
-                const labelX = KEYBOARD_WIDTH - 6;
-                const labelY = y + dimensions.keyHeight / 2 + 4;
-
-                if (isBlack) {
-                    // Black keys: white text with pitch
-                    ctx.fillStyle = textPrimary || '#e2e8f0';
-                    ctx.globalAlpha = 0.9;
-                    ctx.fillText(pitchLabel, labelX, labelY);
-                } else {
-                    // White keys: dark text with pitch
-                    ctx.fillStyle = bgPrimary || '#1a202c';
-                    ctx.globalAlpha = 0.8;
-                    ctx.fillText(pitchLabel, labelX, labelY);
-                }
-                ctx.globalAlpha = 1.0;
-            }
+            ctx.fillText(pitchLabel, labelX, labelY);
+            ctx.globalAlpha = 1.0;
         }
     }
 
-    // ⚡ PERFORMANCE: Batch keyboard borders
-    if (lod < 3) {
-        const { startKey, endKey } = viewport.visibleKeys;
-        const alpha = lod === 2 ? 0.5 : 1;
+    // Batch keyboard borders
+    if (keyHeight >= 8) {
         ctx.beginPath();
         const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || `rgba(74, 85, 104, ${alpha})`;
-        ctx.lineWidth = lod === 2 ? 0.5 : 1;
+        ctx.strokeStyle = borderMedium || 'rgba(74, 85, 104, 0.7)';
+        ctx.lineWidth = 0.75;
         for (let key = startKey; key <= endKey; key++) {
-            const y = key * dimensions.keyHeight;
+            const y = key * keyHeight;
             ctx.moveTo(0, y);
             ctx.lineTo(KEYBOARD_WIDTH, y);
         }
@@ -740,9 +718,10 @@ function drawSelectionArea(ctx, engine) {
 
     const time = Date.now() * 0.002;
     const dashOffset = (time * 20) % 16;
-    const selectionColor = 'rgba(255, 0, 0, 0.1)';
-    const selectionBorder = 'rgba(255, 0, 0, 0.8)';
-    const selectionGlow = 'rgba(255, 0, 0, 0.4)';
+    const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '78, 205, 196';
+    const selectionColor = `rgba(${accentCoolRgb}, 0.12)`;
+    const selectionBorder = `rgba(${accentCoolRgb}, 0.85)`;
+    const selectionGlow = `rgba(${accentCoolRgb}, 0.4)`;
 
     // ✅ Lasso mode: Draw freehand polygon
     if (selectionArea.type === 'lasso' && selectionArea.path && selectionArea.path.length > 1) {
@@ -850,10 +829,12 @@ function drawPlayhead(ctx, engine) {
         return;
     }
 
-    // ✅ FL Studio style playhead
-    // ✅ RECORDING: Red playhead when recording
+    // Theme-reactive playhead
     const isRecording = engine.isRecording || false;
-    const playheadColor = isRecording ? '#ff4444' : (playhead.isPlaying ? '#00ff88' : '#ffaa00'); // Red when recording, green when playing, orange when stopped
+    const errorColor = globalStyleCache.get('--zenith-error') || '#EF4444';
+    const accentCool = globalStyleCache.get('--zenith-accent-cool') || '#4ECDC4';
+    const accentWarm = globalStyleCache.get('--zenith-accent-warm') || '#FFB627';
+    const playheadColor = isRecording ? errorColor : (playhead.isPlaying ? accentCool : accentWarm);
     const lineWidth = isRecording ? 3 : 2; // Thicker line when recording
     const arrowSize = 8;
 
@@ -924,8 +905,9 @@ function drawGhostPlayhead(ctx, engine) {
         return;
     }
 
-    // ✅ Ghost playhead style - Semi-transparent green
-    const ghostColor = 'rgba(0, 255, 136, 0.5)';
+    // Theme-reactive ghost playhead
+    const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '78, 205, 196';
+    const ghostColor = `rgba(${accentCoolRgb}, 0.5)`;
     const lineWidth = 2;
 
     // Main vertical line
@@ -975,8 +957,8 @@ function drawSlicePreview(ctx, engine) {
         return;
     }
 
-    // ✅ FL Studio style slice line
-    const sliceColor = '#ff6b35'; // Orange slice line
+    // Theme-reactive slice line
+    const sliceColor = globalStyleCache.get('--zenith-accent-hot') || '#ff6b35';
     const lineWidth = 2;
 
     // Main vertical slice line with glow
@@ -1045,8 +1027,8 @@ function drawSliceRange(ctx, engine) {
         return;
     }
 
-    // ✅ FL Studio style vertical slice range - 90 degree pattern
-    const rangeColor = '#ff6b35'; // Orange for slice range
+    // Theme-reactive vertical slice range
+    const rangeColor = globalStyleCache.get('--zenith-accent-hot') || '#ff6b35';
     const rangeWidth = 60; // Fixed width for the range indicator
 
     // Adjust Y positions relative to viewport

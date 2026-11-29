@@ -59,12 +59,12 @@ function sanitizePrefs(raw) {
 
   const zoomX =
     typeof raw.zoomX === 'number' && Number.isFinite(raw.zoomX)
-      ? Math.max(0.25, Math.min(8.0, raw.zoomX))
+      ? Math.max(0.15, Math.min(6.0, raw.zoomX))
       : DEFAULT_PIANO_ROLL_PREFS.zoomX;
 
   const zoomY =
     typeof raw.zoomY === 'number' && Number.isFinite(raw.zoomY)
-      ? Math.max(1.0, Math.min(2.5, raw.zoomY))
+      ? Math.max(0.6, Math.min(2.2, raw.zoomY))
       : DEFAULT_PIANO_ROLL_PREFS.zoomY;
 
   const kp = raw.keyboardPianoSettings && typeof raw.keyboardPianoSettings === 'object'

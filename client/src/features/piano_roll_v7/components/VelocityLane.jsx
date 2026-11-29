@@ -177,6 +177,7 @@ function VelocityLane({
 
             const noteX = note.startTime * stepWidth;
             const noteWidth = Math.max(1, displayLength * stepWidth);
+            const barDrawWidth = noteWidth > 5 ? noteWidth - 2 : noteWidth;
             const barHeight = normalizedVelocity * canvasHeight * 0.8; // 80% of canvas height max
             const barY = canvasHeight - barHeight;
 
@@ -226,38 +227,38 @@ function VelocityLane({
                 ctx.shadowOffsetY = isTopmostSelected ? -2 : -1;
             }
 
-            // Draw velocity bar with offset
+            // Draw velocity bar with clean 2px breathing gap between adjacent notes
             ctx.fillStyle = barColor;
-            ctx.globalAlpha = isSelected ? 1.0 : (hasOverlap ? 0.6 : 0.7);
-            ctx.fillRect(noteX + offsetX, barY + offsetY, noteWidth, barHeight);
+            ctx.globalAlpha = isSelected ? 1.0 : (hasOverlap ? 0.6 : 0.72);
+            ctx.fillRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
 
             // ✅ FL STUDIO STYLE: Draw outline for topmost selected note
             if (isTopmostSelected) {
                 ctx.strokeStyle = styles.getPropertyValue('--zenith-accent-cool').trim() || '#60a5fa';
-                ctx.lineWidth = 2;
+                ctx.lineWidth = 1.5;
                 ctx.globalAlpha = 1.0;
-                ctx.strokeRect(noteX + offsetX, barY + offsetY, noteWidth, barHeight);
+                ctx.strokeRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
             } else if (isSelected && hasOverlap) {
-                // Selected but not topmost - lighter outline
                 ctx.strokeStyle = styles.getPropertyValue('--zenith-accent-cool').trim() || '#3b82f6';
                 ctx.lineWidth = 1;
                 ctx.globalAlpha = 0.8;
-                ctx.strokeRect(noteX + offsetX, barY + offsetY, noteWidth, barHeight);
+                ctx.strokeRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
             }
 
             if (hasOverlap) {
                 ctx.restore();
             }
 
-            // Draw velocity value text
-            if (noteWidth > 20) { // Only if bar is wide enough
+            // Draw velocity value text only if visible portion of bar fits cleanly (no clipped "00" at left edge)
+            const visibleLeft = Math.max(noteX + offsetX, viewport.scrollX + 2);
+            const visibleRight = Math.min(noteX + offsetX + barDrawWidth, viewport.scrollX + viewport.width - KEYBOARD_WIDTH - 2);
+            if (visibleRight - visibleLeft >= 24) {
                 const textPrimary = styles.getPropertyValue('--zenith-text-primary').trim();
                 ctx.fillStyle = textPrimary || '#ffffff';
                 ctx.globalAlpha = isTopmostSelected ? 1.0 : (hasOverlap ? 0.7 : 0.9);
                 ctx.font = isTopmostSelected ? '11px monospace' : '10px monospace';
                 ctx.textAlign = 'center';
-                // ✅ FIX: Velocity is already in MIDI format, just display it
-                ctx.fillText(velocity.toString(), noteX + noteWidth/2 + offsetX, barY - 2 + offsetY);
+                ctx.fillText(velocity.toString(), (visibleLeft + visibleRight) / 2, barY - 3 + offsetY);
             }
 
             // ✅ FIX: Draw resize handles for selected notes in all tools - velocity lane should work independently

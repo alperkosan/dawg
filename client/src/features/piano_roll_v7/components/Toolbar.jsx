@@ -89,6 +89,7 @@ function Toolbar({
   onToolChange,
   zoom = 1.0,
   onZoomChange,
+  onResetZoom = null,
   onFitToNotes = null,
   selectedCount = 0,
   canUndo = false,
@@ -507,7 +508,7 @@ function Toolbar({
           <button
             type="button"
             className="prv7-zoom-btn"
-            onClick={() => onZoomChange?.(Math.max(0.25, Number((zoom / 1.25).toFixed(2))))}
+            onClick={() => onZoomChange?.(Math.max(0.15, Number((zoom / 1.25).toFixed(2))))}
             title={t('pr.zoomOut')}
           >
             <ZoomOut size={13} />
@@ -515,7 +516,7 @@ function Toolbar({
           <button
             type="button"
             className="prv7-zoom-readout"
-            onClick={() => onZoomChange?.(1.0)}
+            onClick={() => (onResetZoom ? onResetZoom() : onZoomChange?.(1.0))}
             title={t('pr.zoomReset')}
           >
             {zoomPercent}%
@@ -523,7 +524,7 @@ function Toolbar({
           <button
             type="button"
             className="prv7-zoom-btn"
-            onClick={() => onZoomChange?.(Math.min(8.0, Number((zoom * 1.25).toFixed(2))))}
+            onClick={() => onZoomChange?.(Math.min(6.0, Number((zoom * 1.25).toFixed(2))))}
             title={t('pr.zoomIn')}
           >
             <ZoomIn size={13} />

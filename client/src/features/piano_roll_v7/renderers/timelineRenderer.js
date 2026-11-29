@@ -66,8 +66,7 @@ export class TimelineRenderer {
       this.renderMarkers(ctx, engine);
     }
 
-    // Enhanced ruler rendering
-    this.renderEnhancedRuler(ctx, engine);
+    // Ruler bar/beat numbers are now rendered cleanly by renderer.js drawTimeline (no double overlap)
   }
 
   // ═══════════════════════════════════════════════════════════
