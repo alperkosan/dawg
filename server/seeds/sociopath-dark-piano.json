@@ -2,8 +2,8 @@
   "metadata": {
     "version": "1.0.0",
     "dawg_version": "0.0.0",
-    "created_at": "2026-11-29T19:44:18.271Z",
-    "updated_at": "2026-11-29T19:44:18.271Z",
+    "created_at": "2026-11-29T19:47:32.206Z",
+    "updated_at": "2026-11-29T19:47:32.207Z",
     "bpm": 76,
     "time_signature": "4/4",
     "key_signature": "Cm",
@@ -847,44 +847,44 @@
             "id": "socio_bel_p1_0",
             "startTime": 10,
             "time": 10,
-            "pitch": 84,
+            "pitch": 72,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 54,
+            "velocity": 46,
             "muted": false
           },
           {
             "id": "socio_bel_p1_1",
             "startTime": 40,
             "time": 40,
-            "pitch": 79,
+            "pitch": 67,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 56,
+            "velocity": 48,
             "muted": false
           },
           {
             "id": "socio_bel_p1_2",
             "startTime": 74,
             "time": 74,
-            "pitch": 80,
+            "pitch": 68,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 52,
+            "velocity": 44,
             "muted": false
           },
           {
             "id": "socio_bel_p1_3",
             "startTime": 114,
             "time": 114,
-            "pitch": 83,
+            "pitch": 71,
             "length": 8,
             "visualLength": 8,
             "duration": "2n",
-            "velocity": 58,
+            "velocity": 48,
             "muted": false
           }
         ]
@@ -3080,84 +3080,29 @@
             "id": "socio_bel_p3_0",
             "startTime": 2,
             "time": 2,
-            "pitch": 84,
+            "pitch": 72,
             "length": 4,
             "visualLength": 4,
             "duration": "4n",
-            "velocity": 58,
+            "velocity": 50,
             "muted": false
           },
           {
             "id": "socio_bel_p3_1",
             "startTime": 10,
             "time": 10,
-            "pitch": 79,
+            "pitch": 67,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 54,
+            "velocity": 46,
             "muted": false
           },
           {
             "id": "socio_bel_p3_2",
             "startTime": 22,
             "time": 22,
-            "pitch": 87,
-            "length": 6,
-            "visualLength": 6,
-            "duration": "2n",
-            "velocity": 62,
-            "muted": false
-          },
-          {
-            "id": "socio_bel_p3_3",
-            "startTime": 34,
-            "time": 34,
-            "pitch": 84,
-            "length": 4,
-            "visualLength": 4,
-            "duration": "4n",
-            "velocity": 60,
-            "muted": false
-          },
-          {
-            "id": "socio_bel_p3_4",
-            "startTime": 42,
-            "time": 42,
-            "pitch": 82,
-            "length": 6,
-            "visualLength": 6,
-            "duration": "2n",
-            "velocity": 56,
-            "muted": false
-          },
-          {
-            "id": "socio_bel_p3_5",
-            "startTime": 56,
-            "time": 56,
-            "pitch": 80,
-            "length": 6,
-            "visualLength": 6,
-            "duration": "2n",
-            "velocity": 58,
-            "muted": false
-          },
-          {
-            "id": "socio_bel_p3_6",
-            "startTime": 68,
-            "time": 68,
-            "pitch": 79,
-            "length": 4,
-            "visualLength": 4,
-            "duration": "4n",
-            "velocity": 56,
-            "muted": false
-          },
-          {
-            "id": "socio_bel_p3_7",
-            "startTime": 78,
-            "time": 78,
-            "pitch": 77,
+            "pitch": 75,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
@@ -3165,10 +3110,76 @@
             "muted": false
           },
           {
+            "id": "socio_bel_p3_3",
+            "startTime": 34,
+            "time": 34,
+            "pitch": 72,
+            "length": 4,
+            "visualLength": 4,
+            "duration": "4n",
+            "velocity": 52,
+            "muted": false
+          },
+          {
+            "id": "socio_bel_p3_4",
+            "startTime": 42,
+            "time": 42,
+            "pitch": 70,
+            "length": 6,
+            "visualLength": 6,
+            "duration": "2n",
+            "velocity": 48,
+            "muted": false
+          },
+          {
+            "id": "socio_bel_p3_5",
+            "startTime": 56,
+            "time": 56,
+            "pitch": 68,
+            "length": 6,
+            "visualLength": 6,
+            "duration": "2n",
+            "velocity": 50,
+            "muted": false
+          },
+          {
+            "id": "socio_bel_p3_6",
+            "startTime": 68,
+            "time": 68,
+            "pitch": 67,
+            "length": 4,
+            "visualLength": 4,
+            "duration": "4n",
+            "velocity": 48,
+            "muted": false
+          },
+          {
+            "id": "socio_bel_p3_7",
+            "startTime": 78,
+            "time": 78,
+            "pitch": 65,
+            "length": 6,
+            "visualLength": 6,
+            "duration": "2n",
+            "velocity": 46,
+            "muted": false
+          },
+          {
             "id": "socio_bel_p3_8",
             "startTime": 90,
             "time": 90,
-            "pitch": 74,
+            "pitch": 62,
+            "length": 6,
+            "visualLength": 6,
+            "duration": "2n",
+            "velocity": 44,
+            "muted": false
+          },
+          {
+            "id": "socio_bel_p3_9",
+            "startTime": 102,
+            "time": 102,
+            "pitch": 68,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
@@ -3176,25 +3187,14 @@
             "muted": false
           },
           {
-            "id": "socio_bel_p3_9",
-            "startTime": 102,
-            "time": 102,
-            "pitch": 80,
-            "length": 6,
-            "visualLength": 6,
-            "duration": "2n",
-            "velocity": 60,
-            "muted": false
-          },
-          {
             "id": "socio_bel_p3_10",
             "startTime": 114,
             "time": 114,
-            "pitch": 83,
+            "pitch": 71,
             "length": 8,
             "visualLength": 8,
             "duration": "2n",
-            "velocity": 66,
+            "velocity": 56,
             "muted": false
           }
         ],
@@ -4975,44 +4975,44 @@
             "id": "socio_bel_p4_0",
             "startTime": 10,
             "time": 10,
-            "pitch": 84,
+            "pitch": 72,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 54,
+            "velocity": 46,
             "muted": false
           },
           {
             "id": "socio_bel_p4_1",
             "startTime": 40,
             "time": 40,
-            "pitch": 79,
+            "pitch": 67,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 56,
+            "velocity": 48,
             "muted": false
           },
           {
             "id": "socio_bel_p4_2",
             "startTime": 74,
             "time": 74,
-            "pitch": 80,
+            "pitch": 68,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 52,
+            "velocity": 44,
             "muted": false
           },
           {
             "id": "socio_bel_p4_3",
             "startTime": 114,
             "time": 114,
-            "pitch": 83,
+            "pitch": 71,
             "length": 8,
             "visualLength": 8,
             "duration": "2n",
-            "velocity": 58,
+            "velocity": 48,
             "muted": false
           }
         ],
@@ -6091,44 +6091,44 @@
             "id": "socio_bel_p5_0",
             "startTime": 10,
             "time": 10,
-            "pitch": 84,
+            "pitch": 72,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 54,
+            "velocity": 46,
             "muted": false
           },
           {
             "id": "socio_bel_p5_1",
             "startTime": 40,
             "time": 40,
-            "pitch": 79,
+            "pitch": 67,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 56,
+            "velocity": 48,
             "muted": false
           },
           {
             "id": "socio_bel_p5_2",
             "startTime": 74,
             "time": 74,
-            "pitch": 80,
+            "pitch": 68,
             "length": 6,
             "visualLength": 6,
             "duration": "2n",
-            "velocity": 52,
+            "velocity": 44,
             "muted": false
           },
           {
             "id": "socio_bel_p5_3",
             "startTime": 114,
             "time": 114,
-            "pitch": 83,
+            "pitch": 71,
             "length": 8,
             "visualLength": 8,
             "duration": "2n",
-            "velocity": 58,
+            "velocity": 48,
             "muted": false
           }
         ],
@@ -6495,22 +6495,22 @@
             "id": "socio_bel_p6_0",
             "startTime": 10,
             "time": 10,
-            "pitch": 84,
+            "pitch": 72,
             "length": 8,
             "visualLength": 8,
             "duration": "2n",
-            "velocity": 46,
+            "velocity": 40,
             "muted": false
           },
           {
             "id": "socio_bel_p6_1",
             "startTime": 114,
             "time": 114,
-            "pitch": 83,
+            "pitch": 71,
             "length": 12,
             "visualLength": 12,
             "duration": "1n",
-            "velocity": 42,
+            "velocity": 36,
             "muted": false
           }
         ]
@@ -7146,8 +7146,8 @@
         "id": "track-6",
         "name": "Memory Bell",
         "type": "track",
-        "volume": -8.4,
-        "pan": 0.24,
+        "volume": -13.5,
+        "pan": 0.22,
         "muted": false,
         "solo": false,
         "color": "#38bdf8",
@@ -7155,17 +7155,68 @@
         "sends": [],
         "insertEffects": [
           {
+            "id": "socio-fx-bell-eq",
+            "type": "MultiBandEQ",
+            "bypass": false,
+            "settings": {
+              "bands": [
+                {
+                  "id": "band-1",
+                  "type": "highpass",
+                  "frequency": 320,
+                  "gain": 0,
+                  "q": 0.71,
+                  "active": true
+                },
+                {
+                  "id": "band-2",
+                  "type": "lowshelf",
+                  "frequency": 420,
+                  "gain": -1.5,
+                  "q": 0.8,
+                  "active": true
+                },
+                {
+                  "id": "band-3",
+                  "type": "peaking",
+                  "frequency": 2400,
+                  "gain": -1.8,
+                  "q": 1.2,
+                  "active": true
+                },
+                {
+                  "id": "band-4",
+                  "type": "lowpass",
+                  "frequency": 5200,
+                  "gain": 0,
+                  "q": 0.71,
+                  "active": true
+                },
+                {
+                  "id": "band-5",
+                  "type": "highshelf",
+                  "frequency": 8000,
+                  "gain": -2.5,
+                  "q": 0.71,
+                  "active": true
+                }
+              ],
+              "wet": 1,
+              "output": 1
+            }
+          },
+          {
             "id": "socio-fx-bell-delay",
             "type": "ModernDelay",
             "bypass": false,
             "settings": {
               "timeLeft": 0.592,
               "timeRight": 0.789,
-              "feedbackLeft": 0.42,
-              "feedbackRight": 0.46,
+              "feedbackLeft": 0.28,
+              "feedbackRight": 0.3,
               "pingPong": 1,
-              "wet": 0.34,
-              "filterFreq": 4200,
+              "wet": 0.2,
+              "filterFreq": 2800,
               "saturation": 0,
               "diffusion": 0,
               "width": 1,
@@ -7174,13 +7225,34 @@
               "noteDivision": 3,
               "bpm": 76
             }
+          },
+          {
+            "id": "socio-fx-bell-rev",
+            "type": "ModernReverb",
+            "bypass": false,
+            "settings": {
+              "size": 0.86,
+              "decay": 3.8,
+              "damping": 0.66,
+              "width": 1,
+              "preDelay": 0.036,
+              "wet": 0.36,
+              "earlyLateMix": 0.5,
+              "diffusion": 0.7,
+              "modDepth": 0.3,
+              "modRate": 0.5,
+              "lowCut": 260,
+              "highCut": 20000,
+              "shimmer": 0,
+              "reverbAlgorithm": 0
+            }
           }
         ],
         "eq": {
           "enabled": true,
-          "lowGain": -6,
-          "midGain": 0,
-          "highGain": 2
+          "lowGain": -5,
+          "midGain": -0.6,
+          "highGain": -2.4
         }
       },
       {
