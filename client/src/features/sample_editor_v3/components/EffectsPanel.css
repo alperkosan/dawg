@@ -1,12 +1,52 @@
 /* EFFECTS PANEL - Modern Plugin UI Inspired */
 
 .effects-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   background: var(--zenith-bg-primary);
   overflow: hidden;
+  border-radius: 8px;
+}
+
+.effects-panel__badge {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+
+.effects-panel__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-tertiary);
+}
+
+.effects-panel__search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.effects-panel__search button {
+  background: transparent;
+  border: none;
+  color: var(--zenith-text-tertiary);
+  cursor: pointer;
+  display: flex;
+  padding: 0;
 }
 
 /* =================== HEADER =================== */
@@ -131,7 +171,6 @@
   flex: 1;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  grid-auto-rows: 240px;
   gap: 10px;
   padding: 12px;
   overflow-y: auto;
@@ -146,10 +185,14 @@
   border-radius: 10px;
   padding: 12px;
   transition: all 0.2s;
-  height: 240px;
+  min-height: 185px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.effect-slot--expanded {
+  height: auto;
 }
 
 .effect-slot--enabled {
@@ -176,24 +219,33 @@
 
 .effect-slot__title {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .effect-slot__name {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary);
   text-transform: capitalize;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .effect-slot__controls {
   display: flex;
-  gap: 8px;
+  gap: 5px;
+  flex-shrink: 0;
 }
 
 .effect-slot__power-btn,
-.effect-slot__settings-btn {
-  width: 32px;
-  height: 32px;
+.effect-slot__settings-btn,
+.effect-slot__remove-btn {
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -203,6 +255,12 @@
   color: var(--zenith-text-tertiary);
   cursor: pointer;
   transition: all 0.15s;
+}
+
+.effect-slot__remove-btn:hover {
+  background: rgba(var(--zenith-error-rgb), 0.18);
+  border-color: var(--zenith-error);
+  color: var(--zenith-error);
 }
 
 .effect-slot__power-btn:hover,
@@ -288,13 +346,17 @@
   background: transparent;
   border: 2px dashed var(--zenith-border-medium);
   border-radius: 10px;
-  height: 240px;
+  min-height: 185px;
   display: flex;
+  flex-direction: column;
+  gap: 8px;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: all 0.2s;
-  color: var(--zenith-border-strong);
+  color: var(--zenith-text-tertiary);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .effect-add-card:hover {

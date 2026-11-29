@@ -1,16 +1,45 @@
 /**
  * Instrument Editor Panel
- * Main container for instrument editing UI
- * Dynamically loads editor based on instrument type
- * Features: Resizable panel, theme integration, keyboard shortcuts
+ * Studio-grade resizable drawer for editing instruments with:
+ * - AI obsidian hardware category badges
+ * - Live note audition (C4) & inline rename
+ * - Musical safe Randomize / Reset + A/B snapshot comparison + Copy/Paste
+ * - Real channel insert FX tab, Presets, Automation & Modulation
+ * - Full TR / EN localization
  */
 
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, useCallback } from 'react';
+import {
+  Dices,
+  RotateCcw,
+  GitCompareArrows,
+  Undo2,
+  Redo2,
+  Save,
+  Undo,
+  X,
+  Volume2,
+  Copy,
+  ClipboardPaste,
+  Trash2,
+  Sliders,
+  Sparkles,
+  Activity,
+  GitBranch,
+  FolderOpen,
+  Edit3,
+  Check,
+  HelpCircle,
+  Download,
+  ArrowLeftRight,
+} from 'lucide-react';
 import useInstrumentEditorStore from '../../store/useInstrumentEditorStore';
 import { useInstrumentsStore } from '../../store/useInstrumentsStore';
 import { useMixerStore } from '../../store/useMixerStore';
 import { useArrangementStore } from '../../store/useArrangementStore';
-import VASynthEditor from './components/editors/VASynthEditor';
+import { useLocale } from '../../store/useLocaleStore';
+import { INSTRUMENT_CATEGORY_ICONS } from '../../config/brandAssets';
+import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import VASynthEditorV2 from './components/editors/VASynthEditorV2';
 import ZenithSynthEditor from './components/editors/ZenithSynthEditor';
 import MultiSampleEditor from './components/editors/MultiSampleEditor';
@@ -24,7 +53,19 @@ import ConfirmationModal from '../../components/common/ConfirmationModal';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import './InstrumentEditorPanel.css';
 
+function getInstrumentBadgeSrc(instrumentData) {
+  if (!instrumentData) return INSTRUMENT_CATEGORY_ICONS.sampler;
+  const { type, multiSamples } = instrumentData;
+  if (type === 'vasynth' || type === 'synth') return INSTRUMENT_CATEGORY_ICONS.vaSynth;
+  if (type === 'zenith') return INSTRUMENT_CATEGORY_ICONS.zenithSynth;
+  if (type === 'sample' && multiSamples && multiSamples.length > 0) {
+    return INSTRUMENT_CATEGORY_ICONS.multiSampler;
+  }
+  return INSTRUMENT_CATEGORY_ICONS.sampler;
+}
+
 const InstrumentEditorPanel = () => {
+  const { t } = useLocale();
   const {
     isOpen,
     instrumentId,
@@ -33,6 +74,7 @@ const InstrumentEditorPanel = () => {
     isDirty,
     closeEditor,
     setActiveTab,
+    updateParameter,
     save,
     revert,
     canUndo,
@@ -41,57 +83,67 @@ const InstrumentEditorPanel = () => {
     redo,
   } = useInstrumentEditorStore();
 
-  const getInstrument = useInstrumentsStore((state) => state.getInstrument);
+  const instruments = useInstrumentsStore((state) => state.instruments);
+  const getInstrument = useCallback((id) => instruments.find((inst) => inst.id === id), [instruments]);
   const updateInstrument = useInstrumentsStore((state) => state.updateInstrument);
+  const mixerTracks = useMixerStore((state) => state.mixerTracks);
+  const activePatternId = useArrangementStore((state) => state.activePatternId);
 
-  // Get mixer tracks for routing selector
-  const mixerTracks = useMixerStore(state => state.mixerTracks);
-
-  // Get active pattern for automation lanes
-  const activePatternId = useArrangementStore(state => state.activePatternId);
-
-  // ✅ RESIZABLE PANEL STATE
+  // Resizable drawer width (wider default for comfortable editing)
+  const MIN_WIDTH = 480;
+  const MAX_WIDTH = 960;
   const [panelWidth, setPanelWidth] = useState(() => {
-    // Load from localStorage or use default
     try {
       const saved = localStorage.getItem('instrumentEditorPanelWidth');
-      return saved ? JSON.parse(saved) : 500;
+      const parsed = saved ? JSON.parse(saved) : 640;
+      return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Number(parsed) || 640));
     } catch {
-      return 500;
+      return 640;
     }
   });
   const [isResizing, setIsResizing] = useState(false);
   const panelRef = useRef(null);
-  const MIN_WIDTH = 500;
-  const MAX_WIDTH = 800;
 
-  // ✅ PARAMETER SEARCH STATE
-  const [showSearch, setShowSearch] = useState(false);
-  const [searchQuery, setSearchQuery] = useState('');
-  const searchInputRef = useRef(null);
+  // Inline rename state
+  const [isRenaming, setIsRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState('');
 
-  // ✅ COPY/PASTE STATE
+  // Live audition state
+  const [isAuditioning, setIsAuditioning] = useState(false);
+  const auditionTimerRef = useRef(null);
+
+  // Copy/Paste state
   const [copiedParams, setCopiedParams] = useState(null);
   const [showCopyNotification, setShowCopyNotification] = useState(false);
 
-  // ✅ A/B COMPARISON STATE
+  // A/B comparison state
   const [slotA, setSlotA] = useState(null);
   const [slotB, setSlotB] = useState(null);
-  const [activeSlot, setActiveSlot] = useState('A'); // 'A' or 'B'
+  const [activeSlot, setActiveSlot] = useState('A');
   const [showABPanel, setShowABPanel] = useState(false);
 
-  // ✅ CONFIRMATION MODAL STATE
+  // Confirmation modal state
   const [confirmationModal, setConfirmationModal] = useState({
     isOpen: false,
     title: '',
     message: '',
-    confirmText: 'Confirm',
-    cancelText: 'Cancel',
+    confirmText: '',
+    cancelText: '',
     variant: 'default',
     onConfirm: null,
   });
 
-  // ✅ RESIZE HANDLERS
+  // Mobile detection
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
+  useEffect(() => {
+    const handleResize = () => setIsMobile(window.innerWidth < 768);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Resize drag handler
   const handleResizeStart = (e) => {
     e.preventDefault();
     setIsResizing(true);
@@ -102,45 +154,25 @@ const InstrumentEditorPanel = () => {
 
     const handleMouseMove = (e) => {
       const newWidth = window.innerWidth - e.clientX;
-      const clampedWidth = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, newWidth));
-      setPanelWidth(clampedWidth);
+      setPanelWidth(Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, newWidth)));
     };
 
     const handleMouseUp = () => {
       setIsResizing(false);
-      // Save to localStorage
-      localStorage.setItem('instrumentEditorPanelWidth', JSON.stringify(panelWidth));
+      try {
+        localStorage.setItem('instrumentEditorPanelWidth', JSON.stringify(panelWidth));
+      } catch { /* ignore */ }
     };
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
-
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
   }, [isResizing, panelWidth]);
 
-  // Handle mixer channel change
-  const handleMixerChannelChange = (newChannelId) => {
-    if (!instrumentId) return;
-
-    // Update instrument's mixerTrackId in store
-    updateInstrument(instrumentId, { mixerTrackId: newChannelId });
-
-    // Update editor state (use updateParameter instead of updateField)
-    useInstrumentEditorStore.getState().updateParameter('mixerTrackId', newChannelId);
-  };
-
-  // ✅ MOBILE SUPPORT
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  // Update instrument data when instrument changes
+  // Sync instrument data when opened
   useEffect(() => {
     if (instrumentId && !instrumentData) {
       const instrument = getInstrument(instrumentId);
@@ -150,321 +182,276 @@ const InstrumentEditorPanel = () => {
     }
   }, [instrumentId, instrumentData, getInstrument]);
 
-  // ✅ RANDOMIZE HANDLER
+  // Reset rename draft when switching instruments
+  useEffect(() => {
+    setIsRenaming(false);
+    setNameDraft(instrumentData?.name || '');
+  }, [instrumentId, instrumentData?.name]);
+
+  // Cleanup audition timeout
+  useEffect(() => {
+    return () => {
+      if (auditionTimerRef.current) clearTimeout(auditionTimerRef.current);
+    };
+  }, []);
+
+  // Push parameter update to both editor store & live audio engine
+  const syncLiveParam = useCallback((key, value) => {
+    updateParameter(key, value);
+    if (!instrumentId) return;
+    const engine = AudioEngineGlobal.get();
+    const audioInst = engine?.instruments?.get(instrumentId);
+    if (audioInst && typeof audioInst.updateParameters === 'function') {
+      audioInst.updateParameters({ [key]: value });
+    }
+  }, [instrumentId, updateParameter]);
+
+  // Live note audition (C4)
+  const triggerAuditionStart = useCallback(() => {
+    if (!instrumentId) return;
+    const engine = AudioEngineGlobal.get();
+    if (!engine) return;
+    if (auditionTimerRef.current) clearTimeout(auditionTimerRef.current);
+    engine.auditionNoteOn?.(instrumentId, 60, 0.85);
+    setIsAuditioning(true);
+  }, [instrumentId]);
+
+  const triggerAuditionStop = useCallback(() => {
+    if (!instrumentId || !isAuditioning) return;
+    const engine = AudioEngineGlobal.get();
+    engine?.auditionNoteOff?.(instrumentId, 60);
+    setIsAuditioning(false);
+  }, [instrumentId, isAuditioning]);
+
+  // Inline rename handlers
+  const handleStartRename = () => {
+    setNameDraft(instrumentData?.name || '');
+    setIsRenaming(true);
+  };
+
+  const handleCommitRename = () => {
+    const trimmed = nameDraft.trim();
+    if (trimmed && instrumentId && trimmed !== instrumentData?.name) {
+      updateInstrument(instrumentId, { name: trimmed });
+      updateParameter('name', trimmed);
+    }
+    setIsRenaming(false);
+  };
+
+  // Mixer channel routing change
+  const handleMixerChannelChange = (newChannelId) => {
+    if (!instrumentId) return;
+    updateInstrument(instrumentId, { mixerTrackId: newChannelId });
+    updateParameter('mixerTrackId', newChannelId);
+    const engine = AudioEngineGlobal.get();
+    engine?.routeInstrumentToInsert?.(instrumentId, newChannelId);
+  };
+
+  // Safe musical parameter randomization (never corrupts routing/sample boundaries)
   const handleRandomize = () => {
     setConfirmationModal({
       isOpen: true,
-      title: 'Randomize Parameters',
-      message: 'Randomize all parameters? This will change all current values.',
-      confirmText: 'Randomize',
-      cancelText: 'Cancel',
+      title: t('instEd.randomize'),
+      message: t('instEd.randomizeMsg'),
+      confirmText: t('instEd.confirm'),
+      cancelText: t('instEd.cancel'),
       variant: 'warning',
       onConfirm: () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
+        if (!instrumentData) return;
 
-        // Define randomization rules for different parameter types
-        const randomizeParameter = (key, value) => {
-          // Skip certain parameters
-          if (['id', 'name', 'type', 'mixerTrackId', 'presetName'].includes(key)) {
-            return value;
-          }
-
-          // Number randomization
-          if (typeof value === 'number') {
-            // Detect parameter range from current value or use defaults
-            if (key.includes('gain') || key.includes('volume')) {
-              return Math.random() * 1.0; // 0 to 1
-            }
-            if (key.includes('frequency') || key.includes('cutoff')) {
-              return Math.random() * 10000 + 20; // 20Hz to 10kHz
-            }
-            if (key.includes('detune') || key.includes('pitch')) {
-              return Math.random() * 24 - 12; // -12 to +12
-            }
-            if (key.includes('pan')) {
-              return Math.random() * 2 - 1; // -1 to 1
-            }
-            if (key.includes('resonance') || key.includes('q')) {
-              return Math.random() * 30 + 0.1; // 0.1 to 30
-            }
-            // Default: randomize in a reasonable range
-            if (value >= 0 && value <= 1) {
-              return Math.random(); // 0 to 1
-            }
-            return Math.random() * 100; // 0 to 100
-          }
-
-          // Boolean randomization
-          if (typeof value === 'boolean') {
-            return Math.random() > 0.5;
-          }
-
-          // Keep other types unchanged (strings, objects, arrays)
-          return value;
+        const updates = {
+          filterCutoff: Math.round(350 + Math.random() * 14000),
+          filterResonance: Number((0.5 + Math.random() * 8).toFixed(1)),
+          attack: Math.round(Math.random() * 180),
+          decay: Math.round(80 + Math.random() * 900),
+          sustain: Math.round(25 + Math.random() * 75),
+          release: Math.round(40 + Math.random() * 800),
         };
 
-        // Apply randomization
-        const randomized = {};
-        Object.entries(instrumentData).forEach(([key, value]) => {
-          randomized[key] = randomizeParameter(key, value);
-        });
+        if (instrumentData.type === 'sample') {
+          updates.pitchOffset = Math.round(Math.random() * 12 - 6);
+          updates.bassBoost = Math.round(Math.random() * 45);
+        } else {
+          updates.detune = Math.round(Math.random() * 24 - 12);
+        }
 
-        // Update all randomized parameters
-        Object.entries(randomized).forEach(([key, value]) => {
-          if (value !== instrumentData[key] && !['id', 'name', 'type', 'mixerTrackId'].includes(key)) {
-            updateParameter(key, value);
-          }
-        });
-
-        console.log('🎲 Parameters randomized');
+        Object.entries(updates).forEach(([key, value]) => syncLiveParam(key, value));
       },
     });
   };
 
-  // ✅ INIT/RESET HANDLER
+  // Safe instrument-aware reset
   const handleReset = () => {
     setConfirmationModal({
       isOpen: true,
-      title: 'Reset Parameters',
-      message: 'Reset all parameters to defaults? This will lose all current changes.',
-      confirmText: 'Reset',
-      cancelText: 'Cancel',
+      title: t('instEd.reset'),
+      message: t('instEd.resetMsg'),
+      confirmText: t('instEd.confirm'),
+      cancelText: t('instEd.cancel'),
       variant: 'warning',
       onConfirm: () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
+        if (!instrumentData) return;
 
-        // Get default values based on instrument type
-        const getDefaults = () => {
-          const baseDefaults = {
-            gain: 0.7,
-            pan: 0,
-          };
+        const defaults =
+          instrumentData.type === 'sample'
+            ? {
+                volume: 0,
+                pan: 0,
+                pitchOffset: 0,
+                attack: 5,
+                decay: 100,
+                sustain: 100,
+                release: 50,
+                filterType: 'lowpass',
+                filterCutoff: 20000,
+                filterResonance: 1,
+                filterEnvAmount: 0,
+                bassBoost: 0,
+                sampleStart: 0,
+                sampleEnd: 1,
+                loop: false,
+                cutItself: false,
+                precomputed: { reverse: false, normalize: false, reversePolarity: false },
+              }
+            : {
+                gain: 0.75,
+                pan: 0,
+                detune: 0,
+                attack: 0.01,
+                decay: 0.15,
+                sustain: 0.7,
+                release: 0.3,
+                filterCutoff: 12000,
+                filterResonance: 1,
+              };
 
-          if (instrumentData.type === 'vasynth') {
-            return {
-              ...baseDefaults,
-              oscillatorType: 'sine',
-              attack: 0.01,
-              decay: 0.1,
-              sustain: 0.7,
-              release: 0.3,
-            };
-          }
-
-          if (instrumentData.type === 'sample') {
-            return {
-              ...baseDefaults,
-              pitch: 0,
-              reverse: false,
-              loop: false,
-            };
-          }
-
-          return baseDefaults;
-        };
-
-        const defaults = getDefaults();
-
-        // Apply defaults
-        Object.entries(defaults).forEach(([key, value]) => {
-          updateParameter(key, value);
-        });
-
-        console.log('🔄 Parameters reset to defaults');
+        Object.entries(defaults).forEach(([key, value]) => syncLiveParam(key, value));
       },
     });
   };
 
-  // ✅ A/B COMPARISON HANDLERS
+  // A/B comparison handlers
   const handleSaveToSlot = (slot) => {
+    if (!instrumentData) return;
     const params = { ...instrumentData };
     delete params.id;
     delete params.name;
     delete params.mixerTrackId;
+    delete params.audioBuffer;
 
-    const snapshot = {
-      params,
-      timestamp: Date.now(),
-    };
-
-    if (slot === 'A') {
-      setSlotA(snapshot);
-      console.log('💾 Saved to Slot A');
-    } else {
-      setSlotB(snapshot);
-      console.log('💾 Saved to Slot B');
-    }
+    const snapshot = { params, timestamp: Date.now() };
+    if (slot === 'A') setSlotA(snapshot);
+    else setSlotB(snapshot);
   };
 
-  const handleLoadSlot = (slot) => {
+  const handleLoadSlot = useCallback((slot) => {
     const snapshot = slot === 'A' ? slotA : slotB;
-    if (!snapshot) {
-      console.warn(`Slot ${slot} is empty`);
-      return;
-    }
-
-    // Apply all parameters
-    Object.entries(snapshot.params).forEach(([key, value]) => {
-      updateParameter(key, value);
-    });
-
+    if (!snapshot) return;
+    Object.entries(snapshot.params).forEach(([key, value]) => syncLiveParam(key, value));
     setActiveSlot(slot);
-    console.log(`📥 Loaded Slot ${slot}`);
-  };
+  }, [slotA, slotB, syncLiveParam]);
 
-  const handleToggleAB = () => {
-    const targetSlot = activeSlot === 'A' ? 'B' : 'A';
-    handleLoadSlot(targetSlot);
-  };
+  const handleToggleAB = useCallback(() => {
+    handleLoadSlot(activeSlot === 'A' ? 'B' : 'A');
+  }, [activeSlot, handleLoadSlot]);
 
   const handleClearSlot = (slot) => {
-    if (slot === 'A') {
-      setSlotA(null);
-    } else {
-      setSlotB(null);
-    }
-    console.log(`🗑️ Cleared Slot ${slot}`);
+    if (slot === 'A') setSlotA(null);
+    else setSlotB(null);
   };
 
-  // ✅ COPY/PASTE HANDLERS
-  const handleCopyParameters = () => {
-    // Copy all current parameters (excluding id, name, mixerTrackId)
+  // Copy/Paste handlers
+  const handleCopyParameters = useCallback(() => {
+    if (!instrumentData) return;
     const paramsToCopy = { ...instrumentData };
     delete paramsToCopy.id;
     delete paramsToCopy.name;
     delete paramsToCopy.mixerTrackId;
+    delete paramsToCopy.audioBuffer;
 
     setCopiedParams({
       type: instrumentData.type,
       timestamp: Date.now(),
-      params: paramsToCopy
+      params: paramsToCopy,
     });
-
-    // Show notification
     setShowCopyNotification(true);
     setTimeout(() => setShowCopyNotification(false), 2000);
+  }, [instrumentData]);
 
-    console.log('📋 Parameters copied:', Object.keys(paramsToCopy).length, 'properties');
-  };
+  const applyPaste = useCallback((params) => {
+    Object.entries(params).forEach(([key, value]) => syncLiveParam(key, value));
+  }, [syncLiveParam]);
 
-  const handlePasteParameters = () => {
-    if (!copiedParams) {
-      console.warn('No parameters in clipboard');
-      return;
-    }
+  const handlePasteParameters = useCallback(() => {
+    if (!copiedParams || !instrumentData) return;
 
-    // Check type compatibility
     if (copiedParams.type !== instrumentData.type) {
       setConfirmationModal({
         isOpen: true,
-        title: 'Type Mismatch',
-        message: `Parameters were copied from a ${copiedParams.type} instrument.\nCurrent instrument is ${instrumentData.type}.\n\nPaste anyway? (Some parameters may not be compatible)`,
-        confirmText: 'Paste Anyway',
-        cancelText: 'Cancel',
+        title: t('instEd.paste'),
+        message: `${copiedParams.type} → ${instrumentData.type}`,
+        confirmText: t('instEd.confirm'),
+        cancelText: t('instEd.cancel'),
         variant: 'warning',
         onConfirm: () => {
-          setConfirmationModal({ ...confirmationModal, isOpen: false });
-          // Continue with paste logic below
-          pasteParameters();
+          setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
+          applyPaste(copiedParams.params);
         },
       });
       return;
     }
+    applyPaste(copiedParams.params);
+  }, [copiedParams, instrumentData, applyPaste, t]);
 
-    pasteParameters();
-  };
-
-  const pasteParameters = () => {
-
-    // Apply all copied parameters
-    Object.entries(copiedParams.params).forEach(([key, value]) => {
-      updateParameter(key, value);
-    });
-
-    console.log('📋 Parameters pasted:', Object.keys(copiedParams.params).length, 'properties');
-  };
-
-  // Focus search input when opened
-  useEffect(() => {
-    if (showSearch && searchInputRef.current) {
-      searchInputRef.current.focus();
-    }
-  }, [showSearch]);
-
-  // ✅ KEYBOARD SHORTCUTS MIGRATION
+  // Keyboard shortcuts
   useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e) => {
-      // Ignore if typing in an input field (except our search)
-      const isTyping = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA';
-      const isSearchInput = e.target === searchInputRef.current;
+      const isTyping = e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT';
 
-      // ESC to close (or close search if open)
       if (e.key === 'Escape') {
-        if (showSearch) {
-          setShowSearch(false);
-          setSearchQuery('');
+        if (isRenaming) {
+          setIsRenaming(false);
         } else {
           closeEditor();
         }
         return true;
       }
 
-      // Ctrl+F to toggle search
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 't') {
         e.preventDefault();
-        setShowSearch(prev => !prev);
+        if (slotA && slotB) handleToggleAB();
         return true;
       }
 
-      // Ctrl+T to toggle A/B
-      if ((e.ctrlKey || e.metaKey) && e.key === 't') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'c' && !isTyping) {
         e.preventDefault();
-        if (slotA && slotB) {
-          handleToggleAB();
-        }
+        handleCopyParameters();
         return true;
       }
 
-      // Ctrl+C to copy parameters (only if not typing in other inputs)
-      if ((e.ctrlKey || e.metaKey) && e.key === 'c' && (!isTyping || isSearchInput)) {
-        if (!isSearchInput || !searchQuery) {
-          e.preventDefault();
-          handleCopyParameters();
-          return true;
-        }
-      }
-
-      // Ctrl+V to paste parameters (only if not typing in other inputs)
-      if ((e.ctrlKey || e.metaKey) && e.key === 'v' && (!isTyping || isSearchInput)) {
-        if (!isSearchInput || !searchQuery) {
-          e.preventDefault();
-          handlePasteParameters();
-          return true;
-        }
-      }
-
-      // Ctrl+Z to undo
-      if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && !isTyping) {
         e.preventDefault();
-        if (canUndo()) {
-          undo();
-        }
+        handlePasteParameters();
         return true;
       }
 
-      // Ctrl+Shift+Z or Ctrl+Y to redo
-      if (((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'z') || ((e.ctrlKey || e.metaKey) && e.key === 'y')) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && !e.shiftKey && !isTyping) {
         e.preventDefault();
-        if (canRedo()) {
-          redo();
-        }
+        if (canUndo()) undo();
         return true;
       }
 
-      // Ctrl+S to save
-      if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+      if ((((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'z') || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y')) && !isTyping) {
+        e.preventDefault();
+        if (canRedo()) redo();
+        return true;
+      }
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         save();
         return true;
@@ -474,65 +461,59 @@ const InstrumentEditorPanel = () => {
     };
 
     ShortcutManager.registerContext('INSTRUMENT_EDITOR', SHORTCUT_PRIORITY.SYSTEM, {
-      onKeyDown: handleKeyDown
+      onKeyDown: handleKeyDown,
     });
-
     return () => ShortcutManager.unregisterContext('INSTRUMENT_EDITOR');
-  }, [isOpen, showSearch, searchQuery, copiedParams, closeEditor, canUndo, canRedo, undo, redo, save, handleCopyParameters, handlePasteParameters, slotA, slotB]);
+  }, [isOpen, isRenaming, closeEditor, canUndo, canRedo, undo, redo, save, handleCopyParameters, handlePasteParameters, handleToggleAB, slotA, slotB]);
 
   if (!isOpen || !instrumentData) {
     return null;
   }
 
-  // Determine editor type
   const getEditorComponent = () => {
     const { type, multiSamples } = instrumentData;
 
-    if (type === 'vasynth') {
-      // ✅ NEW: FL Studio style canvas-based editor
-      return <VASynthEditorV2 instrumentData={instrumentData} />;
-    }
-
-    if (type === 'zenith') {
-      // ⚡ Zenith Synth - Premium synthesizer
-      return <ZenithSynthEditor instrumentData={instrumentData} />;
-    }
-
+    if (type === 'vasynth') return <VASynthEditorV2 instrumentData={instrumentData} />;
+    if (type === 'zenith') return <ZenithSynthEditor instrumentData={instrumentData} />;
     if (type === 'sample') {
-      if (multiSamples && multiSamples.length > 0) {
-        return <MultiSampleEditor instrumentData={instrumentData} />;
-      } else {
-        return <DrumSamplerEditor instrumentData={instrumentData} />;
-      }
+      return multiSamples && multiSamples.length > 0 ? (
+        <MultiSampleEditor instrumentData={instrumentData} />
+      ) : (
+        <DrumSamplerEditor instrumentData={instrumentData} />
+      );
     }
-
-    if (type === 'synth') {
-      return <ForgeSynthUI instrument={instrumentData} />;
-    }
+    if (type === 'synth') return <ForgeSynthUI instrument={instrumentData} />;
 
     return (
       <div className="editor-placeholder">
-        <div className="editor-placeholder__icon">❓</div>
+        <HelpCircle size={40} className="editor-placeholder__icon" />
         <div className="editor-placeholder__text">Unknown instrument type: {type}</div>
       </div>
     );
   };
 
+  const tabs = [
+    { id: 'main', label: t('instEd.tabMain'), icon: Sliders },
+    { id: 'presets', label: t('instEd.tabPresets'), icon: FolderOpen },
+    { id: 'effects', label: t('instEd.tabEffects'), icon: Sparkles },
+    { id: 'automation', label: t('instEd.tabAutomation'), icon: Activity },
+    { id: 'modulation', label: t('instEd.tabModulation'), icon: GitBranch },
+  ];
+
+  const badgeSrc = getInstrumentBadgeSrc(instrumentData);
+
   return (
     <>
-      {/* Backdrop */}
       <div
         className={`instrument-editor__backdrop ${isOpen ? 'instrument-editor__backdrop--open' : ''}`}
         onClick={closeEditor}
       />
 
-      {/* Panel */}
       <div
         ref={panelRef}
         className={`instrument-editor-panel ${isOpen ? 'instrument-editor-panel--open' : ''} ${isResizing ? 'instrument-editor-panel--resizing' : ''}`}
         style={{ width: isMobile ? '100%' : `${panelWidth}px` }}
       >
-        {/* Resize Handle (Desktop Only) */}
         {!isMobile && (
           <div
             className="instrument-editor-panel__resize-handle"
@@ -543,284 +524,308 @@ const InstrumentEditorPanel = () => {
         {/* Copy Notification */}
         {showCopyNotification && (
           <div className="instrument-editor-panel__notification">
-            <span className="instrument-editor-panel__notification-icon">📋</span>
-            Parameters copied! Press Ctrl+V to paste
+            <Copy size={14} />
+            <span>{t('instEd.copiedToast')}</span>
           </div>
         )}
 
-        {/* Search Bar (when active) */}
-        {showSearch && (
-          <div className="instrument-editor-panel__search-bar">
-            <input
-              ref={searchInputRef}
-              type="text"
-              placeholder="Search parameters... (ESC to close)"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="instrument-editor-panel__search-input"
-            />
-            {searchQuery && (
-              <span className="instrument-editor-panel__search-info">
-                Press Enter to highlight next match
-              </span>
-            )}
-          </div>
-        )}
-
-        {/* Header */}
+        {/* Studio Hardware Header */}
         <div className="instrument-editor-panel__header">
           <div className="instrument-editor-panel__title">
-            <div className="instrument-editor-panel__icon">
-              {instrumentData.type === 'vasynth' && '🎹'}
-              {instrumentData.type === 'zenith' && '⚡'}
-              {instrumentData.type === 'sample' && (instrumentData.multiSamples ? '🎵' : '🥁')}
-              {instrumentData.type === 'synth' && '🎛️'}
-            </div>
+            <img
+              src={badgeSrc}
+              alt={instrumentData.name}
+              width={42}
+              height={42}
+              className="instrument-editor-panel__badge"
+            />
             <div className="instrument-editor-panel__name">
-              <div className="instrument-editor-panel__name-primary">{instrumentData.name}</div>
+              {isRenaming ? (
+                <div className="instrument-editor-panel__rename-row">
+                  <input
+                    type="text"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onBlur={handleCommitRename}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleCommitRename();
+                      if (e.key === 'Escape') setIsRenaming(false);
+                    }}
+                    className="instrument-editor-panel__rename-input"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    className="instrument-editor-panel__rename-ok"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={handleCommitRename}
+                  >
+                    <Check size={13} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="instrument-editor-panel__name-primary"
+                  onClick={handleStartRename}
+                  title={t('instEd.renameHint')}
+                >
+                  <span>{instrumentData.name}</span>
+                  <Edit3 size={12} className="instrument-editor-panel__edit-icon" />
+                </button>
+              )}
+
               <div className="instrument-editor-panel__name-secondary">
-                {/* Mixer Channel Selector */}
                 <select
                   className="instrument-editor-panel__mixer-select"
                   value={instrumentData.mixerTrackId || 'master'}
                   onChange={(e) => handleMixerChannelChange(e.target.value)}
-                  title="Select mixer channel"
+                  title={t('instEd.mixerChannel')}
                 >
                   {mixerTracks
-                    .filter(track => track.type === 'track' || track.type === 'bus' || track.type === 'master')
-                    .map(track => (
+                    .filter((track) => track.type === 'track' || track.type === 'bus' || track.type === 'master')
+                    .map((track) => (
                       <option key={track.id} value={track.id}>
-                        {track.type === 'master' ? '🎛️' : track.type === 'bus' ? '🔀' : '🎚️'} {track.name}
+                        {track.name}
                       </option>
                     ))}
                 </select>
-                {isDirty && <span className="instrument-editor-panel__dirty"> • Modified</span>}
+                {isDirty && (
+                  <span className="instrument-editor-panel__dirty">
+                    • {t('instEd.modified')}
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
+          {/* Action Bar */}
           <div className="instrument-editor-panel__actions">
-            {/* Randomize */}
             <button
+              type="button"
+              className={`instrument-editor-panel__action instrument-editor-panel__action--audition ${isAuditioning ? 'active' : ''}`}
+              onMouseDown={triggerAuditionStart}
+              onMouseUp={triggerAuditionStop}
+              onMouseLeave={triggerAuditionStop}
+              onTouchStart={(e) => {
+                e.preventDefault();
+                triggerAuditionStart();
+              }}
+              onTouchEnd={triggerAuditionStop}
+              title={t('instEd.audition')}
+            >
+              <Volume2 size={15} />
+            </button>
+
+            <div className="instrument-editor-panel__divider" />
+
+            <button
+              type="button"
+              className="instrument-editor-panel__action"
+              onClick={handleCopyParameters}
+              title={t('instEd.copy')}
+            >
+              <Copy size={14} />
+            </button>
+
+            <button
+              type="button"
+              className="instrument-editor-panel__action"
+              onClick={handlePasteParameters}
+              disabled={!copiedParams}
+              title={t('instEd.paste')}
+            >
+              <ClipboardPaste size={14} />
+            </button>
+
+            <button
+              type="button"
               className="instrument-editor-panel__action"
               onClick={handleRandomize}
-              title="Randomize parameters"
+              title={t('instEd.randomize')}
             >
-              🎲
+              <Dices size={15} />
             </button>
 
-            {/* Reset */}
             <button
+              type="button"
               className="instrument-editor-panel__action"
               onClick={handleReset}
-              title="Reset to defaults"
+              title={t('instEd.reset')}
             >
-              🔄
+              <RotateCcw size={14} />
             </button>
 
-            {/* A/B Toggle */}
             <button
-              className="instrument-editor-panel__action"
-              onClick={() => setShowABPanel(prev => !prev)}
-              title="A/B Comparison"
-              style={{
-                background: showABPanel ? 'var(--zenith-accent-cool, #6B8EBF)' : undefined,
-                color: showABPanel ? 'white' : undefined,
-              }}
+              type="button"
+              className={`instrument-editor-panel__action instrument-editor-panel__action--ab ${showABPanel ? 'active' : ''}`}
+              onClick={() => setShowABPanel((prev) => !prev)}
+              title={t('instEd.ab')}
             >
-              A/B
+              <GitCompareArrows size={14} />
+              <span>A/B</span>
             </button>
 
-            {/* Undo/Redo */}
+            <div className="instrument-editor-panel__divider" />
+
             <button
+              type="button"
               className="instrument-editor-panel__action"
               onClick={undo}
               disabled={!canUndo()}
-              title="Undo (Ctrl+Z)"
+              title={t('instEd.undo')}
             >
-              ↶
+              <Undo2 size={14} />
             </button>
+
             <button
+              type="button"
               className="instrument-editor-panel__action"
               onClick={redo}
               disabled={!canRedo()}
-              title="Redo (Ctrl+Shift+Z)"
+              title={t('instEd.redo')}
             >
-              ↷
+              <Redo2 size={14} />
             </button>
 
-            {/* Save/Revert */}
             {isDirty && (
               <>
                 <button
+                  type="button"
                   className="instrument-editor-panel__action instrument-editor-panel__action--primary"
                   onClick={save}
-                  title="Save (Ctrl+S)"
+                  title={t('instEd.save')}
                 >
-                  💾
+                  <Save size={14} />
                 </button>
                 <button
+                  type="button"
                   className="instrument-editor-panel__action"
                   onClick={revert}
-                  title="Revert changes"
+                  title={t('instEd.revert')}
                 >
-                  ⟲
+                  <Undo size={14} />
                 </button>
               </>
             )}
 
-            {/* Close */}
             <button
+              type="button"
               className="instrument-editor-panel__action instrument-editor-panel__close"
               onClick={closeEditor}
-              title="Close (ESC)"
+              title={t('instEd.close')}
             >
-              ✕
+              <X size={16} />
             </button>
           </div>
         </div>
 
-        {/* Tabs */}
+        {/* Navigation Tabs */}
         <div className="instrument-editor-panel__tabs">
-          <button
-            className={`instrument-editor-panel__tab ${activeTab === 'main' ? 'instrument-editor-panel__tab--active' : ''}`}
-            onClick={() => setActiveTab('main')}
-          >
-            Main
-          </button>
-          <button
-            className={`instrument-editor-panel__tab ${activeTab === 'presets' ? 'instrument-editor-panel__tab--active' : ''}`}
-            onClick={() => setActiveTab('presets')}
-          >
-            Presets
-          </button>
-          <button
-            className={`instrument-editor-panel__tab ${activeTab === 'effects' ? 'instrument-editor-panel__tab--active' : ''}`}
-            onClick={() => setActiveTab('effects')}
-          >
-            Effects
-          </button>
-          <button
-            className={`instrument-editor-panel__tab ${activeTab === 'automation' ? 'instrument-editor-panel__tab--active' : ''}`}
-            onClick={() => setActiveTab('automation')}
-          >
-            Automation
-          </button>
-          <button
-            className={`instrument-editor-panel__tab ${activeTab === 'modulation' ? 'instrument-editor-panel__tab--active' : ''}`}
-            onClick={() => setActiveTab('modulation')}
-          >
-            Modulation
-          </button>
+          {tabs.map(({ id, label, icon: TabIcon }) => (
+            <button
+              key={id}
+              type="button"
+              className={`instrument-editor-panel__tab ${activeTab === id ? 'instrument-editor-panel__tab--active' : ''}`}
+              onClick={() => setActiveTab(id)}
+            >
+              <TabIcon size={14} />
+              <span>{label}</span>
+            </button>
+          ))}
         </div>
 
-        {/* A/B Comparison Panel */}
+        {/* A/B Comparison Strip */}
         {showABPanel && (
           <div className="ab-panel">
-            <div className="ab-panel__slot">
-              <div className="ab-panel__slot-header">
-                <span className={`ab-panel__slot-badge ${activeSlot === 'A' ? 'ab-panel__slot-badge--active' : ''}`}>
-                  A
-                </span>
-                <span className="ab-panel__slot-status">
-                  {slotA ? '✓ Saved' : 'Empty'}
-                </span>
-              </div>
-              <div className="ab-panel__slot-actions">
-                <button
-                  className="ab-panel__btn ab-panel__btn--save"
-                  onClick={() => handleSaveToSlot('A')}
-                  title="Save current state to Slot A"
-                >
-                  💾 Save
-                </button>
-                <button
-                  className="ab-panel__btn ab-panel__btn--load"
-                  onClick={() => handleLoadSlot('A')}
-                  disabled={!slotA}
-                  title="Load Slot A"
-                >
-                  📥 Load
-                </button>
-                <button
-                  className="ab-panel__btn ab-panel__btn--clear"
-                  onClick={() => handleClearSlot('A')}
-                  disabled={!slotA}
-                  title="Clear Slot A"
-                >
-                  🗑️
-                </button>
-              </div>
-            </div>
+            {['A', 'B'].map((slot) => {
+              const snap = slot === 'A' ? slotA : slotB;
+              const isCurrent = activeSlot === slot && Boolean(snap);
+              return (
+                <div key={slot} className="ab-panel__slot">
+                  <div className="ab-panel__slot-header">
+                    <span className={`ab-panel__slot-badge ${isCurrent ? 'ab-panel__slot-badge--active' : ''}`}>
+                      {slot}
+                    </span>
+                    <span className="ab-panel__slot-status">
+                      {snap ? t('instEd.abSaved') : t('instEd.abEmpty')}
+                    </span>
+                  </div>
+                  <div className="ab-panel__slot-actions">
+                    <button
+                      type="button"
+                      className="ab-panel__btn ab-panel__btn--save"
+                      onClick={() => handleSaveToSlot(slot)}
+                    >
+                      <Save size={12} />
+                      <span>{t('instEd.abSave')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-panel__btn ab-panel__btn--load"
+                      onClick={() => handleLoadSlot(slot)}
+                      disabled={!snap}
+                    >
+                      <Download size={12} />
+                      <span>{t('instEd.abLoad')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ab-panel__btn ab-panel__btn--clear"
+                      onClick={() => handleClearSlot(slot)}
+                      disabled={!snap}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
 
             <button
+              type="button"
               className="ab-panel__toggle"
               onClick={handleToggleAB}
               disabled={!slotA || !slotB}
-              title="Toggle between A and B (Ctrl+T)"
+              title={t('instEd.abToggle')}
             >
-              ⇄
+              <ArrowLeftRight size={16} />
             </button>
-
-            <div className="ab-panel__slot">
-              <div className="ab-panel__slot-header">
-                <span className={`ab-panel__slot-badge ${activeSlot === 'B' ? 'ab-panel__slot-badge--active' : ''}`}>
-                  B
-                </span>
-                <span className="ab-panel__slot-status">
-                  {slotB ? '✓ Saved' : 'Empty'}
-                </span>
-              </div>
-              <div className="ab-panel__slot-actions">
-                <button
-                  className="ab-panel__btn ab-panel__btn--save"
-                  onClick={() => handleSaveToSlot('B')}
-                  title="Save current state to Slot B"
-                >
-                  💾 Save
-                </button>
-                <button
-                  className="ab-panel__btn ab-panel__btn--load"
-                  onClick={() => handleLoadSlot('B')}
-                  disabled={!slotB}
-                  title="Load Slot B"
-                >
-                  📥 Load
-                </button>
-                <button
-                  className="ab-panel__btn ab-panel__btn--clear"
-                  onClick={() => handleClearSlot('B')}
-                  disabled={!slotB}
-                  title="Clear Slot B"
-                >
-                  🗑️
-                </button>
-              </div>
-            </div>
           </div>
         )}
 
-        {/* Content */}
+        {/* Active Tab Content */}
         <div className="instrument-editor-panel__content">
           {activeTab === 'main' && getEditorComponent()}
           {activeTab === 'presets' && <PresetBrowser targetData={instrumentData} presetType="instrument" />}
           {activeTab === 'effects' && <InstrumentEffectsPanel instrumentData={instrumentData} />}
-          {activeTab === 'automation' && activePatternId && <AutomationSettingsPanel patternId={activePatternId} instrumentId={instrumentId} />}
+          {activeTab === 'automation' && (
+            activePatternId ? (
+              <AutomationSettingsPanel patternId={activePatternId} instrumentId={instrumentId} />
+            ) : (
+              <div className="editor-placeholder">
+                <Activity size={36} className="editor-placeholder__icon" />
+                <div className="editor-placeholder__text">{t('instEd.noAutomation')}</div>
+              </div>
+            )
+          )}
           {activeTab === 'modulation' && <ModulationMatrix instrumentData={instrumentData} />}
         </div>
 
-        {/* Footer */}
+        {/* Status Footer */}
         <div className="instrument-editor-panel__footer">
           <div className="instrument-editor-panel__footer-info">
-            Type: <span>{instrumentData.type}</span>
+            {t('instEd.type')}: <span>{instrumentData.type}</span>
             {instrumentData.presetName && (
-              <> | Preset: <span>{instrumentData.presetName}</span></>
+              <> • {t('instEd.preset')}: <span>{instrumentData.presetName}</span></>
             )}
+          </div>
+          <div className="instrument-editor-panel__footer-kbd">
+            <kbd>Ctrl+Z</kbd> <kbd>Ctrl+S</kbd> <kbd>ESC</kbd>
           </div>
         </div>
       </div>
 
-      {/* Confirmation Modal */}
       <ConfirmationModal
         isOpen={confirmationModal.isOpen}
         title={confirmationModal.title}
@@ -829,7 +834,7 @@ const InstrumentEditorPanel = () => {
         cancelText={confirmationModal.cancelText}
         variant={confirmationModal.variant}
         onConfirm={confirmationModal.onConfirm}
-        onCancel={() => setConfirmationModal({ ...confirmationModal, isOpen: false })}
+        onCancel={() => setConfirmationModal((prev) => ({ ...prev, isOpen: false }))}
       />
     </>
   );

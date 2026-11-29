@@ -7,8 +7,9 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px;
+  height: 30px;
+  gap: 5px;
+  padding: 0 6px;
   background: var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05));
   border: 1px solid var(--zenith-border-subtle, rgba(255, 255, 255, 0.08));
   border-radius: var(--border-radius-md, 6px);
@@ -40,16 +41,17 @@
 }
 
 .bpm-input {
-  width: 60px;
+  width: 54px;
   background: transparent;
   border: none;
   outline: none;
   text-align: center;
   font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary, #FFFFFF);
-  padding: 4px 6px;
+  padding: 2px 4px;
+  line-height: 1.2;
   transition: all 0.15s ease;
 }
 
@@ -58,15 +60,15 @@
 }
 
 .bpm-input.editing {
-  background: var(--zenith-bg-secondary, #151922);
-  border: 1px solid var(--zenith-accent-cool, #4ECDC4);
-  border-radius: 4px;
-  box-shadow: 0 0 0 2px rgba(78, 205, 196, 0.1);
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-accent-cool);
+  border-radius: var(--zenith-radius-sm);
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.16);
 }
 
 .bpm-input.invalid {
-  border-color: var(--zenith-error, #EF4444);
-  box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.1);
+  border-color: var(--zenith-error);
+  box-shadow: 0 0 0 2px rgba(var(--zenith-error-rgb), 0.16);
 }
 
 .bpm-input:disabled {
@@ -114,8 +116,8 @@
 
 .bpm-input-btn:active:not(:disabled) {
   transform: scale(0.95);
-  background: var(--zenith-accent-cool, #4ECDC4);
-  color: var(--zenith-text-primary, #FFFFFF);
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
 }
 
 .bpm-input-btn:disabled {
@@ -229,9 +231,9 @@
 }
 
 .bpm-input-preset-item.active {
-  background: rgba(78, 205, 196, 0.15);
-  border-color: var(--zenith-accent-cool, #4ECDC4);
-  color: var(--zenith-accent-cool, #4ECDC4);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.16);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
   font-weight: 600;
 }
 

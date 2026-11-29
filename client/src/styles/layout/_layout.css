@@ -126,11 +126,11 @@
 .top-toolbar__display {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
-  background-color: var(--zenith-bg-tertiary);
-  border-radius: var(--border-radius-md);
-  border: 1px solid var(--zenith-border-medium);
-  padding: var(--spacing-1);
+  gap: 8px;
+  background: transparent;
+  border-radius: 0;
+  border: none;
+  padding: 0;
   overflow: visible; /* Allow preset menu to overflow */
   position: relative; /* ✅ FIX: Create stacking context for dropdown */
   z-index: 1; /* ✅ FIX: Ensure dropdown is above other elements */
@@ -141,14 +141,21 @@
   z-index: 1;
 }
 .top-toolbar__transport-pos {
-  width: 104px;
-  padding: 3px var(--spacing-2);
+  height: 30px;
+  min-width: 86px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   font-family: var(--font-mono);
-  font-size: 0.92rem;
-  font-weight: 600;
+  font-size: 0.85rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
   text-align: center;
   color: var(--zenith-accent-warm);
-  border-left: 1px solid var(--zenith-border-medium);
+  background-color: var(--zenith-bg-tertiary);
+  border: 1px solid var(--zenith-border-subtle);
+  border-radius: var(--border-radius-md);
 }
 
 

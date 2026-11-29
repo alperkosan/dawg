@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ImageOff, RotateCcw, Waves, ArrowLeftRight, RefreshCcw } from 'lucide-react';
+import { ImageOff, RefreshCcw, Repeat } from 'lucide-react';
 import { WaveformV3 } from './WaveformV3';
 import { WaveformToolbar } from './WaveformToolbar';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useLocale } from '@/store/useLocaleStore';
 
 const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 const MIN_WINDOW = 0.002;
@@ -11,7 +12,7 @@ const defaultRegion = { start: 0, end: 1, loopStart: 0, loopEnd: 1, loopEnabled:
 const normalizeRegion = (state, changedKeys = []) => {
   const next = {
     ...defaultRegion,
-    ...state
+    ...state,
   };
   next.start = clamp01(next.start);
   next.end = clamp01(next.end);
@@ -38,7 +39,7 @@ const normalizeRegion = (state, changedKeys = []) => {
 };
 
 const formatSeconds = (seconds) => {
-  if (!Number.isFinite(seconds)) return '0.00s';
+  if (!Number.isFinite(seconds)) return '0ms';
   if (seconds >= 1) return `${seconds.toFixed(2)}s`;
   return `${Math.round(seconds * 1000)}ms`;
 };
@@ -50,7 +51,7 @@ const buildRegionFromInstrument = (instrument) => ({
   end: instrument?.sampleEnd ?? 1,
   loopStart: instrument?.loopStart ?? (instrument?.sampleStart ?? 0),
   loopEnd: instrument?.loopEnd ?? (instrument?.sampleEnd ?? 1),
-  loopEnabled: !!instrument?.loop
+  loopEnabled: !!instrument?.loop,
 });
 
 const clampRegionValue = (value, fallback = 0) => {
@@ -77,7 +78,7 @@ const instrumentRegionToDisplay = (region, reverse) => {
     end: displayEnd,
     loopStart: displayLoopStart,
     loopEnd: displayLoopEnd,
-    loopEnabled: region.loopEnabled
+    loopEnabled: region.loopEnabled,
   };
 };
 
@@ -88,7 +89,7 @@ const displayRegionToInstrument = (region, reverse) => {
       sampleEnd: clampRegionValue(region.end, 1),
       loopStart: clampRegionValue(region.loopStart, region.start ?? 0),
       loopEnd: clampRegionValue(region.loopEnd, region.end ?? 1),
-      loopEnabled: region.loopEnabled
+      loopEnabled: region.loopEnabled,
     };
   }
   const start = clampRegionValue(region.start, 0);
@@ -111,24 +112,11 @@ const displayRegionToInstrument = (region, reverse) => {
     sampleEnd,
     loopStart: loopStartConverted,
     loopEnd: loopEndConverted,
-    loopEnabled: region.loopEnabled
+    loopEnabled: region.loopEnabled,
   };
 };
 
-// Dikey araç çubuğu için buton bileşeni
-const WorkbenchAction = ({ label, icon: Icon, isActive, onClick, disabled }) => (
-  <button
-    onClick={onClick}
-    disabled={disabled}
-    className={`workbench-action ${isActive ? 'workbench-action--active' : ''}`}
-    title={label}
-  >
-    <Icon size={20} />
-    <span>{label}</span>
-  </button>
-);
-
-const RegionValue = ({ label, value, detail }) => (
+const RegionStat = ({ label, value, detail }) => (
   <div className="region-value">
     <span className="region-value__label">{label}</span>
     <span className="region-value__primary">{value}</span>
@@ -136,13 +124,22 @@ const RegionValue = ({ label, value, detail }) => (
   </div>
 );
 
-export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInstrumentChange }) => {
+export const WaveformWorkbench = ({
+  instrument,
+  buffer,
+  readOnly = false,
+  onInstrumentChange,
+  isPlaying = false,
+  onPreviewToggle,
+}) => {
+  const { t } = useLocale();
   const [activeTool, setActiveTool] = useState('select');
   const [selection, setSelection] = useState(null);
   const waveformReadOnly = readOnly || !instrument;
 
   const precomputed = instrument?.precomputed || {};
   const { updateInstrument } = useInstrumentsStore.getState();
+
   const applyInstrumentChange = useCallback(
     (updates, options = {}) => {
       if (!updates || waveformReadOnly) return;
@@ -172,22 +169,19 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
     instrument?.loopEnd,
     instrument?.loop,
     instrument?.reverse,
-    reverse
+    reverse,
   ]);
 
   const processedBuffer = useMemo(() => {
     const precomputedFlags = instrument?.precomputed || {};
     if (!buffer) return buffer;
     const rawBuffer = buffer.get ? buffer.get() : buffer;
-    if (
-      typeof AudioBuffer === 'undefined' ||
-      !(rawBuffer instanceof AudioBuffer)
-    ) {
+    if (typeof AudioBuffer === 'undefined' || !(rawBuffer instanceof AudioBuffer)) {
       return buffer;
     }
 
-    const { reverse, normalize, reversePolarity } = precomputedFlags;
-    if (!reverse && !normalize && !reversePolarity) {
+    const { reverse: rev, normalize, reversePolarity } = precomputedFlags;
+    if (!rev && !normalize && !reversePolarity) {
       return buffer;
     }
 
@@ -195,7 +189,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
       const clone = new AudioBuffer({
         length: rawBuffer.length,
         numberOfChannels: rawBuffer.numberOfChannels,
-        sampleRate: rawBuffer.sampleRate
+        sampleRate: rawBuffer.sampleRate,
       });
 
       let peak = 0;
@@ -204,7 +198,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
         const target = clone.getChannelData(channel);
         const lastIndex = source.length - 1;
 
-        if (reverse) {
+        if (rev) {
           for (let i = 0; i < source.length; i++) {
             let sample = source[i];
             if (reversePolarity) sample = -sample;
@@ -293,7 +287,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
             sampleEnd: instrumentValues.sampleEnd,
             loopStart: instrumentValues.loopStart,
             loopEnd: instrumentValues.loopEnd,
-            loop: instrumentValues.loopEnabled
+            loop: instrumentValues.loopEnabled,
           });
         }
 
@@ -311,7 +305,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
     if (!selectionNormalized || waveformReadOnly) return;
     handleRegionChange({
       start: selectionNormalized.start,
-      end: selectionNormalized.end
+      end: selectionNormalized.end,
     });
   }, [handleRegionChange, selectionNormalized, waveformReadOnly]);
 
@@ -320,7 +314,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
     handleRegionChange({
       loopStart: selectionNormalized.start,
       loopEnd: selectionNormalized.end,
-      loopEnabled: true
+      loopEnabled: true,
     });
   }, [handleRegionChange, selectionNormalized, waveformReadOnly]);
 
@@ -333,7 +327,7 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
     if (waveformReadOnly) return;
     handleRegionChange({
       loopStart: regionState.start,
-      loopEnd: regionState.end
+      loopEnd: regionState.end,
     });
   };
 
@@ -353,150 +347,162 @@ export const WaveformWorkbench = ({ instrument, buffer, readOnly = false, onInst
   const tools = {
     select: activeTool === 'select',
     slice: activeTool === 'slice',
-    loop: activeTool === 'loop'
+    loop: activeTool === 'loop',
   };
 
   return (
     <div className="waveform-workbench">
-      {/* SOL DİKEY ARAÇ ÇUBUĞU */}
-      <div className="waveform-workbench__toolbar">
-        <WorkbenchAction
-          label="Reverse"
-          icon={RotateCcw}
-          isActive={!!precomputed.reverse}
-          onClick={() => onPrecomputedChange('reverse', !precomputed.reverse)}
-          disabled={waveformReadOnly}
-        />
-        <WorkbenchAction
-          label="Normalize"
-          icon={Waves}
-          isActive={!!precomputed.normalize}
-          onClick={() => onPrecomputedChange('normalize', !precomputed.normalize)}
-          disabled={waveformReadOnly}
-        />
-        <WorkbenchAction
-          label="Invert"
-          icon={ArrowLeftRight}
-          isActive={!!precomputed.reversePolarity}
-          onClick={() => onPrecomputedChange('reversePolarity', !precomputed.reversePolarity)}
-          disabled={waveformReadOnly}
-        />
-      </div>
+      {/* Unified Studio Toolbar (Preview + Tools + DSP Switches + Trim/Clear) */}
+      <WaveformToolbar
+        activeTool={activeTool}
+        onToolChange={setActiveTool}
+        onAction={handleToolbarAction}
+        precomputed={precomputed}
+        onPrecomputedChange={onPrecomputedChange}
+        hasSelection={Boolean(selectionNormalized)}
+        readOnly={waveformReadOnly}
+        isPlaying={isPlaying}
+        onPreviewToggle={onPreviewToggle}
+      />
 
-      {/* SAĞ ANA BÖLÜM (YATAY TOOLBAR + WAVEFORM) */}
-      <div className="waveform-workbench__main">
-        <WaveformToolbar activeTool={activeTool} onToolChange={setActiveTool} onAction={handleToolbarAction} />
+      {/* Active Selection Quick Strip */}
+      {selectionNormalized && (
+        <div className="selection-hint">
+          <div className="selection-hint__info">
+            <span className="selection-hint__label">{t('sampleEd.selection')}</span>
+            <strong className="selection-hint__value">{formatSeconds(selectionDuration)}</strong>
+            <span className="selection-hint__meta">
+              {formatPercent(selectionNormalized.end - selectionNormalized.start)}
+            </span>
+          </div>
+          <div className="selection-hint__actions">
+            <button type="button" onClick={handleApplySelectionToTrim} disabled={waveformReadOnly}>
+              {t('sampleEd.setWindow')}
+            </button>
+            <button type="button" onClick={handleApplySelectionToLoop} disabled={waveformReadOnly}>
+              {t('sampleEd.setLoop')}
+            </button>
+          </div>
+        </div>
+      )}
 
-        {selectionNormalized && (
-          <div className="selection-hint">
-            <div>
-              <span className="selection-hint__label">Selection</span>
-              <span className="selection-hint__value">{formatSeconds(selectionDuration)}</span>
-              <span className="selection-hint__meta">{formatPercent(selectionNormalized.end - selectionNormalized.start)}</span>
-            </div>
-            <div className="selection-hint__actions">
-              <button onClick={handleApplySelectionToTrim} disabled={waveformReadOnly}>
-                Set Start / End
-              </button>
-              <button onClick={handleApplySelectionToLoop} disabled={waveformReadOnly}>
-                Set Loop
-              </button>
-            </div>
+      {/* HERO WAVEFORM CANVAS (Front & Center) */}
+      <div className="waveform-workbench__canvas">
+        {displayBuffer ? (
+          <WaveformV3
+            buffer={displayBuffer}
+            tools={tools}
+            onSelectionChange={handleSelectionChange}
+            onRegionChange={handleRegionChange}
+            regionControls={regionState}
+            selectedRegion={selection}
+            isReadOnly={waveformReadOnly}
+          />
+        ) : (
+          <div className="waveform-workbench__placeholder">
+            <ImageOff size={40} />
+            <p>{t('sampleEd.noWave')}</p>
           </div>
         )}
+      </div>
 
+      {/* Compact Playback Window & Loop Region Telemetry Strip (Below Waveform) */}
+      {!readOnly && (
         <div className="waveform-region-panel">
           <section className="region-card">
             <header className="region-card__header">
               <div>
-                <span className="region-card__title">Playback Window</span>
-                <span className="region-card__subtitle">Adjust sample start & end</span>
+                <span className="region-card__title">{t('sampleEd.playbackWindow')}</span>
+                <span className="region-card__subtitle">{t('sampleEd.playbackSub')}</span>
               </div>
-              <button className="region-card__icon-btn" onClick={handleResetTrim} disabled={waveformReadOnly}>
-                <RefreshCcw size={14} />
-                Reset
-              </button>
+              <div className="region-card__toggle-group">
+                {selectionNormalized && (
+                  <button
+                    type="button"
+                    className="region-card__icon-btn"
+                    onClick={handleApplySelectionToTrim}
+                    disabled={waveformReadOnly}
+                  >
+                    {t('sampleEd.applySel')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="region-card__icon-btn"
+                  onClick={handleResetTrim}
+                  disabled={waveformReadOnly}
+                >
+                  <RefreshCcw size={12} />
+                  {t('sampleEd.reset')}
+                </button>
+              </div>
             </header>
             <div className="region-card__grid">
-              <RegionValue
-                label="Start"
+              <RegionStat
+                label={t('sampleEd.start')}
                 value={formatPercent(regionState.start)}
                 detail={formatSeconds(regionState.start * bufferDuration)}
               />
-              <RegionValue
-                label="End"
+              <RegionStat
+                label={t('sampleEd.end')}
                 value={formatPercent(regionState.end)}
                 detail={formatSeconds(regionState.end * bufferDuration)}
               />
-              <RegionValue label="Length" value={formatSeconds(trimDuration)} detail={`${formatPercent(regionState.end - regionState.start)}`} />
-            </div>
-            <div className="region-card__actions">
-              <button onClick={handleApplySelectionToTrim} disabled={!selectionNormalized || waveformReadOnly}>
-                Apply Selection
-              </button>
+              <RegionStat
+                label={t('sampleEd.length')}
+                value={formatSeconds(trimDuration)}
+                detail={formatPercent(regionState.end - regionState.start)}
+              />
             </div>
           </section>
 
           <section className="region-card">
             <header className="region-card__header">
               <div>
-                <span className="region-card__title">Loop Region</span>
-                <span className="region-card__subtitle">Define sustain window</span>
+                <span className="region-card__title">{t('sampleEd.loopRegion')}</span>
+                <span className="region-card__subtitle">{t('sampleEd.loopSub')}</span>
               </div>
               <div className="region-card__toggle-group">
                 <button
+                  type="button"
                   className={`pill-toggle ${regionState.loopEnabled ? 'pill-toggle--active' : ''}`}
                   onClick={handleLoopToggle}
                   disabled={waveformReadOnly}
                 >
-                  {regionState.loopEnabled ? 'Loop Enabled' : 'Loop Disabled'}
+                  <Repeat size={11} />
+                  <span>{regionState.loopEnabled ? t('sampleEd.loopOn') : t('sampleEd.loopOff')}</span>
                 </button>
-                <button className="region-card__icon-btn" onClick={handleResetLoop} disabled={waveformReadOnly}>
-                  <RefreshCcw size={14} />
-                  Snap to Window
+                <button
+                  type="button"
+                  className="region-card__icon-btn"
+                  onClick={handleResetLoop}
+                  disabled={waveformReadOnly}
+                >
+                  <RefreshCcw size={12} />
+                  {t('sampleEd.snapWindow')}
                 </button>
               </div>
             </header>
             <div className="region-card__grid">
-              <RegionValue
-                label="Loop In"
+              <RegionStat
+                label={t('sampleEd.loopIn')}
                 value={formatPercent(regionState.loopStart)}
                 detail={formatSeconds(regionState.loopStart * bufferDuration)}
               />
-              <RegionValue
-                label="Loop Out"
+              <RegionStat
+                label={t('sampleEd.loopOut')}
                 value={formatPercent(regionState.loopEnd)}
                 detail={formatSeconds(regionState.loopEnd * bufferDuration)}
               />
-              <RegionValue label="Length" value={formatSeconds(loopDuration)} detail={`${formatPercent(regionState.loopEnd - regionState.loopStart)}`} />
-            </div>
-            <div className="region-card__actions">
-              <button onClick={handleApplySelectionToLoop} disabled={!selectionNormalized || waveformReadOnly}>
-                Use Selection
-              </button>
+              <RegionStat
+                label={t('sampleEd.length')}
+                value={formatSeconds(loopDuration)}
+                detail={formatPercent(regionState.loopEnd - regionState.loopStart)}
+              />
             </div>
           </section>
         </div>
-
-        <div className="waveform-workbench__canvas">
-          {displayBuffer ? (
-            <WaveformV3
-              buffer={displayBuffer}
-              tools={tools}
-              onSelectionChange={handleSelectionChange}
-              onRegionChange={handleRegionChange}
-              regionControls={regionState}
-              selectedRegion={selection}
-              isReadOnly={waveformReadOnly}
-            />
-          ) : (
-            <div className="waveform-workbench__placeholder">
-              <ImageOff size={48} />
-              <p>Ses Verisi Görüntülenemiyor</p>
-            </div>
-          )}
-        </div>
-      </div>
+      )}
     </div>
   );
 };
