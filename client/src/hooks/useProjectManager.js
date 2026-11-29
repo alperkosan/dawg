@@ -59,7 +59,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 const template = ProjectSerializer.createEmptyProjectTemplate();
                 await ProjectSerializer.deserialize(template);
                 setCurrentProjectId(null);
-                setCurrentProjectTitle('Untitled Project');
+                setCurrentProjectTitle(import.meta.env.DEV ? 'DAWG Night Session (Dev)' : 'Untitled Project');
                 setTemplateInitialized(true);
                 setSaveStatus(markUnsaved ? 'unsaved' : 'saved');
                 hasUnsavedChangesRef.current = markUnsaved;
@@ -165,7 +165,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
 
             const { ProjectSerializer } = await import('../lib/project/ProjectSerializer.js');
             await ProjectSerializer.clearAll();
-            const template = ProjectSerializer.createEmptyProjectTemplate();
+            const template = ProjectSerializer.createEmptyProjectTemplate({ forceEmpty: true });
 
             const newProject = await projectService.createProject({
                 title: 'Untitled Project',

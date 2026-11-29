@@ -17,6 +17,7 @@ import { getAutomationManager } from '@/lib/automation/AutomationManager.js';
 import { getScaleSystem } from '@/lib/music/ScaleSystem.js';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal.js'; // ✅ NEW
 import { EngineStateSyncService } from '@/lib/services/EngineStateSyncService.js'; // ✅ NEW
+import { createDevStarterProjectTemplate } from '@/config/devStarterProject.js';
 import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 
@@ -29,7 +30,10 @@ export class ProjectSerializer {
    * - 20 mixer channels (channel-1 to channel-20), colored in groups of 5
    * - 20 arrangement tracks
    */
-  static createEmptyProjectTemplate() {
+  static createEmptyProjectTemplate({ forceEmpty = false } = {}) {
+    if (import.meta.env.DEV && !forceEmpty) {
+      return createDevStarterProjectTemplate(this.CURRENT_VERSION);
+    }
     // ... (rest of template creation remains unchanged)
     // Color palette for mixer channels (5 colors, repeated 4 times for 20 channels)
     const mixerColors = [
