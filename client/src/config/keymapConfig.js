@@ -6,7 +6,7 @@ export const keymap = {
   transport: {
     name: 'Transport Kontrolleri',
     bindings: {
-      TOGGLE_PLAY_PAUSE: { name: 'Oynat / Duraklat', default: 'Space' },
+      TOGGLE_PLAY_PAUSE: { name: 'Oynat / Durdur (Duraklat: Ctrl+Space)', default: 'Space' },
       STOP: { name: 'Durdur ve Başa Sar', default: 'Numpad0' },
     },
   },

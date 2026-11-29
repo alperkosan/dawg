@@ -517,19 +517,33 @@ export class TransportManager {
   _setupGlobalKeyboardShortcuts() {
     ShortcutManager.registerContext('TRANSPORT', SHORTCUT_PRIORITY.GLOBAL + 1, {
       onKeyDown: (e) => {
-        // ✅ IGNORE SHORTCUTS when keyboard piano mode is active
+        if (typeof document !== 'undefined' && document.querySelector('.inst-picker-overlay')) {
+          return false;
+        }
+
+        if (e.key === ' ' || e.code === 'Space') {
+          e.preventDefault();
+          if (e.repeat) return true;
+          // FL Studio standard: Space = Start/Stop, Ctrl+Space = Pause/Resume
+          import('@/store/usePlaybackStore').then(({ usePlaybackStore }) => {
+            const store = usePlaybackStore.getState();
+            if (e.ctrlKey || e.metaKey) {
+              store.togglePlayPause();
+            } else if (store.isPlaying) {
+              store.handleStop();
+            } else {
+              store.togglePlayPause();
+            }
+          });
+          return true;
+        }
+
+        // ✅ IGNORE OTHER SHORTCUTS when keyboard piano mode is active
         if (this.keyboardPianoModeActive) {
           return false;
         }
 
         switch (e.key) {
-          case ' ': // Spacebar
-            e.preventDefault();
-            // Toggle via store for consistency
-            import('@/store/usePlaybackStore').then(({ usePlaybackStore }) => {
-              usePlaybackStore.getState().togglePlayPause();
-            });
-            return true;
           case 'Numpad0':
           case 'Insert':
             e.preventDefault();
