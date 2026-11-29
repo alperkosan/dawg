@@ -6,6 +6,8 @@
 import { apiClient } from './api.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 
+let pendingCheckAuthPromise = null;
+
 export const authService = {
   /**
    * Register new user
@@ -71,44 +73,71 @@ export const authService = {
   },
 
   /**
-   * Check if user is authenticated
+   * Check if user is authenticated (deduplicated against React StrictMode double-mounts
+   * and resilient to transient 429 rate-limit / network errors so valid sessions are never wiped).
    */
   async checkAuth() {
-    const state = useAuthStore.getState();
-    const { accessToken, setUser, setGuest } = state;
-
-    if (!accessToken) {
-      setGuest();
-      return false;
+    if (pendingCheckAuthPromise) {
+      return pendingCheckAuthPromise;
     }
 
-    try {
-      const response = await apiClient.getCurrentUser();
-      setUser(response.user, accessToken);
-      return true;
-    } catch (error) {
-      // Token invalid, try to refresh (only if we have a token)
-      if (accessToken) {
+    pendingCheckAuthPromise = (async () => {
+      const state = useAuthStore.getState();
+      const { accessToken, user, setUser, setGuest } = state;
+
+      if (!accessToken) {
+        setGuest();
+        return false;
+      }
+
+      try {
+        const response = await apiClient.getCurrentUser();
+        setUser(response.user, accessToken);
+        return true;
+      } catch (error) {
+        const status = error?.status;
+        const msg = String(error?.message || '');
+        const isTransient =
+          status === 429 ||
+          (status >= 500 && status < 600) ||
+          /rate limit|too many requests|failed to fetch|err_connection_refused/i.test(msg);
+
+        // Do NOT hammer /auth/refresh or wipe the user's session on transient 429 / 5xx / offline errors!
+        if (isTransient) {
+          console.warn('⚠️ Auth check skipped due to transient error (preserving existing session):', msg);
+          return Boolean(user && accessToken);
+        }
+
+        // Genuine 401/403 -> attempt single token refresh
         try {
           const refreshResponse = await apiClient.refreshToken();
           if (refreshResponse.accessToken) {
-            setUser(refreshResponse.user || state.user, refreshResponse.accessToken);
+            setUser(refreshResponse.user || user, refreshResponse.accessToken);
             return true;
           }
         } catch (refreshError) {
-          // Silently fail - user might not be logged in (guest mode)
-          // Only log if it's not a 401/400 error (expected for guest users)
-          if (!refreshError.message?.includes('Unauthorized') &&
-            !refreshError.message?.includes('Bad Request') &&
-            !refreshError.message?.includes('Body cannot be empty')) {
+          const refreshStatus = refreshError?.status;
+          const refreshMsg = String(refreshError?.message || '');
+          if (refreshStatus === 429 || /rate limit|too many requests/i.test(refreshMsg)) {
+            console.warn('⚠️ Token refresh rate-limited; preserving existing session.');
+            return Boolean(user && accessToken);
+          }
+          if (!refreshMsg.includes('Unauthorized') &&
+            !refreshMsg.includes('Bad Request') &&
+            !refreshMsg.includes('Body cannot be empty')) {
             console.warn('Token refresh failed:', refreshError);
           }
         }
+
+        // Only clear session when token is genuinely invalid/revoked
+        setGuest();
+        return false;
       }
-      // If refresh fails or no token, clear auth but don't force logout (allow guest mode)
-      setGuest();
-      return false;
-    }
+    })().finally(() => {
+      pendingCheckAuthPromise = null;
+    });
+
+    return pendingCheckAuthPromise;
   },
 
   /**

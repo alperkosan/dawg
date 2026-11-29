@@ -27,6 +27,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     const autoSaveTimerRef = useRef(null);
     const hasUnsavedChangesRef = useRef(false);
     const authSessionRef = useRef(null);
+    const loadInFlightRef = useRef(false);
 
     // ---------------------------------------------------------------------------
     // 1. Workspace Actions
@@ -137,7 +138,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             console.log('✅ Project loaded:', project.id);
         } catch (error) {
             console.error('❌ Failed to load project:', error);
-            setProjectLoadAttempted(false);
+            // Keep projectLoadAttempted = true to prevent infinite retry loops (which trigger 429 rate limits!)
             throw error;
         } finally {
             setIsLoadingProject(false);
@@ -259,15 +260,17 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     // 2. Effects & Listeners
     // ---------------------------------------------------------------------------
 
-    // Handle Default/URL Project Loading
+    // Handle Default/URL Project Loading (guarded by ref lock so failed loads NEVER loop!)
     useEffect(() => {
-        if (engineStatus === 'ready' && !templateInitialized && !projectLoadAttempted && !isLoadingProject) {
+        if (engineStatus === 'ready' && !templateInitialized && !projectLoadAttempted && !isLoadingProject && !loadInFlightRef.current) {
+            loadInFlightRef.current = true;
 
             // ✅ CASE 1: Guest User - Always load empty workspace
             if (isGuest) {
                 console.log('👤 Guest user detected - initializing empty workspace');
                 setProjectLoadAttempted(true);
-                prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: false });
+                prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: false })
+                    .finally(() => { loadInFlightRef.current = false; });
                 return;
             }
 
@@ -287,11 +290,15 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                         await loadDefaultWorkspace();
                     } catch (error) {
                         console.error('❌ Failed to load project:', error);
+                        // Fallback cleanly to empty workspace ONCE without resetting projectLoadAttempted!
                         await prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: true });
-                        setProjectLoadAttempted(false);
+                    } finally {
+                        loadInFlightRef.current = false;
                     }
                 };
                 loadProjectFromUrlOrDefault();
+            } else {
+                loadInFlightRef.current = false;
             }
         }
     }, [engineStatus, isAuthenticated, isGuest, templateInitialized, projectLoadAttempted, isLoadingProject, currentProjectId, searchParams, handleProjectSelect, loadDefaultWorkspace, prepareEmptyWorkspace]);
@@ -322,13 +329,18 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             return;
         }
         if (wasGuest && !isNowGuest) {
+            const urlProjectId = searchParams.get('project');
+            if (urlProjectId && urlProjectId !== currentProjectId && engineStatus === 'ready') {
+                handleProjectSelect(urlProjectId).catch(() => {});
+                return;
+            }
             if (!currentProjectId) {
                 setSaveStatus('unsaved');
                 hasUnsavedChangesRef.current = true;
             }
             return;
         }
-    }, [isGuest, isAuthenticated, user, resetWorkspaceState, currentProjectId]);
+    }, [isGuest, isAuthenticated, user, resetWorkspaceState, currentProjectId, searchParams, engineStatus, handleProjectSelect]);
 
     // Auto-Save
     useEffect(() => {

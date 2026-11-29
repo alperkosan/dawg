@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useMemo } from 'react';
-import { Plus, Upload, Loader2, CheckCircle2, XCircle, Search, X } from 'lucide-react';
+import { FolderPlus, Upload, Loader2, CheckCircle2, XCircle, Search, X } from 'lucide-react';
 import { FileTreeNode } from './FileTreeNode';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
 import { FileBrowserPreview } from './FileBrowserPreview';
@@ -68,9 +68,14 @@ export default function FileBrowserPanel({ onRequestClose }) {
 
     // ✅ FIX: Get auth state to react to login changes
     const { isAuthenticated, isGuest } = useAuthStore();
+    const lastFetchedAuthKeyRef = useRef(null);
 
-    // ✅ FIX: Load storage quota, user assets, and system assets when authenticated (on mount and when auth state changes)
+    // ✅ FIX: Load storage quota, user assets, and system assets once per auth state (prevents duplicate StrictMode/re-render API calls)
     useEffect(() => {
+        const authKey = isAuthenticated && !isGuest ? 'auth' : 'guest';
+        if (lastFetchedAuthKeyRef.current === authKey) return;
+        lastFetchedAuthKeyRef.current = authKey;
+
         const loadBackendData = async () => {
             // Load system assets for all users (including guests)
             try {
@@ -347,96 +352,81 @@ export default function FileBrowserPanel({ onRequestClose }) {
             <header className="file-browser__header">
                 <div className="file-browser__header-top">
                     <h2 className="file-browser__title">{t('browser.title')}</h2>
-                    {quota && (
-                        <div className="file-browser__quota">
-                            <span className="file-browser__quota-text">
-                                {formatBytes(quota.used_bytes)} / {formatBytes(quota.quota_bytes)}
-                            </span>
-                            <div className="file-browser__quota-bar">
-                                <div
-                                    className="file-browser__quota-fill"
-                                    style={{ width: `${Math.min((quota.used_bytes / quota.quota_bytes) * 100, 100)}%` }}
-                                />
-                            </div>
-                        </div>
-                    )}
+                    <div className="file-browser__actions">
+                        <button
+                            type="button"
+                            onClick={async () => {
+                                try {
+                                    const isSystemFolder = selectedNode?.id === 'folder-dawg-library' ||
+                                        selectedNode?.id === 'folder-user-samples' ||
+                                        selectedNode?.id?.startsWith('folder-dawg-');
+                                    const parentId = (selectedNode?.type === 'folder' && !isSystemFolder) ? selectedNode.id : 'root';
+                                    await createFolder(parentId);
+                                } catch (error) {
+                                    console.error('Failed to create folder:', error);
+                                    apiClient.showToast(`Klasör oluşturulamadı: ${error.message}`, 'error', 5000);
+                                }
+                            }}
+                            title={t('browser.newFolder')}
+                            className="file-browser__action-btn"
+                        >
+                            <FolderPlus size={14} />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={triggerFileUpload}
+                            title={t('browser.upload')}
+                            className="file-browser__action-btn file-browser__action-btn--upload"
+                        >
+                            <Upload size={14} />
+                        </button>
+                        <input
+                            type="file"
+                            multiple
+                            ref={fileInputRef}
+                            className="file-browser__upload-input"
+                            onChange={handleFileUpload}
+                            accept="audio/*,.mid,.midi"
+                        />
+                    </div>
                 </div>
-                <div className="file-browser__actions">
-                    <button onClick={async () => {
-                        try {
-                            // ✅ FIX: Always create folder at root level, not inside system folders
-                            const isSystemFolder = selectedNode?.id === 'folder-dawg-library' ||
-                                selectedNode?.id === 'folder-user-samples' ||
-                                selectedNode?.id?.startsWith('folder-dawg-');
-                            const parentId = (selectedNode?.type === 'folder' && !isSystemFolder) ? selectedNode.id : 'root';
-                            await createFolder(parentId);
-                        } catch (error) {
-                            console.error('Failed to create folder:', error);
-                            apiClient.showToast(`Klasör oluşturulamadı: ${error.message}`, 'error', 5000);
-                        }
-                    }} title={t('browser.newFolder')} className="file-browser__action-btn">
-                        <Plus size={14} /> {/* ✅ FIX: Smaller icon */}
-                    </button>
-                    <button onClick={triggerFileUpload} title={t('browser.upload')} className="file-browser__action-btn">
-                        <Upload size={14} /> {/* ✅ FIX: Smaller icon */}
-                    </button>
-                    <input type="file" multiple ref={fileInputRef} className="file-browser__upload-input" onChange={handleFileUpload} accept="audio/*,.mid,.midi" />
-                </div>
-            </header>
 
-            {/* Instant Library Search Bar */}
-            <div
-                style={{
-                    padding: '6px 10px',
-                    borderBottom: '1px solid var(--zenith-border-subtle)',
-                    background: 'var(--zenith-bg-primary)',
-                }}
-            >
-                <div
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '6px',
-                        padding: '5px 8px',
-                        borderRadius: '6px',
-                        background: 'var(--zenith-bg-secondary)',
-                        border: '1px solid var(--zenith-border-medium)',
-                    }}
-                >
-                    <Search size={13} style={{ color: 'var(--zenith-text-tertiary)', flexShrink: 0 }} />
+                {/* Integrated Search Bar inside the same header block */}
+                <div className="file-browser__search">
+                    <Search size={13} className="file-browser__search-icon" />
                     <input
                         type="text"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={t('browser.search')}
-                        style={{
-                            flex: 1,
-                            minWidth: 0,
-                            border: 'none',
-                            background: 'transparent',
-                            color: 'var(--zenith-text-primary)',
-                            fontSize: '12px',
-                            outline: 'none',
-                        }}
+                        className="file-browser__search-input"
                     />
                     {searchQuery && (
                         <button
                             type="button"
                             onClick={() => setSearchQuery('')}
-                            style={{
-                                background: 'transparent',
-                                border: 'none',
-                                color: 'var(--zenith-text-tertiary)',
-                                cursor: 'pointer',
-                                padding: 0,
-                                display: 'flex',
-                            }}
+                            className="file-browser__search-clear"
+                            title="Aramayı temizle"
                         >
                             <X size={12} />
                         </button>
                     )}
                 </div>
-            </div>
+
+                {quota && (
+                    <div className="file-browser__quota-inline">
+                        <div className="file-browser__quota-bar">
+                            <div
+                                className="file-browser__quota-fill"
+                                style={{ width: `${Math.min((quota.used_bytes / quota.quota_bytes) * 100, 100)}%` }}
+                            />
+                        </div>
+                        <span className="file-browser__quota-text">
+                            {formatBytes(quota.used_bytes)} / {formatBytes(quota.quota_bytes)}
+                        </span>
+                    </div>
+                )}
+            </header>
 
             <div className="file-browser__tree-container">
                 {filteredChildren.length === 0 && searchQuery.trim() ? (
