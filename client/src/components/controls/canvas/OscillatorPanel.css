@@ -46,7 +46,7 @@
 
 .oscillator-panel__toggle.active {
   background: var(--zenith-accent-cool);
-  color: white;
+  color: var(--zenith-on-accent-cool);
   border-color: var(--zenith-accent-cool);
 }
 

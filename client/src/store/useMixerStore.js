@@ -251,7 +251,19 @@ export const useMixerStore = create((set, get) => ({
             needsUpdate: effectId !== tempId
           });
 
-          if (effectId && effectId !== tempId) {
+          if (!effectId) {
+            // Roll back placeholder ghost entry when audio engine fails to create effect
+            set(state => ({
+              mixerTracks: state.mixerTracks.map(track =>
+                track.id === trackId
+                  ? { ...track, insertEffects: track.insertEffects.filter(fx => fx.id !== tempId) }
+                  : track
+              )
+            }));
+            return;
+          }
+
+          if (effectId !== tempId) {
             // Update with actual AudioEngine ID
             set(state => {
               const updatedTracks = state.mixerTracks.map(track => {
@@ -391,7 +403,7 @@ export const useMixerStore = create((set, get) => ({
 
                 if (typeof paramOrSettings === 'string') {
                   const canonicalParam = normalizeEffectParam(effectType, paramOrSettings);
-                  if (canonicalParam === 'bypass' || canonicalParam === 'sidechainSource') {
+                  if (canonicalParam === 'bypass' || canonicalParam === 'sidechainSource' || canonicalParam === 'scSourceId') {
                     needsRebuild = true;
                   }
                   if (canonicalParam === 'bypass') {
@@ -629,9 +641,12 @@ export const useMixerStore = create((set, get) => ({
       // Remove send from sendChannels array
       const newSendChannels = state.sendChannels.filter(send => send.id !== sendId);
 
-      // Remove send data from all tracks
+      // Remove send data from all tracks (preserving Array format!)
       const newMixerTracks = state.mixerTracks.map(track => {
-        const newSends = { ...track.sends };
+        if (Array.isArray(track.sends)) {
+          return { ...track, sends: track.sends.filter(s => s.busId !== sendId) };
+        }
+        const newSends = { ...(track.sends || {}) };
         delete newSends[sendId];
         delete newSends[`${sendId}_muted`];
         return { ...track, sends: newSends };
@@ -727,15 +742,19 @@ export const useMixerStore = create((set, get) => ({
     set(state => ({
       mixerTracks: state.mixerTracks.map(track => {
         if (track.id === trackId) {
-          const newSends = { ...track.sends, [sendParam]: value };
+          if (Array.isArray(track.sends)) {
+            const exists = track.sends.some(s => s.busId === sendParam);
+            const newSends = exists
+              ? track.sends.map(s => s.busId === sendParam ? { ...s, level: value } : s)
+              : [...track.sends, { busId: sendParam, level: value, preFader: false }];
+            return { ...track, sends: newSends };
+          }
+          const newSends = { ...(track.sends || {}), [sendParam]: value };
           return { ...track, sends: newSends };
         }
         return track;
       })
     }));
-    // Notify audio engine
-    // Notify audio engine
-    // sendParam is likely 'send1', 'send2' etc which matches sendId
     MixerService.setSendLevel(trackId, sendParam, value);
   },
 

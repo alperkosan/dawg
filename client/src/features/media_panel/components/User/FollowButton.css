@@ -1,25 +1,25 @@
-/**
- * Follow Button Styles
- */
+/* FollowButton.css — Nocturnal Studio Follow Toggle */
 
 .follow-button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 6px;
-  color: var(--zenith-text-primary);
-  font-size: 13px;
-  font-weight: 500;
+  padding: 6px 11px;
+  background: var(--zenith-bg-primary, #050507);
+  border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.14));
+  border-radius: var(--zenith-radius-sm, 6px);
+  color: var(--zenith-text-primary, #f2efea);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .follow-button:hover:not(:disabled) {
-  background: var(--zenith-bg-hover);
-  border-color: var(--zenith-border-medium);
+  background: var(--zenith-bg-tertiary, #131319);
+  border-color: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.5);
 }
 
 .follow-button:disabled {
@@ -28,59 +28,38 @@
 }
 
 .follow-button.following {
-  background: var(--zenith-accent-primary);
-  border-color: var(--zenith-accent-primary);
-  color: white;
+  background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.14);
+  border-color: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.45);
+  color: var(--zenith-text-primary, #f2efea);
 }
 
-.follow-button.following:hover:not(:disabled) {
-  background: var(--zenith-accent-primary);
-  opacity: 0.9;
+.follow-button.following svg {
+  color: var(--zenith-accent-hot, #d9462f);
 }
 
 .follow-button__count {
-  margin-left: 4px;
-  padding: 2px 6px;
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 10px;
-  font-size: 11px;
+  margin-left: 3px;
+  padding: 1px 6px;
+  background: var(--zenith-overlay-medium, rgba(242, 239, 234, 0.09));
+  border-radius: 4px;
+  font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
+  font-size: 10.5px;
   font-weight: 600;
 }
 
-/* Variants */
 .follow-button--compact {
-  padding: 4px 8px;
-  font-size: 12px;
-  gap: 4px;
+  padding: 4px 9px;
+  font-size: 11px;
+  gap: 5px;
 }
 
 .follow-button--icon {
   padding: 6px;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   justify-content: center;
-  border-radius: 50%;
 }
 
-.follow-button--icon svg {
-  margin: 0;
-}
-
-/* Loading state */
 .follow-button.loading {
   pointer-events: none;
 }
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.animate-spin {
-  animation: spin 1s linear infinite;
-}
-

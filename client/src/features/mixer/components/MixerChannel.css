@@ -1,263 +1,360 @@
-/* MIXER CHANNEL V2 - Clean Channel Strip */
+/* ==========================================================================
+   MIXER CHANNEL STRIP v4 — Serene Matte Hardware Console
+   Philosophy: Tonal surface hierarchy over border spam; color whispers until active.
+   ========================================================================== */
 
 .mixer-channel-2 {
+  position: relative;
   display: flex;
   flex-direction: column;
-  width: 80px;
-  min-height: 500px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 6px;
-  padding: 8px 6px 24px;
-  gap: 8px;
+  width: 78px;
+  min-width: 78px;
+  height: 100%;
+  min-height: 360px;
+  padding: 0 7px 8px;
+  gap: 7px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid rgba(255, 255, 255, 0.045);
+  border-radius: 0;
   cursor: pointer;
-  transition: all 0.2s ease;
-  position: relative;
+  user-select: none;
+  transition: background-color 140ms ease;
   flex-shrink: 0;
 }
 
 .mixer-channel-2:hover {
-  background: var(--zenith-bg-tertiary);
-  border-color: var(--zenith-border-medium);
+  background: rgba(255, 255, 255, 0.018);
 }
 
+/* Active channel: calm matte tonal lift — zero clashing colored outline */
 .mixer-channel-2--active {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.1);
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 12px rgba(var(--zenith-accent-cool-rgb), 0.3);
+  background: rgba(255, 255, 255, 0.04);
 }
 
+.mixer-channel-2--active:hover {
+  background: rgba(255, 255, 255, 0.048);
+}
+
+/* Master Strip: slightly wider, anchored matte block */
 .mixer-channel-2--master {
-  background: linear-gradient(180deg, rgba(var(--zenith-accent-cool-rgb), 0.15) 0%, var(--zenith-bg-secondary) 100%);
-  border-color: var(--zenith-accent-cool);
-  margin-right: 12px;
+  width: 86px;
+  min-width: 86px;
+  background: rgba(255, 255, 255, 0.018);
+  border-right: none;
+  border-radius: 6px;
 }
 
-/* =================== HEADER =================== */
+.mixer-channel-2--master.mixer-channel-2--active {
+  background: rgba(255, 255, 255, 0.048);
+}
 
+/* Muted State: calm dim */
+.mixer-channel-2--muted {
+  opacity: 0.56;
+}
+
+/* Top Color Hairline — whispered on idle, clear on selected */
+.mixer-channel-2__color {
+  width: 100%;
+  height: 2px;
+  border-radius: 1px;
+  margin-bottom: 4px;
+  opacity: 0.36;
+  transition: opacity 150ms ease;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.mixer-channel-2:hover .mixer-channel-2__color {
+  opacity: 0.68;
+}
+
+.mixer-channel-2--active .mixer-channel-2__color {
+  opacity: 0.92;
+}
+
+/* 1. Header: Index + Nameplate */
 .mixer-channel-2__header {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
+  padding-top: 6px;
+  flex-shrink: 0;
+}
+
+.mixer-channel-2__meta-row {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  height: 14px;
 }
 
-.mixer-channel-2__color-container {
-  width: 100%;
-  position: relative;
+.mixer-channel-2__index {
+  font-family: var(--zenith-font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--zenith-text-tertiary);
+  opacity: 0.65;
 }
 
-.mixer-channel-2__color {
-  width: 100%;
-  height: 4px;
-  border-radius: 2px;
-  cursor: pointer;
-  transition: all 0.15s;
+.mixer-channel-2--active .mixer-channel-2__index {
+  color: var(--zenith-text-secondary);
+  opacity: 1;
 }
 
-.mixer-channel-2__color:hover {
-  height: 6px;
-  box-shadow: 0 0 6px currentColor;
+.mixer-channel-2--master .mixer-channel-2__index {
+  color: var(--zenith-text-secondary);
+  opacity: 0.85;
 }
 
-/* Color Picker */
-.mixer-channel-2__color-picker {
-  position: fixed;
-  background: var(--zenith-bg-tertiary);
-  border: 1px solid var(--zenith-border-strong);
-  border-radius: 6px;
-  padding: 8px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  z-index: 1000;
-  animation: colorPickerFadeIn 0.15s ease-out;
-  pointer-events: all;
-}
-
-@keyframes colorPickerFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.mixer-channel-2__color-grid {
-  display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  gap: 4px;
-  min-width: 140px;
-}
-
-.mixer-channel-2__color-swatch {
-  width: 20px;
-  height: 20px;
-  border-radius: 3px;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: all 0.15s;
-  padding: 0;
-}
-
-.mixer-channel-2__color-swatch:hover {
-  transform: scale(1.15);
-  box-shadow: 0 0 8px currentColor;
-}
-
-.mixer-channel-2__color-swatch.active {
-  border-color: var(--zenith-text-primary);
-  box-shadow: 0 0 6px currentColor;
-}
-
-/* Name */
-.mixer-channel-2__name-container {
-  width: 100%;
+.mixer-channel-2__fx-dot {
+  min-width: 14px;
+  height: 14px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--zenith-text-primary);
+  font-family: var(--zenith-font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .mixer-channel-2__name {
+  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
   font-size: 11px;
-  font-weight: 600;
-  color: var(--zenith-text-primary);
+  font-weight: 500;
+  color: var(--zenith-text-secondary);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  width: 100%;
-  cursor: text;
-  padding: 2px 4px;
-  border-radius: 3px;
-  transition: background 0.15s;
+  padding: 1px 2px;
+  border-radius: 4px;
+  transition: color 120ms ease;
+}
+
+.mixer-channel-2--active .mixer-channel-2__name {
+  color: var(--zenith-text-primary);
+  font-weight: 600;
 }
 
 .mixer-channel-2__name:hover {
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--zenith-text-primary);
 }
 
 .mixer-channel-2__name-input {
   width: 100%;
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--zenith-text-primary);
   background: var(--zenith-bg-primary);
-  border: 1px solid var(--zenith-accent-cool);
-  border-radius: 3px;
-  padding: 2px 4px;
-  text-align: center;
-  outline: none;
-  font-family: inherit;
-}
-
-.mixer-channel-2__name-input:focus {
-  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.3);
-}
-
-/* =================== METER =================== */
-
-.mixer-channel-2__meter-container {
-  flex: 1;
-  display: flex;
-  justify-content: center;
-  align-items: stretch;
-  min-height: 100px;
-  margin-bottom: 8px;
-}
-
-/* =================== FADER =================== */
-
-.mixer-channel-2__fader-container {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  flex: none;
-  padding-top: 4px;
-}
-
-.mixer-channel-2__volume-label {
-  font-size: 10px;
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: 4px;
+  color: var(--zenith-text-primary);
+  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
+  font-size: 10.5px;
   font-weight: 600;
-  color: var(--zenith-text-secondary);
   text-align: center;
-  margin-top: 4px;
+  padding: 2px 3px;
+  outline: none !important;
 }
 
-/* =================== PAN =================== */
+/* 2. Per-Strip FX Slot — borderless whisper when empty, subtle pill when loaded */
+.mixer-channel-2__fx-rack-pill {
+  width: 100%;
+  height: 20px;
+  padding: 0 5px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--zenith-text-tertiary);
+  font-family: var(--zenith-font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 120ms ease, color 120ms ease;
+}
 
+.mixer-channel-2__fx-rack-pill:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--zenith-text-primary);
+}
+
+.mixer-channel-2__fx-rack-pill.has-fx {
+  background: rgba(255, 255, 255, 0.075);
+  color: var(--zenith-text-primary);
+}
+
+.mixer-channel-2__fx-summary {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mixer-channel-2__fx-empty {
+  opacity: 0.55;
+}
+
+/* 3. Pan Control */
 .mixer-channel-2__pan-container {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  flex-shrink: 0;
+  padding: 2px 0;
 }
 
 .mixer-channel-2__pan-label {
-  font-size: 10px;
+  font-family: var(--zenith-font-mono);
+  font-size: 8.5px;
   font-weight: 600;
-  color: var(--zenith-text-secondary);
+  color: var(--zenith-text-tertiary);
+  opacity: 0.7;
+  letter-spacing: 0.04em;
+  line-height: 1;
 }
 
-/* =================== CONTROLS =================== */
-
-.mixer-channel-2__controls {
-  display: flex;
-  gap: 4px;
-  justify-content: center;
-}
-
-.mixer-channel-2__btn {
+/* 4. Side-by-Side Fader + Stereo Meter Bay — NO nested outer box! */
+.mixer-channel-2__fader-bay {
+  flex: 1 1 auto;
+  min-height: 156px;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 24px;
-  background: var(--zenith-bg-primary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: 3px;
-  color: var(--zenith-text-secondary);
+  gap: 8px;
+  padding: 8px 2px;
+  background: transparent;
+  border: none;
+}
+
+.mixer-channel-2__fader-slot {
+  height: 100%;
+  min-height: 144px;
+  max-height: 270px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+.mixer-channel-2__meter-slot {
+  height: 100%;
+  min-height: 144px;
+  max-height: 270px;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+}
+
+/* 5. dB Readout — borderless clean mono typography */
+.mixer-channel-2__volume-label {
+  font-family: var(--zenith-font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--zenith-text-tertiary);
+  text-align: center;
+  padding: 2px 4px;
+  border-radius: 4px;
+  background: transparent;
+  border: none;
+  flex-shrink: 0;
   cursor: pointer;
-  transition: all 0.15s;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.mixer-channel-2--active .mixer-channel-2__volume-label,
+.mixer-channel-2__volume-label:hover {
+  color: var(--zenith-text-primary);
+}
+
+.mixer-channel-2__volume-label:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mixer-channel-2__volume-label.is-hot {
+  color: var(--zenith-accent-cool);
+}
+
+/* 6. Soft Matte M / S / Ø Buttons — borderless idle, luminous only when active */
+.mixer-channel-2__controls {
+  display: flex;
+  gap: 3px;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mixer-channel-2__btn {
+  flex: 1;
+  height: 21px;
+  min-width: 19px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--zenith-text-tertiary);
+  font-family: var(--zenith-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .mixer-channel-2__btn:hover {
-  background: var(--zenith-bg-tertiary);
-  border-color: var(--zenith-border-strong);
+  background: rgba(255, 255, 255, 0.085);
   color: var(--zenith-text-primary);
 }
 
 .mixer-channel-2__btn--mute.active {
-  background: #ef4444;
-  border-color: #dc2626;
-  color: white;
+  background: var(--zenith-error);
+  color: var(--zenith-on-error, #ffffff);
 }
 
 .mixer-channel-2__btn--solo.active {
-  background: #eab308;
-  border-color: #ca8a04;
-  color: white;
+  background: var(--zenith-warning);
+  color: var(--zenith-on-warning, #050507);
 }
 
 .mixer-channel-2__btn--mono.active {
-  background: #6366f1;
-  border-color: #4f46e5;
-  color: white;
+  background: rgba(255, 255, 255, 0.18);
+  color: var(--zenith-text-primary);
 }
 
-/* =================== EFFECTS BADGE =================== */
+/* 7. Bottom Routing Slot & Master Output Tag (fixed 36px for exact horizontal alignment) */
+.mixer-channel-2__bottom {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex-shrink: 0;
+}
 
-.mixer-channel-2__effects-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  width: 18px;
-  height: 18px;
-  background: var(--zenith-accent-cool);
-  border-radius: 50%;
+.mixer-channel-2__master-tag {
+  width: 100%;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  border-radius: 4px;
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--zenith-text-tertiary);
+  font-family: var(--zenith-font-mono);
+  font-size: 8.5px;
   font-weight: 700;
-  color: white;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  letter-spacing: 0.12em;
+  flex-shrink: 0;
 }

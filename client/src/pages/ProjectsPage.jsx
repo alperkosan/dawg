@@ -1,14 +1,15 @@
 /**
- * Projects Management Page
- * User can view, edit, delete, and share their projects
+ * Projects Vault Page — Nocturnal Underground Studio Session Manager
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
+import { useLocale } from '../store/useLocaleStore';
 import { projectService } from '../services/projectService';
 import { apiClient } from '../services/api.js';
 import ConfirmationModal from '../components/common/ConfirmationModal';
+import DawgLogo from '../components/common/DawgLogo';
 import {
   FolderOpen,
   Edit,
@@ -22,19 +23,26 @@ import {
   Loader2,
   Copy,
   Check,
-  Upload,
-  X
+  X,
+  Plus,
+  Headphones,
+  Heart,
+  ExternalLink,
+  AlertCircle,
+  CheckCircle2,
 } from 'lucide-react';
 import './ProjectsPage.css';
 
 export default function ProjectsPage() {
   const navigate = useNavigate();
   const { user, isAuthenticated, isGuest } = useAuthStore();
+  const { locale, t } = useLocale();
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibilityFilter, setVisibilityFilter] = useState('all'); // 'all' | 'public' | 'private'
   const [selectedProject, setSelectedProject] = useState(null);
-  const [selectedProjects, setSelectedProjects] = useState(new Set()); // ✅ Multi-select
+  const [selectedProjects, setSelectedProjects] = useState(new Set());
   const [showEditModal, setShowEditModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -42,16 +50,38 @@ export default function ProjectsPage() {
   const [publishProgress, setPublishProgress] = useState({ progress: 0, status: '', error: null });
   const [copiedShareUrl, setCopiedShareUrl] = useState(null);
 
-  // ✅ Confirmation modal state
   const [confirmationModal, setConfirmationModal] = useState({
     isOpen: false,
     title: '',
     message: '',
-    confirmText: 'Confirm',
-    cancelText: 'Cancel',
+    confirmText: 'Onayla',
+    cancelText: 'Vazgeç',
     variant: 'default',
     onConfirm: null,
   });
+
+  const loadProjects = useCallback(async () => {
+    if (!user?.id) return;
+    setIsLoading(true);
+    try {
+      const response = await projectService.listProjects({
+        limit: 100,
+        sortBy: 'updated_at',
+        sortOrder: 'desc',
+        userId: user.id,
+      });
+      setProjects(response.projects || []);
+    } catch (error) {
+      console.error('Failed to load projects:', error);
+      apiClient.showToast(
+        locale === 'tr' ? `Projeler yüklenemedi: ${error.message}` : `Failed to load projects: ${error.message}`,
+        'error',
+        5000
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user?.id, locale]);
 
   useEffect(() => {
     if (isAuthenticated && !isGuest && user?.id) {
@@ -59,25 +89,24 @@ export default function ProjectsPage() {
     } else if (!isAuthenticated || isGuest) {
       navigate('/auth');
     }
-  }, [isAuthenticated, isGuest, user?.id, navigate]);
+  }, [isAuthenticated, isGuest, user?.id, navigate, loadProjects]);
 
-  const loadProjects = async () => {
-    setIsLoading(true);
-    try {
-      const response = await projectService.listProjects({
-        limit: 100,
-        sortBy: 'updated_at',
-        sortOrder: 'desc',
-        userId: user.id
-      });
-      setProjects(response.projects || []);
-    } catch (error) {
-      console.error('Failed to load projects:', error);
-      apiClient.showToast(`Failed to load projects: ${error.message}`, 'error', 5000);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return projects.filter((project) => {
+      if (visibilityFilter === 'public' && !project.isPublic) return false;
+      if (visibilityFilter === 'private' && project.isPublic) return false;
+      if (!q) return true;
+      return (
+        project.title?.toLowerCase().includes(q) ||
+        project.description?.toLowerCase().includes(q) ||
+        project.keySignature?.toLowerCase().includes(q) ||
+        (project.bpm && String(project.bpm).includes(q))
+      );
+    });
+  }, [projects, searchQuery, visibilityFilter]);
+
+  const publicCount = useMemo(() => projects.filter((p) => p.isPublic).length, [projects]);
 
   const handleEdit = (project) => {
     setSelectedProject(project);
@@ -100,155 +129,192 @@ export default function ProjectsPage() {
       await loadProjects();
       setShowEditModal(false);
       setSelectedProject(null);
-      apiClient.showToast('Project updated successfully!', 'success', 3000);
+      apiClient.showToast(
+        locale === 'tr' ? 'Proje güncellendi' : 'Project updated',
+        'success',
+        3000
+      );
     } catch (error) {
       console.error('Failed to update project:', error);
-      // ✅ Error toast will be shown automatically by API client
     }
   };
 
   const handleConfirmDelete = async () => {
     try {
       await projectService.deleteProject(selectedProject.id);
+      setSelectedProjects((prev) => {
+        const next = new Set(prev);
+        next.delete(selectedProject.id);
+        return next;
+      });
       await loadProjects();
       setShowDeleteModal(false);
       setSelectedProject(null);
-      apiClient.showToast('Project deleted successfully!', 'success', 3000);
+      apiClient.showToast(
+        locale === 'tr' ? 'Proje silindi' : 'Project deleted',
+        'success',
+        3000
+      );
     } catch (error) {
       console.error('Failed to delete project:', error);
-      // ✅ Error toast will be shown automatically by API client
     }
   };
 
-  // ✅ Multi-select handlers
   const handleToggleProjectSelection = (projectId) => {
-    const newSelection = new Set(selectedProjects);
-    if (newSelection.has(projectId)) {
-      newSelection.delete(projectId);
-    } else {
-      newSelection.add(projectId);
-    }
-    setSelectedProjects(newSelection);
+    setSelectedProjects((prev) => {
+      const next = new Set(prev);
+      if (next.has(projectId)) next.delete(projectId);
+      else next.add(projectId);
+      return next;
+    });
   };
 
   const handleSelectAllProjects = () => {
-    if (selectedProjects.size === filteredProjects.length) {
-      setSelectedProjects(new Set()); // Deselect all
+    if (selectedProjects.size === filteredProjects.length && filteredProjects.length > 0) {
+      setSelectedProjects(new Set());
     } else {
-      setSelectedProjects(new Set(filteredProjects.map(p => p.id))); // Select all
+      setSelectedProjects(new Set(filteredProjects.map((p) => p.id)));
     }
   };
 
-  const handleDeleteSelectedProjects = async () => {
+  const handleDeleteSelectedProjects = () => {
     if (selectedProjects.size === 0) return;
+    const idsToDelete = Array.from(selectedProjects);
+    const count = idsToDelete.length;
 
-    const count = selectedProjects.size;
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Projects',
-      message: `Are you sure you want to delete ${count} project(s)? This action cannot be undone.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: t('projects.deleteSelected'),
+      message:
+        locale === 'tr'
+          ? `${count} proje kalıcı olarak silinecek. Bu işlem geri alınamaz.`
+          : `Delete ${count} selected project(s)? This action cannot be undone.`,
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
-          // Delete all selected projects in parallel
-          await Promise.all(Array.from(selectedProjects).map(projectId =>
-            projectService.deleteProject(projectId)
-          ));
-          setSelectedProjects(new Set()); // Clear selection
+          await Promise.all(idsToDelete.map((id) => projectService.deleteProject(id)));
+          setSelectedProjects(new Set());
           await loadProjects();
-          apiClient.showToast(`Successfully deleted ${count} project(s)`, 'success', 3000);
+          apiClient.showToast(
+            locale === 'tr' ? `${count} proje silindi` : `Deleted ${count} project(s)`,
+            'success',
+            3000
+          );
         } catch (error) {
-          console.error('Delete failed:', error);
-          // ✅ Error toast will be shown automatically by API client
+          console.error('Batch delete failed:', error);
         }
       },
     });
   };
 
-  const handleTogglePublic = async (project) => {
+  const handlePublishDirectly = useCallback(async (project) => {
     try {
-      const wasPublic = project.isPublic;
-      console.log(`📤 [PUBLISH] Toggling public status for project ${project.id}: ${wasPublic} → ${!wasPublic}`);
+      await apiClient.updateProject(project.id, { isPublic: true });
+      await loadProjects();
+      setShowPublishModal(false);
+      setShowShareModal(false);
+      setSelectedProject(null);
+      apiClient.showToast(
+        locale === 'tr' ? 'Proje Medya akışında yayınlandı' : 'Project published to Media',
+        'success',
+        3000
+      );
+    } catch (error) {
+      console.error('Direct publish failed:', error);
+    }
+  }, [loadProjects, locale]);
 
-      if (!wasPublic) {
-        // Project is becoming public - open publish modal to render audio
+  const handleTogglePublic = useCallback(async (project) => {
+    try {
+      if (!project.isPublic) {
+        // If preview audio is already ready, publish directly without re-rendering
+        if (project.previewAudioStatus === 'ready' && project.previewAudioUrl) {
+          await handlePublishDirectly(project);
+          return;
+        }
+        setShowShareModal(false);
         setSelectedProject(project);
         setShowPublishModal(true);
-        setPublishProgress({ progress: 0, status: 'Starting...', error: null });
-      } else {
-        // Project is being unpublished - do it directly
-        await apiClient.updateProject(project.id, {
-          isPublic: false,
+        setPublishProgress({
+          progress: 0,
+          status: locale === 'tr' ? 'Başlatılıyor…' : 'Starting…',
+          error: null,
         });
+      } else {
+        await apiClient.updateProject(project.id, { isPublic: false });
         await loadProjects();
-        console.log(`📤 [PUBLISH] Project ${project.id} unpublished`);
-        apiClient.showToast('Project unpublished successfully!', 'success', 3000);
+        apiClient.showToast(
+          locale === 'tr' ? 'Proje yayından kaldırıldı' : 'Project unpublished',
+          'success',
+          3000
+        );
       }
     } catch (error) {
-      console.error(`❌ [PUBLISH] Failed to update project ${project.id}:`, error);
-      apiClient.showToast(`Failed to update project: ${error.message}`, 'error', 5000);
+      console.error(`Failed to toggle publish for project ${project.id}:`, error);
+      apiClient.showToast(
+        locale === 'tr' ? `Güncellenemedi: ${error.message}` : `Failed to update: ${error.message}`,
+        'error',
+        5000
+      );
+    }
+  }, [handlePublishDirectly, loadProjects, locale]);
+
+  const handleCopyShareUrl = async (project) => {
+    const shareUrl = `${window.location.origin}/daw?project=${project.id}`;
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShareUrl(project.id);
+      apiClient.showToast(t('projects.copied'), 'success', 2000);
+      setTimeout(() => setCopiedShareUrl(null), 2000);
+    } catch {
+      apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Copy failed', 'error', 2000);
     }
   };
 
-  const handleCopyShareUrl = (project) => {
-    const shareUrl = `${window.location.origin}/media/project/${project.id}`;
-    navigator.clipboard.writeText(shareUrl);
-    setCopiedShareUrl(project.id);
-    setTimeout(() => setCopiedShareUrl(null), 2000);
-  };
-
-  const handleOpenProject = async (projectId) => {
-    // Navigate to DAW with project ID in URL
+  const handleOpenProject = (projectId) => {
     navigate(`/daw?project=${projectId}`);
-    // The DAW component will detect the project parameter and load it
   };
 
-  const handlePublishWithRender = React.useCallback(async (project) => {
+  const handlePublishWithRender = useCallback(async (project) => {
     try {
-      setPublishProgress({ progress: 0, status: 'Loading project...', error: null });
+      setPublishProgress({ progress: 5, status: locale === 'tr' ? 'Proje yükleniyor…' : 'Loading project…', error: null });
 
-      // Import render dependencies
       const { runProjectExportSession } = await import('@/lib/audio/export/ExportSessionManager.js');
       const { exportManager } = await import('@/lib/audio/AudioExportManager.js');
       const { useArrangementStore } = await import('@/store/useArrangementStore');
       const { usePlaybackStore } = await import('@/store/usePlaybackStore');
 
-      // 1. Load project data
-      setPublishProgress({ progress: 10, status: 'Loading project data...', error: null });
+      setPublishProgress({ progress: 15, status: locale === 'tr' ? 'Proje verileri alınıyor…' : 'Fetching project data…', error: null });
       const projectResponse = await apiClient.getProject(project.id);
       const projectData = projectResponse.project;
 
       if (!projectData || !projectData.projectData) {
-        throw new Error('Project data not found');
+        throw new Error(locale === 'tr' ? 'Proje verisi bulunamadı' : 'Project data not found');
       }
 
-      setPublishProgress({ progress: 20, status: 'Preparing export workspace...', error: null });
+      setPublishProgress({ progress: 25, status: locale === 'tr' ? 'Render ortamı hazırlanıyor…' : 'Preparing export workspace…', error: null });
 
       const { exportResult, durationBeats, bpm } = await runProjectExportSession(
         projectData.projectData,
         async () => {
-          setPublishProgress({ progress: 30, status: 'Loading project into audio engine...', error: null });
+          setPublishProgress({ progress: 35, status: locale === 'tr' ? 'Ses motoruna yükleniyor…' : 'Loading audio engine…', error: null });
+          await new Promise((resolve) => setTimeout(resolve, 900));
 
-          // Wait for samples to hydrate before rendering
-          await new Promise(resolve => setTimeout(resolve, 1000));
-
-          setPublishProgress({ progress: 40, status: 'Calculating arrangement duration...', error: null });
           const arrangementStore = useArrangementStore.getState();
           const playbackStore = usePlaybackStore.getState();
           const bpmValue = playbackStore.bpm || projectData.bpm || 120;
 
           const clips = arrangementStore.arrangementClips || [];
           let maxEndTime = 0;
-          clips.forEach(clip => {
-            const clipEndTime = (clip.startTime || 0) + (clip.duration || 0);
-            maxEndTime = Math.max(maxEndTime, clipEndTime);
+          clips.forEach((clip) => {
+            maxEndTime = Math.max(maxEndTime, (clip.startTime || 0) + (clip.duration || 0));
           });
           const durationBeatsValue = maxEndTime > 0 ? maxEndTime : 16;
 
-          setPublishProgress({ progress: 50, status: 'Rendering audio (optimized for upload)...', error: null });
+          setPublishProgress({ progress: 50, status: locale === 'tr' ? 'Önizleme sesi işleniyor…' : 'Rendering audio preview…', error: null });
           const exportResultLocal = await exportManager.exportChannels(
             ['master'],
             {
@@ -264,56 +330,46 @@ export default function ProjectsPage() {
               endTime: durationBeatsValue,
               download: false,
             },
-            (channelId, progress, status) => {
-              const mappedProgress = 50 + (progress * 0.4);
+            (_channelId, progress, status) => {
+              const mapped = 50 + progress * 0.4;
               setPublishProgress({
-                progress: Math.round(mappedProgress),
-                status: status || 'Rendering...',
-                error: null
+                progress: Math.round(mapped),
+                status: status || (locale === 'tr' ? 'Render alınıyor…' : 'Rendering…'),
+                error: null,
               });
             }
           );
 
           if (!exportResultLocal || exportResultLocal.length === 0 || !exportResultLocal[0]?.file) {
-            throw new Error('Export failed - no result');
+            throw new Error(locale === 'tr' ? 'Ses çıktısı oluşturulamadı' : 'Export failed - no result');
           }
 
           return {
             exportResult: exportResultLocal,
             durationBeats: durationBeatsValue,
-            bpm: bpmValue
+            bpm: bpmValue,
           };
         },
         { preserveWorkspace: true }
       );
 
-      // 6. Upload to backend
-      setPublishProgress({ progress: 90, status: 'Uploading audio preview...', error: null });
-      // exportResult[0].file is an object with { file: Blob, blob: Blob, ... }
+      setPublishProgress({ progress: 90, status: locale === 'tr' ? 'Önizleme yükleniyor…' : 'Uploading preview…', error: null });
       const exportData = exportResult[0].file;
       const audioBlob = exportData?.file || exportData?.blob;
       if (!audioBlob || typeof audioBlob.arrayBuffer !== 'function') {
-        console.error('❌ [PUBLISH] Export result structure:', exportData);
-        throw new Error('Export result missing valid Blob (file/blob property)');
+        throw new Error('Export result missing valid audio Blob');
       }
-      // ✅ FIX: Use multipart/form-data upload instead of base64
-      // This eliminates base64 encoding overhead (~33% size reduction)
-      // and allows larger files (up to Vercel's 4.5MB limit, but without base64 overhead)
+
       const fileSizeMB = audioBlob.size / (1024 * 1024);
-      console.log(`📊 [PUBLISH] Audio file size: ${fileSizeMB.toFixed(2)}MB`);
-
-      // ✅ Check file size (multipart is smaller than base64, so we can allow slightly larger files)
-      // Vercel's 4.5MB limit applies to the request body, but multipart has some overhead
-      // So we'll use a conservative limit of 4MB for the actual file
       if (fileSizeMB > 4.0) {
-        throw new Error(`Audio file too large (${fileSizeMB.toFixed(2)}MB). Maximum size is 4MB for upload. Please reduce the project duration or use a shorter arrangement.`);
+        throw new Error(
+          locale === 'tr'
+            ? `Ses dosyası çok büyük (${fileSizeMB.toFixed(2)} MB). Üst sınır 4 MB.`
+            : `Audio file too large (${fileSizeMB.toFixed(2)} MB). Max size is 4 MB.`
+        );
       }
 
-      // ✅ Use unified upload service
       const durationSeconds = (durationBeats / 4) * (60 / bpm);
-      console.log(`📤 [PUBLISH] Starting upload: ${fileSizeMB.toFixed(2)}MB, duration: ${durationSeconds.toFixed(2)}s`);
-      const uploadStartTime = Date.now();
-
       const { uploadFile: uploadFileService, UploadType } = await import('@/lib/services/uploadService.js');
 
       await uploadFileService(audioBlob, {
@@ -321,49 +377,38 @@ export default function ProjectsPage() {
         projectId: project.id,
         duration: durationSeconds,
         onProgress: (progress) => {
-          // Update publish progress (90-95% range for upload)
           setPublishProgress({
-            progress: 90 + (progress * 0.05),
-            status: `Uploading audio preview... ${Math.round(progress)}%`,
-            error: null
+            progress: Math.round(90 + progress * 0.05),
+            status: locale === 'tr' ? `Yükleniyor… %${Math.round(progress)}` : `Uploading… ${Math.round(progress)}%`,
+            error: null,
           });
         },
       });
 
-      const uploadTime = Date.now() - uploadStartTime;
-      console.log(`✅ [PUBLISH] Upload completed in ${uploadTime}ms`);
+      setPublishProgress({ progress: 96, status: locale === 'tr' ? 'Yayınlanıyor…' : 'Publishing…', error: null });
+      await apiClient.updateProject(project.id, { isPublic: true });
 
-      // 7. Update project to public
-      setPublishProgress({ progress: 95, status: 'Publishing project...', error: null });
-      await apiClient.updateProject(project.id, {
-        isPublic: true,
-      });
-
-      // 8. Complete
-      setPublishProgress({ progress: 100, status: 'Complete!', error: null });
+      setPublishProgress({ progress: 100, status: locale === 'tr' ? 'Yayında!' : 'Published!', error: null });
       await loadProjects();
 
       setTimeout(() => {
         setShowPublishModal(false);
         setSelectedProject(null);
-        apiClient.showToast('Project published successfully!', 'success', 3000);
-      }, 1000);
-
+        apiClient.showToast(
+          locale === 'tr' ? 'Proje Medya akışında yayınlandı' : 'Project published successfully!',
+          'success',
+          3000
+        );
+      }, 900);
     } catch (error) {
-      console.error('❌ [PUBLISH] Render failed:', error);
+      console.error('❌ [PUBLISH] Render/upload failed:', error);
       setPublishProgress({
         progress: 0,
-        status: 'Failed',
-        error: error.message || 'Render failed'
+        status: locale === 'tr' ? 'Render tamamlanamadı' : 'Render failed',
+        error: error.message || 'Render failed',
       });
-      apiClient.showToast(`Failed to publish: ${error.message}`, 'error', 5000);
     }
-  }, []); // ✅ FIX: Empty deps - function is stable, project is passed as parameter
-
-  const filteredProjects = projects.filter(project =>
-    project.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    project.description?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  }, [loadProjects, locale]);
 
   if (!isAuthenticated || isGuest) {
     return null;
@@ -371,212 +416,303 @@ export default function ProjectsPage() {
 
   return (
     <div className="projects-page">
+      {/* Nocturnal Vault Header */}
       <header className="projects-page__header">
-        <div className="projects-page__header-content">
-          <h1 className="projects-page__title">
-            <FolderOpen size={28} />
-            My Projects
-          </h1>
-          <div className="projects-page__stats">
-            <span>{projects.length} {projects.length === 1 ? 'project' : 'projects'}</span>
+        <div className="projects-page__header-inner">
+          <div className="projects-page__brand">
+            <div className="projects-page__logo-box">
+              <DawgLogo size={26} variant="icon" />
+            </div>
+            <div>
+              <div className="projects-page__eyebrow">
+                <span className="projects-page__rec-dot" aria-hidden="true" />
+                <span>{t('projects.eyebrow')}</span>
+              </div>
+              <div className="projects-page__title-row">
+                <h1 className="projects-page__title">{t('projects.title')}</h1>
+                <span className="projects-page__subtitle">{t('projects.subtitle')}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="projects-page__header-right">
+            <div className="projects-page__kpi-strip">
+              <div className="projects-page__kpi">
+                <strong>{projects.length}</strong>
+                <span>{t('projects.totalCount')}</span>
+              </div>
+              <div className="projects-page__kpi projects-page__kpi--accent">
+                <strong>{publicCount}</strong>
+                <span>{t('projects.publicCount')}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              className="projects-page__button projects-page__button--primary"
+              onClick={() => navigate('/daw')}
+            >
+              <Plus size={15} />
+              <span>{t('projects.newProject')}</span>
+            </button>
           </div>
         </div>
       </header>
 
-      <div className="projects-page__content">
-        <div className="projects-page__toolbar">
-          <div className="projects-page__search">
-            <Search size={18} />
-            <input
-              type="text"
-              placeholder="Search projects..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
-          {/* ✅ Multi-select controls */}
-          {filteredProjects.length > 0 && (
-            <div className="projects-page__toolbar-actions">
+      {/* Filter & Search Toolbar */}
+      <div className="projects-page__bar">
+        <div className="projects-page__bar-inner">
+          <div className="projects-page__filters" role="group">
+            {[
+              { id: 'all', label: t('projects.filterAll') },
+              { id: 'public', label: t('projects.filterPublic') },
+              { id: 'private', label: t('projects.filterPrivate') },
+            ].map((item) => (
               <button
-                className="projects-page__button"
-                onClick={handleSelectAllProjects}
-                title={selectedProjects.size === filteredProjects.length ? 'Deselect All' : 'Select All'}
+                key={item.id}
+                type="button"
+                className={`projects-page__filter-btn ${visibilityFilter === item.id ? 'active' : ''}`}
+                onClick={() => setVisibilityFilter(item.id)}
               >
-                <Check size={16} />
-                {selectedProjects.size === filteredProjects.length ? 'Deselect All' : 'Select All'}
+                {item.label}
               </button>
-              {selectedProjects.size > 0 && (
+            ))}
+          </div>
+
+          <div className="projects-page__tools">
+            <div className="projects-page__search">
+              <Search size={14} className="projects-page__search-icon" />
+              <input
+                type="text"
+                placeholder={t('projects.searchPlaceholder')}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+              {searchQuery && (
                 <button
-                  className="projects-page__button projects-page__button--danger"
-                  onClick={handleDeleteSelectedProjects}
-                  title={`Delete ${selectedProjects.size} project(s)`}
+                  type="button"
+                  className="projects-page__search-clear"
+                  onClick={() => setSearchQuery('')}
                 >
-                  <Trash2 size={16} />
-                  Delete Selected ({selectedProjects.size})
+                  <X size={13} />
                 </button>
               )}
             </div>
-          )}
-        </div>
 
+            {filteredProjects.length > 0 && (
+              <div className="projects-page__toolbar-actions">
+                <button
+                  type="button"
+                  className="projects-page__button"
+                  onClick={handleSelectAllProjects}
+                >
+                  <Check size={14} />
+                  <span>
+                    {selectedProjects.size === filteredProjects.length
+                      ? t('projects.deselectAll')
+                      : t('projects.selectAll')}
+                  </span>
+                </button>
+                {selectedProjects.size > 0 && (
+                  <button
+                    type="button"
+                    className="projects-page__button projects-page__button--danger"
+                    onClick={handleDeleteSelectedProjects}
+                  >
+                    <Trash2 size={14} />
+                    <span>
+                      {t('projects.deleteSelected')} ({selectedProjects.size})
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="projects-page__scroll">
+      <main className="projects-page__content">
         {isLoading ? (
-          <div className="projects-page__loading">
-            <Loader2 size={32} className="spinner" />
-            <span>Loading projects...</span>
+          <div className="projects-page__state">
+            <Loader2 size={24} className="spinner" />
+            <span>{t('projects.loading')}</span>
           </div>
         ) : filteredProjects.length === 0 ? (
-          <div className="projects-page__empty">
-            {searchQuery ? (
+          <div className="projects-page__state">
+            {searchQuery || visibilityFilter !== 'all' ? (
               <>
-                <Search size={48} />
-                <h3>No projects found</h3>
-                <p>Try adjusting your search query</p>
+                <Search size={28} />
+                <h3>{t('projects.emptySearch')}</h3>
+                <p>{t('projects.emptySearchSub')}</p>
+                <button
+                  type="button"
+                  className="projects-page__button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setVisibilityFilter('all');
+                  }}
+                >
+                  {t('projects.filterAll')}
+                </button>
               </>
             ) : (
               <>
-                <Music size={48} />
-                <h3>No projects yet</h3>
-                <p>Create your first project in the DAW</p>
+                <Music size={28} />
+                <h3>{t('projects.emptyTitle')}</h3>
+                <p>{t('projects.emptySub')}</p>
                 <button
+                  type="button"
                   className="projects-page__button projects-page__button--primary"
                   onClick={() => navigate('/daw')}
                 >
-                  Go to DAW
+                  <span>{t('projects.goStudio')}</span>
                 </button>
               </>
             )}
           </div>
         ) : (
           <div className="projects-page__grid">
-            {filteredProjects.map((project) => (
-              <div
-                key={project.id}
-                className={`projects-page__card ${selectedProjects.has(project.id) ? 'projects-page__card--selected' : ''}`}
-              >
-                {/* ✅ Multi-select checkbox */}
-                <div className="projects-page__card-checkbox">
-                  <label className="projects-page__checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={selectedProjects.has(project.id)}
-                      onChange={() => handleToggleProjectSelection(project.id)}
-                      onClick={(e) => e.stopPropagation()}
-                      className="projects-page__checkbox-input"
-                    />
-                    <span className="projects-page__checkbox-custom"></span>
-                  </label>
-                </div>
-                <div className="projects-page__card-header">
-                  <div className="projects-page__card-title">
-                    <Music size={20} />
-                    <span>{project.title || 'Untitled Project'}</span>
+            {filteredProjects.map((project) => {
+              const isSelected = selectedProjects.has(project.id);
+              const dateStr = project.updatedAt
+                ? new Date(project.updatedAt).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US', {
+                    day: '2-digit',
+                    month: 'short',
+                    year: 'numeric',
+                  })
+                : '';
+
+              return (
+                <article
+                  key={project.id}
+                  className={`projects-page__card ${isSelected ? 'projects-page__card--selected' : ''}`}
+                >
+                  <div className="projects-page__card-top">
+                    <label className="projects-page__checkbox-label">
+                      <input
+                        type="checkbox"
+                        checked={isSelected}
+                        onChange={() => handleToggleProjectSelection(project.id)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="projects-page__checkbox-input"
+                      />
+                      <span className="projects-page__checkbox-custom" />
+                    </label>
+
+                    <div className="projects-page__card-badges">
+                      <span
+                        className={`projects-page__badge ${
+                          project.isPublic ? 'projects-page__badge--public' : 'projects-page__badge--private'
+                        }`}
+                      >
+                        {project.isPublic ? <Eye size={11} /> : <EyeOff size={11} />}
+                        <span>{project.isPublic ? t('projects.public') : t('projects.private')}</span>
+                      </span>
+
+                      {project.isUnlisted && (
+                        <span className="projects-page__badge projects-page__badge--unlisted">
+                          {t('projects.unlisted')}
+                        </span>
+                      )}
+
+                      {project.isPublic && project.previewAudioStatus && (
+                        <span className={`projects-page__badge projects-page__badge--status-${project.previewAudioStatus}`}>
+                          {project.previewAudioStatus === 'ready' && t('projects.previewReady')}
+                          {project.previewAudioStatus === 'rendering' && t('projects.previewRendering')}
+                          {project.previewAudioStatus === 'failed' && t('projects.previewFailed')}
+                          {project.previewAudioStatus === 'pending' && t('projects.previewPending')}
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <div className="projects-page__card-badges">
-                    {project.isPublic && (
-                      <span className="projects-page__badge projects-page__badge--public">
-                        <Eye size={14} />
-                        Public
+
+                  <div className="projects-page__card-body">
+                    <h3 className="projects-page__card-title">
+                      {project.title || t('projects.untitled')}
+                    </h3>
+                    {project.description && (
+                      <p className="projects-page__card-description">{project.description}</p>
+                    )}
+                  </div>
+
+                  <div className="projects-page__card-meta">
+                    {project.bpm && (
+                      <span className="projects-page__chip projects-page__chip--accent">
+                        {project.bpm} BPM
                       </span>
                     )}
-                    {project.isUnlisted && (
-                      <span className="projects-page__badge projects-page__badge--unlisted">
-                        Unlisted
-                      </span>
+                    {project.keySignature && (
+                      <span className="projects-page__chip">{project.keySignature}</span>
                     )}
-                    {project.previewAudioStatus && project.isPublic && (
-                      <span className={`projects-page__badge projects-page__badge--render projects-page__badge--render-${project.previewAudioStatus}`}>
-                        {project.previewAudioStatus === 'rendering' && '🎵 Rendering...'}
-                        {project.previewAudioStatus === 'ready' && '✅ Preview Ready'}
-                        {project.previewAudioStatus === 'failed' && '❌ Render Failed'}
-                        {project.previewAudioStatus === 'pending' && '⏳ Pending'}
+                    {dateStr && (
+                      <span className="projects-page__meta-date">
+                        <Calendar size={11} />
+                        <span>{dateStr}</span>
                       </span>
                     )}
                   </div>
-                </div>
 
-                {project.description && (
-                  <p className="projects-page__card-description">{project.description}</p>
-                )}
-
-                <div className="projects-page__card-meta">
-                  {project.bpm && (
-                    <span className="projects-page__meta-item">
-                      <Music size={14} />
-                      {project.bpm} BPM
+                  <div className="projects-page__card-stats">
+                    <span>
+                      <Headphones size={12} />
+                      {project.playCount || 0}
                     </span>
-                  )}
-                  {project.keySignature && (
-                    <span className="projects-page__meta-item">
-                      {project.keySignature}
+                    <span>
+                      <Heart size={12} />
+                      {project.likeCount || 0}
                     </span>
-                  )}
-                  {project.updatedAt && (
-                    <span className="projects-page__meta-item">
-                      <Calendar size={14} />
-                      {new Date(project.updatedAt).toLocaleDateString('en-US', {
-                        month: 'short',
-                        day: 'numeric',
-                        year: 'numeric',
-                      })}
-                    </span>
-                  )}
-                </div>
+                  </div>
 
-                <div className="projects-page__card-stats">
-                  {project.playCount > 0 && (
-                    <span>{project.playCount} plays</span>
-                  )}
-                  {project.likeCount > 0 && (
-                    <span>{project.likeCount} likes</span>
-                  )}
-                </div>
-
-                <div className="projects-page__card-actions">
-                  <button
-                    className="projects-page__action-btn"
-                    onClick={() => handleOpenProject(project.id)}
-                    title="Open in DAW"
-                  >
-                    <FolderOpen size={16} />
-                    Open
-                  </button>
-                  <button
-                    className="projects-page__action-btn"
-                    onClick={() => handleEdit(project)}
-                    title="Edit"
-                  >
-                    <Edit size={16} />
-                    Edit
-                  </button>
-                  <button
-                    className="projects-page__action-btn"
-                    onClick={() => handleShare(project)}
-                    title="Share"
-                  >
-                    <Share2 size={16} />
-                    Share
-                  </button>
-                  <button
-                    className={`projects-page__action-btn ${project.isPublic ? 'projects-page__action-btn--active' : ''}`}
-                    onClick={() => handleTogglePublic(project)}
-                    title={project.isPublic ? 'Unpublish' : 'Publish to Media'}
-                  >
-                    {project.isPublic ? <EyeOff size={16} /> : <Eye size={16} />}
-                    {project.isPublic ? 'Unpublish' : 'Publish'}
-                  </button>
-                  <button
-                    className="projects-page__action-btn projects-page__action-btn--danger"
-                    onClick={() => handleDelete(project)}
-                    title="Delete"
-                  >
-                    <Trash2 size={16} />
-                    Delete
-                  </button>
-                </div>
-              </div>
-            ))}
+                  <div className="projects-page__card-actions">
+                    <button
+                      type="button"
+                      className="projects-page__action-btn projects-page__action-btn--primary"
+                      onClick={() => handleOpenProject(project.id)}
+                    >
+                      <ExternalLink size={13} />
+                      <span>{t('projects.open')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="projects-page__action-btn"
+                      onClick={() => handleEdit(project)}
+                      title={t('projects.edit')}
+                    >
+                      <Edit size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className="projects-page__action-btn"
+                      onClick={() => handleShare(project)}
+                      title={t('projects.share')}
+                    >
+                      <Share2 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`projects-page__action-btn ${project.isPublic ? 'projects-page__action-btn--active' : ''}`}
+                      onClick={() => handleTogglePublic(project)}
+                      title={project.isPublic ? t('projects.unpublish') : t('projects.publish')}
+                    >
+                      {project.isPublic ? <EyeOff size={13} /> : <Eye size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      className="projects-page__action-btn projects-page__action-btn--danger"
+                      onClick={() => handleDelete(project)}
+                      title={t('projects.delete')}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
+                </article>
+              );
+            })}
           </div>
         )}
+      </main>
       </div>
 
       {/* Edit Modal */}
@@ -588,6 +724,7 @@ export default function ProjectsPage() {
             setSelectedProject(null);
           }}
           onSave={handleSaveEdit}
+          t={t}
         />
       )}
 
@@ -600,6 +737,8 @@ export default function ProjectsPage() {
             setSelectedProject(null);
           }}
           onConfirm={handleConfirmDelete}
+          locale={locale}
+          t={t}
         />
       )}
 
@@ -613,10 +752,13 @@ export default function ProjectsPage() {
           }}
           onCopyUrl={handleCopyShareUrl}
           onTogglePublic={handleTogglePublic}
+          onRefresh={loadProjects}
           copiedShareUrl={copiedShareUrl}
+          t={t}
         />
       )}
 
+      {/* Publish Modal */}
       {showPublishModal && selectedProject && (
         <PublishModal
           project={selectedProject}
@@ -627,10 +769,12 @@ export default function ProjectsPage() {
             setPublishProgress({ progress: 0, status: '', error: null });
           }}
           onPublish={handlePublishWithRender}
+          onPublishDirect={() => handlePublishDirectly(selectedProject)}
+          locale={locale}
+          t={t}
         />
       )}
 
-      {/* ✅ Confirmation Modal */}
       <ConfirmationModal
         isOpen={confirmationModal.isOpen}
         title={confirmationModal.title}
@@ -642,16 +786,15 @@ export default function ProjectsPage() {
           if (confirmationModal.onConfirm) {
             confirmationModal.onConfirm();
           }
-          setConfirmationModal({ ...confirmationModal, isOpen: false });
+          setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         }}
-        onCancel={() => setConfirmationModal({ ...confirmationModal, isOpen: false })}
+        onCancel={() => setConfirmationModal((prev) => ({ ...prev, isOpen: false }))}
       />
     </div>
   );
 }
 
-// Edit Project Modal
-function EditProjectModal({ project, onClose, onSave }) {
+function EditProjectModal({ project, onClose, onSave, t }) {
   const [formData, setFormData] = useState({
     title: project.title || '',
     description: project.description || '',
@@ -662,14 +805,14 @@ function EditProjectModal({ project, onClose, onSave }) {
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!formData.title.trim()) {
-      apiClient.showToast('Title is required', 'warning', 3000);
+      apiClient.showToast(`${t('projects.fieldTitle')} zorunludur`, 'warning', 3000);
       return;
     }
 
     onSave({
       title: formData.title.trim(),
       description: formData.description.trim() || undefined,
-      bpm: formData.bpm ? parseInt(formData.bpm) : undefined,
+      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
       keySignature: formData.keySignature.trim() || undefined,
     });
   };
@@ -678,12 +821,14 @@ function EditProjectModal({ project, onClose, onSave }) {
     <div className="projects-modal-overlay" onClick={onClose}>
       <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
         <div className="projects-modal__header">
-          <h2>Edit Project</h2>
-          <button className="projects-modal__close" onClick={onClose}>×</button>
+          <h2>{t('projects.editTitle')}</h2>
+          <button type="button" className="projects-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="projects-modal__form" onSubmit={handleSubmit}>
           <div className="projects-modal__field">
-            <label>Title *</label>
+            <label>{t('projects.fieldTitle')} *</label>
             <input
               type="text"
               value={formData.title}
@@ -693,17 +838,17 @@ function EditProjectModal({ project, onClose, onSave }) {
             />
           </div>
           <div className="projects-modal__field">
-            <label>Description</label>
+            <label>{t('projects.fieldDesc')}</label>
             <textarea
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={4}
+              rows={3}
               maxLength={5000}
             />
           </div>
           <div className="projects-modal__row">
             <div className="projects-modal__field">
-              <label>BPM</label>
+              <label>{t('projects.fieldBpm')}</label>
               <input
                 type="number"
                 min="1"
@@ -713,21 +858,21 @@ function EditProjectModal({ project, onClose, onSave }) {
               />
             </div>
             <div className="projects-modal__field">
-              <label>Key Signature</label>
+              <label>{t('projects.fieldKey')}</label>
               <input
                 type="text"
                 value={formData.keySignature}
                 onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
-                placeholder="e.g., C, Am, F#m"
+                placeholder="F Minor, Am, C#m…"
               />
             </div>
           </div>
           <div className="projects-modal__actions">
             <button type="button" className="projects-page__button" onClick={onClose}>
-              Cancel
+              {t('projects.cancel')}
             </button>
             <button type="submit" className="projects-page__button projects-page__button--primary">
-              Save
+              {t('projects.save')}
             </button>
           </div>
         </form>
@@ -736,29 +881,36 @@ function EditProjectModal({ project, onClose, onSave }) {
   );
 }
 
-// Delete Project Modal
-function DeleteProjectModal({ project, onClose, onConfirm }) {
+function DeleteProjectModal({ project, onClose, onConfirm, locale, t }) {
   return (
     <div className="projects-modal-overlay" onClick={onClose}>
       <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
         <div className="projects-modal__header">
-          <h2>Delete Project</h2>
-          <button className="projects-modal__close" onClick={onClose}>×</button>
+          <h2>{t('projects.deleteTitle')}</h2>
+          <button type="button" className="projects-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <div className="projects-modal__body">
-          <p>Are you sure you want to delete <strong>"{project.title || 'Untitled Project'}"</strong>?</p>
-          <p className="projects-modal__warning">This action cannot be undone.</p>
+          <p>
+            {locale === 'tr' ? (
+              <>
+                <strong>&ldquo;{project.title || t('projects.untitled')}&rdquo;</strong> projesini silmek istediğine emin misin?
+              </>
+            ) : (
+              <>
+                Delete <strong>&ldquo;{project.title || t('projects.untitled')}&rdquo;</strong>?
+              </>
+            )}
+          </p>
+          <p className="projects-modal__warning">{t('projects.deleteWarning')}</p>
         </div>
         <div className="projects-modal__actions">
           <button type="button" className="projects-page__button" onClick={onClose}>
-            Cancel
+            {t('projects.cancel')}
           </button>
-          <button
-            type="button"
-            className="projects-page__button projects-page__button--danger"
-            onClick={onConfirm}
-          >
-            Delete
+          <button type="button" className="projects-page__button projects-page__button--danger" onClick={onConfirm}>
+            {t('projects.delete')}
           </button>
         </div>
       </div>
@@ -766,33 +918,37 @@ function DeleteProjectModal({ project, onClose, onConfirm }) {
   );
 }
 
-// Publish Modal with Render Progress
-function PublishModal({ project, progress, onClose, onPublish }) {
-  const hasStartedRef = React.useRef(false);
-  const projectIdRef = React.useRef(null);
+function PublishModal({ project, progress, onClose, onPublish, onPublishDirect, locale, t }) {
+  const hasStartedRef = useRef(false);
+  const projectIdRef = useRef(null);
 
-  React.useEffect(() => {
-    // ✅ FIX: Only run once per project ID to prevent infinite loop
-    // Use refs to track state without causing re-renders
+  useEffect(() => {
     if (!hasStartedRef.current || projectIdRef.current !== project.id) {
       hasStartedRef.current = true;
       projectIdRef.current = project.id;
       onPublish(project);
     }
-    // ✅ FIX: Only depend on project.id, not the entire project object or onPublish function
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [project.id]); // Only re-run if project ID changes
+  }, [project.id]);
 
   const isComplete = progress.progress === 100;
   const hasError = progress.error !== null;
+
+  const steps =
+    locale === 'tr'
+      ? ['Proje', 'Motor', 'Veri', 'Render', 'Yükle', 'Yayın']
+      : ['Load', 'Engine', 'Data', 'Render', 'Upload', 'Publish'];
+  const thresholds = [10, 20, 35, 50, 90, 100];
 
   return (
     <div className="projects-modal-overlay" onClick={isComplete || hasError ? onClose : undefined}>
       <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
         <div className="projects-modal__header">
-          <h2>Publishing Project</h2>
+          <h2>{t('projects.publishingTitle')}</h2>
           {(isComplete || hasError) && (
-            <button className="projects-modal__close" onClick={onClose}>×</button>
+            <button type="button" className="projects-modal__close" onClick={onClose}>
+              <X size={16} />
+            </button>
           )}
         </div>
         <div className="projects-modal__body">
@@ -803,36 +959,49 @@ function PublishModal({ project, progress, onClose, onPublish }) {
                 style={{ width: `${progress.progress}%` }}
               />
             </div>
+
             <div className="projects-publish-progress__status">
               {hasError ? (
-                <span style={{ color: 'var(--zenith-color-red-500)' }}>
-                  ❌ {progress.error}
+                <span className="projects-publish-progress__error">
+                  <AlertCircle size={15} />
+                  <span>{progress.error}</span>
                 </span>
               ) : isComplete ? (
-                <span style={{ color: 'var(--zenith-color-green-500)' }}>
-                  ✅ {progress.status}
+                <span className="projects-publish-progress__ok">
+                  <CheckCircle2 size={15} />
+                  <span>{progress.status}</span>
                 </span>
               ) : (
                 <>
-                  <Loader2 size={16} className="animate-spin" style={{ marginRight: '8px', display: 'inline-block' }} />
-                  {progress.status}
+                  <Loader2 size={15} className="spinner" />
+                  <span>{progress.status}</span>
                 </>
               )}
             </div>
+
             <div className="projects-publish-progress__steps">
-              <div className={progress.progress >= 10 ? 'completed' : ''}>1. Load Project</div>
-              <div className={progress.progress >= 20 ? 'completed' : ''}>2. Initialize Audio</div>
-              <div className={progress.progress >= 30 ? 'completed' : ''}>3. Load Project Data</div>
-              <div className={progress.progress >= 50 ? 'completed' : ''}>4. Render Audio</div>
-              <div className={progress.progress >= 90 ? 'completed' : ''}>5. Upload</div>
-              <div className={progress.progress >= 100 ? 'completed' : ''}>6. Publish</div>
+              {steps.map((label, idx) => (
+                <div key={label} className={progress.progress >= thresholds[idx] ? 'completed' : ''}>
+                  <span>{String(idx + 1).padStart(2, '0')}</span>
+                  <strong>{label}</strong>
+                </div>
+              ))}
             </div>
           </div>
         </div>
         {(isComplete || hasError) && (
           <div className="projects-modal__actions">
+            {hasError && (
+              <button
+                type="button"
+                className="projects-page__button projects-page__button--primary"
+                onClick={onPublishDirect}
+              >
+                {t('projects.publishDirect')}
+              </button>
+            )}
             <button type="button" className="projects-page__button" onClick={onClose}>
-              {hasError ? 'Close' : 'Done'}
+              {hasError ? t('projects.close') : t('projects.done')}
             </button>
           </div>
         )}
@@ -841,20 +1010,22 @@ function PublishModal({ project, progress, onClose, onPublish }) {
   );
 }
 
-// Share Project Modal
-function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, copiedShareUrl }) {
-  const shareUrl = `${window.location.origin}/media/project/${project.id}`;
+function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, onRefresh, copiedShareUrl, t }) {
+  const [isUnlisted, setIsUnlisted] = useState(Boolean(project.isUnlisted));
+  const [isUpdating, setIsUpdating] = useState(false);
+  const shareUrl = `${window.location.origin}/daw?project=${project.id}`;
 
   const handleToggleUnlisted = async () => {
+    setIsUpdating(true);
     try {
-      await apiClient.updateProject(project.id, {
-        isUnlisted: !project.isUnlisted,
-      });
-      onClose();
-      // Reload projects to reflect changes
-      window.location.reload();
+      const next = !isUnlisted;
+      await apiClient.updateProject(project.id, { isUnlisted: next });
+      setIsUnlisted(next);
+      await onRefresh();
     } catch (error) {
-      // ✅ Error toast will be shown automatically by API client
+      console.error('Failed to update unlisted:', error);
+    } finally {
+      setIsUpdating(false);
     }
   };
 
@@ -862,31 +1033,28 @@ function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, copied
     <div className="projects-modal-overlay" onClick={onClose}>
       <div className="projects-modal" onClick={(e) => e.stopPropagation()}>
         <div className="projects-modal__header">
-          <h2>Share Project</h2>
-          <button className="projects-modal__close" onClick={onClose}>×</button>
+          <h2>{t('projects.shareTitle')}</h2>
+          <button type="button" className="projects-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <div className="projects-modal__body">
           <div className="projects-modal__share-url">
-            <input
-              type="text"
-              value={shareUrl}
-              readOnly
-              className="projects-modal__url-input"
-            />
+            <input type="text" value={shareUrl} readOnly className="projects-modal__url-input" />
             <button
-              className="projects-page__button projects-page__button--small"
+              type="button"
+              className="projects-page__button projects-page__button--primary"
               onClick={() => onCopyUrl(project)}
-              title="Copy URL"
             >
               {copiedShareUrl === project.id ? (
                 <>
-                  <Check size={16} />
-                  Copied!
+                  <Check size={14} />
+                  <span>{t('projects.copied')}</span>
                 </>
               ) : (
                 <>
-                  <Copy size={16} />
-                  Copy
+                  <Copy size={14} />
+                  <span>{t('projects.copy')}</span>
                 </>
               )}
             </button>
@@ -896,46 +1064,36 @@ function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, copied
             <label className="projects-modal__checkbox">
               <input
                 type="checkbox"
-                checked={project.isPublic}
-                onChange={async () => {
-                  await onTogglePublic(project);
-                  // Reload projects to show updated status
-                  window.location.reload();
-                }}
+                checked={Boolean(project.isPublic)}
+                disabled={isUpdating}
+                onChange={() => onTogglePublic(project)}
               />
               <div>
-                <strong>Publish to Media</strong>
-                <p>Make this project visible in the Media section for others to discover</p>
-                {project.isPublic && project.previewAudioStatus && (
-                  <p style={{ fontSize: '11px', marginTop: '4px', color: 'var(--zenith-text-tertiary)' }}>
-                    {project.previewAudioStatus === 'rendering' && '🎵 Audio preview is being generated...'}
-                    {project.previewAudioStatus === 'ready' && '✅ Audio preview ready'}
-                    {project.previewAudioStatus === 'failed' && '❌ Audio preview generation failed'}
-                    {project.previewAudioStatus === 'pending' && '⏳ Audio preview pending'}
-                  </p>
-                )}
+                <strong>{t('projects.publishMedia')}</strong>
+                <p>{t('projects.publishMediaDesc')}</p>
               </div>
             </label>
+
             <label className="projects-modal__checkbox">
               <input
                 type="checkbox"
-                checked={project.isUnlisted}
+                checked={isUnlisted}
+                disabled={isUpdating}
                 onChange={handleToggleUnlisted}
               />
               <div>
-                <strong>Unlisted</strong>
-                <p>Project is accessible via direct link but won't appear in public listings</p>
+                <strong>{t('projects.unlistedLabel')}</strong>
+                <p>{t('projects.unlistedDesc')}</p>
               </div>
             </label>
           </div>
         </div>
         <div className="projects-modal__actions">
           <button type="button" className="projects-page__button" onClick={onClose}>
-            Close
+            {t('projects.close')}
           </button>
         </div>
       </div>
     </div>
   );
 }
-

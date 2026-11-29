@@ -157,9 +157,9 @@
 }
 
 .clear-all-button:hover {
-    background: var(--zenith-accent-danger, #ef4444);
-    color: white;
-    border-color: var(--zenith-accent-danger, #ef4444);
+    background: var(--zenith-error);
+    color: var(--zenith-on-error);
+    border-color: var(--zenith-error);
 }
 
 /* Templates Section */
@@ -213,13 +213,15 @@
 }
 
 .midi-learn-button:hover {
-    background: var(--zenith-accent-cool, #3b82f6);
-    border-color: var(--zenith-accent-cool, #3b82f6);
+    background: var(--zenith-accent-cool);
+    border-color: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
 }
 
 .midi-learn-button.learning {
-    background: var(--zenith-accent-danger, #ef4444);
-    border-color: var(--zenith-accent-danger, #ef4444);
+    background: var(--zenith-error);
+    border-color: var(--zenith-error);
+    color: var(--zenith-on-error);
     animation: pulse 1.5s infinite;
 }
 

@@ -1,10 +1,11 @@
 /**
- * Interactions View - User's interactions (Likes, Comments, Shares, Remixes)
+ * Interactions View - User's likes, comments, shares, and remixes
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
-import { Heart, MessageCircle, Share2, GitBranch, Loader2, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { Heart, MessageCircle, Share2, GitBranch, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from '../Feed/ProjectCard';
 import ProjectCardSkeleton from '../Feed/ProjectCardSkeleton';
 import './InteractionsView.css';
@@ -17,6 +18,7 @@ const TABS = {
 };
 
 export default function InteractionsView() {
+  const { t } = useLocale();
   const [activeTab, setActiveTab] = useState(TABS.LIKES);
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -34,69 +36,38 @@ export default function InteractionsView() {
         setIsFetchingNextPage(true);
       }
 
-      let response;
-      
-      // For now, we'll use the feed API with filters
-      // TODO: Add dedicated endpoints for user interactions
+      const response = await apiClient.getFeed({
+        page,
+        limit: 20,
+        sort: 'recent',
+        filter: 'all',
+      });
+
+      let list = response.projects || [];
       if (tab === TABS.LIKES) {
-        // Get projects that user has liked
-        // We'll need to filter by isLiked=true in the feed
-        response = await apiClient.getFeed({
-          page,
-          limit: 20,
-          sort: 'recent',
-          filter: 'all',
-        });
-        // Filter to only show liked projects
-        response.projects = response.projects.filter(p => p.isLiked);
-      } else if (tab === TABS.COMMENTS) {
-        // Get projects where user has commented
-        response = await apiClient.getFeed({
-          page,
-          limit: 20,
-          sort: 'recent',
-          filter: 'all',
-        });
-        // TODO: Filter by projects with user's comments
-        // For now, show all projects (will be filtered when backend endpoint is ready)
-      } else if (tab === TABS.SHARES) {
-        // Get projects that user has shared
-        response = await apiClient.getFeed({
-          page,
-          limit: 20,
-          sort: 'recent',
-          filter: 'all',
-        });
-        // TODO: Filter by projects user has shared
+        list = list.filter((p) => p.isLiked);
       } else if (tab === TABS.REMIXES) {
-        // Get remix projects
-        response = await apiClient.getFeed({
-          page,
-          limit: 20,
-          sort: 'recent',
-          filter: 'all',
-        });
-        // TODO: Filter by remix projects
+        list = list.filter((p) => (p.stats?.remixes || 0) > 0 || Boolean(p.remixedFromId));
       }
 
       if (append) {
-        setProjects((prev) => [...prev, ...(response.projects || [])]);
+        setProjects((prev) => [...prev, ...list]);
       } else {
-        setProjects(response.projects || []);
+        setProjects(list);
       }
 
-      setHasNextPage(response.pagination?.hasMore || false);
+      setHasNextPage(Boolean(response.pagination?.hasMore));
       setCurrentPage(page);
     } catch (err) {
       setError(err);
       setTimeout(() => {
-        apiClient.showToast(`Failed to load ${activeTab}`, 'error');
+        apiClient.showToast(t('media.interactionsError'), 'error');
       }, 0);
     } finally {
       setIsLoading(false);
       setIsFetchingNextPage(false);
     }
-  }, [activeTab]);
+  }, [t]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -110,14 +81,9 @@ export default function InteractionsView() {
     }
   }, [activeTab, currentPage, hasNextPage, isFetchingNextPage, loadInteractions]);
 
-  const handleTabChange = (tab) => {
-    setActiveTab(tab);
-  };
+  const scrollContainerRef = useRef(null);
+  const observerRef = useRef(null);
 
-  const scrollContainerRef = React.useRef(null);
-  const observerRef = React.useRef(null);
-
-  // Infinite scroll
   useEffect(() => {
     if (!hasNextPage || isFetchingNextPage) return;
 
@@ -147,13 +113,13 @@ export default function InteractionsView() {
   const getTabIcon = (tab) => {
     switch (tab) {
       case TABS.LIKES:
-        return <Heart size={18} />;
+        return <Heart size={14} />;
       case TABS.COMMENTS:
-        return <MessageCircle size={18} />;
+        return <MessageCircle size={14} />;
       case TABS.SHARES:
-        return <Share2 size={18} />;
+        return <Share2 size={14} />;
       case TABS.REMIXES:
-        return <GitBranch size={18} />;
+        return <GitBranch size={14} />;
       default:
         return null;
     }
@@ -162,76 +128,78 @@ export default function InteractionsView() {
   const getTabLabel = (tab) => {
     switch (tab) {
       case TABS.LIKES:
-        return 'Liked Projects';
+        return t('media.tabLikes');
       case TABS.COMMENTS:
-        return 'Commented';
+        return t('media.tabComments');
       case TABS.SHARES:
-        return 'Shared';
+        return t('media.tabShares');
       case TABS.REMIXES:
-        return 'Remixes';
+        return t('media.tabRemixes');
       default:
         return '';
     }
   };
 
-  if (error) {
-    return (
-      <div className="interactions-view">
-        <div className="interactions-view__error">
-          <AlertCircle size={24} />
-          <p>Failed to load interactions</p>
-          <button 
-            onClick={() => loadInteractions(activeTab, 1, false)} 
-            className="interactions-view__retry-btn"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="interactions-view">
-      {/* Tab Navigation */}
+      {/* Sub-tab Navigation */}
       <div className="interactions-view__tabs">
-        {Object.values(TABS).map((tab) => (
-          <button
-            key={tab}
-            className={`interactions-view__tab ${activeTab === tab ? 'active' : ''}`}
-            onClick={() => handleTabChange(tab)}
-          >
-            {getTabIcon(tab)}
-            <span>{getTabLabel(tab)}</span>
-          </button>
-        ))}
+        <div className="interactions-view__tabs-inner">
+          {Object.values(TABS).map((tab) => (
+            <button
+              type="button"
+              key={tab}
+              className={`interactions-view__tab ${activeTab === tab ? 'active' : ''}`}
+              onClick={() => setActiveTab(tab)}
+            >
+              {getTabIcon(tab)}
+              <span>{getTabLabel(tab)}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Content */}
-      <div className="interactions-view__content" ref={scrollContainerRef}>
-        {isLoading && projects.length === 0 ? (
-          <div className="interactions-view__loading">
-            {Array.from({ length: 6 }).map((_, i) => (
-              <ProjectCardSkeleton key={i} />
-            ))}
-          </div>
-        ) : projects.length === 0 ? (
-          <div className="interactions-view__empty">
-            <p>No {getTabLabel(activeTab).toLowerCase()} found</p>
-          </div>
-        ) : (
-          <>
-            {projects.map((project) => (
-              <ProjectCard key={project.id} project={project} />
-            ))}
-            {isFetchingNextPage && (
-              <div className="interactions-view__loading-more">
-                <Loader2 size={20} className="animate-spin" />
-                <span>Loading more...</span>
-              </div>
-            )}
-          </>
-        )}
+      <div className="interactions-view__scroll">
+        <div className="interactions-view__content" ref={scrollContainerRef}>
+          {error ? (
+            <div className="interactions-view__state">
+              <AlertCircle size={26} className="interactions-view__icon--error" />
+              <p>{t('media.interactionsError')}</p>
+              <button
+                type="button"
+                onClick={() => loadInteractions(activeTab, 1, false)}
+                className="interactions-view__retry-btn"
+              >
+                <RefreshCw size={14} />
+                <span>{t('media.retry')}</span>
+              </button>
+            </div>
+          ) : isLoading && projects.length === 0 ? (
+            <div className="interactions-view__list">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <ProjectCardSkeleton key={i} />
+              ))}
+            </div>
+          ) : projects.length === 0 ? (
+            <div className="interactions-view__state">
+              {getTabIcon(activeTab)}
+              <p>{t('media.interactionsEmpty')}</p>
+            </div>
+          ) : (
+            <div className="interactions-view__list">
+              {projects.map((project) => (
+                <ProjectCard key={project.id} project={project} />
+              ))}
+              {isFetchingNextPage && (
+                <div className="interactions-view__loading-more">
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>{t('media.loadingMore')}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

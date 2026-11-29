@@ -55,11 +55,11 @@ const LimiterVisualizer = ({ trackId, effectId, ceiling, knee, truePeak, categor
       ctx.stroke();
     }
 
-    // Transfer curve
-    const dbToPixel = (db) => width - ((db + 60) / 60) * width;
+    // Transfer curve (left = -60dB, right = 0dB)
+    const dbToPixel = (db) => ((db + 60) / 60) * width;
     const outputDbToPixel = (db) => curveHeight - ((db + 60) / 60) * curveHeight;
 
-    ctx.strokeStyle = `${categoryColors.accent}E6`;
+    ctx.strokeStyle = categoryColors.secondary;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
 
@@ -637,9 +637,9 @@ const LimiterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Peak</span>
+                  <span className="text-[10px] text-white/60">True Peak</span>
                   <span className="text-[12px] font-mono" style={{ color: categoryColors.primary }}>
-                    {peak > -144 ? peak.toFixed(1) : '---'} LUFS
+                    {peak > -144 ? peak.toFixed(1) : '---'} dBTP
                   </span>
                 </div>
               </div>

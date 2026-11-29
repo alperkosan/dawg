@@ -141,12 +141,15 @@ export const pluginRegistry = {
   },
   'OTT': {
     type: 'OTT',
-    category: 'The Dynamics Forge',
-    story: "Over the top - Xfer OTT'den ilham alan multiband compression gücü.",
+    name: 'Hyperdrive OTT',
+    brandName: 'HYPERDRIVE OTT',
+    modelCode: 'MST-03',
+    category: 'Mastering Series',
+    story: "3-band upward/downward multiband dynamics engine.",
     toneNode: 'OTT',
     uiComponent: OTTUI_V2, // ✨ v2.0
-    initialSize: { width: 1300, height: 920 },
-    minSize: { width: 1200, height: 920 },
+    initialSize: { width: 1180, height: 740 },
+    minSize: { width: 1000, height: 640 },
     defaultSettings: {
       depth: 0.3,          // Gentler starting point (30%)
       time: 0.5,           // Medium timing
@@ -541,8 +544,11 @@ export const pluginRegistry = {
   },
   'Imager': {
     type: 'Imager',
-    category: 'The Master Chain',
-    story: 'Professional multiband stereo imaging - v2.0',
+    name: 'Horizon Imager',
+    brandName: 'HORIZON IMAGER',
+    modelCode: 'MST-02',
+    category: 'Mastering Series',
+    story: '4-band stereo field & mid/side imaging processor.',
     toneNode: 'Imager',
     uiComponent: ImagerUI_V2, // ✨ v2.0
     initialSize: { width: 1100, height: 700 },
@@ -557,7 +563,11 @@ export const pluginRegistry = {
       band3Width: 0,
       band4Width: 0,
       globalWidth: 1.0,
-      stereoize: 0
+      stereoize: 0,
+      midGain: 0,
+      sideGain: 0,
+      lowMono: 0,
+      crossover: 200
     },
     presets: imagerPresets
   }

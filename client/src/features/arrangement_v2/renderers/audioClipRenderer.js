@@ -10,36 +10,86 @@
  */
 
 import { getWaveformCache } from './WaveformCache';
-// ✅ THEME-AWARE: Audio clip renderer uses fixed colors for now
-// TODO: Make audio clip renderer theme-aware in the future
+import { globalStyleCache } from '@/lib/rendering/StyleCache';
 
 // ============================================================================
 // CONSTANTS
 // ============================================================================
 
 const PIXELS_PER_BEAT = 48;
+const CLIP_CORNER_RADIUS = 7;
+
+function traceRoundedRect(ctx, x, y, width, height, radius) {
+  const r = Math.max(0, Math.min(radius, width * 0.45, height * 0.45));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, r);
+  } else {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+}
+
+function parseRgbTriplet(triplet, fallback = [78, 205, 196]) {
+  if (!triplet || typeof triplet !== 'string') return fallback;
+  const parts = triplet.split(',').map(v => parseInt(v.trim(), 10));
+  if (parts.length >= 3 && parts.every(n => !Number.isNaN(n))) {
+    return [parts[0], parts[1], parts[2]];
+  }
+  return fallback;
+}
+
+function parseHexToRgb(hex) {
+  if (!hex || typeof hex !== 'string') return null;
+  const clean = hex.trim().replace('#', '');
+  if (clean.length === 3) {
+    return [
+      parseInt(clean[0] + clean[0], 16),
+      parseInt(clean[1] + clean[1], 16),
+      parseInt(clean[2] + clean[2], 16)
+    ];
+  }
+  if (clean.length === 6) {
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
+      return [r, g, b];
+    }
+  }
+  return null;
+}
 
 /**
- * ✅ PHASE 2: Design Consistency - Generate audio clip colors using Zenith theme
- * Audio clips use a fixed cool accent color (cyan) from Zenith theme
+ * ✅ Generate audio clip colors dynamically from custom clip/track color or active Zenith theme
  */
-function getAudioClipColors() {
-  // Use Zenith accent-cool color (cyan: #4ECDC4 / rgba(78, 205, 196, ...))
-  const r = 78;
-  const g = 205;
-  const b = 196;
+function getAudioClipColors(clip, track) {
+  const customRgb = parseHexToRgb(clip?.color) || parseHexToRgb(track?.color);
+  const [r, g, b] = customRgb || parseRgbTriplet(globalStyleCache.get('--zenith-accent-cool-rgb'), [130, 166, 217]);
+  const bgPrimary = globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F';
+  const [br, bg, bb] = parseHexToRgb(bgPrimary) || [11, 11, 15];
 
   return {
-    background: `rgba(${r}, ${g}, ${b}, 0.15)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.6)`,
-    borderSelected: `rgba(${r}, ${g}, ${b}, 1)`,
-    text: 'rgba(255, 255, 255, 0.9)',
-    waveform: `rgba(${r}, ${g}, ${b}, 0.8)`,
-    fadeOverlay: `rgba(${r}, ${g}, ${b}, 0.1)`,
-    glowSelected: `0 0 20px rgba(${r}, ${g}, ${b}, 0.6)`,
-    // For gradients
-    gradientTop: `rgba(${r}, ${g}, ${b}, 0.12)`,
-    gradientBottom: `rgba(${r}, ${g}, ${b}, 0.05)`
+    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.84)`,
+    background: `rgba(${r}, ${g}, ${b}, 0.14)`,
+    topAccent: `rgba(${r}, ${g}, ${b}, 0.92)`,
+    header: `rgba(${r}, ${g}, ${b}, 0.2)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.48)`,
+    borderSelected: 'rgba(242, 239, 234, 0.96)',
+    text: 'rgba(242, 239, 234, 0.94)',
+    waveform: `rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)}, 0.9)`,
+    fadeOverlay: `rgba(${r}, ${g}, ${b}, 0.14)`,
+    sheen: 'rgba(255, 255, 255, 0.12)',
+    gradientTop: `rgba(${r}, ${g}, ${b}, 0.15)`,
+    gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`
   };
 }
 
@@ -64,35 +114,52 @@ function getAudioClipColors() {
  * @param {Object} track - Track data (for color inheritance)
  */
 export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isSelected, bpm = 140, lod = 2, pixelsPerBeat = 48, zoomX = 1, track = null) {
-  // Save context state
+  if (width <= 0.5 || height <= 0.5) return;
   ctx.save();
 
-  // ✅ PHASE 2: Design Consistency - Use fixed Zenith theme colors (no track color dependency)
-  const colors = getAudioClipColors();
+  const colors = getAudioClipColors(clip, track);
+  const radius = Math.min(CLIP_CORNER_RADIUS, width * 0.28, height * 0.24);
+  if (clip?.muted) {
+    ctx.globalAlpha = 0.42;
+  }
 
-  // Draw clip background
+  // Clip all interior layers to smooth rounded corners
+  ctx.save();
+  traceRoundedRect(ctx, x, y, width, height, radius);
+  ctx.clip();
+
   drawClipBackground(ctx, x, y, width, height, isSelected, colors);
 
-  // Draw waveform (if audio buffer is loaded)
   if (audioBuffer) {
     drawWaveform(ctx, audioBuffer, clip, x, y, width, height, bpm, lod, pixelsPerBeat, zoomX, colors);
   } else {
-    // Show loading placeholder
     drawLoadingPlaceholder(ctx, x, y, width, height, colors);
   }
 
-  // Draw fade overlays
-  drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors);
+  drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPerBeat, zoomX);
 
-  // Draw clip border
-  drawClipBorder(ctx, x, y, width, height, isSelected, colors);
+  if (clip?.muted) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1;
+    for (let sx = x - height; sx < x + width; sx += 10) {
+      ctx.beginPath();
+      ctx.moveTo(sx, y + height);
+      ctx.lineTo(sx + height, y);
+      ctx.stroke();
+    }
+  }
 
-  // Draw clip name
+  ctx.fillStyle = colors.sheen;
+  ctx.fillRect(x, y, width, 1);
+
   if (width > 40) {
     drawClipName(ctx, clip, x, y, width, height, colors);
   }
 
-  // Restore context state
+  ctx.restore();
+
+  drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius);
+
   ctx.restore();
 }
 
@@ -100,16 +167,28 @@ export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isS
  * Draw clip background with gradient
  */
 function drawClipBackground(ctx, x, y, width, height, isSelected, colors) {
-  // Background fill
-  ctx.fillStyle = colors.background;
+  ctx.fillStyle = colors.baseDark;
   ctx.fillRect(x, y, width, height);
 
-  // Subtle gradient overlay
   const gradient = ctx.createLinearGradient(x, y, x, y + height);
   gradient.addColorStop(0, colors.gradientTop);
   gradient.addColorStop(1, colors.gradientBottom);
   ctx.fillStyle = gradient;
   ctx.fillRect(x, y, width, height);
+
+  // Subtle top bar + 0dB waveform center axis
+  ctx.fillStyle = colors.topAccent;
+  ctx.fillRect(x, y, width, 2);
+
+  if (height > 34) {
+    const midY = Math.round(y + height / 2) + 0.5;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, midY);
+    ctx.lineTo(x + width, midY);
+    ctx.stroke();
+  }
 }
 
 /**
@@ -147,7 +226,7 @@ function drawWaveform(ctx, audioBuffer, clip, x, y, width, height, bpm, lod, pix
       waveformHeight,
       bpm,
       waveformLOD,
-      {}, // styles (not used in current implementation)
+      { waveformColor: colors.waveform },
       pixelsPerBeat,
       zoomX
     );
@@ -202,11 +281,12 @@ function drawLoadingPlaceholder(ctx, x, y, width, height, colors) {
 /**
  * Draw fade in/out overlays
  */
-function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors) {
+function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPerBeat = PIXELS_PER_BEAT, zoomX = 1) {
   const { fadeIn = 0, fadeOut = 0 } = clip;
+  const pxPerBeatZoomed = pixelsPerBeat * zoomX;
 
   if (fadeIn > 0) {
-    const fadeInWidth = Math.min(fadeIn * PIXELS_PER_BEAT, width / 2);
+    const fadeInWidth = Math.min(fadeIn * pxPerBeatZoomed, width / 2);
 
     // Fade in gradient
     const fadeInGradient = ctx.createLinearGradient(x, y, x + fadeInWidth, y);
@@ -229,7 +309,7 @@ function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors) {
   }
 
   if (fadeOut > 0) {
-    const fadeOutWidth = Math.min(fadeOut * PIXELS_PER_BEAT, width / 2);
+    const fadeOutWidth = Math.min(fadeOut * pxPerBeatZoomed, width / 2);
 
     // Fade out gradient
     const fadeOutGradient = ctx.createLinearGradient(x + width - fadeOutWidth, y, x + width, y);
@@ -253,23 +333,23 @@ function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors) {
 }
 
 /**
- * Draw clip border with selection glow
+ * Draw smooth rounded clip border with selection glow
  */
-function drawClipBorder(ctx, x, y, width, height, isSelected, colors) {
+function drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius = CLIP_CORNER_RADIUS) {
+  ctx.save();
+  ctx.lineJoin = 'round';
   if (isSelected) {
-    // Selected border with glow
     ctx.strokeStyle = colors.borderSelected;
-    ctx.lineWidth = 2;
-    ctx.shadowColor = colors.borderSelected;
-    ctx.shadowBlur = 8;
-    ctx.strokeRect(x, y, width, height);
-    ctx.shadowBlur = 0; // Reset shadow
+    ctx.lineWidth = 1.6;
+    traceRoundedRect(ctx, x + 0.8, y + 0.8, Math.max(0, width - 1.6), Math.max(0, height - 1.6), radius);
+    ctx.stroke();
   } else {
-    // Normal border
     ctx.strokeStyle = colors.border;
     ctx.lineWidth = 1;
-    ctx.strokeRect(x, y, width, height);
+    traceRoundedRect(ctx, x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1), radius);
+    ctx.stroke();
   }
+  ctx.restore();
 }
 
 /**
@@ -278,23 +358,42 @@ function drawClipBorder(ctx, x, y, width, height, isSelected, colors) {
 function drawClipName(ctx, clip, x, y, width, height, colors) {
   ctx.save();
 
-  // Setup text clipping region
+  const hasGainBadge = typeof clip.gain === 'number' && Math.abs(clip.gain) >= 0.1 && width > 85;
+  const hasMuteBadge = Boolean(clip.muted) && width > 70;
+  const rightReserve = hasMuteBadge ? 42 : hasGainBadge ? 52 : 12;
+
   ctx.beginPath();
-  ctx.rect(x + 6, y + 4, width - 12, 16);
+  ctx.rect(x + 6, y + 4, Math.max(0, width - rightReserve), 16);
   ctx.clip();
 
-  // Draw text
   ctx.fillStyle = colors.text;
   ctx.font = '11px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-
-  // Add small shadow for better readability
   ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
   ctx.shadowBlur = 2;
   ctx.fillText(clip.name || 'Audio Clip', x + 8, y + 6);
 
   ctx.restore();
+
+  if (hasMuteBadge) {
+    ctx.save();
+    ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
+    ctx.font = 'bold 9px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText('MUTE', x + width - 6, y + 6);
+    ctx.restore();
+  } else if (hasGainBadge) {
+    ctx.save();
+    const sign = clip.gain > 0 ? '+' : '';
+    ctx.fillStyle = clip.gain > 0 ? 'rgba(251, 191, 36, 0.95)' : 'rgba(148, 163, 184, 0.95)';
+    ctx.font = 'bold 9px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'top';
+    ctx.fillText(`${sign}${clip.gain.toFixed(1)}dB`, x + width - 6, y + 6);
+    ctx.restore();
+  }
 }
 
 /**

@@ -16,14 +16,15 @@ import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 // HELPERS - Arrangement Tracks & Clips
 // ============================================================================
 
-// ✅ PHASE 2: Design Consistency - Remove color palette, use alternating dark-light Zenith theme
-// Track colors are now determined by index (alternating dark-light)
-// No color property needed - tracks use alternating background colors from Zenith theme
+const TRACK_COLORS = [
+  '#4ECDC4', '#8B5CF6', '#F59E0B', '#EC4899',
+  '#3B82F6', '#10B981', '#F97316', '#06B6D4'
+];
 
-const createArrangementTrack = (name, index) => ({
+const createArrangementTrack = (name, index, color) => ({
   id: `track-${nanoid(8)}`,
   name: name || `Track ${index + 1}`,
-  // Color removed - tracks use alternating dark-light backgrounds from Zenith theme
+  color: color || TRACK_COLORS[index % TRACK_COLORS.length],
   height: 80,
   volume: 1.0,
   pan: 0,
@@ -31,6 +32,13 @@ const createArrangementTrack = (name, index) => ({
   solo: false,
   locked: false,
   collapsed: false
+});
+
+const cloneArrangementSnapshot = (state) => ({
+  arrangementTracks: state.arrangementTracks.map(t => ({ ...t })),
+  arrangementClips: state.arrangementClips.map(c => ({ ...c })),
+  arrangementMarkers: state.arrangementMarkers.map(m => ({ ...m })),
+  arrangementLoopRegions: state.arrangementLoopRegions.map(r => ({ ...r }))
 });
 
 const createAudioClip = (trackId, startTime, assetId, duration, name) => ({
@@ -137,9 +145,15 @@ const arrangementStoreOrchestrator = (config) => (set, get, api) => {
   const originalSetActivePatternId = store.setActivePatternId;
   store.setActivePatternId = (...args) => {
     originalSetActivePatternId(...args);
+    const activePatternId = args[0];
     // Immediate for pattern changes (more critical)
     usePlaybackStore.getState().updateLoopLength();
-    AudioEngineGlobal.get()?.playbackManager?.reschedule('active-pattern-change');
+    const engine = AudioEngineGlobal.get();
+    const playback = engine?.playbackFacade || engine?.playbackManager;
+    playback?.reschedule?.('active-pattern-change');
+    import('@/lib/core/EventBus').then(({ default: EventBus }) => {
+      EventBus.emit('pattern:changed', { patternId: activePatternId });
+    }).catch(() => {});
   };
 
   return store;
@@ -591,21 +605,28 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     if (!sourcePattern) return null;
 
-    const newPatternId = `pattern-${state.nextPatternNumber}`;
+    // Collision-safe pattern ID generation
+    let nextNum = state.nextPatternNumber || 1;
+    while (state.patterns[`pattern-${nextNum}`]) {
+      nextNum++;
+    }
+    const newPatternId = `pattern-${nextNum}`;
     const patternName = newName || `${sourcePattern.name} Copy`;
 
-    // FL Studio Style: Only copy note data, not instrument ownership
+    // FL Studio Style: Deep copy note data, preserving length, ccLanes, and settings
     const newPattern = {
       id: newPatternId,
       name: patternName,
-      data: JSON.parse(JSON.stringify(sourcePattern.data)), // Deep copy note data only
-      settings: { ...sourcePattern.settings } // Copy pattern settings
+      data: JSON.parse(JSON.stringify(sourcePattern.data || {})),
+      length: sourcePattern.length ?? 64,
+      ...(sourcePattern.ccLanes ? { ccLanes: JSON.parse(JSON.stringify(sourcePattern.ccLanes)) } : {}),
+      settings: { ...(sourcePattern.settings || {}) }
     };
 
-    set(state => ({
-      patterns: { ...state.patterns, [newPatternId]: newPattern },
-      patternOrder: [...state.patternOrder, newPatternId],
-      nextPatternNumber: state.nextPatternNumber + 1
+    set(s => ({
+      patterns: { ...s.patterns, [newPatternId]: newPattern },
+      patternOrder: [...s.patternOrder, newPatternId],
+      nextPatternNumber: nextNum + 1
     }));
 
     return newPatternId;
@@ -624,22 +645,27 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       return false;
     }
 
-    // If deleting active pattern, switch to first available
+    const wasActive = state.activePatternId === patternId;
     const remainingPatterns = state.patternOrder.filter(id => id !== patternId);
-    const newActivePattern = state.activePatternId === patternId
-      ? remainingPatterns[0] // Switch to first remaining pattern
-      : state.activePatternId;
+    const newActivePattern = wasActive ? remainingPatterns[0] : state.activePatternId;
 
-    set(state => {
-      const newPatterns = { ...state.patterns };
+    set(s => {
+      const newPatterns = { ...s.patterns };
       delete newPatterns[patternId];
 
       return {
         patterns: newPatterns,
         patternOrder: remainingPatterns,
-        activePatternId: newActivePattern
+        activePatternId: newActivePattern,
+        // Clean up orphan arrangement clips referencing deleted pattern
+        arrangementClips: (s.arrangementClips || []).filter(c => c.patternId !== patternId),
+        clips: (s.clips || []).filter(c => c.patternId !== patternId)
       };
     });
+
+    if (wasActive && newActivePattern) {
+      get().setActivePatternId(newActivePattern);
+    }
 
     console.log(`✅ Deleted pattern ${patternId}, switched to ${newActivePattern}`);
     return true;
@@ -727,15 +753,27 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   // =================== TRACKS ===================
 
-  addArrangementTrack: async (name) => {
+  _notifyArrangementChanged: (meta = {}) => {
+    import('@/lib/core/EventBus').then(({ default: EventBus }) => {
+      EventBus.emit('arrangement:changed', meta);
+    }).catch(() => {});
+    try {
+      const pbState = usePlaybackStore.getState();
+      if (pbState?.playbackMode === 'song' && typeof pbState.updateLoopLength === 'function') {
+        pbState.updateLoopLength();
+      }
+    } catch { /* ignore in isolated tests */ }
+  },
+
+  addArrangementTrack: async (name, color) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const tracks = get().arrangementTracks;
     const trackNumber = tracks.length + 1;
     const trackName = name || `Track ${trackNumber}`;
 
-    // ✅ PHASE 2: No color parameter - tracks use alternating dark-light backgrounds
-    const newTrack = createArrangementTrack(trackName, tracks.length);
+    const newTrack = createArrangementTrack(trackName, tracks.length, color);
     set({ arrangementTracks: [...tracks, newTrack] });
-    get().pushHistory({ type: 'ADD_ARRANGEMENT_TRACK', trackId: newTrack.id });
+    get().pushHistory({ type: 'ADD_ARRANGEMENT_TRACK', trackId: newTrack.id, snapshot: prevSnapshot });
 
     // Sync to audio engine if initialized
     const audioEngine = get()._audioEngine || AudioEngineGlobal.get();
@@ -743,27 +781,78 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       await get()._syncArrangementTracksToAudioEngine();
     }
 
-    console.log(`➕ Added arrangement track: ${trackName} (${trackColor})`);
+    console.log(`➕ Added arrangement track: ${trackName} (${newTrack.id})`);
+    return newTrack.id;
+  },
+
+  duplicateArrangementTrack: async (trackId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
+    const tracks = get().arrangementTracks;
+    const idx = tracks.findIndex(t => t.id === trackId);
+    if (idx === -1) return null;
+
+    const sourceTrack = tracks[idx];
+    const newTrack = {
+      ...sourceTrack,
+      id: `track-${nanoid(8)}`,
+      name: `${sourceTrack.name} (Copy)`
+    };
+    const nextTracks = [...tracks];
+    nextTracks.splice(idx + 1, 0, newTrack);
+
+    const sourceClips = get().arrangementClips.filter(c => c.trackId === trackId);
+    const clonedClips = sourceClips.map(clip => {
+      if (clip.type === 'audio' && clip.assetId) {
+        audioAssetManager.addAssetReference(clip.assetId);
+      }
+      return {
+        ...clip,
+        id: `clip-${nanoid(8)}`,
+        trackId: newTrack.id
+      };
+    });
+
+    set({
+      arrangementTracks: nextTracks,
+      arrangementClips: [...get().arrangementClips, ...clonedClips]
+    });
+    get().pushHistory({ type: 'DUPLICATE_ARRANGEMENT_TRACK', trackId: newTrack.id, snapshot: prevSnapshot });
+
+    const audioEngine = get()._audioEngine || AudioEngineGlobal.get();
+    if (audioEngine) {
+      await get()._syncArrangementTracksToAudioEngine();
+    }
+    get()._notifyArrangementChanged({ type: 'duplicateTrack', trackId: newTrack.id });
     return newTrack.id;
   },
 
   removeArrangementTrack: async (trackId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const tracks = get().arrangementTracks;
     const clips = get().arrangementClips;
     const removedTrack = tracks.find(t => t.id === trackId);
+    const removedClips = clips.filter(c => c.trackId === trackId);
 
-    // Remove all clips in this track
+    // Decrement audio asset references for removed clips
+    removedClips.forEach(c => {
+      if (c.type === 'audio' && c.assetId) {
+        audioAssetManager.removeAssetReference(c.assetId);
+      }
+    });
+
     const updatedClips = clips.filter(c => c.trackId !== trackId);
 
     set({
       arrangementTracks: tracks.filter(t => t.id !== trackId),
-      arrangementClips: updatedClips
+      arrangementClips: updatedClips,
+      selectedClipIds: get().selectedClipIds.filter(id => !removedClips.some(c => c.id === id))
     });
 
     get().pushHistory({
       type: 'REMOVE_ARRANGEMENT_TRACK',
       track: removedTrack,
-      clips: clips.filter(c => c.trackId === trackId)
+      clips: removedClips,
+      snapshot: prevSnapshot
     });
 
     // Remove mixer insert from audio engine
@@ -776,6 +865,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       console.log(`🗑️ Removed mixer insert ${insertId}`);
       trackChannelMap.delete(trackId);
     }
+
+    get()._notifyArrangementChanged({ type: 'removeTrack', trackId });
   },
 
   updateArrangementTrack: async (trackId, updates) => {
@@ -794,7 +885,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       const insert = audioEngine.mixerInserts?.get(insertId);
       if (insert) {
         if (updates.volume !== undefined) {
-          const linearGain = Math.pow(10, updates.volume / 20);
+          // TrackHeader emits linear volume 0..2 (default 1.0), NOT decibels!
+          const linearGain = Math.max(0, Math.min(2, Number(updates.volume) || 0));
           insert.setGain(linearGain);
         }
         if (updates.pan !== undefined) {
@@ -805,19 +897,43 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
         }
       }
     }
+
+    // Sync mute / solo across all arrangement tracks and notify Song mode scheduler
+    if (updates.muted !== undefined || updates.solo !== undefined) {
+      const allTracks = get().arrangementTracks;
+      const anySolo = allTracks.some(t => t.solo);
+      if (audioEngine) {
+        allTracks.forEach(t => {
+          const insId = trackChannelMap.get(t.id);
+          const ins = insId ? audioEngine.mixerInserts?.get(insId) : null;
+          if (ins && typeof ins.setSoloMute === 'function') {
+            ins.userMuted = Boolean(t.muted);
+            ins.soloMuted = anySolo && !t.solo;
+            ins._updateEffectiveMute();
+          }
+        });
+      }
+      import('@/lib/core/EventBus').then(({ default: EventBus }) => {
+        EventBus.emit('arrangement:changed', { trackId, updates });
+      }).catch(() => {});
+    }
   },
 
   reorderArrangementTracks: (fromIndex, toIndex) => {
+    if (fromIndex === toIndex) return;
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const tracks = [...get().arrangementTracks];
+    if (fromIndex < 0 || fromIndex >= tracks.length || toIndex < 0 || toIndex >= tracks.length) return;
     const [movedTrack] = tracks.splice(fromIndex, 1);
     tracks.splice(toIndex, 0, movedTrack);
     set({ arrangementTracks: tracks });
-    get().pushHistory({ type: 'REORDER_ARRANGEMENT_TRACKS', fromIndex, toIndex });
+    get().pushHistory({ type: 'REORDER_ARRANGEMENT_TRACKS', fromIndex, toIndex, snapshot: prevSnapshot });
   },
 
   // =================== CLIPS ===================
 
   addArrangementClip: (clip) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const newClip = { ...clip, id: clip.id || `clip-${nanoid(8)}` };
 
     // Increment asset reference count for audio clips
@@ -826,7 +942,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     }
 
     set({ arrangementClips: [...get().arrangementClips, newClip] });
-    get().pushHistory({ type: 'ADD_ARRANGEMENT_CLIP', clipId: newClip.id });
+    get().pushHistory({ type: 'ADD_ARRANGEMENT_CLIP', clipId: newClip.id, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'addClip', clipId: newClip.id });
     return newClip.id;
   },
 
@@ -841,6 +958,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   },
 
   removeArrangementClip: (clipId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const clip = get().arrangementClips.find(c => c.id === clipId);
 
     // Decrement asset reference count for audio clips
@@ -848,11 +966,17 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       audioAssetManager.removeAssetReference(clip.assetId);
     }
 
-    set({ arrangementClips: get().arrangementClips.filter(c => c.id !== clipId) });
-    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_CLIP', clip });
+    set({
+      arrangementClips: get().arrangementClips.filter(c => c.id !== clipId),
+      selectedClipIds: get().selectedClipIds.filter(id => id !== clipId)
+    });
+    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_CLIP', clip, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'removeClip', clipId });
   },
 
   removeArrangementClips: (clipIds) => {
+    if (!clipIds || clipIds.length === 0) return;
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const clips = get().arrangementClips.filter(c => clipIds.includes(c.id));
 
     // Decrement asset reference counts
@@ -862,11 +986,16 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       }
     });
 
-    set({ arrangementClips: get().arrangementClips.filter(c => !clipIds.includes(c.id)) });
-    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_CLIPS', clips });
+    set({
+      arrangementClips: get().arrangementClips.filter(c => !clipIds.includes(c.id)),
+      selectedClipIds: get().selectedClipIds.filter(id => !clipIds.includes(id))
+    });
+    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_CLIPS', clips, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'removeClips', clipIds });
   },
 
   updateArrangementClip: (clipId, updates) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const oldClip = get().arrangementClips.find(c => c.id === clipId);
     let updatedClip = null;
 
@@ -880,25 +1009,80 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       })
     });
 
-    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_CLIP', clipId, oldState: oldClip, newState: updates });
+    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_CLIP', clipId, oldState: oldClip, newState: updates, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'updateClip', clipId, clip: updatedClip });
+  },
 
-    // Reschedule only the updated clip
-    const audioEngine = get()._audioEngine || AudioEngineGlobal.get();
-    if (audioEngine?.playbackManager && updatedClip) {
-      audioEngine.playbackManager.rescheduleClipEvents(updatedClip);
+  toggleArrangementClipsMute: (clipIds) => {
+    const ids = Array.isArray(clipIds) ? clipIds : [clipIds];
+    if (ids.length === 0) return;
+    const prevSnapshot = cloneArrangementSnapshot(get());
+    const targetClips = get().arrangementClips.filter(c => ids.includes(c.id));
+    if (targetClips.length === 0) return;
+    const shouldMute = targetClips.some(c => !c.muted);
+
+    set({
+      arrangementClips: get().arrangementClips.map(c =>
+        ids.includes(c.id) ? { ...c, muted: shouldMute } : c
+      )
+    });
+    get().pushHistory({ type: 'TOGGLE_CLIPS_MUTE', clipIds: ids, muted: shouldMute, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'muteClips', clipIds: ids, muted: shouldMute });
+  },
+
+  makeArrangementClipUnique: (clipId) => {
+    const state = get();
+    const clip = state.arrangementClips.find(c => c.id === clipId);
+    if (!clip || clip.type !== 'pattern' || !clip.patternId) return null;
+
+    const sourcePattern = state.patterns[clip.patternId];
+    if (!sourcePattern) return null;
+
+    const prevSnapshot = cloneArrangementSnapshot(state);
+
+    // Clean FL-style unique numbering: "Pattern 1 #2", "Pattern 1 #3", ...
+    const baseName = (sourcePattern.name || clip.name || 'Pattern').replace(/\s+#\d+$/, '').replace(/\s+Copy$/i, '');
+    const existingNames = new Set(Object.values(state.patterns).map(p => p?.name));
+    let suffix = 2;
+    let uniqueName = `${baseName} #${suffix}`;
+    while (existingNames.has(uniqueName)) {
+      suffix++;
+      uniqueName = `${baseName} #${suffix}`;
     }
+
+    const newPatternId = get().duplicatePattern(clip.patternId, uniqueName);
+    if (!newPatternId) return null;
+
+    set({
+      activePatternId: newPatternId,
+      arrangementClips: get().arrangementClips.map(c =>
+        c.id === clipId
+          ? { ...c, patternId: newPatternId, name: uniqueName, isUnique: true }
+          : c
+      )
+    });
+    get().pushHistory({ type: 'MAKE_CLIP_UNIQUE', clipId, newPatternId, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'makeUnique', clipId, newPatternId });
+    return newPatternId;
   },
 
   duplicateArrangementClips: (clipIds, offsetBeats = 0) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const clips = get().arrangementClips.filter(c => clipIds.includes(c.id));
-    const newClips = clips.map(clip => ({
-      ...clip,
-      id: `clip-${nanoid(8)}`,
-      startTime: clip.startTime + (offsetBeats || clip.duration)
-    }));
+    const newClips = clips.map(clip => {
+      if (clip.type === 'audio' && clip.assetId) {
+        audioAssetManager.addAssetReference(clip.assetId);
+      }
+      return {
+        ...clip,
+        id: `clip-${nanoid(8)}`,
+        startTime: clip.startTime + (offsetBeats || clip.duration)
+      };
+    });
 
     set({ arrangementClips: [...get().arrangementClips, ...newClips] });
-    get().pushHistory({ type: 'DUPLICATE_ARRANGEMENT_CLIPS', clipIds, newClipIds: newClips.map(c => c.id) });
+    get().pushHistory({ type: 'DUPLICATE_ARRANGEMENT_CLIPS', clipIds, newClipIds: newClips.map(c => c.id), snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'duplicateClips', clipIds: newClips.map(c => c.id) });
 
     return newClips.map(c => c.id);
   },
@@ -910,27 +1094,25 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const splitPoint = splitPosition - clip.startTime;
     if (splitPoint <= 0 || splitPoint >= clip.duration) return null;
 
-    // Get current BPM from TimelineController
-    let currentBPM = 140;
-    try {
-      const timelineController = getTimelineController();
-      currentBPM = timelineController.state?.bpm || 140;
-    } catch (e) {
-      // TimelineController not initialized, use default
-    }
+    const prevSnapshot = cloneArrangementSnapshot(get());
 
-    // Create two new clips
+    // Get current BPM from usePlaybackStore / AudioEngine
+    const audioEngine = get()._audioEngine || AudioEngineGlobal.get();
+    const currentBPM = audioEngine?.transport?.bpm || usePlaybackStore.getState()?.bpm || 120;
+
     const leftClip = {
       ...clip,
       id: `clip-${nanoid(8)}`,
-      duration: splitPoint
+      duration: splitPoint,
+      fadeOut: 0
     };
 
     const rightClip = {
       ...clip,
       id: `clip-${nanoid(8)}`,
       startTime: clip.startTime + splitPoint,
-      duration: clip.duration - splitPoint
+      duration: clip.duration - splitPoint,
+      fadeIn: 0
     };
 
     // For audio clips, adjust sample offset for right clip
@@ -940,47 +1122,35 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       rightClip.sampleOffset = (clip.sampleOffset || 0) + splitTimeInSeconds;
 
       if (clip.assetId) {
-        audioAssetManager.addAssetReference(clip.assetId); // For leftClip
-        audioAssetManager.addAssetReference(clip.assetId); // For rightClip
+        audioAssetManager.addAssetReference(clip.assetId); // Add 1 net reference (original removed, 2 created)
       }
     }
 
-    // ✅ FIX: For pattern clips, adjust pattern offset for right clip
-    // This ensures notes in the right clip start from the split point, not from the beginning
+    // For pattern clips, adjust pattern offset for right clip (in 16th-note steps)
     if (clip.type === 'pattern') {
-      // Convert split point from beats to steps (16th notes)
-      // 1 beat = 4 sixteenth notes
-      const splitPointSteps = Math.floor(splitPoint * 4);
+      const splitPointSteps = Math.round(splitPoint * 4);
       const currentPatternOffset = clip.patternOffset || 0;
       rightClip.patternOffset = currentPatternOffset + splitPointSteps;
-
-      // ✅ DEBUG: Log pattern offset calculation for debugging
-      console.log(`✂️ Split pattern clip: ${clip.id}`, {
-        splitPointBeats: splitPoint,
-        splitPointSteps,
-        currentPatternOffset,
-        newRightClipPatternOffset: rightClip.patternOffset,
-        leftClipPatternOffset: leftClip.patternOffset || 0,
-        leftClipDuration: leftClip.duration,
-        rightClipDuration: rightClip.duration
-      });
     }
 
-    // Remove original clip
-    get().removeArrangementClip(clipId);
-
-    // Add two new clips
     set({
-      arrangementClips: [...get().arrangementClips, leftClip, rightClip]
+      arrangementClips: [
+        ...get().arrangementClips.filter(c => c.id !== clipId),
+        leftClip,
+        rightClip
+      ],
+      selectedClipIds: [rightClip.id]
     });
 
     get().pushHistory({
       type: 'SPLIT_ARRANGEMENT_CLIP',
       originalClip: clip,
       leftClipId: leftClip.id,
-      rightClipId: rightClip.id
+      rightClipId: rightClip.id,
+      snapshot: prevSnapshot
     });
 
+    get()._notifyArrangementChanged({ type: 'splitClip', leftClipId: leftClip.id, rightClipId: rightClip.id });
     return [leftClip.id, rightClip.id];
   },
 
@@ -1042,59 +1212,69 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const clipboard = get().clipboard;
     if (!clipboard || clipboard.length === 0) return;
 
-    const newClips = clipboard.map(clip => ({
-      ...clip,
-      id: `clip-${nanoid(8)}`,
-      startTime: cursorPosition + clip.startTime
-    }));
+    const prevSnapshot = cloneArrangementSnapshot(get());
+    const newClips = clipboard.map(clip => {
+      if (clip.type === 'audio' && clip.assetId) {
+        audioAssetManager.addAssetReference(clip.assetId);
+      }
+      return {
+        ...clip,
+        id: `clip-${nanoid(8)}`,
+        startTime: cursorPosition + clip.startTime
+      };
+    });
 
     set({ arrangementClips: [...get().arrangementClips, ...newClips] });
     set({ selectedClipIds: newClips.map(c => c.id) });
 
-    get().pushHistory({ type: 'PASTE_ARRANGEMENT_CLIPS', clipIds: newClips.map(c => c.id) });
+    get().pushHistory({ type: 'PASTE_ARRANGEMENT_CLIPS', clipIds: newClips.map(c => c.id), snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'pasteClips', clipIds: newClips.map(c => c.id) });
   },
 
   // =================== MARKERS ===================
 
   addArrangementMarker: (time, label, color) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const marker = createMarker(time, label, color);
     set({
       arrangementMarkers: [...get().arrangementMarkers, marker].sort((a, b) => a.time - b.time)
     });
-    get().pushHistory({ type: 'ADD_ARRANGEMENT_MARKER', markerId: marker.id });
+    get().pushHistory({ type: 'ADD_ARRANGEMENT_MARKER', markerId: marker.id, snapshot: prevSnapshot });
     return marker.id;
   },
 
   removeArrangementMarker: (markerId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const marker = get().arrangementMarkers.find(m => m.id === markerId);
     set({ arrangementMarkers: get().arrangementMarkers.filter(m => m.id !== markerId) });
-    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_MARKER', marker });
+    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_MARKER', marker, snapshot: prevSnapshot });
   },
 
   updateArrangementMarker: (markerId, updates) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const oldMarker = get().arrangementMarkers.find(m => m.id === markerId);
     set({
       arrangementMarkers: get().arrangementMarkers.map(m =>
         m.id === markerId ? { ...m, ...updates } : m
       ).sort((a, b) => a.time - b.time)
     });
-    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_MARKER', markerId, oldMarker, updates });
+    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_MARKER', markerId, oldMarker, updates, snapshot: prevSnapshot });
   },
 
   // =================== LOOP REGIONS ===================
 
   addArrangementLoopRegion: async (startTime, endTime, label, color) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const region = createLoopRegion(startTime, endTime, label, color);
     set({
       arrangementLoopRegions: [...get().arrangementLoopRegions, region].sort((a, b) => a.startTime - b.startTime)
     });
-    get().pushHistory({ type: 'ADD_ARRANGEMENT_LOOP_REGION', regionId: region.id });
+    get().pushHistory({ type: 'ADD_ARRANGEMENT_LOOP_REGION', regionId: region.id, snapshot: prevSnapshot });
 
-    // Sync with TransportController if available
+    // Sync with TransportController + PlaybackStore
     try {
       const transportController = AudioContextService.getTransportController();
       if (transportController) {
-        // Convert beats to steps (1 beat = 4 steps)
         const startInSteps = startTime * 4;
         const endInSteps = endTime * 4;
         transportController.setLoopPoints(startInSteps, endInSteps);
@@ -1104,6 +1284,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
           transportController.setLoopEnabled(true);
         }
       }
+      usePlaybackStore.getState().updateLoopLength();
     } catch (e) {
       // TransportController not initialized
     }
@@ -1112,33 +1293,32 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   },
 
   removeArrangementLoopRegion: async (regionId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const region = get().arrangementLoopRegions.find(r => r.id === regionId);
     set({ arrangementLoopRegions: get().arrangementLoopRegions.filter(r => r.id !== regionId) });
-    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_LOOP_REGION', region });
+    get().pushHistory({ type: 'REMOVE_ARRANGEMENT_LOOP_REGION', region, snapshot: prevSnapshot });
+    try {
+      usePlaybackStore.getState().updateLoopLength();
+    } catch { /* ignore */ }
   },
 
   updateArrangementLoopRegion: async (regionId, updates) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
     const oldRegion = get().arrangementLoopRegions.find(r => r.id === regionId);
     set({
       arrangementLoopRegions: get().arrangementLoopRegions.map(r =>
         r.id === regionId ? { ...r, ...updates } : r
       ).sort((a, b) => a.startTime - b.startTime)
     });
-    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_LOOP_REGION', regionId, oldRegion, updates });
+    get().pushHistory({ type: 'UPDATE_ARRANGEMENT_LOOP_REGION', regionId, oldRegion, updates, snapshot: prevSnapshot });
 
-    // Sync with TransportController if this is active loop
     try {
       const transportController = AudioContextService.getTransportController();
-      const state = transportController.getState();
-
-      if (transportController && state.loopEnabled) {
-        const updatedRegion = get().arrangementLoopRegions.find(r => r.id === regionId);
-        if (updatedRegion) {
-          const startInSteps = updatedRegion.startTime * 4;
-          const endInSteps = updatedRegion.endTime * 4;
-          transportController.setLoopPoints(startInSteps, endInSteps);
-        }
+      const updatedRegion = get().arrangementLoopRegions.find(r => r.id === regionId);
+      if (transportController && updatedRegion) {
+        transportController.setLoopPoints(updatedRegion.startTime * 4, updatedRegion.endTime * 4);
       }
+      usePlaybackStore.getState().updateLoopLength();
     } catch (e) {
       // TransportController not initialized
     }
@@ -1191,38 +1371,56 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const history = get().history;
     if (history.past.length === 0) return;
 
-    const action = history.past[history.past.length - 1];
+    const entry = history.past[history.past.length - 1];
     const newPast = history.past.slice(0, -1);
+    const redoSnapshot = cloneArrangementSnapshot(get());
 
-    // TODO: Implement undo logic for each action type
-    console.log('Undo:', action);
-
-    set({
+    const nextState = {
       history: {
         ...history,
         past: newPast,
-        future: [action, ...history.future]
+        future: [{ ...entry, redoSnapshot }, ...history.future]
       }
-    });
+    };
+
+    if (entry?.snapshot) {
+      nextState.arrangementTracks = entry.snapshot.arrangementTracks;
+      nextState.arrangementClips = entry.snapshot.arrangementClips;
+      nextState.arrangementMarkers = entry.snapshot.arrangementMarkers;
+      nextState.arrangementLoopRegions = entry.snapshot.arrangementLoopRegions;
+      nextState.selectedClipIds = [];
+    }
+
+    set(nextState);
+    get()._notifyArrangementChanged({ type: 'undo', action: entry?.type });
   },
 
   redo: () => {
     const history = get().history;
     if (history.future.length === 0) return;
 
-    const action = history.future[0];
+    const entry = history.future[0];
     const newFuture = history.future.slice(1);
+    const prevSnapshot = cloneArrangementSnapshot(get());
 
-    // TODO: Implement redo logic for each action type
-    console.log('Redo:', action);
-
-    set({
+    const nextState = {
       history: {
         ...history,
-        past: [...history.past, action],
+        past: [...history.past, { ...entry, snapshot: prevSnapshot }],
         future: newFuture
       }
-    });
+    };
+
+    if (entry?.redoSnapshot) {
+      nextState.arrangementTracks = entry.redoSnapshot.arrangementTracks;
+      nextState.arrangementClips = entry.redoSnapshot.arrangementClips;
+      nextState.arrangementMarkers = entry.redoSnapshot.arrangementMarkers;
+      nextState.arrangementLoopRegions = entry.redoSnapshot.arrangementLoopRegions;
+      nextState.selectedClipIds = [];
+    }
+
+    set(nextState);
+    get()._notifyArrangementChanged({ type: 'redo', action: entry?.type });
   },
 
   // =================== AUDIO ENGINE INTEGRATION ===================
@@ -1262,9 +1460,15 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
       const insert = audioEngine.mixerInserts?.get(insertId);
       if (insert) {
-        const linearGain = Math.pow(10, track.volume / 20);
+        const linearGain = Math.max(0, Math.min(2, typeof track.volume === 'number' ? track.volume : 1.0));
         insert.setGain(linearGain);
-        insert.setPan(track.pan);
+        insert.setPan(track.pan || 0);
+        const anySolo = tracks.some(t => t.solo);
+        if (typeof insert.setSoloMute === 'function') {
+          insert.userMuted = Boolean(track.muted);
+          insert.soloMuted = anySolo && !track.solo;
+          insert._updateEffectiveMute();
+        }
       }
     }
 

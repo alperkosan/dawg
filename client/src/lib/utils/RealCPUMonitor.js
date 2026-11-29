@@ -74,15 +74,21 @@ export class RealCPUMonitor {
 
         this.totalCPUTime += frameDuration;
         this.frameCount++;
+        this.lastMeasurementTime = performance.now();
 
         return cpuUsage;
     }
 
     /**
-     * Get current CPU usage (averaged)
+     * Get current CPU usage (averaged).
+     * Returns 0 if no frame was measured recently (e.g. RAF paused on idle),
+     * preventing frozen/stale readings in the toolbar CPU meter.
      */
     getCPUUsage() {
         if (this.measurements.length === 0) return 0;
+        if (this.lastMeasurementTime > 0 && performance.now() - this.lastMeasurementTime > 1500) {
+            return 0;
+        }
 
         const sum = this.measurements.reduce((a, b) => a + b, 0);
         return sum / this.measurements.length;

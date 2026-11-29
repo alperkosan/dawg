@@ -1102,7 +1102,7 @@ export const MultiBandEQUI_V2 = ({ trackId, effect, effectNode, definition }) =>
           </div>
         }
 
-        sidebarPanel={
+        sidePanel={
           <div className="h-full flex flex-col">
             {/* Header */}
             <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/10">
@@ -1164,8 +1164,8 @@ export const MultiBandEQUI_V2 = ({ trackId, effect, effectNode, definition }) =>
           </div>
         }
 
-        sidebarPosition="right"
-        sidebarWidth={300}
+        sidePanelPosition="right"
+        sidePanelWidth={300}
       />
     </PluginContainerV2>
   );

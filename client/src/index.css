@@ -18,16 +18,16 @@
 */
 
 :root {
-  --playhead-color: #00ff88;
-  --playhead-shadow: rgba(0, 255, 136, 0.4);
-  --timeline-bg: #1a1a1a;
-  --timeline-border: #333333;
+  --playhead-color: var(--zenith-accent-cool);
+  --playhead-shadow: rgba(var(--zenith-accent-cool-rgb), 0.4);
+  --timeline-bg: var(--zenith-bg-secondary);
+  --timeline-border: var(--zenith-border-medium);
 }
 
 body {
-  background-color: var(--color-background);
-  color: var(--color-text);
-  font-family: sans-serif;
+  background-color: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+  font-family: var(--zenith-font-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   /* ✅ FIX: Prevent body scroll - app-container handles all scrolling */
@@ -38,18 +38,19 @@ body {
 }
 
 .btn-primary {
-  @apply px-4 py-2 font-bold text-white transition-all duration-200;
-  background-color: var(--color-primary);
-  border-radius: var(--border-radius);
+  @apply px-4 py-2 font-bold transition-all duration-200;
+  color: var(--zenith-text-inverse);
+  background-color: var(--zenith-accent-cool);
+  border-radius: var(--zenith-radius-md);
 }
 
 .btn-primary:hover {
-  filter: brightness(1.2);
+  filter: brightness(1.15);
 }
 
 .surface-bg {
-  background-color: var(--color-surface);
-  border-radius: var(--border-radius);
+  background-color: var(--zenith-bg-secondary);
+  border-radius: var(--zenith-radius-md);
 }
 
 /* Scrollbar Tasarımı - centralized in utilities/_scrollbars.css */

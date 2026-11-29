@@ -1,22 +1,30 @@
-import React, { useState, useEffect } from 'react';
-import { LayoutGrid, SlidersHorizontal, AudioLines, Music, Keyboard, Palette, Activity, Settings, Infinity, Layers, Newspaper, Sidebar, Wand2 } from 'lucide-react';
+import React, { useMemo } from 'react';
+import { SlidersHorizontal, AudioLines, Music, Keyboard, Palette, Settings, Layers, Newspaper, Sidebar, Wand2 } from 'lucide-react';
 import { usePanelsStore } from '@/store/usePanelsStore';
-import { useThemeStore } from '@/store/useThemeStore';
+import { useThemeStore, THEME_CATEGORIES } from '@/store/useThemeStore';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { useLocale } from '@/store/useLocaleStore';
-import { AudioContextService } from '@/lib/services/AudioContextService';
 
 function MainToolbar() {
-    const { t } = useLocale();
+    const { t, locale } = useLocale();
     const { panels, togglePanel, isCoProducerOpen, toggleCoProducer } = usePanelsStore();
     const { themes, activeThemeId, setActiveThemeId } = useThemeStore();
     const { isBrowserVisible, toggleBrowser } = useFileBrowserStore();
-    const [performanceStats, setPerformanceStats] = useState({
-        cpuUsage: 0,
-        sampleRate: 48000,
-        activeVoices: 0,
-        latency: 0
-    });
+
+    const groupedThemes = useMemo(() => {
+        const categories = THEME_CATEGORIES.filter((c) => c.id !== 'all');
+        return categories
+            .map((cat) => ({
+                id: cat.id,
+                label: locale === 'tr' ? cat.labelTr : cat.labelEn,
+                items: themes.filter((theme) =>
+                    cat.id === 'custom' ? !theme.builtIn : theme.builtIn && theme.category === cat.id
+                ),
+            }))
+            .filter((group) => group.items.length > 0);
+    }, [themes, locale]);
+
+    const isThemeEditorOpen = panels['theme-editor']?.isOpen && !panels['theme-editor']?.isMinimized;
 
     const panelButtons = [
         { id: 'arrangement-v2', title: t('toolbar.arrangement'), icon: Layers },
@@ -33,14 +41,30 @@ function MainToolbar() {
 
     return (
         <nav className="main-toolbar">
-            <div className="toolbar__group">
-                <Palette size={15} className="text-[var(--zenith-accent-cool)]" />
+            <div className="toolbar__group main-toolbar__theme-group">
+                <button
+                    type="button"
+                    title={locale === 'tr' ? 'Tema Editörü' : 'Theme Editor'}
+                    className={`main-toolbar__button ${isThemeEditorOpen ? 'main-toolbar__button--active' : ''}`}
+                    onClick={() => togglePanel('theme-editor')}
+                >
+                    <Palette size={15} />
+                </button>
                 <select
+                    aria-label={locale === 'tr' ? 'Tema Seçici' : 'Theme Selector'}
                     value={activeThemeId}
                     onChange={(e) => setActiveThemeId(e.target.value)}
                     className="main-toolbar__theme-selector"
                 >
-                    {themes.map(theme => <option key={theme.id} value={theme.id}>{theme.name}</option>)}
+                    {groupedThemes.map((group) => (
+                        <optgroup key={group.id} label={group.label}>
+                            {group.items.map((theme) => (
+                                <option key={theme.id} value={theme.id}>
+                                    {theme.name}
+                                </option>
+                            ))}
+                        </optgroup>
+                    ))}
                 </select>
             </div>
 
@@ -49,41 +73,15 @@ function MainToolbar() {
                     title={isBrowserVisible ? t('toolbar.hideLibrary') : t('toolbar.showLibrary')}
                     className={`main-toolbar__button ${isBrowserVisible ? 'main-toolbar__button--active' : ''}`}
                     onClick={toggleBrowser}
-                    style={{ position: 'relative' }}
                 >
                     <Sidebar size={16} />
-                    {isBrowserVisible && (
-                        <span style={{
-                            position: 'absolute',
-                            top: '3px',
-                            right: '3px',
-                            width: '5px',
-                            height: '5px',
-                            borderRadius: '50%',
-                            backgroundColor: 'var(--zenith-accent-cool)',
-                            boxShadow: '0 0 4px var(--zenith-accent-cool)'
-                        }} />
-                    )}
                 </button>
                 <button
                     title={isCoProducerOpen ? t('toolbar.hideCoProducer') : t('toolbar.showCoProducer')}
                     className={`main-toolbar__button ${isCoProducerOpen ? 'main-toolbar__button--active' : ''}`}
                     onClick={toggleCoProducer}
-                    style={{ position: 'relative' }}
                 >
                     <Wand2 size={16} style={isCoProducerOpen ? { color: 'var(--zenith-accent-warm)' } : undefined} />
-                    {isCoProducerOpen && (
-                        <span style={{
-                            position: 'absolute',
-                            top: '3px',
-                            right: '3px',
-                            width: '5px',
-                            height: '5px',
-                            borderRadius: '50%',
-                            backgroundColor: 'var(--zenith-accent-warm)',
-                            boxShadow: '0 0 4px var(--zenith-accent-warm)'
-                        }} />
-                    )}
                 </button>
                 {panelButtons.map(({ id, title, icon: Icon }) => {
                     const isActive = panels[id]?.isOpen && !panels[id]?.isMinimized;

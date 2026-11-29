@@ -287,12 +287,15 @@ export class MIDIRecorder {
         this.state.countInStartTime = performance.now();
         this.state.countInCallback = callback;
 
-        // Get BPM from Transport (Tone.js) - the authoritative source
-        let bpm = 120; // Default
+        // Get BPM from Transport (NativeTransportSystem stores numeric bpm; support legacy .value too)
+        let bpm = this.playbackStore?.bpm || 120;
         try {
             const audioEngine = AudioEngineGlobal.get();
-            if (audioEngine?.transport?.bpm?.value) {
-                bpm = audioEngine.transport.bpm.value;
+            const transportBpm = audioEngine?.transport?.bpm;
+            if (typeof transportBpm === 'number' && transportBpm > 0) {
+                bpm = transportBpm;
+            } else if (typeof transportBpm?.value === 'number' && transportBpm.value > 0) {
+                bpm = transportBpm.value;
             }
         } catch (e) {
             bpm = this.playbackStore?.bpm || 120;
@@ -351,12 +354,12 @@ export class MIDIRecorder {
             if (audioEngine?.audioContext) {
                 this.state.audioContext = audioEngine.audioContext;
             }
-            // ✅ CRITICAL FIX: Get BPM from Transport (Tone.js), not timelineStore
-            // Transport.bpm is what actually controls playback speed
-            if (audioEngine?.transport?.bpm?.value) {
-                this.state.recordingBPM = audioEngine.transport.bpm.value;
+            const transportBpm = audioEngine?.transport?.bpm;
+            if (typeof transportBpm === 'number' && transportBpm > 0) {
+                this.state.recordingBPM = transportBpm;
+            } else if (typeof transportBpm?.value === 'number' && transportBpm.value > 0) {
+                this.state.recordingBPM = transportBpm.value;
             } else {
-                // Fallback to playbackStore or default
                 this.state.recordingBPM = this.playbackStore?.bpm || 120;
             }
         } catch (e) {
@@ -423,10 +426,9 @@ export class MIDIRecorder {
                 actualStartAudioTime = audioEngine.audioContext.currentTime;
                 this.state.recordStartAudioTime = actualStartAudioTime;
 
-                // ✅ CRITICAL FIX: Get the ACTUAL playback position from transport
-                // This is the real position after playback has started
-                if (audioEngine?.playbackManager) {
-                    const actualPosAtStart = audioEngine.playbackManager.getCurrentPosition();
+                const playbackController = audioEngine?.playbackFacade || audioEngine?.playbackManager;
+                if (playbackController) {
+                    const actualPosAtStart = playbackController.getCurrentPosition();
                     if (actualPosAtStart !== null && actualPosAtStart !== undefined && !isNaN(actualPosAtStart) && actualPosAtStart >= 0) {
                         actualRecordStartStep = actualPosAtStart;
                     }
@@ -436,7 +438,7 @@ export class MIDIRecorder {
                         initialPlayhead: initialPlayheadStep.toFixed(2),
                         actualPosition: actualRecordStartStep.toFixed(2),
                         wasAlreadyPlaying,
-                        transportTicks: audioEngine.playbackManager.transport?.ticks || 'N/A'
+                        transportTicks: audioEngine.transport?.currentTick ?? 'N/A'
                     });
                 }
             }

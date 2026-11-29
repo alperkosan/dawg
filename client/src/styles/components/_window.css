@@ -1,16 +1,14 @@
-/* src/styles/components/_window.css - v2.2 Final Düzeltme */
-
-/* ESKİ .window-base ve .window-content stillerini silebilir veya yorum satırı yapabilirsiniz. */
-/* Yeni, daha güvenilir yapı aşağıdadır. */
+/* src/styles/components/_window.css — Nocturnal Brutalist Floating Panels */
 
 .window-base-new {
   position: absolute;
-  border-radius: var(--border-radius-lg);
-  background: var(--zenith-overlay-heavy);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
-  border: 1px solid var(--zenith-border-subtle);
-  box-shadow: var(--shadow-lg);
+  border-radius: var(--zenith-radius-lg);
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-medium);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    var(--zenith-shadow-xl);
+  overflow: hidden;
   will-change: transform;
   contain: layout style paint;
 }
@@ -19,8 +17,9 @@
 .window-base-new.is-dragging {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  background: var(--zenith-overlay-heavy);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+  background: var(--zenith-bg-secondary);
+  border-color: var(--zenith-border-strong);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65);
   transition: none !important;
 }
 
@@ -35,60 +34,57 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: var(--spacing-2) var(--spacing-3);
+  height: 32px;
+  padding: 0 12px;
   cursor: move;
   flex-shrink: 0;
-  background: var(--zenith-overlay-heavy);
-  border-bottom: 1px solid var(--zenith-border-subtle);
-  border-top-left-radius: var(--border-radius-lg);
-  border-top-right-radius: var(--border-radius-lg);
+  background: var(--zenith-bg-primary);
+  border-bottom: 1px solid var(--zenith-border-medium);
+  border-top-left-radius: var(--zenith-radius-lg);
+  border-top-right-radius: var(--zenith-radius-lg);
   will-change: transform;
   transform: translateZ(0);
 }
 
 .window-title {
-  font-weight: 600;
-  font-size: var(--font-size-md);
+  font-family: var(--zenith-font-mono);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--zenith-text-primary);
 }
 
 .window-content-new {
-  /* Bu alanın tüm davranışları artık DraggableWindow.jsx içindeki inline style ile yönetiliyor. */
-  /* Bu, başlık yüksekliğini dinamik olarak hesaba katmamızı sağlar. */
-  padding: var(--spacing-1);
-
-  /* Custom scrollbar styling for better UX */
+  padding: 0;
   scrollbar-width: thin;
-  scrollbar-color: var(--zenith-accent-cool) var(--zenith-bg-tertiary);
+  scrollbar-color: var(--zenith-border-strong) var(--zenith-bg-primary);
 }
 
-/* Webkit scrollbar styling for Chrome/Safari */
 .window-content-new::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
 }
 
 .window-content-new::-webkit-scrollbar-track {
-  background: var(--zenith-bg-tertiary);
-  border-radius: 4px;
+  background: var(--zenith-bg-primary);
 }
 
 .window-content-new::-webkit-scrollbar-thumb {
-  background: var(--zenith-accent-cool);
-  border-radius: 4px;
-  border: 1px solid var(--zenith-bg-secondary);
+  background: var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm);
 }
 
 .window-content-new::-webkit-scrollbar-thumb:hover {
-  background: var(--zenith-accent-warm);
+  background: var(--zenith-accent-hot);
 }
 
 .window-content-new::-webkit-scrollbar-corner {
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-primary);
 }
 
 .window-controls {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
+  gap: 6px;
 }

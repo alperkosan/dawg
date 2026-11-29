@@ -67,28 +67,28 @@ export const ThreePanelLayout = ({
   // Get category colors
   const categoryColors = useMemo(() => getCategoryColors(category), [category]);
 
-  // Background styles based on category
+  // Background styles based on category + active Zenith theme
   const backgroundStyle = useMemo(() => {
     switch (background) {
       case 'gradient':
         return {
           background: `linear-gradient(135deg,
-            ${categoryColors.accent}15 0%,
-            #0a0a0a 50%,
-            ${categoryColors.primary}08 100%)`
+            ${categoryColors.accent}1a 0%,
+            var(--zenith-bg-primary) 52%,
+            ${categoryColors.primary}10 100%)`
         };
       case 'solid':
         return {
-          backgroundColor: '#0a0a0a'
+          backgroundColor: 'var(--zenith-bg-primary)'
         };
       case 'none':
         return {};
       default:
         return {
           background: `linear-gradient(135deg,
-            ${categoryColors.accent}15 0%,
-            #0a0a0a 50%,
-            ${categoryColors.primary}08 100%)`
+            ${categoryColors.accent}1a 0%,
+            var(--zenith-bg-primary) 52%,
+            ${categoryColors.primary}10 100%)`
         };
     }
   }, [background, categoryColors]);
@@ -234,8 +234,8 @@ export const PanelSection = ({
     <div
       className={`rounded-xl p-4 border ${className}`}
       style={{
-        background: `linear-gradient(to br, ${categoryColors.background}, rgba(0,0,0,0.3))`,
-        borderColor: `${categoryColors.primary}10`
+        background: `linear-gradient(to bottom right, ${categoryColors.background}, rgba(var(--zenith-bg-primary-rgb), 0.65))`,
+        borderColor: `${categoryColors.primary}26`
       }}
     >
       {title && (

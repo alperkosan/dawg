@@ -41,14 +41,14 @@ export const usePlaybackStore = create((set, get) => ({
   audioLoopLength: 64,
   currentStep: 0,
   ghostPosition: null,
-  loopStartStep: 64,
-  loopEndStep: 128,
+  loopStartStep: 0,
+  loopEndStep: 64,
   _controller: null,
   _isInitialized: false,
   _currentPositionMode: 'pattern', // ✅ Track which mode the current position is for
 
-  // ✅ PHASE 1: Follow Playhead Mode
-  followPlayheadMode: 'OFF', // 'CONTINUOUS' | 'PAGE' | 'OFF'
+  // ✅ PHASE 1: Follow Playhead Mode ('PAGE' keeps playhead visible across 4+ bar patterns & wraps back to bar 1)
+  followPlayheadMode: 'PAGE', // 'CONTINUOUS' | 'PAGE' | 'OFF'
 
   // ✅ GLOBAL SHORTCUTS: Musical Typing mode
   keyboardPianoMode: false,
@@ -98,26 +98,43 @@ export const usePlaybackStore = create((set, get) => ({
         set(updates);
       });
 
-      // ✅ Subscribe to tick events for position updates
+      // ✅ Subscribe to tick events for position updates (with stale-RAF cancellation on pause/stop/seek)
       let lastPositionUpdate = 0;
       const POSITION_UPDATE_INTERVAL = 100; // 10 FPS
 
       let rafId = null;
       let pendingPosition = null;
 
+      const cancelPendingTick = () => {
+        pendingPosition = null;
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+          rafId = null;
+        }
+      };
+
       const handleTick = (data) => {
+        // Ignore ticks if transport is no longer playing (prevents stale tick overwriting Stop/Pause!)
+        if (!controller.isPlaying) {
+          cancelPendingTick();
+          return;
+        }
         pendingPosition = data;
 
-        if (!rafId) {
+        if (rafId === null) {
           rafId = requestAnimationFrame((timestamp) => {
-            if (pendingPosition && timestamp - lastPositionUpdate >= POSITION_UPDATE_INTERVAL) {
+            rafId = null;
+            if (!controller.isPlaying || !pendingPosition) {
+              pendingPosition = null;
+              return;
+            }
+            if (timestamp - lastPositionUpdate >= POSITION_UPDATE_INTERVAL) {
               set({
-                currentStep: pendingPosition.step || controller.getCurrentStep(),
-                _currentPositionMode: 'pattern' // Default mode
+                currentStep: pendingPosition.step ?? controller.getCurrentStep(),
+                _currentPositionMode: get().playbackMode
               });
               lastPositionUpdate = timestamp;
             }
-            rafId = null;
           });
         }
       };
@@ -126,17 +143,24 @@ export const usePlaybackStore = create((set, get) => ({
       const EventBus = (await import('@/lib/core/EventBus')).default;
       EventBus.on('transport:tick', handleTick);
 
+      const handlePlaybackStateChanged = ({ isPlaying }) => {
+        if (!isPlaying) {
+          cancelPendingTick();
+        }
+      };
+      EventBus.on('playback:stateChanged', handlePlaybackStateChanged);
+
       // Track ghost position
       EventBus.on('transport:ghostPosition', ({ position }) => {
         set({ ghostPosition: position });
       });
 
-      // ✅ Fix: Listen to position changes (seeking while stopped)
+      // ✅ Fix: Listen to position changes (seeking while stopped, pause snap, or stop reset)
       EventBus.on('transport:positionChanged', ({ step }) => {
+        cancelPendingTick();
         set({
           currentStep: step,
           transportStep: step,
-          // Update string format? transportPosition: '...'
         });
       });
 
@@ -157,8 +181,10 @@ export const usePlaybackStore = create((set, get) => ({
         _controller: controller,
         _isInitialized: true,
         _unsubscribe: () => {
+          cancelPendingTick();
           unsubscribe();
           EventBus.off('transport:tick', handleTick);
+          EventBus.off('playback:stateChanged', handlePlaybackStateChanged);
           EventBus.off('transport:ghostPosition');
           EventBus.off('transport:positionChanged');
           EventBus.off('NOTE_ADDED', handlePatternChange);
@@ -276,29 +302,39 @@ export const usePlaybackStore = create((set, get) => ({
       controller = await get()._initController();
     }
 
-    const wasPlaying = get().isPlaying;
-    if (wasPlaying && controller) {
+    const wasActive = get().isPlaying || get().playbackState === PLAYBACK_STATES.PAUSED;
+    if (wasActive && controller) {
       await controller.stop();
       await new Promise(resolve => setTimeout(resolve, 10));
     }
 
-    const playbackManager = controller?.audioEngine?.playbackManager;
-    if (playbackManager) {
-      playbackManager.setPlaybackMode(mode);
+    const playbackFacade = controller?.audioEngine?.playbackFacade || controller?.audioEngine?.playbackManager;
+    if (playbackFacade) {
+      playbackFacade.setPlaybackMode(mode);
+    }
+
+    if (controller && !wasActive) {
+      controller.jumpToPosition?.(0);
     }
 
     set({
       playbackMode: mode,
       isPlaying: false,
       playbackState: PLAYBACK_STATES.STOPPED,
-      currentStep: 0
+      currentStep: 0,
+      loopStartStep: 0
     });
 
     get().updateLoopLength();
   },
 
   updateLoopLength: () => {
-    const { playbackMode, _controller } = get();
+    const { playbackMode, _controller, loopStartStep } = get();
+    // Preserve custom user loop regions (e.g., Piano Roll ruler selection)
+    if (playbackMode === PLAYBACK_MODES.PATTERN && loopStartStep > 0) {
+      return;
+    }
+
     let nextLength = 64;
 
     try {
@@ -310,15 +346,32 @@ export const usePlaybackStore = create((set, get) => ({
           const { activePatternId, patterns } = arrangementState;
           const activePattern = patterns?.[activePatternId];
           if (activePattern) {
-            // ✅ FIX: Always calculate loop length dynamically based on content
-            // This ensures the loop adapts to the actual notes (e.g. 16 steps)
-            // instead of using the default fixed length (usually 64)
             nextLength = calculatePatternLoopLength(activePattern);
           }
         } else {
-          const arrangementClips = arrangementState.clips || [];
-          if (arrangementClips.length > 0) {
-            nextLength = calculateArrangementLoopLength(arrangementClips);
+          // Song mode: respect active arrangement loop region if user defined one
+          const loopRegions = arrangementState.arrangementLoopRegions || [];
+          if (loopRegions.length > 0 && loopRegions[0].endTime > loopRegions[0].startTime) {
+            const startSteps = Math.max(0, loopRegions[0].startTime * 4);
+            const endSteps = Math.max(startSteps + 4, loopRegions[0].endTime * 4);
+            set({
+              audioLoopLength: endSteps,
+              loopStartStep: startSteps,
+              loopEndStep: endSteps
+            });
+            if (_controller) {
+              _controller.setLoopRange(startSteps, endSteps);
+            }
+            return;
+          }
+
+          // Read Arrangement V2 clips first (in beats), falling back to legacy clips
+          const v2Clips = arrangementState.arrangementClips || [];
+          const legacyClips = arrangementState.clips || [];
+          if (v2Clips.length > 0) {
+            nextLength = calculateArrangementLoopLength(v2Clips, 'beats');
+          } else if (legacyClips.length > 0) {
+            nextLength = calculateArrangementLoopLength(legacyClips, 'bars');
           } else if (typeof arrangementState.songLength === 'number') {
             nextLength = Math.max(64, Math.ceil(arrangementState.songLength * 16));
           }
@@ -330,6 +383,7 @@ export const usePlaybackStore = create((set, get) => ({
 
     set({
       audioLoopLength: nextLength,
+      loopStartStep: 0,
       loopEndStep: nextLength
     });
 

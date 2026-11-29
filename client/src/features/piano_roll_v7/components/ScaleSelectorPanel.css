@@ -181,9 +181,9 @@ input:checked + .toggle-slider:before {
 }
 
 .presets-grid .preset-button.active {
-    background: var(--zenith-accent-cool, #3b82f6) !important;
-    border-color: var(--zenith-accent-cool, #3b82f6) !important;
-    color: white !important;
+    background: var(--zenith-accent-cool) !important;
+    border-color: var(--zenith-accent-cool) !important;
+    color: var(--zenith-on-accent-cool) !important;
 }
 
 /* Note Grid */
@@ -211,9 +211,9 @@ input:checked + .toggle-slider:before {
 }
 
 .note-button.active {
-    background: var(--zenith-accent-cool, #3b82f6);
-    border-color: var(--zenith-accent-cool, #3b82f6);
-    color: white;
+    background: var(--zenith-accent-cool);
+    border-color: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
 }
 
 /* Scale List */

@@ -3,7 +3,8 @@
  * Tests the Zenith theme system.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { useThemeStore } from '@/store/useThemeStore';
+import { useThemeStore, hexToRGB } from '@/store/useThemeStore';
+import { pickContrastingText } from '@/components/ThemeProvider';
 
 describe('useThemeStore', () => {
     it('should have built-in themes', () => {
@@ -68,5 +69,35 @@ describe('useThemeStore', () => {
 
         // Workspace texture tokens (premium feature)
         expect(theme.zenith['workspace-grid-size']).toBeDefined();
+    });
+
+    it('should compute WCAG AA+ contrasting foreground text for all built-in theme accents', () => {
+        const lum = (hex: string) => {
+            const parts = hexToRGB(hex).split(',').map(v => parseFloat(v.trim()) / 255);
+            const [r, g, b] = parts.map(c => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)));
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ratio = (a: string, b: string) => {
+            const la = lum(a);
+            const lb = lum(b);
+            return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+        };
+
+        const { themes } = useThemeStore.getState();
+        const accentKeys = ['accent-cool', 'accent-warm', 'accent-hot', 'accent-cold', 'success', 'warning', 'error', 'info'];
+
+        for (const theme of themes) {
+            const darkInk = theme.zenith['bg-primary'];
+            for (const key of accentKeys) {
+                const bg = theme.zenith[key];
+                const fg = pickContrastingText(bg, darkInk, '#FFFFFF');
+                expect(ratio(bg, fg)).toBeGreaterThanOrEqual(4.5);
+            }
+        }
+
+        // Regression check: Matrix Code neon green (#00FF41) must pick dark ink (#000000), never white/green
+        const matrix = themes.find(t => t.name === 'Matrix Code');
+        expect(matrix).toBeDefined();
+        expect(pickContrastingText(matrix!.zenith['accent-cool'], matrix!.zenith['bg-primary'], '#FFFFFF')).toBe('#000000');
     });
 });

@@ -1,157 +1,469 @@
 /* ==========================================================================
-   Instrument Row Stilleri (_instrumentRow.css) - ZENITH V2.5
+   Instrument Row — Signal-Flow Ergonomic Studio Strip
+   [Power/Mute LED] [Color Bar + Nameplate] [Pan / Vol Knobs] [Route 01] [Piano Roll]
    ========================================================================== */
 
 .instrument-row {
   position: relative;
   display: flex;
   align-items: center;
+  gap: 8px;
   height: 64px;
-  transition: all 0.2s ease;
-  border-bottom: 1px solid var(--zenith-border-medium);
-  background-color: var(--zenith-bg-tertiary);
+  padding: 0 10px;
+  transition: background-color 130ms ease, opacity 130ms ease;
+  border-bottom: 1px solid var(--zenith-border-subtle);
+  background-color: var(--zenith-bg-secondary);
   user-select: none;
-  padding-left: var(--spacing-4);
+  box-sizing: border-box;
 }
 
-/* === GÜÇLENDİRİLMİŞ MUTE STATE === */
+.instrument-row:hover {
+  background-color: var(--zenith-bg-tertiary);
+}
+
+/* === MUTE / SOLO / SELECTED STATES === */
 .instrument-row--muted {
-  opacity: 0.6;
-  filter: grayscale(0.8) brightness(0.9);
-  background-color: rgba(var(--zenith-error-rgb), 0.05); /* Hafif kırmızı arkaplan */
-  box-shadow: inset 3px 0 0 var(--zenith-error); /* Sol kenarda kırmızı çizgi */
-  padding-left: calc(var(--spacing-4) - 3px);
+  background-color: var(--zenith-bg-primary);
 }
 
-.instrument-row--muted .instrument-row__icon {
-  background-color: var(--zenith-text-tertiary) !important;
-}
-
-/* === HOVER & SELECTED STATES === */
-
-.instrument-row:hover:not(.muted) .instrument-row__icon {
-  color: var(--zenith-accent-cool);
+.instrument-row--muted .instrument-row__plate,
+.instrument-row--muted .instrument-row__controls {
+  opacity: 0.42;
 }
 
 .instrument-row--selected {
-  background-color: rgba(var(--zenith-accent-cool-rgb), 0.1); /* --color-accent-primary'nin saydam hali */
-  box-shadow: inset 3px 0 0 var(--zenith-accent-cool);
-  padding-left: calc(var(--spacing-4) - 3px);
+  background-color: var(--zenith-bg-tertiary);
 }
 
-
-/* === BİLEŞENLER (BEM Metodolojisi) === */
-.instrument-row__info {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-3);
-  min-width: 0;
-  cursor: pointer;
-}
-
-.instrument-row__icon {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--border-radius-sm);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  background-color: var(--instrument-color, var(--zenith-bg-tertiary));
-  color: var(--zenith-text-primary);
-  transition: all 0.2s ease;
-}
-.instrument-row:hover .instrument-row__icon {
-  transform: scale(1.05);
-}
-
-.instrument-row__details {
+/* 1. Stacked Studio Mute (M) & Solo (S) Controls */
+.instrument-row__ms-group {
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  gap: 3px;
+  flex-shrink: 0;
 }
+
+.instrument-row__ms-btn {
+  width: 20px;
+  height: 17px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  border: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+}
+
+.instrument-row__ms-btn:hover {
+  border-color: var(--zenith-border-strong);
+  color: var(--zenith-text-primary);
+  background: var(--zenith-bg-tertiary);
+}
+
+.instrument-row__ms-btn--mute.is-active {
+  background: rgba(var(--zenith-error-rgb, 239, 68, 68), 0.22);
+  border-color: rgba(var(--zenith-error-rgb, 239, 68, 68), 0.72);
+  color: var(--zenith-error, #f87171);
+  box-shadow: 0 0 8px rgba(var(--zenith-error-rgb, 239, 68, 68), 0.28);
+}
+
+.instrument-row__ms-btn--solo.is-active {
+  background: rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.24);
+  border-color: rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.8);
+  color: var(--zenith-accent-warm, #fbbf24);
+  box-shadow: 0 0 9px rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.36);
+}
+
+/* 1b. Legacy Hardware Power/Mute LED Pill */
+.instrument-row__led {
+  width: 8px;
+  height: 22px;
+  padding: 0;
+  flex-shrink: 0;
+  border-radius: 999px;
+  border: 1px solid var(--zenith-border-medium);
+  background-color: var(--zenith-bg-primary);
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.instrument-row__led.is-on {
+  background-color: var(--instrument-color, var(--zenith-accent-cool));
+  border-color: transparent;
+  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.22);
+}
+
+.instrument-row__led.is-muted {
+  background-color: var(--zenith-bg-primary);
+  border-color: var(--zenith-border-subtle);
+  box-shadow: none;
+}
+
+.instrument-row__led.is-solo {
+  background-color: var(--zenith-accent-warm);
+  border-color: transparent;
+  box-shadow: 0 0 10px rgba(var(--zenith-accent-warm-rgb), 0.55);
+}
+
+.instrument-row__led:hover {
+  filter: brightness(1.18);
+}
+
+/* 2. Channel Identity Plate */
+.instrument-row__plate {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px 0 0;
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-border-subtle);
+  border-radius: var(--zenith-radius-sm, 6px);
+  overflow: hidden;
+  cursor: pointer;
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.instrument-row__plate:hover {
+  border-color: var(--zenith-border-strong);
+  background: var(--zenith-bg-secondary);
+}
+
+.instrument-row__color-bar {
+  width: 4px;
+  height: 100%;
+  flex-shrink: 0;
+  background-color: var(--instrument-color, var(--zenith-accent-cool));
+  opacity: 0.9;
+}
+
+.instrument-row--muted .instrument-row__color-bar {
+  opacity: 0.3;
+}
+
 .instrument-row__name {
-  font-weight: 500;
-  font-size: var(--font-size-md);
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--zenith-text-primary);
-}
-.instrument-row__target {
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-  color: var(--zenith-text-secondary);
+  letter-spacing: -0.01em;
 }
 
+.instrument-row__solo-tag {
+  flex-shrink: 0;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(var(--zenith-accent-warm-rgb), 0.18);
+  border: 1px solid rgba(var(--zenith-accent-warm-rgb), 0.5);
+  color: var(--zenith-accent-warm);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+/* 3. Precision Pan & Volume Controls */
 .instrument-row__controls {
   display: flex;
   align-items: center;
-  gap: var(--spacing-3);
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .instrument-row__control-item {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  transition: transform 0.15s ease;
-}
-
-.instrument-row__control-item:hover {
-  transform: translateY(-1px);
+  gap: 1px;
 }
 
 .instrument-row__control-label {
-  font-size: 8px;
-  font-weight: 800;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
   color: var(--zenith-text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
-  user-select: none;
-  opacity: 0.7;
+  letter-spacing: 0.08em;
   line-height: 1;
-  transition: opacity 0.15s ease, color 0.15s ease;
 }
 
 .instrument-row__control-item:hover .instrument-row__control-label {
-  opacity: 1;
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
 }
 
+/* 4. Route Chip & Piano Roll Trigger */
 .instrument-row__actions {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
-  padding-left: var(--spacing-3);
-  margin-left: var(--spacing-3);
-  border-left: 1px solid var(--zenith-border-medium);
+  gap: 5px;
+  flex-shrink: 0;
 }
 
-.instrument-row__action-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+.instrument-row__route-chip {
+  height: 26px;
+  min-width: 30px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--zenith-radius-sm, 6px);
+  border: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  cursor: ns-resize;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.instrument-row__route-chip:hover {
+  border-color: var(--zenith-border-strong);
+  background: var(--zenith-bg-tertiary);
+  color: var(--zenith-text-primary);
+}
+
+.instrument-row__route-chip.is-master {
+  color: var(--zenith-accent-warm);
+  border-color: rgba(var(--zenith-accent-warm-rgb), 0.35);
+}
+
+.instrument-row__route-chip.is-active {
+  border-color: var(--zenith-accent-hot);
+  background: rgba(var(--zenith-accent-hot-rgb), 0.14);
+  color: var(--zenith-text-primary);
+}
+
+/* Live vertical drag scrub HUD */
+.mixer-route-hud {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 10060;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-accent-hot);
+  border-radius: var(--zenith-radius-sm, 6px);
+  box-shadow: var(--zenith-shadow-lg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.mixer-route-hud__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mixer-route-hud__code {
+  font-weight: 800;
+  color: var(--zenith-text-primary);
+}
+
+.mixer-route-hud__name {
+  color: var(--zenith-text-secondary);
+}
+
+/* Portaled Multi-Function Mixer Route Popover */
+.mixer-route-popover {
+  position: fixed;
+  width: 216px;
+  z-index: 10055;
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-md, 8px);
+  box-shadow: var(--zenith-shadow-xl);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.mixer-route-popover__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--zenith-bg-primary);
+  border-bottom: 1px solid var(--zenith-border-medium);
+}
+
+.mixer-route-popover__title {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--zenith-text-tertiary);
+}
+
+.mixer-route-popover__jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--zenith-radius-sm, 6px);
+  border: 1px solid var(--zenith-border-medium);
+  background: var(--zenith-bg-secondary);
+  color: var(--zenith-text-primary);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+
+.mixer-route-popover__jump:hover {
+  border-color: var(--zenith-accent-hot);
+  background: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot, #ffffff);
+}
+
+.mixer-route-popover__list {
+  max-height: 184px;
+  overflow-y: auto;
+  padding: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.mixer-route-popover__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: var(--zenith-radius-sm, 6px);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--zenith-text-secondary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
+}
+
+.mixer-route-popover__item:hover {
+  background: var(--zenith-bg-tertiary);
+  color: var(--zenith-text-primary);
+}
+
+.mixer-route-popover__item.is-selected {
+  background: var(--zenith-bg-primary);
+  border-color: var(--zenith-border-medium);
+  color: var(--zenith-text-primary);
+  font-weight: 700;
+}
+
+.mixer-route-popover__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.mixer-route-popover__code {
+  min-width: 18px;
+  font-weight: 700;
+  color: var(--zenith-text-tertiary);
+}
+
+.mixer-route-popover__code.is-master {
+  color: var(--zenith-accent-warm);
+}
+
+.mixer-route-popover__item.is-selected .mixer-route-popover__code {
+  color: var(--zenith-accent-hot);
+}
+
+.mixer-route-popover__name {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mixer-route-popover__check {
+  color: var(--zenith-accent-hot);
+  flex-shrink: 0;
+}
+
+.mixer-route-popover__footer {
+  padding: 6px;
+  border-top: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+}
+
+.mixer-route-popover__new {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  background-color: transparent;
-  border: none;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--zenith-radius-sm, 6px);
+  border: 1px dashed var(--zenith-border-medium);
+  background: transparent;
   color: var(--zenith-text-secondary);
-  transition: all var(--transition-speed);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.mixer-route-popover__new:hover {
+  border-style: solid;
+  border-color: var(--zenith-accent-hot);
+  background: rgba(var(--zenith-accent-hot-rgb), 0.12);
+  color: var(--zenith-text-primary);
+}
+
+.instrument-row__action-btn {
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--zenith-radius-sm, 6px);
+  border: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-secondary);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
 }
 
 .instrument-row__action-btn:hover {
-  background-color: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-tertiary);
+  border-color: var(--zenith-border-strong);
   color: var(--zenith-text-primary);
-  transform: scale(1.1);
 }
 
 .instrument-row__action-btn--active {
-  background-color: var(--zenith-accent-cool);
-  color: #000000; /* ✅ FIX: Use black for better contrast on accent-cool background */
-  box-shadow: var(--zenith-shadow-lg);
+  background: rgba(var(--zenith-accent-hot-rgb), 0.16);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-accent-hot);
 }
-

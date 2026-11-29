@@ -27,6 +27,10 @@ export class AudioClipScheduler {
      * @returns {boolean} Success status
      */
     scheduleAudioClip(clip, baseTime) {
+        if (!clip || clip.muted) {
+            return false;
+        }
+
         // Get audio buffer from various sources
         let audioBuffer = null;
 
@@ -140,17 +144,13 @@ export class AudioClipScheduler {
 
                     const destination = this._getClipDestination(clip);
 
-                    console.log(`🔍 Destination node:`, {
-                        destination,
-                        isAudioNode: destination instanceof AudioNode,
-                        nodeType: destination?.constructor?.name
-                    });
+                    const isValidAudioNode = typeof AudioNode !== 'undefined'
+                        ? destination instanceof AudioNode
+                        : Boolean(destination && typeof destination === 'object');
 
-                    if (!destination || !(destination instanceof AudioNode)) {
+                    if (!destination || !isValidAudioNode) {
                         throw new Error(`Invalid destination node for clip ${clip.id}`);
                     }
-
-                    source.connect(destination);
 
                     // Start playback
                     const startOffset = startOffsetSeconds;
@@ -163,14 +163,40 @@ export class AudioClipScheduler {
                         return;
                     }
 
+                    // Apply clip gain (stored in dB, default 0 dB = unity 1.0) + fadeIn / fadeOut via dedicated GainNode
+                    const clipGainNode = this.transport.audioContext.createGain();
+                    const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
+                    const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
+                    const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, duration * 0.5);
+                    const fadeInSec = Math.max(0, rawFadeInSec - startOffset);
+                    const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, duration * 0.5);
+
+                    if (fadeInSec > 0.001) {
+                        clipGainNode.gain.setValueAtTime(0.0001, scheduledTime);
+                        clipGainNode.gain.linearRampToValueAtTime(baseGain, scheduledTime + fadeInSec);
+                    } else {
+                        clipGainNode.gain.setValueAtTime(baseGain, scheduledTime);
+                    }
+
+                    if (fadeOutSec > 0.001) {
+                        const fadeOutStart = Math.max(scheduledTime + fadeInSec, scheduledTime + duration - fadeOutSec);
+                        clipGainNode.gain.setValueAtTime(baseGain, fadeOutStart);
+                        clipGainNode.gain.linearRampToValueAtTime(0.0001, scheduledTime + duration);
+                    }
+
+                    source.connect(clipGainNode);
+                    clipGainNode.connect(destination);
+
                     source.start(scheduledTime, startOffset, duration);
 
                     // Store source for cleanup
                     source.clipId = clip.id;
+                    source._clipGainNode = clipGainNode;
                     this.activeAudioSources.push(source);
 
                     // Auto-cleanup when finished
                     source.onended = () => {
+                        try { clipGainNode.disconnect(); } catch {}
                         this.activeAudioSources = this.activeAudioSources.filter(s => s !== source);
                     };
 
@@ -182,6 +208,87 @@ export class AudioClipScheduler {
         );
 
         return true;
+    }
+
+    /**
+     * Schedule an audio clip immediately at a specific AudioContext time (used by ContinuousScheduler in Song mode)
+     */
+    scheduleAudioClipAtTime(clip, scheduledTime, offsetSeconds = 0, durationSeconds = null) {
+        if (!clip || clip.muted || !this.transport?.audioContext) return false;
+
+        let audioBuffer = null;
+        if (clip.assetId) {
+            audioBuffer = audioAssetManager.getAsset(clip.assetId)?.buffer || null;
+        }
+        if (!audioBuffer && clip.audioBuffer) {
+            audioBuffer = clip.audioBuffer;
+        }
+        if (!audioBuffer && clip.sampleId) {
+            const instrument = this.audioEngine?.instruments?.get(clip.sampleId);
+            audioBuffer = instrument?.audioBuffer || instrument?.buffer || null;
+        }
+        if (!audioBuffer) return false;
+
+        const bpm = this.transport?.bpm || 120;
+        const secondsPerBeat = 60 / bpm;
+        const startOffset = Math.max(0, offsetSeconds);
+        if (startOffset >= audioBuffer.duration) return false;
+
+        const maxAvailable = audioBuffer.duration - startOffset;
+        const duration = durationSeconds != null
+            ? Math.min(durationSeconds, maxAvailable)
+            : maxAvailable;
+        if (duration <= 0.001) return false;
+
+        try {
+            const ctx = this.transport.audioContext;
+            const source = ctx.createBufferSource();
+            source.buffer = audioBuffer;
+            if (clip.playbackRate) {
+                source.playbackRate.value = clip.playbackRate;
+            }
+
+            const destination = this._getClipDestination(clip);
+            if (!destination || !(destination instanceof AudioNode)) return false;
+
+            const clipGainNode = ctx.createGain();
+            // clip.gain is stored in dB (0 dB = unity linear gain 1.0)
+            const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
+            const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
+            const safeTime = Math.max(ctx.currentTime, scheduledTime);
+            const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, duration * 0.5);
+            const fadeInSec = Math.max(0, rawFadeInSec - startOffset);
+            const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, duration * 0.5);
+
+            if (fadeInSec > 0.001) {
+                clipGainNode.gain.setValueAtTime(0.0001, safeTime);
+                clipGainNode.gain.linearRampToValueAtTime(baseGain, safeTime + fadeInSec);
+            } else {
+                clipGainNode.gain.setValueAtTime(baseGain, safeTime);
+            }
+            if (fadeOutSec > 0.001) {
+                const fadeOutStart = Math.max(safeTime + fadeInSec, safeTime + duration - fadeOutSec);
+                clipGainNode.gain.setValueAtTime(baseGain, fadeOutStart);
+                clipGainNode.gain.linearRampToValueAtTime(0.0001, safeTime + duration);
+            }
+
+            source.connect(clipGainNode);
+            clipGainNode.connect(destination);
+            source.start(safeTime, startOffset, duration);
+
+            source.clipId = clip.id;
+            source._clipGainNode = clipGainNode;
+            this.activeAudioSources.push(source);
+
+            source.onended = () => {
+                try { clipGainNode.disconnect(); } catch {}
+                this.activeAudioSources = this.activeAudioSources.filter(s => s !== source);
+            };
+            return true;
+        } catch (error) {
+            console.error(`AudioClipScheduler: Error scheduling audio clip ${clip.id}:`, error);
+            return false;
+        }
     }
 
     /**

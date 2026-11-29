@@ -4,24 +4,28 @@
  */
 
 .arr-v2-toolbar {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--spacing-2);
   height: 44px;
-  padding: 0 var(--spacing-4);
+  padding: 0 var(--spacing-3);
   background-color: var(--zenith-bg-primary);
   border-bottom: 1px solid var(--zenith-border-medium);
   font-family: var(--font-body);
   font-size: var(--font-size-sm);
   flex-shrink: 0;
   z-index: 40;
+  overflow: hidden;
 }
 
 /* Toolbar Sections */
 .arr-v2-toolbar-section {
   display: flex;
   align-items: center;
-  gap: var(--spacing-3);
+  gap: var(--spacing-2);
+  min-width: 0;
 }
 
 .arr-v2-toolbar-section-right {
@@ -32,10 +36,10 @@
 .arr-v2-toolbar-group {
   display: flex;
   align-items: center;
-  gap: var(--spacing-1);
-  padding: var(--spacing-1);
+  gap: 3px;
+  padding: 2px;
   background-color: var(--zenith-bg-secondary);
-  border-radius: var(--border-radius-lg);
+  border-radius: var(--zenith-radius-sm);
   border: 1px solid var(--zenith-border-medium);
 }
 
@@ -129,21 +133,21 @@
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--zenith-text-primary);
-  min-width: 40px;
+  min-width: 34px;
   text-align: center;
   font-weight: 500;
-  margin: 0 var(--spacing-1);
+  margin: 0 2px;
 }
 
 /* Settings Item */
 .arr-v2-setting-item {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
+  gap: var(--spacing-1);
 }
 
 .arr-v2-setting-label {
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   color: var(--zenith-text-secondary);
   font-weight: 500;
   white-space: nowrap;
@@ -151,21 +155,27 @@
 
 /* ✅ PHASE 2: Component library integration styles */
 .arr-v2-snap-toggle {
-  margin-right: var(--spacing-1);
+  margin-right: 2px;
 }
 
 .arr-v2-snap-select {
-  min-width: 100px;
+  min-width: 82px;
   font-size: var(--font-size-xs);
 }
 
-/* Compact mode for smaller screens */
-@media (max-width: 1024px) {
+/* Compact mode based on toolbar container width (works in floating & maximized panels!) */
+@container (max-width: 1260px) {
   .arr-v2-toolbar-btn-label {
     display: none;
   }
 
   .arr-v2-toolbar-btn {
-    padding: var(--spacing-2);
+    padding: var(--spacing-1) var(--spacing-2);
+  }
+}
+
+@container (max-width: 960px) {
+  .arr-v2-setting-label {
+    display: none;
   }
 }

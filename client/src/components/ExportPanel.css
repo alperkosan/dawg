@@ -466,14 +466,15 @@
 }
 
 .export-button.primary {
-    background: var(--zenith-accent-cool, #4ECDC4);
-    color: var(--zenith-text-inverse, #0A0E1A);
+    background: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
 }
 
 .export-button.primary:hover:not(:disabled) {
-    background: var(--zenith-accent-warm, #FFB627);
+    background: var(--zenith-accent-warm);
+    color: var(--zenith-on-accent-warm);
     transform: translateY(-1px);
-    box-shadow: var(--zenith-shadow-md, 0 4px 8px rgba(0, 0, 0, 0.4));
+    box-shadow: var(--zenith-shadow-md);
 }
 
 .export-button.secondary {

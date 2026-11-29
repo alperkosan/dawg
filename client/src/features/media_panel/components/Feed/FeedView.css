@@ -1,45 +1,51 @@
+/* FeedView.css — Nocturnal Underground Feed Layout */
+
 .feed-view {
   display: flex;
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  background: var(--zenith-bg-primary);
+  background: transparent;
+}
+
+.feed-view__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
 }
 
 .feed-view__body {
+  max-width: 1380px;
+  width: 100%;
+  margin: 0 auto;
   display: flex;
-  flex: 1;
-  gap: var(--zenith-space-5);
-  padding: var(--zenith-space-5);
-  overflow: hidden;
-  background: color-mix(in srgb, var(--zenith-bg-secondary) 90%, transparent);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: var(--zenith-radius-xl);
+  align-items: flex-start;
+  gap: 22px;
+  padding: 20px clamp(16px, 2.5vw, 28px) 36px;
 }
 
 .feed-view__content {
   flex: 1;
   min-width: 0;
   display: flex;
-  overflow-y: auto;
-}
-
-.feed-view__content .feed-content {
-  flex: 1;
+  flex-direction: column;
 }
 
 .feed-view__body > .feed-sidebar {
   flex-shrink: 0;
+  position: sticky;
+  top: 20px;
 }
 
-@media (max-width: 1024px) {
+@media (max-width: 1060px) {
   .feed-view__body {
     flex-direction: column;
-    overflow-y: auto;
   }
 
   .feed-view__body > .feed-sidebar {
+    position: static;
     width: 100%;
   }
 }
-

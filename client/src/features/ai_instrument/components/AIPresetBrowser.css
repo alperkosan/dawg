@@ -33,9 +33,9 @@
 }
 
 .ai-preset-browser__category-tab.active {
-  background: var(--zenith-accent-cool, #6B8EBF);
-  border-color: var(--zenith-accent-cool, #6B8EBF);
-  color: white;
+  background: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
 }
 
 /* Subcategories */

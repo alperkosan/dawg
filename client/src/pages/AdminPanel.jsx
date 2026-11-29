@@ -1,32 +1,60 @@
 /**
- * Admin Panel
- * System assets management interface
+ * Admin Panel — Nocturnal Underground System Console
+ * Manages system assets, sample packs, categories, community projects, and presets.
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuthStore } from '../store/useAuthStore';
-import { apiClient, setToastHandler } from '../services/api';
-import { Upload, Edit, Trash2, Plus, Search, Filter, Music, Folder, Tag, Settings, FileText, Eye, EyeOff, Globe, Lock, ArrowLeft } from 'lucide-react';
+import { useLocale } from '../store/useLocaleStore';
+import { apiClient } from '../services/api';
+import DawgLogo from '../components/common/DawgLogo';
 import ConfirmationModal from '../components/common/ConfirmationModal';
+import {
+  Upload,
+  Edit,
+  Trash2,
+  Plus,
+  Search,
+  Music,
+  Folder,
+  Tag,
+  Sliders,
+  FileText,
+  Globe,
+  Lock,
+  RefreshCw,
+  X,
+  Headphones,
+  Heart,
+  GitBranch,
+  Download,
+  Star,
+  ExternalLink,
+  Loader2,
+} from 'lucide-react';
 import './AdminPanel.css';
 
 export default function AdminPanel() {
   const { isAuthenticated } = useAuthStore();
-  const [activeTab, setActiveTab] = useState('assets'); // 'assets', 'packs', 'categories', 'projects', 'presets'
+  const { locale, t } = useLocale();
+  const [activeTab, setActiveTab] = useState('assets');
   const [assets, setAssets] = useState([]);
   const [packs, setPacks] = useState([]);
   const [categories, setCategories] = useState([]);
   const [projects, setProjects] = useState([]);
-  const [presets, setPresets] = useState([]); // ✅ Added presets state
+  const [presets, setPresets] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+
   const [selectedAsset, setSelectedAsset] = useState(null);
   const [selectedPack, setSelectedPack] = useState(null);
   const [selectedCategory, setSelectedCategory] = useState(null);
-  const [selectedPacks, setSelectedPacks] = useState(new Set()); // For multi-select
-  const [selectedProjects, setSelectedProjects] = useState(new Set()); // For multi-select
-  const [selectedPresets, setSelectedPresets] = useState(new Set()); // For multi-select
   const [selectedProject, setSelectedProject] = useState(null);
+
+  const [selectedPacks, setSelectedPacks] = useState(new Set());
+  const [selectedProjects, setSelectedProjects] = useState(new Set());
+  const [selectedPresets, setSelectedPresets] = useState(new Set());
+
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [isUploading, setIsUploading] = useState(false);
@@ -34,425 +62,457 @@ export default function AdminPanel() {
   const [showPackModal, setShowPackModal] = useState(false);
   const [showPackEditModal, setShowPackEditModal] = useState(false);
   const [showCategoryEditModal, setShowCategoryEditModal] = useState(false);
+  const [showProjectEditModal, setShowProjectEditModal] = useState(false);
 
-  // Confirmation modal state
   const [confirmationModal, setConfirmationModal] = useState({
     isOpen: false,
     title: '',
     message: '',
-    confirmText: 'Confirm',
-    cancelText: 'Cancel',
+    confirmText: 'Onayla',
+    cancelText: 'Vazgeç',
     variant: 'default',
     onConfirm: null,
   });
 
-  // ✅ Toast notifications - use API client's built-in toast system
-  // Toast'lar API client tarafından otomatik gösterilecek
-
-  // ✅ Load categories and packs on mount (needed for pack/asset modals)
-  // Only load if default tab is 'assets' to avoid duplicate requests
-  // If default tab is 'packs' or 'categories', loadData will load them anyway
-  useEffect(() => {
-    if (isAuthenticated && activeTab === 'assets') {
-      loadCategories();
-      loadPacks(); // Always load packs for asset upload modal
-    }
-  }, [isAuthenticated]); // Only run on mount/auth change, not on tab change
-
-  // Load data based on active tab
-  // Only loads the data for the active tab, doesn't reload categories/packs
-  useEffect(() => {
-    if (isAuthenticated) {
-      console.log(`🔄 Loading data for tab: ${activeTab}`);
-      loadData();
-    } else {
-      console.log('⚠️ Not authenticated, skipping data load');
-    }
-  }, [isAuthenticated, activeTab, searchQuery]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ✅ Load categories separately (always needed for modals)
-  const loadCategories = async () => {
+  const loadCategories = useCallback(async () => {
     try {
       const response = await apiClient.listSystemCategories();
       setCategories(response.categories || []);
     } catch (error) {
       console.error('Failed to load categories:', error);
     }
-  };
+  }, []);
 
-  // ✅ Load packs separately (always needed for asset upload modal)
-  const loadPacks = async () => {
+  const loadPacks = useCallback(async () => {
     try {
       const response = await apiClient.listSystemPacks({ limit: 100 });
       setPacks(response.packs || []);
     } catch (error) {
       console.error('Failed to load packs:', error);
     }
-  };
+  }, []);
 
-  const loadData = async () => {
+  const loadData = useCallback(async (tab = activeTab) => {
     setIsLoading(true);
     try {
-      if (activeTab === 'assets') {
-        console.log('📦 Loading system assets...');
-        console.log('🔐 Auth token:', useAuthStore.getState().accessToken ? 'Present' : 'Missing');
-        // ✅ FIX: Don't pass isActive - backend will show all assets for authenticated users
+      if (tab === 'assets') {
         const response = await apiClient.listSystemAssets({ limit: 1000 });
-        console.log('📦 System assets response:', response);
-        console.log('📦 Response keys:', Object.keys(response));
-        console.log('📦 Assets count:', response.assets?.length || 0);
-        console.log('📦 Total:', response.total);
         setAssets(response.assets || []);
-      } else if (activeTab === 'packs') {
-        // ✅ FIX: Reload packs when packs tab is active (for fresh data)
-        // Mount'ta yüklenen packs modal'lar için, burada yüklenen packs tab için
+      } else if (tab === 'packs') {
         const response = await apiClient.listSystemPacks({ limit: 100 });
-        console.log('📦 Packs response:', response);
         setPacks(response.packs || []);
-        console.log('📦 Packs state updated:', response.packs?.length || 0, 'packs');
-      } else if (activeTab === 'categories') {
-        // ✅ FIX: Reload categories when categories tab is active (for fresh data)
-        // Mount'ta yüklenen categories modal'lar için, burada yüklenen categories tab için
+      } else if (tab === 'categories') {
         const response = await apiClient.listSystemCategories();
         setCategories(response.categories || []);
-      } else if (activeTab === 'projects') {
+      } else if (tab === 'projects') {
         const response = await apiClient.getProjects({ limit: 1000 });
         setProjects(response.projects || []);
-      } else if (activeTab === 'presets') {
-        const params = { limit: 100 };
-        if (searchQuery) params.search = searchQuery;
-        const response = await apiClient.getPresets(params);
-        console.log('📦 AdminPanel presets response:', response);
+      } else if (tab === 'presets') {
+        const response = await apiClient.getPresets({ limit: 200 });
         setPresets(response.presets || []);
       }
     } catch (error) {
-      console.error('Failed to load data:', error);
-      // ✅ Toast will be shown automatically by API client
-      // No need to show alert - API client handles it
+      console.error('Failed to load admin data:', error);
     } finally {
       setIsLoading(false);
     }
+  }, [activeTab]);
+
+  // Load categories & packs once on mount for modal dropdowns and name lookups
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadCategories();
+      loadPacks();
+    }
+  }, [isAuthenticated, loadCategories, loadPacks]);
+
+  // Load active tab data (NOT on searchQuery keystrokes!)
+  useEffect(() => {
+    if (isAuthenticated) {
+      loadData(activeTab);
+    }
+  }, [isAuthenticated, activeTab, loadData]);
+
+  const handleTabSwitch = (nextTab) => {
+    setActiveTab(nextTab);
+    setSearchQuery('');
   };
+
+  const categoryNameMap = useMemo(() => {
+    const map = new Map();
+    categories.forEach((c) => map.set(c.id, c.name));
+    return map;
+  }, [categories]);
+
+  const filteredAssets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return assets;
+    return assets.filter(
+      (a) =>
+        a.name?.toLowerCase().includes(q) ||
+        a.description?.toLowerCase().includes(q) ||
+        a.packName?.toLowerCase().includes(q) ||
+        categoryNameMap.get(a.categoryId)?.toLowerCase().includes(q)
+    );
+  }, [assets, searchQuery, categoryNameMap]);
+
+  const filteredProjects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return projects;
+    return projects.filter(
+      (p) =>
+        p.title?.toLowerCase().includes(q) ||
+        p.description?.toLowerCase().includes(q) ||
+        p.authorUsername?.toLowerCase().includes(q) ||
+        p.authorDisplayName?.toLowerCase().includes(q)
+    );
+  }, [projects, searchQuery]);
+
+  const filteredPresets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return presets;
+    return presets.filter(
+      (p) =>
+        p.name?.toLowerCase().includes(q) ||
+        p.description?.toLowerCase().includes(q) ||
+        p.engineType?.toLowerCase().includes(q)
+    );
+  }, [presets, searchQuery]);
 
   const handleUpload = async (file, metadata) => {
     setIsUploading(true);
     setUploadProgress(0);
-
     try {
-      // ✅ Use unified upload service
       const { uploadFile: uploadFileService, UploadType } = await import('@/lib/services/uploadService.js');
-
       const asset = await uploadFileService(file, {
         type: UploadType.SYSTEM_ASSET,
-        metadata: {
-          ...metadata,
-          filename: file.name,
-        },
-        onProgress: (progress) => {
-          setUploadProgress(progress);
-        },
+        metadata: { ...metadata, filename: file.name },
+        onProgress: (progress) => setUploadProgress(progress),
       });
 
-      // Show success toast
-      apiClient.showToast(`✅ Asset "${asset.name}" uploaded successfully`, 'success', 3000);
-
-      await loadData();
+      apiClient.showToast(
+        locale === 'tr' ? `"${asset.name}" yüklendi` : `Asset "${asset.name}" uploaded`,
+        'success',
+        3000
+      );
+      await loadData('assets');
       setShowUploadModal(false);
-      setUploadProgress(0);
     } catch (error) {
       console.error('Upload failed:', error);
-      apiClient.showToast(`❌ Upload failed: ${error.message}`, 'error', 5000);
+      apiClient.showToast(`${locale === 'tr' ? 'Yükleme hatası' : 'Upload failed'}: ${error.message}`, 'error', 5000);
     } finally {
       setIsUploading(false);
       setUploadProgress(0);
     }
   };
 
-  const handleDeleteAsset = async (assetId) => {
+  const handleDeleteAsset = (assetId) => {
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Asset',
-      message: 'Are you sure you want to delete this asset?',
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: locale === 'tr' ? 'Sesi Sil' : 'Delete Asset',
+      message: locale === 'tr' ? 'Bu sistem sesini silmek istediğine emin misin?' : 'Are you sure you want to delete this asset?',
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
           await apiClient.deleteSystemAsset(assetId);
-          await loadData();
-          // ✅ Success/error toasts will be shown automatically by API client
+          await loadData('assets');
         } catch (error) {
-          console.error('Delete failed:', error);
-          // ✅ Error toast will be shown automatically by API client
+          console.error('Delete asset failed:', error);
         }
       },
     });
   };
 
-  const handleDeletePack = async (packId) => {
+  const handleDeletePack = (packId) => {
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Pack',
-      message: 'Are you sure you want to delete this pack? This action cannot be undone.',
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: locale === 'tr' ? 'Paketi Sil' : 'Delete Pack',
+      message: locale === 'tr' ? 'Bu paketi silmek istediğine emin misin? Bu işlem geri alınamaz.' : 'Delete this pack? This action cannot be undone.',
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
           await apiClient.deleteSystemPack(packId);
-          await loadData();
-          // ✅ Success/error toasts will be shown automatically by API client
+          await loadData('packs');
         } catch (error) {
-          console.error('Delete failed:', error);
-          // ✅ Error toast will be shown automatically by API client
+          console.error('Delete pack failed:', error);
         }
       },
     });
   };
 
-  const handleDeleteSelectedPacks = async () => {
+  const handleDeleteSelectedPacks = () => {
     if (selectedPacks.size === 0) return;
-
-    const count = selectedPacks.size;
+    const ids = Array.from(selectedPacks);
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Packs',
-      message: `Are you sure you want to delete ${count} pack(s)? This action cannot be undone.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: locale === 'tr' ? 'Seçili Paketleri Sil' : 'Delete Packs',
+      message: locale === 'tr' ? `${ids.length} paket kalıcı olarak silinecek.` : `Delete ${ids.length} pack(s)?`,
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal({ ...confirmationModal, isOpen: false });
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
-          // Delete all selected packs in parallel
-          await Promise.all(Array.from(selectedPacks).map(packId => apiClient.deleteSystemPack(packId)));
-          setSelectedPacks(new Set()); // Clear selection
-          await loadData();
-          // ✅ Success/error toasts will be shown automatically by API client
+          await Promise.all(ids.map((id) => apiClient.deleteSystemPack(id)));
+          setSelectedPacks(new Set());
+          await loadData('packs');
         } catch (error) {
-          console.error('Delete failed:', error);
-          // ✅ Error toast will be shown automatically by API client
+          console.error('Batch delete packs failed:', error);
         }
       },
     });
   };
 
-  const handleTogglePackSelection = (packId) => {
-    const newSelection = new Set(selectedPacks);
-    if (newSelection.has(packId)) {
-      newSelection.delete(packId);
-    } else {
-      newSelection.add(packId);
-    }
-    setSelectedPacks(newSelection);
-  };
-
-  const handleSelectAllPacks = () => {
-    if (selectedPacks.size === packs.length) {
-      setSelectedPacks(new Set()); // Deselect all
-    } else {
-      setSelectedPacks(new Set(packs.map(p => p.id))); // Select all
-    }
-  };
-
-  const handleDeletePreset = async (presetId) => {
-    const preset = presets.find(p => p.id === presetId);
+  const handleDeletePreset = (presetId) => {
+    const preset = presets.find((p) => p.id === presetId);
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Preset',
-      message: `Are you sure you want to delete "${preset?.name || 'this preset'}"? This action cannot be undone.`,
-      confirmText: 'Delete',
-      cancelText: 'Cancel',
+      title: locale === 'tr' ? 'Preseti Sil' : 'Delete Preset',
+      message: locale === 'tr' ? `"${preset?.name || 'Bu preset'}" silinecek.` : `Delete "${preset?.name || 'this preset'}"?`,
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal(prev => ({ ...prev, isOpen: false }));
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
           await apiClient.deletePresetAdmin(presetId);
-          await loadData();
+          await loadData('presets');
         } catch (error) {
-          console.error('Delete failed:', error);
+          console.error('Delete preset failed:', error);
         }
       },
     });
   };
 
-  const handleDeleteSelectedPresets = async () => {
+  const handleDeleteSelectedPresets = () => {
     if (selectedPresets.size === 0) return;
-
-    const count = selectedPresets.size;
+    const ids = Array.from(selectedPresets);
     setConfirmationModal({
       isOpen: true,
-      title: 'Delete Presets',
-      message: `Are you sure you want to delete ${count} preset(s)? This action cannot be undone.`,
-      confirmText: 'Delete All',
-      cancelText: 'Cancel',
+      title: locale === 'tr' ? 'Seçili Presetleri Sil' : 'Delete Presets',
+      message: locale === 'tr' ? `${ids.length} preset kalıcı olarak silinecek.` : `Delete ${ids.length} preset(s)?`,
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
       variant: 'danger',
       onConfirm: async () => {
-        setConfirmationModal(prev => ({ ...prev, isOpen: false }));
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
         try {
-          await Promise.all(Array.from(selectedPresets).map(id => apiClient.deletePresetAdmin(id)));
+          await Promise.all(ids.map((id) => apiClient.deletePresetAdmin(id)));
           setSelectedPresets(new Set());
-          await loadData();
+          await loadData('presets');
         } catch (error) {
-          console.error('Delete failed:', error);
+          console.error('Batch delete presets failed:', error);
         }
       },
     });
   };
 
-  const filteredAssets = assets.filter(asset =>
-    asset.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    asset.description?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleDeleteSelectedProjects = () => {
+    if (selectedProjects.size === 0) return;
+    const ids = Array.from(selectedProjects);
+    setConfirmationModal({
+      isOpen: true,
+      title: t('projects.deleteSelected'),
+      message: locale === 'tr' ? `${ids.length} proje kalıcı olarak silinecek.` : `Delete ${ids.length} project(s)?`,
+      confirmText: t('projects.delete'),
+      cancelText: t('projects.cancel'),
+      variant: 'danger',
+      onConfirm: async () => {
+        setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
+        try {
+          await Promise.all(ids.map((id) => apiClient.deleteProject(id)));
+          setSelectedProjects(new Set());
+          await loadData('projects');
+        } catch (error) {
+          console.error('Batch delete projects failed:', error);
+        }
+      },
+    });
+  };
 
   if (!isAuthenticated) {
     return (
       <div className="admin-panel">
-        <div className="admin-panel__error">
-          <h2>Access Denied</h2>
-          <p>Please log in to access the admin panel.</p>
+        <div className="admin-panel__content">
+          <div className="admin-panel__state">
+            <h2>{t('admin.accessDenied')}</h2>
+            <p>{t('admin.loginRequired')}</p>
+          </div>
         </div>
       </div>
     );
   }
 
+  const tabs = [
+    { id: 'assets', label: t('admin.tabAssets'), icon: Music, count: assets.length },
+    { id: 'packs', label: t('admin.tabPacks'), icon: Folder, count: packs.length },
+    { id: 'categories', label: t('admin.tabCategories'), icon: Tag, count: categories.length },
+    { id: 'projects', label: t('admin.tabProjects'), icon: FileText, count: projects.length },
+    { id: 'presets', label: t('admin.tabPresets'), icon: Sliders, count: presets.length },
+  ];
+
   return (
     <div className="admin-panel">
+      {/* Nocturnal System Console Header */}
       <header className="admin-panel__header">
-        <div className="admin-panel__header-left">
-          <button
-            className="admin-panel__back-btn"
-            onClick={() => window.location.href = '/daw'}
-            title="Back to DAW"
-          >
-            <ArrowLeft size={20} />
-          </button>
-          <h1 className="admin-panel__title">
-            <Settings size={24} />
-            Admin Panel
-          </h1>
-        </div>
-        <div className="admin-panel__tabs">
-          <button
-            className={`admin-panel__tab ${activeTab === 'assets' ? 'active' : ''}`}
-            onClick={() => setActiveTab('assets')}
-          >
-            <Music size={18} />
-            Assets
-          </button>
-          <button
-            className={`admin-panel__tab ${activeTab === 'packs' ? 'active' : ''}`}
-            onClick={() => setActiveTab('packs')}
-          >
-            <Folder size={18} />
-            Packs
-          </button>
-          <button
-            className={`admin-panel__tab ${activeTab === 'categories' ? 'active' : ''}`}
-            onClick={() => setActiveTab('categories')}
-          >
-            <Tag size={18} />
-            Categories
-          </button>
-          <button
-            className={`admin-panel__tab ${activeTab === 'projects' ? 'active' : ''}`}
-            onClick={() => setActiveTab('projects')}
-          >
-            <FileText size={18} />
-            Projects
-          </button>
-          <button
-            className={`admin-panel__tab ${activeTab === 'presets' ? 'active' : ''}`}
-            onClick={() => setActiveTab('presets')}
-          >
-            <Settings size={18} />
-            Presets
-          </button>
+        <div className="admin-panel__header-inner">
+          <div className="admin-panel__brand">
+            <div className="admin-panel__logo-box">
+              <DawgLogo size={26} variant="icon" />
+            </div>
+            <div>
+              <div className="admin-panel__eyebrow">
+                <span className="admin-panel__rec-dot" aria-hidden="true" />
+                <span>{t('admin.eyebrow')}</span>
+              </div>
+              <div className="admin-panel__title-row">
+                <h1 className="admin-panel__title">{t('admin.title')}</h1>
+                <span className="admin-panel__subtitle">{t('admin.subtitle')}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="admin-panel__header-right">
+            <div className="admin-panel__tabs" role="tablist">
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === tab.id}
+                    className={`admin-panel__tab ${activeTab === tab.id ? 'active' : ''}`}
+                    onClick={() => handleTabSwitch(tab.id)}
+                  >
+                    <Icon size={14} />
+                    <span>{tab.label}</span>
+                    {tab.count > 0 && <span className="admin-panel__tab-count">{tab.count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              className={`admin-panel__icon-btn ${isLoading ? 'is-spinning' : ''}`}
+              onClick={() => loadData(activeTab)}
+              title={t('admin.refresh')}
+            >
+              <RefreshCw size={14} />
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="admin-panel__content">
+      <div className="admin-panel__scroll">
+      <main className="admin-panel__content">
+        {/* ASSETS TAB */}
         {activeTab === 'assets' && (
-          <div className="admin-panel__section">
+          <section className="admin-panel__section">
             <div className="admin-panel__toolbar">
               <div className="admin-panel__search">
-                <Search size={18} />
+                <Search size={14} />
                 <input
                   type="text"
-                  placeholder="Search assets..."
+                  placeholder={t('admin.searchAssets')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {searchQuery && (
+                  <button type="button" className="admin-panel__search-clear" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
               </div>
               <button
+                type="button"
                 className="admin-panel__button admin-panel__button--primary"
                 onClick={() => setShowUploadModal(true)}
               >
-                <Upload size={18} />
-                Upload Asset
+                <Upload size={14} />
+                <span>{t('admin.uploadAsset')}</span>
               </button>
             </div>
 
             {isLoading ? (
-              <div className="admin-panel__loading">Loading...</div>
+              <div className="admin-panel__state">
+                <Loader2 size={20} className="admin-spin" />
+                <span>{t('admin.loading')}</span>
+              </div>
+            ) : filteredAssets.length === 0 ? (
+              <div className="admin-panel__state">
+                <Music size={24} />
+                <p>{t('admin.emptyAssets')}</p>
+              </div>
             ) : (
               <div className="admin-panel__table">
                 <table>
                   <thead>
                     <tr>
-                      <th>Name</th>
-                      <th>Category</th>
-                      <th>Pack</th>
+                      <th>{locale === 'tr' ? 'Ad' : 'Name'}</th>
+                      <th>{locale === 'tr' ? 'Kategori' : 'Category'}</th>
+                      <th>{locale === 'tr' ? 'Paket' : 'Pack'}</th>
                       <th>BPM</th>
-                      <th>Key</th>
-                      <th>Size</th>
-                      <th>Status</th>
-                      <th>Actions</th>
+                      <th>{locale === 'tr' ? 'Ton' : 'Key'}</th>
+                      <th>{locale === 'tr' ? 'Boyut' : 'Size'}</th>
+                      <th>{locale === 'tr' ? 'Durum' : 'Status'}</th>
+                      <th>{locale === 'tr' ? 'İşlem' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {filteredAssets.map((asset) => (
                       <tr key={asset.id}>
                         <td>
-                          <div className="admin-panel__asset-name">
-                            {asset.name}
-                            {asset.isPremium && <span className="admin-panel__badge premium">Premium</span>}
-                            {asset.isFeatured && <span className="admin-panel__badge featured">Featured</span>}
+                          <div className="admin-panel__cell-title">
+                            <span>{asset.name}</span>
+                            {asset.isPremium && <span className="admin-panel__badge premium">PRO</span>}
+                            {asset.isFeatured && <span className="admin-panel__badge featured">TOP</span>}
                           </div>
                           {asset.description && (
-                            <div className="admin-panel__asset-description">{asset.description}</div>
+                            <div className="admin-panel__cell-sub">{asset.description}</div>
                           )}
                         </td>
-                        <td>{asset.categoryId ? (asset.categoryId.length > 8 ? `${asset.categoryId.substring(0, 8)}...` : asset.categoryId) : '-'}</td>
-                        <td>{asset.packName || '-'}</td>
-                        <td>{asset.bpm || '-'}</td>
-                        <td>{asset.keySignature || '-'}</td>
-                        <td>{(asset.fileSize / 1024 / 1024).toFixed(2)} MB</td>
+                        <td className="admin-panel__mono">
+                          {categoryNameMap.get(asset.categoryId) || '—'}
+                        </td>
+                        <td>{asset.packName || '—'}</td>
+                        <td className="admin-panel__mono">{asset.bpm || '—'}</td>
+                        <td className="admin-panel__mono">{asset.keySignature || '—'}</td>
+                        <td className="admin-panel__mono">
+                          {asset.fileSize ? `${(asset.fileSize / 1024 / 1024).toFixed(2)} MB` : '—'}
+                        </td>
                         <td>
                           <span className={`admin-panel__status ${asset.isActive ? 'active' : 'inactive'}`}>
-                            {asset.isActive ? 'Active' : 'Inactive'}
+                            {asset.isActive ? t('admin.active') : t('admin.inactive')}
                           </span>
                         </td>
                         <td>
                           <div className="admin-panel__actions">
                             <button
+                              type="button"
                               className="admin-panel__action-btn"
                               onClick={() => {
                                 setSelectedAsset(asset);
                                 setShowEditModal(true);
                               }}
-                              title="Edit"
+                              title={t('projects.edit')}
                             >
-                              <Edit size={16} />
+                              <Edit size={14} />
                             </button>
                             <button
+                              type="button"
                               className="admin-panel__action-btn admin-panel__action-btn--danger"
                               onClick={() => handleDeleteAsset(asset.id)}
-                              title="Delete"
+                              title={t('projects.delete')}
                             >
-                              <Trash2 size={16} />
+                              <Trash2 size={14} />
                             </button>
                           </div>
                         </td>
@@ -460,498 +520,535 @@ export default function AdminPanel() {
                     ))}
                   </tbody>
                 </table>
-                {filteredAssets.length === 0 && (
-                  <div className="admin-panel__empty">
-                    {searchQuery ? 'No assets found matching your search' : 'No assets yet. Upload your first asset!'}
-                  </div>
-                )}
               </div>
             )}
-          </div>
+          </section>
         )}
 
+        {/* PACKS TAB */}
         {activeTab === 'packs' && (
-          <div className="admin-panel__section">
+          <section className="admin-panel__section">
             <div className="admin-panel__toolbar">
               <button
+                type="button"
                 className="admin-panel__button admin-panel__button--primary"
                 onClick={() => setShowPackModal(true)}
               >
-                <Plus size={18} />
-                Create Pack
+                <Plus size={14} />
+                <span>{t('admin.createPack')}</span>
               </button>
-              {selectedPacks.size > 0 && (
-                <>
+
+              <div className="admin-panel__toolbar-actions">
+                {packs.length > 0 && (
                   <button
+                    type="button"
+                    className="admin-panel__button"
+                    onClick={() => {
+                      if (selectedPacks.size === packs.length) setSelectedPacks(new Set());
+                      else setSelectedPacks(new Set(packs.map((p) => p.id)));
+                    }}
+                  >
+                    {selectedPacks.size === packs.length ? t('projects.deselectAll') : t('projects.selectAll')}
+                  </button>
+                )}
+                {selectedPacks.size > 0 && (
+                  <button
+                    type="button"
                     className="admin-panel__button admin-panel__button--danger"
                     onClick={handleDeleteSelectedPacks}
                   >
-                    <Trash2 size={18} />
-                    Delete Selected ({selectedPacks.size})
+                    <Trash2 size={14} />
+                    <span>
+                      {t('projects.deleteSelected')} ({selectedPacks.size})
+                    </span>
                   </button>
-                  <button
-                    className="admin-panel__button"
-                    onClick={() => setSelectedPacks(new Set())}
-                  >
-                    Clear Selection
-                  </button>
-                </>
-              )}
-              {packs.length > 0 && (
-                <button
-                  className="admin-panel__button"
-                  onClick={handleSelectAllPacks}
-                >
-                  {selectedPacks.size === packs.length ? 'Deselect All' : 'Select All'}
-                </button>
-              )}
+                )}
+              </div>
             </div>
 
             {isLoading ? (
-              <div className="admin-panel__loading">Loading...</div>
+              <div className="admin-panel__state">
+                <Loader2 size={20} className="admin-spin" />
+                <span>{t('admin.loading')}</span>
+              </div>
+            ) : packs.length === 0 ? (
+              <div className="admin-panel__state">
+                <Folder size={24} />
+                <p>{t('admin.emptyPacks')}</p>
+              </div>
             ) : (
               <div className="admin-panel__packs-grid">
-                {packs.map((pack) => (
-                  <div
-                    key={pack.id}
-                    className={`admin-panel__pack-card ${!pack.isActive ? 'admin-panel__pack-card--inactive' : ''} ${selectedPacks.has(pack.id) ? 'admin-panel__pack-card--selected' : ''}`}
-                  >
-                    <div className="admin-panel__pack-checkbox">
-                      <label className="admin-panel__checkbox-label">
+                {packs.map((pack) => {
+                  const isSelected = selectedPacks.has(pack.id);
+                  return (
+                    <article
+                      key={pack.id}
+                      className={`admin-panel__pack-card ${!pack.isActive ? 'admin-panel__pack-card--inactive' : ''} ${isSelected ? 'admin-panel__pack-card--selected' : ''}`}
+                    >
+                      <div className="admin-panel__pack-top">
                         <input
                           type="checkbox"
-                          checked={selectedPacks.has(pack.id)}
-                          onChange={() => handleTogglePackSelection(pack.id)}
-                          onClick={(e) => e.stopPropagation()}
-                          className="admin-panel__checkbox-input"
+                          checked={isSelected}
+                          onChange={() => {
+                            setSelectedPacks((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(pack.id)) next.delete(pack.id);
+                              else next.add(pack.id);
+                              return next;
+                            });
+                          }}
                         />
-                        <span className="admin-panel__checkbox-custom"></span>
-                      </label>
-                    </div>
-                    <div className="admin-panel__pack-header">
-                      <h3>{pack.name}</h3>
-                      <div className="admin-panel__pack-badges">
-                        {!pack.isActive && <span className="admin-panel__badge inactive">Inactive</span>}
-                        {pack.isFeatured && <span className="admin-panel__badge featured">Featured</span>}
+                        <div className="admin-panel__pack-badges">
+                          {!pack.isActive && <span className="admin-panel__badge inactive">{t('admin.inactive')}</span>}
+                          {pack.isFeatured && <span className="admin-panel__badge featured">TOP</span>}
+                        </div>
                       </div>
-                    </div>
-                    <p className="admin-panel__pack-description">{pack.description || 'No description'}</p>
-                    <div className="admin-panel__pack-stats">
-                      <span>{pack.assetCount} assets</span>
-                      <span>{pack.isFree ? 'Free' : `$${pack.price}`}</span>
-                    </div>
-                    <div className="admin-panel__pack-actions">
-                      <button
-                        className="admin-panel__button admin-panel__button--small"
-                        onClick={() => {
-                          setSelectedPack(pack);
-                          setShowPackEditModal(true);
-                        }}
-                      >
-                        <Edit size={16} />
-                        Edit
-                      </button>
-                      <button
-                        className="admin-panel__button admin-panel__button--small admin-panel__button--danger"
-                        onClick={() => handleDeletePack(pack.id)}
-                      >
-                        <Trash2 size={16} />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                {packs.length === 0 && (
-                  <div className="admin-panel__empty">No packs yet. Create your first pack!</div>
-                )}
+                      <h3>{pack.name}</h3>
+                      <p className="admin-panel__pack-description">{pack.description || t('admin.noDesc')}</p>
+                      <div className="admin-panel__pack-stats">
+                        <span>{pack.assetCount || 0} {t('admin.tabAssets').toLowerCase()}</span>
+                        <span>{pack.isFree ? t('admin.free') : `$${pack.price}`}</span>
+                      </div>
+                      <div className="admin-panel__pack-actions">
+                        <button
+                          type="button"
+                          className="admin-panel__button admin-panel__button--small"
+                          onClick={() => {
+                            setSelectedPack(pack);
+                            setShowPackEditModal(true);
+                          }}
+                        >
+                          <Edit size={13} />
+                          <span>{t('projects.edit')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-panel__button admin-panel__button--small admin-panel__button--danger"
+                          onClick={() => handleDeletePack(pack.id)}
+                        >
+                          <Trash2 size={13} />
+                          <span>{t('projects.delete')}</span>
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
-          </div>
+          </section>
         )}
 
+        {/* CATEGORIES TAB */}
         {activeTab === 'categories' && (
-          <div className="admin-panel__section">
-            <div className="admin-panel__categories-list">
-              {categories.map((category) => (
-                <div key={category.id} className="admin-panel__category-item">
-                  <div className="admin-panel__category-info">
-                    <h3>{category.name}</h3>
-                    <p>{category.description || 'No description'}</p>
-                  </div>
-                  <div className="admin-panel__category-actions">
+          <section className="admin-panel__section">
+            {isLoading ? (
+              <div className="admin-panel__state">
+                <Loader2 size={20} className="admin-spin" />
+                <span>{t('admin.loading')}</span>
+              </div>
+            ) : categories.length === 0 ? (
+              <div className="admin-panel__state">
+                <Tag size={24} />
+                <p>{t('admin.emptyCategories')}</p>
+              </div>
+            ) : (
+              <div className="admin-panel__categories-list">
+                {categories.map((category) => (
+                  <div key={category.id} className="admin-panel__category-item">
+                    <div className="admin-panel__category-info">
+                      <div className="admin-panel__cell-title">
+                        <h3>{category.name}</h3>
+                        <span className="admin-panel__mono-chip">/{category.slug}</span>
+                      </div>
+                      <p>{category.description || t('admin.noDesc')}</p>
+                    </div>
                     <button
+                      type="button"
                       className="admin-panel__button admin-panel__button--small"
                       onClick={() => {
                         setSelectedCategory(category);
                         setShowCategoryEditModal(true);
                       }}
                     >
-                      <Edit size={16} />
-                      Edit
+                      <Edit size={13} />
+                      <span>{t('projects.edit')}</span>
                     </button>
                   </div>
-                </div>
-              ))}
-            </div>
-          </div>
+                ))}
+              </div>
+            )}
+          </section>
         )}
 
+        {/* PROJECTS TAB */}
         {activeTab === 'projects' && (
-          <div className="admin-panel__section">
+          <section className="admin-panel__section">
             <div className="admin-panel__toolbar">
               <div className="admin-panel__search">
-                <Search size={18} />
+                <Search size={14} />
                 <input
                   type="text"
-                  placeholder="Search projects..."
+                  placeholder={t('admin.searchProjects')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {searchQuery && (
+                  <button type="button" className="admin-panel__search-clear" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
               </div>
+
               <div className="admin-panel__toolbar-actions">
                 {selectedProjects.size > 0 && (
                   <button
+                    type="button"
                     className="admin-panel__button admin-panel__button--danger"
-                    onClick={() => {
-                      setConfirmationModal({
-                        isOpen: true,
-                        title: 'Delete Selected Projects',
-                        message: `Are you sure you want to delete ${selectedProjects.size} project(s)? This action cannot be undone.`,
-                        confirmText: 'Delete',
-                        cancelText: 'Cancel',
-                        variant: 'danger',
-                        onConfirm: async () => {
-                          try {
-                            for (const projectId of selectedProjects) {
-                              await apiClient.deleteProject(projectId);
-                            }
-                            setSelectedProjects(new Set());
-                            await loadData();
-                            setConfirmationModal({ ...confirmationModal, isOpen: false });
-                          } catch (error) {
-                            console.error('Failed to delete projects:', error);
-                          }
-                        },
-                      });
-                    }}
+                    onClick={handleDeleteSelectedProjects}
                   >
-                    <Trash2 size={18} />
-                    Delete Selected ({selectedProjects.size})
+                    <Trash2 size={14} />
+                    <span>
+                      {t('projects.deleteSelected')} ({selectedProjects.size})
+                    </span>
                   </button>
                 )}
               </div>
             </div>
 
             {isLoading ? (
-              <div className="admin-panel__loading">Loading projects...</div>
+              <div className="admin-panel__state">
+                <Loader2 size={20} className="admin-spin" />
+                <span>{t('admin.loading')}</span>
+              </div>
+            ) : filteredProjects.length === 0 ? (
+              <div className="admin-panel__state">
+                <FileText size={24} />
+                <p>{t('admin.emptyProjects')}</p>
+              </div>
             ) : (
               <div className="admin-panel__table">
                 <table>
                   <thead>
                     <tr>
-                      <th style={{ width: '40px' }}>
+                      <th style={{ width: '36px' }}>
                         <input
                           type="checkbox"
-                          checked={selectedProjects.size === projects.length && projects.length > 0}
+                          checked={
+                            filteredProjects.length > 0 &&
+                            filteredProjects.every((p) => selectedProjects.has(p.id))
+                          }
                           onChange={(e) => {
                             if (e.target.checked) {
-                              setSelectedProjects(new Set(projects.map(p => p.id)));
+                              setSelectedProjects(new Set(filteredProjects.map((p) => p.id)));
                             } else {
                               setSelectedProjects(new Set());
                             }
                           }}
                         />
                       </th>
-                      <th>Title</th>
-                      <th>Author</th>
+                      <th>{locale === 'tr' ? 'Proje' : 'Project'}</th>
+                      <th>{locale === 'tr' ? 'Prodüktör' : 'Producer'}</th>
                       <th>BPM</th>
-                      <th>Visibility</th>
-                      <th>Stats</th>
-                      <th>Created</th>
-                      <th>Actions</th>
+                      <th>{locale === 'tr' ? 'Görünürlük' : 'Visibility'}</th>
+                      <th>{locale === 'tr' ? 'İstatistik' : 'Stats'}</th>
+                      <th>{locale === 'tr' ? 'Tarih' : 'Created'}</th>
+                      <th>{locale === 'tr' ? 'İşlem' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {projects
-                      .filter(project =>
-                        !searchQuery ||
-                        project.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                        project.description?.toLowerCase().includes(searchQuery.toLowerCase())
-                      )
-                      .map((project) => (
-                        <tr key={project.id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={selectedProjects.has(project.id)}
-                              onChange={(e) => {
-                                const newSelected = new Set(selectedProjects);
-                                if (e.target.checked) {
-                                  newSelected.add(project.id);
-                                } else {
-                                  newSelected.delete(project.id);
-                                }
-                                setSelectedProjects(newSelected);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <div className="admin-panel__project-name">
-                              {project.title || 'Untitled Project'}
-                              {project.isUnlisted && (
-                                <span className="admin-panel__badge" style={{ background: '#666' }}>Unlisted</span>
-                              )}
-                            </div>
-                            {project.description && (
-                              <div className="admin-panel__project-description">
-                                {project.description.substring(0, 100)}
-                                {project.description.length > 100 ? '...' : ''}
-                              </div>
+                    {filteredProjects.map((project) => (
+                      <tr key={project.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selectedProjects.has(project.id)}
+                            onChange={(e) => {
+                              setSelectedProjects((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(project.id);
+                                else next.delete(project.id);
+                                return next;
+                              });
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <div className="admin-panel__cell-title">
+                            <span>{project.title || t('projects.untitled')}</span>
+                            {project.isUnlisted && (
+                              <span className="admin-panel__badge">{t('projects.unlisted')}</span>
                             )}
-                          </td>
-                          <td>{project.userId ? (project.userId.length > 8 ? `${project.userId.substring(0, 8)}...` : project.userId) : '-'}</td>
-                          <td>{project.bpm || '-'}</td>
-                          <td>
-                            <div className="admin-panel__visibility">
-                              {project.isPublic ? (
-                                <span className="admin-panel__status active">
-                                  <Globe size={14} />
-                                  Public
-                                </span>
-                              ) : (
-                                <span className="admin-panel__status inactive">
-                                  <Lock size={14} />
-                                  Private
-                                </span>
-                              )}
+                          </div>
+                          {project.description && (
+                            <div className="admin-panel__cell-sub">
+                              {project.description.length > 90
+                                ? `${project.description.slice(0, 90)}…`
+                                : project.description}
                             </div>
-                          </td>
-                          <td>
-                            <div className="admin-panel__project-stats">
-                              <span title="Views">{project.playCount || 0} 👁️</span>
-                              <span title="Likes">{project.likeCount || 0} ❤️</span>
-                              <span title="Remixes">{project.remixCount || 0} 🔄</span>
-                            </div>
-                          </td>
-                          <td>
-                            {project.createdAt
-                              ? new Date(project.createdAt).toLocaleDateString()
-                              : '-'
-                            }
-                          </td>
-                          <td>
-                            <div className="admin-panel__actions">
-                              <button
-                                className="admin-panel__action-btn"
-                                onClick={() => {
-                                  setSelectedProject(project);
-                                  // Toggle public/private
-                                  apiClient.updateProject(project.id, {
-                                    isPublic: !project.isPublic
-                                  }).then(() => {
-                                    loadData();
-                                  }).catch(err => {
-                                    console.error('Failed to update project:', err);
-                                  });
-                                }}
-                                title={project.isPublic ? 'Make Private' : 'Make Public'}
-                              >
-                                {project.isPublic ? <Lock size={16} /> : <Globe size={16} />}
-                              </button>
-                              <button
-                                className="admin-panel__action-btn"
-                                onClick={() => {
-                                  setSelectedProject(project);
-                                  // TODO: Open edit modal
-                                  apiClient.showToast('Edit project feature coming soon', 'info');
-                                }}
-                                title="Edit"
-                              >
-                                <Edit size={16} />
-                              </button>
-                              <button
-                                className="admin-panel__action-btn admin-panel__action-btn--danger"
-                                onClick={() => {
-                                  setConfirmationModal({
-                                    isOpen: true,
-                                    title: 'Delete Project',
-                                    message: `Are you sure you want to delete "${project.title || 'Untitled Project'}"? This action cannot be undone.`,
-                                    confirmText: 'Delete',
-                                    cancelText: 'Cancel',
-                                    variant: 'danger',
-                                    onConfirm: async () => {
-                                      try {
-                                        await apiClient.deleteProject(project.id);
-                                        await loadData();
-                                        setConfirmationModal({ ...confirmationModal, isOpen: false });
-                                      } catch (error) {
-                                        console.error('Failed to delete project:', error);
-                                      }
-                                    },
-                                  });
-                                }}
-                                title="Delete"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                          )}
+                        </td>
+                        <td className="admin-panel__mono">
+                          {project.authorUsername
+                            ? `@${project.authorUsername}`
+                            : project.userId
+                            ? `${project.userId.slice(0, 8)}…`
+                            : '—'}
+                        </td>
+                        <td className="admin-panel__mono">{project.bpm || '—'}</td>
+                        <td>
+                          <span className={`admin-panel__status ${project.isPublic ? 'active' : 'inactive'}`}>
+                            {project.isPublic ? <Globe size={11} /> : <Lock size={11} />}
+                            <span>{project.isPublic ? t('projects.public') : t('projects.private')}</span>
+                          </span>
+                        </td>
+                        <td>
+                          <div className="admin-panel__stats-inline">
+                            <span>
+                              <Headphones size={12} />
+                              {project.playCount || 0}
+                            </span>
+                            <span>
+                              <Heart size={12} />
+                              {project.likeCount || 0}
+                            </span>
+                            <span>
+                              <GitBranch size={12} />
+                              {project.remixCount || 0}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="admin-panel__mono">
+                          {project.createdAt
+                            ? new Date(project.createdAt).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')
+                            : '—'}
+                        </td>
+                        <td>
+                          <div className="admin-panel__actions">
+                            <button
+                              type="button"
+                              className="admin-panel__action-btn"
+                              onClick={() => {
+                                window.location.href = `/daw?project=${project.id}`;
+                              }}
+                              title={t('projects.open')}
+                            >
+                              <ExternalLink size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-panel__action-btn"
+                              onClick={async () => {
+                                try {
+                                  await apiClient.updateProject(project.id, { isPublic: !project.isPublic });
+                                  await loadData('projects');
+                                } catch (err) {
+                                  console.error('Failed to toggle project visibility:', err);
+                                }
+                              }}
+                              title={project.isPublic ? t('admin.makePrivate') : t('admin.makePublic')}
+                            >
+                              {project.isPublic ? <Lock size={14} /> : <Globe size={14} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-panel__action-btn"
+                              onClick={() => {
+                                setSelectedProject(project);
+                                setShowProjectEditModal(true);
+                              }}
+                              title={t('admin.editProject')}
+                            >
+                              <Edit size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="admin-panel__action-btn admin-panel__action-btn--danger"
+                              onClick={() => {
+                                setConfirmationModal({
+                                  isOpen: true,
+                                  title: t('projects.deleteTitle'),
+                                  message:
+                                    locale === 'tr'
+                                      ? `"${project.title || t('projects.untitled')}" kalıcı olarak silinecek.`
+                                      : `Delete "${project.title || t('projects.untitled')}"?`,
+                                  confirmText: t('projects.delete'),
+                                  cancelText: t('projects.cancel'),
+                                  variant: 'danger',
+                                  onConfirm: async () => {
+                                    setConfirmationModal((prev) => ({ ...prev, isOpen: false }));
+                                    try {
+                                      await apiClient.deleteProject(project.id);
+                                      await loadData('projects');
+                                    } catch (err) {
+                                      console.error('Delete project failed:', err);
+                                    }
+                                  },
+                                });
+                              }}
+                              title={t('projects.delete')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                {projects.length === 0 && (
-                  <div className="admin-panel__empty">
-                    {searchQuery ? 'No projects found matching your search' : 'No projects yet.'}
-                  </div>
-                )}
               </div>
             )}
-          </div>
+          </section>
         )}
+
+        {/* PRESETS TAB */}
         {activeTab === 'presets' && (
-          <div className="admin-panel__section">
+          <section className="admin-panel__section">
             <div className="admin-panel__toolbar">
               <div className="admin-panel__search">
-                <Search size={18} />
+                <Search size={14} />
                 <input
                   type="text"
-                  placeholder="Search presets..."
+                  placeholder={t('admin.searchPresets')}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
+                {searchQuery && (
+                  <button type="button" className="admin-panel__search-clear" onClick={() => setSearchQuery('')}>
+                    <X size={13} />
+                  </button>
+                )}
               </div>
+
               <div className="admin-panel__toolbar-actions">
                 {selectedPresets.size > 0 && (
                   <button
+                    type="button"
                     className="admin-panel__button admin-panel__button--danger"
                     onClick={handleDeleteSelectedPresets}
                   >
-                    <Trash2 size={18} />
-                    Delete Selected ({selectedPresets.size})
-                  </button>
-                )}
-                {presets.length > 0 && (
-                  <button
-                    className="admin-panel__button"
-                    onClick={() => {
-                      if (selectedPresets.size === presets.length) {
-                        setSelectedPresets(new Set());
-                      } else {
-                        setSelectedPresets(new Set(presets.map(p => p.id)));
-                      }
-                    }}
-                  >
-                    {selectedPresets.size === presets.length ? 'Deselect All' : 'Select All'}
+                    <Trash2 size={14} />
+                    <span>
+                      {t('projects.deleteSelected')} ({selectedPresets.size})
+                    </span>
                   </button>
                 )}
               </div>
             </div>
 
             {isLoading ? (
-              <div className="admin-panel__loading">Loading presets...</div>
+              <div className="admin-panel__state">
+                <Loader2 size={20} className="admin-spin" />
+                <span>{t('admin.loading')}</span>
+              </div>
+            ) : filteredPresets.length === 0 ? (
+              <div className="admin-panel__state">
+                <Sliders size={24} />
+                <p>{t('admin.emptyPresets')}</p>
+              </div>
             ) : (
               <div className="admin-panel__table">
                 <table>
                   <thead>
                     <tr>
-                      <th style={{ width: '40px' }}>
+                      <th style={{ width: '36px' }}>
                         <input
                           type="checkbox"
-                          checked={selectedPresets.size === presets.length && presets.length > 0}
+                          checked={
+                            filteredPresets.length > 0 &&
+                            filteredPresets.every((p) => selectedPresets.has(p.id))
+                          }
                           onChange={(e) => {
                             if (e.target.checked) {
-                              setSelectedPresets(new Set(presets.map(p => p.id)));
+                              setSelectedPresets(new Set(filteredPresets.map((p) => p.id)));
                             } else {
                               setSelectedPresets(new Set());
                             }
                           }}
                         />
                       </th>
-                      <th>Name</th>
-                      <th>Type</th>
-                      <th>Engine</th>
-                      <th>Stats</th>
-                      <th>Created</th>
-                      <th>Actions</th>
+                      <th>{locale === 'tr' ? 'Preset' : 'Preset'}</th>
+                      <th>{locale === 'tr' ? 'Tür' : 'Type'}</th>
+                      <th>{locale === 'tr' ? 'Motor' : 'Engine'}</th>
+                      <th>{locale === 'tr' ? 'İstatistik' : 'Stats'}</th>
+                      <th>{locale === 'tr' ? 'Tarih' : 'Created'}</th>
+                      <th>{locale === 'tr' ? 'İşlem' : 'Actions'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {presets
-                      .filter(preset =>
-                        !searchQuery ||
-                        preset.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                        preset.description?.toLowerCase().includes(searchQuery.toLowerCase())
-                      )
-                      .map((preset) => (
-                        <tr key={preset.id}>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={selectedPresets.has(preset.id)}
-                              onChange={(e) => {
-                                const newSelected = new Set(selectedPresets);
-                                if (e.target.checked) {
-                                  newSelected.add(preset.id);
-                                } else {
-                                  newSelected.delete(preset.id);
-                                }
-                                setSelectedPresets(newSelected);
-                              }}
-                            />
-                          </td>
-                          <td>
-                            <div className="admin-panel__asset-name">
-                              {preset.name}
-                              {preset.isFeatured && <span className="admin-panel__badge featured">Featured</span>}
+                    {filteredPresets.map((preset) => (
+                      <tr key={preset.id}>
+                        <td>
+                          <input
+                            type="checkbox"
+                            checked={selectedPresets.has(preset.id)}
+                            onChange={(e) => {
+                              setSelectedPresets((prev) => {
+                                const next = new Set(prev);
+                                if (e.target.checked) next.add(preset.id);
+                                else next.delete(preset.id);
+                                return next;
+                              });
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <div className="admin-panel__cell-title">
+                            <span>{preset.name}</span>
+                            {preset.isFeatured && <span className="admin-panel__badge featured">TOP</span>}
+                          </div>
+                          {preset.description && (
+                            <div className="admin-panel__cell-sub">
+                              {preset.description.length > 90
+                                ? `${preset.description.slice(0, 90)}…`
+                                : preset.description}
                             </div>
-                            {preset.description && (
-                              <div className="admin-panel__asset-description">
-                                {preset.description.substring(0, 100)}
-                                {preset.description.length > 100 ? '...' : ''}
-                              </div>
-                            )}
-                          </td>
-                          <td>
-                            <span className={`admin-panel__badge ${preset.presetType === 'instrument' ? 'instrument' : 'effect'}`}>
-                              {preset.presetType}
+                          )}
+                        </td>
+                        <td>
+                          <span className={`admin-panel__badge ${preset.presetType === 'instrument' ? 'featured' : 'premium'}`}>
+                            {preset.presetType}
+                          </span>
+                        </td>
+                        <td className="admin-panel__mono">{preset.engineType}</td>
+                        <td>
+                          <div className="admin-panel__stats-inline">
+                            <span>
+                              <Download size={12} />
+                              {preset.downloadsCount || 0}
                             </span>
-                          </td>
-                          <td>{preset.engineType}</td>
-                          <td>
-                            <div className="admin-panel__stats">
-                              <span title="Downloads">⬇️ {preset.downloadsCount || 0}</span>
-                              <span title="Rating">⭐ {preset.ratingAvg && typeof preset.ratingAvg === 'number' ? preset.ratingAvg.toFixed(1) : '-'}</span>
-                            </div>
-                          </td>
-                          <td>{new Date(preset.createdAt).toLocaleDateString()}</td>
-                          <td>
-                            <div className="admin-panel__actions">
-                              <button
-                                className="admin-panel__action-btn admin-panel__action-btn--danger"
-                                onClick={() => handleDeletePreset(preset.id)}
-                                title="Delete"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                            <span>
+                              <Star size={12} />
+                              {typeof preset.ratingAvg === 'number' ? preset.ratingAvg.toFixed(1) : '—'}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="admin-panel__mono">
+                          {new Date(preset.createdAt).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')}
+                        </td>
+                        <td>
+                          <div className="admin-panel__actions">
+                            <button
+                              type="button"
+                              className="admin-panel__action-btn admin-panel__action-btn--danger"
+                              onClick={() => handleDeletePreset(preset.id)}
+                              title={t('projects.delete')}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
-                {presets.length === 0 && (
-                  <div className="admin-panel__empty">
-                    {searchQuery ? 'No presets found matching your search' : 'No presets yet.'}
-                  </div>
-                )}
               </div>
             )}
-          </div>
+          </section>
         )}
+      </main>
       </div>
 
-      {/* Upload Modal */}
+      {/* Modals */}
       {showUploadModal && (
         <AssetUploadModal
           categories={categories}
@@ -964,10 +1061,10 @@ export default function AdminPanel() {
           onUpload={handleUpload}
           uploadProgress={uploadProgress}
           isUploading={isUploading}
+          t={t}
         />
       )}
 
-      {/* Edit Modal */}
       {showEditModal && selectedAsset && (
         <AssetEditModal
           asset={selectedAsset}
@@ -980,46 +1077,34 @@ export default function AdminPanel() {
           onSave={async (updates) => {
             try {
               await apiClient.updateSystemAsset(selectedAsset.id, updates);
-              await loadData();
+              await loadData('assets');
               setShowEditModal(false);
               setSelectedAsset(null);
-              // ✅ Success/error toasts will be shown automatically by API client
             } catch (error) {
-              // ✅ Error toast will be shown automatically by API client
+              console.error('Update asset failed:', error);
             }
           }}
+          t={t}
         />
       )}
 
-      {/* Pack Create Modal */}
       {showPackModal && (
         <PackModal
           categories={categories}
           onClose={() => setShowPackModal(false)}
           onSave={async (packData) => {
             try {
-              const newPack = await apiClient.createSystemPack(packData);
-              console.log('✅ Pack created:', newPack);
-              console.log('📦 Pack isActive:', newPack.isActive);
-
+              await apiClient.createSystemPack(packData);
               setShowPackModal(false);
-
-              // ✅ FIX: Reload packs data after creation (with a delay to ensure DB is updated)
-              // Wait for database transaction to commit before reloading
-              setTimeout(async () => {
-                console.log('📦 Reloading packs data from server...');
-                await loadData();
-              }, 1000); // ✅ FIX: Delay to ensure DB transaction is committed
-              // ✅ Success/error toasts will be shown automatically by API client
+              await loadData('packs');
             } catch (error) {
-              console.error('❌ Pack creation failed:', error);
-              // ✅ Error toast will be shown automatically by API client
+              console.error('Pack creation failed:', error);
             }
           }}
+          t={t}
         />
       )}
 
-      {/* Pack Edit Modal */}
       {showPackEditModal && selectedPack && (
         <PackEditModal
           pack={selectedPack}
@@ -1031,18 +1116,17 @@ export default function AdminPanel() {
           onSave={async (packData) => {
             try {
               await apiClient.updateSystemPack(selectedPack.id, packData);
-              await loadData();
+              await loadData('packs');
               setShowPackEditModal(false);
               setSelectedPack(null);
-              // ✅ Success/error toasts will be shown automatically by API client
             } catch (error) {
-              // ✅ Error toast will be shown automatically by API client
+              console.error('Update pack failed:', error);
             }
           }}
+          t={t}
         />
       )}
 
-      {/* Category Edit Modal */}
       {showCategoryEditModal && selectedCategory && (
         <CategoryEditModal
           category={selectedCategory}
@@ -1053,18 +1137,40 @@ export default function AdminPanel() {
           onSave={async (categoryData) => {
             try {
               await apiClient.updateSystemCategory(selectedCategory.id, categoryData);
-              await loadData();
+              await loadCategories();
               setShowCategoryEditModal(false);
               setSelectedCategory(null);
-              // ✅ Success/error toasts will be shown automatically by API client
+              apiClient.showToast(locale === 'tr' ? 'Kategori güncellendi' : 'Category updated', 'success', 3000);
             } catch (error) {
-              // ✅ Error toast will be shown automatically by API client
+              console.error('Update category failed:', error);
             }
           }}
+          t={t}
         />
       )}
 
-      {/* Confirmation Modal */}
+      {showProjectEditModal && selectedProject && (
+        <AdminProjectEditModal
+          project={selectedProject}
+          onClose={() => {
+            setShowProjectEditModal(false);
+            setSelectedProject(null);
+          }}
+          onSave={async (updates) => {
+            try {
+              await apiClient.updateProject(selectedProject.id, updates);
+              await loadData('projects');
+              setShowProjectEditModal(false);
+              setSelectedProject(null);
+              apiClient.showToast(locale === 'tr' ? 'Proje güncellendi' : 'Project updated', 'success', 3000);
+            } catch (error) {
+              console.error('Update project failed:', error);
+            }
+          }}
+          t={t}
+        />
+      )}
+
       <ConfirmationModal
         isOpen={confirmationModal.isOpen}
         title={confirmationModal.title}
@@ -1073,14 +1179,115 @@ export default function AdminPanel() {
         cancelText={confirmationModal.cancelText}
         variant={confirmationModal.variant}
         onConfirm={confirmationModal.onConfirm}
-        onCancel={() => setConfirmationModal({ ...confirmationModal, isOpen: false })}
+        onCancel={() => setConfirmationModal((prev) => ({ ...prev, isOpen: false }))}
       />
     </div>
   );
 }
 
-// Upload Modal Component
-function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress = 0, isUploading = false }) {
+function AdminProjectEditModal({ project, onClose, onSave, t }) {
+  const [formData, setFormData] = useState({
+    title: project.title || '',
+    description: project.description || '',
+    bpm: project.bpm || '',
+    keySignature: project.keySignature || '',
+    isPublic: Boolean(project.isPublic),
+    isUnlisted: Boolean(project.isUnlisted),
+  });
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (!formData.title.trim()) return;
+    onSave({
+      title: formData.title.trim(),
+      description: formData.description.trim() || undefined,
+      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
+      keySignature: formData.keySignature.trim() || undefined,
+      isPublic: formData.isPublic,
+      isUnlisted: formData.isUnlisted,
+    });
+  };
+
+  return (
+    <div className="admin-modal-overlay" onClick={onClose}>
+      <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
+        <div className="admin-modal__header">
+          <h2>{t('admin.editProject')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+        <form className="admin-modal__form" onSubmit={handleSubmit}>
+          <div className="admin-modal__field">
+            <label>{t('projects.fieldTitle')} *</label>
+            <input
+              type="text"
+              value={formData.title}
+              onChange={(e) => setFormData({ ...formData, title: e.target.value })}
+              required
+            />
+          </div>
+          <div className="admin-modal__field">
+            <label>{t('projects.fieldDesc')}</label>
+            <textarea
+              value={formData.description}
+              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+              rows={3}
+            />
+          </div>
+          <div className="admin-modal__row">
+            <div className="admin-modal__field">
+              <label>{t('projects.fieldBpm')}</label>
+              <input
+                type="number"
+                min="1"
+                max="300"
+                value={formData.bpm}
+                onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
+              />
+            </div>
+            <div className="admin-modal__field">
+              <label>{t('projects.fieldKey')}</label>
+              <input
+                type="text"
+                value={formData.keySignature}
+                onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="admin-modal__row">
+            <label className="admin-modal__checkbox">
+              <input
+                type="checkbox"
+                checked={formData.isPublic}
+                onChange={(e) => setFormData({ ...formData, isPublic: e.target.checked })}
+              />
+              <span>{t('projects.public')}</span>
+            </label>
+            <label className="admin-modal__checkbox">
+              <input
+                type="checkbox"
+                checked={formData.isUnlisted}
+                onChange={(e) => setFormData({ ...formData, isUnlisted: e.target.checked })}
+              />
+              <span>{t('projects.unlisted')}</span>
+            </label>
+          </div>
+          <div className="admin-modal__actions">
+            <button type="button" className="admin-panel__button" onClick={onClose}>
+              {t('projects.cancel')}
+            </button>
+            <button type="submit" className="admin-panel__button admin-panel__button--primary">
+              {t('projects.save')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress = 0, isUploading = false, t }) {
   const [formData, setFormData] = useState({
     name: '',
     description: '',
@@ -1091,54 +1298,21 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
     tags: '',
     isPremium: false,
     isFeatured: false,
-    isActive: true, // ✅ FIX: Add isActive field (default: true)
+    isActive: true,
   });
   const [file, setFile] = useState(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef(null);
 
-  const formatFileSize = (bytes) => {
-    if (!bytes) return '0 MB';
-    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-  };
-
-  const handleFileSelect = (selectedFile) => {
-    if (selectedFile) {
-      setFile(selectedFile);
-    }
-  };
-
-  const handleFileChange = (event) => {
-    const selectedFile = event.target.files?.[0];
-    handleFileSelect(selectedFile);
-  };
-
-  const handleDrop = (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    setIsDragOver(false);
-    const droppedFile = event.dataTransfer.files?.[0];
-    handleFileSelect(droppedFile);
-  };
-
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!file) {
-      apiClient.showToast('Please select a file', 'warning', 3000);
-      return;
-    }
-    if (!formData.name) {
-      apiClient.showToast('Please enter a name', 'warning', 3000);
-      return;
-    }
-
+    if (!file || !formData.name) return;
     const tags = formData.tags
-      ? formData.tags.split(',').map((t) => t.trim()).filter(Boolean)
+      ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean)
       : [];
-
     onUpload(file, {
       ...formData,
-      bpm: formData.bpm ? parseInt(formData.bpm) : undefined,
+      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
       tags,
     });
   };
@@ -1147,23 +1321,28 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
     <div className="admin-modal-overlay" onClick={onClose}>
       <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
-          <h2>Upload System Asset</h2>
-          <button className="admin-modal__close" onClick={onClose}>×</button>
+          <h2>{t('admin.uploadTitle')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div
             className={`admin-modal__dropzone ${isDragOver ? 'admin-modal__dropzone--active' : ''} ${file ? 'admin-modal__dropzone--filled' : ''}`}
             onDragOver={(e) => {
               e.preventDefault();
-              e.stopPropagation();
               setIsDragOver(true);
             }}
-            onDragLeave={(e) => {
+            onDragLeave={() => setIsDragOver(false)}
+            onDrop={(e) => {
               e.preventDefault();
-              e.stopPropagation();
               setIsDragOver(false);
+              const f = e.dataTransfer.files?.[0];
+              if (f) {
+                setFile(f);
+                if (!formData.name) setFormData((prev) => ({ ...prev, name: f.name.replace(/\.[^.]+$/, '') }));
+              }
             }}
-            onDrop={handleDrop}
             onClick={() => fileInputRef.current?.click()}
           >
             <input
@@ -1171,30 +1350,23 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
               accept="audio/*"
               ref={fileInputRef}
               className="admin-modal__dropzone-input"
-              onChange={handleFileChange}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) {
+                  setFile(f);
+                  if (!formData.name) setFormData((prev) => ({ ...prev, name: f.name.replace(/\.[^.]+$/, '') }));
+                }
+              }}
             />
-            <div className="admin-modal__dropzone-content">
-              <div className="admin-modal__dropzone-icon">
-                <Upload size={32} />
-              </div>
-              {file ? (
-                <div className="admin-modal__dropzone-details">
-                  <p className="admin-modal__dropzone-filename">{file.name}</p>
-                  <span className="admin-modal__dropzone-meta">
-                    {formatFileSize(file.size)} · {file.type || 'audio/wav'}
-                  </span>
-                </div>
-              ) : (
-                <div className="admin-modal__dropzone-details">
-                  <p className="admin-modal__dropzone-title">Drag & drop your asset</p>
-                  <span className="admin-modal__dropzone-meta">or click to browse files</span>
-                  <small className="admin-modal__dropzone-hint">WAV, MP3, OGG up to 1GB</small>
-                </div>
-              )}
+            <Upload size={22} />
+            <div>
+              <strong>{file ? file.name : t('admin.uploadAsset')}</strong>
+              <small>{file ? `${(file.size / 1024 / 1024).toFixed(2)} MB` : 'WAV, MP3, OGG'}</small>
             </div>
           </div>
+
           <div className="admin-modal__field">
-            <label>Name *</label>
+            <label>Ad *</label>
             <input
               type="text"
               value={formData.name}
@@ -1203,136 +1375,69 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
             />
           </div>
           <div className="admin-modal__field">
-            <label>Description</label>
+            <label>{t('projects.fieldDesc')}</label>
             <textarea
               value={formData.description}
               onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
+              rows={2}
             />
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Category</label>
-              <select
-                value={formData.categoryId}
-                onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-              >
-                <option value="">None</option>
-                {categories && categories.length > 0 ? (
-                  categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="" disabled>Loading categories...</option>
-                )}
+              <label>{t('admin.tabCategories')}</label>
+              <select value={formData.categoryId} onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}>
+                <option value="">—</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
               </select>
             </div>
             <div className="admin-modal__field">
-              <label>Pack</label>
-              <select
-                value={formData.packId}
-                onChange={(e) => setFormData({ ...formData, packId: e.target.value })}
-              >
-                <option value="">None</option>
-                {packs && packs.length > 0 ? (
-                  packs.map((pack) => (
-                    <option key={pack.id} value={pack.id}>
-                      {pack.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="" disabled>Loading packs...</option>
-                )}
+              <label>{t('admin.tabPacks')}</label>
+              <select value={formData.packId} onChange={(e) => setFormData({ ...formData, packId: e.target.value })}>
+                <option value="">—</option>
+                {packs.map((pack) => (
+                  <option key={pack.id} value={pack.id}>{pack.name}</option>
+                ))}
               </select>
             </div>
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
               <label>BPM</label>
-              <input
-                type="number"
-                value={formData.bpm}
-                onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
-              />
+              <input type="number" value={formData.bpm} onChange={(e) => setFormData({ ...formData, bpm: e.target.value })} />
             </div>
             <div className="admin-modal__field">
-              <label>Key Signature</label>
-              <input
-                type="text"
-                value={formData.keySignature}
-                onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
-                placeholder="e.g., C, Am, F#m"
-              />
+              <label>{t('projects.fieldKey')}</label>
+              <input type="text" value={formData.keySignature} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
             </div>
-          </div>
-          <div className="admin-modal__field">
-            <label>Tags (comma-separated)</label>
-            <input
-              type="text"
-              value={formData.tags}
-              onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
-              placeholder="drum, trap, 808"
-            />
           </div>
           <div className="admin-modal__row">
             <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isPremium}
-                onChange={(e) => setFormData({ ...formData, isPremium: e.target.checked })}
-              />
-              Premium
+              <input type="checkbox" checked={formData.isActive} onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })} />
+              <span>{t('admin.active')}</span>
             </label>
             <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFeatured}
-                onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })}
-              />
-              Featured
-            </label>
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isActive}
-                onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-              />
-              Active
+              <input type="checkbox" checked={formData.isFeatured} onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })} />
+              <span>Featured</span>
             </label>
           </div>
 
-          {/* Upload Progress */}
           {isUploading && (
             <div className="admin-modal__progress">
               <div className="admin-modal__progress-bar">
-                <div
-                  className="admin-modal__progress-fill"
-                  style={{ width: `${uploadProgress}%` }}
-                />
+                <div className="admin-modal__progress-fill" style={{ width: `${uploadProgress}%` }} />
               </div>
-              <span className="admin-modal__progress-text">
-                {Math.round(uploadProgress)}% - Uploading to CDN...
-              </span>
+              <span className="admin-modal__progress-text">%{Math.round(uploadProgress)}</span>
             </div>
           )}
 
           <div className="admin-modal__actions">
-            <button
-              type="button"
-              className="admin-panel__button"
-              onClick={onClose}
-              disabled={isUploading}
-            >
-              Cancel
+            <button type="button" className="admin-panel__button" onClick={onClose} disabled={isUploading}>
+              {t('projects.cancel')}
             </button>
-            <button
-              type="submit"
-              className="admin-panel__button admin-panel__button--primary"
-              disabled={isUploading}
-            >
-              {isUploading ? 'Uploading...' : 'Upload'}
+            <button type="submit" className="admin-panel__button admin-panel__button--primary" disabled={isUploading || !file}>
+              {t('admin.uploadAsset')}
             </button>
           </div>
         </form>
@@ -1341,8 +1446,7 @@ function AssetUploadModal({ categories, packs, onClose, onUpload, uploadProgress
   );
 }
 
-// Edit Modal Component
-function AssetEditModal({ asset, categories, packs, onClose, onSave }) {
+function AssetEditModal({ asset, categories, packs, onClose, onSave, t }) {
   const [formData, setFormData] = useState({
     name: asset.name,
     description: asset.description || '',
@@ -1358,18 +1462,14 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const tags = formData.tags
-      ? formData.tags.split(',').map((t) => t.trim()).filter(Boolean)
-      : [];
-
     onSave({
       name: formData.name,
       description: formData.description,
       categoryId: formData.categoryId || undefined,
       packId: formData.packId || undefined,
-      bpm: formData.bpm ? parseInt(formData.bpm) : undefined,
+      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
       keySignature: formData.keySignature || undefined,
-      tags,
+      tags: formData.tags ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
       isActive: formData.isActive,
       isPremium: formData.isPremium,
       isFeatured: formData.isFeatured,
@@ -1380,124 +1480,63 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave }) {
     <div className="admin-modal-overlay" onClick={onClose}>
       <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
-          <h2>Edit Asset</h2>
-          <button className="admin-modal__close" onClick={onClose}>×</button>
+          <h2>{t('admin.editAsset')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__field">
-            <label>Name *</label>
-            <input
-              type="text"
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              required
-            />
+            <label>Ad *</label>
+            <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
           </div>
           <div className="admin-modal__field">
-            <label>Description</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
-            />
+            <label>{t('projects.fieldDesc')}</label>
+            <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={2} />
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Category</label>
-              <select
-                value={formData.categoryId}
-                onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-              >
-                <option value="">None</option>
-                {categories && categories.length > 0 ? (
-                  categories.map((cat) => (
-                    <option key={cat.id} value={cat.id}>
-                      {cat.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="" disabled>Loading categories...</option>
-                )}
+              <label>{t('admin.tabCategories')}</label>
+              <select value={formData.categoryId} onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}>
+                <option value="">—</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
+                ))}
               </select>
             </div>
             <div className="admin-modal__field">
-              <label>Pack</label>
-              <select
-                value={formData.packId}
-                onChange={(e) => setFormData({ ...formData, packId: e.target.value })}
-              >
-                <option value="">None</option>
-                {packs && packs.length > 0 ? (
-                  packs.map((pack) => (
-                    <option key={pack.id} value={pack.id}>
-                      {pack.name}
-                    </option>
-                  ))
-                ) : (
-                  <option value="" disabled>Loading packs...</option>
-                )}
+              <label>{t('admin.tabPacks')}</label>
+              <select value={formData.packId} onChange={(e) => setFormData({ ...formData, packId: e.target.value })}>
+                <option value="">—</option>
+                {packs.map((pack) => (
+                  <option key={pack.id} value={pack.id}>{pack.name}</option>
+                ))}
               </select>
             </div>
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
               <label>BPM</label>
-              <input
-                type="number"
-                value={formData.bpm}
-                onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
-              />
+              <input type="number" value={formData.bpm} onChange={(e) => setFormData({ ...formData, bpm: e.target.value })} />
             </div>
             <div className="admin-modal__field">
-              <label>Key Signature</label>
-              <input
-                type="text"
-                value={formData.keySignature}
-                onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })}
-              />
+              <label>{t('projects.fieldKey')}</label>
+              <input type="text" value={formData.keySignature} onChange={(e) => setFormData({ ...formData, keySignature: e.target.value })} />
             </div>
-          </div>
-          <div className="admin-modal__field">
-            <label>Tags (comma-separated)</label>
-            <input
-              type="text"
-              value={formData.tags}
-              onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
-            />
           </div>
           <div className="admin-modal__row">
             <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isActive}
-                onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-              />
-              Active
+              <input type="checkbox" checked={formData.isActive} onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })} />
+              <span>{t('admin.active')}</span>
             </label>
             <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isPremium}
-                onChange={(e) => setFormData({ ...formData, isPremium: e.target.checked })}
-              />
-              Premium
-            </label>
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFeatured}
-                onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })}
-              />
-              Featured
+              <input type="checkbox" checked={formData.isPremium} onChange={(e) => setFormData({ ...formData, isPremium: e.target.checked })} />
+              <span>Premium</span>
             </label>
           </div>
           <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">
-              Save
-            </button>
+            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
+            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
           </div>
         </form>
       </div>
@@ -1505,8 +1544,7 @@ function AssetEditModal({ asset, categories, packs, onClose, onSave }) {
   );
 }
 
-// Pack Modal Component
-function PackModal({ categories, onClose, onSave }) {
+function PackModal({ categories, onClose, onSave, t }) {
   const [formData, setFormData] = useState({
     name: '',
     slug: '',
@@ -1516,24 +1554,16 @@ function PackModal({ categories, onClose, onSave }) {
     categoryId: '',
     tags: '',
     isFeatured: false,
-    isActive: true, // ✅ FIX: Add isActive field (default: true)
+    isActive: true,
   });
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.slug) {
-      apiClient.showToast('Please enter name and slug', 'warning', 3000);
-      return;
-    }
-
-    const tags = formData.tags
-      ? formData.tags.split(',').map((t) => t.trim()).filter(Boolean)
-      : [];
-
+    if (!formData.name || !formData.slug) return;
     onSave({
       ...formData,
       price: formData.price ? parseFloat(formData.price) : undefined,
-      tags,
+      tags: formData.tags ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
     });
   };
 
@@ -1541,17 +1571,26 @@ function PackModal({ categories, onClose, onSave }) {
     <div className="admin-modal-overlay" onClick={onClose}>
       <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
-          <h2>Create Pack</h2>
-          <button className="admin-modal__close" onClick={onClose}>×</button>
+          <h2>{t('admin.createPack')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Name *</label>
+              <label>Ad *</label>
               <input
                 type="text"
                 value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                onChange={(e) => {
+                  const name = e.target.value;
+                  setFormData((prev) => ({
+                    ...prev,
+                    name,
+                    slug: prev.slug ? prev.slug : name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''),
+                  }));
+                }}
                 required
               />
             </div>
@@ -1566,81 +1605,27 @@ function PackModal({ categories, onClose, onSave }) {
             </div>
           </div>
           <div className="admin-modal__field">
-            <label>Description</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
-            />
+            <label>{t('projects.fieldDesc')}</label>
+            <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={2} />
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Category</label>
-              <select
-                value={formData.categoryId}
-                onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-              >
-                <option value="">None</option>
+              <label>{t('admin.tabCategories')}</label>
+              <select value={formData.categoryId} onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}>
+                <option value="">—</option>
                 {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
             </div>
-            <div className="admin-modal__field">
-              <label>Tags (comma-separated)</label>
-              <input
-                type="text"
-                value={formData.tags}
-                onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
-              />
-            </div>
-          </div>
-          <div className="admin-modal__row">
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFree}
-                onChange={(e) => setFormData({ ...formData, isFree: e.target.checked })}
-              />
-              Free
-            </label>
-            {!formData.isFree && (
-              <div className="admin-modal__field">
-                <label>Price</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  value={formData.price}
-                  onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                />
-              </div>
-            )}
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFeatured}
-                onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })}
-              />
-              Featured
-            </label>
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isActive}
-                onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-              />
-              Active
+            <label className="admin-modal__checkbox" style={{ alignSelf: 'end', marginBottom: 18 }}>
+              <input type="checkbox" checked={formData.isFree} onChange={(e) => setFormData({ ...formData, isFree: e.target.checked })} />
+              <span>{t('admin.free')}</span>
             </label>
           </div>
           <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">
-              Create
-            </button>
+            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
+            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('admin.createPack')}</button>
           </div>
         </form>
       </div>
@@ -1648,8 +1633,7 @@ function PackModal({ categories, onClose, onSave }) {
   );
 }
 
-// Pack Edit Modal Component
-function PackEditModal({ pack, categories, onClose, onSave }) {
+function PackEditModal({ pack, categories, onClose, onSave, t }) {
   const [formData, setFormData] = useState({
     name: pack.name || '',
     slug: pack.slug || '',
@@ -1658,25 +1642,17 @@ function PackEditModal({ pack, categories, onClose, onSave }) {
     price: pack.price || '',
     categoryId: pack.categoryId || '',
     tags: pack.tags?.join(', ') || '',
-    isFeatured: pack.isFeatured || false,
-    isActive: pack.isActive !== undefined ? pack.isActive : true, // ✅ FIX: Add isActive field
+    isFeatured: Boolean(pack.isFeatured),
+    isActive: pack.isActive !== undefined ? pack.isActive : true,
   });
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.slug) {
-      apiClient.showToast('Please enter name and slug', 'warning', 3000);
-      return;
-    }
-
-    const tags = formData.tags
-      ? formData.tags.split(',').map((t) => t.trim()).filter(Boolean)
-      : [];
-
+    if (!formData.name || !formData.slug) return;
     onSave({
       ...formData,
       price: formData.price ? parseFloat(formData.price) : undefined,
-      tags,
+      tags: formData.tags ? formData.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
     });
   };
 
@@ -1684,108 +1660,44 @@ function PackEditModal({ pack, categories, onClose, onSave }) {
     <div className="admin-modal-overlay" onClick={onClose}>
       <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
-          <h2>Edit Pack</h2>
-          <button className="admin-modal__close" onClick={onClose}>×</button>
+          <h2>{t('admin.editPack')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Name *</label>
-              <input
-                type="text"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
+              <label>Ad *</label>
+              <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
             </div>
             <div className="admin-modal__field">
               <label>Slug *</label>
-              <input
-                type="text"
-                value={formData.slug}
-                onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                required
-              />
+              <input type="text" value={formData.slug} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
             </div>
           </div>
           <div className="admin-modal__field">
-            <label>Description</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
-            />
+            <label>{t('projects.fieldDesc')}</label>
+            <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={2} />
           </div>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Category</label>
-              <select
-                value={formData.categoryId}
-                onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
-              >
-                <option value="">None</option>
+              <label>{t('admin.tabCategories')}</label>
+              <select value={formData.categoryId} onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}>
+                <option value="">—</option>
                 {categories.map((cat) => (
-                  <option key={cat.id} value={cat.id}>
-                    {cat.name}
-                  </option>
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
             </div>
-            <div className="admin-modal__field">
-              <label>Tags (comma-separated)</label>
-              <input
-                type="text"
-                value={formData.tags}
-                onChange={(e) => setFormData({ ...formData, tags: e.target.value })}
-                placeholder="tag1, tag2, tag3"
-              />
-            </div>
-          </div>
-          <div className="admin-modal__row">
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFree}
-                onChange={(e) => setFormData({ ...formData, isFree: e.target.checked })}
-              />
-              Free
-            </label>
-            {!formData.isFree && (
-              <div className="admin-modal__field">
-                <label>Price</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={formData.price}
-                  onChange={(e) => setFormData({ ...formData, price: e.target.value })}
-                />
-              </div>
-            )}
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isFeatured}
-                onChange={(e) => setFormData({ ...formData, isFeatured: e.target.checked })}
-              />
-              Featured
-            </label>
-            <label className="admin-modal__checkbox">
-              <input
-                type="checkbox"
-                checked={formData.isActive}
-                onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-              />
-              Active
+            <label className="admin-modal__checkbox" style={{ alignSelf: 'end', marginBottom: 18 }}>
+              <input type="checkbox" checked={formData.isActive} onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })} />
+              <span>{t('admin.active')}</span>
             </label>
           </div>
           <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">
-              Save
-            </button>
+            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
+            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
           </div>
         </form>
       </div>
@@ -1793,8 +1705,7 @@ function PackEditModal({ pack, categories, onClose, onSave }) {
   );
 }
 
-// Category Edit Modal Component
-function CategoryEditModal({ category, onClose, onSave }) {
+function CategoryEditModal({ category, onClose, onSave, t }) {
   const [formData, setFormData] = useState({
     name: category.name || '',
     slug: category.slug || '',
@@ -1803,11 +1714,7 @@ function CategoryEditModal({ category, onClose, onSave }) {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.slug) {
-      apiClient.showToast('Please enter name and slug', 'warning', 3000);
-      return;
-    }
-
+    if (!formData.name || !formData.slug) return;
     onSave(formData);
   };
 
@@ -1815,49 +1722,32 @@ function CategoryEditModal({ category, onClose, onSave }) {
     <div className="admin-modal-overlay" onClick={onClose}>
       <div className="admin-modal" onClick={(e) => e.stopPropagation()}>
         <div className="admin-modal__header">
-          <h2>Edit Category</h2>
-          <button className="admin-modal__close" onClick={onClose}>×</button>
+          <h2>{t('admin.editCategory')}</h2>
+          <button type="button" className="admin-modal__close" onClick={onClose}>
+            <X size={16} />
+          </button>
         </div>
         <form className="admin-modal__form" onSubmit={handleSubmit}>
           <div className="admin-modal__row">
             <div className="admin-modal__field">
-              <label>Name *</label>
-              <input
-                type="text"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                required
-              />
+              <label>Ad *</label>
+              <input type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} required />
             </div>
             <div className="admin-modal__field">
               <label>Slug *</label>
-              <input
-                type="text"
-                value={formData.slug}
-                onChange={(e) => setFormData({ ...formData, slug: e.target.value })}
-                required
-              />
+              <input type="text" value={formData.slug} onChange={(e) => setFormData({ ...formData, slug: e.target.value })} required />
             </div>
           </div>
           <div className="admin-modal__field">
-            <label>Description</label>
-            <textarea
-              value={formData.description}
-              onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              rows={3}
-            />
+            <label>{t('projects.fieldDesc')}</label>
+            <textarea value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} rows={3} />
           </div>
           <div className="admin-modal__actions">
-            <button type="button" className="admin-panel__button" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="admin-panel__button admin-panel__button--primary">
-              Save
-            </button>
+            <button type="button" className="admin-panel__button" onClick={onClose}>{t('projects.cancel')}</button>
+            <button type="submit" className="admin-panel__button admin-panel__button--primary">{t('projects.save')}</button>
           </div>
         </form>
       </div>
     </div>
   );
 }
-

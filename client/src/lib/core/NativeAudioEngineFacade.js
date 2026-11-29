@@ -111,13 +111,29 @@ export class NativeAudioEngineFacade {
         this.masterGain = null;
         this.masterAnalyzer = null;
 
+        // Load persisted audio quality settings before AudioContext creation
+        let persistedQuality = null;
+        if (typeof window !== 'undefined') {
+            try {
+                const raw = window.localStorage.getItem('dawg-audio-quality-v1');
+                if (raw) persistedQuality = JSON.parse(raw);
+            } catch { /* ignore storage errors */ }
+        }
+
         // Settings
         this.settings = {
-            bufferSize: 256,
-            latencyHint: 'interactive',
-            sampleRate: 48000,
-            maxPolyphony: 32
+            bufferSize: persistedQuality?.bufferSize || 256,
+            latencyHint: persistedQuality?.latencyHint || 'interactive',
+            sampleRate: persistedQuality?.sampleRate || 48000,
+            maxPolyphony: persistedQuality?.maxPolyphony || 32,
+            ppq: persistedQuality?.ppq || 96,
+            lookaheadTime: persistedQuality?.lookaheadTime || 0.12,
+            scheduleAheadTime: persistedQuality?.scheduleAheadTime || 0.15,
+            enableRealTimeEffects: persistedQuality?.enableRealTimeEffects ?? true,
+            preset: persistedQuality?.preset || 'balanced',
         };
+        this._currentQualitySettings = persistedQuality ? { ...this.settings } : null;
+        this._qualityBypassedEffects = new Set();
 
         // Metrics
         this.metrics = {
@@ -130,6 +146,16 @@ export class NativeAudioEngineFacade {
             dropouts: 0,
             lastUpdateTime: 0
         };
+    }
+
+    // =================== LEGACY COMPATIBILITY GETTERS ===================
+
+    get playbackManager() {
+        return this.playbackFacade;
+    }
+
+    get performanceMonitor() {
+        return this.performanceService;
     }
 
     // =================== SERVICE GETTERS (Lazy Init) ===================
@@ -257,6 +283,11 @@ export class NativeAudioEngineFacade {
             // Start performance monitoring
             this.performanceService.start();
 
+            // Apply persisted timing/polyphony quality settings if user saved custom preferences
+            if (this._currentQualitySettings) {
+                this.applyQualitySettings(this._currentQualitySettings, { persist: false });
+            }
+
             // Start mixer insert manager
             mixerInsertManager.setAudioEngine(this);
             mixerInsertManager.startGlobalMonitor();
@@ -321,7 +352,7 @@ export class NativeAudioEngineFacade {
 
     _setupTransportCallbacks() {
         this.transport.on('start', () => this.performanceService.start());
-        this.transport.on('stop', () => this.performanceService.stop());
+        // Keep performanceService running while stopped so CPU/memory/latency stay live
 
         this.transport.on('pause', () => {
             this.instruments.forEach(instrument => {
@@ -354,9 +385,24 @@ export class NativeAudioEngineFacade {
     }
 
     _processWasmLevels(levels) {
-        if (this.onMixerLevels) {
-            this.onMixerLevels(levels);
+        if (!this.onMixerLevels || !levels) return;
+        // Convert Float32Array [L0, R0, L1, R1, ...] into { [trackId]: { left, right } }
+        if (ArrayBuffer.isView(levels)) {
+            const levelsMap = {};
+            this.channelAllocator.forEach((chIdx, trackId) => {
+                const offset = chIdx * 2;
+                if (offset + 1 < levels.length) {
+                    const left = Number.isFinite(levels[offset]) ? levels[offset] : 0;
+                    const right = Number.isFinite(levels[offset + 1]) ? levels[offset + 1] : 0;
+                    levelsMap[trackId] = { left, right };
+                }
+            });
+            if (Object.keys(levelsMap).length > 0) {
+                this.onMixerLevels(levelsMap);
+            }
+            return;
         }
+        this.onMixerLevels(levels);
     }
 
     // =================== PLAYBACK CONTROL (Delegated to PlaybackFacade) ===================
@@ -470,6 +516,38 @@ export class NativeAudioEngineFacade {
         return this.instrumentService.setInstrumentMute(instrumentId, isMuted);
     }
 
+    updateInstrumentParameters(instrumentId, params = {}) {
+        if (!instrumentId || !params) return false;
+        const instrument = this.instruments.get(instrumentId);
+        let updated = false;
+
+        if (params.mixerTrackId !== undefined) {
+            this.routeInstrumentToInsert(instrumentId, params.mixerTrackId);
+            updated = true;
+        }
+
+        if (params.isMuted !== undefined) {
+            this.setInstrumentMute(instrumentId, params.isMuted);
+            updated = true;
+        }
+
+        if (instrument) {
+            if (typeof instrument.updateParameters === 'function') {
+                instrument.updateParameters(params);
+                updated = true;
+            } else if (instrument.data) {
+                Object.assign(instrument.data, params);
+                updated = true;
+            }
+        }
+
+        return updated;
+    }
+
+    disconnectInstrumentFromTrack(instrumentId, trackId = null) {
+        return this.mixerService.disconnectInstrumentFromTrack(instrumentId, trackId);
+    }
+
     async preloadSamples(instrumentData) {
         return this.instrumentService.preloadSamples(instrumentData);
     }
@@ -490,6 +568,30 @@ export class NativeAudioEngineFacade {
 
     createSend(trackId, busId, level = 0.5, preFader = false) {
         return this.mixerService.createSend(trackId, busId, level, preFader);
+    }
+
+    removeSend(trackId, busId) {
+        return this.mixerService.removeSend(trackId, busId);
+    }
+
+    updateSendLevel(trackId, busId, level) {
+        return this.mixerService.updateSendLevel(trackId, busId, level);
+    }
+
+    updateSendPreFader(trackId, busId, preFader) {
+        return this.mixerService.updateSendPreFader(trackId, busId, preFader);
+    }
+
+    routeInsertToMaster(sourceId) {
+        return this.mixerService.routeInsertToMaster(sourceId);
+    }
+
+    routeInsertToBusExclusive(sourceId, targetBusId) {
+        return this.mixerService.routeInsertToBusExclusive(sourceId, targetBusId);
+    }
+
+    setTrackOutput(trackId, targetId) {
+        return this.mixerService.setTrackOutput(trackId, targetId);
     }
 
     routeInstrumentToInsert(instrumentId, insertId) {
@@ -514,6 +616,13 @@ export class NativeAudioEngineFacade {
 
     setMasterVolume(volume) {
         return this.mixerService.setMasterVolume(volume);
+    }
+
+    setMasterPan(pan) {
+        const masterInsert = this.mixerInserts.get('master');
+        if (masterInsert?.setPan) {
+            masterInsert.setPan(pan);
+        }
     }
 
     getMasterVolume() {
@@ -551,7 +660,11 @@ export class NativeAudioEngineFacade {
         if (this.playbackFacade) {
             this.playbackFacade.activePatternId = patternId;
             const playbackService = this.playbackFacade.getPlaybackService();
-            playbackService?._updateLoopSettings?.();
+            if (playbackService) {
+                playbackService.activePatternId = patternId;
+                playbackService._updateLoopSettings?.();
+                playbackService.schedulerAdapter?.onPatternChange?.(patternId);
+            }
         }
 
         if (this.playbackFacade?.isPlaying) {
@@ -562,10 +675,8 @@ export class NativeAudioEngineFacade {
     }
 
     schedulePattern(patternData = null) {
-        // ✅ MIGRATION: Delegate to SchedulerService via PlaybackFacade
         if (this.playbackFacade) {
-            const schedulerService = this.playbackFacade.getSchedulerService();
-            schedulerService?._scheduleContent?.(null, 'pattern-schedule', false);
+            this.playbackFacade.reschedule('pattern-schedule');
         }
     }
 
@@ -577,8 +688,8 @@ export class NativeAudioEngineFacade {
      * @param {Object} settings - Settings from AudioQualityManager
      * @returns {Object} Result with success flag
      */
-    applyQualitySettings(settings) {
-        if (!this.isInitialized) {
+    applyQualitySettings(settings, options = { persist: true }) {
+        if (!this.isInitialized && options.persist !== false) {
             logger.warn(NAMESPACES.AUDIO, 'Cannot apply quality settings: engine not initialized');
             return { success: false, error: 'Engine not initialized' };
         }
@@ -586,17 +697,40 @@ export class NativeAudioEngineFacade {
         logger.info(NAMESPACES.AUDIO, '🎛️ Applying audio quality settings:', settings);
 
         try {
-            // ✅ Apply PPQ to transport
-            if (settings.ppq && this.transport) {
+            const requiresReload = Boolean(
+                this.audioContext && (
+                    (settings.sampleRate && settings.sampleRate !== this.audioContext.sampleRate) ||
+                    (settings.latencyHint && settings.latencyHint !== this.settings.latencyHint)
+                )
+            );
+
+            // ✅ Apply PPQ to transport while preserving loop length in steps
+            if (settings.ppq && this.transport && this.transport.ppq !== settings.ppq) {
+                const oldTicksPerStep = this.transport.ticksPerStep || (this.transport.ppq / 4) || 24;
+                const loopStartStep = this.transport.loopState
+                    ? Math.round((this.transport.loopState.startTick || 0) / oldTicksPerStep)
+                    : 0;
+                const loopEndStep = this.transport.loopState
+                    ? Math.round((this.transport.loopState.endTick || 64 * oldTicksPerStep) / oldTicksPerStep)
+                    : 64;
+                const loopEnabled = this.transport.loopState?.enabled ?? true;
+
                 this.transport.ppq = settings.ppq;
                 this.transport.ticksPerStep = settings.ppq / 4;
-                this.transport.ticksPerBar = settings.ppq * this.transport.timeSignature[0];
+                this.transport.ticksPerBar = settings.ppq * (this.transport.timeSignature?.[0] || 4);
+
+                if (this.transport.loopState?.setPoints) {
+                    this.transport.loopState.setPoints(loopStartStep, Math.max(loopStartStep + 4, loopEndStep), loopEnabled);
+                }
                 logger.info(NAMESPACES.AUDIO, `PPQ updated to ${settings.ppq}`);
             }
 
             // ✅ Apply Lookahead Time
             if (settings.lookaheadTime && this.transport) {
                 this.transport.lookAhead = settings.lookaheadTime * 1000;
+                if (this.transport.lookaheadScheduler) {
+                    this.transport.lookaheadScheduler.baseLookahead = settings.lookaheadTime;
+                }
                 logger.info(NAMESPACES.AUDIO, `Lookahead updated to ${settings.lookaheadTime * 1000}ms`);
             }
 
@@ -604,12 +738,6 @@ export class NativeAudioEngineFacade {
             if (settings.scheduleAheadTime && this.transport) {
                 this.transport.scheduleAheadTime = settings.scheduleAheadTime;
                 logger.info(NAMESPACES.AUDIO, `Schedule ahead time updated to ${settings.scheduleAheadTime * 1000}ms`);
-            }
-
-            // ✅ Apply Sync Interval
-            if (settings.syncInterval) {
-                this._qualitySyncInterval = settings.syncInterval;
-                logger.info(NAMESPACES.AUDIO, `Sync interval set to ${settings.syncInterval}ms`);
             }
 
             // ✅ Apply Max Polyphony
@@ -623,11 +751,46 @@ export class NativeAudioEngineFacade {
                 logger.info(NAMESPACES.AUDIO, `Max polyphony set to ${settings.maxPolyphony}`);
             }
 
-            // Store current settings
-            this._currentQualitySettings = { ...settings };
+            // ✅ Apply Real-Time Effects toggle (actually bypasses/restores insert FX)
+            if (typeof settings.enableRealTimeEffects === 'boolean' && this.mixerInserts) {
+                this.settings.enableRealTimeEffects = settings.enableRealTimeEffects;
+                this.mixerInserts.forEach((insert, insertId) => {
+                    const fxMap = insert.effects;
+                    if (!fxMap) return;
+                    fxMap.forEach((fx, fxId) => {
+                        const key = `${insertId}:${fxId}`;
+                        if (!settings.enableRealTimeEffects) {
+                            if (!fx.bypass) {
+                                this._qualityBypassedEffects.add(key);
+                                insert.setEffectBypass?.(fxId, true);
+                                fx.bypass = true;
+                            }
+                        } else if (this._qualityBypassedEffects.has(key)) {
+                            this._qualityBypassedEffects.delete(key);
+                            insert.setEffectBypass?.(fxId, false);
+                            fx.bypass = false;
+                        }
+                    });
+                });
+            }
 
+            // Store merged settings
+            const merged = {
+                ...this.settings,
+                ...settings,
+            };
+            this._currentQualitySettings = merged;
+
+            // Persist for next session (especially sampleRate & latencyHint)
+            if (options.persist !== false && typeof window !== 'undefined') {
+                try {
+                    window.localStorage.setItem('dawg-audio-quality-v1', JSON.stringify(merged));
+                } catch { /* ignore quota errors */ }
+            }
+
+            this.performanceService?.updateMetrics?.();
             logger.info(NAMESPACES.AUDIO, '✅ Audio quality settings applied successfully');
-            return { success: true };
+            return { success: true, requiresReload };
 
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, 'Failed to apply quality settings:', error);
@@ -645,10 +808,14 @@ export class NativeAudioEngineFacade {
         }
 
         return {
-            ppq: this.transport?.ppq || 96,
+            preset: this.settings?.preset || 'balanced',
+            sampleRate: this.audioContext?.sampleRate || this.settings?.sampleRate || 48000,
+            latencyHint: this.settings?.latencyHint || 'interactive',
+            ppq: this.transport?.ppq || this.settings?.ppq || 96,
             lookaheadTime: (this.transport?.lookAhead || 120) / 1000,
             scheduleAheadTime: this.transport?.scheduleAheadTime || 0.15,
-            maxPolyphony: this.settings?.maxPolyphony || 32
+            maxPolyphony: this.settings?.maxPolyphony || 32,
+            enableRealTimeEffects: this.settings?.enableRealTimeEffects ?? true,
         };
     }
 

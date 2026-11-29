@@ -9,43 +9,73 @@
  */
 
 import React, { useState } from 'react';
+import { Plus, Search } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
-import { usePanelsStore } from '@/store/usePanelsStore';
 import './PatternBrowser.css';
 
-export function PatternBrowser() {
+export function PatternBrowser({ onQuickInsertPattern }) {
   const [activeTab, setActiveTab] = useState('patterns');
+  const [searchQuery, setSearchQuery] = useState('');
 
   const patterns = useArrangementStore(state => state.patterns);
   const patternOrder = useArrangementStore(state => state.patternOrder);
+  const activePatternId = useArrangementStore(state => state.activePatternId);
+  const setActivePatternId = useArrangementStore(state => state.setActivePatternId);
+  const createPattern = useArrangementStore(state => state.createPattern);
 
   // Samples are now stored as array - stable reference
   const audioSamples = useProjectAudioStore(state => state.samples);
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
   const handleDragStart = (e, patternId) => {
-    console.log('🎯 PatternBrowser handleDragStart called!');
-
-    // CRITICAL FIX: Stop event propagation to prevent DraggableWindow from interfering
     e.stopPropagation();
-
     e.dataTransfer.effectAllowed = 'copy';
     e.dataTransfer.setData('application/x-dawg-pattern', patternId);
-
-    console.log('✅ Drag data set:', patternId);
+    // Expose dragging metadata on window so dragover preview can show real name & length!
+    const p = patterns[patternId];
+    if (typeof window !== 'undefined' && p) {
+      window.__dawgDraggingClip = {
+        type: 'pattern',
+        patternId,
+        name: p.name,
+        durationBeats: (p.settings?.length || p.length || 64) / 4
+      };
+    }
   };
 
   const handleAudioDragStart = (e, sample) => {
-    console.log('🎯 Audio drag start called!');
-
-    // CRITICAL FIX: Stop event propagation to prevent DraggableWindow from interfering
     e.stopPropagation();
-
     e.dataTransfer.effectAllowed = 'copy';
     e.dataTransfer.setData('application/x-dawg-audio', sample.assetId);
-
-    console.log('✅ Audio drag data set:', sample.assetId);
+    if (typeof window !== 'undefined' && sample) {
+      window.__dawgDraggingClip = {
+        type: 'audio',
+        assetId: sample.assetId,
+        name: sample.name,
+        durationBeats: sample.durationBeats || 4
+      };
+    }
   };
+
+  const handleDragEnd = () => {
+    if (typeof window !== 'undefined') {
+      window.__dawgDraggingClip = null;
+    }
+  };
+
+  const filteredPatternIds = patternOrder.filter(id => {
+    const p = patterns[id];
+    if (!p) return false;
+    if (!normalizedQuery) return true;
+    return (p.name || id).toLowerCase().includes(normalizedQuery);
+  });
+
+  const filteredSamples = audioSamples.filter(sample => {
+    if (!normalizedQuery) return true;
+    return (sample.name || '').toLowerCase().includes(normalizedQuery);
+  });
 
   return (
     <div
@@ -67,44 +97,71 @@ export function PatternBrowser() {
             Audio
           </button>
         </div>
+
+        <div className="pattern-browser-search-row">
+          <div className="pattern-browser-search">
+            <Search size={12} />
+            <input
+              type="text"
+              placeholder={activeTab === 'patterns' ? 'Filter patterns...' : 'Filter audio...'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+          {activeTab === 'patterns' && (
+            <button
+              type="button"
+              className="pattern-browser-add-btn"
+              onClick={() => createPattern?.()}
+              title="Create New Pattern"
+            >
+              <Plus size={14} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="pattern-browser-list">
         {activeTab === 'patterns' ? (
-          // PATTERNS TAB
-          patternOrder.map(patternId => {
+          filteredPatternIds.map(patternId => {
             const pattern = patterns[patternId];
             if (!pattern) return null;
 
             const noteCount = Object.values(pattern.data || {})
               .reduce((sum, notes) => sum + (Array.isArray(notes) ? notes.length : 0), 0);
+            const steps = pattern.settings?.length || pattern.length || 64;
+            const isActive = patternId === activePatternId;
 
             return (
               <div
                 key={patternId}
-                className="pattern-browser-item"
+                className={`pattern-browser-item ${isActive ? 'active' : ''}`}
                 draggable
+                onClick={() => setActivePatternId?.(patternId)}
+                onDoubleClick={() => onQuickInsertPattern?.(patternId)}
                 onDragStart={(e) => handleDragStart(e, patternId)}
+                onDragEnd={handleDragEnd}
+                title="Drag to timeline · Double-click to place at playhead"
               >
                 <div className="pattern-icon">🎹</div>
                 <div className="pattern-info">
                   <div className="pattern-name">{pattern.name}</div>
                   <div className="pattern-details">
-                    {noteCount} notes • {pattern.settings?.length || pattern.length || 64} steps
+                    {noteCount} notes • {Math.round(steps / 16)} bar{steps > 16 ? 's' : ''}
                   </div>
                 </div>
               </div>
             );
           })
         ) : (
-          // AUDIO TAB
-          audioSamples.length > 0 ? (
-            audioSamples.map(sample => (
+          filteredSamples.length > 0 ? (
+            filteredSamples.map(sample => (
               <div
                 key={sample.id}
                 className="pattern-browser-item"
                 draggable
                 onDragStart={(e) => handleAudioDragStart(e, sample)}
+                onDragEnd={handleDragEnd}
               >
                 <div className="pattern-icon">
                   {sample.type === 'frozen' ? '❄️' : sample.type === 'stem' ? '🎚️' : '🔊'}
@@ -121,7 +178,7 @@ export function PatternBrowser() {
             <div className="pattern-browser-empty">
               <p>No audio samples yet</p>
               <p className="pattern-browser-empty-hint">
-                Freeze patterns to create audio clips
+                Drag audio from Library or freeze a pattern
               </p>
             </div>
           )

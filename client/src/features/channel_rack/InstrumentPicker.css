@@ -1,16 +1,17 @@
-/* Instrument Picker — 2-Column DAWG Studio Browser */
+/* ==========================================================================
+   Instrument Picker — Nocturnal Underground 2-Column Hardware Vault
+   ========================================================================== */
 
 .instrument-picker__backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(6, 8, 14, 0.72);
-  backdrop-filter: blur(6px);
+  background: rgba(3, 3, 5, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
   z-index: 10000;
-  animation: pickerFadeIn 0.16s ease;
+  animation: pickerFadeIn 0.14s ease;
 }
 
 @keyframes pickerFadeIn {
@@ -22,18 +23,19 @@
   width: min(900px, 94vw);
   height: min(640px, 86vh);
   background: var(--zenith-bg-primary);
-  border: 1px solid var(--zenith-border-strong, rgba(255, 255, 255, 0.16));
-  border-radius: 14px;
-  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--zenith-border-strong);
+  border-top: 2px solid var(--zenith-accent-hot);
+  border-radius: var(--zenith-radius-md, 3px);
+  box-shadow: var(--zenith-shadow-xl);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: pickerScaleIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: pickerScaleIn 0.16s ease-out;
 }
 
 @keyframes pickerScaleIn {
-  from { opacity: 0; transform: scale(0.97) translateY(8px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Header */
@@ -42,7 +44,7 @@
   align-items: center;
   gap: 16px;
   padding: 12px 16px;
-  background: linear-gradient(180deg, var(--zenith-bg-tertiary) 0%, var(--zenith-bg-secondary) 100%);
+  background: var(--zenith-bg-secondary);
   border-bottom: 1px solid var(--zenith-border-medium);
   flex-shrink: 0;
 }
@@ -55,23 +57,27 @@
 }
 
 .instrument-picker__brand-icon {
-  width: 28px;
-  height: 28px;
-  border-radius: 7px;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--zenith-radius-sm, 2px);
   object-fit: cover;
-  border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.35);
+  border: 1px solid var(--zenith-border-medium);
 }
 
 .instrument-picker__header h3 {
   margin: 0;
-  font-size: 14px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--zenith-text-primary);
-  line-height: 1.15;
+  line-height: 1.2;
 }
 
 .instrument-picker__subtitle {
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -80,13 +86,13 @@
   position: relative;
   flex: 1;
   min-width: 180px;
-  max-width: 420px;
+  max-width: 400px;
   margin-left: auto;
 }
 
 .instrument-picker__search-icon {
   position: absolute;
-  left: 11px;
+  left: 10px;
   top: 50%;
   transform: translateY(-50%);
   color: var(--zenith-text-tertiary);
@@ -95,19 +101,19 @@
 
 .instrument-picker__search-input {
   width: 100%;
-  padding: 7px 30px 7px 32px;
+  padding: 6px 28px 6px 30px;
   background: var(--zenith-bg-primary);
   border: 1px solid var(--zenith-border-medium);
-  border-radius: 8px;
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-primary);
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   outline: none;
-  transition: all 0.16s ease;
+  transition: border-color 120ms ease;
 }
 
 .instrument-picker__search-input:focus {
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.16);
+  border-color: var(--zenith-accent-hot);
 }
 
 .instrument-picker__search-input::placeholder {
@@ -125,7 +131,7 @@
   cursor: pointer;
   padding: 2px;
   display: flex;
-  border-radius: 4px;
+  border-radius: 2px;
 }
 
 .instrument-picker__search-clear:hover {
@@ -133,24 +139,24 @@
 }
 
 .instrument-picker__close {
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   display: flex;
   align-items: center;
   justify-content: center;
   background: var(--zenith-bg-primary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 7px;
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.14s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .instrument-picker__close:hover {
-  background: rgba(var(--zenith-error-rgb), 0.16);
+  background: var(--zenith-error);
   border-color: var(--zenith-error);
-  color: var(--zenith-error);
+  color: var(--zenith-on-error);
 }
 
 /* 2-Column Body */
@@ -167,50 +173,50 @@
   flex-shrink: 0;
   background: var(--zenith-bg-secondary);
   border-right: 1px solid var(--zenith-border-medium);
-  padding: 10px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
   overflow-y: auto;
 }
 
 .instrument-picker__rail-divider {
   height: 1px;
   background: var(--zenith-border-subtle);
-  margin: 2px 4px;
+  margin: 4px 2px;
 }
 
 .instrument-picker__engine {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 10px;
+  padding: 8px 9px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 9px;
+  border-radius: var(--zenith-radius-sm, 2px);
   cursor: pointer;
   text-align: left;
-  transition: all 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .instrument-picker__engine:hover {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--zenith-bg-tertiary);
   border-color: var(--zenith-border-subtle);
 }
 
 .instrument-picker__engine.active {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.12);
-  border-color: rgba(var(--zenith-accent-cool-rgb), 0.55);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+  background: var(--zenith-bg-primary);
+  border-color: var(--zenith-border-strong);
+  box-shadow: inset 2px 0 0 var(--zenith-accent-hot);
 }
 
 .instrument-picker__engine-all-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--zenith-radius-sm, 2px);
   background: var(--zenith-bg-tertiary);
   border: 1px solid var(--zenith-border-medium);
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -218,16 +224,16 @@
 }
 
 .instrument-picker__engine-badge {
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--zenith-radius-sm, 2px);
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--zenith-border-medium);
 }
 
 .instrument-picker__engine.active .instrument-picker__engine-badge {
-  border-color: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-hot);
 }
 
 .instrument-picker__engine-info {
@@ -236,7 +242,7 @@
 }
 
 .instrument-picker__engine-name {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--zenith-text-primary);
   white-space: nowrap;
@@ -245,7 +251,8 @@
 }
 
 .instrument-picker__engine-desc {
-  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   color: var(--zenith-text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -253,11 +260,11 @@
 }
 
 .instrument-picker__engine-count {
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
-  font-family: var(--font-mono, monospace);
-  padding: 2px 6px;
-  border-radius: 999px;
+  font-family: var(--font-mono);
+  padding: 2px 5px;
+  border-radius: var(--zenith-radius-sm, 2px);
   background: var(--zenith-bg-primary);
   border: 1px solid var(--zenith-border-subtle);
   color: var(--zenith-text-secondary);
@@ -284,7 +291,7 @@
 .instrument-picker__tags {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   padding: 10px 16px;
   border-bottom: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
@@ -293,26 +300,29 @@
 }
 
 .instrument-picker__tag {
-  padding: 4px 11px;
-  border-radius: 999px;
+  padding: 4px 9px;
+  border-radius: var(--zenith-radius-sm, 2px);
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-secondary);
-  font-size: 11px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .instrument-picker__tag:hover {
-  border-color: var(--zenith-border-medium);
+  border-color: var(--zenith-border-strong);
   color: var(--zenith-text-primary);
 }
 
 .instrument-picker__tag.active {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.16);
+  background: var(--zenith-accent-cool);
   border-color: var(--zenith-accent-cool);
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
 }
 
 /* Scrollable Grid */
@@ -328,13 +338,13 @@
 
 .instrument-picker__presets::-webkit-scrollbar-thumb {
   background: var(--zenith-border-medium);
-  border-radius: 4px;
+  border-radius: 1px;
 }
 
 .instrument-picker__grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 9px;
+  gap: 8px;
 }
 
 /* Preset Card */
@@ -343,13 +353,13 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 10px 10px 12px;
+  padding: 9px 10px 9px 12px;
   background: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-subtle);
-  border-radius: 9px;
+  border-radius: var(--zenith-radius-sm, 2px);
   cursor: pointer;
   overflow: hidden;
-  transition: all 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .instrument-picker__card-accent {
@@ -357,21 +367,19 @@
   left: 0;
   top: 0;
   bottom: 0;
-  width: 3px;
-  background: var(--card-accent, var(--zenith-accent-cool));
-  opacity: 0.75;
+  width: 2px;
+  background: var(--card-accent, var(--zenith-accent-hot));
+  opacity: 0.85;
 }
 
 .instrument-picker__card:hover {
-  border-color: var(--zenith-border-medium);
+  border-color: var(--zenith-border-strong);
   background: var(--zenith-bg-tertiary);
-  transform: translateY(-1px);
 }
 
 .instrument-picker__card.selected {
-  border-color: var(--zenith-accent-cool);
-  background: rgba(var(--zenith-accent-cool-rgb), 0.1);
-  box-shadow: 0 0 0 1px rgba(var(--zenith-accent-cool-rgb), 0.25);
+  border-color: var(--zenith-accent-hot);
+  background: var(--zenith-bg-tertiary);
 }
 
 .instrument-picker__card.previewing {
@@ -379,12 +387,12 @@
 }
 
 .instrument-picker__card-badge {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--zenith-radius-sm, 2px);
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--zenith-border-medium);
 }
 
 .instrument-picker__card-meta {
@@ -393,7 +401,7 @@
 }
 
 .instrument-picker__card-name {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--zenith-text-primary);
   white-space: nowrap;
@@ -402,7 +410,8 @@
 }
 
 .instrument-picker__card-sub {
-  font-size: 10.5px;
+  font-family: var(--font-mono);
+  font-size: 10px;
   color: var(--zenith-text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -423,12 +432,12 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: var(--zenith-radius-sm, 2px);
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-secondary);
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .instrument-picker__card-btn:hover,
@@ -438,13 +447,13 @@
 }
 
 .instrument-picker__card-btn--add {
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
 }
 
 .instrument-picker__card-btn--add:hover {
-  background: var(--zenith-accent-cool);
-  border-color: var(--zenith-accent-cool);
-  color: var(--zenith-on-accent-cool);
+  background: var(--zenith-accent-hot);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
 }
 
 /* Empty State */
@@ -457,17 +466,21 @@
   padding: 48px 20px;
   text-align: center;
   color: var(--zenith-text-tertiary);
-  font-size: 13px;
+  font-family: var(--font-mono);
+  font-size: 12px;
 }
 
 .instrument-picker__empty-btn {
   padding: 6px 14px;
-  border-radius: 7px;
-  border: 1px solid var(--zenith-accent-cool);
-  background: rgba(var(--zenith-accent-cool-rgb), 0.14);
-  color: var(--zenith-accent-cool);
-  font-size: 12px;
-  font-weight: 600;
+  border-radius: var(--zenith-radius-sm, 2px);
+  border: 1px solid var(--zenith-accent-hot);
+  background: transparent;
+  color: var(--zenith-accent-hot);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
   cursor: pointer;
 }
 
@@ -487,25 +500,27 @@
 }
 
 .instrument-picker__ai-badge {
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
+  width: 52px;
+  height: 52px;
+  border-radius: var(--zenith-radius-sm, 2px);
   object-fit: cover;
-  border: 1px solid rgba(var(--zenith-accent-warm-rgb), 0.45);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  border: 1px solid var(--zenith-border-strong);
   flex-shrink: 0;
 }
 
 .instrument-picker__ai-info h3 {
   margin: 0 0 4px;
-  font-size: 18px;
+  font-family: var(--font-mono);
+  font-size: 15px;
   font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   color: var(--zenith-text-primary);
 }
 
 .instrument-picker__ai-info p {
   margin: 0;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--zenith-text-secondary);
   line-height: 1.5;
 }
@@ -523,16 +538,19 @@
   padding: 14px;
   background: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-subtle);
-  border-radius: 10px;
+  border-radius: var(--zenith-radius-sm, 2px);
 }
 
 .instrument-picker__ai-feature-icon {
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-hot);
 }
 
 .instrument-picker__ai-feature strong {
   display: block;
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
   color: var(--zenith-text-primary);
   margin-bottom: 3px;
 }
@@ -541,7 +559,7 @@
   margin: 0;
   font-size: 11.5px;
   color: var(--zenith-text-tertiary);
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .instrument-picker__ai-button {
@@ -549,21 +567,24 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 12px 20px;
-  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
-  border: none;
-  border-radius: 9px;
-  color: var(--zenith-bg-primary);
-  font-size: 13.5px;
+  padding: 11px 20px;
+  background: var(--zenith-accent-cool);
+  border: 1px solid var(--zenith-accent-cool);
+  border-radius: var(--zenith-radius-sm, 2px);
+  color: var(--zenith-on-accent-cool);
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all 0.16s ease;
-  box-shadow: 0 4px 16px rgba(var(--zenith-accent-cool-rgb), 0.35);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .instrument-picker__ai-button:hover {
-  transform: translateY(-1px);
-  filter: brightness(1.06);
+  background: var(--zenith-accent-hot);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
 }
 
 /* Bottom Action Bar */
@@ -593,9 +614,9 @@
 .instrument-picker__selected-badge {
   width: 28px;
   height: 28px;
-  border-radius: 6px;
+  border-radius: var(--zenith-radius-sm, 2px);
   object-fit: cover;
-  border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.4);
+  border: 1px solid var(--zenith-border-medium);
   flex-shrink: 0;
 }
 
@@ -603,17 +624,18 @@
   flex: 1;
   max-width: 280px;
   padding: 6px 10px;
-  border-radius: 7px;
+  border-radius: var(--zenith-radius-sm, 2px);
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
-  font-size: 12.5px;
+  font-family: var(--font-mono);
+  font-size: 12px;
   font-weight: 600;
   outline: none;
 }
 
 .instrument-picker__name-input:focus {
-  border-color: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-hot);
 }
 
 .instrument-picker__action-btns {
@@ -627,14 +649,17 @@
   align-items: center;
   gap: 6px;
   padding: 7px 13px;
-  border-radius: 8px;
+  border-radius: var(--zenith-radius-sm, 2px);
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all 0.14s ease;
+  transition: border-color 120ms ease, color 120ms ease;
 }
 
 .instrument-picker__preview-cta:hover,
@@ -647,25 +672,29 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 16px;
-  border-radius: 8px;
-  border: none;
-  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
-  color: var(--zenith-bg-primary);
-  font-size: 12.5px;
+  padding: 7px 16px;
+  border-radius: var(--zenith-radius-sm, 2px);
+  border: 1px solid var(--zenith-accent-cool);
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+  font-family: var(--font-mono);
+  font-size: 11px;
   font-weight: 800;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all 0.15s ease;
-  box-shadow: 0 3px 12px rgba(var(--zenith-accent-cool-rgb), 0.35);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .instrument-picker__add-cta:hover {
-  filter: brightness(1.07);
-  transform: translateY(-1px);
+  background: var(--zenith-accent-hot);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
 }
 
 .instrument-picker__hint {
-  font-size: 11.5px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
   color: var(--zenith-text-tertiary);
   text-align: center;
 }

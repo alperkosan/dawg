@@ -80,9 +80,9 @@ export class Metronome {
         const msPerBeat = (60000 / bpm);
         let beatCount = 0;
 
-        this.intervalId = setInterval(() => {
+        const triggerBeat = () => {
             beatCount++;
-            const isDownbeat = (beatCount % beatsPerBar === 1);
+            const isDownbeat = ((beatCount - 1) % beatsPerBar === 0);
 
             if (isDownbeat) {
                 this.playAccent();
@@ -93,7 +93,11 @@ export class Metronome {
             if (onBeat) {
                 onBeat(beatCount, isDownbeat);
             }
-        }, msPerBeat);
+        };
+
+        // Fire beat 1 immediately at t = 0 so count-in is aligned and doesn't drop the last beat
+        triggerBeat();
+        this.intervalId = setInterval(triggerBeat, msPerBeat);
     }
 
     /**

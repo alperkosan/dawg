@@ -6,13 +6,12 @@
 .arr-v2-context-menu {
   position: fixed;
   z-index: 10000;
-  min-width: 220px;
-  background: var(--zenith-bg-tertiary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--border-radius-lg);
-  backdrop-filter: blur(20px);
-  box-shadow: var(--zenith-shadow-lg);
-  padding: var(--spacing-1);
+  min-width: 218px;
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-md);
+  box-shadow: var(--zenith-shadow-xl);
+  padding: 4px;
   animation: arr-v2-context-menu-appear var(--zenith-duration-fast) var(--zenith-ease-out);
 }
 

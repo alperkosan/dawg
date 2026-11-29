@@ -1,34 +1,75 @@
 /* ==========================================================================
-   Zenith Tema Sistemi v2 (_variables.css) - Derinleştirilmiş Tasarım
+   Zenith Tema Sistemi v3 (_variables.css) - Unified Reactive Theme Bridges
+   All legacy --color-* and shorthand tokens dynamically mirror --zenith-* tokens
+   so switching any theme updates every panel, modal, toolbar, and control.
    ========================================================================== */
 
 :root {
-  /* Renk Paleti */
-  --color-background: #121212;         /* Neredeyse siyah, saf ve odaklı */
-  --color-surface-1: #1E1E1E;        /* Ana paneller ve yüzeyler */
-  --color-surface-2: #282828;        /* İkincil yüzeyler, hover durumları */
-  --color-surface-3: #3A3A3A;        /* Aktif elementler, vurgulu hover'lar */
-  --color-border: #3A3A3A;           /* İnce ve belirgin kenarlıklar */
-  
-  --color-text-primary: #EAEAEA;     /* Ana metin rengi, yüksek okunurluk */
-  --color-text-secondary: #9E9E9E;   /* İkincil metin, etiketler */
-  --color-text-disabled: #616161;    /* Devre dışı elementler */
-  --color-text-inverse: #121212;     /* Vurgulu butonların üzerindeki metin */
+  /* Reactive Surface & Palette Bridges */
+  --color-background: var(--zenith-bg-primary);
+  --color-background-deep: var(--zenith-bg-primary);
+  --color-bg-primary: var(--zenith-bg-primary);
+  --color-bg-secondary: var(--zenith-bg-secondary);
+  --color-bg-tertiary: var(--zenith-bg-tertiary);
+  --color-surface: var(--zenith-bg-secondary);
+  --color-surface-1: var(--zenith-bg-secondary);
+  --color-surface-2: var(--zenith-bg-tertiary);
+  --color-surface2: var(--zenith-bg-tertiary);
+  --color-surface-2-rgb: var(--zenith-bg-tertiary-rgb);
+  --color-surface-3: var(--zenith-bg-hover);
+  --color-surface-raised: var(--zenith-bg-elevated);
+  --color-border: var(--zenith-border-medium);
+  --color-border-subtle: var(--zenith-border-subtle);
 
-  /* Aksan Renkleri: Sadece gerektiğinde parlayan dokunuşlar */
-  --color-accent-primary: #00A3FF;   /* Ana etkileşim rengi (Canlı Mavi) */
-  --color-accent-secondary: #00E5B5; /* İkincil vurgu (Turkuaz/Yeşil) */
-  --color-accent-danger: #FF4D4D;   /* Hata ve silme işlemleri */
+  --color-text: var(--zenith-text-primary);
+  --color-text-primary: var(--zenith-text-primary);
+  --color-text-secondary: var(--zenith-text-secondary);
+  --color-text-muted: var(--zenith-text-secondary);
+  --color-text-tertiary: var(--zenith-text-tertiary);
+  --color-text-disabled: var(--zenith-text-disabled);
+  --color-text-inverse: var(--zenith-bg-primary);
+  --color-muted: var(--zenith-text-secondary);
+
+  /* Reactive Accent & Semantic Bridges */
+  --color-primary: var(--zenith-accent-cool);
+  --color-accent: var(--zenith-accent-warm);
+  --color-accent-primary: var(--zenith-accent-cool);
+  --color-accent-primary-rgb: var(--zenith-accent-cool-rgb);
+  --color-accent-secondary: var(--zenith-accent-warm);
+  --color-accent-danger: var(--zenith-error);
+
+  /* Generic Shorthand Aliases (used by older feature sheets & pages) */
+  --primary-color: var(--zenith-accent-cool);
+  --primary-light: var(--zenith-accent-warm);
+  --text-color: var(--zenith-text-primary);
+  --text-secondary: var(--zenith-text-secondary);
+  --text-tertiary: var(--zenith-text-tertiary);
+  --border-color: var(--zenith-border-medium);
+  --panel-bg: var(--zenith-bg-secondary);
+  --card-bg: var(--zenith-bg-secondary);
+  --input-bg: var(--zenith-bg-primary);
+  --hover-bg: var(--zenith-bg-hover);
+  --bg-secondary: var(--zenith-bg-secondary);
+  --bg-tertiary: var(--zenith-bg-tertiary);
+  --success-color: var(--zenith-success);
+  --warning-color: var(--zenith-warning);
+  --danger-color: var(--zenith-error);
+  --error-color: var(--zenith-error);
+  --accent-purple: var(--zenith-accent-cold);
 
   /* Tipografi */
-  --font-body: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --font-display: 'Inter', sans-serif; /* Başlıklar ve büyük rakamlar için */
-  --font-mono: 'JetBrains Mono', monospace; /* Zaman göstergesi gibi yerler için */
+  --font-body: var(--zenith-font-primary);
+  --font-display: var(--zenith-font-primary);
+  --font-mono: var(--zenith-font-mono);
 
   --font-size-xs: 0.625rem; /* 10px */
   --font-size-sm: 0.75rem;  /* 12px */
+  --font-size-label: 0.75rem;
+  --font-size-base: 0.875rem; /* 14px */
+  --font-size-body: 0.875rem;
   --font-size-md: 0.875rem; /* 14px */
   --font-size-lg: 1rem;     /* 16px */
+  --font-size-subheader: 1rem;
   --font-size-xl: 1.125rem; /* 18px */
 
   /* Boşluk (Spacing) Sistemi */
@@ -38,19 +79,26 @@
   --spacing-4: 16px;
   --spacing-5: 24px;
   --spacing-6: 32px;
+  --spacing-8: 32px;
+  --gap-controls: var(--zenith-space-2);
+  --gap-container: var(--zenith-space-3);
+  --padding-controls: var(--zenith-space-2);
 
-  /* Kenarlık Yarıçapı (Border Radius) */
-  --border-radius-sm: 4px;
-  --border-radius-md: 6px;
-  --border-radius-lg: 8px;
+  /* Kenarlık Yarıçapı (Border Radius) - Reactive to theme (e.g. 8-Bit Night 0px) */
+  --border-radius: var(--zenith-radius-md);
+  --border-radius-sm: var(--zenith-radius-sm);
+  --border-radius-md: var(--zenith-radius-md);
+  --border-radius-lg: var(--zenith-radius-lg);
+  --border-radius-full: var(--zenith-radius-full);
 
-  /* Gölgeler (Shadows) - İnce ve modern */
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.1);
-  --shadow-md: 0 4px 8px rgba(0, 0, 0, 0.15);
-  --shadow-lg: 0 10px 20px rgba(0, 0, 0, 0.2);
-  --shadow-glow: 0 0 12px 0 var(--color-accent-primary);
-  
+  /* Gölgeler (Shadows) - Reactive to active theme */
+  --shadow-sm: var(--zenith-shadow-sm);
+  --shadow-md: var(--zenith-shadow-md);
+  --shadow-lg: var(--zenith-shadow-lg);
+  --shadow-glow: 0 0 12px 0 var(--zenith-accent-cool);
+
   /* Geçişler (Transitions) */
-  --transition-speed: 150ms;
+  --transition-fast: var(--zenith-duration-fast);
+  --transition-speed: var(--zenith-duration-normal);
 }
 

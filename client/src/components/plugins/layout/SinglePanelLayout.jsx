@@ -76,20 +76,20 @@ export const SinglePanelLayout = ({
       case 'gradient':
         return {
           background: `radial-gradient(ellipse at center,
-            ${categoryColors.accent}10 0%,
-            #0a0a0a 70%,
-            ${categoryColors.primary}05 100%)`
+            ${categoryColors.accent}14 0%,
+            var(--zenith-bg-primary) 70%,
+            ${categoryColors.primary}08 100%)`
         };
       case 'solid':
-        return { backgroundColor: '#0a0a0a' };
+        return { backgroundColor: 'var(--zenith-bg-primary)' };
       case 'none':
         return {};
       default:
         return {
           background: `radial-gradient(ellipse at center,
-            ${categoryColors.accent}10 0%,
-            #0a0a0a 70%,
-            ${categoryColors.primary}05 100%)`
+            ${categoryColors.accent}14 0%,
+            var(--zenith-bg-primary) 70%,
+            ${categoryColors.primary}08 100%)`
         };
     }
   }, [background, categoryColors]);

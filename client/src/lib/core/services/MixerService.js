@@ -67,9 +67,10 @@ export class MixerService {
         this.masterBusGain = this.audioContext.createGain();
         this.masterBusGain.gain.value = 1.0;
 
-        // Master Volume - final output control
+        // Master Volume - kept at unity (1.0) because masterInsert.gainNode controls master fader volume.
+        // Having both masterInsert.gainNode and masterGain apply the fader dB caused 2x dB attenuation/boost.
         this.masterGain = this.audioContext.createGain();
-        this.masterGain.gain.value = 0.8;
+        this.masterGain.gain.value = 1.0;
 
         // Master Analyzer - metering
         this.masterAnalyzer = this.audioContext.createAnalyser();
@@ -170,13 +171,86 @@ export class MixerService {
         // Note: MixerInsert.addSend expects (busId, busInput, level)
         // We pass destination insert's input as the destination node
         try {
-            sourceInsert.addSend(busId, destinationInsert.input, level);
-            logger.debug(NAMESPACES.AUDIO, `Created send: ${trackId} → ${busId} (level: ${level})`);
+            sourceInsert.addSend(busId, destinationInsert.input, level, preFader);
+            logger.debug(NAMESPACES.AUDIO, `Created send: ${trackId} → ${busId} (level: ${level}, preFader: ${preFader})`);
             return true;
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, `Failed to create send ${trackId} → ${busId}:`, error);
             return false;
         }
+    }
+
+    removeSend(trackId, busId) {
+        const sourceInsert = this.mixerInserts.get(trackId);
+        if (!sourceInsert || typeof sourceInsert.removeSend !== 'function') return false;
+        return sourceInsert.removeSend(busId);
+    }
+
+    updateSendLevel(trackId, busId, level) {
+        const sourceInsert = this.mixerInserts.get(trackId);
+        if (!sourceInsert || typeof sourceInsert.updateSendLevel !== 'function') return false;
+        return sourceInsert.updateSendLevel(busId, level);
+    }
+
+    updateSendPreFader(trackId, busId, preFader) {
+        const sourceInsert = this.mixerInserts.get(trackId);
+        if (!sourceInsert || typeof sourceInsert.updateSendPreFader !== 'function') return false;
+        return sourceInsert.updateSendPreFader(busId, preFader);
+    }
+
+    routeInsertToMaster(sourceId) {
+        const sourceInsert = this.mixerInserts.get(sourceId);
+        if (!sourceInsert || !this.masterBusInput) return false;
+        sourceInsert.connectToMaster(this.masterBusInput);
+        return true;
+    }
+
+    routeInsertToBusExclusive(sourceId, targetBusId) {
+        const sourceInsert = this.mixerInserts.get(sourceId);
+        const targetInsert = this.mixerInserts.get(targetBusId);
+        if (!sourceInsert || !targetInsert) return false;
+        if (typeof sourceInsert.connectToBusExclusive === 'function') {
+            sourceInsert.connectToBusExclusive(targetInsert.input, targetBusId);
+            return true;
+        }
+        try {
+            sourceInsert.output.disconnect();
+            sourceInsert.output.connect(targetInsert.input);
+            sourceInsert.routedBusId = targetBusId;
+            return true;
+        } catch (error) {
+            logger.error(NAMESPACES.AUDIO, `Failed exclusive route ${sourceId} → ${targetBusId}:`, error);
+            return false;
+        }
+    }
+
+    setTrackOutput(trackId, targetId) {
+        if (!targetId || targetId === 'master') {
+            return this.routeInsertToMaster(trackId);
+        }
+        return this.routeInsertToBusExclusive(trackId, targetId);
+    }
+
+    disconnectInstrumentFromTrack(instrumentId, trackId = null) {
+        const instrument = this.engine.instrumentService?.getInstrument(instrumentId)
+            || this.engine.instruments?.get(instrumentId);
+        const targetInsertId = trackId || this.instrumentToInsert.get(instrumentId);
+        const insert = targetInsertId ? this.mixerInserts.get(targetInsertId) : null;
+
+        try {
+            instrument?.output?.disconnect();
+        } catch (e) { /* already disconnected */ }
+
+        if (insert && typeof insert.disconnectInstrument === 'function') {
+            insert.disconnectInstrument(instrumentId);
+        } else if (insert?.instruments) {
+            insert.instruments.delete(instrumentId);
+        }
+
+        if (!trackId || this.instrumentToInsert.get(instrumentId) === trackId) {
+            this.instrumentToInsert.delete(instrumentId);
+        }
+        return true;
     }
 
     /**
@@ -200,32 +274,45 @@ export class MixerService {
         }
 
         try {
-            // Disconnect from previous routing
+            const prevInsertId = this.instrumentToInsert.get(instrumentId);
+
+            // Idempotent fast-path: if this exact output node is already connected to this exact insert,
+            // do NOT call instrument.output.disconnect() (which previously severed audio permanently
+            // because MixerInsert.connectInstrument skipped reconnecting when instruments.has(id) was true!)
+            if (prevInsertId === insertId &&
+                insert.instruments?.has(instrumentId) &&
+                insert._instrumentOutputs?.get(instrumentId) === instrument.output) {
+                return true;
+            }
+
+            // Disconnect from previous insert (including same insert when replacing output node)
+            if (prevInsertId) {
+                const prevInsert = this.mixerInserts.get(prevInsertId);
+                prevInsert?.instruments?.delete(instrumentId);
+                prevInsert?._instrumentOutputs?.delete(instrumentId);
+            }
+            // Also clear stale entry on target insert before disconnecting/reconnecting
+            insert.instruments?.delete(instrumentId);
+            insert._instrumentOutputs?.delete(instrumentId);
+
             try {
                 instrument.output.disconnect();
             } catch (e) {
                 // May not be connected
             }
 
-            // Route to WASM mixer if enabled AND healthy (not in fallback)
-            if (this.useWasmMixer && this.unifiedMixer && !this.unifiedMixer.isFallback) {
-                const chIdx = this.channelAllocator.get(insertId);
-                if (chIdx !== undefined) {
-                    // Use UnifiedMixerNode's connectToChannel directly
-                    const success = this.unifiedMixer.connectToChannel(instrument.output, chIdx);
-                    if (success) {
-                        this.instrumentToInsert.set(instrumentId, insertId);
-                        logger.debug(NAMESPACES.AUDIO, `Routed ${instrumentId} → WASM channel ${chIdx}`);
-                        return true;
-                    }
-                }
+            // Always route instruments through MixerInsert so faders, pan, mute, solo, mono,
+            // all 20 insert effects, sends, sidechain, and meters work cohesively without dry bleed.
+            // (UnifiedMixerNode stays running on masterBusInput for SAB transport clock sync.)
+            if (typeof insert.connectInstrument === 'function') {
+                insert.connectInstrument(instrumentId, instrument.output);
+            } else {
+                instrument.output.connect(insert.input);
+                insert.instruments?.add(instrumentId);
             }
-
-            // Fallback to MixerInsert routing
-            instrument.output.connect(insert.input);
             this.instrumentToInsert.set(instrumentId, insertId);
 
-            logger.debug(NAMESPACES.AUDIO, `Routed ${instrumentId} → ${insertId}`);
+            logger.debug(NAMESPACES.AUDIO, `Routed ${instrumentId} → ${insertId} (MixerInsert)`);
             return true;
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, `Routing failed for ${instrumentId}:`, error);
@@ -239,16 +326,6 @@ export class MixerService {
      * @param {number} volume 
      */
     setChannelVolume(channelId, volume) {
-        // WASM mode
-        if (this.useWasmMixer && this.unifiedMixer) {
-            const chIdx = this.channelAllocator.get(channelId);
-            if (chIdx !== undefined) {
-                this.unifiedMixer.setChannelParams(chIdx, { gain: volume });
-                return;
-            }
-        }
-
-        // MixerInsert mode
         const insert = this.mixerInserts.get(channelId);
         if (insert) {
             insert.setGain(volume);
@@ -261,14 +338,6 @@ export class MixerService {
      * @param {number} pan - -1 (left) to 1 (right)
      */
     setChannelPan(channelId, pan) {
-        if (this.useWasmMixer && this.unifiedMixer) {
-            const chIdx = this.channelAllocator.get(channelId);
-            if (chIdx !== undefined) {
-                this.unifiedMixer.setChannelParams(chIdx, { pan });
-                return;
-            }
-        }
-
         const insert = this.mixerInserts.get(channelId);
         if (insert) {
             insert.setPan(pan);
@@ -281,14 +350,6 @@ export class MixerService {
      * @param {boolean} muted 
      */
     setChannelMute(channelId, muted) {
-        if (this.useWasmMixer && this.unifiedMixer) {
-            const chIdx = this.channelAllocator.get(channelId);
-            if (chIdx !== undefined) {
-                this.unifiedMixer.setChannelParams(chIdx, { mute: muted });
-                return;
-            }
-        }
-
         const insert = this.mixerInserts.get(channelId);
         if (insert) {
             insert.setMute(muted);
@@ -308,13 +369,16 @@ export class MixerService {
     }
 
     /**
-     * Set master volume
+     * Set master volume (applied once on masterInsert to prevent double 2x dB gain)
      * @param {number} volume 
      */
     setMasterVolume(volume) {
-        if (this.masterGain) {
-            this.masterGain.gain.setValueAtTime(volume, this.audioContext.currentTime);
+        const masterInsert = this.mixerInserts.get('master');
+        if (masterInsert) {
+            masterInsert.setGain(volume);
             logger.debug(NAMESPACES.AUDIO, `Master volume: ${volume.toFixed(2)}`);
+        } else if (this.masterGain) {
+            this.masterGain.gain.setValueAtTime(volume, this.audioContext.currentTime);
         }
     }
 
@@ -323,6 +387,10 @@ export class MixerService {
      * @returns {number}
      */
     getMasterVolume() {
+        const masterInsert = this.mixerInserts.get('master');
+        if (masterInsert?.gainNode) {
+            return masterInsert.gainNode.gain.value;
+        }
         return this.masterGain?.gain.value || AudioEngineConfig.gain.masterVolume.default;
     }
 

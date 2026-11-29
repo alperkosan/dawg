@@ -60,6 +60,11 @@ export class InstrumentService {
             this.instruments.set(instrumentData.id, instrument);
             this.metrics.instrumentsCreated++;
 
+            // Apply initial mute state when hydrating saved projects
+            if (instrumentData.isMuted) {
+                this.setInstrumentMute(instrumentData.id, true);
+            }
+
             logger.info(NAMESPACES.AUDIO, `Instrument created: ${instrumentData.name} (${instrumentData.type})`);
 
             return instrument;
@@ -133,12 +138,26 @@ export class InstrumentService {
         }
 
         try {
+            instrument.isMuted = Boolean(isMuted);
             if (typeof instrument.setMute === 'function') {
                 instrument.setMute(isMuted);
-            } else if (instrument.output?.gain) {
-                // Fallback: control gain for mute/unmute
-                const gainValue = isMuted ? 0 : (instrument.volume || 1);
-                instrument.output.gain.setValueAtTime(gainValue, this.audioContext.currentTime);
+            } else {
+                // Support both output GainNode and masterGain (when output was swapped to panNode!)
+                const gainNode = instrument.masterGain?.gain
+                    ? instrument.masterGain
+                    : (instrument.output?.gain ? instrument.output : null);
+                if (gainNode?.gain) {
+                    const now = this.audioContext.currentTime;
+                    if (isMuted) {
+                        if (gainNode.gain.value > 0.0001) {
+                            instrument._preMuteGain = gainNode.gain.value;
+                        }
+                        gainNode.gain.setTargetAtTime(0, now, 0.005);
+                    } else {
+                        const restoreGain = instrument._preMuteGain ?? instrument.data?.gain ?? instrument.volume ?? 0.8;
+                        gainNode.gain.setTargetAtTime(restoreGain, now, 0.005);
+                    }
+                }
             }
 
             logger.info(NAMESPACES.AUDIO, `Instrument ${instrumentId} ${isMuted ? 'muted' : 'unmuted'}`);

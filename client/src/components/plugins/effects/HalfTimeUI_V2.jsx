@@ -9,7 +9,7 @@
  * ✅ CanvasRenderManager for visualization
  * ✅ Parameter Batching
  * ✅ Preset Manager integration
- * ✅ Category-based theming (spacetime-chamber)
+ * ✅ Category-based theming (creative-chaos)
  * ✅ Performance optimization with RAF batching
  *
  * Features:
@@ -240,7 +240,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   const [inputLevel, setInputLevel] = useState(0.5);
 
   // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('spacetime-chamber'), []);
+  const categoryColors = useMemo(() => getCategoryColors('creative-chaos'), []);
 
   // Use ParameterBatcher for smooth parameter updates
   const { setParam, setParams } = useParameterBatcher(effectNode);
@@ -254,12 +254,12 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
     updateMetrics: true
   });
 
-  // Update input level from metrics
+  // Update input level from live audio metrics
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5); // Fallback
+      setInputLevel(0.15);
     }
   }, [metrics]);
 
@@ -301,6 +301,10 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
     if (effect.settings.mix !== undefined) {
       setLocalMix(effect.settings.mix);
       updates.mix = effect.settings.mix;
+    }
+    if (effect.settings.reverse !== undefined) {
+      setLocalReverse(effect.settings.reverse);
+      updates.reverse = effect.settings.reverse;
     }
 
     // Send all parameter updates to worklet immediately
@@ -361,10 +365,10 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="spacetime-chamber"
+      category="creative-chaos"
     >
       <TwoPanelLayout
-        category="spacetime-chamber"
+        category="creative-chaos"
 
         mainPanel={
           <>
@@ -389,7 +393,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={2.0}
                 defaultValue={0.5}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
 
@@ -402,7 +406,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={100}
                 defaultValue={50}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={(v) => `${v.toFixed(0)}%`}
               />
 
@@ -415,7 +419,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={24}
                 defaultValue={-12}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={formatPitch}
               />
 
@@ -428,13 +432,13 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={16}
                 defaultValue={8}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={(v) => `${Math.round(v)}x`}
               />
             </div>
 
             {/* Secondary Controls */}
-            <div className="grid grid-cols-3 gap-4 p-6">
+            <div className="grid grid-cols-4 gap-4 px-4 py-3 items-center">
               <Knob
                 label="GRAIN SIZE"
                 value={localGrainSize}
@@ -443,7 +447,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={500}
                 defaultValue={100}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={(v) => `${Math.round(v)}ms`}
               />
 
@@ -453,7 +457,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   <Toggle
                     value={localPitchLock > 0.5}
                     onChange={(val) => handleParamChange('pitchLock', val ? 1 : 0)}
-                    category="spacetime-chamber"
+                    category="creative-chaos"
                   />
                 </label>
               </div>
@@ -464,7 +468,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   <Toggle
                     value={localReverse > 0.5}
                     onChange={(val) => handleParamChange('reverse', val ? 1 : 0)}
-                    category="spacetime-chamber"
+                    category="creative-chaos"
                   />
                 </label>
                 <div className="text-[8px] text-white/50">
@@ -480,7 +484,7 @@ const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={100}
                 defaultValue={100}
                 sizeVariant="medium"
-                category="spacetime-chamber"
+                category="creative-chaos"
                 valueFormatter={(v) => `${v.toFixed(0)}%`}
               />
             </div>

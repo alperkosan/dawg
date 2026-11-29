@@ -46,10 +46,10 @@
   width: 40px;
   height: 40px;
   padding: 0;
-  background: var(--zenith-accent-primary);
-  color: var(--zenith-text-on-accent);
+  background: var(--zenith-accent-hot, #d9462f);
+  color: #f2efea;
   border: none;
-  border-radius: var(--zenith-radius-full);
+  border-radius: var(--zenith-radius-sm, 6px);
   cursor: pointer;
   transition: all 0.2s ease;
   flex-shrink: 0;
@@ -87,7 +87,7 @@
   top: 0;
   left: 0;
   height: 100%;
-  background: var(--zenith-accent-primary);
+  background: var(--zenith-accent-hot, #d9462f);
   border-radius: 3px;
   transition: width 0.1s linear;
 }
@@ -98,8 +98,8 @@
   transform: translate(-50%, -50%);
   width: 12px;
   height: 12px;
-  background: var(--zenith-accent-primary);
-  border: 2px solid var(--zenith-bg-primary);
+  background: var(--zenith-accent-hot, #d9462f);
+  border: 2px solid var(--zenith-bg-primary, #050507);
   border-radius: 50%;
   cursor: grab;
   transition: left 0.1s linear;
@@ -139,14 +139,14 @@
 }
 
 .project-preview-player__mute-btn:hover {
-  background: var(--zenith-bg-hover);
-  color: var(--zenith-text-primary);
+  background: var(--zenith-overlay-light, rgba(242, 239, 234, 0.05));
+  color: var(--zenith-text-primary, #f2efea);
 }
 
 .project-preview-player__volume-slider {
   width: 80px;
   height: 4px;
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-tertiary, #131319);
   border-radius: 2px;
   outline: none;
   cursor: pointer;
@@ -159,7 +159,7 @@
   appearance: none;
   width: 12px;
   height: 12px;
-  background: var(--zenith-accent-primary);
+  background: var(--zenith-accent-hot, #d9462f);
   border-radius: 50%;
   cursor: pointer;
 }
@@ -167,7 +167,7 @@
 .project-preview-player__volume-slider::-moz-range-thumb {
   width: 12px;
   height: 12px;
-  background: var(--zenith-accent-primary);
+  background: var(--zenith-accent-hot, #d9462f);
   border: none;
   border-radius: 50%;
   cursor: pointer;

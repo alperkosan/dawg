@@ -1,116 +1,76 @@
-/* Performance Monitor Styles */
+/* Performance Monitor & Toolbar Helpers — Nocturnal Brutalist */
 .main-toolbar__performance-monitor {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 4px 8px;
-    background: var(--zenith-bg-secondary);
-    border-radius: 4px;
-    border: 1px solid var(--zenith-border-medium);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--zenith-bg-primary);
+  border-radius: var(--zenith-radius-sm);
+  border: 1px solid var(--zenith-border-medium);
 }
 
 .main-toolbar__cpu-text {
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--zenith-text-secondary);
-    min-width: 28px;
-    text-align: center;
+  font-family: var(--zenith-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--zenith-text-secondary);
+  min-width: 28px;
+  text-align: center;
 }
 
 .main-toolbar__cpu-bar {
-    width: 40px;
-    height: 8px;
-    background: var(--zenith-bg-tertiary);
-    border-radius: 4px;
-    overflow: hidden;
-    border: 1px solid var(--zenith-border-subtle);
+  width: 38px;
+  height: 6px;
+  background: var(--zenith-bg-tertiary);
+  border-radius: 1px;
+  overflow: hidden;
+  border: 1px solid var(--zenith-border-subtle);
 }
 
 .main-toolbar__cpu-fill {
-    height: 100%;
-    transition: width 0.3s ease, background-color 0.3s ease;
-    border-radius: 3px;
+  height: 100%;
+  transition: width 0.25s ease, background-color 0.25s ease;
 }
 
 .main-toolbar__cpu-fill--low {
-    background: linear-gradient(90deg, var(--zenith-success), var(--zenith-success));
+  background: var(--zenith-success);
 }
 
 .main-toolbar__cpu-fill--medium {
-    background: linear-gradient(90deg, var(--zenith-warning), var(--zenith-warning));
+  background: var(--zenith-warning);
 }
 
 .main-toolbar__cpu-fill--high {
-    background: linear-gradient(90deg, var(--zenith-error), var(--zenith-error));
-    animation: pulse 0.8s ease-in-out infinite alternate;
+  background: var(--zenith-error);
+  animation: pulse 0.8s ease-in-out infinite alternate;
 }
 
 @keyframes pulse {
-    from { opacity: 0.8; }
-    to { opacity: 1; }
+  from { opacity: 0.75; }
+  to { opacity: 1; }
 }
 
-/* Theme-aware styles */
-[data-theme="dark"] .main-toolbar__performance-monitor {
-    background: var(--zenith-overlay-light);
-    border-color: var(--zenith-overlay-light);
-}
-
-[data-theme="light"] .main-toolbar__performance-monitor {
-    background: var(--zenith-overlay-heavy);
-    border-color: rgba(0, 0, 0, 0.1);
-}
-
-/* Infinite Canvas Special Buttons */
 .main-toolbar__button--special {
-    background: linear-gradient(135deg, var(--zenith-accent-cool), var(--zenith-accent-warm));
-    color: white;
-    border: 1px solid var(--zenith-accent-cool);
-    position: relative;
-    overflow: hidden;
-}
-
-.main-toolbar__button--special::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: -100%;
-    width: 100%;
-    height: 100%;
-    background: linear-gradient(90deg, transparent, rgba(var(--zenith-accent-cool-rgb), 0.2), transparent);
-    transition: left 0.6s;
-}
-
-.main-toolbar__button--special:hover::before {
-    left: 100%;
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+  border: 1px solid var(--zenith-accent-cool);
 }
 
 .main-toolbar__button--special:hover {
-    box-shadow: 0 0 20px rgba(var(--zenith-accent-cool-rgb), 0.5);
-    transform: translateY(-1px);
+  background: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
+  border-color: var(--zenith-accent-hot);
 }
 
-/* Toolbar Label */
 .toolbar__label {
-    font-size: 10px;
-    color: var(--zenith-text-tertiary);
-    margin-bottom: 4px;
-    text-align: center;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
-
-.toolbar__group {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-}
-
-.toolbar__group:has(.toolbar__label) {
-    padding: 8px 4px;
-    background: rgba(var(--zenith-accent-cool-rgb), 0.05);
-    border-radius: 6px;
-    border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.1);
+  font-family: var(--zenith-font-mono);
+  font-size: 9px;
+  color: var(--zenith-text-tertiary);
+  margin-bottom: 3px;
+  text-align: center;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
 }

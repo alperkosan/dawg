@@ -1,6 +1,4 @@
-/**
- * Quick Actions Dropdown Styles
- */
+/* QuickActions.css — Nocturnal Context Menu */
 
 .quick-actions {
   position: relative;
@@ -10,40 +8,37 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   background: transparent;
-  border: none;
-  border-radius: 6px;
-  color: var(--zenith-text-secondary);
+  border: 1px solid transparent;
+  border-radius: var(--zenith-radius-sm, 6px);
+  color: var(--zenith-text-secondary, #9a958d);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
 .quick-actions__trigger:hover,
 .quick-actions__trigger.active {
-  background: var(--zenith-bg-hover);
-  color: var(--zenith-text-primary);
+  background: var(--zenith-bg-tertiary, #131319);
+  border-color: var(--zenith-border-medium, rgba(242, 239, 234, 0.14));
+  color: var(--zenith-text-primary, #f2efea);
 }
 
-/* Dropdown Menu */
-/* ✅ Position is set inline via Portal (fixed positioning) */
 .quick-actions__menu {
-  min-width: 180px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 8px;
-  box-shadow: 
-    0 4px 6px -1px rgba(0, 0, 0, 0.2),
-    0 10px 15px -3px rgba(0, 0, 0, 0.3);
+  min-width: 196px;
+  background: var(--zenith-bg-secondary, #0b0b0f);
+  border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.16));
+  border-radius: var(--zenith-radius-md, 8px);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.78);
   overflow: hidden;
-  animation: quickActionsSlideIn 0.15s ease;
+  animation: quickActionsSlideIn 0.14s ease-out;
 }
 
 @keyframes quickActionsSlideIn {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
   to {
     opacity: 1;
@@ -56,12 +51,13 @@
   align-items: center;
   justify-content: space-between;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--zenith-border-subtle);
-  font-size: 11px;
+  border-bottom: 1px solid var(--zenith-border-subtle, rgba(242, 239, 234, 0.08));
+  font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
+  font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--zenith-text-tertiary);
+  letter-spacing: 0.14em;
+  color: var(--zenith-text-tertiary, #64605b);
 }
 
 .quick-actions__close {
@@ -73,37 +69,38 @@
   background: transparent;
   border: none;
   border-radius: 4px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-tertiary, #64605b);
   cursor: pointer;
-  transition: all 0.15s ease;
 }
 
 .quick-actions__close:hover {
-  background: var(--zenith-bg-hover);
-  color: var(--zenith-text-primary);
+  background: var(--zenith-overlay-light, rgba(242, 239, 234, 0.06));
+  color: var(--zenith-text-primary, #f2efea);
 }
 
 .quick-actions__menu-items {
-  padding: 4px 0;
+  padding: 4px;
 }
 
 .quick-actions__item {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   width: 100%;
-  padding: 8px 12px;
+  padding: 8px 10px;
   background: transparent;
   border: none;
-  color: var(--zenith-text-primary);
-  font-size: 13px;
+  border-radius: 5px;
+  color: var(--zenith-text-primary, #f2efea);
+  font-size: 12.5px;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background 0.14s ease, color 0.14s ease;
 }
 
 .quick-actions__item:hover {
-  background: var(--zenith-bg-hover);
+  background: var(--zenith-bg-tertiary, #131319);
 }
 
 .quick-actions__item:disabled {
@@ -112,29 +109,28 @@
 }
 
 .quick-actions__item svg {
-  color: var(--zenith-text-secondary);
+  color: var(--zenith-text-secondary, #9a958d);
   flex-shrink: 0;
 }
 
 .quick-actions__item:hover svg {
-  color: var(--zenith-accent-primary);
+  color: var(--zenith-accent-hot, #d9462f);
 }
 
 .quick-actions__item--danger {
-  color: var(--zenith-status-error);
+  color: var(--zenith-error, #d9462f);
 }
 
 .quick-actions__item--danger svg {
-  color: var(--zenith-status-error);
+  color: var(--zenith-error, #d9462f);
 }
 
 .quick-actions__item--danger:hover {
-  background: rgba(239, 68, 68, 0.1);
+  background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.12);
 }
 
 .quick-actions__divider {
   height: 1px;
-  margin: 4px 12px;
-  background: var(--zenith-border-subtle);
+  margin: 4px 8px;
+  background: var(--zenith-border-subtle, rgba(242, 239, 234, 0.08));
 }
-

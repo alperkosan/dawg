@@ -101,25 +101,27 @@ export const mixerMeterRenderer = {
     };
 
     const drawScale = (ctx, palette, width, height, railX, railWidth) => {
-      ctx.font = '9px Inter, sans-serif';
+      const padY = 12;
+      const innerH = Math.max(1, height - padY * 2);
+      ctx.font = '8.5px Inter, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = palette.text;
+      ctx.fillStyle = 'rgba(242, 239, 234, 0.36)';
       const scaleStart = railX + railWidth + 6;
-      const scaleEnd = width - 6;
+      const scaleEnd = width - 4;
 
       SCALE_TICKS.forEach((db) => {
-        const y = height - dbToPercent(db) * height;
+        const y = padY + (1 - dbToPercent(db)) * innerH;
         const isMajor = db % 6 === 0;
-        ctx.strokeStyle = isMajor ? palette.grid : 'rgba(255,255,255,0.08)';
-        ctx.lineWidth = isMajor ? 1.2 : 0.6;
+        ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
+        ctx.lineWidth = isMajor ? 1 : 0.6;
         ctx.beginPath();
         ctx.moveTo(scaleStart, y);
-        ctx.lineTo(scaleEnd, y);
+        ctx.lineTo(scaleStart + (isMajor ? 6 : 3), y);
         ctx.stroke();
 
         if (LABELED_SCALE_TICKS.has(db)) {
-          ctx.fillText(db > 0 ? `+${db}` : db, scaleEnd - 18, y);
+          ctx.fillText(db > 0 ? `+${db}` : db, scaleEnd - 17, y);
         }
       });
     };
@@ -151,15 +153,11 @@ export const mixerMeterRenderer = {
       ctx.fillRect(0, 0, width, height);
 
       const railX = 8;
-      const railWidth = width - 40;
-      const railHeight = height - 12;
-      const railY = 6;
+      const railWidth = Math.max(12, width - 38);
+      const railY = 12;
+      const railHeight = Math.max(1, height - 24);
 
-      const backgroundGradient = ctx.createLinearGradient(0, railY + railHeight, 0, railY);
-      backgroundGradient.addColorStop(0, state.palette.rail);
-      backgroundGradient.addColorStop(0.45, '#0b1723');
-      backgroundGradient.addColorStop(1, '#111f2f');
-      ctx.fillStyle = backgroundGradient;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
       ctx.fillRect(railX, railY, railWidth, railHeight);
 
       const levelGradient = ctx.createLinearGradient(0, railY + railHeight, 0, railY);
@@ -169,15 +167,14 @@ export const mixerMeterRenderer = {
       levelGradient.addColorStop(1, state.palette.clip);
 
       const drawSegments = () => {
-        for (let db = -60; db <= 12; db += 3) {
+        for (let db = -48; db <= 0; db += 12) {
           const percent = dbToPercent(db);
           const y = railY + railHeight - percent * railHeight;
-          const isMajor = db % 12 === 0;
-          ctx.strokeStyle = isMajor ? state.palette.grid : 'rgba(255,255,255,0.05)';
-          ctx.lineWidth = isMajor ? 1.4 : 0.7;
+          ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.035)';
+          ctx.lineWidth = 1;
           ctx.beginPath();
-          ctx.moveTo(railX + (isMajor ? 0 : 4), y);
-          ctx.lineTo(railX + railWidth - (isMajor ? 0 : 4), y);
+          ctx.moveTo(railX, y);
+          ctx.lineTo(railX + railWidth, y);
           ctx.stroke();
         }
       };

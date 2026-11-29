@@ -32,12 +32,13 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
         }
       }
 
-      // Get available mixer channels
+      // Get available mixer channels from mixerInserts (mixerChannels was deprecated/removed)
       const audioEngine = AudioEngineGlobal.get();
-      if (audioEngine) {
-        const channels = Array.from(audioEngine.mixerChannels.entries()).map(([id, channel]) => ({
+      const insertMap = audioEngine?.mixerInserts || audioEngine?.mixerChannels;
+      if (insertMap && typeof insertMap.entries === 'function') {
+        const channels = Array.from(insertMap.entries()).map(([id, channel]) => ({
           id,
-          name: channel.name || id
+          name: channel.label || channel.name || id
         }));
         setMixerChannels(channels);
       }

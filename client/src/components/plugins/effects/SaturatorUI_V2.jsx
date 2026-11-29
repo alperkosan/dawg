@@ -164,33 +164,33 @@ const TransferCurveVisualizer = ({ trackId, effectId, drive, mix, categoryColors
       }
     }
 
-    // Metrics Overlay
+    // Metrics Overlay (bottom-left so top-right Mode/OS overlay never overlaps!)
     const formatDb = (val) => val < -100 ? '-Inf' : val.toFixed(1);
 
     ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'right';
+    ctx.textAlign = 'left';
 
     // RMS
     ctx.fillStyle = categoryColors.primary;
-    ctx.fillText(`RMS: ${formatDb(metricsDb.rmsDb)} dB`, width - 10, 20);
+    ctx.fillText(`RMS: ${formatDb(metricsDb.rmsDb)} dB`, 10, height - 24);
 
     // Peak
     ctx.fillStyle = categoryColors.secondary;
-    ctx.fillText(`PEAK: ${formatDb(metricsDb.peakDb)} dB`, width - 10, 35);
+    ctx.fillText(`PEAK: ${formatDb(metricsDb.peakDb)} dB`, 10, height - 10);
 
     // Clip
     if (metricsDb.clipping) {
       ctx.fillStyle = '#ef4444';
-      ctx.fillText('CLIP', width - 10, 50);
+      ctx.fillText('CLIP', 120, height - 10);
     }
 
     // Multiband Label
     if (multiband) {
       ctx.textAlign = 'left';
-      ctx.fillStyle = categoryColors.accent;
-      ctx.fillText('MULTIBAND ACTIVE', 10, 20);
-      ctx.fillStyle = 'rgba(255,255,255,0.4)';
-      ctx.fillText('(Curve shows global character)', 10, 35);
+      ctx.fillStyle = categoryColors.secondary;
+      ctx.fillText('MULTIBAND ACTIVE', 10, 18);
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      ctx.fillText('(Global transfer character)', 10, 32);
     }
 
     ctx.restore();
@@ -397,6 +397,7 @@ const SaturatorUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   ]}
                   activeMode={localOversampling}
                   onChange={(mode) => handleParamChange('oversampling', mode)}
+                  category="texture-lab"
                   compact={true}
                 />
               </div>
@@ -420,6 +421,7 @@ const SaturatorUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   defaultValue={0.4}
                   sizeVariant="large"
                   category="texture-lab"
+                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
                 />
                 <Knob
                   label="MIX"
@@ -448,6 +450,7 @@ const SaturatorUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                     ]}
                     activeMode={localDriveCurve}
                     onChange={(mode) => handleParamChange('driveCurve', mode)}
+                    category="texture-lab"
                     compact={true}
                   />
                 </div>

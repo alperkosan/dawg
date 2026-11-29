@@ -268,12 +268,12 @@ const ArcadeCrusherUI_V2 = ({ trackId, effect, effectNode, definition }) => {
     updateMetrics: true
   });
 
-  // Update input level from metrics
+  // Update input level from live audio metrics
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5); // Fallback
+      setInputLevel(0);
     }
   }, [metrics]);
 

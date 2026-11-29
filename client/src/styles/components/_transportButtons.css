@@ -1,89 +1,112 @@
 /* ==========================================================================
-   Transport Buttons - Unified Transport System
+   Transport Buttons - Unified Transport System (Zenith Theme Reactive)
+   Refined recessed bottom-bar indicators — never clip corners or overlap icons
    ========================================================================== */
 
-/* Base transport button styles */
 .transport-btn {
   position: relative;
-  transition: all 0.2s ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
-/* Transport button state indicators */
+.transport-btn svg {
+  position: relative;
+  z-index: 1;
+  transition: transform 140ms ease;
+}
+
+/* Recessed bottom-center LED bar — cleanly inset inside the button frame */
 .transport-btn::after {
   content: '';
   position: absolute;
-  top: 0;
-  right: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%) scaleX(0.4);
+  width: 10px;
+  height: 2px;
+  border-radius: 999px;
   background: transparent;
-  transition: all 0.2s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease, transform 150ms ease, background-color 150ms ease;
 }
 
-/* Playing state - green indicator */
-.transport-btn--playing::after {
-  background: var(--color-accent-primary);
-  box-shadow: 0 0 8px var(--color-accent-primary);
+/* Lift icon 1px subtly when an active LED bar is illuminated below it */
+.transport-btn--playing svg,
+.transport-btn--paused svg,
+.transport-btn--stopped svg,
+.transport-btn--active svg {
+  transform: translateY(-1px);
 }
 
-/* Paused state - yellow indicator */
-.transport-btn--paused::after {
-  background: #fbbf24;
-  box-shadow: 0 0 8px #fbbf24;
-}
-
-/* Stopped state - red indicator */
-.transport-btn--stopped::after {
-  background: #ef4444;
-  box-shadow: 0 0 8px #ef4444;
-}
-
-/* Button active states */
+/* Playing state */
 .transport-btn--playing {
-  background: rgba(var(--color-accent-primary-rgb), 0.1);
-  border-color: var(--color-accent-primary);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.12);
+  border-color: rgba(var(--zenith-accent-cool-rgb), 0.5);
+  color: var(--zenith-accent-cool);
 }
 
+.transport-btn--playing::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+  background: var(--zenith-accent-cool);
+  box-shadow: 0 0 6px rgba(var(--zenith-accent-cool-rgb), 0.55);
+}
+
+/* Paused state */
 .transport-btn--paused {
-  background: rgba(251, 191, 36, 0.1);
-  border-color: #fbbf24;
+  background: rgba(var(--zenith-warning-rgb), 0.12);
+  border-color: rgba(var(--zenith-warning-rgb), 0.55);
+  color: var(--zenith-warning);
 }
 
+.transport-btn--paused::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+  background: var(--zenith-warning);
+  box-shadow: 0 0 6px rgba(var(--zenith-warning-rgb), 0.55);
+}
+
+/* Stopped state */
 .transport-btn--stopped {
-  background: rgba(239, 68, 68, 0.1);
-  border-color: #ef4444;
+  background: rgba(var(--zenith-error-rgb), 0.12);
+  border-color: rgba(var(--zenith-error-rgb), 0.55);
+  color: var(--zenith-text-primary);
 }
 
-/* Hover effects */
-.transport-btn:hover::after {
-  transform: scale(1.2);
+.transport-btn--stopped::after {
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+  background: var(--zenith-error);
+  box-shadow: 0 0 6px rgba(var(--zenith-error-rgb), 0.55);
 }
 
-.transport-btn--playing:hover {
-  background: rgba(var(--color-accent-primary-rgb), 0.2);
-}
-
-.transport-btn--paused:hover {
-  background: rgba(251, 191, 36, 0.2);
-}
-
-.transport-btn--stopped:hover {
-  background: rgba(239, 68, 68, 0.2);
-}
-
-/* Loop/repeat button active state */
+/* Loop / Follow / Musical Typing active state */
 .transport-btn--active {
-  background: rgba(var(--color-accent-primary-rgb), 0.15);
-  border-color: var(--color-accent-primary);
-  color: var(--color-accent-primary);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.12);
+  border-color: rgba(var(--zenith-accent-cool-rgb), 0.45);
+  color: var(--zenith-accent-cool);
 }
 
 .transport-btn--active::after {
-  background: var(--color-accent-primary);
-  box-shadow: 0 0 8px var(--color-accent-primary);
+  opacity: 1;
+  transform: translateX(-50%) scaleX(1);
+  background: var(--zenith-accent-cool);
+  box-shadow: 0 0 6px rgba(var(--zenith-accent-cool-rgb), 0.45);
+}
+
+/* Hover refinements */
+.transport-btn--playing:hover {
+  background: rgba(var(--zenith-accent-cool-rgb), 0.2);
+}
+
+.transport-btn--paused:hover {
+  background: rgba(var(--zenith-warning-rgb), 0.2);
+}
+
+.transport-btn--stopped:hover {
+  background: rgba(var(--zenith-error-rgb), 0.2);
 }
 
 .transport-btn--active:hover {
-  background: rgba(var(--color-accent-primary-rgb), 0.25);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.2);
 }

@@ -45,6 +45,7 @@ export class PlaybackServiceAdapter {
             this.engine,
             schedulerService  // Pass schedulerService directly
         );
+        this.continuousScheduler.playbackService = this.playbackService;
 
         // ===== FEATURE FLAG: Enable/disable new scheduler =====
         // ✅ ENABLED: Store access fixed via window.__stores
@@ -160,6 +161,8 @@ export class PlaybackServiceAdapter {
 
         console.log('⏸️ [PlaybackServiceAdapter] Pausing ContinuousScheduler');
         this.continuousScheduler.stop();
+        // Clear local scheduled event cache so Resume cleanly reschedules notes in the first 150ms window
+        this.continuousScheduler.clearAll();
     }
 
     /**
@@ -169,7 +172,35 @@ export class PlaybackServiceAdapter {
         if (!this.useContinuousScheduler) return;
 
         console.log('▶️ [PlaybackServiceAdapter] Resuming ContinuousScheduler');
+        if (this.playbackService?.schedulerService) {
+            this.playbackService.schedulerService.start();
+        }
+        this.continuousScheduler.clearAll();
         this.continuousScheduler.start();
+    }
+
+    /**
+     * Hook: Called on manual seek / jumpToStep
+     */
+    onSeek(step, reason = 'seek') {
+        if (!this.useContinuousScheduler) return;
+        this.continuousScheduler.handleSeek(step, reason);
+    }
+
+    /**
+     * Hook: Called when BPM changes during playback
+     */
+    onBpmChange(bpm) {
+        if (!this.useContinuousScheduler) return;
+        this.continuousScheduler.handleSeek(null, `bpm:${bpm}`);
+    }
+
+    /**
+     * Hook: Called when playback mode switches (pattern <-> song)
+     */
+    onModeChange(mode) {
+        if (!this.useContinuousScheduler) return;
+        this.continuousScheduler.clearAll();
     }
 
     // =================== NOTE CHANGE HANDLERS ===================
@@ -224,10 +255,7 @@ export class PlaybackServiceAdapter {
      */
     onLoopRestart(event) {
         if (!this.useContinuousScheduler) return;
-
-        console.log(`🔄 [PlaybackServiceAdapter] Loop restart (natural handling)`);
-        // Nothing to do! ContinuousScheduler.tick() will detect position jump
-        // and schedule ahead from new position automatically
+        // ContinuousScheduler schedules seamlessly across loop boundaries via monotonic tick epoch
     }
 
     // =================== STORE EVENT BINDING ===================
@@ -249,6 +277,11 @@ export class PlaybackServiceAdapter {
             this.onNotesAdded(data.patternId, data.notes || [data.note]);
         });
 
+        // Bulk notes added (FillPatternCommand, paste, etc.)
+        EventBus.on('NOTES_ADDED', (data) => {
+            this.onNotesAdded(data.patternId, data.notes || [data.note]);
+        });
+
         // Format 1: "pattern:notes-removed" (newer format)
         EventBus.on('pattern:notes-removed', (data) => {
             this.onNotesRemoved(data.patternId, data.noteIds || [data.noteId]);
@@ -263,8 +296,17 @@ export class PlaybackServiceAdapter {
             this.onNotesModified(data.patternId, data.notes || [data.note]);
         });
 
+        // Piano Roll emits NOTE_MODIFIED on move/resize/property edits
+        EventBus.on('NOTE_MODIFIED', (data) => {
+            this.onNotesModified(data.patternId, data.notes || [data.note]);
+        });
+
         EventBus.on('pattern:changed', (data) => {
             this.onPatternChange(data.patternId);
+        });
+
+        EventBus.on('arrangement:changed', () => {
+            this.continuousScheduler.markDirty('__song__');
         });
 
         console.log('📡 [PlaybackServiceAdapter] Bound to EventBus for pattern changes (NOTE_ADDED, NOTE_REMOVED)');

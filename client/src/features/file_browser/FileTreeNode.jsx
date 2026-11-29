@@ -53,7 +53,11 @@ const DraggableFileNode = ({ node, onContextMenu, children }) => {
 export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, depth = 0 }) {
     const [isOpen, setIsOpen] = useState(true);
     const [isDragOver, setIsDragOver] = useState(false);
-    const isSelected = selectedNode?.id === node.id;
+    const isSelected = Boolean(
+        selectedNode &&
+        selectedNode.id === node.id &&
+        (!node.url || selectedNode.url === node.url)
+    );
 
     // ✅ FIX: Use MediaPlayer for consistent playback state
     const [isPlayingNode, setIsPlayingNode] = React.useState(false);

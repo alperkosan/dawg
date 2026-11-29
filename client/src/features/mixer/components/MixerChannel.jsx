@@ -1,99 +1,114 @@
 /**
- * MIXER CHANNEL V2
+ * MIXER CHANNEL V3 — Compact Pro Console Strip
  *
- * Clean channel strip with:
- * - Real-time dB meter
- * - Vertical fader
- * - Pan knob
- * - Mute/Solo buttons
- * - Simple insert routing selector
- * - Send Accept Button (target-based routing)
+ * Ergonomic Top -> Bottom Signal Flow:
+ * 1. Top color stripe + Channel Index (M / 01 / 02) + Renameable Nameplate
+ * 2. Per-Strip FX Mini-Slots (click to open Effects Rack on this channel)
+ * 3. Bipolar Pan Knob (12 o'clock sweep) + Readout
+ * 4. Side-by-Side Fader + Stereo Mini-Meter Bay (zero vertical overflow!)
+ * 5. Crisp dB Readout
+ * 6. Tactile Hardware M / S / MONO Keycaps
+ * 7. Target-Based Send Routing Slot (reactive!)
  */
 
-import React, { useState, useRef, useEffect, memo, useCallback, useMemo } from 'react';
+import React, { useState, useRef, memo, useCallback, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
-import { Volume2, VolumeX, Headphones, Radio } from 'lucide-react';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
 import { ChannelMiniMeter } from './ChannelMeter';
 import { SendAcceptButton } from './SendAcceptButton';
 import './MixerChannel.css';
 
+const formatPanReadout = (val) => {
+  if (Math.abs(val) < 2) return 'C';
+  return val > 0 ? `R${Math.round(val)}` : `L${Math.round(-val)}`;
+};
+
 const MixerChannelComponent = ({
   trackId,
-  allTracks,
+  channelNumber = null,
   isActive,
   isMaster,
   onClick,
+  onOpenEffectsRack,
   activeTrackId,
   isVisible = true
 }) => {
-  // Subscribe to track data
-  const track = useMixerStore(state =>
-    state.mixerTracks.find(t => t.id === trackId)
+  const track = useMixerStore(
+    useMemo(() => (state) => state.mixerTracks.find(t => t.id === trackId), [trackId])
+  );
+  // Reactive sourceTrack subscription so SendAcceptButton updates immediately when sends change!
+  const sourceTrack = useMixerStore(
+    useMemo(() => (state) => state.mixerTracks.find(t => t.id === activeTrackId), [activeTrackId])
   );
 
-  // If track was deleted, don't render
-  if (!track) return null;
+  const handleMixerParamChange = useMixerStore(state => state.handleMixerParamChange);
+  const toggleMute = useMixerStore(state => state.toggleMute);
+  const toggleSolo = useMixerStore(state => state.toggleSolo);
+  const toggleMono = useMixerStore(state => state.toggleMono);
+  const setTrackName = useMixerStore(state => state.setTrackName);
+  const isMuted = useMixerStore(
+    useMemo(() => (state) => state.mutedChannels?.has(trackId) || false, [trackId])
+  );
+  const isSolo = useMixerStore(
+    useMemo(() => (state) => state.soloedChannels?.has(trackId) || false, [trackId])
+  );
+  const isMono = useMixerStore(
+    useMemo(() => (state) => state.monoChannels?.has(trackId) || false, [trackId])
+  );
 
   const [isEditingName, setIsEditingName] = useState(false);
-  const [editedName, setEditedName] = useState(track.name);
+  const [editedName, setEditedName] = useState(track?.name || '');
   const colorBarRef = useRef(null);
 
-  const {
-    handleMixerParamChange,
-    toggleMute,
-    toggleSolo,
-    toggleMono,
-    setTrackName,
-    setTrackColor,
-    mutedChannels,
-    soloedChannels,
-    monoChannels
-  } = useMixerStore();
+  const resolvedTrackId = track?.id || trackId;
 
-  // ✅ Direct audio change (zero latency) + immediate store update (UI reactivity)
   const handleVolumeChange = useCallback((value) => {
-    // 1. IMMEDIATE: Direct audio manipulation (zero latency)
-    MixerService.setTrackVolume(track.id, value);
-
-    // 2. IMMEDIATE: Store update for UI reactivity
-    // Smart subscription (detectStructuralChanges) ensures this won't trigger full mixer sync
-    handleMixerParamChange(track.id, 'volume', value);
-  }, [track.id, handleMixerParamChange]);
+    MixerService.setTrackVolume(resolvedTrackId, value);
+    handleMixerParamChange(resolvedTrackId, 'volume', value);
+  }, [resolvedTrackId, handleMixerParamChange]);
 
   const handlePanChange = useCallback((normalizedPan) => {
-    // 1. IMMEDIATE: Direct audio manipulation (zero latency)
-    MixerService.setTrackPan(track.id, normalizedPan);
+    MixerService.setTrackPan(resolvedTrackId, normalizedPan);
+    handleMixerParamChange(resolvedTrackId, 'pan', normalizedPan);
+  }, [resolvedTrackId, handleMixerParamChange]);
 
-    // 2. IMMEDIATE: Store update for UI reactivity
-    handleMixerParamChange(track.id, 'pan', normalizedPan);
-  }, [track.id, handleMixerParamChange]);
+  const volume = track?.volume !== undefined ? track.volume : 0;
+  const panNormalized = track?.pan !== undefined ? track.pan : 0;
+  const panDisplay = Math.round(panNormalized * 100);
+  const panLabel = formatPanReadout(panDisplay);
 
-  // ✅ OPTIMIZATION: Memoize computed values
-  const volume = useMemo(() => track.volume !== undefined ? track.volume : 0, [track.volume]);
-  const panNormalized = useMemo(() => track.pan !== undefined ? track.pan : 0, [track.pan]);
-  const panDisplay = useMemo(() => Math.round(panNormalized * 100), [panNormalized]);
-  const isMuted = useMemo(() => mutedChannels?.has(track.id) || false, [mutedChannels, track.id]);
-  const isSolo = useMemo(() => soloedChannels?.has(track.id) || false, [soloedChannels, track.id]);
-  const isMono = useMemo(() => monoChannels?.has(track.id) || false, [monoChannels, track.id]);
+  const handleColorClick = useCallback((e) => {
+    e.stopPropagation();
+    if (colorBarRef.current && onClick) {
+      const rect = colorBarRef.current.getBoundingClientRect();
+      onClick({ type: 'color-picker', trackId: resolvedTrackId, rect });
+    }
+  }, [resolvedTrackId, onClick]);
 
-  // ✅ OPTIMIZATION: Memoize pan label calculation
-  const panLabel = useMemo(() => {
-    if (panNormalized === 0) return 'C';
-    if (panNormalized > 0) return `R${Math.round(panNormalized * 100)}`;
-    return `L${Math.round(-panNormalized * 100)}`;
-  }, [panNormalized]);
+  const handleChannelSelect = useCallback((e) => {
+    if (e?.type === 'color-picker') {
+      onClick?.(e);
+    } else {
+      onClick?.();
+    }
+  }, [onClick]);
+
+  if (!track) return null;
+
+  const effectsList = track.insertEffects || track.effects || [];
+  const activeFxCount = effectsList.filter(fx => !fx?.bypass).length;
+  const badgeCode = isMaster
+    ? 'M'
+    : track.type === 'bus'
+      ? `B${channelNumber ?? ''}`
+      : String(channelNumber ?? '1').padStart(2, '0');
 
   const handleNameDoubleClick = (e) => {
     e.stopPropagation();
     setIsEditingName(true);
     setEditedName(track.name);
-  };
-
-  const handleNameChange = (e) => {
-    setEditedName(e.target.value);
   };
 
   const handleNameBlur = () => {
@@ -114,43 +129,39 @@ const MixerChannelComponent = ({
     }
   };
 
-  // ✅ OPTIMIZATION: Use global color picker via callback to parent
-  const handleColorClick = useCallback((e) => {
+  const handleFxSlotClick = (e) => {
     e.stopPropagation();
-    if (colorBarRef.current && onClick) {
-      const rect = colorBarRef.current.getBoundingClientRect();
-      // Trigger parent to show global color picker
-      onClick({ type: 'color-picker', trackId: track.id, rect });
-    }
-  }, [track.id, onClick]);
-
-  // Handle channel click for selection
-  const handleChannelSelect = useCallback((e) => {
-    // If it's a color-picker event, pass it through. Otherwise it's a normal click.
-    if (e?.type === 'color-picker') {
-      onClick?.(e);
-    } else {
-      // Normal DOM click event - call onClick without the event
-      onClick?.();
-    }
-  }, [onClick]);
+    onClick?.();
+    onOpenEffectsRack?.();
+  };
 
   return (
     <div
-      className={`mixer-channel-2 ${isActive ? 'mixer-channel-2--active' : ''} ${isMaster ? 'mixer-channel-2--master' : ''}`}
+      className={`mixer-channel-2 ${isActive ? 'mixer-channel-2--active' : ''} ${isMaster ? 'mixer-channel-2--master' : ''} ${isMuted ? 'mixer-channel-2--muted' : ''}`}
       onClick={handleChannelSelect}
       data-channel-id={track.id}
     >
-      {/* Header */}
+      {/* 1. Header: Color Stripe + Channel Index + Name */}
       <div className="mixer-channel-2__header">
-        <div className="mixer-channel-2__color-container">
-          <div
-            ref={colorBarRef}
-            className="mixer-channel-2__color"
-            style={{ backgroundColor: track.color || '#4b5563' }}
-            onClick={handleColorClick}
-            title="Click to change color"
-          />
+        <div
+          ref={colorBarRef}
+          className="mixer-channel-2__color"
+          style={{ backgroundColor: track.color || 'var(--zenith-accent-cool)' }}
+          onClick={handleColorClick}
+          title="Kanal rengini değiştir"
+        />
+        <div className="mixer-channel-2__meta-row">
+          <span className={`mixer-channel-2__index ${isMaster ? 'is-master' : ''}`}>
+            {badgeCode}
+          </span>
+          {activeFxCount > 0 && (
+            <span
+              className="mixer-channel-2__fx-dot"
+              title={`${activeFxCount} aktif efekt`}
+            >
+              {activeFxCount}
+            </span>
+          )}
         </div>
         <div className="mixer-channel-2__name-container">
           {isEditingName ? (
@@ -158,7 +169,7 @@ const MixerChannelComponent = ({
               type="text"
               className="mixer-channel-2__name-input"
               value={editedName}
-              onChange={handleNameChange}
+              onChange={(e) => setEditedName(e.target.value)}
               onBlur={handleNameBlur}
               onKeyDown={handleNameKeyDown}
               autoFocus
@@ -168,7 +179,7 @@ const MixerChannelComponent = ({
             <div
               className="mixer-channel-2__name"
               onDoubleClick={handleNameDoubleClick}
-              title="Double-click to edit"
+              title={`${track.name} — Yeniden adlandırmak için çift tıkla`}
             >
               {track.name}
             </div>
@@ -176,107 +187,139 @@ const MixerChannelComponent = ({
         </div>
       </div>
 
-      {/* Real-time Meter */}
-      <div className="mixer-channel-2__meter-container">
-        <ChannelMiniMeter trackId={track.id} isVisible={isVisible} />
-      </div>
+      {/* 2. Per-Strip FX Mini-Slots (Instant Console FX Visibility) */}
+      <button
+        type="button"
+        className={`mixer-channel-2__fx-rack-pill ${effectsList.length > 0 ? 'has-fx' : ''}`}
+        onClick={handleFxSlotClick}
+        title={
+          effectsList.length > 0
+            ? `${effectsList.map(fx => fx.name || fx.type).join(' → ')} (Efekt rafını aç)`
+            : 'Efekt ekle / Efekt rafını aç'
+        }
+      >
+        {effectsList.length > 0 ? (
+          <span className="mixer-channel-2__fx-summary">
+            {effectsList[0]?.name || effectsList[0]?.type || 'FX'}
+            {effectsList.length > 1 ? ` +${effectsList.length - 1}` : ''}
+          </span>
+        ) : (
+          <span className="mixer-channel-2__fx-empty">+ FX</span>
+        )}
+      </button>
 
-      {/* Fader */}
-      <div className="mixer-channel-2__fader-container">
-        <Fader
-          value={volume}
-          min={-60}
-          max={12}
-          defaultValue={0}
-          onChange={handleVolumeChange}
-          height={120}
-          width={30}
-          variant="mixer"
-          showValue={false}
-          unit="dB"
-          precision={1}
-        />
-      </div>
-
-      {/* Volume Label */}
-      <div className="mixer-channel-2__volume-label">
-        {volume > 0 ? '+' : ''}{volume.toFixed(1)}
-      </div>
-
-      {/* Pan Knob */}
+      {/* 3. Bipolar Pan Control */}
       <div className="mixer-channel-2__pan-container">
         <Knob
           value={panDisplay}
           min={-100}
           max={100}
           defaultValue={0}
-          onChange={(value) => {
-            // Convert display value (-100 to 100) to Web Audio API range (-1 to 1)
-            const normalizedPan = value / 100;
-            handlePanChange(normalizedPan);
-          }}
-          size={36}
-          unit=""
-          precision={0}
+          bipolar={true}
+          valueFormatter={formatPanReadout}
+          onChange={(val) => handlePanChange(val / 100)}
+          size={28}
           variant="mixer"
           showValue={false}
         />
-        <div className="mixer-channel-2__pan-label">
-          {panLabel}
+        <span className="mixer-channel-2__pan-label">{panLabel}</span>
+      </div>
+
+      {/* 4. Side-by-Side Fader + Stereo Level Meter Bay */}
+      <div className="mixer-channel-2__fader-bay">
+        <div className="mixer-channel-2__fader-slot">
+          <Fader
+            value={volume}
+            min={-60}
+            max={12}
+            defaultValue={0}
+            onChange={handleVolumeChange}
+            height="100%"
+            width={30}
+            variant="mixer"
+            showValue={false}
+            unit="dB"
+            precision={1}
+          />
+        </div>
+        <div className="mixer-channel-2__meter-slot">
+          <ChannelMiniMeter trackId={track.id} isVisible={isVisible} />
         </div>
       </div>
 
-      {/* Mute/Solo/Mono Controls */}
+      {/* 5. Precision dB Readout */}
+      <div
+        className={`mixer-channel-2__volume-label ${volume > 0.1 ? 'is-hot' : ''}`}
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          handleVolumeChange(0);
+        }}
+        title="0.0 dB'ye sıfırlamak için çift tıkla"
+      >
+        {volume <= -59.5 ? '-∞' : `${volume > 0 ? '+' : ''}${volume.toFixed(1)}`}
+      </div>
+
+      {/* 6. Tactile Hardware M / S / MONO Keycaps */}
       <div className="mixer-channel-2__controls">
         <button
+          type="button"
           className={`mixer-channel-2__btn mixer-channel-2__btn--mute ${isMuted ? 'active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
             toggleMute(track.id);
           }}
-          title="Mute"
+          title="Sustur (M)"
         >
-          {isMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+          M
         </button>
 
-        <button
-          className={`mixer-channel-2__btn mixer-channel-2__btn--solo ${isSolo ? 'active' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            toggleSolo(track.id);
-          }}
-          title="Solo"
-        >
-          <Headphones size={12} />
-        </button>
+        {!isMaster && (
+          <button
+            type="button"
+            className={`mixer-channel-2__btn mixer-channel-2__btn--solo ${isSolo ? 'active' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleSolo(track.id);
+            }}
+            title="Solo (S)"
+          >
+            S
+          </button>
+        )}
 
         <button
+          type="button"
           className={`mixer-channel-2__btn mixer-channel-2__btn--mono ${isMono ? 'active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
             toggleMono(track.id);
           }}
-          title={isMono ? "Stereo" : "Mono"}
+          title={isMono ? 'Mono aktif (Stereo için tıkla)' : 'Mono kontrol'}
         >
-          <Radio size={12} />
+          Ø
         </button>
       </div>
 
-      {/* Send Accept Button - Target-based routing */}
-      <SendAcceptButton targetTrack={track} sourceTrack={useMixerStore.getState().mixerTracks.find(t => t.id === activeTrackId)} />
+      {/* 7. Bottom Routing Slot (identical 44px height on Master & Tracks for horizontal fader alignment) */}
+      <div className="mixer-channel-2__bottom">
+        {isMaster ? (
+          <div className="mixer-channel-2__master-tag">MAIN OUT</div>
+        ) : (
+          <SendAcceptButton targetTrack={track} sourceTrack={sourceTrack} />
+        )}
+      </div>
     </div>
   );
 };
 
-// ✅ PERFORMANCE: Memoize component with custom equality check
-// Only re-render when these specific props change
 export const MixerChannel = memo(MixerChannelComponent, (prevProps, nextProps) => {
-  // Simple prop check is enough now because track data is internal!
   return (
     prevProps.trackId === nextProps.trackId &&
+    prevProps.channelNumber === nextProps.channelNumber &&
     prevProps.isActive === nextProps.isActive &&
     prevProps.isMaster === nextProps.isMaster &&
-    prevProps.activeTrackId === nextProps.activeTrackId // Important for Send button state
+    prevProps.activeTrackId === nextProps.activeTrackId &&
+    prevProps.isVisible === nextProps.isVisible
   );
 });
 

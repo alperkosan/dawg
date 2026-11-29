@@ -1,105 +1,103 @@
-/**
- * Guest Banner
- * Zenith Design System compliant
- */
+/* ==========================================================================
+   Guest Banner — Nocturnal Underground Session Notice
+   ========================================================================== */
 
 .guest-banner {
   position: fixed;
-  top: 56px; /* Below navigation header */
+  top: 52px;
   left: 0;
   right: 0;
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-primary);
   border-bottom: 1px solid var(--zenith-border-medium);
   color: var(--zenith-text-primary);
-  padding: var(--zenith-space-3) var(--zenith-space-6);
+  padding: 0 20px;
   z-index: 999;
-  box-shadow: var(--zenith-shadow-sm);
-  backdrop-filter: blur(10px);
-  /* ✅ FIX: Define banner height for layout calculations */
-  --banner-height: 52px; /* Approximate height: padding (12px top + 12px bottom) + content (~28px) */
+  --banner-height: 44px;
   height: var(--banner-height);
   display: flex;
   align-items: center;
 }
 
 .guest-banner__content {
-  max-width: 1400px;
+  width: 100%;
+  max-width: 1440px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--zenith-space-4);
+  gap: 16px;
 }
 
 .guest-banner__message {
   flex: 1;
-  font-size: var(--zenith-text-base);
-  line-height: var(--zenith-leading-normal);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.04em;
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-primary);
 }
 
 .guest-banner__link {
   background: none;
   border: none;
-  color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
   text-decoration: underline;
   cursor: pointer;
-  font-weight: var(--zenith-weight-medium);
+  font-family: var(--font-mono);
+  font-weight: 700;
   padding: 0;
-  margin: 0 var(--zenith-space-1);
-  transition: color var(--zenith-duration-fast) var(--zenith-ease-out);
-  font-family: var(--zenith-font-primary);
+  margin: 0 4px;
+  transition: color 120ms ease;
 }
 
 .guest-banner__link:hover {
-  color: var(--zenith-accent-warm);
+  color: var(--zenith-accent-hot);
 }
 
 .guest-banner__actions {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-2);
+  gap: 8px;
 }
 
 .guest-banner__button {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-2);
-  padding: var(--zenith-space-2) var(--zenith-space-4);
+  gap: 6px;
+  padding: 5px 12px;
   background: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-md);
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-primary);
-  font-weight: var(--zenith-weight-medium);
-  font-size: var(--zenith-text-base);
-  font-family: var(--zenith-font-primary);
+  font-family: var(--font-mono);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all var(--zenith-duration-normal) var(--zenith-ease-in-out);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .guest-banner__button:hover {
-  background: var(--zenith-bg-primary);
-  border-color: var(--zenith-accent-cool);
-  color: var(--zenith-accent-cool);
-  box-shadow: 0 0 12px rgba(var(--zenith-accent-cool-rgb), 0.2);
+  background: var(--zenith-accent-hot);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
 }
 
 .guest-banner__dismiss {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--zenith-space-2);
+  padding: 5px;
   background: transparent;
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-md);
-  color: var(--zenith-text-secondary);
+  border: 1px solid var(--zenith-border-subtle);
+  border-radius: var(--zenith-radius-sm, 2px);
+  color: var(--zenith-text-tertiary);
   cursor: pointer;
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-out);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .guest-banner__dismiss:hover {
-  background: var(--zenith-bg-secondary);
+  background: var(--zenith-bg-tertiary);
   border-color: var(--zenith-border-strong);
   color: var(--zenith-text-primary);
 }

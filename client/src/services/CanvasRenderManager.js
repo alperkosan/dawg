@@ -548,13 +548,16 @@ export const renderManager = CanvasRenderManager.getInstance();
  */
 import { useEffect, useRef } from 'react';
 
-export const useRenderer = (callback, priority = 0, throttle = 16, deps = []) => {
+export const useRenderer = (callback, priority = 0, throttle = 16, deps = [], continuous = true) => {
   const idRef = useRef(null);
   const callbackRef = useRef(callback);
 
-  // Update callback ref when it changes
+  // Update callback ref when it changes and mark dirty so static visuals redraw immediately
   useEffect(() => {
     callbackRef.current = callback;
+    if (idRef.current) {
+      renderManager.markDirty(idRef.current);
+    }
   }, [callback]);
 
   useEffect(() => {
@@ -562,18 +565,18 @@ export const useRenderer = (callback, priority = 0, throttle = 16, deps = []) =>
     const id = `renderer_${Math.random().toString(36).substr(2, 9)}`;
     idRef.current = id;
 
-    // Register renderer with stable callback wrapper
+    // Register renderer with continuous=true by default so live plugin visualizers animate smoothly
     renderManager.register(id, (now) => {
       if (callbackRef.current) {
         callbackRef.current(now);
       }
-    }, priority, throttle);
+    }, priority, throttle, continuous);
 
     // Cleanup on unmount
     return () => {
       renderManager.unregister(id);
     };
-  }, [priority, throttle, ...deps]);
+  }, [priority, throttle, continuous, ...deps]);
 
   return idRef.current;
 };

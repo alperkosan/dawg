@@ -543,12 +543,10 @@ export class TransportManager {
           return false;
         }
 
-        switch (e.key) {
-          case 'Numpad0':
-          case 'Insert':
-            e.preventDefault();
-            this.stop();
-            return true;
+        if (e.code === 'Numpad0' || e.key === 'Insert') {
+          e.preventDefault();
+          this.stop();
+          return true;
         }
         return false;
       }

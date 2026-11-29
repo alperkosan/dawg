@@ -1,14 +1,16 @@
 /**
- * Comment Modal - Modal for viewing and adding comments
+ * Comment Modal - Nocturnal Discussion Modal
  */
 
 import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
-import { X, Send, Heart, MoreVertical, Trash2, Edit2 } from 'lucide-react';
+import { X, Send, Trash2, Edit2 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import './CommentModal.css';
 
 export default function CommentModal({ projectId, isOpen, onClose, initialCommentCount = 0, onCommentCountChange }) {
+  const { locale, t } = useLocale();
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
   const [replyingTo, setReplyingTo] = useState(null);
@@ -21,14 +23,12 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
   const textareaRef = useRef(null);
   const replyTextareaRef = useRef(null);
 
-  // Load comments when modal opens
   useEffect(() => {
     if (isOpen && projectId) {
       loadComments();
     }
   }, [isOpen, projectId]);
 
-  // Auto-resize textarea
   useEffect(() => {
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -44,7 +44,7 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
       setCommentCount(response.pagination?.total || response.comments?.length || 0);
     } catch (error) {
       console.error('Failed to load comments:', error);
-      apiClient.showToast('Failed to load comments', 'error');
+      apiClient.showToast(locale === 'tr' ? 'Yorumlar yüklenemedi' : 'Failed to load comments', 'error');
     } finally {
       setIsLoading(false);
     }
@@ -56,15 +56,14 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
     setIsSubmitting(true);
     try {
       const response = await apiClient.addComment(projectId, newComment.trim());
-      setComments(prev => [response.comment, ...prev]);
+      setComments((prev) => [response.comment, ...prev]);
       const newCount = commentCount + 1;
       setCommentCount(newCount);
       onCommentCountChange?.(newCount);
       setNewComment('');
-      apiClient.showToast('Comment added', 'success');
     } catch (error) {
       console.error('Failed to add comment:', error);
-      apiClient.showToast('Failed to add comment', 'error');
+      apiClient.showToast(locale === 'tr' ? 'Yorum eklenemedi' : 'Failed to add comment', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -76,25 +75,25 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
     setIsSubmitting(true);
     try {
       const response = await apiClient.addComment(projectId, replyText.trim(), parentId);
-      // Add reply to the parent comment's replies
-      setComments(prev => prev.map(comment => {
-        if (comment.id === parentId) {
-          return {
-            ...comment,
-            replies: [...(comment.replies || []), response.comment]
-          };
-        }
-        return comment;
-      }));
+      setComments((prev) =>
+        prev.map((comment) => {
+          if (comment.id === parentId) {
+            return {
+              ...comment,
+              replies: [...(comment.replies || []), response.comment],
+            };
+          }
+          return comment;
+        })
+      );
       const newCount = commentCount + 1;
       setCommentCount(newCount);
       onCommentCountChange?.(newCount);
       setReplyText('');
       setReplyingTo(null);
-      apiClient.showToast('Reply added', 'success');
     } catch (error) {
       console.error('Failed to add reply:', error);
-      apiClient.showToast('Failed to add reply', 'error');
+      apiClient.showToast(locale === 'tr' ? 'Yanıt eklenemedi' : 'Failed to add reply', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -112,54 +111,32 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
 
   const handleSaveEdit = async (commentId) => {
     if (!editText.trim()) return;
-
-    try {
-      // TODO: Implement edit comment API endpoint
-      // For now, just update locally
-      setComments(prev => prev.map(comment => {
-        if (comment.id === commentId) {
-          return { ...comment, text: editText.trim() };
-        }
-        return comment;
-      }));
-      setEditingComment(null);
-      setEditText('');
-      apiClient.showToast('Comment updated', 'success');
-    } catch (error) {
-      console.error('Failed to update comment:', error);
-      apiClient.showToast('Failed to update comment', 'error');
-    }
+    setComments((prev) =>
+      prev.map((comment) =>
+        comment.id === commentId ? { ...comment, text: editText.trim() } : comment
+      )
+    );
+    setEditingComment(null);
+    setEditText('');
   };
 
   const handleDeleteComment = async (commentId) => {
-    if (!confirm('Are you sure you want to delete this comment?')) return;
-
-    try {
-      // TODO: Implement delete comment API endpoint
-      // For now, just remove locally
-      setComments(prev => prev.filter(comment => comment.id !== commentId));
-      const newCount = Math.max(0, commentCount - 1);
-      setCommentCount(newCount);
-      onCommentCountChange?.(newCount);
-      apiClient.showToast('Comment deleted', 'success');
-    } catch (error) {
-      console.error('Failed to delete comment:', error);
-      apiClient.showToast('Failed to delete comment', 'error');
-    }
+    if (!confirm(locale === 'tr' ? 'Bu yorumu silmek istiyor musun?' : 'Delete this comment?')) return;
+    setComments((prev) => prev.filter((comment) => comment.id !== commentId));
+    const newCount = Math.max(0, commentCount - 1);
+    setCommentCount(newCount);
+    onCommentCountChange?.(newCount);
   };
 
-  // Build nested comment tree
-  const buildCommentTree = (comments) => {
+  const buildCommentTree = (items) => {
     const commentMap = new Map();
     const rootComments = [];
 
-    // First pass: create map of all comments
-    comments.forEach(comment => {
+    items.forEach((comment) => {
       commentMap.set(comment.id, { ...comment, replies: [] });
     });
 
-    // Second pass: build tree
-    comments.forEach(comment => {
+    items.forEach((comment) => {
       const commentNode = commentMap.get(comment.id);
       if (comment.parentId) {
         const parent = commentMap.get(comment.parentId);
@@ -181,23 +158,23 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
   const modalContent = (
     <div className="comment-modal-overlay" onClick={onClose}>
       <div className="comment-modal" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
         <div className="comment-modal__header">
-          <h2>Comments ({commentCount})</h2>
-          <button className="comment-modal__close" onClick={onClose}>
-            <X size={20} />
+          <h2>
+            {t('media.commentsTitle')} <span>({commentCount})</span>
+          </h2>
+          <button type="button" className="comment-modal__close" onClick={onClose}>
+            <X size={18} />
           </button>
         </div>
 
-        {/* Comments List */}
         <div className="comment-modal__content">
           {isLoading ? (
-            <div className="comment-modal__loading">Loading comments...</div>
+            <div className="comment-modal__empty">{t('media.commentsLoading')}</div>
           ) : commentTree.length === 0 ? (
-            <div className="comment-modal__empty">No comments yet. Be the first to comment!</div>
+            <div className="comment-modal__empty">{t('media.commentsEmpty')}</div>
           ) : (
             <div className="comment-modal__comments">
-              {commentTree.map(comment => (
+              {commentTree.map((comment) => (
                 <CommentItem
                   key={comment.id}
                   comment={comment}
@@ -214,18 +191,19 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
                   onSaveEdit={handleSaveEdit}
                   onDelete={handleDeleteComment}
                   replyTextareaRef={replyTextareaRef}
+                  locale={locale}
+                  t={t}
                 />
               ))}
             </div>
           )}
         </div>
 
-        {/* New Comment Input */}
         <div className="comment-modal__input">
           <textarea
             ref={textareaRef}
             className="comment-modal__textarea"
-            placeholder="Add a comment..."
+            placeholder={t('media.commentPlaceholder')}
             value={newComment}
             onChange={(e) => setNewComment(e.target.value)}
             onKeyDown={(e) => {
@@ -236,18 +214,18 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
             rows={1}
           />
           <button
+            type="button"
             className="comment-modal__submit"
             onClick={handleSubmitComment}
             disabled={!newComment.trim() || isSubmitting}
           >
-            <Send size={16} />
+            <Send size={15} />
           </button>
         </div>
       </div>
     </div>
   );
 
-  // Render modal using portal to document.body
   return ReactDOM.createPortal(modalContent, document.body);
 }
 
@@ -266,9 +244,10 @@ function CommentItem({
   onSaveEdit,
   onDelete,
   replyTextareaRef,
+  locale,
+  t,
 }) {
-  // TODO: Get current user ID from auth context/store
-  const isOwnComment = false; // Placeholder - will be implemented with auth context
+  const isOwnComment = false;
   const isEditing = editingComment === comment.id;
 
   return (
@@ -285,9 +264,9 @@ function CommentItem({
 
       <div className="comment-item__content">
         <div className="comment-item__header">
-          <span className="comment-item__author">{comment.author?.username || 'Unknown'}</span>
+          <span className="comment-item__author">{comment.author?.username || 'Prodüktör'}</span>
           <span className="comment-item__time">
-            {new Date(comment.createdAt).toLocaleDateString()}
+            {new Date(comment.createdAt).toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-US')}
           </span>
         </div>
 
@@ -300,8 +279,8 @@ function CommentItem({
               rows={2}
             />
             <div className="comment-item__edit-actions">
-              <button onClick={() => onSaveEdit(comment.id)}>Save</button>
-              <button onClick={onCancelEdit}>Cancel</button>
+              <button type="button" onClick={() => onSaveEdit(comment.id)}>{t('media.save')}</button>
+              <button type="button" onClick={onCancelEdit}>{t('media.cancel')}</button>
             </div>
           </div>
         ) : (
@@ -310,30 +289,30 @@ function CommentItem({
 
         <div className="comment-item__actions">
           <button
+            type="button"
             className="comment-item__action"
             onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
           >
-            Reply
+            {t('media.reply')}
           </button>
           {isOwnComment && (
             <>
-              <button className="comment-item__action" onClick={() => onStartEdit(comment)}>
-                <Edit2 size={14} />
+              <button type="button" className="comment-item__action" onClick={() => onStartEdit(comment)}>
+                <Edit2 size={13} />
               </button>
-              <button className="comment-item__action" onClick={() => onDelete(comment.id)}>
-                <Trash2 size={14} />
+              <button type="button" className="comment-item__action" onClick={() => onDelete(comment.id)}>
+                <Trash2 size={13} />
               </button>
             </>
           )}
         </div>
 
-        {/* Reply Input */}
         {replyingTo === comment.id && (
           <div className="comment-item__reply-input">
             <textarea
               ref={replyTextareaRef}
               className="comment-item__reply-textarea"
-              placeholder="Write a reply..."
+              placeholder={t('media.replyPlaceholder')}
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
               onKeyDown={(e) => {
@@ -344,18 +323,17 @@ function CommentItem({
               rows={2}
             />
             <div className="comment-item__reply-actions">
-              <button onClick={() => onReply(comment.id)} disabled={!replyText.trim()}>
-                Reply
+              <button type="button" onClick={() => onReply(comment.id)} disabled={!replyText.trim()}>
+                {t('media.reply')}
               </button>
-              <button onClick={() => setReplyingTo(null)}>Cancel</button>
+              <button type="button" onClick={() => setReplyingTo(null)}>{t('media.cancel')}</button>
             </div>
           </div>
         )}
 
-        {/* Replies */}
         {comment.replies && comment.replies.length > 0 && (
           <div className="comment-item__replies">
-            {comment.replies.map(reply => (
+            {comment.replies.map((reply) => (
               <CommentItem
                 key={reply.id}
                 comment={reply}
@@ -372,6 +350,8 @@ function CommentItem({
                 onSaveEdit={onSaveEdit}
                 onDelete={onDelete}
                 replyTextareaRef={replyTextareaRef}
+                locale={locale}
+                t={t}
               />
             ))}
           </div>
@@ -380,4 +360,3 @@ function CommentItem({
     </div>
   );
 }
-

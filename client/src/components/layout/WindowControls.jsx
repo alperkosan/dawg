@@ -7,22 +7,21 @@ function WindowControls({ onMinimize, onMaximize, onClose, isMaximized }) {
     <div className="window-controls">
       <button
         onClick={onMinimize}
-        className="p-1 rounded-full hover:bg-gray-700 transition-colors"
+        className="p-1 rounded-full transition-colors text-[var(--zenith-text-secondary)] hover:text-[var(--zenith-text-primary)] hover:bg-[var(--zenith-overlay-medium)]"
         title="Küçült"
       >
         <Minus size={16} />
       </button>
-      {/* YENİ: isMaximized durumuna göre ikonu ve başlığı değiştiriyoruz. */}
       <button
         onClick={onMaximize}
-        className="p-1 rounded-full hover:bg-gray-700 transition-colors"
+        className="p-1 rounded-full transition-colors text-[var(--zenith-text-secondary)] hover:text-[var(--zenith-text-primary)] hover:bg-[var(--zenith-overlay-medium)]"
         title={isMaximized ? "Önceki Boyut" : "Tam Ekran"}
       >
         {isMaximized ? <Minimize2 size={16} /> : <Square size={16} />}
       </button>
       <button
         onClick={onClose}
-        className="p-1 rounded-full hover:bg-red-500 transition-colors"
+        className="p-1 rounded-full transition-colors text-[var(--zenith-text-secondary)] hover:text-[var(--zenith-text-primary)] hover:bg-[var(--zenith-error)]"
         title="Kapat"
       >
         <X size={16} />

@@ -45,6 +45,7 @@ class UnifiedMixerWorklet extends AudioWorkletProcessor {
         this.outputL = new Float32Array(MAX_BLOCK_SIZE);
         this.outputR = new Float32Array(MAX_BLOCK_SIZE);
         this.stats = { samplesProcessed: 0, totalTime: 0, peakTime: 0, processCount: 0 };
+        this.framesSinceLastMeter = 0;
 
         // State tracking to prevent parameter resets
         this.channelStates = new Array(this.numChannels).fill(0).map(() => ({

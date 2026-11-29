@@ -1,34 +1,34 @@
-/**
- * Toast Notification Styles
- */
+/* ==========================================================================
+   Toast Notifications — Nocturnal Underground Signal Stamps
+   ========================================================================== */
 
 .toast-container {
   position: fixed;
-  top: 80px;
-  right: 20px;
+  top: 72px;
+  right: 16px;
   z-index: 10000;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 8px;
   pointer-events: none;
 }
 
 .toast {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 16px;
-  min-width: 300px;
-  max-width: 400px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-md);
-  box-shadow: var(--zenith-shadow-xl);
+  gap: 10px;
+  padding: 10px 14px;
+  min-width: 280px;
+  max-width: 380px;
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-border-strong);
+  border-left: 3px solid var(--zenith-accent-cool);
+  border-radius: var(--zenith-radius-sm, 2px);
+  box-shadow: var(--zenith-shadow-lg);
   opacity: 0;
-  transform: translateX(100%);
-  transition: all 0.3s var(--zenith-ease-out);
+  transform: translateX(24px);
+  transition: opacity 180ms ease, transform 180ms ease;
   pointer-events: auto;
-  backdrop-filter: blur(20px);
 }
 
 .toast--visible {
@@ -37,50 +37,36 @@
 }
 
 .toast--success {
-  border-color: #10b981;
-  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, var(--zenith-bg-secondary) 100%);
+  border-left-color: var(--zenith-success);
 }
 
 .toast--error {
-  border-color: #ef4444;
-  background: linear-gradient(135deg, rgba(239, 68, 68, 0.1) 0%, var(--zenith-bg-secondary) 100%);
+  border-left-color: var(--zenith-error);
 }
 
 .toast--info {
-  border-color: #3b82f6;
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.1) 0%, var(--zenith-bg-secondary) 100%);
+  border-left-color: var(--zenith-info);
 }
 
 .toast--warning {
-  border-color: #f59e0b;
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1) 0%, var(--zenith-bg-secondary) 100%);
+  border-left-color: var(--zenith-warning);
 }
 
 .toast__icon {
   flex-shrink: 0;
 }
 
-.toast--success .toast__icon {
-  color: #10b981;
-}
-
-.toast--error .toast__icon {
-  color: #ef4444;
-}
-
-.toast--info .toast__icon {
-  color: #3b82f6;
-}
-
-.toast--warning .toast__icon {
-  color: #f59e0b;
-}
+.toast--success .toast__icon { color: var(--zenith-success); }
+.toast--error .toast__icon { color: var(--zenith-error); }
+.toast--info .toast__icon { color: var(--zenith-info); }
+.toast--warning .toast__icon { color: var(--zenith-warning); }
 
 .toast__message {
   flex: 1;
-  font-size: var(--zenith-text-sm);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   color: var(--zenith-text-primary);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .toast__close {
@@ -88,21 +74,18 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: var(--zenith-radius-sm);
-  color: var(--zenith-text-secondary);
+  border-radius: var(--zenith-radius-sm, 2px);
+  color: var(--zenith-text-tertiary);
   cursor: pointer;
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-out);
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .toast__close:hover {
   background: var(--zenith-bg-tertiary);
   color: var(--zenith-text-primary);
 }
-
-
-

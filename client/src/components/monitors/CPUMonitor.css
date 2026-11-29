@@ -1,29 +1,43 @@
-/* CPU Monitor Styles */
+/* CPU Monitor Styles — Zenith Theme */
 
 .cpu-monitor {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 8px;
-  background: var(--zenith-bg-tertiary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  min-width: 100px;
+  height: 28px;
+  padding: 0 8px;
+  background: var(--zenith-bg-tertiary, #131319);
+  border: 1px solid var(--zenith-border-subtle, rgba(242, 239, 234, 0.08));
+  border-radius: var(--zenith-radius-sm, 6px);
+  font-family: var(--zenith-font-mono, monospace);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  min-width: 98px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cpu-monitor:hover {
+  background: var(--zenith-overlay-medium, rgba(242, 239, 234, 0.09));
+  border-color: var(--zenith-border-medium, rgba(242, 239, 234, 0.16));
+}
+
+.cpu-monitor--active {
+  border-color: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.55);
+  background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.1);
 }
 
 .cpu-monitor__icon {
   flex-shrink: 0;
-  transition: color 0.2s ease;
+  transition: color 200ms ease;
 }
 
 .cpu-monitor__bar-container {
   position: relative;
   flex: 1;
-  height: 8px;
-  background: var(--zenith-bg-secondary);
+  height: 5px;
+  background: var(--zenith-bg-primary, #050507);
   border-radius: 2px;
   overflow: hidden;
 }
@@ -33,23 +47,23 @@
   top: 0;
   left: 0;
   height: 100%;
-  background: var(--zenith-success);
-  transition: width 0.15s ease, background-color 0.2s ease;
+  background: var(--zenith-success, #44c77b);
+  transition: width 220ms ease, background-color 200ms ease;
   border-radius: 2px;
 }
 
 .cpu-monitor__bar--warning {
-  background: var(--zenith-warning);
+  background: var(--zenith-warning, #e09b3d);
 }
 
 .cpu-monitor__bar--critical {
-  background: var(--zenith-danger);
-  animation: cpu-pulse 0.5s ease-in-out infinite alternate;
+  background: var(--zenith-error, #d9462f);
+  animation: cpu-pulse 0.6s ease-in-out infinite alternate;
 }
 
 @keyframes cpu-pulse {
   from {
-    opacity: 0.8;
+    opacity: 0.72;
   }
   to {
     opacity: 1;
@@ -58,15 +72,8 @@
 
 .cpu-monitor__value {
   flex-shrink: 0;
-  min-width: 32px;
+  min-width: 30px;
   text-align: right;
-  color: var(--zenith-text-secondary);
-  transition: color 0.2s ease;
+  transition: color 200ms ease;
   font-variant-numeric: tabular-nums;
-}
-
-/* Hover state */
-.cpu-monitor:hover {
-  background: var(--zenith-bg-quaternary);
-  border-color: var(--zenith-border-medium);
 }

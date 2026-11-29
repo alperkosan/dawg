@@ -179,8 +179,8 @@ export class StyleCache {
                 if (mutation.type === 'attributes' &&
                     (mutation.attributeName === 'class' ||
                      mutation.attributeName === 'data-theme' ||
+                     mutation.attributeName === 'data-theme-id' ||
                      mutation.attributeName === 'style')) {
-                    console.log('🎨 StyleCache: MutationObserver detected theme change');
                     this.invalidate();
                     break;
                 }
@@ -189,7 +189,7 @@ export class StyleCache {
 
         observer.observe(document.documentElement, {
             attributes: true,
-            attributeFilter: ['class', 'data-theme', 'style']
+            attributeFilter: ['class', 'data-theme', 'data-theme-id', 'style']
         });
 
         // Store observer reference for cleanup

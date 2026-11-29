@@ -1,606 +1,590 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
-    Settings,
-    Cpu,
-    HardDrive,
-    Volume2,
-    Zap,
-    AlertTriangle,
-    CheckCircle,
-    Info,
-    Monitor,
-    Headphones,
-    Play,
-    Gauge,
-    RefreshCw,
-    Save,
-    X
+  Sliders,
+  Cpu,
+  Volume2,
+  Zap,
+  CheckCircle,
+  Info,
+  Headphones,
+  Play,
+  Gauge,
+  RefreshCw,
+  Copy,
+  Activity,
 } from 'lucide-react';
-import AudioQualityManager, { AUDIO_QUALITY_PRESETS } from '@/lib/config/AudioQualityConfig';
-import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { useLocale } from '@/store/useLocaleStore';
+import { useToast } from '@/providers/ToastProvider';
 
-const AudioQualitySettings_v2 = ({ onClose, currentEngine = null }) => {
-    const [qualityManager] = useState(() => new AudioQualityManager());
-    const [isInitialized, setIsInitialized] = useState(false);
-    const [capabilities, setCapabilities] = useState(null);
-    const [currentPreset, setCurrentPreset] = useState('balanced');
-    const [customSettings, setCustomSettings] = useState({});
-    const [performanceImpact, setPerformanceImpact] = useState({});
-    const [validation, setValidation] = useState({ valid: true, warnings: [], errors: [] });
-    const [isAdvancedMode, setIsAdvancedMode] = useState(false);
-    const [isApplying, setIsApplying] = useState(false);
-    const [appliedSettings, setAppliedSettings] = useState(null);
-    const [testAudioPlaying, setTestAudioPlaying] = useState(false);
+const PRESETS = [
+  {
+    id: 'maximum-performance',
+    nameTr: 'Düşük Yük',
+    nameEn: 'Low Load',
+    descTr: 'Eski veya yoğun sistemlerde takılmadan stabil çalışma.',
+    descEn: 'Maximum stability and lowest CPU load on heavy sessions.',
+    settings: {
+      sampleRate: 44100,
+      latencyHint: 'playback',
+      maxPolyphony: 16,
+      ppq: 96,
+      lookaheadTime: 0.2,
+      scheduleAheadTime: 0.25,
+      enableRealTimeEffects: false,
+    },
+  },
+  {
+    id: 'balanced',
+    nameTr: 'Dengeli',
+    nameEn: 'Balanced',
+    descTr: 'Günlük beat ve miks için önerilen ideal denge.',
+    descEn: 'Recommended everyday balance of latency and stability.',
+    settings: {
+      sampleRate: 48000,
+      latencyHint: 'interactive',
+      maxPolyphony: 32,
+      ppq: 96,
+      lookaheadTime: 0.12,
+      scheduleAheadTime: 0.15,
+      enableRealTimeEffects: true,
+    },
+  },
+  {
+    id: 'high-quality',
+    nameTr: 'Stüdyo',
+    nameEn: 'Studio',
+    descTr: 'Yüksek MIDI çözünürlüğü, düşük gecikme ve bol polifoni.',
+    descEn: 'Tighter timing resolution, lower lookahead, more voices.',
+    settings: {
+      sampleRate: 48000,
+      latencyHint: 'interactive',
+      maxPolyphony: 64,
+      ppq: 480,
+      lookaheadTime: 0.08,
+      scheduleAheadTime: 0.12,
+      enableRealTimeEffects: true,
+    },
+  },
+  {
+    id: 'ultra',
+    nameTr: 'Ultra Hassas',
+    nameEn: 'Ultra Precision',
+    descTr: 'Güçlü işlemciler için maksimum zamanlama hassasiyeti.',
+    descEn: 'Maximum MIDI precision and polyphony for fast CPUs.',
+    settings: {
+      sampleRate: 96000,
+      latencyHint: 'interactive',
+      maxPolyphony: 96,
+      ppq: 960,
+      lookaheadTime: 0.05,
+      scheduleAheadTime: 0.08,
+      enableRealTimeEffects: true,
+    },
+  },
+];
 
-    // ✅ FIX: Get audio engine with multiple fallbacks
-    // Priority: 1. prop, 2. AudioEngineGlobal, 3. window.audioEngine
-    const audioEngine = currentEngine || AudioEngineGlobal.get() || (typeof window !== 'undefined' ? window.audioEngine : null);
+const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
+  const { locale } = useLocale();
+  const isTr = locale === 'tr';
+  const { showToast } = useToast();
 
-    // Initialize quality manager
-    useEffect(() => {
-        const initialize = async () => {
-            try {
-                const result = await qualityManager.initialize();
-                setCapabilities(result.capabilities);
-                setCurrentPreset(result.recommendedPreset);
-                setIsInitialized(true);
+  const audioEngine =
+    currentEngine ||
+    AudioEngineGlobal.get() ||
+    (typeof window !== 'undefined' ? window.audioEngine : null);
 
-                // Get current engine settings if available
-                if (audioEngine?.settings) {
-                    setAppliedSettings(audioEngine.settings);
-                }
-
-                // Calculate initial performance impact
-                updatePerformanceImpact(result.settings);
-
-                console.log('🎛️ Audio Quality Settings V2 initialized:', result);
-            } catch (error) {
-                console.error('Failed to initialize audio quality settings:', error);
-                setIsInitialized(true); // Still allow manual operation
-            }
-        };
-
-        initialize();
-    }, [qualityManager, audioEngine]);
-
-    // Update performance impact when settings change
-    const updatePerformanceImpact = (settings) => {
-        const impact = qualityManager.calculatePerformanceImpact(settings);
-        const validation = qualityManager.validateSettings(settings);
-
-        setPerformanceImpact(impact);
-        setValidation(validation);
+  const initialEngineSettings = useMemo(() => {
+    const live = audioEngine?.getQualitySettings?.() || {};
+    return {
+      preset: live.preset || 'balanced',
+      sampleRate: live.sampleRate || audioEngine?.audioContext?.sampleRate || 48000,
+      latencyHint: live.latencyHint || 'interactive',
+      maxPolyphony: live.maxPolyphony || 32,
+      ppq: live.ppq || 96,
+      lookaheadTime: live.lookaheadTime || 0.12,
+      scheduleAheadTime: live.scheduleAheadTime || 0.15,
+      enableRealTimeEffects: live.enableRealTimeEffects ?? true,
     };
+  }, [audioEngine]);
 
-    // Calculate real latency
-    const calculateLatency = (bufferSize, sampleRate) => {
-        return ((bufferSize / sampleRate) * 1000).toFixed(2);
-    };
+  const [draft, setDraft] = useState(initialEngineSettings);
+  const [applied, setApplied] = useState(initialEngineSettings);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [isApplying, setIsApplying] = useState(false);
+  const [testPlaying, setTestPlaying] = useState(false);
+  const [reloadNotice, setReloadNotice] = useState(false);
+  const [liveStats, setLiveStats] = useState(() => readHardwareStats(audioEngine));
 
-    // Handle preset change
-    const handlePresetChange = (presetName) => {
-        const settings = qualityManager.setPreset(presetName);
-        setCurrentPreset(presetName);
+  useEffect(() => {
+    const refresh = () => setLiveStats(readHardwareStats(audioEngine));
+    refresh();
+    const id = setInterval(refresh, 1500);
+    return () => clearInterval(id);
+  }, [audioEngine]);
 
-        updatePerformanceImpact(settings);
-    };
+  const hasUnsavedChanges = useMemo(() => {
+    const keys = [
+      'sampleRate',
+      'latencyHint',
+      'maxPolyphony',
+      'ppq',
+      'lookaheadTime',
+      'scheduleAheadTime',
+      'enableRealTimeEffects',
+    ];
+    return keys.some((k) => draft[k] !== applied[k]);
+  }, [draft, applied]);
 
-    // Handle custom setting change
-    const handleCustomSettingChange = (key, value) => {
-        const settings = qualityManager.updateCustomSetting(key, value);
-        setCurrentPreset('custom');
-        setCustomSettings(prev => ({ ...prev, [key]: value }));
+  const needsReloadForDraft = Boolean(
+    liveStats.sampleRate &&
+      (draft.sampleRate !== liveStats.sampleRate ||
+        draft.latencyHint !== (audioEngine?.settings?.latencyHint || 'interactive'))
+  );
 
-        updatePerformanceImpact(settings);
-    };
+  const handleSelectPreset = (preset) => {
+    setDraft({
+      preset: preset.id,
+      ...preset.settings,
+    });
+  };
 
-    // Apply settings to audio engine
-    const applySettings = useCallback(async () => {
-        const settings = qualityManager.getCurrentSettings();
+  const handleFieldChange = (key, value) => {
+    setDraft((prev) => ({
+      ...prev,
+      preset: 'custom',
+      [key]: value,
+    }));
+  };
 
-        if (!validation.valid) {
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast('Cannot apply settings: There are validation errors', 'error', 5000);
-            return;
+  const applySettings = useCallback(() => {
+    setIsApplying(true);
+    try {
+      let requiresReload = false;
+      if (audioEngine && typeof audioEngine.applyQualitySettings === 'function') {
+        const res = audioEngine.applyQualitySettings(draft);
+        if (!res?.success) {
+          throw new Error(res?.error || 'Failed to apply settings');
         }
+        requiresReload = Boolean(res.requiresReload);
+      } else if (typeof window !== 'undefined') {
+        window.localStorage.setItem('dawg-audio-quality-v1', JSON.stringify(draft));
+      }
 
-        setIsApplying(true);
+      setApplied({ ...draft });
+      setReloadNotice(requiresReload);
+      setLiveStats(readHardwareStats(audioEngine));
 
-        try {
-            console.log('🎛️ Applying audio settings:', settings);
+      showToast(
+        requiresReload
+          ? (isTr
+              ? 'Anlık ayarlar uygulandı — örnekleme hızı / gecikme modu yenilemede aktif olur.'
+              : 'Live settings applied — sample rate / latency mode takes effect after reload.')
+          : (isTr ? 'Ses ayarları anında uygulandı.' : 'Audio settings applied live.'),
+        'success',
+        3600
+      );
+    } catch (error) {
+      showToast(
+        isTr ? `Ayarlar uygulanamadı: ${error.message}` : `Failed to apply: ${error.message}`,
+        'error',
+        4500
+      );
+    } finally {
+      setIsApplying(false);
+    }
+  }, [audioEngine, draft, isTr, showToast]);
 
-            // ✅ NEW: Apply settings to actual audio engine
-            if (audioEngine && typeof audioEngine.applyQualitySettings === 'function') {
-                const result = audioEngine.applyQualitySettings(settings);
-
-                if (!result.success) {
-                    throw new Error(result.error || 'Failed to apply settings');
-                }
-
-                console.log('✅ Audio engine settings applied successfully');
-            } else {
-                console.warn('⚠️ Audio engine not available or missing applyQualitySettings method');
-                // Still allow updating local state for UI purposes
-            }
-
-            // Update applied settings state
-            setAppliedSettings(settings);
-
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast('Audio settings applied successfully!', 'success', 3000);
-
-        } catch (error) {
-            console.error('Failed to apply audio settings:', error);
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast(`Failed to apply settings: ${error.message}`, 'error', 5000);
-        } finally {
-            setIsApplying(false);
-        }
-    }, [qualityManager, validation, audioEngine]);
-
-    // Test audio with current settings
-    const playTestAudio = useCallback(async () => {
-        if (!audioEngine) {
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast('Audio engine not available', 'error', 3000);
-            return;
-        }
-
-        setTestAudioPlaying(true);
-
-        try {
-            // Create a simple test tone
-            const audioContext = audioEngine.audioContext;
-
-            // ✅ Check if AudioContext is closed or suspended
-            if (audioContext.state === 'closed') {
-                const { apiClient } = await import('@/services/api.js');
-                apiClient.showToast('Audio engine is closed. Please restart the application.', 'error', 5000);
-                setTestAudioPlaying(false);
-                return;
-            }
-
-            // ✅ Resume AudioContext if suspended
-            if (audioContext.state === 'suspended') {
-                await audioContext.resume();
-            }
-
-            const oscillator = audioContext.createOscillator();
-            const gainNode = audioContext.createGain();
-
-            oscillator.type = 'sine';
-            oscillator.frequency.setValueAtTime(440, audioContext.currentTime); // A4 note
-
-            gainNode.gain.setValueAtTime(0, audioContext.currentTime);
-            gainNode.gain.linearRampToValueAtTime(0.3, audioContext.currentTime + 0.01);
-            gainNode.gain.linearRampToValueAtTime(0, audioContext.currentTime + 1);
-
-            oscillator.connect(gainNode);
-            gainNode.connect(audioContext.destination);
-
-            oscillator.start(audioContext.currentTime);
-            oscillator.stop(audioContext.currentTime + 1);
-
-            setTimeout(() => setTestAudioPlaying(false), 1000);
-        } catch (error) {
-            console.error('Test audio failed:', error);
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast(`Test audio failed: ${error.message}`, 'error', 5000);
-            setTestAudioPlaying(false);
-        }
-    }, [audioEngine]);
-
-    // Get current settings
-    const getCurrentSettings = () => qualityManager.getCurrentSettings();
-
-    if (!isInitialized) {
-        return (
-            <div className="audio-quality-settings-v2 loading">
-                <div className="loading-spinner">
-                    <Cpu className="animate-spin" size={24} />
-                    <p>Analyzing system capabilities...</p>
-                </div>
-            </div>
-        );
+  const playTestTone = useCallback(async () => {
+    const ctx = audioEngine?.audioContext;
+    if (!ctx) {
+      showToast(isTr ? 'Ses motoru henüz hazır değil.' : 'Audio engine not ready.', 'error', 3000);
+      return;
     }
 
-    const compatiblePresets = qualityManager.getCompatiblePresets();
-    const settings = getCurrentSettings();
-    const latency = calculateLatency(settings.bufferSize, settings.sampleRate);
+    if (ctx.state === 'closed') {
+      showToast(isTr ? 'Ses motoru kapalı — sayfayı yenile.' : 'AudioContext is closed — please reload.', 'error', 4000);
+      return;
+    }
 
-    return (
-        <div className="audio-quality-settings-v2">
-            <div className="settings-content">
-                {/* Quick Stats */}
-                <div className="quick-stats">
-                    <div className="stat-card">
-                        <Gauge size={20} />
-                        <div className="stat-content">
-                            <span className="stat-label">Latency</span>
-                            <span className="stat-value">{latency}ms</span>
-                        </div>
-                        <div className={`stat-indicator ${latency < 10 ? 'good' : latency < 20 ? 'average' : 'poor'}`} />
-                    </div>
+    setTestPlaying(true);
+    try {
+      if (ctx.state === 'suspended') {
+        await ctx.resume();
+      }
 
-                    <div className="stat-card">
-                        <Volume2 size={20} />
-                        <div className="stat-content">
-                            <span className="stat-label">Sample Rate</span>
-                            <span className="stat-value">{settings.sampleRate / 1000}kHz</span>
-                        </div>
-                        <div className={`stat-indicator ${settings.sampleRate >= 48000 ? 'good' : 'average'}`} />
-                    </div>
+      const now = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(440, now);
 
-                    <div className="stat-card">
-                        <Zap size={20} />
-                        <div className="stat-content">
-                            <span className="stat-label">Polyphony</span>
-                            <span className="stat-value">{settings.maxPolyphony}</span>
-                        </div>
-                        <div className={`stat-indicator ${settings.maxPolyphony >= 32 ? 'good' : 'average'}`} />
-                    </div>
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
 
-                    <div className="stat-card">
-                        <Cpu size={20} />
-                        <div className="stat-content">
-                            <span className="stat-label">CPU Impact</span>
-                            <span className="stat-value">{Math.round(performanceImpact.cpu * 100)}%</span>
-                        </div>
-                        <div className={`stat-indicator ${performanceImpact.cpu < 1.5 ? 'good' : performanceImpact.cpu < 2 ? 'average' : 'poor'}`} />
-                    </div>
-                </div>
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.68);
 
-                {/* System Info */}
-                {capabilities && (
-                    <div className="system-info-card">
-                        <h3><Monitor size={18} /> System Analysis</h3>
-                        <div className="capability-grid-v2">
-                            <div className="capability-item-v2">
-                                <div className="capability-header">
-                                    <Cpu size={16} />
-                                    <span>CPU</span>
-                                </div>
-                                <div className="capability-value">
-                                    {capabilities.cpu.cores} cores
-                                </div>
-                                <div className="capability-score">
-                                    <div
-                                        className="score-bar"
-                                        style={{ width: `${Math.min(100, capabilities.cpu.performanceScore)}%` }}
-                                    />
-                                </div>
-                            </div>
+      setTimeout(() => setTestPlaying(false), 700);
+    } catch (error) {
+      showToast(isTr ? `Test sesi çalınamadı: ${error.message}` : `Test tone failed: ${error.message}`, 'error', 4000);
+      setTestPlaying(false);
+    }
+  }, [audioEngine, isTr, showToast]);
 
-                            <div className="capability-item-v2">
-                                <div className="capability-header">
-                                    <HardDrive size={16} />
-                                    <span>RAM</span>
-                                </div>
-                                <div className="capability-value">
-                                    {capabilities.memory.deviceMemory}GB
-                                </div>
-                                <div className="capability-score">
-                                    <div
-                                        className="score-bar"
-                                        style={{ width: `${Math.min(100, (capabilities.memory.deviceMemory / 16) * 100)}%` }}
-                                    />
-                                </div>
-                            </div>
+  const copySettings = useCallback(() => {
+    const payload = {
+      settings: draft,
+      hardware: liveStats,
+      timestamp: new Date().toISOString(),
+    };
+    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
+    showToast(isTr ? 'Ses ayarları panoya kopyalandı.' : 'Audio settings copied to clipboard.', 'success', 2600);
+  }, [draft, liveStats, isTr, showToast]);
 
-                            <div className="capability-item-v2">
-                                <div className="capability-header">
-                                    <Zap size={16} />
-                                    <span>Overall Score</span>
-                                </div>
-                                <div className="capability-value">
-                                    {Math.round(capabilities.overallScore)}%
-                                </div>
-                                <div className="capability-score">
-                                    <div
-                                        className="score-bar quality"
-                                        style={{ width: `${capabilities.overallScore}%` }}
-                                    />
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                )}
+  const cpuCores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
+  const deviceRam = typeof navigator !== 'undefined' && navigator.deviceMemory ? `${navigator.deviceMemory} GB` : null;
 
-                {/* Validation Messages */}
-                {(validation.warnings.length > 0 || validation.errors.length > 0) && (
-                    <div className="validation-messages-v2">
-                        {validation.errors.map((error, index) => (
-                            <div key={`error-${index}`} className="validation-message error">
-                                <AlertTriangle size={16} />
-                                <span>{error}</span>
-                            </div>
-                        ))}
-                        {validation.warnings.map((warning, index) => (
-                            <div key={`warning-${index}`} className="validation-message warning">
-                                <Info size={16} />
-                                <span>{warning}</span>
-                            </div>
-                        ))}
-                    </div>
-                )}
-
-                {/* Preset Selection */}
-                <div className="preset-section-v2">
-                    <div className="section-header">
-                        <h3>Quality Presets</h3>
-                        <span className="preset-hint">Choose a preset or customize below</span>
-                    </div>
-
-                    <div className="preset-grid-v2">
-                        {Object.entries(AUDIO_QUALITY_PRESETS).map(([key, preset]) => {
-                            if (key === 'custom') return null;
-
-                            const isCompatible = compatiblePresets.includes(key);
-                            const isSelected = currentPreset === key;
-                            const isApplied = appliedSettings &&
-                                JSON.stringify(preset.settings) === JSON.stringify(appliedSettings);
-
-                            return (
-                                <button
-                                    key={key}
-                                    className={`preset-card-v2 ${isSelected ? 'selected' : ''} ${!isCompatible ? 'incompatible' : ''} ${isApplied ? 'applied' : ''}`}
-                                    onClick={() => isCompatible && handlePresetChange(key)}
-                                    disabled={!isCompatible}
-                                >
-                                    <div className="preset-header-v2">
-                                        <h4>{preset.name}</h4>
-                                        {isApplied && <CheckCircle size={14} className="applied-icon" />}
-                                        {isSelected && !isApplied && <div className="selected-dot" />}
-                                        {!isCompatible && <AlertTriangle size={14} className="warning-icon" />}
-                                    </div>
-                                    <p className="preset-description-v2">{preset.description}</p>
-
-                                    {preset.settings && (
-                                        <div className="preset-specs-v2">
-                                            <span>{preset.settings.sampleRate / 1000}kHz</span>
-                                            <span>·</span>
-                                            <span>{calculateLatency(preset.settings.bufferSize, preset.settings.sampleRate)}ms</span>
-                                            <span>·</span>
-                                            <span>{preset.settings.maxPolyphony} voices</span>
-                                        </div>
-                                    )}
-                                </button>
-                            );
-                        })}
-                    </div>
-                </div>
-
-                {/* Advanced Settings Toggle */}
-                <div className="advanced-toggle-section">
-                    <button
-                        className={`advanced-toggle-btn ${isAdvancedMode ? 'active' : ''}`}
-                        onClick={() => setIsAdvancedMode(!isAdvancedMode)}
-                    >
-                        <Settings size={16} />
-                        <span>{isAdvancedMode ? 'Hide' : 'Show'} Advanced Settings</span>
-                    </button>
-                </div>
-
-                {/* Advanced Settings */}
-                {isAdvancedMode && (
-                    <div className="advanced-settings-v2">
-                        <div className="settings-grid">
-                            {/* Sample Rate */}
-                            <div className="setting-group-v2">
-                                <label>
-                                    <Volume2 size={16} />
-                                    <span>Sample Rate</span>
-                                </label>
-                                <select
-                                    value={settings.sampleRate}
-                                    onChange={(e) => handleCustomSettingChange('sampleRate', parseInt(e.target.value))}
-                                    className="setting-select"
-                                >
-                                    <option value={44100}>44.1 kHz (CD Quality)</option>
-                                    <option value={48000}>48 kHz (Professional)</option>
-                                    <option value={88200}>88.2 kHz (High Quality)</option>
-                                    <option value={96000}>96 kHz (Studio Quality)</option>
-                                    {capabilities?.audioSystem.maxSampleRate >= 192000 && (
-                                        <option value={192000}>192 kHz (Ultra Quality)</option>
-                                    )}
-                                </select>
-                                <small>Higher rates = better quality, more CPU</small>
-                            </div>
-
-                            {/* Buffer Size */}
-                            <div className="setting-group-v2">
-                                <label>
-                                    <Gauge size={16} />
-                                    <span>Buffer Size</span>
-                                </label>
-                                <select
-                                    value={settings.bufferSize}
-                                    onChange={(e) => handleCustomSettingChange('bufferSize', parseInt(e.target.value))}
-                                    className="setting-select"
-                                >
-                                    <option value={64}>64 samples (~1.3ms @ 48kHz)</option>
-                                    <option value={128}>128 samples (~2.7ms @ 48kHz)</option>
-                                    <option value={256}>256 samples (~5.3ms @ 48kHz)</option>
-                                    <option value={512}>512 samples (~10.7ms @ 48kHz)</option>
-                                    <option value={1024}>1024 samples (~21.3ms @ 48kHz)</option>
-                                    <option value={2048}>2048 samples (~42.7ms @ 48kHz)</option>
-                                </select>
-                                <small>Lower buffer = less latency, more CPU</small>
-                            </div>
-
-                            {/* Max Polyphony */}
-                            <div className="setting-group-v2 slider-group">
-                                <label>
-                                    <Zap size={16} />
-                                    <span>Maximum Polyphony</span>
-                                </label>
-                                <div className="slider-container">
-                                    <input
-                                        type="range"
-                                        min={8}
-                                        max={128}
-                                        step={8}
-                                        value={settings.maxPolyphony}
-                                        onChange={(e) => handleCustomSettingChange('maxPolyphony', parseInt(e.target.value))}
-                                        className="setting-slider"
-                                    />
-                                    <span className="slider-value">{settings.maxPolyphony} voices</span>
-                                </div>
-                                <small>Maximum simultaneous notes</small>
-                            </div>
-
-                            {/* Mixer Channels */}
-                            <div className="setting-group-v2 slider-group">
-                                <label>
-                                    <Volume2 size={16} />
-                                    <span>Mixer Channels</span>
-                                </label>
-                                <div className="slider-container">
-                                    <input
-                                        type="range"
-                                        min={8}
-                                        max={64}
-                                        step={8}
-                                        value={settings.mixerChannels}
-                                        onChange={(e) => handleCustomSettingChange('mixerChannels', parseInt(e.target.value))}
-                                        className="setting-slider"
-                                    />
-                                    <span className="slider-value">{settings.mixerChannels} channels</span>
-                                </div>
-                                <small>Available mixer channels</small>
-                            </div>
-
-                            {/* ✅ NEW: PPQ (Pulses Per Quarter Note) */}
-                            <div className="setting-group-v2">
-                                <label>
-                                    <Gauge size={16} />
-                                    <span>MIDI Resolution (PPQ)</span>
-                                </label>
-                                <select
-                                    value={settings.ppq || 480}
-                                    onChange={(e) => handleCustomSettingChange('ppq', parseInt(e.target.value))}
-                                    className="setting-select"
-                                >
-                                    <option value={96}>96 PPQ (FL Studio Default)</option>
-                                    <option value={192}>192 PPQ (Standard)</option>
-                                    <option value={480}>480 PPQ (Professional)</option>
-                                    <option value={960}>960 PPQ (Ableton/Logic Pro)</option>
-                                </select>
-                                <small>Higher = more timing precision, more CPU</small>
-                            </div>
-
-                            {/* ✅ NEW: Lookahead Time */}
-                            <div className="setting-group-v2">
-                                <label>
-                                    <Headphones size={16} />
-                                    <span>Lookahead Time</span>
-                                </label>
-                                <select
-                                    value={settings.lookaheadTime || 0.12}
-                                    onChange={(e) => handleCustomSettingChange('lookaheadTime', parseFloat(e.target.value))}
-                                    className="setting-select"
-                                >
-                                    <option value={0.05}>50ms (Ultra Low Latency)</option>
-                                    <option value={0.08}>80ms (Low Latency)</option>
-                                    <option value={0.1}>100ms (Balanced)</option>
-                                    <option value={0.12}>120ms (Stable)</option>
-                                    <option value={0.15}>150ms (Very Stable)</option>
-                                    <option value={0.2}>200ms (Maximum Stability)</option>
-                                </select>
-                                <small>Audio scheduling lookahead window</small>
-                            </div>
-
-                            {/* ✅ NEW: Schedule Ahead Time */}
-                            <div className="setting-group-v2">
-                                <label>
-                                    <Zap size={16} />
-                                    <span>Schedule Ahead Time</span>
-                                </label>
-                                <select
-                                    value={settings.scheduleAheadTime || 0.15}
-                                    onChange={(e) => handleCustomSettingChange('scheduleAheadTime', parseFloat(e.target.value))}
-                                    className="setting-select"
-                                >
-                                    <option value={0.08}>80ms (Ultra Low Latency)</option>
-                                    <option value={0.1}>100ms (Low Latency)</option>
-                                    <option value={0.12}>120ms (Balanced)</option>
-                                    <option value={0.15}>150ms (Stable)</option>
-                                    <option value={0.2}>200ms (Very Stable)</option>
-                                    <option value={0.3}>300ms (Maximum Stability)</option>
-                                </select>
-                                <small>How far ahead to schedule audio events</small>
-                            </div>
-                        </div>
-
-                        {/* Checkboxes */}
-                        <div className="checkbox-grid">
-                            <label className="checkbox-label">
-                                <input
-                                    type="checkbox"
-                                    checked={settings.enableRealTimeEffects}
-                                    onChange={(e) => handleCustomSettingChange('enableRealTimeEffects', e.target.checked)}
-                                />
-                                <span>Real-time Effects</span>
-                            </label>
-
-                            <label className="checkbox-label">
-                                <input
-                                    type="checkbox"
-                                    checked={settings.enableHighQualityResampling}
-                                    onChange={(e) => handleCustomSettingChange('enableHighQualityResampling', e.target.checked)}
-                                />
-                                <span>High Quality Resampling</span>
-                            </label>
-
-                            <label className="checkbox-label">
-                                <input
-                                    type="checkbox"
-                                    checked={settings.audioWorkletFallback}
-                                    onChange={(e) => handleCustomSettingChange('audioWorkletFallback', e.target.checked)}
-                                />
-                                <span>Audio Worklet Fallback</span>
-                            </label>
-                        </div>
-                    </div>
-                )}
-
-                {/* Action Buttons */}
-                <div className="action-buttons-v2">
-                    <button
-                        className="btn-secondary-v2"
-                        onClick={playTestAudio}
-                        disabled={testAudioPlaying}
-                    >
-                        <Play size={16} />
-                        {testAudioPlaying ? 'Playing...' : 'Test Audio'}
-                    </button>
-
-                    <button
-                        className="btn-secondary-v2"
-                        onClick={async () => {
-                            const exported = qualityManager.exportSettings();
-                            navigator.clipboard?.writeText(JSON.stringify(exported, null, 2));
-                            const { apiClient } = await import('@/services/api.js');
-                            apiClient.showToast('Settings copied to clipboard!', 'success', 3000);
-                        }}
-                    >
-                        <Save size={16} />
-                        Export Settings
-                    </button>
-
-                    <button
-                        className="btn-primary-v2"
-                        onClick={applySettings}
-                        disabled={!validation.valid || isApplying}
-                    >
-                        {isApplying ? <RefreshCw size={16} className="spinning" /> : <CheckCircle size={16} />}
-                        {isApplying ? 'Applying...' : 'Apply Settings'}
-                    </button>
-                </div>
+  return (
+    <div className="audio-quality-settings-v2">
+      <div className="settings-content">
+        {/* Live Hardware Telemetry */}
+        <div className="quick-stats">
+          <div className="stat-card">
+            <Gauge size={16} />
+            <div className="stat-content">
+              <span className="stat-label">{isTr ? 'Donanım Gecikmesi' : 'Hardware Latency'}</span>
+              <span className="stat-value">
+                {liveStats.latencyMs > 0 ? `${liveStats.latencyMs.toFixed(1)} ms` : '—'}
+              </span>
             </div>
+            <div className={`stat-indicator ${liveStats.latencyMs <= 15 ? 'good' : liveStats.latencyMs <= 30 ? 'average' : 'poor'}`} />
+          </div>
+
+          <div className="stat-card">
+            <Volume2 size={16} />
+            <div className="stat-content">
+              <span className="stat-label">{isTr ? 'Aktif Örnekleme' : 'Active Sample Rate'}</span>
+              <span className="stat-value">
+                {(liveStats.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz
+              </span>
+            </div>
+            <div className={`stat-indicator ${liveStats.sampleRate >= 48000 ? 'good' : 'average'}`} />
+          </div>
+
+          <div className="stat-card">
+            <Zap size={16} />
+            <div className="stat-content">
+              <span className="stat-label">{isTr ? 'Polifoni Limiti' : 'Polyphony Cap'}</span>
+              <span className="stat-value">{applied.maxPolyphony} {isTr ? 'ses' : 'voices'}</span>
+            </div>
+            <div className="stat-indicator good" />
+          </div>
+
+          <div className="stat-card">
+            <Activity size={16} />
+            <div className="stat-content">
+              <span className="stat-label">{isTr ? 'Motor Durumu' : 'Engine State'}</span>
+              <span className="stat-value">
+                {liveStats.state === 'running'
+                  ? (isTr ? 'Aktif' : 'Running')
+                  : (isTr ? 'Beklemede' : 'Suspended')}
+              </span>
+            </div>
+            <div className={`stat-indicator ${liveStats.state === 'running' ? 'good' : 'average'}`} />
+          </div>
         </div>
-    );
+
+        {/* System Hardware Summary (read directly, zero blocking benchmark) */}
+        <div className="system-bar">
+          <div className="system-bar__item">
+            <Cpu size={13} />
+            <span>{cpuCores} {isTr ? 'çekirdek' : 'cores'}</span>
+          </div>
+          {deviceRam && (
+            <div className="system-bar__item">
+              <span>RAM {deviceRam}</span>
+            </div>
+          )}
+          <div className="system-bar__item">
+            <span>AudioWorklet: <strong>{liveStats.workletSupported ? (isTr ? 'Destekli' : 'Ready') : (isTr ? 'Yok' : 'No')}</strong></span>
+          </div>
+          <div className="system-bar__item">
+            <span>{isTr ? 'Aktif PPQ' : 'Active PPQ'}: <strong>{liveStats.ppq}</strong></span>
+          </div>
+        </div>
+
+        {/* Reload notice when sampleRate / latencyHint differs from live AudioContext */}
+        {(reloadNotice || needsReloadForDraft) && (
+          <div className="validation-message warning">
+            <Info size={15} />
+            <span>
+              {isTr
+                ? 'Tarayıcı kuralı gereği örnekleme hızı ve gecikme modu ancak sayfa yenilendiğinde değişir; polifoni, PPQ, lookahead ve efekt ayarı anında uygulanır.'
+                : 'Browser Web Audio locks sample rate and latency mode per session — changes apply after reload, while polyphony, PPQ, lookahead, and FX apply immediately.'}
+            </span>
+          </div>
+        )}
+
+        {/* Quality Presets */}
+        <div className="preset-section-v2">
+          <div className="section-header">
+            <h3>{isTr ? 'Hazır Profiller' : 'Quality Profiles'}</h3>
+            <span className="preset-hint">
+              {isTr ? 'Bir profil seç ya da alttan ince ayar yap' : 'Pick a profile or fine-tune below'}
+            </span>
+          </div>
+
+          <div className="preset-grid-v2">
+            {PRESETS.map((preset) => {
+              const isSelected = draft.preset === preset.id;
+              const isApplied = applied.preset === preset.id && !hasUnsavedChanges;
+
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`preset-card-v2 ${isSelected ? 'selected' : ''} ${isApplied ? 'applied' : ''}`}
+                  onClick={() => handleSelectPreset(preset)}
+                >
+                  <div className="preset-header-v2">
+                    <h4>{isTr ? preset.nameTr : preset.nameEn}</h4>
+                    {isApplied && <CheckCircle size={14} className="applied-icon" />}
+                    {isSelected && !isApplied && <div className="selected-dot" />}
+                  </div>
+                  <p className="preset-description-v2">{isTr ? preset.descTr : preset.descEn}</p>
+                  <div className="preset-specs-v2">
+                    <span>{preset.settings.sampleRate / 1000} kHz</span>
+                    <span>·</span>
+                    <span>{preset.settings.ppq} PPQ</span>
+                    <span>·</span>
+                    <span>{preset.settings.maxPolyphony} {isTr ? 'ses' : 'voices'}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Advanced Settings Toggle */}
+        <div className="advanced-toggle-section">
+          <button
+            type="button"
+            className={`advanced-toggle-btn ${showAdvanced ? 'active' : ''}`}
+            onClick={() => setShowAdvanced((v) => !v)}
+          >
+            <Sliders size={14} />
+            <span>
+              {showAdvanced
+                ? (isTr ? 'Gelişmiş Ayarları Gizle' : 'Hide Advanced Settings')
+                : (isTr ? 'Gelişmiş Ayarları Aç' : 'Show Advanced Settings')}
+            </span>
+          </button>
+        </div>
+
+        {/* Advanced Settings — ONLY real engine-wired parameters */}
+        {showAdvanced && (
+          <div className="advanced-settings-v2">
+            <div className="settings-grid">
+              {/* Max Polyphony (Live) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Zap size={14} />
+                  <span>{isTr ? 'Maksimum Polifoni' : 'Max Polyphony'}</span>
+                  <span className="setting-badge live">{isTr ? 'Anlık' : 'Live'}</span>
+                </label>
+                <div className="slider-container">
+                  <input
+                    type="range"
+                    min={8}
+                    max={128}
+                    step={8}
+                    value={draft.maxPolyphony}
+                    onChange={(e) => handleFieldChange('maxPolyphony', parseInt(e.target.value, 10))}
+                    className="setting-slider"
+                  />
+                  <span className="slider-value">{draft.maxPolyphony} {isTr ? 'ses' : 'voices'}</span>
+                </div>
+                <small>{isTr ? 'Aynı anda çalabilecek üst nota sınırı.' : 'Maximum simultaneous voices.'}</small>
+              </div>
+
+              {/* PPQ (Live) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Gauge size={14} />
+                  <span>{isTr ? 'MIDI Çözünürlüğü (PPQ)' : 'MIDI Resolution (PPQ)'}</span>
+                  <span className="setting-badge live">{isTr ? 'Anlık' : 'Live'}</span>
+                </label>
+                <select
+                  value={draft.ppq}
+                  onChange={(e) => handleFieldChange('ppq', parseInt(e.target.value, 10))}
+                  className="setting-select"
+                >
+                  <option value={96}>96 PPQ ({isTr ? 'Standart · Hafif' : 'Standard · Light'})</option>
+                  <option value={192}>192 PPQ ({isTr ? 'Dengeli' : 'Balanced'})</option>
+                  <option value={480}>480 PPQ ({isTr ? 'Stüdyo' : 'Studio'})</option>
+                  <option value={960}>960 PPQ ({isTr ? 'Ultra Hassas' : 'Ultra Precision'})</option>
+                </select>
+                <small>{isTr ? 'Yüksek PPQ daha ince zamanlama sağlar.' : 'Higher PPQ increases micro-timing precision.'}</small>
+              </div>
+
+              {/* Lookahead (Live) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Headphones size={14} />
+                  <span>{isTr ? 'Lookahead Penceresi' : 'Lookahead Window'}</span>
+                  <span className="setting-badge live">{isTr ? 'Anlık' : 'Live'}</span>
+                </label>
+                <select
+                  value={draft.lookaheadTime}
+                  onChange={(e) => handleFieldChange('lookaheadTime', parseFloat(e.target.value))}
+                  className="setting-select"
+                >
+                  <option value={0.05}>50 ms ({isTr ? 'Çok Düşük Gecikme' : 'Ultra Low Latency'})</option>
+                  <option value={0.08}>80 ms ({isTr ? 'Düşük Gecikme' : 'Low Latency'})</option>
+                  <option value={0.1}>100 ms ({isTr ? 'Dengeli' : 'Balanced'})</option>
+                  <option value={0.12}>120 ms ({isTr ? 'Stabil' : 'Stable'})</option>
+                  <option value={0.15}>150 ms ({isTr ? 'Çok Stabil' : 'Very Stable'})</option>
+                  <option value={0.2}>200 ms ({isTr ? 'Maksimum Kararlılık' : 'Max Stability'})</option>
+                </select>
+                <small>{isTr ? 'Zamanlayıcının ses olaylarını önden okuma süresi.' : 'Audio scheduler lookahead interval.'}</small>
+              </div>
+
+              {/* Schedule Ahead (Live) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Zap size={14} />
+                  <span>{isTr ? 'Zamanlama Payı (Schedule Ahead)' : 'Schedule Ahead Time'}</span>
+                  <span className="setting-badge live">{isTr ? 'Anlık' : 'Live'}</span>
+                </label>
+                <select
+                  value={draft.scheduleAheadTime}
+                  onChange={(e) => handleFieldChange('scheduleAheadTime', parseFloat(e.target.value))}
+                  className="setting-select"
+                >
+                  <option value={0.08}>80 ms ({isTr ? 'Sıkı' : 'Tight'})</option>
+                  <option value={0.12}>120 ms ({isTr ? 'Dengeli' : 'Balanced'})</option>
+                  <option value={0.15}>150 ms ({isTr ? 'Stabil' : 'Stable'})</option>
+                  <option value={0.2}>200 ms ({isTr ? 'Güvenli' : 'Safe'})</option>
+                  <option value={0.25}>250 ms ({isTr ? 'Maksimum Kararlılık' : 'Max Stability'})</option>
+                </select>
+                <small>{isTr ? 'Çıtırtı olursa bu değeri artır.' : 'Increase if you hear audio crackles.'}</small>
+              </div>
+
+              {/* Sample Rate (Reload) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Volume2 size={14} />
+                  <span>{isTr ? 'Örnekleme Hızı' : 'Sample Rate'}</span>
+                  <span className="setting-badge reload">{isTr ? 'Yenileme' : 'Reload'}</span>
+                </label>
+                <select
+                  value={draft.sampleRate}
+                  onChange={(e) => handleFieldChange('sampleRate', parseInt(e.target.value, 10))}
+                  className="setting-select"
+                >
+                  <option value={44100}>44.1 kHz (CD)</option>
+                  <option value={48000}>48 kHz ({isTr ? 'Stüdyo Standart' : 'Studio Standard'})</option>
+                  <option value={96000}>96 kHz ({isTr ? 'Yüksek Çözünürlük' : 'Hi-Res'})</option>
+                </select>
+                <small>{isTr ? 'Yeni oturumda AudioContext açılırken uygulanır.' : 'Applied when AudioContext initializes on reload.'}</small>
+              </div>
+
+              {/* Latency Hint (Reload) */}
+              <div className="setting-group-v2">
+                <label>
+                  <Gauge size={14} />
+                  <span>{isTr ? 'Gecikme Modu' : 'Latency Mode'}</span>
+                  <span className="setting-badge reload">{isTr ? 'Yenileme' : 'Reload'}</span>
+                </label>
+                <select
+                  value={draft.latencyHint}
+                  onChange={(e) => handleFieldChange('latencyHint', e.target.value)}
+                  className="setting-select"
+                >
+                  <option value="interactive">{isTr ? 'Etkileşimli (En düşük gecikme)' : 'Interactive (Lowest latency)'}</option>
+                  <option value="balanced">{isTr ? 'Dengeli' : 'Balanced'}</option>
+                  <option value="playback">{isTr ? 'Oynatma (En stabil buffer)' : 'Playback (Most stable buffer)'}</option>
+                </select>
+                <small>{isTr ? 'İşletim sistemi ses tamponu tercihi.' : 'OS audio buffer hint on next session.'}</small>
+              </div>
+            </div>
+
+            {/* Real-Time Effects Master Toggle (Live) */}
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={draft.enableRealTimeEffects}
+                onChange={(e) => handleFieldChange('enableRealTimeEffects', e.target.checked)}
+              />
+              <div className="checkbox-copy">
+                <span>{isTr ? 'Gerçek Zamanlı Kanal Efektleri (Insert FX)' : 'Real-Time Insert Effects'}</span>
+                <small>
+                  {isTr
+                    ? 'Kapatıldığında tüm aktif mikser efektleri anında bypass edilerek CPU rahatlatılır.'
+                    : 'When disabled, immediately bypasses active mixer insert FX to save CPU.'}
+                </small>
+              </div>
+            </label>
+          </div>
+        )}
+
+        {/* Action Buttons */}
+        <div className="action-buttons-v2">
+          <button
+            type="button"
+            className="btn-secondary-v2"
+            onClick={playTestTone}
+            disabled={testPlaying}
+          >
+            <Play size={14} />
+            <span>{testPlaying ? (isTr ? 'Çalıyor…' : 'Playing…') : (isTr ? 'Sesi Test Et' : 'Test Audio')}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-secondary-v2"
+            onClick={copySettings}
+          >
+            <Copy size={14} />
+            <span>{isTr ? 'Ayarları Kopyala' : 'Copy Config'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-primary-v2"
+            onClick={applySettings}
+            disabled={isApplying}
+          >
+            {isApplying ? <RefreshCw size={14} className="spinning" /> : <CheckCircle size={14} />}
+            <span>
+              {isApplying
+                ? (isTr ? 'Uygulanıyor…' : 'Applying…')
+                : hasUnsavedChanges
+                  ? (isTr ? 'Değişiklikleri Uygula' : 'Apply Changes')
+                  : (isTr ? 'Uygula' : 'Apply')}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
+
+function readHardwareStats(audioEngine) {
+  const ctx = audioEngine?.audioContext;
+  const base = ctx?.baseLatency || 0;
+  const out = ctx?.outputLatency || 0;
+  return {
+    sampleRate: ctx?.sampleRate || audioEngine?.settings?.sampleRate || 48000,
+    latencyMs: (base + out) * 1000,
+    state: ctx?.state || 'suspended',
+    workletSupported: Boolean(ctx && 'audioWorklet' in ctx),
+    ppq: audioEngine?.transport?.ppq || audioEngine?.settings?.ppq || 96,
+  };
+}
 
 export default AudioQualitySettings_v2;

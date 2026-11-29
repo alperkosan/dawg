@@ -1,19 +1,29 @@
+/**
+ * Channel Rack Grid Renderer (OffscreenCanvas Worker)
+ * Modern Tactile Hardware Step-Pad Aesthetic — Zero shadowBlur overhead, crisp DPR alignment
+ */
+
 const STEP_WIDTH = 16;
 const ROW_HEIGHT = 64;
 const BUFFER_STEPS = 32;
 const BUFFER_ROWS = 2;
-const STEP_GROUP_SIZE = 4;
-const NOTE_SLOT_Y = ROW_HEIGHT * 0.3;
-const NOTE_SLOT_HEIGHT = ROW_HEIGHT * 0.4;
-const MIN_PITCH = 36;
-const MAX_PITCH = 96;
+const PAD_HEIGHT = 28;
+const PAD_Y_OFFSET = Math.round((ROW_HEIGHT - PAD_HEIGHT) / 2);
+const PAD_INSET_X = 1.5;
+const PAD_WIDTH = STEP_WIDTH - PAD_INSET_X * 2;
+const PAD_RADIUS = 3.5;
+
 const DEFAULT_PALETTE = {
-  bgPrimary: '#1a1d24',
-  bgSecondary: '#202229',
-  borderSubtle: 'rgba(180, 188, 208, 0.15)',
-  borderMedium: 'rgba(180, 188, 208, 0.3)',
-  borderStrong: 'rgba(180, 188, 208, 0.7)',
-  accentCool: '#00d9ff'
+  bgPrimary: '#050507',
+  bgSecondary: '#0B0B0F',
+  bgTertiary: '#131319',
+  borderSubtle: 'rgba(242, 239, 234, 0.06)',
+  borderMedium: 'rgba(242, 239, 234, 0.13)',
+  borderStrong: 'rgba(242, 239, 234, 0.26)',
+  accentCool: '#F2EFEA',
+  accentHot: '#D9462F',
+  overlayLight: 'rgba(242, 239, 234, 0.04)',
+  overlayHeavy: 'rgba(5, 5, 7, 0.58)'
 };
 
 export const channelRackGridRenderer = {
@@ -68,26 +78,22 @@ export const channelRackGridRenderer = {
       }
 
       const dpr = state.devicePixelRatio || self.devicePixelRatio || 1;
-      canvas.width = state.viewportWidth * dpr;
-      canvas.height = state.viewportHeight * dpr;
+      canvas.width = Math.max(1, Math.round(state.viewportWidth * dpr));
+      canvas.height = Math.max(1, Math.round(state.viewportHeight * dpr));
       ctx.save();
       ctx.scale(dpr, dpr);
 
       ctx.fillStyle = styles.bgPrimary;
       ctx.fillRect(0, 0, state.viewportWidth, state.viewportHeight);
 
-      drawRowBackgrounds(ctx, bounds, styles, state.viewportWidth);
-      drawGrid(ctx, bounds, styles, state.viewportWidth, state.viewportHeight);
-
-      // ✅ FIX: Add missing mini-step dividers
-      drawMiniStepDividers(ctx, state, bounds, styles);
-
-      drawStepSequencerSlots(ctx, state, bounds, styles);
-      drawPatternOverlay(ctx, state.patternLength, state.totalSteps, bounds.scrollX, state.viewportWidth, state.viewportHeight);
+      drawRowAndBarBands(ctx, bounds, styles, state.viewportWidth, state.viewportHeight);
+      drawGridLines(ctx, bounds, styles, state.viewportWidth, state.viewportHeight);
+      drawHardwareStepPads(ctx, state, bounds, styles);
       drawNotesLayer(ctx, state, bounds, styles);
       if (state.hoveredCell) {
         drawHoveredCell(ctx, state.hoveredCell, bounds, styles, state);
       }
+      drawPatternOverlay(ctx, state.patternLength, state.totalSteps, bounds.scrollX, state.viewportWidth, state.viewportHeight, styles);
 
       ctx.restore();
     };
@@ -99,6 +105,25 @@ export const channelRackGridRenderer = {
   }
 };
 
+function traceRoundedRect(ctx, x, y, width, height, radius) {
+  const r = Math.max(0, Math.min(radius, width * 0.45, height * 0.45));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === 'function') {
+    ctx.roundRect(x, y, width, height, r);
+  } else {
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+  }
+}
+
 function calculateVisibleBounds(state) {
   const { scrollX, scrollY, instruments, totalSteps, viewportWidth, viewportHeight } = state;
   const startRow = Math.max(0, Math.floor(scrollY / ROW_HEIGHT) - BUFFER_ROWS);
@@ -108,26 +133,43 @@ function calculateVisibleBounds(state) {
   return { startRow, endRow, startStep, endStep, scrollX, scrollY, viewportWidth, viewportHeight };
 }
 
-function drawRowBackgrounds(ctx, bounds, styles, width) {
-  const { startRow, endRow, scrollY } = bounds;
+function drawRowAndBarBands(ctx, bounds, styles, width, height) {
+  const { startRow, endRow, startStep, endStep, scrollX, scrollY } = bounds;
+
+  // Alternating horizontal channel lanes
   for (let row = startRow; row < endRow; row++) {
     const y = row * ROW_HEIGHT - scrollY;
     ctx.fillStyle = row % 2 === 0 ? styles.bgSecondary : styles.bgPrimary;
     ctx.fillRect(0, y, width, ROW_HEIGHT);
   }
+
+  // Subtle alternating bar-band phrasing wash
+  const startBar = Math.floor(startStep / 16);
+  const endBar = Math.ceil(endStep / 16);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.016)';
+  for (let bar = startBar; bar <= endBar; bar++) {
+    if (bar % 2 === 1) {
+      const bx = bar * 16 * STEP_WIDTH - scrollX;
+      const bw = 16 * STEP_WIDTH;
+      if (bx + bw >= 0 && bx <= width) {
+        ctx.fillRect(bx, 0, bw, height);
+      }
+    }
+  }
 }
 
-function drawGrid(ctx, bounds, styles, width, height) {
+function drawGridLines(ctx, bounds, styles, width, height) {
   const { startRow, endRow, startStep, endStep, scrollX, scrollY } = bounds;
 
+  // Horizontal row dividers
   ctx.beginPath();
   ctx.strokeStyle = styles.borderSubtle;
   ctx.lineWidth = 1;
   for (let row = startRow; row <= endRow; row++) {
-    const y = row * ROW_HEIGHT - scrollY;
+    const y = Math.round(row * ROW_HEIGHT - scrollY) + 0.5;
     if (y >= -ROW_HEIGHT && y <= height) {
-      ctx.moveTo(0, y + 0.5);
-      ctx.lineTo(width, y + 0.5);
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
     }
   }
   ctx.stroke();
@@ -135,104 +177,55 @@ function drawGrid(ctx, bounds, styles, width, height) {
   const startBar = Math.floor(startStep / 16);
   const endBar = Math.ceil(endStep / 16);
 
-  for (let bar = startBar; bar <= endBar; bar++) {
-    const barStep = bar * 16;
-    const x = barStep * STEP_WIDTH - scrollX;
-    if (x < -STEP_WIDTH || x > width) continue;
-    ctx.beginPath();
-    // ✅ FIX: Match UnifiedGridCanvas highlight style
-    const isFirstBar = bar === 0;
-    ctx.strokeStyle = isFirstBar ? withAlpha(styles.accentCool, 0.25) : styles.borderStrong;
-    ctx.lineWidth = isFirstBar ? 2 : 3;
-
-    if (!isFirstBar) {
-      ctx.shadowBlur = 6;
-      ctx.shadowColor = withAlpha(styles.accentCool, 0.35);
-    } else {
-      ctx.shadowBlur = 0;
-    }
-
-    ctx.moveTo(x + 0.5, 0);
-    ctx.lineTo(x + 0.5, height);
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-  }
-
+  // Beat dividers (whisper-soft 1px hairlines so pads stay calm and readable)
   ctx.beginPath();
-  ctx.strokeStyle = styles.borderMedium;
+  ctx.strokeStyle = withAlpha(styles.borderMedium, 0.085);
   ctx.lineWidth = 1;
   for (let bar = startBar; bar <= endBar; bar++) {
     const barStep = bar * 16;
     for (let beat = 1; beat < 4; beat++) {
-      const beatStep = barStep + beat * 4;
-      const beatX = beatStep * STEP_WIDTH - scrollX;
+      const beatX = Math.round((barStep + beat * 4) * STEP_WIDTH - scrollX) + 0.5;
       if (beatX >= 0 && beatX <= width) {
-        ctx.moveTo(beatX + 0.5, 0);
-        ctx.lineTo(beatX + 0.5, height);
+        ctx.moveTo(beatX, 0);
+        ctx.lineTo(beatX, height);
       }
     }
   }
   ctx.stroke();
-}
 
-// ✅ FIX: New function for mini-step dividers
-function drawMiniStepDividers(ctx, state, bounds, styles) {
-  const { instruments, notesData } = state;
-  const { startRow, endRow, startStep, endStep, scrollX, scrollY, viewportWidth } = bounds;
-
+  // Bar lines (meaningful yet smooth emphasis — clearly stronger than beats without harsh white stripes)
   ctx.beginPath();
-  ctx.strokeStyle = styles.borderSubtle;
+  ctx.strokeStyle = withAlpha(styles.borderStrong, 0.24);
+  ctx.lineWidth = 1.25;
+  for (let bar = startBar; bar <= endBar; bar++) {
+    const x = Math.round(bar * 16 * STEP_WIDTH - scrollX) + 0.5;
+    if (x < -STEP_WIDTH || x > width) continue;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+  }
+  ctx.stroke();
+
+  // Subtle soft feather adjacent to bar start for smoother visual transition into each measure
+  ctx.beginPath();
+  ctx.strokeStyle = withAlpha(styles.borderStrong, 0.06);
   ctx.lineWidth = 1;
-
-  for (let row = startRow; row < endRow; row++) {
-    const instrument = instruments[row];
-    if (!instrument) continue;
-
-    const notes = notesData[instrument.id] || [];
-    const isSequencer = isStepSequencerRow(notes);
-
-    if (!isSequencer) continue;
-
-    const y = row * ROW_HEIGHT - scrollY;
-
-    for (let slot = Math.floor(startStep / 4); slot <= Math.ceil(endStep / 4); slot++) {
-      const slotX = slot * 4 * STEP_WIDTH - scrollX;
-
-      for (let miniStep = 1; miniStep < 4; miniStep++) {
-        const x = slotX + miniStep * (STEP_WIDTH / 4);
-        if (x >= 0 && x <= viewportWidth) {
-          ctx.moveTo(x, y + ROW_HEIGHT * 0.25);
-          ctx.lineTo(x, y + ROW_HEIGHT * 0.75);
-        }
-      }
-    }
+  for (let bar = startBar; bar <= endBar; bar++) {
+    const x = Math.round(bar * 16 * STEP_WIDTH - scrollX) + 1.5;
+    if (x < -STEP_WIDTH || x > width) continue;
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
   }
   ctx.stroke();
 }
 
-function drawPatternOverlay(ctx, patternLength, totalSteps, scrollX, width, height) {
-  if (patternLength === null || !Number.isFinite(patternLength)) return;
-  const normalized = Math.max(0, Math.min(patternLength, totalSteps));
-  if (normalized < totalSteps) {
-    const dimStartWorld = normalized * STEP_WIDTH;
-    const visibleStart = scrollX;
-    const visibleEnd = scrollX + width;
-    if (visibleEnd > dimStartWorld) {
-      const startX = Math.max(0, dimStartWorld - visibleStart);
-      const dimWidth = width - startX;
-      if (dimWidth > 0) {
-        ctx.fillStyle = 'rgba(5, 8, 15, 0.45)';
-        ctx.fillRect(startX, 0, dimWidth, height);
-      }
-    }
-  }
-}
-
-function drawStepSequencerSlots(ctx, state, bounds, styles) {
+function drawHardwareStepPads(ctx, state, bounds, styles) {
   const { instruments, notesData } = state;
   const { startRow, endRow, startStep, endStep, scrollX, scrollY, viewportWidth } = bounds;
-  ctx.save();
-  ctx.fillStyle = withAlpha(styles.borderSubtle, 0.25); // ✅ FIX: Match UnifiedGridCanvas opacity
+
+  const beatEvenFill = 'rgba(255, 255, 255, 0.048)';
+  const beatOddFill = 'rgba(255, 255, 255, 0.022)';
+  const beatEvenBorder = 'rgba(255, 255, 255, 0.08)';
+  const beatOddBorder = 'rgba(255, 255, 255, 0.045)';
 
   for (let row = startRow; row < endRow; row++) {
     const instrument = instruments[row];
@@ -240,23 +233,23 @@ function drawStepSequencerSlots(ctx, state, bounds, styles) {
     const notes = notesData[instrument.id] || [];
     if (!isStepSequencerRow(notes)) continue;
 
-    const slotY = row * ROW_HEIGHT - scrollY + NOTE_SLOT_Y;
-    // ✅ FIX: Correct slot loop range
-    const startSlot = Math.floor(startStep / 4);
-    const endSlot = Math.ceil(endStep / 4);
+    const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
 
-    for (let slot = startSlot; slot <= endSlot; slot++) {
-      const slotX = slot * 4 * STEP_WIDTH - scrollX + 2;
-      const slotWidth = 4 * STEP_WIDTH - 4;
+    for (let step = startStep; step < endStep; step++) {
+      const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
+      if (padX + PAD_WIDTH < 0 || padX > viewportWidth) continue;
 
-      if (slotX + slotWidth >= 0 && slotX <= viewportWidth) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.02)'; // ✅ FIX: Match UnifiedGridCanvas color
-        ctx.fillRect(slotX, slotY, slotWidth, NOTE_SLOT_HEIGHT);
-      }
+      const beatGroup = Math.floor(step / 4) % 2;
+      const isEvenBeat = beatGroup === 0;
+
+      traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
+      ctx.fillStyle = isEvenBeat ? beatEvenFill : beatOddFill;
+      ctx.fill();
+      ctx.strokeStyle = isEvenBeat ? beatEvenBorder : beatOddBorder;
+      ctx.lineWidth = 1;
+      ctx.stroke();
     }
   }
-
-  ctx.restore();
 }
 
 function drawNotesLayer(ctx, state, bounds, styles) {
@@ -268,65 +261,65 @@ function drawNotesLayer(ctx, state, bounds, styles) {
     if (!instrument) continue;
     const notes = notesData[instrument.id] || [];
     if (!notes.length) continue;
-    const rowY = row * ROW_HEIGHT - scrollY;
-    const isSequencer = isStepSequencerRow(notes);
 
-    if (isSequencer) {
-      drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, styles);
+    const rowY = row * ROW_HEIGHT - scrollY;
+    const padColor = instrument.color || styles.accentCool;
+    const isMuted = Boolean(instrument.isMuted);
+
+    if (isStepSequencerRow(notes)) {
+      drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewportWidth, padColor, isMuted);
     } else {
-      drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, styles);
+      drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles);
     }
   }
 }
 
-function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, styles) {
+function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewportWidth, padColor, isMuted) {
   ctx.save();
-  const noteY = rowY + NOTE_SLOT_Y;
+  const padY = rowY + PAD_Y_OFFSET;
+  if (isMuted) {
+    ctx.globalAlpha = 0.42;
+  }
 
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i];
     const step = getNoteStart(note);
     if (step < startStep || step > endStep) continue;
 
-    // ✅ FIX: Match UnifiedGridCanvas calculation
-    const slot = Math.floor(step / 4);
-    const slotX = slot * 4 * STEP_WIDTH - scrollX + 2;
-    const positionInSlot = step % 4;
-    const miniStepWidth = STEP_WIDTH;
-    const noteX = slotX + positionInSlot * miniStepWidth + 1;
-    const noteWidth = miniStepWidth - 2;
+    const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
+    if (padX + PAD_WIDTH < 0 || padX > viewportWidth) continue;
 
-    // ✅ FIX: Match UnifiedGridCanvas gradient and glow
-    const gradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + NOTE_SLOT_HEIGHT);
-    gradient.addColorStop(0, styles.accentCool);
-    gradient.addColorStop(1, styles.accentCool);
+    const rawVel = typeof note.velocity === 'number' ? note.velocity : 100;
+    const velNorm = rawVel <= 1 ? rawVel : Math.min(1, rawVel / 127);
+    const fillAlpha = 0.65 + velNorm * 0.35;
 
-    // Glow
-    ctx.shadowBlur = 12;
-    ctx.shadowColor = withAlpha(styles.accentCool, 0.6);
-    ctx.fillStyle = gradient;
-    ctx.fillRect(noteX, noteY + 1, noteWidth, NOTE_SLOT_HEIGHT - 2);
+    // Tactile rounded step pad body
+    traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
+    ctx.fillStyle = withAlpha(padColor, fillAlpha);
+    ctx.fill();
 
-    // Highlight
-    ctx.shadowBlur = 0;
-    const highlight = ctx.createLinearGradient(noteX, noteY, noteX, noteY + NOTE_SLOT_HEIGHT * 0.3);
-    highlight.addColorStop(0, 'rgba(255, 255, 255, 0.4)');
-    highlight.addColorStop(1, 'rgba(255, 255, 255, 0)');
-    ctx.fillStyle = highlight;
-    ctx.fillRect(noteX, noteY + 1, noteWidth, NOTE_SLOT_HEIGHT * 0.3);
+    // Subtle crisp top bevel sheen (gives hardware pad depth without muddy shadowBlur)
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.fillRect(padX, padY, PAD_WIDTH, 2);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+    ctx.fillRect(padX, padY + PAD_HEIGHT - 2, PAD_WIDTH, 2);
+    ctx.restore();
 
-    // Border
-    ctx.strokeStyle = withAlpha(styles.accentCool, 0.8);
+    // Crisp micro-outline
+    traceRoundedRect(ctx, padX + 0.5, padY + 0.5, PAD_WIDTH - 1, PAD_HEIGHT - 1, PAD_RADIUS);
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
     ctx.lineWidth = 1;
-    ctx.strokeRect(noteX + 0.5, noteY + 1.5, noteWidth - 1, NOTE_SLOT_HEIGHT - 3);
+    ctx.stroke();
   }
+
   ctx.restore();
 }
 
-function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, styles) {
-  // ✅ FIX: Implement dynamic pitch scaling (Mini Piano Roll)
-  let minPitch = 127, maxPitch = 0;
-  const C5_MIDI = 72;
+function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles) {
+  let minPitch = 127;
+  let maxPitch = 0;
 
   notes.forEach(note => {
     const midi = getNotePitch(note);
@@ -339,36 +332,40 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
   maxPitch = Math.min(127, maxPitch + pitchPadding);
   const pitchRange = Math.max(1, maxPitch - minPitch);
 
-  const previewY = rowY + 5;
-  const previewHeight = ROW_HEIGHT - 10;
+  const previewY = rowY + 6;
+  const previewHeight = ROW_HEIGHT - 12;
 
   ctx.save();
-  ctx.shadowBlur = 0;
+  // Subtle recessed well for melodic Piano Roll preview
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillRect(0, previewY - 1, viewportWidth, previewHeight + 2);
+
+  if (isMuted) {
+    ctx.globalAlpha = 0.42;
+  }
 
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i];
     const step = getNoteStart(note);
-
-    // ✅ FL STUDIO STYLE: Use visualLength for display, actual length for viewport calculation
     const visualDuration = getNoteLength(note, true);
     const actualDuration = getNoteLength(note, false);
 
-    const noteEndStep = step + actualDuration;
-    if (noteEndStep < startStep || step > endStep) continue;
+    if (step + actualDuration < startStep || step > endStep) continue;
 
     const midi = getNotePitch(note);
     const normalizedPitch = (midi - minPitch) / pitchRange;
     const noteY = previewY + previewHeight * (1 - normalizedPitch);
-    const noteHeight = Math.max(2, previewHeight / pitchRange);
-
+    const noteHeight = Math.max(3, Math.min(6, previewHeight / pitchRange));
     const noteX = step * STEP_WIDTH - scrollX + 1;
-    const noteWidth = visualDuration * STEP_WIDTH - 2;
+    const noteWidth = Math.max(3, visualDuration * STEP_WIDTH - 2);
 
     if (noteX + noteWidth < 0 || noteX > viewportWidth) continue;
 
-    ctx.fillStyle = styles.accentCool;
-    ctx.fillRect(noteX, noteY, noteWidth, noteHeight);
+    traceRoundedRect(ctx, noteX, noteY - noteHeight / 2, noteWidth, noteHeight, 1.5);
+    ctx.fillStyle = padColor || styles.accentCool;
+    ctx.fill();
   }
+
   ctx.restore();
 }
 
@@ -382,56 +379,61 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   if (!instrument) return;
 
   const notes = state.notesData[instrumentId] || [];
-
-  // Only show ghost note in step sequencer mode
   if (!isStepSequencerRow(notes)) return;
 
-  // Check if note already exists at this position
+  const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
+  const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
+  if (padX > viewportWidth || padY > viewportHeight) return;
+
   const noteExists = notes.some(n => getNoteStart(n) === step);
-  if (noteExists) return;
-
-  const rowY = row * ROW_HEIGHT - scrollY;
-  const noteY = rowY + NOTE_SLOT_Y;
-
-  const slot = Math.floor(step / 4);
-  const slotX = slot * 4 * STEP_WIDTH - scrollX + 2;
-  const positionInSlot = step % 4;
-  const miniStepWidth = STEP_WIDTH;
-  const noteX = slotX + positionInSlot * miniStepWidth + 1;
-  const noteWidth = miniStepWidth - 2;
-
-  if (noteX > viewportWidth || rowY > viewportHeight) return;
+  const padColor = instrument.color || styles.accentCool;
 
   ctx.save();
+  traceRoundedRect(ctx, padX + 0.5, padY + 0.5, PAD_WIDTH - 1, PAD_HEIGHT - 1, PAD_RADIUS);
 
-  // ✅ FIX: Match UnifiedGridCanvas ghost note style
-  ctx.shadowBlur = 10;
-  ctx.shadowColor = withAlpha(styles.accentCool, 0.6);
-
-  // Brighter fill with gradient for depth
-  const ghostGradient = ctx.createLinearGradient(noteX, noteY, noteX, noteY + NOTE_SLOT_HEIGHT);
-  ghostGradient.addColorStop(0, withAlpha(styles.accentCool, 0.35));
-  ghostGradient.addColorStop(0.5, withAlpha(styles.accentCool, 0.45));
-  ghostGradient.addColorStop(1, withAlpha(styles.accentCool, 0.35));
-  ctx.fillStyle = ghostGradient;
-  ctx.fillRect(noteX, noteY + 1, noteWidth, NOTE_SLOT_HEIGHT - 2);
-
-  // Stronger border with double glow effect
-  ctx.shadowBlur = 8;
-  ctx.shadowColor = withAlpha(styles.accentCool, 0.8);
-  ctx.strokeStyle = withAlpha(styles.accentCool, 0.9);
-  ctx.lineWidth = 1.5;
-  ctx.setLineDash([3, 2]); // Dashed border
-  ctx.strokeRect(noteX + 0.5, noteY + 1.5, noteWidth - 1, NOTE_SLOT_HEIGHT - 3);
-  ctx.setLineDash([]); // Reset dash
-
-  // Add inner highlight
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(noteX + 2, noteY + 3, noteWidth - 4, NOTE_SLOT_HEIGHT - 6);
+  if (noteExists) {
+    // Subtle brightness ring on active pad hover
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+  } else {
+    // Clean translucent hardware preview pad (no jagged dashed glow)
+    ctx.fillStyle = withAlpha(padColor, 0.22);
+    ctx.fill();
+    ctx.strokeStyle = withAlpha(padColor, 0.72);
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  }
 
   ctx.restore();
+}
+
+function drawPatternOverlay(ctx, patternLength, totalSteps, scrollX, width, height, styles = DEFAULT_PALETTE) {
+  if (patternLength === null || !Number.isFinite(patternLength)) return;
+  const normalized = Math.max(0, Math.min(patternLength, totalSteps));
+  if (normalized < totalSteps) {
+    const dimStartWorld = normalized * STEP_WIDTH;
+    const visibleEnd = scrollX + width;
+    if (visibleEnd > dimStartWorld) {
+      const startX = Math.max(0, dimStartWorld - scrollX);
+      const dimWidth = width - startX;
+      if (dimWidth > 0) {
+        ctx.fillStyle = styles?.overlayHeavy || DEFAULT_PALETTE.overlayHeavy;
+        ctx.fillRect(startX, 0, dimWidth, height);
+
+        // Crisp loop-end boundary marker
+        if (dimStartWorld >= scrollX && dimStartWorld <= visibleEnd) {
+          const lineX = Math.round(dimStartWorld - scrollX) + 0.5;
+          ctx.strokeStyle = withAlpha(styles?.accentHot || DEFAULT_PALETTE.accentHot, 0.65);
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(lineX, 0);
+          ctx.lineTo(lineX, height);
+          ctx.stroke();
+        }
+      }
+    }
+  }
 }
 
 function isStepSequencerRow(notes) {
@@ -454,26 +456,16 @@ function getNoteStart(note) {
 
 function getNoteLength(note, useVisual = false) {
   if (!note) return 1;
-
-  // ✅ FL STUDIO STYLE: Support visualLength
-  if (useVisual && typeof note.visualLength === 'number' && note.visualLength > 0) {
-    return note.visualLength;
-  }
-
-  if (!useVisual && typeof note.length === 'number' && note.length > 0) {
-    return note.length;
-  }
-
+  if (useVisual && typeof note.visualLength === 'number' && note.visualLength > 0) return note.visualLength;
+  if (!useVisual && typeof note.length === 'number' && note.length > 0) return note.length;
   if (typeof note.length === 'number' && note.length > 0) return note.length;
   if (typeof note.visualLength === 'number' && note.visualLength > 0) return note.visualLength;
-
   if (note.duration) {
     const match = /(\d+)/.exec(String(note.duration));
     if (match) {
       const value = parseInt(match[1], 10);
       if (!Number.isNaN(value) && value > 0) {
-        const beats = 4 / value;
-        return Math.max(1, Math.round(beats * 4));
+        return Math.max(1, Math.round((4 / value) * 4));
       }
     }
   }
@@ -481,7 +473,7 @@ function getNoteLength(note, useVisual = false) {
 }
 
 function getNotePitch(note) {
-  if (!note) return 72; // ✅ FIX: Default to C5 (72) to match UnifiedGridCanvas
+  if (!note) return 72;
   if (typeof note.pitch === 'number') return note.pitch;
   if (typeof note.pitch === 'string') return pitchToMidi(note.pitch);
   return 72;
@@ -515,8 +507,10 @@ function withAlpha(color, alpha) {
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
   if (color.startsWith('rgb')) {
-    return color.replace(/rgba?\((.+)\)/, (_, inner) => `rgba(${inner}, ${alpha})`);
+    const match = color.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
+    if (match) {
+      return `rgba(${match[1]}, ${match[2]}, ${match[3]}, ${alpha})`;
+    }
   }
   return color;
 }
-

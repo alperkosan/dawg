@@ -1357,13 +1357,17 @@ export class AudioExportManager {
       // Convert
       const blob = await this._convertToFormat(processedBuffer, settings.format, settings.quality);
 
-      // Filename
+      // Filename (always ensure valid file extension, and replace {format} with clean ext, not MIME!)
+      const ext = this._getFileExtension(settings.format);
       const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
       const filenameTemplate = settings.fileNameTemplate || '{arrangementName}_{timestamp}';
-      const filename = filenameTemplate
+      let filename = filenameTemplate
         .replace('{arrangementName}', arrangementName || 'arrangement')
         .replace('{timestamp}', timestamp)
-        .replace('{format}', settings.format) || `arrangement_${Date.now()}.${this._getFileExtension(settings.format)}`;
+        .replace('{format}', ext) || `arrangement_${Date.now()}`;
+      if (!filename.toLowerCase().endsWith(`.${ext}`)) {
+        filename = `${filename}.${ext}`;
+      }
 
       if (onProgress) onProgress(90, 'finalizing');
 

@@ -7,6 +7,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Play, Pause, Volume2, VolumeX, Loader2 } from 'lucide-react';
 import { getMediaPlayer } from '@/lib/media/MediaPlayer';
+import { useLocale } from '@/store/useLocaleStore';
 import './AudioPreview.css';
 
 /**
@@ -29,6 +30,7 @@ export function AudioPreview({
   style = {},
   variant = 'default',
 }) {
+  const { t } = useLocale();
   const audioRef = useRef(null);
   const waveformAbortRef = useRef(null);
   const mediaPlayerRef = useRef(null);
@@ -251,7 +253,7 @@ export function AudioPreview({
       <div className={rootClassName} style={style}>
         <div className="audio-preview__wave-bg" aria-hidden="true" />
         <div className="audio-preview__empty">
-          <p>No audio URL provided</p>
+          <p>{t('media.audioNoUrl')}</p>
         </div>
       </div>
     );
@@ -306,8 +308,8 @@ export function AudioPreview({
         {/* Loading State */}
         {isLoading && (
           <div className="audio-preview__loading">
-            <Loader2 className="animate-spin" size={24} />
-            <span>Loading audio...</span>
+            <Loader2 className="animate-spin" size={18} />
+            <span>{t('media.audioLoading')}</span>
           </div>
         )}
 

@@ -306,12 +306,12 @@ const ModernDelayUI_V2 = ({ trackId, effect, effectNode, onChange, definition })
           </div>
 
           {/* Time & Feedback Controls */}
-          <div className="flex-1 bg-gradient-to-br from-black/50 to-[#2d1854]/30 rounded-xl p-3 border border-[#A855F7]/20 flex flex-col justify-between min-w-0">
+          <div className="flex-1 bg-gradient-to-br from-black/50 to-[#2d1854]/30 rounded-xl p-3 border border-[#A855F7]/20 flex flex-col justify-between min-w-0 overflow-y-auto">
             <div className="text-[11px] font-bold text-[#22D3EE]/70 mb-2 uppercase tracking-wider truncate">Time & Space</div>
 
-            {/* ✅ NEW: Delay Model Selector */}
+            {/* Delay Model Selector */}
             <div className="mb-3 bg-black/30 rounded-lg p-2 border border-[#A855F7]/20">
-              <div className="text-[9px] text-white/60 mb-1 text-center">DELAY MODEL</div>
+              <div className="text-[9px] text-white/60 mb-1 text-center font-bold tracking-wider">DELAY MODEL</div>
               <ModeSelector
                 modes={[
                   { id: 0, name: 'Digital', description: 'Clean' },
@@ -321,18 +321,19 @@ const ModernDelayUI_V2 = ({ trackId, effect, effectNode, onChange, definition })
                 ]}
                 activeMode={localDelayModel}
                 onChange={(mode) => handleParamChange('delayModel', mode)}
+                category="spacetime-chamber"
                 compact={true}
               />
             </div>
 
-            {/* ✅ NEW: Tempo Sync Toggle & Note Division */}
+            {/* Tempo Sync Toggle & Note Division */}
             <div className="mb-3 bg-black/30 rounded-lg p-2 border border-[#A855F7]/20">
               <div className="flex items-center justify-between mb-2">
-                <div className="text-[9px] text-white/60">TEMPO SYNC</div>
                 <Checkbox
                   checked={localTempoSync > 0.5}
                   onChange={(checked) => handleParamChange('tempoSync', checked ? 1 : 0)}
-                  size="small"
+                  label="TEMPO SYNC"
+                  category="spacetime-chamber"
                 />
               </div>
               {localTempoSync > 0.5 && (
@@ -353,6 +354,7 @@ const ModernDelayUI_V2 = ({ trackId, effect, effectNode, onChange, definition })
                     ]}
                     activeMode={localNoteDivision}
                     onChange={(mode) => handleParamChange('noteDivision', mode)}
+                    category="spacetime-chamber"
                     compact={true}
                   />
                 </div>

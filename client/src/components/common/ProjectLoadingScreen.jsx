@@ -1,16 +1,17 @@
 /**
  * Project Loading Screen
- * Shows during project loading/switching
+ * Nocturnal underground session loader shown while opening/switching projects
  */
 
 import React from 'react';
 import { useThemeStore } from '../../store/useThemeStore';
+import { useLocale } from '../../store/useLocaleStore';
 import DawgLogo from './DawgLogo';
-import { Loader2, FolderOpen } from 'lucide-react';
 import './ProjectLoadingScreen.css';
 
 export default function ProjectLoadingScreen({ projectTitle = null, message = null }) {
-  const getActiveTheme = useThemeStore(state => state.getActiveTheme);
+  const getActiveTheme = useThemeStore((state) => state.getActiveTheme);
+  const { t } = useLocale();
   const theme = getActiveTheme();
 
   const style = {
@@ -19,55 +20,56 @@ export default function ProjectLoadingScreen({ projectTitle = null, message = nu
     '--bg-tertiary': theme.zenith['bg-tertiary'],
     '--text-primary': theme.zenith['text-primary'],
     '--text-secondary': theme.zenith['text-secondary'],
-    '--accent-cool': theme.zenith['accent-cool'],
-    '--accent-warm': theme.zenith['accent-warm'],
+    '--text-tertiary': theme.zenith['text-tertiary'],
+    '--accent-hot': theme.zenith['accent-hot'],
+    '--accent-hot-rgb': theme.zenith['accent-hot-rgb'],
   };
 
+  const steps = [
+    t('boot.stepClean'),
+    t('boot.stepInstruments'),
+    t('boot.stepPatterns'),
+    t('boot.stepMixer'),
+  ];
+
   return (
-    <div style={style} className="project-loading-screen">
-      <div className="project-loading-screen__content">
-        <div className="project-loading-screen__logo">
-          <DawgLogo size={64} variant="full" />
+    <div style={style} className="project-loading-screen" role="status" aria-live="polite">
+      <div className="project-loading-screen__atmosphere" aria-hidden="true" />
+      <div className="project-loading-screen__grid" aria-hidden="true" />
+
+      <div className="project-loading-screen__card">
+        <div className="project-loading-screen__header">
+          <div className="project-loading-screen__logo">
+            <DawgLogo size={40} variant="icon" />
+          </div>
+          <div className="project-loading-screen__eyebrow">
+            <span className="project-loading-screen__dot" aria-hidden="true" />
+            <span>{t('boot.projectEyebrow')}</span>
+          </div>
         </div>
-        
-        <div className="project-loading-screen__icon">
-          <FolderOpen size={32} />
-        </div>
-        
+
         <h2 className="project-loading-screen__title">
-          {projectTitle ? `Yükleniyor: ${projectTitle}` : 'Proje Yükleniyor'}
+          {projectTitle || t('boot.projectLoading')}
         </h2>
-        
+
         <p className="project-loading-screen__message">
-          {message || 'Proje verileri yükleniyor, lütfen bekleyin...'}
+          {message || t('boot.projectLoadingMsg')}
         </p>
-        
-        <div className="project-loading-screen__spinner">
-          <Loader2 size={24} className="spinning" />
+
+        <div className="project-loading-screen__track" aria-hidden="true">
+          <div className="project-loading-screen__sweep" />
         </div>
-        
+
         <div className="project-loading-screen__steps">
-          <div className="project-loading-screen__step">
-            <span className="step-indicator"></span>
-            <span>Proje verileri temizleniyor</span>
-          </div>
-          <div className="project-loading-screen__step">
-            <span className="step-indicator"></span>
-            <span>Enstrümanlar yükleniyor</span>
-          </div>
-          <div className="project-loading-screen__step">
-            <span className="step-indicator"></span>
-            <span>Pattern'ler ve notalar yükleniyor</span>
-          </div>
-          <div className="project-loading-screen__step">
-            <span className="step-indicator"></span>
-            <span>Mixer kanalları yükleniyor</span>
-          </div>
+          {steps.map((label, idx) => (
+            <div key={idx} className="project-loading-screen__step">
+              <span className="step-indicator" aria-hidden="true" />
+              <span className="step-index">{String(idx + 1).padStart(2, '0')}</span>
+              <span className="step-label">{label}</span>
+            </div>
+          ))}
         </div>
       </div>
     </div>
   );
 }
-
-
-

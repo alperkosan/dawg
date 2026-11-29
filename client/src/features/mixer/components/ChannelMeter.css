@@ -11,17 +11,17 @@
 }
 
 .channel-meter--worker {
-  width: 72px;
+  width: 100%;
   height: 100%;
-  min-height: 180px;
-  flex: none;
+  min-height: 160px;
+  flex: 1;
 }
 
 .channel-meter--inspector {
   width: 100%;
   height: 100%;
-  min-height: 240px;
-  max-width: 80px;
+  min-height: 180px;
+  max-width: 100%;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -33,11 +33,10 @@
   height: 100%;
   flex: 1 1 auto;
   min-height: 0;
-  border-radius: 8px;
-  background: radial-gradient(circle at 20% 15%, rgba(255,255,255,0.08), transparent 45%),
-    linear-gradient(180deg, rgba(12,18,28,0.95) 0%, rgba(4,7,11,0.98) 100%);
-  border: 1px solid rgba(255,255,255,0.08);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), inset 0 -8px 24px rgba(0,0,0,0.35), 0 8px 24px rgba(0,0,0,0.4);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.28);
+  border: none;
+  box-shadow: none;
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -48,17 +47,11 @@
   width: 100%;
   height: 100%;
   display: block;
-  border-radius: 8px;
-  filter: drop-shadow(0 0 8px rgba(0,0,0,0.55));
+  border-radius: 6px;
 }
 
 .channel-meter__glass {
-  pointer-events: none;
-  position: absolute;
-  inset: 0;
-  border-radius: 8px;
-  background: linear-gradient(125deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.03) 28%, rgba(255,255,255,0) 60%);
-  mix-blend-mode: screen;
+  display: none;
 }
 
 .channel-meter--inspector .channel-meter__clip-indicator {
@@ -72,9 +65,10 @@
   top: 10px;
   left: 10px;
   padding: 2px 6px;
-  border-radius: 999px;
+  border-radius: var(--zenith-radius-sm, 2px);
+  font-family: var(--font-mono);
   font-size: 9px;
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.12em;
   color: rgba(255,255,255,0.7);
   background: rgba(255,255,255,0.08);
@@ -197,86 +191,83 @@
 
 .channel-meter__telemetry-panel {
   display: flex;
-  gap: 4px;
-  justify-content: space-between;
-  font-family: 'JetBrains Mono', 'IBM Plex Mono', monospace;
-  padding: 0 2px 2px;
+  flex-direction: column;
+  gap: 2px;
+  font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
+  padding: 6px 6px 4px;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 6px;
   flex: none;
+  width: 100%;
 }
 
 .channel-meter__telemetry-chip {
-  flex: 1;
+  width: 100%;
   min-width: 0;
-  background: rgba(0,0,0,0.35);
-  border: 1px solid rgba(255,255,255,0.08);
-  border-radius: 6px;
-  padding: 4px 4px;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  padding: 2px 2px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
+  gap: 4px;
   font-variant-numeric: tabular-nums;
 }
 
+.channel-meter__telemetry-label {
+  font-size: 8.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--zenith-text-tertiary);
+  opacity: 0.7;
+}
+
 .channel-meter__telemetry-panel--legacy {
-  padding: 6px 0 0;
+  padding: 6px 6px 4px;
 }
 
 .channel-meter__telemetry-chip strong {
-  font-size: 11px;
-  color: var(--zenith-text-primary, #f8fafc);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--zenith-text-secondary);
   letter-spacing: 0.02em;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.channel-meter__telemetry-chip--peak {
-  background: rgba(var(--zenith-error-rgb, 239,68,68), 0.15);
-  border-color: rgba(var(--zenith-error-rgb, 239,68,68), 0.4);
-}
-
-.channel-meter__telemetry-chip--rms {
-  background: rgba(var(--zenith-warning-rgb, 234,179,8), 0.12);
-  border-color: rgba(var(--zenith-warning-rgb, 234,179,8), 0.35);
-}
-
+.channel-meter__telemetry-chip--peak,
+.channel-meter__telemetry-chip--rms,
 .channel-meter__telemetry-chip--dyn {
-  background: rgba(var(--zenith-success-rgb, 34,197,94), 0.12);
-  border-color: rgba(var(--zenith-success-rgb, 34,197,94), 0.35);
+  border-left: none;
 }
 
 /* =================== MINI STRIP (per-track meter) =================== */
 
 .channel-mini-meter {
   position: relative;
-  width: 16px;
-  height: 138px;
-  border-radius: 3px;
-  background: linear-gradient(180deg, rgba(255,255,255,0.08), rgba(0,0,0,0.4));
-  border: 1px solid rgba(255,255,255,0.1);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), inset 0 -6px 10px rgba(0,0,0,0.4);
+  width: 8px;
+  height: 100%;
+  min-height: 144px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.045);
+  border: none;
+  box-shadow: none;
   overflow: hidden;
+  flex-shrink: 0;
 }
 
 .channel-mini-meter__rail {
   position: absolute;
-  inset: 1px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #04070c 0%, #0f1724 100%);
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
 }
 
 .channel-mini-meter__grid {
-  position: absolute;
-  inset: 3px 2px 3px 2px;
-  pointer-events: none;
+  display: none;
 }
 
 .channel-mini-meter__tick {
-  position: absolute;
-  left: -4px;
-  width: calc(100% + 8px);
-  height: 1px;
-  background: rgba(255,255,255,0.08);
+  display: none;
 }
 
 .channel-mini-meter__rms,
@@ -286,29 +277,22 @@
   bottom: 0;
   width: 100%;
   border-radius: 2px 2px 0 0;
-  transition: height 0.08s ease-out;
 }
 
 .channel-mini-meter__rms {
-  background: linear-gradient(180deg,
-    rgba(var(--zenith-text-primary-rgb, 248,250,252), 0.18) 0%,
-    rgba(var(--zenith-text-primary-rgb, 248,250,252), 0.04) 100%);
+  background: rgba(242, 239, 234, 0.16);
   opacity: 0.45;
 }
 
 .channel-mini-meter__peak {
-  background: linear-gradient(180deg,
-    var(--zenith-success, #22c55e) 0%,
-    var(--zenith-success-strong, #15803d) 100%);
-  box-shadow: 0 0 8px rgba(34,197,94,0.35);
+  background: var(--zenith-success, #4ADE80);
 }
 
 .channel-mini-meter__hold {
   position: absolute;
-  left: -1px;
-  width: calc(100% + 2px);
+  left: 0;
+  width: 100%;
   height: 2px;
-  background: var(--zenith-warning, #fbbf24);
-  box-shadow: 0 0 6px rgba(251,191,36,0.8);
-  transition: bottom 0.12s ease-out;
+  background: var(--zenith-accent-cool, #D99B43);
+  transition: bottom 0.1s ease-out;
 }

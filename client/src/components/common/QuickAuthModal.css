@@ -1,99 +1,84 @@
-/**
- * Quick Auth Modal
- * Zenith Design System compliant
- */
+/* ==========================================================================
+   Quick Auth Modal — Nocturnal Underground Access Gate
+   ========================================================================== */
 
 .quick-auth-modal-overlay {
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: var(--zenith-overlay-heavy);
-  backdrop-filter: blur(8px);
+  inset: 0;
+  background: rgba(3, 3, 5, 0.84);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: 10000;
-  padding: var(--zenith-space-4);
-  animation: fadeIn var(--zenith-duration-normal) var(--zenith-ease-out);
-  /* ✅ FIX: Ensure modal is centered on screen */
+  padding: 16px;
+  animation: fadeIn 0.16s ease-out;
   margin: 0;
   overflow: auto;
-  /* ✅ FIX: Prevent scrolling issues */
   min-height: 100vh;
   min-width: 100vw;
 }
 
 @keyframes fadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .quick-auth-modal {
   background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-xl);
+  border: 1px solid var(--zenith-border-strong);
+  border-top: 2px solid var(--zenith-accent-hot);
+  border-radius: var(--zenith-radius-md, 3px);
   width: 100%;
-  max-width: 480px;
+  max-width: 440px;
   max-height: 90vh;
   overflow-y: auto;
   box-shadow: var(--zenith-shadow-xl);
-  animation: slideUp var(--zenith-duration-slow) var(--zenith-ease-bounce);
+  animation: slideUp 0.16s ease-out;
   position: relative;
-  backdrop-filter: blur(20px);
-  /* ✅ FIX: Ensure modal is properly centered */
   margin: auto;
   display: flex;
   flex-direction: column;
 }
 
 @keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .quick-auth-modal__header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: var(--zenith-space-6);
+  padding: 16px 20px;
   border-bottom: 1px solid var(--zenith-border-medium);
-  background: linear-gradient(135deg, rgba(var(--zenith-accent-cool-rgb), 0.1) 0%, rgba(var(--zenith-accent-warm-rgb), 0.1) 100%);
+  background: var(--zenith-bg-primary);
 }
 
 .quick-auth-modal__header-content {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-3);
+  gap: 10px;
 }
 
 .quick-auth-modal__icon-wrapper {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--zenith-radius-md);
-  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
-  color: var(--zenith-bg-primary);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--zenith-radius-sm, 2px);
+  background: var(--zenith-bg-tertiary);
+  border: 1px solid var(--zenith-border-medium);
+  color: var(--zenith-accent-hot);
 }
 
 .quick-auth-modal__title {
-  font-size: var(--zenith-text-2xl);
-  font-weight: var(--zenith-weight-bold);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-primary);
   margin: 0;
 }
 
@@ -101,14 +86,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 28px;
+  height: 28px;
   background: transparent;
   border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-md);
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-secondary);
   cursor: pointer;
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-out);
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .quick-auth-modal__close:hover {
@@ -120,7 +105,8 @@
 .quick-auth-modal__tabs {
   display: flex;
   border-bottom: 1px solid var(--zenith-border-medium);
-  padding: 0 var(--zenith-space-6);
+  padding: 0 20px;
+  background: var(--zenith-bg-primary);
 }
 
 .quick-auth-modal__tab {
@@ -128,67 +114,70 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--zenith-space-2);
-  padding: var(--zenith-space-4);
+  gap: 6px;
+  padding: 11px 10px;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
-  color: var(--zenith-text-secondary);
-  font-weight: var(--zenith-weight-medium);
-  font-family: var(--zenith-font-primary);
+  color: var(--zenith-text-tertiary);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-out);
+  transition: color 120ms ease, border-color 120ms ease;
 }
 
 .quick-auth-modal__tab:hover {
   color: var(--zenith-text-primary);
-  background: var(--zenith-bg-tertiary);
 }
 
 .quick-auth-modal__tab.active {
-  color: var(--zenith-accent-cool);
-  border-bottom-color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
+  border-bottom-color: var(--zenith-accent-hot);
 }
 
 .quick-auth-modal__form {
-  padding: var(--zenith-space-6);
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: var(--zenith-space-5);
+  gap: 14px;
 }
 
 .quick-auth-modal__field {
   display: flex;
   flex-direction: column;
-  gap: var(--zenith-space-2);
+  gap: 6px;
 }
 
 .quick-auth-modal__label {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-2);
-  font-size: var(--zenith-text-sm);
-  font-weight: var(--zenith-weight-medium);
+  gap: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-primary);
 }
 
 .quick-auth-modal__input {
   width: 100%;
-  padding: var(--zenith-space-3) var(--zenith-space-4);
+  padding: 9px 11px;
   background: var(--zenith-bg-primary);
   border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-md);
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-primary);
-  font-size: var(--zenith-text-base);
-  font-family: var(--zenith-font-primary);
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-out);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  transition: border-color 120ms ease;
 }
 
 .quick-auth-modal__input:focus {
   outline: none;
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 0 3px rgba(var(--zenith-accent-cool-rgb), 0.1);
+  border-color: var(--zenith-accent-hot);
 }
 
 .quick-auth-modal__input.error {
@@ -196,55 +185,51 @@
 }
 
 .quick-auth-modal__input:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
 }
 
 .quick-auth-modal__error {
-  font-size: var(--zenith-text-sm);
+  font-family: var(--font-mono);
+  font-size: 11px;
   color: var(--zenith-error);
-  font-family: var(--zenith-font-primary);
-  margin-top: var(--zenith-space-1);
+  margin-top: 2px;
 }
 
 .quick-auth-modal__error-message {
-  padding: var(--zenith-space-3) var(--zenith-space-4);
+  padding: 9px 12px;
   background: rgba(var(--zenith-error-rgb), 0.1);
   border: 1px solid var(--zenith-error);
-  border-radius: var(--zenith-radius-md);
+  border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-error);
-  font-size: var(--zenith-text-sm);
-  font-family: var(--zenith-font-primary);
+  font-family: var(--font-mono);
+  font-size: 11px;
   text-align: center;
 }
 
 .quick-auth-modal__submit {
   width: 100%;
-  padding: var(--zenith-space-4) var(--zenith-space-6);
-  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
-  border: none;
-  border-radius: var(--zenith-radius-md);
-  color: var(--zenith-bg-primary);
-  font-size: var(--zenith-text-base);
-  font-weight: var(--zenith-weight-semibold);
-  font-family: var(--zenith-font-primary);
+  padding: 11px 16px;
+  background: var(--zenith-accent-cool);
+  border: 1px solid var(--zenith-accent-cool);
+  border-radius: var(--zenith-radius-sm, 2px);
+  color: var(--zenith-on-accent-cool);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
   cursor: pointer;
-  transition: all var(--zenith-duration-normal) var(--zenith-ease-in-out);
-  box-shadow: 0 4px 12px rgba(var(--zenith-accent-cool-rgb), 0.3);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .quick-auth-modal__submit:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(var(--zenith-accent-cool-rgb), 0.4);
-}
-
-.quick-auth-modal__submit:active:not(:disabled) {
-  transform: translateY(0);
+  background: var(--zenith-accent-hot);
+  border-color: var(--zenith-accent-hot);
+  color: var(--zenith-on-accent-hot);
 }
 
 .quick-auth-modal__submit:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: not-allowed;
-  transform: none;
 }
-

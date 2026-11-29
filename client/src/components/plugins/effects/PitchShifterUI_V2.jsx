@@ -16,7 +16,7 @@
  * ✅ CanvasRenderManager for visualization
  * ✅ Parameter Batching
  * ✅ Preset Manager integration
- * ✅ Category-based theming (texture-lab)
+ * ✅ Category-based theming (creative-chaos)
  *
  * Features:
  * - Real-time pitch spectrum visualization
@@ -28,7 +28,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import PluginContainerV2 from '../container/PluginContainerV2';
 import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob, Select, ModeSelector } from '@/components/controls';
+import { Knob, Select, ModeSelector, Toggle } from '@/components/controls';
 import { getCategoryColors } from '../PluginDesignSystem';
 import { useParameterBatcher } from '@/services/ParameterBatcher';
 import { useRenderer } from '@/services/CanvasRenderManager';
@@ -261,7 +261,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   }, [pitchShiftAmount]);
 
   // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('texture-lab'), []);
+  const categoryColors = useMemo(() => getCategoryColors('creative-chaos'), []);
 
   // Use ParameterBatcher for smooth parameter updates
   const { setParam, setParams } = useParameterBatcher(effectNode);
@@ -275,12 +275,12 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
     updateMetrics: true
   });
 
-  // Update input level from metrics
+  // Update input level from live audio metrics
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5); // Fallback
+      setInputLevel(0.15);
     }
   }, [metrics]);
 
@@ -415,10 +415,10 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="texture-lab"
+      category="creative-chaos"
     >
       <TwoPanelLayout
-        category="texture-lab"
+        category="creative-chaos"
 
         mainPanel={
           <>
@@ -444,7 +444,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 defaultValue={0}
                 step={1}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 valueFormatter={(v) => {
                   if (v > 0) return `+${v.toFixed(0)}st`;
                   if (v < 0) return `${v.toFixed(0)}st`;
@@ -460,7 +460,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={100}
                 defaultValue={0}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 valueFormatter={(v) => {
                   if (v > 0) return `+${v.toFixed(0)}¢`;
                   if (v < 0) return `${v.toFixed(0)}¢`;
@@ -477,7 +477,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={24}
                 defaultValue={0}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 disabled={localFormantPreservation > 0.5}
                 valueFormatter={(v) => {
                   if (localFormantPreservation > 0.5) return 'AUTO';
@@ -496,15 +496,23 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={1}
                 defaultValue={1.0}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
             </div>
 
-            {/* ✅ NEW: Algorithm & Formant Controls */}
-            <div className="bg-gradient-to-br from-black/50 to-[#1e1b4b]/30 rounded-xl p-4 border border-[#64c8ff]/20">
-              <div className="text-[9px] text-[#64c8ff]/70 font-bold uppercase tracking-wider mb-3">ALGORITHM & FORMANT</div>
-              <div className="grid grid-cols-2 gap-4">
+            {/* Algorithm & Formant Controls */}
+            <div
+              className="rounded-xl p-4 border"
+              style={{
+                background: `linear-gradient(135deg, rgba(6, 9, 15, 0.72) 0%, ${categoryColors.primary}14 100%)`,
+                borderColor: `${categoryColors.primary}30`,
+              }}
+            >
+              <div className="text-[9px] font-bold uppercase tracking-wider mb-3" style={{ color: categoryColors.secondary }}>
+                ALGORITHM &amp; FORMANT
+              </div>
+              <div className="grid grid-cols-2 gap-4 items-center">
                 <div className="flex flex-col gap-2">
                   <label className="text-[9px] font-bold tracking-wider uppercase" style={{ color: categoryColors.secondary }}>
                     PITCH ALGORITHM
@@ -513,31 +521,29 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                     modes={[
                       { id: 0, name: 'PSOLA', description: 'Fast, low CPU, good for real-time' },
                       { id: 1, name: 'Phase Vocoder', description: 'High quality, FFT-based, zero artifacts' },
-                      { id: 2, name: 'Elastique-like', description: 'Smooth time-stretching, professional quality' }
+                      { id: 2, name: 'Elastique', description: 'Smooth time-stretching, professional quality' }
                     ]}
                     activeMode={localPitchAlgorithm}
                     onChange={(mode) => handleParamChange('pitchAlgorithm', mode)}
-                    category="texture-lab"
-                    compact={true}
+                    category="creative-chaos"
+                    compact={false}
                   />
                 </div>
                 <div className="flex flex-col gap-2">
-                  <label className="text-[9px] font-bold tracking-wider uppercase flex items-center justify-between" style={{ color: categoryColors.secondary }}>
-                    <span>FORMANT PRESERVATION</span>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={localFormantPreservation > 0.5}
-                        onChange={(e) => handleParamChange('formantPreservation', e.target.checked ? 1 : 0)}
-                        className="w-4 h-4 rounded border-[#64c8ff]/30 bg-black/50 checked:bg-[#64c8ff] checked:border-[#64c8ff] focus:ring-2 focus:ring-[#64c8ff]/50"
-                      />
-                      <span className="text-[8px] text-white/70">ENABLED</span>
-                    </label>
-                  </label>
-                  <div className="text-[8px] text-white/50 mt-1">
-                    {localFormantPreservation > 0.5 
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9px] font-bold tracking-wider uppercase" style={{ color: categoryColors.secondary }}>
+                      FORMANT PRESERVATION
+                    </span>
+                    <Toggle
+                      value={localFormantPreservation > 0.5}
+                      onChange={(val) => handleParamChange('formantPreservation', val ? 1 : 0)}
+                      category="creative-chaos"
+                    />
+                  </div>
+                  <div className="text-[9px] text-white/50">
+                    {localFormantPreservation > 0.5
                       ? 'Automatically preserves vocal character when pitch shifting'
-                      : 'Manual formant control'}
+                      : 'Manual formant shift control'}
                   </div>
                 </div>
               </div>
@@ -553,7 +559,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   value={localQuality.toString()}
                   onChange={(val) => handleParamChange('quality', parseInt(val))}
                   options={qualityOptions}
-                  category="texture-lab"
+                  category="creative-chaos"
                   className="w-full"
                 />
               </div>
@@ -566,7 +572,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={24}
                 defaultValue={0}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 valueFormatter={(v) => {
                   if (v > 0) return `+${v.toFixed(1)}dB`;
                   if (v < 0) return `${v.toFixed(1)}dB`;
@@ -582,7 +588,7 @@ const PitchShifterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={24}
                 defaultValue={0}
                 sizeVariant="medium"
-                category="texture-lab"
+                category="creative-chaos"
                 valueFormatter={(v) => {
                   if (v > 0) return `+${v.toFixed(1)}dB`;
                   if (v < 0) return `${v.toFixed(1)}dB`;

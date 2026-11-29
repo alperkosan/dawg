@@ -28,6 +28,7 @@ export class NativeTransportSystem {
         // ✅ Position tracking - ALL IN TICKS
         this.currentTick = 0;
         this.nextTickTime = 0;
+        this.loopEpoch = 0; // Increments on every exact loop wrap for sample-accurate scheduling
 
         // ✅ NEW: Advanced lookahead scheduler (adaptive, 100-200ms range)
         this.lookaheadScheduler = new LookaheadScheduler(audioContext, {
@@ -223,15 +224,18 @@ export class NativeTransportSystem {
         // Note: Atomics cannot be used on Float32Array
         this.sharedFloat[this.SAB_IDX_BPM] = this.bpm;
 
-        // Start Sync Loop
-        this._startSyncLoop();
+        // Start Sync Loop with exact scheduled startTime (preserves pre-roll delay for Beat 1!)
+        this.loopEpoch = 0;
+        this._startSyncLoop(startTime);
 
         this.triggerCallback('start', { time: startTime, position: this.currentTick });
         return this;
     }
 
     stop(when = null) {
-        if (!this.isPlaying && !this.isPaused) return this;
+        const wasActive = this.isPlaying || this.isPaused;
+        const wasNonZero = this.currentTick !== this.loopStartTick;
+        if (!wasActive && !wasNonZero) return this;
 
         const stopTime = when || this.audioContext.currentTime;
         this.isPlaying = false;
@@ -243,6 +247,17 @@ export class NativeTransportSystem {
         this.currentTick = this.loopStartTick;
         this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
         this.nextTickTime = stopTime;
+        this._playbackStartTime = undefined;
+        this._playbackStartTick = this.loopStartTick;
+        this.loopEpoch = 0;
+
+        if (this.sharedFloat) {
+            this.sharedFloat[this.SAB_IDX_POS_TICKS] = this.loopStartTick;
+            if (this.sharedInt) {
+                this.sharedFloat[this.SAB_IDX_SEEK_TARGET] = this.loopStartTick;
+                Atomics.store(this.sharedInt, this.SAB_IDX_SEEK_TRIGGER, 1);
+            }
+        }
 
         this.clearScheduledEvents();
         this._stopSyncLoop();
@@ -255,6 +270,19 @@ export class NativeTransportSystem {
         if (!this.isPlaying) return this;
 
         const pauseTime = when || this.audioContext.currentTime;
+        // Snapshot exact sub-frame tick BEFORE clearing isPlaying so playhead freezes pixel-accurately
+        const exactTick = this.getExactCurrentTick(pauseTime);
+        if (this.loop && this.loopEndTick > this.loopStartTick && exactTick >= this.loopEndTick) {
+            const loopLen = this.loopEndTick - this.loopStartTick;
+            this.currentTick = this.loopStartTick + ((exactTick - this.loopStartTick) % loopLen);
+        } else {
+            this.currentTick = exactTick;
+        }
+        this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
+        if (this.sharedFloat) {
+            this.sharedFloat[this.SAB_IDX_POS_TICKS] = this.currentTick;
+        }
+
         this.isPlaying = false;
         this.isPaused = true;
 
@@ -267,18 +295,18 @@ export class NativeTransportSystem {
         return this;
     }
 
-    _startSyncLoop() {
+    _startSyncLoop(scheduledStartTime = null) {
         if (this.syncAnimationFrame) cancelAnimationFrame(this.syncAnimationFrame);
 
-        // ✅ FIX: JS-side tick calculation (WASM doesn't update SAB position)
-        // WASM was supposed to update sharedFloat[SAB_IDX_POS_TICKS] but doesn't
-        // So we calculate tick position based on AudioContext.currentTime
         this._lastWasmTick = 0;
         this._loopEventFired = false;
         this._loopEventCooldown = 0;
 
-        // ✅ NEW: Track playback start time for accurate tick calculation
-        this._playbackStartTime = this.audioContext.currentTime;
+        // Preserve future scheduled startTime (e.g. +30ms pre-roll) so Beat 1 is scheduled in the future
+        const nowAudio = this.audioContext.currentTime;
+        this._playbackStartTime = (scheduledStartTime !== null && scheduledStartTime > nowAudio)
+            ? scheduledStartTime
+            : nowAudio;
         this._playbackStartTick = this.currentTick;
 
         const loop = () => {
@@ -287,63 +315,72 @@ export class NativeTransportSystem {
             const now = performance.now();
             const audioTime = this.audioContext.currentTime;
 
-            // ✅ FIX: Calculate current tick from elapsed time (JS-side, not WASM)
-            // This replaces the broken WASM position reading
-            const elapsedSeconds = audioTime - this._playbackStartTime;
-            const ticksPerSecond = this.bpm / 60 * this.ppq; // ticks per second
+            // Calculate exact current tick from elapsed audioTime (clamped >= 0 during pre-roll)
+            const elapsedSeconds = Math.max(0, audioTime - this._playbackStartTime);
+            const ticksPerSecond = (this.bpm / 60) * this.ppq;
             const calculatedTick = this._playbackStartTick + (elapsedSeconds * ticksPerSecond);
 
-            // ✅ Write calculated position to SAB for other systems to read
+            // Write calculated position to SAB for other systems to read
             if (this.sharedFloat) {
                 this.sharedFloat[this.SAB_IDX_POS_TICKS] = calculatedTick;
             }
 
-            // Use the calculated tick as current position
             let currentWasmTick = calculatedTick;
 
-            // 2. ✅ Loop Boundary Detection
-            if (this.loop && this.loopEndTick > 0 && currentWasmTick >= this.loopEndTick) {
-                // ✅ FIX: Increased cooldown to prevent double-trigger during async handler
-                if (now - this._loopEventCooldown > 200) {
-                    this._loopEventCooldown = now;
+            // 2. Exact Loop Boundary Detection (zero cumulative loop drift!)
+            const loopStart = this.loopStartTick || 0;
+            const loopLengthTicks = this.loopEndTick - loopStart;
+            if (this.loop && loopLengthTicks > 0 && currentWasmTick >= this.loopEndTick) {
+                // Advance anchor by exact mathematical loop duration (NOT audioTime) so phase never drifts!
+                const exactFirstWrapTime = this._playbackStartTime + ((this.loopEndTick - this._playbackStartTick) / ticksPerSecond);
+                const overshootTicks = currentWasmTick - this.loopEndTick;
+                const loopsCrossed = 1 + Math.floor(overshootTicks / loopLengthTicks);
+                const exactNewAnchorTime = exactFirstWrapTime + ((loopsCrossed - 1) * loopLengthTicks) / ticksPerSecond;
+                const wrappedTick = loopStart + (overshootTicks % loopLengthTicks);
 
-                    console.log(`🔁 [LOOP RESTART] Triggered @ ${audioTime.toFixed(3)}s, tick ${currentWasmTick.toFixed(1)} → ${this.loopStartTick}`);
+                this._playbackStartTime = exactNewAnchorTime;
+                this._playbackStartTick = loopStart;
+                this.loopEpoch = (this.loopEpoch || 0) + loopsCrossed;
 
-                    // Calculate new position
-                    const newTick = this.loopStartTick || 0;
-
-                    // ✅ Reset playback reference for accurate timing after loop
-                    this._playbackStartTime = audioTime;
-                    this._playbackStartTick = newTick;
-
-                    // Write new position to SAB
-                    if (this.sharedFloat) {
-                        this.sharedFloat[this.SAB_IDX_POS_TICKS] = newTick;
-                    }
-
-                    // Update JS state
-                    this.currentTick = newTick;
-                    this._lastWasmTick = newTick;
-
-                    // Fire loop event
-                    const loopStartTime = audioTime;
-                    this.triggerCallback('loop', {
-                        time: loopStartTime,
-                        nextLoopStartTime: loopStartTime,
-                        fromTick: currentWasmTick,
-                        toTick: newTick,
-                        needsReschedule: true
-                    });
-
-                    // Continue to next frame
-                    this.syncAnimationFrame = requestAnimationFrame(loop);
-                    return;
+                if (this.sharedFloat) {
+                    this.sharedFloat[this.SAB_IDX_POS_TICKS] = wrappedTick;
                 }
+
+                this.currentTick = wrappedTick;
+                this.currentBar = Math.floor(wrappedTick / this.ticksPerBar);
+                this._lastWasmTick = wrappedTick;
+
+                if (now - this._loopEventCooldown > 50) {
+                    this._loopEventCooldown = now;
+                    this.triggerCallback('loop', {
+                        time: exactNewAnchorTime,
+                        nextLoopStartTime: exactNewAnchorTime,
+                        fromTick: currentWasmTick,
+                        toTick: wrappedTick,
+                        loopEpoch: this.loopEpoch,
+                        needsReschedule: false
+                    });
+                }
+
+                // Also emit visual tick immediately on wrap so playhead snaps cleanly
+                const step = this.ticksToSteps(wrappedTick);
+                this.triggerCallback('tick', {
+                    time: audioTime,
+                    position: wrappedTick,
+                    formatted: this.formatPosition(wrappedTick),
+                    bar: this.currentBar,
+                    step: step
+                });
+                this.lastUIUpdate = now;
+
+                this.processScheduledEvents(audioTime);
+                this.syncAnimationFrame = requestAnimationFrame(loop);
+                return;
             }
 
             // 3. Sync JS state with calculated position
             this.currentTick = currentWasmTick;
-            this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
+            this.currentBar = Math.floor(currentWasmTick / this.ticksPerBar);
             this._lastWasmTick = currentWasmTick;
 
             // 4. Throttled Visual Updates (60fps)
@@ -386,6 +423,35 @@ export class NativeTransportSystem {
     }
 
     /**
+     * Exact sample-accurate current tick derived directly from AudioContext clock anchor
+     * (eliminates 0-16.7ms requestAnimationFrame quantization jitter!)
+     */
+    getExactCurrentTick(audioTime = null) {
+        if (!this.isPlaying || this._playbackStartTime === undefined) {
+            return this.currentTick;
+        }
+        const t = audioTime !== null ? audioTime : this.audioContext.currentTime;
+        const elapsedSeconds = Math.max(0, t - this._playbackStartTime);
+        const ticksPerSecond = (this.bpm / 60) * this.ppq;
+        return this._playbackStartTick + (elapsedSeconds * ticksPerSecond);
+    }
+
+    /**
+     * Sample-accurate tick -> AudioContext time conversion anchored to _playbackStartTime
+     * @param {number} targetTick - Tick within loop (or linear timeline)
+     * @param {number} [loopEpochOffset=0] - Relative loop epoch offset from current this.loopEpoch
+     */
+    tickToAudioTime(targetTick, loopEpochOffset = 0) {
+        if (!this.isPlaying || this._playbackStartTime === undefined) {
+            return this.audioContext.currentTime;
+        }
+        const ticksPerSecond = (this.bpm / 60) * this.ppq;
+        const loopLength = Math.max(1, (this.loopEndTick || 0) - (this.loopStartTick || 0));
+        const deltaTicks = (targetTick - this._playbackStartTick) + (loopEpochOffset * loopLength);
+        return this._playbackStartTime + (deltaTicks / ticksPerSecond);
+    }
+
+    /**
      * ✅ Get current position in steps (for AutomationScheduler compatibility)
      * Converts current tick position to steps with sub-step precision during playback
      */
@@ -394,12 +460,13 @@ export class NativeTransportSystem {
             return this.ticksToSteps(this.currentTick);
         }
 
-        // ✅ FIX: Use consistent time anchor mechanism for precise position
-        // This matches the logic in _startSyncLoop to ensure consistency
         if (this._playbackStartTime !== undefined) {
-            const elapsedSeconds = this.audioContext.currentTime - this._playbackStartTime;
-            const ticksPerSecond = this.bpm / 60 * this.ppq;
-            const calculatedTick = this._playbackStartTick + (elapsedSeconds * ticksPerSecond);
+            const calculatedTick = this.getExactCurrentTick();
+            if (this.loop && this.loopEndTick > this.loopStartTick && calculatedTick >= this.loopEndTick) {
+                const loopLen = this.loopEndTick - this.loopStartTick;
+                const wrapped = this.loopStartTick + ((calculatedTick - this.loopStartTick) % loopLen);
+                return this.ticksToSteps(wrapped);
+            }
             return this.ticksToSteps(calculatedTick);
         }
 
@@ -418,13 +485,18 @@ export class NativeTransportSystem {
         const targetTick = this.stepsToTicks(step);
         this.currentTick = targetTick;
         this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
+        this.loopEpoch = 0;
 
         if (this.isPlaying) {
-            this.nextTickTime = this.audioContext.currentTime;
-
-            // ✅ FIX: Update playback anchor for JS-side tick calculation
-            // If we don't update this, the _startSyncLoop will revert position based on old anchor
-            this._playbackStartTime = this.audioContext.currentTime;
+            const now = this.audioContext.currentTime;
+            // Anchor exact current audio time (0ms artificial offset) unless a future
+            // initial pre-roll anchor is still pending. ContinuousScheduler.handleSeek()
+            // schedules [seekTick, seekTick + lookahead) synchronously on the exact same tick.
+            const seekAnchor = (this._playbackStartTime !== undefined && this._playbackStartTime > now)
+                ? this._playbackStartTime
+                : now;
+            this.nextTickTime = seekAnchor;
+            this._playbackStartTime = seekAnchor;
             this._playbackStartTick = targetTick;
         }
 
@@ -441,14 +513,20 @@ export class NativeTransportSystem {
 
 
     setLoopPoints(startStep, endStep) {
-        // ✅ NEW: Delegate to unified LoopState (validation happens there)
-        this.loopState.setPoints(startStep, endStep, true);
+        // Preserve existing loop enabled state instead of forcibly turning loop ON!
+        const currentEnabled = this.loopState?.enabled ?? true;
+        this.loopState.setPoints(startStep, endStep, currentEnabled);
 
-        // ✅ Reset position if outside new loop range
+        // Reset position AND timing anchor if outside new loop range
         const currentTick = this.currentTick;
         if (currentTick < this.loopStartTick || currentTick >= this.loopEndTick) {
             this.currentTick = this.loopStartTick;
-            this.nextTickTime = this.audioContext.currentTime;
+            const now = this.audioContext.currentTime;
+            this.nextTickTime = now;
+            if (this.isPlaying) {
+                this._playbackStartTime = now;
+                this._playbackStartTick = this.loopStartTick;
+            }
         }
     }
 
@@ -790,12 +868,11 @@ export class NativeTransportSystem {
         }
     }
 
-    // ✅ LEAK FIX: Add method to clear scheduled events
+    // ✅ LEAK FIX: Unified clearScheduledEvents (passes full event object so event.data?.type works)
     clearScheduledEvents(predicate = null) {
         if (predicate) {
-            // Remove events matching predicate
             for (const [time, events] of this.scheduledEvents.entries()) {
-                const filtered = events.filter(e => !predicate(e.data));
+                const filtered = events.filter(e => !predicate(e));
                 if (filtered.length === 0) {
                     this.scheduledEvents.delete(time);
                 } else {

@@ -195,15 +195,15 @@
 }
 
 .zenith-synth-editor__waveform-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(0, 217, 255, 0.3);
-    color: #00d9ff;
+    background: var(--zenith-overlay-medium);
+    border-color: rgba(var(--zenith-accent-cool-rgb), 0.45);
+    color: var(--zenith-accent-cool);
 }
 
 .zenith-synth-editor__waveform-btn--active {
     background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-hot) 100%);
     border-color: transparent;
-    color: white;
+    color: var(--zenith-on-accent-cool);
     box-shadow: 0 0 12px rgba(var(--zenith-accent-cool-rgb), 0.4);
 }
 

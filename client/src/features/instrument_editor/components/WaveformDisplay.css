@@ -64,12 +64,13 @@
 .waveform-display__mode-btn--active {
   background: var(--zenith-accent-cold);
   border-color: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cold);
   box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.4);
 }
 
 .waveform-display__mode-btn--active:hover {
   background: var(--zenith-accent-cold);
+  color: var(--zenith-on-accent-cold);
   opacity: 0.9;
 }
 

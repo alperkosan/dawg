@@ -153,10 +153,11 @@ export class RenderEngine {
 
       const adcOffsetSeconds = globalMaxLatencySamples / sampleRateToUse;
 
-      // Calculate render length with safety checks (passing ADC info)
+      // Calculate render length with safety checks (passing target sampleRate so 96kHz exports aren't truncated!)
       let renderLength = length || await this._calculatePatternLength(patternData, {
         globalMaxLatency: adcOffsetSeconds,
-        globalMaxLatencySamples: globalMaxLatencySamples
+        globalMaxLatencySamples: globalMaxLatencySamples,
+        sampleRate: sampleRateToUse
       });
 
       console.log(`🎬 DEBUG: Calculated pattern length (with ADC): ${renderLength} frames`);
@@ -420,7 +421,7 @@ export class RenderEngine {
     // 1. Pre-sync sample rate
     this.updateSampleRate();
     const sampleRate = options.sampleRate || this.sampleRate;
-    const bpm = getCurrentBPM();
+    const bpm = options.bpm || getCurrentBPM();
 
     try {
       this.isRendering = true;
@@ -719,9 +720,12 @@ export class RenderEngine {
       midiNote = pitchValue;
     }
 
-    // Velocity
-    const velocity = note.velocity ?? 1;
-    const midiVelocity = Math.round(velocity * 127);
+    // Velocity: notes may be stored in MIDI 0-127 (default 100) OR normalized 0-1!
+    // Never multiply 0-127 by 127 again (that caused +34 dB clipping on synths!).
+    const rawVel = note.velocity ?? 100;
+    const midiVelocity = rawVel > 1
+      ? Math.max(1, Math.min(127, Math.round(rawVel)))
+      : Math.max(1, Math.min(127, Math.round(rawVel * 127)));
 
     const stopTime = timelineStartSeconds + noteLength;
 
@@ -731,8 +735,8 @@ export class RenderEngine {
     }
 
     if (instrument.noteOff) {
-      // Some instruments handle duration inside noteOn, but we provide noteOff for safety
-      instrument.noteOff(stopTime);
+      // Instruments expect noteOff(midiNote, stopTime)
+      instrument.noteOff(midiNote, stopTime);
     }
   }
 
@@ -1222,9 +1226,10 @@ export class RenderEngine {
       ? totalBeats
       : RENDER_CONFIG.DEFAULT_PATTERN_LENGTH_BARS * BEATS_PER_BAR;
 
-    // Convert beats to samples using current BPM (bpm already declared above)
+    // Convert beats to samples using target export sampleRate (not live AudioContext rate!)
+    const targetSampleRate = options?.sampleRate || this.sampleRate;
     const totalSeconds = beatsToSeconds(finalBeats, bpm);
-    const lengthInSamples = Math.ceil(totalSeconds * this.sampleRate);
+    const lengthInSamples = Math.ceil(totalSeconds * targetSampleRate);
 
     console.log(`🎬 Calculated from notes: ${finalBeats} beats (${finalBeats / BEATS_PER_BAR} bars) @ ${bpm} BPM = ${totalSeconds.toFixed(2)}s = ${lengthInSamples} samples`);
 

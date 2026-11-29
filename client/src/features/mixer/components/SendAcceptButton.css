@@ -3,17 +3,16 @@
 /* Container for all sends (stacked vertically) */
 .send-accept-container {
   margin-top: auto;
-  padding-top: 8px;
+  padding-top: 0;
   width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: flex-end; /* Align to bottom */
-  gap: 4px;
+  justify-content: flex-end;
+  gap: 2px;
   position: relative;
   z-index: 5;
-  /* ✅ FIX: Fixed height to prevent layout shift when toggling between connected/disconnected */
-  min-height: 86px; 
+  min-height: 22px;
 }
 
 /* Individual send element */
@@ -24,48 +23,46 @@
   justify-content: center;
 }
 
-/* =================== DISCONNECTED - COMPACT ARROW =================== */
+/* =================== DISCONNECTED - QUIET MONOCHROME ARROW =================== */
 
 .send-accept__arrow {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%; /* Full width for easier clicking */
-  height: 24px;
-  background: rgba(255, 255, 255, 0.03); /* Subtle background */
-  border: 1.5px solid;
+  width: 100%;
+  height: 22px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid transparent;
   border-radius: 4px;
-  color: var(--zenith-text-secondary);
+  color: rgba(242, 239, 234, 0.25);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 120ms ease, color 120ms ease;
   padding: 0;
-  margin-bottom: 4px; /* Align with knob visual center */
+  margin-bottom: 0;
 }
 
 .send-accept__arrow:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: var(--zenith-accent-cool);
-  transform: translateY(-1px);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--zenith-text-primary);
 }
 
-/* Routed State (Green) */
+/* Routed State */
 .send-accept__arrow.routed {
-  border-color: #22c55e !important; /* Green-500 */
-  color: #22c55e !important;
-  background: rgba(34, 197, 94, 0.1);
-  box-shadow: 0 0 8px rgba(34, 197, 94, 0.2);
+  border-color: var(--zenith-success) !important;
+  color: var(--zenith-success) !important;
+  background: rgba(var(--zenith-success-rgb), 0.12);
+  box-shadow: 0 0 8px rgba(var(--zenith-success-rgb), 0.22);
 }
 
 /* Context Menu for Routing Options */
 .send-accept__menu {
-  position: fixed; /* Fixed relative to viewport to avoid clipping */
-  background: #1f2937; /* Gray-800 */
-  border: 1px solid #374151; /* Gray-700 */
-  border-radius: 6px;
+  position: fixed;
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-md);
   padding: 4px;
   min-width: 160px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  box-shadow: var(--zenith-shadow-lg);
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -77,8 +74,8 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px;
-  border-radius: 4px;
-  color: #e5e7eb; /* Gray-200 */
+  border-radius: var(--zenith-radius-sm);
+  color: var(--zenith-text-primary);
   font-size: 12px;
   cursor: pointer;
   border: none;
@@ -88,22 +85,22 @@
 }
 
 .send-accept__menu-item:hover {
-  background: #374151; /* Gray-700 */
-  color: #fff;
+  background: var(--zenith-bg-hover);
+  color: var(--zenith-text-primary);
 }
 
 .send-accept__menu-item.danger {
-  color: #ef4444; /* Red-500 */
+  color: var(--zenith-error);
 }
 
 .send-accept__menu-item.danger:hover {
-  background: rgba(239, 68, 68, 0.1);
+  background: rgba(var(--zenith-error-rgb), 0.14);
 }
 
 /* Separator */
 .send-accept__menu-separator {
   height: 1px;
-  background: #374151;
+  background: var(--zenith-border-medium);
   margin: 2px 0;
 }
 

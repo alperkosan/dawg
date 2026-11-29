@@ -20,8 +20,8 @@ const useInstrumentEditorStore = create(
       activeTab: 'main', // 'main' | 'effects' | 'modulation'
       isDirty: false,
 
-      // Preview state
-      previewNote: null,
+      // Preview state (renamed from previewNote to avoid colliding with previewNote() action!)
+      previewPitch: null,
       isPreviewActive: false,
 
       // History (for undo/redo)
@@ -133,15 +133,21 @@ const useInstrumentEditorStore = create(
        * Undo parameter change
        */
       undo: () => {
-        const { history, historyIndex } = get();
+        const { history, historyIndex, instrumentId } = get();
 
         if (historyIndex > 0) {
           const newIndex = historyIndex - 1;
+          const restored = history[newIndex];
           set({
-            instrumentData: history[newIndex],
+            instrumentData: restored,
             historyIndex: newIndex,
             isDirty: newIndex > 0,
           });
+          if (instrumentId && restored) {
+            import('@/lib/core/AudioEngineGlobal').then(({ AudioEngineGlobal }) => {
+              AudioEngineGlobal.get()?.updateInstrumentParameters?.(instrumentId, restored);
+            }).catch(() => {});
+          }
         }
       },
 
@@ -149,15 +155,21 @@ const useInstrumentEditorStore = create(
        * Redo parameter change
        */
       redo: () => {
-        const { history, historyIndex } = get();
+        const { history, historyIndex, instrumentId } = get();
 
         if (historyIndex < history.length - 1) {
           const newIndex = historyIndex + 1;
+          const restored = history[newIndex];
           set({
-            instrumentData: history[newIndex],
+            instrumentData: restored,
             historyIndex: newIndex,
             isDirty: true,
           });
+          if (instrumentId && restored) {
+            import('@/lib/core/AudioEngineGlobal').then(({ AudioEngineGlobal }) => {
+              AudioEngineGlobal.get()?.updateInstrumentParameters?.(instrumentId, restored);
+            }).catch(() => {});
+          }
         }
       },
 
@@ -166,7 +178,7 @@ const useInstrumentEditorStore = create(
        */
       previewNote: (pitch) => {
         set({
-          previewNote: pitch,
+          previewPitch: pitch,
           isPreviewActive: true,
         });
       },
@@ -176,7 +188,7 @@ const useInstrumentEditorStore = create(
        */
       stopPreview: () => {
         set({
-          previewNote: null,
+          previewPitch: null,
           isPreviewActive: false,
         });
       },
@@ -207,14 +219,20 @@ const useInstrumentEditorStore = create(
        * Revert to saved state
        */
       revert: () => {
-        const { history } = get();
+        const { history, instrumentId } = get();
 
         if (history.length > 0) {
+          const restored = history[0];
           set({
-            instrumentData: history[0],
+            instrumentData: restored,
             historyIndex: 0,
             isDirty: false,
           });
+          if (instrumentId && restored) {
+            import('@/lib/core/AudioEngineGlobal').then(({ AudioEngineGlobal }) => {
+              AudioEngineGlobal.get()?.updateInstrumentParameters?.(instrumentId, restored);
+            }).catch(() => {});
+          }
         }
       },
 

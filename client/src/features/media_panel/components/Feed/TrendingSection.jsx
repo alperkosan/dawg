@@ -1,55 +1,47 @@
 /**
- * Trending Section - Shows trending projects
- * 
- * Features:
- * - Timeframe filters (24h, 7d, 30d, all-time)
- * - Category filters (all, genre-specific)
- * - Rank display
- * - Trending indicators
+ * Trending Section - Nocturnal Charts & Rising Sessions
  */
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { TrendingUp, Clock, Award, Loader2 } from 'lucide-react';
+import { TrendingUp, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from './ProjectCard';
 import ProjectCardSkeleton from './ProjectCardSkeleton';
 import './TrendingSection.css';
 
-const TIMEFRAMES = {
-  '24h': { label: '24 Hours', value: '24h' },
-  '7d': { label: '7 Days', value: '7d' },
-  '30d': { label: '30 Days', value: '30d' },
-  'all': { label: 'All Time', value: 'all' },
-};
-
-export default function TrendingSection({ 
+export default function TrendingSection({
   onProjectClick,
   limit = 20,
 }) {
+  const { t } = useLocale();
   const [timeframe, setTimeframe] = useState('24h');
-  const [category, setCategory] = useState('all');
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const timeframes = [
+    { label: t('media.trending24h'), value: '24h' },
+    { label: t('media.trending7d'), value: '7d' },
+    { label: t('media.trending30d'), value: '30d' },
+    { label: t('media.trendingAll'), value: 'all' },
+  ];
 
   const loadTrending = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
     try {
-      // Try dedicated trending endpoint
       if (apiClient.getTrending) {
         const response = await apiClient.getTrending({
           timeframe,
-          category: category !== 'all' ? category : undefined,
           limit,
         });
         setProjects(response.projects || []);
       } else {
-        // Fallback: Use feed with trending sort
         const response = await apiClient.getFeed({
           sort: 'trending',
-          filter: category !== 'all' ? category : 'all',
+          filter: 'all',
           limit,
         });
         setProjects(response.projects || []);
@@ -57,39 +49,34 @@ export default function TrendingSection({
     } catch (err) {
       setError(err);
       console.error('Failed to load trending:', err);
-      apiClient.showToast('Failed to load trending projects', 'error');
+      apiClient.showToast(t('media.trendingError'), 'error');
     } finally {
       setIsLoading(false);
     }
-  }, [timeframe, category, limit]);
+  }, [timeframe, limit, t]);
 
   useEffect(() => {
     loadTrending();
   }, [loadTrending]);
 
-  const handleTimeframeChange = (newTimeframe) => {
-    setTimeframe(newTimeframe);
-  };
-
-  const handleCategoryChange = (newCategory) => {
-    setCategory(newCategory);
-  };
-
   return (
     <div className="trending-section">
       <div className="trending-section__header">
-        <div className="trending-section__title">
-          <TrendingUp size={20} />
-          <h2>Trending Now</h2>
+        <div className="trending-section__heading">
+          <div className="trending-section__eyebrow">
+            <TrendingUp size={12} />
+            <span>{t('media.trendingEyebrow')}</span>
+          </div>
+          <h2>{t('media.trendingTitle')}</h2>
         </div>
-        
-        {/* Timeframe filters */}
-        <div className="trending-section__timeframes">
-          {Object.values(TIMEFRAMES).map((tf) => (
+
+        <div className="trending-section__timeframes" role="group">
+          {timeframes.map((tf) => (
             <button
+              type="button"
               key={tf.value}
               className={`trending-section__timeframe-btn ${timeframe === tf.value ? 'active' : ''}`}
-              onClick={() => handleTimeframeChange(tf.value)}
+              onClick={() => setTimeframe(tf.value)}
             >
               {tf.label}
             </button>
@@ -97,41 +84,48 @@ export default function TrendingSection({
         </div>
       </div>
 
-      {/* Content */}
       {isLoading ? (
-        <div className="trending-section__loading">
-          {Array.from({ length: 6 }).map((_, i) => (
+        <div className="trending-section__list">
+          {Array.from({ length: 4 }).map((_, i) => (
             <ProjectCardSkeleton key={i} />
           ))}
         </div>
       ) : error ? (
-        <div className="trending-section__error">
-          <p>Failed to load trending projects</p>
-          <button onClick={loadTrending}>Retry</button>
+        <div className="trending-section__state">
+          <p>{t('media.trendingError')}</p>
+          <button type="button" onClick={loadTrending}>
+            <RefreshCw size={14} />
+            <span>{t('media.retry')}</span>
+          </button>
         </div>
       ) : projects.length === 0 ? (
-        <div className="trending-section__empty">
-          <TrendingUp size={48} />
-          <p>No trending projects found</p>
+        <div className="trending-section__state">
+          <TrendingUp size={28} />
+          <p>{t('media.trendingEmpty')}</p>
         </div>
       ) : (
-        <div className="trending-section__grid">
+        <div className="trending-section__list">
           {projects.map((project, index) => (
             <div key={project.id} className="trending-section__item">
-              <div className="trending-section__rank">
-                {index < 3 ? (
-                  <Award 
-                    size={20} 
-                    className={`trending-section__rank-icon trending-section__rank-icon--${index + 1}`}
-                  />
-                ) : (
-                  <span className="trending-section__rank-number">#{index + 1}</span>
-                )}
+              <div
+                className={`trending-section__rank ${
+                  index === 0
+                    ? 'trending-section__rank--1'
+                    : index === 1
+                    ? 'trending-section__rank--2'
+                    : index === 2
+                    ? 'trending-section__rank--3'
+                    : ''
+                }`}
+              >
+                <span>{String(index + 1).padStart(2, '0')}</span>
               </div>
-              <ProjectCard 
-                project={project} 
-                onClick={() => onProjectClick?.(project)}
-              />
+              <div className="trending-section__card-wrap">
+                <ProjectCard
+                  project={project}
+                  onClick={() => onProjectClick?.(project)}
+                />
+              </div>
             </div>
           ))}
         </div>
@@ -139,4 +133,3 @@ export default function TrendingSection({
     </div>
   );
 }
-

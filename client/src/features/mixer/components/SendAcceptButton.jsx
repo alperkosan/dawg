@@ -300,9 +300,8 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
           onContextMenu={handleContextMenu}
           onMouseUp={handleMouseUp}
           title={`Send to ${targetTrack.name} (Right-click for options)`}
-          style={{ borderColor: sourceTrack.color || '#60a5fa' }}
         >
-          <ArrowUp size={12} strokeWidth={2.5} />
+          <ArrowUp size={11} strokeWidth={2} />
         </button>
       </div>
     </div>

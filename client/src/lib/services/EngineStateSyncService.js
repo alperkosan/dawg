@@ -391,13 +391,17 @@ export class EngineStateSyncService {
                         const insert = engine.mixerInserts?.get(instrument.mixerTrackId);
                         if (audioEngineInstrument.output && insert) {
                             try {
-                                // Assuming connectInstrument logic exists on the Engine or Insert
-                                // If it was on Insert:
-                                if (insert.connectInstrument) {
+                                // Use engine.routeInstrumentToInsert so old insert/node is disconnected cleanly
+                                if (typeof engine.routeInstrumentToInsert === 'function') {
+                                    success = engine.routeInstrumentToInsert(instrument.id, instrument.mixerTrackId);
+                                } else if (insert.connectInstrument) {
+                                    try { audioEngineInstrument.output.disconnect(); } catch {}
                                     success = insert.connectInstrument(instrument.id, audioEngineInstrument.output);
+                                    if (success) {
+                                        engine.instrumentToInsert.set(instrument.id, instrument.mixerTrackId);
+                                    }
                                 }
                                 if (success) {
-                                    engine.instrumentToInsert.set(instrument.id, instrument.mixerTrackId);
                                     break;
                                 }
                             } catch (e) { }

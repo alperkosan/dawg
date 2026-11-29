@@ -27,6 +27,8 @@ import { TimelineRuler } from './components/TimelineRuler';
 import { TrackHeader } from './components/TrackHeader';
 import { ClipContextMenu } from './components/ClipContextMenu';
 import { ArrangementToolbar } from './components/ArrangementToolbar';
+import { ArrangementMinimap } from './components/ArrangementMinimap';
+import { ClipInspectorBar } from './components/ClipInspectorBar';
 import { PatternBrowser } from './components/PatternBrowser';
 import { AutomationLanes } from './components/AutomationLanes';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
@@ -118,8 +120,9 @@ export function ArrangementPanelV2() {
   const gridCanvasRef = useRef(null);
   const clipsCanvasRef = useRef(null);
   const handlesCanvasRef = useRef(null);
-  // ✅ FIX: Add Playhead Ref
+  // ✅ 60fps GPU-composited playhead refs (canvas needle + top ruler cap, zero React re-renders)
   const playheadRef = useRef(null);
+  const rulerPlayheadRef = useRef(null);
 
   // ✅ PHASE 1: Store Consolidation - Use unified store
   // Arrangement state (from unified store)
@@ -137,6 +140,9 @@ export function ArrangementPanelV2() {
 
   // Arrangement actions (from unified store)
   const updateTrack = useArrangementStore(state => state.updateArrangementTrack);
+  const removeTrack = useArrangementStore(state => state.removeArrangementTrack);
+  const duplicateTrack = useArrangementStore(state => state.duplicateArrangementTrack);
+  const reorderTracks = useArrangementStore(state => state.reorderArrangementTracks);
   const setSnapEnabled = useArrangementStore(state => state.setArrangementSnapEnabled);
   const setSnapSize = useArrangementStore(state => state.setArrangementSnapSize);
   const copySelection = useArrangementStore(state => state.copyArrangementSelection);
@@ -147,19 +153,43 @@ export function ArrangementPanelV2() {
   const splitClip = useArrangementStore(state => state.splitArrangementClip);
   const addPatternClip = useArrangementStore(state => state.addArrangementPatternClip);
   const updateClip = useArrangementStore(state => state.updateArrangementClip);
+  const toggleClipsMute = useArrangementStore(state => state.toggleArrangementClipsMute);
+  const makeClipUnique = useArrangementStore(state => state.makeArrangementClipUnique);
   const addMarker = useArrangementStore(state => state.addArrangementMarker);
+  const updateMarker = useArrangementStore(state => state.updateArrangementMarker);
   const removeMarker = useArrangementStore(state => state.removeArrangementMarker);
   const addLoopRegion = useArrangementStore(state => state.addArrangementLoopRegion);
   const removeLoopRegion = useArrangementStore(state => state.removeArrangementLoopRegion);
   const updateLoopRegion = useArrangementStore(state => state.updateArrangementLoopRegion);
+  const undoArrangement = useArrangementStore(state => state.undo);
+  const redoArrangement = useArrangementStore(state => state.redo);
+  const canUndo = useArrangementStore(state => (state.history?.past?.length || 0) > 0);
+  const canRedo = useArrangementStore(state => (state.history?.future?.length || 0) > 0);
+  const setActivePatternId = useArrangementStore(state => state.setActivePatternId);
 
-  // ✅ PHASE 1: Transport System Unification - Use TimelineController (same as Piano Roll)
-  // Playback state (read-only from usePlaybackStore)
-  const currentStep = usePlaybackStore(state => state.currentStep);
+  // ✅ PHASE 1: Transport System Unification - Read only non-ticking playback flags in React
+  // Continuous playhead position is read directly from the audio transport inside RAF (zero React re-renders during playback)
   const playbackMode = usePlaybackStore(state => state.playbackMode);
   const isPlaying = usePlaybackStore(state => state.isPlaying);
   const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
   const bpm = usePlaybackStore(state => state.bpm || 140);
+
+  // Sample-accurate continuous playback step/beat reader (matches Channel Rack 60fps playhead)
+  const getLiveStep = useCallback(() => {
+    const transport =
+      AudioEngineGlobal.get()?.transport ||
+      (typeof window !== 'undefined' ? window.audioEngine?.transport : null);
+    if (transport && typeof transport.getCurrentStep === 'function') {
+      const step = transport.getCurrentStep();
+      if (Number.isFinite(step)) {
+        return Math.max(0, step);
+      }
+    }
+    const storeStep = usePlaybackStore.getState().currentStep;
+    return Number.isFinite(storeStep) ? Math.max(0, storeStep) : 0;
+  }, []);
+
+  const getLiveBeat = useCallback(() => getLiveStep() / 4, [getLiveStep]);
 
   // Transport control via TransportController
   const setCursorPosition = useCallback((position) => {
@@ -173,14 +203,20 @@ export function ArrangementPanelV2() {
     }
   }, []);
 
-  // Canvas engine
-  const engine = useArrangementCanvas(containerRef, tracks);
-  const { viewport, dimensions, lod, eventHandlers, setupCanvas, constants } = engine;
+  // Collapsible pattern/audio browser sidebar & inline rename trigger
+  const [browserOpen, setBrowserOpen] = useState(true);
+  const [focusRenameSignal, setFocusRenameSignal] = useState(0);
 
-  // Layout constants
-  const TOOLBAR_HEIGHT = 48;
-  const PATTERN_BROWSER_WIDTH = 250;
-  const LEFT_OFFSET = PATTERN_BROWSER_WIDTH + constants.TRACK_HEADER_WIDTH; // Total left sidebar width
+  // Layout constants (dynamic when browser collapses; includes 22px Overview Minimap)
+  const MINIMAP_HEIGHT = 22;
+  const TOOLBAR_HEIGHT = 44 + MINIMAP_HEIGHT;
+  const PATTERN_BROWSER_WIDTH = browserOpen ? 250 : 0;
+  const TRACK_HEADER_W = 200;
+  const LEFT_OFFSET = PATTERN_BROWSER_WIDTH + TRACK_HEADER_W;
+
+  // Canvas engine
+  const engine = useArrangementCanvas(containerRef, tracks, LEFT_OFFSET);
+  const { viewport, dimensions, lod, eventHandlers, setupCanvas, constants } = engine;
 
   // Sample editor state
   const [sampleEditorOpen, setSampleEditorOpen] = useState(false);
@@ -191,15 +227,21 @@ export function ArrangementPanelV2() {
   // ✅ THEME-AWARE: Track theme version to trigger re-renders on theme change
   const [themeVersion, setThemeVersion] = useState(0);
 
-  // ✅ PHASE 1: Transport System Unification - Playback state already defined above
-  // Convert steps to beats for cursor position (1 beat = 4 steps in 16th notes)
-  // Arrangement panel always uses the current step regardless of playback mode
-  // ✅ FIX: Only show playhead in song mode (not in pattern mode)
-  // Pattern mode playhead should only appear in Piano Roll and Channel Rack
-  const effectiveCurrentStep = playbackMode === 'song' ? currentStep / 4 : null;
+  // Live refs for the 60fps RAF loop so scroll/zoom/state changes never tear down or restart RAF
+  const viewportRef = useRef(viewport);
+  viewportRef.current = viewport;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
+  const playbackModeRef = useRef(playbackMode);
+  playbackModeRef.current = playbackMode;
+  const followPlayheadModeRef = useRef(followPlayheadMode);
+  followPlayheadModeRef.current = followPlayheadMode;
+  const pixelsPerBeatConstRef = useRef(constants.PIXELS_PER_BEAT);
+  pixelsPerBeatConstRef.current = constants.PIXELS_PER_BEAT;
 
-  // ✅ PHASE 1: Follow Playhead Mode - Auto-scroll during playback
-  const userInteractionRef = useRef(false); // Track if user is manually scrolling
+  // ✅ Follow Playhead Mode: track manual user scrolling with proper timer cleanup
+  const userInteractionRef = useRef(false);
+  const resumeFollowTimerRef = useRef(null);
 
   // ✅ FIX: Store updateViewport in ref to avoid dependency issues
   const updateViewportRef = useRef(eventHandlers?.updateViewport);
@@ -207,57 +249,30 @@ export function ArrangementPanelV2() {
     updateViewportRef.current = eventHandlers?.updateViewport;
   }, [eventHandlers?.updateViewport]);
 
-  useEffect(() => {
-    // Early exits - don't follow if not playing, mode is OFF, user is scrolling, or viewport not ready
-    // ✅ FIX: Don't follow playhead in pattern mode (only in song mode)
-    if (!isPlaying || followPlayheadMode === 'OFF' || playbackMode !== 'song') return;
-    if (userInteractionRef.current) return;
-    if (!viewport || !dimensions || !updateViewportRef.current) return;
-    if (effectiveCurrentStep === null || effectiveCurrentStep === undefined) return;
-
-    const playheadX = effectiveCurrentStep * dimensions.pixelsPerBeat;
-    const threshold = viewport.width * 0.8;
-
-    if (followPlayheadMode === 'CONTINUOUS') {
-      // Keep playhead centered in viewport
-      const targetScrollX = playheadX - (viewport.width / 2);
-      const diff = Math.abs(viewport.scrollX - targetScrollX);
-
-      if (diff > 5) { // Threshold to prevent jitter
-        const newScrollX = Math.max(0, targetScrollX);
-        updateViewportRef.current({ scrollX: newScrollX });
-      }
-    } else if (followPlayheadMode === 'PAGE') {
-      // Jump to next page when playhead reaches 80% of viewport width
-      if (playheadX > viewport.scrollX + threshold) {
-        const newScrollX = viewport.scrollX + viewport.width;
-        updateViewportRef.current({ scrollX: newScrollX });
-      }
-    }
-    // ✅ FIX: Only depend on specific viewport properties, not the whole object
-    // Use primitive values to avoid infinite loops
-  }, [effectiveCurrentStep, isPlaying, followPlayheadMode, playbackMode, viewport.scrollX, viewport.width, dimensions?.pixelsPerBeat]);
-
   // Track user interaction to pause follow mode temporarily
   useEffect(() => {
     const handleUserScroll = () => {
       userInteractionRef.current = true;
-      // Resume follow on next play
-      const resumeFollow = () => {
+      if (resumeFollowTimerRef.current) {
+        clearTimeout(resumeFollowTimerRef.current);
+      }
+      resumeFollowTimerRef.current = setTimeout(() => {
         userInteractionRef.current = false;
-      };
-      // Reset flag after 2 seconds of no interaction
-      const timer = setTimeout(resumeFollow, 2000);
-      return () => clearTimeout(timer);
+        resumeFollowTimerRef.current = null;
+      }, 2000);
     };
 
     const container = containerRef.current;
     if (container) {
-      container.addEventListener('wheel', handleUserScroll);
+      container.addEventListener('wheel', handleUserScroll, { passive: true });
       container.addEventListener('mousedown', handleUserScroll);
       return () => {
         container.removeEventListener('wheel', handleUserScroll);
         container.removeEventListener('mousedown', handleUserScroll);
+        if (resumeFollowTimerRef.current) {
+          clearTimeout(resumeFollowTimerRef.current);
+          resumeFollowTimerRef.current = null;
+        }
       };
     }
   }, []);
@@ -319,8 +334,19 @@ export function ArrangementPanelV2() {
           console.warn('⚠️ Audio buffer not found for assetId:', clip.assetId);
         }
       }
+    } else if (clip.type === 'pattern' && clip.patternId) {
+      // Double-clicking a pattern clip switches to that pattern & opens Piano Roll (FL/Ableton workflow)
+      setActivePatternId(clip.patternId);
+      const panelsState = usePanelsStore.getState();
+      const pianoRollPanel = panelsState.panels?.['piano-roll'];
+      if (!pianoRollPanel?.isOpen) {
+        panelsState.togglePanel('piano-roll');
+        setTimeout(() => panelsState.bringPanelToFront('piano-roll'), 0);
+      } else {
+        panelsState.bringPanelToFront('piano-roll');
+      }
     }
-  }, []);
+  }, [setActivePatternId]);
 
   // Clip interaction
   const clipInteraction = useClipInteraction(viewport, tracks, clips, constants, dimensions, TOOLBAR_HEIGHT, LEFT_OFFSET, handleClipDoubleClick);
@@ -347,12 +373,59 @@ export function ArrangementPanelV2() {
   const [contextMenu, setContextMenu] = useState(null); // { x, y, clipIds }
   const [activeTool, setActiveTool] = useState('select'); // 'select' | 'delete' | 'split' | 'draw'
   const [deletionMode, setDeletionMode] = useState(false);
+  const [isHandPanning, setIsHandPanning] = useState(false);
+  const [gestureHud, setGestureHud] = useState(null); // Brief non-intrusive HUD pill on shortcut/gesture
+  const hudTimerRef = useRef(null);
+  const springToolRef = useRef(null); // { code, prevTool, pressedAt, acted }
+  const rightDragRef = useRef(null); // { startX, startY, swept } for FL-style right-drag sweep erase
+  const emptyLaneClickRef = useRef({ time: 0, x: 0, y: 0 });
+  const middleClickTimeRef = useRef(0);
   const deletionTimerRef = useRef(null);
   const [splitPreview, setSplitPreview] = useState(null); // { x, y, clips } - preview line position and affected clips
   const [splitStart, setSplitStart] = useState(null); // { x, screenX } - first point when shift+click
   const [splitRange, setSplitRange] = useState(null); // { startX, endX, clips } - range between two points
   const [drawGhost, setDrawGhost] = useState(null); // { trackId, startTime, endTime, x, y, width, height } - preview of clip being drawn
   const [drawStart, setDrawStart] = useState(null); // { x, y, trackId, startTime } - where drawing started
+  const drawStartRef = useRef(null);
+
+  const showHud = useCallback((label) => {
+    setGestureHud(label);
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = setTimeout(() => {
+      setGestureHud(null);
+      hudTimerRef.current = null;
+    }, 1150);
+  }, []);
+
+  useEffect(() => () => {
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+  }, []);
+
+  // Shared Fit-to-View helper (used by F, 0, middle double-click, and toolbar button)
+  const fitToView = useCallback(() => {
+    if (clips.length === 0) {
+      eventHandlers.onZoom(1.0, 1.0);
+      eventHandlers.updateViewport?.({ scrollX: 0, scrollY: 0 });
+      showHud('Fit to View');
+      return;
+    }
+
+    let minTime = Infinity;
+    let maxTime = -Infinity;
+    clips.forEach(clip => {
+      minTime = Math.min(minTime, clip.startTime);
+      maxTime = Math.max(maxTime, clip.startTime + clip.duration);
+    });
+
+    const totalBeats = Math.max(4, maxTime - minTime);
+    const availableWidth = Math.max(240, viewport.width - LEFT_OFFSET - 32);
+    const pixelsPerBeat = availableWidth / totalBeats;
+    const newZoomX = Math.max(0.25, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
+
+    eventHandlers.onZoom(newZoomX, viewport.zoomY);
+    eventHandlers.updateViewport?.({ scrollX: Math.max(0, minTime * constants.PIXELS_PER_BEAT * newZoomX) });
+    showHud('Fit to View');
+  }, [clips, eventHandlers, viewport.width, viewport.zoomY, LEFT_OFFSET, constants.PIXELS_PER_BEAT, showHud]);
 
   // Pattern drag state
   const [patternDragPreview, setPatternDragPreview] = useState(null); // { patternId, trackId, startTime, x, y, width, height } - pattern being dragged
@@ -382,109 +455,147 @@ export function ArrangementPanelV2() {
       }
     };
     syncTracks();
-    syncTracks();
   }, []);
 
-  // ✅ PHASE 2: VISUAL PLAYHEAD SYNC
-  // TransportController manages state, but we need to update the DOM element position
-  // relative to the virtual viewport (scroll/zoom)
-  const updatePlayhead = useCallback(() => {
-    if (!playheadRef.current) return;
+  // ✅ 60FPS GPU-COMPOSITED PLAYHEAD SYNC (Channel Rack architecture: zero React re-renders, sample-accurate clock)
+  const applyPlayheadPosition = useCallback((overrideStep) => {
+    const lineEl = playheadRef.current;
+    const rulerEl = rulerPlayheadRef.current;
+    if (!lineEl && !rulerEl) return null;
 
     // Only show playhead in song mode
-    if (playbackMode !== 'song') {
-      playheadRef.current.style.display = 'none';
-      return;
+    if (playbackModeRef.current !== 'song') {
+      if (lineEl) lineEl.style.display = 'none';
+      if (rulerEl) rulerEl.style.display = 'none';
+      return null;
     }
 
-    const controller = AudioContextService.getTransportController();
+    const currentViewport = viewportRef.current;
+    if (!currentViewport) return null;
 
-    // ✅ VISUAL INTERPOLATION (THE HACK)
-    // Get precise float position from the new interpolation method
-    // If not available, fallback to discrete steps
-    let currentBeat;
+    const step = (typeof overrideStep === 'number' && Number.isFinite(overrideStep))
+      ? Math.max(0, overrideStep)
+      : getLiveStep();
+    const currentBeat = step / 4;
+    const pixelsPerBeat = pixelsPerBeatConstRef.current * currentViewport.zoomX;
+    const worldX = currentBeat * pixelsPerBeat;
+    const screenX = worldX - currentViewport.scrollX;
 
-    if (controller.getVisualPosition) {
-      // ✅ FIX: getVisualPosition now returns STEPS (interpolated), not ticks
-      // Steps are 16th notes (4 steps per beat)
-      const visualStep = controller.getVisualPosition();
-      currentBeat = visualStep / 4;
-    } else {
-      // Fallback
-      const currentStepCheck = controller.getCurrentStep();
-      currentBeat = currentStepCheck / 4;
-    }
+    const visibleWidth = canvasContainerRef.current?.clientWidth || currentViewport.width || 0;
+    const isVisible = visibleWidth > 0 && screenX >= -10 && screenX <= visibleWidth + 10;
 
-    // Calculate screen position
-    const pixelsPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
-    const x = (currentBeat * pixelsPerBeat) - viewport.scrollX;
-
-    // Update position and visibility
-    // Update position and visibility
-    if (playheadRef.current) {
-      if (x >= 0 && x <= viewport.width) {
-        playheadRef.current.style.transform = `translateX(${x}px)`;
-        playheadRef.current.style.display = 'block';
-      } else {
-        playheadRef.current.style.display = 'none';
+    if (isVisible) {
+      const transform = `translate3d(${screenX}px, 0, 0)`;
+      if (lineEl) {
+        lineEl.style.transform = transform;
+        if (lineEl.style.display !== 'block') lineEl.style.display = 'block';
       }
+      if (rulerEl) {
+        rulerEl.style.transform = transform;
+        if (rulerEl.style.display !== 'block') rulerEl.style.display = 'block';
+      }
+    } else {
+      if (lineEl && lineEl.style.display !== 'none') lineEl.style.display = 'none';
+      if (rulerEl && rulerEl.style.display !== 'none') rulerEl.style.display = 'none';
     }
-  }, [viewport.zoomX, viewport.scrollX, viewport.width, playbackMode, constants.PIXELS_PER_BEAT]);
 
-  // Subscribe to transport events for smooth 60fps updates
+    return { worldX, visibleWidth, scrollX: currentViewport.scrollX };
+  }, [getLiveStep]);
+
+  // Continuous 60fps RAF loop during Song playback + RAF-based Follow Playhead (never restarts on scroll/zoom)
   useEffect(() => {
-    // Update loop
-    let rafId;
+    // Always snap immediately when playback state or mode changes
+    applyPlayheadPosition();
+
+    if (!isPlaying || playbackMode !== 'song') {
+      return undefined;
+    }
+
+    let rafId = null;
     let isRunning = true;
 
-    const loop = () => {
+    const tick = () => {
       if (!isRunning) return;
 
-      // Always update playhead if not stopped (Playing OR Paused)
-      // We rely on isPlaying from store which toggles false on pause,
-      // so we need a broader condition or just rely on the fact that if we are mounted/active we should update.
-      // Actually, standard is to stop RAF on pause to save battery, but for "scrubbing" feel we often keep it.
-      // However, if we just rely on events for pause, we might miss the interpolation.
-      // Let's keep loop running if isPlaying is true, but ALSO run it once if we get a position update.
-      // AND crucially: if we Pause, we want the playhead to STAY visible.
+      const metrics = applyPlayheadPosition();
 
-      // FIX: Run loop if playing. If paused, we rely on event triggers or a slower poll?
-      // Standard: Run loop if playing.
-      if (isPlaying) {
-        updatePlayhead();
-        rafId = requestAnimationFrame(loop);
+      // Smooth RAF-driven Follow Playhead (matches Channel Rack behavior, including loop wrap)
+      if (
+        metrics &&
+        metrics.visibleWidth > 0 &&
+        followPlayheadModeRef.current !== 'OFF' &&
+        !userInteractionRef.current &&
+        updateViewportRef.current
+      ) {
+        const { worldX, visibleWidth, scrollX } = metrics;
+        const followMode = followPlayheadModeRef.current;
+
+        if (followMode === 'CONTINUOUS') {
+          const targetScrollX = Math.max(0, worldX - (visibleWidth / 2));
+          if (Math.abs(scrollX - targetScrollX) > 2) {
+            updateViewportRef.current({ scrollX: targetScrollX });
+          }
+        } else if (followMode === 'PAGE') {
+          const threshold = visibleWidth * 0.85;
+          if (worldX > scrollX + threshold) {
+            const targetScrollX = Math.max(0, worldX - visibleWidth * 0.15);
+            updateViewportRef.current({ scrollX: targetScrollX });
+          } else if (worldX < scrollX) {
+            // Loop wrap jump-back
+            const targetScrollX = Math.max(0, Math.floor(worldX / Math.max(1, visibleWidth)) * visibleWidth);
+            updateViewportRef.current({ scrollX: targetScrollX });
+          }
+        }
       }
+
+      rafId = requestAnimationFrame(tick);
     };
 
-    if (isPlaying) {
-      loop();
-    } else {
-      // If not playing (Paused or Stopped), update once to set initial/current position
-      updatePlayhead();
-    }
-
-    // Subscribe to position jumps (seek/ticks)
-    const handlePositionChange = () => {
-      // If we are paused, this event pushes the new position (from scrub or pause snap)
-      if (!isPlaying) {
-        requestAnimationFrame(updatePlayhead);
-      }
-    };
-
-    // We use EventBus from controller for 'transport:positionChanged'
-    EventBus.on('transport:positionChanged', handlePositionChange);
+    rafId = requestAnimationFrame(tick);
 
     return () => {
       isRunning = false;
       if (rafId) cancelAnimationFrame(rafId);
-      EventBus.off('transport:positionChanged', handlePositionChange);
     };
-  }, [isPlaying, updatePlayhead]);
+  }, [isPlaying, playbackMode, applyPlayheadPosition]);
 
-  // Update on scroll/zoom
+  // Sync playhead immediately on seek / pause / stop when not playing (zero React re-renders)
   useEffect(() => {
-    updatePlayhead();
-  }, [updatePlayhead]);
+    const handlePositionChange = (payload) => {
+      if (!isPlayingRef.current) {
+        const step = typeof payload?.step === 'number' ? payload.step : undefined;
+        applyPlayheadPosition(step);
+      }
+    };
+
+    const handlePlaybackStoppedOrPaused = () => {
+      applyPlayheadPosition();
+    };
+
+    EventBus.on('transport:positionChanged', handlePositionChange);
+    EventBus.on('playback:stopped', handlePlaybackStoppedOrPaused);
+    EventBus.on('playback:paused', handlePlaybackStoppedOrPaused);
+
+    const unsubscribeStore = usePlaybackStore.subscribe((state, prevState) => {
+      if (!state.isPlaying && state.currentStep !== prevState.currentStep) {
+        applyPlayheadPosition(state.currentStep);
+      }
+    });
+
+    return () => {
+      EventBus.off('transport:positionChanged', handlePositionChange);
+      EventBus.off('playback:stopped', handlePlaybackStoppedOrPaused);
+      EventBus.off('playback:paused', handlePlaybackStoppedOrPaused);
+      unsubscribeStore();
+    };
+  }, [applyPlayheadPosition]);
+
+  // Keep paused/stopped playhead glued to exact beat on scroll, zoom, or resize
+  useEffect(() => {
+    if (!isPlaying) {
+      applyPlayheadPosition();
+    }
+  }, [viewport.scrollX, viewport.zoomX, viewport.width, isPlaying, playbackMode, applyPlayheadPosition]);
 
   // ✅ REMOVED: Empty useEffect that was causing excessive re-render logs
   // TimelineController is disabled for ArrangementV2 (uses own clip interaction system)
@@ -510,13 +621,16 @@ export function ArrangementPanelV2() {
     if (!ctx) return;
 
     // Clear canvas
-    ctx.clearRect(0, 0, viewport.width, viewport.height);
+    const canvasRect = canvas.getBoundingClientRect();
+    const logicalWidth = canvasRect.width || Math.max(200, viewport.width - LEFT_OFFSET);
+    const logicalHeight = canvasRect.height || Math.max(100, viewport.height - constants.TIMELINE_HEIGHT);
+    ctx.clearRect(0, 0, logicalWidth, logicalHeight);
 
-    // ✅ THEME-AWARE: Draw grid with StyleCache for dynamic theme colors
+    // ✅ THEME-AWARE: Draw grid locked to the exact same trackHeight used by TrackHeader & Clips
     drawGrid(
       ctx,
-      viewport.width - constants.TRACK_HEADER_WIDTH,
-      viewport.height - constants.TIMELINE_HEIGHT,
+      logicalWidth,
+      logicalHeight,
       {
         offsetX: viewport.scrollX,
         offsetY: viewport.scrollY,
@@ -525,11 +639,12 @@ export function ArrangementPanelV2() {
       },
       tracks,
       snapSize,
-      styleCacheRef.current // Pass StyleCache for theme-aware colors
+      styleCacheRef.current,
+      dimensions?.trackHeight
     );
     // ✅ FIX: Only depend on specific viewport properties to avoid infinite loops
     // Use primitive values instead of optional chaining to ensure stable dependencies
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks.length, snapSize, dimensions?.trackHeight, lod, themeVersion]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks.length, snapSize, dimensions?.trackHeight, lod, themeVersion, LEFT_OFFSET]);
 
   // Clips canvas (middle layer) - render clips
   useEffect(() => {
@@ -608,9 +723,7 @@ export function ArrangementPanelV2() {
     });
 
     ctx.restore();
-    // ✅ FIX: Include clips array in dependencies to trigger re-render when clip positions change
-    // Zustand store returns new array reference when clips are updated, so this is safe
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, dimensions?.trackHeight, lod, patterns, bpm]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, dimensions?.trackHeight, lod, patterns, bpm, themeVersion, LEFT_OFFSET]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -664,58 +777,72 @@ export function ArrangementPanelV2() {
       ctx.setLineDash([]);
     }
 
+    // Helper for smooth rounded ghost rectangles matching clip corner radius
+    const traceGhostRect = (gx, gy, gw, gh, r = 7) => {
+      const radius = Math.max(0, Math.min(r, gw * 0.45, gh * 0.45));
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(gx, gy, gw, gh, radius);
+      } else {
+        ctx.rect(gx, gy, gw, gh);
+      }
+    };
+
     // Draw drag ghost clips
     if (dragGhosts && dragGhosts.length > 0) {
       dragGhosts.forEach(ghost => {
-        // Convert to canvas space
         const x = ghost.x - viewport.scrollX;
         const y = ghost.y - viewport.scrollY + 4;
         const width = ghost.width;
         const height = ghost.height - 8;
 
-        // Draw semi-transparent ghost
-        ctx.fillStyle = 'rgba(139, 92, 246, 0.3)';
-        ctx.fillRect(x, y, width, height);
+        ctx.fillStyle = 'rgba(139, 92, 246, 0.28)';
+        traceGhostRect(x, y, width, height);
+        ctx.fill();
 
-        // Draw dashed border
-        ctx.strokeStyle = 'rgba(139, 92, 246, 0.9)';
+        ctx.strokeStyle = 'rgba(167, 139, 250, 0.95)';
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
-        ctx.strokeRect(x, y, width, height);
+        traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+        ctx.stroke();
         ctx.setLineDash([]);
 
-        // Draw clip name
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
         ctx.font = '11px Inter, system-ui, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'top';
-        ctx.fillText(ghost.clip.name, x + 8, y + 6);
+        ctx.fillText(ghost.isClone ? `+ ${ghost.clip.name}` : ghost.clip.name, x + 8, y + 6);
+
+        if (ghost.isClone && width > 70) {
+          ctx.fillStyle = 'rgba(52, 211, 153, 0.95)';
+          ctx.font = 'bold 9px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText('CLONE', x + width - 6, y + 6);
+        }
       });
     }
 
     // Draw resize ghosts
     if (resizeGhosts && resizeGhosts.length > 0) {
       resizeGhosts.forEach(ghost => {
-        // Convert to canvas space
         const x = ghost.x - viewport.scrollX;
         const y = ghost.y - viewport.scrollY + 4;
         const width = ghost.width;
         const height = ghost.height - 8;
 
-        // Draw semi-transparent ghost
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.3)'; // Blue tint for resize
-        ctx.fillRect(x, y, width, height);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.28)';
+        traceGhostRect(x, y, width, height);
+        ctx.fill();
 
-        // Draw dashed border
-        ctx.strokeStyle = 'rgba(59, 130, 246, 0.9)';
+        ctx.strokeStyle = 'rgba(96, 165, 250, 0.95)';
         ctx.lineWidth = 2;
         ctx.setLineDash([4, 4]);
-        ctx.strokeRect(x, y, width, height);
+        traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+        ctx.stroke();
         ctx.setLineDash([]);
 
-        // Draw duration label
         const durationBeats = ghost.newDuration.toFixed(2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
         ctx.font = 'bold 11px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
@@ -1167,40 +1294,33 @@ export function ArrangementPanelV2() {
       ctx.fillText(labelText, labelX, labelY + labelHeight / 2);
     }
 
-    // Draw ghost clip (being drawn)
+    // Draw ghost clip (subtle hover preview before click, brighter solid ghost while dragging)
     if (drawGhost) {
       const x = drawGhost.x - viewport.scrollX;
       const y = drawGhost.y - viewport.scrollY + 4;
       const width = drawGhost.width;
       const height = drawGhost.height - 8;
+      const isHover = Boolean(drawGhost.isHoverPreview);
 
-      // Draw semi-transparent ghost with green tint
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.3)'; // Green for new clip
-      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = isHover ? 'rgba(34, 197, 94, 0.12)' : 'rgba(34, 197, 94, 0.28)';
+      traceGhostRect(x, y, width, height);
+      ctx.fill();
 
-      // Draw dashed border
-      ctx.strokeStyle = 'rgba(34, 197, 94, 0.9)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = isHover ? 'rgba(74, 222, 128, 0.65)' : 'rgba(74, 222, 128, 0.95)';
+      ctx.lineWidth = isHover ? 1.5 : 2;
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(x, y, width, height);
+      traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+      ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw duration label
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-      ctx.font = 'bold 12px Inter, system-ui, sans-serif';
+      ctx.fillStyle = isHover ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 255, 255, 0.95)';
+      ctx.font = isHover ? '11px Inter, system-ui, sans-serif' : 'bold 12px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const durationText = `${drawGhost.duration.toFixed(2)} beats`;
+      const durationText = isHover
+        ? `+ ${drawGhost.duration.toFixed(0)}b`
+        : `${drawGhost.duration.toFixed(2)} beats`;
       ctx.fillText(durationText, x + width / 2, y + height / 2);
-
-      // Draw pencil icon at start
-      const iconX = x + 8;
-      const iconY = y + 8;
-      ctx.fillStyle = 'rgba(34, 197, 94, 0.9)';
-      ctx.font = '16px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText('✏️', iconX, iconY);
     }
 
     // Draw pattern drag preview
@@ -1210,276 +1330,413 @@ export function ArrangementPanelV2() {
       const width = patternDragPreview.width;
       const height = patternDragPreview.height - 8;
 
-      // Draw semi-transparent ghost with cyan/blue tint
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.3)'; // Cyan for pattern
-      ctx.fillRect(x, y, width, height);
+      ctx.fillStyle = 'rgba(34, 211, 238, 0.26)';
+      traceGhostRect(x, y, width, height);
+      ctx.fill();
 
-      // Draw dashed border
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.9)';
+      ctx.strokeStyle = 'rgba(34, 211, 238, 0.95)';
       ctx.lineWidth = 2;
       ctx.setLineDash([4, 4]);
-      ctx.strokeRect(x, y, width, height);
+      traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+      ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw pattern icon and label
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
       ctx.font = 'bold 12px Inter, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      const label = `🎹 Pattern ${patternDragPreview.patternId}`;
+      const label = `${patternDragPreview.patternId}`;
       ctx.fillText(label, x + width / 2, y + height / 2);
 
-      // Draw time label at top
       ctx.font = '10px Inter, system-ui, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
-      ctx.fillText(`${patternDragPreview.startTime.toFixed(2)} beats`, x + 8, y + 4);
+      ctx.fillText(`${patternDragPreview.startTime.toFixed(2)} beats`, x + 8, y + 5);
     }
 
-    // Draw playhead (unified timeline - Single Source of Truth from PlaybackStore)
-    // ✅ PHASE 1: effectiveCurrentStep is already in beats (converted above)
-    // ✅ FIX: Only draw playhead in song mode (not in pattern mode)
-    if (effectiveCurrentStep !== null && effectiveCurrentStep !== undefined && playbackMode === 'song') {
-      const playheadX = (effectiveCurrentStep * constants.PIXELS_PER_BEAT * viewport.zoomX) - viewport.scrollX;
-
-      // Only draw if playhead is visible on screen
-      if (playheadX >= 0 && playheadX <= viewport.width) {
-        // Playhead line
-        ctx.strokeStyle = isPlaying ? 'rgba(239, 68, 68, 0.9)' : 'rgba(139, 92, 246, 0.7)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.moveTo(playheadX, 0);
-        ctx.lineTo(playheadX, viewport.height);
-        ctx.stroke();
-
-        // Playhead triangle at top
-        ctx.fillStyle = isPlaying ? 'rgba(239, 68, 68, 0.9)' : 'rgba(139, 92, 246, 0.7)';
-        ctx.beginPath();
-        ctx.moveTo(playheadX, 0);
-        ctx.lineTo(playheadX - 6, 12);
-        ctx.lineTo(playheadX + 6, 12);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
-    // Ghost position disabled (was part of TimelineController scrubbing system)
-    // if (ghostPosition !== null && ghostPosition !== undefined) {
-    //   const ghostX = (ghostPosition * constants.PIXELS_PER_BEAT * viewport.zoomX) - viewport.scrollX;
-    //   // ... ghost rendering code
-    // }
+    // Playhead is now rendered by dedicated 60fps GPU-composited DOM layers (playheadRef + rulerPlayheadRef)
+    // so playback never triggers React re-renders or canvas redraws here.
 
     ctx.restore();
-  }, [viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, effectiveCurrentStep, isPlaying, playbackMode]);
+  }, [viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, themeVersion, LEFT_OFFSET]);
 
   // ============================================================================
-  // KEYBOARD SHORTCUTS
+  // GLOBAL KEYBOARD SHORTCUTS & SPRING-LOADED TOOL GESTURES
   // ============================================================================
 
-  // ✅ KEYBOARD SHORTCUTS MIGRATION
   useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Ignore if typing in input/textarea (handled by manager, but extra safety)
-      if (e.target.matches('input, textarea')) return false;
+    const SNAP_STEPS = [0.125, 0.25, 0.5, 1, 2, 4, 8];
+    const SNAP_LABELS = ['1/32', '1/16', '1/8', '1/4', '1/2', '1 Bar', '2 Bars'];
+    const TOOL_LABELS = { select: 'Select', draw: 'Draw', split: 'Split', delete: 'Delete' };
 
-      // Escape - cancel operations
-      if (e.key === 'Escape') {
+    const activateTool = (nextTool, e, springLoaded = false) => {
+      if (e.repeat) return true;
+      if (springLoaded && activeTool !== nextTool) {
+        springToolRef.current = {
+          code: e.code,
+          prevTool: activeTool,
+          pressedAt: performance.now(),
+          acted: false
+        };
+      } else {
+        springToolRef.current = null;
+      }
+      setActiveTool(nextTool);
+      setSplitPreview(null);
+      setSplitStart(null);
+      setSplitRange(null);
+      showHud(`Tool: ${TOOL_LABELS[nextTool]}`);
+      return true;
+    };
+
+    const handleKeyDown = (e) => {
+      if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
+        return false;
+      }
+
+      // Yield cleanly only when Piano Roll is open & strictly stacked in front of Arrangement
+      const ps = usePanelsStore.getState();
+      const stack = ps.panelStack || [];
+      const arrIdx = Math.max(stack.lastIndexOf('arrangement-v2'), stack.lastIndexOf('arrangement'));
+      const prPanel = ps.panels?.['piano-roll'];
+      const prIdx = stack.lastIndexOf('piano-roll');
+      if (prPanel?.isOpen && !prPanel?.isMinimized && prIdx > arrIdx) {
+        return false;
+      }
+
+      const key = e.key;
+      const lower = key.toLowerCase();
+      const hasCtrl = e.ctrlKey || e.metaKey;
+
+      // ESC: Cancel active gesture & always return to Select mode (2nd Esc clears selection)
+      if (key === 'Escape') {
+        e.preventDefault();
         cancelDrag();
         cancelResize();
         cancelFade();
         cancelGain();
         setContextMenu(null);
+        setIsHandPanning(false);
+        rightDragRef.current = null;
+        springToolRef.current = null;
 
-        if (drawStart || drawGhost) {
+        let cancelledOp = false;
+        if (drawStart || drawGhost || drawStartRef.current) {
+          drawStartRef.current = null;
           setDrawStart(null);
           setDrawGhost(null);
-          console.log('✅ Draw cancelled');
-          return true;
+          cancelledOp = true;
         }
-
-        if (splitStart || splitRange) {
+        if (splitStart || splitRange || splitPreview) {
           setSplitStart(null);
           setSplitRange(null);
-          console.log('✅ Split range cancelled');
+          setSplitPreview(null);
+          cancelledOp = true;
+        }
+        if (deletionMode) {
+          setDeletionMode(false);
+          cancelledOp = true;
+        }
+
+        if (activeTool !== 'select') {
+          setActiveTool('select');
+          showHud('Select (Esc)');
           return true;
         }
 
-        if (deletionMode) {
-          setDeletionMode(false);
-          setActiveTool('select');
-          console.log('✅ Deletion mode deactivated');
+        if (!cancelledOp && selectedClipIds.length > 0) {
+          useArrangementStore.getState().clearArrangementSelection();
+          showHud('Selection Cleared');
         }
-
         return true;
       }
 
-      // Copy - Ctrl+C
-      if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+      // Temporary Hand Pan (hold H + Left-Drag)
+      if (lower === 'h' && !hasCtrl && !e.altKey) {
+        if (!e.repeat) {
+          setIsHandPanning(true);
+          showHud('Hand Pan (Hold H)');
+        }
+        e.preventDefault();
+        return true;
+      }
+
+      // Clipboard & History shortcuts
+      if (hasCtrl && lower === 'c') {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           copySelection();
-          console.log(`Copied ${selectedClipIds.length} clip(s)`);
+          showHud(`Copied ${selectedClipIds.length} clip${selectedClipIds.length > 1 ? 's' : ''}`);
           return true;
         }
         return false;
       }
 
-      // Cut - Ctrl+X
-      if ((e.ctrlKey || e.metaKey) && e.key === 'x') {
+      if (hasCtrl && lower === 'x') {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           cutSelection();
-          console.log(`Cut ${selectedClipIds.length} clip(s)`);
+          showHud(`Cut ${selectedClipIds.length} clip${selectedClipIds.length > 1 ? 's' : ''}`);
           return true;
         }
         return false;
       }
 
-      // Paste - Ctrl+V
-      if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+      if (hasCtrl && !e.shiftKey && lower === 'z') {
+        e.preventDefault();
+        undoArrangement();
+        showHud('Undo');
+        return true;
+      }
+
+      if ((hasCtrl && e.shiftKey && lower === 'z') || (hasCtrl && lower === 'y')) {
+        e.preventDefault();
+        redoArrangement();
+        showHud('Redo');
+        return true;
+      }
+
+      if (hasCtrl && lower === 'v') {
         if (clipboard && clipboard.length > 0) {
           e.preventDefault();
-          paste(effectiveCurrentStep || 0);
-          console.log(`Pasted ${clipboard.length} clip(s)`);
+          paste(getLiveBeat());
+          showHud(`Pasted ${clipboard.length} clip${clipboard.length > 1 ? 's' : ''}`);
           return true;
         }
         return false;
       }
 
-      // Duplicate - Ctrl+D
-      if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
+      if (hasCtrl && lower === 'd') {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           const newClipIds = duplicateClips(selectedClipIds);
           useArrangementStore.getState().setArrangementSelection(newClipIds);
-          console.log(`Duplicated ${selectedClipIds.length} clip(s)`);
+          showHud(`Duplicated ${selectedClipIds.length}`);
           return true;
         }
         return false;
       }
 
-      // Select All - Ctrl+A
-      if ((e.ctrlKey || e.metaKey) && e.key === 'a') {
+      if (hasCtrl && lower === 'a') {
         e.preventDefault();
         useArrangementStore.getState().selectAllArrangementClips();
+        showHud('Selected All Clips');
         return true;
       }
 
-      // Space - toggle play/pause (handled by global shortcuts)
-      // if (e.code === 'Space') {
-      //   e.preventDefault();
-      //   usePlaybackStore.getState().togglePlayPause();
-      //   return true;
-      // }
-
-      // Delete/Backspace
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (selectedClipIds.length > 0) {
+      // Fast Tool Switching (1-4 & V/P/S/C/X/D — spring-loaded when held!)
+      if (!hasCtrl && !e.altKey) {
+        if (key === '1' || lower === 'v') {
           e.preventDefault();
-          removeClips(selectedClipIds);
+          return activateTool('select', e, false);
+        }
+        if (key === '2' || lower === 'p') {
+          e.preventDefault();
+          return activateTool('draw', e, true);
+        }
+        if (key === '3' || lower === 's' || lower === 'c') {
+          e.preventDefault();
+          return activateTool('split', e, true);
+        }
+        if (key === '4' || lower === 'x' || lower === 'd') {
+          e.preventDefault();
+          return activateTool('delete', e, true);
+        }
+      }
+
+      // Toggle Browser Sidebar - B
+      if (lower === 'b' && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        setBrowserOpen(prev => {
+          showHud(prev ? 'Browser Hidden (B)' : 'Browser Open (B)');
+          return !prev;
+        });
+        return true;
+      }
+
+      // Toggle Snap Grid - G
+      if (lower === 'g' && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        const nextSnap = !snapEnabled;
+        setSnapEnabled(nextSnap);
+        showHud(nextSnap ? 'Snap: ON (G)' : 'Snap: OFF (G)');
+        return true;
+      }
+
+      // Step Snap Grid Resolution Finer/Coarser - [ and ]
+      if ((key === '[' || key === ']') && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        let curIdx = SNAP_STEPS.findIndex(v => Math.abs(v - snapSize) < 0.001);
+        if (curIdx < 0) curIdx = 1;
+        const nextIdx = key === '['
+          ? Math.max(0, curIdx - 1)
+          : Math.min(SNAP_STEPS.length - 1, curIdx + 1);
+        setSnapEnabled(true);
+        setSnapSize(SNAP_STEPS[nextIdx]);
+        showHud(`Grid: ${SNAP_LABELS[nextIdx]}`);
+        return true;
+      }
+
+      // Make Unique on selected pattern clip - U
+      if (lower === 'u' && !hasCtrl && !e.altKey) {
+        if (selectedClipIds.length === 1) {
+          const clip = clips.find(c => c.id === selectedClipIds[0]);
+          if (clip?.type === 'pattern') {
+            e.preventDefault();
+            const newPatId = makeClipUnique(clip.id);
+            const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
+            showHud(newName ? `Unique: ${newName}` : 'Made Unique (U)');
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // Rename selected clip inline - F2
+      if (key === 'F2') {
+        if (selectedClipIds.length === 1) {
+          e.preventDefault();
+          setFocusRenameSignal(s => s + 1);
           return true;
         }
         return false;
       }
 
-      // Tool shortcuts
-      if (e.key === 'v' || e.key === 'V') {
-        e.preventDefault();
-        setActiveTool('select');
-        console.log('✋ Select tool activated');
-        return true;
-      }
-
-      if ((e.key === 'd' || e.key === 'D') && !e.ctrlKey && !e.metaKey) { // Avoid conflict with Ctrl+D (duplicate)
-        e.preventDefault();
-        setActiveTool('delete');
-        console.log('🗑️ Delete tool activated');
-        return true;
-      }
-
-      if ((e.key === 's' || e.key === 'S') && !e.ctrlKey && !e.metaKey) { // Avoid conflict with Ctrl+S (save)
-        e.preventDefault();
-        setActiveTool('split');
-        console.log('✂️ Split tool activated');
-        return true;
-      }
-
-      if (e.key === 'p' || e.key === 'P') {
-        e.preventDefault();
-        setActiveTool('draw');
-        console.log('✏️ Draw tool activated');
-        return true;
-      }
-
-      // Zoom shortcuts
-      if ((e.ctrlKey || e.metaKey) && (e.key === '=' || e.key === '+')) {
-        e.preventDefault();
-        const newZoomX = Math.min(4, viewport.zoomX * 1.25);
-        eventHandlers.onZoom(newZoomX, viewport.zoomY);
-        console.log(`🔍 Zoom in: ${newZoomX.toFixed(2)}x`);
-        return true;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_')) {
-        e.preventDefault();
-        const newZoomX = Math.max(0.25, viewport.zoomX * 0.8);
-        eventHandlers.onZoom(newZoomX, viewport.zoomY);
-        console.log(`🔍 Zoom out: ${newZoomX.toFixed(2)}x`);
-        return true;
-      }
-
-      if ((e.ctrlKey || e.metaKey) && e.key === '0') {
-        e.preventDefault();
-        eventHandlers.onZoom(1.0, 1.0);
-        console.log('🔍 Reset zoom');
-        return true;
-      }
-
-      if ((e.key === 'f' || e.key === 'F') && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault();
-        // Fit to view - same logic as toolbar button
-        if (clips.length === 0) {
-          eventHandlers.onZoom(1.0, 1.0);
+      // Delete/Backspace selected clips
+      if (key === 'Delete' || key === 'Backspace') {
+        if (selectedClipIds.length > 0) {
+          e.preventDefault();
+          const count = selectedClipIds.length;
+          removeClips(selectedClipIds);
+          showHud(`Deleted ${count} clip${count > 1 ? 's' : ''}`);
           return true;
         }
-
-        let minTime = Infinity;
-        let maxTime = -Infinity;
-
-        clips.forEach(clip => {
-          minTime = Math.min(minTime, clip.startTime);
-          maxTime = Math.max(maxTime, clip.startTime + clip.duration);
-        });
-
-        const totalBeats = maxTime - minTime;
-        const availableWidth = viewport.width - constants.TRACK_HEADER_WIDTH;
-        const pixelsPerBeat = availableWidth / totalBeats;
-        const newZoomX = Math.max(0.25, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
-
-        eventHandlers.onZoom(newZoomX, 1.0);
-        console.log(`🔍 Fit to view: ${totalBeats.toFixed(1)} beats, zoom ${newZoomX.toFixed(2)}x`);
-        return true;
+        return false;
       }
 
-      // Marker shortcuts
-      if (e.key === 'm' || e.key === 'M') {
+      // Alt + Left/Right: Jump playhead to Previous / Next Marker
+      if ((key === 'ArrowLeft' || key === 'ArrowRight') && e.altKey && !hasCtrl) {
+        if (markers.length > 0) {
+          e.preventDefault();
+          const curBeat = getLiveBeat();
+          const sorted = [...markers].sort((a, b) => a.time - b.time);
+          const target = key === 'ArrowRight'
+            ? sorted.find(m => m.time > curBeat + 0.05) || sorted[0]
+            : [...sorted].reverse().find(m => m.time < curBeat - 0.05) || sorted[sorted.length - 1];
+          if (target) {
+            setCursorPosition(target.time);
+            showHud(`Marker: ${target.label}`);
+          }
+          return true;
+        }
+        return false;
+      }
+
+      // Arrow keys: Nudge selected clip(s) horizontally (Left/Right) or across tracks (Up/Down)
+      if ((key === 'ArrowLeft' || key === 'ArrowRight' || key === 'ArrowUp' || key === 'ArrowDown') && !hasCtrl && !e.altKey) {
+        if (selectedClipIds.length > 0) {
+          e.preventDefault();
+          const stepBeats = e.shiftKey ? 0.25 : (snapEnabled ? snapSize : 0.25);
+          if (key === 'ArrowLeft' || key === 'ArrowRight') {
+            const delta = key === 'ArrowLeft' ? -stepBeats : stepBeats;
+            selectedClipIds.forEach(cid => {
+              const c = clips.find(item => item.id === cid);
+              if (!c || c.locked) return;
+              const tr = tracks.find(t => t.id === c.trackId);
+              if (tr?.locked) return;
+              updateClip(cid, { startTime: Math.max(0, Number((c.startTime + delta).toFixed(4))) });
+            });
+            return true;
+          }
+          if (key === 'ArrowUp' || key === 'ArrowDown') {
+            const dir = key === 'ArrowUp' ? -1 : 1;
+            selectedClipIds.forEach(cid => {
+              const c = clips.find(item => item.id === cid);
+              if (!c || c.locked) return;
+              const curIdx = tracks.findIndex(t => t.id === c.trackId);
+              const nextIdx = curIdx + dir;
+              if (nextIdx >= 0 && nextIdx < tracks.length && !tracks[nextIdx]?.locked) {
+                updateClip(cid, { trackId: tracks[nextIdx].id });
+              }
+            });
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // Zoom gestures: +/= and - (works with OR without Ctrl; Shift zooms track height Y!)
+      if (key === '=' || key === '+') {
         e.preventDefault();
-        const label = prompt('Marker name:', 'Marker');
-        if (label) {
-          addMarker(effectiveCurrentStep || 0, label);
-          console.log(`📍 Added marker "${label}" at ${(effectiveCurrentStep || 0).toFixed(2)} beats`);
+        if (e.shiftKey && !hasCtrl) {
+          const nextY = Math.min(2.5, viewport.zoomY * 1.18);
+          eventHandlers.onZoom(viewport.zoomX, nextY);
+          showHud(`Track Height: ${Math.round(nextY * 100)}%`);
+        } else {
+          const nextX = Math.min(4, viewport.zoomX * 1.25);
+          eventHandlers.onZoom(nextX, viewport.zoomY);
+          showHud(`Zoom: ${Math.round(nextX * 100)}%`);
         }
         return true;
       }
 
-      if ((e.key === 'l' || e.key === 'L') && !e.ctrlKey && !e.metaKey) {
+      if (key === '-' || key === '_') {
         e.preventDefault();
-        const label = prompt('Loop region name:', 'Loop');
-        if (label) {
-          const start = effectiveCurrentStep || 0;
-          const end = start + 8; // Default 8 beats
-          addLoopRegion(start, end, label);
-          console.log(`🔄 Added loop region "${label}" from ${start.toFixed(2)} to ${end.toFixed(2)} beats`);
+        if (e.shiftKey && !hasCtrl) {
+          const nextY = Math.max(0.5, viewport.zoomY * 0.85);
+          eventHandlers.onZoom(viewport.zoomX, nextY);
+          showHud(`Track Height: ${Math.round(nextY * 100)}%`);
+        } else {
+          const nextX = Math.max(0.25, viewport.zoomX * 0.8);
+          eventHandlers.onZoom(nextX, viewport.zoomY);
+          showHud(`Zoom: ${Math.round(nextX * 100)}%`);
+        }
+        return true;
+      }
+
+      // Reset Zoom (Ctrl+0) or Fit to View (F / 0)
+      if (hasCtrl && key === '0') {
+        e.preventDefault();
+        eventHandlers.onZoom(1.0, 1.0);
+        showHud('Zoom: 100%');
+        return true;
+      }
+
+      if ((lower === 'f' || key === '0') && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        fitToView();
+        return true;
+      }
+
+      // Mute selected clips (M) or Add Marker at playhead (Shift+M / M when nothing selected)
+      if (lower === 'm' && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        if (!e.shiftKey && selectedClipIds.length > 0) {
+          toggleClipsMute(selectedClipIds);
+          showHud('Toggled Clip Mute (M)');
+        } else {
+          const beat = getLiveBeat();
+          const snapped = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+          addMarker(snapped, `Marker ${markers.length + 1}`);
+          showHud(`Added Marker ${markers.length + 1}`);
+        }
+        return true;
+      }
+
+      // Add Loop Region around selected clip(s) or at playhead - L
+      if (lower === 'l' && !hasCtrl && !e.altKey) {
+        e.preventDefault();
+        if (selectedClipIds.length > 0) {
+          const sel = clips.filter(c => selectedClipIds.includes(c.id));
+          const minStart = Math.min(...sel.map(c => c.startTime));
+          const maxEnd = Math.max(...sel.map(c => c.startTime + c.duration));
+          addLoopRegion(minStart, Math.max(minStart + 1, maxEnd), `Loop ${loopRegions.length + 1}`);
+          showHud('Loop Set to Selection (L)');
+        } else {
+          const beat = getLiveBeat();
+          const start = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+          addLoopRegion(start, start + 16, `Loop ${loopRegions.length + 1}`);
+          showHud('Added 4-Bar Loop (L)');
         }
         return true;
       }
@@ -1487,12 +1744,45 @@ export function ArrangementPanelV2() {
       return false;
     };
 
-    ShortcutManager.registerContext('ARRANGEMENT', SHORTCUT_PRIORITY.CONTEXTUAL, {
-      onKeyDown: handleKeyDown
-    });
+    const handleKeyUp = (e) => {
+      if (e.key.toLowerCase() === 'h') {
+        setIsHandPanning(false);
+        return true;
+      }
 
-    return () => ShortcutManager.unregisterContext('ARRANGEMENT');
-  }, [selectedClipIds, clipboard, effectiveCurrentStep, cancelDrag, cancelResize, cancelFade, cancelGain, copySelection, cutSelection, paste, duplicateClips, removeClips, setActiveTool, viewport, eventHandlers, clips, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, setSplitStart, setSplitRange, addMarker, addLoopRegion]);
+      const spring = springToolRef.current;
+      if (spring && spring.code === e.code) {
+        const heldMs = performance.now() - spring.pressedAt;
+        if (spring.acted || heldMs >= 220) {
+          setActiveTool(spring.prevTool);
+          setSplitPreview(null);
+          setSplitStart(null);
+          setSplitRange(null);
+          showHud(`Back to ${TOOL_LABELS[spring.prevTool]}`);
+        }
+        springToolRef.current = null;
+        return true;
+      }
+      return false;
+    };
+
+    const handleWindowBlur = () => {
+      setIsHandPanning(false);
+      springToolRef.current = null;
+      rightDragRef.current = null;
+    };
+
+    ShortcutManager.registerContext('ARRANGEMENT', SHORTCUT_PRIORITY.CONTEXTUAL + 1, {
+      onKeyDown: handleKeyDown,
+      onKeyUp: handleKeyUp
+    });
+    window.addEventListener('blur', handleWindowBlur);
+
+    return () => {
+      ShortcutManager.unregisterContext('ARRANGEMENT');
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [activeTool, selectedClipIds, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, copySelection, cutSelection, paste, duplicateClips, removeClips, toggleClipsMute, makeClipUnique, updateClip, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -1507,15 +1797,8 @@ export function ArrangementPanelV2() {
   };
 
   const handleTimelineSeek = (beat) => {
-    // ✅ FIX: Don't seek during playback! Only allow seeking when stopped
-    if (isPlaying) {
-      console.log('⚠️ Timeline seek ignored during playback');
-      return;
-    }
-
-    setCursorPosition(beat);
-    // TODO: Connect to playback system (seek transport when stopped)
-    console.log('Seek to beat:', beat);
+    // Live seeking enabled both while playing AND when stopped/paused!
+    setCursorPosition(Math.max(0, beat));
   };
 
   // Context menu handlers
@@ -1523,25 +1806,28 @@ export function ArrangementPanelV2() {
     e.preventDefault();
     e.stopPropagation();
 
-    // ✅ NEW: Disable context menu during delete mode (right-click is for deleting)
+    // Suppress context menu if right-drag sweep-delete was performed
+    if (rightDragRef.current?.swept) {
+      rightDragRef.current = null;
+      return;
+    }
+
+    // Disable context menu during delete mode (right-click is for deleting)
     if (deletionMode) {
       return;
     }
 
-    // Get mouse position in canvas coordinates
-    const rect = e.currentTarget.getBoundingClientRect();
-    const screenX = e.clientX - rect.left;
-    const screenY = e.clientY - rect.top;
-
-    // Skip if over toolbar, timeline or left sidebars (pattern browser + track headers)
-    const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
-    if (screenX < LEFT_OFFSET || screenY < totalHeaderHeight) {
+    // e.currentTarget is .arr-v2-canvas-container (already offset from toolbar/browser/track headers!)
+    const canvasRect = e.currentTarget.getBoundingClientRect();
+    const localX = e.clientX - canvasRect.left;
+    const localY = e.clientY - canvasRect.top;
+    if (localX < 0 || localY < 0) {
       return;
     }
 
-    // Find clip at position using clip interaction helper
-    const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
-    const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+    // Convert directly to world canvas coordinates (zero double-offset!)
+    const canvasX = localX + viewport.scrollX;
+    const canvasY = localY + viewport.scrollY;
     const { findClipAtPosition } = clipInteraction;
     const clip = findClipAtPosition(canvasX, canvasY);
 
@@ -1583,14 +1869,8 @@ export function ArrangementPanelV2() {
 
   const handleRenameClip = () => {
     if (contextMenu && contextMenu.clipIds.length === 1) {
-      const clipId = contextMenu.clipIds[0];
-      const clip = clips.find(c => c.id === clipId);
-      if (clip) {
-        const newName = prompt('Rename clip:', clip.name);
-        if (newName) {
-          useArrangementStore.getState().updateArrangementClip(clipId, { name: newName });
-        }
-      }
+      useArrangementStore.getState().setArrangementSelection(contextMenu.clipIds);
+      setFocusRenameSignal(s => s + 1);
     }
   };
 
@@ -1607,19 +1887,37 @@ export function ArrangementPanelV2() {
   // RENDER
   // ============================================================================
 
-  // Combined mouse handlers (viewport + clip interaction)
+  // Combined mouse handlers (viewport + clip interaction + pro gestures)
   const handleCombinedMouseDown = (e) => {
-    console.log('🔵 handleCombinedMouseDown CALLED - button:', e.button, 'target:', e.target.className);
+    // Close context menu on left click
+    if (e.button === 0) {
+      setContextMenu(null);
+    }
 
-    // Close context menu on any click
-    setContextMenu(null);
+    // Middle-mouse double-click = Fit to View; single drag = 2D Pan
+    if (e.button === 1) {
+      const now = performance.now();
+      if (now - middleClickTimeRef.current < 320) {
+        middleClickTimeRef.current = 0;
+        e.preventDefault();
+        fitToView();
+        return;
+      }
+      middleClickTimeRef.current = now;
+      eventHandlers.onMouseDown(e);
+      return;
+    }
 
-    // ✅ NEW: Right-click hold activates delete mode
-    if (e.button === 2) { // Right mouse button
-      e.preventDefault(); // Prevent context menu
-      setDeletionMode(true);
-      console.log('🗑️ Delete mode activated (right-click hold)');
-      return; // Don't process other interactions
+    // Temporary Hand Pan (Hold H + Left-Drag)
+    if (e.button === 0 && isHandPanning) {
+      eventHandlers.onMouseDown(e, { forcePan: true });
+      return;
+    }
+
+    // Right-click down: track for FL-style right-drag sweep-erase (>5px movement) while keeping quick right-click context menu!
+    if (e.button === 2) {
+      rightDragRef.current = { startX: e.clientX, startY: e.clientY, swept: false };
+      return;
     }
 
     // Cancel deletion mode timer if clicking
@@ -1628,26 +1926,8 @@ export function ArrangementPanelV2() {
       deletionTimerRef.current = null;
     }
 
-    // ✅ FIX: Call handleMouseDown FIRST for double-click detection (before other tool checks)
-    // Double-click detection must happen before other interactions (deletion, split, draw)
-    // This ensures audio clip double-click opens Sample Editor even when other tools are active
-    if (e.button === 0 && activeTool !== 'draw') {
-      console.log('🖱️ handleCombinedMouseDown: Calling clipInteraction.handleMouseDown');
-      // Call handleMouseDown which will detect double-click and call onClipDoubleClick
-      // handleMouseDown will set doubleClickHandledRef if double-click is detected
-      handleMouseDown(e);
-
-      // ✅ FIX: Check if double-click was handled and skip other interactions
-      const wasDouble = clipInteraction.wasDoubleClick();
-      console.log('🖱️ wasDoubleClick check result:', wasDouble);
-      if (wasDouble) {
-        console.log('🎵 Double-click detected in handleCombinedMouseDown, skipping other interactions');
-        return; // Skip deletion, split, draw, etc.
-      }
-    }
-
-    // If in deletion mode and left-clicking a clip, delete it
-    if (deletionMode && e.button === 0) {
+    // Check explicit Delete tool BEFORE clipInteraction.handleMouseDown so it doesn't start drag/marquee
+    if ((deletionMode || activeTool === 'delete') && e.button === 0) {
       const rect = e.currentTarget.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
@@ -1660,10 +1940,60 @@ export function ArrangementPanelV2() {
         const clip = findClipAtPosition(canvasX, canvasY);
 
         if (clip) {
+          if (springToolRef.current) springToolRef.current.acted = true;
           removeClips([clip.id]);
-          console.log(`🗑️ Deleted clip: ${clip.name}`);
-          return; // Don't process other interactions
+          return;
         }
+      }
+    }
+
+    // Select tool: delegate to clipInteraction + support Double-Click empty lane to stamp active pattern!
+    if (e.button === 0 && activeTool !== 'draw' && activeTool !== 'split' && activeTool !== 'delete') {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const screenX = e.clientX - rect.left;
+      const screenY = e.clientY - rect.top;
+      const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
+
+      if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
+        const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
+        const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+        const hitClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
+        if (!hitClip) {
+          const now = performance.now();
+          const prev = emptyLaneClickRef.current;
+          const isDoubleEmpty = (now - prev.time < 320) && Math.hypot(screenX - prev.x, screenY - prev.y) < 10;
+          if (isDoubleEmpty) {
+            emptyLaneClickRef.current = { time: 0, x: 0, y: 0 };
+            const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
+            const track = tracks[trackIndex];
+            if (track && !track.locked) {
+              let startTime = canvasX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
+              if (snapEnabled && !e.shiftKey) {
+                startTime = Math.floor(startTime / snapSize) * snapSize;
+              }
+              startTime = Math.max(0, startTime);
+              const arrState = useArrangementStore.getState();
+              const targetPatternId = arrState.activePatternId || arrState.patternOrder?.[0] || Object.keys(arrState.patterns || {})[0];
+              const targetPattern = targetPatternId ? arrState.patterns?.[targetPatternId] : null;
+              if (targetPatternId) {
+                const steps = targetPattern?.settings?.length || targetPattern?.length || 64;
+                const newId = addPatternClip(track.id, startTime, targetPatternId, steps / 4, 'default-instrument', targetPattern?.name || 'Pattern');
+                if (newId) useArrangementStore.getState().setArrangementSelection([newId]);
+                showHud(`Inserted ${targetPattern?.name || 'Pattern'}`);
+                return;
+              }
+            }
+          } else {
+            emptyLaneClickRef.current = { time: now, x: screenX, y: screenY };
+          }
+        }
+      }
+
+      handleMouseDown(e);
+
+      const wasDouble = clipInteraction.wasDoubleClick();
+      if (wasDouble) {
+        return;
       }
     }
 
@@ -1677,55 +2007,45 @@ export function ArrangementPanelV2() {
       if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
         const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
 
-        // Shift+Click: Single line split (all clips at once)
-        if (e.shiftKey) {
-          if (splitPreview && splitPreview.clips.length > 0) {
-            // ✅ FIX: Calculate split time from canvasX (world coordinates)
-            // Apply snap if enabled for consistent splitting
-            let splitTime = splitPreview.x / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-            if (snapEnabled) {
-              splitTime = Math.round(splitTime / snapSize) * snapSize;
-            }
-
-            let successCount = 0;
-            let failCount = 0;
-
-            splitPreview.clips.forEach(clip => {
-              // ✅ FIX: Validate split point is within clip bounds (strict check)
-              // splitTime must be strictly between clip start and end (not at boundaries)
-              if (splitTime > clip.startTime && splitTime < clip.startTime + clip.duration) {
-                const result = splitClip(clip.id, splitTime);
-                if (result) {
-                  successCount++;
-                } else {
-                  failCount++;
-                  console.warn(`⚠️ Failed to split clip ${clip.id} at ${splitTime.toFixed(2)} beats`);
-                }
-              } else {
-                failCount++;
-                console.warn(`⚠️ Split time ${splitTime.toFixed(2)} is outside clip bounds [${clip.startTime.toFixed(2)}, ${(clip.startTime + clip.duration).toFixed(2)})`);
-              }
-            });
-
-            if (successCount > 0) {
-              console.log(`✂️ Split ${successCount} clip${successCount > 1 ? 's' : ''} at ${splitTime.toFixed(2)} beats`);
-            }
-            if (failCount > 0) {
-              console.warn(`⚠️ ${failCount} clip${failCount > 1 ? 's' : ''} could not be split`);
-            }
-
-            setSplitPreview(null);
-            return;
+        // Standard Click: Instant single-line razor split (Shift+Click = 2-point range split; Alt bypasses snap)
+        if (!e.shiftKey) {
+          let splitTime = (splitPreview ? splitPreview.x : canvasX) / (constants.PIXELS_PER_BEAT * viewport.zoomX);
+          if (snapEnabled && !e.altKey) {
+            splitTime = Math.round(splitTime / snapSize) * snapSize;
           }
+
+          const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+          const clickedClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
+          const candidateClips = clickedClip
+            ? [clickedClip]
+            : (splitPreview?.clips || clips.filter(c => splitTime > c.startTime && splitTime < c.startTime + c.duration));
+
+          let didSplit = false;
+          candidateClips.forEach(clip => {
+            const tr = tracks.find(t => t.id === clip.trackId);
+            if (tr?.locked || clip.locked) return;
+            if (splitTime > clip.startTime && splitTime < clip.startTime + clip.duration) {
+              splitClip(clip.id, splitTime);
+              didSplit = true;
+            }
+          });
+
+          if (didSplit && springToolRef.current) springToolRef.current.acted = true;
+          setSplitPreview(null);
+          return;
+        // Shift+Click: 2-point Range split (snapped to grid unless Alt held)
         } else {
-          // Regular click (no shift): Range split
+          const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
+          const rawBeat = canvasX / pxPerBeat;
+          const snappedBeat = snapEnabled && !e.altKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+          const snappedWorldX = Math.max(0, snappedBeat * pxPerBeat);
+
           if (!splitStart) {
-            // First click: Set start point
+            // First click: Set snapped start point
             setSplitStart({
-              x: canvasX,
-              screenX: screenX - LEFT_OFFSET
+              x: snappedWorldX,
+              screenX: snappedWorldX - viewport.scrollX
             });
-            console.log('📍 Split range start point set');
             return;
           } else if (splitRange && splitRange.clips.length > 0) {
             // Second click: Execute range split
@@ -1818,57 +2138,67 @@ export function ArrangementPanelV2() {
         const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
         if (trackIndex >= 0 && trackIndex < tracks.length) {
           const track = tracks[trackIndex];
+          if (track.locked) return;
 
-          // Calculate start time (with snap if enabled)
-          let startTime = canvasX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-          if (snapEnabled) {
-            startTime = Math.round(startTime / snapSize) * snapSize;
+          // Calculate start time snapped cleanly to grid cell (Shift temporarily bypasses snap)
+          const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
+          let startTime = canvasX / pxPerBeat;
+          if (snapEnabled && !e.shiftKey) {
+            startTime = Math.floor(startTime / snapSize) * snapSize;
           }
+          startTime = Math.max(0, startTime);
 
           // Check if clicking on empty space (no existing clip)
           const { findClipAtPosition } = clipInteraction;
           const existingClip = findClipAtPosition(canvasX, canvasY);
 
           if (!existingClip) {
-            setDrawStart({
-              x: canvasX,
+            const nextDrawStart = {
+              x: startTime * pxPerBeat,
               y: canvasY,
               trackId: track.id,
               trackIndex,
               startTime
-            });
-            console.log(`✏️ Started drawing clip on ${track.name} at ${startTime.toFixed(2)} beats`);
+            };
+            drawStartRef.current = nextDrawStart;
+            setDrawStart(nextDrawStart);
             return;
           }
         }
       }
     }
 
-    // Clip interaction takes priority for left mouse button
-    if (e.button === 0 && activeTool !== 'draw') {
-      handleMouseDown(e);
-    }
-    // Viewport panning for middle mouse button
+    // Viewport panning for middle mouse button (Select tool already delegated to clipInteraction above)
     eventHandlers.onMouseDown(e);
   };
 
   const handleCombinedMouseMove = (e) => {
-    // ✅ NEW: Delete clips on drag while in delete mode (right-click held)
-    if (deletionMode && e.buttons === 2) { // Right button held while moving
-      const rect = e.currentTarget.getBoundingClientRect();
-      const screenX = e.clientX - rect.left;
-      const screenY = e.clientY - rect.top;
+    // FL Studio style right-click + drag sweep-erase gesture (works directly from ANY tool!)
+    if ((e.buttons & 2) === 2) {
+      const rd = rightDragRef.current;
+      if (rd && !rd.swept && Math.hypot(e.clientX - rd.startX, e.clientY - rd.startY) > 5) {
+        rd.swept = true;
+        setContextMenu(null);
+        showHud('Sweep Erase');
+      }
+      if (rd?.swept || deletionMode) {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const screenX = e.clientX - rect.left;
+        const screenY = e.clientY - rect.top;
 
-      const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
-      if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
-        const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
-        const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
-        const { findClipAtPosition } = clipInteraction;
-        const clip = findClipAtPosition(canvasX, canvasY);
+        const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
+        if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
+          const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
+          const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+          const { findClipAtPosition } = clipInteraction;
+          const clip = findClipAtPosition(canvasX, canvasY);
 
-        if (clip) {
-          removeClips([clip.id]);
-          console.log(`🗑️ Deleted clip while dragging: ${clip.name}`);
+          if (clip) {
+            const tr = tracks.find(t => t.id === clip.trackId);
+            if (!tr?.locked && !clip.locked) {
+              removeClips([clip.id]);
+            }
+          }
         }
       }
     }
@@ -1876,7 +2206,7 @@ export function ArrangementPanelV2() {
     handleMouseMove(e);
     eventHandlers.onMouseMove(e);
 
-    // Split preview logic - show where split will occur
+    // Split preview logic - snaps directly onto the grid when Snap is ON (Alt temporarily bypasses snap)
     if (activeTool === 'split') {
       const rect = e.currentTarget.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
@@ -1886,56 +2216,50 @@ export function ArrangementPanelV2() {
 
       // Check if mouse is in valid canvas area
       if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
-        const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
+        const rawCanvasX = screenX - LEFT_OFFSET + viewport.scrollX;
+        const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
+        const rawBeat = rawCanvasX / pxPerBeat;
+        const snappedBeat = (snapEnabled && !e.altKey) ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+        const snappedCanvasX = Math.max(0, snappedBeat * pxPerBeat);
+        const snappedScreenX = snappedCanvasX - viewport.scrollX;
 
-        // If we have a split start point, show range preview
+        // If we have a split start point, show snapped range preview
         if (splitStart) {
-          const startX = Math.min(splitStart.x, canvasX);
-          const endX = Math.max(splitStart.x, canvasX);
+          const startX = Math.min(splitStart.x, snappedCanvasX);
+          const endX = Math.max(splitStart.x, snappedCanvasX);
 
-          // ✅ FIX: Find all clips that intersect with the range
           const affectedClips = clips.filter(clip => {
             const track = tracks.find(t => t.id === clip.trackId);
             if (!track) return false;
 
-            // Calculate clip boundaries in world coordinates (canvasX space)
-            const clipStartX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-            const clipEndX = clipStartX + (clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX);
-
-            // ✅ FIX: Check if range overlaps with clip (intersection detection)
-            // Range overlaps if: endX > clipStartX && startX < clipEndX
-            // This ensures at least one split point can be within the clip
+            const clipStartX = clip.startTime * pxPerBeat;
+            const clipEndX = clipStartX + (clip.duration * pxPerBeat);
             return endX > clipStartX && startX < clipEndX;
           });
 
           setSplitRange({
             startX,
             endX,
-            startScreenX: Math.min(splitStart.screenX, screenX - LEFT_OFFSET),
-            endScreenX: Math.max(splitStart.screenX, screenX - LEFT_OFFSET),
+            startScreenX: Math.min(splitStart.screenX, snappedScreenX),
+            endScreenX: Math.max(splitStart.screenX, snappedScreenX),
             clips: affectedClips
           });
           setSplitPreview(null);
         } else {
-          // Single line preview mode
-          // ✅ FIX: Find clips that intersect with the split line
+          // Single line snapped preview mode
           const affectedClips = clips.filter(clip => {
             const track = tracks.find(t => t.id === clip.trackId);
             if (!track) return false;
 
-            // Calculate clip boundaries in world coordinates (canvasX space)
-            const clipStartX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-            const clipEndX = clipStartX + (clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX);
-
-            // ✅ FIX: Check if split line intersects clip (strict bounds: not at boundaries)
-            // canvasX must be strictly inside clip bounds for valid split (matches split execution logic)
-            return canvasX > clipStartX && canvasX < clipEndX;
+            const clipStartX = clip.startTime * pxPerBeat;
+            const clipEndX = clipStartX + (clip.duration * pxPerBeat);
+            return snappedCanvasX > clipStartX + 0.5 && snappedCanvasX < clipEndX - 0.5;
           });
 
           if (affectedClips.length > 0) {
             setSplitPreview({
-              x: canvasX,
-              screenX: screenX - LEFT_OFFSET,
+              x: snappedCanvasX,
+              screenX: snappedScreenX,
               clips: affectedClips
             });
           } else {
@@ -1948,49 +2272,76 @@ export function ArrangementPanelV2() {
         setSplitRange(null);
       }
     } else {
-      // Clear preview if not in split mode
       if (splitPreview) setSplitPreview(null);
       if (splitRange) setSplitRange(null);
       if (splitStart) setSplitStart(null);
     }
 
-    // Draw mode - show ghost preview while dragging
-    if (activeTool === 'draw' && drawStart) {
+    // Draw mode - snapped drag ghost AND snapped hover ghost before clicking!
+    if (activeTool === 'draw') {
       const rect = e.currentTarget.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
-
       const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
+
       if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
         const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
+        const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+        const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
 
-        // Calculate end time (with snap if enabled)
-        let endTime = canvasX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-        if (snapEnabled) {
-          endTime = Math.round(endTime / snapSize) * snapSize;
-        }
+        if (drawStart) {
+          let endTime = canvasX / pxPerBeat;
+          if (snapEnabled && !e.shiftKey) {
+            endTime = Math.ceil(endTime / snapSize) * snapSize;
+          }
+          const minStep = snapEnabled && !e.shiftKey ? Math.max(0.25, snapSize) : 0.25;
+          if (endTime < drawStart.startTime + minStep) {
+            endTime = drawStart.startTime + minStep;
+          }
 
-        // Ensure end time is after start time
-        if (endTime > drawStart.startTime) {
           const duration = endTime - drawStart.startTime;
-          const worldX = drawStart.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const worldY = drawStart.trackIndex * dimensions.trackHeight;
-          const width = duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const height = dimensions.trackHeight;
-
           setDrawGhost({
             trackId: drawStart.trackId,
             startTime: drawStart.startTime,
             endTime,
             duration,
-            x: worldX,
-            y: worldY,
-            width,
-            height
+            x: drawStart.startTime * pxPerBeat,
+            y: drawStart.trackIndex * dimensions.trackHeight,
+            width: duration * pxPerBeat,
+            height: dimensions.trackHeight,
+            isHoverPreview: false
           });
         } else {
-          setDrawGhost(null);
+          // Hover preview: show snapped grid cell where clicking will stamp the active pattern!
+          const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
+          const track = tracks[trackIndex];
+          const existingClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
+          if (track && !track.locked && !existingClip) {
+            let startTime = canvasX / pxPerBeat;
+            if (snapEnabled && !e.shiftKey) {
+              startTime = Math.floor(startTime / snapSize) * snapSize;
+            }
+            startTime = Math.max(0, startTime);
+            const arrState = useArrangementStore.getState();
+            const activePat = arrState.patterns?.[arrState.activePatternId] || Object.values(arrState.patterns || {})[0];
+            const defaultBeats = (activePat?.settings?.length || activePat?.length || 64) / 4;
+            setDrawGhost({
+              trackId: track.id,
+              startTime,
+              endTime: startTime + defaultBeats,
+              duration: defaultBeats,
+              x: startTime * pxPerBeat,
+              y: trackIndex * dimensions.trackHeight,
+              width: defaultBeats * pxPerBeat,
+              height: dimensions.trackHeight,
+              isHoverPreview: true
+            });
+          } else if (drawGhost) {
+            setDrawGhost(null);
+          }
         }
+      } else if (drawGhost) {
+        setDrawGhost(null);
       }
     } else if (drawGhost) {
       setDrawGhost(null);
@@ -1998,34 +2349,42 @@ export function ArrangementPanelV2() {
   };
 
   const handleCombinedMouseUp = (e) => {
-    // ✅ NEW: Exit delete mode when right-click is released
-    if (e.button === 2 && deletionMode) {
-      setDeletionMode(false);
-      console.log('✅ Delete mode deactivated (right-click released)');
+    // Exit right-drag sweep erase or delete mode on right-click release
+    if (e.button === 2) {
+      if (deletionMode) {
+        setDeletionMode(false);
+      }
+      // Keep rightDragRef.swept briefly so the immediately following contextmenu event knows to suppress popup
+      if (rightDragRef.current && !rightDragRef.current.swept) {
+        rightDragRef.current = null;
+      }
       return;
     }
 
-    // Draw mode - create clip on mouse up
-    if (activeTool === 'draw' && drawStart && drawGhost) {
-      const duration = drawGhost.duration;
+    // Draw mode: drag creates custom length; single click stamps full active pattern (ref ensures 0ms fast clicks never drop!)
+    const activeDrawStart = drawStartRef.current || drawStart;
+    if (activeTool === 'draw' && activeDrawStart) {
+      const arrState = useArrangementStore.getState();
+      const targetPatternId = arrState.activePatternId || arrState.patternOrder?.[0] || Object.keys(arrState.patterns || {})[0];
+      const targetPattern = targetPatternId ? arrState.patterns?.[targetPatternId] : null;
+      const defaultBeats = ((targetPattern?.settings?.length || targetPattern?.length || 64) / 4);
+      const duration = (drawGhost && !drawGhost.isHoverPreview && drawGhost.duration >= 0.25)
+        ? drawGhost.duration
+        : defaultBeats;
 
-      // Minimum duration check (at least 0.25 beats)
-      if (duration >= 0.25) {
-        // Create a pattern clip (for now, we'll use a default pattern)
+      if (targetPatternId && duration >= 0.25) {
+        if (springToolRef.current) springToolRef.current.acted = true;
         addPatternClip(
-          drawStart.trackId,
-          drawStart.startTime,
-          'default-pattern', // TODO: Allow pattern selection
+          activeDrawStart.trackId,
+          activeDrawStart.startTime,
+          targetPatternId,
           duration,
-          'default-instrument', // TODO: Allow instrument selection
-          `Clip ${drawStart.startTime.toFixed(1)}`
+          null,
+          targetPattern?.name || 'Pattern Clip'
         );
-        console.log(`✏️ Created clip with duration ${duration.toFixed(2)} beats`);
-      } else {
-        console.warn('⚠️ Clip too small (minimum 0.25 beats)');
       }
 
-      // Clear draw state
+      drawStartRef.current = null;
       setDrawStart(null);
       setDrawGhost(null);
       return;
@@ -2069,12 +2428,26 @@ export function ArrangementPanelV2() {
     const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
     const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
 
-    // Find track
+    // Find track (auto-create a new track if dropped below existing tracks!)
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-    if (trackIndex < 0 || trackIndex >= tracks.length) return;
+    if (trackIndex < 0) return;
 
-    const track = tracks[trackIndex];
-    if (!track) return;
+    let track = tracks[trackIndex];
+    if (!track) {
+      const addTrackFn = useArrangementStore.getState().addArrangementTrack;
+      addTrackFn().then((newTrackId) => {
+        if (!newTrackId) return;
+        const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+        let st = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
+        if (snapEnabled) st = Math.round(st / snapSize) * snapSize;
+        st = Math.max(0, st);
+        const pat = patterns[patternId];
+        const steps = pat?.settings?.length || pat?.length || 64;
+        addPatternClip(newTrackId, st, patternId, steps / 4, 'default-instrument', pat?.name || `Pattern ${patternId}`);
+      });
+      return;
+    }
+    if (track.locked) return;
 
     // Calculate start time
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -2124,12 +2497,31 @@ export function ArrangementPanelV2() {
     const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
     const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
 
-    // Find track
+    // Find track (auto-create a new track if dropped below existing tracks!)
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-    if (trackIndex < 0 || trackIndex >= tracks.length) return;
+    if (trackIndex < 0) return;
 
-    const track = tracks[trackIndex];
-    if (!track) return;
+    let track = tracks[trackIndex];
+    if (!track) {
+      const audioSamples = useProjectAudioStore.getState().samples;
+      const sample = audioSamples.find(s => s.assetId === audioAssetId);
+      if (!sample) {
+        console.error(`❌ Audio sample not found: ${audioAssetId}`);
+        return;
+      }
+      const addTrackFn = useArrangementStore.getState().addArrangementTrack;
+      addTrackFn().then((newTrackId) => {
+        if (!newTrackId) return;
+        const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+        let st = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
+        if (snapEnabled) st = Math.round(st / snapSize) * snapSize;
+        st = Math.max(0, st);
+        const addAudioClip = useArrangementStore.getState().addArrangementAudioClip;
+        addAudioClip(newTrackId, st, audioAssetId, sample.durationBeats || 16, sample.name || 'Audio Clip');
+      });
+      return;
+    }
+    if (track.locked) return;
 
     // Calculate start time
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -2438,13 +2830,12 @@ export function ArrangementPanelV2() {
           startTime = Math.round(startTime / snapSize) * snapSize;
         }
 
-        // Get pattern duration from pattern data (default 4 bars = 16 beats if not found)
-        // Pattern length is stored in steps (16th notes), convert to beats
-        const patternData = e.dataTransfer.getData('application/x-dawg-pattern');
-        const pattern = patterns[patternData];
-        // ✅ FIX: Check settings.length first, then top-level length, then default
+        // Read real dragging metadata (dataTransfer.getData is empty during browser dragover)
+        const dragMeta = typeof window !== 'undefined' ? window.__dawgDraggingClip : null;
+        const pattern = dragMeta?.patternId ? patterns[dragMeta.patternId] : null;
         const patternLengthInSteps = pattern?.settings?.length || pattern?.length || 64;
-        const duration = patternLengthInSteps / 4; // Convert steps to beats (1 beat = 4 steps)
+        const duration = dragMeta?.durationBeats || (patternLengthInSteps / 4);
+        const previewLabel = dragMeta?.name || pattern?.name || 'Clip';
 
         // Calculate preview dimensions in world space
         const worldX = startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
@@ -2453,7 +2844,7 @@ export function ArrangementPanelV2() {
         const height = dimensions.trackHeight;
 
         setPatternDragPreview({
-          patternId: 'preview',
+          patternId: previewLabel,
           trackId: track.id,
           startTime,
           x: worldX,
@@ -2478,48 +2869,24 @@ export function ArrangementPanelV2() {
     }
   }, []);
 
-  // Fix passive event listener warning - we need { passive: false } for preventDefault
+  // Unified non-passive wheel listener (delegates all scroll + Ctrl/Shift zoom cleanly to useArrangementCanvas)
   useEffect(() => {
     const container = containerRef.current;
-    const canvasContainer = canvasContainerRef.current;
     if (!container) return;
 
-    // Main container wheel handler (for scrolling)
     const wheelHandler = (e) => {
+      // Allow PatternBrowser list to scroll vertically when hovering over it
+      if (e.target?.closest?.('.pattern-browser-list')) {
+        return;
+      }
       eventHandlers.onWheel(e);
     };
 
-    // Canvas container wheel handler (for zooming with Ctrl+Wheel)
-    const canvasWheelHandler = (e) => {
-      if (e.ctrlKey || e.metaKey) {
-        e.preventDefault();
-        const delta = -e.deltaY * 0.001;
-        const zoomFactor = 1 + delta;
-
-        if (e.shiftKey) {
-          // Shift+Ctrl+Wheel: Vertical zoom
-          const newZoomY = Math.max(0.5, Math.min(2, viewport.zoomY * zoomFactor));
-          eventHandlers.onZoom(viewport.zoomX, newZoomY);
-        } else {
-          // Ctrl+Wheel: Horizontal zoom
-          const newZoomX = Math.max(0.25, Math.min(4, viewport.zoomX * zoomFactor));
-          eventHandlers.onZoom(newZoomX, viewport.zoomY);
-        }
-      }
-    };
-
     container.addEventListener('wheel', wheelHandler, { passive: false });
-    if (canvasContainer) {
-      canvasContainer.addEventListener('wheel', canvasWheelHandler, { passive: false });
-    }
-
     return () => {
       container.removeEventListener('wheel', wheelHandler);
-      if (canvasContainer) {
-        canvasContainer.removeEventListener('wheel', canvasWheelHandler);
-      }
     };
-  }, [eventHandlers, viewport.zoomX, viewport.zoomY]);
+  }, [eventHandlers]);
 
   // Global drag & drop handlers to catch pattern/audio drops anywhere on the page
   // This ensures drops work even when dragging over other elements (toolbars, etc.)
@@ -2594,31 +2961,72 @@ export function ArrangementPanelV2() {
         onZoomChange={(zoomX, zoomY) => {
           eventHandlers.onZoom(zoomX, zoomY);
         }}
-        onFitToView={() => {
-          // Calculate zoom to fit all clips
-          if (clips.length === 0) {
-            eventHandlers.onZoom(1.0, 1.0);
-            return;
-          }
-
-          // Find bounds of all clips
-          let minTime = Infinity;
-          let maxTime = -Infinity;
-
-          clips.forEach(clip => {
-            minTime = Math.min(minTime, clip.startTime);
-            maxTime = Math.max(maxTime, clip.startTime + clip.duration);
-          });
-
-          const totalBeats = maxTime - minTime;
-          const availableWidth = viewport.width - constants.TRACK_HEADER_WIDTH;
-          const pixelsPerBeat = availableWidth / totalBeats;
-          const newZoomX = Math.max(0.25, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
-
-          eventHandlers.onZoom(newZoomX, 1.0);
-          console.log(`🔍 Fit to view: ${totalBeats.toFixed(1)} beats, zoom ${newZoomX.toFixed(2)}x`);
+        canUndo={canUndo}
+        canRedo={canRedo}
+        onUndo={undoArrangement}
+        onRedo={redoArrangement}
+        browserOpen={browserOpen}
+        onToggleBrowser={() => setBrowserOpen(prev => !prev)}
+        onQuickAddMarker={() => {
+          const beat = getLiveBeat();
+          const snapped = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+          addMarker(snapped, `Marker ${markers.length + 1}`);
         }}
+        onQuickAddLoop={() => {
+          const beat = getLiveBeat();
+          const start = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+          addLoopRegion(start, start + 16, `Loop ${loopRegions.length + 1}`);
+        }}
+        onFitToView={fitToView}
       />
+
+      {/* Studio Top-Left Corner Header (aligns flush with Minimap + Timeline Ruler) */}
+      <div
+        className="arr-v2-corner-header"
+        style={{
+          width: `${LEFT_OFFSET}px`,
+          height: `${MINIMAP_HEIGHT + constants.TIMELINE_HEIGHT}px`
+        }}
+      >
+        {browserOpen && (
+          <div className="arr-v2-corner-browser" style={{ width: `${PATTERN_BROWSER_WIDTH}px` }}>
+            <span className="arr-v2-corner-title">CLIP BROWSER</span>
+            <span className="arr-v2-corner-sub">Drag or double-click</span>
+          </div>
+        )}
+        <div className="arr-v2-corner-tracks" style={{ width: `${TRACK_HEADER_W}px` }}>
+          <div className="arr-v2-corner-tracks-info">
+            <span className="arr-v2-corner-title">TRACKS</span>
+            <span className="arr-v2-corner-count">{tracks.length}</span>
+          </div>
+          <button
+            className="arr-v2-corner-add-btn"
+            onClick={() => useArrangementStore.getState().addArrangementTrack()}
+            title="Add New Track"
+          >
+            + Track
+          </button>
+        </div>
+      </div>
+
+      {/* Song Overview Minimap (Ableton / FL Playlist style) */}
+      <div
+        className="arr-v2-minimap-row"
+        style={{ marginLeft: `${LEFT_OFFSET}px` }}
+      >
+        <ArrangementMinimap
+          tracks={tracks}
+          clips={clips}
+          markers={markers}
+          loopRegions={loopRegions}
+          viewport={viewport}
+          canvasWidth={Math.max(200, viewport.width - LEFT_OFFSET)}
+          pixelsPerBeat={constants.PIXELS_PER_BEAT}
+          onScrollX={(nextScrollX) => {
+            eventHandlers.updateViewport?.({ scrollX: nextScrollX });
+          }}
+        />
+      </div>
 
       {/* Timeline Ruler (top overlay) */}
       <div
@@ -2630,38 +3038,49 @@ export function ArrangementPanelV2() {
       >
         <TimelineRuler
           viewport={viewport}
-          cursorPosition={effectiveCurrentStep}
           isPlaying={isPlaying}
           onSeek={handleTimelineSeek}
           height={constants.TIMELINE_HEIGHT}
           markers={markers}
           loopRegions={loopRegions}
           onAddMarker={(time) => {
-            const label = prompt('Marker name:', 'Marker');
-            if (label) {
-              addMarker(time, label);
-              console.log(`📍 Added marker "${label}" at ${time.toFixed(2)} beats`);
-            }
+            addMarker(time, `Marker ${markers.length + 1}`);
           }}
+          onUpdateMarker={updateMarker}
           onRemoveMarker={removeMarker}
           onAddLoopRegion={(startTime, endTime) => {
-            const label = prompt('Loop region name:', 'Loop');
-            if (label) {
-              addLoopRegion(startTime, endTime, label);
-              console.log(`🔄 Added loop region "${label}" from ${startTime.toFixed(2)} to ${endTime.toFixed(2)} beats`);
-            }
+            addLoopRegion(startTime, endTime, `Loop ${loopRegions.length + 1}`);
           }}
           onUpdateLoopRegion={updateLoopRegion}
           onRemoveLoopRegion={removeLoopRegion}
           snapEnabled={snapEnabled}
           snapSize={snapSize}
         />
+        {/* 60fps GPU-composited ruler playhead cap (pixel-locked to canvas needle) */}
+        <div
+          ref={rulerPlayheadRef}
+          className="arr-v2-ruler-playhead"
+          data-playing={isPlaying ? 'true' : 'false'}
+          style={{ display: 'none' }}
+        />
       </div>
 
       {/* Main content area */}
       <div className="arr-v2-main-content">
-        {/* Pattern Browser (left sidebar) */}
-        <PatternBrowser />
+        {/* Collapsible Pattern & Audio Browser (left sidebar) */}
+        {browserOpen && (
+          <PatternBrowser
+            onQuickInsertPattern={(patternId) => {
+              const targetTrack = tracks[selectedTrackIndex ?? 0] || tracks[0];
+              if (!targetTrack || targetTrack.locked) return;
+              const beat = getLiveBeat();
+              const startTime = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+              const p = patterns[patternId];
+              const steps = p?.settings?.length || p?.length || 64;
+              addPatternClip(targetTrack.id, startTime, patternId, steps / 4, 'default-instrument', p?.name || patternId);
+            }}
+          />
+        )}
 
         {/* Track Headers (left overlay) */}
         <div
@@ -2679,6 +3098,10 @@ export function ArrangementPanelV2() {
                 height={dimensions.trackHeight}
                 onUpdate={(updates) => handleTrackUpdate(track.id, updates)}
                 onDoubleClick={() => handleTrackClick(index)}
+                onDelete={() => removeTrack(track.id)}
+                onDuplicate={() => duplicateTrack(track.id)}
+                onReorder={(fromIdx, toIdx) => reorderTracks(fromIdx, toIdx)}
+                canDelete={tracks.length > 1}
                 isSelected={selectedTrackIndex === index}
                 showAutomation={automationExpandedTracks.has(track.id)}
                 onToggleAutomation={() => {
@@ -2693,7 +3116,6 @@ export function ArrangementPanelV2() {
                   });
                 }}
               />
-              {/* ✅ NEW: Automation lanes for this track */}
               {automationExpandedTracks.has(track.id) && (
                 <AutomationLanes
                   trackId={track.id}
@@ -2703,15 +3125,18 @@ export function ArrangementPanelV2() {
                   snapValue={snapSize}
                   activeTool={activeTool}
                   onScroll={(deltaX, deltaY) => {
-                    // Handle scroll for automation lanes
-                    eventHandlers.onScroll(deltaX, deltaY);
+                    if (typeof eventHandlers.onScroll === 'function') {
+                      eventHandlers.onScroll(deltaX, deltaY);
+                    } else if (typeof eventHandlers.onWheel === 'function') {
+                      eventHandlers.onWheel({ deltaX, deltaY, preventDefault: () => {}, stopPropagation: () => {} });
+                    }
                   }}
                 />
               )}
             </React.Fragment>
           ))}
 
-          {/* Add Track Button - ✅ PHASE 2: Using Button component from library */}
+          {/* Add Track Button */}
           <Button
             onClick={() => {
               const addTrack = useArrangementStore.getState().addArrangementTrack;
@@ -2733,17 +3158,18 @@ export function ArrangementPanelV2() {
           className="arr-v2-canvas-container"
           style={{
             cursor:
-              deletionMode ? 'not-allowed' :
-                activeTool === 'split' ? 'col-resize' :
-                  activeTool === 'draw' ? 'crosshair' :
-                    hoveredHandle?.handle === 'fadeIn' || hoveredHandle?.handle === 'fadeOut' ? 'nw-resize' :
-                      hoveredHandle?.handle === 'gain' ? 'ns-resize' :
-                        hoveredHandle ? 'ew-resize' :
-                          dragGhosts ? 'grabbing' :
-                            resizeGhosts ? 'ew-resize' :
-                              fadeGhosts ? 'nw-resize' :
-                                gainGhosts ? 'ns-resize' :
-                                  'default'
+              isHandPanning ? 'grab' :
+                deletionMode ? 'not-allowed' :
+                  activeTool === 'split' ? 'col-resize' :
+                    activeTool === 'draw' ? 'crosshair' :
+                      hoveredHandle?.handle === 'fadeIn' || hoveredHandle?.handle === 'fadeOut' ? 'nw-resize' :
+                        hoveredHandle?.handle === 'gain' ? 'ns-resize' :
+                          hoveredHandle ? 'ew-resize' :
+                            dragGhosts ? 'grabbing' :
+                              resizeGhosts ? 'ew-resize' :
+                                fadeGhosts ? 'nw-resize' :
+                                  gainGhosts ? 'ns-resize' :
+                                    'default'
           }}
           onContextMenu={handleContextMenu}
         >
@@ -2751,127 +3177,86 @@ export function ArrangementPanelV2() {
           <canvas ref={clipsCanvasRef} className="arr-v2-canvas arr-v2-canvas-clips" />
           <canvas ref={handlesCanvasRef} className="arr-v2-canvas arr-v2-canvas-handles" />
 
-          {/* ✅ VISUAL PLAYHEAD */}
-          {/* ✅ VISUAL PLAYHEAD REMOVED - Using TimelineRuler's playhead instead */}
-          {/* <div
+          {/* 60fps GPU-composited playhead needle */}
+          <div
             ref={playheadRef}
             className="arr-v2-playhead"
-            ...
-          /> */}
+            data-playing={isPlaying ? 'true' : 'false'}
+            style={{ display: 'none' }}
+          />
+
+          {/* Non-intrusive Gesture / Shortcut HUD Pill */}
+          {gestureHud && (
+            <div className="arr-v2-gesture-hud" role="status" aria-live="polite">
+              {gestureHud}
+            </div>
+          )}
         </div>
       </div>
+
+      {/* Docked Bottom Clip Inspector & Status Bar */}
+      <ClipInspectorBar
+        selectedClips={clips.filter(c => selectedClipIds.includes(c.id))}
+        trackCount={tracks.length}
+        totalClips={clips.length}
+        songLengthBars={Math.max(4, Math.ceil(clips.reduce((max, c) => Math.max(max, (c.startTime || 0) + (c.duration || 0)), 16) / 4))}
+        activeTool={activeTool}
+        focusRenameSignal={focusRenameSignal}
+        onUpdateClip={(clipId, updates) => updateClip(clipId, updates)}
+        onToggleMute={(ids) => toggleClipsMute(ids)}
+        onDuplicate={() => {
+          const newIds = duplicateClips(selectedClipIds);
+          useArrangementStore.getState().setArrangementSelection(newIds);
+        }}
+        onDelete={() => removeClips(selectedClipIds)}
+        onMakeUnique={(clipId) => {
+          const newPatId = makeClipUnique(clipId);
+          const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
+          showHud(newName ? `Unique: ${newName}` : 'Made Unique');
+        }}
+        onOpenEditor={(clip) => handleClipDoubleClick(clip)}
+        onColorChange={(color) => {
+          selectedClipIds.forEach(clipId => updateClip(clipId, { color }));
+        }}
+      />
 
       {/* Context Menu */}
-      {contextMenu && (
-        <ClipContextMenu
-          x={contextMenu.x}
-          y={contextMenu.y}
-          clipIds={contextMenu.clipIds}
-          hasClipboard={clipboard && clipboard.length > 0}
-          onCopy={copySelection}
-          onCut={cutSelection}
-          onPaste={() => paste(effectiveCurrentStep || 0)}
-          onDelete={() => removeClips(contextMenu.clipIds)}
-          onDuplicate={() => {
-            const newClipIds = duplicateClips(contextMenu.clipIds);
-            useArrangementStore.getState().setArrangementSelection(newClipIds);
-          }}
-          onRename={handleRenameClip}
-          onColorChange={(color) => {
-            // Apply color to all selected clips
-            contextMenu.clipIds.forEach(clipId => {
-              updateClip(clipId, { color });
-            });
-            console.log(`🎨 Changed color for ${contextMenu.clipIds.length} clip${contextMenu.clipIds.length > 1 ? 's' : ''} to ${color}`);
-          }}
-          onClose={() => setContextMenu(null)}
-        />
-      )}
-
-      {/* Deletion Mode Indicator */}
-      {deletionMode && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            background: 'rgba(239, 68, 68, 0.95)',
-            color: 'white',
-            padding: '16px 32px',
-            borderRadius: '12px',
-            fontSize: '18px',
-            fontWeight: 'bold',
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
-            zIndex: 9999,
-            pointerEvents: 'none',
-            animation: 'pulse 1.5s ease-in-out infinite'
-          }}
-        >
-          🗑️ DELETION MODE - Click clips to delete (ESC to exit)
-        </div>
-      )}
-
-      {/* Split Mode Indicator */}
-      {activeTool === 'split' && (
-        <div
-          style={{
-            position: 'absolute',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            background: 'rgba(139, 92, 246, 0.95)',
-            color: 'white',
-            padding: '16px 32px',
-            borderRadius: '12px',
-            fontSize: '18px',
-            fontWeight: 'bold',
-            boxShadow: '0 8px 32px rgba(0, 0, 0, 0.6)',
-            zIndex: 9999,
-            pointerEvents: 'none',
-            animation: 'pulse 1.5s ease-in-out infinite'
-          }}
-        >
-          ✂️ SPLIT MODE - {splitRange ? `Click to cut ${splitRange.clips.length} clip${splitRange.clips.length > 1 ? 's' : ''}` : splitStart ? 'Move and Click for second point' : splitPreview ? `Shift+Click to split ${splitPreview.clips.length} clip${splitPreview.clips.length > 1 ? 's' : ''} | Click for range` : 'Click for range split'} (ESC to exit)
-        </div>
-      )}
-
-      {/* Draw Mode Indicator */}
-      {activeTool === 'draw' && (
-        <div
-          style={{
-            position: 'fixed',
-            top: '120px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: 'rgba(34, 197, 94, 0.95)',
-            color: 'white',
-            padding: '12px 24px',
-            borderRadius: '8px',
-            fontWeight: 'bold',
-            fontSize: '14px',
-            boxShadow: '0 4px 12px rgba(0, 0, 0, 0.3)',
-            zIndex: 9999,
-            pointerEvents: 'none',
-            animation: 'pulse 1.5s ease-in-out infinite'
-          }}
-        >
-          ✏️ DRAW MODE - {drawGhost ? `Drawing ${drawGhost.duration.toFixed(2)} beats` : 'Click and drag to create clip'} (ESC to exit)
-        </div>
-      )}
-
-      {/* Debug overlay */}
-      <div className="arr-v2-debug-overlay">
-        <div>Zoom: {viewport.zoomX.toFixed(2)}x, {viewport.zoomY.toFixed(2)}y</div>
-        <div>Scroll: {Math.round(viewport.scrollX)}, {Math.round(viewport.scrollY)}</div>
-        <div>LOD: {lod}</div>
-        <div>Tracks: {tracks.length} | Clips: {clips.length}</div>
-        <div>Snap: {snapEnabled ? `${snapSize} beats` : 'Off'}</div>
-        <div>Tool: {activeTool.toUpperCase()}</div>
-        {deletionMode && <div style={{ color: '#ef4444', fontWeight: 'bold' }}>🗑️ DELETION MODE</div>}
-        {activeTool === 'split' && <div style={{ color: '#8b5cf6', fontWeight: 'bold' }}>✂️ SPLIT MODE</div>}
-        {activeTool === 'draw' && <div style={{ color: '#22c55e', fontWeight: 'bold' }}>✏️ DRAW MODE</div>}
-      </div>
+      {contextMenu && (() => {
+        const menuClips = clips.filter(c => contextMenu.clipIds.includes(c.id));
+        const firstClip = menuClips[0];
+        return (
+          <ClipContextMenu
+            x={contextMenu.x}
+            y={contextMenu.y}
+            clipIds={contextMenu.clipIds}
+            isPatternClip={firstClip?.type === 'pattern'}
+            isMuted={menuClips.some(c => c.muted)}
+            hasClipboard={clipboard && clipboard.length > 0}
+            onCopy={copySelection}
+            onCut={cutSelection}
+            onPaste={() => paste(getLiveBeat())}
+            onDelete={() => removeClips(contextMenu.clipIds)}
+            onDuplicate={() => {
+              const newClipIds = duplicateClips(contextMenu.clipIds);
+              useArrangementStore.getState().setArrangementSelection(newClipIds);
+            }}
+            onToggleMute={() => toggleClipsMute(contextMenu.clipIds)}
+            onMakeUnique={firstClip?.type === 'pattern' ? () => {
+              const newPatId = makeClipUnique(firstClip.id);
+              const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
+              showHud(newName ? `Unique: ${newName}` : 'Made Unique');
+            } : null}
+            onOpenEditor={firstClip ? () => handleClipDoubleClick(firstClip) : null}
+            onRename={handleRenameClip}
+            onColorChange={(color) => {
+              contextMenu.clipIds.forEach(clipId => {
+                updateClip(clipId, { color });
+              });
+            }}
+            onClose={() => setContextMenu(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -3,10 +3,10 @@
   flex-direction: column;
   gap: 24px;
   padding: 20px;
-  background: linear-gradient(180deg, rgba(8, 11, 19, 0.85) 0%, rgba(5, 7, 12, 0.95) 100%);
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
-  box-shadow: 0 18px 32px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, var(--zenith-bg-secondary) 0%, var(--zenith-bg-primary) 100%);
+  border-radius: var(--zenith-radius-lg);
+  border: 1px solid var(--zenith-border-subtle);
+  box-shadow: var(--zenith-shadow-lg);
 }
 
 .granular-panel__header {
@@ -19,8 +19,8 @@
   display: inline-flex;
   gap: 8px;
   padding: 4px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
+  border-radius: var(--zenith-radius-md);
+  background: var(--zenith-overlay-light);
   width: fit-content;
 }
 
@@ -28,50 +28,50 @@
   border: none;
   background: transparent;
   padding: 6px 14px;
-  border-radius: 10px;
-  color: rgba(255, 255, 255, 0.6);
+  border-radius: var(--zenith-radius-sm);
+  color: var(--zenith-text-secondary);
   font-size: 12px;
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease;
 }
 
 .granular-panel__view-btn:hover {
-  color: #ffffff;
+  color: var(--zenith-text-primary);
 }
 
 .granular-panel__view-btn.is-active {
-  background: rgba(127, 92, 255, 0.35);
-  color: #ffffff;
-  box-shadow: 0 10px 22px rgba(127, 92, 255, 0.25);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.28);
+  color: var(--zenith-text-primary);
+  box-shadow: 0 6px 18px rgba(var(--zenith-accent-cool-rgb), 0.22);
 }
 
 .granular-panel__modes {
   display: inline-flex;
   padding: 4px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.04);
+  border-radius: var(--zenith-radius-full);
+  background: var(--zenith-overlay-light);
   width: fit-content;
 }
 
 .granular-panel__mode-btn {
   border: none;
   background: transparent;
-  color: rgba(255, 255, 255, 0.6);
+  color: var(--zenith-text-secondary);
   font-size: 13px;
   padding: 8px 18px;
-  border-radius: 999px;
+  border-radius: var(--zenith-radius-full);
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease, transform 0.1s ease;
 }
 
 .granular-panel__mode-btn:hover {
-  color: #ffffff;
+  color: var(--zenith-text-primary);
 }
 
 .granular-panel__mode-btn.is-active {
-  background: linear-gradient(135deg, #2B9BF4 0%, #7F5CFF 100%);
-  color: #ffffff;
-  box-shadow: 0 8px 18px rgba(43, 155, 244, 0.25);
+  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-cold) 100%);
+  color: var(--zenith-text-inverse);
+  box-shadow: 0 8px 18px rgba(var(--zenith-accent-cool-rgb), 0.28);
 }
 
 .granular-panel__summary {
@@ -79,13 +79,13 @@
   flex-wrap: wrap;
   gap: 16px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.65);
+  color: var(--zenith-text-secondary);
 }
 
 .granular-panel__summary span {
   padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
+  border-radius: var(--zenith-radius-full);
+  background: var(--zenith-overlay-light);
 }
 
 .granular-panel__content {
@@ -109,23 +109,23 @@
 .granular-panel__control-btn {
   border: none;
   padding: 10px 18px;
-  border-radius: 12px;
+  border-radius: var(--zenith-radius-md);
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.8);
-  background: rgba(255, 255, 255, 0.06);
+  color: var(--zenith-text-secondary);
+  background: var(--zenith-overlay-light);
   cursor: pointer;
   transition: background 0.2s ease, transform 0.1s ease, color 0.2s ease;
 }
 
 .granular-panel__control-btn:hover {
-  background: rgba(130, 207, 255, 0.2);
-  color: #ffffff;
+  background: rgba(var(--zenith-accent-cool-rgb), 0.2);
+  color: var(--zenith-text-primary);
 }
 
 .granular-panel__control-btn.is-active {
-  background: linear-gradient(135deg, #19BAA4 0%, #3BBEEE 100%);
-  color: #ffffff;
-  box-shadow: 0 10px 24px rgba(59, 190, 238, 0.25);
+  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
+  color: var(--zenith-text-inverse);
+  box-shadow: 0 10px 24px rgba(var(--zenith-accent-cool-rgb), 0.28);
 }
 
 .granular-panel__advanced {

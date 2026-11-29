@@ -147,8 +147,8 @@ function drawAutomationLane(ctx, {
         const normalizedValue = (point.value - min) / valueRange;
         const y = canvasHeight - (normalizedValue * canvasHeight);
 
-        // Skip if outside viewport
-        if (x < -viewport.scrollX - POINT_SIZE || x > canvasWidth - viewport.scrollX + POINT_SIZE) {
+        // Skip if outside viewport (x is in world coordinates, visible range is [scrollX, scrollX + canvasWidth])
+        if (x < viewport.scrollX - POINT_SIZE || x > viewport.scrollX + canvasWidth + POINT_SIZE) {
             return;
         }
 
@@ -281,6 +281,13 @@ export function AutomationLaneEditor({
         return () => resizeObserver.disconnect();
     }, [renderLane]);
 
+    // Theme synchronization
+    useEffect(() => {
+        const handleThemeChange = () => renderLane();
+        window.addEventListener('themeChanged', handleThemeChange);
+        return () => window.removeEventListener('themeChanged', handleThemeChange);
+    }, [renderLane]);
+
     /**
      * Convert screen coordinates to world coordinates
      */
@@ -344,7 +351,7 @@ export function AutomationLaneEditor({
             const normalizedValue = (point.value - min) / (max - min);
             const pointY = rect.height - (normalizedValue * rect.height);
 
-            const dx = (pointX + viewport.scrollX) - x;
+            const dx = (pointX - viewport.scrollX) - x;
             const dy = pointY - y;
             const distance = Math.sqrt(dx * dx + dy * dy);
 
@@ -357,14 +364,24 @@ export function AutomationLaneEditor({
     }, [lane, viewport, keyboardWidth, screenToWorld]);
 
     /**
-     * Snap time to grid
+     * Snap time to grid (handles both numeric and triplet string snap values)
      */
     const snapToGrid = useCallback((time) => {
-        if (!snapValue || snapValue <= 0) return time;
-        // ✅ FIX: Convert snap value to steps if timeUnit is beats
-        let snap = snapValue;
+        let numSnap = 0;
+        if (typeof snapValue === 'number') numSnap = Number.isFinite(snapValue) ? snapValue : 0;
+        else if (typeof snapValue === 'string') {
+            if (snapValue === '2.67T') numSnap = 8 / 3;
+            else if (snapValue === '1.33T') numSnap = 4 / 3;
+            else if (snapValue === '0.67T') numSnap = 2 / 3;
+            else {
+                const parsed = parseFloat(snapValue);
+                numSnap = Number.isFinite(parsed) ? parsed : 0;
+            }
+        }
+        if (numSnap <= 0) return time;
+        let snap = numSnap;
         if (timeUnit === 'beats') {
-            snap = snapValue * STEPS_PER_BEAT;
+            snap = numSnap * STEPS_PER_BEAT;
         }
         return Math.round(time / snap) * snap;
     }, [snapValue, timeUnit]);
@@ -586,6 +603,19 @@ export function AutomationLaneEditor({
         }
     }, [lane, selectedPointIndex, hoveredPoint, onPointRemove]);
 
+    // ✅ UX: Attach keyboard handler BEFORE early return (Rules of Hooks!)
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+
+        container.addEventListener('keydown', handleKeyDown);
+        container.setAttribute('tabIndex', '0');
+
+        return () => {
+            container.removeEventListener('keydown', handleKeyDown);
+        };
+    }, [handleKeyDown, lane]);
+
     if (!lane) {
         return (
             <div className={`automation-lane-editor empty ${className}`}>
@@ -593,19 +623,6 @@ export function AutomationLaneEditor({
             </div>
         );
     }
-
-    // ✅ UX: Attach keyboard handler to container (needs focus)
-    useEffect(() => {
-        const container = containerRef.current;
-        if (!container) return;
-
-        container.addEventListener('keydown', handleKeyDown);
-        container.setAttribute('tabIndex', '0'); // Make focusable for keyboard events
-
-        return () => {
-            container.removeEventListener('keydown', handleKeyDown);
-        };
-    }, [handleKeyDown]);
 
     return (
         <div

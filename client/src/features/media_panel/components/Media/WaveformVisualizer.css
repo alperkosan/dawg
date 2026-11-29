@@ -42,7 +42,7 @@
 }
 
 .waveform-visualizer__time-current {
-  color: var(--zenith-accent-primary);
+  color: var(--zenith-accent-hot, #d9462f);
   font-weight: 600;
 }
 

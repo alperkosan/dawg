@@ -78,9 +78,9 @@ export const panelDefinitions = {
   },
   'theme-editor': {
     title: 'Tema Editörü',
-    initialSize: { width: 450, height: 550 },
-    initialPos: { x: 80, y: 120 },
-    minSize: { width: 400, height: 500 },
+    initialSize: { width: 680, height: 580 },
+    initialPos: { x: 80, y: 100 },
+    minSize: { width: 520, height: 460 },
   },
   'instrument-editor-forgesynth': {
     title: 'ForgeSynth v1',
@@ -89,10 +89,10 @@ export const panelDefinitions = {
     minSize: { width: 500, height: 250 },
   },
   'audio-quality-settings': {
-    title: 'Audio Quality Settings',
-    initialSize: { width: 900, height: 700 },
+    title: 'Ses Ayarları',
+    initialSize: { width: 760, height: 640 },
     initialPos: { x: 100, y: 50 },
-    minSize: { width: 700, height: 500 },
+    minSize: { width: 580, height: 480 },
   },
   'ai-instrument': {
     title: 'AI Instrument Generator ✨',

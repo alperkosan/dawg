@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>DAWG — Logo Konseptleri</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    min-height: 100vh;
+    background: #050507;
+    color: #f2efea;
+    font-family: 'Inter', system-ui, sans-serif;
+    padding: clamp(28px, 4vw, 56px) clamp(20px, 5vw, 68px) 72px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1240px;
+    margin: 0 auto;
+  }
+
+  .header {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding-bottom: 24px;
+    margin-bottom: 32px;
+    border-bottom: 1px solid rgba(242, 239, 234, 0.08);
+  }
+
+  .eyebrow {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: rgba(242, 239, 234, 0.45);
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #d9462f;
+    box-shadow: 0 0 10px rgba(217, 70, 47, 0.8);
+    display: inline-block;
+  }
+
+  h1 {
+    font-size: clamp(24px, 3vw, 34px);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+    margin-top: 8px;
+  }
+
+  .meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.16em;
+    color: rgba(242, 239, 234, 0.34);
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(460px, 1fr));
+    gap: 24px;
+  }
+
+  .card {
+    background: #08080b;
+    border: 1px solid rgba(242, 239, 234, 0.08);
+    border-radius: 10px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+    transition: border-color 300ms ease;
+  }
+
+  .card:hover {
+    border-color: rgba(217, 70, 47, 0.35);
+  }
+
+  .num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    color: #d9462f;
+    text-transform: uppercase;
+  }
+
+  .title {
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    margin-top: 5px;
+  }
+
+  .subtitle {
+    font-size: 13px;
+    color: rgba(242, 239, 234, 0.5);
+    margin-top: 6px;
+    line-height: 1.5;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+
+  .box-dark {
+    background: radial-gradient(circle at 65% 45%, rgba(196, 56, 36, 0.09), #050507 72%);
+    border: 1px solid rgba(242, 239, 234, 0.06);
+    border-radius: 8px;
+    height: 152px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .box-light {
+    background: #f2efea;
+    border-radius: 8px;
+    height: 152px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  /* Live Topbar simulation matching StartUpScreen */
+  .topbar-sim {
+    background: #050507;
+    border: 1px solid rgba(242, 239, 234, 0.06);
+    border-radius: 7px;
+    padding: 14px 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .lockup {
+    display: inline-flex;
+    align-items: center;
+    gap: 11px;
+  }
+
+  .wordmark {
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: 0.24em;
+    color: rgba(242, 239, 234, 0.92);
+  }
+
+  .sim-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    color: rgba(242, 239, 234, 0.34);
+  }
+
+  .sim-right strong {
+    color: #f2efea;
+    font-weight: 600;
+  }
+
+  .micro-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 6px;
+  }
+
+  .micro-tag {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0.14em;
+    color: rgba(242, 239, 234, 0.32);
+    text-transform: uppercase;
+  }
+
+  .micro-strip {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .micro-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .micro-lbl {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.12em;
+    color: rgba(242, 239, 234, 0.34);
+  }
+
+  /* Bonus: Pure Typographic Wordmark card */
+  .bonus {
+    margin-top: 24px;
+    background: #08080b;
+    border: 1px solid rgba(242, 239, 234, 0.08);
+    border-radius: 10px;
+    padding: 24px 28px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+
+  .pure-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 14px 22px;
+    border-radius: 7px;
+    background: #050507;
+    border: 1px solid rgba(242, 239, 234, 0.06);
+  }
+
+  .pure-mark__dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #d9462f;
+    box-shadow: 0 0 10px rgba(217, 70, 47, 0.7);
+  }
+
+  .pure-mark__text {
+    font-size: 15px;
+    font-weight: 900;
+    letter-spacing: 0.28em;
+    color: #f2efea;
+  }
+
+  @media (max-width: 560px) {
+    .grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header class="header">
+      <div>
+        <div class="eyebrow"><span class="dot"></span>DAWG // MARK EXPLORATION</div>
+        <h1>Vektörel Logo Konseptleri</h1>
+      </div>
+      <div class="meta">PURE SVG · 16PX / 26PX / 92PX · OBSIDIAN &amp; BONE</div>
+    </header>
+
+    <div class="grid">
+      <!-- 01: HOUND / SIGNAL -->
+      <article class="card">
+        <div>
+          <div class="num">01 · HOUND / SIGNAL</div>
+          <div class="title">Soyut İz (Kurt + EQ)</div>
+          <p class="subtitle">Mevcut fikrin olgun ve zamansız hâli. Mor neon, gölge ve dış kutu yok — 3 EQ barı İsviçre geometrisiyle keskin bir kurt profiline bağlanıyor; tek kırmızı piksel REC gözü.</p>
+        </div>
+
+        <div class="stage">
+          <div class="box-dark">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="2.5" y="13.5" width="2.4" height="5" fill="#f2efea" opacity="0.4"/>
+              <rect x="6.5" y="10" width="2.4" height="12" fill="#f2efea" opacity="0.7"/>
+              <rect x="10.5" y="6.5" width="2.4" height="19" fill="#f2efea"/>
+              <path d="M14.5 25.5V5.5L19.2 10.5L21.8 7.2V11.8L29.5 16L27.5 19.6H21L17.6 25.5H14.5Z" fill="#f2efea"/>
+              <rect x="19.8" y="13.6" width="2.8" height="1.8" fill="#d9462f"/>
+            </svg>
+          </div>
+          <div class="box-light">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="2.5" y="13.5" width="2.4" height="5" fill="#050507" opacity="0.34"/>
+              <rect x="6.5" y="10" width="2.4" height="12" fill="#050507" opacity="0.65"/>
+              <rect x="10.5" y="6.5" width="2.4" height="19" fill="#050507"/>
+              <path d="M14.5 25.5V5.5L19.2 10.5L21.8 7.2V11.8L29.5 16L27.5 19.6H21L17.6 25.5H14.5Z" fill="#050507"/>
+              <rect x="19.8" y="13.6" width="2.8" height="1.8" fill="#d9462f"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="topbar-sim">
+          <div class="lockup">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+              <rect x="2.5" y="13.5" width="2.4" height="5" fill="#f2efea" opacity="0.4"/>
+              <rect x="6.5" y="10" width="2.4" height="12" fill="#f2efea" opacity="0.7"/>
+              <rect x="10.5" y="6.5" width="2.4" height="19" fill="#f2efea"/>
+              <path d="M14.5 25.5V5.5L19.2 10.5L21.8 7.2V11.8L29.5 16L27.5 19.6H21L17.6 25.5H14.5Z" fill="#f2efea"/>
+              <rect x="19.8" y="13.6" width="2.8" height="1.8" fill="#d9462f"/>
+            </svg>
+            <span class="wordmark">DAWG</span>
+          </div>
+          <div class="sim-right"><span>21:25:04</span><span><strong>TR</strong> / EN</span></div>
+        </div>
+
+        <div class="micro-row">
+          <span class="micro-tag">Üst bar &amp; favicon testi</span>
+          <div class="micro-strip">
+            <div class="micro-item">
+              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                <rect x="2.5" y="13.5" width="2.4" height="5" fill="#f2efea" opacity="0.4"/>
+                <rect x="6.5" y="10" width="2.4" height="12" fill="#f2efea" opacity="0.7"/>
+                <rect x="10.5" y="6.5" width="2.4" height="19" fill="#f2efea"/>
+                <path d="M14.5 25.5V5.5L19.2 10.5L21.8 7.2V11.8L29.5 16L27.5 19.6H21L17.6 25.5H14.5Z" fill="#f2efea"/>
+                <rect x="19.8" y="13.6" width="2.8" height="1.8" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">24px</span>
+            </div>
+            <div class="micro-item">
+              <svg width="16" height="16" viewBox="0 0 32 32" fill="none">
+                <rect x="2.5" y="13.5" width="2.4" height="5" fill="#f2efea" opacity="0.4"/>
+                <rect x="6.5" y="10" width="2.4" height="12" fill="#f2efea" opacity="0.7"/>
+                <rect x="10.5" y="6.5" width="2.4" height="19" fill="#f2efea"/>
+                <path d="M14.5 25.5V5.5L19.2 10.5L21.8 7.2V11.8L29.5 16L27.5 19.6H21L17.6 25.5H14.5Z" fill="#f2efea"/>
+                <rect x="19.8" y="13.6" width="2.8" height="1.8" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">16px</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 02: ACOUSTIC MONOLITH -->
+      <article class="card">
+        <div>
+          <div class="num">02 · ACOUSTIC DIFFUSER</div>
+          <div class="title">Akustik Monolit (Saf Brütalist)</div>
+          <p class="subtitle">Hayvan figürü yok, sıfır klişe. Dört dikey akustik plaka soldan sağa basamaklanarak hem bir D formu hem de ses yayılımı kuruyor; sağ üstte tek REC LED'i.</p>
+        </div>
+
+        <div class="stage">
+          <div class="box-dark">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="4.5" y="4" width="4.2" height="24" fill="#f2efea"/>
+              <rect x="11.2" y="4" width="3.6" height="24" fill="#f2efea" opacity="0.82"/>
+              <rect x="17.3" y="6.5" width="3.6" height="19" fill="#f2efea" opacity="0.56"/>
+              <rect x="23.4" y="10.5" width="3.6" height="11" fill="#f2efea" opacity="0.34"/>
+              <circle cx="25.2" cy="6.2" r="2.1" fill="#d9462f"/>
+            </svg>
+          </div>
+          <div class="box-light">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="4.5" y="4" width="4.2" height="24" fill="#050507"/>
+              <rect x="11.2" y="4" width="3.6" height="24" fill="#050507" opacity="0.78"/>
+              <rect x="17.3" y="6.5" width="3.6" height="19" fill="#050507" opacity="0.52"/>
+              <rect x="23.4" y="10.5" width="3.6" height="11" fill="#050507" opacity="0.28"/>
+              <circle cx="25.2" cy="6.2" r="2.1" fill="#d9462f"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="topbar-sim">
+          <div class="lockup">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+              <rect x="4.5" y="4" width="4.2" height="24" fill="#f2efea"/>
+              <rect x="11.2" y="4" width="3.6" height="24" fill="#f2efea" opacity="0.82"/>
+              <rect x="17.3" y="6.5" width="3.6" height="19" fill="#f2efea" opacity="0.56"/>
+              <rect x="23.4" y="10.5" width="3.6" height="11" fill="#f2efea" opacity="0.34"/>
+              <circle cx="25.2" cy="6.2" r="2.1" fill="#d9462f"/>
+            </svg>
+            <span class="wordmark">DAWG</span>
+          </div>
+          <div class="sim-right"><span>21:25:04</span><span><strong>TR</strong> / EN</span></div>
+        </div>
+
+        <div class="micro-row">
+          <span class="micro-tag">Üst bar &amp; favicon testi</span>
+          <div class="micro-strip">
+            <div class="micro-item">
+              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                <rect x="4.5" y="4" width="4.2" height="24" fill="#f2efea"/>
+                <rect x="11.2" y="4" width="3.6" height="24" fill="#f2efea" opacity="0.82"/>
+                <rect x="17.3" y="6.5" width="3.6" height="19" fill="#f2efea" opacity="0.56"/>
+                <rect x="23.4" y="10.5" width="3.6" height="11" fill="#f2efea" opacity="0.34"/>
+                <circle cx="25.2" cy="6.2" r="2.1" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">24px</span>
+            </div>
+            <div class="micro-item">
+              <svg width="16" height="16" viewBox="0 0 32 32" fill="none">
+                <rect x="4.5" y="4" width="4.2" height="24" fill="#f2efea"/>
+                <rect x="11.2" y="4" width="3.6" height="24" fill="#f2efea" opacity="0.82"/>
+                <rect x="17.3" y="6.5" width="3.6" height="19" fill="#f2efea" opacity="0.56"/>
+                <rect x="23.4" y="10.5" width="3.6" height="11" fill="#f2efea" opacity="0.34"/>
+                <circle cx="25.2" cy="6.2" r="2.1" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">16px</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 03: GRILLE D (BRAUN / VU) -->
+      <article class="card">
+        <div>
+          <div class="num">03 · GRILLE D</div>
+          <div class="title">VU Izgara (Braun / Donanım)</div>
+          <p class="subtitle">Vintage şerit mikrofon ızgarası + yatay VU metre hissi. Beş keskin şeritten oluşan sert D monogramı; orta kanalda kırmızıya vuran peak ucu. 16px'te en okunaklı konsept.</p>
+        </div>
+
+        <div class="stage">
+          <div class="box-dark">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="5" y="4" width="15" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="9.2" width="20.5" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="14.4" width="17.5" height="3.2" fill="#f2efea"/>
+              <rect x="24.5" y="14.4" width="3.5" height="3.2" fill="#d9462f"/>
+              <rect x="5" y="19.6" width="20.5" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="24.8" width="15" height="3.2" fill="#f2efea"/>
+            </svg>
+          </div>
+          <div class="box-light">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <rect x="5" y="4" width="15" height="3.2" fill="#050507"/>
+              <rect x="5" y="9.2" width="20.5" height="3.2" fill="#050507"/>
+              <rect x="5" y="14.4" width="17.5" height="3.2" fill="#050507"/>
+              <rect x="24.5" y="14.4" width="3.5" height="3.2" fill="#d9462f"/>
+              <rect x="5" y="19.6" width="20.5" height="3.2" fill="#050507"/>
+              <rect x="5" y="24.8" width="15" height="3.2" fill="#050507"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="topbar-sim">
+          <div class="lockup">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+              <rect x="5" y="4" width="15" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="9.2" width="20.5" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="14.4" width="17.5" height="3.2" fill="#f2efea"/>
+              <rect x="24.5" y="14.4" width="3.5" height="3.2" fill="#d9462f"/>
+              <rect x="5" y="19.6" width="20.5" height="3.2" fill="#f2efea"/>
+              <rect x="5" y="24.8" width="15" height="3.2" fill="#f2efea"/>
+            </svg>
+            <span class="wordmark">DAWG</span>
+          </div>
+          <div class="sim-right"><span>21:25:04</span><span><strong>TR</strong> / EN</span></div>
+        </div>
+
+        <div class="micro-row">
+          <span class="micro-tag">Üst bar &amp; favicon testi</span>
+          <div class="micro-strip">
+            <div class="micro-item">
+              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                <rect x="5" y="4" width="15" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="9.2" width="20.5" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="14.4" width="17.5" height="3.2" fill="#f2efea"/>
+                <rect x="24.5" y="14.4" width="3.5" height="3.2" fill="#d9462f"/>
+                <rect x="5" y="19.6" width="20.5" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="24.8" width="15" height="3.2" fill="#f2efea"/>
+              </svg>
+              <span class="micro-lbl">24px</span>
+            </div>
+            <div class="micro-item">
+              <svg width="16" height="16" viewBox="0 0 32 32" fill="none">
+                <rect x="5" y="4" width="15" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="9.2" width="20.5" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="14.4" width="17.5" height="3.2" fill="#f2efea"/>
+                <rect x="24.5" y="14.4" width="3.5" height="3.2" fill="#d9462f"/>
+                <rect x="5" y="19.6" width="20.5" height="3.2" fill="#f2efea"/>
+                <rect x="5" y="24.8" width="15" height="3.2" fill="#f2efea"/>
+              </svg>
+              <span class="micro-lbl">16px</span>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- 04: THRESHOLD / SIGNAL -->
+      <article class="card">
+        <div>
+          <div class="num">04 · THRESHOLD / SIGNAL</div>
+          <div class="title">Açık Eşik (Stüdyo Odası + Sinyal)</div>
+          <p class="subtitle">Sağı açık stüdyo çerçevesi, eşikten dışarı taşan tek bir keskin dalga kırılımı ve kayıt lambası. Karşılama ekranındaki karanlık oda alt anlatısıyla aynı dilden.</p>
+        </div>
+
+        <div class="stage">
+          <div class="box-dark">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <path d="M22 5.5H5.5V26.5H22" stroke="#f2efea" stroke-width="2.6" stroke-linecap="square"/>
+              <path d="M9.5 16H13L15.6 10.5L19.4 21.5L22 16H27.5" stroke="#f2efea" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+              <circle cx="26.5" cy="5.5" r="2.2" fill="#d9462f"/>
+            </svg>
+          </div>
+          <div class="box-light">
+            <svg width="92" height="92" viewBox="0 0 32 32" fill="none">
+              <path d="M22 5.5H5.5V26.5H22" stroke="#050507" stroke-width="2.6" stroke-linecap="square"/>
+              <path d="M9.5 16H13L15.6 10.5L19.4 21.5L22 16H27.5" stroke="#050507" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+              <circle cx="26.5" cy="5.5" r="2.2" fill="#d9462f"/>
+            </svg>
+          </div>
+        </div>
+
+        <div class="topbar-sim">
+          <div class="lockup">
+            <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+              <path d="M22 5.5H5.5V26.5H22" stroke="#f2efea" stroke-width="2.6" stroke-linecap="square"/>
+              <path d="M9.5 16H13L15.6 10.5L19.4 21.5L22 16H27.5" stroke="#f2efea" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+              <circle cx="26.5" cy="5.5" r="2.2" fill="#d9462f"/>
+            </svg>
+            <span class="wordmark">DAWG</span>
+          </div>
+          <div class="sim-right"><span>21:25:04</span><span><strong>TR</strong> / EN</span></div>
+        </div>
+
+        <div class="micro-row">
+          <span class="micro-tag">Üst bar &amp; favicon testi</span>
+          <div class="micro-strip">
+            <div class="micro-item">
+              <svg width="24" height="24" viewBox="0 0 32 32" fill="none">
+                <path d="M22 5.5H5.5V26.5H22" stroke="#f2efea" stroke-width="2.6" stroke-linecap="square"/>
+                <path d="M9.5 16H13L15.6 10.5L19.4 21.5L22 16H27.5" stroke="#f2efea" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+                <circle cx="26.5" cy="5.5" r="2.2" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">24px</span>
+            </div>
+            <div class="micro-item">
+              <svg width="16" height="16" viewBox="0 0 32 32" fill="none">
+                <path d="M22 5.5H5.5V26.5H22" stroke="#f2efea" stroke-width="2.6" stroke-linecap="square"/>
+                <path d="M9.5 16H13L15.6 10.5L19.4 21.5L22 16H27.5" stroke="#f2efea" stroke-width="2.4" stroke-linecap="square" stroke-linejoin="miter"/>
+                <circle cx="26.5" cy="5.5" r="2.2" fill="#d9462f"/>
+              </svg>
+              <span class="micro-lbl">16px</span>
+            </div>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <!-- 05: PURE TYPOGRAPHIC BENCHMARK -->
+    <div class="bonus">
+      <div>
+        <div class="num">05 · REFERANS / SAF TİPOGRAFİ</div>
+        <div class="title">Sıfır Sembol (Sadece Kayıt Noktası + Wordmark)</div>
+        <p class="subtitle">Karşılaştırma için: hiç amblem olmadan sadece REC noktası + güçlü tipografi ile nasıl durduğunu görmek istersen.</p>
+      </div>
+      <div class="pure-mark">
+        <span class="pure-mark__dot"></span>
+        <span class="pure-mark__text">DAWG</span>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

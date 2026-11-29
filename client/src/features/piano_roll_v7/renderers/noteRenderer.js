@@ -637,16 +637,10 @@ export class PremiumNoteRenderer {
 
                     if (original) {
                         const { deltaTime, deltaPitch } = dragState.currentDelta;
-                        let newTime = original.startTime + deltaTime;
-                        let newPitch = original.pitch + deltaPitch;
-
-                        // Snap to grid
-                        if (snapValue > 0) {
-                            newTime = Math.max(0, Math.round(newTime / snapValue) * snapValue);
-                        }
-
-                        newTime = Math.max(0, newTime);
-                        newPitch = Math.max(0, Math.min(127, Math.round(newPitch)));
+                        // ✅ FIX: deltaTime is already symmetrically snapped in useNoteInteractionsV3 (including triplets);
+                        // do NOT re-snap here with a conflicting formula so drag preview matches drop 1:1!
+                        const newTime = Math.max(0, original.startTime + deltaTime);
+                        const newPitch = Math.max(0, Math.min(127, Math.round(original.pitch + deltaPitch)));
 
                         renderNote = { ...note, startTime: newTime, pitch: newPitch };
                     }

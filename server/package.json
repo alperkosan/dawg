@@ -12,6 +12,8 @@
     "migrate:down": "tsx src/migrate.ts down",
     "reset-test-projects": "tsx scripts/reset-test-projects.ts",
     "check-project-patterns": "tsx scripts/check-project-patterns.ts",
+    "seed:media": "tsx scripts/seed-media-community.ts",
+    "test:media": "vitest run src/__tests__/media-e2e.test.ts",
     "test": "vitest",
     "lint": "eslint src --ext .ts",
     "typecheck": "tsc --noEmit"

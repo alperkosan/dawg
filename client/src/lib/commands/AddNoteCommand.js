@@ -149,6 +149,7 @@ export class AddNoteCommand extends Command {
       visualLength: gateLengthInSteps
     };
 
+    this.patternId = activePatternId;
     const newNotes = [...currentNotes, this.note];
     useArrangementStore.getState().updatePatternNotes(activePatternId, this.instrumentId, newNotes);
     usePlaybackStore.getState().updateLoopLength();
@@ -179,20 +180,22 @@ export class AddNoteCommand extends Command {
       return;
     }
 
-    // ✅ Step Sequencer mode
-    const activePatternId = useArrangementStore.getState().activePatternId;
-    if (!activePatternId || !this.note) return;
+    // ✅ Step Sequencer mode — use captured patternId so switching patterns doesn't corrupt another pattern!
+    const targetPatternId = this.patternId || useArrangementStore.getState().activePatternId;
+    const pattern = useArrangementStore.getState().patterns[targetPatternId];
+    if (!targetPatternId || !pattern || !this.note) return;
 
-    const currentNotes = useArrangementStore.getState().patterns[activePatternId].data[this.instrumentId] || [];
+    const currentNotes = pattern.data[this.instrumentId] || [];
     const newNotes = currentNotes.filter(note => note.id !== this.note.id);
-    useArrangementStore.getState().updatePatternNotes(activePatternId, this.instrumentId, newNotes);
+    useArrangementStore.getState().updatePatternNotes(targetPatternId, this.instrumentId, newNotes);
     usePlaybackStore.getState().updateLoopLength();
 
-    // ✅ FIX: Notify PlaybackManager via EventBus
+    // Include note object so playback service can immediately release if sounding
     EventBus.emit('NOTE_REMOVED', {
-      patternId: activePatternId,
+      patternId: targetPatternId,
       instrumentId: this.instrumentId,
-      noteId: this.note.id
+      noteId: this.note.id,
+      note: this.note
     });
   }
 

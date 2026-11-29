@@ -98,7 +98,7 @@
 
 .modulation-matrix__item-toggle.active {
   background: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cold);
   border-color: var(--zenith-accent-cold);
 }
 
@@ -333,7 +333,7 @@
 .modulation-matrix__modal-option.active {
   background: var(--zenith-accent-cold);
   border-color: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cold);
 }
 
 .modulation-matrix__modal-option-icon {
@@ -375,6 +375,7 @@
 .modulation-matrix__modal-list-item.active {
   background: var(--zenith-accent-cold);
   border-color: var(--zenith-accent-cold);
+  color: var(--zenith-on-accent-cold);
 }
 
 .modulation-matrix__modal-list-category {
@@ -383,9 +384,9 @@
   min-width: 80px;
 }
 
-.modulation-matrix__modal-list-item.active .modulation-matrix__modal-list-category {
-  color: var(--zenith-text-primary);
-  opacity: 0.7;
+.modulation-matrix__modal-list-item.active .modulation-matrix__modal-list-category,
+.modulation-matrix__modal-list-item.active .modulation-matrix__modal-list-name {
+  color: var(--zenith-on-accent-cold);
 }
 
 .modulation-matrix__modal-list-name {
@@ -451,11 +452,12 @@
 
 .modulation-matrix__modal-btn--add {
   background: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cold);
 }
 
 .modulation-matrix__modal-btn--add:hover:not(:disabled) {
   background: var(--zenith-accent-cold);
+  color: var(--zenith-on-accent-cold);
   opacity: 0.9;
 }
 

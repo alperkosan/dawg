@@ -7,7 +7,8 @@
  * - Rename, Color
  */
 
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import './ClipContextMenu.css';
 
 // Color palette for clips
@@ -26,35 +27,56 @@ export function ClipContextMenu({
   x,
   y,
   clipIds,
+  isPatternClip = false,
+  isMuted = false,
   hasClipboard,
   onCopy,
   onCut,
   onPaste,
   onDelete,
   onDuplicate,
+  onToggleMute,
+  onMakeUnique,
+  onOpenEditor,
   onRename,
   onColorChange,
   onClose
 }) {
   const isSingleClip = clipIds.length === 1;
   const isMultiClip = clipIds.length > 1;
+  const menuRef = useRef(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  // Clamp menu cleanly inside viewport bounds so it ALWAYS opens right at the cursor without clipping
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    const rect = el ? el.getBoundingClientRect() : { width: 230, height: 340 };
+    const pad = 8;
+    const left = Math.max(pad, Math.min(x, vw - rect.width - pad));
+    const top = Math.max(pad, Math.min(y, vh - rect.height - pad));
+    setPos({ left, top });
+  }, [x, y, clipIds.length]);
 
   const handleAction = (action) => {
-    action();
+    action?.();
     onClose();
   };
 
   const handleColorChange = (color) => {
-    onColorChange(color);
+    onColorChange?.(color);
     onClose();
   };
 
-  return (
+  const menuNode = (
     <div
+      ref={menuRef}
       className="arr-v2-context-menu"
-      style={{ left: x, top: y }}
+      style={{ left: `${pos.left}px`, top: `${pos.top}px` }}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
     >
       {/* Clipboard operations */}
       <div className="arr-v2-context-menu-section">
@@ -89,6 +111,17 @@ export function ClipContextMenu({
 
       {/* Edit operations */}
       <div className="arr-v2-context-menu-section">
+        {onToggleMute && (
+          <button
+            className="arr-v2-context-menu-item"
+            onClick={() => handleAction(onToggleMute)}
+          >
+            <span className="arr-v2-context-menu-icon">{isMuted ? '🔊' : '🔇'}</span>
+            <span className="arr-v2-context-menu-label">{isMuted ? 'Unmute' : 'Mute'}</span>
+            <span className="arr-v2-context-menu-shortcut">M</span>
+          </button>
+        )}
+
         <button
           className="arr-v2-context-menu-item"
           onClick={() => handleAction(onDuplicate)}
@@ -111,6 +144,26 @@ export function ClipContextMenu({
       {/* Single clip operations */}
       {isSingleClip && (
         <div className="arr-v2-context-menu-section">
+          {onOpenEditor && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onOpenEditor)}
+            >
+              <span className="arr-v2-context-menu-icon">{isPatternClip ? '🎹' : '🎛️'}</span>
+              <span className="arr-v2-context-menu-label">{isPatternClip ? 'Edit in Piano Roll' : 'Edit Sample'}</span>
+              <span className="arr-v2-context-menu-shortcut">2×Click</span>
+            </button>
+          )}
+          {isPatternClip && onMakeUnique && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onMakeUnique)}
+            >
+              <span className="arr-v2-context-menu-icon">✨</span>
+              <span className="arr-v2-context-menu-label">Make Unique</span>
+              <span className="arr-v2-context-menu-shortcut">U</span>
+            </button>
+          )}
           <button
             className="arr-v2-context-menu-item"
             onClick={() => handleAction(onRename)}
@@ -148,4 +201,9 @@ export function ClipContextMenu({
       )}
     </div>
   );
+
+  if (typeof document !== 'undefined') {
+    return createPortal(menuNode, document.body);
+  }
+  return menuNode;
 }

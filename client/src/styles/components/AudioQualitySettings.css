@@ -54,9 +54,9 @@
 }
 
 .advanced-toggle.active {
-    background: var(--color-accent-primary);
-    border-color: var(--color-accent-primary);
-    color: white;
+    background: var(--zenith-accent-cool);
+    border-color: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
 }
 
 /* Loading State */
@@ -467,12 +467,13 @@
 }
 
 .btn-primary {
-    background: var(--color-accent-primary);
-    color: white;
+    background: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
 }
 
 .btn-primary:hover:not(:disabled) {
-    background: var(--color-accent-secondary);
+    background: var(--zenith-accent-warm);
+    color: var(--zenith-on-accent-warm);
     transform: translateY(-1px);
 }
 

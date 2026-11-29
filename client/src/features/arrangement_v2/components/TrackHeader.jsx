@@ -17,13 +17,13 @@ import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
 import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
-import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp } from 'lucide-react';
+import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp, Copy, Trash2 } from 'lucide-react';
 import './TrackHeader.css';
 
-/**
- * TrackHeader component
- * ✅ PHASE 2: Design Consistency - Removed color palette, tracks use alternating dark-light Zenith theme
- */
+const TRACK_COLOR_PALETTE = [
+  '#4ECDC4', '#8B5CF6', '#F59E0B', '#EC4899',
+  '#3B82F6', '#10B981', '#F97316', '#06B6D4'
+];
 
 export function TrackHeader({
   track,
@@ -31,13 +31,17 @@ export function TrackHeader({
   height = 80,
   onUpdate,
   onDoubleClick,
-  onDragStart,
+  onDelete,
+  onDuplicate,
+  onReorder,
+  canDelete = true,
   isSelected = false,
-  showAutomation = false, // ✅ NEW: Show automation lanes toggle
-  onToggleAutomation // ✅ NEW: Callback for toggling automation
+  showAutomation = false,
+  onToggleAutomation
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(track.name);
+  const [isDragOver, setIsDragOver] = useState(false);
   const inputRef = useRef(null);
 
   // Focus input when editing starts
@@ -100,32 +104,54 @@ export function TrackHeader({
 
   // ✅ PHASE 2: Color picker handlers removed - tracks use alternating dark-light backgrounds
 
-  // ✅ PHASE 2: Design Consistency - Alternating dark-light backgrounds
+  const cycleTrackColor = (e) => {
+    e.stopPropagation();
+    const curIdx = TRACK_COLOR_PALETTE.indexOf(track.color);
+    const nextColor = TRACK_COLOR_PALETTE[(curIdx + 1) % TRACK_COLOR_PALETTE.length];
+    onUpdate?.({ color: nextColor });
+  };
+
   const trackClassName = index % 2 === 0 ? 'track-even' : 'track-odd';
+  const trackColor = track.color || TRACK_COLOR_PALETTE[index % TRACK_COLOR_PALETTE.length];
 
   return (
     <div
-      className={`arr-v2-track-header ${trackClassName} ${isSelected ? 'selected' : ''}`}
+      className={`arr-v2-track-header ${trackClassName} ${isSelected ? 'selected' : ''} ${track.locked ? 'locked' : ''} ${isDragOver ? 'drag-over' : ''}`}
       style={{ height: `${height}px` }}
       onDoubleClick={onDoubleClick}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('application/x-dawg-track-index')) {
+          e.preventDefault();
+          setIsDragOver(true);
+        }
+      }}
+      onDragLeave={() => setIsDragOver(false)}
+      onDrop={(e) => {
+        setIsDragOver(false);
+        const fromRaw = e.dataTransfer.getData('application/x-dawg-track-index');
+        if (fromRaw !== '') {
+          e.preventDefault();
+          e.stopPropagation();
+          const fromIndex = parseInt(fromRaw, 10);
+          if (!Number.isNaN(fromIndex) && fromIndex !== index) {
+            onReorder?.(fromIndex, index);
+          }
+        }
+      }}
     >
-      {/* ✅ PHASE 2: Color indicator removed - tracks use alternating dark-light backgrounds */}
+      {/* Left color accent stripe (click to cycle color) */}
+      <div
+        className="arr-v2-track-color-stripe"
+        style={{ backgroundColor: trackColor }}
+        onClick={cycleTrackColor}
+        title="Click to change track color"
+      />
 
       {/* Main content */}
       <div className="arr-v2-track-content">
-        {/* Drag handle */}
-        <div
-          className="arr-v2-track-drag-handle"
-          onMouseDown={onDragStart}
-          title="Drag to reorder"
-        >
-          <GripVertical size={14} />
-        </div>
-
-        {/* Track name - ✅ PHASE 2: Color picker removed */}
+        {/* Track name row + non-overlapping inline micro actions */}
         <div className="arr-v2-track-name-container">
           <div className="arr-v2-track-name-row">
-            {/* Track name */}
             {isEditing ? (
               <input
                 ref={inputRef}
@@ -135,6 +161,8 @@ export function TrackHeader({
                 onChange={(e) => setEditValue(e.target.value)}
                 onBlur={handleNameSubmit}
                 onKeyDown={handleNameKeyDown}
+                onClick={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
               />
             ) : (
               <div
@@ -143,6 +171,43 @@ export function TrackHeader({
                 title="Double-click to rename"
               >
                 {track.name}
+              </div>
+            )}
+
+            {!isEditing && (
+              <div className="arr-v2-track-top-actions">
+                {onDuplicate && (
+                  <button
+                    type="button"
+                    className="arr-v2-track-micro-btn"
+                    onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
+                    title="Duplicate track & clips"
+                  >
+                    <Copy size={11} />
+                  </button>
+                )}
+                {onDelete && canDelete && (
+                  <button
+                    type="button"
+                    className="arr-v2-track-micro-btn arr-v2-track-micro-btn--danger"
+                    onClick={(e) => { e.stopPropagation(); onDelete(); }}
+                    title="Delete track"
+                  >
+                    <Trash2 size={11} />
+                  </button>
+                )}
+                <div
+                  className="arr-v2-track-drag-handle"
+                  draggable
+                  onDragStart={(e) => {
+                    e.stopPropagation();
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('application/x-dawg-track-index', String(index));
+                  }}
+                  title="Drag to reorder track"
+                >
+                  <GripVertical size={13} />
+                </div>
               </div>
             )}
           </div>

@@ -154,13 +154,15 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
         else lodStepIncrement = gridStepIncrement; // Tüm grid'ler
     }
 
-    // ✅ FIX: Effective step increment - triplet için daha az agresif LOD
+    // ✅ FIX: Keep active snap grid lines visible whenever they have >= 10px spacing
+    // so notes never appear to snap onto "invisible" mid-cell positions!
+    const snapSpacingPx = gridStepIncrement * stepWidth;
     let effectiveStepIncrement;
-    if (isTripletSnap) {
-        // ✅ Triplet mode: LOD 3'ten itibaren seyrek grid (daha toleranslı)
+    if (snapSpacingPx >= 10) {
+        effectiveStepIncrement = gridStepIncrement;
+    } else if (isTripletSnap) {
         effectiveStepIncrement = lod >= 3 ? lodStepIncrement : gridStepIncrement;
     } else {
-        // Regular mode: LOD 2'den itibaren seyrek grid (normal agresiflik)
         effectiveStepIncrement = lod >= 2 ? lodStepIncrement : gridStepIncrement;
     }
     const startLine = Math.floor(startStep / effectiveStepIncrement) * effectiveStepIncrement;
@@ -217,11 +219,13 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
                     continue;
                 }
             } else {
-                // Regular snap grid lines - LOD bazlı filtreleme
-                if (lod >= 3 && gridStepIncrement < 4) {
-                    continue;
-                } else if (lod >= 2 && gridStepIncrement < 2) {
-                    continue;
+                // Regular snap grid lines — keep visible whenever spacing >= 10px
+                if (snapSpacingPx < 10) {
+                    if (lod >= 3 && gridStepIncrement < 4) {
+                        continue;
+                    } else if (lod >= 2 && gridStepIncrement < 2) {
+                        continue;
+                    }
                 }
                 snapLines.push(x);
             }

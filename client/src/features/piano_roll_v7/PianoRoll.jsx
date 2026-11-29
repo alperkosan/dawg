@@ -156,11 +156,8 @@ const computeDragDirtyRegion = (dragState, viewport, dimensions, notesById, snap
 
         const mutated = { ...base };
         if (dragState.type === 'moving') {
-            let newStart = base.startTime + deltaTime;
-            if (snap) {
-                newStart = Math.round(newStart / snap) * snap;
-            }
-            mutated.startTime = Math.max(0, newStart);
+            // deltaTime is already symmetrically snapped in useNoteInteractionsV3
+            mutated.startTime = Math.max(0, base.startTime + deltaTime);
             mutated.pitch = Math.max(0, Math.min(127, base.pitch + deltaPitch));
         } else if (dragState.type === 'resizing') {
             const minLength = snap || 0.25;
@@ -2142,11 +2139,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     const y = e.clientY - rect.top;
                     const isInRuler = y <= 30;
                     const isInGrid = x > 80 && y > 30;
+                    const isDraggingActive = Boolean(rawDragState || rawResizeState || isSelectingArea);
 
                     if (isInRuler) {
                         e.stopPropagation(); // ✅ Prevent TimelineController scrubbing
                         noteInteractions.handleMouseMove(e);
-                    } else if (isInGrid) {
+                    } else if (isInGrid || isDraggingActive) {
                         noteInteractions.handleMouseMove(e);
                     }
                 }}

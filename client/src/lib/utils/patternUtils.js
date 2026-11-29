@@ -61,24 +61,31 @@ export const calculatePatternLoopLength = (pattern, defaultBPM = 120) => {
     }
   });
 
-  // Eğer hiç nota yoksa, varsayılan uzunluk döndür
+  // Eğer hiç nota yoksa, explicit pattern.length veya varsayılan uzunluk döndür
   if (noteCount === 0) {
-    return 64;
+    return (typeof pattern.length === 'number' && pattern.length >= 16) ? pattern.length : 64;
   }
 
   // En yakın 16'nın katına yuvarla (1 bar = 16 step)
-  const roundedLength = Math.ceil(maxStep / 16) * 16;
-  
-  // En az 16 step, en fazla 256 step
-  return Math.max(16, Math.min(256, roundedLength));
+  const contentLength = Math.ceil(maxStep / 16) * 16;
+
+  // Explicit pattern.length ayarlandıysa (64'ten farklı veya notalardan büyükse) saygı göster;
+  // 256 step üst sınırını kaldır (uzun pattern'lar 8192 step'e kadar desteklenir)
+  const explicitLength = (typeof pattern.length === 'number' && pattern.length >= 16) ? pattern.length : 0;
+  const targetLength = explicitLength > 0 && explicitLength !== 64
+    ? Math.max(explicitLength, contentLength)
+    : contentLength;
+
+  return Math.max(16, Math.min(8192, targetLength));
 };
 
 /**
  * Arrangement'taki kliplere göre song uzunluğunu hesaplar
  * @param {Array} clips - Klip dizisi
+ * @param {'beats'|'bars'} [unit='beats'] - Klip startTime/duration birimi
  * @returns {number} - Song uzunluğu (step cinsinden)
  */
-export const calculateArrangementLoopLength = (clips) => {
+export const calculateArrangementLoopLength = (clips, unit = 'beats') => {
   if (!Array.isArray(clips) || clips.length === 0) {
     return 256; // Varsayılan song uzunluğu
   }
@@ -86,21 +93,21 @@ export const calculateArrangementLoopLength = (clips) => {
   let maxEndTime = 0;
 
   clips.forEach(clip => {
-    const startTime = clip.startTime || 0; // Bar cinsinden
-    const duration = clip.duration || 4;   // Bar cinsinden
+    const startTime = clip.startTime || 0;
+    const duration = clip.duration || 4;
     const endTime = startTime + duration;
-    
+
     maxEndTime = Math.max(maxEndTime, endTime);
   });
 
-  // Bar'ı step'e çevir (1 bar = 16 step)
-  const totalSteps = maxEndTime * 16;
-  
-  // En yakın 16'nın katına yuvarla
+  // Arrangement V2 stores clips in beats (1 beat = 4 steps); legacy uses bars (1 bar = 16 steps)
+  const stepsPerUnit = unit === 'bars' ? 16 : 4;
+  const totalSteps = maxEndTime * stepsPerUnit;
+
+  // En yakın 16'nın katına yuvarla (bar sınırı)
   const roundedSteps = Math.ceil(totalSteps / 16) * 16;
-  
-  // En az 64 step, en fazla 1024 step
-  return Math.max(64, Math.min(1024, roundedSteps));
+
+  return Math.max(64, Math.min(16384, roundedSteps));
 };
 
 /**

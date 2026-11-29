@@ -103,16 +103,16 @@
   display: block;
   margin-bottom: 4px;
   font-size: 12px;
-  color: #aaa;
+  color: var(--zenith-text-secondary);
 }
 
 .audio-export-panel__setting-group select {
   width: 100%;
   padding: 6px 8px;
-  background: #2a2a2a;
-  border: 1px solid #444;
-  border-radius: 4px;
-  color: #ccc;
+  background: var(--zenith-bg-tertiary);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm);
+  color: var(--zenith-text-primary);
   font-size: 12px;
 }
 
@@ -129,14 +129,15 @@
   gap: 6px;
   font-size: 12px;
   cursor: pointer;
+  color: var(--zenith-text-primary);
 }
 
 .audio-export-panel__pattern-list {
   max-height: 200px;
   overflow-y: auto;
-  border: 1px solid #333;
-  border-radius: 4px;
-  background: #222;
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm);
+  background: var(--zenith-bg-secondary);
   margin-bottom: 12px;
 }
 
@@ -145,7 +146,7 @@
   justify-content: space-between;
   align-items: center;
   padding: 8px 12px;
-  border-bottom: 1px solid #333;
+  border-bottom: 1px solid var(--zenith-border-subtle);
 }
 
 .audio-export-panel__pattern-item:last-child {
@@ -159,29 +160,31 @@
   flex: 1;
   cursor: pointer;
   font-size: 13px;
+  color: var(--zenith-text-primary);
 }
 
 .audio-export-panel__active-pattern {
-  color: #00ff88 !important;
+  color: var(--zenith-accent-cool) !important;
   font-weight: 600;
 }
 
 .audio-export-panel__btn {
   padding: 8px 12px;
-  border: 1px solid #555;
-  border-radius: 4px;
-  color: #ccc;
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm);
+  color: var(--zenith-text-primary);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   font-size: 12px;
-  background: #333;
+  background: var(--zenith-bg-tertiary);
 }
 
 .audio-export-panel__btn:hover {
-  background: #444;
+  background: var(--zenith-bg-hover);
+  border-color: var(--zenith-border-strong);
 }
 
 .audio-export-panel__btn:disabled {
@@ -190,18 +193,20 @@
 }
 
 .audio-export-panel__btn--primary {
-  background: #00ff88;
-  color: #000;
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-text-inverse);
+  border-color: var(--zenith-accent-cool);
   font-weight: 600;
 }
 
 .audio-export-panel__btn--primary:hover {
-  background: #00cc6a;
+  filter: brightness(1.1);
 }
 
 .audio-export-panel__btn--primary:disabled {
-  background: #444;
-  color: #666;
+  background: var(--zenith-bg-tertiary);
+  color: var(--zenith-text-disabled);
+  border-color: var(--zenith-border-subtle);
 }
 
 .audio-export-panel__fl-buttons {
@@ -213,48 +218,48 @@
 
 .audio-export-panel__fl-info {
   padding: 8px 12px;
-  background: #2a2a2a;
-  border-radius: 4px;
-  border-left: 3px solid #00ff88;
+  background: var(--zenith-bg-tertiary);
+  border-radius: var(--zenith-radius-sm);
+  border-left: 3px solid var(--zenith-accent-cool);
   margin-bottom: 20px;
 }
 
 .audio-export-panel__fl-info small {
-  color: #aaa;
+  color: var(--zenith-text-secondary);
   font-size: 11px;
   line-height: 1.4;
 }
 
 .audio-export-panel__btn--freeze {
-  background: #4a90e2;
-  color: #fff;
-  border-color: #357abd;
+  background: var(--zenith-info);
+  color: var(--zenith-on-info);
+  border-color: var(--zenith-info);
 }
 
 .audio-export-panel__btn--freeze:hover {
-  background: #357abd;
+  filter: brightness(1.1);
 }
 
 .audio-export-panel__btn--workflow {
-  background: #f5a623;
-  color: #000;
-  border-color: #e89500;
+  background: var(--zenith-accent-warm);
+  color: var(--zenith-on-accent-warm);
+  border-color: var(--zenith-accent-warm);
   font-weight: 600;
 }
 
 .audio-export-panel__btn--workflow:hover {
-  background: #e89500;
+  filter: brightness(1.1);
 }
 
 .audio-export-panel__btn--mixdown {
-  background: #7ed321;
-  color: #000;
-  border-color: #6bb519;
+  background: var(--zenith-success);
+  color: var(--zenith-on-success);
+  border-color: var(--zenith-success);
   font-weight: 600;
 }
 
 .audio-export-panel__btn--mixdown:hover {
-  background: #6bb519;
+  filter: brightness(1.1);
 }
 
 .audio-export-panel__quick-buttons {
@@ -265,9 +270,9 @@
 }
 
 .audio-export-panel__progress {
-  background: #333;
-  border: 1px solid #444;
-  border-radius: 4px;
+  background: var(--zenith-bg-tertiary);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-sm);
   padding: 12px;
   margin-top: 20px;
   display: flex;
@@ -285,28 +290,28 @@
 .audio-export-panel__progress-bar {
   width: 100%;
   height: 6px;
-  background: #222;
-  border-radius: 3px;
+  background: var(--zenith-bg-primary);
+  border-radius: var(--zenith-radius-sm);
   overflow: hidden;
 }
 
 .audio-export-panel__progress-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, #00ff88, #00cc6a);
+  background: linear-gradient(90deg, var(--zenith-accent-cool), var(--zenith-accent-warm));
   transition: width 0.3s ease;
-  border-radius: 3px;
+  border-radius: var(--zenith-radius-sm);
 }
 
 .audio-export-panel__progress--error {
-  background: #4a1a1a;
-  border-color: #ff4444;
-  color: #ff8888;
+  background: rgba(var(--zenith-error-rgb), 0.14);
+  border-color: var(--zenith-error);
+  color: var(--zenith-error);
 }
 
 .audio-export-panel__progress--success {
-  background: #1a4a1a;
-  border-color: #44ff44;
-  color: #88ff88;
+  background: rgba(var(--zenith-success-rgb), 0.14);
+  border-color: var(--zenith-success);
+  color: var(--zenith-success);
 }
 
 .audio-export-panel__spinner {

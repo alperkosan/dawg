@@ -46,8 +46,8 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
 
     // Message handler for band updates
     this.port.onmessage = (e) => {
-      if (e.data.type === 'updateBands') {
-        this.bands = e.data.bands || this.bands;
+      if (e.data.type === 'updateBands' || (e.data.type === 'updateSettings' && Array.isArray(e.data.settings?.bands))) {
+        this.bands = e.data.bands || e.data.settings?.bands || this.bands;
         this.coeffsDirty = true;
 
         // Resize filters if band count changed

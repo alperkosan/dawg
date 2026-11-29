@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Taskbar Stilleri (_taskbar.css)
+   Taskbar Stilleri (_taskbar.css) — Nocturnal Brutalist Dock
    ========================================================================== */
 
 .taskbar {
@@ -7,13 +7,12 @@
   bottom: 0;
   left: 0;
   right: 0;
-  height: 40px;
-  background-color: var(--zenith-overlay-heavy); /* Arkaplanın yarı saydam hali */
-  backdrop-filter: blur(10px);
+  height: 36px;
+  background-color: var(--zenith-bg-primary);
   display: flex;
   align-items: center;
-  padding: 0 var(--spacing-2);
-  gap: var(--spacing-2);
+  padding: 0 10px;
+  gap: 6px;
   z-index: 50;
   border-top: 1px solid var(--zenith-border-medium);
 }
@@ -21,18 +20,28 @@
 .taskbar__item {
   display: flex;
   align-items: center;
-  gap: var(--spacing-2);
-  height: 32px;
-  padding: 0 var(--spacing-3);
-  border-radius: var(--border-radius-sm);
-  background-color: var(--zenith-bg-tertiary);
-  color: var(--zenith-text-primary);
-  font-size: var(--font-size-sm);
-  transition: all var(--transition-speed);
+  gap: 7px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--zenith-radius-sm);
+  background-color: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-medium);
+  color: var(--zenith-text-secondary);
+  font-family: var(--zenith-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
   cursor: pointer;
 }
 
 .taskbar__item:hover {
   background-color: var(--zenith-accent-cool);
-  color: var(--zenith-text-primary);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+}
+
+.taskbar__item:hover svg {
+  color: inherit;
 }

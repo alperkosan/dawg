@@ -162,8 +162,8 @@ export class SchedulerService {
 
         const afterSize = this.scheduledEvents.size;
 
-        // 🔍 DEBUG: Log first 3 scheduleNote() calls
-        if (this.stats.eventsScheduled < 6) {  // first 3 notes = 6 events (on+off)
+        // 🔍 DEBUG: Log first 3 scheduleNote() calls only when verboseLogging is enabled
+        if (typeof window !== 'undefined' && window.verboseLogging && this.stats.eventsScheduled < 6) {
             console.log(`📝 [SchedulerService:${this._instanceId}] scheduleNote() called:`, {
                 instanceId: this._instanceId,
                 instrumentId,
@@ -261,6 +261,57 @@ export class SchedulerService {
         });
 
         logger.debug(NAMESPACES.AUDIO, `Scheduled pattern ${patternId} (${scheduledCount} notes, from step ${skipBeforeStep})`);
+    }
+
+    /**
+     * Schedule arrangement song (pattern + audio clips) for fallback non-continuous playback
+     */
+    async scheduleSong(songData, startTime, bpm, skipBeforeStep = 0) {
+        if (!songData) return;
+        const { clips = [], tracks = [], patterns = {} } = songData;
+        const stepDuration = 60 / bpm / 4;
+
+        const hasSoloTrack = tracks.some(t => t.solo);
+        const trackMap = new Map(tracks.map(t => [t.id, t]));
+
+        clips.forEach(clip => {
+            if (!clip || clip.muted) return;
+            const track = trackMap.get(clip.trackId);
+            if (track) {
+                if (hasSoloTrack && !track.solo) return;
+                if (!hasSoloTrack && track.muted) return;
+            }
+
+            if (clip.type === 'pattern' || clip.patternId) {
+                const pattern = patterns[clip.patternId];
+                if (!pattern?.data) return;
+
+                const clipStartSteps = (clip.startTime || 0) * 4;
+                const clipDurationSteps = (clip.duration || (pattern.length ? pattern.length / 4 : 16)) * 4;
+                const clipEndSteps = clipStartSteps + clipDurationSteps;
+                const clipOffsetSteps = (clip.patternOffset || clip.offset || 0) * 4;
+                const patternLenSteps = pattern.length || 64;
+
+                Object.entries(pattern.data).forEach(([instrumentId, notes]) => {
+                    if (!Array.isArray(notes)) return;
+                    notes.forEach(note => {
+                        const noteStep = parseFloat(note.time ?? note.step ?? 0) || 0;
+                        // Repeat pattern if clip is longer than pattern length
+                        for (let rep = 0; rep * patternLenSteps < clipDurationSteps + clipOffsetSteps; rep++) {
+                            const localStep = rep * patternLenSteps + noteStep - clipOffsetSteps;
+                            if (localStep < 0 || localStep >= clipDurationSteps) continue;
+                            const songStep = clipStartSteps + localStep;
+                            if (songStep < skipBeforeStep || songStep >= clipEndSteps) continue;
+
+                            const noteStartTime = startTime + (songStep - skipBeforeStep) * stepDuration;
+                            const maxRemaining = clipEndSteps - songStep;
+                            const noteDuration = Math.min(note.length ?? note.duration ?? 1, maxRemaining) * stepDuration;
+                            this.scheduleNote(instrumentId, note, noteStartTime, Math.max(0.01, noteDuration));
+                        }
+                    });
+                });
+            }
+        });
     }
 
     /**
@@ -433,7 +484,8 @@ export class SchedulerService {
         if (!this._tickCount) this._tickCount = 0;
         this._tickCount++;
 
-        if (this._tickCount <= 3) {
+        const verbose = typeof window !== 'undefined' && window.verboseLogging;
+        if (verbose && this._tickCount <= 3) {
             console.log(`⏰ [SchedulerService:${this._instanceId}] _tick #${this._tickCount}:`, {
                 instanceId: this._instanceId,
                 hasAudioContext: !!this.audioContext,
@@ -444,7 +496,7 @@ export class SchedulerService {
         }
 
         if (!this.audioContext) {
-            if (this._tickCount <= 3) {
+            if (verbose && this._tickCount <= 3) {
                 console.warn(`⚠️ [SchedulerService] No audioContext! Ticker running but can't execute.`);
             }
             return;
@@ -453,12 +505,8 @@ export class SchedulerService {
         const currentTime = this.audioContext.currentTime;
         const lookAheadEnd = currentTime + this.lookAheadTime;
 
-        // 🔍 DEBUG: Log tick activity
-        // Log first 5 times we have events, OR if we have events and haven't executed any yet
-        const shouldLog = (this.stats.eventsExecuted < 5 && this.scheduledEvents.size > 0) ||
-                         (this.scheduledEvents.size > 0 && this.stats.eventsExecuted === 0);
-
-        if (shouldLog) {
+        if (verbose && ((this.stats.eventsExecuted < 5 && this.scheduledEvents.size > 0) ||
+            (this.scheduledEvents.size > 0 && this.stats.eventsExecuted === 0))) {
             const events = Array.from(this.scheduledEvents.values());
             const pendingEvents = events.filter(e => !e.cancelled && !e.executed);
             console.log(`⏰ [SchedulerService] _tick():`, {
@@ -517,8 +565,8 @@ export class SchedulerService {
 
         switch (event.type) {
             case ScheduledEventType.NOTE_ON: {
-                // 🔍 DEBUG: Log first few note executions
-                if (this.stats.eventsExecuted <= 3) {
+                const verbose = typeof window !== 'undefined' && window.verboseLogging;
+                if (verbose && this.stats.eventsExecuted <= 3) {
                     const availableInstruments = Array.from(this.instruments?.keys() || []);
                     console.log(`🎵 [SchedulerService] Executing NOTE_ON #${this.stats.eventsExecuted}:`, {
                         instrumentId,
@@ -548,7 +596,9 @@ export class SchedulerService {
                     return;
                 }
 
-                console.log(`✅ [SchedulerService] Triggering note on ${instrumentId}: pitch=${note.pitch}, velocity=${note.velocity}, time=${event.time.toFixed(3)}`);
+                if (verbose) {
+                    console.log(`✅ [SchedulerService] Triggering note on ${instrumentId}: pitch=${note.pitch}, velocity=${note.velocity}, time=${event.time.toFixed(3)}`);
+                }
                 instrument.triggerNote(note.pitch, note.velocity || 0.8, event.time);
                 break;
             }

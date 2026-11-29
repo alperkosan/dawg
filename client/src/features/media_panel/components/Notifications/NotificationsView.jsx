@@ -1,22 +1,23 @@
 /**
- * Notifications View - User notifications with filters and settings
+ * Notifications View - Nocturnal Studio Activity Stream
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { 
-  Bell, 
-  Heart, 
-  MessageCircle, 
-  GitBranch, 
-  UserPlus, 
-  X, 
-  Check, 
-  Settings,
+import {
+  Bell,
+  Heart,
+  MessageCircle,
+  GitBranch,
+  UserPlus,
+  X,
+  Check,
   Filter,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import './NotificationsView.css';
 
 const NOTIFICATION_TYPES = {
@@ -27,23 +28,16 @@ const NOTIFICATION_TYPES = {
   USER_FOLLOWED: 'user_followed',
 };
 
-const TYPE_LABELS = {
-  [NOTIFICATION_TYPES.PROJECT_LIKED]: 'Liked your project',
-  [NOTIFICATION_TYPES.PROJECT_COMMENTED]: 'Commented on your project',
-  [NOTIFICATION_TYPES.COMMENT_REPLIED]: 'Replied to your comment',
-  [NOTIFICATION_TYPES.PROJECT_REMIXED]: 'Remixed your project',
-  [NOTIFICATION_TYPES.USER_FOLLOWED]: 'Started following you',
-};
-
 const TYPE_ICONS = {
   [NOTIFICATION_TYPES.PROJECT_LIKED]: Heart,
   [NOTIFICATION_TYPES.PROJECT_COMMENTED]: MessageCircle,
   [NOTIFICATION_TYPES.COMMENT_REPLIED]: MessageCircle,
   [NOTIFICATION_TYPES.PROJECT_REMIXED]: GitBranch,
   [NOTIFICATION_TYPES.USER_FOLLOWED]: UserPlus,
+  new_follower: UserPlus,
 };
 
-function NotificationItem({ notification, onMarkRead, onDelete, onNavigate }) {
+function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, locale, t }) {
   const Icon = TYPE_ICONS[notification.type] || Bell;
   const isRead = notification.isRead || false;
 
@@ -64,63 +58,73 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate }) {
     const diffHours = Math.floor(diffMs / 3600000);
     const diffDays = Math.floor(diffMs / 86400000);
 
+    if (locale === 'tr') {
+      if (diffMins < 1) return 'Az önce';
+      if (diffMins < 60) return `${diffMins} dk önce`;
+      if (diffHours < 24) return `${diffHours} sa önce`;
+      if (diffDays < 7) return `${diffDays} g önce`;
+      return date.toLocaleDateString('tr-TR');
+    }
+
     if (diffMins < 1) return 'Just now';
     if (diffMins < 60) return `${diffMins}m ago`;
     if (diffHours < 24) return `${diffHours}h ago`;
     if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
+    return date.toLocaleDateString('en-US');
   };
 
   const getNotificationMessage = () => {
     const data = notification.data || {};
-    const type = notification.type;
+    const fallbackUser = locale === 'tr' ? 'Biri' : 'Someone';
+    const fallbackTitle = locale === 'tr' ? 'İsimsiz' : 'Untitled';
 
-    switch (type) {
+    switch (notification.type) {
       case NOTIFICATION_TYPES.PROJECT_LIKED:
         return (
           <>
-            <strong>{data.likedByUsername || 'Someone'}</strong> liked your project{' '}
-            <strong>{data.projectTitle || 'Untitled'}</strong>
+            <strong>{data.likedByUsername || fallbackUser}</strong> {t('media.notifLiked')}:{' '}
+            <strong>{data.projectTitle || fallbackTitle}</strong>
           </>
         );
       case NOTIFICATION_TYPES.PROJECT_COMMENTED:
         return (
           <>
-            <strong>{data.commentedByUsername || 'Someone'}</strong> commented on your project{' '}
-            <strong>{data.projectTitle || 'Untitled'}</strong>
+            <strong>{data.commentedByUsername || fallbackUser}</strong> {t('media.notifCommented')}:{' '}
+            <strong>{data.projectTitle || fallbackTitle}</strong>
           </>
         );
       case NOTIFICATION_TYPES.COMMENT_REPLIED:
         return (
           <>
-            <strong>{data.repliedByUsername || 'Someone'}</strong> replied to your comment
+            <strong>{data.repliedByUsername || fallbackUser}</strong> {t('media.notifReplied')}
           </>
         );
       case NOTIFICATION_TYPES.PROJECT_REMIXED:
         return (
           <>
-            <strong>{data.remixedByUsername || 'Someone'}</strong> remixed your project{' '}
-            <strong>{data.originalProjectTitle || 'Untitled'}</strong>
+            <strong>{data.remixedByUsername || fallbackUser}</strong> {t('media.notifRemixed')}:{' '}
+            <strong>{data.originalProjectTitle || fallbackTitle}</strong>
           </>
         );
       case NOTIFICATION_TYPES.USER_FOLLOWED:
+      case 'new_follower':
         return (
           <>
-            <strong>{data.followerUsername || 'Someone'}</strong> started following you
+            <strong>{data.followerUsername || fallbackUser}</strong> {t('media.notifFollowed')}
           </>
         );
       default:
-        return 'New notification';
+        return t('media.notifTitle');
     }
   };
 
   return (
-    <div 
+    <div
       className={`notification-item ${isRead ? 'read' : 'unread'}`}
       onClick={handleClick}
     >
       <div className="notification-item__icon">
-        <Icon size={20} />
+        <Icon size={16} />
       </div>
       <div className="notification-item__content">
         <p className="notification-item__message">{getNotificationMessage()}</p>
@@ -129,25 +133,27 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate }) {
       <div className="notification-item__actions">
         {!isRead && (
           <button
+            type="button"
             className="notification-item__action-btn"
             onClick={(e) => {
               e.stopPropagation();
               onMarkRead(notification.id);
             }}
-            title="Mark as read"
+            title={t('media.notifMarkAll')}
           >
-            <Check size={16} />
+            <Check size={14} />
           </button>
         )}
         <button
+          type="button"
           className="notification-item__action-btn"
           onClick={(e) => {
             e.stopPropagation();
             onDelete(notification.id);
           }}
-          title="Delete"
+          title={locale === 'tr' ? 'Sil' : 'Delete'}
         >
-          <X size={16} />
+          <X size={14} />
         </button>
       </div>
     </div>
@@ -155,6 +161,7 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate }) {
 }
 
 export default function NotificationsView() {
+  const { locale, t } = useLocale();
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -166,9 +173,16 @@ export default function NotificationsView() {
   const [currentPage, setCurrentPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
   const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
-  const [showSettings, setShowSettings] = useState(false);
   const scrollContainerRef = useRef(null);
   const observerRef = useRef(null);
+
+  const typeOptions = [
+    { value: NOTIFICATION_TYPES.PROJECT_LIKED, label: t('media.tabLikes') },
+    { value: NOTIFICATION_TYPES.PROJECT_COMMENTED, label: t('media.tabComments') },
+    { value: NOTIFICATION_TYPES.COMMENT_REPLIED, label: t('media.reply') },
+    { value: NOTIFICATION_TYPES.PROJECT_REMIXED, label: t('media.tabRemixes') },
+    { value: NOTIFICATION_TYPES.USER_FOLLOWED, label: t('media.follow') },
+  ];
 
   const loadNotifications = useCallback(async (page = 1, append = false) => {
     try {
@@ -186,25 +200,26 @@ export default function NotificationsView() {
         type: filters.type || undefined,
       });
 
+      const list = response.notifications || [];
       if (append) {
-        setNotifications((prev) => [...prev, ...response.notifications]);
+        setNotifications((prev) => [...prev, ...list]);
       } else {
-        setNotifications(response.notifications);
+        setNotifications(list);
       }
 
       setUnreadCount(response.unreadCount || 0);
-      setHasNextPage(response.pagination?.hasMore || false);
+      setHasNextPage(Boolean(response.pagination?.hasMore));
       setCurrentPage(page);
     } catch (err) {
       setError(err);
       setTimeout(() => {
-        apiClient.showToast('Failed to load notifications', 'error');
+        apiClient.showToast(t('media.notifError'), 'error');
       }, 0);
     } finally {
       setIsLoading(false);
       setIsFetchingNextPage(false);
     }
-  }, [filters]);
+  }, [filters, t]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -216,14 +231,11 @@ export default function NotificationsView() {
     try {
       await apiClient.markNotificationAsRead(notificationId);
       setNotifications((prev) =>
-        prev.map((n) =>
-          n.id === notificationId ? { ...n, isRead: true } : n
-        )
+        prev.map((n) => (n.id === notificationId ? { ...n, isRead: true } : n))
       );
       setUnreadCount((prev) => Math.max(0, prev - 1));
-    } catch (error) {
-      console.error('Failed to mark notification as read:', error);
-      apiClient.showToast('Failed to mark notification as read', 'error');
+    } catch (err) {
+      console.error('Failed to mark notification as read:', err);
     }
   };
 
@@ -232,30 +244,25 @@ export default function NotificationsView() {
       await apiClient.markAllNotificationsAsRead();
       setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
       setUnreadCount(0);
-      apiClient.showToast('All notifications marked as read', 'success');
-    } catch (error) {
-      console.error('Failed to mark all notifications as read:', error);
-      apiClient.showToast('Failed to mark all notifications as read', 'error');
+    } catch (err) {
+      console.error('Failed to mark all notifications as read:', err);
     }
   };
 
   const handleDelete = async (notificationId) => {
     try {
       await apiClient.deleteNotification(notificationId);
-      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
-      // Update unread count if deleted notification was unread
       const deleted = notifications.find((n) => n.id === notificationId);
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
       if (deleted && !deleted.isRead) {
         setUnreadCount((prev) => Math.max(0, prev - 1));
       }
-    } catch (error) {
-      console.error('Failed to delete notification:', error);
-      apiClient.showToast('Failed to delete notification', 'error');
+    } catch (err) {
+      console.error('Failed to delete notification:', err);
     }
   };
 
   const handleNavigate = (projectId) => {
-    // Navigate to project or open in DAW
     window.location.href = `/daw?project=${projectId}`;
   };
 
@@ -265,7 +272,6 @@ export default function NotificationsView() {
     }
   }, [currentPage, hasNextPage, isFetchingNextPage, loadNotifications]);
 
-  // Infinite scroll
   useEffect(() => {
     if (!hasNextPage || isFetchingNextPage) return;
 
@@ -292,117 +298,113 @@ export default function NotificationsView() {
     };
   }, [hasNextPage, isFetchingNextPage, handleLoadMore, notifications.length]);
 
-  if (error) {
-    return (
-      <div className="notifications-view">
-        <div className="notifications-view__error">
-          <AlertCircle size={24} />
-          <p>Failed to load notifications</p>
-          <button 
-            onClick={() => loadNotifications(1, false)} 
-            className="notifications-view__retry-btn"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="notifications-view">
-      {/* Header */}
-      <div className="notifications-view__header">
-        <div className="notifications-view__header-left">
-          <Bell size={20} />
-          <h2>Notifications</h2>
-          {unreadCount > 0 && (
-            <span className="notifications-view__badge">{unreadCount}</span>
-          )}
-        </div>
-        <div className="notifications-view__header-actions">
+      {/* Filter & Action Toolbar */}
+      <div className="notifications-view__bar">
+        <div className="notifications-view__bar-inner">
+          <div className="notifications-view__bar-left">
+            <div className="notifications-view__title-wrap">
+              <Bell size={15} />
+              <h2>{t('media.notifTitle')}</h2>
+              {unreadCount > 0 && (
+                <span className="notifications-view__badge">{unreadCount}</span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className={`notifications-view__filter-btn ${filters.unreadOnly ? 'active' : ''}`}
+              onClick={() => setFilters((prev) => ({ ...prev, unreadOnly: !prev.unreadOnly }))}
+            >
+              <Filter size={13} />
+              <span>{t('media.notifUnreadOnly')}</span>
+            </button>
+
+            <select
+              className="notifications-view__type-filter"
+              value={filters.type || ''}
+              onChange={(e) => setFilters((prev) => ({ ...prev, type: e.target.value || null }))}
+            >
+              <option value="">{t('media.notifAllTypes')}</option>
+              {typeOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           {unreadCount > 0 && (
             <button
+              type="button"
               className="notifications-view__action-btn"
               onClick={handleMarkAllRead}
-              title="Mark all as read"
             >
-              <Check size={16} />
-              <span>Mark all read</span>
+              <Check size={14} />
+              <span>{t('media.notifMarkAll')}</span>
             </button>
           )}
-          <button
-            className="notifications-view__action-btn"
-            onClick={() => setShowSettings(!showSettings)}
-            title="Settings"
-          >
-            <Settings size={16} />
-          </button>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="notifications-view__filters">
-        <button
-          className={`notifications-view__filter-btn ${filters.unreadOnly ? 'active' : ''}`}
-          onClick={() => setFilters((prev) => ({ ...prev, unreadOnly: !prev.unreadOnly }))}
-        >
-          <Filter size={16} />
-          <span>Unread only</span>
-        </button>
-        <select
-          className="notifications-view__type-filter"
-          value={filters.type || ''}
-          onChange={(e) => setFilters((prev) => ({ ...prev, type: e.target.value || null }))}
-        >
-          <option value="">All types</option>
-          {Object.entries(TYPE_LABELS).map(([type, label]) => (
-            <option key={type} value={type}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* Content */}
-      <div className="notifications-view__content" ref={scrollContainerRef}>
-        {isLoading && notifications.length === 0 ? (
-          <div className="notifications-view__loading">
-            <Loader2 size={24} className="animate-spin" />
-            <span>Loading notifications...</span>
-          </div>
-        ) : notifications.length === 0 ? (
-          <div className="notifications-view__empty">
-            <Bell size={48} />
-            <p>No notifications</p>
-            {filters.unreadOnly && (
+      {/* Stream */}
+      <div className="notifications-view__scroll">
+        <div className="notifications-view__content" ref={scrollContainerRef}>
+          {error ? (
+            <div className="notifications-view__state">
+              <AlertCircle size={26} className="notifications-view__icon--error" />
+              <p>{t('media.notifError')}</p>
               <button
-                className="notifications-view__clear-filter-btn"
-                onClick={() => setFilters((prev) => ({ ...prev, unreadOnly: false }))}
+                type="button"
+                onClick={() => loadNotifications(1, false)}
+                className="notifications-view__retry-btn"
               >
-                Show all notifications
+                <RefreshCw size={14} />
+                <span>{t('media.retry')}</span>
               </button>
-            )}
-          </div>
-        ) : (
-          <>
-            {notifications.map((notification) => (
-              <NotificationItem
-                key={notification.id}
-                notification={notification}
-                onMarkRead={handleMarkRead}
-                onDelete={handleDelete}
-                onNavigate={handleNavigate}
-              />
-            ))}
-            {isFetchingNextPage && (
-              <div className="notifications-view__loading-more">
-                <Loader2 size={20} className="animate-spin" />
-                <span>Loading more...</span>
-              </div>
-            )}
-          </>
-        )}
+            </div>
+          ) : isLoading && notifications.length === 0 ? (
+            <div className="notifications-view__state">
+              <Loader2 size={22} className="animate-spin" />
+              <span>{t('media.notifLoading')}</span>
+            </div>
+          ) : notifications.length === 0 ? (
+            <div className="notifications-view__state">
+              <Bell size={28} />
+              <p>{t('media.notifEmpty')}</p>
+              {filters.unreadOnly && (
+                <button
+                  type="button"
+                  className="notifications-view__retry-btn"
+                  onClick={() => setFilters((prev) => ({ ...prev, unreadOnly: false }))}
+                >
+                  {t('media.notifShowAll')}
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="notifications-view__list">
+              {notifications.map((notification) => (
+                <NotificationItem
+                  key={notification.id}
+                  notification={notification}
+                  onMarkRead={handleMarkRead}
+                  onDelete={handleDelete}
+                  onNavigate={handleNavigate}
+                  locale={locale}
+                  t={t}
+                />
+              ))}
+              {isFetchingNextPage && (
+                <div className="notifications-view__loading-more">
+                  <Loader2 size={16} className="animate-spin" />
+                  <span>{t('media.loadingMore')}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

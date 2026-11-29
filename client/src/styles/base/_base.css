@@ -27,10 +27,14 @@ ul, ol {
 }
 
 /* 3. Global Stiller */
+:root {
+  color-scheme: dark;
+}
+
 body {
-  background-color: var(--color-background);
-  color: var(--color-text-primary);
-  font-family: var(--font-body);
+  background-color: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+  font-family: var(--zenith-font-primary);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   line-height: 1.5;
@@ -38,6 +42,34 @@ body {
   /* ✅ FIX: Prevent body scroll - app-container handles all scrolling */
   overflow: hidden;
   /* Using centralized scrollbar styles */
+}
+
+/* Global theme-reactive scrollbars (prevents jarring bright native scrollbars) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--zenith-border-strong) var(--zenith-bg-primary);
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--zenith-bg-primary);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--zenith-border-medium);
+  border-radius: var(--zenith-radius-full);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--zenith-accent-cool);
+}
+
+*::-webkit-scrollbar-corner {
+  background: var(--zenith-bg-primary);
 }
 
 

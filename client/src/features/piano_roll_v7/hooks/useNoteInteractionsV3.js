@@ -679,26 +679,15 @@ export function useNoteInteractionsV3({
         const actualNoteHeight = keyHeight - 1;
         const pitchRange = actualNoteHeight / keyHeight; // 19/20 = 0.95 for keyHeight=20
 
-        // ✅ WYSIWYG PRINCIPLE: Use exact visible area, no padding
-        // What you see is what you get - click only on visible note area
+        // ✅ WYSIWYG PRINCIPLE: Match noteRenderer's minimum rendered width (1 step)
+        // so short/oval notes are clickable across their entire visible body
         const candidates = notes.filter(n => {
-            // ✅ FIX: Use visualLength for hit detection (oval notes support)
-            const displayLength = n.visualLength !== undefined ? n.visualLength : n.length;
-            const noteEndTime = n.startTime + displayLength;
+            const rawDisplayLength = n.visualLength !== undefined ? n.visualLength : n.length;
+            const effectiveLength = Math.max(1, rawDisplayLength);
+            const noteEndTime = n.startTime + effectiveLength;
 
-            // ✅ EXACT TIME BOUNDARIES - No tolerance, only visible area
-            // Use inclusive boundaries to match visual rendering exactly
-            // >= start and <= end (both inclusive) matches what user sees
             const timeMatch = coords.time >= n.startTime && coords.time <= noteEndTime;
 
-            // ✅ EXACT PITCH BOUNDARIES - Match renderer exactly (TOP-ALIGNED, not centered)
-            // Note is TOP-ALIGNED at note.pitch, so it spans:
-            // - Top edge: pitch (exactly)
-            // - Bottom edge: pitch - pitchRange
-            // Example: pitch=60, keyHeight=20, pitchRange=0.95
-            // - Top: 60.0
-            // - Bottom: 60 - 0.95 = 59.05
-            // - Range: [59.05, 60.0] (inclusive) ✓ Matches renderer!
             const notePitchMin = n.pitch - pitchRange;
             const notePitchMax = n.pitch;
             const pitchMatch = coords.pitch >= notePitchMin && coords.pitch <= notePitchMax;
@@ -733,25 +722,25 @@ export function useNoteInteractionsV3({
     const getResizeHandle = useCallback((coords, note) => {
         if (!note) return null;
 
-        // ✅ OVAL NOTES support: Use visualLength for right handle detection
-        const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-        const noteEnd = note.startTime + displayLength;
+        // ✅ OVAL & SHORT NOTES: Match rendered visual width (minimum 1 step)
+        const rawDisplayLength = note.visualLength !== undefined ? note.visualLength : note.length;
+        const effectiveLength = Math.max(1, rawDisplayLength);
+        const noteEnd = note.startTime + effectiveLength;
         const stepWidth = engine?.dimensions?.stepWidth || 40;
 
-        // Convert pixel tolerance into time (steps) so hit area stays constant while zooming
+        // Convert pixel tolerance into steps, but cap at 25% of note length on each side
+        // so at least the middle 50% of even narrow drum notes is always grabbable!
         const pixelDerivedTolerance = RESIZE_HANDLE_PIXEL_TOLERANCE / Math.max(stepWidth, 4);
-        const snapDerivedTolerance = snapValue > 0 ? Math.min(snapValue * 0.2, 0.35) : 0;
-        const minTolerance = 0.08;
-        const maxTolerance = 0.35;
-        const threshold = Math.min(
-            maxTolerance,
-            Math.max(minTolerance, Math.max(pixelDerivedTolerance, snapDerivedTolerance))
-        );
+        const maxPerSide = effectiveLength * 0.25;
+        const threshold = Math.min(maxPerSide, Math.min(0.35, Math.max(0.06, pixelDerivedTolerance)));
 
-        if (Math.abs(coords.time - note.startTime) <= threshold) return 'left';
-        if (Math.abs(coords.time - noteEnd) <= threshold) return 'right';
+        // Only detect handles when cursor is actually inside (or on edge of) the note's time span
+        if (coords.time < note.startTime - 0.02 || coords.time > noteEnd + 0.02) return null;
+
+        if (coords.time - note.startTime <= threshold) return 'left';
+        if (noteEnd - coords.time <= threshold) return 'right';
         return null;
-    }, [snapValue, engine]);
+    }, [engine]);
 
     // Parse numeric & triplet snap strings (e.g. "2.67T" -> 8/3, "1.33T" -> 4/3, "0.67T" -> 2/3)
     const numericSnapValue = useMemo(() => {
@@ -1430,8 +1419,12 @@ export function useNoteInteractionsV3({
             }
         });
 
-        // 2. Apply constrained delta to all notes
-        const updated = notes.map(note => {
+        // 2. Apply constrained delta to fresh store notes (symmetric 0.5 nearest-grid snap matching live drag preview)
+        const freshStoreNotes = (activePatternId && currentInstrument)
+            ? (useArrangementStore.getState().patterns[activePatternId]?.data?.[currentInstrument.id] || notes)
+            : notes;
+
+        const updated = freshStoreNotes.map(note => {
             if (!noteIds.includes(note.id)) return note;
 
             const orig = originals.get(note.id);
@@ -1440,13 +1433,15 @@ export function useNoteInteractionsV3({
             let newTime = orig.startTime + constrainedDeltaTime;
             let newPitch = orig.pitch + constrainedDeltaPitch;
 
-            // Snap time to grid
-            newTime = snapToGrid(Math.max(0, newTime));
+            // Symmetric nearest-grid snap (0.5) — identical to live drag preview (zero jump on drop!)
+            newTime = numericSnapValue > 0
+                ? snapToGrid(Math.max(0, newTime), 0.5)
+                : Math.max(0, newTime);
 
             // Round pitch (should already be in range due to constraints)
             newPitch = Math.max(0, Math.min(127, Math.round(newPitch)));
 
-            return { ...note, startTime: newTime, pitch: newPitch };
+            return { ...note, startTime: newTime, time: newTime, pitch: newPitch };
         });
 
         if (activePatternId && currentInstrument) {
@@ -1467,22 +1462,17 @@ export function useNoteInteractionsV3({
                 });
 
                 const updatePatternStoreFn = (statesMap) => {
-                    const finalNotes = notes.map(note => {
+                    const latestNotes = useArrangementStore.getState().patterns[activePatternId]?.data?.[currentInstrument.id] || notes;
+                    const finalNotes = latestNotes.map(note => {
                         if (noteIds.includes(note.id)) {
                             const state = statesMap.get(note.id);
                             if (state) {
-                                // ✅ FIX: Preserve visualLength and length for oval notes
                                 const updatedNote = {
                                     ...note,
                                     startTime: state.startTime,
+                                    time: state.startTime,
                                     pitch: state.pitch
                                 };
-                                // ✅ FIX: Ensure time property is set for channel rack (step sequencer and minipreview)
-                                if (updatedNote.time === undefined || updatedNote.time !== state.startTime) {
-                                    updatedNote.time = state.startTime;
-                                }
-                                // ✅ FIX: Preserve visualLength and length (don't lose oval note properties)
-                                // visualLength and length are already in the spread note, so they're preserved
                                 return updatedNote;
                             }
                         }
@@ -2058,8 +2048,10 @@ export function useNoteInteractionsV3({
                 finalTime = Math.max(0, finalTime);
                 finalPitch = Math.max(0, Math.min(127, finalPitch));
 
-                // Snap to grid (time only, pitch stays continuous for smooth movement)
-                const snappedTime = snapToGrid(finalTime);
+                // Snap symmetrically to nearest grid line (0.5 bias) during drag — equal feel left & right!
+                const snappedTime = numericSnapValue > 0
+                    ? snapToGrid(finalTime, 0.5)
+                    : finalTime;
 
                 // Calculate snapped delta (relative to original position)
                 const snappedDeltaTime = snappedTime - firstNoteOriginal.startTime;
@@ -2167,6 +2159,10 @@ export function useNoteInteractionsV3({
 
         if (state.mode === Mode.DRAG && state.drag) {
             finalizeDrag();
+            dispatch({
+                type: Action.SET_CURSOR,
+                payload: { cursor: activeTool === TOOL_TYPES.PAINT_BRUSH ? 'grab' : 'grab' }
+            });
         } else if (state.mode === Mode.RESIZE && state.resize) {
             finalizeResize();
         } else if (state.mode === Mode.AREA_SELECT && state.areaSelect) {
@@ -2176,7 +2172,7 @@ export function useNoteInteractionsV3({
         } else if (state.mode === Mode.PAINT) {
             dispatch({ type: Action.END_PAINT });
         }
-    }, [state.mode, state.drag, state.resize, state.areaSelect, state.timeRange, finalizeDrag, finalizeResize, finalizeAreaSelection, setLoopRegion]);
+    }, [state.mode, state.drag, state.resize, state.areaSelect, state.timeRange, activeTool, finalizeDrag, finalizeResize, finalizeAreaSelection, setLoopRegion]);
 
     // ===================================================================
     // CLIPBOARD OPERATIONS - Must be defined before handleKeyDown

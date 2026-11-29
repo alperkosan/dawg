@@ -155,12 +155,10 @@ export const WaveformV3 = ({
     ctx.scale(dpr, dpr);
 
     // Temadan renkleri al
-    const primaryColor = getComputedStyle(document.documentElement)
-      .getPropertyValue('--color-primary').trim() || '#FFD700';
-    const backgroundColor = getComputedStyle(document.documentElement)
-      .getPropertyValue('--color-background').trim() || '#1a1a1a';
-    const surfaceColor = getComputedStyle(document.documentElement)
-      .getPropertyValue('--color-surface').trim() || '#242424';
+    const rootStyle = getComputedStyle(document.documentElement);
+    const primaryColor = rootStyle.getPropertyValue('--zenith-accent-cool').trim() || '#4ECDC4';
+    const backgroundColor = rootStyle.getPropertyValue('--zenith-bg-primary').trim() || '#0A0E1A';
+    const surfaceColor = rootStyle.getPropertyValue('--zenith-bg-secondary').trim() || '#151922';
 
     // Arkaplanı temizle
     ctx.fillStyle = backgroundColor;

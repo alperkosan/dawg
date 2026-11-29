@@ -47,13 +47,15 @@ export class MixerService {
         if (!engine) return;
 
         const insert = engine.mixerInserts?.get(trackId);
-        if (!insert?.gainNode) return;
+        if (!insert) return;
 
         const linearGain = db === -Infinity ? 0 : Math.pow(10, db / 20);
-        const now = engine.audioContext.currentTime;
-
-        // Use setTargetAtTime for smooth, glitch-free transitions
-        insert.gainNode.gain.setTargetAtTime(linearGain, now, 0.01); // 10ms time constant
+        if (typeof insert.setGain === 'function') {
+            insert.setGain(linearGain);
+        } else if (insert.gainNode) {
+            const now = engine.audioContext.currentTime;
+            insert.gainNode.gain.setTargetAtTime(linearGain, now, 0.01);
+        }
     }
 
     // =================== TRACK PAN ===================
@@ -90,13 +92,10 @@ export class MixerService {
         const insert = engine.mixerInserts?.get(trackId);
         if (!insert) return;
 
-        const now = engine.audioContext.currentTime;
-        const targetGain = muted ? 0 : 1;
-
-        // Use muteGain node if available, otherwise use main gainNode
-        const gainNode = insert.muteGain || insert.gainNode;
-        if (gainNode) {
-            gainNode.gain.setTargetAtTime(targetGain, now, 0.01);
+        if (typeof insert.setMute === 'function') {
+            insert.setMute(muted);
+        } else if (insert.muteGain) {
+            insert.muteGain.gain.setTargetAtTime(muted ? 0 : 1, engine.audioContext.currentTime, 0.01);
         }
     }
 
@@ -113,35 +112,13 @@ export class MixerService {
 
         try {
             const { useMixerStore } = await import('@/store/useMixerStore');
-            const tracks = useMixerStore.getState().mixerTracks;
+            const state = useMixerStore.getState();
+            const soloed = new Set(state.soloedChannels || []);
+            const muted = new Set(state.mutedChannels || []);
+            if (solo) soloed.add(trackId);
+            else soloed.delete(trackId);
 
-            // Get all soloed tracks
-            const soloedTracks = tracks.filter(t => t.solo || (t.id === trackId && solo));
-            const hasSoloedTracks = soloedTracks.length > 0;
-
-            const now = engine.audioContext.currentTime;
-
-            // Update all tracks
-            tracks.forEach(track => {
-                const insert = engine.mixerInserts?.get(track.id);
-                if (!insert) return;
-
-                const gainNode = insert.muteGain || insert.gainNode;
-                if (!gainNode) return;
-
-                let targetGain = 1;
-
-                if (hasSoloedTracks) {
-                    // If there are soloed tracks, mute all non-soloed tracks
-                    const isThisTrackSoloed = track.id === trackId ? solo : track.solo;
-                    targetGain = (isThisTrackSoloed || track.muted) ? 1 : 0;
-                } else {
-                    // No solo, respect mute only
-                    targetGain = track.muted ? 0 : 1;
-                }
-
-                gainNode.gain.setTargetAtTime(targetGain, now, 0.01);
-            });
+            this.setSoloState(soloed, muted);
         } catch (error) {
             console.error('MixerService: Failed to set track solo:', error);
         }
@@ -160,15 +137,17 @@ export class MixerService {
         if (!engine) return;
 
         const insert = engine.mixerInserts?.get(trackId);
-        if (!insert?.sendGains) return;
+        if (!insert) return;
 
-        const sendGain = insert.sendGains.get(sendId);
-        if (!sendGain) return;
-
-        const clampedLevel = Math.max(0, Math.min(1, level));
-        const now = engine.audioContext.currentTime;
-
-        sendGain.gain.setTargetAtTime(clampedLevel, now, 0.01);
+        const clampedLevel = Math.max(0, Math.min(2, level));
+        if (typeof insert.updateSendLevel === 'function') {
+            insert.updateSendLevel(sendId, clampedLevel);
+            return;
+        }
+        const send = insert.sends?.get(sendId);
+        if (send?.gain) {
+            send.gain.gain.setTargetAtTime(clampedLevel, engine.audioContext.currentTime, 0.01);
+        }
     }
 
     // =================== EFFECT BYPASS ===================
@@ -315,28 +294,23 @@ export class MixerService {
         if (!engine?.mixerInserts) return;
 
         const hasSoloed = soloedChannels.size > 0;
-        const now = engine.audioContext?.currentTime || 0;
 
         for (const [trackId, insert] of engine.mixerInserts) {
-            // ✅ FIX: Master channel should never be muted by solo logic
+            // Master channel should never be muted by solo logic
             if (trackId === 'master') continue;
-
-            if (!insert?.gainNode) continue;
+            if (!insert) continue;
 
             const isSoloed = soloedChannels.has(trackId);
             const isMuted = mutedChannels.has(trackId);
 
-            // If any track is soloed, mute non-soloed tracks
-            let targetGain = 1;
-            if (hasSoloed && !isSoloed) {
-                targetGain = 0;
-            } else if (isMuted) {
-                targetGain = 0;
-            }
-
-            const gainNode = insert.muteGain || insert.gainNode;
-            if (gainNode?.gain) {
-                gainNode.gain.setTargetAtTime(targetGain, now, 0.01);
+            // Use MixerInsert's independent muteGain state (preserves fader volume & user mute)
+            if (typeof insert.setSoloMute === 'function' && typeof insert.setMute === 'function') {
+                insert.userMuted = isMuted;
+                insert.soloMuted = hasSoloed && !isSoloed;
+                insert._updateEffectiveMute();
+            } else if (insert.muteGain?.gain) {
+                const targetGain = (hasSoloed && !isSoloed) || isMuted ? 0 : 1;
+                insert.muteGain.gain.setTargetAtTime(targetGain, engine.audioContext?.currentTime || 0, 0.01);
             }
         }
     }

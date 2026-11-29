@@ -8,7 +8,7 @@
  * ✅ Uses TwoPanelLayout
  * ✅ Parameter Batching
  * ✅ Preset Manager integration
- * ✅ Category-based theming (cosmic-modulation)
+ * ✅ Category-based theming (modulation-machines)
  * ✅ Performance optimization with RAF batching
  *
  * Features:
@@ -82,27 +82,12 @@ const GalaxyParticleSystem = ({ rate, depth, delayTime, trackId, effectId }) => 
 
   const [inputLevel, setInputLevel] = useState(0);
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      const level = Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60));
-      setInputLevel(level);
-      console.log('[StardustChorus] Input level:', level, 'from peak:', metrics.inputPeak);
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      // Fallback: use a default level when no audio signal
-      setInputLevel(0.5);
+      setInputLevel(0.15);
     }
   }, [metrics]);
-
-  // Debug log
-  useEffect(() => {
-    console.log('[StardustChorus] Visualization params:', {
-      trackId,
-      effectId,
-      rate,
-      depth,
-      inputLevel,
-      hasMetrics: !!metrics
-    });
-  }, [trackId, effectId, rate, depth, inputLevel, metrics]);
 
   const drawVisualization = useCallback((timestamp) => {
     const canvas = canvasRef.current;
@@ -271,10 +256,10 @@ const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="cosmic-modulation"
+      category="modulation-machines"
     >
       <TwoPanelLayout
-        category="cosmic-modulation"
+        category="modulation-machines"
 
         mainPanel={
           <>
@@ -299,7 +284,7 @@ const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={10}
                   defaultValue={1.5}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(2)} Hz`}
                 />
 
@@ -312,7 +297,7 @@ const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={20}
                   defaultValue={3.5}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(1)} ms`}
                 />
 
@@ -325,7 +310,7 @@ const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={70}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -338,7 +323,7 @@ const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={50}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
               </div>

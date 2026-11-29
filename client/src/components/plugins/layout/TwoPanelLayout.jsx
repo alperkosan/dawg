@@ -41,9 +41,9 @@ export const TwoPanelLayout = ({
   sidePanel,
 
   // Panel configuration
-  sidePanelWidth = 320,
+  sidePanelWidth = 310,
   sidePanelPosition = 'right', // 'left' | 'right'
-  mainMinWidth = 600,
+  mainMinWidth = 0,
 
   // Resize options
   resizable = false,
@@ -67,26 +67,20 @@ export const TwoPanelLayout = ({
   // Get category colors
   const categoryColors = useMemo(() => getCategoryColors(category), [category]);
 
-  // Background styles
+  // Background styles (adapts to active Zenith theme + subtle category aura)
   const backgroundStyle = useMemo(() => {
     switch (background) {
       case 'gradient':
         return {
-          background: `linear-gradient(135deg,
-            ${categoryColors.accent}12 0%,
-            #0a0a0a 50%,
-            ${categoryColors.primary}06 100%)`
+          background: `radial-gradient(ellipse at 25% 0%, ${categoryColors.primary}14 0%, var(--zenith-bg-primary) 58%, var(--zenith-bg-primary) 100%)`
         };
       case 'solid':
-        return { backgroundColor: '#0a0a0a' };
+        return { backgroundColor: 'var(--zenith-bg-primary)' };
       case 'none':
         return {};
       default:
         return {
-          background: `linear-gradient(135deg,
-            ${categoryColors.accent}12 0%,
-            #0a0a0a 50%,
-            ${categoryColors.primary}06 100%)`
+          background: `radial-gradient(ellipse at 25% 0%, ${categoryColors.primary}14 0%, var(--zenith-bg-primary) 58%, var(--zenith-bg-primary) 100%)`
         };
     }
   }, [background, categoryColors]);
@@ -96,8 +90,8 @@ export const TwoPanelLayout = ({
     const mainContent = (
       <div
         key="main"
-        className="flex-1 flex flex-col overflow-hidden"
-        style={{ minWidth: mainMinWidth }}
+        className="flex-1 min-w-0 flex flex-col gap-3 overflow-y-auto pr-1"
+        style={{ minWidth: mainMinWidth || 0 }}
       >
         {mainPanel}
       </div>
@@ -106,7 +100,7 @@ export const TwoPanelLayout = ({
     const sideContent = !collapsed && sidePanel && (
       <div
         key="side"
-        className="flex-shrink-0 flex flex-col overflow-y-auto transition-all duration-300"
+        className="flex-shrink-0 flex flex-col gap-3 overflow-y-auto transition-all duration-300 pr-0.5"
         style={{ width: sideWidth }}
       >
         {sidePanel}

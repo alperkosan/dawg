@@ -6,20 +6,17 @@
 .arr-v2-track-header {
   position: relative;
   display: flex;
-  /* Background will be set inline based on index (alternating dark-light) */
   border-bottom: 1px solid var(--zenith-border-medium);
   overflow: hidden;
-  backdrop-filter: blur(10px);
-  transition: background-color var(--zenith-duration-normal) var(--zenith-ease-in-out);
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-/* ✅ PHASE 2: Alternating track backgrounds (dark-light) */
 .arr-v2-track-header.track-even {
-  background: rgba(21, 25, 34, 0.4); /* Darker track (even index) - matches gridRenderer */
+  background: var(--zenith-bg-secondary);
 }
 
 .arr-v2-track-header.track-odd {
-  background: rgba(30, 36, 47, 0.2); /* Lighter track (odd index) - matches gridRenderer */
+  background: var(--zenith-bg-primary);
 }
 
 .arr-v2-track-header:hover:not(.selected) {
@@ -27,15 +24,35 @@
 }
 
 .arr-v2-track-header.selected {
-  background: var(--zenith-overlay-light) !important;
-  border-bottom-color: var(--zenith-accent-cool);
+  background: var(--zenith-bg-tertiary) !important;
+  border-bottom-color: var(--zenith-accent-hot);
 }
 
 .arr-v2-track-header.selected:hover {
-  background: var(--zenith-overlay-light) !important;
+  background: var(--zenith-bg-tertiary) !important;
 }
 
-/* ✅ PHASE 2: Color indicator removed - tracks use alternating dark-light backgrounds */
+/* Track color stripe */
+.arr-v2-track-color-stripe {
+  width: 4px;
+  flex-shrink: 0;
+  cursor: pointer;
+  opacity: 0.9;
+  transition: width 120ms ease, opacity 120ms ease;
+}
+
+.arr-v2-track-color-stripe:hover {
+  width: 6px;
+  opacity: 1;
+}
+
+.arr-v2-track-header.drag-over {
+  border-top: 2px solid var(--zenith-accent-cool);
+}
+
+.arr-v2-track-header.locked {
+  opacity: 0.78;
+}
 
 /* Main content area */
 .arr-v2-track-content {
@@ -47,14 +64,50 @@
   min-width: 0;
 }
 
-/* Drag handle */
-/* ✅ PHASE 2: Design Consistency - Using Zenith theme variables */
-.arr-v2-track-drag-handle {
-  position: absolute;
-  top: 4px;
-  right: 4px;
+/* Inline micro actions — sit cleanly beside track name, never overlap */
+.arr-v2-track-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.arr-v2-track-micro-btn {
   width: 20px;
   height: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--zenith-radius-sm, 6px);
+  background: transparent;
+  color: var(--zenith-text-tertiary);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.arr-v2-track-header:hover .arr-v2-track-micro-btn,
+.arr-v2-track-micro-btn:focus-visible {
+  opacity: 1;
+}
+
+.arr-v2-track-micro-btn:hover {
+  background: var(--zenith-bg-primary);
+  border-color: var(--zenith-border-medium);
+  color: var(--zenith-text-primary);
+}
+
+.arr-v2-track-micro-btn--danger:hover {
+  background: var(--zenith-error);
+  border-color: var(--zenith-error);
+  color: var(--zenith-on-error, #ffffff);
+}
+
+/* Drag handle */
+.arr-v2-track-drag-handle {
+  width: 18px;
+  height: 18px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -93,16 +146,17 @@
 /* ✅ PHASE 2: Design Consistency - Using Zenith theme variables */
 .arr-v2-track-name {
   flex: 1;
-  font-size: var(--font-size-sm);
+  min-width: 0;
+  font-size: 12px;
   font-weight: 600;
   color: var(--zenith-text-primary);
-  padding: var(--spacing-1) var(--spacing-1);
-  border-radius: var(--border-radius-sm);
+  padding: 2px 5px;
+  border-radius: var(--zenith-radius-sm, 6px);
   cursor: text;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: background-color var(--zenith-duration-normal) var(--zenith-ease-in-out);
+  transition: background-color 120ms ease;
 }
 
 .arr-v2-track-name:hover {
@@ -110,21 +164,27 @@
 }
 
 .arr-v2-track-name-input {
+  flex: 1;
+  min-width: 0;
   width: 100%;
-  font-size: var(--font-size-sm);
+  height: 22px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--zenith-text-primary);
-  background: var(--zenith-bg-tertiary);
-  border: 1px solid var(--zenith-accent-cool);
-  border-radius: var(--border-radius-sm);
-  padding: var(--spacing-1) var(--spacing-1);
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-accent-hot);
+  border-radius: var(--zenith-radius-sm, 6px);
+  padding: 0 7px;
   outline: none;
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-hot-rgb), 0.16);
+  box-sizing: border-box;
 }
 
 .arr-v2-track-name-input:focus {
-  background: var(--zenith-bg-tertiary);
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 8px rgba(78, 205, 196, 0.3);
+  background: var(--zenith-bg-primary);
+  border-color: var(--zenith-accent-hot);
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-hot-rgb), 0.18);
 }
 
 /* Control buttons */

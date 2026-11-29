@@ -149,6 +149,7 @@
 .preview__play-button:hover {
   background-color: var(--zenith-accent-cool);
   border-color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
   transform: scale(1.1);
   box-shadow: 0 0 16px rgba(var(--zenith-accent-cool-rgb), 0.4);
 }
@@ -161,7 +162,7 @@
   border-radius: var(--border-radius-md);
   background-color: var(--zenith-accent-warm);
   border: none;
-  color: var(--zenith-bg-primary);
+  color: var(--zenith-on-accent-warm);
   font-size: var(--font-size-xs);
   font-weight: 700;
   display: flex;
@@ -176,8 +177,9 @@
 
 .preview__add-button:hover {
   background-color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
   transform: translateY(-2px);
-  box-shadow: 0 4px 12px rgba(var(--zenith-accent-warm-rgb), 0.3);
+  box-shadow: 0 4px 12px rgba(var(--zenith-accent-cool-rgb), 0.35);
 }
 
 .preview__status {

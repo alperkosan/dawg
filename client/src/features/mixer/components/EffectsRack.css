@@ -1,4 +1,6 @@
-/* EFFECTS RACK - FL Studio Inspired Effects Panel */
+/* ==========================================================================
+   EFFECTS RACK v3 — Serene Matte Hardware Chain & Picker
+   ========================================================================== */
 
 .effects-rack {
   display: flex;
@@ -6,6 +8,7 @@
   width: 100%;
   height: 100%;
   background: var(--zenith-bg-secondary);
+  overflow: hidden;
 }
 
 .effects-rack--empty {
@@ -17,31 +20,29 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
-  padding: 40px 20px;
+  gap: 10px;
+  padding: 36px 20px;
   text-align: center;
 }
 
 .effects-rack__empty p {
   margin: 0;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
 }
 
 .effects-rack__empty span {
-  font-size: 12px;
-  color: var(--zenith-border-strong);
+  font-size: 11px;
+  color: var(--zenith-text-tertiary);
 }
 
 .effects-rack__empty-art {
-  width: 92px;
-  height: 92px;
-  border-radius: 16px;
+  width: 72px;
+  height: 72px;
+  border-radius: 8px;
   object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  opacity: 0.9;
+  opacity: 0.72;
 }
 
 /* =================== HEADER =================== */
@@ -51,24 +52,25 @@
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 12px 16px;
-  background: linear-gradient(180deg, var(--zenith-bg-secondary), var(--zenith-bg-secondary));
-  border-bottom: 1px solid var(--zenith-border-subtle);
+  padding: 10px 14px;
+  background: transparent;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
   flex-shrink: 0;
 }
 
 .effects-rack__title {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 9px;
   flex: 1;
   min-width: 0;
 }
 
 .effects-rack__color {
-  width: 4px;
-  height: 32px;
-  border-radius: 2px;
+  width: 2px;
+  height: 22px;
+  border-radius: 1px;
+  opacity: 0.72;
   flex-shrink: 0;
 }
 
@@ -81,8 +83,10 @@
 
 .effects-rack__info h3 {
   margin: 0;
-  font-size: 13px;
+  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
+  font-size: 12px;
   font-weight: 600;
+  letter-spacing: 0.02em;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -90,59 +94,60 @@
 }
 
 .effects-rack__info span {
-  font-size: 11px;
+  font-family: var(--zenith-font-mono);
+  font-size: 10px;
   color: var(--zenith-text-tertiary);
 }
 
 .effects-rack__add-btn {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: 4px;
-  color: var(--zenith-accent-cool);
+  background: rgba(255, 255, 255, 0.045);
+  border: none;
+  border-radius: 6px;
+  color: var(--zenith-text-secondary);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 120ms ease, color 120ms ease;
   flex-shrink: 0;
 }
 
-.effects-rack__add-btn:hover {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.3);
+.effects-rack__add-btn:hover,
+.effects-rack__add-btn--open {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--zenith-text-primary);
 }
 
-/* =================== ADD MENU =================== */
+/* =================== FULL-BODY EFFECT PICKER =================== */
 
-.effects-rack__add-menu {
-  width: 100%;
-  background: var(--zenith-bg-primary);
-  border-bottom: 1px solid var(--zenith-border-medium);
-  padding: 10px;
+.effects-rack__picker {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
+  padding: 10px 10px 6px;
   gap: 8px;
-  animation: slideDown 0.2s ease;
-  max-height: 440px;
-  flex-shrink: 0;
+  overflow: hidden;
 }
 
 .effects-rack__add-search {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
+  gap: 7px;
+  height: 30px;
+  padding: 0 9px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 6px;
+  flex-shrink: 0;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .effects-rack__add-search:focus-within {
-  border-color: var(--zenith-accent-cool);
-  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.16);
+  border-color: rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.42);
 }
 
 .effects-rack__add-search-icon {
@@ -153,11 +158,24 @@
 .effects-rack__add-search-input {
   flex: 1;
   min-width: 0;
-  border: none;
-  background: transparent;
+  border: none !important;
+  background: transparent !important;
   color: var(--zenith-text-primary);
-  font-size: 12px;
-  outline: none;
+  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
+  font-size: 11.5px;
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.effects-rack__add-search-input:focus,
+.effects-rack__add-search-input:focus-visible {
+  outline: none !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+.effects-rack__add-search-input::placeholder {
+  color: var(--zenith-text-tertiary);
 }
 
 .effects-rack__add-search-clear {
@@ -174,132 +192,96 @@
   color: var(--zenith-text-primary);
 }
 
+/* Single-Row Horizontal Scrollable Category Tabs */
 .effects-rack__add-cats {
   display: flex;
-  flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex-shrink: 0;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.effects-rack__add-cats::-webkit-scrollbar {
+  display: none;
 }
 
 .effects-rack__add-cat {
-  padding: 3px 8px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
-  border: 1px solid var(--zenith-border-subtle);
-  background: var(--zenith-bg-secondary);
-  color: var(--zenith-text-secondary);
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
+  font-size: 10.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: none;
+  background: transparent;
+  color: var(--zenith-text-tertiary);
   cursor: pointer;
-  transition: all 0.14s ease;
+  flex-shrink: 0;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
 .effects-rack__add-cat:hover {
+  background: rgba(255, 255, 255, 0.045);
   color: var(--zenith-text-primary);
-  border-color: var(--zenith-border-medium);
 }
 
 .effects-rack__add-cat.active {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
-  border-color: var(--zenith-accent-cool);
-  color: var(--zenith-accent-cool);
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--zenith-text-primary);
+  font-weight: 600;
 }
 
+/* Picker Results List — Borderless Matte Rows */
 .effects-rack__add-list {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
   overflow-y: auto;
-  max-height: 310px;
   padding-right: 2px;
 }
 
 .effects-rack__add-empty {
-  padding: 18px 10px;
+  padding: 28px 10px;
   text-align: center;
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--zenith-text-tertiary);
-}
-
-.effects-rack__add-badge {
-  width: 30px;
-  height: 30px;
-  border-radius: 7px;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  flex-shrink: 0;
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
-}
-
-.effects-rack__add-code {
-  font-size: 9px;
-  font-family: monospace;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 3px;
-  border: 1px solid transparent;
-  flex-shrink: 0;
-}
-
-.effects-rack__item-badge {
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
-  object-fit: cover;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
-}
-
-.effects-rack__add-menu::-webkit-scrollbar {
-  width: 6px;
-}
-
-.effects-rack__add-menu::-webkit-scrollbar-track {
-  background: var(--zenith-bg-primary);
-}
-
-.effects-rack__add-menu::-webkit-scrollbar-thumb {
-  background: var(--zenith-border-medium);
-  border-radius: 3px;
-}
-
-.effects-rack__add-menu::-webkit-scrollbar-thumb:hover {
-  background: var(--zenith-border-strong);
-}
-
-@keyframes slideDown {
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .effects-rack__add-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 4px;
+  padding: 7px 8px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-size: 12px;
   cursor: pointer;
-  transition: all 0.15s;
   text-align: left;
+  flex-shrink: 0;
+  transition: background-color 110ms ease;
 }
 
 .effects-rack__add-item:hover {
-  background: var(--zenith-bg-secondary);
-  border-color: var(--zenith-accent-cool);
-  color: var(--zenith-text-primary);
+  background: rgba(255, 255, 255, 0.055);
 }
 
-.effects-rack__add-item:hover .effects-rack__add-item-category {
-  color: var(--zenith-accent-cool);
+.effects-rack__add-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 5px;
+  object-fit: cover;
+  opacity: 0.85;
+  flex-shrink: 0;
+}
+
+.effects-rack__add-item:hover .effects-rack__add-badge {
+  opacity: 1;
 }
 
 .effects-rack__add-item-text {
@@ -310,34 +292,50 @@
   min-width: 0;
 }
 
+.effects-rack__add-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
 .effects-rack__add-item-name {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.effects-rack__add-code {
+  font-family: var(--zenith-font-mono);
+  font-size: 9px;
+  font-weight: 500;
+  color: var(--zenith-text-tertiary);
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
 .effects-rack__add-item-category {
   font-size: 10px;
-  color: var(--zenith-border-strong);
+  color: var(--zenith-text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 0.15s;
 }
 
-/* =================== EFFECTS LIST =================== */
+/* =================== ACTIVE EFFECTS CHAIN =================== */
 
 .effects-rack__list {
   flex: 1;
+  min-height: 0;
   width: 100%;
   overflow-y: auto;
   padding: 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .effects-rack__no-effects {
@@ -346,308 +344,327 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  padding: 60px 20px;
+  padding: 48px 20px;
   text-align: center;
   flex: 1;
 }
 
 .effects-rack__no-effects p {
   margin: 0;
-  font-size: 14px;
-  font-weight: 600;
+  font-family: var(--zenith-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
   color: var(--zenith-text-tertiary);
 }
 
-.effects-rack__no-effects span {
-  font-size: 12px;
-  color: var(--zenith-border-strong);
-  background: var(--zenith-bg-secondary);
-  padding: 6px 12px;
-  border-radius: 4px;
-  border: 1px solid var(--zenith-border-subtle);
+.effects-rack__empty-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 13px;
+  background: rgba(255, 255, 255, 0.05);
+  border: none;
+  border-radius: 6px;
+  color: var(--zenith-text-secondary);
+  font-family: var(--zenith-font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
-/* =================== EFFECT ITEM =================== */
+.effects-rack__empty-cta:hover {
+  background: rgba(255, 255, 255, 0.11);
+  color: var(--zenith-text-primary);
+}
+
+/* =================== EFFECT CARD (Matte, Compact, Zero Clutter) =================== */
 
 .effects-rack__item {
-  background: linear-gradient(180deg, var(--zenith-bg-secondary), var(--zenith-bg-secondary));
-  border: 1px solid var(--zenith-border-subtle);
+  background: rgba(255, 255, 255, 0.028);
+  border: 1px solid rgba(255, 255, 255, 0.045);
   border-radius: 6px;
-  padding: 10px;
+  padding: 8px 9px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: all 0.15s;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease;
 }
 
 .effects-rack__item:hover {
-  border-color: var(--zenith-border-medium);
-  box-shadow: var(--zenith-shadow-sm);
+  background: rgba(255, 255, 255, 0.042);
+  border-color: rgba(255, 255, 255, 0.08);
 }
 
 .effects-rack__item--disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 
-/* ✅ Dragging state */
 .effects-rack__item--dragging {
-  opacity: 0.5;
-  cursor: grabbing !important;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
-  transform: scale(1.02);
-  z-index: 1000;
+  opacity: 0.45;
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .effects-rack__item-header {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
 }
 
 .effects-rack__drag-handle {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 20px;
   display: flex;
-  cursor: grab;
   align-items: center;
   justify-content: center;
-  color: var(--zenith-border-strong);
+  color: var(--zenith-text-tertiary);
+  opacity: 0.45;
   cursor: grab;
-  background: none;
-  border: none;
-  padding: 0;
+  flex-shrink: 0;
+  transition: opacity 110ms ease, color 110ms ease;
+}
+
+.effects-rack__drag-handle:hover {
+  opacity: 1;
+  color: var(--zenith-text-primary);
 }
 
 .effects-rack__drag-handle:active {
   cursor: grabbing;
 }
 
-.effects-rack__drag-handle:hover {
-  color: var(--zenith-text-tertiary);
-}
-
 .effects-rack__item-info {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
 }
 
-.effects-rack__item-info svg {
+.effects-rack__item-badge {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  object-fit: cover;
+  opacity: 0.85;
   flex-shrink: 0;
-  color: var(--zenith-accent-cool);
 }
 
 .effects-rack__item-name {
-  font-size: 12px;
-  font-weight: 500;
+  font-size: 11.5px;
+  font-weight: 600;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: color 110ms ease;
+}
+
+.effects-rack__item-info:hover .effects-rack__item-name {
+  color: #ffffff;
 }
 
 .effects-rack__item-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .effects-rack__power-btn,
-.effects-rack__expand-btn,
 .effects-rack__delete-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 3px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
   color: var(--zenith-text-tertiary);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 110ms ease, color 110ms ease;
 }
 
-.effects-rack__power-btn:hover,
-.effects-rack__expand-btn:hover {
-  background: var(--zenith-bg-secondary);
-  border-color: var(--zenith-border-medium);
-  color: var(--zenith-text-secondary);
+.effects-rack__power-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--zenith-text-primary);
 }
 
+/* Calm enabled indicator — subtle sage tint, never neon solid square */
 .effects-rack__power-btn.active {
-  background: var(--zenith-success);
-  border-color: var(--zenith-success);
-  color: var(--zenith-text-inverse);
+  background: rgba(74, 222, 128, 0.12);
+  color: rgba(134, 239, 172, 0.9);
+}
+
+.effects-rack__delete-btn {
+  opacity: 0.55;
+}
+
+.effects-rack__item:hover .effects-rack__delete-btn {
+  opacity: 0.85;
 }
 
 .effects-rack__delete-btn:hover {
-  background: rgba(var(--zenith-error-rgb), 0.18);
-  border-color: var(--zenith-error);
+  opacity: 1;
+  background: rgba(var(--zenith-error-rgb, 217, 70, 47), 0.16);
   color: var(--zenith-error);
 }
 
-.effects-rack__expand-btn svg {
-  transition: transform 0.2s;
-}
+/* =================== INLINE MIX ROW =================== */
 
-/* =================== MIX CONTROL =================== */
-
-.effects-rack__mix-control {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding-top: 4px;
-}
-
-.effects-rack__mix-control label {
-  font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--zenith-text-tertiary);
-  letter-spacing: 0.5px;
-}
-
-.effects-rack__mix-slider-container {
+.effects-rack__mix-row {
   display: flex;
   align-items: center;
   gap: 8px;
+  padding-left: 2px;
+}
+
+.effects-rack__mix-label {
+  font-family: var(--zenith-font-mono);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--zenith-text-tertiary);
+  flex-shrink: 0;
+  user-select: none;
 }
 
 .effects-rack__mix-slider {
   flex: 1;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--zenith-bg-primary);
-  outline: none;
+  height: 3px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    rgba(242, 239, 234, 0.45) 0%,
+    rgba(242, 239, 234, 0.45) var(--mix-pct, 100%),
+    rgba(255, 255, 255, 0.09) var(--mix-pct, 100%),
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  outline: none !important;
+  cursor: pointer;
   -webkit-appearance: none;
+  appearance: none;
 }
 
 .effects-rack__mix-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--zenith-accent-cool);
+  width: 11px;
+  height: 11px;
+  border-radius: 999px;
+  background: var(--zenith-text-primary);
+  border: none;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: transform 100ms ease;
 }
 
 .effects-rack__mix-slider::-webkit-slider-thumb:hover {
-  background: var(--zenith-accent-warm);
-  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.6);
+  transform: scale(1.15);
 }
 
 .effects-rack__mix-value {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--zenith-accent-cool);
-  min-width: 40px;
-  text-align: right;
-  font-family: 'Courier New', monospace;
-}
-
-/* =================== PARAMETERS =================== */
-
-.effects-rack__params {
-  padding-top: 8px;
-  border-top: 1px solid var(--zenith-border-subtle);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  animation: expandParams 0.2s ease;
-}
-
-@keyframes expandParams {
-  from {
-    opacity: 0;
-    max-height: 0;
-  }
-  to {
-    opacity: 1;
-    max-height: 200px;
-  }
-}
-
-.effects-rack__param {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.effects-rack__param label {
+  font-family: var(--zenith-font-mono);
   font-size: 10px;
-  font-weight: 600;
-  text-transform: uppercase;
-  color: var(--zenith-text-tertiary);
-  letter-spacing: 0.5px;
-}
-
-.effects-rack__settings-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  padding: 6px 10px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: 4px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
   color: var(--zenith-text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-  transition: all 0.15s;
+  min-width: 32px;
+  text-align: right;
+  user-select: none;
 }
 
-.effects-rack__settings-btn:hover {
-  background: var(--zenith-bg-secondary);
-  border-color: var(--zenith-accent-cool);
-  color: var(--zenith-accent-cool);
-}
-
-/* =================== ROUTING =================== */
+/* =================== ROUTING FOOTER =================== */
 
 .effects-rack__routing {
   width: 100%;
-  padding: 12px 16px;
-  background: var(--zenith-bg-primary);
-  border-top: 1px solid var(--zenith-border-subtle);
+  padding: 9px 14px;
+  background: transparent;
+  border-top: 1px solid rgba(255, 255, 255, 0.055);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
   flex-shrink: 0;
 }
 
 .effects-rack__routing-label {
-  font-size: 10px;
+  font-family: var(--zenith-font-mono);
+  font-size: 9.5px;
   font-weight: 600;
   text-transform: uppercase;
   color: var(--zenith-text-tertiary);
-  letter-spacing: 0.5px;
+  letter-spacing: 0.08em;
+  flex-shrink: 0;
 }
 
-.effects-rack__routing-value {
-  font-size: 12px;
+.effects-rack__routing-badge {
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: none;
+  background: rgba(255, 255, 255, 0.045);
+  font-family: var(--zenith-font-mono);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--zenith-text-secondary);
+}
+
+.effects-rack__routing-select {
+  max-width: 165px;
+  height: 26px;
+  padding: 0 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: var(--zenith-text-primary);
+  font-family: var(--zenith-font-mono);
+  font-size: 10.5px;
   font-weight: 500;
-  color: var(--zenith-accent-cool);
+  cursor: pointer;
+  outline: none !important;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
-/* =================== SCROLLBAR =================== */
-
-.effects-rack__list::-webkit-scrollbar {
-  width: 8px;
+.effects-rack__routing-select:hover {
+  background: rgba(255, 255, 255, 0.08);
 }
 
-.effects-rack__list::-webkit-scrollbar-track {
-  background: var(--zenith-bg-primary);
+.effects-rack__routing-select:focus {
+  border-color: var(--zenith-border-strong);
 }
 
-.effects-rack__list::-webkit-scrollbar-thumb {
-  background: var(--zenith-border-subtle);
-  border-radius: 4px;
+.effects-rack__routing-select option {
+  background: var(--zenith-bg-secondary);
+  color: var(--zenith-text-primary);
 }
 
-.effects-rack__list::-webkit-scrollbar-thumb:hover {
-  background: var(--zenith-border-medium);
+/* =================== SCROLLBARS =================== */
+
+.effects-rack__list::-webkit-scrollbar,
+.effects-rack__add-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.effects-rack__list::-webkit-scrollbar-track,
+.effects-rack__add-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.effects-rack__list::-webkit-scrollbar-thumb,
+.effects-rack__add-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+.effects-rack__list::-webkit-scrollbar-thumb:hover,
+.effects-rack__add-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
 }

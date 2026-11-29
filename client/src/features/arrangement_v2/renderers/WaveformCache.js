@@ -15,6 +15,11 @@ class WaveformCache {
   constructor(maxSize = 100) {
     this.cache = new Map();
     this.maxSize = maxSize;
+    if (typeof window !== 'undefined') {
+      window.addEventListener('themeChanged', () => {
+        this.cache.clear();
+      });
+    }
   }
 
   /**

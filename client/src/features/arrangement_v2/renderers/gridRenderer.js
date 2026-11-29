@@ -1,260 +1,215 @@
 /**
- * 🎨 GRID RENDERER - ZENITH THEME
+ * 🎨 GRID RENDERER - ARRANGEMENT V2 (Modern High-DPI Batched Renderer)
  *
- * Draws the background grid for the arrangement panel
- * - Bar lines, beat lines, subdivision lines
- * - Track lanes with alternating colors
- * - Smooth, performant rendering
- * - ✅ THEME-AWARE: Dynamically reads colors from CSS variables
+ * - Alternating bar-band phrasing shading + alternating track lanes
+ * - Crisp sub-pixel aligned (0.5px) batched vertical/horizontal strokes
+ * - Visual feedback for muted / locked track lanes
+ * - Theme-aware via StyleCache
  */
 
-import { StyleCache } from '@/lib/rendering/StyleCache';
-
-// ============================================================================
-// ZENITH COLORS - Dynamic theme support
-// ============================================================================
-
-// Fallback colors (used if StyleCache is not available or CSS variables are missing)
 const FALLBACK_COLORS = {
-  background: '#0A0E1A',
-  trackLaneDark: 'rgba(21, 25, 34, 0.4)',
-  trackLaneLight: 'rgba(30, 36, 47, 0.2)',
-  gridLine: 'rgba(255, 255, 255, 0.05)',
-  gridLineBeat: 'rgba(255, 255, 255, 0.1)',
-  gridLineBar: 'rgba(255, 255, 255, 0.2)',
-  trackBorder: 'rgba(255, 255, 255, 0.1)'
+  background: '#050507',
+  trackLaneEven: 'rgba(242, 239, 234, 0.018)',
+  trackLaneOdd: 'rgba(0, 0, 0, 0.14)',
+  barBandAlt: 'rgba(242, 239, 234, 0.018)',
+  gridLine: 'rgba(242, 239, 234, 0.045)',
+  gridLineBeat: 'rgba(242, 239, 234, 0.09)',
+  gridLineBar: 'rgba(242, 239, 234, 0.22)',
+  trackBorder: 'rgba(242, 239, 234, 0.10)',
+  lockedWash: 'rgba(0, 0, 0, 0.24)'
 };
 
-/**
- * ✅ THEME-AWARE: Get Zenith colors from CSS variables
- * @param {StyleCache} styleCache - StyleCache instance for reading CSS variables
- * @returns {Object} Zenith color object
- */
 export function getZenithColors(styleCache) {
   if (!styleCache) {
-    console.warn('⚠️ GridRenderer: StyleCache not available, using fallback colors');
     return FALLBACK_COLORS;
   }
 
   try {
-    // Read CSS variables from theme
     const bgPrimary = styleCache.get('--zenith-bg-primary') || FALLBACK_COLORS.background;
     const borderSubtle = styleCache.get('--zenith-border-subtle') || FALLBACK_COLORS.gridLine;
     const borderMedium = styleCache.get('--zenith-border-medium') || FALLBACK_COLORS.gridLineBeat;
     const borderStrong = styleCache.get('--zenith-border-strong') || FALLBACK_COLORS.gridLineBar;
 
-    // Parse background color to create track overlays
-    // Convert hex to RGB for overlay calculation
-    const parseHex = (hex) => {
-      const result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-      return result ? {
-        r: parseInt(result[1], 16),
-        g: parseInt(result[2], 16),
-        b: parseInt(result[3], 16)
-      } : null;
-    };
-
-    // Calculate track lane colors based on background
-    let trackLaneDark = FALLBACK_COLORS.trackLaneDark;
-    let trackLaneLight = FALLBACK_COLORS.trackLaneLight;
-
-    if (bgPrimary.startsWith('#')) {
-      const rgb = parseHex(bgPrimary);
-      if (rgb) {
-        // Dark overlay: slightly darker than background
-        trackLaneDark = `rgba(${Math.max(0, rgb.r - 5)}, ${Math.max(0, rgb.g - 5)}, ${Math.max(0, rgb.b - 5)}, 0.4)`;
-        // Light overlay: slightly lighter than background
-        trackLaneLight = `rgba(${Math.min(255, rgb.r + 10)}, ${Math.min(255, rgb.g + 10)}, ${Math.min(255, rgb.b + 10)}, 0.2)`;
-      }
-    }
-
     return {
       background: bgPrimary,
-      trackLaneDark,
-      trackLaneLight,
+      trackLaneEven: FALLBACK_COLORS.trackLaneEven,
+      trackLaneOdd: FALLBACK_COLORS.trackLaneOdd,
+      barBandAlt: FALLBACK_COLORS.barBandAlt,
       gridLine: borderSubtle,
       gridLineBeat: borderMedium,
       gridLineBar: borderStrong,
-      trackBorder: borderMedium
+      trackBorder: borderMedium,
+      lockedWash: FALLBACK_COLORS.lockedWash
     };
-  } catch (error) {
-    console.warn('⚠️ GridRenderer: Error reading theme colors, using fallbacks:', error);
+  } catch {
     return FALLBACK_COLORS;
   }
 }
 
-// ============================================================================
-// CONSTANTS
-// ============================================================================
+const PIXELS_PER_BEAT = 48;
+const DEFAULT_TRACK_HEIGHT = 80;
 
-const PIXELS_PER_BEAT = 48; // Base pixels per beat at zoom = 1
-
-// ============================================================================
-// GRID RENDERER
-// ============================================================================
-
-/**
- * Draw the grid background
- * ✅ THEME-AWARE: Accepts StyleCache for dynamic theme color reading
- * @param {CanvasRenderingContext2D} ctx - Canvas context
- * @param {number} width - Canvas width
- * @param {number} height - Canvas height
- * @param {Object} viewport - Viewport state {offsetX, offsetY, zoomX, zoomY}
- * @param {Array} tracks - Array of track objects
- * @param {number} snapSize - Snap size in beats
- * @param {StyleCache} styleCache - StyleCache instance for theme colors (optional)
- */
-export function drawGrid(ctx, width, height, viewport, tracks, snapSize = 0.25, styleCache = null) {
+export function drawGrid(
+  ctx,
+  width,
+  height,
+  viewport,
+  tracks,
+  snapSize = 0.25,
+  styleCache = null,
+  uniformTrackHeight = null
+) {
   const { offsetX, offsetY, zoomX, zoomY } = viewport;
   const pixelsPerBeat = PIXELS_PER_BEAT * zoomX;
-
-  // ✅ THEME-AWARE: Get colors from CSS variables (dynamic theme support)
+  const resolvedTrackHeight =
+    typeof uniformTrackHeight === 'number' && uniformTrackHeight > 0
+      ? uniformTrackHeight
+      : DEFAULT_TRACK_HEIGHT * zoomY;
   const colors = getZenithColors(styleCache);
 
-  // Clear canvas
+  // 1. Base obsidian background
   ctx.fillStyle = colors.background;
   ctx.fillRect(0, 0, width, height);
 
-  // Draw track lanes
-  drawTrackLanes(ctx, width, height, tracks, offsetY, zoomY, colors);
+  // 2. Alternating bar-band phrasing shading (4-beat bars)
+  drawBarBands(ctx, width, height, offsetX, pixelsPerBeat, colors);
 
-  // Draw vertical grid lines (time)
+  // 3. Alternating track lanes (+ subtle wash for muted/locked tracks)
+  drawTrackLanes(ctx, width, height, tracks, offsetY, resolvedTrackHeight, colors);
+
+  // 4. Batched vertical grid lines (subdivisions -> beats -> bars)
   drawVerticalGridLines(ctx, width, height, offsetX, pixelsPerBeat, snapSize, colors);
 
-  // Draw horizontal track borders
-  drawTrackBorders(ctx, width, tracks, offsetY, zoomY, colors);
+  // 5. Batched horizontal track dividers
+  drawTrackBorders(ctx, width, height, tracks, offsetY, resolvedTrackHeight, colors);
 }
 
-/**
- * ✅ THEME-AWARE: Draw track lanes with alternating dark-light Zenith theme colors
- */
-function drawTrackLanes(ctx, width, height, tracks, offsetY, zoomY, colors) {
+function drawBarBands(ctx, width, height, offsetX, pixelsPerBeat, colors) {
+  const beatsPerBar = 4;
+  const barWidth = beatsPerBar * pixelsPerBeat;
+  if (barWidth < 8) return;
+
+  const startBar = Math.floor(offsetX / barWidth);
+  const endBar = Math.ceil((offsetX + width) / barWidth);
+
+  ctx.fillStyle = colors.barBandAlt;
+  for (let bar = startBar; bar <= endBar; bar++) {
+    if (Math.abs(bar) % 2 === 1) {
+      const x = bar * barWidth - offsetX;
+      ctx.fillRect(x, 0, barWidth, height);
+    }
+  }
+}
+
+function drawTrackLanes(ctx, width, height, tracks, offsetY, trackHeight, colors) {
   let y = -offsetY;
 
-  tracks.forEach((track, index) => {
-    const trackHeight = track.height * zoomY;
+  for (let index = 0; index < tracks.length; index++) {
+    const track = tracks[index];
 
-    // Skip if track is out of viewport
     if (y + trackHeight < 0) {
       y += trackHeight;
-      return;
+      continue;
     }
-    if (y > height) return;
+    if (y > height) break;
 
-    // ✅ THEME-AWARE: Use alternating dark-light backgrounds from theme
-    // Even index = dark, odd index = light
-    const isEven = index % 2 === 0;
-    ctx.fillStyle = isEven ? colors.trackLaneDark : colors.trackLaneLight;
+    ctx.fillStyle = index % 2 === 0 ? colors.trackLaneEven : colors.trackLaneOdd;
     ctx.fillRect(0, y, width, trackHeight);
 
+    if (track.muted || track.locked) {
+      ctx.fillStyle = colors.lockedWash;
+      ctx.fillRect(0, y, width, trackHeight);
+    }
+
     y += trackHeight;
-  });
+  }
 }
 
-/**
- * ✅ THEME-AWARE: Draw vertical grid lines (bar/beat/subdivision)
- */
 function drawVerticalGridLines(ctx, width, height, offsetX, pixelsPerBeat, snapSize, colors) {
-  const beatsPerBar = 4; // 4/4 time signature
+  const beatsPerBar = 4;
   const startBeat = Math.floor(offsetX / pixelsPerBeat);
   const endBeat = Math.ceil((offsetX + width) / pixelsPerBeat) + 1;
 
-  for (let beat = startBeat; beat < endBeat; beat++) {
-    const x = beat * pixelsPerBeat - offsetX;
-
-    if (x < 0 || x > width) continue;
-
-    // Determine line type
-    const isBar = beat % beatsPerBar === 0;
-    const isBeat = beat % 1 === 0;
-
-    // Draw line
-    if (isBar) {
-      // Bar line (strongest)
-      ctx.strokeStyle = colors.gridLineBar;
-      ctx.lineWidth = 2;
-    } else if (isBeat) {
-      // Beat line (medium)
-      ctx.strokeStyle = colors.gridLineBeat;
-      ctx.lineWidth = 1;
-    } else {
-      // Subdivision line (subtle)
-      ctx.strokeStyle = colors.gridLine;
-      ctx.lineWidth = 1;
-    }
-
+  // Subdivisions (only when zoomed in enough to avoid visual clutter)
+  if (pixelsPerBeat > 56 && snapSize > 0 && snapSize < 1) {
+    const subdivisions = Math.min(8, Math.floor(1 / snapSize));
+    ctx.save();
     ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
-    ctx.stroke();
-
-    // Draw subdivisions if zoomed in enough
-    if (pixelsPerBeat > 60 && snapSize < 1) {
-      drawSubdivisions(ctx, x, height, pixelsPerBeat, snapSize, colors);
-    }
-  }
-}
-
-/**
- * ✅ THEME-AWARE: Draw subdivision lines between beats
- */
-function drawSubdivisions(ctx, beatX, height, pixelsPerBeat, snapSize, colors) {
-  const subdivisions = Math.floor(1 / snapSize);
-
-  for (let i = 1; i < subdivisions; i++) {
-    const x = beatX + (i * snapSize * pixelsPerBeat);
-
     ctx.strokeStyle = colors.gridLine;
-    ctx.lineWidth = 0.5;
-    ctx.globalAlpha = 0.5;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = 0.6;
 
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, height);
+    for (let beat = startBeat; beat < endBeat; beat++) {
+      const beatX = beat * pixelsPerBeat - offsetX;
+      for (let i = 1; i < subdivisions; i++) {
+        const sx = Math.round(beatX + i * snapSize * pixelsPerBeat) + 0.5;
+        if (sx >= 0 && sx <= width) {
+          ctx.moveTo(sx, 0);
+          ctx.lineTo(sx, height);
+        }
+      }
+    }
     ctx.stroke();
-
-    ctx.globalAlpha = 1;
+    ctx.restore();
   }
+
+  // Beat lines (non-bar beats)
+  if (pixelsPerBeat >= 14) {
+    ctx.beginPath();
+    ctx.strokeStyle = colors.gridLineBeat;
+    ctx.lineWidth = 1;
+    for (let beat = startBeat; beat < endBeat; beat++) {
+      if (beat % beatsPerBar === 0) continue;
+      const x = Math.round(beat * pixelsPerBeat - offsetX) + 0.5;
+      if (x >= 0 && x <= width) {
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, height);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // Bar lines (crisp architectural 1.5px rules)
+  ctx.beginPath();
+  ctx.strokeStyle = colors.gridLineBar;
+  ctx.lineWidth = 1.5;
+  for (let beat = startBeat; beat < endBeat; beat++) {
+    if (beat % beatsPerBar !== 0) continue;
+    const x = Math.round(beat * pixelsPerBeat - offsetX) + 0.5;
+    if (x >= 0 && x <= width) {
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+  }
+  ctx.stroke();
 }
 
-/**
- * ✅ THEME-AWARE: Draw horizontal borders between tracks
- */
-function drawTrackBorders(ctx, width, tracks, offsetY, zoomY, colors) {
+function drawTrackBorders(ctx, width, height, tracks, offsetY, trackHeight, colors) {
   let y = -offsetY;
 
-  tracks.forEach((track) => {
-    const trackHeight = track.height * zoomY;
-    y += trackHeight;
+  ctx.beginPath();
+  ctx.strokeStyle = colors.trackBorder;
+  ctx.lineWidth = 1;
 
-    if (y >= 0 && y <= ctx.canvas.height) {
-      ctx.strokeStyle = colors.trackBorder;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke();
-    }
-  });
+  for (let i = 0; i < tracks.length; i++) {
+    y += trackHeight;
+    if (y < 0) continue;
+    if (y > height) break;
+    const alignedY = Math.round(y) + 0.5;
+    ctx.moveTo(0, alignedY);
+    ctx.lineTo(width, alignedY);
+  }
+  ctx.stroke();
 }
 
-/**
- * Convert beats to pixels
- */
 export function beatsToPixels(beats, zoomX) {
   return beats * PIXELS_PER_BEAT * zoomX;
 }
 
-/**
- * Convert pixels to beats
- */
 export function pixelsToBeats(pixels, zoomX) {
   return pixels / (PIXELS_PER_BEAT * zoomX);
 }
 
-/**
- * Snap value to grid
- */
 export function snapToGrid(value, snapSize, enabled = true) {
   if (!enabled) return value;
   return Math.round(value / snapSize) * snapSize;

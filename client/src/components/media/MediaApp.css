@@ -1,78 +1,42 @@
 /**
- * Media App
+ * Media App — Nocturnal Underground Sound Feed Wrapper
  * Zenith Design System compliant
  */
 
 .media-app {
-  min-height: 100vh;
-  background: var(--zenith-bg-primary);
+  min-height: calc(100dvh - 46px);
+  background: var(--zenith-bg-primary, #050507);
   position: relative;
+  color: var(--zenith-text-primary, #f2efea);
 }
 
-/* Background texture */
+/* Subtle nocturnal chiaroscuro atmosphere + vertical studio hairlines */
 .media-app::before {
   content: '';
   position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: 
-    radial-gradient(circle at 20% 50%, rgba(78, 205, 196, 0.03) 0%, transparent 50%),
-    radial-gradient(circle at 80% 50%, rgba(255, 182, 39, 0.03) 0%, transparent 50%);
+  inset: 0;
+  background:
+    radial-gradient(
+      ellipse 46% 38% at 86% 12%,
+      rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.08) 0%,
+      transparent 65%
+    ),
+    radial-gradient(
+      ellipse 42% 40% at 12% 88%,
+      rgba(38, 46, 72, 0.09) 0%,
+      transparent 65%
+    ),
+    linear-gradient(
+      to right,
+      rgba(242, 239, 234, 0.018) 1px,
+      transparent 1px
+    );
+  background-size: 100% 100%, 100% 100%, calc(100% / 6) 100%;
   pointer-events: none;
   z-index: 0;
 }
 
-.media-app__container {
+.media-app > * {
   position: relative;
   z-index: 1;
-  max-width: 1400px;
-  margin: 0 auto;
-  padding: var(--zenith-space-8) var(--zenith-space-6);
 }
-
-.media-app__header {
-  text-align: center;
-  margin-bottom: var(--zenith-space-12);
-  padding: var(--zenith-space-8) 0;
-}
-
-.media-app__title {
-  font-size: var(--zenith-text-3xl);
-  font-weight: var(--zenith-weight-bold);
-  line-height: var(--zenith-leading-tight);
-  color: var(--zenith-text-primary);
-  margin-bottom: var(--zenith-space-2);
-  font-family: var(--zenith-font-primary);
-  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
-}
-
-.media-app__subtitle {
-  font-size: var(--zenith-text-xl);
-  color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-primary);
-  font-weight: var(--zenith-weight-normal);
-}
-
-.media-app__content {
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-xl);
-  padding: var(--zenith-space-16);
-  text-align: center;
-  min-height: 400px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.media-app__placeholder {
-  color: var(--zenith-text-tertiary);
-  font-size: var(--zenith-text-lg);
-  font-family: var(--zenith-font-primary);
-}
-

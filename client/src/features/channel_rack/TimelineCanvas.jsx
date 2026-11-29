@@ -19,6 +19,7 @@ import { AudioContextService } from '@/lib/services/AudioContextService';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { renderManager } from '@/services/CanvasRenderManager';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
 
 
 const TimelineCanvas = React.memo(({
@@ -44,6 +45,7 @@ const TimelineCanvas = React.memo(({
   const isDirtyRef = useRef(true); // ⚡ DIRTY FLAG: Track if timeline needs redraw
   const renderIdRef = useRef(null); // ✅ NEW: CanvasRenderManager ID
   const renderTimelineRef = useRef(null); // ✅ NEW: Store render function for direct access
+  const renderPlayheadRef = useRef(null); // Always points to latest renderPlayhead (prevents stale closure in registerTimeline!)
 
   // ✅ PERFORMANCE FIX: Track scroll position in ref for fresh reads in callbacks
   const scrollXRef = useRef(scrollX);
@@ -56,6 +58,11 @@ const TimelineCanvas = React.memo(({
   // ✅ PERFORMANCE FIX: Track current position in ref for scroll updates
   const currentPositionRef = useRef(currentPosition);
   currentPositionRef.current = currentPosition;
+
+  // ✅ MODE ISOLATION: Channel Rack playhead must ONLY render in Pattern mode (hidden in Song mode)
+  const playbackMode = usePlaybackStore(state => state.playbackMode);
+  const playbackModeRef = useRef(playbackMode);
+  playbackModeRef.current = playbackMode;
 
   // ✅ BUG FIX: Track loop length in ref
   const loopLengthRef = useRef(loopLength);
@@ -79,10 +86,11 @@ const TimelineCanvas = React.memo(({
     const canvas = gridCanvasRef.current;
     if (!canvas) return;
 
-    const currentScrollX = scrollXRef.current;
+    const currentScrollX = scrollContainerRef?.current ? scrollContainerRef.current.scrollLeft : scrollXRef.current;
+    scrollXRef.current = currentScrollX;
     const bufferSteps = 32;
     const startStep = Math.max(0, Math.floor(currentScrollX / STEP_WIDTH) - bufferSteps);
-    const endStep = Math.min(loopLength, Math.ceil((currentScrollX + viewportWidth) / STEP_WIDTH) + bufferSteps);
+    const endStep = Math.ceil((currentScrollX + viewportWidth) / STEP_WIDTH) + bufferSteps;
 
     const ctx = canvas.getContext('2d', { alpha: false }); // Optimize for opaque background
     if (!ctx) return;
@@ -90,24 +98,15 @@ const TimelineCanvas = React.memo(({
     const dpr = window.devicePixelRatio || 1;
 
     // Check if resize needed (optimization: only resize if dimensions changed)
-    const targetWidth = canvasWidth * dpr;
-    const targetHeight = height * dpr;
+    const targetWidth = Math.max(1, Math.round(canvasWidth * dpr));
+    const targetHeight = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
       canvas.width = targetWidth;
       canvas.height = targetHeight;
       canvas.style.width = `${canvasWidth}px`;
       canvas.style.height = `${height}px`;
-      ctx.scale(dpr, dpr);
-    } else {
-      // Just clear if size matched
-      // Actually for Alpha:false we don't need clearRect if we fillRect
-      // But ctx.scale might need reset if we didn't resize? 
-      // Best to just rely on persistent context state or reset transform?
-      // Let's assume standard resize-clears pattern creates fresh state.
-      // If not resizing, we must clear.
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); // Reset transform to base DPR
-      // ctx.clearRect(0, 0, canvasWidth, height); // Not needed since we draw full BG
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const bgColor = globalStyleCache.get('--zenith-bg-secondary') || '#202229';
     const barLineColor = globalStyleCache.get('--zenith-border-strong') || 'rgba(180, 188, 208, 0.7)';
@@ -118,58 +117,88 @@ const TimelineCanvas = React.memo(({
     ctx.fillStyle = bgColor;
     ctx.fillRect(0, 0, canvasWidth, height);
 
-    ctx.beginPath();
+    // Subtle shading past loop end so loop boundary is unmistakable
+    const loopEndX = loopLength * STEP_WIDTH - currentScrollX;
+    if (loopEndX < canvasWidth) {
+      ctx.fillStyle = globalStyleCache.get('--zenith-overlay-heavy') || 'rgba(0, 0, 0, 0.35)';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(Math.max(0, loopEndX), 0, canvasWidth - Math.max(0, loopEndX), height);
+      ctx.globalAlpha = 1.0;
+    }
+
     const startBar = Math.floor(startStep / 16);
     const endBar = Math.ceil(endStep / 16);
 
-    for (let bar = startBar; bar <= endBar && bar < totalBars; bar++) {
+    // Draw bar lines (harmonized with smooth Channel Rack grid below)
+    ctx.beginPath();
+    ctx.strokeStyle = barLineColor;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1;
+    for (let bar = startBar; bar <= endBar; bar++) {
+      const barX = Math.round((bar * 16) * STEP_WIDTH - currentScrollX) + 0.5;
+      if (barX >= -2 && barX <= canvasWidth + 2) {
+        ctx.moveTo(barX, 0);
+        ctx.lineTo(barX, height);
+      }
+    }
+    ctx.stroke();
+
+    // Draw beat ticks (quiet and understated compared to bar starts)
+    ctx.beginPath();
+    ctx.strokeStyle = beatLineColor;
+    ctx.globalAlpha = 0.4;
+    ctx.lineWidth = 1;
+    for (let bar = startBar; bar <= endBar; bar++) {
       const barX = (bar * 16) * STEP_WIDTH - currentScrollX;
-
-      // Bar line
-      ctx.strokeStyle = barLineColor;
-      ctx.lineWidth = 2;
-      ctx.moveTo(barX, 0);
-      ctx.lineTo(barX, height);
-
-      // Beat lines
-      ctx.strokeStyle = beatLineColor;
-      ctx.lineWidth = 1;
       for (let beat = 1; beat < 4; beat++) {
-        const beatX = barX + (beat * 4 * STEP_WIDTH);
+        const beatX = Math.round(barX + (beat * 4 * STEP_WIDTH)) + 0.5;
         if (beatX >= 0 && beatX <= canvasWidth) {
-          ctx.moveTo(beatX, height * 0.3);
+          ctx.moveTo(beatX, height * 0.58);
           ctx.lineTo(beatX, height);
         }
       }
     }
     ctx.stroke();
+    ctx.globalAlpha = 1.0;
 
-    // Labels
+    // Draw loop-end accent line
+    if (loopEndX >= 0 && loopEndX <= canvasWidth) {
+      ctx.strokeStyle = globalStyleCache.get('--zenith-accent-cool') || '#4ECDC4';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(loopEndX, 0);
+      ctx.lineTo(loopEndX, height);
+      ctx.stroke();
+    }
+
+    // Labels for all visible bars (dimmed past loopLength)
     ctx.font = '11px Inter, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
-    for (let bar = startBar; bar <= endBar && bar < totalBars; bar++) {
+    for (let bar = startBar; bar <= endBar; bar++) {
       const barX = (bar * 16) * STEP_WIDTH - currentScrollX;
-      if (barX < -50 || barX > canvasWidth + 50) continue; // Culling
+      if (barX < -50 || barX > canvasWidth + 50) continue;
 
       const label = `${bar + 1}`;
       const textMetrics = ctx.measureText(label);
+      ctx.globalAlpha = bar < totalBars ? 1.0 : 0.4;
       ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
       ctx.fillRect(barX + 2, 2, textMetrics.width + 4, 14);
       ctx.fillStyle = textColor;
       ctx.fillText(label, barX + 4, 4);
     }
+    ctx.globalAlpha = 1.0;
 
     // Border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
+    ctx.strokeStyle = globalStyleCache.get('--zenith-border-subtle') || 'rgba(255, 255, 255, 0.05)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(canvasWidth, height - 0.5);
     ctx.stroke();
 
-  }, [canvasWidth, height, loopLength, totalBars, viewportWidth, themeVersion]);
+  }, [canvasWidth, height, loopLength, totalBars, viewportWidth, themeVersion, scrollContainerRef]);
 
 
   // =========================================================================================
@@ -179,28 +208,40 @@ const TimelineCanvas = React.memo(({
     const canvas = playheadCanvasRef.current;
     if (!canvas) return;
 
-    const currentScrollX = scrollXRef.current;
+    const currentScrollX = scrollContainerRef?.current ? scrollContainerRef.current.scrollLeft : scrollXRef.current;
+    scrollXRef.current = currentScrollX;
     const ctx = canvas.getContext('2d');
     const dpr = window.devicePixelRatio || 1;
 
     // Resize check
-    const targetWidth = canvasWidth * dpr;
-    const targetHeight = height * dpr;
+    const targetWidth = Math.max(1, Math.round(canvasWidth * dpr));
+    const targetHeight = Math.max(1, Math.round(height * dpr));
     if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
       canvas.width = targetWidth;
       canvas.height = targetHeight;
       canvas.style.width = `${canvasWidth}px`;
       canvas.style.height = `${height}px`;
-      ctx.scale(dpr, dpr);
-    } else {
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, canvasWidth, height); // MUST clear for transparent layer
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, canvasWidth, height);
+
+    // ✅ MODE ISOLATION: Hide Channel Rack ruler playhead completely in Song mode
+    if (playbackModeRef.current !== 'pattern') {
+      return;
     }
 
-    // Determine playhead step
+    // Determine playhead step (prefer live transport step so ruler & grid stay 100% locked during play AND pause)
     let drawStep = overrideStep;
+    const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
+    if (transport && typeof transport.getCurrentStep === 'function') {
+      const transportStep = transport.getCurrentStep();
+      if (Number.isFinite(transportStep)) {
+        drawStep = transportStep;
+      }
+    }
     if (drawStep === undefined || drawStep === null) {
-      drawStep = currentPositionRef.current;
+      const storeStep = usePlaybackStore.getState().currentStep;
+      drawStep = Number.isFinite(storeStep) ? storeStep : currentPositionRef.current;
     }
 
     // Main Playhead
@@ -210,7 +251,6 @@ const TimelineCanvas = React.memo(({
         const playheadColor = globalStyleCache.get('--zenith-accent-cool') || '#4fd1c5';
 
         ctx.fillStyle = playheadColor;
-        // Optimization: Simple shapes
         ctx.fillRect(playheadX, 0, 2, height);
 
         ctx.beginPath();
@@ -240,7 +280,14 @@ const TimelineCanvas = React.memo(({
         ctx.globalAlpha = 1.0;
       }
     }
-  }, [canvasWidth, height, viewportWidth, themeVersion]); // Minimal deps
+  }, [canvasWidth, height, viewportWidth, themeVersion, scrollContainerRef]);
+
+  // Keep ref updated + redraw immediately when dimensions/loopLength/playbackMode change
+  renderPlayheadRef.current = renderPlayhead;
+  useEffect(() => {
+    renderGrid();
+    renderPlayhead();
+  }, [renderGrid, renderPlayhead, playbackMode]);
 
 
   // ✅ Listen for theme changes - Mark dirty
@@ -318,48 +365,35 @@ const TimelineCanvas = React.memo(({
 
         // ✅ Separate callback for ghost position updates
         const handleGhostPositionChange = (ghostPosition) => {
-          // ✅ PERFORMANCE: Update ref and redraw canvas directly
           localGhostPositionRef.current = ghostPosition;
-
-          // Only force redraw if not playing (playback loop handles it otherwise)
-          // But actually playhead loop handles ghost too? 
-          // Yes renderPlayhead draws ghost.
-          // Force redraw for ghost movement when idle
-          renderPlayhead();
+          renderPlayheadRef.current?.();
         };
 
-        // ✅ Custom position calculation accounting for scroll
+        // ✅ Custom position calculation accounting for scroll (Pattern mode only)
         const calculatePosition = (mouseX, mouseY) => {
-          // ✅ PERFORMANCE FIX: Use ref for fresh scroll value
-          const parentScroll = scrollXRef.current;
-          const currentLoopLength = loopLengthRef.current; // ✅ USE REF
+          if (playbackModeRef.current !== 'pattern') return null;
 
-          // Account for scroll
+          const parentScroll = scrollContainerRef?.current ? scrollContainerRef.current.scrollLeft : scrollXRef.current;
+          const currentLoopLength = loopLengthRef.current;
+
           const adjustedX = mouseX + parentScroll;
-
-          // Convert to step
           const exactStep = adjustedX / STEP_WIDTH;
           const step = Math.floor(exactStep);
-          // Clamp to actual current loop length
           const clampedStep = Math.max(0, Math.min(currentLoopLength - 1, step));
 
           return clampedStep;
         };
 
-        // Register this timeline
+        // Register this timeline (always invoke latest renderPlayhead via ref so canvasWidth never goes stale!)
         transportController.registerTimeline('channel-rack-timeline', containerRef.current, {
           stepWidth: STEP_WIDTH,
           totalSteps: loopLength,
           updateCallback: (step, ghost) => {
-            // ⚡ VISUAL UPDATE: Render playhead immediately
-            renderPlayhead(step);
-
-            // Handle state updates if needed (usually handled by Store now)
+            renderPlayheadRef.current?.(step);
             handlePositionChange(step, ghost);
-
             if (ghost !== undefined) handleGhostPositionChange(ghost);
           },
-          onGhostPositionChange: handleGhostPositionChange, // For direct ghost updates
+          onGhostPositionChange: handleGhostPositionChange,
           enableGhostPosition: true,
           enableRangeSelection: false,
           calculatePosition,

@@ -22,3 +22,118 @@
 .arr-v2-timeline-ruler:hover {
   background: var(--zenith-bg-tertiary);
 }
+
+/* Interactive Portaled Marker Manager Popover — Brutalist Darkroom Card */
+.arr-v2-marker-popover {
+  position: fixed;
+  z-index: 10050;
+  width: 224px;
+  padding: 10px;
+  border-radius: var(--zenith-radius-md);
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-strong);
+  box-shadow: var(--zenith-shadow-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arr-v2-marker-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.arr-v2-marker-popover-badge {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--zenith-text-secondary);
+}
+
+.arr-v2-marker-popover-close {
+  background: transparent;
+  border: none;
+  color: var(--zenith-text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.arr-v2-marker-popover-close:hover {
+  color: var(--zenith-text-primary);
+  background: var(--zenith-bg-secondary);
+}
+
+.arr-v2-marker-popover-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--zenith-border-medium);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  font-family: var(--font-body);
+  outline: none;
+}
+
+.arr-v2-marker-popover-input:focus {
+  border-color: var(--zenith-accent-cool);
+}
+
+.arr-v2-marker-popover-colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.arr-v2-marker-color-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.arr-v2-marker-color-dot:hover {
+  transform: scale(1.12);
+}
+
+.arr-v2-marker-color-dot.active {
+  border-color: #ffffff;
+  transform: scale(1.1);
+}
+
+.arr-v2-marker-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.arr-v2-marker-btn {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--zenith-border-medium);
+  background: var(--zenith-bg-secondary);
+  color: var(--zenith-text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.arr-v2-marker-btn:hover {
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
+}
+
+.arr-v2-marker-btn--danger:hover {
+  border-color: #ef4444;
+  color: #ef4444;
+}

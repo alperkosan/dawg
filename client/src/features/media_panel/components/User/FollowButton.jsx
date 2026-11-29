@@ -1,76 +1,68 @@
 /**
  * FollowButton - Follow/Unfollow user button
- * 
- * Features:
- * - Toggle follow state
- * - Optimistic updates
- * - Loading state
- * - Error handling
  */
 
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect } from 'react';
 import { UserPlus, UserCheck, Loader2 } from 'lucide-react';
 import { interactionService } from '../../services/interactionService';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import './FollowButton.css';
 
-export default function FollowButton({ 
-  userId, 
+export default function FollowButton({
+  userId,
   initialIsFollowing = false,
   onFollowChange,
   variant = 'default', // 'default' | 'compact' | 'icon'
   showCount = false,
   followerCount,
 }) {
+  const { locale, t } = useLocale();
   const [isFollowing, setIsFollowing] = useState(initialIsFollowing);
   const [isLoading, setIsLoading] = useState(false);
   const [count, setCount] = useState(followerCount || 0);
 
   const handleToggleFollow = useCallback(async (e) => {
     e.stopPropagation();
-    
+
     if (isLoading) return;
 
-    // Optimistic update
     const previousState = isFollowing;
     const previousCount = count;
-    
+
     setIsFollowing(!isFollowing);
     if (showCount) {
-      setCount(prev => previousState ? prev - 1 : prev + 1);
+      setCount((prev) => (previousState ? prev - 1 : prev + 1));
     }
     setIsLoading(true);
 
     try {
       const response = await interactionService.toggleFollow(userId);
-      
-      // Update with server response
       setIsFollowing(response.isFollowing);
       if (showCount && response.followerCount !== undefined) {
         setCount(response.followerCount);
       }
-      
       onFollowChange?.(response.isFollowing, response);
     } catch (error) {
-      // Revert on error
       setIsFollowing(previousState);
       if (showCount) {
         setCount(previousCount);
       }
-      
       console.error('Failed to toggle follow:', error);
-      apiClient.showToast('Failed to update follow status', 'error');
+      apiClient.showToast(
+        locale === 'tr' ? 'Takip durumu güncellenemedi' : 'Failed to update follow status',
+        'error'
+      );
     } finally {
       setIsLoading(false);
     }
-  }, [userId, isFollowing, isLoading, count, showCount, onFollowChange]);
+  }, [userId, isFollowing, isLoading, count, showCount, onFollowChange, locale]);
 
-  // Update state when prop changes
-  React.useEffect(() => {
+  useEffect(() => {
     setIsFollowing(initialIsFollowing);
   }, [initialIsFollowing]);
 
-  React.useEffect(() => {
+  useEffect(() => {
     if (followerCount !== undefined) {
       setCount(followerCount);
     }
@@ -81,27 +73,10 @@ export default function FollowButton({
   if (variant === 'icon') {
     return (
       <button
+        type="button"
         className={buttonClass}
         onClick={handleToggleFollow}
-        title={isFollowing ? 'Unfollow' : 'Follow'}
-        disabled={isLoading}
-      >
-        {isLoading ? (
-          <Loader2 size={16} className="animate-spin" />
-        ) : isFollowing ? (
-          <UserCheck size={16} />
-        ) : (
-          <UserPlus size={16} />
-        )}
-      </button>
-    );
-  }
-
-  if (variant === 'compact') {
-    return (
-      <button
-        className={buttonClass}
-        onClick={handleToggleFollow}
+        title={isFollowing ? t('media.unfollow') : t('media.follow')}
         disabled={isLoading}
       >
         {isLoading ? (
@@ -111,37 +86,48 @@ export default function FollowButton({
         ) : (
           <UserPlus size={14} />
         )}
-        <span>{isFollowing ? 'Following' : 'Follow'}</span>
+      </button>
+    );
+  }
+
+  if (variant === 'compact') {
+    return (
+      <button
+        type="button"
+        className={buttonClass}
+        onClick={handleToggleFollow}
+        disabled={isLoading}
+      >
+        {isLoading ? (
+          <Loader2 size={12} className="animate-spin" />
+        ) : isFollowing ? (
+          <UserCheck size={12} />
+        ) : (
+          <UserPlus size={12} />
+        )}
+        <span>{isFollowing ? t('media.following') : t('media.follow')}</span>
       </button>
     );
   }
 
   return (
     <button
+      type="button"
       className={buttonClass}
       onClick={handleToggleFollow}
       disabled={isLoading}
     >
       {isLoading ? (
-        <>
-          <Loader2 size={16} className="animate-spin" />
-          <span>Loading...</span>
-        </>
+        <Loader2 size={14} className="animate-spin" />
       ) : isFollowing ? (
-        <>
-          <UserCheck size={16} />
-          <span>Following</span>
-        </>
+        <UserCheck size={14} />
       ) : (
-        <>
-          <UserPlus size={16} />
-          <span>Follow</span>
-        </>
+        <UserPlus size={14} />
       )}
+      <span>{isFollowing ? t('media.following') : t('media.follow')}</span>
       {showCount && count > 0 && (
         <span className="follow-button__count">{count}</span>
       )}
     </button>
   );
 }
-

@@ -107,10 +107,9 @@ class HarmonicAnalyzer808Renderer {
         lightness = 50 + texture * 20;
       }
 
-      // Taste adds shimmer/glow effect
-      const glowAlpha = taste * 0.3;
+      // Taste adds shimmer/glow effect (valid CSS colors — no rgba+hex concat or negative hex!)
       ctx.fillStyle = `${categoryColors.primary}CC`;
-      ctx.shadowColor = taste > 0.3 ? `${categoryColors.glow}${Math.round(glowAlpha * 255).toString(16)}` : 'transparent';
+      ctx.shadowColor = taste > 0.3 ? categoryColors.glow : 'transparent';
       ctx.shadowBlur = harmonic.amplitude * 15 * (1 + taste * 0.5);
 
       ctx.fillRect(x - barWidth / 3, centerY - barHeight / 2, barWidth / 1.5, barHeight);
@@ -124,24 +123,27 @@ class HarmonicAnalyzer808Renderer {
     });
 
     // Draw 808 character indicator with texture influence
-    const indicatorAlpha = 0.6 + saturation * 0.4;
-    ctx.fillStyle = `${categoryColors.primary}${Math.round(indicatorAlpha * 255).toString(16)}`;
+    const indicatorAlphaHex = Math.max(0, Math.min(255, Math.round((0.6 + saturation * 0.4) * 255))).toString(16).padStart(2, '0');
+    ctx.fillStyle = `${categoryColors.primary}${indicatorAlphaHex}`;
     ctx.font = 'bold 24px monospace';
     ctx.textAlign = 'center';
-    ctx.shadowColor = taste > 0.3 ? `${categoryColors.glow}80` : 'transparent';
+    ctx.shadowColor = taste > 0.3 ? categoryColors.glow : 'transparent';
     ctx.shadowBlur = 20 * (1 + taste * 0.5);
     ctx.fillText('808', width / 2, centerY);
     ctx.shadowBlur = 0;
 
     // Sub indicator bar
     const subIndicatorHeight = subBoost * height * 0.15;
-    ctx.fillStyle = `${categoryColors.accent}${Math.round((0.3 + subBoost * 0.4) * 255).toString(16)}`;
+    const subAlphaHex = Math.max(0, Math.min(255, Math.round((0.3 + subBoost * 0.4) * 255))).toString(16).padStart(2, '0');
+    ctx.fillStyle = `${categoryColors.secondary}${subAlphaHex}`;
     ctx.fillRect(width / 2 - 30, height - subIndicatorHeight - 10, 60, subIndicatorHeight);
 
-    // Animated pulse with taste influence
+    // Animated pulse with taste influence (clamped 0..255 padded hex)
     const time = performance.now() * 0.001;
-    const pulseAlpha = (0.2 * inputLevel) * (1 + taste * 0.3);
-    ctx.fillStyle = `${categoryColors.primary}${Math.round((pulseAlpha * Math.sin(time * 2)) * 255).toString(16)}`;
+    const pulseWave = 0.5 + 0.5 * Math.sin(time * 2);
+    const pulseAlpha = Math.max(0, Math.min(0.45, (0.22 * inputLevel) * (1 + taste * 0.3) * pulseWave));
+    const pulseHex = Math.round(pulseAlpha * 255).toString(16).padStart(2, '0');
+    ctx.fillStyle = `${categoryColors.primary}${pulseHex}`;
     ctx.beginPath();
     ctx.arc(width / 2, centerY, 30 * (1 + inputLevel * 0.5), 0, Math.PI * 2);
     ctx.fill();
@@ -259,7 +261,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
   const [inputLevel, setInputLevel] = useState(0.5);
 
   // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('dynamics-forge'), []);
+  const categoryColors = useMemo(() => getCategoryColors('spectral-weave'), []);
 
   // Use ParameterBatcher for smooth parameter updates
   const { setParam, setParams } = useParameterBatcher(effectNode);
@@ -273,12 +275,12 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
     updateMetrics: true
   });
 
-  // Update input level from metrics
+  // Update input level from live audio metrics (metrics.peak is 0..1 linear)
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5); // Fallback
+      setInputLevel(0);
     }
   }, [metrics]);
 
@@ -361,10 +363,10 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="dynamics-forge"
+      category="spectral-weave"
     >
       <TwoPanelLayout
-        category="dynamics-forge"
+        category="spectral-weave"
 
         mainPanel={
           <>
@@ -405,7 +407,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={1}
                   defaultValue={0.5}
                   sizeVariant="large"
-                  category="dynamics-forge"
+                  category="spectral-weave"
                   valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
                 />
               </div>
@@ -432,7 +434,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={1}
                   defaultValue={0.5}
                   sizeVariant="large"
-                  category="dynamics-forge"
+                  category="spectral-weave"
                   valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
                 />
               </div>
@@ -449,7 +451,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={1}
                 defaultValue={0.5}
                 sizeVariant="medium"
-                category="dynamics-forge"
+                category="spectral-weave"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
 
@@ -462,7 +464,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={1}
                 defaultValue={0.5}
                 sizeVariant="medium"
-                category="dynamics-forge"
+                category="spectral-weave"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
 
@@ -475,7 +477,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={1}
                 defaultValue={0.5}
                 sizeVariant="medium"
-                category="dynamics-forge"
+                category="spectral-weave"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
 
@@ -488,7 +490,7 @@ const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 max={1}
                 defaultValue={1.0}
                 sizeVariant="medium"
-                category="dynamics-forge"
+                category="spectral-weave"
                 valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
               />
             </div>

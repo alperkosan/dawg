@@ -69,11 +69,12 @@ const WaveformVisualizer = ({ trackId, effectId, grMeter, ceiling, categoryColor
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Draw ceiling threshold
-    const ceilingY = centerY - (Math.abs(ceiling) / 6) * (displayHeight * 0.4);
-    ctx.strokeStyle = categoryColors.accent + '80';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([10, 5]);
+    // Draw ceiling threshold (0 dBFS at outer waveform edge, moves inward as ceiling lowers)
+    const ceilingLinear = Math.pow(10, Math.min(0, ceiling) / 20);
+    const ceilingY = centerY - ceilingLinear * (displayHeight * 0.42);
+    ctx.strokeStyle = `${categoryColors.secondary}99`;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([8, 4]);
     ctx.beginPath();
     ctx.moveTo(0, ceilingY);
     ctx.lineTo(displayWidth, ceilingY);
@@ -88,8 +89,12 @@ const WaveformVisualizer = ({ trackId, effectId, grMeter, ceiling, categoryColor
     if (isPlaying) {
       const timeData = getTimeDomainData();
       if (timeData && timeData.length > 0) {
-        // Add peak to history
-        const peak = Math.max(...timeData.map(v => Math.abs(v)));
+        // Zero-allocation peak calculation
+        let peak = 0;
+        for (let i = 0; i < timeData.length; i++) {
+          const v = Math.abs(timeData[i]);
+          if (v > peak) peak = v;
+        }
         historyRef.current.push(peak);
         if (historyRef.current.length > 100) historyRef.current.shift();
 
@@ -554,9 +559,9 @@ const MaximizerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   </span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Peak</span>
+                  <span className="text-[10px] text-white/60">True Peak</span>
                   <span className="text-[12px] font-mono" style={{ color: categoryColors.primary }}>
-                    {peak > -144 ? peak.toFixed(1) : '---'} LUFS
+                    {peak > -144 ? peak.toFixed(1) : '---'} dBTP
                   </span>
                 </div>
               </div>

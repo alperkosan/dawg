@@ -251,14 +251,17 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
         </div>
       </div>
       <div className="channel-meter__telemetry-panel">
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak">
-          <strong>{formatDb(uiLevels.peak).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak" title="Peak (dBFS)">
+          <span className="channel-meter__telemetry-label">PK</span>
+          <strong>{formatDb(uiLevels.peak)}</strong>
         </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms">
-          <strong>{formatDb(uiLevels.rms).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms" title="RMS (dBFS)">
+          <span className="channel-meter__telemetry-label">RMS</span>
+          <strong>{formatDb(uiLevels.rms)}</strong>
         </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn">
-          <strong>{uiLevels.crest.toFixed(1).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn" title="Crest Factor (dB)">
+          <span className="channel-meter__telemetry-label">DYN</span>
+          <strong>{uiLevels.crest.toFixed(1)}</strong>
         </div>
       </div>
     </div>
@@ -414,14 +417,17 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
         })}
       </div>
       <div className="channel-meter__telemetry-panel channel-meter__telemetry-panel--legacy">
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak">
-          <strong>{formatDb(meterData.peak).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak" title="Peak (dBFS)">
+          <span className="channel-meter__telemetry-label">PK</span>
+          <strong>{formatDb(meterData.peak)}</strong>
         </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms">
-          <strong>{formatDb(meterData.rms).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms" title="RMS (dBFS)">
+          <span className="channel-meter__telemetry-label">RMS</span>
+          <strong>{formatDb(meterData.rms)}</strong>
         </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn">
-          <strong>{crestValue.toFixed(1).padStart(5, ' ')}</strong>
+        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn" title="Crest Factor (dB)">
+          <span className="channel-meter__telemetry-label">DYN</span>
+          <strong>{crestValue.toFixed(1)}</strong>
         </div>
       </div>
     </div>
@@ -537,7 +543,7 @@ export const ChannelMiniMeter = ({ trackId, isVisible = true }) => {
         <div
           ref={holdRef}
           className="channel-mini-meter__hold"
-          style={{ bottom: '0%' }}
+          style={{ bottom: '0%', display: 'none' }}
         />
       </div>
     </div>

@@ -1001,5 +1001,51 @@ export const systemAssetsService = {
 
     await db.query('DELETE FROM system_asset_packs WHERE id = $1', [packId]);
   },
+
+  /**
+   * Update category (admin)
+   */
+  async updateCategory(
+    categoryId: string,
+    updates: {
+      name?: string;
+      slug?: string;
+      description?: string;
+    }
+  ): Promise<SystemAssetCategory> {
+    const db = getDatabase();
+    const existing = await this.getCategoryById(categoryId);
+    if (!existing) {
+      throw new NotFoundError('Category not found');
+    }
+
+    const fields: string[] = [];
+    const values: any[] = [];
+    let idx = 1;
+
+    if (updates.name !== undefined) {
+      fields.push(`name = $${idx++}`);
+      values.push(updates.name);
+    }
+    if (updates.slug !== undefined) {
+      fields.push(`slug = $${idx++}`);
+      values.push(updates.slug);
+    }
+    if (updates.description !== undefined) {
+      fields.push(`description = $${idx++}`);
+      values.push(updates.description);
+    }
+
+    if (fields.length > 0) {
+      fields.push('updated_at = NOW()');
+      values.push(categoryId);
+      await db.query(
+        `UPDATE system_asset_categories SET ${fields.join(', ')} WHERE id = $${idx}`,
+        values
+      );
+    }
+
+    return (await this.getCategoryById(categoryId))!;
+  },
 };
 

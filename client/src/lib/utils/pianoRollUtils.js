@@ -15,13 +15,18 @@ export const pianoRollUtils = {
 
     // "C4" gibi bir dizeyi MIDI nota numarasına çevirir.
     pitchToMidi: (pitch) => {
-        const noteNames = { 
-            'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 
-            'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 
+        if (typeof pitch === 'number') return pitch;
+        if (typeof pitch !== 'string') return 60;
+        const match = pitch.trim().match(/^([A-Ga-g][#b]?)(-?\d+)$/);
+        if (!match) return 60;
+        const noteNames = {
+            'C': 0, 'C#': 1, 'DB': 1, 'D': 2, 'D#': 3, 'EB': 3, 'E': 4, 'F': 5,
+            'F#': 6, 'GB': 6, 'G': 7, 'G#': 8, 'AB': 8, 'A': 9, 'A#': 10, 'BB': 10, 'B': 11
         };
-        const noteName = pitch.replace(/[0-9]/g, '');
-        const octave = parseInt(pitch.slice(-1));
-        return (octave + 1) * 12 + noteNames[noteName];
+        const noteIdx = noteNames[match[1].toUpperCase()];
+        const octave = parseInt(match[2], 10);
+        if (noteIdx === undefined || Number.isNaN(octave)) return 60;
+        return (octave + 1) * 12 + noteIdx;
     },
 
     // Zaman değerini mevcut grid ayarına göre hizalar (quantize).

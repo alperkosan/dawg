@@ -261,9 +261,9 @@
 }
 
 .button-group button.active {
-    background: var(--zenith-accent-cool, #3b82f6);
-    color: white;
-    border-color: var(--zenith-accent-cool, #3b82f6);
+    background: var(--zenith-accent-cool);
+    color: var(--zenith-on-accent-cool);
+    border-color: var(--zenith-accent-cool);
 }
 
 .button-group button:disabled {

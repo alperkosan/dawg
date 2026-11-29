@@ -106,14 +106,30 @@ export class WasmSamplerNode {
 
         const updatePayload = {};
 
+        // Helper: DrumSamplerEditor stores attack/decay/release in ms (0-2000) & sustain in % (0-100);
+        // Rust AdsrEnvelope expects seconds and 0.0-1.0.
+        const toSec = (v, fallback) => {
+            if (v === undefined || v === null) return fallback;
+            const n = Number(v);
+            if (!Number.isFinite(n) || n <= 0) return 0;
+            // UI sliders are in ms (e.g., 5, 160, 400); values > 2 are unambiguously ms,
+            // and DrumSamplerEditor always stores ms integers/floats >= 0.
+            return n > 2 ? n / 1000 : n;
+        };
+        const toUnit = (v, fallback) => {
+            if (v === undefined || v === null) return fallback;
+            const n = Number(v);
+            if (!Number.isFinite(n)) return fallback;
+            return n > 1 ? Math.max(0, Math.min(1, n / 100)) : Math.max(0, Math.min(1, n));
+        };
+
         // Prepare ADSR update
-        // Note: If envelope is disabled, we enforce the "Gate" defaults ensuring tight response
         if (this.data.envelopeEnabled) {
             updatePayload.adsr = {
-                attack: this.data.attack || 0.001,
-                decay: this.data.decay || 0.1,
-                sustain: this.data.sustain !== undefined ? this.data.sustain : 1.0,
-                release: this.data.release || 0.1
+                attack: toSec(this.data.attack, 0.005),
+                decay: toSec(this.data.decay, 0.16),
+                sustain: toUnit(this.data.sustain, 1.0),
+                release: toSec(this.data.release, 0.06)
             };
         } else {
             updatePayload.adsr = {
@@ -138,20 +154,23 @@ export class WasmSamplerNode {
             }
         }
 
-        // ✅ FILTER UPDATE
+        // ✅ FILTER UPDATE (auto-enable when filter cutoff < 19900 or type != lowpass or explicitly enabled)
         if (params.filterCutoff !== undefined || params.filterResonance !== undefined || params.filterType !== undefined || params.filterEnabled !== undefined) {
-            const cutoff = this.data.filterCutoff || 20000;
-            const res = this.data.filterResonance || 0;
+            const cutoff = this.data.filterCutoff ?? 20000;
+            const rawRes = this.data.filterResonance ?? 0;
             const typeStr = this.data.filterType || 'lowpass';
-            const enabled = !!this.data.filterEnabled;
+            const enabled = this.data.filterEnabled !== undefined
+                ? Boolean(this.data.filterEnabled)
+                : (cutoff < 19900 || typeStr !== 'lowpass' || rawRes > 0.1);
 
             let typeIdx = 0;
             if (typeStr === 'highpass') typeIdx = 1;
             else if (typeStr === 'bandpass') typeIdx = 2;
             else if (typeStr === 'notch') typeIdx = 3;
 
-            // Map Resonance (0.0 - 1.0) to Q (0.707 - 10.0)
-            const q = 0.707 + (res * 9.3);
+            // Normalize resonance: UI sends 0-30, normalize to 0-1 before mapping to Q (0.707 - 12)
+            const normRes = rawRes > 1 ? Math.min(1, rawRes / 30) : Math.max(0, rawRes);
+            const q = 0.707 + (normRes * 11.293);
 
             updatePayload.filter = {
                 cutoff: cutoff,
@@ -244,20 +263,31 @@ export class WasmSamplerNode {
             endIdx = Math.floor(Math.max(0, Math.min(1, sEnd)) * bufferLen);
         }
 
-        // Prepare ADSR
+        // Prepare ADSR (convert ms -> seconds and % -> 0..1)
+        const toSec = (v, fallback) => {
+            if (v === undefined || v === null) return fallback;
+            const n = Number(v);
+            if (!Number.isFinite(n) || n <= 0) return 0;
+            return n > 2 ? n / 1000 : n;
+        };
+        const toUnit = (v, fallback) => {
+            if (v === undefined || v === null) return fallback;
+            const n = Number(v);
+            if (!Number.isFinite(n)) return fallback;
+            return n > 1 ? Math.max(0, Math.min(1, n / 100)) : Math.max(0, Math.min(1, n));
+        };
+
         let adsr = null;
         if (this.data.envelopeEnabled) {
             adsr = {
-                attack: this.data.attack || 0.001,
-                decay: this.data.decay || 0.1,
-                sustain: this.data.sustain !== undefined ? this.data.sustain : 1.0,
-                release: this.data.release || 0.1
+                attack: toSec(this.data.attack, 0.005),
+                decay: toSec(this.data.decay, 0.16),
+                sustain: toUnit(this.data.sustain, 1.0),
+                release: toSec(this.data.release, 0.06)
             };
         } else {
-            // - But for Drums (one shot), we often want full sample duration.
-            // - Let's stick to a safe default that mimics "raw playback" with click protection.
             adsr = {
-                attack: 0.0, // Instant attack for punchy drums
+                attack: 0.0,
                 decay: 0.0,
                 sustain: 1.0,
                 release: 0.01 // 10ms de-click
@@ -265,19 +295,23 @@ export class WasmSamplerNode {
         }
 
         // Prepare Filter
+        const cutoff = this.data.filterCutoff ?? 20000;
+        const rawRes = this.data.filterResonance ?? 0;
+        const typeStr = this.data.filterType || 'lowpass';
+        const filterActive = this.data.filterEnabled !== undefined
+            ? Boolean(this.data.filterEnabled)
+            : (cutoff < 19900 || typeStr !== 'lowpass' || rawRes > 0.1);
+
         let filterParams = { cutoff: 20000, q: 0.707, type: 0, enabled: false };
 
-        if (this.data.filterEnabled) {
-            const cutoff = this.data.filterCutoff || 20000;
-            const res = this.data.filterResonance || 0;
-            const typeStr = this.data.filterType || 'lowpass';
-
+        if (filterActive) {
             let typeIdx = 0;
             if (typeStr === 'highpass') typeIdx = 1;
             else if (typeStr === 'bandpass') typeIdx = 2;
             else if (typeStr === 'notch') typeIdx = 3;
 
-            const q = 0.707 + (res * 9.3);
+            const normRes = rawRes > 1 ? Math.min(1, rawRes / 30) : Math.max(0, rawRes);
+            const q = 0.707 + (normRes * 11.293);
 
             filterParams = {
                 cutoff: cutoff,

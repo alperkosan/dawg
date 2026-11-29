@@ -62,7 +62,9 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   const clearSelection = useArrangementStore(state => state.clearArrangementSelection);
   const selectedClipIds = useArrangementStore(state => state.selectedClipIds);
   const updateClip = useArrangementStore(state => state.updateArrangementClip);
+  const addClip = useArrangementStore(state => state.addArrangementClip);
   const snapSize = useArrangementStore(state => state.snapSize);
+  const snapEnabled = useArrangementStore(state => state.snapEnabled);
 
   // Double-click detection
   const lastClickRef = useRef({ time: 0, clipId: null });
@@ -369,18 +371,25 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
    * Start dragging clips
    * @param {string} clickedClipId - The clip that was clicked (will be included in drag)
    */
-  const startDrag = useCallback((clickedClipId, canvasX, canvasY, screenX, screenY) => {
+  const startDrag = useCallback((clickedClipId, canvasX, canvasY, screenX, screenY, isAltClone = false) => {
     const state = interactionStateRef.current;
 
     // Determine which clips to drag
-    // If clicked clip is already selected, drag all selected clips
-    // Otherwise, just drag the clicked clip
     let clipsToDrag;
     if (selectedClipIds.includes(clickedClipId)) {
       clipsToDrag = selectedClipIds;
     } else {
-      // Clicked clip will be selected in next render, so include it
       clipsToDrag = [clickedClipId];
+    }
+
+    // Filter out clips on locked tracks (unless Alt-cloning)
+    if (!isAltClone) {
+      clipsToDrag = clipsToDrag.filter(id => {
+        const c = clips.find(cl => cl.id === id);
+        if (!c || c.locked) return false;
+        const tr = tracks.find(t => t.id === c.trackId);
+        return !tr?.locked;
+      });
     }
 
     if (clipsToDrag.length === 0) return;
@@ -399,6 +408,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
 
     // Update state
     state.mode = 'dragging';
+    state.isAltClone = isAltClone;
     state.draggedClipIds = clipsToDrag;
     state.dragStartCanvasX = canvasX;
     state.dragStartCanvasY = canvasY;
@@ -406,12 +416,12 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.dragStartScreenY = screenY;
     state.originalClipStates = originalStates;
     state.hasMoved = false;
-  }, [selectedClipIds, clips]);
+  }, [selectedClipIds, clips, tracks]);
 
   /**
    * Update drag position
    */
-  const updateDrag = useCallback((canvasX, canvasY, screenX, screenY) => {
+  const updateDrag = useCallback((canvasX, canvasY, screenX, screenY, bypassSnap = false) => {
     const state = interactionStateRef.current;
     if (state.mode !== 'dragging') return;
 
@@ -445,18 +455,22 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       // Calculate new position
       let newStartTime = originalState.startTime + deltaBeats;
 
-      // Apply snap to grid
-      newStartTime = snapToGrid(newStartTime, snapSize);
+      // Apply snap to grid (Shift temporarily bypasses snap!)
+      newStartTime = snapToGrid(newStartTime, snapSize, snapEnabled && !bypassSnap);
 
       // Clamp to non-negative
       newStartTime = Math.max(0, newStartTime);
 
-      // Calculate new track
+      // Calculate new track (prevent dropping onto locked tracks)
       const originalTrack = tracks.find(t => t.id === originalState.trackId);
       const originalTrackIndex = originalTrack ? tracks.indexOf(originalTrack) : 0;
       let newTrackIndex = originalTrackIndex + deltaTracks;
       newTrackIndex = Math.max(0, Math.min(tracks.length - 1, newTrackIndex));
-      const newTrack = tracks[newTrackIndex];
+      let newTrack = tracks[newTrackIndex];
+      if (newTrack?.locked && originalTrack && !originalTrack.locked) {
+        newTrack = originalTrack;
+        newTrackIndex = originalTrackIndex;
+      }
 
       if (!newTrack) return;
 
@@ -471,6 +485,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         clip,
         newTrackId: newTrack.id,
         newStartTime,
+        isClone: !!state.isAltClone,
         x,
         y,
         width,
@@ -479,37 +494,52 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     });
 
     setDragGhosts(ghosts);
-  }, [clips, tracks, dimensions, constants, viewport, snapSize]);
+  }, [clips, tracks, dimensions, constants, viewport, snapSize, snapEnabled]);
 
   /**
-   * Commit drag operation
+   * Commit drag operation (move or Alt+Drag clone)
    */
   const commitDrag = useCallback(() => {
     const state = interactionStateRef.current;
     if (state.mode !== 'dragging' || !state.hasMoved) {
-      // If drag didn't exceed threshold, treat as click
       state.mode = 'idle';
+      state.isAltClone = false;
       setDragGhosts(null);
       return;
     }
 
-    // Apply changes from ghost clips
     if (dragGhosts) {
-      dragGhosts.forEach(ghost => {
-        updateClip(ghost.clipId, {
-          trackId: ghost.newTrackId,
-          startTime: ghost.newStartTime
+      if (state.isAltClone) {
+        const newIds = [];
+        dragGhosts.forEach(ghost => {
+          const { id: _oldId, ...rest } = ghost.clip;
+          const createdId = addClip({
+            ...rest,
+            trackId: ghost.newTrackId,
+            startTime: ghost.newStartTime
+          });
+          if (createdId) newIds.push(createdId);
         });
-      });
+        if (newIds.length > 0) {
+          setSelection(newIds);
+        }
+      } else {
+        dragGhosts.forEach(ghost => {
+          updateClip(ghost.clipId, {
+            trackId: ghost.newTrackId,
+            startTime: ghost.newStartTime
+          });
+        });
+      }
     }
 
-    // Reset state
     state.mode = 'idle';
+    state.isAltClone = false;
     state.draggedClipIds = [];
     state.originalClipStates.clear();
     state.hasMoved = false;
     setDragGhosts(null);
-  }, [dragGhosts, updateClip]);
+  }, [dragGhosts, updateClip, addClip, setSelection]);
 
   /**
    * Cancel drag operation
@@ -563,7 +593,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   /**
    * Update resize position for all selected clips
    */
-  const updateResize = useCallback((canvasX, screenX) => {
+  const updateResize = useCallback((canvasX, screenX, bypassSnap = false) => {
     const state = interactionStateRef.current;
     if (state.mode !== 'resizing') return;
 
@@ -601,8 +631,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         newStartTime = original.startTime + deltaBeats;
         newDuration = original.duration - deltaBeats;
 
-        // Apply snap to grid
-        newStartTime = snapToGrid(newStartTime, snapSize);
+        // Apply snap to grid (Shift temporarily bypasses snap!)
+        newStartTime = snapToGrid(newStartTime, snapSize, snapEnabled && !bypassSnap);
         newDuration = original.startTime + original.duration - newStartTime;
 
         // Clamp: can't go before 0
@@ -638,8 +668,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         newStartTime = original.startTime;
         newDuration = original.duration + deltaBeats;
 
-        // Apply snap to grid
-        const endTime = snapToGrid(newStartTime + newDuration, snapSize);
+        // Apply snap to grid (Shift temporarily bypasses snap!)
+        const endTime = snapToGrid(newStartTime + newDuration, snapSize, snapEnabled && !bypassSnap);
         newDuration = endTime - newStartTime;
 
         // Enforce minimum duration
@@ -677,7 +707,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     });
 
     setResizeGhosts(ghosts);
-  }, [clips, tracks, dimensions, constants, viewport, snapSize]);
+  }, [clips, tracks, dimensions, constants, viewport, snapSize, snapEnabled]);
 
   /**
    * Commit resize operation for all resized clips
@@ -823,8 +853,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         // Clamp: can't be negative, can't exceed clip duration
         newFadeIn = Math.max(0, Math.min(newFadeIn, clip.duration));
       } else {
-        // Adjust fade out duration
-        newFadeOut = original.fadeOut + deltaBeats;
+        // Dragging right-corner fade-out handle LEFT (negative deltaBeats) INCREASES fade-out duration!
+        newFadeOut = original.fadeOut - deltaBeats;
 
         // Clamp: can't be negative, can't exceed clip duration
         newFadeOut = Math.max(0, Math.min(newFadeOut, clip.duration));
@@ -1063,24 +1093,30 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     // PRIORITY 1: Check for resize handle (highest priority - small hit area)
     const resizeHandle = findResizeHandleAtPosition(canvasX, canvasY);
     if (resizeHandle) {
-      // Start resize operation
-      startResize(resizeHandle.clip, resizeHandle.handle, canvasX, screenX);
+      const targetTrack = tracks.find(t => t.id === resizeHandle.clip?.trackId);
+      if (!targetTrack?.locked && !resizeHandle.clip?.locked) {
+        startResize(resizeHandle.clip, resizeHandle.handle, canvasX, screenX);
+      }
       return;
     }
 
     // PRIORITY 2: Check for fade handle (audio clips only, triangular corners)
     const fadeHandle = findFadeHandleAtPosition(canvasX, canvasY);
     if (fadeHandle) {
-      // Start fade operation
-      startFade(fadeHandle.clip, fadeHandle.handle, canvasX, screenX);
+      const targetTrack = tracks.find(t => t.id === fadeHandle.clip?.trackId);
+      if (!targetTrack?.locked && !fadeHandle.clip?.locked) {
+        startFade(fadeHandle.clip, fadeHandle.handle, canvasX, screenX);
+      }
       return;
     }
 
     // PRIORITY 3: Check for gain handle (audio clips only, bottom-right circle)
     const gainHandle = findGainHandleAtPosition(canvasX, canvasY);
     if (gainHandle) {
-      // Start gain operation
-      startGain(gainHandle.clip, canvasY, screenY);
+      const targetTrack = tracks.find(t => t.id === gainHandle.clip?.trackId);
+      if (!targetTrack?.locked && !gainHandle.clip?.locked) {
+        startGain(gainHandle.clip, canvasY, screenY);
+      }
       return;
     }
 
@@ -1139,9 +1175,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         }
       }
 
-      // Start potential drag operation (will only activate if mouse moves beyond threshold)
-      // Pass the clicked clip ID so we can determine drag set immediately
-      startDrag(clickedClip.id, canvasX, canvasY, screenX, screenY);
+      // Start potential drag operation (Alt+Drag clones clips!)
+      startDrag(clickedClip.id, canvasX, canvasY, screenX, screenY, !!e.altKey);
     } else {
       // Clicked on empty area - start marquee selection
       interactionStateRef.current.mode = 'marquee';
@@ -1161,6 +1196,15 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       });
     }
   }, [
+    findResizeHandleAtPosition,
+    findFadeHandleAtPosition,
+    findGainHandleAtPosition,
+    startResize,
+    startFade,
+    startGain,
+    onClipDoubleClick,
+    tracks,
+    leftOffset,
     findClipAtPosition,
     selectedClipIds,
     toggleSelection,
@@ -1202,11 +1246,11 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       // Update fade position
       updateFade(canvasX, screenX);
     } else if (state.mode === 'resizing') {
-      // Update resize position
-      updateResize(canvasX, screenX);
+      // Update resize position (Shift temporarily bypasses snap)
+      updateResize(canvasX, screenX, !!e.shiftKey);
     } else if (state.mode === 'dragging') {
-      // Update drag position
-      updateDrag(canvasX, canvasY, screenX, screenY);
+      // Update drag position (Shift temporarily bypasses snap)
+      updateDrag(canvasX, canvasY, screenX, screenY, !!e.shiftKey);
     } else if (state.mode === 'marquee') {
       // Update marquee
       const startX = state.marqueeStartX;

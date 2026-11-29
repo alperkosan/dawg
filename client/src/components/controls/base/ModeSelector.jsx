@@ -17,8 +17,10 @@ import { useControlTheme } from '../useControlTheme';
 
 export const ModeSelector = ({
   modes = [],              // Array of { id, label, icon?, description? }
+  options,                 // Alias for modes (normalizes { value, label } -> { id, label })
   activeMode,
   selectedMode,            // Alias for activeMode (backwards compat)
+  value,                   // Alias for activeMode
   onChange,
   onSelectMode,            // Alias for onChange (backwards compat)
   orientation = 'horizontal', // 'horizontal' | 'vertical'
@@ -34,12 +36,21 @@ export const ModeSelector = ({
   const buttonRefs = useRef({});
   const containerRef = useRef(null);
 
-  // Support both prop names for backwards compatibility
-  // ✅ FIX: Use nullish coalescing to handle 0 as valid value
-  const currentMode = selectedMode !== undefined ? selectedMode : activeMode;
+  // Normalize modes/options cleanly so options=[{ value, label }] never renders null
+  const normalizedModes = (modes && modes.length > 0)
+    ? modes
+    : (Array.isArray(options) ? options.map((opt) => ({
+        ...opt,
+        id: opt.id !== undefined ? opt.id : opt.value,
+        label: opt.label ?? opt.name ?? String(opt.id ?? opt.value),
+      })) : []);
+
+  const currentMode = selectedMode !== undefined
+    ? selectedMode
+    : (activeMode !== undefined ? activeMode : value);
   const handleChange = onSelectMode || onChange;
 
-  if (!modes || modes.length === 0) {
+  if (!normalizedModes || normalizedModes.length === 0) {
     return null;
   }
 
@@ -60,9 +71,8 @@ export const ModeSelector = ({
     }
   };
 
-  // Calculate indicator position based on actual button positions
+  // Calculate indicator position based on actual button positions (supports multi-row wrapped flex!)
   useEffect(() => {
-    // ✅ FIX: Use strict equality to handle 0 as valid value
     if (currentMode === null || currentMode === undefined || !buttonRefs.current[currentMode] || !containerRef.current) {
       return;
     }
@@ -73,39 +83,23 @@ export const ModeSelector = ({
     const buttonRect = activeButton.getBoundingClientRect();
     const containerRect = container.getBoundingClientRect();
 
-    if (orientation === 'horizontal') {
-      setIndicatorStyle({
-        position: 'absolute',
-        backgroundColor: colors.fill,
-        borderRadius: '6px',
-        transition: 'all 0.2s ease-out',
-        pointerEvents: 'none',
-        zIndex: 0,
-        left: `${buttonRect.left - containerRect.left}px`,
-        width: `${buttonRect.width}px`,
-        top: '4px',
-        bottom: '4px',
-      });
-    } else {
-      setIndicatorStyle({
-        position: 'absolute',
-        backgroundColor: colors.fill,
-        borderRadius: '6px',
-        transition: 'all 0.2s ease-out',
-        pointerEvents: 'none',
-        zIndex: 0,
-        top: `${buttonRect.top - containerRect.top}px`,
-        height: `${buttonRect.height}px`,
-        left: '4px',
-        right: '4px',
-      });
-    }
-  }, [currentMode, modes, orientation, colors.fill]);
+    setIndicatorStyle({
+      position: 'absolute',
+      backgroundColor: colors.fill,
+      borderRadius: '6px',
+      transition: 'all 0.18s ease-out',
+      pointerEvents: 'none',
+      zIndex: 0,
+      left: `${buttonRect.left - containerRect.left}px`,
+      width: `${buttonRect.width}px`,
+      top: `${buttonRect.top - containerRect.top}px`,
+      height: `${buttonRect.height}px`,
+    });
+  }, [currentMode, normalizedModes.length, orientation, colors.fill]);
 
   // Update indicator on window resize
   useEffect(() => {
     const updateIndicator = () => {
-      // ✅ FIX: Use strict equality to handle 0 as valid value
       if (currentMode === null || currentMode === undefined || !buttonRefs.current[currentMode] || !containerRef.current) {
         return;
       }
@@ -116,19 +110,13 @@ export const ModeSelector = ({
       const buttonRect = activeButton.getBoundingClientRect();
       const containerRect = container.getBoundingClientRect();
 
-      if (orientation === 'horizontal') {
-        setIndicatorStyle(prev => ({
-          ...prev,
-          left: `${buttonRect.left - containerRect.left}px`,
-          width: `${buttonRect.width}px`,
-        }));
-      } else {
-        setIndicatorStyle(prev => ({
-          ...prev,
-          top: `${buttonRect.top - containerRect.top}px`,
-          height: `${buttonRect.height}px`,
-        }));
-      }
+      setIndicatorStyle(prev => ({
+        ...prev,
+        left: `${buttonRect.left - containerRect.left}px`,
+        width: `${buttonRect.width}px`,
+        top: `${buttonRect.top - containerRect.top}px`,
+        height: `${buttonRect.height}px`,
+      }));
     };
 
     window.addEventListener('resize', updateIndicator);
@@ -163,7 +151,7 @@ export const ModeSelector = ({
       )}
 
       {/* Mode buttons */}
-      {modes.map((mode, index) => {
+      {normalizedModes.map((mode, index) => {
         const isActive = currentMode === mode.id;
         const isHovered = hoveredMode === mode.id;
 
@@ -182,23 +170,23 @@ export const ModeSelector = ({
             style={{
               position: 'relative',
               zIndex: 1,
-              padding: compact ? '8px' : '8px 12px',
+              padding: compact ? '7px' : '7px 10px',
               backgroundColor: 'transparent',
               border: 'none',
-              borderRadius: '6px',
+              borderRadius: 'var(--zenith-radius-sm)',
               cursor: 'pointer',
-              color: isActive ? '#fff' : colors.textMuted,
-              fontSize: '11px',
-              fontWeight: isActive ? 600 : 500,
+              color: isActive ? 'var(--zenith-bg-primary)' : colors.textMuted,
+              fontSize: '10.5px',
+              fontWeight: isActive ? 700 : 600,
               textTransform: 'uppercase',
-              letterSpacing: '0.05em',
+              letterSpacing: '0.06em',
               whiteSpace: 'nowrap',
               transition: 'all 0.15s ease-out',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               gap: '4px',
-              minWidth: compact ? 'auto' : '50px',
+              minWidth: compact ? 'auto' : '48px',
               maxWidth: '100%',
               flex: '1 1 auto',
               outline: 'none',
@@ -248,12 +236,13 @@ export const ModeSelector = ({
             [orientation === 'horizontal' ? 'top' : 'left']: '100%',
             [orientation === 'horizontal' ? 'marginTop' : 'marginLeft']: '8px',
             padding: '6px 12px',
-            backgroundColor: colors.surface || '#2a2a2a',
-            borderRadius: '6px',
+            backgroundColor: 'var(--zenith-bg-secondary)',
+            border: '1px solid var(--zenith-border-medium)',
+            borderRadius: 'var(--zenith-radius-sm)',
             fontSize: '11px',
             color: colors.text,
             whiteSpace: 'nowrap',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
+            boxShadow: 'var(--zenith-shadow-lg)',
             zIndex: 1000,
             pointerEvents: 'none',
           }}

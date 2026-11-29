@@ -184,16 +184,23 @@ export class PreviewManager {
       this.isPlaying = true;
       this.currentNote = midiNote;
 
-      this.activeNotes.set(midiNote, {
-        velocity,
-        startTime: Date.now()
-      });
+      const existingNote = this.activeNotes.get(midiNote);
+      if (existingNote?.timeoutId) {
+        clearTimeout(existingNote.timeoutId);
+      }
 
+      let timeoutId = null;
       if (duration !== null) {
-        setTimeout(() => {
+        timeoutId = setTimeout(() => {
           this.stopNote(midiNote);
         }, duration * 1000);
       }
+
+      this.activeNotes.set(midiNote, {
+        velocity,
+        startTime: Date.now(),
+        timeoutId
+      });
     } catch (error) {
       console.error('PreviewManager: Failed to preview note:', error);
     }
@@ -204,6 +211,10 @@ export class PreviewManager {
    * @param {number} midiNote - MIDI note number to stop
    */
   stopNote(midiNote) {
+    const active = this.activeNotes.get(midiNote);
+    if (active?.timeoutId) {
+      clearTimeout(active.timeoutId);
+    }
     if (this.pendingPreviews.length) {
       this.pendingPreviews = this.pendingPreviews.filter(({ pitch }) => {
         if (typeof pitch === 'string') {

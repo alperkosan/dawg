@@ -12,6 +12,7 @@
 
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 import { idleDetector } from '../../utils/IdleDetector.js';
+import { calculatePatternLoopLength, calculateArrangementLoopLength } from '../../utils/patternUtils.js';
 import EventBus from '../EventBus.js';
 import { PlaybackServiceAdapter } from './PlaybackServiceAdapter.js';
 import { initSchedulerDiagnostics } from '../scheduling/SchedulerDiagnostics.js';
@@ -62,6 +63,8 @@ export class PlaybackService {
 
         // Event listeners
         this._listeners = new Map();
+        this._boundHandleLoopRestart = this._handleLoopRestart.bind(this);
+        this._pendingBpmChange = null;
 
         // ✅ LIVE NOTE SCHEDULING: Bind global events for immediate note scheduling
         this._bindGlobalEvents();
@@ -119,8 +122,9 @@ export class PlaybackService {
      * @returns {number} Current position (derived from Transport)
      */
     get currentPosition() {
-        // Read from Transport (single source of truth)
-        return this.transport?.getCurrentStep() || this._currentPosition || 0;
+        // Read from Transport (single source of truth) — use ?? so step 0 is not treated as falsy!
+        const transportStep = this.transport?.getCurrentStep?.();
+        return transportStep !== undefined && transportStep !== null ? transportStep : (this._currentPosition ?? 0);
     }
 
     /**
@@ -228,20 +232,18 @@ export class PlaybackService {
                 startTime: adjustedStartTime.toFixed(3)
             });
 
-            // Start transport with adjusted time
+            // Start transport with adjusted time (set position BEFORE start so pre-roll anchor is preserved!)
             if (this.transport) {
-                // ✅ FIX #2: Always re-register loop listener (remove singleton pattern)
-                // This ensures listener survives AudioContext suspend/resume cycles
-                this.transport.off('loop', this._handleLoopRestart); // Clean old listener
-                this.transport.on('loop', this._handleLoopRestart.bind(this));
+                // Use stored bound reference so .off() actually removes previous listener
+                this.transport.off('loop', this._boundHandleLoopRestart);
+                this.transport.on('loop', this._boundHandleLoopRestart);
                 logger.debug(NAMESPACES.AUDIO, '✅ Loop restart listener registered');
 
-                this.transport.start(adjustedStartTime);
-
-                // ✅ Set position AFTER start() to override any transport reset
                 if (this.transport.setPosition) {
                     this.transport.setPosition(playPosition);
                 }
+
+                this.transport.start(adjustedStartTime);
             }
 
             // ✅ CRITICAL FIX: Schedule notes for playback
@@ -348,7 +350,9 @@ export class PlaybackService {
      * @returns {this}
      */
     stop() {
-        if (!this.isPlaying && !this.isPaused) {
+        const wasActive = this.isPlaying || this.isPaused;
+        const wasNonZero = this.currentPosition !== 0;
+        if (!wasActive && !wasNonZero) {
             return this;
         }
 
@@ -363,8 +367,8 @@ export class PlaybackService {
             if (this.transport) {
                 this.transport.stop();
 
-                // ✅ FIX #2: Cleanup loop listener on stop
-                this.transport.off('loop', this._handleLoopRestart);
+                // ✅ FIX #2: Cleanup loop listener on stop (use stored bound reference)
+                this.transport.off('loop', this._boundHandleLoopRestart);
             }
 
             // Release all notes gracefully
@@ -580,6 +584,7 @@ export class PlaybackService {
 
         this.playbackMode = mode;
         this._updateLoopSettings();
+        this.schedulerAdapter?.onModeChange?.(mode);
 
         this._emit('modeChange', { mode });
 
@@ -673,63 +678,66 @@ export class PlaybackService {
         }
 
         // ✅ FIX: If playing, reschedule notes from the new position
-        // Otherwise audio continues from old position while playhead shows new position
-        if (this.isPlaying && this.schedulerService) {
-            logger.info(NAMESPACES.AUDIO, `🔄 Rescheduling notes after jump to step ${clampedStep}`);
+        if (this.isPlaying) {
+            if (this.schedulerAdapter?.useContinuousScheduler) {
+                this.schedulerAdapter.onSeek(clampedStep, 'jumpToStep');
+            } else if (this.schedulerService) {
+                logger.info(NAMESPACES.AUDIO, `🔄 Rescheduling notes after jump to step ${clampedStep}`);
 
-            // Cancel all current scheduled notes
-            this.schedulerService.cancelAll();
+                // Cancel all current scheduled notes
+                this.schedulerService.cancelAll();
 
-            // Calculate adjusted start time for new position
-            const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
-            const safetyBuffer = 0.050;
-            const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
-            const adjustedStartTime = this.audioContext.currentTime + startDelay;
+                // Calculate adjusted start time for new position
+                const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
+                const safetyBuffer = 0.050;
+                const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
+                const adjustedStartTime = this.audioContext.currentTime + startDelay;
 
-            const { useArrangementStore } = await import('@/store/useArrangementStore');
-            const arrangementStore = useArrangementStore.getState();
-            const currentBPM = this.engine.transport?.bpm || 120;
-            const currentMode = this.playbackMode || 'pattern';
+                const { useArrangementStore } = await import('@/store/useArrangementStore');
+                const arrangementStore = useArrangementStore.getState();
+                const currentBPM = this.engine.transport?.bpm || 120;
+                const currentMode = this.playbackMode || 'pattern';
 
-            if (currentMode === 'song') {
-                // Song mode - reschedule song from new position
-                const arrangementClips = arrangementStore.arrangementClips || [];
-                const arrangementTracks = arrangementStore.arrangementTracks || [];
-                const patterns = arrangementStore.patterns || {};
+                if (currentMode === 'song') {
+                    const arrangementClips = arrangementStore.arrangementClips || [];
+                    const arrangementTracks = arrangementStore.arrangementTracks || [];
+                    const patterns = arrangementStore.patterns || {};
 
-                if (arrangementClips.length > 0) {
-                    const songData = {
-                        clips: arrangementClips,
-                        tracks: arrangementTracks,
-                        patterns: patterns
-                    };
+                    if (arrangementClips.length > 0) {
+                        const songData = {
+                            clips: arrangementClips,
+                            tracks: arrangementTracks,
+                            patterns: patterns
+                        };
 
-                    await this.schedulerService.scheduleSong(
-                        songData,
-                        adjustedStartTime,
-                        currentBPM
-                    );
-                    logger.info(NAMESPACES.AUDIO, `✅ Rescheduled song from step ${clampedStep}`);
-                }
-            } else {
-                // Pattern mode - reschedule pattern from new position
-                const activePatternId = arrangementStore.activePatternId;
-                const activePattern = arrangementStore.patterns[activePatternId];
+                        await this.schedulerService.scheduleSong(
+                            songData,
+                            adjustedStartTime,
+                            currentBPM,
+                            clampedStep
+                        );
+                        logger.info(NAMESPACES.AUDIO, `✅ Rescheduled song from step ${clampedStep}`);
+                    }
+                } else {
+                    const activePatternId = arrangementStore.activePatternId;
+                    const activePattern = arrangementStore.patterns[activePatternId];
 
-                if (activePattern && activePattern.data) {
-                    this.schedulerService.schedulePattern(
-                        activePatternId,
-                        activePattern,
-                        adjustedStartTime,
-                        currentBPM,
-                        clampedStep  // ✅ Pass new position to skip already-played notes
-                    );
-                    logger.info(NAMESPACES.AUDIO, `✅ Rescheduled pattern ${activePatternId} from step ${clampedStep}`);
+                    if (activePattern && activePattern.data) {
+                        this.schedulerService.schedulePattern(
+                            activePatternId,
+                            activePattern,
+                            adjustedStartTime,
+                            currentBPM,
+                            clampedStep
+                        );
+                        logger.info(NAMESPACES.AUDIO, `✅ Rescheduled pattern ${activePatternId} from step ${clampedStep}`);
+                    }
                 }
             }
         }
 
-        this._emit('positionUpdate', { step: clampedStep });
+        const formatted = this.transport?.formatPosition?.(this.transport.currentTick) || '1:1:1';
+        this._emit('positionUpdate', { step: clampedStep, formatted });
 
         return this;
     }
@@ -832,11 +840,31 @@ export class PlaybackService {
             this.loopSettings.end = patternLength;
             this.loopSettings.length = patternLength;
         } else {
-            // Song mode - use arrangement length
-            const songLength = this._getSongLength();
-            this.loopSettings.start = 0;
-            this.loopSettings.end = songLength;
-            this.loopSettings.length = songLength;
+            // Song mode - respect active arrangement loop region if present, else use song length
+            let customStart = null;
+            let customEnd = null;
+            try {
+                const arrState = typeof window !== 'undefined' && window.__stores?.useArrangementStore?.getState?.();
+                const loopRegions = arrState?.arrangementLoopRegions || [];
+                if (loopRegions.length > 0) {
+                    const activeRegion = loopRegions[0];
+                    if (activeRegion && activeRegion.endTime > activeRegion.startTime) {
+                        customStart = Math.max(0, activeRegion.startTime * 4);
+                        customEnd = Math.max(customStart + 4, activeRegion.endTime * 4);
+                    }
+                }
+            } catch (e) { /* fallback */ }
+
+            if (customStart !== null && customEnd !== null) {
+                this.loopSettings.start = customStart;
+                this.loopSettings.end = customEnd;
+                this.loopSettings.length = customEnd - customStart;
+            } else {
+                const songLength = this._getSongLength();
+                this.loopSettings.start = 0;
+                this.loopSettings.end = songLength;
+                this.loopSettings.length = songLength;
+            }
         }
 
         if (this.transport) {
@@ -845,20 +873,39 @@ export class PlaybackService {
     }
 
     /**
-     * Get pattern length
+     * Get active pattern length in steps from store (supports 16/32/48/64/128+ step patterns)
      * @private
      */
     _getPatternLength() {
-        // Default pattern length
+        try {
+            const arrState = typeof window !== 'undefined' && window.__stores?.useArrangementStore?.getState?.();
+            if (arrState) {
+                const activePattern = arrState.patterns?.[arrState.activePatternId];
+                if (activePattern) {
+                    return calculatePatternLoopLength(activePattern);
+                }
+            }
+        } catch (e) { /* fallback */ }
+
+        // Preserve existing transport loop length if already configured
+        if (this.transport?.loopEndTick && this.transport?.ticksPerStep) {
+            const existingSteps = Math.round(this.transport.loopEndTick / this.transport.ticksPerStep);
+            if (existingSteps > 0) return existingSteps;
+        }
         return 64;
     }
 
     /**
-     * Get song length
+     * Get arrangement song length in steps from store
      * @private
      */
     _getSongLength() {
-        // Default song length
+        try {
+            const arrState = typeof window !== 'undefined' && window.__stores?.useArrangementStore?.getState?.();
+            if (arrState) {
+                return calculateArrangementLoopLength(arrState.arrangementClips || [], 'beats');
+            }
+        } catch (e) { /* fallback */ }
         return 256;
     }
 
@@ -902,9 +949,13 @@ export class PlaybackService {
 
         this._positionInterval = setInterval(() => {
             if (this.transport && this.isPlaying) {
-                this.currentPosition = this.transport.getCurrentStep?.() || this.currentPosition;
+                // Read position WITHOUT invoking the setter (calling transport.setPosition 60Hz caused SAB seek spam & loop teleport!)
+                const step = this.transport.getCurrentStep?.() ?? this._currentPosition ?? 0;
+                this._currentPosition = step;
+                const formatted = this.transport.formatPosition?.(this.transport.currentTick) || '1:1:1';
                 this._emit('positionUpdate', {
-                    step: this.currentPosition,
+                    step,
+                    formatted,
                     time: this.audioContext?.currentTime
                 });
             }
@@ -955,27 +1006,6 @@ export class PlaybackService {
     }
 
     /**
-     * Update loop settings from store
-     * @private
-     */
-    async _updateLoopSettings() {
-        if (!this.transport) return;
-
-        try {
-            const { useArrangementStore } = await import('@/store/useArrangementStore');
-            const { loopEnabled, loopStart, loopEnd } = useArrangementStore.getState();
-
-            this.transport.setLoopEnabled(loopEnabled);
-            if (loopEnabled) {
-                this.transport.setLoopPoints(loopStart, loopEnd);
-                logger.debug(NAMESPACES.AUDIO, `Loop settings updated: ${loopStart}-${loopEnd}`);
-            }
-        } catch (error) {
-            logger.error(NAMESPACES.AUDIO, 'Failed to update loop settings:', error);
-        }
-    }
-
-    /**
      * Handle loop restart event from transport
      * Reschedules the pattern from the loop start position
      * @private
@@ -991,7 +1021,7 @@ export class PlaybackService {
             // ✅ CRITICAL: If ContinuousScheduler is enabled, SKIP old reschedule logic
             // ContinuousScheduler handles loop restart naturally via position jump detection
             if (this.schedulerAdapter.useContinuousScheduler) {
-                console.log('✅ [PlaybackService] Loop restart handled by ContinuousScheduler (skipping old reschedule)');
+                logger.debug(NAMESPACES.AUDIO, 'Loop restart handled by ContinuousScheduler');
                 return; // Early exit - don't run old reschedule code
             }
         }
@@ -1183,80 +1213,76 @@ export class PlaybackService {
         const { bpm, oldBpm } = data;
 
         // Only reschedule if actively playing
-        if (!this.isPlaying || this.isPaused || !this.schedulerService) {
+        if (!this.isPlaying || this.isPaused) {
             logger.debug(NAMESPACES.AUDIO, `⏱️ BPM changed ${oldBpm} → ${bpm} (not playing, skip reschedule)`);
             return;
         }
 
-        // Debounce rapid BPM changes
+        // Trailing-edge debounce so rapid BPM drags always reschedule at the final BPM
         if (this._isHandlingBpmChange) {
-            logger.debug(NAMESPACES.AUDIO, '⚠️ BPM change ignored (already handling)');
+            this._pendingBpmChange = data;
             return;
         }
         this._isHandlingBpmChange = true;
+        this._pendingBpmChange = null;
 
         try {
             logger.info(NAMESPACES.AUDIO, `⏱️ BPM changed ${oldBpm} → ${bpm} - rescheduling notes`);
 
-            // Cancel all currently scheduled events (they use old BPM timing)
-            this.schedulerService.cancelAll();
+            if (this.schedulerAdapter?.useContinuousScheduler) {
+                this.schedulerAdapter.onBpmChange(bpm);
+            } else if (this.schedulerService) {
+                this.schedulerService.cancelAll();
 
-            // Calculate adjusted start time
-            const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
-            const safetyBuffer = 0.010; // 10ms buffer
-            const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
-            const adjustedStartTime = this.audioContext.currentTime + startDelay;
+                const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
+                const safetyBuffer = 0.010;
+                const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
+                const adjustedStartTime = this.audioContext.currentTime + startDelay;
 
-            // Get current position
-            const currentStep = this.transport?.getCurrentStep() || this.currentPosition || 0;
+                const currentStep = this.transport?.getCurrentStep?.() ?? this._currentPosition ?? 0;
 
-            // Get pattern/song data
-            const { useArrangementStore } = await import('@/store/useArrangementStore');
-            const arrangementStore = useArrangementStore.getState();
-            const currentMode = this.playbackMode || 'pattern';
+                const { useArrangementStore } = await import('@/store/useArrangementStore');
+                const arrangementStore = useArrangementStore.getState();
+                const currentMode = this.playbackMode || 'pattern';
 
-            if (currentMode === 'song') {
-                // Song mode
-                const arrangementClips = arrangementStore.arrangementClips || [];
-                const arrangementTracks = arrangementStore.arrangementTracks || [];
-                const patterns = arrangementStore.patterns || {};
+                if (currentMode === 'song') {
+                    const arrangementClips = arrangementStore.arrangementClips || [];
+                    const arrangementTracks = arrangementStore.arrangementTracks || [];
+                    const patterns = arrangementStore.patterns || {};
 
-                if (arrangementClips.length > 0) {
-                    const songData = {
-                        clips: arrangementClips,
-                        tracks: arrangementTracks,
-                        patterns: patterns
-                    };
+                    if (arrangementClips.length > 0) {
+                        const songData = {
+                            clips: arrangementClips,
+                            tracks: arrangementTracks,
+                            patterns: patterns
+                        };
+                        await this.schedulerService.scheduleSong(songData, adjustedStartTime, bpm, currentStep);
+                    }
+                } else {
+                    const activePatternId = arrangementStore.activePatternId;
+                    const activePattern = arrangementStore.patterns[activePatternId];
 
-                    await this.schedulerService.scheduleSong(
-                        songData,
-                        adjustedStartTime,
-                        bpm // ✅ Use NEW BPM
-                    );
-                    logger.debug(NAMESPACES.AUDIO, `✅ Rescheduled song with new BPM ${bpm}`);
-                }
-            } else {
-                // Pattern mode
-                const activePatternId = arrangementStore.activePatternId;
-                const activePattern = arrangementStore.patterns[activePatternId];
-
-                if (activePattern && activePattern.data) {
-                    this.schedulerService.schedulePattern(
-                        activePatternId,
-                        activePattern,
-                        adjustedStartTime,
-                        bpm, // ✅ Use NEW BPM
-                        currentStep // Continue from current position
-                    );
-                    logger.debug(NAMESPACES.AUDIO, `✅ Rescheduled pattern ${activePatternId} with new BPM ${bpm} from step ${currentStep}`);
+                    if (activePattern && activePattern.data) {
+                        this.schedulerService.schedulePattern(
+                            activePatternId,
+                            activePattern,
+                            adjustedStartTime,
+                            bpm,
+                            currentStep
+                        );
+                    }
                 }
             }
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, 'Failed to reschedule on BPM change:', error);
         } finally {
-            // Allow next BPM change event after short delay
             setTimeout(() => {
                 this._isHandlingBpmChange = false;
+                if (this._pendingBpmChange) {
+                    const next = this._pendingBpmChange;
+                    this._pendingBpmChange = null;
+                    this._handleBpmChange(next);
+                }
             }, 50);
         }
     }
@@ -1359,6 +1385,11 @@ export class PlaybackService {
         if (patternId !== arrangementStore.activePatternId) return;
 
         console.log('🎵 PlaybackService._handleNoteModified:', { instrumentId, note });
+
+        // ✅ CRITICAL: Delegate to ContinuousScheduler if active (avoids double-scheduling)
+        if (this.schedulerAdapter?.useContinuousScheduler) {
+            return;
+        }
 
         // ✅ If playing, stop old note and schedule new one
         if (this.isPlaying && !this.isPaused) {

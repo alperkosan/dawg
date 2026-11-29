@@ -12,28 +12,91 @@
 :root {
   /* =================== COLORS =================== */
 
-  /* Base Colors - Inspired by Analog Gear */
-  --zenith-bg-primary: #0A0E1A;
-  --zenith-bg-secondary: #151922;
-  --zenith-bg-tertiary: #1E242F;
+  /* Base Colors - Nocturnal Underground Studio Default */
+  --zenith-bg-primary: #050507;
+  --zenith-bg-secondary: #0B0B0F;
+  --zenith-bg-tertiary: #131319;
 
   /* Accent Colors - Signal Flow */
-  --zenith-accent-hot: #FF6B35;
-  --zenith-accent-warm: #FFB627;
-  --zenith-accent-cool: #4ECDC4;
-  --zenith-accent-cold: #556FB5;
+  --zenith-accent-hot: #D9462F;
+  --zenith-accent-warm: #D99B43;
+  --zenith-accent-cool: #F2EFEA;
+  --zenith-accent-cold: #6F7891;
 
   /* Semantic Colors */
-  /* ✅ FIX: Improved contrast for success green - brighter for better visibility on dark backgrounds */
-  --zenith-success: #22C55E; /* Brighter green (#10B981 -> #22C55E) for better contrast */
-  --zenith-warning: #F59E0B;
-  --zenith-error: #EF4444;
-  --zenith-info: #3B82F6;
+  --zenith-success: #44C77B;
+  --zenith-warning: #E09B3D;
+  --zenith-error: #D9462F;
+  --zenith-info: #7896C8;
 
   /* RGB Variants for Canvas Rendering (rgba support) */
-  --zenith-accent-cool-rgb: 78, 205, 196;
-  --zenith-success-rgb: 34, 197, 94; /* Updated to match new success color */
-  --zenith-error-rgb: 239, 68, 68;
+  --zenith-bg-primary-rgb: 5, 5, 7;
+  --zenith-bg-secondary-rgb: 11, 11, 15;
+  --zenith-bg-tertiary-rgb: 19, 19, 25;
+  --zenith-text-primary-rgb: 242, 239, 234;
+  --zenith-text-tertiary-rgb: 95, 91, 86;
+  --zenith-accent-hot-rgb: 217, 70, 47;
+  --zenith-accent-warm-rgb: 217, 155, 67;
+  --zenith-accent-cool-rgb: 242, 239, 234;
+  --zenith-accent-cold-rgb: 111, 120, 145;
+  --zenith-success-rgb: 68, 199, 123;
+  --zenith-warning-rgb: 224, 155, 61;
+  --zenith-error-rgb: 217, 70, 47;
+  --zenith-info-rgb: 120, 150, 200;
+
+  /* Reactive Surface, Accent & Semantic Aliases (auto-track active theme) */
+  --zenith-bg-hover: color-mix(in srgb, var(--zenith-bg-tertiary) 86%, var(--zenith-accent-cool) 14%);
+  --zenith-bg-elevated: color-mix(in srgb, var(--zenith-bg-tertiary) 92%, var(--zenith-text-primary) 8%);
+  --zenith-bg-quaternary: var(--zenith-bg-elevated);
+  --zenith-bg-surface: var(--zenith-bg-secondary);
+  --zenith-surface: var(--zenith-bg-secondary);
+  --zenith-accent-primary: var(--zenith-accent-cool);
+  --zenith-accent-primary-hover: var(--zenith-accent-warm);
+  --zenith-accent-cool-hover: var(--zenith-accent-warm);
+  --zenith-accent: var(--zenith-accent-cool);
+  --zenith-accent-purple: var(--zenith-accent-cold);
+  --zenith-accent-danger: var(--zenith-error);
+  --zenith-accent-success: var(--zenith-success);
+  --zenith-primary: var(--zenith-accent-cool);
+  --zenith-danger: var(--zenith-error);
+  --zenith-red: var(--zenith-error);
+  --zenith-color-danger: var(--zenith-error);
+  --zenith-error-strong: var(--zenith-error);
+  --zenith-status-error: var(--zenith-error);
+  --zenith-success-strong: var(--zenith-success);
+  --zenith-color-success: var(--zenith-success);
+  --zenith-color-red-500: var(--zenith-error);
+  --zenith-color-green-500: var(--zenith-success);
+  --zenith-text-inverse: var(--zenith-on-accent-cool, #0A0E1A);
+  --zenith-text-on-accent: var(--zenith-on-accent-cool, #0A0E1A);
+  --zenith-on-accent-cool: #0A0E1A;
+  --zenith-on-accent-warm: #0A0E1A;
+  --zenith-on-accent-hot: #0A0E1A;
+  --zenith-on-accent-cold: #FFFFFF;
+  --zenith-on-success: #0A0E1A;
+  --zenith-on-warning: #0A0E1A;
+  --zenith-on-error: #FFFFFF;
+  --zenith-on-info: #FFFFFF;
+  --zenith-text-muted: var(--zenith-text-secondary);
+  --zenith-border: var(--zenith-border-medium);
+  --zenith-border-primary: var(--zenith-border-medium);
+  --zenith-border-light: var(--zenith-border-subtle);
+  --zenith-border-color: var(--zenith-border-medium);
+  --zenith-bg-overlay: var(--zenith-overlay-heavy);
+  --zenith-overlay-modal: var(--zenith-overlay-heavy);
+  --zenith-overlay-strong: var(--zenith-overlay-heavy);
+  --zenith-overlay-danger: rgba(var(--zenith-error-rgb), 0.16);
+  --zenith-overlay-subtle: var(--zenith-overlay-light);
+  --zenith-overlay-accent-cool: rgba(var(--zenith-accent-cool-rgb), 0.14);
+  --zenith-shadow-heavy: var(--zenith-shadow-xl);
+  --zenith-font-size-xs: var(--zenith-text-xs);
+  --zenith-font-size-sm: var(--zenith-text-sm);
+  --zenith-font-size-base: var(--zenith-text-base);
+  --zenith-font-size-md: var(--zenith-text-base);
+  --zenith-font-size-lg: var(--zenith-text-lg);
+  --zenith-font-semibold: var(--zenith-weight-semibold);
+  --zenith-font-medium: var(--zenith-weight-medium);
+  --zenith-font-bold: var(--zenith-weight-bold);
 
   /* Plugin-Specific Palettes */
   --saturator-primary: #FF8C00;
@@ -43,25 +106,25 @@
   --delay-primary: #10B981;
 
   /* Text Hierarchy */
-  --zenith-text-primary: #FFFFFF;
-  --zenith-text-secondary: #A1A8B5;
-  --zenith-text-tertiary: #6B7280;
-  --zenith-text-disabled: #4B5563;
+  --zenith-text-primary: #F2EFEA;
+  --zenith-text-secondary: #9A958D;
+  --zenith-text-tertiary: #5F5B56;
+  --zenith-text-disabled: #3F3D3B;
 
   /* Borders & Dividers */
-  --zenith-border-strong: rgba(255, 255, 255, 0.2);
-  --zenith-border-medium: rgba(255, 255, 255, 0.1);
-  --zenith-border-subtle: rgba(255, 255, 255, 0.05);
+  --zenith-border-strong: rgba(242, 239, 234, 0.26);
+  --zenith-border-medium: rgba(242, 239, 234, 0.13);
+  --zenith-border-subtle: rgba(242, 239, 234, 0.06);
 
   /* Overlays & Shadows */
-  --zenith-overlay-light: rgba(255, 255, 255, 0.05);
-  --zenith-overlay-medium: rgba(255, 255, 255, 0.1);
-  --zenith-overlay-heavy: rgba(0, 0, 0, 0.5);
+  --zenith-overlay-light: rgba(242, 239, 234, 0.04);
+  --zenith-overlay-medium: rgba(242, 239, 234, 0.09);
+  --zenith-overlay-heavy: rgba(7, 7, 10, 0.94);
 
-  --zenith-shadow-sm: 0 2px 4px rgba(0, 0, 0, 0.3);
-  --zenith-shadow-md: 0 4px 8px rgba(0, 0, 0, 0.4);
-  --zenith-shadow-lg: 0 8px 16px rgba(0, 0, 0, 0.5);
-  --zenith-shadow-xl: 0 16px 32px rgba(0, 0, 0, 0.6);
+  --zenith-shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.55);
+  --zenith-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.65);
+  --zenith-shadow-lg: 0 16px 44px rgba(0, 0, 0, 0.78);
+  --zenith-shadow-xl: 0 24px 64px rgba(0, 0, 0, 0.88);
 
   /* ✅ PREMIUM TEXTURE: Workspace texture customization variables (improved contrast) */
   --zenith-workspace-texture-accent: rgba(255, 255, 255, 0.02); /* Increased from 0.01 for better visibility */
@@ -124,11 +187,11 @@
   --zenith-gap-normal: var(--zenith-space-4);
   --zenith-gap-relaxed: var(--zenith-space-6);
 
-  /* Border Radius */
-  --zenith-radius-sm: 0.25rem;
-  --zenith-radius-md: 0.5rem;
-  --zenith-radius-lg: 0.75rem;
-  --zenith-radius-xl: 1rem;
+  /* Border Radius — Smooth Machined Hardware Geometry */
+  --zenith-radius-sm: 6px;
+  --zenith-radius-md: 8px;
+  --zenith-radius-lg: 10px;
+  --zenith-radius-xl: 14px;
   --zenith-radius-full: 9999px;
 
   /* =================== ANIMATION =================== */
@@ -230,18 +293,39 @@
 }
 
 /* ============================================
-   FOCUS STATES (Accessibility)
+   TEXT SELECTION & REFINED FOCUS STATES
    ============================================ */
 
+::selection {
+  background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.34);
+  color: var(--zenith-text-primary, #F2EFEA);
+}
+
+::-moz-selection {
+  background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.34);
+  color: var(--zenith-text-primary, #F2EFEA);
+}
+
+/* Form controls manage their own clean 1px border focus — never stack coarse outer outlines */
+input:focus,
+input:focus-visible,
+textarea:focus,
+textarea:focus-visible,
+select:focus,
+select:focus-visible {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+
 .zenith-focus-ring:focus-visible {
-  outline: 2px solid var(--zenith-accent-cool);
-  outline-offset: 2px;
+  outline: 1.5px solid rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.72);
+  outline-offset: 1px;
   border-radius: var(--zenith-radius-sm);
 }
 
 *:focus-visible {
-  outline: 2px solid var(--zenith-accent-cool);
-  outline-offset: 2px;
+  outline: 1.5px solid rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.65);
+  outline-offset: 1px;
 }
 
 *:focus:not(:focus-visible) {

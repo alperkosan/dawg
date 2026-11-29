@@ -1,15 +1,15 @@
 /**
- * EFFECTS RACK
+ * EFFECTS RACK v3 — Serene Matte Hardware Chain & Picker
  *
- * FL Studio-inspired effects panel:
- * - List of effects on selected channel
- * - Wet/dry (mix) control per effect
- * - Enable/disable toggle
- * - Drag to reorder
- * - Add effect button
+ * Key fixes & UX upgrades:
+ * - Drag-to-reorder bound ONLY to the GripVertical handle (never hijacks Mix slider!)
+ * - Clean full-body Effect Picker view (no double-scrollbar squishing)
+ * - Single-row horizontal category tabs (clean labels, no "Series" clutter)
+ * - Compact borderless matte cards with full plugin names & inline Mix slider
+ * - Interactive Output Routing selector (Master / Bus / Track)
  */
 
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -21,29 +21,30 @@ import {
   Plus,
   Trash2,
   Power,
-  Settings,
   GripVertical,
-  ChevronDown,
   Search,
-  X
+  X,
 } from 'lucide-react';
 import './EffectsRack.css';
 
 const DND_TYPE = 'MIXER_EFFECT';
 
+const formatShortCategory = (rawName = '') =>
+  rawName.replace(/\s+series$/i, '').trim() || rawName;
+
 // ============================================================================
-// SORTABLE EFFECT ITEM
+// SORTABLE EFFECT ITEM (Drag bound strictly to handle — Mix slider is free!)
 // ============================================================================
 
-const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, setExpandedEffect, t }) => {
-  const ref = useRef(null);
-  const {
-    handleMixerEffectRemove,
-    handleMixerEffectChange,
-    handleMixerEffectToggle
-  } = useMixerStore();
+const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
+  const cardRef = useRef(null);
+  const dragHandleRef = useRef(null);
 
-  const [{ isDragging }, drag] = useDrag({
+  const handleMixerEffectRemove = useMixerStore(state => state.handleMixerEffectRemove);
+  const handleMixerEffectChange = useMixerStore(state => state.handleMixerEffectChange);
+  const handleMixerEffectToggle = useMixerStore(state => state.handleMixerEffectToggle);
+
+  const [{ isDragging }, drag, preview] = useDrag({
     type: DND_TYPE,
     item: { id: effect.id, index },
     collect: (monitor) => ({
@@ -54,79 +55,51 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
   const [, drop] = useDrop({
     accept: DND_TYPE,
     hover(item, monitor) {
-      if (!ref.current) {
-        return;
-      }
+      if (!cardRef.current) return;
       const dragIndex = item.index;
       const hoverIndex = index;
+      if (dragIndex === hoverIndex) return;
 
-      // Don't replace items with themselves
-      if (dragIndex === hoverIndex) {
-        return;
-      }
-
-      // Determine rectangle on screen
-      const hoverBoundingRect = ref.current?.getBoundingClientRect();
-
-      // Get vertical middle
+      const hoverBoundingRect = cardRef.current.getBoundingClientRect();
       const hoverMiddleY = (hoverBoundingRect.bottom - hoverBoundingRect.top) / 2;
-
-      // Determine mouse position
       const clientOffset = monitor.getClientOffset();
-
-      // Get pixels to the top
+      if (!clientOffset) return;
       const hoverClientY = clientOffset.y - hoverBoundingRect.top;
 
-      // Only perform the move when the mouse has crossed half of the items height
-      // When dragging downwards, only move when the cursor is below 50%
-      // When dragging upwards, only move when the cursor is above 50%
+      if (dragIndex < hoverIndex && hoverClientY < hoverMiddleY) return;
+      if (dragIndex > hoverIndex && hoverClientY > hoverMiddleY) return;
 
-      // Dragging downwards
-      if (dragIndex < hoverIndex && hoverClientY < hoverMiddleY) {
-        return;
-      }
-
-      // Dragging upwards
-      if (dragIndex > hoverIndex && hoverClientY > hoverMiddleY) {
-        return;
-      }
-
-      // Time to actually perform the action
       moveEffect(dragIndex, hoverIndex);
-
-      // Note: we're mutating the monitor item here!
-      // Generally it's better to avoid mutations,
-      // but it's good here for the sake of performance
-      // to avoid expensive index searches.
       item.index = hoverIndex;
     },
   });
 
-  drag(drop(ref));
+  // Only the drag handle initiates drag; card receives drop & preview
+  drag(dragHandleRef);
+  preview(drop(cardRef));
 
   const brand = getPluginBrand(effect.type);
-  const categoryColors = getCategoryColors(brand.category);
   const iconSrc = getEffectIconSrc(effect.type);
-  const isExpanded = expandedEffect === effect.id;
   const mix = effect.settings?.wet !== undefined ? effect.settings.wet : 1.0;
+  const mixPercent = Math.round(mix * 100);
   const isEnabled = !effect.bypass;
 
-  const handleWetDryChange = (effectId, value) => {
-    handleMixerEffectChange(track.id, effectId, 'wet', value);
+  const handleWetDryChange = (value) => {
+    handleMixerEffectChange(track.id, effect.id, 'wet', value);
   };
 
   return (
     <div
-      ref={ref}
+      ref={cardRef}
       className={`effects-rack__item ${effect.bypass ? 'effects-rack__item--disabled' : ''} ${isDragging ? 'effects-rack__item--dragging' : ''}`}
-      style={{
-        opacity: isDragging ? 0.5 : 1,
-        borderLeft: `2px solid ${isEnabled ? categoryColors.primary : 'rgba(148,163,184,0.3)'}`,
-      }}
     >
-      {/* Effect Header */}
+      {/* Top Row: Handle · Icon · Full Name · Power · Delete */}
       <div className="effects-rack__item-header">
-        <div className="effects-rack__drag-handle" style={{ cursor: 'grab' }}>
+        <div
+          ref={dragHandleRef}
+          className="effects-rack__drag-handle"
+          title="Sıralamak için sürükle"
+        >
           <GripVertical size={12} />
         </div>
 
@@ -134,143 +107,115 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
           type="button"
           className="effects-rack__item-info"
           onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
-          title={`Open ${brand.brandName} (${brand.modelCode})`}
-          style={{
-            background: 'transparent',
-            border: 'none',
-            padding: 0,
-            cursor: 'pointer',
-            textAlign: 'left',
-            flex: 1,
-            minWidth: 0,
-          }}
+          title={`${brand.brandName} (${brand.modelCode}) — Düzenlemek için tıkla`}
         >
           <img
             src={iconSrc}
             alt={brand.brandName}
-            width={22}
-            height={22}
+            width={20}
+            height={20}
             className="effects-rack__item-badge"
-            style={{ borderColor: isEnabled ? `${categoryColors.primary}80` : 'rgba(148,163,184,0.25)' }}
           />
-          <span className="effects-rack__item-name" style={{ fontWeight: 700, letterSpacing: '0.04em' }}>
-            {brand.brandName}
-          </span>
-          <span
-            style={{
-              fontSize: '9px',
-              fontFamily: 'monospace',
-              fontWeight: 700,
-              padding: '1px 4px',
-              borderRadius: '3px',
-              color: categoryColors.secondary,
-              background: `${categoryColors.primary}1a`,
-              border: `1px solid ${categoryColors.primary}38`,
-              flexShrink: 0,
-            }}
-          >
-            {brand.modelCode}
-          </span>
+          <span className="effects-rack__item-name">{brand.brandName}</span>
         </button>
 
         <div className="effects-rack__item-controls">
           <button
+            type="button"
             className={`effects-rack__power-btn ${isEnabled ? 'active' : ''}`}
             onClick={() => handleMixerEffectToggle(track.id, effect.id)}
-            title={isEnabled ? 'Disable' : 'Enable'}
+            title={isEnabled ? 'Bypass et' : 'Etkinleştir'}
           >
             <Power size={12} />
           </button>
 
           <button
-            className="effects-rack__expand-btn"
-            onClick={() => setExpandedEffect(isExpanded ? null : effect.id)}
-          >
-            <ChevronDown
-              size={12}
-              style={{ transform: isExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}
-            />
-          </button>
-
-          <button
+            type="button"
             className="effects-rack__delete-btn"
             onClick={() => handleMixerEffectRemove(track.id, effect.id)}
-            title="Remove"
+            title="Efekti kaldır"
           >
             <Trash2 size={12} />
           </button>
         </div>
       </div>
 
-      {/* Wet/Dry Slider */}
+      {/* Inline Mix Row — completely isolated from drag-and-drop */}
       <div
-        className="effects-rack__mix-control"
+        className="effects-rack__mix-row"
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
         onMouseDown={(e) => e.stopPropagation()}
-        onTouchStart={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
-        <label>Mix</label>
-        <div className="effects-rack__mix-slider-container">
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={mix}
-            onChange={(e) => handleWetDryChange(effect.id, parseFloat(e.target.value))}
-            className="effects-rack__mix-slider"
-          />
-          <span className="effects-rack__mix-value">
-            {Math.round(mix * 100)}%
-          </span>
-        </div>
+        <span className="effects-rack__mix-label">Mix</span>
+        <input
+          type="range"
+          min="0"
+          max="1"
+          step="0.01"
+          value={mix}
+          draggable={false}
+          onDragStart={(e) => e.preventDefault()}
+          onChange={(e) => handleWetDryChange(parseFloat(e.target.value))}
+          className="effects-rack__mix-slider"
+          style={{ '--mix-pct': `${mixPercent}%` }}
+          aria-label={`${brand.brandName} Mix`}
+        />
+        <span className="effects-rack__mix-value">{mixPercent}%</span>
       </div>
-
-      {/* Expanded Parameters */}
-      {isExpanded && (
-        <div className="effects-rack__params">
-          <div className="effects-rack__param">
-            <label>Parameters</label>
-            <button
-              className="effects-rack__settings-btn"
-              onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
-              title={t('fx.editEffect')}
-            >
-              <Settings size={12} />
-              <span>{t('fx.editEffect')}</span>
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
 
+// ============================================================================
+// MAIN EFFECTS RACK
+// ============================================================================
+
 export const EffectsRack = ({ track }) => {
   const { t } = useLocale();
   const [showAddMenu, setShowAddMenu] = useState(false);
-  const [expandedEffect, setExpandedEffect] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
 
-  const {
-    handleMixerEffectAdd,
-    reorderEffect
-  } = useMixerStore();
+  const handleMixerEffectAdd = useMixerStore(state => state.handleMixerEffectAdd);
+  const reorderEffect = useMixerStore(state => state.reorderEffect);
+  const routeToTrack = useMixerStore(state => state.routeToTrack);
+  const mixerTracks = useMixerStore(state => state.mixerTracks);
 
-  // Get available effects from plugin registry with DAWG Audio branding & AI badges
+  // Escape key closes picker cleanly
+  useEffect(() => {
+    if (!showAddMenu) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setShowAddMenu(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showAddMenu]);
+
+  const outputTargets = useMemo(() => {
+    if (!track || track.type === 'master') return [];
+    const master = mixerTracks.filter(tr => tr.type === 'master');
+    const buses = mixerTracks.filter(tr => tr.type === 'bus' && tr.id !== track.id);
+    const tracks = mixerTracks.filter(tr => tr.type === 'track' && tr.id !== track.id);
+    return [...master, ...buses, ...tracks];
+  }, [mixerTracks, track]);
+
   const availableEffects = useMemo(() => (
     Object.keys(pluginRegistry).map(key => {
       const brand = getPluginBrand(key);
       const catColors = getCategoryColors(brand.category);
+      const shortCat = formatShortCategory(catColors.name);
       return {
         type: key,
         name: brand.brandName,
         modelCode: brand.modelCode,
         tagline: brand.tagline,
         iconSrc: getEffectIconSrc(key),
-        category: catColors.name,
-        color: catColors.primary,
-        secondary: catColors.secondary,
+        category: shortCat,
       };
     })
   ), []);
@@ -338,22 +283,27 @@ export const EffectsRack = ({ track }) => {
           />
           <div className="effects-rack__info">
             <h3>{track.name}</h3>
-            <span>{effects.length} {effects.length === 1 ? t('fx.effect') : t('fx.effects')}</span>
+            <span>
+              {showAddMenu
+                ? 'Efekt Seç'
+                : `${effects.length} ${effects.length === 1 ? t('fx.effect') : t('fx.effects')}`}
+            </span>
           </div>
         </div>
 
         <button
+          type="button"
           className={`effects-rack__add-btn ${showAddMenu ? 'effects-rack__add-btn--open' : ''}`}
-          onClick={() => setShowAddMenu(!showAddMenu)}
-          title={t('fx.addEffect')}
+          onClick={() => setShowAddMenu(prev => !prev)}
+          title={showAddMenu ? 'Kapat' : t('fx.addEffect')}
         >
           {showAddMenu ? <X size={14} /> : <Plus size={14} />}
         </button>
       </div>
 
-      {/* Add Effect Menu with Search + Category Chips + AI Hardware Badges */}
-      {showAddMenu && (
-        <div className="effects-rack__add-menu">
+      {/* Main Body: Full-height Picker OR Active Effects Chain */}
+      {showAddMenu ? (
+        <div className="effects-rack__picker">
           <div className="effects-rack__add-search">
             <Search size={13} className="effects-rack__add-search-icon" />
             <input
@@ -375,15 +325,25 @@ export const EffectsRack = ({ track }) => {
             )}
           </div>
 
-          <div className="effects-rack__add-cats">
+          <div
+            className="effects-rack__add-cats"
+            role="tablist"
+            onWheel={(e) => {
+              if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.currentTarget.scrollLeft += e.deltaY;
+              }
+            }}
+          >
             {categories.map((cat) => (
               <button
                 key={cat}
                 type="button"
+                role="tab"
+                aria-selected={selectedCategory === cat}
                 className={`effects-rack__add-cat ${selectedCategory === cat ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(cat)}
               >
-                {cat === 'ALL' ? t('fx.all') : cat}
+                {cat === 'ALL' ? (t('fx.all') || 'Tümü') : cat}
               </button>
             ))}
           </div>
@@ -395,6 +355,7 @@ export const EffectsRack = ({ track }) => {
               filteredEffects.map(effect => (
                 <button
                   key={effect.type}
+                  type="button"
                   className="effects-rack__add-item"
                   onClick={() => handleAddEffect(effect.type)}
                   title={effect.tagline}
@@ -402,27 +363,17 @@ export const EffectsRack = ({ track }) => {
                   <img
                     src={effect.iconSrc}
                     alt={effect.name}
-                    width={30}
-                    height={30}
+                    width={24}
+                    height={24}
                     className="effects-rack__add-badge"
-                    style={{ borderColor: `${effect.color}66` }}
                   />
                   <div className="effects-rack__add-item-text">
-                    <span className="effects-rack__add-item-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span>{effect.name}</span>
-                      <span
-                        className="effects-rack__add-code"
-                        style={{
-                          color: effect.secondary,
-                          background: `${effect.color}1a`,
-                          borderColor: `${effect.color}3d`,
-                        }}
-                      >
-                        {effect.modelCode}
-                      </span>
-                    </span>
+                    <div className="effects-rack__add-item-top">
+                      <span className="effects-rack__add-item-name">{effect.name}</span>
+                      <span className="effects-rack__add-code">{effect.modelCode}</span>
+                    </div>
                     <span className="effects-rack__add-item-category">
-                      {effect.category}{effect.tagline ? ` • ${effect.tagline}` : ''}
+                      {effect.tagline || effect.category}
                     </span>
                   </div>
                 </button>
@@ -430,38 +381,68 @@ export const EffectsRack = ({ track }) => {
             )}
           </div>
         </div>
+      ) : (
+        <div className="effects-rack__list">
+          {effects.length === 0 ? (
+            <div className="effects-rack__no-effects">
+              <p>{t('fx.noEffects')}</p>
+              <button
+                type="button"
+                className="effects-rack__empty-cta"
+                onClick={() => setShowAddMenu(true)}
+              >
+                <Plus size={13} strokeWidth={2.2} />
+                <span>{t('fx.addEffect') || 'Efekt Ekle'}</span>
+              </button>
+            </div>
+          ) : (
+            effects.map((effect, index) => (
+              <SortableEffectItem
+                key={effect.id}
+                index={index}
+                effect={effect}
+                track={track}
+                moveEffect={moveEffect}
+              />
+            ))
+          )}
+        </div>
       )}
 
-      {/* Effects List */}
-      <div className="effects-rack__list">
-        {effects.length === 0 ? (
-          <div className="effects-rack__no-effects">
-            <p>{t('fx.noEffects')}</p>
-            <span>{t('fx.clickPlus')}</span>
-          </div>
-        ) : (
-          effects.map((effect, index) => (
-            <SortableEffectItem
-              key={effect.id}
-              index={index}
-              effect={effect}
-              track={track}
-              moveEffect={moveEffect}
-              expandedEffect={expandedEffect}
-              setExpandedEffect={setExpandedEffect}
-              t={t}
-            />
-          ))
-        )}
-      </div>
-
-      {/* Routing Info */}
-      {track.type !== 'master' && (
+      {/* Output Routing Footer */}
+      {track.type === 'master' ? (
         <div className="effects-rack__routing">
           <div className="effects-rack__routing-label">{t('fx.output')}</div>
-          <div className="effects-rack__routing-value">
-            {track.output || 'Master'}
-          </div>
+          <div className="effects-rack__routing-badge">MAIN OUT</div>
+        </div>
+      ) : (
+        <div className="effects-rack__routing">
+          <label
+            className="effects-rack__routing-label"
+            htmlFor={`fx-routing-select-${track.id}`}
+          >
+            {t('fx.output')}
+          </label>
+          <select
+            id={`fx-routing-select-${track.id}`}
+            className="effects-rack__routing-select"
+            value={track.output || 'master'}
+            onChange={(e) => {
+              if (typeof routeToTrack === 'function') {
+                routeToTrack(track.id, e.target.value);
+              }
+            }}
+          >
+            {outputTargets.map(target => (
+              <option key={target.id} value={target.id}>
+                {target.type === 'master'
+                  ? 'Master'
+                  : target.type === 'bus'
+                    ? `Bus · ${target.name}`
+                    : target.name}
+              </option>
+            ))}
+          </select>
         </div>
       )}
     </div>

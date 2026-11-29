@@ -390,54 +390,60 @@ export async function listProjects(options: {
   const sortBy = options.sortBy || 'created_at';
   const sortOrder = options.sortOrder || 'desc';
 
-  const conditions: string[] = ['deleted_at IS NULL'];
+  const conditions: string[] = ['p.deleted_at IS NULL'];
   const values: any[] = [];
   let paramIndex = 1;
 
   if (options.userId) {
-    conditions.push(`user_id = $${paramIndex++}`);
+    conditions.push(`p.user_id = $${paramIndex++}`);
     values.push(options.userId);
   }
 
   if (options.isPublic !== undefined) {
-    conditions.push(`is_public = $${paramIndex++}`);
+    conditions.push(`p.is_public = $${paramIndex++}`);
     values.push(options.isPublic);
   }
 
   if (options.search) {
-    conditions.push(`(title ILIKE $${paramIndex} OR description ILIKE $${paramIndex})`);
+    conditions.push(`(p.title ILIKE $${paramIndex} OR p.description ILIKE $${paramIndex})`);
     values.push(`%${options.search}%`);
     paramIndex++;
   }
 
   const whereClause = conditions.join(' AND ');
 
-  logger.info('📊 [DB_LIST_PROJECTS] Query construction:', {
-    conditions,
-    values,
-    limit,
-    offset,
-    sortBy,
-    sortOrder
-  });
-
   // Get total count
   const countResult = await db.query(
-    `SELECT COUNT(*) as total FROM projects WHERE ${whereClause}`,
+    `SELECT COUNT(*) as total FROM projects p WHERE ${whereClause}`,
     values
   );
   const total = parseInt(countResult.rows[0].total, 10);
 
-  // Get projects
+  const safeSortCol =
+    sortBy === 'updated_at'
+      ? 'p.updated_at'
+      : sortBy === 'play_count'
+      ? 'p.play_count'
+      : sortBy === 'like_count'
+      ? 'live_like_count'
+      : 'p.created_at';
+
+  // Get projects with author handle and live counts
   const projectsResult = await db.query<Project>(
-    `SELECT id, user_id, title, description, thumbnail_url, bpm, key_signature,
-            time_signature, project_data, version, is_public, is_unlisted,
-            share_token, play_count, like_count, remix_count, created_at,
-            updated_at, published_at, deleted_at, preview_audio_url,
-            preview_audio_duration, preview_audio_rendered_at, preview_audio_status
-     FROM projects
+    `SELECT p.id, p.user_id, p.title, p.description, p.thumbnail_url, p.bpm, p.key_signature,
+            p.time_signature, p.project_data, p.version, p.is_public, p.is_unlisted,
+            p.share_token, p.play_count, p.created_at,
+            p.updated_at, p.published_at, p.deleted_at, p.preview_audio_url,
+            p.preview_audio_duration, p.preview_audio_rendered_at, p.preview_audio_status,
+            u.username as author_username,
+            u.display_name as author_display_name,
+            GREATEST(COALESCE(p.like_count, 0), (SELECT COUNT(*) FROM project_likes pl WHERE pl.project_id = p.id)::int) as like_count,
+            GREATEST(COALESCE(p.remix_count, 0), (SELECT COUNT(*) FROM project_remixes pr WHERE pr.original_project_id = p.id)::int) as remix_count,
+            (SELECT COUNT(*) FROM project_likes pl WHERE pl.project_id = p.id)::int as live_like_count
+     FROM projects p
+     LEFT JOIN users u ON p.user_id = u.id
      WHERE ${whereClause}
-     ORDER BY ${sortBy} ${sortOrder}
+     ORDER BY ${safeSortCol} ${sortOrder}
      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
     [...values, limit, offset]
   );

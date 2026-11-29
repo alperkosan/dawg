@@ -405,10 +405,12 @@ export class LFO {
     /**
      * Set multiple settings at once
      */
-    setSettings({ frequency, depth, waveform, tempoSync, tempoSyncRate, bpm }) {
-        if (frequency !== undefined) this.setFrequency(frequency);
+    setSettings({ frequency, rate, depth, waveform, phase, tempoSync, tempoSyncRate, bpm }) {
+        const effectiveFreq = frequency !== undefined ? frequency : rate;
+        if (effectiveFreq !== undefined) this.setFrequency(effectiveFreq);
         if (depth !== undefined) this.setDepth(depth);
         if (waveform !== undefined) this.setWaveform(waveform);
+        if (phase !== undefined) this.phase = phase;
         
         // ✅ TEMPO SYNC: Handle tempo sync settings
         if (tempoSync !== undefined || tempoSyncRate !== undefined || bpm !== undefined) {

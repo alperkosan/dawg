@@ -45,7 +45,12 @@ export const useInstrumentsStore = create((set, get) => ({
     const { instruments } = get();
 
     // ✅ NEW: Support both old format (FileBrowser sample) and new format (InstrumentPicker preset)
-    const isPreset = instrumentData.type && (instrumentData.type === 'sample' || instrumentData.type === 'vasynth');
+    const isPreset = instrumentData.type && (
+      instrumentData.type === 'sample' ||
+      instrumentData.type === 'vasynth' ||
+      instrumentData.type === 'zenith' ||
+      instrumentData.type === 'multisample'
+    );
 
     // Extract name
     const baseName = isPreset
@@ -167,8 +172,8 @@ export const useInstrumentsStore = create((set, get) => ({
       if (lowerName.includes('bass') || lowerName.includes('808') || lowerName.includes('sub')) return 'bass';
       if (lowerName.includes('low') && (lowerName.includes('freq') || lowerName.includes('end'))) return 'bass';
 
-      // Default to melody for everything else
-      return 'melody';
+      // Default to melodic group (matches channelGroups id: 'melodic')
+      return 'melodic';
     };
 
     const targetGroupId = detectInstrumentGroup(newName);
@@ -199,6 +204,28 @@ export const useInstrumentsStore = create((set, get) => ({
     // ✅ NOTE: Instrument creation in AudioEngine is now handled automatically
     // by the store subscription in AudioContextService._setupStoreSubscriptions()
     // which calls EngineStateSyncService.syncInstrumentsToMixerInserts()
+  },
+
+  /**
+   * Reroutes an instrument to a different mixer track (or 'master') and updates live audio routing.
+   */
+  routeInstrumentToTrack: (instrumentId, targetTrackId) => {
+    if (!instrumentId || !targetTrackId) return;
+
+    set(state => ({
+      instruments: state.instruments.map(inst =>
+        inst.id === instrumentId ? { ...inst, mixerTrackId: targetTrackId } : inst
+      )
+    }));
+
+    const audioEngine = AudioEngineGlobal.get();
+    if (audioEngine) {
+      if (targetTrackId !== 'master' && !audioEngine.mixerInserts?.has(targetTrackId)) {
+        const mixerTrack = useMixerStore.getState().mixerTracks.find(t => t.id === targetTrackId);
+        MixerService.createMixerInsert(targetTrackId, mixerTrack?.name || targetTrackId);
+      }
+      InstrumentService.routeToInsert(instrumentId, targetTrackId);
+    }
   },
 
   /**
@@ -300,23 +327,50 @@ export const useInstrumentsStore = create((set, get) => ({
       audioEngine.removeInstrument(instrumentId);
     }
 
+    // Immutably remove instrument's notes from all patterns
     const arrangementStore = useArrangementStore.getState();
-    Object.values(arrangementStore.patterns).forEach(pattern => {
-      if (pattern.data[instrumentId]) {
-        delete pattern.data[instrumentId];
+    const updatedPatterns = {};
+    Object.entries(arrangementStore.patterns || {}).forEach(([patId, pattern]) => {
+      if (pattern?.data && Object.prototype.hasOwnProperty.call(pattern.data, instrumentId)) {
+        const nextData = { ...pattern.data };
+        delete nextData[instrumentId];
+        updatedPatterns[patId] = { ...pattern, data: nextData };
+      } else {
+        updatedPatterns[patId] = pattern;
       }
     });
+    useArrangementStore.setState({ patterns: updatedPatterns });
 
+    // Only remove mixer track if NO OTHER instrument still uses it!
+    const remainingInstruments = instruments.filter(i => i.id !== instrumentId);
     if (instrument.mixerTrackId) {
-      const mixerStore = useMixerStore.getState();
-      mixerStore.removeTrack?.(instrument.mixerTrackId);
+      const stillInUse = remainingInstruments.some(i => i.mixerTrackId === instrument.mixerTrackId);
+      if (!stillInUse) {
+        const mixerStore = useMixerStore.getState();
+        mixerStore.removeTrack?.(instrument.mixerTrackId);
+      }
     }
 
+    // Clean up channelGroups references
+    const updatedGroups = (get().channelGroups || []).map(group => ({
+      ...group,
+      channelIds: (group.channelIds || []).filter(id => id !== instrumentId)
+    }));
+
     set({
-      instruments: instruments.filter(i => i.id !== instrumentId),
+      instruments: remainingInstruments,
       channelOrder: get().channelOrder.filter(id => id !== instrumentId),
-      selectedChannels: get().selectedChannels.filter(id => id !== instrumentId)
+      selectedChannels: get().selectedChannels.filter(id => id !== instrumentId),
+      channelGroups: updatedGroups
     });
+
+    // If Piano Roll was open for the deleted instrument, switch to next available or clear
+    import('./usePanelsStore').then(({ usePanelsStore }) => {
+      const panels = usePanelsStore.getState();
+      if (panels.pianoRollInstrumentId === instrumentId) {
+        panels.setPianoRollInstrumentId?.(remainingInstruments[0]?.id || null);
+      }
+    }).catch(() => {});
 
     console.log(`🗑️ Removed instrument: ${instrument.name}`);
   },

@@ -34,11 +34,11 @@
 
 .vasynth-effect-status {
     font-size: 10px;
-    font-weight: var(--zenith-font-semibold, 600);
+    font-weight: var(--zenith-weight-semibold, 600);
     padding: 2px 8px;
     border-radius: 10px;
     background: var(--zenith-accent-cool);
-    color: white;
+    color: var(--zenith-on-accent-cool);
     transition: opacity 0.2s ease;
 }
 

@@ -36,11 +36,12 @@ function CCLanes({
 }) {
     // Get active pattern and instrument
     const activePatternId = useArrangementStore(state => state.activePatternId);
-    // ✅ FIX: Use prop instrumentId if provided, otherwise fall back to store
+    // Unconditional hook calls (Rules of Hooks!)
     const currentInstrumentFromStore = useInstrumentsStore(state => state.currentInstrument);
-    const currentInstrument = instrumentId 
-        ? useInstrumentsStore(state => state.instruments.find(inst => inst.id === instrumentId))
-        : currentInstrumentFromStore;
+    const instrumentById = useInstrumentsStore(state =>
+        instrumentId ? state.instruments.find(inst => inst.id === instrumentId) : null
+    );
+    const currentInstrument = instrumentId ? instrumentById : currentInstrumentFromStore;
 
     // ✅ NEW: Use shared automation editor hook
     // ✅ FIX: Memoize onLanesChange callback to prevent infinite loops

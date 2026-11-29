@@ -1,7 +1,5 @@
 /**
- * BUTTON CONTROL
- *
- * Theme-aware button with variants
+ * BUTTON CONTROL — Brutalist Studio Hardware Key
  */
 
 import React from 'react';
@@ -16,15 +14,15 @@ export const Button = ({
   disabled = false,
   className = '',
   children,
-  title, // ✅ PHASE 2: Support title attribute
-  ...props // ✅ PHASE 2: Support other HTML attributes
+  title,
+  ...props
 }) => {
   const { colors, styles } = useControlTheme(variant);
 
   const sizes = {
-    sm: 'px-3 py-1.5 text-xs',
-    md: 'px-4 py-2 text-sm',
-    lg: 'px-6 py-3 text-base',
+    sm: 'px-2.5 py-1 text-xs',
+    md: 'px-3.5 py-1.5 text-sm',
+    lg: 'px-5 py-2.5 text-base',
   };
 
   return (
@@ -35,18 +33,19 @@ export const Button = ({
       {...props}
       className={`
         ${sizes[size]}
-        font-semibold rounded-lg
+        font-semibold
         transition-all duration-150
         active:scale-95
-        ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}
+        ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer'}
         ${className}
       `}
       style={{
+        borderRadius: 'var(--zenith-radius-sm, 2px)',
         backgroundColor: active ? colors.fill : colors.background,
-        color: active ? '#000' : colors.text,
+        color: active ? 'var(--zenith-on-accent-cool)' : colors.text,
         border: `1px solid ${active ? colors.fill : colors.border}`,
-        boxShadow: active ? `0 0 12px ${colors.fillGlow}, 0 2px 4px rgba(0,0,0,0.3)` : 'none',
-        transition: styles?.['--transition-fast'] || '150ms ease-out',
+        boxShadow: 'none',
+        transition: styles?.['--transition-fast'] || '130ms ease-out',
       }}
     >
       {children || label}

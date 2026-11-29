@@ -223,13 +223,16 @@ const CompressionVisualizer = ({
           ctx.lineTo(meterLeft + meterInnerWidth - 2, currentY);
           ctx.stroke();
 
-          // Current GR value (large, prominent)
-          ctx.font = 'bold 24px monospace';
-          ctx.textAlign = 'left';
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.85)';
-          ctx.fillRect(meterLeft + meterInnerWidth + 8, currentY - 18, 80, 28);
+          // Current GR value (kept cleanly inside GR meter panel, no overlap with Transfer Curve)
+          ctx.font = 'bold 18px monospace';
+          ctx.textAlign = 'right';
+          ctx.fillStyle = 'rgba(6, 9, 15, 0.85)';
+          const badgeW = 78;
+          const badgeX = meterLeft + meterInnerWidth - badgeW - 6;
+          const badgeY = Math.max(meterTop + 4, Math.min(meterTop + meterInnerHeight - 28, currentY - 14));
+          ctx.fillRect(badgeX, badgeY, badgeW, 24);
           ctx.fillStyle = grColor;
-          ctx.fillText(`${latest.gr.toFixed(1)} dB`, meterLeft + meterInnerWidth + 12, currentY + 6);
+          ctx.fillText(`-${latest.gr.toFixed(1)} dB`, meterLeft + meterInnerWidth - 10, badgeY + 17);
         }
       }
     } else if (!isPlaying) {
@@ -521,9 +524,9 @@ const CompressionVisualizer = ({
   return (
     <div 
       ref={containerRef} 
-      className="w-full h-[500px] rounded-xl overflow-hidden"
+      className="w-full h-[270px] rounded-xl overflow-hidden flex-shrink-0"
       style={{
-        background: 'rgba(0, 0, 0, 0.3)',
+        background: 'rgba(0, 0, 0, 0.35)',
         border: `1px solid ${categoryColors.primary}33`,
       }}
     >

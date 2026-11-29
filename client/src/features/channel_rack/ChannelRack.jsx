@@ -472,8 +472,10 @@ function ChannelRackComponent() {
 
   const handleNoteToggle = useCallback((instrumentId, step) => {
     try {
-      if (!activePattern) return;
-      const currentNotes = activePattern.data[instrumentId] || [];
+      const state = useArrangementStore.getState();
+      const livePattern = state.patterns[state.activePatternId];
+      if (!livePattern) return;
+      const currentNotes = livePattern.data[instrumentId] || [];
       const existingNote = currentNotes.find(note => note.time === step);
 
       if (existingNote) {
@@ -481,23 +483,71 @@ function ChannelRackComponent() {
       } else {
         commandManager.execute(new AddNoteCommand(instrumentId, step));
 
-        // Auto-extend pattern length + virtual grid if we toggled beyond current loop
         const projectedLength = Math.ceil((step + 1) / 16) * 16;
-        const currentLength = activePattern.length || audioLoopLength;
+        const currentLength = livePattern.length || audioLoopLength;
         if (projectedLength > currentLength) {
-          setPatternLength(activePatternId, projectedLength);
+          setPatternLength(state.activePatternId, projectedLength);
         }
         handleExtendVirtualSteps(projectedLength);
       }
     } catch (error) {
       console.error('Error toggling note:', error);
     }
-  }, [activePattern, activePatternId, audioLoopLength, handleExtendVirtualSteps, setPatternLength]);
+  }, [audioLoopLength, handleExtendVirtualSteps, setPatternLength]);
 
-  // ✅ Get all visible instruments for grid rendering (simplified for flat view)
+  // Direct paint/erase setter for smooth left-drag paint & right-drag batch erase
+  const handleSetStepNote = useCallback((instrumentId, step, shouldExist) => {
+    try {
+      const state = useArrangementStore.getState();
+      const livePatternId = state.activePatternId;
+      const livePattern = state.patterns[livePatternId];
+      if (!livePattern) return;
+
+      const currentNotes = livePattern.data[instrumentId] || [];
+      const existingNotes = currentNotes.filter(note => (note.time ?? note.startTime) === step);
+
+      if (shouldExist) {
+        if (existingNotes.length > 0) return;
+        commandManager.execute(new AddNoteCommand(instrumentId, step));
+
+        const projectedLength = Math.ceil((step + 1) / 16) * 16;
+        const currentLength = livePattern.length || audioLoopLength;
+        if (projectedLength > currentLength) {
+          setPatternLength(livePatternId, projectedLength);
+        }
+        handleExtendVirtualSteps(projectedLength);
+      } else {
+        if (existingNotes.length === 0) return;
+        existingNotes.forEach(note => {
+          commandManager.execute(new DeleteNoteCommand(instrumentId, note));
+        });
+      }
+    } catch (error) {
+      console.error('Error setting step note:', error);
+    }
+  }, [audioLoopLength, handleExtendVirtualSteps, setPatternLength]);
+
+  const handleCyclePatternBars = useCallback((direction = 1) => {
+    const barPresets = [1, 2, 4, 8, 16];
+    const currentBars = Math.max(1, Math.round(audioLoopLength / 16));
+    const idx = barPresets.findIndex(b => b >= currentBars);
+    const baseIdx = idx === -1 ? barPresets.length - 1 : idx;
+    const nextIdx = (baseIdx + direction + barPresets.length) % barPresets.length;
+    const nextSteps = barPresets[nextIdx] * 16;
+    setPatternLength(activePatternId, nextSteps);
+    handleExtendVirtualSteps(nextSteps);
+  }, [audioLoopLength, activePatternId, setPatternLength, handleExtendVirtualSteps]);
+
+  const mixerTracks = useMixerStore(state => state.mixerTracks);
+
+  // ✅ Get all visible instruments for grid rendering, enriched with resolved mixer track color
   const visibleInstruments = useMemo(() => {
-    return organizedContent.data;
-  }, [organizedContent]);
+    const trackColorMap = new Map((mixerTracks || []).map(t => [t.id, t.color]));
+    return organizedContent.data.map(inst => {
+      const resolvedColor = trackColorMap.get(inst.mixerTrackId) || inst.color || null;
+      return resolvedColor === inst.color ? inst : { ...inst, color: resolvedColor };
+    });
+  }, [organizedContent, mixerTracks]);
 
   // ✅ Calculate content height for flat view (including add button)
   // Instrument rows: 64px each (border-bottom: 1px included in box-sizing: border-box, so total is 64px)
@@ -681,36 +731,26 @@ function ChannelRackComponent() {
           </div>
         </div>
         <div className="channel-rack-layout__corner-right">
-          <div className="channel-rack-layout__pattern-management">
-            <button
-              className="channel-rack-layout__mgmt-btn"
-              onClick={handleCreatePattern}
-              title={t('rack.newPattern')}
-            >
-              <Icon name="Plus" size={14} />
-            </button>
-            <button
-              className="channel-rack-layout__mgmt-btn"
-              onClick={handleDuplicatePattern}
-              title={t('rack.duplicate')}
-            >
-              <Icon name="Copy" size={14} />
-            </button>
-            <button
-              className="channel-rack-layout__mgmt-btn"
-              onClick={handleRenamePattern}
-              title={t('rack.rename')}
-            >
-              <Icon name="Edit3" size={14} />
-            </button>
-            <button
-              className="channel-rack-layout__mgmt-btn channel-rack-layout__mgmt-btn--export"
-              onClick={() => setAudioExportPanelOpen(true)}
-              title={t('rack.exportAudio')}
-            >
-              <Download size={14} />
-            </button>
-          </div>
+          <button
+            type="button"
+            className="channel-rack-layout__length-pill"
+            onClick={() => handleCyclePatternBars(1)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              handleCyclePatternBars(-1);
+            }}
+            title="Pattern uzunluğu (Sol tık: artır • Sağ tık: azalt)"
+          >
+            {Math.max(1, Math.round(audioLoopLength / 16))} BAR
+          </button>
+          <button
+            type="button"
+            className="channel-rack-layout__mgmt-btn"
+            onClick={handleCreatePattern}
+            title={t('rack.newPattern')}
+          >
+            <Icon name="Plus" size={14} />
+          </button>
         </div>
       </div>
       <div ref={instrumentListRef} className="channel-rack-layout__instruments">
@@ -778,11 +818,12 @@ function ChannelRackComponent() {
           totalSteps={virtualSteps}
           patternLength={audioLoopLength}
           onNoteToggle={handleNoteToggle}
+          onSetStepNote={handleSetStepNote}
           onInstrumentClick={(instrumentId) => {
             const inst = visibleInstruments.find(i => i.id === instrumentId);
             if (inst) openPianoRollForInstrument(inst);
           }}
-          addButtonHeight={68} // ✅ FIX: Match instruments list add button height (64px height + 4px margin-top)
+          addButtonHeight={68}
           isVisible={isChannelRackVisible}
           onExtendSteps={handleExtendVirtualSteps}
         />

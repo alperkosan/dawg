@@ -106,6 +106,10 @@ export class WasmSingleSampleInstrument extends BaseInstrument {
         } else {
             this.activeNotes.delete(midiNote);
             if (this.activeNotes.size === 0) {
+                // Trigger ADSR release when envelope is enabled (keep one-shot drum behavior when disabled)
+                if (this.data?.envelopeEnabled || this.data?.loop) {
+                    this.wasmNode.releaseNote();
+                }
                 this._isPlaying = false;
             }
         }

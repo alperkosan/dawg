@@ -8,7 +8,7 @@
  * ✅ Uses TwoPanelLayout
  * ✅ Parameter Batching
  * ✅ Preset Manager integration
- * ✅ Category-based theming (cosmic-modulation)
+ * ✅ Category-based theming (modulation-machines)
  * ✅ Performance optimization with RAF batching
  *
  * Features:
@@ -45,12 +45,12 @@ const OrbitTrailVisualizer = ({ rate, depth, shape, stereoWidth, trackId, effect
     updateMetrics: true
   });
 
-  const [inputLevel, setInputLevel] = useState(0.5);
+  const [inputLevel, setInputLevel] = useState(0.15);
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5);
+      setInputLevel(0.15);
     }
   }, [metrics]);
 
@@ -211,7 +211,7 @@ const OrbitPannerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   const [localTempoSync, setLocalTempoSync] = useState(tempoSync);
   const [localNoteDivision, setLocalNoteDivision] = useState(noteDivision);
 
-  const categoryColors = useMemo(() => getCategoryColors('cosmic-modulation'), []);
+  const categoryColors = useMemo(() => getCategoryColors('modulation-machines'), []);
   const { setParam, setParams } = useParameterBatcher(effectNode);
   const { handleMixerEffectChange } = useMixerStore.getState();
 
@@ -288,8 +288,8 @@ const OrbitPannerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   };
 
   return (
-    <PluginContainerV2 trackId={trackId} effect={effect} definition={definition} category="cosmic-modulation">
-      <TwoPanelLayout category="cosmic-modulation"
+    <PluginContainerV2 trackId={trackId} effect={effect} definition={definition} category="modulation-machines">
+      <TwoPanelLayout category="modulation-machines"
         mainPanel={
           <>
             <OrbitTrailVisualizer
@@ -331,7 +331,7 @@ const OrbitPannerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   ]}
                   activeMode={localNoteDivision}
                   onChange={(mode) => handleParamChange('noteDivision', mode)}
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   compact={true}
                 />
               )}
@@ -347,25 +347,25 @@ const OrbitPannerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={10}
                   defaultValue={1.0}
                   sizeVariant="large"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => localTempoSync > 0.5 ? 'SYNC' : `${v.toFixed(2)} Hz`}
                   disabled={localTempoSync > 0.5}
                 />
                 <Knob label="DEPTH" value={localDepth * 100} onChange={(v) => handleParamChange('depth', v / 100)}
-                  min={0} max={100} defaultValue={70} sizeVariant="large" category="cosmic-modulation"
+                  min={0} max={100} defaultValue={70} sizeVariant="large" category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`} />
                 <Knob label="SHAPE" value={localShape * 100} onChange={(v) => handleParamChange('shape', v / 100)}
-                  min={0} max={100} defaultValue={0} sizeVariant="large" category="cosmic-modulation"
+                  min={0} max={100} defaultValue={0} sizeVariant="large" category="modulation-machines"
                   valueFormatter={(v) => getShapeName(v / 100)} />
               </div>
             </div>
             <div className="bg-gradient-to-br from-black/50 to-[#1e1b4b]/30 rounded-xl p-6 border border-[#64c8ff]/20">
               <div className="grid grid-cols-2 gap-6">
                 <Knob label="WIDTH" value={localStereoWidth} onChange={(v) => handleParamChange('stereoWidth', v)}
-                  min={0} max={2} defaultValue={1.0} sizeVariant="medium" category="cosmic-modulation"
+                  min={0} max={2} defaultValue={1.0} sizeVariant="medium" category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(2)}x`} />
                 <Knob label="MIX" value={localWet * 100} onChange={(v) => handleParamChange('wet', v / 100)}
-                  min={0} max={100} defaultValue={100} sizeVariant="medium" category="cosmic-modulation"
+                  min={0} max={100} defaultValue={100} sizeVariant="medium" category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`} />
               </div>
             </div>

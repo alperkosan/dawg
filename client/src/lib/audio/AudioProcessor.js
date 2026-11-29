@@ -375,10 +375,10 @@ export class AudioProcessor {
     view.setUint32(pos, bufferLength - 8, true); pos += 4;
     writeString(pos, 'WAVE'); pos += 4;
 
-    // fmt chunk
+    // fmt chunk (format tag: 3 = IEEE Float for 32-bit, 1 = PCM integer for 16/24-bit)
     writeString(pos, 'fmt '); pos += 4;
     view.setUint32(pos, 16, true); pos += 4; // chunk size
-    view.setUint16(pos, 1, true); pos += 2; // PCM format
+    view.setUint16(pos, bitDepth === 32 ? 3 : 1, true); pos += 2;
     view.setUint16(pos, numberOfChannels, true); pos += 2;
     view.setUint32(pos, sampleRate, true); pos += 4;
     view.setUint32(pos, sampleRate * numberOfChannels * bytesPerSample, true); pos += 4;
@@ -389,14 +389,27 @@ export class AudioProcessor {
     writeString(pos, 'data'); pos += 4;
     view.setUint32(pos, length * numberOfChannels * bytesPerSample, true); pos += 4;
 
-    // Convert and write audio data
+    // Convert and write audio data (supports 16-bit PCM, 24-bit PCM, and 32-bit IEEE Float!)
     if (bitDepth === 16) {
       for (let i = 0; i < length; i++) {
         for (let channel = 0; channel < numberOfChannels; channel++) {
           const sample = audioBuffer.getChannelData(channel)[i];
-          const intSample = Math.max(-1, Math.min(1, sample)) * 0x7FFF;
+          const clamped = Math.max(-1, Math.min(1, sample));
+          const intSample = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7FFF);
           view.setInt16(pos, intSample, true);
           pos += 2;
+        }
+      }
+    } else if (bitDepth === 24) {
+      for (let i = 0; i < length; i++) {
+        for (let channel = 0; channel < numberOfChannels; channel++) {
+          const sample = audioBuffer.getChannelData(channel)[i];
+          const clamped = Math.max(-1, Math.min(1, sample));
+          const intSample = clamped < 0 ? Math.round(clamped * 0x800000) : Math.round(clamped * 0x7FFFFF);
+          view.setUint8(pos, intSample & 0xFF);
+          view.setUint8(pos + 1, (intSample >> 8) & 0xFF);
+          view.setUint8(pos + 2, (intSample >> 16) & 0xFF);
+          pos += 3;
         }
       }
     } else if (bitDepth === 32) {

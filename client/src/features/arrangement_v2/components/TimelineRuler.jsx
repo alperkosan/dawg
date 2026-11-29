@@ -8,11 +8,24 @@
  * - Zenith theme styling
  */
 
-import React, { useRef, useEffect } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import './TimelineRuler.css';
 
 const PIXELS_PER_BEAT = 48;
 const BEATS_PER_BAR = 4;
+const MARKER_COLORS = [
+  '#8b5cf6', '#4ecdc4', '#f59e0b', '#ec4899',
+  '#3b82f6', '#22c55e', '#f97316', '#ef4444'
+];
+
+function formatBarBeat(beats = 0) {
+  const safe = Math.max(0, beats);
+  const bar = Math.floor(safe / BEATS_PER_BAR) + 1;
+  const beat = Math.floor(safe % BEATS_PER_BAR) + 1;
+  return `${bar}:${beat}`;
+}
 
 /**
  * TimelineRuler component
@@ -26,6 +39,7 @@ export function TimelineRuler({
   markers = [],
   loopRegions = [],
   onAddMarker,
+  onUpdateMarker,
   onRemoveMarker,
   onAddLoopRegion,
   onUpdateLoopRegion,
@@ -34,8 +48,64 @@ export function TimelineRuler({
   snapSize = 1
 }) {
   const canvasRef = useRef(null);
-  const [dragState, setDragState] = React.useState(null); // { type, regionId, startX, startTime, endTime }
-  const [hoveredRegion, setHoveredRegion] = React.useState(null); // { regionId, handle: 'start'|'end'|'body' }
+  const [dragState, setDragState] = useState(null); // { type, regionId|markerId, startX, ... }
+  const [hoveredRegion, setHoveredRegion] = useState(null); // { regionId, handle: 'start'|'end'|'body' }
+  const [hoveredMarkerId, setHoveredMarkerId] = useState(null);
+  const [editingMarker, setEditingMarker] = useState(null); // { markerId, x, y, draftLabel }
+  const [themeVersion, setThemeVersion] = useState(0);
+  const markerInputRef = useRef(null);
+
+  useEffect(() => {
+    const handleThemeChange = () => setThemeVersion(v => v + 1);
+    window.addEventListener('themeChanged', handleThemeChange);
+    return () => window.removeEventListener('themeChanged', handleThemeChange);
+  }, []);
+
+  // Auto-focus rename input when marker editor popover opens
+  useEffect(() => {
+    if (editingMarker && markerInputRef.current) {
+      markerInputRef.current.focus();
+      markerInputRef.current.select();
+    }
+  }, [editingMarker?.markerId]);
+
+  // Close marker popover on outside mousedown or Escape
+  useEffect(() => {
+    if (!editingMarker) return;
+    const handleOutside = (e) => {
+      if (!e.target.closest?.('.arr-v2-marker-popover')) {
+        setEditingMarker(null);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') {
+        setEditingMarker(null);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [editingMarker]);
+
+  // Helper: find interactive marker tag pill at ruler coordinates
+  const findMarkerAt = (x, y) => {
+    const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
+    // Check in reverse order so topmost drawn marker wins
+    for (let i = markers.length - 1; i >= 0; i--) {
+      const m = markers[i];
+      const mx = m.time * pixelsPerBeat - viewport.scrollX;
+      const estLabelWidth = Math.max(44, (m.label || 'Marker').length * 6.2 + 20);
+      const inTag = x >= mx - 6 && x <= mx + estLabelWidth && y >= 0 && y <= 22;
+      const onLine = Math.abs(x - mx) <= 6;
+      if (inTag || onLine) {
+        return m;
+      }
+    }
+    return null;
+  };
 
   // Draw timeline
   useEffect(() => {
@@ -53,8 +123,17 @@ export function TimelineRuler({
       ctx.scale(dpr, dpr);
     }
 
+    const bgSecondary = globalStyleCache.get('--zenith-bg-secondary') || '#151922';
+    const borderStrong = globalStyleCache.get('--zenith-border-strong') || 'rgba(255, 255, 255, 0.3)';
+    const borderMedium = globalStyleCache.get('--zenith-border-medium') || 'rgba(255, 255, 255, 0.1)';
+    const textSecondary = globalStyleCache.get('--zenith-text-secondary') || 'rgba(255, 255, 255, 0.7)';
+    const textPrimary = globalStyleCache.get('--zenith-text-primary') || '#FFFFFF';
+    const accentCool = globalStyleCache.get('--zenith-accent-cool') || '#4ECDC4';
+    const successColor = globalStyleCache.get('--zenith-success') || '#22c55e';
+    const successRgb = globalStyleCache.get('--zenith-success-rgb') || '34, 197, 94';
+
     // Clear canvas
-    ctx.fillStyle = 'rgba(15, 15, 20, 0.95)';
+    ctx.fillStyle = bgSecondary;
     ctx.fillRect(0, 0, rect.width, rect.height);
 
     // Calculate visible beat range
@@ -78,14 +157,14 @@ export function TimelineRuler({
       ctx.beginPath();
       ctx.moveTo(x, isBar ? 0 : height - 12);
       ctx.lineTo(x, height);
-      ctx.strokeStyle = isBar ? 'rgba(255, 255, 255, 0.3)' : 'rgba(255, 255, 255, 0.1)';
+      ctx.strokeStyle = isBar ? borderStrong : borderMedium;
       ctx.lineWidth = isBar ? 2 : 1;
       ctx.stroke();
 
       // Draw bar number
       if (isBar) {
         const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.fillStyle = textSecondary;
         ctx.fillText(barNumber.toString(), x + 4, 6);
       }
     }
@@ -162,36 +241,60 @@ export function TimelineRuler({
       }
     });
 
-    // Draw markers
+    // Draw interactive markers (draggable pill flag + vertical line)
     markers.forEach(marker => {
-      const x = marker.time * pixelsPerBeat - viewport.scrollX;
+      const isDraggingThis = dragState?.type === 'move-marker' && dragState.markerId === marker.id;
+      const effectiveTime = isDraggingThis && typeof dragState.previewTime === 'number'
+        ? dragState.previewTime
+        : marker.time;
+      const x = effectiveTime * pixelsPerBeat - viewport.scrollX;
+      const isHovered = hoveredMarkerId === marker.id || isDraggingThis || editingMarker?.markerId === marker.id;
+      const markerColor = marker.color || '#8b5cf6';
 
-      if (x >= 0 && x <= rect.width) {
-        // Marker line
-        ctx.strokeStyle = marker.color || '#8b5cf6';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
+      if (x >= -120 && x <= rect.width + 20) {
+        // Vertical dashed line
+        ctx.strokeStyle = markerColor;
+        ctx.lineWidth = isHovered ? 2.5 : 1.5;
+        ctx.setLineDash([3, 3]);
         ctx.beginPath();
         ctx.moveTo(x, 0);
         ctx.lineTo(x, height);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Marker flag
-        ctx.fillStyle = marker.color || '#8b5cf6';
+        // Rounded marker pill tag
+        const label = marker.label || 'Marker';
+        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+        const textWidth = ctx.measureText(label).width;
+        const pillW = Math.max(36, textWidth + 14);
+        const pillH = 16;
+        const pillY = 2;
+
+        ctx.save();
+        ctx.fillStyle = markerColor;
+        ctx.globalAlpha = isHovered ? 1 : 0.88;
         ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 12, 5);
-        ctx.lineTo(x + 12, 15);
-        ctx.lineTo(x, 10);
-        ctx.closePath();
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(x, pillY, pillW, pillH, [2, 5, 5, 2]);
+        } else {
+          ctx.rect(x, pillY, pillW, pillH);
+        }
         ctx.fill();
 
-        // Marker label
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-        ctx.font = 'bold 9px Inter, system-ui, sans-serif';
+        if (isHovered) {
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+          ctx.lineWidth = 1.25;
+          ctx.stroke();
+        }
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
         ctx.textAlign = 'left';
-        ctx.fillText(marker.label, x + 14, 8);
+        ctx.textBaseline = 'middle';
+        ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
+        ctx.shadowBlur = 2;
+        ctx.fillText(label, x + 7, pillY + pillH / 2 + 0.5);
+        ctx.restore();
       }
     });
 
@@ -266,40 +369,82 @@ export function TimelineRuler({
     }
 
     // Draw bottom border
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+    ctx.strokeStyle = borderMedium;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(rect.width, height - 0.5);
     ctx.stroke();
-  }, [viewport, cursorPosition, height, markers, loopRegions, hoveredRegion, dragState]);
+  }, [viewport, height, markers, loopRegions, hoveredRegion, hoveredMarkerId, editingMarker, dragState, themeVersion]);
 
-  // Handle click to seek
+  const openMarkerEditor = (marker, clientX, clientY) => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
+    setEditingMarker({
+      markerId: marker.id,
+      x: Math.max(8, Math.min(clientX, vw - 240)),
+      y: Math.max(8, Math.min(clientY + 8, vh - 160)),
+      draftLabel: marker.label || ''
+    });
+  };
+
+  // Handle click to seek (enabled live during playback AND while stopped!)
   const handleClick = (e) => {
-    if (!onSeek) return;
+    if (!onSeek || dragState) return;
 
-    // ✅ FIX: Don't seek during playback!
-    if (isPlaying) {
-      console.log('⚠️ Timeline click ignored during playback');
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hitMarker = findMarkerAt(x, y);
+    if (hitMarker) {
+      onSeek(hitMarker.time);
       return;
     }
 
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
     const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
-    const beat = (viewport.scrollX + x) / pixelsPerBeat;
+    const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+    const targetBeat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
 
-    onSeek(beat);
+    onSeek(targetBeat);
   };
 
-  // Handle right-click to add marker or delete loop
+  // Double-click marker to rename/edit, or double-click empty ruler to add & edit marker
+  const handleDoubleClick = (e) => {
+    e.stopPropagation();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const hitMarker = findMarkerAt(x, y);
+    if (hitMarker) {
+      openMarkerEditor(hitMarker, e.clientX, e.clientY);
+      return;
+    }
+    if (onAddMarker) {
+      const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
+      const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+      const beat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+      onAddMarker(beat);
+    }
+  };
+
+  // Handle right-click: on marker -> open Marker Manager Popover; on loop -> remove; on empty -> add marker
   const handleContextMenu = (e) => {
     e.preventDefault();
+    e.stopPropagation();
 
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
     const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
-    const beat = (viewport.scrollX + x) / pixelsPerBeat;
+    const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+    const beat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+
+    // Right-click on existing marker -> open interactive Marker Manager Popover!
+    const clickedMarker = findMarkerAt(x, y);
+    if (clickedMarker) {
+      openMarkerEditor(clickedMarker, e.clientX, e.clientY);
+      return;
+    }
 
     // Check if right-clicking on loop region (to delete)
     for (const region of loopRegions) {
@@ -307,27 +452,14 @@ export function TimelineRuler({
       const endX = region.endTime * pixelsPerBeat - viewport.scrollX;
 
       if (x >= startX && x <= endX) {
-        if (onRemoveLoopRegion && confirm(`Delete loop region "${region.label}"?`)) {
+        if (onRemoveLoopRegion) {
           onRemoveLoopRegion(region.id);
         }
         return;
       }
     }
 
-    if (!onAddMarker) return;
-
-    // Check if clicking on existing marker (to delete)
-    const pixelThreshold = 10;
-    const clickedMarker = markers.find(m => {
-      const markerX = m.time * pixelsPerBeat - viewport.scrollX;
-      return Math.abs(markerX - x) < pixelThreshold;
-    });
-
-    if (clickedMarker && onRemoveMarker) {
-      if (confirm(`Delete marker "${clickedMarker.label}"?`)) {
-        onRemoveMarker(clickedMarker.id);
-      }
-    } else {
+    if (onAddMarker) {
       onAddMarker(beat);
     }
   };
@@ -336,14 +468,24 @@ export function TimelineRuler({
   const handleMouseMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
     const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
 
     // Handle dragging
     if (dragState) {
-      const currentBeat = (viewport.scrollX + x) / pixelsPerBeat;
-      const snappedBeat = snapEnabled ? Math.round(currentBeat / snapSize) * snapSize : currentBeat;
+      const currentBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+      const snappedBeat = snapEnabled && !e.shiftKey ? Math.round(currentBeat / snapSize) * snapSize : currentBeat;
 
-      if (dragState.type === 'create') {
+      if (dragState.type === 'move-marker') {
+        const moved = dragState.moved || Math.abs(x - dragState.startX) > 3;
+        setDragState({ ...dragState, moved, previewTime: snappedBeat });
+        return;
+      } else if (dragState.type === 'scrub') {
+        if (onSeek) {
+          onSeek(Math.max(0, e.shiftKey ? currentBeat : snappedBeat));
+        }
+        return;
+      } else if (dragState.type === 'create') {
         // Update preview for loop creation
         const startTime = Math.min(dragState.startTime, snappedBeat);
         const endTime = Math.max(dragState.startTime, snappedBeat);
@@ -368,7 +510,16 @@ export function TimelineRuler({
       return;
     }
 
-    // Hover detection for loop regions
+    // Priority 1: Hover detection for markers
+    const hitMarker = findMarkerAt(x, y);
+    if (hitMarker) {
+      setHoveredMarkerId(hitMarker.id);
+      setHoveredRegion(null);
+      return;
+    }
+    setHoveredMarkerId(null);
+
+    // Priority 2: Hover detection for loop regions
     let foundHover = null;
     for (const region of loopRegions) {
       const startX = region.startTime * pixelsPerBeat - viewport.scrollX;
@@ -400,11 +551,27 @@ export function TimelineRuler({
 
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
     const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
-    const beat = (viewport.scrollX + x) / pixelsPerBeat;
-    const snappedBeat = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+    const beat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+    const snappedBeat = snapEnabled && !e.shiftKey ? Math.round(beat / snapSize) * snapSize : beat;
 
-    // Check if clicking on loop region handle or body
+    // Priority 1: Dragging or clicking a marker tag!
+    const hitMarker = findMarkerAt(x, y);
+    if (hitMarker) {
+      setDragState({
+        type: 'move-marker',
+        markerId: hitMarker.id,
+        startX: x,
+        originalTime: hitMarker.time,
+        previewTime: hitMarker.time,
+        moved: false
+      });
+      e.stopPropagation();
+      return;
+    }
+
+    // Priority 2: Clicking on loop region handle or body
     if (hoveredRegion && onUpdateLoopRegion) {
       const region = loopRegions.find(r => r.id === hoveredRegion.regionId);
       if (region) {
@@ -424,6 +591,14 @@ export function TimelineRuler({
     if (e.altKey && onAddLoopRegion) {
       setDragState({ type: 'create', startTime: snappedBeat, startX: x });
       e.stopPropagation();
+      return;
+    }
+
+    // Standard left-click / drag scrubs playhead live!
+    if (onSeek) {
+      onSeek(Math.max(0, e.shiftKey ? beat : snappedBeat));
+      setDragState({ type: 'scrub', startX: x });
+      e.stopPropagation();
     }
   };
 
@@ -431,7 +606,13 @@ export function TimelineRuler({
   const handleMouseUp = (e) => {
     if (!dragState) return;
 
-    if (dragState.type === 'create' && dragState.previewEnd) {
+    if (dragState.type === 'move-marker') {
+      if (dragState.moved && onUpdateMarker && typeof dragState.previewTime === 'number') {
+        onUpdateMarker(dragState.markerId, { time: Math.max(0, dragState.previewTime) });
+      } else if (!dragState.moved && onSeek) {
+        onSeek(Math.max(0, dragState.originalTime));
+      }
+    } else if (dragState.type === 'create' && dragState.previewEnd) {
       // Create new loop region
       const startTime = Math.min(dragState.startTime, dragState.previewEnd);
       const endTime = Math.max(dragState.startTime, dragState.previewEnd);
@@ -459,6 +640,7 @@ export function TimelineRuler({
   // Cursor style based on hover state
   const getCursor = () => {
     if (dragState) return 'grabbing';
+    if (hoveredMarkerId) return 'grab';
     if (hoveredRegion) {
       if (hoveredRegion.handle === 'start' || hoveredRegion.handle === 'end') return 'ew-resize';
       if (hoveredRegion.handle === 'body') return 'grab';
@@ -466,22 +648,107 @@ export function TimelineRuler({
     return onSeek ? 'pointer' : 'default';
   };
 
+  const activeEditMarker = editingMarker
+    ? markers.find(m => m.id === editingMarker.markerId)
+    : null;
+
+  const commitMarkerLabel = () => {
+    if (!activeEditMarker || !editingMarker) return;
+    const trimmed = editingMarker.draftLabel.trim();
+    if (trimmed && trimmed !== activeEditMarker.label) {
+      onUpdateMarker?.(activeEditMarker.id, { label: trimmed });
+    }
+  };
+
+  const markerPopover = activeEditMarker && editingMarker ? (
+    <div
+      className="arr-v2-marker-popover"
+      style={{ left: `${editingMarker.x}px`, top: `${editingMarker.y}px` }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+    >
+      <div className="arr-v2-marker-popover-header">
+        <span className="arr-v2-marker-popover-badge">MARKER · {formatBarBeat(activeEditMarker.time)}</span>
+        <button
+          className="arr-v2-marker-popover-close"
+          onClick={() => setEditingMarker(null)}
+          title="Close"
+        >
+          ×
+        </button>
+      </div>
+      <input
+        ref={markerInputRef}
+        className="arr-v2-marker-popover-input"
+        type="text"
+        value={editingMarker.draftLabel}
+        onChange={(e) => setEditingMarker(prev => prev ? { ...prev, draftLabel: e.target.value } : null)}
+        onBlur={commitMarkerLabel}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') {
+            commitMarkerLabel();
+            setEditingMarker(null);
+          } else if (e.key === 'Escape') {
+            setEditingMarker(null);
+          }
+        }}
+        placeholder="Marker name..."
+      />
+      <div className="arr-v2-marker-popover-colors">
+        {MARKER_COLORS.map(c => (
+          <button
+            key={c}
+            className={`arr-v2-marker-color-dot ${activeEditMarker.color === c ? 'active' : ''}`}
+            style={{ backgroundColor: c }}
+            onClick={() => onUpdateMarker?.(activeEditMarker.id, { color: c })}
+            title={`Color ${c}`}
+          />
+        ))}
+      </div>
+      <div className="arr-v2-marker-popover-actions">
+        <button
+          className="arr-v2-marker-btn"
+          onClick={() => {
+            onSeek?.(activeEditMarker.time);
+            setEditingMarker(null);
+          }}
+        >
+          Jump Here
+        </button>
+        <button
+          className="arr-v2-marker-btn arr-v2-marker-btn--danger"
+          onClick={() => {
+            onRemoveMarker?.(activeEditMarker.id);
+            setEditingMarker(null);
+          }}
+        >
+          Delete
+        </button>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div className="arr-v2-timeline-ruler" style={{ height: `${height}px` }}>
       <canvas
         ref={canvasRef}
         className="arr-v2-timeline-canvas"
         onClick={handleClick}
+        onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseUp={handleMouseUp}
         onMouseLeave={() => {
           setHoveredRegion(null);
-          if (dragState) setDragState(null);
+          setHoveredMarkerId(null);
+          if (dragState && dragState.type !== 'move-marker') setDragState(null);
         }}
         style={{ cursor: getCursor() }}
       />
+      {markerPopover && typeof document !== 'undefined' ? createPortal(markerPopover, document.body) : markerPopover}
     </div>
   );
 }

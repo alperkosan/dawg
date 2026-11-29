@@ -19,19 +19,21 @@ export class DeleteNoteCommand extends Command {
   execute() {
     const activePatternId = useArrangementStore.getState().activePatternId;
     if (!activePatternId || !this.note) return;
+    this.patternId = activePatternId;
 
-    const currentNotes = useArrangementStore.getState().patterns[activePatternId].data[this.instrumentId] || [];
+    const pattern = useArrangementStore.getState().patterns[activePatternId];
+    if (!pattern) return;
+    const currentNotes = pattern.data[this.instrumentId] || [];
     const newNotes = currentNotes.filter(note => note.id !== this.note.id);
 
     useArrangementStore.getState().updatePatternNotes(activePatternId, this.instrumentId, newNotes);
     usePlaybackStore.getState().updateLoopLength();
 
-    // ✅ FIX: Notify PlaybackManager via EventBus (include note object for immediate cancellation)
     EventBus.emit('NOTE_REMOVED', {
       patternId: activePatternId,
       instrumentId: this.instrumentId,
       noteId: this.note.id,
-      note: this.note // ✅ SCHEDULE OPT: Include note object for immediate cancellation
+      note: this.note
     });
   }
 
@@ -39,21 +41,21 @@ export class DeleteNoteCommand extends Command {
    * Silinen notayı state'e geri ekler.
    */
   undo() {
-    const activePatternId = useArrangementStore.getState().activePatternId;
-    if (!activePatternId || !this.note) return;
+    const targetPatternId = this.patternId || useArrangementStore.getState().activePatternId;
+    const pattern = useArrangementStore.getState().patterns[targetPatternId];
+    if (!targetPatternId || !pattern || !this.note) return;
 
-    const currentNotes = useArrangementStore.getState().patterns[activePatternId].data[this.instrumentId] || [];
+    const currentNotes = pattern.data[this.instrumentId] || [];
     const newNotes = [...currentNotes, this.note];
 
-    useArrangementStore.getState().updatePatternNotes(activePatternId, this.instrumentId, newNotes);
+    useArrangementStore.getState().updatePatternNotes(targetPatternId, this.instrumentId, newNotes);
     usePlaybackStore.getState().updateLoopLength();
 
-    // ✅ FIX: Notify PlaybackManager via EventBus (undo = add back)
     EventBus.emit('NOTE_ADDED', {
-      patternId: activePatternId,
+      patternId: targetPatternId,
       instrumentId: this.instrumentId,
       note: this.note
-    });  
+    });
   }
 
   getDescription() {

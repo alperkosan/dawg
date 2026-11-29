@@ -383,8 +383,8 @@ const ImagerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
 
         mainPanel={
           <>
-            {/* Stereo Vectorscope - Larger */}
-            <div className="h-80 mb-6">
+            {/* Stereo Vectorscope */}
+            <div className="h-56 mb-2 flex-shrink-0">
               <StereoVectorscope
                 trackId={trackId}
                 effectId={effect.id}
@@ -395,7 +395,7 @@ const ImagerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
             </div>
 
             {/* Band Width Controls */}
-            <div className="grid grid-cols-4 gap-4 p-6">
+            <div className="grid grid-cols-4 gap-4 p-4">
               <Knob
                 label="LOW"
                 value={localBand1Width}

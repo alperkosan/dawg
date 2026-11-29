@@ -91,6 +91,14 @@ export class AudioContextService {
     this._transportController = initializeTransportController(engine);
     console.log('🎮 TransportController initialized and linked to audio engine');
 
+    // Eagerly bind usePlaybackStore to TransportController so Spacebar works before first toolbar click
+    try {
+      const { usePlaybackStore } = await import('@/store/usePlaybackStore');
+      await usePlaybackStore.getState()._initController();
+    } catch (err) {
+      console.warn('⚠️ Failed to eagerly init playback store controller:', err);
+    }
+
     // Ensure AudioContext is resumed
     if (engine?.audioContext && engine.audioContext.state === 'suspended') {
       try {

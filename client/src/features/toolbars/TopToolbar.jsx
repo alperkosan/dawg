@@ -178,7 +178,7 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
         </div>
       </div>
 
-      <div className="toolbar__group" style={{ width: isMobile ? 'auto' : '280px', justifyContent: 'flex-end', gap: '8px' }}>
+      <div className="toolbar__group" style={{ width: 'auto', flexShrink: 0, justifyContent: 'flex-end', gap: '8px' }}>
         {!isMobile && <CPUMonitor />}
 
         {onSaveClick && (

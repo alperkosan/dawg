@@ -187,14 +187,21 @@ export class PlaybackFacade {
      * @param {string} reason - Reason for rescheduling (for debugging)
      */
     reschedule(reason = 'manual') {
-        return this._schedulerService.reschedule(reason);
+        if (this._playbackService?.schedulerAdapter?.useContinuousScheduler) {
+            this._playbackService.schedulerAdapter.onSeek(this.getCurrentPosition(), reason);
+            return;
+        }
+        if (this._playbackService?.isPlaying) {
+            return this._playbackService.jumpToStep(this.getCurrentPosition());
+        }
     }
 
     /**
      * Clear all scheduled notes
      */
     clearSchedule() {
-        return this._schedulerService.clearSchedule();
+        this._playbackService?.schedulerAdapter?.continuousScheduler?.clearAll?.();
+        return this._schedulerService.cancelAll();
     }
 
     // =================== EVENT HANDLING ===================

@@ -5,6 +5,12 @@
  */
 
 import { useAuthStore } from '../store/useAuthStore.js';
+import {
+  startApiRequest,
+  finishApiRequest,
+  getRateLimitCooldownMs,
+  logSkippedRequest,
+} from '../lib/diagnostics/apiTelemetry.js';
 
 // ✅ Production: Use relative path (same domain), Development: Use localhost
 // ✅ FIX: Always use relative path in production (Vercel)
@@ -100,8 +106,23 @@ class ApiClient {
 
   request(endpoint, options = {}) {
     const url = `${this.baseURL}${endpoint}`;
+    const method = (options.method || 'GET').toUpperCase();
     const token = this.getToken();
     const suppressToasts = options.suppressToasts || false;
+
+    // Smart 429 Circuit Breaker: skip passive background GETs while rate-limit cooldown is active
+    const cooldownMs = getRateLimitCooldownMs();
+    const isPassiveBackgroundGet = method === 'GET' && suppressToasts;
+    if (cooldownMs > 0 && isPassiveBackgroundGet) {
+      const reason = `Rate-limit cooldown active (${Math.ceil(cooldownMs / 1000)}s left)`;
+      logSkippedRequest(method, endpoint, reason);
+      const err = new Error(reason);
+      err.status = 429;
+      err.skipped = true;
+      return Promise.reject(err);
+    }
+
+    const telemetryHandle = startApiRequest(method, endpoint);
 
     // Don't set Content-Type if body is not provided (e.g., refresh token endpoint)
     // Also don't set Content-Type for FormData (multipart/form-data)
@@ -125,10 +146,13 @@ class ApiClient {
         // ✅ FIX: Handle 413 and other status codes before JSON parsing
         if (response.status === 413) {
           const errorMessage = 'File too large. Maximum file size is 4.5MB for direct upload.';
+          finishApiRequest(telemetryHandle, { status: 413, headers: response.headers, error: errorMessage });
           if (!suppressToasts) {
             this._showToast(errorMessage, 'error', 6000);
           }
-          throw new Error(errorMessage);
+          const err = new Error(errorMessage);
+          err.status = 413;
+          throw err;
         }
 
         const data = await response.json().catch(() => ({}));
@@ -152,17 +176,31 @@ class ApiClient {
             }
           }
 
+          finishApiRequest(telemetryHandle, {
+            status: response.status,
+            headers: response.headers,
+            error: errorMessage,
+          });
+
           // ✅ Show error toast (unless suppressed)
           if (!suppressToasts) {
             this._showToast(errorMessage, 'error', 6000);
           }
 
-          throw new Error(errorMessage);
+          const httpError = new Error(errorMessage);
+          httpError.status = response.status;
+          httpError.code = data.error?.code || data.code;
+          throw httpError;
         }
+
+        finishApiRequest(telemetryHandle, {
+          status: response.status,
+          headers: response.headers,
+        });
 
         // ✅ Show success toast for POST/PUT/DELETE operations (unless suppressed)
         // Only show if backend explicitly returns a message or success field
-        if (!suppressToasts && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(options.method || 'GET')) {
+        if (!suppressToasts && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
           // Check if response has a success message from backend
           if (data.message) {
             this._showToast(data.message, 'success', 3000);
@@ -176,6 +214,12 @@ class ApiClient {
         return data;
       })
       .catch((error) => {
+        if (telemetryHandle?.entry?.status === 'PENDING') {
+          finishApiRequest(telemetryHandle, {
+            status: error?.status || 'NET_ERR',
+            error: error?.message || 'Network error',
+          });
+        }
         // Only log non-network errors to avoid console spam
         if (!error.message?.includes('Failed to fetch') && !error.message?.includes('ERR_CONNECTION_REFUSED')) {
           console.error('API request failed:', error);
@@ -221,7 +265,7 @@ class ApiClient {
   }
 
   async getCurrentUser() {
-    return this.request(ENDPOINTS.AUTH.ME);
+    return this.request(ENDPOINTS.AUTH.ME, { suppressToasts: true });
   }
 
   // Project endpoints
@@ -351,15 +395,15 @@ class ApiClient {
     });
   }
 
-  // System Assets (DAWG Library)
+  // System Assets (DAWG Library) - passive background discovery should not spam error toasts when offline
   async listSystemAssets(params = {}) {
-    // ✅ FIX: Filter out undefined/null values to avoid "undefined" in query string
     const cleanParams = Object.fromEntries(
       Object.entries(params).filter(([_, value]) => value !== undefined && value !== null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
     return this.request(`/assets/system?${queryString}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -370,22 +414,15 @@ class ApiClient {
   }
 
   async listSystemPacks(params = {}) {
-    // ✅ FIX: For admin panel, explicitly don't pass isActive filter
-    // Backend will detect authentication and show all packs for authenticated users
     const queryParams = { ...params };
-    // ✅ FIX: Explicitly remove isActive from query params so backend shows all packs (active + inactive) for authenticated users
     delete queryParams.isActive;
-    // ✅ FIX: Filter out undefined/null values to avoid "undefined" in query string
     const cleanParams = Object.fromEntries(
       Object.entries(queryParams).filter(([_, value]) => value !== undefined && value !== null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
-    console.log('📦 listSystemPacks called with params:', queryParams);
-    console.log('📦 Query string:', queryString);
-    console.log('📦 Auth token present:', !!this.getToken());
-    // ✅ FIX: Ensure Authorization header is sent for authenticated requests
     return this.request(`/assets/system/packs?${queryString}`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -398,6 +435,7 @@ class ApiClient {
   async listSystemCategories() {
     return this.request(`/assets/system/categories`, {
       method: 'GET',
+      suppressToasts: true,
     });
   }
 
@@ -453,10 +491,17 @@ class ApiClient {
   /**
    * Get trending projects
    */
-  async getTrending(period = '24h', limit = 20) {
+  async getTrending(periodOrOptions = '24h', limit = 20) {
     const params = new URLSearchParams();
-    params.append('period', period);
-    params.append('limit', limit.toString());
+    if (typeof periodOrOptions === 'object' && periodOrOptions !== null) {
+      const period = periodOrOptions.period || periodOrOptions.timeframe || '24h';
+      const lim = periodOrOptions.limit || limit;
+      params.append('period', period);
+      params.append('limit', lim.toString());
+    } else {
+      params.append('period', periodOrOptions);
+      params.append('limit', limit.toString());
+    }
 
     return this.request(`/feed/trending?${params.toString()}`, {
       method: 'GET',

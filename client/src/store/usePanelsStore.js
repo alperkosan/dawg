@@ -5,6 +5,7 @@ import { panelDefinitions } from '@/config/panelConfig';
 import { getNextCascadePosition } from '@/lib/utils/windowManager';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { INSTRUMENT_TYPES, PANEL_IDS } from '@/config/constants';
+import { getPluginBrand } from '@/components/plugins/PluginDesignSystem';
 
 // Başlangıç durumunu panel tanımlarından dinamik olarak oluştur.
 const initialPanelsState = Object.keys(panelDefinitions).reduce((acc, id) => {
@@ -240,13 +241,14 @@ export const usePanelsStore = create((set, get) => ({
     } else {
       // Open new plugin panel
       const newPosition = getNextCascadePosition(state.panels);
+      const brand = getPluginBrand(effect.type);
       set(state => ({
         panels: {
           ...state.panels,
           [panelId]: {
             id: panelId,
             type: 'plugin', // ✅ CRITICAL: This type is needed for WorkspacePanel routing
-            title: `${effect.type} - ${track.name || 'Track'}`,
+            title: `${brand.brandName} [${brand.modelCode}] — ${track.name || 'Track'}`,
             isOpen: true,
             isMinimized: false,
             position: newPosition,

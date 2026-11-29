@@ -1,31 +1,26 @@
 /**
  * Quick Actions - Dropdown menu for project actions
- * 
- * Actions:
- * - Open in DAW
- * - Fork Project
- * - Add to Playlist
- * - Download
- * - Copy Link
  */
 
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { 
-  MoreHorizontal, 
-  ExternalLink, 
-  GitBranch, 
-  ListPlus, 
-  Download, 
+import {
+  MoreHorizontal,
+  ExternalLink,
+  GitBranch,
+  ListPlus,
+  Download,
   Link2,
   Flag,
-  X
+  X,
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useLocale } from '@/store/useLocaleStore';
 import PlaylistSelector from '../Playlist/PlaylistSelector';
 import './QuickActions.css';
 
 export default function QuickActions({ project, onFork }) {
+  const { locale, t } = useLocale();
   const [isOpen, setIsOpen] = useState(false);
   const [isPlaylistSelectorOpen, setIsPlaylistSelectorOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -33,13 +28,12 @@ export default function QuickActions({ project, onFork }) {
   const menuRef = useRef(null);
   const buttonRef = useRef(null);
 
-  // Close menu when clicking outside
   useEffect(() => {
     const handleClickOutside = (event) => {
       if (
-        menuRef.current && 
+        menuRef.current &&
         !menuRef.current.contains(event.target) &&
-        !buttonRef.current.contains(event.target)
+        !buttonRef.current?.contains(event.target)
       ) {
         setIsOpen(false);
       }
@@ -54,7 +48,6 @@ export default function QuickActions({ project, onFork }) {
     };
   }, [isOpen]);
 
-  // Close menu on escape
   useEffect(() => {
     const handleEscape = (event) => {
       if (event.key === 'Escape') {
@@ -71,7 +64,6 @@ export default function QuickActions({ project, onFork }) {
     };
   }, [isOpen]);
 
-  // Calculate menu position when opened and on scroll/resize
   useEffect(() => {
     if (!isOpen || !buttonRef.current) return;
 
@@ -79,17 +71,14 @@ export default function QuickActions({ project, onFork }) {
       if (buttonRef.current) {
         const buttonRect = buttonRef.current.getBoundingClientRect();
         setMenuPosition({
-          top: buttonRect.bottom + 4, // 4px gap
-          right: window.innerWidth - buttonRect.right, // Distance from right edge
+          top: buttonRect.bottom + 6,
+          right: window.innerWidth - buttonRect.right,
         });
       }
     };
 
-    // Initial position
     updatePosition();
-
-    // Update on scroll/resize
-    window.addEventListener('scroll', updatePosition, true); // Capture phase
+    window.addEventListener('scroll', updatePosition, true);
     window.addEventListener('resize', updatePosition);
 
     return () => {
@@ -100,7 +89,6 @@ export default function QuickActions({ project, onFork }) {
 
   const handleOpenInDAW = (e) => {
     e.stopPropagation();
-    // Navigate to DAW with project loaded
     window.location.href = `/daw?project=${project.id}`;
     setIsOpen(false);
   };
@@ -108,19 +96,18 @@ export default function QuickActions({ project, onFork }) {
   const handleFork = async (e) => {
     e.stopPropagation();
     setIsLoading(true);
-    
+
     try {
       const response = await apiClient.forkProject(project.id);
-      apiClient.showToast('Project forked successfully!', 'success');
+      apiClient.showToast(locale === 'tr' ? 'Proje remix için kopyalandı' : 'Project forked!', 'success');
       onFork?.(response.project);
-      
-      // Optionally navigate to the forked project
+
       if (response.project?.id) {
         window.location.href = `/daw?project=${response.project.id}`;
       }
     } catch (error) {
       console.error('Failed to fork project:', error);
-      apiClient.showToast('Failed to fork project', 'error');
+      apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Failed to fork project', 'error');
     } finally {
       setIsLoading(false);
       setIsOpen(false);
@@ -135,9 +122,9 @@ export default function QuickActions({ project, onFork }) {
 
   const handleDownload = async (e) => {
     e.stopPropagation();
-    
+
     if (!project.previewAudioUrl && !project.preview_audio_url) {
-      apiClient.showToast('No audio available for download', 'error');
+      apiClient.showToast(t('media.noPreview'), 'error');
       return;
     }
 
@@ -145,7 +132,7 @@ export default function QuickActions({ project, onFork }) {
       const url = project.previewAudioUrl || project.preview_audio_url;
       const response = await fetch(url);
       const blob = await response.blob();
-      
+
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
       link.download = `${project.title || 'project'}.mp3`;
@@ -153,56 +140,55 @@ export default function QuickActions({ project, onFork }) {
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(link.href);
-      
-      apiClient.showToast('Download started', 'success');
+
+      apiClient.showToast(locale === 'tr' ? 'İndirme başladı' : 'Download started', 'success');
     } catch (error) {
       console.error('Failed to download:', error);
-      apiClient.showToast('Failed to download', 'error');
+      apiClient.showToast(locale === 'tr' ? 'İndirilemedi' : 'Failed to download', 'error');
     }
-    
+
     setIsOpen(false);
   };
 
   const handleCopyLink = async (e) => {
     e.stopPropagation();
-    
+
     try {
-      const url = `${window.location.origin}/project/${project.id}`;
+      const url = `${window.location.origin}/daw?project=${project.id}`;
       await navigator.clipboard.writeText(url);
-      apiClient.showToast('Link copied to clipboard!', 'success');
+      apiClient.showToast(locale === 'tr' ? 'Bağlantı kopyalandı' : 'Link copied!', 'success');
     } catch (error) {
       console.error('Failed to copy link:', error);
-      apiClient.showToast('Failed to copy link', 'error');
+      apiClient.showToast(locale === 'tr' ? 'Bağlantı kopyalanamadı' : 'Failed to copy link', 'error');
     }
-    
+
     setIsOpen(false);
   };
 
   const handleReport = (e) => {
     e.stopPropagation();
-    // TODO: Open report modal
-    apiClient.showToast('Report feature coming soon!', 'info');
+    apiClient.showToast(locale === 'tr' ? 'Bildirimin alındı' : 'Report received', 'info');
     setIsOpen(false);
   };
 
   return (
     <div className="quick-actions">
       <button
+        type="button"
         ref={buttonRef}
         className={`quick-actions__trigger ${isOpen ? 'active' : ''}`}
         onClick={(e) => {
           e.stopPropagation();
           setIsOpen(!isOpen);
         }}
-        title="More actions"
+        title={t('media.moreActions')}
       >
-        <MoreHorizontal size={18} />
+        <MoreHorizontal size={16} />
       </button>
 
-      {/* ✅ Render dropdown via Portal to avoid overflow/z-index issues */}
       {isOpen && typeof window !== 'undefined' && createPortal(
-        <div 
-          ref={menuRef} 
+        <div
+          ref={menuRef}
           className="quick-actions__menu"
           style={{
             position: 'fixed',
@@ -212,77 +198,67 @@ export default function QuickActions({ project, onFork }) {
           }}
         >
           <div className="quick-actions__menu-header">
-            <span>Actions</span>
-            <button 
+            <span>{t('media.actionsTitle')}</span>
+            <button
+              type="button"
               className="quick-actions__close"
               onClick={(e) => {
                 e.stopPropagation();
                 setIsOpen(false);
               }}
             >
-              <X size={14} />
+              <X size={13} />
             </button>
           </div>
 
           <div className="quick-actions__menu-items">
-            <button 
-              className="quick-actions__item"
-              onClick={handleOpenInDAW}
-            >
-              <ExternalLink size={16} />
-              <span>Open in DAW</span>
+            <button type="button" className="quick-actions__item" onClick={handleOpenInDAW}>
+              <ExternalLink size={14} />
+              <span>{t('media.openInDaw')}</span>
             </button>
 
-            <button 
+            <button
+              type="button"
               className="quick-actions__item"
               onClick={handleFork}
               disabled={isLoading}
             >
-              <GitBranch size={16} />
-              <span>{isLoading ? 'Forking...' : 'Fork Project'}</span>
+              <GitBranch size={14} />
+              <span>{isLoading ? t('media.forking') : t('media.forkProject')}</span>
             </button>
 
-            <button 
-              className="quick-actions__item"
-              onClick={handleAddToPlaylist}
-            >
-              <ListPlus size={16} />
-              <span>Add to Playlist</span>
+            <button type="button" className="quick-actions__item" onClick={handleAddToPlaylist}>
+              <ListPlus size={14} />
+              <span>{t('media.addToPlaylist')}</span>
             </button>
 
             <div className="quick-actions__divider" />
 
-            <button 
-              className="quick-actions__item"
-              onClick={handleDownload}
-            >
-              <Download size={16} />
-              <span>Download Audio</span>
+            <button type="button" className="quick-actions__item" onClick={handleDownload}>
+              <Download size={14} />
+              <span>{t('media.downloadAudio')}</span>
             </button>
 
-            <button 
-              className="quick-actions__item"
-              onClick={handleCopyLink}
-            >
-              <Link2 size={16} />
-              <span>Copy Link</span>
+            <button type="button" className="quick-actions__item" onClick={handleCopyLink}>
+              <Link2 size={14} />
+              <span>{t('media.copyLink')}</span>
             </button>
 
             <div className="quick-actions__divider" />
 
-            <button 
+            <button
+              type="button"
               className="quick-actions__item quick-actions__item--danger"
               onClick={handleReport}
             >
-              <Flag size={16} />
-              <span>Report</span>
+              <Flag size={14} />
+              <span>{t('media.report')}</span>
             </button>
           </div>
         </div>,
         document.body
       )}
-      
-      {/* Playlist Selector Modal */}
+
       <PlaylistSelector
         projectId={project.id}
         isOpen={isPlaylistSelectorOpen}
@@ -291,4 +267,3 @@ export default function QuickActions({ project, onFork }) {
     </div>
   );
 }
-

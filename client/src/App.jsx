@@ -26,6 +26,7 @@ import WorkspacePanel from './layout/WorkspacePanel';
 import Taskbar from './features/taskbar/Taskbar';
 import InstrumentEditorPanel from './features/instrument_editor/InstrumentEditorPanel';
 import { PerformanceOverlay } from './components/debug/PerformanceOverlay';
+import ApiLogOverlay from './components/debug/ApiLogOverlay';
 import ExportPanel from './components/ExportPanel';
 import AudioExportPanel from './components/AudioExportPanel';
 import { InstrumentPickerWrapper } from './components/InstrumentPickerWrapper';
@@ -105,30 +106,74 @@ function DAWApp() {
   useEffect(() => {
     ShortcutManager.init();
 
-    // Register Global Context (Transport, Save, Export, Performance Test)
+    // Register Global Context (Transport, Save, Export, Window Toggles, Monitors)
     ShortcutManager.registerContext('GLOBAL', SHORTCUT_PRIORITY.GLOBAL, {
       onKeyDown: (e) => {
-        // Transport handled by TransportManager (migrated separately)
+        const key = e.key?.toLowerCase();
 
         // Export - Ctrl+E
-        if ((e.ctrlKey || e.metaKey) && e.key === 'e') {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && key === 'e') {
           e.preventDefault();
           setIsExportPanelOpen(prev => !prev);
           return true;
         }
 
         // Save - Ctrl+S
-        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && key === 's') {
           e.preventDefault();
           handleSave();
           return true;
         }
 
-        // Performance Test - Ctrl+Shift+P
-        if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'P' || e.key === 'p')) {
+        // Performance Monitor Overlay - Ctrl+Shift+M
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'm') {
+          e.preventDefault();
+          import('./lib/core/EventBus').then(({ default: EventBus }) => {
+            EventBus.emit('ui:toggle-performance-overlay');
+          });
+          return true;
+        }
+
+        // Performance Stress Test Panel - Ctrl+Shift+P
+        if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'p') {
           e.preventDefault();
           setPerformanceTestOpen(prev => !prev);
           return true;
+        }
+
+        // Window toggles (FL Studio / DAW standard F-keys)
+        if (!e.ctrlKey && !e.metaKey && !e.altKey) {
+          const togglePanel = usePanelsStore.getState().togglePanel;
+          if (e.key === 'F5') {
+            e.preventDefault();
+            togglePanel('arrangement-v2');
+            return true;
+          }
+          if (e.key === 'F6') {
+            e.preventDefault();
+            togglePanel('channel-rack');
+            return true;
+          }
+          if (e.key === 'F7') {
+            e.preventDefault();
+            togglePanel('piano-roll');
+            return true;
+          }
+          if (e.key === 'F9') {
+            e.preventDefault();
+            togglePanel('mixer');
+            return true;
+          }
+          if (e.key === 'F10') {
+            e.preventDefault();
+            togglePanel('audio-quality-settings');
+            return true;
+          }
+          if (e.key === 'F1' || (e.key === '?' && e.shiftKey)) {
+            e.preventDefault();
+            togglePanel('keybindings');
+            return true;
+          }
         }
 
         return false;
@@ -162,11 +207,44 @@ function DAWApp() {
         return <LoadingScreen />;
       case 'error':
         return (
-          <div className="w-screen h-screen flex items-center justify-center bg-red-900 text-white">
-            <div className="text-center">
-              <h2 className="text-2xl font-bold mb-4">Bir Hata Oluştu</h2>
-              <p className="mb-4">{engineError}</p>
-              <button onClick={initializeAudioSystem} className="bg-white text-black px-4 py-2 rounded">
+          <div
+            className="w-screen h-screen flex items-center justify-center"
+            style={{
+              background: 'var(--zenith-bg-primary, #050507)',
+              color: 'var(--zenith-text-primary, #f2efea)',
+              padding: '24px',
+            }}
+          >
+            <div
+              style={{
+                maxWidth: 420,
+                width: '100%',
+                padding: '28px 24px',
+                background: 'var(--zenith-bg-secondary, #0b0b0f)',
+                border: '1px solid rgba(217, 70, 47, 0.38)',
+                borderRadius: 8,
+                textAlign: 'center',
+              }}
+            >
+              <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 10, color: '#f2efea' }}>
+                Ses Motoru Başlatılamadı
+              </h2>
+              <p style={{ fontSize: 13, color: '#9a958d', marginBottom: 20, fontFamily: 'var(--zenith-font-mono)' }}>
+                {engineError}
+              </p>
+              <button
+                onClick={initializeAudioSystem}
+                style={{
+                  background: '#d9462f',
+                  color: '#f2efea',
+                  border: 'none',
+                  padding: '10px 20px',
+                  borderRadius: 6,
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                }}
+              >
                 Tekrar Dene
               </button>
             </div>
@@ -176,10 +254,7 @@ function DAWApp() {
         return (
           <>
             {isLoadingProject && (
-              <ProjectLoadingScreen
-                projectTitle={loadingProjectTitle}
-                message="Proje verileri yükleniyor, lütfen bekleyin..."
-              />
+              <ProjectLoadingScreen projectTitle={loadingProjectTitle} />
             )}
             <NavigationHeader
               currentProjectId={currentProjectId}
@@ -368,13 +443,23 @@ function AppRouter() {
 
       <Route path="/admin" element={
         <ProtectedRoute requireAuth={true}>
-          <Suspense fallback={<LoadingScreen />}><AdminPanel /></Suspense>
+          <>
+            <NavigationHeader />
+            <div style={{ marginTop: '46px', height: 'calc(100dvh - 46px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <Suspense fallback={<LoadingScreen />}><AdminPanel /></Suspense>
+            </div>
+          </>
         </ProtectedRoute>
       } />
 
       <Route path="/projects" element={
         <ProtectedRoute requireAuth={true}>
-          <Suspense fallback={<LoadingScreen />}><ProjectsPage /></Suspense>
+          <>
+            <NavigationHeader />
+            <div style={{ marginTop: '46px', height: 'calc(100dvh - 46px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              <Suspense fallback={<LoadingScreen />}><ProjectsPage /></Suspense>
+            </div>
+          </>
         </ProtectedRoute>
       } />
 
@@ -401,6 +486,7 @@ function App() {
     <SystemProvider>
       <BrowserRouter>
         <AppRouter />
+        <ApiLogOverlay />
       </BrowserRouter>
     </SystemProvider>
   );

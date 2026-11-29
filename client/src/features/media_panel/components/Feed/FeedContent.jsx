@@ -1,9 +1,10 @@
 /**
- * Feed Content - Scrollable list of project cards
+ * Feed Content - Nocturnal sound feed stream
  */
 
 import React, { useEffect, useRef } from 'react';
-import { Loader2, RefreshCw, AlertCircle } from 'lucide-react';
+import { Loader2, RefreshCw, AlertCircle, Disc3, SearchX } from 'lucide-react';
+import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from './ProjectCard';
 import ProjectCardSkeleton from './ProjectCardSkeleton';
 import './FeedContent.css';
@@ -16,7 +17,10 @@ export default function FeedContent({
   isFetchingNextPage,
   onLoadMore,
   onRefresh,
+  searchQuery = '',
+  onClearSearch,
 }) {
+  const { t } = useLocale();
   const scrollContainerRef = useRef(null);
   const observerRef = useRef(null);
 
@@ -49,12 +53,12 @@ export default function FeedContent({
 
   if (error) {
     return (
-      <div className="feed-content__error">
-        <AlertCircle size={24} />
-        <p>Failed to load feed</p>
-        <button onClick={onRefresh} className="feed-content__retry-btn">
-          <RefreshCw size={16} />
-          Retry
+      <div className="feed-content__state">
+        <AlertCircle size={26} className="feed-content__state-icon feed-content__state-icon--error" />
+        <h3>{t('media.feedError')}</h3>
+        <button type="button" onClick={onRefresh} className="feed-content__retry-btn">
+          <RefreshCw size={14} />
+          <span>{t('media.retry')}</span>
         </button>
       </div>
     );
@@ -63,7 +67,7 @@ export default function FeedContent({
   if (isLoading && projects.length === 0) {
     return (
       <div className="feed-content" ref={scrollContainerRef}>
-        {Array.from({ length: 6 }).map((_, i) => (
+        {Array.from({ length: 4 }).map((_, i) => (
           <ProjectCardSkeleton key={i} />
         ))}
       </div>
@@ -71,12 +75,23 @@ export default function FeedContent({
   }
 
   if (projects.length === 0) {
+    const isSearching = Boolean(searchQuery.trim());
     return (
-      <div className="feed-content__empty">
-        <p>No projects found</p>
-        <button onClick={onRefresh} className="feed-content__retry-btn">
-          <RefreshCw size={16} />
-          Refresh
+      <div className="feed-content__state">
+        {isSearching ? (
+          <SearchX size={28} className="feed-content__state-icon" />
+        ) : (
+          <Disc3 size={28} className="feed-content__state-icon" />
+        )}
+        <h3>{isSearching ? t('media.searchEmpty') : t('media.feedEmpty')}</h3>
+        {!isSearching && <p>{t('media.feedEmptySub')}</p>}
+        <button
+          type="button"
+          onClick={isSearching ? onClearSearch : onRefresh}
+          className="feed-content__retry-btn"
+        >
+          <RefreshCw size={14} />
+          <span>{isSearching ? t('media.clearSearch') : t('media.refresh')}</span>
         </button>
       </div>
     );
@@ -89,11 +104,10 @@ export default function FeedContent({
       ))}
       {isFetchingNextPage && (
         <div className="feed-content__loading">
-          <Loader2 size={20} className="animate-spin" />
-          <span>Loading more...</span>
+          <Loader2 size={16} className="animate-spin" />
+          <span>{t('media.loadingMore')}</span>
         </div>
       )}
     </div>
   );
 }
-

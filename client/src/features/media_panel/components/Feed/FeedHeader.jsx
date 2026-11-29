@@ -1,13 +1,30 @@
 /**
- * Feed Header - Filters and sorting controls
+ * Feed Header - Sleek Studio Command & Filter Bar
  */
 
-import React, { useState } from 'react';
-import { Filter, TrendingUp, Clock, Star, Users, Search } from 'lucide-react';
+import React from 'react';
+import {
+  Layers,
+  TrendingUp,
+  Clock,
+  Flame,
+  Users,
+  Search,
+  X,
+  RefreshCw,
+} from 'lucide-react';
+import { useLocale } from '@/store/useLocaleStore';
 import './FeedHeader.css';
 
-export default function FeedHeader({ filters, onFilterChange }) {
-  const [showReposts, setShowReposts] = useState(true);
+export default function FeedHeader({
+  filters,
+  onFilterChange,
+  searchQuery = '',
+  onSearchChange,
+  onRefresh,
+  isLoading = false,
+}) {
+  const { t } = useLocale();
 
   const handleSortChange = (sort) => {
     onFilterChange({ sort });
@@ -19,87 +36,100 @@ export default function FeedHeader({ filters, onFilterChange }) {
 
   return (
     <div className="feed-header">
-      <div className="feed-header__hero">
-        <div>
-          <p className="feed-header__eyebrow">Your feed</p>
-          <h1>Hear the latest posts from the people you&apos;re following</h1>
-          <p className="feed-header__subtitle">
-            Follow more artists to make this page even more personal.
-          </p>
-        </div>
-        <div className="feed-header__search">
-          <Search size={16} />
-          <input type="text" placeholder="Search tracks or artists" />
-          <button type="button">Upload</button>
-        </div>
-      </div>
-
-      <div className="feed-header__controls">
-        <div className="feed-header__filters">
+      <div className="feed-header__inner">
+        {/* Primary Scope Tabs */}
+        <div className="feed-header__filters" role="group" aria-label={t('media.feed')}>
           <button
+            type="button"
             className={`feed-header__filter-btn ${filters.filter === 'all' ? 'active' : ''}`}
             onClick={() => handleFilterChange('all')}
           >
-            <Filter size={16} />
-            <span>All</span>
+            <Layers size={14} />
+            <span>{t('media.filterAll')}</span>
           </button>
           <button
+            type="button"
             className={`feed-header__filter-btn ${filters.filter === 'following' ? 'active' : ''}`}
             onClick={() => handleFilterChange('following')}
           >
-            <Users size={16} />
-            <span>Following</span>
+            <Users size={14} />
+            <span>{t('media.filterFollowing')}</span>
           </button>
           <button
+            type="button"
             className={`feed-header__filter-btn ${filters.filter === 'trending' ? 'active' : ''}`}
             onClick={() => handleFilterChange('trending')}
           >
-            <TrendingUp size={16} />
-            <span>Trending</span>
+            <TrendingUp size={14} />
+            <span>{t('media.filterTrending')}</span>
           </button>
         </div>
 
-        <div className="feed-header__sort">
-          <div className="feed-header__toggle">
-            <span>Reposts</span>
-            <button
-              type="button"
-              className={`feed-header__toggle-btn ${showReposts ? 'is-on' : ''}`}
-              onClick={() => setShowReposts((prev) => !prev)}
-              aria-pressed={showReposts}
-            >
-              <span className="feed-header__toggle-knob" />
-            </button>
-          </div>
-          <div className="feed-header__sort-buttons">
-            <button
-              className={`feed-header__sort-btn ${filters.sort === 'recent' ? 'active' : ''}`}
-              onClick={() => handleSortChange('recent')}
-              title="Most Recent"
-            >
-              <Clock size={16} />
-              <span>Recent</span>
-            </button>
-            <button
-              className={`feed-header__sort-btn ${filters.sort === 'popular' ? 'active' : ''}`}
-              onClick={() => handleSortChange('popular')}
-              title="Most Popular"
-            >
-              <Star size={16} />
-              <span>Popular</span>
-            </button>
-            <button
-              className={`feed-header__sort-btn ${filters.sort === 'trending' ? 'active' : ''}`}
-              onClick={() => handleSortChange('trending')}
-              title="Trending Now"
-            >
-              <TrendingUp size={16} />
-              <span>Trending</span>
-            </button>
-          </div>
+        {/* Live Search + Sort + Refresh */}
+        <div className="feed-header__tools">
+          {filters.filter !== 'trending' && (
+            <>
+              <div className="feed-header__search">
+                <Search size={14} className="feed-header__search-icon" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => onSearchChange?.(e.target.value)}
+                  placeholder={t('media.searchPlaceholder')}
+                  aria-label={t('media.searchPlaceholder')}
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    className="feed-header__search-clear"
+                    onClick={() => onSearchChange?.('')}
+                    aria-label={t('media.clearSearch')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="feed-header__sort" role="group">
+                <button
+                  type="button"
+                  className={`feed-header__sort-btn ${filters.sort === 'recent' ? 'active' : ''}`}
+                  onClick={() => handleSortChange('recent')}
+                >
+                  <Clock size={13} />
+                  <span>{t('media.sortRecent')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`feed-header__sort-btn ${filters.sort === 'popular' ? 'active' : ''}`}
+                  onClick={() => handleSortChange('popular')}
+                >
+                  <Flame size={13} />
+                  <span>{t('media.sortPopular')}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`feed-header__sort-btn ${filters.sort === 'trending' ? 'active' : ''}`}
+                  onClick={() => handleSortChange('trending')}
+                >
+                  <TrendingUp size={13} />
+                  <span>{t('media.sortTrending')}</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={`feed-header__refresh-btn ${isLoading ? 'is-spinning' : ''}`}
+                onClick={onRefresh}
+                title={t('media.refresh')}
+                aria-label={t('media.refresh')}
+              >
+                <RefreshCw size={14} />
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
   );
 }
-

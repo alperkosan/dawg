@@ -421,10 +421,10 @@ const TransientDesignerUI_V2 = ({ trackId, effect, effectNode, definition }) => 
                   >
                     ATTACK
                   </label>
-                  <span 
+                  <span
                     className="text-xs font-mono font-bold"
-                    style={{ 
-                      color: localAttack >= 0 ? categoryColors.accent : '#ef4444' 
+                    style={{
+                      color: localAttack >= 0 ? categoryColors.secondary : '#f87171'
                     }}
                   >
                     {localAttack > 0 ? '+' : ''}{localAttack.toFixed(1)}dB

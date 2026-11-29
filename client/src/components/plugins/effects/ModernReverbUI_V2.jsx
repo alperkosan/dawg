@@ -267,15 +267,9 @@ const ModernReverbUI_V2 = ({ trackId, effect, effectNode, onChange, definition }
             size={localSize}
             categoryColors={categoryColors}
           />
-          {/* Overlay Info */}
-          <div className="absolute top-4 right-4 flex flex-col items-end gap-1 pointer-events-none">
-            <div className="text-[#22D3EE] font-bold text-lg tracking-wider">MODERN REVERB</div>
-            <div className="text-[#A855F7] text-xs tracking-widest uppercase opacity-80">The Spacetime Chamber</div>
-          </div>
-          
-          {/* ✅ NEW: Reverb Algorithm Selector (Top Left) */}
-          <div className="absolute top-4 left-4 bg-black/60 rounded-lg p-2 border border-[#22D3EE]/20 backdrop-blur-sm pointer-events-auto">
-            <div className="text-[9px] text-white/60 mb-1 text-center">ALGORITHM</div>
+          {/* Reverb Algorithm Selector (Top Right — clear of canvas Size/Decay labels on left!) */}
+          <div className="absolute top-3 right-3 bg-black/75 rounded-lg p-2 border border-purple-500/25 backdrop-blur-sm pointer-events-auto">
+            <div className="text-[9px] text-white/60 mb-1 text-center font-bold tracking-wider">ALGORITHM</div>
             <ModeSelector
               modes={[
                 { id: 0, name: 'Room', description: 'Small' },
@@ -286,6 +280,7 @@ const ModernReverbUI_V2 = ({ trackId, effect, effectNode, onChange, definition }
               ]}
               activeMode={localReverbAlgorithm}
               onChange={(mode) => handleParamChange('reverbAlgorithm', mode)}
+              category="spacetime-chamber"
               compact={true}
             />
           </div>

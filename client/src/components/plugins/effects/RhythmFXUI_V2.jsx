@@ -8,7 +8,7 @@
  * ✅ Uses TwoPanelLayout (unified design)
  * ✅ PresetManager integration (NO ModeSelector)
  * ✅ Parameter Batching
- * ✅ Category-based theming (rhythm-forge)
+ * ✅ Category-based theming (creative-chaos)
  *
  * Modes (via 'mode' parameter):
  * 0 = Gate, 1 = Stutter, 2 = Repeat, 3 = Reverse, 4 = Glitch, 5 = Tape Stop
@@ -76,7 +76,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   });
   const [currentStep, setCurrentStep] = useState(0);
 
-  const categoryColors = useMemo(() => getCategoryColors('rhythm-forge'), []);
+  const categoryColors = useMemo(() => getCategoryColors('creative-chaos'), []);
   const { setParam, setParams } = useParameterBatcher(effectNode);
   const { handleMixerEffectChange } = useMixerStore.getState();
 
@@ -244,10 +244,10 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="rhythm-forge"
+      category="creative-chaos"
     >
       <TwoPanelLayout
-        category="rhythm-forge"
+        category="creative-chaos"
 
         mainPanel={
           <>
@@ -258,7 +258,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                 value={localMode}
                 onChange={(val) => handleParamChange('mode', val)}
                 options={MODE_OPTIONS}
-                category="rhythm-forge"
+                category="creative-chaos"
               />
             </div>
 
@@ -357,7 +357,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={64}
                   defaultValue={16}
                   sizeVariant="medium"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => localTempoSync > 0.5 ? 'SYNC' : `1/${Math.round(v)}`}
                   disabled={localTempoSync > 0.5}
                 />
@@ -371,7 +371,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={100}
                   sizeVariant="medium"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -384,7 +384,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={100}
                   sizeVariant="medium"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -397,7 +397,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={50}
                   sizeVariant="medium"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -409,27 +409,21 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={200}
                   defaultValue={128}
                   sizeVariant="medium"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => localTempoSync > 0.5 ? `${Math.round(currentBpm || v)}` : `${Math.round(v)}`}
                   disabled={localTempoSync > 0.5}
                 />
               </div>
 
               {/* Tempo Sync Controls */}
-              <div className="mt-4 pt-4 border-t border-pink-500/20">
+              <div className="mt-4 pt-4 border-t border-violet-500/20">
                 <div className="flex items-center justify-between mb-3">
-                  <label className="text-[10px] font-bold tracking-wider uppercase flex items-center gap-2" style={{ color: categoryColors.secondary }}>
-                    <span>TEMPO SYNC</span>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={localTempoSync > 0.5}
-                        onChange={(e) => handleParamChange('tempoSync', e.target.checked ? 1 : 0)}
-                        className="w-4 h-4 rounded border-pink-500/30 bg-black/50"
-                        style={{ accentColor: categoryColors.primary }}
-                      />
-                    </label>
-                  </label>
+                  <Checkbox
+                    checked={localTempoSync > 0.5}
+                    onChange={(checked) => handleParamChange('tempoSync', checked ? 1 : 0)}
+                    label="TEMPO SYNC"
+                    category="creative-chaos"
+                  />
                 </div>
                 {localTempoSync > 0.5 && (
                   <div className="flex flex-col gap-2">
@@ -437,15 +431,15 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                       NOTE DIVISION
                     </label>
                     <ModeSelector
-                      value={localNoteDivision.toString()}
+                      activeMode={localNoteDivision.toString()}
                       onChange={(val) => handleParamChange('noteDivision', parseFloat(val))}
-                      options={[
+                      modes={[
                         { id: '4', label: '1/32' }, { id: '2', label: '1/16' }, { id: '1', label: '1/8' },
                         { id: '0.5', label: '1/4' }, { id: '0.25', label: '1/2' }, { id: '0.125', label: '1/1' },
-                        { id: '0.0833', label: '1/1 Triplet' }, { id: '0.1875', label: '1/4 Dotted' }
+                        { id: '0.0833', label: '1/1T' }, { id: '0.1875', label: '1/4.' }
                       ]}
-                      category="rhythm-forge"
-                      compact={true}
+                      category="creative-chaos"
+                      compact={false}
                     />
                   </div>
                 )}
@@ -469,7 +463,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={1000}
                   defaultValue={500}
                   sizeVariant="small"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)} ms`}
                   disabled={localMode === 0} // Disabled for GATE mode
                 />
@@ -482,7 +476,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={10}
                   sizeVariant="small"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)} ms`}
                   disabled={localMode !== 0} // Only enabled for GATE mode
                 />
@@ -495,7 +489,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={50}
                   sizeVariant="small"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                   disabled={localMode !== 4} // Only enabled for GLITCH mode
                 />
@@ -508,7 +502,7 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={200}
                   defaultValue={100}
                   sizeVariant="small"
-                  category="rhythm-forge"
+                  category="creative-chaos"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                   disabled={localMode !== 5} // Only enabled for TAPE STOP mode
                 />
@@ -524,16 +518,17 @@ const RhythmFXUI_V2 = ({ trackId, effect, effectNode, definition }) => {
               </div>
             </div>
 
-            {/* Info Panel */}
+            {/* Branded Mode Telemetry Card */}
             <div className="flex-1 flex items-center justify-center">
-              <div className="text-center p-8">
-                <div className="text-pink-400 text-6xl mb-4">🎭</div>
-                <div className="text-sm text-pink-500 font-bold mb-2">Rhythm FX</div>
-                <div className="text-xs text-white/40 leading-relaxed">
-                  Infinite rhythmic possibilities - gate, stutter, glitch, repeat, reverse.
+              <div className="w-full rounded-xl p-5 bg-black/40 border border-violet-500/20 text-center">
+                <div className="text-[10px] font-mono uppercase tracking-[0.2em] text-violet-400/80 mb-1">
+                  PULSE MATRIX // ACTIVE ENGINE
                 </div>
-                <div className="mt-4 text-xs text-white/30">
-                  Current: {MODE_OPTIONS.find(m => m.value === localMode)?.label || 'Gate'}
+                <div className="text-lg font-extrabold tracking-wider uppercase text-white mb-2">
+                  {MODE_OPTIONS.find(m => m.value === localMode)?.label || 'Gate'}
+                </div>
+                <div className="text-[11px] text-white/50 leading-relaxed">
+                  16-step rhythmic gate, stutter, repeat, reverse &amp; glitch processor.
                 </div>
               </div>
             </div>

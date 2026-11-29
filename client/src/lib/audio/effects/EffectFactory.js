@@ -11,6 +11,7 @@ import { ReverbEffect } from './ReverbEffect.js';
 import { WorkletEffect } from './WorkletEffect.js';
 import { ModernReverbEffect } from './ModernReverbEffect.js';
 import { ModernDelayEffect } from './ModernDelayEffect.js';
+import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
   // Worklet-based effects parameter definitions
@@ -276,7 +277,10 @@ export class EffectFactory {
     'rhythmfx': 'rhythm-fx',
     'sidechaincompressor': 'sidechain-compressor',
     'maximizer': 'maximizer',
-    'imager': 'imager'
+    'imager': 'imager',
+    'ott': 'ott',
+    'transientdesigner': 'transient-designer',
+    'transient-designer': 'transient-designer'
   };
 
   static normalizeType(type) {
@@ -287,12 +291,62 @@ export class EffectFactory {
   }
 
   /**
+   * Look up an effect in EffectRegistry (canonical source for all 20 worklet plugins)
+   */
+  static _findInRegistry(type) {
+    if (!type || !effectRegistry?.effects) return null;
+    const direct = effectRegistry.getEffect?.(type);
+    if (direct) return { key: type, def: direct };
+
+    const target = type.toString().toLowerCase().replace(/[^a-z0-9]/g, '');
+    for (const [key, def] of effectRegistry.effects.entries()) {
+      const normKey = key.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const normProc = (def.processorName || '').toLowerCase().replace(/-processor.*$/, '').replace(/[^a-z0-9]/g, '');
+      if (normKey === target || normProc === target) {
+        return { key, def };
+      }
+    }
+    return null;
+  }
+
+  /**
    * Create effect instance by type
    */
   static createEffect(context, type, preset = null) {
     const normalizedType = this.normalizeType(type);
 
-    // Check if it's a worklet effect
+    // Prefer canonical EffectRegistry definitions so ALL 20 plugins (including OTT,
+    // TransientDesigner, HalfTime, RhythmFX, Maximizer, Imager) have up-to-date params & worklets!
+    const registryMatch = this._findInRegistry(type) || this._findInRegistry(normalizedType);
+    if (registryMatch && !this.effectTypes[normalizedType]) {
+      const { key, def } = registryMatch;
+      const paramsObj = {};
+      if (Array.isArray(def.parameters)) {
+        for (const p of def.parameters) {
+          paramsObj[p.name] = {
+            label: p.name,
+            defaultValue: p.defaultValue,
+            min: p.minValue,
+            max: p.maxValue,
+            unit: ''
+          };
+        }
+      }
+      const effect = new WorkletEffect(
+        context,
+        normalizedType || key.toLowerCase(),
+        def.processorName,
+        key,
+        paramsObj
+      );
+      if (preset) {
+        effect.setParametersState(preset);
+      }
+      console.log(`🎨 Factory created registry worklet effect: ${effect.name} (${type})`);
+      return effect;
+    }
+
+    // Check if it's a worklet effect in legacy static table
     const workletDef = this.workletEffects[normalizedType];
     if (workletDef) {
       const effect = new WorkletEffect(
@@ -465,10 +519,25 @@ export class EffectFactory {
    * Returns array of { path, name } objects
    */
   static getWorkletConfigs() {
-    return Object.values(this.workletEffects).map(def => ({
-      path: `/worklets/effects/${def.workletName}.js`,
-      name: def.workletName
-    }));
+    const byName = new Map();
+    Object.values(this.workletEffects).forEach(def => {
+      byName.set(def.workletName, {
+        path: `/worklets/effects/${def.workletName}.js`,
+        name: def.workletName
+      });
+    });
+    // Include all worklets registered in EffectRegistry (OTT, TransientDesigner, HalfTime, RhythmFX, Maximizer, Imager, etc.)
+    if (effectRegistry?.effects) {
+      for (const def of effectRegistry.effects.values()) {
+        if (def.processorName && def.workletPath) {
+          byName.set(def.processorName, {
+            path: def.workletPath,
+            name: def.processorName
+          });
+        }
+      }
+    }
+    return Array.from(byName.values());
   }
 }
 

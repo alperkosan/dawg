@@ -1,8 +1,17 @@
+/**
+ * Feed Sidebar - Nocturnal Studio Rail
+ * Every control is functional: Enter Studio CTA, real FollowButton, Refresh, Open in Studio.
+ */
+
 import React, { useMemo } from 'react';
-import { Users, PlusCircle, PlayCircle } from 'lucide-react';
+import { ArrowUpRight, RefreshCw, Disc3 } from 'lucide-react';
+import { useLocale } from '@/store/useLocaleStore';
+import FollowButton from '../User/FollowButton';
 import './FeedSidebar.css';
 
-export default function FeedSidebar({ projects }) {
+export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }) {
+  const { t } = useLocale();
+
   const derivedArtists = useMemo(() => {
     const map = new Map();
     projects.forEach((project) => {
@@ -10,58 +19,87 @@ export default function FeedSidebar({ projects }) {
       const id = project.author.id || project.author.username || project.id;
       if (!map.has(id)) {
         map.set(id, {
-          id,
-          name: project.author.username || 'Unknown artist',
+          id: project.author.id,
+          key: id,
+          name: project.author.displayName || project.author.username || 'Prodüktör',
           avatar: project.author.avatarUrl,
-          stats: `${project.stats?.followers || 0} followers • ${project.stats?.tracks || 1} tracks`,
+          isFollowing: Boolean(project.author.isFollowing),
+          trackCount: 1,
+          bpm: project.bpm || null,
         });
+      } else {
+        const entry = map.get(id);
+        entry.trackCount += 1;
       }
     });
-    return Array.from(map.values()).slice(0, 3);
+    return Array.from(map.values()).slice(0, 4);
   }, [projects]);
 
   const latestProjects = useMemo(() => {
-    return projects.slice(0, 5).map((project) => ({
+    return projects.slice(0, 5).map((project, idx) => ({
       id: project.id,
+      index: String(idx + 1).padStart(2, '0'),
       title: project.title,
-      artist: project.author?.username || 'Unknown',
-      plays: `${project.stats?.views || 0} plays`,
-      duration: project.previewAudioDuration || project.preview_audio_duration,
+      artist: project.author?.displayName || project.author?.username || '—',
+      plays: project.stats?.views || 0,
+      bpm: project.bpm || null,
     }));
   }, [projects]);
 
+  const handleOpenStudio = () => {
+    window.location.href = '/daw';
+  };
+
+  const handleOpenProject = (projectId) => {
+    window.location.href = `/daw?project=${projectId}`;
+  };
+
   return (
     <aside className="feed-sidebar">
+      {/* Studio Entry Card */}
       <section className="feed-sidebar__card feed-sidebar__card--cta">
-        <div className="feed-sidebar__card-header">
-          <div>
-            <p className="feed-sidebar__eyebrow">Need a spotlight?</p>
-            <h3>Upload your latest track</h3>
-            <p className="feed-sidebar__cta-text">
-              Share mixes, loops, and stems with the community.
-            </p>
-          </div>
+        <div className="feed-sidebar__eyebrow">
+          <span className="feed-sidebar__rec-dot" aria-hidden="true" />
+          <span>{t('media.sidebarCtaEyebrow')}</span>
         </div>
-        <button className="feed-sidebar__cta-btn">
-          <PlayCircle size={18} />
-          Upload track
+        <h3 className="feed-sidebar__cta-title">{t('media.sidebarCtaTitle')}</h3>
+        <p className="feed-sidebar__cta-text">{t('media.sidebarCtaDesc')}</p>
+        <button
+          type="button"
+          className="feed-sidebar__cta-btn"
+          onClick={handleOpenStudio}
+        >
+          <span>{t('media.sidebarCtaBtn')}</span>
+          <ArrowUpRight size={15} />
         </button>
       </section>
 
+      {/* Active Producers */}
       <section className="feed-sidebar__card">
         <div className="feed-sidebar__card-header">
           <div>
-            <p className="feed-sidebar__eyebrow">Artists you may like</p>
-            <h4>Refresh your inspiration</h4>
+            <p className="feed-sidebar__eyebrow">{t('media.sidebarArtistsEyebrow')}</p>
+            <h4>{t('media.sidebarArtistsTitle')}</h4>
           </div>
-          <button className="feed-sidebar__text-btn">Refresh</button>
+          {onRefresh && (
+            <button
+              type="button"
+              className="feed-sidebar__text-btn"
+              onClick={onRefresh}
+              title={t('media.refresh')}
+            >
+              <RefreshCw size={12} />
+              <span>{t('media.refresh')}</span>
+            </button>
+          )}
         </div>
+
         {derivedArtists.length === 0 ? (
-          <p className="feed-sidebar__empty">Follow a few creators to see suggestions here.</p>
+          <p className="feed-sidebar__empty">{t('media.sidebarArtistsEmpty')}</p>
         ) : (
           <div className="feed-sidebar__list">
             {derivedArtists.map((artist) => (
-              <div key={artist.id} className="feed-sidebar__list-item">
+              <div key={artist.key} className="feed-sidebar__list-item">
                 <div className="feed-sidebar__avatar">
                   {artist.avatar ? (
                     <img src={artist.avatar} alt={artist.name} />
@@ -69,42 +107,65 @@ export default function FeedSidebar({ projects }) {
                     <span>{artist.name.charAt(0).toUpperCase()}</span>
                   )}
                 </div>
-                <div>
+                <div className="feed-sidebar__item-meta">
                   <strong>{artist.name}</strong>
-                  <small>{artist.stats}</small>
+                  <small>
+                    {artist.trackCount} {t('media.playlistCount')}
+                    {artist.bpm ? ` · ${artist.bpm} BPM` : ''}
+                  </small>
                 </div>
-                <button className="feed-sidebar__pill feed-sidebar__pill--ghost">
-                  <Users size={15} />
-                  Follow
-                </button>
+                {artist.id && (
+                  <FollowButton
+                    userId={artist.id}
+                    initialIsFollowing={artist.isFollowing}
+                    variant="compact"
+                  />
+                )}
               </div>
             ))}
           </div>
         )}
       </section>
 
+      {/* Fresh Drops Ledger */}
       <section className="feed-sidebar__card">
         <div className="feed-sidebar__card-header">
           <div>
-            <p className="feed-sidebar__eyebrow">Recent likes</p>
-            <h4>See what friends love</h4>
+            <p className="feed-sidebar__eyebrow">{t('media.sidebarTracksEyebrow')}</p>
+            <h4>{t('media.sidebarTracksTitle')}</h4>
           </div>
-          <button className="feed-sidebar__text-btn">View all</button>
+          {onResetFilters && (
+            <button
+              type="button"
+              className="feed-sidebar__text-btn"
+              onClick={onResetFilters}
+            >
+              {t('media.sidebarViewAll')}
+            </button>
+          )}
         </div>
+
         {latestProjects.length === 0 ? (
-          <p className="feed-sidebar__empty">Upload something new and we&apos;ll list it here.</p>
+          <p className="feed-sidebar__empty">{t('media.sidebarTracksEmpty')}</p>
         ) : (
-          <div className="feed-sidebar__list feed-sidebar__list--compact">
+          <div className="feed-sidebar__ledger">
             {latestProjects.map((item) => (
-              <div key={item.id} className="feed-sidebar__list-item feed-sidebar__list-item--compact">
-                <div>
+              <button
+                type="button"
+                key={item.id}
+                className="feed-sidebar__ledger-row"
+                onClick={() => handleOpenProject(item.id)}
+                title={t('media.openInDaw')}
+              >
+                <span className="feed-sidebar__ledger-idx">{item.index}</span>
+                <div className="feed-sidebar__ledger-info">
                   <strong>{item.title}</strong>
                   <small>
-                    {item.artist} • {item.plays}
+                    {item.artist} · {item.plays} {t('media.plays')}
                   </small>
                 </div>
-                <PlusCircle size={18} />
-              </div>
+                <Disc3 size={14} className="feed-sidebar__ledger-icon" />
+              </button>
             ))}
           </div>
         )}
@@ -112,4 +173,3 @@ export default function FeedSidebar({ projects }) {
     </aside>
   );
 }
-

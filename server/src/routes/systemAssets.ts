@@ -884,4 +884,25 @@ export async function systemAssetsRoutes(fastify: FastifyInstance) {
       return reply.send({ success: true });
     }
   );
+
+  // Update category (admin)
+  fastify.put(
+    '/admin/system/categories/:categoryId',
+    { preHandler: [fastify.authenticate] },
+    async (
+      request: FastifyRequest<{
+        Params: { categoryId: string };
+        Body: {
+          name?: string;
+          slug?: string;
+          description?: string;
+        };
+      }>,
+      reply: FastifyReply
+    ) => {
+      const { categoryId } = request.params;
+      const category = await systemAssetsService.updateCategory(categoryId, request.body || {});
+      return reply.send(category);
+    }
+  );
 }

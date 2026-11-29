@@ -32,9 +32,11 @@ const DEFAULT_TRACK_HEIGHT = 80;
 /**
  * Main canvas hook for arrangement panel
  */
-export function useArrangementCanvas(containerRef, tracks = []) {
+export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRACK_HEADER_WIDTH) {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [, setRenderTrigger] = useState(0);
+  const leftOffsetRef = useRef(leftOffset);
+  leftOffsetRef.current = leftOffset;
 
   // Viewport state with smooth animation targets
   const viewportRef = useRef({
@@ -64,7 +66,7 @@ export function useArrangementCanvas(containerRef, tracks = []) {
     const totalBeats = 3996; // 999 bars * 4 beats
     const totalWidth = totalBeats * pixelsPerBeat;
 
-    const trackCount = Math.max(tracks.length, 100); // Minimum 100 virtual tracks
+    const trackCount = Math.max(tracks.length + 2, 8); // Real tracks + 2 comfortable padding rows
     const trackHeight = DEFAULT_TRACK_HEIGHT * vp.zoomY;
     const totalHeight = trackCount * trackHeight;
 
@@ -94,8 +96,9 @@ export function useArrangementCanvas(containerRef, tracks = []) {
     const { pixelsPerBeat, trackHeight } = dimensions;
 
     // Calculate visible beat range
+    const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
     const startBeat = Math.floor(vp.scrollX / pixelsPerBeat);
-    const endBeat = Math.ceil((vp.scrollX + viewportSize.width - TRACK_HEADER_WIDTH) / pixelsPerBeat) + 1;
+    const endBeat = Math.ceil((vp.scrollX + canvasWidth) / pixelsPerBeat) + 1;
 
     // Calculate visible track range
     const startTrack = Math.floor(vp.scrollY / trackHeight);
@@ -193,68 +196,59 @@ export function useArrangementCanvas(containerRef, tracks = []) {
   // EVENT HANDLERS
   // ============================================================================
 
-  // Wheel handler (zoom + scroll)
+  // Wheel handler (Ctrl+Wheel = X zoom, Ctrl+Shift+Wheel = Y zoom, Shift+Wheel = horizontal scroll, Wheel = vertical/horizontal scroll)
   const handleWheel = useCallback((e) => {
     e.preventDefault();
-    const { deltaX, deltaY, ctrlKey, offsetX, offsetY } = e;
+    const { deltaX, deltaY, ctrlKey, metaKey, shiftKey, offsetX, offsetY } = e;
     const vp = viewportRef.current;
+    const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
 
-    if (ctrlKey) {
-      // Zoom mode
-      const zoomFactor = 1 - deltaY * 0.005;
-      const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, vp.zoomX * zoomFactor));
-      const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, vp.zoomY * zoomFactor));
+    if (ctrlKey || metaKey) {
+      const zoomFactor = 1 - deltaY * 0.003;
+      if (shiftKey) {
+        // Vertical track height zoom
+        const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, vp.zoomY * zoomFactor));
+        vp.zoomY = newZoomY;
+        vp.targetZoomY = newZoomY;
+      } else {
+        // Horizontal timeline zoom anchored at mouse X
+        const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, vp.zoomX * zoomFactor));
+        const mouseX = Math.max(0, offsetX - leftOffsetRef.current);
+        const safeZoomX = Math.max(MIN_ZOOM_X, vp.zoomX || 1);
+        const worldX = (vp.scrollX + mouseX) / safeZoomX;
+        let newScrollX = (worldX * newZoomX) - mouseX;
+        if (!isFinite(newScrollX)) newScrollX = vp.scrollX || 0;
+        newScrollX = Math.max(0, newScrollX);
 
-      // Calculate mouse position in world space
-      const mouseX = offsetX - TRACK_HEADER_WIDTH;
-      const mouseY = offsetY - TIMELINE_HEIGHT;
-
-      // Protect against division by zero or NaN
-      const safeZoomX = Math.max(MIN_ZOOM_X, vp.zoomX || 1);
-      const safeZoomY = Math.max(MIN_ZOOM_Y, vp.zoomY || 1);
-
-      const worldX = (vp.scrollX + mouseX) / safeZoomX;
-      const worldY = (vp.scrollY + mouseY) / safeZoomY;
-
-      // Calculate new scroll to keep mouse position fixed
-      let newScrollX = (worldX * newZoomX) - mouseX;
-      let newScrollY = (worldY * newZoomY) - mouseY;
-
-      // Protect against NaN propagation
-      if (!isFinite(newScrollX)) newScrollX = vp.scrollX || 0;
-      if (!isFinite(newScrollY)) newScrollY = vp.scrollY || 0;
-
-      // Apply immediately for responsive zoom
-      vp.scrollX = newScrollX;
-      vp.scrollY = newScrollY;
-      vp.zoomX = newZoomX;
-      vp.zoomY = newZoomY;
-      vp.targetScrollX = newScrollX;
-      vp.targetScrollY = newScrollY;
-      vp.targetZoomX = newZoomX;
-      vp.targetZoomY = newZoomY;
+        vp.scrollX = newScrollX;
+        vp.targetScrollX = newScrollX;
+        vp.zoomX = newZoomX;
+        vp.targetZoomX = newZoomX;
+      }
 
       setRenderTrigger(Date.now());
     } else {
-      // Scroll mode (smooth animation)
-      vp.targetScrollX += deltaX;
-      vp.targetScrollY += deltaY;
+      // Shift+Wheel scrolls horizontally on mouse wheels without horizontal tilt
+      const effectiveDeltaX = shiftKey && Math.abs(deltaX) < 1 ? deltaY : deltaX;
+      const effectiveDeltaY = shiftKey && Math.abs(deltaX) < 1 ? 0 : deltaY;
 
-      // Clamp scroll bounds
-      const maxScrollX = Math.max(0, dimensions.totalWidth - (viewportSize.width - TRACK_HEADER_WIDTH));
-      const maxScrollY = Math.max(0, dimensions.totalHeight - (viewportSize.height - TIMELINE_HEIGHT));
+      vp.targetScrollX += effectiveDeltaX;
+      vp.targetScrollY += effectiveDeltaY;
+
+      const maxScrollX = Math.max(0, dimensions.totalWidth - canvasWidth);
+      const maxScrollY = Math.max(0, dimensions.totalHeight - Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84));
       vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
       vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
     }
   }, [dimensions, viewportSize]);
 
-  // Mouse down handler (middle-click pan)
-  const handleMouseDown = useCallback((e) => {
-    if (e.button === 1) {
-      // Middle mouse button - pan mode
+  // Mouse down handler (middle-click pan or forcePan via H hand gesture)
+  const handleMouseDown = useCallback((e, options = {}) => {
+    if (e.button === 1 || (e.button === 0 && options.forcePan)) {
       isPanningRef.current = true;
       lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-      e.currentTarget.style.cursor = 'grabbing';
+      if (e.currentTarget?.style) e.currentTarget.style.cursor = 'grabbing';
+      if (e.button === 1) e.preventDefault();
     }
   }, []);
 
@@ -270,9 +264,10 @@ export function useArrangementCanvas(containerRef, tracks = []) {
       vp.targetScrollX -= deltaX;
       vp.targetScrollY -= deltaY;
 
-      // Clamp scroll bounds
-      const maxScrollX = Math.max(0, dimensions.totalWidth - (viewportSize.width - TRACK_HEADER_WIDTH));
-      const maxScrollY = Math.max(0, dimensions.totalHeight - (viewportSize.height - TIMELINE_HEIGHT));
+      // Clamp scroll bounds using dynamic leftOffset
+      const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
+      const maxScrollX = Math.max(0, dimensions.totalWidth - canvasWidth);
+      const maxScrollY = Math.max(0, dimensions.totalHeight - Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84));
       vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
       vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
     }
@@ -280,9 +275,9 @@ export function useArrangementCanvas(containerRef, tracks = []) {
 
   // Mouse up handler
   const handleMouseUp = useCallback((e) => {
-    if (e.button === 1) {
+    if (isPanningRef.current && (e.button === 1 || e.button === 0)) {
       isPanningRef.current = false;
-      e.currentTarget.style.cursor = 'default';
+      if (e.currentTarget?.style) e.currentTarget.style.cursor = '';
     }
   }, []);
 
@@ -290,7 +285,7 @@ export function useArrangementCanvas(containerRef, tracks = []) {
   const handleMouseLeave = useCallback((e) => {
     if (isPanningRef.current) {
       isPanningRef.current = false;
-      e.currentTarget.style.cursor = 'default';
+      if (e.currentTarget?.style) e.currentTarget.style.cursor = '';
     }
   }, []);
 

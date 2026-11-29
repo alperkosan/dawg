@@ -10,15 +10,13 @@ export const MixerPrimaryMeter = ({ activeTrack, masterTrack }) => {
     <div className="mixer-primary-meter">
       <div className="mixer-primary-meter__meter-shell">
         <div className="mixer-primary-meter__header">
-          <div className="mixer-primary-meter__chip">
-            <span>{displayTrack?.type?.toUpperCase() || 'TRACK'}</span>
-          </div>
-          <div
-            className="mixer-primary-meter__nameplate"
-            style={{ borderColor: displayTrack?.color || 'var(--zenith-accent-cool)' }}
-          >
+          <span
+            className="mixer-primary-meter__dot"
+            style={{ backgroundColor: displayTrack?.color || 'var(--zenith-accent-warm)' }}
+          />
+          <span className="mixer-primary-meter__nameplate" title={displayTrack?.name || 'Master'}>
             {displayTrack?.name || 'Master'}
-          </div>
+          </span>
         </div>
         {displayTrack ? (
           <div className="mixer-primary-meter__meter">
@@ -35,4 +33,3 @@ export const MixerPrimaryMeter = ({ activeTrack, masterTrack }) => {
     </div>
   );
 };
-

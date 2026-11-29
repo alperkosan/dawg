@@ -8,7 +8,7 @@
  * ✅ Uses TwoPanelLayout
  * ✅ Parameter Batching
  * ✅ Preset Manager integration
- * ✅ Category-based theming (cosmic-modulation)
+ * ✅ Category-based theming (modulation-machines)
  * ✅ Performance optimization with RAF batching
  *
  * Features:
@@ -43,12 +43,12 @@ const SpectralPhaserVisualizer = ({ rate, depth, stages, feedback, trackId, effe
     updateMetrics: true
   });
 
-  const [inputLevel, setInputLevel] = useState(0.5);
+  const [inputLevel, setInputLevel] = useState(0.15);
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     } else {
-      setInputLevel(0.5); // Fallback
+      setInputLevel(0.15);
     }
   }, [metrics]);
 
@@ -99,10 +99,10 @@ const SpectralPhaserVisualizer = ({ rate, depth, stages, feedback, trackId, effe
     const lfoValue = Math.sin(time * rate * 0.01) * depth;
 
     for (let stage = 0; stage < numNotches; stage++) {
-      const baseFreq = 200 + (stage / numNotches) * 2000;
-      const modulatedFreq = baseFreq + lfoValue * 1000;
+      const baseFreq = 200 + (stage / Math.max(1, numNotches)) * 2000;
+      const modulatedFreq = Math.max(100, Math.min(5000, baseFreq + lfoValue * 1000));
 
-      // Frequency to X position (log scale)
+      // Frequency to X position (log scale, clamped >= 100Hz to prevent NaN!)
       const minFreq = 100;
       const maxFreq = 5000;
       const x = ((Math.log(modulatedFreq) - Math.log(minFreq)) / (Math.log(maxFreq) - Math.log(minFreq))) * displayWidth;
@@ -207,7 +207,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
   const [localWet, setLocalWet] = useState(wet);
 
   // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('cosmic-modulation'), []);
+  const categoryColors = useMemo(() => getCategoryColors('modulation-machines'), []);
 
   // Use ParameterBatcher for smooth parameter updates
   const { setParam, setParams } = useParameterBatcher(effectNode);
@@ -278,10 +278,10 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="cosmic-modulation"
+      category="modulation-machines"
     >
       <TwoPanelLayout
-        category="cosmic-modulation"
+        category="modulation-machines"
 
         mainPanel={
           <>
@@ -307,7 +307,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={10}
                   defaultValue={0.5}
                   sizeVariant="large"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(2)} Hz`}
                 />
 
@@ -320,7 +320,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={60}
                   sizeVariant="large"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -333,7 +333,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={12}
                   defaultValue={4}
                   sizeVariant="large"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${Math.round(v)}`}
                 />
               </div>
@@ -351,7 +351,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={30}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
 
@@ -364,7 +364,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={180}
                   defaultValue={90}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}°`}
                 />
 
@@ -377,7 +377,7 @@ const VortexPhaserUI_V2 = ({ trackId, effect, effectNode, definition }) => {
                   max={100}
                   defaultValue={70}
                   sizeVariant="medium"
-                  category="cosmic-modulation"
+                  category="modulation-machines"
                   valueFormatter={(v) => `${v.toFixed(0)}%`}
                 />
               </div>

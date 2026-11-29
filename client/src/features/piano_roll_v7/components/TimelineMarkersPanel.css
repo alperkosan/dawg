@@ -98,18 +98,19 @@
 
 .add-marker-section button {
     padding: 6px 12px;
-    background: var(--zenith-accent-cool, #3b82f6);
+    background: var(--zenith-accent-cool);
     border: none;
-    border-radius: 4px;
-    color: white;
+    border-radius: var(--zenith-radius-sm);
+    color: var(--zenith-on-accent-cool);
     font-size: 12px;
     cursor: pointer;
     white-space: nowrap;
-    transition: background 0.2s;
+    transition: background 0.2s, color 0.2s;
 }
 
 .add-marker-section button:hover {
-    background: var(--zenith-accent-cool-hover, #2563eb);
+    background: var(--zenith-accent-warm);
+    color: var(--zenith-on-accent-warm);
 }
 
 /* Markers List */
@@ -274,9 +275,9 @@
 }
 
 .loop-actions button.active {
-    background: var(--zenith-accent-success, #10b981);
-    color: white;
-    border-color: var(--zenith-accent-success, #10b981);
+    background: var(--zenith-success);
+    color: var(--zenith-on-success);
+    border-color: var(--zenith-success);
 }
 
 /* Shortcuts Hint */

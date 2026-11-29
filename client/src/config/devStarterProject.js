@@ -791,7 +791,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     id: `arr-track-${i + 1}`,
     name: trackNames[i] || `Track ${i + 1}`,
     color: arrangementTrackColors[i % arrangementTrackColors.length],
-    height: 76,
+    height: 80,
     volume: 1.0,
     pan: 0,
     muted: false,

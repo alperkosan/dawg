@@ -47,8 +47,8 @@ const FilterSweepVisualizer = ({ cutoff, resonance, filterType, drive, trackId, 
 
   const [inputLevel, setInputLevel] = useState(0);
   useEffect(() => {
-    if (metrics?.inputPeak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, (metrics.inputPeak + 60) / 60)));
+    if (metrics?.peak !== undefined) {
+      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
     }
   }, [metrics]);
 
@@ -513,19 +513,16 @@ const TidalFilterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
           </div>
         </div>
 
-        {/* ✅ NEW: LFO Modulation */}
-        <div className="flex-shrink-0 bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#06b6d4]/20">
-          <div className="text-[9px] text-[#14b8a6]/70 font-bold uppercase tracking-wider mb-3 flex items-center justify-between">
+        {/* LFO Modulation */}
+        <div className="flex-shrink-0 bg-gradient-to-br from-black/50 to-emerald-950/20 rounded-xl p-4 border border-emerald-500/20">
+          <div className="text-[9px] text-emerald-400/80 font-bold uppercase tracking-wider mb-3 flex items-center justify-between">
             <span>LFO MODULATION</span>
-            <label className="flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={localLfoEnabled > 0.5}
-                onChange={(e) => handleParamChange('lfoEnabled', e.target.checked ? 1 : 0)}
-                className="w-4 h-4 rounded border-[#06b6d4]/30 bg-black/50 checked:bg-[#06b6d4] checked:border-[#06b6d4] focus:ring-2 focus:ring-[#06b6d4]/50"
-              />
-              <span className="text-[10px] text-white/70">ENABLED</span>
-            </label>
+            <Checkbox
+              checked={localLfoEnabled > 0.5}
+              onChange={(checked) => handleParamChange('lfoEnabled', checked ? 1 : 0)}
+              label="ENABLED"
+              category="spectral-weave"
+            />
           </div>
 
           {localLfoEnabled > 0.5 && (
@@ -533,14 +530,14 @@ const TidalFilterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
               <div className="grid grid-cols-2 gap-3 mb-3">
                 <Knob
                   label="RATE"
-                  value={localLfoTempoSync > 0.5 ? 0 : localLfoRate}
+                  value={localLfoRate}
                   onChange={(val) => handleParamChange('lfoRate', val)}
                   min={0.1}
                   max={20}
                   defaultValue={1.0}
                   sizeVariant="medium"
                   category="spectral-weave"
-                  valueFormatter={(v) => `${v.toFixed(2)}Hz`}
+                  valueFormatter={(v) => localLfoTempoSync > 0.5 ? 'SYNC' : `${v.toFixed(2)}Hz`}
                   disabled={localLfoTempoSync > 0.5}
                 />
 
@@ -558,7 +555,7 @@ const TidalFilterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
               </div>
 
               <div className="mb-3">
-                <div className="text-[9px] text-[#14b8a6]/70 font-bold uppercase tracking-wider mb-2">
+                <div className="text-[9px] text-emerald-400/80 font-bold uppercase tracking-wider mb-2">
                   SHAPE
                 </div>
                 <ModeSelector
@@ -576,15 +573,14 @@ const TidalFilterUI_V2 = ({ trackId, effect, effectNode, definition }) => {
               </div>
 
               <div className="mb-0">
-                <label className="flex items-center gap-2 cursor-pointer mb-2">
-                  <input
-                    type="checkbox"
+                <div className="mb-2">
+                  <Checkbox
                     checked={localLfoTempoSync > 0.5}
-                    onChange={(e) => handleParamChange('lfoTempoSync', e.target.checked ? 1 : 0)}
-                    className="w-4 h-4 rounded border-[#06b6d4]/30 bg-black/50 checked:bg-[#06b6d4] checked:border-[#06b6d4] focus:ring-2 focus:ring-[#06b6d4]/50"
+                    onChange={(checked) => handleParamChange('lfoTempoSync', checked ? 1 : 0)}
+                    label="TEMPO SYNC"
+                    category="spectral-weave"
                   />
-                  <span className="text-[10px] text-white/70 font-bold uppercase">TEMPO SYNC</span>
-                </label>
+                </div>
 
                 {localLfoTempoSync > 0.5 && (
                   <ModeSelector

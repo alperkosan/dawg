@@ -1,15 +1,5 @@
 /**
- * SELECT COMPONENT v2.0
- * 
- * Category-themed select dropdown with consistent styling
- * 
- * Usage:
- * <Select
- *   value={selectedValue}
- *   onChange={(value) => setSelectedValue(value)}
- *   options={[{value: '1', label: 'Option 1'}]}
- *   category="dynamics-forge"
- * />
+ * SELECT COMPONENT v3.0 — Nocturnal Brutalist Dropdown
  */
 
 import React from 'react';
@@ -37,8 +27,8 @@ export const Select = ({
     <div className={className}>
       {label && (
         <label
-          className="text-[10px] font-bold uppercase tracking-wider mb-2 block"
-          style={{ color: `${categoryColors.secondary}cc` }}
+          className="text-[10px] font-mono font-bold uppercase tracking-widest mb-1.5 block"
+          style={{ color: 'var(--zenith-text-secondary)' }}
         >
           {label}
         </label>
@@ -47,18 +37,18 @@ export const Select = ({
         value={value || ''}
         onChange={handleChange}
         disabled={disabled}
-        className="w-full text-xs text-white rounded px-2 py-1.5 transition-all outline-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+        className="w-full text-xs font-mono px-2 py-1 transition-all outline-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
-          backgroundColor: 'rgba(0, 0, 0, 0.4)',
-          border: `1px solid ${categoryColors.primary}20`,
+          borderRadius: 'var(--zenith-radius-sm, 2px)',
+          backgroundColor: 'var(--zenith-bg-primary)',
+          color: 'var(--zenith-text-primary)',
+          border: '1px solid var(--zenith-border-medium)',
         }}
         onFocus={(e) => {
-          e.target.style.borderColor = categoryColors.primary;
-          e.target.style.boxShadow = `0 0 8px ${categoryColors.primary}30`;
+          e.target.style.borderColor = categoryColors?.primary || 'var(--zenith-accent-hot)';
         }}
         onBlur={(e) => {
-          e.target.style.borderColor = `${categoryColors.primary}20`;
-          e.target.style.boxShadow = 'none';
+          e.target.style.borderColor = 'var(--zenith-border-medium)';
         }}
       >
         {placeholder && (
@@ -74,8 +64,8 @@ export const Select = ({
               key={optValue}
               value={optValue}
               style={{
-                backgroundColor: '#1a1a1a',
-                color: '#fff',
+                backgroundColor: 'var(--zenith-bg-secondary)',
+                color: 'var(--zenith-text-primary)',
               }}
             >
               {optLabel}
@@ -86,4 +76,3 @@ export const Select = ({
     </div>
   );
 };
-

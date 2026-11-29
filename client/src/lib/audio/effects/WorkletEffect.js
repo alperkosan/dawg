@@ -17,8 +17,13 @@ export class WorkletEffect extends BaseEffect {
 
     // Initialize worklet synchronously
     try {
-      // Create AudioWorkletNode
-      this.workletNode = new AudioWorkletNode(this.context, this.workletName);
+      // Create AudioWorkletNode (Compressor requires 2 inputs for sidechain routing!)
+      const nodeOptions = this.workletName === 'compressor-processor'
+        ? { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2] }
+        : undefined;
+      this.workletNode = nodeOptions
+        ? new AudioWorkletNode(this.context, this.workletName, nodeOptions)
+        : new AudioWorkletNode(this.context, this.workletName);
       this.workletNode.__dawgEffectType = effectType;
 
       // Connect to our input/output
@@ -60,13 +65,27 @@ export class WorkletEffect extends BaseEffect {
   }
 
   setParametersState(params) {
-    if (!this.workletNode?.parameters) return;
+    if (!this.workletNode || !params) return;
+
+    // Forward message-based MultiBandEQ bands on initial hydration / preset load
+    if (Array.isArray(params.bands) && this.workletNode.port) {
+      try {
+        this.workletNode.port.postMessage({ type: 'updateBands', bands: params.bands });
+      } catch (e) {
+        console.warn(`[WorkletEffect] Failed to post initial bands for ${this.name}:`, e);
+      }
+    }
+
+    if (!this.workletNode.parameters) return;
 
     for (const [name, value] of Object.entries(params)) {
+      if (name === 'bands') continue;
       const param = this.workletNode.parameters.get(name);
       if (param) {
-        const actualValue = typeof value === 'object' ? value.value : value;
-        param.setValueAtTime(actualValue, this.context.currentTime);
+        const actualValue = typeof value === 'object' && value !== null ? value.value : value;
+        if (typeof actualValue === 'number' && Number.isFinite(actualValue)) {
+          param.setValueAtTime(actualValue, this.context.currentTime);
+        }
       }
     }
   }

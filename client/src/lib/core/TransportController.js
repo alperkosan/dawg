@@ -35,7 +35,7 @@ class TransportController {
         // isPlaying, isPaused, currentStep are now getters
         // Fallbacks for when transport is not yet initialized
         this._fallbackCurrentStep = 0;
-        this._bpm = 140;
+        this._bpm = 120;
         this._loopEnabled = true;
         this._loopStart = 0;
         this._loopEnd = 64;
@@ -154,17 +154,28 @@ class TransportController {
         this.transport = audioEngine?.transport;
 
         if (this.transport) {
-            // Subscribe to transport events
-            this.transport.on('tick', this._handleTick.bind(this));
-            this.transport.on('start', this._handleStart.bind(this));
-            this.transport.on('stop', this._handleStop.bind(this));
-            this.transport.on('pause', this._handlePause.bind(this));
-            this.transport.on('loop', this._handleLoop.bind(this));
+            // Store bound listeners so destroy() can cleanly unsubscribe without leaks
+            this._boundHandleTick = this._boundHandleTick || this._handleTick.bind(this);
+            this._boundHandleStart = this._boundHandleStart || this._handleStart.bind(this);
+            this._boundHandleStop = this._boundHandleStop || this._handleStop.bind(this);
+            this._boundHandlePause = this._boundHandlePause || this._handlePause.bind(this);
+            this._boundHandleLoop = this._boundHandleLoop || this._handleLoop.bind(this);
+
+            this.transport.off('tick', this._boundHandleTick);
+            this.transport.off('start', this._boundHandleStart);
+            this.transport.off('stop', this._boundHandleStop);
+            this.transport.off('pause', this._boundHandlePause);
+            this.transport.off('loop', this._boundHandleLoop);
+
+            this.transport.on('tick', this._boundHandleTick);
+            this.transport.on('start', this._boundHandleStart);
+            this.transport.on('stop', this._boundHandleStop);
+            this.transport.on('pause', this._boundHandlePause);
+            this.transport.on('loop', this._boundHandleLoop);
 
             console.log('🎮 TransportController: Audio engine linked');
 
             // ✅ CRITICAL: Sync initial state to transport
-            // This ensures potential mismatches (e.g. loop defaults) are aligned
             this.transport.setLoopEnabled(this._loopEnabled);
             this.transport.setLoopPoints(this._loopStart, this._loopEnd);
             this.transport.setBPM(this._bpm);
@@ -224,8 +235,8 @@ class TransportController {
         // Skip if not playing and no refresh needed
         const needsUpdate = this.isPlaying || this._needsUIRefresh;
         if (!needsUpdate) {
-            // Reset interpolation when stopped
-            if (!this.isPlaying && this._interpolation.visualPosition !== 0) {
+            // Keep paused/seeked visualPosition intact; only reset when truly stopped at step 0
+            if (!this.isPlaying && !this.isPaused && this.currentStep === 0 && this._interpolation.visualPosition !== 0) {
                 this._resetInterpolation();
             }
             return;
@@ -465,7 +476,9 @@ class TransportController {
      * Stop playback and reset to loop start
      */
     async stop() {
-        if (!this.isPlaying && !this.isPaused) {
+        const wasActive = this.isPlaying || this.isPaused;
+        const wasNonZero = this.currentStep !== 0 || this._interpolation.visualPosition !== 0;
+        if (!wasActive && !wasNonZero) {
             console.log('🎮 Already stopped');
             return;
         }
@@ -481,6 +494,11 @@ class TransportController {
             // Fallback: only stop transport if no playbackFacade
             console.warn('⚠️ PlaybackFacade not available, using transport directly');
             this.transport.stop();
+        }
+
+        // Ensure transport position is explicitly reset to 0 even if already stopped at a seeked step
+        if (this.transport && this.transport.getCurrentStep?.() !== 0) {
+            this.transport.setPosition?.(0);
         }
 
         // ✅ UNIFIED: State is now in SAB, just update UI and emit events
@@ -522,7 +540,10 @@ class TransportController {
             this.transport.pause();
         }
 
-        // ✅ UNIFIED: State is now in SAB, just update UI and emit events
+        // ✅ UNIFIED: Sync interpolated visual position to the exact snapshotted paused step
+        const pausedStep = this.currentStep;
+        this._fallbackCurrentStep = pausedStep;
+        this._resetInterpolation(pausedStep);
         this.lastUpdateTime = Date.now();
 
         this._updateAllTransportUI('pause');
@@ -530,9 +551,9 @@ class TransportController {
         EventBus.emit('playback:stateChanged', {
             isPlaying: false,
             isPaused: true,
-            currentStep: this.currentStep
+            currentStep: pausedStep
         });
-        EventBus.emit('transport:positionChanged', { step: this.currentStep });
+        EventBus.emit('transport:positionChanged', { step: pausedStep });
 
         console.log('⏸️ Pause');
     }
@@ -546,6 +567,19 @@ class TransportController {
             return;
         }
         return this.play(this.currentStep);
+    }
+
+    /**
+     * Toggle play/stop (FL Studio standard Spacebar behavior)
+     */
+    async togglePlayStop() {
+        console.log(`🎮 [TransportController] togglePlayStop: isPlaying=${this.isPlaying}, isPaused=${this.isPaused}`);
+
+        if (this.isPlaying) {
+            EventBus.emit('transport:stop', {});
+            return this.stop();
+        }
+        return this.play();
     }
 
     /**
@@ -581,6 +615,8 @@ class TransportController {
         if (this.transport) {
             this.transport.setBPM(bpm);
         }
+        // Notify tempo-synced instruments (LFOs, delays, arps)
+        this.audioEngine?.instrumentService?.updateBPM?.(bpm);
 
         EventBus.emit('transport:bpmChanged', { bpm, oldBpm });
         console.log(`🎵 BPM: ${oldBpm} → ${bpm}`);
@@ -861,17 +897,32 @@ class TransportController {
     _setupGlobalKeyboardShortcuts() {
         ShortcutManager.registerContext('TRANSPORT', SHORTCUT_PRIORITY.GLOBAL + 1, {
             onKeyDown: (e) => {
-                // Ignore if keyboard piano mode is active
+                // Allow Space inside Instrument Picker modal for instrument audition
+                if (typeof document !== 'undefined' && document.querySelector('.inst-picker-overlay')) {
+                    return false;
+                }
+
+                // Spacebar works globally (even when Musical Typing is ON, since Space is not a piano key)
+                if (e.key === ' ' || e.code === 'Space') {
+                    e.preventDefault();
+                    if (e.repeat) return true;
+                    // FL Studio standard: Space = Start/Stop, Ctrl+Space = Pause/Resume
+                    if (e.ctrlKey || e.metaKey) {
+                        this.togglePlayPause();
+                    } else {
+                        this.togglePlayStop();
+                    }
+                    return true;
+                }
+
+                // Ignore other transport keys if keyboard piano mode is active
                 if (this.keyboardPianoModeActive) return false;
 
                 switch (e.key) {
-                    case ' ': // Spacebar
-                        e.preventDefault();
-                        this.togglePlayPause();
-                        return true;
                     case 'Numpad0':
                     case 'Insert':
                         e.preventDefault();
+                        EventBus.emit('transport:stop', {});
                         this.stop();
                         return true;
                 }

@@ -1,629 +1,910 @@
-// src/store/useThemeStore.js - Zenith Design System Integration
+// src/store/useThemeStore.js - DAWG Nocturnal Underground Theme Engine (Unified v4)
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { v4 as uuidv4 } from 'uuid';
 
 /**
- * Extract RGB values from hex color for alpha transparency
- * @param {string} hex - Hex color (e.g., '#FF6B35' or '#4ECDC4')
- * @returns {string} RGB values (e.g., '255, 107, 53')
+ * Extract RGB values from hex (#RGB / #RRGGBB) or rgb()/rgba() color for alpha transparency
  */
-const hexToRGB = (hex) => {
-  // Remove # if present
-  const cleanHex = hex.replace('#', '');
+export const hexToRGB = (color, fallback = '217, 70, 47') => {
+  if (!color || typeof color !== 'string') return fallback;
+  const trimmed = color.trim();
 
-  // Parse hex to RGB
+  const rgbMatch = trimmed.match(/^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+  if (rgbMatch) {
+    return `${rgbMatch[1]}, ${rgbMatch[2]}, ${rgbMatch[3]}`;
+  }
+
+  let cleanHex = trimmed.replace('#', '');
+  if (cleanHex.length === 3) {
+    cleanHex = cleanHex.split('').map(ch => ch + ch).join('');
+  }
+  if (!/^[0-9a-fA-F]{6}$/.test(cleanHex)) return fallback;
+
   const r = parseInt(cleanHex.substring(0, 2), 16);
   const g = parseInt(cleanHex.substring(2, 4), 16);
   const b = parseInt(cleanHex.substring(4, 6), 16);
 
+  if ([r, g, b].some(Number.isNaN)) return fallback;
   return `${r}, ${g}, ${b}`;
 };
 
 /**
- * Zenith-compatible theme creator
- * Maps Zenith design tokens to dynamic theme values
+ * Deterministic slug ID so persisted theme selection survives reloads cleanly
  */
-const createTheme = (name, colors, zenithOverrides = {}) => ({
-  id: uuidv4(),
-  name,
+export const slugId = (name = '') =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '') || 'custom';
 
-  // Core colors (backward compatible)
-  colors: {
-    backgroundDeep: colors.backgroundDeep || '#0A0E1A',
-    background: colors.background || '#151922',
-    surface: colors.surface || '#1E242F',
-    surfaceRaised: colors.surfaceRaised || '#2C3544',
-    border: colors.border || 'rgba(255, 255, 255, 0.1)',
-    borderSubtle: colors.borderSubtle || 'rgba(255, 255, 255, 0.05)',
-    primary: colors.primary || '#FFD700',
-    accent: colors.accent || '#FF00FF',
-    text: colors.text || '#FFFFFF',
-    textMuted: colors.textMuted || '#A1A8B5',
-    textHeading: colors.textHeading || '#FFFFFF',
-    ...colors,
-  },
+export const THEME_CATEGORIES = [
+  { id: 'all', labelTr: 'Tümü', labelEn: 'All' },
+  { id: 'underground', labelTr: 'Underground', labelEn: 'Underground' },
+  { id: 'studio', labelTr: 'Stüdyo', labelEn: 'Studio' },
+  { id: 'atmospheric', labelTr: 'Atmosferik', labelEn: 'Atmospheric' },
+  { id: 'retro', labelTr: 'Retro & Neon', labelEn: 'Retro & Neon' },
+  { id: 'custom', labelTr: 'Özel', labelEn: 'Custom' },
+];
 
-  // Zenith Design Tokens
-  zenith: {
-    // Background Layers
-    'bg-primary': zenithOverrides['bg-primary'] || colors.backgroundDeep || '#0A0E1A',
-    'bg-secondary': zenithOverrides['bg-secondary'] || colors.background || '#151922',
-    'bg-tertiary': zenithOverrides['bg-tertiary'] || colors.surface || '#1E242F',
+/**
+ * Normalize & synchronize Zenith + legacy colors + derived RGB triplets.
+ * Keeps every preset aligned with the Nocturnal Underground hardware geometry.
+ */
+const syncThemeTokens = (zenithInput = {}, colorsInput = {}) => {
+  const bgPrimary = zenithInput['bg-primary'] || colorsInput.backgroundDeep || '#050507';
+  const bgSecondary = zenithInput['bg-secondary'] || colorsInput.background || '#0B0B0F';
+  const bgTertiary = zenithInput['bg-tertiary'] || colorsInput.surface || '#131319';
+  const textPrimary = zenithInput['text-primary'] || colorsInput.text || '#F2EFEA';
+  const textSecondary = zenithInput['text-secondary'] || colorsInput.textMuted || '#9A958D';
+  const textTertiary = zenithInput['text-tertiary'] || '#64605B';
+  const textDisabled = zenithInput['text-disabled'] || '#3F3D3B';
 
-    // Accent Colors
-    'accent-hot': zenithOverrides['accent-hot'] || '#FF6B35',
-    'accent-warm': zenithOverrides['accent-warm'] || '#FFB627',
-    'accent-cool': zenithOverrides['accent-cool'] || colors.accent || '#4ECDC4',
-    'accent-cold': zenithOverrides['accent-cold'] || '#556FB5',
+  const accentHot = zenithInput['accent-hot'] || '#D9462F';
+  const accentWarm = zenithInput['accent-warm'] || '#D99B43';
+  const accentCool = zenithInput['accent-cool'] || colorsInput.primary || '#F2EFEA';
+  const accentCold = zenithInput['accent-cold'] || '#6F7891';
 
-    // Semantic Colors
-    // ✅ FIX: Improved contrast for success green - brighter for better visibility on dark backgrounds
-    'success': zenithOverrides['success'] || '#22C55E', // Brighter green (#10B981 -> #22C55E) for better contrast
-    'warning': zenithOverrides['warning'] || '#F59E0B',
-    'error': zenithOverrides['error'] || '#EF4444',
-    'info': zenithOverrides['info'] || '#3B82F6',
+  const success = zenithInput['success'] || '#44C77B';
+  const warning = zenithInput['warning'] || '#E09B3D';
+  const error = zenithInput['error'] || accentHot;
+  const info = zenithInput['info'] || '#7896C8';
 
-    // Text Hierarchy
-    'text-primary': zenithOverrides['text-primary'] || colors.text || '#FFFFFF',
-    'text-secondary': zenithOverrides['text-secondary'] || colors.textMuted || '#A1A8B5',
-    'text-tertiary': zenithOverrides['text-tertiary'] || '#6B7280',
-    'text-disabled': zenithOverrides['text-disabled'] || '#4B5563',
+  const bgPrimaryRgb = hexToRGB(bgPrimary, '5, 5, 7');
+  const bgSecondaryRgb = hexToRGB(bgSecondary, '11, 11, 15');
+  const bgTertiaryRgb = hexToRGB(bgTertiary, '19, 19, 25');
+  const textPrimaryRgb = hexToRGB(textPrimary, '242, 239, 234');
+  const textTertiaryRgb = hexToRGB(textTertiary, '95, 91, 86');
+  const accentHotRgb = hexToRGB(accentHot, '217, 70, 47');
 
-    // Borders
-    'border-strong': zenithOverrides['border-strong'] || 'rgba(255, 255, 255, 0.2)',
-    'border-medium': zenithOverrides['border-medium'] || colors.border || 'rgba(255, 255, 255, 0.1)',
-    'border-subtle': zenithOverrides['border-subtle'] || colors.borderSubtle || 'rgba(255, 255, 255, 0.05)',
+  const zenith = {
+    'bg-primary': bgPrimary,
+    'bg-secondary': bgSecondary,
+    'bg-tertiary': bgTertiary,
 
-    // Overlays & Shadows
-    'overlay-light': zenithOverrides['overlay-light'] || 'rgba(255, 255, 255, 0.05)',
-    'overlay-medium': zenithOverrides['overlay-medium'] || 'rgba(255, 255, 255, 0.1)',
-    'overlay-heavy': zenithOverrides['overlay-heavy'] || 'rgba(0, 0, 0, 0.5)',
+    'accent-hot': accentHot,
+    'accent-warm': accentWarm,
+    'accent-cool': accentCool,
+    'accent-cold': accentCold,
 
-    'shadow-sm': zenithOverrides['shadow-sm'] || '0 2px 4px rgba(0, 0, 0, 0.3)',
-    'shadow-md': zenithOverrides['shadow-md'] || '0 4px 8px rgba(0, 0, 0, 0.4)',
-    'shadow-lg': zenithOverrides['shadow-lg'] || '0 8px 16px rgba(0, 0, 0, 0.5)',
-    'shadow-xl': zenithOverrides['shadow-xl'] || '0 16px 32px rgba(0, 0, 0, 0.6)',
-    
-    // ✅ PREMIUM TEXTURE: Workspace texture customization
-    'workspace-texture-accent': zenithOverrides['workspace-texture-accent'] || 'rgba(255, 255, 255, 0.01)',
-    'workspace-grid-color': zenithOverrides['workspace-grid-color'] || 'rgba(255, 255, 255, 0.02)',
-    'workspace-grid-size': zenithOverrides['workspace-grid-size'] || '32px',
-    'workspace-gradient': zenithOverrides['workspace-gradient'] || null, // Optional gradient override
-    'workspace-gradient-opacity': zenithOverrides['workspace-gradient-opacity'] || '0.3',
+    'success': success,
+    'warning': warning,
+    'error': error,
+    'info': info,
 
-    // Typography
-    'font-primary': zenithOverrides['font-primary'] || "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
-    'font-mono': zenithOverrides['font-mono'] || "'JetBrains Mono', 'Fira Code', 'Menlo', 'Monaco', monospace",
+    'text-primary': textPrimary,
+    'text-secondary': textSecondary,
+    'text-tertiary': textTertiary,
+    'text-disabled': textDisabled,
 
-    // Spacing
-    'radius-sm': zenithOverrides['radius-sm'] || '0.25rem',
-    'radius-md': zenithOverrides['radius-md'] || '0.5rem',
-    'radius-lg': zenithOverrides['radius-lg'] || '0.75rem',
-    'radius-xl': zenithOverrides['radius-xl'] || '1rem',
+    'border-strong': zenithInput['border-strong'] || `rgba(${textPrimaryRgb}, 0.24)`,
+    'border-medium': zenithInput['border-medium'] || colorsInput.border || `rgba(${textPrimaryRgb}, 0.12)`,
+    'border-subtle': zenithInput['border-subtle'] || colorsInput.borderSubtle || `rgba(${textPrimaryRgb}, 0.06)`,
 
-    // Animation
-    'ease-out': zenithOverrides['ease-out'] || 'cubic-bezier(0, 0, 0.2, 1)',
-    'ease-in-out': zenithOverrides['ease-in-out'] || 'cubic-bezier(0.4, 0, 0.2, 1)',
-    'ease-smooth': zenithOverrides['ease-smooth'] || 'cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+    'overlay-light': zenithInput['overlay-light'] || `rgba(${textPrimaryRgb}, 0.04)`,
+    'overlay-medium': zenithInput['overlay-medium'] || `rgba(${textPrimaryRgb}, 0.09)`,
+    'overlay-heavy': zenithInput['overlay-heavy'] || `rgba(${bgPrimaryRgb}, 0.94)`,
 
-    'duration-fast': zenithOverrides['duration-fast'] || '100ms',
-    'duration-normal': zenithOverrides['duration-normal'] || '200ms',
-    'duration-slow': zenithOverrides['duration-slow'] || '300ms',
+    'shadow-sm': zenithInput['shadow-sm'] || '0 2px 6px rgba(0, 0, 0, 0.55)',
+    'shadow-md': zenithInput['shadow-md'] || '0 8px 24px rgba(0, 0, 0, 0.65)',
+    'shadow-lg': zenithInput['shadow-lg'] || '0 16px 44px rgba(0, 0, 0, 0.78)',
+    'shadow-xl': zenithInput['shadow-xl'] || '0 24px 64px rgba(0, 0, 0, 0.88)',
 
-    // RGB variants for alpha transparency (rgba usage)
-    'accent-hot-rgb': hexToRGB(zenithOverrides['accent-hot'] || '#FF6B35'),
-    'accent-warm-rgb': hexToRGB(zenithOverrides['accent-warm'] || '#FFB627'),
-    'accent-cool-rgb': hexToRGB(zenithOverrides['accent-cool'] || colors.accent || '#4ECDC4'),
-    'accent-cold-rgb': hexToRGB(zenithOverrides['accent-cold'] || '#556FB5'),
-    'success-rgb': hexToRGB(zenithOverrides['success'] || '#22C55E'), // Updated to match new success color
-    'warning-rgb': hexToRGB(zenithOverrides['warning'] || '#F59E0B'),
-    'error-rgb': hexToRGB(zenithOverrides['error'] || '#EF4444'),
-    'info-rgb': hexToRGB(zenithOverrides['info'] || '#3B82F6'),
+    'workspace-texture-accent': zenithInput['workspace-texture-accent'] || `rgba(${accentHotRgb}, 0.11)`,
+    'workspace-grid-color': zenithInput['workspace-grid-color'] || `rgba(${textPrimaryRgb}, 0.026)`,
+    'workspace-grid-size': zenithInput['workspace-grid-size'] || '48px',
+    'workspace-gradient': zenithInput['workspace-gradient'] ?? null,
+    'workspace-gradient-opacity': zenithInput['workspace-gradient-opacity'] || '0.35',
 
-    ...zenithOverrides
-  }
-});
+    'font-primary': zenithInput['font-primary'] || "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif",
+    'font-mono': zenithInput['font-mono'] || "'JetBrains Mono', 'Fira Code', 'Menlo', 'Monaco', monospace",
 
-// Default theme presets with Zenith integration
-const defaultThemes = [
-  // =================== ORIGINAL THEMES ===================
-  createTheme('Ghetto Star (Zenith)',
+    // Smooth machined studio hardware radii
+    'radius-sm': zenithInput['radius-sm'] || '6px',
+    'radius-md': zenithInput['radius-md'] || '8px',
+    'radius-lg': zenithInput['radius-lg'] || '10px',
+    'radius-xl': zenithInput['radius-xl'] || '14px',
+
+    'ease-out': zenithInput['ease-out'] || 'cubic-bezier(0.22, 1, 0.36, 1)',
+    'ease-in-out': zenithInput['ease-in-out'] || 'cubic-bezier(0.4, 0, 0.2, 1)',
+    'ease-smooth': zenithInput['ease-smooth'] || 'cubic-bezier(0.25, 0.46, 0.45, 0.94)',
+
+    'duration-fast': zenithInput['duration-fast'] || '100ms',
+    'duration-normal': zenithInput['duration-normal'] || '180ms',
+    'duration-slow': zenithInput['duration-slow'] || '280ms',
+
+    ...zenithInput,
+
+    // Always recalculate derived RGB channels after overrides
+    'bg-primary-rgb': bgPrimaryRgb,
+    'bg-secondary-rgb': bgSecondaryRgb,
+    'bg-tertiary-rgb': bgTertiaryRgb,
+    'text-primary-rgb': textPrimaryRgb,
+    'text-tertiary-rgb': textTertiaryRgb,
+    'accent-hot-rgb': accentHotRgb,
+    'accent-warm-rgb': hexToRGB(accentWarm, '217, 155, 67'),
+    'accent-cool-rgb': hexToRGB(accentCool, '242, 239, 234'),
+    'accent-cold-rgb': hexToRGB(accentCold, '111, 120, 145'),
+    'success-rgb': hexToRGB(success, '68, 199, 123'),
+    'warning-rgb': hexToRGB(warning, '224, 155, 61'),
+    'error-rgb': hexToRGB(error, '217, 70, 47'),
+    'info-rgb': hexToRGB(info, '120, 150, 200'),
+  };
+
+  const colors = {
+    ...colorsInput,
+    backgroundDeep: bgPrimary,
+    background: bgSecondary,
+    surface: bgTertiary,
+    surfaceRaised: colorsInput.surfaceRaised || '#1C1C24',
+    border: zenith['border-medium'],
+    borderSubtle: zenith['border-subtle'],
+    primary: colorsInput.primary || accentCool,
+    accent: colorsInput.accent || accentHot,
+    text: textPrimary,
+    textMuted: textSecondary,
+    textHeading: textPrimary,
+  };
+
+  return { zenith, colors };
+};
+
+/**
+ * Nocturnal Underground Theme Creator
+ */
+const createTheme = (name, colors = {}, zenithOverrides = {}, meta = {}) => {
+  const slug = meta.slug || slugId(name);
+  const { zenith, colors: syncedColors } = syncThemeTokens(zenithOverrides, colors);
+
+  return {
+    id: meta.id || `theme-${slug}`,
+    slug,
+    code: meta.code || 'USR',
+    name,
+    category: meta.category || (meta.builtIn ? 'underground' : 'custom'),
+    builtIn: Boolean(meta.builtIn),
+    descriptionTr: meta.descriptionTr || 'Özel gece stüdyosu teması.',
+    descriptionEn: meta.descriptionEn || 'Custom nocturnal studio theme.',
+    effect: meta.effect || { type: 'none', opacity: 0.1, speed: 0.3, count: 18 },
+    colors: syncedColors,
+    zenith,
+  };
+};
+
+// =================== UNIFIED NOCTURNAL UNDERGROUND THEME COLLECTION (16) ===================
+export const defaultThemes = [
+  // ── UNDERGROUND FLAGSHIPS ────────────────────────────────────────
+  createTheme(
+    'Nocturnal 001',
     {
-      primary: '#FFD700',
-      accent: '#6B8EBF',
-      backgroundDeep: '#0A0E1A',
-      background: '#151922',
-      surface: '#1E242F',
-      text: '#FFFFFF',
-      textMuted: '#A1A8B5',
-      border: 'rgba(255, 255, 255, 0.1)'
+      primary: '#F2EFEA',
+      accent: '#D9462F',
+      backgroundDeep: '#050507',
+      background: '#0B0B0F',
+      surface: '#131319',
+      surfaceRaised: '#1B1B23',
+      text: '#F2EFEA',
+      textMuted: '#9A958D',
+      border: 'rgba(242, 239, 234, 0.12)',
     },
     {
-      'bg-primary': '#0A0E1A',
-      'bg-secondary': '#151922',
-      'bg-tertiary': '#1E242F',
-      'accent-hot': '#E74C3C',
-      'accent-warm': '#FFD700',
-      'accent-cool': '#6B8EBF',
-      'accent-cold': '#5A6C8A',
-      'text-primary': '#FFFFFF',
-      'text-secondary': '#A1A8B5',
-      'text-tertiary': '#6B7280',
-      
-      // ✅ PREMIUM TEXTURE: Classic workspace texture (improved contrast)
-      'workspace-texture-accent': 'rgba(107, 142, 191, 0.025)', // Increased from 0.015 for better visibility
-      'workspace-grid-color': 'rgba(255, 255, 255, 0.035)', // Increased from 0.02 for better contrast
-      'workspace-grid-size': '32px',
-      'workspace-gradient-opacity': '0.3'
+      'bg-primary': '#050507',
+      'bg-secondary': '#0B0B0F',
+      'bg-tertiary': '#131319',
+      'accent-hot': '#D9462F',
+      'accent-warm': '#D99B43',
+      'accent-cool': '#F2EFEA',
+      'accent-cold': '#6F7891',
+      'text-primary': '#F2EFEA',
+      'text-secondary': '#9A958D',
+      'text-tertiary': '#5F5B56',
+      'workspace-texture-accent': 'rgba(217, 70, 47, 0.13)',
+      'workspace-grid-color': 'rgba(242, 239, 234, 0.026)',
+      'workspace-grid-size': '56px',
+      'workspace-gradient-opacity': '0.45',
+    },
+    {
+      builtIn: true,
+      code: '001',
+      category: 'underground',
+      descriptionTr: 'İmza gece stüdyosu — mat obsidyen, kemik beyazı ve REC kızıl kor.',
+      descriptionEn: 'Flagship darkroom obsidian, bone white, REC crimson ember, sodium amber.',
+      effect: { type: 'none', opacity: 0.08, speed: 0.25 },
     }
   ),
 
-  createTheme('8-Bit Night',
+  createTheme(
+    'Concrete Berlin',
     {
-      primary: '#4ade80',
-      accent: '#fb923c',
-      backgroundDeep: '#0f172a',
-      background: '#1e293b',
-      surface: '#334155',
-      text: '#e2e8f0',
-      textMuted: '#94a3b8',
-      border: 'rgba(148, 163, 184, 0.2)'
+      primary: '#C6FF2E',
+      accent: '#C6FF2E',
+      backgroundDeep: '#070809',
+      background: '#0F1012',
+      surface: '#17191C',
+      surfaceRaised: '#212429',
+      text: '#EFEFEA',
+      textMuted: '#8E928C',
+      border: 'rgba(239, 239, 234, 0.14)',
     },
     {
-      'bg-primary': '#0f172a',
-      'bg-secondary': '#1e293b',
-      'bg-tertiary': '#334155',
-      'accent-cool': '#4ade80',
-      'accent-warm': '#fb923c',
-      'radius-sm': '0px',
-      'radius-md': '0px',
-      'radius-lg': '0px',
-      'radius-xl': '0px',
-      // ✅ PREMIUM TEXTURE: 8-bit pixelated grid texture
-      'workspace-texture-accent': 'rgba(74, 222, 128, 0.03)',
-      'workspace-grid-color': 'rgba(74, 222, 128, 0.05)',
-      'workspace-grid-size': '16px',
-      'workspace-gradient-opacity': '0.2'
-    }
-  ),
-
-  createTheme('Analog Warmth',
-    {
-      primary: '#FF8C00',
-      accent: '#FFB627',
-      backgroundDeep: '#1A0F0A',
-      background: '#2D1810',
-      surface: '#3D2418',
-      text: '#FFE6D5',
-      textMuted: '#C9A68A',
-      border: 'rgba(255, 140, 0, 0.2)'
-    },
-    {
-      'bg-primary': '#1A0F0A',
-      'bg-secondary': '#2D1810',
-      'bg-tertiary': '#3D2418',
-      'accent-hot': '#FF8C00',
-      'accent-warm': '#FFB627',
-      'text-primary': '#FFE6D5',
-      'text-secondary': '#C9A68A',
-      // ✅ PREMIUM TEXTURE: Warm analog texture with subtle grain
-      'workspace-texture-accent': 'rgba(255, 182, 39, 0.025)',
-      'workspace-grid-color': 'rgba(255, 140, 0, 0.03)',
-      'workspace-grid-size': '40px',
-      'workspace-gradient-opacity': '0.4'
-    }
-  ),
-
-  // =================== NEW USER THEMES ===================
-
-  createTheme('Cyberpunk Neon',
-    {
-      primary: '#FF00FF',
-      accent: '#00FFFF',
-      backgroundDeep: '#0A0014',
-      background: '#1A0028',
-      surface: '#2D1044',
-      text: '#E0E0FF',
-      textMuted: '#B090D0',
-      border: 'rgba(255, 0, 255, 0.3)'
-    },
-    {
-      'bg-primary': '#0A0014',
-      'bg-secondary': '#1A0028',
-      'bg-tertiary': '#2D1044',
-      'accent-hot': '#FF00FF',
-      'accent-warm': '#FF00AA',
-      'accent-cool': '#00FFFF',
-      'accent-cold': '#0088FF',
-      'text-primary': '#E0E0FF',
-      'text-secondary': '#B090D0',
-      'text-tertiary': '#8060A0',
-      // ✅ PREMIUM TEXTURE: Cyberpunk neon grid with scanline effect
-      'workspace-texture-accent': 'rgba(0, 255, 255, 0.04)',
-      'workspace-grid-color': 'rgba(255, 0, 255, 0.06)',
-      'workspace-grid-size': '20px',
-      'workspace-gradient-opacity': '0.5'
-    }
-  ),
-
-  createTheme('Ocean Deep',
-    {
-      primary: '#1E90FF',
-      accent: '#00CED1',
-      backgroundDeep: '#001429',
-      background: '#002142',
-      surface: '#003D5C',
-      text: '#E0F7FF',
-      textMuted: '#8FC5D9',
-      border: 'rgba(30, 144, 255, 0.2)'
-    },
-    {
-      'bg-primary': '#001429',
-      'bg-secondary': '#002142',
-      'bg-tertiary': '#003D5C',
-      'accent-hot': '#FF6B6B',
-      'accent-warm': '#FFA500',
-      'accent-cool': '#00CED1',
-      'accent-cold': '#1E90FF',
-      'text-primary': '#E0F7FF',
-      'text-secondary': '#8FC5D9',
-      'text-tertiary': '#5A8FA3',
-      // ✅ PREMIUM TEXTURE: Ocean wave-like texture with flowing grid
-      'workspace-texture-accent': 'rgba(0, 206, 209, 0.03)',
-      'workspace-grid-color': 'rgba(30, 144, 255, 0.04)',
-      'workspace-grid-size': '36px',
-      'workspace-gradient-opacity': '0.35'
-    }
-  ),
-
-  createTheme('Forest Twilight',
-    {
-      primary: '#32CD32',
-      accent: '#9ACD32',
-      backgroundDeep: '#0A1A0A',
-      background: '#152815',
-      surface: '#1F3D1F',
-      text: '#E8F5E8',
-      textMuted: '#A8D5A8',
-      border: 'rgba(50, 205, 50, 0.2)'
-    },
-    {
-      'bg-primary': '#0A1A0A',
-      'bg-secondary': '#152815',
-      'bg-tertiary': '#1F3D1F',
-      'accent-hot': '#FF6347',
-      'accent-warm': '#FFD700',
-      'accent-cool': '#32CD32',
-      'accent-cold': '#2E8B57',
-      'text-primary': '#E8F5E8',
-      'text-secondary': '#A8D5A8',
-      'text-tertiary': '#6B946B',
-      // ✅ PREMIUM TEXTURE: Forest organic texture with natural grid
-      'workspace-texture-accent': 'rgba(50, 205, 50, 0.025)',
-      'workspace-grid-color': 'rgba(154, 205, 50, 0.035)',
-      'workspace-grid-size': '28px',
-      'workspace-gradient-opacity': '0.3'
-    }
-  ),
-
-  createTheme('Sunset Vibes',
-    {
-      primary: '#FF6B35',
-      accent: '#F7931E',
-      backgroundDeep: '#1A0A05',
-      background: '#2D1410',
-      surface: '#3D241D',
-      text: '#FFE5D9',
-      textMuted: '#DBAC9A',
-      border: 'rgba(255, 107, 53, 0.2)'
-    },
-    {
-      'bg-primary': '#1A0A05',
-      'bg-secondary': '#2D1410',
-      'bg-tertiary': '#3D241D',
-      'accent-hot': '#FF6B35',
-      'accent-warm': '#F7931E',
-      'accent-cool': '#FFB627',
-      'accent-cold': '#E08E45',
-      'text-primary': '#FFE5D9',
-      'text-secondary': '#DBAC9A',
-      'text-tertiary': '#B58A77',
-      // ✅ PREMIUM TEXTURE: Sunset gradient texture with warm grid
-      'workspace-texture-accent': 'rgba(255, 107, 53, 0.03)',
-      'workspace-grid-color': 'rgba(255, 182, 39, 0.04)',
-      'workspace-grid-size': '44px',
-      'workspace-gradient-opacity': '0.45'
-    }
-  ),
-
-  createTheme('Arctic Minimal',
-    {
-      primary: '#E0F7FF',
-      accent: '#87CEEB',
-      backgroundDeep: '#0D1418',
-      background: '#151E24',
-      surface: '#1F2B33',
-      text: '#FFFFFF',
-      textMuted: '#B0C4D0',
-      border: 'rgba(135, 206, 235, 0.2)'
-    },
-    {
-      'bg-primary': '#0D1418',
-      'bg-secondary': '#151E24',
-      'bg-tertiary': '#1F2B33',
-      'accent-hot': '#FF6B6B',
-      'accent-warm': '#FFD93D',
-      'accent-cool': '#87CEEB',
-      'accent-cold': '#4682B4',
-      'text-primary': '#FFFFFF',
-      'text-secondary': '#B0C4D0',
-      'text-tertiary': '#7A8E9E',
-      // ✅ PREMIUM TEXTURE: Minimal icy texture with subtle grid
-      'workspace-texture-accent': 'rgba(135, 206, 235, 0.02)',
-      'workspace-grid-color': 'rgba(224, 247, 255, 0.025)',
+      'bg-primary': '#070809',
+      'bg-secondary': '#0F1012',
+      'bg-tertiary': '#17191C',
+      'accent-hot': '#E04832',
+      'accent-warm': '#E6B840',
+      'accent-cool': '#C6FF2E',
+      'accent-cold': '#6E7A85',
+      'text-primary': '#EFEFEA',
+      'text-secondary': '#8E928C',
+      'text-tertiary': '#5A5E5A',
+      'radius-sm': '3px',
+      'radius-md': '5px',
+      'radius-lg': '7px',
+      'radius-xl': '10px',
+      'workspace-texture-accent': 'rgba(198, 255, 46, 0.08)',
+      'workspace-grid-color': 'rgba(239, 239, 234, 0.025)',
       'workspace-grid-size': '48px',
-      'workspace-gradient-opacity': '0.25'
-    }
-  ),
-
-  createTheme('Midnight Purple',
-    {
-      primary: '#9D4EDD',
-      accent: '#C77DFF',
-      backgroundDeep: '#10002B',
-      background: '#240046',
-      surface: '#3C096C',
-      text: '#E0AAFF',
-      textMuted: '#C77DFF',
-      border: 'rgba(157, 78, 221, 0.2)'
+      'workspace-gradient-opacity': '0.35',
     },
     {
-      'bg-primary': '#10002B',
-      'bg-secondary': '#240046',
-      'bg-tertiary': '#3C096C',
-      'accent-hot': '#FF006E',
-      'accent-warm': '#FF5A9D',
-      'accent-cool': '#C77DFF',
-      'accent-cold': '#9D4EDD',
-      'text-primary': '#E0AAFF',
-      'text-secondary': '#C77DFF',
-      'text-tertiary': '#9D4EDD',
-      // ✅ PREMIUM TEXTURE: Mystical purple texture with cosmic grid
-      'workspace-texture-accent': 'rgba(199, 125, 255, 0.035)',
-      'workspace-grid-color': 'rgba(157, 78, 221, 0.05)',
-      'workspace-grid-size': '30px',
-      'workspace-gradient-opacity': '0.4'
+      builtIn: true,
+      code: '002',
+      category: 'underground',
+      descriptionTr: 'Endüstriyel Berlin deposu — ham beton füme ve asit chartreuse.',
+      descriptionEn: 'Industrial warehouse concrete charcoal with acid chartreuse.',
+      effect: { type: 'none', opacity: 0.1, speed: 0.3 },
     }
   ),
 
-  createTheme('Retro Miami',
+  createTheme(
+    'Ghetto Star (Zenith)',
     {
-      primary: '#FF1493',
-      accent: '#00D9FF',
-      backgroundDeep: '#1A0520',
-      background: '#2D0A3D',
-      surface: '#44145A',
-      text: '#FFE0F7',
-      textMuted: '#E0A0D9',
-      border: 'rgba(255, 20, 147, 0.3)'
+      primary: '#F0BE35',
+      accent: '#82A6D9',
+      backgroundDeep: '#06080D',
+      background: '#0D1018',
+      surface: '#151923',
+      surfaceRaised: '#1E2432',
+      text: '#F2F3F5',
+      textMuted: '#929AA8',
+      border: 'rgba(242, 243, 245, 0.11)',
     },
     {
-      'bg-primary': '#1A0520',
-      'bg-secondary': '#2D0A3D',
-      'bg-tertiary': '#44145A',
-      'accent-hot': '#FF1493',
-      'accent-warm': '#FF6EC7',
-      'accent-cool': '#00D9FF',
-      'accent-cold': '#8A2BE2',
-      'text-primary': '#FFE0F7',
-      'text-secondary': '#E0A0D9',
-      'text-tertiary': '#B870C9',
-      // ✅ PREMIUM TEXTURE: Retro Miami vibes with vibrant grid
-      'workspace-texture-accent': 'rgba(0, 217, 255, 0.04)',
-      'workspace-grid-color': 'rgba(255, 20, 147, 0.06)',
-      'workspace-grid-size': '24px',
-      'workspace-gradient-opacity': '0.5'
-    }
-  ),
-
-  createTheme('Desert Heat',
-    {
-      primary: '#FFB627',
-      accent: '#FF7F50',
-      backgroundDeep: '#1A1105',
-      background: '#2D1F0A',
-      surface: '#3D2F14',
-      text: '#FFEFD5',
-      textMuted: '#D4B896',
-      border: 'rgba(255, 182, 39, 0.2)'
+      'bg-primary': '#06080D',
+      'bg-secondary': '#0D1018',
+      'bg-tertiary': '#151923',
+      'accent-hot': '#E04638',
+      'accent-warm': '#F0BE35',
+      'accent-cool': '#82A6D9',
+      'accent-cold': '#5D7091',
+      'text-primary': '#F2F3F5',
+      'text-secondary': '#929AA8',
+      'text-tertiary': '#5C6473',
+      'workspace-texture-accent': 'rgba(240, 190, 53, 0.09)',
+      'workspace-grid-color': 'rgba(242, 243, 245, 0.025)',
+      'workspace-grid-size': '44px',
+      'workspace-gradient-opacity': '0.3',
     },
     {
-      'bg-primary': '#1A1105',
-      'bg-secondary': '#2D1F0A',
-      'bg-tertiary': '#3D2F14',
-      'accent-hot': '#FF4500',
-      'accent-warm': '#FFB627',
-      'accent-cool': '#FF7F50',
-      'accent-cold': '#CD853F',
-      'text-primary': '#FFEFD5',
-      'text-secondary': '#D4B896',
-      'text-tertiary': '#A8906E',
-      // ✅ PREMIUM TEXTURE: Desert heat texture with sandy grid
-      'workspace-texture-accent': 'rgba(255, 182, 39, 0.03)',
-      'workspace-grid-color': 'rgba(255, 127, 80, 0.04)',
-      'workspace-grid-size': '38px',
-      'workspace-gradient-opacity': '0.4'
+      builtIn: true,
+      code: '003',
+      category: 'underground',
+      descriptionTr: 'Klasik DAWG sokak konsolu — derin lacivert zemin, stüdyo altını ve çelik mavi.',
+      descriptionEn: 'Classic DAWG street console — deep midnight obsidian, gold and steel.',
+      effect: { type: 'none', opacity: 0.08, speed: 0.25 },
     }
   ),
 
-  createTheme('Matrix Code',
+  // ── STUDIO & ANALOG ──────────────────────────────────────────────
+  createTheme(
+    'Analog Warmth',
+    {
+      primary: '#E5A93C',
+      accent: '#E56A2C',
+      backgroundDeep: '#0B0705',
+      background: '#140D0A',
+      surface: '#1E140F',
+      surfaceRaised: '#2A1D16',
+      text: '#F4E8DC',
+      textMuted: '#A8917E',
+      border: 'rgba(229, 169, 60, 0.15)',
+    },
+    {
+      'bg-primary': '#0B0705',
+      'bg-secondary': '#140D0A',
+      'bg-tertiary': '#1E140F',
+      'accent-hot': '#E56A2C',
+      'accent-warm': '#E5A93C',
+      'accent-cool': '#F2B863',
+      'accent-cold': '#8C6248',
+      'text-primary': '#F4E8DC',
+      'text-secondary': '#A8917E',
+      'text-tertiary': '#6E5A4C',
+      'workspace-texture-accent': 'rgba(229, 106, 44, 0.12)',
+      'workspace-grid-color': 'rgba(244, 232, 220, 0.024)',
+      'workspace-grid-size': '48px',
+      'workspace-gradient-opacity': '0.4',
+    },
+    {
+      builtIn: true,
+      code: '004',
+      category: 'studio',
+      descriptionTr: 'Analog kaset odası — koyu espresso zemin, yanık bakır ve VU metre kehribarı.',
+      descriptionEn: 'Analog tape room — deep espresso black, burnt copper and sodium gold.',
+      effect: { type: 'none', opacity: 0.09, speed: 0.2 },
+    }
+  ),
+
+  createTheme(
+    'Analog Warmth (Enhanced)',
+    {
+      primary: '#F5BD4F',
+      accent: '#48C9B0',
+      backgroundDeep: '#090604',
+      background: '#120C08',
+      surface: '#1B130D',
+      surfaceRaised: '#271C14',
+      text: '#F7EEE4',
+      textMuted: '#AE9884',
+      border: 'rgba(245, 189, 79, 0.16)',
+    },
+    {
+      'bg-primary': '#090604',
+      'bg-secondary': '#120C08',
+      'bg-tertiary': '#1B130D',
+      'accent-hot': '#E85D2A',
+      'accent-warm': '#F5BD4F',
+      'accent-cool': '#48C9B0',
+      'accent-cold': '#7E644C',
+      'text-primary': '#F7EEE4',
+      'text-secondary': '#AE9884',
+      'text-tertiary': '#6F5D4E',
+      'workspace-texture-accent': 'rgba(245, 189, 79, 0.11)',
+      'workspace-grid-color': 'rgba(245, 189, 79, 0.026)',
+      'workspace-grid-size': '44px',
+      'workspace-gradient-opacity': '0.42',
+    },
+    {
+      builtIn: true,
+      code: '005',
+      category: 'studio',
+      descriptionTr: 'Lambalı preamp mastering masası — pirinç altın ışıltı ve turkuaz LED dengesi.',
+      descriptionEn: 'Tube preamp mastering desk — brass gold glow balanced by crisp teal LEDs.',
+      effect: { type: 'sparkles', opacity: 0.13, count: 14, speed: 0.2, size: { min: 1, max: 2 } },
+    }
+  ),
+
+  createTheme(
+    'Arctic Minimal',
+    {
+      primary: '#9BD2EC',
+      accent: '#E05545',
+      backgroundDeep: '#06090C',
+      background: '#0C1116',
+      surface: '#141B22',
+      surfaceRaised: '#1D2630',
+      text: '#EEF3F7',
+      textMuted: '#8B9AA8',
+      border: 'rgba(238, 243, 247, 0.11)',
+    },
+    {
+      'bg-primary': '#06090C',
+      'bg-secondary': '#0C1116',
+      'bg-tertiary': '#141B22',
+      'accent-hot': '#E05545',
+      'accent-warm': '#E6B84C',
+      'accent-cool': '#9BD2EC',
+      'accent-cold': '#5A7F99',
+      'text-primary': '#EEF3F7',
+      'text-secondary': '#8B9AA8',
+      'text-tertiary': '#576470',
+      'workspace-texture-accent': 'rgba(155, 210, 236, 0.08)',
+      'workspace-grid-color': 'rgba(238, 243, 247, 0.028)',
+      'workspace-grid-size': '48px',
+      'workspace-gradient-opacity': '0.3',
+    },
+    {
+      builtIn: true,
+      code: '006',
+      category: 'studio',
+      descriptionTr: 'Sıfır altı mastering odası — soğuk arduvaz zemin ve ince buzul kontrastı.',
+      descriptionEn: 'Sub-zero concrete slate with pale frost accents for surgical focus.',
+      effect: { type: 'snow', opacity: 0.14, count: 22, speed: 0.4, size: { min: 1.5, max: 3 } },
+    }
+  ),
+
+  // ── ATMOSPHERIC DARKROOM ─────────────────────────────────────────
+  createTheme(
+    'Ocean Deep',
+    {
+      primary: '#35C8D8',
+      accent: '#E05565',
+      backgroundDeep: '#040910',
+      background: '#09121E',
+      surface: '#101D2E',
+      surfaceRaised: '#182A40',
+      text: '#EBF4FA',
+      textMuted: '#86A3B8',
+      border: 'rgba(53, 200, 216, 0.14)',
+    },
+    {
+      'bg-primary': '#040910',
+      'bg-secondary': '#09121E',
+      'bg-tertiary': '#101D2E',
+      'accent-hot': '#E05565',
+      'accent-warm': '#E6A845',
+      'accent-cool': '#35C8D8',
+      'accent-cold': '#4B78B5',
+      'text-primary': '#EBF4FA',
+      'text-secondary': '#86A3B8',
+      'text-tertiary': '#526B7D',
+      'workspace-texture-accent': 'rgba(53, 200, 216, 0.1)',
+      'workspace-grid-color': 'rgba(235, 244, 250, 0.024)',
+      'workspace-grid-size': '48px',
+      'workspace-gradient-opacity': '0.35',
+    },
+    {
+      builtIn: true,
+      code: '007',
+      category: 'atmospheric',
+      descriptionTr: 'Derin sonar odası — abisal lacivert karanlık ve sakin kabarcık atmosferi.',
+      descriptionEn: 'Abyssal sonar chamber — deep trench obsidian and subtle rising bubbles.',
+      effect: { type: 'bubbles', opacity: 0.15, count: 12, speed: 0.3 },
+    }
+  ),
+
+  createTheme(
+    'Forest Twilight',
+    {
+      primary: '#63D471',
+      accent: '#E0A83B',
+      backgroundDeep: '#050906',
+      background: '#0B120D',
+      surface: '#131D16',
+      surfaceRaised: '#1C2920',
+      text: '#EAF2EB',
+      textMuted: '#899E8D',
+      border: 'rgba(99, 212, 113, 0.14)',
+    },
+    {
+      'bg-primary': '#050906',
+      'bg-secondary': '#0B120D',
+      'bg-tertiary': '#131D16',
+      'accent-hot': '#DF533A',
+      'accent-warm': '#E0A83B',
+      'accent-cool': '#63D471',
+      'accent-cold': '#3E7A50',
+      'text-primary': '#EAF2EB',
+      'text-secondary': '#899E8D',
+      'text-tertiary': '#546658',
+      'workspace-texture-accent': 'rgba(99, 212, 113, 0.09)',
+      'workspace-grid-color': 'rgba(234, 242, 235, 0.022)',
+      'workspace-grid-size': '48px',
+      'workspace-gradient-opacity': '0.3',
+    },
+    {
+      builtIn: true,
+      code: '008',
+      category: 'atmospheric',
+      descriptionTr: 'Yosun sığınağı — koyu zeytin beton ve alacakaranlık ateşböcekleri.',
+      descriptionEn: 'Moss bunker olive concrete with subtle twilight fireflies.',
+      effect: { type: 'fireflies', opacity: 0.2, count: 14, speed: 0.22, size: { min: 1.5, max: 2.8 } },
+    }
+  ),
+
+  createTheme(
+    'Sunset Vibes',
+    {
+      primary: '#F0884A',
+      accent: '#E04F5F',
+      backgroundDeep: '#0B0605',
+      background: '#150C0A',
+      surface: '#201310',
+      surfaceRaised: '#2D1C17',
+      text: '#F6ECE8',
+      textMuted: '#AF9289',
+      border: 'rgba(240, 136, 74, 0.15)',
+    },
+    {
+      'bg-primary': '#0B0605',
+      'bg-secondary': '#150C0A',
+      'bg-tertiary': '#201310',
+      'accent-hot': '#E04F5F',
+      'accent-warm': '#F0884A',
+      'accent-cool': '#F2C063',
+      'accent-cold': '#8C5B54',
+      'text-primary': '#F6ECE8',
+      'text-secondary': '#AF9289',
+      'text-tertiary': '#755C55',
+      'workspace-texture-accent': 'rgba(224, 79, 95, 0.12)',
+      'workspace-grid-color': 'rgba(246, 236, 232, 0.024)',
+      'workspace-grid-size': '52px',
+      'workspace-gradient-opacity': '0.4',
+    },
+    {
+      builtIn: true,
+      code: '009',
+      category: 'atmospheric',
+      descriptionTr: 'Gece yarısı ufku — yanık mercan, koyu bazalt ve sıcak parıltılar.',
+      descriptionEn: 'After-hours horizon — dark basalt, ember coral and warm sparks.',
+      effect: { type: 'sparkles', opacity: 0.14, count: 16, speed: 0.24, size: { min: 1, max: 2 } },
+    }
+  ),
+
+  createTheme(
+    'Desert Heat',
+    {
+      primary: '#E5AE4E',
+      accent: '#D96236',
+      backgroundDeep: '#0A0805',
+      background: '#14100A',
+      surface: '#1F1810',
+      surfaceRaised: '#2B2217',
+      text: '#F5EFE6',
+      textMuted: '#A89B87',
+      border: 'rgba(229, 174, 78, 0.14)',
+    },
+    {
+      'bg-primary': '#0A0805',
+      'bg-secondary': '#14100A',
+      'bg-tertiary': '#1F1810',
+      'accent-hot': '#D96236',
+      'accent-warm': '#E5AE4E',
+      'accent-cool': '#59B8A8',
+      'accent-cold': '#8A6F4E',
+      'text-primary': '#F5EFE6',
+      'text-secondary': '#A89B87',
+      'text-tertiary': '#6E6354',
+      'workspace-texture-accent': 'rgba(229, 174, 78, 0.1)',
+      'workspace-grid-color': 'rgba(245, 239, 230, 0.024)',
+      'workspace-grid-size': '48px',
+      'workspace-gradient-opacity': '0.35',
+    },
+    {
+      builtIn: true,
+      code: '010',
+      category: 'atmospheric',
+      descriptionTr: 'Gece çölü — kavruk kum taşı, toprak turuncusu ve serin vaha dengesi.',
+      descriptionEn: 'Nocturnal dunes — scorched ochre, terracotta ember and cool oasis teal.',
+      effect: { type: 'sparkles', opacity: 0.12, count: 14, speed: 0.2, size: { min: 1, max: 2 } },
+    }
+  ),
+
+  createTheme(
+    'Midnight Purple',
+    {
+      primary: '#B978FF',
+      accent: '#F04178',
+      backgroundDeep: '#07040C',
+      background: '#0F0A17',
+      surface: '#181124',
+      surfaceRaised: '#231A33',
+      text: '#EFEBF7',
+      textMuted: '#9D91B3',
+      border: 'rgba(185, 120, 255, 0.15)',
+    },
+    {
+      'bg-primary': '#07040C',
+      'bg-secondary': '#0F0A17',
+      'bg-tertiary': '#181124',
+      'accent-hot': '#F04178',
+      'accent-warm': '#E69A50',
+      'accent-cool': '#B978FF',
+      'accent-cold': '#7A54B8',
+      'text-primary': '#EFEBF7',
+      'text-secondary': '#9D91B3',
+      'text-tertiary': '#655A7A',
+      'workspace-texture-accent': 'rgba(185, 120, 255, 0.1)',
+      'workspace-grid-color': 'rgba(239, 235, 247, 0.035)',
+      'workspace-grid-size': '44px',
+      'workspace-gradient-opacity': '0.35',
+    },
+    {
+      builtIn: true,
+      code: '011',
+      category: 'atmospheric',
+      descriptionTr: 'Kadife sub-bass gecesi — koyu mor obsidyen ve sönük yıldız tozu.',
+      descriptionEn: 'Velvet sub-bass dub — deep violet obsidian with understated starlight.',
+      effect: { type: 'stars', opacity: 0.16, count: 40, speed: 0.16, size: { min: 1, max: 2.2 } },
+    }
+  ),
+
+  createTheme(
+    'Lavender Dreams',
+    {
+      primary: '#CFA8F5',
+      accent: '#E66BA8',
+      backgroundDeep: '#09070E',
+      background: '#120E1B',
+      surface: '#1B1628',
+      surfaceRaised: '#261F36',
+      text: '#F3EEF9',
+      textMuted: '#A598B8',
+      border: 'rgba(207, 168, 245, 0.14)',
+    },
+    {
+      'bg-primary': '#09070E',
+      'bg-secondary': '#120E1B',
+      'bg-tertiary': '#1B1628',
+      'accent-hot': '#E66BA8',
+      'accent-warm': '#EAB58A',
+      'accent-cool': '#CFA8F5',
+      'accent-cold': '#7D89BF',
+      'text-primary': '#F3EEF9',
+      'text-secondary': '#A598B8',
+      'text-tertiary': '#6B607D',
+      'workspace-texture-accent': 'rgba(207, 168, 245, 0.09)',
+      'workspace-grid-color': 'rgba(243, 238, 249, 0.032)',
+      'workspace-grid-size': '44px',
+      'workspace-gradient-opacity': '0.35',
+    },
+    {
+      builtIn: true,
+      code: '012',
+      category: 'atmospheric',
+      descriptionTr: 'Lo-fi lavanta sisi — yumuşak pastel vurgulu koyu gece çalışma alanı.',
+      descriptionEn: 'Lo-fi lavender haze — muted twilight plum with drifting petals.',
+      effect: { type: 'petals', opacity: 0.14, count: 16, speed: 0.3, size: { min: 2, max: 4 } },
+    }
+  ),
+
+  // ── RETRO & NEON SUBCULTURE ──────────────────────────────────────
+  createTheme(
+    'Matrix Code',
     {
       primary: '#00FF41',
-      accent: '#00D936',
+      accent: '#00FF41',
       backgroundDeep: '#000000',
-      background: '#0A0F0A',
-      surface: '#0F1A0F',
-      text: '#00FF41',
-      textMuted: '#00B82E',
-      border: 'rgba(0, 255, 65, 0.2)'
+      background: '#070C08',
+      surface: '#0D160F',
+      surfaceRaised: '#142217',
+      text: '#D9FFE2',
+      textMuted: '#58A86E',
+      border: 'rgba(0, 255, 65, 0.18)',
     },
     {
       'bg-primary': '#000000',
-      'bg-secondary': '#0A0F0A',
-      'bg-tertiary': '#0F1A0F',
-      'accent-hot': '#FF0000',
-      'accent-warm': '#FFFF00',
+      'bg-secondary': '#070C08',
+      'bg-tertiary': '#0D160F',
+      'accent-hot': '#FF3344',
+      'accent-warm': '#D4FF38',
       'accent-cool': '#00FF41',
-      'accent-cold': '#00D936',
-      'text-primary': '#00FF41',
-      'text-secondary': '#00B82E',
-      'text-tertiary': '#008C22',
-      'font-primary': "'Courier New', 'Courier', monospace",
-      // ✅ PREMIUM TEXTURE: Matrix code texture with digital grid
-      'workspace-texture-accent': 'rgba(0, 255, 65, 0.05)',
-      'workspace-grid-color': 'rgba(0, 217, 54, 0.08)',
-      'workspace-grid-size': '12px',
-      'workspace-gradient-opacity': '0.6'
+      'accent-cold': '#20A050',
+      'text-primary': '#D9FFE2',
+      'text-secondary': '#58A86E',
+      'text-tertiary': '#2E6B3F',
+      'font-primary': "'JetBrains Mono', 'Fira Code', 'Courier New', monospace",
+      'radius-sm': '3px',
+      'radius-md': '5px',
+      'radius-lg': '7px',
+      'radius-xl': '10px',
+      'workspace-texture-accent': 'rgba(0, 255, 65, 0.09)',
+      'workspace-grid-color': 'rgba(0, 255, 65, 0.04)',
+      'workspace-grid-size': '32px',
+      'workspace-gradient-opacity': '0.3',
+    },
+    {
+      builtIn: true,
+      code: '013',
+      category: 'retro',
+      descriptionTr: 'Korsan CRT terminali — mutlak siyah, fosfor yeşili ve dijital kod yağmuru.',
+      descriptionEn: 'Pirate CRT terminal — pitch black, phosphor green and falling code.',
+      effect: { type: 'matrix', opacity: 0.15, fontSize: 14, speed: 0.38 },
     }
   ),
 
-  createTheme('Lavender Dreams',
+  createTheme(
+    '8-Bit Night',
     {
-      primary: '#E6B8FF',
-      accent: '#D4A5FF',
-      backgroundDeep: '#1A0D28',
-      background: '#2D1A3D',
-      surface: '#3D2852',
-      text: '#F5E6FF',
-      textMuted: '#D4B8E6',
-      border: 'rgba(230, 184, 255, 0.2)'
+      primary: '#4ADE80',
+      accent: '#FB923C',
+      backgroundDeep: '#06080F',
+      background: '#0E121E',
+      surface: '#171D2E',
+      surfaceRaised: '#222A40',
+      text: '#E9EEF5',
+      textMuted: '#8B95AB',
+      border: 'rgba(233, 238, 245, 0.14)',
     },
     {
-      'bg-primary': '#1A0D28',
-      'bg-secondary': '#2D1A3D',
-      'bg-tertiary': '#3D2852',
-      'accent-hot': '#FF69B4',
-      'accent-warm': '#FFB3D9',
-      'accent-cool': '#D4A5FF',
-      'accent-cold': '#B08BD9',
-      'text-primary': '#F5E6FF',
-      'text-secondary': '#D4B8E6',
-      'text-tertiary': '#B090C9',
-      // ✅ PREMIUM TEXTURE: Lavender dreamy texture with soft grid
-      'workspace-texture-accent': 'rgba(212, 165, 255, 0.03)',
-      'workspace-grid-color': 'rgba(230, 184, 255, 0.04)',
-      'workspace-grid-size': '34px',
-      'workspace-gradient-opacity': '0.35'
-    }
-  ),
-
-  createTheme('Anime Vibes',
-    {
-      primary: '#FF1744',
-      accent: '#E040FB',
-      backgroundDeep: '#0D0012',
-      background: '#1A0A1F',
-      surface: '#2A1633',
-      text: '#F5E6FF',
-      textMuted: '#C9A8D9',
-      border: 'rgba(224, 64, 251, 0.25)'
-    },
-    {
-      // Deep dark backgrounds with purple/black gradient feel
-      'bg-primary': '#0D0012',      // Near black with purple tint
-      'bg-secondary': '#1A0A1F',    // Very dark purple-black
-      'bg-tertiary': '#2A1633',     // Dark purple surface
-
-      // Vibrant accent colors - anime style pop
-      'accent-hot': '#FF1744',      // Bright red - energy/action
-      'accent-warm': '#FF4081',     // Pink-red - playful
-      'accent-cool': '#E040FB',     // Vivid purple - main theme
-      'accent-cold': '#7C4DFF',     // Deep purple - shadows
-
-      // Text with purple tint for anime aesthetic
-      'text-primary': '#F5E6FF',    // Off-white with purple tint
-      'text-secondary': '#C9A8D9',  // Muted purple
-      'text-tertiary': '#9575B8',   // Darker purple
-
-      // Semantic colors with anime flair
-      'success': '#4ADE80',         // Bright green (improved contrast - #00E676 -> #4ADE80)
-      'warning': '#FFEA00',         // Bright yellow
-      'error': '#FF1744',           // Bright red (matches accent-hot)
-      'info': '#E040FB',            // Purple (matches accent-cool)
-
-      // Borders with glow effect feel
-      'border-strong': 'rgba(224, 64, 251, 0.4)',
-      'border-medium': 'rgba(224, 64, 251, 0.25)',
-      'border-subtle': 'rgba(224, 64, 251, 0.1)',
-
-      // Enhanced shadows for depth (anime cel-shading inspired)
-      'shadow-sm': '0 2px 6px rgba(224, 64, 251, 0.2)',
-      'shadow-md': '0 4px 12px rgba(224, 64, 251, 0.25)',
-      'shadow-lg': '0 8px 24px rgba(224, 64, 251, 0.3)',
-      'shadow-xl': '0 16px 48px rgba(224, 64, 251, 0.4)',
-
-      // Overlays with purple tint
-      'overlay-light': 'rgba(224, 64, 251, 0.08)',
-      'overlay-medium': 'rgba(224, 64, 251, 0.15)',
-      'overlay-heavy': 'rgba(13, 0, 18, 0.7)',
-
-      // Smooth radius for modern anime UI
-      'radius-sm': '0.375rem',
-      'radius-md': '0.5rem',
-      'radius-lg': '0.75rem',
-      'radius-xl': '1rem',
-
-      // Smooth animations
-      'duration-fast': '120ms',
-      'duration-normal': '250ms',
-      'duration-slow': '350ms',
-      
-      // ✅ PREMIUM TEXTURE: Anime-themed workspace texture (improved contrast)
-      'workspace-texture-accent': 'rgba(224, 64, 251, 0.04)', // Increased from 0.03 for better visibility
-      'workspace-grid-color': 'rgba(224, 64, 251, 0.06)', // Increased from 0.05 for better contrast
+      'bg-primary': '#06080F',
+      'bg-secondary': '#0E121E',
+      'bg-tertiary': '#171D2E',
+      'accent-hot': '#F43F5E',
+      'accent-warm': '#FB923C',
+      'accent-cool': '#4ADE80',
+      'accent-cold': '#6088D8',
+      'text-primary': '#E9EEF5',
+      'text-secondary': '#8B95AB',
+      'text-tertiary': '#59637A',
+      'radius-sm': '3px',
+      'radius-md': '5px',
+      'radius-lg': '7px',
+      'radius-xl': '10px',
+      'workspace-texture-accent': 'rgba(74, 222, 128, 0.08)',
+      'workspace-grid-color': 'rgba(74, 222, 128, 0.035)',
       'workspace-grid-size': '24px',
-      'workspace-gradient': 'linear-gradient(135deg, #0D0012 0%, #1A0A1F 50%, #0D0012 100%)',
-      'workspace-gradient-opacity': '0.4'
-    }
-  ),
-  
-  // ✅ PREMIUM TEXTURE: Analog Warmth theme texture
-  createTheme('Analog Warmth (Enhanced)',
-    {
-      primary: '#FF8C00',
-      accent: '#FFB627',
-      backgroundDeep: '#1A0F0A',
-      background: '#2D1810',
-      surface: '#3D2418',
-      text: '#FFE6D5',
-      textMuted: '#C9A68A',
-      border: 'rgba(255, 140, 0, 0.2)'
+      'workspace-gradient-opacity': '0.25',
     },
     {
-      'bg-primary': '#1A0F0A',
-      'bg-secondary': '#2D1810',
-      'bg-tertiary': '#3D2418',
-      'accent-hot': '#FF8C00',
-      'accent-warm': '#FFB627',
-      'text-primary': '#FFE6D5',
-      'text-secondary': '#C9A68A',
-      
-      // ✅ PREMIUM TEXTURE: Warm-themed workspace texture (improved contrast)
-      'workspace-texture-accent': 'rgba(255, 182, 39, 0.03)', // Increased from 0.02 for better visibility
-      'workspace-grid-color': 'rgba(255, 140, 0, 0.04)', // Increased from 0.03 for better contrast
-      'workspace-grid-size': '40px',
-      'workspace-gradient': 'linear-gradient(135deg, #1A0F0A 0%, #2D1810 50%, #1A0F0A 100%)',
-      'workspace-gradient-opacity': '0.5'
+      builtIn: true,
+      code: '014',
+      category: 'retro',
+      descriptionTr: 'Chiptune arcade gecesi — keskin hatlar, 24px piksel ızgara ve nane LED.',
+      descriptionEn: 'Raw CRT arcade obsidian with 24px pixel grid and mint LEDs.',
+      effect: { type: 'stars', opacity: 0.16, count: 28, speed: 0.26, size: { min: 1, max: 2 } },
     }
-  )
+  ),
+
+  createTheme(
+    'Cyberpunk Neon',
+    {
+      primary: '#22E8DF',
+      accent: '#FF2A7A',
+      backgroundDeep: '#06040A',
+      background: '#0D0914',
+      surface: '#161021',
+      surfaceRaised: '#211831',
+      text: '#ECEAF5',
+      textMuted: '#9B8FB3',
+      border: 'rgba(34, 232, 223, 0.16)',
+    },
+    {
+      'bg-primary': '#06040A',
+      'bg-secondary': '#0D0914',
+      'bg-tertiary': '#161021',
+      'accent-hot': '#FF2A7A',
+      'accent-warm': '#FF6B4A',
+      'accent-cool': '#22E8DF',
+      'accent-cold': '#7C5CFF',
+      'text-primary': '#ECEAF5',
+      'text-secondary': '#9B8FB3',
+      'text-tertiary': '#63587A',
+      'workspace-texture-accent': 'rgba(255, 42, 122, 0.11)',
+      'workspace-grid-color': 'rgba(34, 232, 223, 0.03)',
+      'workspace-grid-size': '40px',
+      'workspace-gradient-opacity': '0.4',
+    },
+    {
+      builtIn: true,
+      code: '015',
+      category: 'retro',
+      descriptionTr: 'Gece yarısı asit cyberdeck — keskin camgöbeği, kızıl magenta ve ince scanlines.',
+      descriptionEn: 'Midnight acid cyberdeck — surgical cyan, crimson magenta & subtle scanlines.',
+      effect: { type: 'scanlines', opacity: 0.13, speed: 0.65 },
+    }
+  ),
+
+  createTheme(
+    'Retro Miami',
+    {
+      primary: '#1FD8F5',
+      accent: '#F0388C',
+      backgroundDeep: '#08040C',
+      background: '#11091A',
+      surface: '#1B1028',
+      surfaceRaised: '#271838',
+      text: '#F5ECF8',
+      textMuted: '#A890B8',
+      border: 'rgba(240, 56, 140, 0.18)',
+    },
+    {
+      'bg-primary': '#08040C',
+      'bg-secondary': '#11091A',
+      'bg-tertiary': '#1B1028',
+      'accent-hot': '#F0388C',
+      'accent-warm': '#F2B84B',
+      'accent-cool': '#1FD8F5',
+      'accent-cold': '#8E5BF5',
+      'text-primary': '#F5ECF8',
+      'text-secondary': '#A890B8',
+      'text-tertiary': '#6D587D',
+      'workspace-texture-accent': 'rgba(240, 56, 140, 0.11)',
+      'workspace-grid-color': 'rgba(31, 216, 245, 0.03)',
+      'workspace-grid-size': '36px',
+      'workspace-gradient-opacity': '0.38',
+    },
+    {
+      builtIn: true,
+      code: '016',
+      category: 'retro',
+      descriptionTr: '1984 Outrun synthwave — gece moru donanım ve perspektif ufuk ızgarası.',
+      descriptionEn: '1984 Outrun synthwave — nocturnal violet hardware with perspective grid.',
+      effect: { type: 'miami-grid', opacity: 0.12, speed: 0.42 },
+    }
+  ),
+
+  createTheme(
+    'Anime Vibes',
+    {
+      primary: '#D95BFF',
+      accent: '#FF2E63',
+      backgroundDeep: '#07030B',
+      background: '#100818',
+      surface: '#1A0F26',
+      surfaceRaised: '#251736',
+      text: '#F6EEFA',
+      textMuted: '#AC93BA',
+      border: 'rgba(217, 91, 255, 0.17)',
+    },
+    {
+      'bg-primary': '#07030B',
+      'bg-secondary': '#100818',
+      'bg-tertiary': '#1A0F26',
+      'accent-hot': '#FF2E63',
+      'accent-warm': '#FF7096',
+      'accent-cool': '#D95BFF',
+      'accent-cold': '#7C6BFF',
+      'text-primary': '#F6EEFA',
+      'text-secondary': '#AC93BA',
+      'text-tertiary': '#705B80',
+      'workspace-texture-accent': 'rgba(255, 46, 99, 0.1)',
+      'workspace-grid-color': 'rgba(217, 91, 255, 0.032)',
+      'workspace-grid-size': '40px',
+      'workspace-gradient-opacity': '0.38',
+    },
+    {
+      builtIn: true,
+      code: '017',
+      category: 'retro',
+      descriptionTr: 'Tokyo gece synth — sakura kırmızısı, elektrik mor ve süzülen yapraklar.',
+      descriptionEn: 'Tokyo nocturnal synth — sakura crimson, electric violet & drifting petals.',
+      effect: { type: 'petals', opacity: 0.15, count: 18, speed: 0.42, size: { min: 2, max: 3.8 } },
+    }
+  ),
 ];
+
+const defaultThemeById = new Map(defaultThemes.map(t => [t.id, t]));
+const defaultThemeByName = new Map(defaultThemes.map(t => [t.name, t]));
+
+const mergePersistedThemes = (persistedThemes = []) => {
+  const customThemes = [];
+  for (const t of persistedThemes) {
+    if (!t || !t.name) continue;
+    const isBuiltIn = defaultThemeById.has(t.id) || defaultThemeByName.has(t.name) || t.builtIn;
+    if (!isBuiltIn) {
+      customThemes.push(
+        createTheme(t.name, t.colors || {}, t.zenith || {}, {
+          id: t.id,
+          slug: t.slug || slugId(t.name),
+          code: 'USR',
+          category: 'custom',
+          builtIn: false,
+          descriptionTr: t.descriptionTr || t.description || 'Özel kullanıcı teması.',
+          descriptionEn: t.descriptionEn || t.description || 'Custom user theme.',
+          effect: t.effect,
+        })
+      );
+    }
+  }
+  return [...defaultThemes, ...customThemes];
+};
 
 export const useThemeStore = create(
   persist(
     (set, get) => ({
       themes: defaultThemes,
       activeThemeId: defaultThemes[0].id,
+      effectsEnabled: true,
 
       getActiveTheme: () => {
         const { themes, activeThemeId } = get();
@@ -632,40 +913,109 @@ export const useThemeStore = create(
 
       setActiveThemeId: (themeId) => {
         set({ activeThemeId: themeId });
-        // ✅ Dispatch custom event for canvas re-rendering
-        window.dispatchEvent(new CustomEvent('themeChanged', { detail: { themeId } }));
-        console.log('🎨 Theme changed event dispatched:', themeId);
       },
 
-      addTheme: (newTheme) => set(state => ({
-        themes: [...state.themes, createTheme(
-          newTheme.name,
+      setEffectsEnabled: (enabled) => set({ effectsEnabled: Boolean(enabled) }),
+
+      toggleEffects: () => set(state => ({ effectsEnabled: !state.effectsEnabled })),
+
+      addTheme: (newTheme) => {
+        const uniqueSuffix = Date.now().toString(36).slice(-4);
+        const created = createTheme(
+          newTheme.name || 'Custom Studio',
           newTheme.colors || {},
-          newTheme.zenith || {}
-        )]
-      })),
+          newTheme.zenith || {},
+          {
+            id: `theme-custom-${slugId(newTheme.name || 'custom')}-${uniqueSuffix}`,
+            code: 'USR',
+            category: 'custom',
+            builtIn: false,
+            descriptionTr: newTheme.descriptionTr || newTheme.description || 'Özel kullanıcı teması.',
+            descriptionEn: newTheme.descriptionEn || newTheme.description || 'Custom user theme.',
+            effect: newTheme.effect,
+          }
+        );
+        set(state => ({
+          themes: [...state.themes, created],
+          activeThemeId: created.id,
+        }));
+        return created;
+      },
+
+      duplicateTheme: (themeId) => {
+        const source = get().themes.find(t => t.id === themeId);
+        if (!source) return null;
+        return get().addTheme({
+          name: `${source.name} (Copy)`,
+          descriptionTr: source.descriptionTr,
+          descriptionEn: source.descriptionEn,
+          colors: { ...source.colors },
+          zenith: { ...source.zenith },
+          effect: source.effect ? { ...source.effect } : undefined,
+        });
+      },
 
       updateTheme: (themeId, updatedProperties) => set(state => ({
         themes: state.themes.map(theme => {
-          if (theme.id === themeId) {
-            return {
-              ...theme,
-              name: updatedProperties.name || theme.name,
-              colors: { ...theme.colors, ...updatedProperties.colors },
-              zenith: { ...theme.zenith, ...updatedProperties.zenith }
-            };
+          if (theme.id !== themeId) return theme;
+          const mergedZenith = { ...theme.zenith, ...(updatedProperties.zenith || {}) };
+          const mergedColors = { ...theme.colors, ...(updatedProperties.colors || {}) };
+          if (updatedProperties.colors) {
+            if (updatedProperties.colors.backgroundDeep) mergedZenith['bg-primary'] = updatedProperties.colors.backgroundDeep;
+            if (updatedProperties.colors.background) mergedZenith['bg-secondary'] = updatedProperties.colors.background;
+            if (updatedProperties.colors.surface) mergedZenith['bg-tertiary'] = updatedProperties.colors.surface;
+            if (updatedProperties.colors.primary) mergedZenith['accent-cool'] = updatedProperties.colors.primary;
+            if (updatedProperties.colors.accent) mergedZenith['accent-hot'] = updatedProperties.colors.accent;
+            if (updatedProperties.colors.text) mergedZenith['text-primary'] = updatedProperties.colors.text;
+            if (updatedProperties.colors.textMuted) mergedZenith['text-secondary'] = updatedProperties.colors.textMuted;
           }
-          return theme;
-        })
+          const { zenith, colors } = syncThemeTokens(mergedZenith, mergedColors);
+          return {
+            ...theme,
+            name: updatedProperties.name ?? theme.name,
+            descriptionTr: updatedProperties.descriptionTr ?? theme.descriptionTr,
+            descriptionEn: updatedProperties.descriptionEn ?? theme.descriptionEn,
+            effect: updatedProperties.effect
+              ? { ...(theme.effect || {}), ...updatedProperties.effect }
+              : theme.effect,
+            colors,
+            zenith,
+          };
+        }),
       })),
 
+      resetTheme: (themeId) => {
+        const def = defaultThemeById.get(themeId);
+        if (!def) return;
+        set(state => ({
+          themes: state.themes.map(t => (t.id === themeId ? def : t)),
+        }));
+      },
+
       deleteTheme: (themeId) => {
-        if (get().activeThemeId === themeId) {
-          set({ activeThemeId: defaultThemes[0].id });
-        }
-        set(state => ({ themes: state.themes.filter(theme => theme.id !== themeId) }));
+        const target = get().themes.find(t => t.id === themeId);
+        if (!target || target.builtIn) return;
+        const nextActiveId =
+          get().activeThemeId === themeId ? defaultThemes[0].id : get().activeThemeId;
+        set(state => ({
+          activeThemeId: nextActiveId,
+          themes: state.themes.filter(theme => theme.id !== themeId),
+        }));
       },
     }),
-    { name: 'dawg-zenith-theme-manager' }
+    {
+      name: 'dawg-nocturnal-theme-v2',
+      version: 6,
+      migrate: (persistedState) => {
+        const merged = mergePersistedThemes(persistedState?.themes || []);
+        const prevId = persistedState?.activeThemeId;
+        const validId = merged.some(t => t.id === prevId) ? prevId : defaultThemes[0].id;
+        return {
+          themes: merged,
+          activeThemeId: validId,
+          effectsEnabled: persistedState?.effectsEnabled ?? true,
+        };
+      },
+    }
   )
 );

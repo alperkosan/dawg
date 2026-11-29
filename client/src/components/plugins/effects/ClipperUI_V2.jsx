@@ -82,29 +82,32 @@ const ClippingVisualizer = ({ trackId, effectId, ceiling, mode, categoryColors }
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Waveform
+    // Waveform (properly reset stroke color between clipped & unclipped segments!)
+    const sliceWidth = width / timeData.length;
+    let x = 0;
+    let wasClipped = false;
     ctx.strokeStyle = categoryColors.primary;
     ctx.lineWidth = 2;
     ctx.beginPath();
 
-    const sliceWidth = width / timeData.length;
-    let x = 0;
-
     for (let i = 0; i < timeData.length; i++) {
       const v = timeData[i];
       const y = (v + 1) * height / 2;
-
-      if (Math.abs(v) > ceilingLinear * 0.95) {
-        ctx.stroke();
-        ctx.strokeStyle = categoryColors.accent;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-      }
+      const isClipped = Math.abs(v) > ceilingLinear * 0.95;
 
       if (i === 0) {
+        wasClipped = isClipped;
+        ctx.strokeStyle = isClipped ? '#ef4444' : categoryColors.primary;
         ctx.moveTo(x, y);
       } else {
         ctx.lineTo(x, y);
+        if (isClipped !== wasClipped) {
+          ctx.stroke();
+          wasClipped = isClipped;
+          ctx.strokeStyle = isClipped ? '#ef4444' : categoryColors.primary;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+        }
       }
 
       x += sliceWidth;
@@ -114,15 +117,15 @@ const ClippingVisualizer = ({ trackId, effectId, ceiling, mode, categoryColors }
 
     // Labels
     ctx.font = 'bold 9px monospace';
-    ctx.fillStyle = categoryColors.accent;
+    ctx.fillStyle = categoryColors.secondary;
     ctx.textAlign = 'left';
-    ctx.fillText(`${ceiling.toFixed(1)}dB`, 10, ceilingY + 15);
+    ctx.fillText(`CEILING ${ceiling.toFixed(1)} dB`, 10, Math.max(14, ceilingY + 14));
 
     if (clippingPercentage > 5) {
-      ctx.fillStyle = categoryColors.accent;
+      ctx.fillStyle = '#ef4444';
       ctx.font = 'bold 11px monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(`🔴 CLIPPING ${clippingPercentage.toFixed(0)}%`, width - 10, 20);
+      ctx.fillText(`CLIP ${clippingPercentage.toFixed(0)}%`, width - 10, 20);
     }
 
     if (metricsDb?.rmsDb !== undefined) {
@@ -137,8 +140,8 @@ const ClippingVisualizer = ({ trackId, effectId, ceiling, mode, categoryColors }
   const { containerRef, canvasRef } = useCanvasVisualization(drawClipping, [ceiling, mode, clippingPercentage]);
 
   return (
-    <div ref={containerRef} className="w-full h-[300px] rounded-xl overflow-hidden" style={{
-      background: 'rgba(0, 0, 0, 0.5)',
+    <div ref={containerRef} className="w-full h-[220px] rounded-xl overflow-hidden border flex-shrink-0" style={{
+      background: 'rgba(6, 9, 15, 0.72)',
       borderColor: `${categoryColors.primary}33`,
     }}>
       <canvas ref={canvasRef} className="w-full h-full" />
@@ -279,27 +282,27 @@ const ClipperUI_V2 = ({ trackId, effect, effectNode, definition }) => {
             />
 
             {/* Clipping Curve */}
-            <div className="p-6">
+            <div className="px-4 py-2">
               <div className="flex flex-col gap-2">
                 <label className="text-[10px] font-bold tracking-wider uppercase text-center" style={{ color: categoryColors.secondary }}>
                   CLIPPING CURVE
                 </label>
                 <ModeSelector
-                  value={localCurve.toString()}
+                  activeMode={localCurve.toString()}
                   onChange={(val) => handleParamChange('curve', parseFloat(val))}
-                  options={[
+                  modes={[
                     { id: '0', label: 'Soft' },
                     { id: '1', label: 'Medium' },
                     { id: '2', label: 'Hard' }
                   ]}
                   category="texture-lab"
-                  compact={true}
+                  compact={false}
                 />
               </div>
             </div>
 
             {/* Main Controls */}
-            <div className="grid grid-cols-5 gap-4 p-6">
+            <div className="grid grid-cols-5 gap-3 px-4 py-2">
               <Knob
                 label="CEILING"
                 value={localCeiling}
@@ -365,7 +368,7 @@ const ClipperUI_V2 = ({ trackId, effect, effectNode, definition }) => {
             </div>
 
             {/* Secondary Controls */}
-            <div className="grid grid-cols-4 gap-4 p-6">
+            <div className="grid grid-cols-3 gap-4 px-4 py-2">
               <Knob
                 label="MIX"
                 value={localMix}

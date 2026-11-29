@@ -241,7 +241,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
   const [bandLevels, setBandLevels] = useState({ low: 0, mid: 0, high: 0 });
 
   // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('dynamics-forge'), []);
+  const categoryColors = useMemo(() => getCategoryColors('master-chain'), []);
 
   // Use ParameterBatcher for smooth parameter updates
   const { setParam } = useParameterBatcher(effectNode);
@@ -278,7 +278,6 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
 
   // Sync with effect.settings when presets are loaded
   useEffect(() => {
-    console.log('[OTT] Preset loaded, updating parameters:', effect.settings);
     if (effect.settings.depth !== undefined) setLocalDepth(effect.settings.depth);
     if (effect.settings.time !== undefined) setLocalTime(effect.settings.time);
     if (effect.settings.lowUpRatio !== undefined) setLocalLowUpRatio(effect.settings.lowUpRatio);
@@ -321,15 +320,15 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
       trackId={trackId}
       effect={effect}
       definition={definition}
-      category="dynamics-forge"
+      category="master-chain"
     >
       <TwoPanelLayout
-        category="dynamics-forge"
+        category="master-chain"
 
         mainPanel={
           <>
             {/* Global Controls */}
-            <div className="bg-gradient-to-br from-orange-950/20 via-black to-red-950/20 rounded-xl p-6 border border-orange-500/20 mb-4">
+            <div className="bg-gradient-to-br from-amber-950/20 via-black/70 to-amber-900/10 rounded-xl p-5 border border-amber-500/20">
               <div className="flex items-center justify-center gap-8">
                 <Knob
                   label="Depth"
@@ -338,9 +337,11 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                   min={0}
                   max={1}
                   defaultValue={0.5}
-                  precision={2}
-                  size={80}
-                  category="dynamics-forge"
+                  unit="%"
+                  displayMultiplier={100}
+                  precision={0}
+                  size={78}
+                  category="master-chain"
                 />
                 <Knob
                   label="Time"
@@ -350,8 +351,8 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                   max={1}
                   defaultValue={0.5}
                   precision={2}
-                  size={80}
-                  category="dynamics-forge"
+                  size={78}
+                  category="master-chain"
                 />
                 <Knob
                   label="Wet"
@@ -363,8 +364,8 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                   unit="%"
                   displayMultiplier={100}
                   precision={0}
-                  size={80}
-                  category="dynamics-forge"
+                  size={78}
+                  category="master-chain"
                 />
               </div>
             </div>
@@ -384,7 +385,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Knob
                     label="Down"
@@ -395,7 +396,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Slider
                     label="Gain"
@@ -406,7 +407,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={0}
                     unit="dB"
                     precision={1}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                 </div>
               </div>
@@ -424,7 +425,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Knob
                     label="Down"
@@ -435,7 +436,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Slider
                     label="Gain"
@@ -446,7 +447,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={0}
                     unit="dB"
                     precision={1}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                 </div>
               </div>
@@ -464,7 +465,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Knob
                     label="Down"
@@ -475,7 +476,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={3}
                     precision={1}
                     size={60}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                   <Slider
                     label="Gain"
@@ -486,7 +487,7 @@ const OTTUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
                     defaultValue={0}
                     unit="dB"
                     precision={1}
-                    category="dynamics-forge"
+                    category="master-chain"
                   />
                 </div>
               </div>

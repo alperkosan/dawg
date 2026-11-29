@@ -11,10 +11,9 @@ class EventEmitter {
       this.throttledEvents = new Map();
       this.throttleSettings = {
         'positionUpdate': 16,  // 60fps for position updates
-        'levelMeter': 33,      // 30fps for level meters
-        'NOTE_ADDED': 50,      // 20fps for note operations
-        'NOTE_REMOVED': 50,
-        'NOTE_MODIFIED': 50
+        'levelMeter': 33       // 30fps for level meters
+        // NOTE_ADDED / NOTE_REMOVED / NOTE_MODIFIED must NOT be drop-throttled
+        // or rapid multi-note edits/undos silently lose audio sync events.
       };
     }
   

@@ -139,13 +139,19 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
         folderName = folderName.charAt(0).toUpperCase() + folderName.slice(1);
       }
 
-      const folderChildren = dir.files.map(file => ({
-        id: `file-${file.name.replace(/[^a-zA-Z0-9]/g, '-').toLowerCase()}`,
-        type: FILE_SYSTEM_TYPES.FILE,
-        name: file.name,
-        url: file.url,
-        readOnly: true
-      }));
+      const folderChildren = dir.files.map((file, index) => {
+        const uniquePath = (file.url || `${dir.path}/${file.name}`)
+          .replace(/[^a-zA-Z0-9]+/g, '-')
+          .replace(/^-|-$/g, '')
+          .toLowerCase();
+        return {
+          id: `file-${uniquePath || `${folderId}-${index}`}`,
+          type: FILE_SYSTEM_TYPES.FILE,
+          name: file.name,
+          url: file.url,
+          readOnly: true
+        };
+      });
 
       dawgLibraryChildren.push({
         id: folderId,

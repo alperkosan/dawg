@@ -32,7 +32,7 @@ export class TransportService {
      * ✅ MIGRATION: Now returns playbackFacade instead of playbackManager
      */
     get playbackManager() {
-        return this.engine.playbackFacade;
+        return this.engine.playbackFacade || this.engine.playbackManager;
     }
 
     /**

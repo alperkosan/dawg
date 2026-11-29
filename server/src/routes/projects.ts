@@ -126,9 +126,11 @@ export async function projectRoutes(server: FastifyInstance) {
       });
 
       return {
-        projects: result.projects.map(p => ({
+        projects: result.projects.map((p: any) => ({
           id: p.id,
           userId: p.user_id,
+          authorUsername: p.author_username || null,
+          authorDisplayName: p.author_display_name || p.author_username || null,
           title: p.title,
           description: p.description,
           thumbnailUrl: p.thumbnail_url,

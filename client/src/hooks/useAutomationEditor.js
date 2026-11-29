@@ -187,14 +187,14 @@ export function useAutomationEditor({
             updatesInSteps.time = toSteps(updatesInSteps.time);
         }
 
-        // Update point in lane
-        selectedLane.updatePoint(pointIndex, updatesInSteps);
+        // Clone lane so React useMemo([lane]) sees a fresh reference during point drag!
+        const clonedLane = selectedLane.clone ? selectedLane.clone() : Object.assign(Object.create(Object.getPrototypeOf(selectedLane)), selectedLane, { points: [...(selectedLane.points || [])] });
+        clonedLane.updatePoint(pointIndex, updatesInSteps);
 
-        // Update lanes in AutomationManager
         const updatedLanes = [...lanes];
+        updatedLanes[selectedLaneIndex] = clonedLane;
         automationManager.setLanes(patternId, instrumentId, updatedLanes);
 
-        // Update local state
         setLanes(updatedLanes);
         lanesRef.current = updatedLanes;
 

@@ -4,6 +4,7 @@
  */
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
+import crypto from 'crypto';
 import { z } from 'zod';
 import { getDatabase } from '../services/database.js';
 import { NotFoundError, BadRequestError, ForbiddenError } from '../utils/errors.js';
@@ -20,14 +21,14 @@ const CommentProjectSchema = z.object({
 });
 
 const ShareProjectSchema = z.object({
-  projectId: z.string().uuid(),
-  platform: z.enum(['twitter', 'facebook', 'copy_link']).optional(),
+  projectId: z.string().uuid().optional(),
+  platform: z.enum(['twitter', 'facebook', 'copy_link']).nullable().optional(),
 });
 
 const RemixProjectSchema = z.object({
-  projectId: z.string().uuid(),
-  changesSummary: z.string().max(1000).optional(),
-  credits: z.string().max(500).optional(),
+  projectId: z.string().uuid().optional(),
+  changesSummary: z.string().max(1000).nullable().optional(),
+  credits: z.string().max(500).nullable().optional(),
 });
 
 const FollowUserSchema = z.object({
@@ -67,7 +68,8 @@ export async function interactionRoutes(server: FastifyInstance) {
 
         // Create notification for project owner (if not self-like)
         if (project.user_id !== userId) {
-          const db = getDb();
+          const likerResult = await db.query('SELECT username FROM users WHERE id = $1', [userId]);
+          const likedByUsername = likerResult.rows[0]?.username || request.user!.username || 'Someone';
           await createNotification(db, {
             userId: project.user_id,
             type: 'project_liked',
@@ -75,6 +77,7 @@ export async function interactionRoutes(server: FastifyInstance) {
               projectId,
               projectTitle: project.title,
               likedByUserId: userId,
+              likedByUsername,
             },
           });
         }
@@ -345,14 +348,23 @@ export async function interactionRoutes(server: FastifyInstance) {
         throw new NotFoundError('Project not found');
       }
 
-      // Record share
+      // Record share with unique share_token matching 001_initial_schema.sql
+      const shareToken = crypto.randomBytes(16).toString('hex');
       await db.query(
-        'INSERT INTO project_shares (project_id, user_id, platform) VALUES ($1, $2, $3)',
-        [projectId, userId, body.platform || 'copy_link']
+        'INSERT INTO project_shares (project_id, user_id, share_token, is_public) VALUES ($1, $2, $3, true)',
+        [projectId, userId, shareToken]
+      );
+      await db.query(
+        `INSERT INTO project_interactions (project_id, user_id, interaction_type, data)
+         VALUES ($1, $2, 'share', $3)
+         ON CONFLICT (project_id, user_id, interaction_type)
+         DO UPDATE SET data = $3, created_at = NOW()`,
+        [projectId, userId, JSON.stringify({ platform: body.platform || 'copy_link', shareToken })]
       );
 
       return reply.send({
         success: true,
+        shareToken,
         message: 'Project shared successfully',
       });
     } catch (error) {
@@ -412,7 +424,7 @@ export async function interactionRoutes(server: FastifyInstance) {
           `${originalProject.title} (Remix)`,
           body.changesSummary || `Remix of ${originalProject.title}`,
           originalProject.project_data,
-          '1.0.0',
+          1,
           false, // Remixes are private by default
           false,
         ]
@@ -428,15 +440,19 @@ export async function interactionRoutes(server: FastifyInstance) {
 
       // Create notification for original project owner
       if (originalProject.user_id !== userId) {
+        const remixerResult = await db.query('SELECT username FROM users WHERE id = $1', [userId]);
+        const remixedByUsername = remixerResult.rows[0]?.username || request.user!.username || 'Someone';
         await createNotification(db, {
           userId: originalProject.user_id,
           type: 'project_remixed',
           data: {
+            projectId,
             originalProjectId: projectId,
             originalProjectTitle: originalProject.title,
             remixProjectId: remixProject.id,
             remixProjectTitle: remixProject.title,
             remixedByUserId: userId,
+            remixedByUsername,
           },
         });
       }
@@ -495,7 +511,7 @@ export async function interactionRoutes(server: FastifyInstance) {
         // Create notification
         await createNotification(db, {
           userId: targetUserId,
-          type: 'new_follower',
+          type: 'user_followed',
           data: {
             followerUserId: userId,
             followerUsername: request.user!.username,
@@ -518,6 +534,7 @@ export async function interactionRoutes(server: FastifyInstance) {
 
       return reply.send({
         following,
+        isFollowing: following,
         followerCount,
         followingCount,
       });

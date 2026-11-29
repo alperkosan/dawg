@@ -120,143 +120,79 @@ function WorkspacePanel() {
   const pianoRollInstrument = instruments.find(i => i.id === pianoRollInstrumentId);
   const editingInstrument = instruments.find(i => i.id === editingInstrumentId);
 
-  // Get active theme for atmospheric effects
+  // Get active theme & effects toggle for atmospheric effects
   const activeTheme = useThemeStore(state => {
     const { themes, activeThemeId } = state;
-    return themes.find(t => t.id === activeThemeId);
+    return themes.find(t => t.id === activeThemeId) || themes[0];
   });
-  const themeName = activeTheme?.name || '';
+  const effectsEnabled = useThemeStore(state => state.effectsEnabled);
 
   const baseZIndex = 10;
 
-  // Mobile detection
+  // Mobile & reduced-motion detection
   const [isMobile, setIsMobile] = React.useState(window.innerWidth < 768);
+  const [prefersReducedMotion, setPrefersReducedMotion] = React.useState(
+    () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false
+  );
 
   React.useEffect(() => {
     const handleResize = () => {
       setIsMobile(window.innerWidth < 768);
     };
     window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const handleMotion = (e) => setPrefersReducedMotion(e.matches);
+    mq?.addEventListener?.('change', handleMotion);
+    return () => {
+      window.removeEventListener('resize', handleResize);
+      mq?.removeEventListener?.('change', handleMotion);
+    };
   }, []);
 
-  // Render appropriate effect based on theme
+  // Data-driven atmospheric effect renderer bound to activeTheme.effect
   const renderThemeEffect = () => {
-    switch (themeName) {
-      case 'Matrix Code':
-        return <MatrixRain opacity={0.15} fontSize={14} speed={0.4} />;
+    if (!effectsEnabled || prefersReducedMotion) return null;
+    const effect = activeTheme?.effect;
+    if (!effect || !effect.type || effect.type === 'none') return null;
 
-      case 'Cyberpunk Neon':
-        return <CyberpunkScanlines opacity={0.15} speed={0.8} />;
+    const z = activeTheme?.zenith || {};
+    const primaryColor = effect.color || z['accent-cool'] || activeTheme?.colors?.primary || '#F2EFEA';
+    const secondaryColor = effect.secondaryColor || z['accent-hot'] || activeTheme?.colors?.accent || null;
+    const opacity = effect.opacity ?? 0.11;
+    const speed = effect.speed ?? 0.3;
 
-      case 'Ocean Deep':
-        return <OceanBubbles opacity={0.18} count={12} />;
+    switch (effect.type) {
+      case 'matrix':
+        return <MatrixRain opacity={opacity} fontSize={effect.fontSize || 14} speed={speed} />;
 
-      case 'Retro Miami':
-        return <RetroMiamiGrid opacity={0.12} speed={0.5} />;
+      case 'scanlines':
+        return <CyberpunkScanlines opacity={opacity} speed={speed} />;
 
-      case '8-Bit Night':
+      case 'bubbles':
+        return <OceanBubbles opacity={opacity} count={effect.count || 10} />;
+
+      case 'miami-grid':
+        return <RetroMiamiGrid opacity={opacity} speed={speed} />;
+
+      case 'stars':
+      case 'snow':
+      case 'petals':
+      case 'fireflies':
+      case 'sparkles':
         return (
           <ParticlesEffect
-            type="stars"
-            count={40}
-            color="#4ade80"
-            opacity={0.2}
-            speed={0.3}
-            size={{ min: 1, max: 2 }}
-          />
-        );
-
-      case 'Midnight Purple':
-        return (
-          <ParticlesEffect
-            type="stars"
-            count={60}
-            color="#C77DFF"
-            secondaryColor="#9D4EDD"
-            opacity={0.25}
-            speed={0.2}
-            size={{ min: 1, max: 3 }}
-          />
-        );
-
-      case 'Arctic Minimal':
-        return (
-          <ParticlesEffect
-            type="snow"
-            count={30}
-            color="#E0F7FF"
-            opacity={0.15}
-            speed={0.6}
-            size={{ min: 2, max: 4 }}
-          />
-        );
-
-      case 'Lavender Dreams':
-        return (
-          <ParticlesEffect
-            type="petals"
-            count={20}
-            color="#E6B8FF"
-            secondaryColor="#D4A5FF"
-            opacity={0.2}
-            speed={0.4}
-            size={{ min: 2, max: 5 }}
-          />
-        );
-
-      case 'Anime Vibes':
-        return (
-          <ParticlesEffect
-            type="petals"
-            count={25}
-            color="#FF1744"
-            secondaryColor="#E040FB"
-            opacity={0.18}
-            speed={0.5}
-            size={{ min: 2, max: 4 }}
-          />
-        );
-
-      case 'Forest Twilight':
-        return (
-          <ParticlesEffect
-            type="fireflies"
-            count={15}
-            color="#32CD32"
-            opacity={0.3}
-            speed={0.25}
-            size={{ min: 1.5, max: 3 }}
-          />
-        );
-
-      case 'Sunset Vibes':
-        return (
-          <ParticlesEffect
-            type="sparkles"
-            count={20}
-            color="#FF6B35"
-            secondaryColor="#F7931E"
-            opacity={0.15}
-            speed={0.3}
-            size={{ min: 1, max: 2 }}
-          />
-        );
-
-      case 'Desert Heat':
-        return (
-          <ParticlesEffect
-            type="sparkles"
-            count={15}
-            color="#FFB627"
-            opacity={0.12}
-            speed={0.2}
-            size={{ min: 1, max: 2 }}
+            type={effect.type}
+            count={effect.count || 20}
+            color={primaryColor}
+            secondaryColor={secondaryColor}
+            opacity={opacity}
+            speed={speed}
+            size={effect.size || { min: 1, max: 2.5 }}
           />
         );
 
       default:
-        return null; // No effect for other themes
+        return null;
     }
   };
 
@@ -305,8 +241,10 @@ function WorkspacePanel() {
       )}
       {/* 'workspace__main-content' flex-grow: 1 ile geri kalan alanı kaplayacak */}
       <div className="workspace__main-content">
-        {/* Atmospheric effects based on active theme */}
-        {renderThemeEffect()}
+        {/* Atmospheric effects layer (above darkroom textures, below floating windows) */}
+        <div className="workspace__effect-layer" aria-hidden="true">
+          {renderThemeEffect()}
+        </div>
         {Object.values(panels).map(panel => {
           // ✅ MOBILE: Force maximize if on mobile
           const isMaximized = isMobile ? true : (fullscreenPanel === panel.id);

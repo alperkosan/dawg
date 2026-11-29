@@ -204,7 +204,7 @@ export class EffectService {
      * @returns {Array<string>}
      */
     getAvailableEffectTypes() {
-        return effectRegistry.getAvailableEffects() || [];
+        return effectRegistry.getAllEffects?.() || effectRegistry.getAvailableEffects?.() || [];
     }
 
     /**

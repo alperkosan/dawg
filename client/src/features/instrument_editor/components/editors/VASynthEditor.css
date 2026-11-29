@@ -125,7 +125,7 @@
 
 .vasynth-editor__waveform-btn--active {
   background: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cold);
   border-color: var(--zenith-accent-cold);
 }
 
@@ -306,7 +306,7 @@
 
 .vasynth-editor__effect-btn--active {
   background: linear-gradient(135deg, var(--zenith-accent-cold), var(--zenith-accent-cool));
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-cool);
   border-color: var(--zenith-accent-cold);
   box-shadow: 0 0 12px rgba(var(--zenith-accent-cold-rgb), 0.3);
 }

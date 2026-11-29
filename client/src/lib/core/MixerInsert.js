@@ -44,11 +44,11 @@ export class MixerInsert {
     this.input = this.audioContext.createGain();       // Instruments buraya bağlanır
     this.input.gain.value = 1.0;
 
-    // 🔍 DEBUG: Monitor input signal every 2 seconds
-    if (insertId !== 'master') {
+    // Debug monitor disabled by default to avoid periodic console spam during playback
+    if (insertId !== 'master' && typeof window !== 'undefined' && window.verboseLogging) {
       this._debugMonitorInterval = setInterval(() => {
         this._debugMonitorCount++;
-        if (this._debugMonitorCount % 4 === 0 && this._analyzer) { // Every ~8 seconds
+        if (this._debugMonitorCount % 4 === 0 && this._analyzer) {
           const level = this.getMeterLevel();
           if (level > 0.001 || this._debugMonitorCount === 4) {
             console.log(`🔍 MixerInsert[${insertId}]: Signal level=${level.toFixed(6)}, instruments=${this.instruments.size}`);
@@ -56,7 +56,9 @@ export class MixerInsert {
         }
       }, 2000);
     }
-    this.gainNode = this.audioContext.createGain();    // Volume control
+    this.gainNode = this.audioContext.createGain();    // Volume fader control
+    this.muteGain = this.audioContext.createGain();    // Dedicated Mute/Solo gate (independent from fader gain)
+    this.muteGain.gain.value = 1.0;
     this.panNode = this.audioContext.createStereoPanner(); // Pan control
     this.output = this.audioContext.createGain();      // Master bus'a gider
 
@@ -70,6 +72,7 @@ export class MixerInsert {
 
     // Connected instruments
     this.instruments = new Set(); // Bağlı instrument ID'leri
+    this._instrumentOutputs = new Map(); // instrumentId → connected AudioNode
 
     // Send routing (reverb bus, delay bus, etc.)
     this.sends = new Map(); // busId → { gain, destination }
@@ -140,8 +143,8 @@ export class MixerInsert {
    * @returns {boolean} - Bağlantı başarılı mı
    */
   connectInstrument(instrumentId, instrumentOutput) {
-    if (this.instruments.has(instrumentId)) {
-      // Already connected - silently return success (reduces log spam during project restore)
+    if (this.instruments.has(instrumentId) && this._instrumentOutputs?.get(instrumentId) === instrumentOutput) {
+      // Already connected with the exact same output node - idempotent no-op
       return true;
     }
 
@@ -157,8 +160,16 @@ export class MixerInsert {
       return false;
     }
 
-    // 🔍 DEBUG: Log instrument connection (only in DEV)
-    if (import.meta.env.DEV) {
+    // If replacing an existing output node for the same instrumentId, disconnect the old one first
+    const prevOutput = this._instrumentOutputs?.get(instrumentId);
+    if (prevOutput && prevOutput !== instrumentOutput && typeof prevOutput.disconnect === 'function') {
+      try {
+        prevOutput.disconnect(this.input);
+      } catch (e) { /* already disconnected */ }
+    }
+
+    // 🔍 DEBUG: Log instrument connection (only when verboseLogging enabled)
+    if (import.meta.env.DEV && typeof window !== 'undefined' && window.verboseLogging) {
       console.log(`🔌 Connecting instrument to ${this.insertId}:`, {
         instrumentId,
         hasOutput: !!instrumentOutput,
@@ -170,8 +181,11 @@ export class MixerInsert {
     try {
       instrumentOutput.connect(this.input);
       this.instruments.add(instrumentId);
+      if (this._instrumentOutputs) {
+        this._instrumentOutputs.set(instrumentId, instrumentOutput);
+      }
 
-      if (import.meta.env.DEV) {
+      if (import.meta.env.DEV && typeof window !== 'undefined' && window.verboseLogging) {
         console.log(`✅ Instrument ${instrumentId} connected to ${this.insertId}`);
         console.log(`   Total instruments on ${this.insertId}: ${this.instruments.size}`);
       }
@@ -189,16 +203,20 @@ export class MixerInsert {
   disconnectInstrument(instrumentId, instrumentOutput) {
     if (!this.instruments.has(instrumentId)) {
       // Already disconnected or never connected
+      this._instrumentOutputs?.delete(instrumentId);
       return;
     }
 
+    const nodeToDisconnect = instrumentOutput || this._instrumentOutputs?.get(instrumentId);
+
     try {
       // ✅ FIX: Check if output exists and is valid before disconnecting
-      if (instrumentOutput && typeof instrumentOutput.disconnect === 'function') {
-        instrumentOutput.disconnect(this.input);
+      if (nodeToDisconnect && typeof nodeToDisconnect.disconnect === 'function') {
+        nodeToDisconnect.disconnect(this.input);
       }
       this.instruments.delete(instrumentId);
-      if (import.meta.env.DEV) {
+      this._instrumentOutputs?.delete(instrumentId);
+      if (import.meta.env.DEV && typeof window !== 'undefined' && window.verboseLogging) {
         console.log(`🔌 Disconnected instrument ${instrumentId} from ${this.insertId}`);
       }
     } catch (error) {
@@ -207,6 +225,7 @@ export class MixerInsert {
       if (error.name === 'InvalidAccessError' || error.message?.includes('not connected')) {
         // Silently ignore - already disconnected
         this.instruments.delete(instrumentId); // Still remove from tracking
+        this._instrumentOutputs?.delete(instrumentId);
       } else {
         // Log other errors
         if (import.meta.env.DEV) {
@@ -264,15 +283,16 @@ export class MixerInsert {
   removeEffect(effectId) {
     const effect = this.effects.get(effectId);
     if (!effect) {
-      return;
+      return false;
     }
 
     // 🎛️ SIDECHAIN: Cleanup sidechain connection if exists
     const sidechainConnection = this.sidechainConnections.get(effectId);
     if (sidechainConnection) {
       try {
+        const scTarget = effect.node.workletNode || effect.node;
         if (sidechainConnection.sourceNode && sidechainConnection.sourceNode.disconnect) {
-          sidechainConnection.sourceNode.disconnect(effect.node, 1);
+          sidechainConnection.sourceNode.disconnect(scTarget, 1);
           console.log(`🔌 Cleaned up sidechain connection for ${effectId}`);
         }
       } catch (error) {
@@ -283,7 +303,6 @@ export class MixerInsert {
 
     // Dispose effect node
     try {
-      // ✅ FIX: Handle BaseEffect wrapper disposal
       if (effect.node.dispose) {
         effect.node.dispose();
       } else if (effect.node.disconnect) {
@@ -296,8 +315,6 @@ export class MixerInsert {
     this.effects.delete(effectId);
     this.effectOrder = this.effectOrder.filter(id => id !== effectId);
 
-    // ✅ FIX: Wake up channel if sleeping when effect is removed
-    // User is actively working on this channel, so it should be active
     if (this._autoSleepState.isSleeping && this.autoSleepConfig.enabled) {
       this._autoSleepState.isSleeping = false;
       this._autoSleepState.belowTimer = 0;
@@ -307,6 +324,40 @@ export class MixerInsert {
     this._rebuildChain();
 
     console.log(`🗑️ Removed effect ${effectId} from ${this.insertId}`);
+    return true;
+  }
+
+  toggleEffect(effectId) {
+    const effect = this.effects.get(effectId);
+    if (!effect) return false;
+    this.setEffectBypass(effectId, !effect.bypass);
+    return true;
+  }
+
+  setEffectParam(effectId, param, value) {
+    const effect = this.effects.get(effectId);
+    if (!effect) return false;
+    this.updateEffectSettings(effectId, { [param]: value });
+    return true;
+  }
+
+  reorderEffect(sourceIndex, destinationIndex) {
+    this.reorderEffects(sourceIndex, destinationIndex);
+    return true;
+  }
+
+  clearEffects() {
+    for (const effectId of [...this.effectOrder]) {
+      this.removeEffect(effectId);
+    }
+    return true;
+  }
+
+  getEffectChain() {
+    return this.effectOrder.map(id => {
+      const e = this.effects.get(id);
+      return e ? { id, type: e.type, bypass: e.bypass, settings: e.settings } : null;
+    }).filter(Boolean);
   }
 
   /**
@@ -482,13 +533,13 @@ export class MixerInsert {
       if (!prevNode || !nextNode) return false;
 
       if (bypass) {
-        // BYPASS ON: Disconnect effect, connect prev → next
+        // BYPASS ON: Disconnect effect input/output properly (support WorkletEffect wrappers!)
         try {
-          prevNode.disconnect(effect.node);
+          const input = effect.node.inputNode || effect.node;
+          prevNode.disconnect(input);
         } catch (e) { /* May not be connected */ }
 
         try {
-          // ✅ FIX: Disconnect outputNode if available
           const output = effect.node.outputNode || effect.node;
           output.disconnect(nextNode);
         } catch (e) { /* May not be connected */ }
@@ -570,14 +621,17 @@ export class MixerInsert {
     effect.settings = { ...effect.settings, ...settings };
 
     // 🎛️ SIDECHAIN: Handle sidechain source routing for Compressor
-    if (effect.type === 'Compressor' && settings.scSourceId !== undefined) {
-      this.updateSidechainSource(effectId, settings.scSourceId);
+    if ((effect.type === 'Compressor' || effect.type === 'compressor') && settings.scSourceId !== undefined) {
+      const getSourceInsert = (id) => (typeof window !== 'undefined' ? window.audioEngine?.mixerInserts?.get(id) : null);
+      this.updateSidechainSource(effectId, settings.scSourceId, getSourceInsert);
     }
 
     // Apply settings to effect node
     // AudioWorklet effects use postMessage
-    if (effect.node.port && effect.type === 'MultiBandEQ') {
-      console.log(`📤 Posting settings to AudioWorklet: ${effectId}`, settings);
+    if (effect.node.port && (effect.type === 'MultiBandEQ' || effect.type === 'multiband-eq')) {
+      if (Array.isArray(settings.bands)) {
+        effect.node.port.postMessage({ type: 'updateBands', bands: settings.bands });
+      }
       effect.node.port.postMessage({
         type: 'updateSettings',
         settings: settings
@@ -688,8 +742,11 @@ export class MixerInsert {
       return;
     }
 
+    // Resolve underlying AudioWorkletNode for WorkletEffect wrappers
+    const targetNode = effect.node.workletNode || effect.node;
+
     // Check if effect supports sidechain (has 2 inputs)
-    if (effect.node.numberOfInputs < 2) {
+    if (!targetNode || targetNode.numberOfInputs < 2) {
       console.warn(`⚠️ Effect ${effectId} does not support sidechain (needs 2 inputs)`);
       return;
     }
@@ -699,7 +756,7 @@ export class MixerInsert {
     if (existingConnection) {
       try {
         if (existingConnection.sourceNode && existingConnection.sourceNode.disconnect) {
-          existingConnection.sourceNode.disconnect(effect.node, 1); // Disconnect from input 1
+          existingConnection.sourceNode.disconnect(targetNode, 0, 1);
           console.log(`🔌 Disconnected sidechain from ${effectId}`);
         }
       } catch (error) {
@@ -708,13 +765,14 @@ export class MixerInsert {
       this.sidechainConnections.delete(effectId);
     }
 
+    const resolveInsert = getSourceInsert || ((id) => (typeof window !== 'undefined' ? window.audioEngine?.mixerInserts?.get(id) : null));
+
     // Connect new sidechain source if provided
-    if (sourceInsertId && getSourceInsert) {
-      const sourceInsert = getSourceInsert(sourceInsertId);
+    if (sourceInsertId && resolveInsert) {
+      const sourceInsert = resolveInsert(sourceInsertId);
       if (sourceInsert && sourceInsert.output) {
         try {
-          // Connect source insert's output to effect's input 1 (sidechain)
-          sourceInsert.output.connect(effect.node, 0, 1);
+          sourceInsert.output.connect(targetNode, 0, 1);
           this.sidechainConnections.set(effectId, {
             sourceInsertId,
             sourceNode: sourceInsert.output
@@ -822,10 +880,12 @@ export class MixerInsert {
         }
       }
 
-      // Complete chain: effects → gain → pan → [analyzer] → output
-      // ✅ OPTIMIZED: Analyzer is optional (lazy creation)
+      // Complete chain: effects → gain → muteGain → pan → [analyzer] → output
       currentNode.connect(this.gainNode);
-      this.gainNode.connect(this.panNode);
+      try { this.gainNode.disconnect(); } catch {}
+      try { this.muteGain.disconnect(); } catch {}
+      this.gainNode.connect(this.muteGain);
+      this.muteGain.connect(this.panNode);
 
       // ✅ FIX: Always check if analyzer exists
       // If analyzer exists (created lazily via getAnalyzer()), insert it into chain
@@ -855,11 +915,27 @@ export class MixerInsert {
    * Volume ayarla
    */
   setGain(value) {
+    this.savedGain = value;
     if (this.gainNode) {
       const now = this.audioContext.currentTime;
       this.gainNode.gain.cancelScheduledValues(now);
       this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
       this.gainNode.gain.linearRampToValueAtTime(value, now + 0.015);
+    }
+  }
+
+  /**
+   * Mono/Stereo toggle (true mono downmix on panNode input)
+   */
+  setMono(mono) {
+    this.isMono = Boolean(mono);
+    if (this.panNode) {
+      try {
+        this.panNode.channelCount = this.isMono ? 1 : 2;
+        this.panNode.channelCountMode = this.isMono ? 'explicit' : 'max';
+      } catch (e) {
+        console.warn(`⚠️ Failed to set mono mode on ${this.insertId}:`, e);
+      }
     }
   }
 
@@ -909,19 +985,12 @@ export class MixerInsert {
 
     this.isMuted = newMuteState;
 
-    if (newMuteState) {
-      // Save current gain (only if it wasn't already 0)
-      if (this.gainNode.gain.value > 0.001) {
-        this.savedGain = this.gainNode.gain.value;
-      }
-      this.gainNode.gain.cancelScheduledValues(this.audioContext.currentTime);
-      this.gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-    } else {
-      // Restore saved gain
-      this.gainNode.gain.cancelScheduledValues(this.audioContext.currentTime);
-      // Use small ramp to prevent clicks
-      this.gainNode.gain.setValueAtTime(0, this.audioContext.currentTime);
-      this.gainNode.gain.linearRampToValueAtTime(this.savedGain, this.audioContext.currentTime + 0.01);
+    // Gate dedicated muteGain node (never touches fader gainNode!)
+    if (this.muteGain) {
+      const now = this.audioContext.currentTime;
+      this.muteGain.gain.cancelScheduledValues(now);
+      this.muteGain.gain.setValueAtTime(this.muteGain.gain.value, now);
+      this.muteGain.gain.linearRampToValueAtTime(newMuteState ? 0 : 1, now + 0.01);
     }
   }
 
@@ -979,71 +1048,88 @@ export class MixerInsert {
   /**
    * Send bus'a bağla (reverb, delay, etc.)
    */
-  addSend(busId, busInput, sendLevel = 0.5) {
+  addSend(busId, busInput, sendLevel = 0.5, preFader = false) {
     if (this.sends.has(busId)) {
-      console.warn(`⚠️ Send to ${busId} already exists`);
+      this.updateSendLevel(busId, sendLevel);
+      this.updateSendPreFader(busId, preFader);
       return;
     }
 
-    // ✅ FIX: Validate busInput before creating send
-    if (!busInput) {
-      console.error(`❌ Cannot create send to ${busId}: busInput is null/undefined`);
-      return;
-    }
-
-    if (typeof busInput.connect !== 'function') {
-      console.error(`❌ Cannot create send to ${busId}: busInput is not a valid AudioNode`);
+    if (!busInput || typeof busInput.connect !== 'function') {
+      console.error(`❌ Cannot create send to ${busId}: invalid busInput`);
       return;
     }
 
     const sendGain = this.audioContext.createGain();
     sendGain.gain.value = sendLevel;
 
-    // ✅ FIX: Use getAnalyzer() to ensure analyzer exists (lazy creation)
-    // Tap from analyzer (post-fader)
-    const analyzer = this.getAnalyzer();
+    // Pre-fader taps from insert input; post-fader taps from analyzer/output
+    const tapNode = preFader ? this.input : this.getAnalyzer();
 
     try {
-      analyzer.connect(sendGain);
+      tapNode.connect(sendGain);
       sendGain.connect(busInput);
 
       this.sends.set(busId, {
         gain: sendGain,
-        destination: busInput
+        destination: busInput,
+        preFader: Boolean(preFader),
+        tapNode
       });
 
-      // ✅ CRITICAL FIX: Prevent auto-sleep state change during send/unsend operations
-      // This prevents _rebuildChain() from being called, which would interrupt currently playing notes
-      // Instead, we manually wake up the channel if it's sleeping, without triggering chain rebuild
       if (this._autoSleepState.isSleeping && this.autoSleepConfig.enabled) {
-        // Wake up without rebuilding chain (send connection doesn't require chain rebuild)
         this._autoSleepState.isSleeping = false;
         this._autoSleepState.belowTimer = 0;
         this._autoSleepState.aboveTimer = 0;
-        if (import.meta.env.DEV) {
-          console.log(`🔔 Auto-sleep disabled for ${this.insertId} (send added, no chain rebuild)`);
-        }
-      }
-
-      if (import.meta.env.DEV) {
-        console.log(`📤 Send created: ${this.insertId} → ${busId} (level: ${sendLevel})`, {
-          sourceInsert: this.insertId,
-          busId,
-          sendLevel,
-          hasAnalyzer: !!analyzer,
-          hasBusInput: !!busInput,
-          busInputType: busInput?.constructor?.name
-        });
       }
     } catch (error) {
       console.error(`❌ Failed to create send from ${this.insertId} to ${busId}:`, error);
-      // Cleanup on error
       try {
-        analyzer.disconnect(sendGain);
+        tapNode.disconnect(sendGain);
         sendGain.disconnect(busInput);
-      } catch (e) {
-        // Ignore cleanup errors
-      }
+      } catch (e) {}
+    }
+  }
+
+  removeSend(busId) {
+    const send = this.sends.get(busId);
+    if (!send) return false;
+    try {
+      send.tapNode?.disconnect(send.gain);
+    } catch (e) {}
+    try {
+      send.gain?.disconnect();
+    } catch (e) {}
+    this.sends.delete(busId);
+    return true;
+  }
+
+  updateSendLevel(busId, level) {
+    const send = this.sends.get(busId);
+    if (!send?.gain) return false;
+    const clamped = Math.max(0, Math.min(2, Number(level) || 0));
+    const now = this.audioContext.currentTime;
+    send.gain.gain.setTargetAtTime(clamped, now, 0.01);
+    return true;
+  }
+
+  updateSendPreFader(busId, preFader) {
+    const send = this.sends.get(busId);
+    if (!send) return false;
+    const isPre = Boolean(preFader);
+    if (send.preFader === isPre) return true;
+    const newTap = isPre ? this.input : this.getAnalyzer();
+    try {
+      send.tapNode?.disconnect(send.gain);
+    } catch (e) {}
+    try {
+      newTap.connect(send.gain);
+      send.tapNode = newTap;
+      send.preFader = isPre;
+      return true;
+    } catch (error) {
+      console.error(`❌ Failed to toggle preFader for send ${busId}:`, error);
+      return false;
     }
   }
 
@@ -1312,6 +1398,12 @@ export class MixerInsert {
 
     // Disconnect all instruments
     this.instruments.clear();
+    this._instrumentOutputs?.clear();
+
+    if (this._debugMonitorInterval) {
+      clearInterval(this._debugMonitorInterval);
+      this._debugMonitorInterval = null;
+    }
 
     // Remove all effects
     this.effectOrder.forEach(effectId => {

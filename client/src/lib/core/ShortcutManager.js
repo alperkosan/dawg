@@ -23,12 +23,7 @@ class ShortcutManager {
         this.isRecording = false; // Initial state, will be updated by store subscription
         this.keyboardPianoMode = false;
         this._initialized = false;
-
-        // Auto-subscribe to playback state
-        usePlaybackStore.subscribe((state) => {
-            this.isRecording = state.isRecording;
-            this.keyboardPianoMode = state.keyboardPianoMode;
-        });
+        this._storeSubscribed = false;
     }
 
     /**
@@ -36,6 +31,20 @@ class ShortcutManager {
      */
     init() {
         if (this._initialized) return;
+
+        // Subscribe lazily on init to avoid circular module-init crashes with usePlaybackStore
+        if (!this._storeSubscribed && usePlaybackStore?.subscribe) {
+            const initial = usePlaybackStore.getState?.();
+            if (initial) {
+                this.isRecording = !!initial.isRecording;
+                this.keyboardPianoMode = !!initial.keyboardPianoMode;
+            }
+            usePlaybackStore.subscribe((state) => {
+                this.isRecording = state.isRecording;
+                this.keyboardPianoMode = state.keyboardPianoMode;
+            });
+            this._storeSubscribed = true;
+        }
 
         window.addEventListener('keydown', this.handleKeyDown.bind(this), { capture: true });
         window.addEventListener('keyup', this.handleKeyUp.bind(this), { capture: true });
@@ -67,7 +76,7 @@ class ShortcutManager {
      */
     handleKeyDown(e) {
         // 1. Always ignore if typing in input
-        if (e.target.matches('input, textarea, [contenteditable="true"]')) {
+        if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
             return;
         }
 
@@ -88,7 +97,7 @@ class ShortcutManager {
     }
 
     handleKeyUp(e) {
-        if (e.target.matches('input, textarea, [contenteditable="true"]')) {
+        if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
             return;
         }
 

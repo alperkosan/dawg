@@ -44,7 +44,7 @@ export class EffectService {
                 const { useInstrumentsStore } = await import('@/store/useInstrumentsStore');
                 const instrumentsStore = useInstrumentsStore.getState();
 
-                for (const [instrumentId] of insert.instruments) {
+                for (const instrumentId of insert.instruments) {
                     const instrument = engine.instruments?.get(instrumentId);
                     if (!instrument) continue;
 
