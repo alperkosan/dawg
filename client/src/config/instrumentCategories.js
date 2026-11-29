@@ -80,6 +80,39 @@ const makeNineKeyMap = (folder) => [
   { url: `/audio/samples/instruments/${folder}/C6.wav`, note: 'C6', midiNote: 84 },
 ];
 
+const SALAMANDER_PIANO_MULTISAMPLES = [
+  { url: '/audio/samples/instruments/salamander-piano/A0.mp3', note: 'A0', midiNote: 21 },
+  { url: '/audio/samples/instruments/salamander-piano/C1.mp3', note: 'C1', midiNote: 24 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds1.mp3', note: 'D#1', midiNote: 27 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs1.mp3', note: 'F#1', midiNote: 30 },
+  { url: '/audio/samples/instruments/salamander-piano/A1.mp3', note: 'A1', midiNote: 33 },
+  { url: '/audio/samples/instruments/salamander-piano/C2.mp3', note: 'C2', midiNote: 36 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds2.mp3', note: 'D#2', midiNote: 39 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs2.mp3', note: 'F#2', midiNote: 42 },
+  { url: '/audio/samples/instruments/salamander-piano/A2.mp3', note: 'A2', midiNote: 45 },
+  { url: '/audio/samples/instruments/salamander-piano/C3.mp3', note: 'C3', midiNote: 48 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds3.mp3', note: 'D#3', midiNote: 51 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs3.mp3', note: 'F#3', midiNote: 54 },
+  { url: '/audio/samples/instruments/salamander-piano/A3.mp3', note: 'A3', midiNote: 57 },
+  { url: '/audio/samples/instruments/salamander-piano/C4.mp3', note: 'C4', midiNote: 60 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds4.mp3', note: 'D#4', midiNote: 63 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs4.mp3', note: 'F#4', midiNote: 66 },
+  { url: '/audio/samples/instruments/salamander-piano/A4.mp3', note: 'A4', midiNote: 69 },
+  { url: '/audio/samples/instruments/salamander-piano/C5.mp3', note: 'C5', midiNote: 72 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds5.mp3', note: 'D#5', midiNote: 75 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs5.mp3', note: 'F#5', midiNote: 78 },
+  { url: '/audio/samples/instruments/salamander-piano/A5.mp3', note: 'A5', midiNote: 81 },
+  { url: '/audio/samples/instruments/salamander-piano/C6.mp3', note: 'C6', midiNote: 84 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds6.mp3', note: 'D#6', midiNote: 87 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs6.mp3', note: 'F#6', midiNote: 90 },
+  { url: '/audio/samples/instruments/salamander-piano/A6.mp3', note: 'A6', midiNote: 93 },
+  { url: '/audio/samples/instruments/salamander-piano/C7.mp3', note: 'C7', midiNote: 96 },
+  { url: '/audio/samples/instruments/salamander-piano/Ds7.mp3', note: 'D#7', midiNote: 99 },
+  { url: '/audio/samples/instruments/salamander-piano/Fs7.mp3', note: 'F#7', midiNote: 102 },
+  { url: '/audio/samples/instruments/salamander-piano/A7.mp3', note: 'A7', midiNote: 105 },
+  { url: '/audio/samples/instruments/salamander-piano/C8.mp3', note: 'C8', midiNote: 108 },
+];
+
 export const MULTI_SAMPLER_PRESETS = {
   acoustic: {
     name: 'Acoustic',
@@ -88,28 +121,13 @@ export const MULTI_SAMPLER_PRESETS = {
         id: 'concert-grand-piano',
         name: 'Concert Grand Piano',
         color: '#f59e0b',
-        // Full 19-sample chromatic central octave + full 8-octave coverage!
-        multiSamples: [
-          { url: '/audio/samples/instruments/piano/C1.ogg', note: 'C1', midiNote: 24 },
-          { url: '/audio/samples/instruments/piano/C2.ogg', note: 'C2', midiNote: 36 },
-          { url: '/audio/samples/instruments/piano/C3.ogg', note: 'C3', midiNote: 48 },
-          { url: '/audio/samples/instruments/piano/C4.ogg', note: 'C4', midiNote: 60 },
-          { url: '/audio/samples/instruments/piano/Cs4.ogg', note: 'C#4', midiNote: 61 },
-          { url: '/audio/samples/instruments/piano/D4.ogg', note: 'D4', midiNote: 62 },
-          { url: '/audio/samples/instruments/piano/Ds4.ogg', note: 'D#4', midiNote: 63 },
-          { url: '/audio/samples/instruments/piano/E4.ogg', note: 'E4', midiNote: 64 },
-          { url: '/audio/samples/instruments/piano/F4.ogg', note: 'F4', midiNote: 65 },
-          { url: '/audio/samples/instruments/piano/Fs4.ogg', note: 'F#4', midiNote: 66 },
-          { url: '/audio/samples/instruments/piano/G4.ogg', note: 'G4', midiNote: 67 },
-          { url: '/audio/samples/instruments/piano/Gs4.ogg', note: 'G#4', midiNote: 68 },
-          { url: '/audio/samples/instruments/piano/A4.ogg', note: 'A4', midiNote: 69 },
-          { url: '/audio/samples/instruments/piano/As4.ogg', note: 'A#4', midiNote: 70 },
-          { url: '/audio/samples/instruments/piano/B4.ogg', note: 'B4', midiNote: 71 },
-          { url: '/audio/samples/instruments/piano/C5.ogg', note: 'C5', midiNote: 72 },
-          { url: '/audio/samples/instruments/piano/C6.ogg', note: 'C6', midiNote: 84 },
-          { url: '/audio/samples/instruments/piano/C7.ogg', note: 'C7', midiNote: 96 },
-          { url: '/audio/samples/instruments/piano/C8.ogg', note: 'C8', midiNote: 108 },
-        ],
+        // Yamaha C5 Salamander Grand Piano (CC-BY 3.0) — 30 matched samples every minor 3rd (A0-C8)
+        multiSamples: SALAMANDER_PIANO_MULTISAMPLES,
+        envelopeEnabled: true,
+        attack: 2,
+        decay: 0,
+        sustain: 100,
+        release: 520,
       },
       {
         id: 'velvet-rhodes-mk1',
@@ -266,6 +284,11 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.SAMPLE,
         multiSamples: preset.multiSamples,
+        ...(preset.envelopeEnabled !== undefined ? { envelopeEnabled: preset.envelopeEnabled } : {}),
+        ...(preset.attack !== undefined ? { attack: preset.attack } : {}),
+        ...(preset.decay !== undefined ? { decay: preset.decay } : {}),
+        ...(preset.sustain !== undefined ? { sustain: preset.sustain } : {}),
+        ...(preset.release !== undefined ? { release: preset.release } : {}),
       };
 
     case INSTRUMENT_CATEGORIES.VA_SYNTH:

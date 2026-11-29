@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-29T18:46:01.075Z",
-  "totalFiles": 64,
+  "generatedAt": "2026-11-29T19:44:06.323Z",
+  "totalFiles": 94,
   "directories": [
     {
       "name": "drums",
@@ -365,6 +365,193 @@
           "url": "/audio/samples/instruments/rhodes/F5.wav",
           "size": 326384,
           "ext": "wav"
+        }
+      ]
+    },
+    {
+      "name": "salamander-piano",
+      "path": "instruments/salamander-piano",
+      "fileCount": 30,
+      "files": [
+        {
+          "name": "A0.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A0.mp3",
+          "size": 113969,
+          "ext": "mp3"
+        },
+        {
+          "name": "A1.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A1.mp3",
+          "size": 115061,
+          "ext": "mp3"
+        },
+        {
+          "name": "A2.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A2.mp3",
+          "size": 81678,
+          "ext": "mp3"
+        },
+        {
+          "name": "A3.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A3.mp3",
+          "size": 74526,
+          "ext": "mp3"
+        },
+        {
+          "name": "A4.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A4.mp3",
+          "size": 61148,
+          "ext": "mp3"
+        },
+        {
+          "name": "A5.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A5.mp3",
+          "size": 45747,
+          "ext": "mp3"
+        },
+        {
+          "name": "A6.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A6.mp3",
+          "size": 30013,
+          "ext": "mp3"
+        },
+        {
+          "name": "A7.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/A7.mp3",
+          "size": 18730,
+          "ext": "mp3"
+        },
+        {
+          "name": "C1.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C1.mp3",
+          "size": 110199,
+          "ext": "mp3"
+        },
+        {
+          "name": "C2.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C2.mp3",
+          "size": 110357,
+          "ext": "mp3"
+        },
+        {
+          "name": "C3.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C3.mp3",
+          "size": 78036,
+          "ext": "mp3"
+        },
+        {
+          "name": "C4.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C4.mp3",
+          "size": 78718,
+          "ext": "mp3"
+        },
+        {
+          "name": "C5.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C5.mp3",
+          "size": 68920,
+          "ext": "mp3"
+        },
+        {
+          "name": "C6.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C6.mp3",
+          "size": 28065,
+          "ext": "mp3"
+        },
+        {
+          "name": "C7.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C7.mp3",
+          "size": 18963,
+          "ext": "mp3"
+        },
+        {
+          "name": "C8.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/C8.mp3",
+          "size": 18914,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds1.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds1.mp3",
+          "size": 120625,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds2.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds2.mp3",
+          "size": 110796,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds3.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds3.mp3",
+          "size": 78717,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds4.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds4.mp3",
+          "size": 73519,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds5.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds5.mp3",
+          "size": 58179,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds6.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds6.mp3",
+          "size": 31395,
+          "ext": "mp3"
+        },
+        {
+          "name": "Ds7.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Ds7.mp3",
+          "size": 22136,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs1.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs1.mp3",
+          "size": 115010,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs2.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs2.mp3",
+          "size": 102320,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs3.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs3.mp3",
+          "size": 77933,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs4.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs4.mp3",
+          "size": 68219,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs5.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs5.mp3",
+          "size": 51597,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs6.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs6.mp3",
+          "size": 26478,
+          "ext": "mp3"
+        },
+        {
+          "name": "Fs7.mp3",
+          "url": "/audio/samples/instruments/salamander-piano/Fs7.mp3",
+          "size": 22709,
+          "ext": "mp3"
         }
       ]
     },
