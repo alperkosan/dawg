@@ -2,11 +2,12 @@
  * PIANO ROLL TOOL MANAGER
  *
  * Centralized tool system for Piano Roll note manipulation
- * Supports: Paint Brush, Chopper, Strumizer, Arpeggiator
- * Keyboard shortcuts: Alt + [1-9] for tool selection
+ * - Persists last core tool via pianoRollPrefs
+ * - Remembers previous core tool for instant Tab / repeat-key toggling (e.g. Paint <-> Select)
+ * - Supports instant 1-key switching (B/1, V/2, E/3, G/4) when Musical Typing is OFF + Alt+key fallback
  */
-import ShortcutManager from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { loadPianoRollPrefs, savePianoRollPrefs, isPersistableCoreTool } from '../pianoRollPrefs';
 
 export const TOOL_TYPES = {
   SELECT: 'select',           // Default selection tool
@@ -18,110 +19,139 @@ export const TOOL_TYPES = {
   FLAM: 'flam',               // Create flam effect
   RANDOMIZER: 'randomizer',   // Randomize note properties
   FLIP: 'flip',               // Flip notes horizontally/vertically
-  SLIDE: 'slide'              // ✅ PHASE 3: Create slide connections between notes
+  SLIDE: 'slide'              // Create slide connections between notes
 };
 
+export const CORE_TOOLS = [
+  TOOL_TYPES.PAINT_BRUSH,
+  TOOL_TYPES.SELECT,
+  TOOL_TYPES.ERASER,
+  TOOL_TYPES.SLIDE,
+];
+
+export const TRANSFORM_TOOLS = [
+  TOOL_TYPES.CHOPPER,
+  TOOL_TYPES.STRUMIZER,
+  TOOL_TYPES.ARPEGGIATOR,
+  TOOL_TYPES.FLAM,
+  TOOL_TYPES.RANDOMIZER,
+  TOOL_TYPES.FLIP,
+];
+
 export const TOOL_SHORTCUTS = {
-  [TOOL_TYPES.SELECT]: 'v',         // Alt+V
-  [TOOL_TYPES.PAINT_BRUSH]: 'b',    // Alt+B (Brush)
-  [TOOL_TYPES.CHOPPER]: 'c',        // Alt+C (Chop)
-  [TOOL_TYPES.STRUMIZER]: 's',      // Alt+S (Strum)
-  [TOOL_TYPES.ARPEGGIATOR]: 'a',    // Alt+A (Arpeggio)
-  [TOOL_TYPES.ERASER]: 'e',         // Alt+E (Erase)
-  [TOOL_TYPES.FLAM]: 'f',           // Alt+F (Flam)
-  [TOOL_TYPES.RANDOMIZER]: 'r',     // Alt+R (Randomize)
-  [TOOL_TYPES.FLIP]: 'l',           // Alt+L (Flip - mirrored 'L')
-  [TOOL_TYPES.SLIDE]: 'g'           // ✅ PHASE 3: Alt+G (Glide/Slide)
+  [TOOL_TYPES.SELECT]: 'v',         // V / 2 / Alt+V
+  [TOOL_TYPES.PAINT_BRUSH]: 'b',    // B / 1 / Alt+B
+  [TOOL_TYPES.ERASER]: 'e',         // E / 3 / Alt+E
+  [TOOL_TYPES.SLIDE]: 'g',          // G / 4 / Alt+G
+  [TOOL_TYPES.CHOPPER]: 'c',        // C / Alt+C
+  [TOOL_TYPES.STRUMIZER]: 's',      // Alt+S
+  [TOOL_TYPES.ARPEGGIATOR]: 'a',    // Alt+A
+  [TOOL_TYPES.FLAM]: 'f',           // Alt+F
+  [TOOL_TYPES.RANDOMIZER]: 'r',     // Alt+R
+  [TOOL_TYPES.FLIP]: 'l',           // Alt+L
+};
+
+export const CORE_NUMBER_SHORTCUTS = {
+  '1': TOOL_TYPES.PAINT_BRUSH,
+  '2': TOOL_TYPES.SELECT,
+  '3': TOOL_TYPES.ERASER,
+  '4': TOOL_TYPES.SLIDE,
 };
 
 export const TOOL_INFO = {
   [TOOL_TYPES.SELECT]: {
     name: 'Select',
-    icon: '⌖',
-    description: 'Select and move notes',
+    hotkey: 'V',
+    numberKey: '2',
+    description: 'Select, move and resize notes',
     cursor: 'default'
   },
   [TOOL_TYPES.PAINT_BRUSH]: {
-    name: 'Paint Brush',
-    icon: '🖌️',
+    name: 'Paint',
+    hotkey: 'B',
+    numberKey: '1',
     description: 'Draw notes by clicking or dragging',
     cursor: 'crosshair'
   },
-  [TOOL_TYPES.CHOPPER]: {
-    name: 'Chopper',
-    icon: '✂️',
-    description: 'Slice selected notes into smaller pieces',
-    cursor: 'cell'
-  },
-  [TOOL_TYPES.STRUMIZER]: {
-    name: 'Strumizer',
-    icon: '🎸',
-    description: 'Create guitar-style strumming from chord',
-    cursor: 'grab'
-  },
-  [TOOL_TYPES.ARPEGGIATOR]: {
-    name: 'Arpeggiator',
-    icon: '🎹',
-    description: 'Generate arpeggio patterns from selected notes',
-    cursor: 'copy'
-  },
   [TOOL_TYPES.ERASER]: {
     name: 'Eraser',
-    icon: '🧹',
-    description: 'Erase notes by clicking',
+    hotkey: 'E',
+    numberKey: '3',
+    description: 'Erase notes by clicking or dragging',
     cursor: 'not-allowed'
-  },
-  [TOOL_TYPES.FLAM]: {
-    name: 'Flam',
-    icon: '⚡',
-    description: 'Create quick note repetitions for realistic drums',
-    cursor: 'pointer'
-  },
-  [TOOL_TYPES.RANDOMIZER]: {
-    name: 'Randomizer',
-    icon: '🎲',
-    description: 'Randomize note timing, velocity, pitch, and duration',
-    cursor: 'help'
-  },
-  [TOOL_TYPES.FLIP]: {
-    name: 'Flip',
-    icon: '↔️',
-    description: 'Mirror notes horizontally or vertically',
-    cursor: 'move'
   },
   [TOOL_TYPES.SLIDE]: {
     name: 'Slide',
-    icon: '🔗',
-    description: 'Create slide connections between notes (portamento)',
-    cursor: 'crosshair'
+    hotkey: 'G',
+    numberKey: '4',
+    description: 'Create portamento slide connections between notes',
+    cursor: 'alias'
+  },
+  [TOOL_TYPES.CHOPPER]: {
+    name: 'Chopper',
+    hotkey: 'C',
+    description: 'Slice selected notes into smaller rhythmic divisions',
+    cursor: 'col-resize'
+  },
+  [TOOL_TYPES.STRUMIZER]: {
+    name: 'Strum',
+    hotkey: 'Alt+S',
+    description: 'Create guitar-style strumming from selected chords',
+    cursor: 'grab'
+  },
+  [TOOL_TYPES.ARPEGGIATOR]: {
+    name: 'Arpeggio',
+    hotkey: 'Alt+A',
+    description: 'Generate arpeggio patterns from selected notes',
+    cursor: 'copy'
+  },
+  [TOOL_TYPES.FLAM]: {
+    name: 'Flam',
+    hotkey: 'Alt+F',
+    description: 'Create quick ghost repetitions for realistic drums',
+    cursor: 'pointer'
+  },
+  [TOOL_TYPES.RANDOMIZER]: {
+    name: 'Randomize',
+    hotkey: 'Alt+R',
+    description: 'Humanize timing, velocity, pitch, or duration',
+    cursor: 'pointer'
+  },
+  [TOOL_TYPES.FLIP]: {
+    name: 'Flip',
+    hotkey: 'Alt+L',
+    description: 'Mirror notes horizontally or vertically',
+    cursor: 'move'
   }
 };
 
 class PianoRollToolManager {
   constructor() {
-    // ✅ FIX: Default to paintBrush for better workflow (users typically want to write notes immediately)
-    this.activeTool = TOOL_TYPES.PAINT_BRUSH;
-    this.keyboardPianoModeActive = false; // ✅ Track keyboard piano mode
+    const saved = loadPianoRollPrefs();
+    this.activeTool = saved.activeTool || TOOL_TYPES.PAINT_BRUSH;
+    this.previousCoreTool =
+      this.activeTool === TOOL_TYPES.PAINT_BRUSH ? TOOL_TYPES.SELECT : TOOL_TYPES.PAINT_BRUSH;
+    this.keyboardPianoModeActive = false;
     this.toolSettings = {
       [TOOL_TYPES.PAINT_BRUSH]: {
         velocity: 0.8,
-        duration: 1, // beats
+        duration: 1,
         snap: true
       },
       [TOOL_TYPES.CHOPPER]: {
-        divisions: 4, // Chop into 4 pieces
+        divisions: 4,
         preserveVelocity: true
       },
       [TOOL_TYPES.STRUMIZER]: {
-        strumSpeed: 0.05, // Delay between notes in seconds
-        direction: 'down', // 'up' or 'down'
-        humanize: 0.2 // Randomization amount
+        strumSpeed: 0.05,
+        direction: 'down',
+        humanize: 0.2
       },
       [TOOL_TYPES.ARPEGGIATOR]: {
-        pattern: 'up', // 'up', 'down', 'updown', 'random'
+        pattern: 'up',
         octaves: 1,
-        speed: 0.25, // Note duration in beats
-        gate: 0.8 // Note length percentage
+        speed: 0.25,
+        gate: 0.8
       },
       [TOOL_TYPES.FLAM]: {
         repeats: 3,
@@ -140,7 +170,7 @@ class PianoRollToolManager {
         durationAmount: 0.2
       },
       [TOOL_TYPES.FLIP]: {
-        direction: 'vertical', // 'horizontal', 'vertical', 'both'
+        direction: 'vertical',
         pivotMode: 'auto'
       }
     };
@@ -148,36 +178,60 @@ class PianoRollToolManager {
   }
 
   /**
-   * Set active tool
+   * Set active tool and persist if it is a core tool
    */
-  setActiveTool(toolType) {
+  setActiveTool(toolType, { silent = false } = {}) {
     if (!Object.values(TOOL_TYPES).includes(toolType)) {
       console.warn('Invalid tool type:', toolType);
       return;
     }
 
+    if (this.activeTool === toolType) return;
+
+    if (isPersistableCoreTool(this.activeTool)) {
+      this.previousCoreTool = this.activeTool;
+    }
+
     this.activeTool = toolType;
-    this._notifyListeners('tool-changed', { tool: toolType });
-    console.log(`🎨 Active tool: ${TOOL_INFO[toolType].name}`);
+
+    if (isPersistableCoreTool(toolType)) {
+      savePianoRollPrefs({ activeTool: toolType });
+    }
+
+    if (!silent) {
+      this._notifyListeners('tool-changed', {
+        tool: toolType,
+        previousCoreTool: this.previousCoreTool
+      });
+    }
   }
 
   /**
-   * Get active tool
+   * Instantly toggle between current tool and the previous core tool (e.g. Paint <-> Select)
    */
+  toggleQuickTool() {
+    const fallback =
+      this.activeTool === TOOL_TYPES.PAINT_BRUSH ? TOOL_TYPES.SELECT : TOOL_TYPES.PAINT_BRUSH;
+    const target =
+      this.previousCoreTool && this.previousCoreTool !== this.activeTool
+        ? this.previousCoreTool
+        : fallback;
+    this.setActiveTool(target);
+    return target;
+  }
+
   getActiveTool() {
     return this.activeTool;
   }
 
-  /**
-   * Get tool settings
-   */
+  getPreviousCoreTool() {
+    return this.previousCoreTool;
+  }
+
   getToolSettings(toolType) {
     return this.toolSettings[toolType] || {};
   }
 
-  /**
-   * Update tool settings
-   */
   updateToolSettings(toolType, settings) {
     if (this.toolSettings[toolType]) {
       this.toolSettings[toolType] = {
@@ -189,38 +243,40 @@ class PianoRollToolManager {
   }
 
   /**
-   * Handle keyboard shortcuts
+   * Handle keyboard shortcuts (Alt+key always, 1-4 core keys when Musical Typing is OFF)
    */
   handleKeyPress(e) {
-    if (!e.altKey) return false;
+    if (e.ctrlKey || e.metaKey) return false;
 
     const key = e.key.toLowerCase();
 
-    // Find tool by shortcut
-    for (const [toolType, shortcut] of Object.entries(TOOL_SHORTCUTS)) {
-      if (shortcut === key) {
-        e.preventDefault();
-        this.setActiveTool(toolType);
-        return true;
+    // Alt + key works for all 10 tools
+    if (e.altKey) {
+      for (const [toolType, shortcut] of Object.entries(TOOL_SHORTCUTS)) {
+        if (shortcut === key) {
+          e.preventDefault();
+          this.setActiveTool(toolType);
+          return true;
+        }
       }
+      return false;
+    }
+
+    // Bare number keys 1-4 switch core tools instantly when Musical Typing is OFF
+    if (!this.keyboardPianoModeActive && !e.shiftKey && CORE_NUMBER_SHORTCUTS[key]) {
+      e.preventDefault();
+      this.setActiveTool(CORE_NUMBER_SHORTCUTS[key]);
+      return true;
     }
 
     return false;
   }
 
-  // ✅ REMOVED: setKeyboardPianoMode - handled by store subscription
-
-  /**
-   * Subscribe to tool changes
-   */
   subscribe(callback) {
     this.listeners.add(callback);
     return () => this.listeners.delete(callback);
   }
 
-  /**
-   * Notify listeners
-   */
   _notifyListeners(event, data) {
     this.listeners.forEach(listener => {
       try {
@@ -231,32 +287,21 @@ class PianoRollToolManager {
     });
   }
 
-  /**
-   * Get cursor style for active tool
-   */
   getCursor() {
-    return TOOL_INFO[this.activeTool].cursor;
+    return TOOL_INFO[this.activeTool]?.cursor || 'default';
   }
 
-  /**
-   * Check if tool affects selection
-   */
   requiresSelection(toolType = this.activeTool) {
-    return [
-      TOOL_TYPES.CHOPPER,
-      TOOL_TYPES.STRUMIZER,
-      TOOL_TYPES.ARPEGGIATOR
-    ].includes(toolType);
+    return TRANSFORM_TOOLS.includes(toolType);
   }
 }
 
-// Singleton instance
 let toolManagerInstance = null;
 
 export function getToolManager() {
   if (!toolManagerInstance) {
     toolManagerInstance = new PianoRollToolManager();
-    // ✅ AUTO-SYNC: Musical Typing state
+    toolManagerInstance.keyboardPianoModeActive = usePlaybackStore.getState().keyboardPianoMode;
     usePlaybackStore.subscribe((state) => {
       toolManagerInstance.keyboardPianoModeActive = state.keyboardPianoMode;
     });

@@ -21,12 +21,22 @@ const MAX_ZOOM_Y = 2.5;
 const SMOOTHNESS = 0.2; // Yumuşaklık faktörü
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
+    const {
+        setTransportPosition,
+        initialSnapValue = 4,
+        initialZoomX = 1.0,
+        initialZoomY = 1.0,
+    } = playbackControls;
+
+    const clampedInitialZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, initialZoomX || 1.0));
+    const clampedInitialZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, initialZoomY || 1.0));
+
     const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
-    const [snapValue, setSnapValue] = useState(4); // default to 1/4 grid
+    const [snapValue, setSnapValue] = useState(initialSnapValue);
 
     const viewportRef = useRef({
-        scrollX: 0, scrollY: 0, zoomX: 1.0, zoomY: 1.0,
-        targetScrollX: 0, targetScrollY: 0, targetZoomX: 1.0, targetZoomY: 1.0
+        scrollX: 0, scrollY: 0, zoomX: clampedInitialZoomX, zoomY: clampedInitialZoomY,
+        targetScrollX: 0, targetScrollY: 0, targetZoomX: clampedInitialZoomX, targetZoomY: clampedInitialZoomY
     });
 
     const hasSetInitialScrollRef = useRef(false);
@@ -37,9 +47,6 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const isSettingLoopRef = useRef(false);
     const loopStartPointRef = useRef(0);
     const { setLoopRegion } = usePlaybackStore.getState();
-
-    // Transport position setter from parent
-    const { setTransportPosition } = playbackControls;
 
     useEffect(() => {
         const container = containerRef.current;
@@ -144,9 +151,11 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             const worldX = (vp.scrollX + mouseX) / vp.zoomX;
             const worldY = (vp.scrollY + mouseY) / vp.zoomY;
 
-            // Keep the same world point under the mouse (convert back to screen coordinates)
-            const newScrollX = (worldX * newZoomX) - mouseX;
-            const newScrollY = (worldY * newZoomY) - mouseY;
+            // Keep the same world point under the mouse, clamped >= 0 so zooming out never goes negative!
+            const maxScrollX = Math.max(0, (dimensions.totalSteps * BASE_STEP_WIDTH * newZoomX) - Math.max(1, viewportSize.width - KEYBOARD_WIDTH));
+            const maxScrollY = Math.max(0, (128 * BASE_KEY_HEIGHT * newZoomY) - Math.max(1, viewportSize.height - RULER_HEIGHT));
+            const newScrollX = Math.max(0, Math.min(maxScrollX, (worldX * newZoomX) - mouseX));
+            const newScrollY = Math.max(0, Math.min(maxScrollY, (worldY * newZoomY) - mouseY));
 
             // Animasyon yerine direkt değerleri güncelle (zoom sırasında smooth animation'ı devre dışı bırak)
             vp.scrollX = newScrollX;
@@ -175,11 +184,10 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         const { deltaX, deltaY } = e;
         const vp = viewportRef.current;
 
-        // Normal scroll (no modifiers)
-        {
-            // ✅ FIX: scrollX is stored in screen coordinates for scroll operations
-            // deltaX is screen pixels, so we can add directly
-            // Renderer will convert to world coordinates when needed via translate
+        // ✅ UX FIX: Shift + Mouse Wheel scrolls horizontally on Windows/Linux mice where deltaX is 0
+        if (e.shiftKey && Math.abs(deltaX) < 1) {
+            vp.targetScrollX += deltaY;
+        } else {
             vp.targetScrollX += deltaX;
             vp.targetScrollY += deltaY;
         }
@@ -410,25 +418,52 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         // Cleanup if needed
     }, []);
 
-    // ✅ PHASE 1: Follow Playhead Mode - Programmatic viewport control
-    const updateViewport = useCallback(({ scrollX, scrollY, smooth = true }) => {
+    // ✅ Programmatic viewport control (scroll + zoom + fit-to-notes)
+    const updateViewport = useCallback(({ scrollX, scrollY, zoomX, zoomY, smooth = true }) => {
         const vp = viewportRef.current;
+        let instantChanged = false;
 
-        if (scrollX !== undefined) {
-            const maxScrollX = Math.max(0, dimensions.totalWidth - viewportSize.width);
+        let nextZoomX = vp.targetZoomX;
+        let nextZoomY = vp.targetZoomY;
+
+        if (zoomX !== undefined && Number.isFinite(zoomX)) {
+            nextZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, zoomX));
+            if (smooth) {
+                vp.targetZoomX = nextZoomX;
+            } else {
+                vp.zoomX = nextZoomX;
+                vp.targetZoomX = nextZoomX;
+                instantChanged = true;
+            }
+        }
+        if (zoomY !== undefined && Number.isFinite(zoomY)) {
+            nextZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, zoomY));
+            if (smooth) {
+                vp.targetZoomY = nextZoomY;
+            } else {
+                vp.zoomY = nextZoomY;
+                vp.targetZoomY = nextZoomY;
+                instantChanged = true;
+            }
+        }
+
+        const effectiveTotalWidth = TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH * nextZoomX;
+        const effectiveTotalHeight = TOTAL_KEYS * BASE_KEY_HEIGHT * nextZoomY;
+
+        if (scrollX !== undefined && Number.isFinite(scrollX)) {
+            const maxScrollX = Math.max(0, effectiveTotalWidth - Math.max(1, viewportSize.width - KEYBOARD_WIDTH));
             const clampedScrollX = Math.max(0, Math.min(maxScrollX, scrollX));
 
             if (smooth) {
-                // Smooth scroll: Only update target, let UIUpdateManager interpolate
                 vp.targetScrollX = clampedScrollX;
             } else {
-                // Instant scroll: Update both current and target
                 vp.scrollX = clampedScrollX;
                 vp.targetScrollX = clampedScrollX;
+                instantChanged = true;
             }
         }
-        if (scrollY !== undefined) {
-            const maxScrollY = Math.max(0, dimensions.totalHeight - viewportSize.height);
+        if (scrollY !== undefined && Number.isFinite(scrollY)) {
+            const maxScrollY = Math.max(0, effectiveTotalHeight - Math.max(1, viewportSize.height - RULER_HEIGHT));
             const clampedScrollY = Math.max(0, Math.min(maxScrollY, scrollY));
 
             if (smooth) {
@@ -436,9 +471,14 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             } else {
                 vp.scrollY = clampedScrollY;
                 vp.targetScrollY = clampedScrollY;
+                instantChanged = true;
             }
         }
-    }, [dimensions, viewportSize]);
+
+        if (instantChanged || smooth) {
+            setRenderTrigger(Date.now());
+        }
+    }, [viewportSize]);
 
     // Attach non-passive listeners for touch
     useEffect(() => {

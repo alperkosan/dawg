@@ -1,4 +1,4 @@
-/* Note Properties Panel - Phase 2: FIRST LAYER */
+/* Note Properties Panel — Compact Studio Inspector Strip */
 
 .note-properties-panel {
   display: flex;
@@ -7,11 +7,6 @@
   background-color: var(--zenith-bg-secondary);
   border-top: 1px solid var(--zenith-border-medium);
   flex-shrink: 0;
-  transition: height 0.2s ease;
-}
-
-.note-properties-panel.empty {
-  min-height: 60px;
 }
 
 .note-properties-panel.collapsed .note-properties-content {
@@ -22,71 +17,121 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 16px;
-  background-color: var(--zenith-bg-secondary);
-  border-bottom: 1px solid var(--zenith-border-medium);
+  gap: 12px;
+  height: 30px;
+  padding: 0 12px;
+  background-color: var(--zenith-bg-primary);
+  border-bottom: 1px solid var(--zenith-border-subtle);
   font-family: var(--font-body);
-  font-size: var(--font-size-sm);
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--zenith-text-primary);
   cursor: pointer;
   user-select: none;
-  transition: background-color 0.2s ease;
+  transition: background-color 120ms ease;
 }
 
 .note-properties-header:hover {
   background-color: var(--zenith-bg-tertiary);
 }
 
+.note-properties-header__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.note-prop-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-subtle);
+  color: var(--zenith-accent-cool);
+}
+
+.empty-inline {
+  font-weight: 400;
+  font-size: 11px;
+  color: var(--zenith-text-tertiary);
+}
+
 .collapse-icon {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--zenith-text-secondary);
-  transition: transform 0.2s ease;
 }
 
 .note-properties-content {
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.empty-message {
-  text-align: center;
-  color: var(--zenith-text-secondary);
-  font-size: var(--font-size-sm);
-  padding: 20px;
+  padding: 10px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px 16px;
+  align-items: center;
 }
 
 .property-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
+}
+
+.property-section--slide {
+  grid-column: span 2;
+}
+
+@media (max-width: 720px) {
+  .property-section--slide {
+    grid-column: span 1;
+  }
 }
 
 .property-label {
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
+  font-size: 10px;
+  font-weight: 700;
   color: var(--zenith-text-secondary);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
+  letter-spacing: 0.05em;
 }
 
-.property-value {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  color: var(--zenith-text-primary);
+.property-label-small {
+  font-size: 10.5px;
+  color: var(--zenith-text-secondary);
+  white-space: nowrap;
 }
 
 .property-control {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
+}
+
+.property-toggle-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+
+.property-slide-fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-top: 2px;
+}
+
+.property-value {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--zenith-text-primary);
+  min-width: 34px;
+  text-align: right;
 }
 
 .property-slider {
   flex: 1;
+  min-width: 80px;
   height: 4px;
   background: var(--zenith-bg-primary);
   border-radius: 2px;
@@ -98,126 +143,37 @@
 .property-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   background: var(--zenith-accent-cool);
   border-radius: 50%;
   cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.property-slider::-webkit-slider-thumb:hover {
-  background: var(--zenith-accent-warm);
-  transform: scale(1.2);
 }
 
 .property-slider::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   background: var(--zenith-accent-cool);
   border-radius: 50%;
   cursor: pointer;
   border: none;
-  transition: all 0.2s ease;
 }
 
-.property-slider::-moz-range-thumb:hover {
-  background: var(--zenith-accent-warm);
-  transform: scale(1.2);
-}
-
-.pitch-bend-info {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-secondary);
-  padding: 4px 8px;
-  background-color: var(--zenith-bg-primary);
-  border-radius: 4px;
-}
-
-/* ✅ FL Studio-style Slide Controls */
 .property-checkbox {
-  width: 18px;
-  height: 18px;
-  cursor: pointer;
+  width: 15px;
+  height: 15px;
   accent-color: var(--zenith-accent-cool);
+  cursor: pointer;
 }
 
 .property-input {
-  width: 60px;
-  padding: 4px 8px;
-  background-color: var(--zenith-bg-primary);
+  width: 58px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 5px;
   border: 1px solid var(--zenith-border-medium);
-  border-radius: 4px;
+  background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
-  text-align: center;
+  font-size: 11px;
 }
-
-.property-input:focus {
-  outline: none;
-  border-color: var(--zenith-accent-cool);
-}
-
-.property-label-small {
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-secondary);
-  margin-bottom: 4px;
-  min-width: 100px;
-}
-
-.slide-hint {
-  margin-top: 4px;
-  padding: 8px;
-  background-color: var(--zenith-bg-primary);
-  border-radius: 4px;
-}
-
-.hint-text {
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-secondary);
-  margin: 0;
-  font-style: italic;
-}
-
-.remove-slide-button {
-  background-color: var(--zenith-bg-tertiary);
-  border: 1px solid var(--zenith-border-medium);
-  color: var(--zenith-text-primary);
-  padding: 6px 12px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: var(--font-size-xs);
-  transition: all 0.2s ease-out;
-}
-
-.remove-slide-button:hover {
-  background-color: var(--zenith-bg-elevated);
-  border-color: var(--zenith-accent-warm);
-}
-
-.slide-connection-info {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.hint-text {
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-tertiary);
-  font-style: italic;
-}
-
-/* Responsive adjustments */
-@media (max-width: 768px) {
-  .note-properties-content {
-    padding: 12px;
-    gap: 12px;
-  }
-
-  .property-control {
-    gap: 8px;
-  }
-}
-

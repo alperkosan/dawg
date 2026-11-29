@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useCallback } from 'react';
+import { useLocale } from '@/store/useLocaleStore';
 import './VelocityLane.css';
 
 const VELOCITY_LANE_HEIGHT = 100;
@@ -24,6 +25,7 @@ function VelocityLane({
     brushSize = 2, // ✅ PHASE 1: Brush size in steps
     onVelocityToolChange // ✅ PHASE 1: Callback for tool change
 }) {
+    const { t } = useLocale();
     const canvasRef = useRef(null);
     const payloadRef = useRef({
         notes,
@@ -62,6 +64,12 @@ function VelocityLane({
         const resizeObserver = new ResizeObserver(() => markDirty());
         resizeObserver.observe(canvas);
         return () => resizeObserver.disconnect();
+    }, [markDirty]);
+
+    useEffect(() => {
+        const handleThemeChange = () => markDirty();
+        window.addEventListener('themeChanged', handleThemeChange);
+        return () => window.removeEventListener('themeChanged', handleThemeChange);
     }, [markDirty]);
 
     const renderVelocityLane = useCallback(() => {
@@ -201,7 +209,7 @@ function VelocityLane({
             if (isSelected) {
                 barColor = styles.getPropertyValue('--zenith-accent-cool').trim() || '#3b82f6';
             } else if (velocity > 102) { // ~80% of 127
-                barColor = styles.getPropertyValue('--zenith-accent-warm').trim() || '#ef4444';
+                barColor = styles.getPropertyValue('--zenith-accent-hot').trim() || '#ef4444';
             } else if (velocity > 64) { // ~50% of 127
                 barColor = styles.getPropertyValue('--zenith-accent-warm').trim() || '#f59e0b';
             } else {
@@ -472,13 +480,10 @@ function VelocityLane({
             const isAlreadySelected = selectedNoteIds.includes(clickedNote.id);
 
             if (!isAlreadySelected) {
-                // Select note (with Ctrl/Cmd for multi-select)
-                onNoteSelect?.(clickedNote.id, e.ctrlKey || e.metaKey);
+                // Select note (with Ctrl/Cmd for multi-select — pass 'toggle' | 'replace' mode string!)
+                onNoteSelect?.(clickedNote.id, (e.ctrlKey || e.metaKey) ? 'toggle' : 'replace');
             } else if (!e.ctrlKey && !e.metaKey && selectedNoteIds.length > 1) {
-                // If clicking on already selected note without modifier and multiple selected,
-                // select only this one
-                onDeselectAll?.();
-                onNoteSelect?.(clickedNote.id, false);
+                // Keep multi-selection intact while dragging all selected notes' velocities
             }
 
             // ✅ FL STUDIO STYLE: START VELOCITY DRAG - For all selected notes
@@ -664,7 +669,27 @@ function VelocityLane({
     return (
         <div className="velocity-lane">
             <div className="velocity-lane-label">
-                <span>Velocity</span>
+                <span className="velocity-lane-title">{t('pr.velocity')}</span>
+                {onVelocityToolChange && (
+                    <div className="velocity-lane-modes">
+                        <button
+                            type="button"
+                            className={`velocity-mode-btn ${velocityTool === VELOCITY_TOOL_TYPES.SELECT ? 'is-active' : ''}`}
+                            onClick={() => onVelocityToolChange(VELOCITY_TOOL_TYPES.SELECT)}
+                            title={t('pr.velSelect')}
+                        >
+                            {t('pr.velSelect')}
+                        </button>
+                        <button
+                            type="button"
+                            className={`velocity-mode-btn ${velocityTool === VELOCITY_TOOL_TYPES.DRAW ? 'is-active' : ''}`}
+                            onClick={() => onVelocityToolChange(VELOCITY_TOOL_TYPES.DRAW)}
+                            title={t('pr.velDraw')}
+                        >
+                            {t('pr.velDraw')}
+                        </button>
+                    </div>
+                )}
             </div>
             <canvas
                 ref={canvasRef}
@@ -677,7 +702,7 @@ function VelocityLane({
                     height: VELOCITY_LANE_HEIGHT,
                     cursor: velocityTool === VELOCITY_TOOL_TYPES.DRAW 
                         ? 'crosshair' 
-                        : 'pointer' // ✅ FIX: Always show pointer cursor - velocity lane works in all tools
+                        : 'pointer'
                 }}
             />
         </div>

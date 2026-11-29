@@ -1,504 +1,668 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { MousePointer, Edit3, Eraser, Scissors, Music, Zap, Guitar, Shuffle, FlipHorizontal2, Piano, Settings, Sliders, Link2, ChevronDown, Circle, Eye, EyeOff } from 'lucide-react';
+import {
+  MousePointer,
+  Edit3,
+  Eraser,
+  Scissors,
+  Music,
+  Zap,
+  Guitar,
+  Shuffle,
+  FlipHorizontal2,
+  Piano,
+  Sliders,
+  SlidersHorizontal,
+  Link2,
+  ChevronDown,
+  Circle,
+  Eye,
+  EyeOff,
+  Undo2,
+  Redo2,
+  ZoomIn,
+  ZoomOut,
+  Maximize2,
+  Wand2,
+  Magnet,
+  BarChart3,
+  HelpCircle,
+  Sparkles,
+  AlignLeft,
+  Info,
+  Check
+} from 'lucide-react';
 import { getToolManager, TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { SCALES, NOTE_NAMES } from '@/lib/music/ScaleSystem';
+import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
+import { useLocale } from '@/store/useLocaleStore';
 import './Toolbar.css';
 
-const regularSnapOptions = {
-    "Bar": 16,
-    "1/2": 8,
-    "1/4 (Beat)": 4,
-    "1/8": 2,
-    "1/16": 1,
-    "1/32": 0.5
-};
-
-const tripletSnapOptions = {
-    "1/4T": "2.67T", // Triplet quarter
-    "1/8T": "1.33T", // Triplet eighth
-    "1/16T": "0.67T" // Triplet sixteenth
-};
-
-const tools = [
-    { id: TOOL_TYPES.SELECT, label: 'Select', icon: MousePointer, hotkey: 'V' },
-    { id: TOOL_TYPES.PAINT_BRUSH, label: 'Paint', icon: Edit3, hotkey: 'B' },
-    { id: TOOL_TYPES.ERASER, label: 'Eraser', icon: Eraser, hotkey: 'E' },
-    { id: TOOL_TYPES.SLIDE, label: 'Slide', icon: Link2, hotkey: 'G' },
-    { id: TOOL_TYPES.CHOPPER, label: 'Chopper', icon: Scissors, hotkey: 'C', requiresSelection: true },
-    { id: TOOL_TYPES.STRUMIZER, label: 'Strum', icon: Guitar, hotkey: 'S', requiresSelection: true },
-    { id: TOOL_TYPES.ARPEGGIATOR, label: 'Arpeggio', icon: Music, hotkey: 'A', requiresSelection: true },
-    { id: TOOL_TYPES.FLAM, label: 'Flam', icon: Zap, hotkey: 'F', requiresSelection: true },
-    { id: TOOL_TYPES.RANDOMIZER, label: 'Randomize', icon: Shuffle, hotkey: 'R', requiresSelection: true },
-    { id: TOOL_TYPES.FLIP, label: 'Flip', icon: FlipHorizontal2, hotkey: 'L', requiresSelection: true }
+const REGULAR_SNAP_OPTIONS = [
+  { label: 'Bar', value: 16 },
+  { label: '1/2', value: 8 },
+  { label: '1/4', value: 4 },
+  { label: '1/8', value: 2 },
+  { label: '1/16', value: 1 },
+  { label: '1/32', value: 0.5 },
 ];
 
+const TRIPLET_SNAP_OPTIONS = [
+  { label: '1/4T', value: '2.67T' },
+  { label: '1/8T', value: '1.33T' },
+  { label: '1/16T', value: '0.67T' },
+];
+
+const CORE_TOOL_ITEMS = [
+  { id: TOOL_TYPES.PAINT_BRUSH, labelKey: 'pr.tool.paintBrush', descKey: 'pr.toolDesc.paintBrush', icon: Edit3, hotkey: 'B' },
+  { id: TOOL_TYPES.SELECT, labelKey: 'pr.tool.select', descKey: 'pr.toolDesc.select', icon: MousePointer, hotkey: 'V' },
+  { id: TOOL_TYPES.ERASER, labelKey: 'pr.tool.eraser', descKey: 'pr.toolDesc.eraser', icon: Eraser, hotkey: 'E' },
+  { id: TOOL_TYPES.SLIDE, labelKey: 'pr.tool.slide', descKey: 'pr.toolDesc.slide', icon: Link2, hotkey: 'G' },
+];
+
+const TRANSFORM_TOOL_ITEMS = [
+  { id: TOOL_TYPES.CHOPPER, labelKey: 'pr.tool.chopper', descKey: 'pr.toolDesc.chopper', icon: Scissors, hotkey: 'C' },
+  { id: TOOL_TYPES.STRUMIZER, labelKey: 'pr.tool.strumizer', descKey: 'pr.toolDesc.strumizer', icon: Guitar, hotkey: 'Alt+S' },
+  { id: TOOL_TYPES.ARPEGGIATOR, labelKey: 'pr.tool.arpeggiator', descKey: 'pr.toolDesc.arpeggiator', icon: Music, hotkey: 'Alt+A' },
+  { id: TOOL_TYPES.FLAM, labelKey: 'pr.tool.flam', descKey: 'pr.toolDesc.flam', icon: Zap, hotkey: 'Alt+F' },
+  { id: TOOL_TYPES.RANDOMIZER, labelKey: 'pr.tool.randomizer', descKey: 'pr.toolDesc.randomizer', icon: Shuffle, hotkey: 'Alt+R' },
+  { id: TOOL_TYPES.FLIP, labelKey: 'pr.tool.flip', descKey: 'pr.toolDesc.flip', icon: FlipHorizontal2, hotkey: 'Alt+L' },
+];
+
+function getInstrumentThumb(inst) {
+  const type = String(inst?.type || '').toLowerCase();
+  if (type.includes('zenith')) return INSTRUMENT_CATEGORY_ICONS.zenithSynth;
+  if (type.includes('va') || type.includes('synth')) return INSTRUMENT_CATEGORY_ICONS.vaSynth;
+  if (type.includes('multi')) return INSTRUMENT_CATEGORY_ICONS.multiSampler;
+  if (type.includes('ai')) return INSTRUMENT_CATEGORY_ICONS.aiInstrument;
+  return INSTRUMENT_CATEGORY_ICONS.sampler;
+}
+
 function Toolbar({
-    snapValue,
-    onSnapChange,
-    activeTool = 'select',
-    onToolChange,
-    zoom = 1.0,
-    onZoomChange,
-    selectedCount = 0,
-    keyboardPianoMode = false,
-    onKeyboardPianoModeChange,
-    keyboardPianoSettings = { baseOctave: 4, scale: 'chromatic' },
-    onKeyboardPianoSettingsChange,
-    // ✅ PHASE 2: CC Lanes & Note Properties
-    showCCLanes = false,
-    onShowCCLanesChange,
-    showNoteProperties = false,
-    onShowNotePropertiesChange,
-    // ✅ IMPROVED: Scale Highlighting - always enabled, but can be changed
-    scaleHighlight = null,
-    scaleHighlightEnabled = true,
-    onScaleChange = null,
-    onScaleHighlightToggle = null,
-    // ✅ MIDI Recording
-    isRecording = false,
-    onRecordToggle = null
+  currentInstrument = null,
+  instruments = [],
+  noteCountByInstrument = {},
+  onSelectInstrument = null,
+  onEditInstrument = null,
+  snapValue = 4,
+  onSnapChange,
+  activeTool = 'paintBrush',
+  onToolChange,
+  zoom = 1.0,
+  onZoomChange,
+  onFitToNotes = null,
+  selectedCount = 0,
+  canUndo = false,
+  canRedo = false,
+  onUndo = null,
+  onRedo = null,
+  lastUndoLabel = null,
+  nextRedoLabel = null,
+  keyboardPianoMode = false,
+  onKeyboardPianoModeChange,
+  keyboardPianoSettings = { baseOctave: 4, scale: 'chromatic' },
+  onKeyboardPianoSettingsChange,
+  showVelocityLane = true,
+  onShowVelocityLaneChange = null,
+  showCCLanes = false,
+  onShowCCLanesChange,
+  showNoteProperties = false,
+  onShowNotePropertiesChange,
+  scaleHighlight = null,
+  scaleHighlightEnabled = true,
+  onScaleChange = null,
+  onScaleHighlightToggle = null,
+  isRecording = false,
+  onRecordToggle = null,
+  onQuantizeSelected = null,
+  onHumanizeSelected = null,
+  onToggleShortcuts = null,
 }) {
-    const [showQuantizeMenu, setShowQuantizeMenu] = useState(false);
-    const [showPianoSettings, setShowPianoSettings] = useState(false);
-    const [showScaleMenu, setShowScaleMenu] = useState(false);
-    const pianoButtonRef = useRef(null);
-    const scaleButtonRef = useRef(null);
+  const { t } = useLocale();
+  const [openMenu, setOpenMenu] = useState(null); // 'instrument' | 'transform' | 'scale' | 'piano' | null
+  const toolbarRef = useRef(null);
 
-    // Close dropdowns on click outside
-    useEffect(() => {
-        const handleClickOutside = (e) => {
-            // Piano settings dropdown
-            if (showPianoSettings && pianoButtonRef.current && !pianoButtonRef.current.contains(e.target)) {
-                const dropdown = document.querySelector('.prv7-piano-settings-menu');
-                if (!dropdown || !dropdown.contains(e.target)) {
-                    setShowPianoSettings(false);
-                }
-            }
-            // Scale menu dropdown
-            if (showScaleMenu && scaleButtonRef.current && !scaleButtonRef.current.contains(e.target)) {
-                const dropdown = document.querySelector('.prv7-scale-menu');
-                if (!dropdown || !dropdown.contains(e.target)) {
-                    setShowScaleMenu(false);
-                }
-            }
-        };
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleClickOutside = (e) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKey = (e) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [openMenu]);
 
-        document.addEventListener('mousedown', handleClickOutside);
-        return () => document.removeEventListener('mousedown', handleClickOutside);
-    }, [showPianoSettings, showScaleMenu]);
+  const selectTool = (toolId) => {
+    const toolManager = getToolManager();
+    toolManager.setActiveTool(toolId);
+    onToolChange?.(toolId);
+  };
 
-    return (
-        <div className="prv7-toolbar">
-            {/* Sol Grup - Sadece Essential Tools */}
-            <div className="prv7-toolbar-group">
-                <div className="prv7-brand">
-                    <span className="prv7-brand-text">Piano Roll</span>
-                </div>
+  const activeTransformItem = TRANSFORM_TOOL_ITEMS.find((item) => item.id === activeTool);
+  const scaleInfo = scaleHighlight?.getScaleInfo?.();
+  const currentScale = scaleHighlight?.getScale?.();
+  const scaleColor = scaleInfo?.color || 'var(--zenith-accent-cool)';
+  const zoomPercent = Math.round((zoom || 1) * 100);
 
-                {/* All tools */}
-                <div className="prv7-tool-group">
-                    {tools.map(tool => {
-                        const Icon = tool.icon;
-                        const isDisabled = tool.requiresSelection && selectedCount === 0;
+  return (
+    <div className="prv7-toolbar" ref={toolbarRef}>
+      {/* LEFT ZONE: Instrument Context + Core Tools + Transform Tools */}
+      <div className="prv7-toolbar-group prv7-toolbar-left">
+        {/* Instrument Switcher Pill */}
+        <div className="prv7-popover-anchor prv7-inst-cluster">
+          <button
+            type="button"
+            className={`prv7-inst-pill ${openMenu === 'instrument' ? 'is-open' : ''}`}
+            onClick={() => setOpenMenu(openMenu === 'instrument' ? null : 'instrument')}
+            title={t('pr.switchInstrument')}
+          >
+            {currentInstrument ? (
+              <>
+                <img
+                  src={getInstrumentThumb(currentInstrument)}
+                  alt=""
+                  className="prv7-inst-thumb"
+                />
+                <span
+                  className="prv7-inst-dot"
+                  style={{ backgroundColor: currentInstrument.color || 'var(--zenith-accent-cool)' }}
+                />
+                <span className="prv7-inst-name">{currentInstrument.name}</span>
+              </>
+            ) : (
+              <span className="prv7-inst-name prv7-inst-name--empty">{t('pr.noInstrument')}</span>
+            )}
+            <ChevronDown size={13} className="prv7-chevron" />
+          </button>
 
-                        return (
-                            <button
-                                key={tool.id}
-                                className={`prv7-tool-btn ${activeTool === tool.id ? 'prv7-tool-btn--active' : ''} ${isDisabled ? 'prv7-tool-btn--disabled' : ''}`}
-                                onClick={() => {
-                                    if (!isDisabled) {
-                                        const toolManager = getToolManager();
-                                        toolManager.setActiveTool(tool.id);
-                                    }
-                                }}
-                                title={`${tool.label} (Alt+${tool.hotkey})${tool.requiresSelection ? '\nRequires selection' : ''}`}
-                                disabled={isDisabled}
-                            >
-                                <Icon size={18} />
-                            </button>
-                        );
-                    })}
-                </div>
-            </div>
+          {currentInstrument && onEditInstrument && (
+            <button
+              type="button"
+              className="prv7-icon-btn prv7-inst-edit-btn"
+              onClick={() => onEditInstrument(currentInstrument)}
+              title={t('pr.editInstrument')}
+            >
+              <SlidersHorizontal size={14} />
+            </button>
+          )}
 
-
-            {/* Orta Grup - Selection Info */}
-            <div className="prv7-toolbar-group prv7-toolbar-center">
-                {/* Selection Info */}
-                {selectedCount > 0 && (
-                    <div className="prv7-selection-info">
-                        <span className="prv7-selection-count">
-                            {selectedCount} note{selectedCount !== 1 ? 's' : ''} selected
-                        </span>
-                    </div>
-                )}
-            </div>
-
-            {/* Sağ Grup - Sadece Essential Settings */}
-            <div className="prv7-toolbar-group">
-                {/* ✅ MIDI Recording Button */}
-                {onRecordToggle && (
-                    <button
-                        className={`prv7-tool-btn prv7-record-btn ${isRecording ? 'prv7-record-btn--recording' : ''}`}
-                        onClick={onRecordToggle}
-                        disabled={isRecording}
-                        title={`${isRecording ? 'Recording... (Press Stop to finish)' : 'Start Recording'} (R)`}
-                        style={{ marginRight: '8px', opacity: isRecording ? 0.8 : 1, cursor: isRecording ? 'not-allowed' : 'pointer' }}
-                    >
-                        <Circle
-                            size={18}
-                            fill={isRecording ? 'currentColor' : 'none'}
-                            className={isRecording ? 'prv7-record-pulse' : ''}
+          {openMenu === 'instrument' && (
+            <div className="prv7-popover prv7-inst-menu">
+              <div className="prv7-popover__title">{t('pr.selectInstrument')}</div>
+              <div className="prv7-inst-list">
+                {instruments.length === 0 ? (
+                  <div className="prv7-popover__empty">{t('pr.noInstrument')}</div>
+                ) : (
+                  instruments.map((inst) => {
+                    const isActive = currentInstrument?.id === inst.id;
+                    const count = noteCountByInstrument[inst.id] || 0;
+                    return (
+                      <button
+                        key={inst.id}
+                        type="button"
+                        className={`prv7-inst-option ${isActive ? 'is-active' : ''}`}
+                        onClick={() => {
+                          onSelectInstrument?.(inst);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <img
+                          src={getInstrumentThumb(inst)}
+                          alt=""
+                          className="prv7-inst-option__thumb"
                         />
-                    </button>
+                        <span
+                          className="prv7-inst-dot"
+                          style={{ backgroundColor: inst.color || 'var(--zenith-accent-cool)' }}
+                        />
+                        <span className="prv7-inst-option__name">{inst.name}</span>
+                        {count > 0 && (
+                          <span className="prv7-inst-option__count">{count}</span>
+                        )}
+                        {isActive && <Check size={13} className="prv7-inst-option__check" />}
+                      </button>
+                    );
+                  })
                 )}
-
-                {/* ✅ PHASE 2: CC Lanes Toggle */}
-                <button
-                    className={`prv7-tool-btn ${showCCLanes ? 'prv7-tool-btn--active' : ''}`}
-                    onClick={() => onShowCCLanesChange?.(!showCCLanes)}
-                    title="Toggle CC Lanes (Automation)"
-                    style={{ marginRight: '8px' }}
-                >
-                    <Sliders size={18} />
-                </button>
-
-                {/* ✅ PHASE 2: Note Properties Toggle */}
-                <button
-                    className={`prv7-tool-btn ${showNoteProperties ? 'prv7-tool-btn--active' : ''}`}
-                    onClick={() => onShowNotePropertiesChange?.(!showNoteProperties)}
-                    title="Toggle Note Properties Panel"
-                    style={{ marginRight: '8px' }}
-                >
-                    <Settings size={18} />
-                </button>
-
-                {/* ✅ IMPROVED: Scale Selector - Compact dropdown with toggle */}
-                <div style={{ position: 'relative', marginRight: '8px', display: 'flex', alignItems: 'center', gap: '4px' }}>
-                    <button
-                        ref={scaleButtonRef}
-                        className="prv7-tool-btn"
-                        onClick={() => setShowScaleMenu(!showScaleMenu)}
-                        title="Change Scale"
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '6px',
-                            padding: '6px 10px',
-                            fontSize: '12px',
-                            fontWeight: 500
-                        }}
-                    >
-                        {scaleHighlight?.getScaleInfo() ? (
-                            <>
-                                <span style={{
-                                    color: scaleHighlight.getScaleInfo().color,
-                                    fontWeight: 600
-                                }}>
-                                    {scaleHighlight.getScaleInfo().name}
-                                </span>
-                                <ChevronDown size={14} />
-                            </>
-                        ) : (
-                            <>
-                                <span>C Major</span>
-                                <ChevronDown size={14} />
-                            </>
-                        )}
-                    </button>
-                    {/* ✅ NEW: Scale Highlighting Toggle */}
-                    <button
-                        className="prv7-tool-btn"
-                        onClick={() => onScaleHighlightToggle?.()}
-                        title={scaleHighlightEnabled ? "Hide Scale Highlighting" : "Show Scale Highlighting"}
-                        style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            padding: '6px',
-                            minWidth: '32px',
-                            opacity: scaleHighlightEnabled ? 1 : 0.5
-                        }}
-                    >
-                        {scaleHighlightEnabled ? (
-                            <Eye size={16} style={{ color: scaleHighlight?.getScaleInfo()?.color || '#3b82f6' }} />
-                        ) : (
-                            <EyeOff size={16} />
-                        )}
-                    </button>
-
-                    {/* Scale Menu Dropdown */}
-                    {showScaleMenu && (
-                        <div
-                            className="prv7-scale-menu"
-                            style={{
-                                position: 'absolute',
-                                top: '100%',
-                                right: 0,
-                                marginTop: '4px',
-                                background: 'var(--zenith-bg-primary, #0A0E1A)',
-                                border: '1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1))',
-                                borderRadius: '8px',
-                                padding: '8px',
-                                minWidth: '280px',
-                                maxHeight: '400px',
-                                overflowY: 'auto',
-                                zIndex: 1000,
-                                boxShadow: '0 8px 24px rgba(0, 0, 0, 0.4)'
-                            }}
-                        >
-                            {/* Root Note Selection */}
-                            <div style={{ marginBottom: '12px' }}>
-                                <div style={{
-                                    fontSize: '11px',
-                                    color: 'var(--zenith-text-secondary, rgba(255, 255, 255, 0.7))',
-                                    marginBottom: '6px',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.5px'
-                                }}>
-                                    Root Note
-                                </div>
-                                <div style={{
-                                    display: 'grid',
-                                    gridTemplateColumns: 'repeat(6, 1fr)',
-                                    gap: '4px'
-                                }}>
-                                    {NOTE_NAMES.map((note, index) => {
-                                        const currentScale = scaleHighlight?.getScale();
-                                        const isSelected = currentScale?.root === index;
-                                        const scaleColor = scaleHighlight?.getScaleInfo()?.color || '#3b82f6';
-                                        const colorRgb = scaleColor.replace('#', '').match(/.{1,2}/g)?.map(x => parseInt(x, 16)).join(', ') || '59, 130, 246';
-                                        return (
-                                            <button
-                                                key={index}
-                                                onClick={() => {
-                                                    if (onScaleChange) {
-                                                        // Use current scale type or default to 'major'
-                                                        const type = currentScale?.scaleType || 'major';
-                                                        onScaleChange(index, type);
-                                                        setShowScaleMenu(false);
-                                                    }
-                                                }}
-                                                style={{
-                                                    padding: '6px 8px',
-                                                    fontSize: '11px',
-                                                    background: isSelected
-                                                        ? `rgba(${colorRgb}, 0.2)`
-                                                        : 'var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05))',
-                                                    border: `1px solid ${isSelected ? scaleColor : 'var(--zenith-border-subtle, rgba(255, 255, 255, 0.08))'}`,
-                                                    borderRadius: '4px',
-                                                    color: isSelected ? scaleColor : 'var(--zenith-text-primary, #FFFFFF)',
-                                                    cursor: 'pointer',
-                                                    transition: 'all 0.15s',
-                                                    fontWeight: isSelected ? 600 : 400
-                                                }}
-                                                onMouseEnter={(e) => {
-                                                    if (!isSelected) {
-                                                        e.target.style.background = 'var(--zenith-bg-hover, rgba(255, 255, 255, 0.08))';
-                                                        e.target.style.borderColor = 'var(--zenith-border-medium, rgba(255, 255, 255, 0.15))';
-                                                    }
-                                                }}
-                                                onMouseLeave={(e) => {
-                                                    if (!isSelected) {
-                                                        e.target.style.background = 'var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05))';
-                                                        e.target.style.borderColor = 'var(--zenith-border-subtle, rgba(255, 255, 255, 0.08))';
-                                                    }
-                                                }}
-                                            >
-                                                {note}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            {/* Scale Type Selection */}
-                            <div>
-                                <div style={{
-                                    fontSize: '11px',
-                                    color: 'var(--zenith-text-secondary, rgba(255, 255, 255, 0.7))',
-                                    marginBottom: '6px',
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.5px'
-                                }}>
-                                    Scale Type
-                                </div>
-                                <div style={{
-                                    display: 'flex',
-                                    flexDirection: 'column',
-                                    gap: '4px',
-                                    maxHeight: '240px',
-                                    overflowY: 'auto'
-                                }}>
-                                    {Object.entries(SCALES).map(([key, scale]) => {
-                                        const currentScale = scaleHighlight?.getScale();
-                                        const isSelected = currentScale?.scaleType === key;
-                                        const scaleColorRgb = scale.color.replace('#', '').match(/.{1,2}/g)?.map(x => parseInt(x, 16)).join(', ') || '59, 130, 246';
-                                        return (
-                                            <button
-                                                key={key}
-                                                onClick={() => {
-                                                    if (onScaleChange) {
-                                                        // Use current root or default to 0 (C)
-                                                        const root = currentScale?.root || 0;
-                                                        onScaleChange(root, key);
-                                                        setShowScaleMenu(false);
-                                                    }
-                                                }}
-                                                style={{
-                                                    padding: '8px 12px',
-                                                    fontSize: '12px',
-                                                    textAlign: 'left',
-                                                    background: isSelected
-                                                        ? `rgba(${scaleColorRgb}, 0.15)`
-                                                        : 'var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05))',
-                                                    border: `1px solid ${isSelected ? scale.color : 'var(--zenith-border-subtle, rgba(255, 255, 255, 0.08))'}`,
-                                                    borderLeft: `3px solid ${scale.color}`,
-                                                    borderRadius: '4px',
-                                                    color: 'var(--zenith-text-primary, #FFFFFF)',
-                                                    cursor: 'pointer',
-                                                    transition: 'all 0.15s',
-                                                    display: 'flex',
-                                                    justifyContent: 'space-between',
-                                                    alignItems: 'center'
-                                                }}
-                                                onMouseEnter={(e) => {
-                                                    if (!isSelected) {
-                                                        e.target.style.background = 'var(--zenith-bg-hover, rgba(255, 255, 255, 0.08))';
-                                                        e.target.style.borderColor = scale.color;
-                                                    }
-                                                }}
-                                                onMouseLeave={(e) => {
-                                                    if (!isSelected) {
-                                                        e.target.style.background = 'var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05))';
-                                                        e.target.style.borderColor = 'var(--zenith-border-subtle, rgba(255, 255, 255, 0.08))';
-                                                    }
-                                                }}
-                                            >
-                                                <div>
-                                                    <div style={{ fontWeight: isSelected ? 600 : 500 }}>
-                                                        {scale.name}
-                                                    </div>
-                                                    <div style={{
-                                                        fontSize: '10px',
-                                                        color: 'var(--zenith-text-tertiary, #6B7280)',
-                                                        marginTop: '2px'
-                                                    }}>
-                                                        {scale.description}
-                                                    </div>
-                                                </div>
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Keyboard Piano Mode Toggle */}
-                <div style={{ position: 'relative', marginRight: '12px' }}>
-                    <button
-                        ref={pianoButtonRef}
-                        className={`prv7-tool-btn ${keyboardPianoMode ? 'prv7-tool-btn--active' : ''}`}
-                        onClick={() => onKeyboardPianoModeChange?.(!keyboardPianoMode)}
-                        onContextMenu={(e) => {
-                            e.preventDefault();
-                            setShowPianoSettings(!showPianoSettings);
-                        }}
-                        title={`Left: Toggle Piano Mode | Right: Settings\nBase: C${keyboardPianoSettings.baseOctave} | Scale: ${keyboardPianoSettings.scale}`}
-                    >
-                        <Piano size={18} />
-                    </button>
-
-                    {/* Piano Settings Dropdown */}
-                    {showPianoSettings && (
-                        <div
-                            className="prv7-piano-settings-menu"
-                            style={{
-                                position: 'absolute',
-                                top: '100%',
-                                right: 0,
-                                marginTop: '4px',
-                                background: 'var(--zenith-bg-elevated, #2a2a2a)',
-                                border: '1px solid var(--zenith-border, #444)',
-                                borderRadius: '6px',
-                                padding: '12px',
-                                minWidth: '200px',
-                                zIndex: 1000,
-                                boxShadow: '0 4px 12px rgba(0,0,0,0.3)'
-                            }}
-                            onClick={(e) => e.stopPropagation()}
-                        >
-                            <div style={{ marginBottom: '12px' }}>
-                                <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', color: 'var(--zenith-text-secondary, #aaa)' }}>
-                                    Base Octave
-                                </label>
-                                <select
-                                    value={keyboardPianoSettings.baseOctave}
-                                    onChange={(e) => onKeyboardPianoSettingsChange?.({ ...keyboardPianoSettings, baseOctave: parseInt(e.target.value) })}
-                                    className="prv7-select"
-                                    style={{ width: '100%' }}
-                                >
-                                    <option value="2">C2 (Low)</option>
-                                    <option value="3">C3</option>
-                                    <option value="4">C4 (Middle C)</option>
-                                    <option value="5">C5</option>
-                                    <option value="6">C6 (High)</option>
-                                </select>
-                            </div>
-
-                            <div>
-                                <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', color: 'var(--zenith-text-secondary, #aaa)' }}>
-                                    Scale
-                                </label>
-                                <select
-                                    value={keyboardPianoSettings.scale}
-                                    onChange={(e) => onKeyboardPianoSettingsChange?.({ ...keyboardPianoSettings, scale: e.target.value })}
-                                    className="prv7-select"
-                                    style={{ width: '100%' }}
-                                >
-                                    <option value="chromatic">Chromatic (All notes)</option>
-                                    <option value="major">Major Scale</option>
-                                    <option value="minor">Natural Minor</option>
-                                    <option value="pentatonic">Pentatonic</option>
-                                </select>
-                            </div>
-                        </div>
-                    )}
-                </div>
-
-                {/* Snap Ayarları - Only essential setting */}
-                <div className="prv7-setting-item">
-                    <label htmlFor="snap-select" className="prv7-setting-label">Snap:</label>
-                    <select
-                        id="snap-select"
-                        value={snapValue}
-                        onChange={(e) => {
-                            const value = e.target.value;
-                            if (value.endsWith('T')) {
-                                onSnapChange?.(value); // Triplet string value
-                            } else {
-                                onSnapChange?.(parseFloat(value)); // Regular numeric value
-                            }
-                        }}
-                        className="prv7-select"
-                    >
-                        <optgroup label="Regular">
-                            {Object.entries(regularSnapOptions).map(([label, value]) => (
-                                <option key={value} value={value}>{label}</option>
-                            ))}
-                        </optgroup>
-                        <optgroup label="Triplets">
-                            {Object.entries(tripletSnapOptions).map(([label, value]) => (
-                                <option key={value} value={value}>{label}</option>
-                            ))}
-                        </optgroup>
-                    </select>
-                </div>
+              </div>
             </div>
+          )}
         </div>
-    );
+
+        <div className="prv7-divider" />
+
+        {/* Core 4 Daily-Driver Tools */}
+        <div className="prv7-segmented" role="toolbar" aria-label="Core Piano Roll Tools">
+          {CORE_TOOL_ITEMS.map((tool) => {
+            const Icon = tool.icon;
+            const isActive = activeTool === tool.id;
+            return (
+              <button
+                key={tool.id}
+                type="button"
+                className={`prv7-seg-btn ${isActive ? 'is-active' : ''}`}
+                onClick={() => selectTool(tool.id)}
+                title={`${t(tool.labelKey)} (${tool.hotkey}) — ${t(tool.descKey)}`}
+              >
+                <Icon size={15} />
+                <span className="prv7-seg-hotkey">{tool.hotkey}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Contextual Transform Tools Menu */}
+        <div className="prv7-popover-anchor">
+          <button
+            type="button"
+            className={`prv7-pill-btn prv7-transform-btn ${activeTransformItem ? 'is-active' : ''} ${openMenu === 'transform' ? 'is-open' : ''}`}
+            onClick={() => setOpenMenu(openMenu === 'transform' ? null : 'transform')}
+            title={t('pr.transformTitle')}
+          >
+            {activeTransformItem ? (
+              <activeTransformItem.icon size={14} />
+            ) : (
+              <Wand2 size={14} />
+            )}
+            <span className="prv7-pill-label">
+              {activeTransformItem ? t(activeTransformItem.labelKey) : t('pr.transformTools')}
+            </span>
+            {selectedCount > 0 && (
+              <span className="prv7-badge">{selectedCount}</span>
+            )}
+            <ChevronDown size={12} className="prv7-chevron" />
+          </button>
+
+          {openMenu === 'transform' && (
+            <div className="prv7-popover prv7-transform-menu">
+              <div className="prv7-popover__header">
+                <span className="prv7-popover__title">{t('pr.transformTitle')}</span>
+                {selectedCount > 0 && (
+                  <span className="prv7-badge prv7-badge--solid">
+                    {selectedCount} {t('pr.selected')}
+                  </span>
+                )}
+              </div>
+
+              {selectedCount === 0 && (
+                <div className="prv7-transform-hint">
+                  <Info size={13} />
+                  <span>{t('pr.transformHint')}</span>
+                </div>
+              )}
+
+              <div className="prv7-transform-grid">
+                {TRANSFORM_TOOL_ITEMS.map((tool) => {
+                  const Icon = tool.icon;
+                  const isDisabled = selectedCount === 0;
+                  const isActive = activeTool === tool.id;
+                  return (
+                    <button
+                      key={tool.id}
+                      type="button"
+                      className={`prv7-transform-card ${isActive ? 'is-active' : ''} ${isDisabled ? 'is-disabled' : ''}`}
+                      disabled={isDisabled}
+                      onClick={() => {
+                        if (!isDisabled) {
+                          selectTool(tool.id);
+                          setOpenMenu(null);
+                        }
+                      }}
+                    >
+                      <div className="prv7-transform-card__top">
+                        <Icon size={15} />
+                        <span className="prv7-transform-card__name">{t(tool.labelKey)}</span>
+                        <kbd className="prv7-kbd">{tool.hotkey}</kbd>
+                      </div>
+                      <span className="prv7-transform-card__desc">{t(tool.descKey)}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(onQuantizeSelected || onHumanizeSelected) && (
+                <div className="prv7-quick-actions">
+                  <div className="prv7-popover__sub">{t('pr.quickActions')}</div>
+                  <div className="prv7-quick-actions__row">
+                    {onQuantizeSelected && (
+                      <button
+                        type="button"
+                        className="prv7-quick-btn"
+                        disabled={selectedCount === 0}
+                        onClick={() => {
+                          onQuantizeSelected();
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <AlignLeft size={13} />
+                        <span>{t('pr.quantize')}</span>
+                      </button>
+                    )}
+                    {onHumanizeSelected && (
+                      <button
+                        type="button"
+                        className="prv7-quick-btn"
+                        disabled={selectedCount === 0}
+                        onClick={() => {
+                          onHumanizeSelected();
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <Sparkles size={13} />
+                        <span>{t('pr.humanize')}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* CENTER-RIGHT ZONE: Undo/Redo, Snap Grid, Scale */}
+      <div className="prv7-toolbar-group prv7-toolbar-mid">
+        {/* Undo / Redo */}
+        <div className="prv7-btn-pair">
+          <button
+            type="button"
+            className="prv7-icon-btn"
+            onClick={() => onUndo?.()}
+            disabled={!canUndo}
+            title={lastUndoLabel ? `${t('pr.undo')} — ${lastUndoLabel}` : t('pr.undo')}
+          >
+            <Undo2 size={15} />
+          </button>
+          <button
+            type="button"
+            className="prv7-icon-btn"
+            onClick={() => onRedo?.()}
+            disabled={!canRedo}
+            title={nextRedoLabel ? `${t('pr.redo')} — ${nextRedoLabel}` : t('pr.redo')}
+          >
+            <Redo2 size={15} />
+          </button>
+        </div>
+
+        <div className="prv7-divider" />
+
+        {/* Snap Grid Selector */}
+        <label className="prv7-snap-pill" title={t('pr.snap')}>
+          <Magnet size={13} className="prv7-snap-icon" />
+          <select
+            aria-label={t('pr.snap')}
+            value={snapValue}
+            onChange={(e) => {
+              const value = e.target.value;
+              if (value.endsWith('T')) {
+                onSnapChange?.(value);
+              } else {
+                onSnapChange?.(parseFloat(value));
+              }
+            }}
+            className="prv7-snap-select"
+          >
+            <option value={0}>{t('pr.snapOff')}</option>
+            <optgroup label={t('pr.snapRegular')}>
+              {REGULAR_SNAP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </optgroup>
+            <optgroup label={t('pr.snapTriplets')}>
+              {TRIPLET_SNAP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </optgroup>
+          </select>
+        </label>
+
+        {/* Scale Split-Pill (FIXED width!) */}
+        <div className="prv7-popover-anchor prv7-scale-cluster">
+          <button
+            type="button"
+            className={`prv7-scale-trigger ${openMenu === 'scale' ? 'is-open' : ''}`}
+            onClick={() => setOpenMenu(openMenu === 'scale' ? null : 'scale')}
+            title={t('pr.scale')}
+          >
+            <span className="prv7-scale-dot" style={{ backgroundColor: scaleColor }} />
+            <span className="prv7-scale-name">{scaleInfo?.name || 'C Major'}</span>
+            <ChevronDown size={12} className="prv7-chevron" />
+          </button>
+          <button
+            type="button"
+            className={`prv7-scale-eye ${scaleHighlightEnabled ? 'is-active' : ''}`}
+            onClick={() => onScaleHighlightToggle?.()}
+            title={scaleHighlightEnabled ? t('pr.scaleHide') : t('pr.scaleShow')}
+          >
+            {scaleHighlightEnabled ? (
+              <Eye size={14} style={{ color: scaleColor }} />
+            ) : (
+              <EyeOff size={14} />
+            )}
+          </button>
+
+          {openMenu === 'scale' && (
+            <div className="prv7-popover prv7-scale-menu">
+              <div className="prv7-scale-section">
+                <div className="prv7-popover__sub">{t('pr.scaleRoot')}</div>
+                <div className="prv7-root-grid">
+                  {NOTE_NAMES.map((note, index) => {
+                    const isSelected = (currentScale?.root ?? 0) === index;
+                    return (
+                      <button
+                        key={note}
+                        type="button"
+                        className={`prv7-root-btn ${isSelected ? 'is-active' : ''}`}
+                        style={isSelected ? { borderColor: scaleColor, color: scaleColor } : undefined}
+                        onClick={() => {
+                          onScaleChange?.(index, currentScale?.scaleType || 'major');
+                        }}
+                      >
+                        {note}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="prv7-scale-section">
+                <div className="prv7-popover__sub">{t('pr.scaleType')}</div>
+                <div className="prv7-scale-list">
+                  {Object.entries(SCALES).map(([key, scale]) => {
+                    const isSelected = (currentScale?.scaleType || 'major') === key;
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        className={`prv7-scale-option ${isSelected ? 'is-active' : ''}`}
+                        style={{ borderLeftColor: scale.color }}
+                        onClick={() => {
+                          onScaleChange?.(currentScale?.root ?? 0, key);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="prv7-scale-option__name">{scale.name}</span>
+                        <span className="prv7-scale-option__desc">{scale.description}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* RIGHT ZONE: Zoom, Panels, Musical Typing, Record, Shortcuts */}
+      <div className="prv7-toolbar-group prv7-toolbar-right">
+        {/* Zoom Controls */}
+        <div className="prv7-zoom-pill">
+          <button
+            type="button"
+            className="prv7-zoom-btn"
+            onClick={() => onZoomChange?.(Math.max(0.25, Number((zoom / 1.25).toFixed(2))))}
+            title={t('pr.zoomOut')}
+          >
+            <ZoomOut size={13} />
+          </button>
+          <button
+            type="button"
+            className="prv7-zoom-readout"
+            onClick={() => onZoomChange?.(1.0)}
+            title={t('pr.zoomReset')}
+          >
+            {zoomPercent}%
+          </button>
+          <button
+            type="button"
+            className="prv7-zoom-btn"
+            onClick={() => onZoomChange?.(Math.min(8.0, Number((zoom * 1.25).toFixed(2))))}
+            title={t('pr.zoomIn')}
+          >
+            <ZoomIn size={13} />
+          </button>
+          {onFitToNotes && (
+            <button
+              type="button"
+              className="prv7-zoom-btn prv7-fit-btn"
+              onClick={onFitToNotes}
+              title={t('pr.fitNotes')}
+            >
+              <Maximize2 size={13} />
+            </button>
+          )}
+        </div>
+
+        <div className="prv7-divider" />
+
+        {/* View Lane Toggles */}
+        <div className="prv7-btn-pair">
+          {onShowVelocityLaneChange && (
+            <button
+              type="button"
+              className={`prv7-icon-btn ${showVelocityLane ? 'is-active' : ''}`}
+              onClick={() => onShowVelocityLaneChange(!showVelocityLane)}
+              title={t('pr.velocityLane')}
+            >
+              <BarChart3 size={15} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`prv7-icon-btn ${showCCLanes ? 'is-active' : ''}`}
+            onClick={() => onShowCCLanesChange?.(!showCCLanes)}
+            title={t('pr.ccLanes')}
+          >
+            <Sliders size={15} />
+          </button>
+          <button
+            type="button"
+            className={`prv7-icon-btn ${showNoteProperties ? 'is-active' : ''}`}
+            onClick={() => onShowNotePropertiesChange?.(!showNoteProperties)}
+            title={t('pr.noteProps')}
+          >
+            <Info size={15} />
+          </button>
+        </div>
+
+        <div className="prv7-divider" />
+
+        {/* Musical Typing + Settings */}
+        <div className="prv7-popover-anchor">
+          <button
+            type="button"
+            className={`prv7-icon-btn ${keyboardPianoMode ? 'is-active' : ''}`}
+            onClick={() => onKeyboardPianoModeChange?.(!keyboardPianoMode)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setOpenMenu(openMenu === 'piano' ? null : 'piano');
+            }}
+            title={`${t('pr.keyboardPiano')} (C${keyboardPianoSettings.baseOctave})`}
+          >
+            <Piano size={15} />
+          </button>
+
+          {openMenu === 'piano' && (
+            <div className="prv7-popover prv7-piano-menu" onClick={(e) => e.stopPropagation()}>
+              <div className="prv7-popover__title">{t('pr.keyboardPiano').split('(')[0].trim()}</div>
+              <div className="prv7-field">
+                <label className="prv7-field__label">{t('pr.baseOctave')}</label>
+                <select
+                  value={keyboardPianoSettings.baseOctave}
+                  onChange={(e) =>
+                    onKeyboardPianoSettingsChange?.({
+                      ...keyboardPianoSettings,
+                      baseOctave: parseInt(e.target.value, 10),
+                    })
+                  }
+                  className="prv7-select"
+                >
+                  <option value="2">C2</option>
+                  <option value="3">C3</option>
+                  <option value="4">C4 (Middle C)</option>
+                  <option value="5">C5</option>
+                  <option value="6">C6</option>
+                </select>
+              </div>
+              <div className="prv7-field">
+                <label className="prv7-field__label">{t('pr.keyboardScale')}</label>
+                <select
+                  value={keyboardPianoSettings.scale}
+                  onChange={(e) =>
+                    onKeyboardPianoSettingsChange?.({
+                      ...keyboardPianoSettings,
+                      scale: e.target.value,
+                    })
+                  }
+                  className="prv7-select"
+                >
+                  <option value="chromatic">Chromatic</option>
+                  <option value="major">Major</option>
+                  <option value="minor">Natural Minor</option>
+                  <option value="pentatonic">Pentatonic</option>
+                </select>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* MIDI Record */}
+        {onRecordToggle && (
+          <button
+            type="button"
+            className={`prv7-icon-btn prv7-record-btn ${isRecording ? 'prv7-record-btn--recording' : ''}`}
+            onClick={onRecordToggle}
+            title={isRecording ? t('pr.recordStop') : t('pr.recordStart')}
+          >
+            <Circle
+              size={15}
+              fill={isRecording ? 'currentColor' : 'none'}
+              className={isRecording ? 'prv7-record-pulse' : ''}
+            />
+          </button>
+        )}
+
+        {/* Shortcuts Help */}
+        {onToggleShortcuts && (
+          <button
+            type="button"
+            className="prv7-icon-btn"
+            onClick={onToggleShortcuts}
+            title={t('pr.shortcuts')}
+          >
+            <HelpCircle size={15} />
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export default Toolbar;

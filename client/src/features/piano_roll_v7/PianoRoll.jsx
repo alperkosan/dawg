@@ -20,7 +20,11 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { AutomationLane } from './types/AutomationLane';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
-import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
+import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS, TOOL_INFO } from './lib/tools/PianoRollToolManager';
+import { getCommandStack } from './lib/tools/CommandStack';
+import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
+import { useLocale } from '@/store/useLocaleStore';
+import { Plus } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getScaleSystem } from '@/lib/music/ScaleSystem';
 import EventBus from '@/lib/core/EventBus.js';
@@ -265,10 +269,25 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
     const bpm = usePlaybackStore(state => state.bpm);
 
-    // Pass transport position setter to engine for timeline interaction
-    const { snapValue, setSnapValue, ...engine } = usePianoRollEngine(containerRef, {
-        setTransportPosition
+    const { t } = useLocale();
+    const initialPrefsRef = useRef(null);
+    if (!initialPrefsRef.current) {
+        initialPrefsRef.current = loadPianoRollPrefs();
+    }
+    const initialPrefs = initialPrefsRef.current;
+
+    // Pass transport position setter + saved snap/zoom to engine
+    const { snapValue, setSnapValue: setEngineSnapValue, ...engine } = usePianoRollEngine(containerRef, {
+        setTransportPosition,
+        initialSnapValue: initialPrefs.snapValue,
+        initialZoomX: initialPrefs.zoomX,
+        initialZoomY: initialPrefs.zoomY,
     });
+
+    const setSnapValue = useCallback((nextSnap) => {
+        setEngineSnapValue(nextSnap);
+        savePianoRollPrefs({ snapValue: nextSnap });
+    }, [setEngineSnapValue]);
 
     // ✅ Store engine ref for avoiding stale closure (used by timeline and playhead)
     const engineRef = useRef(engine);
@@ -284,16 +303,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         engineInstance.eventHandlers.updateViewport(values);
     }, []);
 
-    // Toolbar state
-    // ✅ FIX: Default to paintBrush for better workflow (users typically want to write notes immediately)
-    const [activeTool, setActiveTool] = useState('paintBrush');
-    const [zoom, setZoom] = useState(1.0);
+    // Toolbar state (hydrated from persisted user prefs)
+    const [activeTool, setActiveTool] = useState(() => getToolManager().getActiveTool());
+    const [historyInfo, setHistoryInfo] = useState(() => getCommandStack().getHistoryInfo());
 
     // ✅ PHASE 1: Velocity lane tool state
     const [velocityTool, setVelocityTool] = useState(VELOCITY_TOOL_TYPES.SELECT);
     const [velocityBrushSize, setVelocityBrushSize] = useState(2); // Brush size in steps
+    const [showVelocityLane, setShowVelocityLaneState] = useState(initialPrefs.showVelocityLane);
 
-    // Performance monitoring
+    // Performance monitoring (hidden by default; toggle with Ctrl+Shift+D)
     const [fps, setFps] = useState(60);
     const [showPerf, setShowPerf] = useState(false);
     const [qualityLevel, setQualityLevel] = useState('high');
@@ -310,9 +329,59 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const activePatternId = useArrangementStore(state => state.activePatternId);
     const patterns = useArrangementStore(state => state.patterns);
 
-    const currentInstrument = pianoRollInstrumentId
-        ? instruments.find(inst => inst.id === pianoRollInstrumentId)
-        : null;
+    const currentInstrument = useMemo(() => {
+        if (!instruments.length) return null;
+        if (pianoRollInstrumentId) {
+            const found = instruments.find(inst => inst.id === pianoRollInstrumentId);
+            if (found) return found;
+        }
+        if (initialPrefs.lastInstrumentId) {
+            const remembered = instruments.find(inst => inst.id === initialPrefs.lastInstrumentId);
+            if (remembered) return remembered;
+        }
+        return instruments[0] || null;
+    }, [instruments, pianoRollInstrumentId, initialPrefs.lastInstrumentId]);
+
+    // Auto-sync store when Piano Roll opens without an explicitly chosen instrument
+    useEffect(() => {
+        if (!currentInstrument) return;
+        if (pianoRollInstrumentId !== currentInstrument.id) {
+            usePanelsStore.setState({ pianoRollInstrumentId: currentInstrument.id });
+        }
+        savePianoRollPrefs({ lastInstrumentId: currentInstrument.id });
+    }, [currentInstrument, pianoRollInstrumentId]);
+
+    // Subscribe to CommandStack for live Undo / Redo toolbar state
+    useEffect(() => {
+        const stack = getCommandStack();
+        setHistoryInfo(stack.getHistoryInfo());
+        return stack.subscribe((info) => setHistoryInfo(info));
+    }, []);
+
+    // Persist viewport zoomX when user zooms with Ctrl+Wheel (debounced)
+    const liveZoomX = engine.viewport?.zoomX || 1.0;
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            savePianoRollPrefs({ zoomX: Number(liveZoomX.toFixed(2)) });
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [liveZoomX]);
+
+    // Compute per-instrument note counts for Instrument Switcher dropdown
+    const noteCountByInstrument = useMemo(() => {
+        const activePat = activePatternId ? patterns?.[activePatternId] : null;
+        const data = activePat?.data || {};
+        const counts = {};
+        Object.entries(data).forEach(([instId, list]) => {
+            counts[instId] = Array.isArray(list) ? list.length : 0;
+        });
+        return counts;
+    }, [activePatternId, patterns]);
+
+    const activePatternName = useMemo(() => {
+        const activePat = activePatternId ? patterns?.[activePatternId] : null;
+        return activePat?.name || activePatternId || 'Pattern 1';
+    }, [activePatternId, patterns]);
 
     // ✅ LOOP REGION STATE
     const [loopRegion, setLoopRegion] = useState(null); // { start: step, end: step }
@@ -322,33 +391,56 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ PHASE 2: CC LANES STATE
     const [ccLanes, setCCLanes] = useState([]);
-    const [showCCLanes, setShowCCLanes] = useState(false);
+    const [showCCLanes, setShowCCLanesState] = useState(initialPrefs.showCCLanes);
 
     // ✅ PHASE 2: NOTE PROPERTIES PANEL STATE
-    const [showNoteProperties, setShowNoteProperties] = useState(false);
+    const [showNoteProperties, setShowNotePropertiesState] = useState(initialPrefs.showNoteProperties);
     const [propertiesPanelCollapsed, setPropertiesPanelCollapsed] = useState(false);
 
-    // ✅ IMPROVED: SCALE HIGHLIGHTING STATE - Always enabled with default C Major
-    // Use version to force re-render when singleton changes
+    const setShowVelocityLane = useCallback((val) => {
+        setShowVelocityLaneState(prev => {
+            const next = typeof val === 'function' ? val(prev) : val;
+            savePianoRollPrefs({ showVelocityLane: next });
+            return next;
+        });
+    }, []);
+
+    const setShowCCLanes = useCallback((val) => {
+        setShowCCLanesState(prev => {
+            const next = typeof val === 'function' ? val(prev) : val;
+            savePianoRollPrefs({ showCCLanes: next });
+            return next;
+        });
+    }, []);
+
+    const setShowNoteProperties = useCallback((val) => {
+        setShowNotePropertiesState(prev => {
+            const next = typeof val === 'function' ? val(prev) : val;
+            savePianoRollPrefs({ showNoteProperties: next });
+            return next;
+        });
+    }, []);
+
+    // ✅ SCALE HIGHLIGHTING STATE (hydrated from user prefs)
     const [scaleVersion, setScaleVersion] = useState(0);
-    const [scaleHighlightEnabled, setScaleHighlightEnabled] = useState(true);
+    const [scaleHighlightEnabled, setScaleHighlightEnabledState] = useState(initialPrefs.scaleHighlightEnabled);
+
+    const setScaleHighlightEnabled = useCallback((val) => {
+        setScaleHighlightEnabledState(prev => {
+            const next = typeof val === 'function' ? val(prev) : val;
+            savePianoRollPrefs({ scaleHighlightEnabled: next });
+            return next;
+        });
+    }, []);
 
     // Get singleton instance
     const scaleSystem = getScaleSystem();
 
-    // ✅ Initialize/Sync scale
+    // ✅ Initialize/Sync scale from persisted user preference
     useEffect(() => {
-        // Enforce default C Major if no scale is set (as per "Always enabled" policy)
-        if (!scaleSystem.getScale()) {
-            console.log('🎹 Initializing default scale: C Major');
-            scaleSystem.setScale(0, 'major'); // 0 = C
-        } else {
-            console.log('🎹 Scale already set:', scaleSystem.getScaleInfo()?.name);
-        }
-
-        // Force initial render to ensure we have the latest scale state
+        scaleSystem.setScale(initialPrefs.scaleRoot, initialPrefs.scaleType);
         setScaleVersion(v => v + 1);
-    }, []);
+    }, [scaleSystem, initialPrefs.scaleRoot, initialPrefs.scaleType]);
 
     // ✅ MIDI RECORDING STATE
     // ✅ MIDI RECORDING HOOK
@@ -381,13 +473,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return () => EventBus.off('pianoRoll:openNoteProperties', handleOpenNoteProperties);
     }, []);
 
-    // ✅ KEYBOARD PIANO MODE STATE
+    // ✅ KEYBOARD PIANO MODE STATE (settings persisted)
     const keyboardPianoMode = usePlaybackStore(state => state.keyboardPianoMode);
     const setKeyboardPianoMode = usePlaybackStore(state => state.setKeyboardPianoMode);
-    const [keyboardPianoSettings, setKeyboardPianoSettings] = useState({
-        baseOctave: 4, // C4 = MIDI 60
-        scale: 'chromatic' // chromatic, major, minor, etc.
-    });
+    const [keyboardPianoSettings, setKeyboardPianoSettingsState] = useState(initialPrefs.keyboardPianoSettings);
+    const setKeyboardPianoSettings = useCallback((nextSettings) => {
+        setKeyboardPianoSettingsState(nextSettings);
+        savePianoRollPrefs({ keyboardPianoSettings: nextSettings });
+    }, []);
 
     // ✅ REMOVED: Cursor manager state - using simple CSS cursors now
 
@@ -419,8 +512,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const userInteractionRef = useRef(false);
 
     useEffect(() => {
-        // Early exits
-        if (!isPlaying || followPlayheadMode === 'OFF') return;
+        // Early exits - only follow playhead in pattern mode
+        if (!isPlaying || followPlayheadMode === 'OFF' || playbackMode !== 'pattern') return;
         if (userInteractionRef.current) return;
         if (!engine.viewport || !engine.dimensions || !engine.eventHandlers?.updateViewport) return;
 
@@ -448,7 +541,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }
         // ✅ FIX: Only depend on values that should trigger scroll, not the entire engine objects
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentStep, isPlaying, followPlayheadMode]);
+    }, [currentStep, isPlaying, playbackMode, followPlayheadMode]);
 
     // Track user interaction to pause follow mode temporarily
     useEffect(() => {
@@ -633,9 +726,13 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     // ✅ LOOP REGION → PLAYBACK ENGINE SYNC
     // When loop region changes, update playback engine loop range
     useEffect(() => {
+        const { setLoopRange, updateLoopLength } = usePlaybackStore.getState();
         if (loopRegion && loopRegion.start !== undefined && loopRegion.end !== undefined) {
-            const { setLoopRange } = usePlaybackStore.getState();
             setLoopRange(loopRegion.start, loopRegion.end);
+        } else if (loopRegion === null) {
+            // Reset loop range back to pattern length when user clears loop region
+            usePlaybackStore.setState({ loopStartStep: 0 });
+            updateLoopLength?.();
         }
     }, [loopRegion]);
 
@@ -729,9 +826,17 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     // ✅ KEYBOARD SHORTCUTS MIGRATION
     useEffect(() => {
         const handleKeyDown = (e) => {
-            // Don't interfere with text inputs
-            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
+            // Don't interfere with text inputs or selects
+            const tag = e.target?.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target?.isContentEditable) {
                 return false;
+            }
+
+            // Ctrl+Shift+D: Toggle hidden developer performance overlay
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'd') {
+                e.preventDefault();
+                setShowPerf(prev => !prev);
+                return true;
             }
 
             // ✅ IGNORE ALL SHORTCUTS when keyboard piano mode is active
@@ -739,39 +844,44 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 return false;
             }
 
-            // ✅ MOMENTARY TOOLS - KEY DOWN
-            if (!e.ctrlKey && !e.metaKey && !momentaryKeyRef.current) {
+            // ✅ TAB: Instant toggle between last two core tools (e.g. Paint <-> Select)
+            if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                e.preventDefault();
+                getToolManager().toggleQuickTool();
+                return true;
+            }
+
+            // ✅ MOMENTARY / INSTANT TOOLS - KEY DOWN (tap to switch, hold >300ms to peek)
+            if (!e.ctrlKey && !e.metaKey && !e.altKey && !momentaryKeyRef.current) {
                 const key = e.key.toLowerCase();
                 let targetTool = null;
 
-                if (key === 'c') targetTool = TOOL_TYPES.CHOPPER;
-                else if (key === 'e') targetTool = TOOL_TYPES.ERASER;
-                else if (key === 'b') targetTool = TOOL_TYPES.PAINT_BRUSH;
+                if (key === 'b') targetTool = TOOL_TYPES.PAINT_BRUSH;
                 else if (key === 'v') targetTool = TOOL_TYPES.SELECT;
+                else if (key === 'e') targetTool = TOOL_TYPES.ERASER;
+                else if (key === 'g') targetTool = TOOL_TYPES.SLIDE;
+                else if (key === 'c') targetTool = TOOL_TYPES.CHOPPER;
 
                 if (targetTool && targetTool !== activeTool) {
                     previousToolRef.current = activeTool;
                     momentaryKeyRef.current = e.key;
                     keyDownTimeRef.current = Date.now();
                     getToolManager().setActiveTool(targetTool);
-                    return true; // Momentary handled
+                    return true;
                 }
             }
 
-            // ✅ PHASE 1: Velocity lane keyboard shortcuts
+            // ✅ Velocity lane keyboard shortcuts (ArrowUp/ArrowDown when in draw mode)
             const hasSelectedNotes = selectedNoteIds && selectedNoteIds.size > 0;
             const isVelocityContext = velocityTool === VELOCITY_TOOL_TYPES.DRAW ||
-                (hasSelectedNotes && !e.ctrlKey && !e.metaKey && !e.altKey);
+                (hasSelectedNotes && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey);
 
-            if (isVelocityContext) {
+            if (isVelocityContext && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
                 const selectedArray = Array.from(selectedNoteIds || []);
-
-                // Arrow keys: Increase/decrease velocity
-                if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+                if (selectedArray.length > 0) {
                     e.preventDefault();
                     const isIncrease = e.key === 'ArrowUp';
-                    const isFine = e.shiftKey;
-                    const step = isFine ? 1 : 5;
+                    const step = e.shiftKey ? 1 : 5;
 
                     selectedArray.forEach(noteId => {
                         const note = (noteInteractions.notes || []).find(n => n.id === noteId);
@@ -783,18 +893,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                             handleNoteVelocityChange(noteId, newVelocity);
                         }
                     });
-                    return true;
-                }
-
-                if (e.key === '0') {
-                    e.preventDefault();
-                    selectedArray.forEach(noteId => handleNoteVelocityChange(noteId, 1));
-                    return true;
-                }
-
-                if (e.key === '1') {
-                    e.preventDefault();
-                    selectedArray.forEach(noteId => handleNoteVelocityChange(noteId, 100));
                     return true;
                 }
             }
@@ -1041,6 +1139,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         markBackgroundDirty();
     }, [noteInteractions.timeRangeSelection, noteInteractions.isSelectingTimeRange, markBackgroundDirty]);
 
+    // ✅ THEME SYNC: Repaint Piano Roll canvas layers immediately when theme changes
+    useEffect(() => {
+        const handleThemeChange = () => {
+            markBackgroundDirty();
+            markNotesDirty();
+        };
+        window.addEventListener('themeChanged', handleThemeChange);
+        return () => window.removeEventListener('themeChanged', handleThemeChange);
+    }, [markBackgroundDirty, markNotesDirty]);
+
     useEffect(() => {
         // ✅ FIX: During drag/resize, render entire canvas to show all notes
         // Dirty region optimization causes other notes to disappear
@@ -1191,9 +1299,19 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const dimensionsStepWidth = engine.dimensions?.stepWidth || 16;
 
     useEffect(() => {
+        const canvas = playheadCanvasRef.current;
+        const ctx = canvas?.getContext('2d');
+
+        // ✅ MODE ISOLATION: Hide Piano Roll playhead completely in Song mode
+        if (playbackMode !== 'pattern') {
+            if (ctx && canvas) {
+                const rect = canvas.getBoundingClientRect();
+                ctx.clearRect(0, 0, rect.width || canvas.width, rect.height || canvas.height);
+            }
+            return;
+        }
+
         if (!isPlaying) {
-            const canvas = playheadCanvasRef.current;
-            const ctx = canvas?.getContext('2d');
             if (ctx) {
                 // ✅ FIX: Don't just clear - redraw playhead at paused position
                 const dpr = window.devicePixelRatio || 1;
@@ -1207,8 +1325,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                 ctx.clearRect(0, 0, rect.width, rect.height);
 
-                // Draw playhead at current paused position (orange color for stopped state)
-                const currentPosition = usePlaybackStore.getState().currentStep;
+                // Draw playhead at current paused/stopped position
+                const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
+                const liveStep = transport?.getCurrentStep?.();
+                const currentPosition = Number.isFinite(liveStep) ? liveStep : usePlaybackStore.getState().currentStep;
                 const currentEngine = engineRef.current;
 
                 if (currentEngine?.viewport?.width) {
@@ -1218,7 +1338,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         playhead: {
                             position: currentPosition,
                             isPlaying: false,
-                            playbackState: 'stopped'
+                            playbackState: usePlaybackStore.getState().playbackState || 'stopped'
                         },
                         isRecording: false
                     });
@@ -1246,8 +1366,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                 ctx.clearRect(0, 0, rect.width, rect.height);
 
-                // ✅ Get position from store directly to avoid stale closure
-                const currentPosition = usePlaybackStore.getState().currentStep;
+                // ✅ Prefer continuous live audio transport step for smooth 60fps playhead
+                const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
+                const liveStep = transport?.getCurrentStep?.();
+                const currentPosition = Number.isFinite(liveStep) ? liveStep : usePlaybackStore.getState().currentStep;
                 const currentPlaybackState = usePlaybackStore.getState().playbackState;
 
                 drawPlayhead(ctx, {
@@ -1266,16 +1388,115 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         );
 
         return unsubscribe;
-    }, [isPlaying, viewportScrollX, viewportWidth, dimensionsStepWidth]); // ✅ FIX: Re-render on viewport/zoom changes
+    }, [isPlaying, playbackMode, currentStep, viewportScrollX, viewportWidth, dimensionsStepWidth]); // Re-render paused playhead on external seek too!
 
     // Toolbar handlers
-    const handleToolChange = (tool) => {
+    const handleToolChange = useCallback((tool) => {
+        getToolManager().setActiveTool(tool);
         setActiveTool(tool);
-    };
+    }, []);
 
-    const handleZoomChange = (newZoom) => {
-        setZoom(newZoom);
-    };
+    const handleZoomChange = useCallback((newZoom) => {
+        const clamped = Math.max(0.25, Math.min(8.0, Number(newZoom) || 1.0));
+        requestViewportUpdate({ zoomX: clamped, smooth: false });
+        savePianoRollPrefs({ zoomX: clamped });
+    }, [requestViewportUpdate]);
+
+    const handleFitToNotes = useCallback(() => {
+        const currentEngine = engineRef.current;
+        if (!currentEngine?.viewport || !currentEngine?.dimensions) return;
+        const gridW = Math.max(200, (currentEngine.viewport.width || 800) - KEYBOARD_WIDTH);
+        const gridH = Math.max(160, (currentEngine.viewport.height || 400) - RULER_HEIGHT);
+        const keyH = currentEngine.dimensions.keyHeight || 20;
+        const currentNotes = noteInteractions.notes || [];
+
+        if (currentNotes.length === 0) {
+            const c4Y = (127 - 60) * keyH - gridH / 2;
+            requestViewportUpdate({ zoomX: 1.0, scrollX: 0, scrollY: Math.max(0, c4Y), smooth: true });
+            savePianoRollPrefs({ zoomX: 1.0 });
+            return;
+        }
+
+        let minPitch = 127;
+        let maxPitch = 0;
+        let minTime = Infinity;
+        let maxTime = 0;
+
+        currentNotes.forEach((n) => {
+            if (typeof n.pitch === 'number') {
+                if (n.pitch < minPitch) minPitch = n.pitch;
+                if (n.pitch > maxPitch) maxPitch = n.pitch;
+            }
+            const start = n.startTime ?? 0;
+            const len = n.visualLength ?? n.length ?? 1;
+            if (start < minTime) minTime = start;
+            if (start + len > maxTime) maxTime = start + len;
+        });
+
+        const midPitch = (minPitch + maxPitch) / 2;
+        const targetScrollY = Math.max(0, (127 - midPitch) * keyH - gridH / 2);
+
+        const spanSteps = Math.max(8, (maxTime - minTime) + 4);
+        const targetZoomX = Math.max(0.4, Math.min(2.5, gridW / (spanSteps * 40)));
+        const targetStepWidth = 40 * targetZoomX;
+        const targetScrollX = Math.max(0, (minTime - 1) * targetStepWidth);
+
+        requestViewportUpdate({
+            zoomX: Number(targetZoomX.toFixed(2)),
+            scrollX: targetScrollX,
+            scrollY: targetScrollY,
+            smooth: true
+        });
+        savePianoRollPrefs({ zoomX: Number(targetZoomX.toFixed(2)) });
+    }, [noteInteractions.notes, requestViewportUpdate]);
+
+    // Auto-center vertical view on notes (or C4) when switching instrument
+    const lastCenteredInstRef = useRef(null);
+    useEffect(() => {
+        const instId = currentInstrument?.id;
+        if (!instId || instId === lastCenteredInstRef.current) return;
+        const currentEngine = engineRef.current;
+        if (!currentEngine?.viewport?.height || !currentEngine?.dimensions?.keyHeight) return;
+
+        lastCenteredInstRef.current = instId;
+        const activePat = activePatternId ? patterns?.[activePatternId] : null;
+        const rawList = activePat?.data?.[instId];
+        const gridH = Math.max(160, currentEngine.viewport.height - RULER_HEIGHT);
+        const keyH = currentEngine.dimensions.keyHeight || 20;
+
+        let targetPitch = 60; // C4 default
+        if (Array.isArray(rawList) && rawList.length > 0) {
+            const pitches = rawList
+                .map((n) => (typeof n?.pitch === 'number' ? n.pitch : null))
+                .filter((p) => p !== null);
+            if (pitches.length > 0) {
+                const minP = Math.min(...pitches);
+                const maxP = Math.max(...pitches);
+                targetPitch = (minP + maxP) / 2;
+            }
+        }
+        const targetScrollY = Math.max(0, (127 - targetPitch) * keyH - gridH / 2);
+        requestViewportUpdate({ scrollY: targetScrollY, smooth: true });
+    }, [currentInstrument?.id, activePatternId, patterns, requestViewportUpdate]);
+
+    const handleSelectInstrument = useCallback((inst) => {
+        if (!inst) return;
+        usePanelsStore.getState().openPianoRollForInstrument(inst);
+        savePianoRollPrefs({ lastInstrumentId: inst.id });
+    }, []);
+
+    const handleEditInstrument = useCallback((inst) => {
+        if (!inst) return;
+        usePanelsStore.getState().handleEditInstrument(inst);
+    }, []);
+
+    const handleUndo = useCallback(() => {
+        getCommandStack().undo();
+    }, []);
+
+    const handleRedo = useCallback(() => {
+        getCommandStack().redo();
+    }, []);
 
     // ✅ NOTE: handleNoteVelocityChange is now defined earlier (after selectedNoteIdsArray)
 
@@ -1495,9 +1716,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 selectedNoteIds.has(n.id)
             );
 
+            const numSnap = snapValue === '2.67T' ? 8 / 3
+                : snapValue === '1.33T' ? 4 / 3
+                : snapValue === '0.67T' ? 2 / 3
+                : (Number(snapValue) || 1);
+
             notesToQuantize.forEach(note => {
-                const quantizedTime = Math.round(note.startTime / snapValue) * snapValue;
-                noteInteractions.updateNote(note.id, { startTime: quantizedTime });
+                const quantizedTime = Math.round(note.startTime / numSnap) * numSnap;
+                noteInteractions.updateNote(note.id, { startTime: quantizedTime, time: quantizedTime });
             });
 
             console.log(`✨ Quantized ${notesToQuantize.length} notes to grid: ${snapValue}`);
@@ -1533,9 +1759,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 selectedNoteIds.has(n.id)
             );
 
+            const numSnap = snapValue === '2.67T' ? 8 / 3
+                : snapValue === '1.33T' ? 4 / 3
+                : snapValue === '0.67T' ? 2 / 3
+                : (Number(snapValue) || 1);
+
             notesToHumanize.forEach(note => {
                 // ±5% timing variation
-                const timingVariation = (Math.random() - 0.5) * 0.1 * snapValue;
+                const timingVariation = (Math.random() - 0.5) * 0.1 * numSnap;
                 const newTime = Math.max(0, note.startTime + timingVariation);
 
                 // ±10% velocity variation
@@ -1546,6 +1777,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                 noteInteractions.updateNote(note.id, {
                     startTime: newTime,
+                    time: newTime,
                     velocity: newVelocity
                 });
             });
@@ -1688,8 +1920,18 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         };
     }, [selectedNoteIds, noteInteractions, engine]);
 
+    const activeToolHint = useMemo(() => {
+        if (activeTool === TOOL_TYPES.PAINT_BRUSH) return t('pr.hint.paintBrush');
+        if (activeTool === TOOL_TYPES.SELECT) return t('pr.hint.select');
+        if (activeTool === TOOL_TYPES.ERASER) return t('pr.hint.eraser');
+        if (activeTool === TOOL_TYPES.SLIDE) return t('pr.hint.slide');
+        return t('pr.hint.transform');
+    }, [activeTool, t]);
+
+    const activeToolMeta = TOOL_INFO[activeTool] || TOOL_INFO[TOOL_TYPES.PAINT_BRUSH];
+
     return (
-        <div className="prv5-container">
+        <div className="prv5-container piano-roll-v7" data-panel="piano-roll">
             {/* ✅ Count-in Overlay */}
             <CountInOverlay
                 isCountingIn={isCountingIn}
@@ -1701,47 +1943,59 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             />
 
             <Toolbar
+                currentInstrument={currentInstrument}
+                instruments={instruments}
+                noteCountByInstrument={noteCountByInstrument}
+                onSelectInstrument={handleSelectInstrument}
+                onEditInstrument={handleEditInstrument}
                 snapValue={snapValue}
                 onSnapChange={setSnapValue}
                 activeTool={activeTool}
                 onToolChange={handleToolChange}
-                zoom={zoom}
+                zoom={engine.viewport?.zoomX || 1.0}
                 onZoomChange={handleZoomChange}
-                selectedCount={selectedNoteIds.size} // V2 Hook'dan
+                onFitToNotes={handleFitToNotes}
+                selectedCount={selectedNoteIds.size}
+                canUndo={historyInfo.canUndo}
+                canRedo={historyInfo.canRedo}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                lastUndoLabel={historyInfo.lastCommand}
+                nextRedoLabel={historyInfo.nextRedoCommand}
                 keyboardPianoMode={keyboardPianoMode}
                 onKeyboardPianoModeChange={setKeyboardPianoMode}
                 keyboardPianoSettings={keyboardPianoSettings}
                 onKeyboardPianoSettingsChange={setKeyboardPianoSettings}
-                // ✅ PHASE 2: CC Lanes & Note Properties
+                showVelocityLane={showVelocityLane}
+                onShowVelocityLaneChange={setShowVelocityLane}
                 showCCLanes={showCCLanes}
                 onShowCCLanesChange={setShowCCLanes}
                 showNoteProperties={showNoteProperties}
                 onShowNotePropertiesChange={setShowNoteProperties}
-                // ✅ IMPROVED: Scale Highlighting - always enabled, but can be changed
                 scaleHighlight={scaleSystem}
                 scaleHighlightEnabled={scaleHighlightEnabled}
                 onScaleChange={(root, scaleType) => {
                     scaleSystem.setScale(root, scaleType);
-                    setScaleVersion(v => v + 1); // Force re-render
+                    savePianoRollPrefs({ scaleRoot: root, scaleType });
+                    setScaleVersion(v => v + 1);
                 }}
-                onScaleHighlightToggle={() => setScaleHighlightEnabled(!scaleHighlightEnabled)}
-                // ✅ MIDI Recording
+                onScaleHighlightToggle={() => setScaleHighlightEnabled(prev => !prev)}
                 isRecording={isRecording || isCountingIn}
                 onRecordToggle={async () => {
                     const wasRecording = isRecording;
                     await toggleRecording();
 
-                    // ✅ Auto-enable keyboard mode if starting recording
                     if (!wasRecording && !keyboardPianoMode) {
                         setKeyboardPianoMode(true);
                     }
 
-                    // ✅ UX FIX: Switch to Select Mode when recording starts
-                    // This prevents accidental drawing/painting while trying to play
                     if (!wasRecording) {
                         handleToolChange('select');
                     }
                 }}
+                onQuantizeSelected={contextMenuOperations.onQuantize}
+                onHumanizeSelected={contextMenuOperations.onHumanize}
+                onToggleShortcuts={() => setShowShortcuts(prev => !prev)}
             />
             <div
                 ref={containerRef}
@@ -1925,47 +2179,59 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     />
                 )}
 
-                <div className="prv5-debug-overlay">
-                    <div style={{
-                        fontSize: '14px',
-                        fontWeight: 'bold',
-                        color: fps >= 55 ? '#00ff88' : fps >= 40 ? '#ffaa00' : '#ff4444'
-                    }}>
-                        FPS: {fps}
-                    </div>
-                    <div>Scroll: {Math.round(engine.viewport.scrollX)}, {Math.round(engine.viewport.scrollY)}</div>
-                    <div>Zoom: {engine.viewport.zoomX.toFixed(2)}x, {engine.viewport.zoomY.toFixed(2)}y</div>
-                    <div>LOD: {engine.lod} | Quality: <span style={{
-                        color: qualityLevel === 'high' ? '#00ff88' : qualityLevel === 'medium' ? '#ffaa00' : '#ff4444',
-                        fontWeight: 'bold'
-                    }}>{qualityLevel.toUpperCase()}</span></div>
-                    <div>Instrument: {currentInstrument ? `${currentInstrument.name} (${currentInstrument.type})` : 'None'}</div>
-                    <div>Pattern: V2 ({noteInteractions.notes.length} notes)</div>
-                    <div>Tool: {activeTool}</div>
-                    {showPerf && (
-                        <div style={{ marginTop: '8px', borderTop: '1px solid #444', paddingTop: '4px' }}>
-                            <div>Min: {Math.round(performanceMonitor.metrics.minFps)} | Max: {Math.round(performanceMonitor.metrics.maxFps)}</div>
-                            <div>Dropped: {performanceMonitor.metrics.droppedFrames}</div>
+                {/* ✅ Empty project overlay when no instrument exists */}
+                {!currentInstrument && (
+                    <div className="prv7-empty-overlay">
+                        <div className="prv7-empty-card">
+                            <h3>{t('pr.emptyTitle')}</h3>
+                            <p>{t('pr.emptySubtitle')}</p>
+                            <button
+                                type="button"
+                                className="prv7-empty-cta"
+                                onClick={() => usePanelsStore.getState().setInstrumentPickerOpen(true)}
+                            >
+                                <Plus size={15} />
+                                <span>{t('pr.addInstrumentCta')}</span>
+                            </button>
                         </div>
-                    )}
-                </div>
+                    </div>
+                )}
+
+                {/* Developer performance HUD (hidden by default — toggle with Ctrl+Shift+D) */}
+                {showPerf && (
+                    <div className="prv5-debug-overlay">
+                        <div style={{
+                            fontSize: '13px',
+                            fontWeight: 'bold',
+                            color: fps >= 55 ? '#00ff88' : fps >= 40 ? '#ffaa00' : '#ff4444'
+                        }}>
+                            FPS: {fps}
+                        </div>
+                        <div>Scroll: {Math.round(engine.viewport.scrollX)}, {Math.round(engine.viewport.scrollY)}</div>
+                        <div>Zoom: {engine.viewport.zoomX.toFixed(2)}x, {engine.viewport.zoomY.toFixed(2)}y</div>
+                        <div>LOD: {engine.lod} | Quality: {qualityLevel.toUpperCase()}</div>
+                        <div>Min: {Math.round(performanceMonitor.metrics.minFps)} | Max: {Math.round(performanceMonitor.metrics.maxFps)} | Drop: {performanceMonitor.metrics.droppedFrames}</div>
+                    </div>
+                )}
             </div>
 
-            {/* ✅ VELOCITY LANE */}
-            <VelocityLane
-                notes={noteInteractions.notes}
-                selectedNoteIds={selectedNoteIdsArray || []}
-                onNoteVelocityChange={handleNoteVelocityChange}
-                onNotesVelocityChange={handleNotesVelocityChange}
-                onNoteSelect={noteInteractions.selectNote}
-                onDeselectAll={noteInteractions.deselectAll}
-                dimensions={engine.dimensions}
-                viewport={engine.viewport}
-                activeTool={activeTool}
-                velocityTool={velocityTool}
-                brushSize={velocityBrushSize}
-                onVelocityToolChange={setVelocityTool}
-            />
+            {/* ✅ VELOCITY LANE (toggleable, persisted) */}
+            {showVelocityLane && (
+                <VelocityLane
+                    notes={noteInteractions.notes}
+                    selectedNoteIds={selectedNoteIdsArray || []}
+                    onNoteVelocityChange={handleNoteVelocityChange}
+                    onNotesVelocityChange={handleNotesVelocityChange}
+                    onNoteSelect={noteInteractions.selectNote}
+                    onDeselectAll={noteInteractions.deselectAll}
+                    dimensions={engine.dimensions}
+                    viewport={engine.viewport}
+                    activeTool={activeTool}
+                    velocityTool={velocityTool}
+                    brushSize={velocityBrushSize}
+                    onVelocityToolChange={setVelocityTool}
+                />
+            )}
 
             {/* ✅ PHASE 2: CC LANES */}
             {
@@ -1973,10 +2239,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     <CCLanes
                         lanes={ccLanes}
                         selectedNoteIds={selectedNoteIdsArray || []}
-                        instrumentId={currentInstrument?.id} // ✅ FIX: Pass instrumentId prop
-                        onLaneChange={(laneId, lane) => {
-                            // Handle lane change if needed
-                        }}
+                        instrumentId={currentInstrument?.id}
+                        onLaneChange={() => {}}
                         onPointAdd={handleCCLanePointAdd}
                         onPointRemove={handleCCLanePointRemove}
                         onPointUpdate={handleCCLanePointUpdate}
@@ -1997,19 +2261,39 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         onPropertyChange={handleNotePropertyChange}
                         collapsed={propertiesPanelCollapsed}
                         onToggleCollapse={() => setPropertiesPanelCollapsed(prev => !prev)}
-                        allNotes={noteInteractions.notes} // ✅ FL Studio: Need all notes to find next note for slide target
+                        allNotes={noteInteractions.notes}
                     />
                 )
             }
 
-            {/* Removed: ScaleSelectorPanel - scale highlighting is now always enabled with default C Major */}
+            {/* ✅ STUDIO STATUS BAR */}
+            <div className="prv7-statusbar">
+                <div className="prv7-statusbar__left">
+                    <span className="prv7-status-tool">
+                        <strong>{t(`pr.tool.${activeTool}`) || activeToolMeta.name}</strong>
+                        <kbd>{activeToolMeta.hotkey}</kbd>
+                    </span>
+                    <span className="prv7-status-tip">{activeToolHint}</span>
+                </div>
+                <div className="prv7-statusbar__right">
+                    <span className="prv7-status-chip">{activePatternName}</span>
+                    <span className="prv7-status-chip">
+                        {noteInteractions.notes.length} {t('pr.notesCount')}
+                    </span>
+                    {selectedNoteIds.size > 0 && (
+                        <span className="prv7-status-chip prv7-status-chip--accent">
+                            {selectedNoteIds.size} {t('pr.selected')}
+                        </span>
+                    )}
+                    <span className="prv7-status-nav">{t('pr.navHint')}</span>
+                </div>
+            </div>
 
             {/* ✅ SHORTCUTS PANEL */}
             <ShortcutsPanel
                 isOpen={showShortcuts}
                 onClose={() => setShowShortcuts(false)}
             />
-
 
             {/* ✅ CONTEXT MENU */}
             {
@@ -2019,14 +2303,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         y={noteInteractions.contextMenuState.y}
                         noteId={noteInteractions.contextMenuState.noteId}
                         hasSelection={selectedNoteIds.size > 0}
-                        canUndo={noteInteractions.canUndo}
-                        canRedo={noteInteractions.canRedo}
+                        canUndo={historyInfo.canUndo}
+                        canRedo={historyInfo.canRedo}
                         onClose={noteInteractions.clearContextMenu}
                         {...contextMenuOperations}
                     />
                 )
             }
-        </div >
+        </div>
     );
 }
 

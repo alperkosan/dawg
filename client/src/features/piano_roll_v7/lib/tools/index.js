@@ -5,7 +5,10 @@
 export {
   getToolManager,
   TOOL_TYPES,
+  CORE_TOOLS,
+  TRANSFORM_TOOLS,
   TOOL_SHORTCUTS,
+  CORE_NUMBER_SHORTCUTS,
   TOOL_INFO
 } from './PianoRollToolManager';
 

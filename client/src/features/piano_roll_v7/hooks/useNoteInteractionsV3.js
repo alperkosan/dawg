@@ -559,14 +559,13 @@ export function useNoteInteractionsV3({
         }
     }, [notes, activePatternId, currentInstrument, _addNotesToPattern]);
 
-    // ✅ INTERNAL: Delete notes without command (for undo/redo)
+    // ✅ INTERNAL: Delete notes without command (reads fresh store state to avoid stale closures)
     const _deleteNotesFromPattern = useCallback((noteIds) => {
         if (!activePatternId || !currentInstrument) return;
 
-        // Get notes to be deleted for event emission
-        const notesToDelete = notes.filter(n => noteIds.includes(n.id));
-
-        const updatedNotes = notes.filter(n => !noteIds.includes(n.id));
+        const freshNotes = useArrangementStore.getState().patterns[activePatternId]?.data?.[currentInstrument.id] || [];
+        const notesToDelete = freshNotes.filter(n => noteIds.includes(n.id));
+        const updatedNotes = freshNotes.filter(n => !noteIds.includes(n.id));
         updatePatternNotes(activePatternId, currentInstrument.id, updatedNotes);
 
         // ✅ EVENT BUS: Notify audio engine immediately
@@ -575,10 +574,10 @@ export function useNoteInteractionsV3({
                 patternId: activePatternId,
                 instrumentId: currentInstrument.id,
                 noteId: note.id,
-                note // Pass full note object for context if needed
+                note
             });
         });
-    }, [notes, activePatternId, currentInstrument, updatePatternNotes]);
+    }, [activePatternId, currentInstrument, updatePatternNotes]);
 
     // ✅ PUBLIC: Delete notes with CommandStack (for undo/redo)
     const deleteNotesFromPattern = useCallback((noteIds, skipUndo = false) => {
@@ -705,21 +704,31 @@ export function useNoteInteractionsV3({
         return null;
     }, [snapValue, engine]);
 
+    // Parse numeric & triplet snap strings (e.g. "2.67T" -> 8/3, "1.33T" -> 4/3, "0.67T" -> 2/3)
+    const numericSnapValue = useMemo(() => {
+        if (typeof snapValue === 'number') return Number.isFinite(snapValue) ? snapValue : 0;
+        if (typeof snapValue === 'string') {
+            if (snapValue === '2.67T') return 8 / 3;
+            if (snapValue === '1.33T') return 4 / 3;
+            if (snapValue === '0.67T') return 2 / 3;
+            const parsed = parseFloat(snapValue);
+            return Number.isFinite(parsed) ? parsed : 0;
+        }
+        return 0;
+    }, [snapValue]);
+
     const snapToGrid = useCallback((value, biasRatio = 0.8) => {
-        if (snapValue <= 0) return value;
-        // biasRatio determines how far into the current cell we snap forward (0-1 range)
+        if (numericSnapValue <= 0) return value;
         const clampedBias = Math.min(0.95, Math.max(0.05, biasRatio));
-        const gridCenter = snapValue * clampedBias;
-        const gridPosition = (value % snapValue + snapValue) % snapValue; // Handle negative values
+        const gridCenter = numericSnapValue * clampedBias;
+        const gridPosition = (value % numericSnapValue + numericSnapValue) % numericSnapValue;
 
         if (gridPosition < gridCenter) {
-            // Grid'in ilk %80'i -> o grid'e yaz
-            return Math.floor(value / snapValue) * snapValue;
+            return Math.floor(value / numericSnapValue) * numericSnapValue;
         } else {
-            // Grid'in son %20'si -> sonraki grid'e yaz
-            return Math.ceil(value / snapValue) * snapValue;
+            return Math.ceil(value / numericSnapValue) * numericSnapValue;
         }
-    }, [snapValue]);
+    }, [numericSnapValue]);
 
     // ===================================================================
     // SELECTION
@@ -1082,18 +1091,14 @@ export function useNoteInteractionsV3({
         // snapToGrid snaps based on grid center: first half -> current grid, second half -> next grid
         const snappedTime = snapToGrid(coords.time);
 
-        // ✅ FIX: Round pitch to nearest integer (standard MIDI pitch)
-        // coords.pitch comes from mouse position and can be fractional
-        // We want to snap to the nearest pitch, not floor/ceil with offset
-        let finalPitch = Math.round(coords.pitch);
+        // Rows are top-aligned: row P spans coords.pitch in (P - 1, P], so ceil maps any click inside row P to P
+        let finalPitch = Math.ceil(coords.pitch);
 
         // Clamp to valid MIDI range
         finalPitch = Math.max(0, Math.min(127, finalPitch));
 
-        // snappedTime is already at grid position, no need to round again
         const finalTime = snappedTime;
-
-        const lengthInSteps = snapValue || 1;
+        const lengthInSteps = numericSnapValue > 0 ? numericSnapValue : 1;
 
         // ✅ FIX: Check if snapped position already has a note
         // For paint tool, we need STRICTER check than hit detection for time
@@ -1162,16 +1167,14 @@ export function useNoteInteractionsV3({
 
         addNotesToPattern([newNote]);
 
-        addNotesToPattern([newNote]);
-
         // ✅ FL STUDIO STYLE: Start continuous PAINT mode
         // This allows painting multiple notes by dragging
         dispatch({ type: Action.START_PAINT });
 
-        // ✅ PREVIEW: Play the new note
-        getPreviewManager().previewNote(newNote.pitch, 100, 0.2);
+        // ✅ PREVIEW: Play the new note (null-safe)
+        getPreviewManager()?.previewNote?.(newNote.pitch, 100, 0.2);
 
-    }, [snapToGrid, snapValue, addNotesToPattern, findNoteAtPosition]);
+    }, [snapToGrid, numericSnapValue, addNotesToPattern, findNoteAtPosition, notes, getPreviewManager]);
 
     const handleEraserTool = useCallback((e, coords, note) => {
         if (!note) return;
@@ -1227,21 +1230,22 @@ export function useNoteInteractionsV3({
         });
 
         if (newNotesToAdd.length > 0) {
-            // Batch the operations
+            // Only restore notes that were actually removed (intersected sliceTime)
+            const actuallySlicedNotes = notesToSlice.filter(n => notesToRemove.includes(n.id));
             const stack = commandStackRef.current;
             if (stack && activePatternId && currentInstrument) {
                 const batchCommand = new BatchCommand([
                     {
                         execute: () => _deleteNotesFromPattern(notesToRemove),
-                        undo: () => _addNotesToPattern(notesToSlice),
-                        getDescription: () => `Slice ${notesToSlice.length} note(s)`
+                        undo: () => _addNotesToPattern(actuallySlicedNotes),
+                        getDescription: () => `Slice ${actuallySlicedNotes.length} note(s)`
                     },
                     {
                         execute: () => _addNotesToPattern(newNotesToAdd),
                         undo: () => _deleteNotesFromPattern(newNotesToAdd.map(n => n.id)),
                         getDescription: () => `Add ${newNotesToAdd.length} sliced note(s)`
                     }
-                ], `Slice ${notesToSlice.length} note(s)`);
+                ], `Slice ${actuallySlicedNotes.length} note(s)`);
                 stack.execute(batchCommand);
             } else {
                 deleteNotesFromPattern(notesToRemove);
@@ -1267,7 +1271,11 @@ export function useNoteInteractionsV3({
         const isRulerClick = coords.y < RULER_HEIGHT;
 
         if (isRulerClick) {
-            const snappedTime = snapToGrid(coords.time);
+            const snappedTime = Math.max(0, snapToGrid(coords.time));
+            // Seek playhead when clicking Piano Roll ruler
+            import('@/store/usePlaybackStore').then(({ usePlaybackStore }) => {
+                usePlaybackStore.getState().jumpToStep?.(snappedTime);
+            }).catch(() => {});
             dispatch({ type: Action.START_TIME_SELECT, payload: { start: snappedTime } });
             return;
         }
@@ -1298,7 +1306,7 @@ export function useNoteInteractionsV3({
         if (activeTool === TOOL_TYPES.SELECT) {
             if (foundNote && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 // ✅ PREVIEW: Play note when clicking/selecting with short duration (300ms)
-                getPreviewManager().previewNote(foundNote.pitch, foundNote.velocity || 100, 0.3);
+                getPreviewManager()?.previewNote?.(foundNote.pitch, foundNote.velocity || 100, 0.3);
             }
             handleSelectTool(e, coords, foundNote);
         } else if (activeTool === TOOL_TYPES.PAINT_BRUSH) {
@@ -1317,10 +1325,13 @@ export function useNoteInteractionsV3({
     const finalizeDrag = useCallback(() => {
         if (!state.drag || !state.drag.delta) return;
 
-        const { noteIds, originals, delta } = state.drag;
+        const { noteIds, originals, delta, isDuplicate } = state.drag;
 
-        // Check if moved
+        // Check if moved — if Shift+Click duplicate didn't move, clean up the in-place duplicate clones!
         if (Math.abs(delta.time) < 0.001 && delta.pitch === 0) {
+            if (isDuplicate && noteIds?.length > 0) {
+                _deleteNotesFromPattern(noteIds);
+            }
             dispatch({ type: Action.END_DRAG });
             return;
         }
@@ -1468,16 +1479,16 @@ export function useNoteInteractionsV3({
             });
         }
 
-        // ✅ PREVIEW: Play the first moved note to confirm new pitch with short duration (200ms)
+        // ✅ PREVIEW: Play the first moved note to confirm new pitch (null-safe)
         if (updated.length > 0) {
             const primaryNote = updated.find(n => noteIds.includes(n.id));
             if (primaryNote) {
-                getPreviewManager().previewNote(primaryNote.pitch, primaryNote.velocity || 100, 0.2);
+                getPreviewManager()?.previewNote?.(primaryNote.pitch, primaryNote.velocity || 100, 0.2);
             }
         }
 
         dispatch({ type: Action.END_DRAG });
-    }, [state.drag, notes, snapToGrid, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager]);
+    }, [state.drag, notes, snapToGrid, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager, _deleteNotesFromPattern]);
 
     const finalizeResize = useCallback(() => {
         if (!state.resize) return;
@@ -1532,53 +1543,47 @@ export function useNoteInteractionsV3({
             // ✅ Detect oval note: visualLength < length means it's an oval note
             const isOvalNote = orig.visualLength !== undefined && orig.visualLength < orig.length;
 
-            // ✅ Minimum length: Use snap value as minimum (or 0.25 if no snap)
-            const minLength = snapValue > 0 ? snapValue : 0.25;
+            // ✅ Minimum length: Use numeric snap value as minimum (or 0.25 if no snap)
+            const minLength = numericSnapValue > 0 ? numericSnapValue : 0.25;
 
             // ✅ FIX: Use visualLength for resize calculations (oval notes support)
             const resizableLength = orig.visualLength !== undefined ? orig.visualLength : orig.length;
 
             // ✅ FIX: For notes smaller than grid, preserve relative position instead of aggressive snapping
-            // This prevents notes from jumping unexpectedly when resized
-            const isNoteSmallerThanGrid = snapValue > 0 && resizableLength < snapValue;
+            const isNoteSmallerThanGrid = numericSnapValue > 0 && resizableLength < numericSnapValue;
 
             if (handle === 'left') {
-                // ✅ Left handle: Snap start time, calculate new length, then snap length
                 const originalEndTime = orig.startTime + resizableLength;
-                let newStartTime = Math.max(0, orig.startTime + constrainedDelta);
+                const maxStartTime = Math.max(0, originalEndTime - minLength);
+                let newStartTime = Math.max(0, Math.min(maxStartTime, orig.startTime + constrainedDelta));
 
-                // ✅ FIX: For notes smaller than grid, only snap if very close to grid line
-                // Otherwise preserve relative position to avoid unexpected jumps
                 if (isNoteSmallerThanGrid) {
-                    // Check if new start time is close to a grid line (within 10% of grid size)
-                    const snapThreshold = snapValue * 0.1;
-                    const gridPosition = (newStartTime % snapValue + snapValue) % snapValue;
+                    const snapThreshold = numericSnapValue * 0.1;
+                    const gridPosition = (newStartTime % numericSnapValue + numericSnapValue) % numericSnapValue;
                     const distanceToPrevGrid = gridPosition;
-                    const distanceToNextGrid = snapValue - gridPosition;
+                    const distanceToNextGrid = numericSnapValue - gridPosition;
 
-                    // Only snap if within threshold
                     if (distanceToPrevGrid < snapThreshold) {
-                        newTime = Math.floor(newStartTime / snapValue) * snapValue;
+                        newTime = Math.floor(newStartTime / numericSnapValue) * numericSnapValue;
                     } else if (distanceToNextGrid < snapThreshold) {
-                        newTime = Math.ceil(newStartTime / snapValue) * snapValue;
+                        newTime = Math.ceil(newStartTime / numericSnapValue) * numericSnapValue;
                     } else {
-                        // Preserve relative position - no snap
                         newTime = newStartTime;
                     }
                 } else {
-                    // Normal snap for notes >= grid size
                     newTime = snapToGrid(newStartTime, 0.5);
                 }
 
-                // Calculate new visual length based on snapped start time
+                // Clamp snapped start time so left edge never teleports past the right edge!
+                newTime = Math.max(0, Math.min(maxStartTime, newTime));
+
+                // Calculate new visual length based on clamped start time
                 let calculatedLength = Math.max(minLength, originalEndTime - newTime);
 
-                // ✅ Snap the resulting length to grid (only if note is >= grid size)
                 if (isNoteSmallerThanGrid) {
-                    // For small notes, preserve length unless it becomes >= grid size
                     newVisualLength = calculatedLength;
                 } else {
-                    newVisualLength = snapValue > 0
+                    newVisualLength = numericSnapValue > 0
                         ? Math.max(minLength, snapToGrid(calculatedLength, 0.5))
                         : calculatedLength;
                 }
@@ -1837,21 +1842,21 @@ export function useNoteInteractionsV3({
                 });
             }
 
-            // ✅ PREVIEW: Play note after resize with short duration (200ms)
+            // ✅ PREVIEW: Play note after resize (null-safe)
             if (updated.length > 0) {
                 const primaryNote = updated.find(n => noteIds.includes(n.id));
                 if (primaryNote) {
-                    getPreviewManager().previewNote(primaryNote.pitch, primaryNote.velocity || 100, 0.2);
+                    getPreviewManager()?.previewNote?.(primaryNote.pitch, primaryNote.velocity || 100, 0.2);
                 }
             }
         }
         dispatch({ type: Action.END_RESIZE });
-    }, [state.resize, notes, snapToGrid, snapValue, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager, useArrangementStore]);
+    }, [state.resize, notes, snapToGrid, numericSnapValue, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager, useArrangementStore]);
 
     const finalizeAreaSelection = useCallback(() => {
         if (!state.areaSelect) return;
 
-        const { type, start, end } = state.areaSelect;
+        const { type, start, end, points } = state.areaSelect;
         let selected = [];
 
         if (type === 'rect') {
@@ -1861,11 +1866,30 @@ export function useNoteInteractionsV3({
             const maxPitch = Math.max(start.pitch, end.pitch);
 
             selected = notes.filter(n => {
-                // ✅ FIX: Use visualLength for area selection (oval notes support)
                 const displayLength = n.visualLength !== undefined ? n.visualLength : n.length;
                 const noteEnd = n.startTime + displayLength;
+                // Row P visually spans [P - 1, P]
                 return n.startTime < maxTime && noteEnd > minTime &&
-                    n.pitch >= minPitch && n.pitch <= maxPitch;
+                    n.pitch >= minPitch && (n.pitch - 1) <= maxPitch;
+            }).map(n => n.id);
+        } else if (type === 'lasso' && Array.isArray(points) && points.length >= 3) {
+            // Ray-casting point-in-polygon check against note center
+            const pointInPoly = (px, py, poly) => {
+                let inside = false;
+                for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+                    const xi = poly[i].time, yi = poly[i].pitch;
+                    const xj = poly[j].time, yj = poly[j].pitch;
+                    const intersect = ((yi > py) !== (yj > py)) &&
+                        (px < (xj - xi) * (py - yi) / ((yj - yi) || 1e-9) + xi);
+                    if (intersect) inside = !inside;
+                }
+                return inside;
+            };
+            selected = notes.filter(n => {
+                const displayLength = n.visualLength !== undefined ? n.visualLength : n.length;
+                const centerTime = n.startTime + displayLength * 0.5;
+                const centerPitch = n.pitch - 0.5;
+                return pointInPoly(centerTime, centerPitch, points);
             }).map(n => n.id);
         }
 
@@ -2112,11 +2136,15 @@ export function useNoteInteractionsV3({
     const pasteNotes = useCallback(() => {
         if (!state.clipboard || !state.clipboard.length) return;
 
-        const newNotes = state.clipboard.map((n, index) => ({
-            ...n,
-            id: `note_${Date.now()}_${index}_${Math.random().toString(36).substr(2, 9)}`,
-            startTime: n.startTime + 4 // Paste 4 beats ahead
-        }));
+        const newNotes = state.clipboard.map((n, index) => {
+            const newStart = (n.startTime ?? n.time ?? 0) + 4;
+            return {
+                ...n,
+                id: `note_${Date.now()}_${index}_${Math.random().toString(36).substr(2, 9)}`,
+                startTime: newStart,
+                time: newStart
+            };
+        });
 
         // ✅ COMMAND STACK: addNotesToPattern already uses CommandStack
         addNotesToPattern(newNotes);
@@ -2393,13 +2421,18 @@ export function useNoteInteractionsV3({
                 const updates = {};
 
                 if (quantizeStart) {
-                    updates.startTime = snapToGrid(note.startTime);
+                    const snappedStart = snapToGrid(note.startTime);
+                    updates.startTime = snappedStart;
+                    updates.time = snappedStart;
                 }
 
                 if (quantizeEnd) {
                     const noteEnd = note.startTime + note.length;
                     const snappedEnd = snapToGrid(noteEnd);
-                    updates.length = Math.max(snapValue || 0.25, snappedEnd - (updates.startTime || note.startTime));
+                    const minLen = numericSnapValue > 0 ? numericSnapValue : 0.25;
+                    const newLen = Math.max(minLen, snappedEnd - (updates.startTime ?? note.startTime));
+                    updates.length = newLen;
+                    if (note.visualLength !== undefined) updates.visualLength = newLen;
                 }
 
                 if (Object.keys(updates).length === 0) return null;
@@ -2422,19 +2455,24 @@ export function useNoteInteractionsV3({
             notesToQuantize.forEach(note => {
                 const updates = {};
                 if (quantizeStart) {
-                    updates.startTime = snapToGrid(note.startTime);
+                    const snappedStart = snapToGrid(note.startTime);
+                    updates.startTime = snappedStart;
+                    updates.time = snappedStart;
                 }
                 if (quantizeEnd) {
                     const noteEnd = note.startTime + note.length;
                     const snappedEnd = snapToGrid(noteEnd);
-                    updates.length = Math.max(snapValue || 0.25, snappedEnd - (updates.startTime || note.startTime));
+                    const minLen = numericSnapValue > 0 ? numericSnapValue : 0.25;
+                    const newLen = Math.max(minLen, snappedEnd - (updates.startTime ?? note.startTime));
+                    updates.length = newLen;
+                    if (note.visualLength !== undefined) updates.visualLength = newLen;
                 }
                 if (Object.keys(updates).length > 0) {
                     _updateNote(note.id, updates);
                 }
             });
         }
-    }, [notes, state.selection, snapToGrid, snapValue, activePatternId, currentInstrument, _updateNote]);
+    }, [notes, state.selection, snapToGrid, numericSnapValue, activePatternId, currentInstrument, _updateNote]);
 
     // ===================================================================
     // RETURN API
@@ -2462,9 +2500,9 @@ export function useNoteInteractionsV3({
                 if (pressedKeysRef.current.has(key)) return true;
                 pressedKeysRef.current.add(key);
 
-                // ✅ SOUND PREVIEW: Play the note immediately
+                // ✅ SOUND PREVIEW: Play the note immediately (null-safe)
                 try {
-                    getPreviewManager().previewNote(pitch, 100, null); // null = sustain until key up
+                    getPreviewManager()?.previewNote?.(pitch, 100, null); // null = sustain until key up
                     // ✅ HIGHLIGHT: Update piano roll highlight
                     if (onNoteActive) onNoteActive(pitch);
                 } catch (err) {
@@ -2501,8 +2539,10 @@ export function useNoteInteractionsV3({
             }
         }
 
+        const lowerKey = e.key.toLowerCase();
+
         // ✅ UNDO/REDO - Ctrl/Cmd + Z, Ctrl/Cmd + Shift + Z, Ctrl/Cmd + Y
-        if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !e.shiftKey) {
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'z' && !e.shiftKey) {
             e.preventDefault();
             const stack = commandStackRef.current;
             if (stack?.canUndo()) {
@@ -2511,7 +2551,7 @@ export function useNoteInteractionsV3({
             return true;
         }
 
-        if ((e.ctrlKey || e.metaKey) && (e.key === 'y' || (e.key === 'z' && e.shiftKey))) {
+        if ((e.ctrlKey || e.metaKey) && (lowerKey === 'y' || (lowerKey === 'z' && e.shiftKey))) {
             e.preventDefault();
             const stack = commandStackRef.current;
             if (stack?.canRedo()) {
@@ -2521,46 +2561,42 @@ export function useNoteInteractionsV3({
         }
 
         // ✅ COPY/CUT/PASTE - Ctrl/Cmd + C, Ctrl/Cmd + X, Ctrl/Cmd + V
-        if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'c') {
             e.preventDefault();
             copyNotes();
             return true;
         }
 
-        if ((e.ctrlKey || e.metaKey) && e.key === 'x') {
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'x') {
             e.preventDefault();
             cutNotes();
             return true;
         }
 
-        if ((e.ctrlKey || e.metaKey) && e.key === 'v') {
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'v') {
             e.preventDefault();
             pasteNotes();
             return true;
         }
 
         // ✅ DUPLICATE - Ctrl/Cmd + D
-        // If loop region is set: duplicate all notes in loop region
-        // Otherwise: duplicate selected notes
-        if ((e.ctrlKey || e.metaKey) && e.key === 'd') {
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'd') {
             e.preventDefault();
 
             let notesToDuplicate = [];
-            let offset = 4; // Default: 4 beats ahead
+            let offset = 16; // Default: 1 bar (16 steps) ahead
 
-            // ✅ LOOP REGION PRIORITY: If loop region is set, duplicate all notes in region
+            // ✅ LOOP REGION PRIORITY: Both loopRegion and notes use STEPS!
             if (loopRegion && loopRegion.start !== undefined && loopRegion.end !== undefined) {
-                // Convert loop region steps to beats
-                const loopStart = loopRegion.start / STEPS_PER_BEAT;
-                const loopEnd = loopRegion.end / STEPS_PER_BEAT;
+                const loopStart = loopRegion.start;
+                const loopEnd = loopRegion.end;
 
                 notesToDuplicate = notes.filter(note => {
-                    const noteEnd = note.startTime + note.length;
+                    const noteEnd = note.startTime + (note.visualLength ?? note.length);
                     return note.startTime < loopEnd && noteEnd > loopStart;
                 });
 
-                // Use loop region length as offset
-                offset = loopEnd - loopStart;
+                offset = Math.max(1, loopEnd - loopStart);
             } else {
                 // No loop region: use selected notes
                 if (state.selection.size === 0) return false;
@@ -2668,26 +2704,18 @@ export function useNoteInteractionsV3({
                 return true;
             }
 
-            // Get pattern length (default to 64 steps = 16 beats)
+            // Notes and pattern.length are BOTH in steps!
             const pattern = patterns[activePatternId];
-            // Pattern length can be in steps (if pattern.length exists) or we need to calculate
-            // Notes are stored in beats, so we need pattern length in beats
-            const STEPS_PER_BEAT = 4;
             let patternLengthBeats;
 
             if (pattern?.length && typeof pattern.length === 'number') {
-                // Pattern length is in steps, convert to beats
-                patternLengthBeats = pattern.length / STEPS_PER_BEAT;
+                patternLengthBeats = pattern.length;
             } else {
-                // Calculate pattern length from notes (find max end time)
                 const maxEndTime = Math.max(...allNotes.map(note =>
                     (note.startTime || 0) + (note.length || 1)
                 ), 0);
-                // Round up to next bar (4 beats = 1 bar)
-                const BEATS_PER_BAR = 4;
-                patternLengthBeats = Math.ceil(maxEndTime / BEATS_PER_BAR) * BEATS_PER_BAR;
-                // Minimum 1 bar (4 beats)
-                patternLengthBeats = Math.max(4, patternLengthBeats);
+                const STEPS_PER_BAR = 16;
+                patternLengthBeats = Math.max(16, Math.ceil(maxEndTime / STEPS_PER_BAR) * STEPS_PER_BAR);
             }
 
             // Group notes by pitch
@@ -2939,12 +2967,11 @@ export function useNoteInteractionsV3({
                         });
 
                         const updatePatternStoreFn = (statesMap) => {
-                            const finalNotes = notes.map(note => {
-                                if (state.selection.has(note.id)) {
-                                    const state = statesMap.get(note.id);
-                                    if (state) {
-                                        return { ...note, startTime: state.startTime, pitch: state.pitch };
-                                    }
+                            const freshNotes = useArrangementStore.getState().patterns[activePatternId]?.data?.[currentInstrument.id] || [];
+                            const finalNotes = freshNotes.map(note => {
+                                const st = statesMap.get(note.id);
+                                if (st) {
+                                    return { ...note, startTime: st.startTime, time: st.startTime, pitch: st.pitch };
                                 }
                                 return note;
                             });
@@ -2952,7 +2979,7 @@ export function useNoteInteractionsV3({
 
                             // EventBus notifications
                             finalNotes.forEach(note => {
-                                if (state.selection.has(note.id)) {
+                                if (statesMap.has(note.id)) {
                                     EventBus.emit('NOTE_MODIFIED', {
                                         patternId: activePatternId,
                                         instrumentId: currentInstrument.id,
@@ -2973,10 +3000,12 @@ export function useNoteInteractionsV3({
                         // Fallback if CommandStack not available
                         const updated = notes.map(note => {
                             if (state.selection.has(note.id)) {
+                                const nextStart = Math.max(0, note.startTime + timeDelta);
                                 return {
                                     ...note,
                                     pitch: Math.max(0, Math.min(127, note.pitch + pitchDelta)),
-                                    startTime: Math.max(0, note.startTime + timeDelta)
+                                    startTime: nextStart,
+                                    time: nextStart
                                 };
                             }
                             return note;
@@ -2985,9 +3014,10 @@ export function useNoteInteractionsV3({
                             updatePatternNotes(activePatternId, currentInstrument.id, updated);
                         }
                     }
+                    return true;
                 }
             }
-            return true;
+            return false;
         }
 
         // ✅ TRANSPOSE - Ctrl/Cmd + Up/Down (1 semitone), Ctrl/Cmd + Alt + Up/Down (1 octave)
@@ -3095,14 +3125,73 @@ export function useNoteInteractionsV3({
         return false; // Event not handled
     }, [isRecording, keyboardPianoMode, onNoteActive]);
 
-    // ✅ KEYBOARD SHORTCUTS REGISTRATION - MOVED AFTER DEFINITIONS
+    // Release any held musical-typing notes on blur, unmount, or mode off (prevents stuck notes!)
     useEffect(() => {
-        ShortcutManager.registerContext('MUSICAL_TYPING', SHORTCUT_PRIORITY.MUSICAL_TYPING, {
-            onKeyDown: (e) => _handleKeyDownInternal(e),
+        const releaseAllHeldKeys = () => {
+            if (pressedKeysRef.current.size === 0) return;
+            const pm = getPreviewManager();
+            const KEYBOARD_TO_PITCH = {
+                'z': 60, 's': 61, 'x': 62, 'd': 63, 'c': 64, 'v': 65, 'g': 66, 'b': 67, 'h': 68, 'n': 69, 'j': 70, 'm': 71,
+                'a': 72, 'w': 73, 'f': 74, 'e': 75, 'k': 76, 't': 77, 'l': 78, 'y': 79, ';': 80, 'u': 81, "'": 82, 'o': 83,
+                'q': 84, '2': 85, 'r': 86, '3': 87, 'i': 88, '5': 89, 'p': 90, '6': 91, '[': 92, '7': 93, ']': 94, '0': 95,
+                '1': 96, '`': 97, '4': 98, '~': 99, '8': 100, '!': 101, '9': 102, '@': 103, '-': 104, '#': 105, '=': 106, '$': 107,
+            };
+            pressedKeysRef.current.forEach((k) => {
+                const pitch = KEYBOARD_TO_PITCH[k];
+                if (pitch !== undefined) {
+                    try { pm?.stopNote?.(pitch); } catch {}
+                }
+            });
+            pressedKeysRef.current.clear();
+            if (onNoteActive) onNoteActive(null);
+        };
+
+        if (!keyboardPianoMode) {
+            releaseAllHeldKeys();
+        }
+        window.addEventListener('blur', releaseAllHeldKeys);
+        return () => {
+            window.removeEventListener('blur', releaseAllHeldKeys);
+            releaseAllHeldKeys();
+        };
+    }, [keyboardPianoMode, getPreviewManager, onNoteActive]);
+
+    // Clear stale selection/timeRange when switching active pattern or instrument
+    useEffect(() => {
+        dispatch({ type: Action.CLEAR_SELECTION });
+        dispatch({ type: Action.CLEAR_TIME_SELECT });
+    }, [activePatternId, currentInstrument?.id]);
+
+    // ✅ KEYBOARD SHORTCUTS REGISTRATION
+    // Use CONTEXTUAL priority (50) for editing shortcuts so we don't hijack Arrangement/Mixer/CC Lanes,
+    // and only intercept when Musical Typing is active OR Piano Roll is focused/active!
+    useEffect(() => {
+        const isPianoRollActiveOrFocused = (e) => {
+            if (keyboardPianoMode) return true;
+            const target = e?.target;
+            if (target instanceof Element && target.closest('.piano-roll-v7, .piano-roll-container, [data-panel="piano-roll"]')) {
+                return true;
+            }
+            const activeEl = document.activeElement;
+            if (activeEl instanceof Element && activeEl.closest('.piano-roll-v7, .piano-roll-container, [data-panel="piano-roll"]')) {
+                return true;
+            }
+            // If focus is in another specific panel (arrangement, mixer, channel-rack), don't hijack!
+            if (activeEl instanceof Element && activeEl.closest('.arrangement-panel-v2, .mixer-panel, .channel-rack-container')) {
+                return false;
+            }
+            return true;
+        };
+
+        ShortcutManager.registerContext('PIANO_ROLL_V3', keyboardPianoMode ? SHORTCUT_PRIORITY.MUSICAL_TYPING : SHORTCUT_PRIORITY.CONTEXTUAL, {
+            onKeyDown: (e) => {
+                if (!isPianoRollActiveOrFocused(e)) return false;
+                return _handleKeyDownInternal(e);
+            },
             onKeyUp: (e) => _handleKeyUpInternal(e)
         });
-        return () => ShortcutManager.unregisterContext('MUSICAL_TYPING');
-    }, [_handleKeyDownInternal, _handleKeyUpInternal]);
+        return () => ShortcutManager.unregisterContext('PIANO_ROLL_V3');
+    }, [_handleKeyDownInternal, _handleKeyUpInternal, keyboardPianoMode]);
 
     return {
         // State
@@ -3141,19 +3230,19 @@ export function useNoteInteractionsV3({
                     const change = delta > 0 ? step : -step;
 
                     if (foundNote && !state.selection.has(foundNote.id)) {
-                        // Change hovered note's duration
-                        const newLength = Math.max(0.25, (foundNote.length || 1) + change);
-                        _updateNote(foundNote.id, { length: newLength });
-                        return true; // Event handled
+                        const baseLen = foundNote.visualLength ?? foundNote.length ?? 1;
+                        const newLength = Math.max(0.25, baseLen + change);
+                        _updateNote(foundNote.id, { length: newLength, visualLength: newLength });
+                        return true;
                     } else if (state.selection.size > 0) {
-                        // Change all selected notes' duration
                         const selectedNoteIds = Array.from(state.selection);
                         const updatesMap = new Map();
                         selectedNoteIds.forEach(noteId => {
                             const note = notes.find(n => n.id === noteId);
                             if (note) {
-                                const newLength = Math.max(0.25, (note.length || 1) + change);
-                                updatesMap.set(noteId, { length: newLength });
+                                const baseLen = note.visualLength ?? note.length ?? 1;
+                                const newLength = Math.max(0.25, baseLen + change);
+                                updatesMap.set(noteId, { length: newLength, visualLength: newLength });
                             }
                         });
                         if (updatesMap.size > 0) {
@@ -3195,6 +3284,10 @@ export function useNoteInteractionsV3({
         updateNotesVelocity, // ✅ BATCH: Update multiple notes velocity at once
         quantizeNotes,
         duplicateSelection,
+        undo: () => (commandStackRef.current || getCommandStack()).undo(),
+        redo: () => (commandStackRef.current || getCommandStack()).redo(),
+        canUndo: (commandStackRef.current || getCommandStack()).canUndo(),
+        canRedo: (commandStackRef.current || getCommandStack()).canRedo(),
 
         // Data
         notes,
