@@ -166,7 +166,6 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
 
     const isFolder = node.type === FILE_SYSTEM_TYPES.FOLDER; // GÜNCELLENDİ
     const isFile = node.type === FILE_SYSTEM_TYPES.FILE; // GÜNCELLENDİ
-    const indentStyle = { paddingLeft: `${depth * 16}px` };
 
     // ✅ Check if folder can accept drops (user-created folders only)
     const canAcceptDrop = isFolder &&
@@ -181,7 +180,6 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
 
     const nodeContent = (
         <div
-            style={indentStyle}
             className={nodeClasses}
             onClick={handleNodeClick}
             onContextMenu={(e) => onContextMenu(e, node)}
