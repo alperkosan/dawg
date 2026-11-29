@@ -11,10 +11,15 @@
  */
 
 import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
+import { Waves, SlidersHorizontal, TrendingUp, Activity, Music } from 'lucide-react';
 import useInstrumentEditorStore from '../../../../store/useInstrumentEditorStore';
+import { useLocale } from '@/store/useLocaleStore';
+import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
+import { FilterCurveCanvas } from '@/components/controls/canvas/FilterCurveCanvas';
+import { ADSRCanvas } from '@/components/controls/canvas/ADSRCanvas';
 import { ZenithKnob } from './zenith/ZenithKnob';
 import { ZenithSlider } from './zenith/ZenithSlider';
 import { ZenithLFOPanel } from './zenith/ZenithLFOPanel';
@@ -22,6 +27,8 @@ import { ZenithModMatrix } from './zenith/ZenithModMatrix';
 import './ZenithSynthEditor.css';
 
 const ZenithSynthEditor = ({ instrumentData: initialData }) => {
+    const { locale } = useLocale();
+    const isTr = locale === 'tr';
     const { updateParameter } = useInstrumentEditorStore();
 
     // Get live instrumentData from store
@@ -194,15 +201,14 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 }
 
                 instrument.updateParameters(updateObj);
-            }
-        }
 
-        // CRITICAL: Also update PreviewManager's instrument
-        const previewManager = getPreviewManager();
-        if (previewManager) {
-            // Get updated instrument data
-            const currentData = useInstrumentEditorStore.getState().instrumentData;
-            previewManager.setInstrument(currentData);
+                // Update PreviewManager instrument in-place instead of calling setInstrument()
+                // which destroyed the synth and stopped held preview notes on every knob drag!
+                const previewManager = getPreviewManager();
+                if (previewManager?.previewInstrument && typeof previewManager.previewInstrument.updateParameters === 'function') {
+                    previewManager.previewInstrument.updateParameters(updateObj);
+                }
+            }
         }
     }, [updateParameter, instrumentData.id]);
 
@@ -270,16 +276,38 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
         }
     }, [activeNote]);
 
+    const handleEnvelopeGraphChange = useCallback((envKey, values) => {
+        if (values.attack !== undefined) handleParameterChange(`${envKey}.attack`, Math.max(0.001, Math.min(2, values.attack)));
+        if (values.decay !== undefined) handleParameterChange(`${envKey}.decay`, Math.max(0.001, Math.min(2, values.decay)));
+        if (values.sustain !== undefined) handleParameterChange(`${envKey}.sustain`, Math.max(0, Math.min(1, values.sustain)));
+        if (values.release !== undefined) handleParameterChange(`${envKey}.release`, Math.max(0.001, Math.min(4, values.release)));
+    }, [handleParameterChange]);
+
     return (
         <div className="zenith-synth-editor">
             {/* Header */}
             <div className="zenith-synth-editor__header">
                 <div className="zenith-synth-editor__preset-info">
-                    <div className="zenith-synth-editor__preset-icon">⚡</div>
+                    <img
+                        src={INSTRUMENT_CATEGORY_ICONS.zenithSynth}
+                        alt="Zenith Synth"
+                        width={42}
+                        height={42}
+                        style={{
+                            width: 42,
+                            height: 42,
+                            borderRadius: 10,
+                            objectFit: 'cover',
+                            border: '1px solid rgba(var(--zenith-accent-cool-rgb), 0.45)',
+                            flexShrink: 0,
+                        }}
+                    />
                     <div>
                         <div className="zenith-synth-editor__preset-name">{presetName}</div>
                         <div className="zenith-synth-editor__preset-desc">
-                            Premium synthesizer with 4 oscillators, advanced filter & modulation
+                            {isTr
+                                ? '4 osilatörlü, çok modlu filtre ve modülasyon matrisli stüdyo sentezleyici'
+                                : '4-oscillator synthesizer with multi-mode filter, DAHDSR & modulation matrix'}
                         </div>
                     </div>
                 </div>
@@ -288,8 +316,10 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
             {/* Oscillators Section */}
             <div className="zenith-synth-editor__section">
                 <div className="zenith-synth-editor__section-header">
-                    <span className="zenith-synth-editor__section-icon">🎵</span>
-                    <span className="zenith-synth-editor__section-title">Oscillators</span>
+                    <Waves size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Osilatörler' : 'Oscillators'}
+                    </span>
                 </div>
                 <div className="zenith-synth-editor__oscillators">
                     {oscillators.map((osc, index) => (
@@ -417,15 +447,29 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 </div>
             </div>
 
-            {/* Filter Section */}
+            {/* Filter Section with Interactive X/Y Graph */}
             <div className="zenith-synth-editor__section">
                 <div className="zenith-synth-editor__section-header">
-                    <span className="zenith-synth-editor__section-icon">🎛️</span>
-                    <span className="zenith-synth-editor__section-title">Filter</span>
+                    <SlidersHorizontal size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Filtre (X/Y Grafik)' : 'Filter (Interactive X/Y)'}
+                    </span>
                 </div>
                 <div className="zenith-synth-editor__filter">
+                    <FilterCurveCanvas
+                        filterType={filter.type || 'lowpass'}
+                        cutoff={filter.cutoff ?? 2000}
+                        resonance={Math.min(20, filter.resonance ?? 1)}
+                        envAmount={filter.envelopeAmount ?? 0}
+                        height={132}
+                        onChange={({ cutoff, resonance }) => {
+                            if (cutoff !== undefined) handleParameterChange('filter.cutoff', cutoff);
+                            if (resonance !== undefined) handleParameterChange('filter.resonance', Math.max(0.05, resonance));
+                        }}
+                    />
+
                     <div className="zenith-synth-editor__filter-type">
-                        <label>Type:</label>
+                        <label>{isTr ? 'Tip:' : 'Type:'}</label>
                         <select
                             value={filter.type}
                             onChange={(e) => handleParameterChange('filter.type', e.target.value)}
@@ -456,9 +500,9 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                         />
                         <ZenithSlider
                             label="Resonance"
-                            value={filter.resonance}
-                            min={0.0001}
-                            max={30}
+                            value={Math.min(20, filter.resonance ?? 1)}
+                            min={0.05}
+                            max={20}
                             color="#6B8EBF"
                             valueFormatter={(v) => `${v.toFixed(1)} Q`}
                             onChange={(value) => handleParameterChange('filter.resonance', value)}
@@ -502,11 +546,23 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 </div>
             </div>
 
-            {/* Envelopes Section */}
+            {/* Envelopes Section with Interactive ADSR Graphs */}
             <div className="zenith-synth-editor__section">
                 <div className="zenith-synth-editor__section-header">
-                    <span className="zenith-synth-editor__section-icon">📈</span>
-                    <span className="zenith-synth-editor__section-title">Filter Envelope (DAHDSR)</span>
+                    <TrendingUp size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Filtre Zarfı (DAHDSR)' : 'Filter Envelope (DAHDSR)'}
+                    </span>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                    <ADSRCanvas
+                        attack={filterEnvelope.attack ?? 0.01}
+                        decay={filterEnvelope.decay ?? 0.1}
+                        sustain={filterEnvelope.sustain ?? 0.7}
+                        release={filterEnvelope.release ?? 0.3}
+                        height={116}
+                        onChange={(vals) => handleEnvelopeGraphChange('filterEnvelope', vals)}
+                    />
                 </div>
                 <div className="zenith-synth-editor__envelope">
                     <ZenithKnob
@@ -568,8 +624,20 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
 
             <div className="zenith-synth-editor__section">
                 <div className="zenith-synth-editor__section-header">
-                    <span className="zenith-synth-editor__section-icon">📊</span>
-                    <span className="zenith-synth-editor__section-title">Amplitude Envelope (DAHDSR)</span>
+                    <Activity size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Genlik (Ses) Zarfı (DAHDSR)' : 'Amplitude Envelope (DAHDSR)'}
+                    </span>
+                </div>
+                <div style={{ marginBottom: 12 }}>
+                    <ADSRCanvas
+                        attack={amplitudeEnvelope.attack ?? 0.01}
+                        decay={amplitudeEnvelope.decay ?? 0.2}
+                        sustain={amplitudeEnvelope.sustain ?? 0.8}
+                        release={amplitudeEnvelope.release ?? 0.5}
+                        height={116}
+                        onChange={(vals) => handleEnvelopeGraphChange('amplitudeEnvelope', vals)}
+                    />
                 </div>
                 <div className="zenith-synth-editor__envelope">
                     <ZenithKnob
@@ -648,8 +716,10 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
             {/* Preview Keyboard */}
             <div className="zenith-synth-editor__section">
                 <div className="zenith-synth-editor__section-header">
-                    <span className="zenith-synth-editor__section-icon">🎹</span>
-                    <span className="zenith-synth-editor__section-title">Preview</span>
+                    <Music size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Ön Dinleme Klavyesi' : 'Preview Keyboard'}
+                    </span>
                 </div>
                 <div className="zenith-synth-editor__keyboard">
                     {[60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72].map((midiNote) => {

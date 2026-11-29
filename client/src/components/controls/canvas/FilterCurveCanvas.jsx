@@ -36,25 +36,27 @@ const normToFreq = (n) => {
   return MIN_FREQ * Math.pow(MAX_FREQ / MIN_FREQ, clamped);
 };
 
-// 2nd-order analog prototype magnitude in dB at frequency f
+// 2nd/4th-order analog prototype magnitude in dB at frequency f
 function computeBiquadDb(f, cutoff, q, type) {
   const w = f / Math.max(20, cutoff);
   const w2 = w * w;
   const safeQ = Math.max(0.5, q + 0.5);
   const denom = Math.sqrt(Math.pow(1 - w2, 2) + Math.pow(w / safeQ, 2));
+  const is24 = String(type).endsWith('24');
+  const baseType = String(type).replace('24', '');
   let mag = 1;
 
-  if (type === 'highpass') {
+  if (baseType === 'highpass') {
     mag = w2 / denom;
-  } else if (type === 'bandpass') {
+  } else if (baseType === 'bandpass') {
     mag = (w / safeQ) / denom;
-  } else if (type === 'notch') {
+  } else if (baseType === 'notch') {
     mag = Math.abs(1 - w2) / denom;
   } else {
-    // lowpass
     mag = 1 / denom;
   }
 
+  if (is24) mag = mag * mag;
   return 20 * Math.log10(Math.max(0.001, mag));
 }
 

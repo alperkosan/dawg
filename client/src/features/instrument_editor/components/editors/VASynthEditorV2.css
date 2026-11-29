@@ -9,10 +9,12 @@
 
 .vasynth-editor-v2__header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 24px;
-  padding-bottom: 16px;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
   border-bottom: 1px solid var(--zenith-border-medium);
 }
 
@@ -55,8 +57,10 @@
 /* Filter */
 .vasynth-editor-v2__filter-controls {
   display: flex;
-  gap: 24px;
-  padding: 16px;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 16px;
+  padding: 14px;
   background: var(--zenith-bg-secondary);
   border-radius: var(--zenith-radius-md, 8px);
   border: 1px solid var(--zenith-border-subtle);
@@ -174,8 +178,7 @@
 }
 
 .vasynth-editor-v2__envelope-panel .adsr-canvas canvas {
-  width: 100% !important;
-  height: auto !important;
+  width: 100%;
   max-width: 100%;
 }
 
@@ -205,9 +208,10 @@
 /* ✅ LFO UI: LFO Controls */
 .vasynth-editor-v2__lfo-controls {
   display: flex;
-  gap: 24px;
-  align-items: flex-start;
-  padding: 16px;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: center;
+  padding: 14px;
   background: var(--zenith-bg-secondary);
   border-radius: var(--zenith-radius-md, 8px);
   border: 1px solid var(--zenith-border-subtle);
@@ -390,8 +394,8 @@
 .vasynth-filter-type-btn.active {
   background: var(--zenith-accent-cool);
   border-color: var(--zenith-accent-cool);
-  color: white;
-  box-shadow: 0 4px 12px rgba(107, 142, 191, 0.3);
+  color: var(--zenith-on-accent-cool);
+  box-shadow: 0 4px 12px rgba(var(--zenith-accent-cool-rgb), 0.3);
 }
 
 .vasynth-filter-type-label {

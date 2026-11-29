@@ -22,6 +22,7 @@ const normToSpeed = (n) =>
 function evalWave(shape, phase) {
   const p = ((phase % 1) + 1) % 1;
   if (shape === 'square') return p < 0.5 ? 1 : -1;
+  if (shape === 'sawtooth') return 1 - p * 2;
   if (shape === 'triangle') {
     if (p < 0.25) return p * 4;
     if (p < 0.75) return 2 - p * 4;

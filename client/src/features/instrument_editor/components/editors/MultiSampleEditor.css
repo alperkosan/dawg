@@ -50,14 +50,14 @@
 }
 
 .multisample-editor__sample--selected {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.2);
-  border-color: var(--zenith-accent-cold);
-  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.3);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.16);
+  border-color: var(--zenith-accent-cool);
+  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.28);
 }
 
 .multisample-editor__sample--selected:hover {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.25);
-  border-color: var(--zenith-accent-cold);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.22);
+  border-color: var(--zenith-accent-cool);
 }
 
 .multisample-editor__sample-icon {
@@ -104,9 +104,50 @@
 }
 
 .multisample-editor__sample-action:hover {
-  background: var(--zenith-accent-cold);
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+  border-color: var(--zenith-accent-cool);
+}
+
+.multisample-editor__dual-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+}
+
+@container inst-editor (min-width: 720px) {
+  .multisample-editor__dual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.multisample-editor__curve-pills {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.multisample-editor__curve-pill {
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.multisample-editor__curve-pill:hover {
+  border-color: var(--zenith-border-medium);
   color: var(--zenith-text-primary);
-  border-color: var(--zenith-accent-cold);
+}
+
+.multisample-editor__curve-pill.active {
+  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
 }
 
 /* Keyboard Map */
@@ -194,7 +235,7 @@
 
 .multisample-editor__key--black:active,
 .multisample-editor__key--black.multisample-editor__key--active {
-  background: linear-gradient(to bottom, var(--zenith-accent-cold), rgba(var(--zenith-accent-cool-rgb), 0.3));
+  background: linear-gradient(to bottom, var(--zenith-accent-cool), rgba(var(--zenith-accent-cool-rgb), 0.35));
   box-shadow: inset var(--zenith-shadow-sm);
 }
 
