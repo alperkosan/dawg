@@ -272,6 +272,21 @@
   font-weight: 600;
 }
 
+.prv7-status-chip--btn {
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+
+.prv7-status-chip--btn:hover {
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-text-primary);
+}
+
+.prv7-status-chip--learned {
+  border-color: rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.45);
+  color: var(--zenith-text-primary);
+}
+
 .prv7-status-nav {
   color: var(--zenith-text-tertiary);
   white-space: nowrap;

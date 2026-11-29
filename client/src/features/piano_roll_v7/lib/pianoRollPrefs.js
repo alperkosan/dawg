@@ -29,6 +29,8 @@ export const DEFAULT_PIANO_ROLL_PREFS = {
   zoomX: 1.0,
   zoomY: 1.0,
   lastInstrumentId: null,
+  lastNoteLength: null, // null = follow snap grid; number (in steps) = remember resized/clicked note length
+  lastNoteVelocity: 100,
 };
 
 function sanitizePrefs(raw) {
@@ -105,6 +107,14 @@ function sanitizePrefs(raw) {
     zoomX,
     zoomY,
     lastInstrumentId: typeof raw.lastInstrumentId === 'string' ? raw.lastInstrumentId : null,
+    lastNoteLength:
+      typeof raw.lastNoteLength === 'number' && Number.isFinite(raw.lastNoteLength) && raw.lastNoteLength >= 0.25 && raw.lastNoteLength <= 64
+        ? raw.lastNoteLength
+        : null,
+    lastNoteVelocity:
+      typeof raw.lastNoteVelocity === 'number' && Number.isFinite(raw.lastNoteVelocity)
+        ? Math.max(1, Math.min(127, Math.round(raw.lastNoteVelocity)))
+        : DEFAULT_PIANO_ROLL_PREFS.lastNoteVelocity,
   };
 }
 

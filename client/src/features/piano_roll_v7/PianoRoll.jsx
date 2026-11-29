@@ -1937,6 +1937,15 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     const activeToolMeta = TOOL_INFO[activeTool] || TOOL_INFO[TOOL_TYPES.PAINT_BRUSH];
 
+    // Format learned brush note length in musical terms (16 steps = Bar, 4 = 1/4, 2 = 1/8, 1 = 1/16, 0.5 = 1/32)
+    const formatNoteLengthLabel = (steps) => {
+        if (steps == null) return t('pr.brushAuto');
+        const map = { 16: 'Bar', 8: '1/2', 4: '1/4', 2: '1/8', 1: '1/16', 0.5: '1/32', 0.25: '1/64' };
+        if (map[steps]) return map[steps];
+        return `${Number(steps.toFixed(2))} st`;
+    };
+    const brushTpl = noteInteractions.brushNoteTemplate || { length: null, velocity: 100 };
+
     return (
         <div className="prv5-container piano-roll-v7" data-panel="piano-roll">
             {/* ✅ Count-in Overlay */}
@@ -2284,6 +2293,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     <span className="prv7-status-tip">{activeToolHint}</span>
                 </div>
                 <div className="prv7-statusbar__right">
+                    <button
+                        type="button"
+                        className={`prv7-status-chip prv7-status-chip--btn ${brushTpl.length != null ? 'prv7-status-chip--learned' : ''}`}
+                        onClick={() => noteInteractions.resetNoteLengthIntent?.()}
+                        title={t('pr.brushResetHint')}
+                    >
+                        {t('pr.brushLen')}: {formatNoteLengthLabel(brushTpl.length)} · V:{brushTpl.velocity}
+                    </button>
                     <span className="prv7-status-chip">{activePatternName}</span>
                     <span className="prv7-status-chip">
                         {noteInteractions.notes.length} {t('pr.notesCount')}

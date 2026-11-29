@@ -6,7 +6,8 @@
  * @version 3.0.0
  */
 
-import { useReducer, useCallback, useRef, useEffect, useMemo } from 'react';
+import { useReducer, useCallback, useRef, useEffect, useMemo, useState } from 'react';
+import { loadPianoRollPrefs, savePianoRollPrefs } from '@/features/piano_roll_v7/lib/pianoRollPrefs';
 import {
     getCommandStack,
     AddNoteCommand,
@@ -343,6 +344,54 @@ export function useNoteInteractionsV3({
     const pressedKeysRef = useRef(new Set()); // Track pressed keys for Note Off events
     const lastPreviewedPitchRef = useRef(null); // Track last previewed pitch during drag
     const previewThrottleRef = useRef(null); // Throttle preview to avoid excessive calls
+
+    // ✅ FL STUDIO INTENT MEMORY: Remember last edited/clicked note length & velocity
+    const initialIntentPrefs = useMemo(() => loadPianoRollPrefs(), []);
+    const lastNoteLengthRef = useRef(initialIntentPrefs.lastNoteLength);
+    const lastNoteVelocityRef = useRef(initialIntentPrefs.lastNoteVelocity ?? 100);
+    const [brushNoteTemplate, setBrushNoteTemplate] = useState({
+        length: initialIntentPrefs.lastNoteLength,
+        velocity: initialIntentPrefs.lastNoteVelocity ?? 100
+    });
+
+    const rememberNoteIntent = useCallback(({ length, velocity } = {}) => {
+        const patch = {};
+        let changed = false;
+
+        if (typeof length === 'number' && Number.isFinite(length) && length >= 0.25 && length <= 64) {
+            const normalizedLen = Math.round(length * 1000) / 1000;
+            if (lastNoteLengthRef.current !== normalizedLen) {
+                lastNoteLengthRef.current = normalizedLen;
+                patch.lastNoteLength = normalizedLen;
+                changed = true;
+            }
+        } else if (length === null && lastNoteLengthRef.current !== null) {
+            lastNoteLengthRef.current = null;
+            patch.lastNoteLength = null;
+            changed = true;
+        }
+
+        if (typeof velocity === 'number' && Number.isFinite(velocity)) {
+            const clampedVel = Math.max(1, Math.min(127, Math.round(velocity)));
+            if (lastNoteVelocityRef.current !== clampedVel) {
+                lastNoteVelocityRef.current = clampedVel;
+                patch.lastNoteVelocity = clampedVel;
+                changed = true;
+            }
+        }
+
+        if (changed) {
+            savePianoRollPrefs(patch);
+            setBrushNoteTemplate({
+                length: lastNoteLengthRef.current,
+                velocity: lastNoteVelocityRef.current
+            });
+        }
+    }, []);
+
+    const resetNoteLengthIntent = useCallback(() => {
+        rememberNoteIntent({ length: null });
+    }, [rememberNoteIntent]);
 
     // ✅ Store selectors - use individual selectors to prevent re-render loops
     const activePatternId = useArrangementStore(state => state.activePatternId);
@@ -989,6 +1038,12 @@ export function useNoteInteractionsV3({
             return;
         }
 
+        // ✅ FL STUDIO INTENT: Clicking any note adopts its length & velocity for future painted notes
+        rememberNoteIntent({
+            length: note.visualLength !== undefined ? note.visualLength : note.length,
+            velocity: note.velocity ?? 100
+        });
+
         const isCtrl = e.ctrlKey || e.metaKey;
         const isShift = e.shiftKey;
 
@@ -1064,17 +1119,25 @@ export function useNoteInteractionsV3({
         }
         startDrag(workingIds, coords, isShift);
 
-    }, [state.selection, getResizeHandle, select, startResize, startDrag]);
+    }, [state.selection, getResizeHandle, select, startResize, startDrag, rememberNoteIntent]);
 
     const handlePaintTool = useCallback((e, coords, note) => {
-        // ✅ FIX: First check if there's a note at raw coordinates (for immediate feedback)
-        // This uses hit detection to give instant feedback
+        const isCtrl = Boolean(e?.ctrlKey || e?.metaKey);
+        const isShift = Boolean(e?.shiftKey);
+        const isAlt = Boolean(e?.altKey);
+
+        // ✅ SMART PAINT MODE (FL Studio style):
+        // Clicking an existing note selects/adopts/moves/resizes it WITHOUT forcing a tool switch!
         if (note) {
-            // ✅ FIX: Allow resizing in Paint mode
-            // Check if we're on a resize handle
+            const noteLen = note.visualLength !== undefined ? note.visualLength : note.length;
+            const noteVel = note.velocity ?? 100;
+
+            // Adopt this note's length & velocity for subsequent painted notes
+            rememberNoteIntent({ length: noteLen, velocity: noteVel });
+
+            // 1. Edge resize handle takes highest priority
             const handle = getResizeHandle(coords, note);
             if (handle) {
-                // If note is not selected, select it first (for multi-resize if needed)
                 if (!state.selection.has(note.id)) {
                     select(note.id, 'replace');
                 }
@@ -1082,13 +1145,48 @@ export function useNoteInteractionsV3({
                 return;
             }
 
-            // If not resizing, just return (don't paint over existing note)
+            // 2. Ctrl/Cmd + Click: Multi-select toggle right inside Paint mode
+            if (isCtrl) {
+                select(note.id, 'toggle');
+                return;
+            }
+
+            // 3. Audition clicked note
+            if (!isShift && !isAlt) {
+                getPreviewManager()?.previewNote?.(note.pitch, noteVel, 0.25);
+            }
+
+            // 4. Select & start drag (simple click selects + adopts; click-drag moves; Shift+drag duplicates)
+            let workingIds;
+            if (isShift) {
+                if (state.selection.size > 0) {
+                    workingIds = Array.from(state.selection);
+                } else {
+                    select(note.id, 'replace');
+                    workingIds = [note.id];
+                }
+            } else if (state.selection.has(note.id)) {
+                workingIds = Array.from(state.selection);
+            } else {
+                select(note.id, 'replace');
+                workingIds = [note.id];
+            }
+
+            startDrag(workingIds, coords, isShift);
             return;
         }
 
-        // ✅ FIX: Snap coordinates FIRST, then check if snapped position is empty
-        // This ensures paint tool uses same tolerance as hit detection
-        // snapToGrid snaps based on grid center: first half -> current grid, second half -> next grid
+        // ✅ FL STUDIO MARQUEE IN PAINT MODE: Ctrl/Cmd + Drag on empty area starts area selection!
+        if (isCtrl && state.mode !== Mode.PAINT) {
+            const type = isAlt ? 'lasso' : 'rect';
+            dispatch({
+                type: Action.START_AREA,
+                payload: { type, start: coords }
+            });
+            return;
+        }
+
+        // Snap coordinates FIRST, then check if snapped position is empty
         const snappedTime = snapToGrid(coords.time);
 
         // Rows are top-aligned: row P spans coords.pitch in (P - 1, P], so ceil maps any click inside row P to P
@@ -1098,83 +1196,49 @@ export function useNoteInteractionsV3({
         finalPitch = Math.max(0, Math.min(127, finalPitch));
 
         const finalTime = snappedTime;
-        const lengthInSteps = numericSnapValue > 0 ? numericSnapValue : 1;
-
-        // ✅ FIX: Check if snapped position already has a note
-        // For paint tool, we need STRICTER check than hit detection for time
-        // Hit detection uses inclusive boundaries, but paint tool should allow writing
-        // notes at the exact end of another note (for continuous note writing)
-        // So we use EXCLUSIVE end boundary for paint tool duplicate check
+        // ✅ INTENT MEMORY: Match last resized/clicked note length, falling back to active snap grid
+        const fallbackGridLen = numericSnapValue > 0 ? numericSnapValue : 1;
+        const lengthInSteps = lastNoteLengthRef.current ?? fallbackGridLen;
+        const noteVelocity = lastNoteVelocityRef.current ?? 100;
 
         const existingNote = notes.find(n => {
-            // ✅ FIX: For oval notes, use visualLength for overlap check
-            // Oval notes have: visualLength = 1 step (visual), length = 64 steps (audio)
-            // We want to check visual overlap, not audio overlap
             const displayLength = n.visualLength !== undefined ? n.visualLength : n.length;
             const noteEndTime = n.startTime + displayLength;
-
-            // ✅ FIX: Time overlap check with EXCLUSIVE end boundary for paint tool
-            // This allows writing notes at the exact end of another note
-            // >= start and < end (end is exclusive) allows writing at noteEndTime
-            // Example: note at [0, 1], finalTime=1.0 -> 1.0 >= 0 && 1.0 < 1 = false ✓ (can write)
-            //          note at [0, 1], finalTime=0.5 -> 0.5 >= 0 && 0.5 < 1 = true ✗ (duplicate)
             const timeOverlap = finalTime >= n.startTime && finalTime < noteEndTime;
-
-            // ✅ FIX: Pitch overlap check - EXACT MATCH ONLY
-            // Piano Roll: each pitch is a discrete row, no range needed
-            // Only block if trying to write on the EXACT same pitch
             const pitchOverlap = finalPitch === n.pitch;
-
             return timeOverlap && pitchOverlap;
         });
 
         if (existingNote) {
-            // Position already occupied, don't create duplicate
-            if (DEBUG) {
-                console.log('⚠️ [V3] Paint blocked - note exists at snapped position:', {
-                    snapped: { time: finalTime, pitch: finalPitch },
-                    existing: {
-                        time: existingNote.startTime,
-                        end: existingNote.startTime + existingNote.length,
-                        pitch: existingNote.pitch
-                    }
-                });
-            }
             return;
         }
 
-        // ✅ COMPATIBILITY: Create note in both formats for backward compatibility
-        // Piano Roll uses: startTime, pitch (MIDI number), length (steps), velocity (0-127)
-        // Channel Rack uses: time, pitch (string), duration (Tone.js), velocity (0-1), length (steps)
         const newNote = {
             id: `note_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
-
-            // ✅ Piano Roll format (for rendering)
-            startTime: finalTime, // Rounded to grid center, then to grid
-            pitch: finalPitch, // MIDI number (0-127) - rounded to grid center
-            length: lengthInSteps, // ✅ Audio length (for playback)
-            visualLength: lengthInSteps, // ✅ FIX: Piano roll notes use actual length (not oval)
-
-            // ✅ Channel Rack format (for playback - legacy compatibility)
+            startTime: finalTime,
+            pitch: finalPitch,
+            length: lengthInSteps,
+            visualLength: lengthInSteps,
             time: finalTime,
-            duration: stepsToDurationString(lengthInSteps), // Convert steps to Tone.js duration
-
-            // ✅ Velocity: Use 0-127 format (more standard)
-            velocity: 100,
-
+            duration: stepsToDurationString(lengthInSteps),
+            velocity: noteVelocity,
             muted: false
         };
 
         addNotesToPattern([newNote]);
 
-        // ✅ FL STUDIO STYLE: Start continuous PAINT mode
-        // This allows painting multiple notes by dragging
+        // Select the freshly painted note on click so velocity/properties/delete work right away
+        if (state.mode !== Mode.PAINT) {
+            select(newNote.id, 'replace');
+        }
+
+        // Start continuous brush PAINT mode
         dispatch({ type: Action.START_PAINT });
 
-        // ✅ PREVIEW: Play the new note (null-safe)
-        getPreviewManager()?.previewNote?.(newNote.pitch, 100, 0.2);
+        // Audition at the remembered velocity
+        getPreviewManager()?.previewNote?.(newNote.pitch, noteVelocity, 0.2);
 
-    }, [snapToGrid, numericSnapValue, addNotesToPattern, findNoteAtPosition, notes, getPreviewManager]);
+    }, [state.selection, state.mode, getResizeHandle, select, startResize, startDrag, rememberNoteIntent, snapToGrid, numericSnapValue, addNotesToPattern, notes, getPreviewManager, dispatch]);
 
     const handleEraserTool = useCallback((e, coords, note) => {
         if (!note) return;
@@ -1592,27 +1656,23 @@ export function useNoteInteractionsV3({
                 const originalEndTime = orig.startTime + resizableLength;
                 let newEndTime = originalEndTime + constrainedDelta;
 
-                // ✅ FIX: For notes smaller than grid, only snap if very close to grid line
+                // ✅ FIX: For notes smaller than grid, only snap if very close to grid line (use numericSnapValue!)
                 let snappedEndTime;
                 if (isNoteSmallerThanGrid) {
-                    // Check if new end time is close to a grid line
-                    const snapThreshold = snapValue * 0.1;
-                    const gridPosition = (newEndTime % snapValue + snapValue) % snapValue;
+                    const snapThreshold = numericSnapValue * 0.1;
+                    const gridPosition = (newEndTime % numericSnapValue + numericSnapValue) % numericSnapValue;
                     const distanceToPrevGrid = gridPosition;
-                    const distanceToNextGrid = snapValue - gridPosition;
+                    const distanceToNextGrid = numericSnapValue - gridPosition;
 
-                    // Only snap if within threshold
                     if (distanceToPrevGrid < snapThreshold) {
-                        snappedEndTime = Math.floor(newEndTime / snapValue) * snapValue;
+                        snappedEndTime = Math.floor(newEndTime / numericSnapValue) * numericSnapValue;
                     } else if (distanceToNextGrid < snapThreshold) {
-                        snappedEndTime = Math.ceil(newEndTime / snapValue) * snapValue;
+                        snappedEndTime = Math.ceil(newEndTime / numericSnapValue) * numericSnapValue;
                     } else {
-                        // Preserve relative position - no snap
                         snappedEndTime = newEndTime;
                     }
                 } else {
-                    // Normal snap for notes >= grid size
-                    snappedEndTime = snapValue > 0
+                    snappedEndTime = numericSnapValue > 0
                         ? snapToGrid(Math.max(0, newEndTime), 0.5)
                         : Math.max(0, newEndTime);
                 }
@@ -1842,16 +1902,18 @@ export function useNoteInteractionsV3({
                 });
             }
 
-            // ✅ PREVIEW: Play note after resize (null-safe)
+            // ✅ FL STUDIO INTENT: Remember the resized note's new length for future painted notes!
             if (updated.length > 0) {
                 const primaryNote = updated.find(n => noteIds.includes(n.id));
                 if (primaryNote) {
+                    const resizedLen = primaryNote.visualLength !== undefined ? primaryNote.visualLength : primaryNote.length;
+                    rememberNoteIntent({ length: resizedLen });
                     getPreviewManager()?.previewNote?.(primaryNote.pitch, primaryNote.velocity || 100, 0.2);
                 }
             }
         }
         dispatch({ type: Action.END_RESIZE });
-    }, [state.resize, notes, snapToGrid, numericSnapValue, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager, useArrangementStore]);
+    }, [state.resize, notes, snapToGrid, numericSnapValue, activePatternId, currentInstrument, updatePatternNotes, commandStackRef, dispatch, getPreviewManager, rememberNoteIntent]);
 
     const finalizeAreaSelection = useCallback(() => {
         if (!state.areaSelect) return;
@@ -1915,14 +1977,13 @@ export function useNoteInteractionsV3({
                 cursor = 'grab';
             }
         } else if (activeTool === TOOL_TYPES.PAINT_BRUSH) {
-            // ✅ FIX: Paint brush always shows crosshair, even on notes (just won't paint there)
-            // UNLESS we are hovering over a resize handle
+            // Smart Paint cursor: edge -> resize, note body -> grab (select/move), empty -> crosshair (draw)
             if (note) {
                 const handle = getResizeHandle(coords, note);
                 if (handle) {
                     cursor = handle === 'left' ? 'w-resize' : 'e-resize';
                 } else {
-                    cursor = 'crosshair';
+                    cursor = 'grab';
                 }
             } else {
                 cursor = 'crosshair';
@@ -2249,8 +2310,10 @@ export function useNoteInteractionsV3({
 
 
     const updateNoteVelocity = useCallback((noteId, velocity, skipUndo = false) => {
-        updateNote(noteId, { velocity: Math.max(1, Math.min(127, Math.round(velocity))) }, skipUndo);
-    }, [updateNote]);
+        const clamped = Math.max(1, Math.min(127, Math.round(velocity)));
+        rememberNoteIntent({ velocity: clamped });
+        updateNote(noteId, { velocity: clamped }, skipUndo);
+    }, [updateNote, rememberNoteIntent]);
 
     // ✅ BATCH ABSOLUTE VELOCITY UPDATE (live drag preview without undo spam + single undo commit on mouseup)
     const setNotesVelocityBatch = useCallback((velocityById, options = {}) => {
@@ -2260,6 +2323,12 @@ export function useNoteInteractionsV3({
             ? Array.from(velocityById.entries())
             : Object.entries(velocityById || {});
         if (entries.length === 0) return;
+
+        // Remember last adjusted velocity for newly painted notes
+        const lastVel = entries[entries.length - 1]?.[1];
+        if (typeof lastVel === 'number') {
+            rememberNoteIntent({ velocity: lastVel });
+        }
 
         const currentPattern = useArrangementStore.getState().patterns[activePatternId];
         const currentNotes = currentPattern?.data?.[currentInstrument.id] || [];
@@ -2318,7 +2387,7 @@ export function useNoteInteractionsV3({
             `Change velocity of ${noteUpdates.length} note(s)`
         );
         commandStackRef.current.execute(batchCommand);
-    }, [activePatternId, currentInstrument, updatePatternNotes, _updateNotes]);
+    }, [activePatternId, currentInstrument, updatePatternNotes, _updateNotes, rememberNoteIntent]);
 
     // ✅ BATCH: Update velocity of multiple notes at once (for Alt+wheel)
     const updateNotesVelocity = useCallback((noteIds, velocityChange) => {
@@ -2332,6 +2401,10 @@ export function useNoteInteractionsV3({
             .filter(Boolean);
 
         if (notesToUpdate.length === 0) return;
+
+        // Remember adjusted velocity for subsequent painted notes
+        const sampleNewVel = Math.max(1, Math.min(127, (notesToUpdate[0].velocity || 100) + velocityChange));
+        rememberNoteIntent({ velocity: sampleNewVel });
 
         // ✅ COMMAND STACK: Use BatchUpdateNotesCommand for all velocity updates
         const stack = commandStackRef.current;
@@ -3300,20 +3373,26 @@ export function useNoteInteractionsV3({
                     if (foundNote && !state.selection.has(foundNote.id)) {
                         const baseLen = foundNote.visualLength ?? foundNote.length ?? 1;
                         const newLength = Math.max(0.25, baseLen + change);
+                        rememberNoteIntent({ length: newLength });
                         _updateNote(foundNote.id, { length: newLength, visualLength: newLength });
                         return true;
                     } else if (state.selection.size > 0) {
                         const selectedNoteIds = Array.from(state.selection);
                         const updatesMap = new Map();
+                        let lastUpdatedLen = null;
                         selectedNoteIds.forEach(noteId => {
                             const note = notes.find(n => n.id === noteId);
                             if (note) {
                                 const baseLen = note.visualLength ?? note.length ?? 1;
                                 const newLength = Math.max(0.25, baseLen + change);
+                                lastUpdatedLen = newLength;
                                 updatesMap.set(noteId, { length: newLength, visualLength: newLength });
                             }
                         });
                         if (updatesMap.size > 0) {
+                            if (lastUpdatedLen !== null) {
+                                rememberNoteIntent({ length: lastUpdatedLen });
+                            }
                             _updateNotes(updatesMap);
                         }
                         return true; // Event handled
@@ -3336,11 +3415,13 @@ export function useNoteInteractionsV3({
             }
 
             return false; // Event not handled, allow viewport scroll
-        }, [state.selection, updateNotesVelocity, getCoordinatesFromEvent, findNoteAtPosition, notes, _updateNote, _updateNotes]),
+        }, [state.selection, updateNotesVelocity, getCoordinatesFromEvent, findNoteAtPosition, notes, _updateNote, _updateNotes, rememberNoteIntent]),
 
         // Selection
         selectNote: select,
         deselectAll: clearSelection,
+        brushNoteTemplate,
+        resetNoteLengthIntent,
 
         // Operations
         updateNote,
