@@ -749,7 +749,7 @@ function ChannelRackComponent() {
             }}
           >
             <Icon name="Plus" size={20} />
-            <span>Add Instrument</span>
+            <span>{t('picker.title')}</span>
           </div>
         </div>
       </div>
