@@ -87,6 +87,7 @@ const UnifiedGridCanvas = React.memo(({
   totalSteps = 256,
   patternLength = null,
   onNoteToggle = null,
+  onSetStepNote = null,
   onInstrumentClick = null,
   scrollXRef, // ⚡ PERFORMANCE: Refs instead of values (no re-renders)
   scrollYRef,
@@ -661,46 +662,38 @@ const UnifiedGridCanvas = React.memo(({
     const startBar = Math.floor(startStep / 16);
     const endBar = Math.ceil(endStep / 16);
 
-    // Bar lines (thicker, with highlight after the first bar)
-    for (let bar = startBar; bar <= endBar; bar++) {
-      const barStep = bar * 16;
-      const x = barStep * STEP_WIDTH - scrollX;
-      if (x < -STEP_WIDTH || x > viewportWidth) continue;
-
-      const isFirstBar = bar === 0;
-      ctx.beginPath();
-      ctx.strokeStyle = isFirstBar ? `rgba(${accentCoolRgb}, 0.25)` : borderStrong;
-      ctx.lineWidth = isFirstBar ? 2 : 3;
-
-      if (!isFirstBar) {
-        ctx.shadowBlur = 6;
-        ctx.shadowColor = `rgba(${accentCoolRgb}, 0.35)`;
-      } else {
-        ctx.shadowBlur = 0;
-      }
-
-      ctx.moveTo(x + 0.5, 0);
-      ctx.lineTo(x + 0.5, viewportHeight);
-      ctx.stroke();
-      ctx.shadowBlur = 0;
-    }
-
-    // Beat dividers (thin lines inside bars)
+    // Beat dividers (whisper-soft 1px hairlines inside bars)
     ctx.beginPath();
     ctx.strokeStyle = borderMedium;
+    ctx.globalAlpha = 0.42;
     ctx.lineWidth = 1;
     for (let bar = startBar; bar <= endBar; bar++) {
       const barStep = bar * 16;
       for (let beat = 1; beat < 4; beat++) {
         const beatStep = barStep + beat * 4;
-        const beatX = beatStep * STEP_WIDTH - scrollX;
+        const beatX = Math.round(beatStep * STEP_WIDTH - scrollX) + 0.5;
         if (beatX >= 0 && beatX <= viewportWidth) {
-          ctx.moveTo(beatX + 0.5, 0);
-          ctx.lineTo(beatX + 0.5, viewportHeight);
+          ctx.moveTo(beatX, 0);
+          ctx.lineTo(beatX, viewportHeight);
         }
       }
     }
     ctx.stroke();
+
+    // Bar lines (smooth, clear emphasis over beat lines — zero harsh glow)
+    ctx.beginPath();
+    ctx.strokeStyle = borderStrong;
+    ctx.globalAlpha = 0.78;
+    ctx.lineWidth = 1.25;
+    for (let bar = startBar; bar <= endBar; bar++) {
+      const barStep = bar * 16;
+      const x = Math.round(barStep * STEP_WIDTH - scrollX) + 0.5;
+      if (x < -STEP_WIDTH || x > viewportWidth) continue;
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, viewportHeight);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1.0;
 
     // === CONSTANTS: Shared values for step sequencer rendering ===
     const noteSlotY = ROW_HEIGHT * 0.3;
@@ -728,7 +721,7 @@ const UnifiedGridCanvas = React.memo(({
         const slotX = slot * 4 * STEP_WIDTH - scrollX;
 
         for (let miniStep = 1; miniStep < 4; miniStep++) {
-          const x = slotX + miniStep * (STEP_WIDTH / 4);
+          const x = slotX + miniStep * STEP_WIDTH;
           if (x >= 0 && x <= viewportWidth) {
             ctx.moveTo(x, y + ROW_HEIGHT * 0.25);
             ctx.lineTo(x, y + ROW_HEIGHT * 0.75);
@@ -797,9 +790,10 @@ const UnifiedGridCanvas = React.memo(({
 
       if (isMiniPreview) {
         // === MINI PREVIEW MODE: Show all pitches ===
+        const DEFAULT_C5_MIDI = 60;
         let minPitch = 127, maxPitch = 0;
         notes.forEach(note => {
-          const midi = pitchToMidi(note.pitch || C5_MIDI);
+          const midi = pitchToMidi(note.pitch ?? DEFAULT_C5_MIDI);
           if (midi < minPitch) minPitch = midi;
           if (midi > maxPitch) maxPitch = midi;
         });
@@ -826,7 +820,7 @@ const UnifiedGridCanvas = React.memo(({
           const noteEndStep = step + actualDuration;
           if (noteEndStep < startStep || step > endStep) return;
 
-          const pitch = note.pitch !== undefined && note.pitch !== null ? note.pitch : C5_MIDI;
+          const pitch = note.pitch !== undefined && note.pitch !== null ? note.pitch : DEFAULT_C5_MIDI;
           const midi = pitchToMidi(pitch);
           const normalizedPitch = (midi - minPitch) / pitchRange;
           const noteY = previewY + previewHeight * (1 - normalizedPitch);
@@ -1042,7 +1036,44 @@ const UnifiedGridCanvas = React.memo(({
     return { row, step, instrumentId: instruments[row]?.id };
   }, [instruments, totalSteps, scrollXRef, scrollYRef]);
 
-  // Mouse move handler
+  // FL Studio style drag-paint (Left) & right-click / right-drag batch sweep erase (Right)
+  const dragStrokeRef = useRef({ active: false, mode: null, visited: new Set(), lastCell: null });
+
+  const applyCellAction = useCallback((cell, mode) => {
+    if (!cell) return;
+    const { row, step, instrumentId } = cell;
+    const instrument = instruments[row];
+    if (!instrument) return;
+
+    const notes = notesData[instrumentId] || [];
+    if (!isStepSequencerMode(notes)) return;
+
+    const key = `${instrumentId}:${step}`;
+    if (dragStrokeRef.current.visited.has(key)) return;
+    dragStrokeRef.current.visited.add(key);
+
+    if (onSetStepNote) {
+      onSetStepNote(instrumentId, step, mode === 'paint');
+    } else if (onNoteToggle) {
+      onNoteToggle(instrumentId, step);
+    }
+  }, [instruments, notesData, isStepSequencerMode, onSetStepNote, onNoteToggle]);
+
+  useEffect(() => {
+    const endStroke = () => {
+      if (dragStrokeRef.current.active) {
+        dragStrokeRef.current = { active: false, mode: null, visited: new Set(), lastCell: null };
+      }
+    };
+    window.addEventListener('mouseup', endStroke);
+    window.addEventListener('blur', endStroke);
+    return () => {
+      window.removeEventListener('mouseup', endStroke);
+      window.removeEventListener('blur', endStroke);
+    };
+  }, []);
+
+  // Mouse move handler (updates hover + continues drag paint / right-drag sweep erase with step interpolation)
   const handleMouseMove = useCallback((e) => {
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -1051,15 +1082,32 @@ const UnifiedGridCanvas = React.memo(({
 
     const cell = getInteractionCell(mouseX, mouseY);
     setHoveredCell(cell);
-  }, [getInteractionCell]);
+
+    if (dragStrokeRef.current.active && cell) {
+      if (e.buttons === 0) {
+        dragStrokeRef.current = { active: false, mode: null, visited: new Set(), lastCell: null };
+        return;
+      }
+      const prev = dragStrokeRef.current.lastCell;
+      if (prev && prev.row === cell.row && Math.abs(cell.step - prev.step) > 1) {
+        const dir = cell.step > prev.step ? 1 : -1;
+        for (let s = prev.step + dir; s !== cell.step; s += dir) {
+          applyCellAction({ row: cell.row, step: s, instrumentId: cell.instrumentId }, dragStrokeRef.current.mode);
+        }
+      }
+      applyCellAction(cell, dragStrokeRef.current.mode);
+      dragStrokeRef.current.lastCell = cell;
+    }
+  }, [getInteractionCell, applyCellAction]);
 
   // Mouse leave handler
   const handleMouseLeave = useCallback(() => {
     setHoveredCell(null);
   }, []);
 
-  // Click handler - Adaptive: Note toggle for step sequencer, piano roll for mini preview
-  const handleClick = useCallback((e) => {
+  // Mouse down handler: Left = paint/toggle (drag-paint), Right = erase (drag batch erase)
+  const handleMouseDown = useCallback((e) => {
+    if (e.button !== 0 && e.button !== 2) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mouseX = e.clientX - rect.left;
@@ -1073,36 +1121,33 @@ const UnifiedGridCanvas = React.memo(({
     if (!instrument) return;
 
     const notes = notesData[instrumentId] || [];
-
-    // Check mode based on pitch range
     const isMiniPreview = !isStepSequencerMode(notes);
 
-    // 🐛 DEBUG: Log click detection
-    console.log('🖱️ Click on:', instrument.name, {
-      notes: notes.length,
-      samplePitches: notes.slice(0, 3).map(n => n.pitch),
-      mode: isMiniPreview ? 'Mini Preview' : 'Step Sequencer',
-      willDo: isMiniPreview ? 'Open Piano Roll' : 'Toggle Note'
-    });
-
     if (isMiniPreview) {
-      // === MINI PREVIEW MODE: Open piano roll ===
-      console.log('🎹 Mini Preview Click - Opening piano roll for:', instrument.name, instrumentId);
-      if (onInstrumentClick) {
+      if (e.button === 0 && onInstrumentClick) {
         onInstrumentClick(instrumentId);
-      } else {
-        console.warn('⚠️ onInstrumentClick not provided!');
       }
-    } else {
-      // === STEP SEQUENCER MODE: Toggle note ===
-      console.log('🥁 Step Sequencer Click - Toggle note:', instrument.name, 'step:', step);
-      if (onNoteToggle) {
-        onNoteToggle(instrumentId, step);
-      } else {
-        console.warn('⚠️ onNoteToggle not provided!');
-      }
+      return;
     }
-  }, [getInteractionCell, instruments, notesData, onInstrumentClick, onNoteToggle, isStepSequencerMode]);
+
+    e.preventDefault();
+
+    let mode = 'paint';
+    if (e.button === 2) {
+      mode = 'erase';
+    } else {
+      const hasNote = notes.some(n => (n.time ?? n.startTime) === step);
+      mode = hasNote ? 'erase' : 'paint';
+    }
+
+    dragStrokeRef.current = { active: true, mode, visited: new Set(), lastCell: cell };
+    applyCellAction(cell, mode);
+  }, [getInteractionCell, instruments, notesData, isStepSequencerMode, onInstrumentClick, applyCellAction]);
+
+  const handleContextMenu = useCallback((e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, []);
 
   return (
     <div
@@ -1114,7 +1159,8 @@ const UnifiedGridCanvas = React.memo(({
         overflow: 'hidden',
         cursor: 'pointer',
       }}
-      onClick={handleClick}
+      onMouseDown={handleMouseDown}
+      onContextMenu={handleContextMenu}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
     />
@@ -1125,12 +1171,16 @@ UnifiedGridCanvas.displayName = 'UnifiedGridCanvas';
 
 function getPalette() {
   return {
-    bgPrimary: globalStyleCache.get('--zenith-bg-primary') || '#1a1d24',
-    bgSecondary: globalStyleCache.get('--zenith-bg-secondary') || '#202229',
-    borderSubtle: globalStyleCache.get('--zenith-border-subtle') || 'rgba(180, 188, 208, 0.15)',
-    borderMedium: globalStyleCache.get('--zenith-border-medium') || 'rgba(180, 188, 208, 0.3)',
-    borderStrong: globalStyleCache.get('--zenith-border-strong') || 'rgba(180, 188, 208, 0.7)',
-    accentCool: globalStyleCache.get('--zenith-accent-cool') || '#00d9ff'
+    bgPrimary: globalStyleCache.get('--zenith-bg-primary') || '#050507',
+    bgSecondary: globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F',
+    bgTertiary: globalStyleCache.get('--zenith-bg-tertiary') || '#131319',
+    borderSubtle: globalStyleCache.get('--zenith-border-subtle') || 'rgba(242, 239, 234, 0.06)',
+    borderMedium: globalStyleCache.get('--zenith-border-medium') || 'rgba(242, 239, 234, 0.13)',
+    borderStrong: globalStyleCache.get('--zenith-border-strong') || 'rgba(242, 239, 234, 0.26)',
+    overlayLight: globalStyleCache.get('--zenith-overlay-light') || 'rgba(242, 239, 234, 0.04)',
+    overlayHeavy: globalStyleCache.get('--zenith-overlay-heavy') || 'rgba(5, 5, 7, 0.58)',
+    accentCool: globalStyleCache.get('--zenith-accent-cool') || '#F2EFEA',
+    accentHot: globalStyleCache.get('--zenith-accent-hot') || '#D9462F'
   };
 }
 
