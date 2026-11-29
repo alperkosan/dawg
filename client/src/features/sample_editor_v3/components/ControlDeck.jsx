@@ -2,6 +2,7 @@ import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Sparkles, Sliders, Play, Square } from 'lucide-react';
 import TabButton from '@/components/common/TabButton';
 import { Knob } from '@/components/controls';
+import { FilterCurveCanvas } from '@/components/controls/canvas/FilterCurveCanvas';
 import EffectSwitch from '@/components/controls/base/EffectSwitch';
 import EffectsPanel from './EffectsPanel';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -370,12 +371,23 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
               </div>
             </section>
 
-            {/* Card 3: Filter */}
+            {/* Card 3: Filter with Interactive X/Y Frequency Response Graph */}
             <section className="deck-card">
               <h4 className="deck-card__title">{t('sampleEd.filter')}</h4>
 
+              <FilterCurveCanvas
+                filterType={activeFilterType}
+                cutoff={instrument.filterCutoff ?? 20000}
+                resonance={instrument.filterResonance ?? 1}
+                envAmount={0}
+                height={88}
+                onChange={({ cutoff, resonance }) => {
+                  if (cutoff !== undefined) handleParamChangeWithEngine('filterCutoff', cutoff);
+                  if (resonance !== undefined) handleParamChangeWithEngine('filterResonance', Math.max(0.1, resonance));
+                }}
+              />
+
               <div className="deck-card__field">
-                <label className="deck-card__label">{t('sampleEd.filterType')}</label>
                 <div className="filter-type-pills">
                   {FILTER_TYPES.map((ft) => (
                     <button

@@ -1,357 +1,235 @@
 /**
- * Drum Sampler Editor Styles
- * Uses Zenith design system for consistency
+ * Drum Sampler Editor Styles — Responsive Container-Query Obsidian Layout
+ * Zero horizontal overflow or slider clipping at ANY width (drawer or centered dialog).
  */
 
 .drumsampler-editor {
   display: flex;
   flex-direction: column;
-  gap: var(--zenith-space-5, 1.25rem);
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
 }
 
 .drumsampler-editor__section {
   background: var(--zenith-bg-secondary);
-  border-radius: var(--border-radius-md, 8px);
-  padding: var(--zenith-space-4, 1rem);
+  border-radius: 10px;
+  padding: 14px;
   border: 1px solid var(--zenith-border-medium);
+  min-width: 0;
+}
+
+.drumsampler-editor__section-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .drumsampler-editor__section-title {
-  font-size: var(--zenith-text-sm, 0.75rem);
-  font-weight: var(--zenith-weight-semibold, 600);
-  color: var(--zenith-text-primary);
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--zenith-accent-cool);
   text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
-  margin-bottom: var(--zenith-space-3, 0.75rem);
+  letter-spacing: 0.08em;
+  margin-bottom: 10px;
+  display: block;
 }
 
-/* Sample Card */
+.drumsampler-editor__section-header .drumsampler-editor__section-title {
+  margin-bottom: 0;
+}
+
+/* Dual-column studio grid on wide dialogs, single column on narrow drawers */
+.drumsampler-editor__dual-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  min-width: 0;
+}
+
+@container inst-editor (min-width: 780px) {
+  .drumsampler-editor__dual-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Sample Header Card */
 .drumsampler-editor__sample-card {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-3, 0.75rem);
-  padding: var(--zenith-space-4, 1rem);
-  background: var(--zenith-bg-tertiary);
-  border-radius: var(--border-radius-sm, 6px);
+  gap: 12px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  background: var(--zenith-bg-primary);
+  border-radius: 8px;
   border: 1px solid var(--zenith-border-subtle);
+  min-width: 0;
 }
 
-.drumsampler-editor__sample-icon {
-  font-size: 32px;
-  width: 48px;
-  height: 48px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(var(--zenith-accent-cool-rgb), 0.1);
-  border-radius: var(--border-radius-md, 8px);
+.drumsampler-editor__sample-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 8px;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.35);
 }
 
 .drumsampler-editor__sample-info {
   flex: 1;
+  min-width: 0;
 }
 
 .drumsampler-editor__sample-name {
-  font-size: var(--zenith-text-base, 0.875rem);
-  font-weight: var(--zenith-weight-semibold, 600);
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary);
-  margin-bottom: var(--zenith-space-1, 0.25rem);
+  margin-bottom: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .drumsampler-editor__sample-path {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 10px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
+  font-family: var(--zenith-font-mono, monospace);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .drumsampler-editor__preview-btn {
-  padding: var(--zenith-space-2, 0.5rem) var(--zenith-space-4, 1rem);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
   background: var(--zenith-accent-warm);
-  color: var(--zenith-text-primary);
+  color: var(--zenith-on-accent-warm);
   border: none;
-  border-radius: var(--border-radius-sm, 6px);
-  font-size: var(--zenith-text-sm, 0.75rem);
-  font-weight: var(--zenith-weight-semibold, 600);
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
   cursor: pointer;
+  flex-shrink: 0;
   transition: all 0.15s ease;
 }
 
-.drumsampler-editor__preview-btn:hover {
-  background: var(--zenith-accent-warm);
-  opacity: 0.8;
-  transform: translateY(-1px);
-  box-shadow: var(--zenith-shadow-sm);
+.drumsampler-editor__preview-btn:hover,
+.drumsampler-editor__preview-btn.active {
+  filter: brightness(1.08);
+  box-shadow: 0 2px 10px rgba(var(--zenith-accent-warm-rgb), 0.4);
 }
 
-.drumsampler-editor__preview-btn:active {
-  transform: translateY(0);
-}
-
-/* Waveform */
-.drumsampler-editor__waveform {
-  height: 120px;
-  background: var(--zenith-bg-tertiary);
-  border-radius: var(--border-radius-sm, 6px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.drumsampler-editor__waveform-placeholder {
-  font-size: var(--zenith-text-sm, 0.75rem);
-  color: var(--zenith-text-tertiary);
-}
-
-/* Controls */
+/* Fluid Responsive Controls Grid — ZERO right-edge clipping! */
 .drumsampler-editor__controls {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: var(--zenith-space-5, 1.25rem);
-}
-
-.drumsampler-editor__toggle-row {
-  margin-top: var(--zenith-space-4, 1rem);
-  display: flex;
-  gap: var(--zenith-space-3, 0.75rem);
-  flex-wrap: wrap;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px 18px;
+  min-width: 0;
 }
 
 .drumsampler-editor__envelope-toolbar {
   display: flex;
-  gap: var(--zenith-space-3, 0.75rem);
-  margin-bottom: var(--zenith-space-3, 0.75rem);
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .drumsampler-editor__preset-select {
-  flex: 1;
-  min-width: 160px;
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: var(--border-radius-sm, 6px);
-  padding: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
 }
 
-.drumsampler-editor__lfo-card {
-  margin-top: var(--zenith-space-4, 1rem);
-  padding-top: var(--zenith-space-4, 1rem);
-  border-top: 1px solid var(--zenith-border-subtle);
+.drumsampler-editor__preset-select:focus {
+  outline: none;
+  border-color: var(--zenith-accent-cool);
 }
 
 .drumsampler-editor__lfo-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: var(--zenith-space-3, 0.75rem);
-}
-
-.drumsampler-editor__lfo-header h4 {
-  margin: 0;
-  font-size: var(--zenith-text-sm, 0.75rem);
-  text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
-  color: var(--zenith-text-secondary);
+  gap: 8px;
+  margin-bottom: 10px;
 }
 
 .drumsampler-editor__lfo-actions {
   display: flex;
-  gap: var(--zenith-space-2, 0.5rem);
+  gap: 6px;
 }
 
-.drumsampler-editor__lfo-shapes {
-  display: flex;
-  gap: var(--zenith-space-2, 0.5rem);
-  margin-bottom: var(--zenith-space-3, 0.75rem);
+.drumsampler-editor__lfo-shapes,
+.drumsampler-editor__filter-pills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
+  gap: 6px;
+  margin-bottom: 12px;
 }
 
 .drumsampler-editor__shape-btn {
-  flex: 1;
   border: 1px solid var(--zenith-border-subtle);
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-bg-primary);
   color: var(--zenith-text-secondary);
-  border-radius: var(--border-radius-sm, 6px);
-  padding: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.05em);
+  letter-spacing: 0.04em;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: all 0.14s ease;
+}
+
+.drumsampler-editor__shape-btn:hover {
+  border-color: var(--zenith-border-medium);
+  color: var(--zenith-text-primary);
 }
 
 .drumsampler-editor__shape-btn.active {
-  background: rgba(var(--zenith-accent-cool-rgb), 0.12);
-  border-color: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
-  box-shadow: 0 0 6px rgba(var(--zenith-accent-cool-rgb), 0.4);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
+  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.28);
 }
 
-/* Info */
-.drumsampler-editor__info {
-  font-size: var(--zenith-text-sm, 0.75rem);
-  line-height: var(--zenith-leading-relaxed, 1.75);
-  color: var(--zenith-text-secondary);
-}
-
-.drumsampler-editor__info p {
-  margin-bottom: var(--zenith-space-2, 0.5rem);
-}
-
-.drumsampler-editor__info p:last-child {
-  margin-bottom: 0;
-}
-
-/* Toggle Buttons */
+/* Toggle Buttons (fixed --zenith-accent-cold -> --zenith-accent-cool typo!) */
 .drumsampler-editor__toggle {
-  flex: 1;
-  padding: var(--zenith-space-2, 0.5rem) var(--zenith-space-4, 1rem);
-  background: var(--zenith-overlay-light);
-  border: 1px solid var(--zenith-border-subtle);
-  border-radius: var(--border-radius-sm, 6px);
+  padding: 4px 10px;
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-sm, 0.75rem);
-  font-weight: var(--zenith-weight-semibold, 600);
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
-  transition: all 0.15s ease;
-  display: flex;
+  transition: all 0.14s ease;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--zenith-space-2, 0.5rem);
+  gap: 5px;
 }
 
 .drumsampler-editor__toggle:hover {
-  background: var(--zenith-overlay-medium);
-  border-color: var(--zenith-accent-cold);
+  border-color: var(--zenith-accent-cool);
   color: var(--zenith-text-primary);
 }
 
 .drumsampler-editor__toggle--active {
-  background: var(--zenith-accent-cold);
-  border-color: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
-  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.4);
+  background: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+  box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.35);
 }
 
 .drumsampler-editor__toggle--active:hover {
-  background: var(--zenith-accent-cold);
-  opacity: 0.9;
-}
-
-.drumsampler-editor__mode-switch {
-  display: inline-flex;
-  gap: var(--zenith-space-2, 0.5rem);
-  background: var(--zenith-bg-tertiary);
-  border-radius: var(--border-radius-md, 8px);
-  padding: var(--zenith-space-1, 0.25rem);
-  border: 1px solid var(--zenith-border-subtle);
-}
-
-.drumsampler-editor__mode-btn {
-  border: none;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-sm, 0.75rem);
-  font-weight: var(--zenith-weight-semibold, 600);
-  padding: var(--zenith-space-2, 0.5rem) var(--zenith-space-3, 0.75rem);
-  border-radius: var(--border-radius-sm, 6px);
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.drumsampler-editor__mode-btn--active {
-  background: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
-  /* ✅ FIX: Improved contrast - ensure text is always readable on active button */
-  font-weight: var(--zenith-weight-bold, 700); /* Bolder text for better contrast */
-  box-shadow: 0 0 10px rgba(var(--zenith-accent-cool-rgb), 0.4);
-  /* ✅ FIX: Add text shadow for better readability on colored backgrounds */
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-}
-
-.drumsampler-editor__mode-btn:not(.drumsampler-editor__mode-btn--active):hover {
-  background: var(--zenith-overlay-light);
-  color: var(--zenith-text-primary);
-}
-
-.drumsampler-editor__mode-hint {
-  font-size: var(--zenith-text-xs, 0.625rem);
-  color: var(--zenith-text-tertiary);
-  margin-top: var(--zenith-space-2, 0.5rem);
-}
-
-.sample-chop-presets {
-  background: var(--zenith-bg-tertiary);
-  border: 1px dashed var(--zenith-border-subtle);
-  border-radius: var(--border-radius-md, 8px);
-  padding: var(--zenith-space-3, 0.75rem);
-  margin-bottom: var(--zenith-space-4, 1rem);
-  display: flex;
-  flex-direction: column;
-  gap: var(--zenith-space-3, 0.75rem);
-}
-
-.sample-chop-presets__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--zenith-text-xs, 0.625rem);
-  text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
-  color: var(--zenith-text-tertiary);
-}
-
-.sample-chop-presets__reset {
-  border: none;
-  background: transparent;
-  color: var(--zenith-accent-cold);
-  font-size: var(--zenith-text-xs, 0.625rem);
-  font-weight: var(--zenith-weight-semibold, 600);
-  cursor: pointer;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.sample-chop-presets__reset:hover {
-  text-decoration: underline;
-}
-
-.sample-chop-presets__grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--zenith-space-2, 0.5rem);
-}
-
-.sample-chop-presets__chip {
-  border: 1px solid var(--zenith-border-subtle);
-  background: var(--zenith-overlay-light);
-  border-radius: 999px;
-  padding: 0.35rem 0.85rem;
-  font-size: var(--zenith-text-sm, 0.75rem);
-  font-weight: var(--zenith-weight-semibold, 600);
-  color: var(--zenith-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.sample-chop-presets__chip:hover {
-  border-color: var(--zenith-accent-cold);
-  color: var(--zenith-text-primary);
-  background: rgba(var(--zenith-accent-cool-rgb), 0.12);
-  transform: translateY(-1px);
-}
-
-.sample-chop-presets__chip:active {
-  transform: translateY(0);
-}
-
-.sample-chop-presets__chip-emoji {
-  font-size: 0.95rem;
-  line-height: 1;
+  filter: brightness(1.08);
 }

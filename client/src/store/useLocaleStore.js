@@ -24,8 +24,12 @@ const DICT = {
 
     // Startup & Loading
     'boot.tagline': 'Dijital Ses İşleme İstasyonu',
-    'boot.description': 'Sıfır gecikmeli web stüdyosu — yerel enstrümanlar ve profesyonel efekt rafı',
+    'boot.headlineTop': 'İlk vuruştan',
+    'boot.headlineBottom': 'son master’a.',
+    'boot.description': 'Tarayıcı içinde çalışan yerel ses motoru, modüler synth’ler ve stüdyo efekt rafı.',
     'boot.enter': 'Stüdyoya Gir',
+    'boot.pressEnter': 'Başlamak için Enter',
+    'boot.ready': 'Ses Motoru Hazır',
     'boot.loading': 'Ses Motoru ve DSP Worklet Modülleri Başlatılıyor…',
     'boot.feat1': 'Düşük Gecikmeli DSP',
     'boot.feat2': 'Yerel Synth & FX Rafı',
@@ -174,6 +178,8 @@ const DICT = {
     'instEd.fxIsolate': 'Özel Kanal Oluştur',
     'instEd.fxIsolateHint': 'Master kanalını etkilemeden sadece bu enstrüman için yeni kanal aç',
     'instEd.noAutomation': 'Otomasyon için aktif bir pattern seçin',
+    'instEd.dockRight': 'Sağ Panele Sabitle',
+    'instEd.floatCenter': 'Orta Pencere Modu',
 
     // Sample / Audio Editor V3
     'sampleEd.play': 'Ön Dinle',
@@ -243,8 +249,12 @@ const DICT = {
 
     // Startup & Loading
     'boot.tagline': 'Digital Audio Workstation',
-    'boot.description': 'Low-latency web studio — native instruments & pro FX rack in your browser',
+    'boot.headlineTop': 'From first kick',
+    'boot.headlineBottom': 'to final master.',
+    'boot.description': 'Native browser DSP engine, expressive synths, and a full studio mixing & arrangement rack.',
     'boot.enter': 'Enter Studio',
+    'boot.pressEnter': 'Press Enter to launch',
+    'boot.ready': 'Audio Engine Ready',
     'boot.loading': 'Initializing Audio Engine & Loading DSP Worklets…',
     'boot.feat1': 'Low-Latency DSP',
     'boot.feat2': 'Native Synth & FX Rack',
@@ -393,6 +403,8 @@ const DICT = {
     'instEd.fxIsolate': 'Create Dedicated Channel',
     'instEd.fxIsolateHint': 'Create a dedicated mixer channel so FX only affect this instrument',
     'instEd.noAutomation': 'Select an active pattern to edit automation',
+    'instEd.dockRight': 'Dock as Right Drawer',
+    'instEd.floatCenter': 'Centered Window Mode',
 
     // Sample / Audio Editor V3
     'sampleEd.play': 'Preview',

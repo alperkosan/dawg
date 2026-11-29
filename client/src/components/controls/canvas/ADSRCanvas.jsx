@@ -37,22 +37,23 @@ export const ADSRCanvas = ({
   const [actualWidth, setActualWidth] = useState(width);
   const [actualHeight, setActualHeight] = useState(height);
 
-  // Handle resize to make canvas responsive
+  // Handle resize to make canvas fluid 100% width with clean fixed studio height
   useEffect(() => {
     if (!containerRef.current) return;
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width: containerWidth } = entry.contentRect;
-        setActualWidth(containerWidth || width);
-        // Keep aspect ratio
-        setActualHeight(((containerWidth || width) * height) / width);
+        if (containerWidth > 40) {
+          setActualWidth(Math.floor(containerWidth));
+          setActualHeight(height);
+        }
       }
     });
 
     resizeObserver.observe(containerRef.current);
     return () => resizeObserver.disconnect();
-  }, [width, height]);
+  }, [height]);
 
   // Normalize values for display (0-1 range to canvas coordinates)
   const maxTime = 3; // Maximum time in seconds for A, D, R
@@ -75,7 +76,10 @@ export const ADSRCanvas = ({
   const sustainEndX = sustainStartX + sustainVisualDuration * scale;
   const releaseX = sustainEndX + release * scale;
 
-  const sustainY = actualHeight - 10 - (sustain * (actualHeight - 20));
+  const padTop = 26;
+  const padBottom = 14;
+  const plotHeight = Math.max(40, actualHeight - padTop - padBottom);
+  const sustainY = padTop + (1 - sustain) * plotHeight;
 
   // Sustain handle position (midpoint of sustain phase)
   const sustainHandleX = sustainStartX + (sustainEndX - sustainStartX) / 2;
@@ -133,14 +137,15 @@ export const ADSRCanvas = ({
     gradient.addColorStop(1, `${accentColor}05`); // ~2% opacity
 
     // Draw envelope path for fill
+    const baseY = actualHeight - padBottom;
     ctx.beginPath();
-    ctx.moveTo(0, actualHeight - 10); // Start at 0
-    ctx.lineTo(attackX, 10); // Attack Peak
-    ctx.lineTo(decayX, sustainY); // Decay End / Sustain Start
-    ctx.lineTo(sustainEndX, sustainY); // Sustain End
-    ctx.lineTo(releaseX, actualHeight - 10); // Release End
-    ctx.lineTo(releaseX, actualHeight); // Bottom right
-    ctx.lineTo(0, actualHeight); // Bottom left
+    ctx.moveTo(0, baseY);
+    ctx.lineTo(attackX, padTop);
+    ctx.lineTo(decayX, sustainY);
+    ctx.lineTo(sustainEndX, sustainY);
+    ctx.lineTo(releaseX, baseY);
+    ctx.lineTo(releaseX, actualHeight);
+    ctx.lineTo(0, actualHeight);
     ctx.closePath();
     ctx.fillStyle = gradient;
     ctx.fill();
@@ -152,11 +157,11 @@ export const ADSRCanvas = ({
     ctx.lineJoin = 'round';
 
     ctx.beginPath();
-    ctx.moveTo(0, actualHeight - 10);
-    ctx.lineTo(attackX, 10);
+    ctx.moveTo(0, baseY);
+    ctx.lineTo(attackX, padTop);
     ctx.lineTo(decayX, sustainY);
     ctx.lineTo(sustainEndX, sustainY);
-    ctx.lineTo(releaseX, actualHeight - 10);
+    ctx.lineTo(releaseX, baseY);
     ctx.stroke();
 
     // Draw control points
@@ -166,37 +171,30 @@ export const ADSRCanvas = ({
       ctx.lineWidth = 2;
 
       ctx.beginPath();
-      ctx.arc(x, y, isActive ? 6 : 4, 0, Math.PI * 2);
+      ctx.arc(x, y, isActive ? 6 : 4.5, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
 
-      // Label
       if (isActive || hovering === label) {
         ctx.fillStyle = textColor;
         ctx.font = `bold 10px ${monoFont}`;
         ctx.textAlign = 'center';
-        ctx.fillText(label.toUpperCase(), x, y - 12);
+        ctx.fillText(label.toUpperCase(), x, Math.max(12, y - 10));
       }
     };
 
-    drawPoint(attackX, 10, dragging === 'attack' || hovering === 'attack', 'A');
+    drawPoint(attackX, padTop, dragging === 'attack' || hovering === 'attack', 'A');
     drawPoint(decayX, sustainY, dragging === 'decay' || hovering === 'decay', 'D');
-    // Sustain handle is at the middle of sustain phase
     drawPoint(sustainHandleX, sustainY, dragging === 'sustain' || hovering === 'sustain', 'S');
-    // Release handle is at the end of release phase
-    drawPoint(releaseX, actualHeight - 10, dragging === 'release' || hovering === 'release', 'R');
+    drawPoint(releaseX, baseY, dragging === 'release' || hovering === 'release', 'R');
 
-    // Draw values text
+    // Clean top-right telemetry strip (never overlaps bottom handles)
+    const formatTime = (t) => (t < 1 ? `${(t * 1000).toFixed(0)}ms` : `${t.toFixed(2)}s`);
+    const summary = `A ${formatTime(attack)}  •  D ${formatTime(decay)}  •  S ${(sustain * 100).toFixed(0)}%  •  R ${formatTime(release)}`;
     ctx.fillStyle = valueColor;
-    ctx.font = `10px ${monoFont}`;
-    ctx.textAlign = 'left';
-
-    const formatTime = (t) => t < 1 ? `${(t * 1000).toFixed(0)}ms` : `${t.toFixed(2)}s`;
-
-    ctx.fillText(`A: ${formatTime(attack)}`, 10, actualHeight - 6);
-    ctx.fillText(`D: ${formatTime(decay)}`, 80, actualHeight - 6);
-    ctx.fillText(`S: ${(sustain * 100).toFixed(0)}%`, 150, actualHeight - 6);
-    ctx.fillText(`R: ${formatTime(release)}`, 220, actualHeight - 6);
+    ctx.font = `600 10px ${monoFont}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(summary, actualWidth - 10, 15);
 
   }, [attack, decay, sustain, release, actualWidth, actualHeight, actualColor, actualBgColor, actualGridColor, dragging, hovering, attackX, decayX, sustainStartX, sustainY, releaseX, sustainEndX, sustainHandleX, scale, viewDuration]);
 
@@ -214,11 +212,12 @@ export const ADSRCanvas = ({
   };
 
   const findClosestPoint = (mouseX, mouseY) => {
+    const baseY = actualHeight - padBottom;
     const points = [
-      { name: 'attack', x: attackX, y: 10 },
+      { name: 'attack', x: attackX, y: padTop },
       { name: 'decay', x: decayX, y: sustainY },
-      { name: 'sustain', x: sustainHandleX, y: sustainY }, // Sustain handle at midpoint
-      { name: 'release', x: releaseX, y: actualHeight - 10 }
+      { name: 'sustain', x: sustainHandleX, y: sustainY },
+      { name: 'release', x: releaseX, y: baseY }
     ];
 
     let closest = null;
@@ -261,7 +260,7 @@ export const ADSRCanvas = ({
         newValues.decay = Math.max(0.001, Math.min(maxTime, timeAtMouse - attack));
       } else if (dragging === 'sustain') {
         // Sustain is vertical only
-        const newSustain = Math.max(0, Math.min(1, 1 - (pos.y - 10) / (actualHeight - 20)));
+        const newSustain = Math.max(0, Math.min(1, 1 - (pos.y - padTop) / plotHeight));
         newValues.sustain = newSustain;
       } else if (dragging === 'release') {
         // Release is time at mouse minus end of sustain

@@ -1,21 +1,16 @@
 /**
- * PROFESSIONAL SLIDER CONTROL (LinearSlider)
- *
- * Horizontal/vertical slider with advanced features
+ * PROFESSIONAL STUDIO SLIDER CONTROL (LinearSlider)
  *
  * Features:
- * - Horizontal/vertical orientation
- * - Bipolar mode (center at 0)
- * - Logarithmic scaling
- * - Tick marks
- * - Center detent (snap to center)
- * - Ghost value support
- * - Category-based theming
- * - RAF optimization
- * - Zero memory leaks
+ * - Fluid responsive width ('100%' default) so it never overflows panels/drawers
+ * - Supports both `formatValue` and `valueFormatter`
+ * - Logarithmic scaling (for frequency/Hz) + power curve scaling (for ms envelopes starting at 0)
+ * - Bipolar center-origin fill & optional center detent snap
+ * - Step quantization, Shift fine-tune, mouse-wheel nudge, double-click reset
+ * - Click numeric value readout to type an exact number
  */
 
-import React, { useRef, useCallback, useEffect } from 'react';
+import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { useControlTheme } from '../useControlTheme';
 
 export const Slider = ({
@@ -23,26 +18,27 @@ export const Slider = ({
   value = 0,
   min = 0,
   max = 100,
+  step,
   defaultValue,
   onChange,
   onChangeEnd,
 
-  // NEW: Enhanced props
-  orientation = 'horizontal',  // 'horizontal' | 'vertical'
-  bipolar = false,             // Center at 0 (-1 to +1)
-  logarithmic = false,         // Log scale
-  showTicks = false,           // Show tick marks
-  tickValues = [],             // Custom tick positions
-  centerDetent = false,        // Snap to center
-  ghostValue,                  // Ghost value support
-  showGhostValue = true,       // Toggle ghost display
-  color,                       // Override theme color
-  category,                    // Plugin category for theming
-  valueFormatter,              // Custom format function
+  orientation = 'horizontal',
+  bipolar = false,
+  logarithmic = false,
+  curve = 1, // >1 gives fine precision near min even when min === 0 (e.g., 2.2 for ms envelopes)
+  showTicks = false,
+  tickValues = [],
+  centerDetent = false,
+  ghostValue,
+  showGhostValue = true,
+  color,
+  category,
+  valueFormatter,
+  formatValue: formatValueProp,
 
-  // Layout props
-  width = 200,
-  height = 200,
+  width = '100%',
+  height = 180,
   variant = 'default',
   disabled = false,
   showValue = true,
@@ -55,86 +51,112 @@ export const Slider = ({
   const trackRef = useRef(null);
   const rafRef = useRef(null);
   const latestPosRef = useRef(0);
+  const shiftRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onChangeEndRef = useRef(onChangeEnd);
+
+  const [isEditingValue, setIsEditingValue] = useState(false);
+  const [editDraft, setEditDraft] = useState('');
 
   useEffect(() => {
     onChangeRef.current = onChange;
     onChangeEndRef.current = onChangeEnd;
   }, [onChange, onChangeEnd]);
 
-  // Color priority: prop > theme > default
   const sliderColor = color || colors.fill;
+  const formatter = valueFormatter || formatValueProp;
 
-  // Value to position conversion
-  const valueToPosition = useCallback((val) => {
-    let normalizedValue;
-
-    if (logarithmic && min > 0) {
-      // Logarithmic scaling
-      normalizedValue = Math.log(val / min) / Math.log(max / min);
-    } else {
-      // Linear scaling (works for both bipolar and normal modes)
-      // For bipolar (e.g., -12 to +12), this maps -12→0%, 0→50%, +12→100%
-      normalizedValue = (val - min) / (max - min);
-    }
-
-    return Math.max(0, Math.min(1, normalizedValue)) * 100;
-  }, [min, max, logarithmic]);
-
-  // Position to value conversion
-  const positionToValue = useCallback((pos) => {
-    const normalized = pos / 100;
-
-    if (logarithmic && min > 0) {
-      return min * Math.pow(max / min, normalized);
-    } else {
-      // Linear scaling (works for both bipolar and normal modes)
-      return min + normalized * (max - min);
-    }
-  }, [min, max, logarithmic]);
-
-  const calculateValue = useCallback((clientPos) => {
-    if (!trackRef.current) return value;
-
-    const rect = trackRef.current.getBoundingClientRect();
-    let pos;
-
-    if (orientation === 'horizontal') {
-      pos = Math.max(0, Math.min(100, ((clientPos - rect.left) / rect.width) * 100));
-    } else {
-      // Vertical: invert so bottom is min
-      pos = Math.max(0, Math.min(100, ((rect.bottom - clientPos) / rect.height) * 100));
-    }
-
-    let newValue = positionToValue(pos);
-
-    // Center detent (snap to center)
-    if (centerDetent && bipolar) {
-      const centerPos = 50;
-      const distance = Math.abs(pos - centerPos);
-      if (distance < 5) { // 5% threshold
-        newValue = 0; // Snap to center (0 in bipolar mode)
+  const quantize = useCallback(
+    (val) => {
+      const clamped = Math.max(min, Math.min(max, val));
+      if (typeof step === 'number' && step > 0) {
+        const snapped = Math.round((clamped - min) / step) * step + min;
+        return Math.max(min, Math.min(max, Number(snapped.toFixed(6))));
       }
-    }
+      return clamped;
+    },
+    [min, max, step]
+  );
 
-    return newValue;
-  }, [orientation, positionToValue, value, bipolar, centerDetent]);
+  // Value -> 0..100% track position
+  const valueToPosition = useCallback(
+    (val) => {
+      const safeVal = Number.isFinite(val) ? Math.max(min, Math.min(max, val)) : min;
+      let normalized = 0;
 
-  const handleMouseMove = useCallback((e) => {
-    if (disabled) return;
-    const clientPos = orientation === 'horizontal' ? e.clientX : e.clientY;
-    latestPosRef.current = clientPos;
+      if (logarithmic && min > 0 && max > min) {
+        normalized = Math.log(safeVal / min) / Math.log(max / min);
+      } else if (curve !== 1 && !bipolar && max > min) {
+        const lin = Math.max(0, (safeVal - min) / (max - min));
+        normalized = Math.pow(lin, 1 / curve);
+      } else if (max > min) {
+        normalized = (safeVal - min) / (max - min);
+      }
 
-    if (rafRef.current !== null) return;
+      return Math.max(0, Math.min(1, normalized)) * 100;
+    },
+    [min, max, logarithmic, curve, bipolar]
+  );
 
-    rafRef.current = requestAnimationFrame(() => {
-      const newValue = calculateValue(latestPosRef.current);
-      console.log('🎚️ Slider onChange triggered:', { label, value: newValue, hasCallback: !!onChangeRef.current });
-      onChangeRef.current?.(newValue);
-      rafRef.current = null;
-    });
-  }, [disabled, calculateValue, orientation]);
+  // 0..100% track position -> value
+  const positionToValue = useCallback(
+    (pos) => {
+      const normalized = Math.max(0, Math.min(1, pos / 100));
+      let raw;
+
+      if (logarithmic && min > 0 && max > min) {
+        raw = min * Math.pow(max / min, normalized);
+      } else if (curve !== 1 && !bipolar && max > min) {
+        raw = min + Math.pow(normalized, curve) * (max - min);
+      } else {
+        raw = min + normalized * (max - min);
+      }
+
+      return quantize(raw);
+    },
+    [min, max, logarithmic, curve, bipolar, quantize]
+  );
+
+  const calculateValue = useCallback(
+    (clientPos) => {
+      if (!trackRef.current) return value;
+      const rect = trackRef.current.getBoundingClientRect();
+      if (!rect.width && orientation === 'horizontal') return value;
+      if (!rect.height && orientation !== 'horizontal') return value;
+
+      let pos;
+      if (orientation === 'horizontal') {
+        pos = Math.max(0, Math.min(100, ((clientPos - rect.left) / rect.width) * 100));
+      } else {
+        pos = Math.max(0, Math.min(100, ((rect.bottom - clientPos) / rect.height) * 100));
+      }
+
+      // Bipolar zero position (handles asymmetric bipolar ranges too)
+      const zeroPos = bipolar && min < 0 && max > 0 ? valueToPosition(0) : 50;
+      if (centerDetent && bipolar && !shiftRef.current && Math.abs(pos - zeroPos) < 3.5) {
+        return 0;
+      }
+
+      return positionToValue(pos);
+    },
+    [orientation, positionToValue, value, bipolar, centerDetent, min, max, valueToPosition]
+  );
+
+  const handleMouseMove = useCallback(
+    (e) => {
+      if (disabled) return;
+      shiftRef.current = e.shiftKey;
+      const clientPos = orientation === 'horizontal' ? e.clientX : e.clientY;
+      latestPosRef.current = clientPos;
+
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        onChangeRef.current?.(calculateValue(latestPosRef.current));
+        rafRef.current = null;
+      });
+    },
+    [disabled, calculateValue, orientation]
+  );
 
   const handleMouseUp = useCallback(() => {
     if (rafRef.current !== null) {
@@ -146,90 +168,149 @@ export const Slider = ({
     window.removeEventListener('mouseup', handleMouseUp);
   }, [handleMouseMove]);
 
-  const handleMouseDown = useCallback((e) => {
-    if (disabled) return;
-    e.preventDefault();
-    const clientPos = orientation === 'horizontal' ? e.clientX : e.clientY;
-    onChangeRef.current?.(calculateValue(clientPos));
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
-  }, [disabled, calculateValue, handleMouseMove, handleMouseUp, orientation]);
+  const handleMouseDown = useCallback(
+    (e) => {
+      if (disabled) return;
+      e.preventDefault();
+      shiftRef.current = e.shiftKey;
+      const clientPos = orientation === 'horizontal' ? e.clientX : e.clientY;
+      onChangeRef.current?.(calculateValue(clientPos));
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    },
+    [disabled, calculateValue, handleMouseMove, handleMouseUp, orientation]
+  );
 
-  // Double-click to reset
   const handleDoubleClick = useCallback(() => {
     if (disabled) return;
-    const resetValue = defaultValue !== undefined
-      ? defaultValue
-      : bipolar ? 0 : (min + max) / 2;
+    const resetValue =
+      defaultValue !== undefined ? defaultValue : bipolar ? 0 : quantize((min + max) / 2);
     onChange?.(resetValue);
     onChangeEnd?.();
-  }, [disabled, defaultValue, bipolar, min, max, onChange, onChangeEnd]);
+  }, [disabled, defaultValue, bipolar, min, max, onChange, onChangeEnd, quantize]);
 
-  // Format display value
-  const formatValue = useCallback((val) => {
-    if (typeof val !== 'number' || isNaN(val)) return val;
-    if (valueFormatter) return valueFormatter(val);
-    return `${val.toFixed(precision)}${unit}`;
-  }, [precision, unit, valueFormatter]);
+  const handleWheel = useCallback(
+    (e) => {
+      if (disabled) return;
+      e.preventDefault();
+      const currentPos = valueToPosition(value);
+      const deltaPct = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 2.5);
+      const nextVal = positionToValue(Math.max(0, Math.min(100, currentPos + deltaPct)));
+      onChange?.(nextVal);
+      onChangeEnd?.();
+    },
+    [disabled, value, valueToPosition, positionToValue, onChange, onChangeEnd]
+  );
+
+  const formatDisplay = useCallback(
+    (val) => {
+      if (typeof val !== 'number' || Number.isNaN(val)) return String(val ?? '');
+      if (formatter) return formatter(val);
+      return `${val.toFixed(precision)}${unit}`;
+    },
+    [precision, unit, formatter]
+  );
+
+  const commitInlineEdit = () => {
+    const parsed = parseFloat(editDraft.replace(',', '.'));
+    if (Number.isFinite(parsed)) {
+      const next = quantize(parsed);
+      onChange?.(next);
+      onChangeEnd?.();
+    }
+    setIsEditingValue(false);
+  };
 
   const position = valueToPosition(value);
+  const zeroPos = bipolar && min < 0 && max > 0 ? valueToPosition(0) : 50;
   const ghostPosition = ghostValue !== undefined ? valueToPosition(ghostValue) : position;
   const showGhost = showGhostValue && ghostValue !== undefined && ghostValue !== value;
 
-  // Generate tick marks
   const ticks = showTicks
-    ? (tickValues.length > 0
-        ? tickValues.map(v => valueToPosition(v))
-        : [0, 25, 50, 75, 100])
+    ? tickValues.length > 0
+      ? tickValues.map((v) => valueToPosition(v))
+      : [0, 25, 50, 75, 100]
     : [];
 
-  // Horizontal slider
+  // Horizontal slider (stacked label + value header over full-width track — zero clipping!)
   if (orientation === 'horizontal') {
+    const containerStyle =
+      typeof width === 'number' ? { width: `${width}px`, maxWidth: '100%' } : { width };
+
     return (
-      <div className={`inline-flex items-center gap-3 ${className}`}>
-        {label && (
-          <div
-            className="text-[10px] font-bold uppercase tracking-wider min-w-[4rem]"
-            style={{ color: colors.textMuted }}
-          >
-            {label}
+      <div
+        className={`flex flex-col gap-1.5 min-w-0 select-none ${className}`}
+        style={containerStyle}
+      >
+        {(label || showValue) && (
+          <div className="flex items-center justify-between gap-2 min-w-0">
+            {label && (
+              <span
+                className="text-[10px] font-bold uppercase tracking-wider truncate"
+                style={{ color: colors.textMuted }}
+              >
+                {label}
+              </span>
+            )}
+            {showValue && (
+              isEditingValue ? (
+                <input
+                  type="text"
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  onBlur={commitInlineEdit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commitInlineEdit();
+                    if (e.key === 'Escape') setIsEditingValue(false);
+                  }}
+                  autoFocus
+                  className="w-16 px-1 py-0 text-[11px] font-mono text-right rounded border outline-none"
+                  style={{
+                    backgroundColor: 'var(--zenith-bg-primary)',
+                    borderColor: sliderColor,
+                    color: colors.text,
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (disabled) return;
+                    setEditDraft(Number(value).toFixed(step && step < 1 ? 2 : precision));
+                    setIsEditingValue(true);
+                  }}
+                  className="text-[11px] font-mono font-semibold text-right whitespace-nowrap shrink-0 bg-transparent border-0 p-0 cursor-text"
+                  style={{ color: colors.text }}
+                  title="Click to type exact value"
+                >
+                  {formatDisplay(value)}
+                </button>
+              )
+            )}
           </div>
         )}
 
-        <div className="relative" style={{ width }}>
-          {/* Tick marks */}
+        <div className="relative py-1.5" onWheel={handleWheel}>
           {showTicks && (
-            <div className="absolute -top-2 left-0 right-0 flex justify-between">
+            <div className="absolute top-0 left-0 right-0 h-1.5 pointer-events-none">
               {ticks.map((tick, i) => (
                 <div
                   key={i}
-                  className="w-px h-2"
+                  className="w-px h-1.5"
                   style={{
                     position: 'absolute',
                     left: `${tick}%`,
                     backgroundColor: colors.textMuted,
-                    opacity: 0.3,
+                    opacity: 0.35,
                   }}
                 />
               ))}
             </div>
           )}
 
-          {/* Center line (bipolar mode) */}
-          {bipolar && (
-            <div
-              className="absolute top-0 bottom-0 w-px"
-              style={{
-                left: '50%',
-                backgroundColor: colors.textMuted,
-                opacity: 0.5,
-              }}
-            />
-          )}
-
           <div
             ref={trackRef}
-            className="relative rounded-full"
+            className="relative rounded-full w-full"
             style={{
               height: 6,
               backgroundColor: colors.track,
@@ -238,12 +319,22 @@ export const Slider = ({
             }}
             onMouseDown={handleMouseDown}
             onDoubleClick={handleDoubleClick}
-            title={`${label}: ${formatValue(value)}\nDouble-click to reset`}
+            title={`${label || ''}: ${formatDisplay(value)}\nDouble-click to reset • Scroll to fine-tune`}
           >
-            {/* Ghost fill */}
+            {bipolar && (
+              <div
+                className="absolute -top-0.5 -bottom-0.5 w-px pointer-events-none"
+                style={{
+                  left: `${zeroPos}%`,
+                  backgroundColor: colors.textMuted,
+                  opacity: 0.65,
+                }}
+              />
+            )}
+
             {showGhost && (
               <div
-                className="absolute left-0 top-0 bottom-0 rounded-full"
+                className="absolute left-0 top-0 bottom-0 rounded-full pointer-events-none"
                 style={{
                   width: `${ghostPosition}%`,
                   backgroundColor: `${sliderColor}40`,
@@ -252,47 +343,34 @@ export const Slider = ({
               />
             )}
 
-            {/* Active fill */}
             <div
-              className="absolute top-0 bottom-0 rounded-full transition-all duration-75"
+              className="absolute top-0 bottom-0 rounded-full pointer-events-none"
               style={{
-                left: bipolar ? (position < 50 ? `${position}%` : '50%') : '0',
-                width: bipolar
-                  ? `${Math.abs(position - 50)}%`
-                  : `${position}%`,
+                left: bipolar ? `${Math.min(position, zeroPos)}%` : '0',
+                width: bipolar ? `${Math.abs(position - zeroPos)}%` : `${position}%`,
                 backgroundColor: sliderColor,
                 boxShadow: `0 0 6px ${colors.fillGlow}`,
               }}
             />
 
-            {/* Thumb */}
             <div
-              className="absolute top-1/2 -translate-y-1/2 w-4 h-4 rounded-full border-2 transition-all duration-75"
+              className="absolute top-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 pointer-events-none"
               style={{
-                left: `calc(${position}% - 8px)`,
+                left: `calc(${position}% - 7px)`,
                 backgroundColor: sliderColor,
                 borderColor: colors.border,
-                boxShadow: `0 2px 4px rgba(0,0,0,0.3), 0 0 6px ${colors.fillGlow}`,
+                boxShadow: `0 2px 5px rgba(0,0,0,0.45), 0 0 6px ${colors.fillGlow}`,
               }}
             />
           </div>
         </div>
-
-        {showValue && (
-          <div
-            className="text-xs font-mono min-w-[3rem] text-right"
-            style={{ color: colors.text }}
-          >
-            {formatValue(value)}
-          </div>
-        )}
       </div>
     );
   }
 
   // Vertical slider
   return (
-    <div className={`inline-flex flex-col items-center gap-2 ${className}`}>
+    <div className={`inline-flex flex-col items-center gap-2 select-none ${className}`} onWheel={handleWheel}>
       {label && (
         <div
           className="text-[10px] font-bold uppercase tracking-wider"
@@ -303,9 +381,8 @@ export const Slider = ({
       )}
 
       <div className="relative" style={{ height }}>
-        {/* Tick marks */}
         {showTicks && (
-          <div className="absolute -left-2 top-0 bottom-0 flex flex-col-reverse justify-between">
+          <div className="absolute -left-2 top-0 bottom-0 flex flex-col-reverse justify-between pointer-events-none">
             {ticks.map((tick, i) => (
               <div
                 key={i}
@@ -321,18 +398,6 @@ export const Slider = ({
           </div>
         )}
 
-        {/* Center line (bipolar mode) */}
-        {bipolar && (
-          <div
-            className="absolute left-0 right-0 h-px"
-            style={{
-              bottom: '50%',
-              backgroundColor: colors.textMuted,
-              opacity: 0.5,
-            }}
-          />
-        )}
-
         <div
           ref={trackRef}
           className="relative rounded-full"
@@ -345,12 +410,22 @@ export const Slider = ({
           }}
           onMouseDown={handleMouseDown}
           onDoubleClick={handleDoubleClick}
-          title={`${label}: ${formatValue(value)}\nDouble-click to reset`}
+          title={`${label || ''}: ${formatDisplay(value)}\nDouble-click to reset`}
         >
-          {/* Ghost fill */}
+          {bipolar && (
+            <div
+              className="absolute -left-0.5 -right-0.5 h-px pointer-events-none"
+              style={{
+                bottom: `${zeroPos}%`,
+                backgroundColor: colors.textMuted,
+                opacity: 0.65,
+              }}
+            />
+          )}
+
           {showGhost && (
             <div
-              className="absolute left-0 right-0 bottom-0 rounded-full"
+              className="absolute left-0 right-0 bottom-0 rounded-full pointer-events-none"
               style={{
                 height: `${ghostPosition}%`,
                 backgroundColor: `${sliderColor}40`,
@@ -359,43 +434,35 @@ export const Slider = ({
             />
           )}
 
-          {/* Active fill */}
           <div
-            className="absolute left-0 right-0 rounded-full transition-all duration-75"
+            className="absolute left-0 right-0 rounded-full pointer-events-none"
             style={{
-              bottom: bipolar ? (position < 50 ? `${position}%` : '50%') : '0',
-              height: bipolar
-                ? `${Math.abs(position - 50)}%`
-                : `${position}%`,
+              bottom: bipolar ? `${Math.min(position, zeroPos)}%` : '0',
+              height: bipolar ? `${Math.abs(position - zeroPos)}%` : `${position}%`,
               backgroundColor: sliderColor,
               boxShadow: `0 0 6px ${colors.fillGlow}`,
             }}
           />
 
-          {/* Thumb */}
           <div
-            className="absolute left-1/2 -translate-x-1/2 w-4 h-4 rounded-full border-2 transition-all duration-75"
+            className="absolute left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 pointer-events-none"
             style={{
-              bottom: `calc(${position}% - 8px)`,
+              bottom: `calc(${position}% - 7px)`,
               backgroundColor: sliderColor,
               borderColor: colors.border,
-              boxShadow: `0 2px 4px rgba(0,0,0,0.3), 0 0 6px ${colors.fillGlow}`,
+              boxShadow: `0 2px 5px rgba(0,0,0,0.45), 0 0 6px ${colors.fillGlow}`,
             }}
           />
         </div>
       </div>
 
       {showValue && (
-        <div
-          className="text-xs font-mono"
-          style={{ color: colors.text }}
-        >
-          {formatValue(value)}
+        <div className="text-[11px] font-mono font-semibold" style={{ color: colors.text }}>
+          {formatDisplay(value)}
         </div>
       )}
     </div>
   );
 };
 
-// Alias for backward compatibility
 export const LinearSlider = Slider;

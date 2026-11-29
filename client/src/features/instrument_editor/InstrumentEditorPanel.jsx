@@ -32,6 +32,8 @@ import {
   HelpCircle,
   Download,
   ArrowLeftRight,
+  PanelRight,
+  Maximize2,
 } from 'lucide-react';
 import useInstrumentEditorStore from '../../store/useInstrumentEditorStore';
 import { useInstrumentsStore } from '../../store/useInstrumentsStore';
@@ -89,16 +91,36 @@ const InstrumentEditorPanel = () => {
   const mixerTracks = useMixerStore((state) => state.mixerTracks);
   const activePatternId = useArrangementStore((state) => state.activePatternId);
 
-  // Resizable drawer width (wider default for comfortable editing)
+  // Layout mode: 'dialog' (centered studio window, default) or 'drawer' (docked right)
+  const [layoutMode, setLayoutMode] = useState(() => {
+    try {
+      const saved = localStorage.getItem('instrumentEditorLayoutMode');
+      return saved === 'drawer' ? 'drawer' : 'dialog';
+    } catch {
+      return 'dialog';
+    }
+  });
+
+  const toggleLayoutMode = () => {
+    setLayoutMode((prev) => {
+      const next = prev === 'dialog' ? 'drawer' : 'dialog';
+      try {
+        localStorage.setItem('instrumentEditorLayoutMode', next);
+      } catch { /* ignore */ }
+      return next;
+    });
+  };
+
+  // Resizable drawer width (used in 'drawer' mode)
   const MIN_WIDTH = 480;
   const MAX_WIDTH = 960;
   const [panelWidth, setPanelWidth] = useState(() => {
     try {
       const saved = localStorage.getItem('instrumentEditorPanelWidth');
-      const parsed = saved ? JSON.parse(saved) : 640;
-      return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Number(parsed) || 640));
+      const parsed = saved ? JSON.parse(saved) : 680;
+      return Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Number(parsed) || 680));
     } catch {
-      return 640;
+      return 680;
     }
   });
   const [isResizing, setIsResizing] = useState(false);
@@ -511,10 +533,14 @@ const InstrumentEditorPanel = () => {
 
       <div
         ref={panelRef}
-        className={`instrument-editor-panel ${isOpen ? 'instrument-editor-panel--open' : ''} ${isResizing ? 'instrument-editor-panel--resizing' : ''}`}
-        style={{ width: isMobile ? '100%' : `${panelWidth}px` }}
+        className={`instrument-editor-panel ${layoutMode === 'dialog' ? 'instrument-editor-panel--dialog' : 'instrument-editor-panel--drawer'} ${isOpen ? 'instrument-editor-panel--open' : ''} ${isResizing ? 'instrument-editor-panel--resizing' : ''}`}
+        style={
+          layoutMode === 'drawer'
+            ? { width: isMobile ? '100%' : `${panelWidth}px` }
+            : undefined
+        }
       >
-        {!isMobile && (
+        {!isMobile && layoutMode === 'drawer' && (
           <div
             className="instrument-editor-panel__resize-handle"
             onMouseDown={handleResizeStart}
@@ -707,6 +733,17 @@ const InstrumentEditorPanel = () => {
                   <Undo size={14} />
                 </button>
               </>
+            )}
+
+            {!isMobile && (
+              <button
+                type="button"
+                className="instrument-editor-panel__action"
+                onClick={toggleLayoutMode}
+                title={layoutMode === 'dialog' ? t('instEd.dockRight') : t('instEd.floatCenter')}
+              >
+                {layoutMode === 'dialog' ? <PanelRight size={14} /> : <Maximize2 size={14} />}
+              </button>
             )}
 
             <button
