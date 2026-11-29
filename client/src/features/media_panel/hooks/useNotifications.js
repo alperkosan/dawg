@@ -2,10 +2,14 @@
  * Custom hook for managing notifications
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiClient } from '@/services/api.js';
 
-export function useNotifications(filters = {}) {
+const EMPTY_FILTERS = Object.freeze({});
+
+export function useNotifications(filters = EMPTY_FILTERS) {
+  const filtersKey = JSON.stringify(filters || EMPTY_FILTERS);
+  const stableFilters = useMemo(() => filters || EMPTY_FILTERS, [filtersKey]);
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -26,7 +30,7 @@ export function useNotifications(filters = {}) {
       const response = await apiClient.getNotifications({
         page,
         limit: 20,
-        ...filters,
+        ...stableFilters,
       });
 
       if (append) {
@@ -47,13 +51,13 @@ export function useNotifications(filters = {}) {
       setIsLoading(false);
       setIsFetchingNextPage(false);
     }
-  }, [filters]);
+  }, [stableFilters]);
 
   useEffect(() => {
     setCurrentPage(1);
     setNotifications([]);
     loadNotifications(1, false);
-  }, [filters, loadNotifications]);
+  }, [loadNotifications]);
 
   const loadMore = useCallback(() => {
     if (!isFetchingNextPage && hasNextPage) {

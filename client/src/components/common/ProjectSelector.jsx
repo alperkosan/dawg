@@ -17,18 +17,17 @@ export default function ProjectSelector({ currentProjectId, onProjectSelect, onN
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState(null);
   const dropdownRef = useRef(null);
+  const lastFetchedUserRef = useRef(null);
+  const reloadedMissingProjectRef = useRef(null);
 
-  // ✅ FIX: Memoize loadProjects to avoid unnecessary re-renders
-  // Note: currentProjectId is used inside but not in deps to avoid infinite loops
-  // It's checked in a separate useEffect that watches currentProjectId
   const loadProjects = useCallback(async () => {
-    if (!user?.id) return; // Don't load if no user (unless guest, but guest returns early below)
+    if (!user?.id) return;
 
     setIsLoading(true);
     setError(null);
     try {
       const response = await projectService.listProjects({
-        userId: user.id, // ✅ FIX: Pass userId to see own private projects
+        userId: user.id,
         limit: 50,
         sortBy: 'updated_at',
         sortOrder: 'desc',
@@ -36,37 +35,39 @@ export default function ProjectSelector({ currentProjectId, onProjectSelect, onN
 
       const loadedProjects = response.projects || [];
       setProjects(loadedProjects);
-      console.log(`✅ Loaded ${loadedProjects.length} projects for user ${user.id}`);
-
-      // ✅ FIX: If currentProjectId is set but not in loaded projects, it might be a new project
-      // This is handled by the parent component, so we just log it
-      // Note: We access currentProjectId from closure, which is safe because it's a prop
-      // and the useEffect below handles reloading when it changes
-      if (currentProjectId && !loadedProjects.find(p => p.id === currentProjectId)) {
-        console.log(`⚠️ Current project ${currentProjectId} not found in loaded projects`);
-      }
     } catch (err) {
       console.error('Failed to load projects:', err);
       setError('Projeler yüklenemedi');
-      setProjects([]); // ✅ FIX: Clear projects on error
     } finally {
       setIsLoading(false);
     }
-  }, [currentProjectId, user?.id]); // ✅ FIX: Add user.id dependencies
+  }, [user?.id]);
 
-  // ✅ FIX: Load projects immediately when authenticated (for initial load)
+  // Load projects ONCE per authenticated user
   useEffect(() => {
     if (isAuthenticated && !isGuest && user?.id) {
-      loadProjects();
+      if (lastFetchedUserRef.current !== user.id) {
+        lastFetchedUserRef.current = user.id;
+        loadProjects();
+      }
+    } else {
+      lastFetchedUserRef.current = null;
+      reloadedMissingProjectRef.current = null;
     }
   }, [isAuthenticated, isGuest, user?.id, loadProjects]);
 
-  // ✅ FIX: When currentProjectId is set but project not in list, reload projects
+  // If a newly created/selected project isn't in the list, reload AT MOST ONCE per projectId (fixes infinite 429 loop!)
   useEffect(() => {
-    if (currentProjectId && isAuthenticated && !isGuest && projects.length > 0) {
-      const projectExists = projects.find(p => p.id === currentProjectId);
+    if (
+      currentProjectId &&
+      isAuthenticated &&
+      !isGuest &&
+      projects.length > 0 &&
+      reloadedMissingProjectRef.current !== currentProjectId
+    ) {
+      const projectExists = projects.some((p) => p.id === currentProjectId);
       if (!projectExists) {
-        console.log(`🔄 Current project ${currentProjectId} not in list, reloading projects...`);
+        reloadedMissingProjectRef.current = currentProjectId;
         loadProjects();
       }
     }
