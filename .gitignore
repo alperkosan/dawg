@@ -27,3 +27,7 @@ pnpm-debug.log*
 server/uploads/
 uploads/
 .vercel
+
+# Local dev API telemetry logs
+.dawg-logs/
+client/.dawg-logs/

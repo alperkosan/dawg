@@ -31,6 +31,65 @@ let rateLimitState = {
 
 let loopAlerts = []; // { id, endpoint, count, caller, detectedAt }
 
+// --- Dev Disk Logger Sink (POST /__dawg_log -> client/.dawg-logs/api-telemetry.jsonl) ---
+const IS_DEV_BROWSER =
+  typeof window !== 'undefined' &&
+  typeof import.meta !== 'undefined' &&
+  Boolean(import.meta.env?.DEV);
+
+const diskQueue = [];
+let diskFlushTimer = null;
+
+function flushDiskQueue() {
+  if (!IS_DEV_BROWSER || diskQueue.length === 0) return;
+  const batch = diskQueue.splice(0, 50);
+  const payload = JSON.stringify({ events: batch });
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+      const blob = new Blob([payload], { type: 'application/json' });
+      const sent = navigator.sendBeacon('/__dawg_log', blob);
+      if (sent) return;
+    }
+    const rawFetch = window.__dawgOriginalFetch || window.fetch;
+    rawFetch('/__dawg_log', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true,
+    }).catch(() => {});
+  } catch { /* never disrupt app */ }
+}
+
+function enqueueDiskEvent(event, urgent = false) {
+  if (!IS_DEV_BROWSER) return;
+  diskQueue.push({
+    ...event,
+    pageUrl: typeof window !== 'undefined' ? window.location.pathname + window.location.search : '',
+  });
+  if (diskQueue.length > 200) {
+    diskQueue.splice(0, diskQueue.length - 200);
+  }
+  if (urgent || diskQueue.length >= 15) {
+    if (diskFlushTimer) {
+      clearTimeout(diskFlushTimer);
+      diskFlushTimer = null;
+    }
+    flushDiskQueue();
+  } else if (!diskFlushTimer) {
+    diskFlushTimer = setTimeout(() => {
+      diskFlushTimer = null;
+      flushDiskQueue();
+    }, 400);
+  }
+}
+
+if (IS_DEV_BROWSER) {
+  window.addEventListener('pagehide', flushDiskQueue);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushDiskQueue();
+  });
+}
+
 function notify() {
   const snapshot = getSnapshot();
   listeners.forEach((fn) => {
@@ -41,10 +100,11 @@ function notify() {
 }
 
 /**
- * Extract the first meaningful app caller frame from an Error stack
+ * Extract meaningful app caller frames from an Error stack
  * (skipping apiTelemetry.js and api.js itself).
  */
-export function captureCallerHint() {
+export function captureCallerStack(maxFrames = 3) {
+  const frames = [];
   try {
     const stack = new Error().stack || '';
     const lines = stack.split('\n').slice(2);
@@ -58,16 +118,26 @@ export function captureCallerHint() {
       ) {
         continue;
       }
-      // Clean Vite URL like http://localhost:5173/src/hooks/useProjectManager.js?t=123:283:35 -> useProjectManager.js:283
+      // Clean Vite URL like http://localhost:5173/src/hooks/useProjectManager.js?t=123:283:35 -> hooks/useProjectManager.js:283
       const match = line.match(/\/src\/([^?\s:]+)(?:\?[^:]*)?:(\d+)/);
       if (match) {
-        return `${match[1]}:${match[2]}`;
+        const frame = `${match[1]}:${match[2]}`;
+        if (!frames.includes(frame)) frames.push(frame);
+        if (frames.length >= maxFrames) break;
+        continue;
       }
       const fnMatch = line.match(/at\s+([^\s(]+)/);
-      if (fnMatch) return fnMatch[1];
+      if (fnMatch && frames.length === 0) {
+        frames.push(fnMatch[1]);
+      }
     }
   } catch { /* ignore */ }
-  return 'unknown';
+  return frames;
+}
+
+export function captureCallerHint() {
+  const frames = captureCallerStack(1);
+  return frames[0] || 'unknown';
 }
 
 function normalizeEndpointKey(method, endpoint) {
@@ -93,7 +163,8 @@ export function getRateLimitCooldownMs() {
 export function startApiRequest(method, endpoint, callerHint = null) {
   const now = Date.now();
   const upperMethod = (method || 'GET').toUpperCase();
-  const caller = callerHint || captureCallerHint();
+  const callerStack = captureCallerStack(3);
+  const caller = callerHint || callerStack[0] || 'unknown';
   const key = normalizeEndpointKey(upperMethod, endpoint);
 
   // Sliding 10s burst detection
@@ -111,11 +182,22 @@ export function startApiRequest(method, endpoint, callerHint = null) {
         endpoint: key,
         count: recent.length,
         caller,
+        callerStack,
         detectedAt: now,
       };
       loopAlerts = [alert, ...loopAlerts].slice(0, 20);
       console.error(
         `🚨 [DAWG API LOOP] ${key} fired ${recent.length}x in 10s! Caller: ${caller}`
+      );
+      enqueueDiskEvent(
+        {
+          type: 'LOOP_ALERT',
+          endpoint: key,
+          countIn10s: recent.length,
+          caller,
+          callerStack,
+        },
+        true
       );
     }
   }
@@ -127,6 +209,7 @@ export function startApiRequest(method, endpoint, callerHint = null) {
     endpoint,
     endpointKey: key,
     caller,
+    callerStack,
     status: 'PENDING',
     durationMs: null,
     error: null,
@@ -186,6 +269,30 @@ export function finishApiRequest(handle, { status, headers = null, error = null 
     rateLimitState.total429Count += 1;
   }
 
+  const isUrgent =
+    handle.entry.isLoopSuspect ||
+    status === 429 ||
+    status === 'NET_ERR' ||
+    (typeof status === 'number' && status >= 400);
+
+  enqueueDiskEvent(
+    {
+      type: 'API_REQUEST',
+      method: handle.entry.method,
+      endpoint: handle.entry.endpoint,
+      endpointKey: handle.entry.endpointKey,
+      status: handle.entry.status,
+      durationMs,
+      caller: handle.entry.caller,
+      callerStack: handle.entry.callerStack,
+      rateLimitRemaining: handle.entry.rateLimitRemaining,
+      rateLimitLimit: rateLimitState.limit,
+      isLoopSuspect: handle.entry.isLoopSuspect,
+      error: handle.entry.error,
+    },
+    isUrgent
+  );
+
   notify();
 }
 
@@ -193,13 +300,16 @@ export function finishApiRequest(handle, { status, headers = null, error = null 
  * Record a client-side skipped request (prevented by 429 circuit breaker).
  */
 export function logSkippedRequest(method, endpoint, reason, callerHint = null) {
+  const callerStack = captureCallerStack(3);
+  const caller = callerHint || callerStack[0] || 'unknown';
   const entry = {
     id: nextId++,
     timestamp: Date.now(),
     method: (method || 'GET').toUpperCase(),
     endpoint,
     endpointKey: normalizeEndpointKey(method, endpoint),
-    caller: callerHint || captureCallerHint(),
+    caller,
+    callerStack,
     status: 'SKIPPED_429',
     durationMs: 0,
     error: reason,
@@ -208,6 +318,18 @@ export function logSkippedRequest(method, endpoint, reason, callerHint = null) {
   };
   entries.unshift(entry);
   if (entries.length > MAX_ENTRIES) entries.length = MAX_ENTRIES;
+  enqueueDiskEvent(
+    {
+      type: 'SKIPPED_429',
+      method: entry.method,
+      endpoint: entry.endpoint,
+      endpointKey: entry.endpointKey,
+      caller,
+      callerStack,
+      error: reason,
+    },
+    true
+  );
   notify();
 }
 
@@ -320,4 +442,50 @@ if (typeof window !== 'undefined') {
     exportJson: () => exportTelemetryReport(),
     clear: () => clearApiTelemetry(),
   };
+
+  // Dev-only lightweight observer for raw window.fetch('/api/...') calls that bypass ApiClient
+  if (IS_DEV_BROWSER && typeof window.fetch === 'function' && !window.__dawgFetchPatched) {
+    const originalFetch = window.fetch.bind(window);
+    window.__dawgOriginalFetch = originalFetch;
+    window.__dawgFetchPatched = true;
+
+    window.fetch = function dawgObservedFetch(input, init) {
+      const url = typeof input === 'string' ? input : input?.url || '';
+      const isApiCall =
+        (url.startsWith('/api/') || /https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/api\//.test(url)) &&
+        !url.includes('/__dawg_log');
+
+      if (!isApiCall) {
+        return originalFetch(input, init);
+      }
+
+      // Skip calls already instrumented by services/api.js (ApiClient.request)
+      const rawStack = new Error().stack || '';
+      if (rawStack.includes('services/api.js')) {
+        return originalFetch(input, init);
+      }
+
+      const method = (init?.method || (typeof input !== 'string' ? input?.method : null) || 'GET').toUpperCase();
+      const normalizedPath = url.replace(/^https?:\/\/[^/]+/, '');
+      const handle = startApiRequest(method, normalizedPath);
+
+      return originalFetch(input, init).then(
+        (res) => {
+          finishApiRequest(handle, {
+            status: res.status,
+            headers: res.headers,
+            error: res.ok ? null : `HTTP ${res.status} (raw fetch)`,
+          });
+          return res;
+        },
+        (err) => {
+          finishApiRequest(handle, {
+            status: 'NET_ERR',
+            error: err?.message || String(err),
+          });
+          throw err;
+        }
+      );
+    };
+  }
 }
