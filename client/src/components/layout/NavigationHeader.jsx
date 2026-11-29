@@ -11,11 +11,13 @@ import QuickAuthModal from '../common/QuickAuthModal';
 import ProjectSelector from '../common/ProjectSelector';
 import { Home, LogOut, User, Music, Settings, FolderOpen, Edit2 } from 'lucide-react';
 import DawgLogo from '../common/DawgLogo';
+import { useLocale } from '../../store/useLocaleStore';
 import './NavigationHeader.css';
 
 export default function NavigationHeader({ currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onEditTitle }) {
   const location = useLocation();
   const { isAuthenticated, user, isGuest } = useAuthStore();
+  const { locale, setLocale, t } = useLocale();
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   const handleLogout = async () => {
@@ -35,7 +37,7 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
       <div className="navigation-header__container">
         <div className="navigation-header__brand">
           <Link to="/" className="navigation-header__logo">
-            <DawgLogo size={36} variant="icon" />
+            <DawgLogo size={28} variant="icon" />
             <span>DAWG</span>
           </Link>
         </div>
@@ -45,15 +47,15 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
             to="/media"
             className={`navigation-header__link ${location.pathname.startsWith('/media') ? 'active' : ''}`}
           >
-            <Home size={18} />
-            <span>Medya</span>
+            <Home size={16} />
+            <span>{t('nav.media')}</span>
           </Link>
           <Link
             to="/daw"
             className={`navigation-header__link ${location.pathname.startsWith('/daw') ? 'active' : ''}`}
           >
-            <Music size={18} />
-            <span>DAW</span>
+            <Music size={16} />
+            <span>{t('nav.daw')}</span>
           </Link>
           {isAuthenticated && !isGuest && (
             <>
@@ -61,15 +63,15 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
                 to="/projects"
                 className={`navigation-header__link ${location.pathname.startsWith('/projects') ? 'active' : ''}`}
               >
-                <FolderOpen size={18} />
-                <span>Projects</span>
+                <FolderOpen size={16} />
+                <span>{t('nav.projects')}</span>
               </Link>
               <Link
                 to="/admin"
                 className={`navigation-header__link ${location.pathname.startsWith('/admin') ? 'active' : ''}`}
               >
-                <Settings size={18} />
-                <span>Admin</span>
+                <Settings size={16} />
+                <span>{t('nav.admin')}</span>
               </Link>
             </>
           )}
@@ -86,11 +88,11 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
                     onEditTitle?.();
                   }}
                   className="navigation-header__project-title"
-                  title="Click to edit project title"
+                  title={t('nav.editTitle')}
                   type="button"
                 >
                   <span>{currentProjectTitle}</span>
-                  <Edit2 size={14} />
+                  <Edit2 size={13} />
                 </button>
               )}
               <ProjectSelector
@@ -103,18 +105,34 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
         </div>
 
         <div className="navigation-header__user">
+          <div className="navigation-header__lang" role="group" aria-label="Language">
+            <button
+              type="button"
+              onClick={() => setLocale('tr')}
+              className={`navigation-header__lang-btn ${locale === 'tr' ? 'active' : ''}`}
+            >
+              TR
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocale('en')}
+              className={`navigation-header__lang-btn ${locale === 'en' ? 'active' : ''}`}
+            >
+              EN
+            </button>
+          </div>
           {isAuthenticated ? (
             <>
               <div className="navigation-header__user-info">
-                <User size={18} />
+                <User size={16} />
                 <span>{user?.displayName || user?.username || 'User'}</span>
               </div>
               <button
                 className="navigation-header__logout"
                 onClick={handleLogout}
-                title="Logout"
+                title={t('nav.logout')}
               >
-                <LogOut size={18} />
+                <LogOut size={16} />
               </button>
             </>
           ) : isGuest ? (
@@ -122,7 +140,7 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
               onClick={() => setShowAuthModal(true)}
               className="navigation-header__auth-link"
             >
-              Giriş Yap
+              {t('nav.signIn')}
             </button>
           ) : null}
         </div>

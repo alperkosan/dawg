@@ -4,6 +4,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { shallow } from 'zustand/shallow';
 import { useMixerStore } from '@/store/useMixerStore';
 import commandManager from '@/lib/commands/CommandManager';
@@ -60,6 +61,7 @@ const selectChannelRackVisibility = (state) => {
 };
 
 function ChannelRackComponent() {
+  const { t } = useLocale();
   // ✅ PERFORMANCE: Batched store subscriptions with shallow equality
   const instrumentsData = useInstrumentsStore(selectInstrumentsData, shallow);
 
@@ -392,7 +394,7 @@ function ChannelRackComponent() {
     let rafId = null;
     let lastAppliedScrollX = mainGrid.scrollLeft;
 
-    // ⚡ PERFORMANCE: RAF loop runs at 60fps but only updates DOM when needed
+    // ⚡ PERFORMANCE: RAF loop runs at 60fps without tearing down on every position update
     const updateScroll = () => {
       // Skip if user is interacting
       if (userInteractionRef.current) {
@@ -400,12 +402,16 @@ function ChannelRackComponent() {
         return;
       }
 
-      const playheadX = position * STEP_WIDTH;
+      const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
+      const liveStep = (transport && typeof transport.getCurrentStep === 'function')
+        ? transport.getCurrentStep()
+        : usePlaybackStore.getState().currentStep;
+      const playheadX = (liveStep || 0) * STEP_WIDTH;
       let targetScrollX = null;
 
       if (followPlayheadMode === 'CONTINUOUS') {
         // Keep playhead centered in viewport
-        targetScrollX = playheadX - (viewportWidth / 2);
+        targetScrollX = Math.max(0, playheadX - (viewportWidth / 2));
         const diff = Math.abs(lastAppliedScrollX - targetScrollX);
 
         // Only update if difference is significant (prevents micro-adjustments)
@@ -413,10 +419,12 @@ function ChannelRackComponent() {
           targetScrollX = null;
         }
       } else if (followPlayheadMode === 'PAGE') {
-        // Jump to next page when playhead reaches 80% of viewport width
-        const threshold = viewportWidth * 0.8;
+        // Advance page when playhead crosses 85% of viewport, and jump back on loop wrap!
+        const threshold = viewportWidth * 0.85;
         if (playheadX > lastAppliedScrollX + threshold) {
-          targetScrollX = lastAppliedScrollX + viewportWidth;
+          targetScrollX = Math.max(0, playheadX - viewportWidth * 0.15);
+        } else if (playheadX < lastAppliedScrollX) {
+          targetScrollX = Math.max(0, Math.floor(playheadX / Math.max(1, viewportWidth)) * viewportWidth);
         }
       }
 
@@ -438,7 +446,7 @@ function ChannelRackComponent() {
         cancelAnimationFrame(rafId);
       }
     };
-  }, [position, isPlaying, followPlayheadMode, playbackMode, viewportWidth, isChannelRackVisible]);
+  }, [isPlaying, followPlayheadMode, playbackMode, viewportWidth, isChannelRackVisible]);
 
 
   // Track user interaction to pause follow mode temporarily
@@ -602,8 +610,8 @@ function ChannelRackComponent() {
         <div className="channel-rack-layout__drop-overlay">
           <div className="channel-rack-layout__drop-indicator">
             <Icon name="Upload" size={48} />
-            <h3>Drop sample to create new instrument</h3>
-            <p>Sample will be added as a new channel</p>
+            <h3>{t('rack.dropTitle')}</h3>
+            <p>{t('rack.dropSub')}</p>
           </div>
         </div>
       )}
@@ -637,34 +645,34 @@ function ChannelRackComponent() {
                   <button
                     className="channel-rack-layout__pattern-action"
                     onClick={handleCreatePattern}
-                    title="Create New Pattern"
+                    title={t('rack.newPattern')}
                   >
                     <Icon name="Plus" size={14} />
-                    New
+                    {t('rack.new')}
                   </button>
                   <button
                     className="channel-rack-layout__pattern-action"
                     onClick={handleDuplicatePattern}
-                    title="Duplicate Pattern"
+                    title={t('rack.duplicate')}
                   >
                     <Copy size={14} />
-                    Duplicate
+                    {t('rack.duplicate')}
                   </button>
                   <button
                     className="channel-rack-layout__pattern-action"
                     onClick={handleRenamePattern}
-                    title="Rename Pattern"
+                    title={t('rack.rename')}
                   >
-                    Rename
+                    {t('rack.rename')}
                   </button>
                   {patternOrder.length > 1 && (
                     <button
                       className="channel-rack-layout__pattern-action channel-rack-layout__pattern-action--danger"
                       onClick={handleDeletePattern}
-                      title="Delete Pattern"
+                      title={t('rack.delete')}
                     >
                       <X size={14} />
-                      Delete
+                      {t('rack.delete')}
                     </button>
                   )}
                 </div>
@@ -677,28 +685,28 @@ function ChannelRackComponent() {
             <button
               className="channel-rack-layout__mgmt-btn"
               onClick={handleCreatePattern}
-              title="New Pattern"
+              title={t('rack.newPattern')}
             >
               <Icon name="Plus" size={14} />
             </button>
             <button
               className="channel-rack-layout__mgmt-btn"
               onClick={handleDuplicatePattern}
-              title="Duplicate Pattern"
+              title={t('rack.duplicate')}
             >
               <Icon name="Copy" size={14} />
             </button>
             <button
               className="channel-rack-layout__mgmt-btn"
               onClick={handleRenamePattern}
-              title="Rename Pattern"
+              title={t('rack.rename')}
             >
               <Icon name="Edit3" size={14} />
             </button>
             <button
               className="channel-rack-layout__mgmt-btn channel-rack-layout__mgmt-btn--export"
               onClick={() => setAudioExportPanelOpen(true)}
-              title="Export Audio"
+              title={t('rack.exportAudio')}
             >
               <Download size={14} />
             </button>

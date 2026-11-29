@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { X, ChevronRight, ChevronDown, Search, Play } from 'lucide-react';
+import { X, ChevronRight, ChevronDown, Search, Play, Sparkles, AudioWaveform, Wand2, Layers } from 'lucide-react';
 import {
   INSTRUMENT_CATEGORIES,
   CATEGORY_INFO,
@@ -10,6 +10,8 @@ import {
   createInstrumentFromPreset
 } from '@/config/instrumentCategories';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useLocale } from '@/store/useLocaleStore';
+import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
 import './InstrumentPicker.css';
 
 /**
@@ -20,6 +22,7 @@ import './InstrumentPicker.css';
  * Features: Search/filter, preview audio, keyboard navigation
  */
 export default function InstrumentPicker({ onSelectInstrument, onClose }) {
+  const { t } = useLocale();
   const [selectedCategory, setSelectedCategory] = useState(INSTRUMENT_CATEGORIES.SAMPLER);
   const [expandedGroups, setExpandedGroups] = useState(new Set(['drums'])); // Default expand drums
   const [searchQuery, setSearchQuery] = useState('');
@@ -210,7 +213,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
   return (
     <div className="instrument-picker">
       <div className="instrument-picker__header">
-        <h3>Add Instrument</h3>
+        <h3>{t('picker.title')}</h3>
         <button className="instrument-picker__close" onClick={onClose}>
           <X size={20} />
         </button>
@@ -223,7 +226,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
           <input
             ref={searchInputRef}
             type="text"
-            placeholder="Search instruments..."
+            placeholder={t('picker.search')}
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="instrument-picker__search-input"
@@ -243,6 +246,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
           {Object.values(INSTRUMENT_CATEGORIES).map((category) => {
             const info = CATEGORY_INFO[category];
             const isActive = category === selectedCategory;
+            const iconSrc = INSTRUMENT_CATEGORY_ICONS[category];
 
             return (
               <button
@@ -250,7 +254,29 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
                 className={`instrument-picker__category ${isActive ? 'active' : ''}`}
                 onClick={() => setSelectedCategory(category)}
               >
-                <span className="instrument-picker__category-icon">{info.icon}</span>
+                {iconSrc ? (
+                  <img
+                    src={iconSrc}
+                    alt={info.name}
+                    width={34}
+                    height={34}
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: 8,
+                      objectFit: 'cover',
+                      flexShrink: 0,
+                      border: isActive
+                        ? '1px solid var(--zenith-accent-cool)'
+                        : '1px solid rgba(255, 255, 255, 0.14)',
+                      boxShadow: isActive
+                        ? '0 0 12px rgba(var(--zenith-accent-cool-rgb), 0.35)'
+                        : '0 2px 8px rgba(0, 0, 0, 0.4)',
+                    }}
+                  />
+                ) : (
+                  <span className="instrument-picker__category-icon">{info.icon}</span>
+                )}
                 <div className="instrument-picker__category-info">
                   <div className="instrument-picker__category-name">{info.name}</div>
                   <div className="instrument-picker__category-desc">{info.description}</div>
@@ -266,7 +292,21 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
           {selectedCategory === INSTRUMENT_CATEGORIES.AI_INSTRUMENT ? (
             <div className="instrument-picker__ai-section">
               <div className="instrument-picker__ai-header">
-                <span className="instrument-picker__ai-icon">✨</span>
+                <img
+                  src={INSTRUMENT_CATEGORY_ICONS.aiInstrument}
+                  alt="AI Instrument"
+                  width={48}
+                  height={48}
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 12,
+                    objectFit: 'cover',
+                    border: '1px solid rgba(255,255,255,0.16)',
+                    boxShadow: '0 6px 18px rgba(0,0,0,0.45)',
+                    flexShrink: 0,
+                  }}
+                />
                 <div className="instrument-picker__ai-info">
                   <h3>AI Instrument Generator</h3>
                   <p>Create custom instruments using AI text-to-audio generation</p>
@@ -274,21 +314,21 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
               </div>
               <div className="instrument-picker__ai-features">
                 <div className="instrument-picker__ai-feature">
-                  <span className="instrument-picker__ai-feature-icon">🎵</span>
+                  <span className="instrument-picker__ai-feature-icon"><AudioWaveform size={18} /></span>
                   <div>
                     <strong>Text-to-Audio</strong>
                     <p>Describe your sound and AI will generate it</p>
                   </div>
                 </div>
                 <div className="instrument-picker__ai-feature">
-                  <span className="instrument-picker__ai-feature-icon">🎯</span>
+                  <span className="instrument-picker__ai-feature-icon"><Wand2 size={18} /></span>
                   <div>
                     <strong>Smart Suggestions</strong>
                     <p>Get AI-powered recommendations based on your project</p>
                   </div>
                 </div>
                 <div className="instrument-picker__ai-feature">
-                  <span className="instrument-picker__ai-feature-icon">📚</span>
+                  <span className="instrument-picker__ai-feature-icon"><Layers size={18} /></span>
                   <div>
                     <strong>Presets</strong>
                     <p>Browse curated AI instrument presets</p>
@@ -302,13 +342,13 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
                   togglePanel('ai-instrument');
                 }}
               >
-                <span>✨</span>
-                Open AI Instrument Panel
+                <Sparkles size={15} />
+                {t('picker.openAi')}
               </button>
             </div>
           ) : Object.keys(filteredPresets).length === 0 ? (
             <div className="instrument-picker__empty">
-              <p>No instruments found matching "{searchQuery}"</p>
+              <p>{t('picker.noMatch')} "{searchQuery}"</p>
             </div>
           ) : (
             Object.entries(filteredPresets).map(([groupKey, group]) => {
@@ -369,7 +409,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
 
       <div className="instrument-picker__footer">
         <div className="instrument-picker__hint">
-          💡 Click to add • <Play size={10} style={{ display: 'inline', verticalAlign: 'middle' }} /> to preview • ESC to close
+          {t('picker.hint')}
         </div>
       </div>
     </div>

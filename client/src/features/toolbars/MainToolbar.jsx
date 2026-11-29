@@ -3,9 +3,11 @@ import { LayoutGrid, SlidersHorizontal, AudioLines, Music, Keyboard, Palette, Ac
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useThemeStore } from '@/store/useThemeStore';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 
 function MainToolbar() {
+    const { t } = useLocale();
     const { panels, togglePanel, isCoProducerOpen, toggleCoProducer } = usePanelsStore();
     const { themes, activeThemeId, setActiveThemeId } = useThemeStore();
     const { isBrowserVisible, toggleBrowser } = useFileBrowserStore();
@@ -17,22 +19,22 @@ function MainToolbar() {
     });
 
     const panelButtons = [
-        { id: 'arrangement-v2', title: 'Arrangement V2 🎵', icon: Layers },
-        { id: 'channel-rack', title: 'Channel Rack', icon: AudioLines },
-        { id: 'mixer', title: 'Mixer', icon: SlidersHorizontal },
-        { id: 'piano-roll', title: 'Piano Roll', icon: Music },
-        { id: 'keybindings', title: 'Keyboard Shortcuts', icon: Keyboard },
-        { id: 'media-panel', title: 'Media Panel 📱', icon: Newspaper },
+        { id: 'arrangement-v2', title: t('toolbar.arrangement'), icon: Layers },
+        { id: 'channel-rack', title: t('toolbar.channelRack'), icon: AudioLines },
+        { id: 'mixer', title: t('toolbar.mixer'), icon: SlidersHorizontal },
+        { id: 'piano-roll', title: t('toolbar.pianoRoll'), icon: Music },
+        { id: 'keybindings', title: t('toolbar.shortcuts'), icon: Keyboard },
+        { id: 'media-panel', title: t('toolbar.mediaPanel'), icon: Newspaper },
     ];
 
     const settingsButtons = [
-        { id: 'audio-quality-settings', title: 'Audio Quality Settings', icon: Settings }
+        { id: 'audio-quality-settings', title: t('toolbar.audioQuality'), icon: Settings }
     ];
 
     return (
         <nav className="main-toolbar">
             <div className="toolbar__group">
-                <Palette size={16} className="text-[var(--zenith-accent-cool)]" />
+                <Palette size={15} className="text-[var(--zenith-accent-cool)]" />
                 <select
                     value={activeThemeId}
                     onChange={(e) => setActiveThemeId(e.target.value)}
@@ -44,19 +46,19 @@ function MainToolbar() {
 
             <div className="toolbar__group">
                 <button
-                    title={isBrowserVisible ? "Hide Library" : "Show Library"}
+                    title={isBrowserVisible ? t('toolbar.hideLibrary') : t('toolbar.showLibrary')}
                     className={`main-toolbar__button ${isBrowserVisible ? 'main-toolbar__button--active' : ''}`}
                     onClick={toggleBrowser}
                     style={{ position: 'relative' }}
                 >
-                    <Sidebar size={18} />
+                    <Sidebar size={16} />
                     {isBrowserVisible && (
                         <span style={{
                             position: 'absolute',
-                            top: '4px',
-                            right: '4px',
-                            width: '6px',
-                            height: '6px',
+                            top: '3px',
+                            right: '3px',
+                            width: '5px',
+                            height: '5px',
                             borderRadius: '50%',
                             backgroundColor: 'var(--zenith-accent-cool)',
                             boxShadow: '0 0 4px var(--zenith-accent-cool)'
@@ -64,22 +66,22 @@ function MainToolbar() {
                     )}
                 </button>
                 <button
-                    title={isCoProducerOpen ? "Hide Co-Producer" : "Show Co-Producer"}
+                    title={isCoProducerOpen ? t('toolbar.hideCoProducer') : t('toolbar.showCoProducer')}
                     className={`main-toolbar__button ${isCoProducerOpen ? 'main-toolbar__button--active' : ''}`}
                     onClick={toggleCoProducer}
                     style={{ position: 'relative' }}
                 >
-                    <Wand2 size={18} className={isCoProducerOpen ? 'text-purple-400' : ''} />
+                    <Wand2 size={16} style={isCoProducerOpen ? { color: 'var(--zenith-accent-warm)' } : undefined} />
                     {isCoProducerOpen && (
                         <span style={{
                             position: 'absolute',
-                            top: '4px',
-                            right: '4px',
-                            width: '6px',
-                            height: '6px',
+                            top: '3px',
+                            right: '3px',
+                            width: '5px',
+                            height: '5px',
                             borderRadius: '50%',
-                            backgroundColor: '#a78bfa',
-                            boxShadow: '0 0 4px #a78bfa'
+                            backgroundColor: 'var(--zenith-accent-warm)',
+                            boxShadow: '0 0 4px var(--zenith-accent-warm)'
                         }} />
                     )}
                 </button>
@@ -88,7 +90,7 @@ function MainToolbar() {
                     const buttonClasses = `main-toolbar__button ${isActive ? 'main-toolbar__button--active' : ''}`;
                     return (
                         <button key={id} title={title} className={buttonClasses} onClick={() => togglePanel(id)}>
-                            <Icon size={18} />
+                            <Icon size={16} />
                         </button>
                     );
                 })}
@@ -101,7 +103,7 @@ function MainToolbar() {
                     const buttonClasses = `main-toolbar__button ${isActive ? 'main-toolbar__button--active' : ''}`;
                     return (
                         <button key={id} title={title} className={buttonClasses} onClick={() => togglePanel(id)}>
-                            <Icon size={18} />
+                            <Icon size={16} />
                         </button>
                     );
                 })}

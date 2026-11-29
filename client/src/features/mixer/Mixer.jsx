@@ -15,10 +15,12 @@
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useLocale } from '@/store/useLocaleStore';
 import {
   SlidersHorizontal,
   Plus,
-  Settings,
+  Filter,
   ChevronRight,
   ChevronLeft
 } from 'lucide-react';
@@ -32,9 +34,12 @@ import './Mixer.css';
 
 
 const Mixer = ({ isVisible = true }) => {
+  const { t } = useLocale();
   const [showEffectsRack, setShowEffectsRack] = useState(true);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const [showActiveOnly, setShowActiveOnly] = useState(false);
   const addMenuRef = useRef(null);
+  const instruments = useInstrumentsStore(state => state.instruments);
 
   // ✅ OPTIMIZATION: Global color picker state
   const [colorPickerState, setColorPickerState] = useState({
@@ -151,6 +156,14 @@ const Mixer = ({ isVisible = true }) => {
           toggleMute(activeChannelId);
           return true;
 
+        case 's':
+          if (activeTrack.type !== 'master') {
+            e.preventDefault();
+            toggleSolo(activeChannelId);
+            return true;
+          }
+          break;
+
         case 'delete':
         case 'backspace':
           if (activeTrack.type !== 'master') {
@@ -216,6 +229,31 @@ const Mixer = ({ isVisible = true }) => {
     ];
   }, [masterTrack, regularTracks, busTracks]);
 
+  const routedTrackIds = useMemo(() => {
+    const ids = new Set();
+    (instruments || []).forEach(inst => {
+      if (inst?.mixerTrackId) ids.add(inst.mixerTrackId);
+    });
+    return ids;
+  }, [instruments]);
+
+  const visibleRegularTracks = useMemo(() => {
+    if (!showActiveOnly) return regularTracks;
+    const filtered = regularTracks.filter(track => {
+      const fxCount = (track.insertEffects || track.effects || []).length;
+      const sendsCount = (track.sends || []).length;
+      return (
+        routedTrackIds.has(track.id) ||
+        fxCount > 0 ||
+        sendsCount > 0 ||
+        track.isMuted ||
+        track.isSolo ||
+        track.id === activeChannelId
+      );
+    });
+    return filtered.length > 0 ? filtered : regularTracks.slice(0, 4);
+  }, [showActiveOnly, regularTracks, routedTrackIds, activeChannelId]);
+
   const activeTrack = useMemo(() =>
     mixerTracks.find(t => t.id === activeChannelId),
     [mixerTracks, activeChannelId]
@@ -237,10 +275,10 @@ const Mixer = ({ isVisible = true }) => {
           {/* Hide shortcuts hint on mobile */}
           {!isMobile && (
             <div className="mixer-2__shortcuts-hint">
-              <kbd>M</kbd> Mute
-              <kbd>S</kbd> Solo
-              <kbd>←→</kbd> Navigate
-              <kbd>Del</kbd> Remove
+              <kbd>M</kbd> {t('mixer.mute')}
+              <kbd>S</kbd> {t('mixer.solo')}
+              <kbd>←→</kbd> {t('mixer.navigate')}
+              <kbd>Del</kbd> {t('mixer.remove')}
             </div>
           )}
         </div>
@@ -252,7 +290,7 @@ const Mixer = ({ isVisible = true }) => {
               onClick={() => setShowAddMenu(!showAddMenu)}
             >
               <Plus size={14} />
-              {isMobile ? 'Add' : 'Add Channel'}
+              {isMobile ? t('mixer.add') : t('mixer.addChannel')}
             </button>
             {showAddMenu && (
               <div className="mixer-2__add-menu">
@@ -262,8 +300,8 @@ const Mixer = ({ isVisible = true }) => {
                 >
                   <Plus size={14} />
                   <div className="mixer-2__add-menu-info">
-                    <div className="mixer-2__add-menu-title">Audio Track</div>
-                    <div className="mixer-2__add-menu-desc">Standard mixer channel</div>
+                    <div className="mixer-2__add-menu-title">{t('mixer.audioTrack')}</div>
+                    <div className="mixer-2__add-menu-desc">{t('mixer.audioTrackDesc')}</div>
                   </div>
                 </button>
                 <button
@@ -272,22 +310,27 @@ const Mixer = ({ isVisible = true }) => {
                 >
                   <Plus size={14} />
                   <div className="mixer-2__add-menu-info">
-                    <div className="mixer-2__add-menu-title">Bus Channel</div>
-                    <div className="mixer-2__add-menu-desc">Group/submix channel</div>
+                    <div className="mixer-2__add-menu-title">{t('mixer.busChannel')}</div>
+                    <div className="mixer-2__add-menu-desc">{t('mixer.busChannelDesc')}</div>
                   </div>
                 </button>
               </div>
             )}
           </div>
           {!isMobile && (
-            <button className="mixer-2__header-btn">
-              <Settings size={14} />
+            <button
+              className={`mixer-2__header-btn ${showActiveOnly ? 'active' : ''}`}
+              onClick={() => setShowActiveOnly(prev => !prev)}
+              title={t('mixer.activeOnlyTitle')}
+            >
+              <Filter size={13} />
+              <span>{t('mixer.activeOnly')} ({visibleRegularTracks.length}/{regularTracks.length})</span>
             </button>
           )}
           <button
             className={`mixer-2__panel-toggle ${showEffectsRack ? 'active' : ''}`}
             onClick={() => setShowEffectsRack(!showEffectsRack)}
-            title="Toggle Effects Rack"
+            title={t('mixer.toggleFx')}
           >
             {showEffectsRack ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
           </button>
@@ -311,7 +354,7 @@ const Mixer = ({ isVisible = true }) => {
               <>
                 <div className="mixer-2__separator">
                   <div className="mixer-2__separator-line" />
-                  <div className="mixer-2__separator-label">MASTER</div>
+                  <div className="mixer-2__separator-label">{t('mixer.master')}</div>
                 </div>
                 <MixerChannel
                   key={masterTrack.id}
@@ -331,7 +374,7 @@ const Mixer = ({ isVisible = true }) => {
               <>
                 <div className="mixer-2__separator">
                   <div className="mixer-2__separator-line" />
-                  <div className="mixer-2__separator-label">BUSES</div>
+                  <div className="mixer-2__separator-label">{t('mixer.buses')}</div>
                 </div>
                 {busTracks.map(track => (
                   <MixerChannel
@@ -351,9 +394,9 @@ const Mixer = ({ isVisible = true }) => {
             {/* Regular Tracks */}
             <div className="mixer-2__separator">
               <div className="mixer-2__separator-line" />
-              <div className="mixer-2__separator-label">TRACKS</div>
+              <div className="mixer-2__separator-label">{t('mixer.tracks')}</div>
             </div>
-            {regularTracks.map(track => (
+            {visibleRegularTracks.map(track => (
               <MixerChannel
                 key={track.id}
                 trackId={track.id}
@@ -376,7 +419,7 @@ const Mixer = ({ isVisible = true }) => {
                 className="mixer-2__mobile-close-btn"
                 onClick={() => setShowEffectsRack(false)}
               >
-                Close Rack
+                {t('mixer.closeRack')}
               </button>
             )}
             <EffectsRack track={activeTrack} />

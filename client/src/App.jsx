@@ -243,8 +243,8 @@ function DAWApp() {
             <div
               className="app-container"
               style={{
-                marginTop: '56px',
-                height: 'calc(100dvh - 56px)', // ✅ MOBILE FIX: Use dynamic viewport height
+                marginTop: '46px',
+                height: 'calc(100dvh - 46px)', // ✅ MOBILE FIX: Use dynamic viewport height
                 opacity: isLoadingProject ? 0.3 : 1,
                 pointerEvents: isLoadingProject ? 'none' : 'auto',
                 transition: 'opacity 0.3s ease-out',
@@ -287,8 +287,8 @@ function MediaApp() {
       <div
         className="media-app"
         style={{
-          marginTop: '56px',
-          height: 'calc(100dvh - 56px)', // ✅ MOBILE FIX: Use dynamic viewport height
+          marginTop: '46px',
+          height: 'calc(100dvh - 46px)', // ✅ MOBILE FIX: Use dynamic viewport height
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden'

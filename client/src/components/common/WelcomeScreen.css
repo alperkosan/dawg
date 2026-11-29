@@ -79,12 +79,69 @@
   background: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-medium);
   border-radius: var(--zenith-radius-xl);
-  padding: var(--zenith-space-10);
+  padding: 0;
   cursor: pointer;
   transition: all var(--zenith-duration-slow) var(--zenith-ease-smooth);
   text-align: left;
   position: relative;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.welcome-option__banner {
+  position: relative;
+  height: 150px;
+  width: 100%;
+  background-size: cover;
+  background-position: center;
+  display: flex;
+  align-items: flex-end;
+  padding: var(--zenith-space-5);
+}
+
+.welcome-option__banner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(10, 12, 18, 0.25) 0%, rgba(10, 12, 18, 0.92) 100%);
+}
+
+.welcome-option__body {
+  padding: var(--zenith-space-6) var(--zenith-space-8) var(--zenith-space-8);
+  position: relative;
+  z-index: 1;
+}
+
+.welcome-lang {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  z-index: 20;
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: var(--zenith-radius-md);
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-medium);
+}
+
+.welcome-lang__btn {
+  padding: 4px 10px;
+  border: none;
+  border-radius: calc(var(--zenith-radius-md) - 2px);
+  background: transparent;
+  color: var(--zenith-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.welcome-lang__btn.active {
+  background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
+  color: var(--zenith-bg-primary);
 }
 
 .welcome-option::before {
@@ -110,18 +167,17 @@
 }
 
 .welcome-option__icon {
-  width: 80px;
-  height: 80px;
+  width: 52px;
+  height: 52px;
   background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-warm) 100%);
   border-radius: var(--zenith-radius-lg);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--zenith-bg-primary);
-  margin-bottom: var(--zenith-space-6);
   position: relative;
-  z-index: 1;
-  box-shadow: 0 4px 12px rgba(var(--zenith-accent-cool-rgb), 0.3);
+  z-index: 2;
+  box-shadow: 0 6px 18px rgba(var(--zenith-accent-cool-rgb), 0.38);
 }
 
 .welcome-option__title {

@@ -1,12 +1,33 @@
-import React, { useRef, useState, useEffect } from 'react';
-import { Plus, Upload, Loader2, CheckCircle2, XCircle } from 'lucide-react';
+import React, { useRef, useState, useEffect, useMemo } from 'react';
+import { Plus, Upload, Loader2, CheckCircle2, XCircle, Search, X } from 'lucide-react';
 import { FileTreeNode } from './FileTreeNode';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
 import { FileBrowserPreview } from './FileBrowserPreview';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { useAuthStore } from '@/store/useAuthStore'; // ✅ FIX: Import useAuthStore to react to login changes
+import { useLocale } from '@/store/useLocaleStore';
 import { FILE_SYSTEM_TYPES } from '@/config/constants';
 import { apiClient } from '@/services/api';
+
+function filterTreeNodes(nodes, query) {
+    if (!query) return nodes;
+    const q = query.toLowerCase();
+    return nodes.reduce((acc, node) => {
+        const nameMatch = node.name?.toLowerCase().includes(q);
+        if (node.type === 'folder' && Array.isArray(node.children)) {
+            const filteredChildren = filterTreeNodes(node.children, query);
+            if (nameMatch || filteredChildren.length > 0) {
+                acc.push({
+                    ...node,
+                    children: nameMatch ? node.children : filteredChildren,
+                });
+            }
+        } else if (nameMatch) {
+            acc.push(node);
+        }
+        return acc;
+    }, []);
+}
 
 // Helper function to format bytes
 function formatBytes(bytes) {
@@ -18,6 +39,8 @@ function formatBytes(bytes) {
 }
 
 export default function FileBrowserPanel({ onRequestClose }) {
+    const { t } = useLocale();
+    const [searchQuery, setSearchQuery] = useState('');
     const {
         fileTree,
         selectedNode,
@@ -244,7 +267,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                 node.id?.startsWith('folder-dawg-');
             // ✅ FIX: Always create folder at root level, not inside system folders
             options.push({
-                label: 'New Folder',
+                label: t('browser.newFolder'),
                 action: async () => {
                     try {
                         await createFolder(isSystemFolder ? 'root' : node.id);
@@ -254,7 +277,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                     }
                 }
             });
-            options.push({ label: 'Upload File(s)', action: triggerFileUpload });
+            options.push({ label: t('browser.upload'), action: triggerFileUpload });
         }
 
         if (node.id !== 'root' && !isDAWGLibrary) {
@@ -263,7 +286,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
             // ✅ NEW: Move option (only for files, not folders)
             if (node.type === FILE_SYSTEM_TYPES.FILE && !node.readOnly) {
                 options.push({
-                    label: 'Move to Folder...',
+                    label: t('browser.move'),
                     action: () => {
                         // Show folder selection dialog
                         const targetFolderId = prompt('Enter target folder ID (or "root" for root level):');
@@ -278,7 +301,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
             }
 
             options.push({
-                label: 'Rename',
+                label: t('browser.rename'),
                 action: () => {
                     const newName = prompt(`'${node.name}' için yeni isim girin:`, node.name);
                     if (newName && newName.trim()) {
@@ -287,7 +310,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                 }
             });
             options.push({
-                label: 'Delete',
+                label: t('browser.delete'),
                 action: () => {
                     // ÖNEMLİ: Gerçek bir uygulamada burada özel bir onay penceresi kullanılmalıdır.
                     // Proje kuralları gereği window.confirm'den kaçınılmıştır.
@@ -297,6 +320,11 @@ export default function FileBrowserPanel({ onRequestClose }) {
         }
         return options;
     };
+
+    const filteredChildren = useMemo(
+        () => filterTreeNodes(fileTree.children || [], searchQuery.trim()),
+        [fileTree.children, searchQuery]
+    );
 
     // Sürükleme durumuna göre dinamik sınıf
     const asideClasses = `file-browser ${isDragOver ? 'file-browser--drag-over' : ''}`;
@@ -313,12 +341,12 @@ export default function FileBrowserPanel({ onRequestClose }) {
             {isDragOver && (
                 <div className="file-browser__drop-overlay">
                     <Upload size={48} className="text-[var(--zenith-accent-cool)]" />
-                    <p className="mt-4 text-lg font-semibold text-[var(--zenith-text-primary)]">Dosyaları yüklemek için buraya bırakın</p>
+                    <p className="mt-4 text-lg font-semibold text-[var(--zenith-text-primary)]">{t('browser.dropHint')}</p>
                 </div>
             )}
             <header className="file-browser__header">
                 <div className="file-browser__header-top">
-                    <h2 className="file-browser__title">Library</h2>
+                    <h2 className="file-browser__title">{t('browser.title')}</h2>
                     {quota && (
                         <div className="file-browser__quota">
                             <span className="file-browser__quota-text">
@@ -346,26 +374,93 @@ export default function FileBrowserPanel({ onRequestClose }) {
                             console.error('Failed to create folder:', error);
                             apiClient.showToast(`Klasör oluşturulamadı: ${error.message}`, 'error', 5000);
                         }
-                    }} title="New Folder" className="file-browser__action-btn">
+                    }} title={t('browser.newFolder')} className="file-browser__action-btn">
                         <Plus size={14} /> {/* ✅ FIX: Smaller icon */}
                     </button>
-                    <button onClick={triggerFileUpload} title="Upload Files" className="file-browser__action-btn">
+                    <button onClick={triggerFileUpload} title={t('browser.upload')} className="file-browser__action-btn">
                         <Upload size={14} /> {/* ✅ FIX: Smaller icon */}
                     </button>
                     <input type="file" multiple ref={fileInputRef} className="file-browser__upload-input" onChange={handleFileUpload} accept="audio/*,.mid,.midi" />
                 </div>
             </header>
 
-            <div className="file-browser__tree-container">
-                {fileTree.children.map(node => (
-                    <FileTreeNode
-                        key={node.id}
-                        node={node}
-                        onContextMenu={handleContextMenu}
-                        onNodeClick={setSelectedNode}
-                        selectedNode={selectedNode}
+            {/* Instant Library Search Bar */}
+            <div
+                style={{
+                    padding: '6px 10px',
+                    borderBottom: '1px solid var(--zenith-border-subtle)',
+                    background: 'var(--zenith-bg-primary)',
+                }}
+            >
+                <div
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '6px',
+                        padding: '5px 8px',
+                        borderRadius: '6px',
+                        background: 'var(--zenith-bg-secondary)',
+                        border: '1px solid var(--zenith-border-medium)',
+                    }}
+                >
+                    <Search size={13} style={{ color: 'var(--zenith-text-tertiary)', flexShrink: 0 }} />
+                    <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={t('browser.search')}
+                        style={{
+                            flex: 1,
+                            minWidth: 0,
+                            border: 'none',
+                            background: 'transparent',
+                            color: 'var(--zenith-text-primary)',
+                            fontSize: '12px',
+                            outline: 'none',
+                        }}
                     />
-                ))}
+                    {searchQuery && (
+                        <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            style={{
+                                background: 'transparent',
+                                border: 'none',
+                                color: 'var(--zenith-text-tertiary)',
+                                cursor: 'pointer',
+                                padding: 0,
+                                display: 'flex',
+                            }}
+                        >
+                            <X size={12} />
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            <div className="file-browser__tree-container">
+                {filteredChildren.length === 0 && searchQuery.trim() ? (
+                    <div
+                        style={{
+                            padding: '24px 12px',
+                            textAlign: 'center',
+                            fontSize: '12px',
+                            color: 'var(--zenith-text-tertiary)',
+                        }}
+                    >
+                        {t('browser.noMatches')}
+                    </div>
+                ) : (
+                    filteredChildren.map(node => (
+                        <FileTreeNode
+                            key={node.id}
+                            node={node}
+                            onContextMenu={handleContextMenu}
+                            onNodeClick={setSelectedNode}
+                            selectedNode={selectedNode}
+                        />
+                    ))
+                )}
             </div>
 
             {/* Upload Progress Indicator */}

@@ -6,6 +6,7 @@ import { CPUMonitor } from '@/components/monitors/CPUMonitor';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import EventBus from '@/lib/core/EventBus.js';
 
@@ -31,6 +32,7 @@ const ModeButton = ({ label, mode, activeMode, onClick }) => {
 };
 
 function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSavedAt = null }) {
+  const { t } = useLocale();
   // ✅ UNIFIED STATE from PlaybackStore (single source of truth)
   // Use selector pattern for better reactivity
   const playbackMode = usePlaybackStore(state => state.playbackMode);
@@ -88,16 +90,16 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
       <div className="toolbar__group">
         <button
           title={
-            playbackState === PLAYBACK_STATES.PLAYING ? 'Pause' :
-              playbackState === PLAYBACK_STATES.PAUSED ? 'Resume' : 'Play'
+            playbackState === PLAYBACK_STATES.PLAYING ? t('toolbar.pause') :
+              playbackState === PLAYBACK_STATES.PAUSED ? t('toolbar.resume') : t('toolbar.play')
           }
           onClick={togglePlayPause}
           className={playButtonClass}
         >
-          {playbackState === PLAYBACK_STATES.PLAYING ? <Pause size={18} /> : <Play size={18} />}
+          {playbackState === PLAYBACK_STATES.PLAYING ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button
-          title="Stop"
+          title={t('toolbar.stop')}
           onClick={() => {
             // ✅ Emit transport stop event to stop MIDI recording
             EventBus.emit('transport:stop', {});
@@ -105,39 +107,39 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
           }}
           className={stopButtonClass}
         >
-          <Square size={18} />
+          <Square size={16} />
         </button>
         <button
-          title={loopEnabled ? "Disable Loop" : "Enable Loop"}
+          title={loopEnabled ? t('toolbar.loopOn') : t('toolbar.loopOff')}
           onClick={() => setLoopEnabled(!loopEnabled)}
           className={`top-toolbar__transport-btn transport-btn ${loopEnabled ? 'transport-btn--active' : ''}`}
         >
-          <Repeat size={18} />
+          <Repeat size={16} />
         </button>
 
         {/* Hide complex controls on mobile */}
         {!isMobile && (
           <>
             <button
-              title={`Follow Playhead: ${followPlayheadMode}\nClick to cycle: CONTINUOUS → PAGE → OFF`}
+              title={`${t('toolbar.follow')}: ${followPlayheadMode}`}
               onClick={cycleFollowPlayheadMode}
               className={`top-toolbar__transport-btn transport-btn ${followPlayheadMode !== 'OFF' ? 'transport-btn--active' : ''}`}
             >
-              {followPlayheadMode === 'CONTINUOUS' && <Maximize2 size={18} />}
-              {followPlayheadMode === 'PAGE' && <ChevronRight size={18} />}
-              {followPlayheadMode === 'OFF' && <X size={18} />}
+              {followPlayheadMode === 'CONTINUOUS' && <Maximize2 size={16} />}
+              {followPlayheadMode === 'PAGE' && <ChevronRight size={16} />}
+              {followPlayheadMode === 'OFF' && <X size={16} />}
             </button>
             <button
-              title={keyboardPianoMode ? "Disable Musical Typing (Keyboard Piano)" : "Enable Musical Typing (Keyboard Piano)"}
+              title={keyboardPianoMode ? t('toolbar.musicalTypingOn') : t('toolbar.musicalTypingOff')}
               onClick={() => setKeyboardPianoMode(!keyboardPianoMode)}
               className={`top-toolbar__transport-btn transport-btn ${keyboardPianoMode ? 'transport-btn--active' : ''}`}
               style={{
-                color: keyboardPianoMode ? '#f59e0b' : undefined,
-                borderColor: keyboardPianoMode ? '#f59e0b' : undefined,
-                backgroundColor: keyboardPianoMode ? 'rgba(245, 158, 11, 0.1)' : undefined
+                color: keyboardPianoMode ? 'var(--zenith-warning)' : undefined,
+                borderColor: keyboardPianoMode ? 'var(--zenith-warning)' : undefined,
+                backgroundColor: keyboardPianoMode ? 'rgba(var(--zenith-warning-rgb), 0.14)' : undefined
               }}
             >
-              <Keyboard size={18} />
+              <Keyboard size={16} />
             </button>
           </>
         )}
@@ -145,13 +147,13 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
         {/* Compact Mode Toggle */}
         <div className="top-toolbar__mode-toggle">
           <ModeButton
-            label={isMobile ? "Pat" : "Pattern"}
+            label={isMobile ? "Pat" : t('toolbar.pattern')}
             mode={PLAYBACK_MODES.PATTERN}
             activeMode={playbackMode}
             onClick={setPlaybackMode}
           />
           <ModeButton
-            label={isMobile ? "Song" : "Song"}
+            label={t('toolbar.song')}
             mode={PLAYBACK_MODES.SONG}
             activeMode={playbackMode}
             onClick={setPlaybackMode}
@@ -181,7 +183,7 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
 
         {onSaveClick && (
           <button
-            title={isMobile ? "Save" : "Save Project (Ctrl/Cmd + S)"}
+            title={t('toolbar.save')}
             onClick={() => {
               if (onSaveClick && saveStatus !== 'saving') {
                 onSaveClick();
@@ -200,9 +202,9 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
             disabled={saveStatus === 'saving'}
           >
             {saveStatus === 'saving' ? (
-              <Loader2 size={18} className="spinner" style={{ animation: 'spin 1s linear infinite' }} />
+              <Loader2 size={16} className="spinner" style={{ animation: 'spin 1s linear infinite' }} />
             ) : (
-              <Save size={18} />
+              <Save size={16} />
             )}
             {/* Mobile simplified status dot */}
             {saveStatus === 'unsaved' && (
@@ -213,30 +215,30 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                background: '#ef4444',
-                boxShadow: '0 0 4px rgba(239, 68, 68, 0.8)'
+                background: 'var(--zenith-error)',
+                boxShadow: '0 0 4px rgba(var(--zenith-error-rgb), 0.8)'
               }} />
             )}
           </button>
         )}
 
         <button
-          title="Export"
+          title={t('toolbar.export')}
           onClick={() => onExportClick && onExportClick()}
           className="top-toolbar__transport-btn transport-btn"
           style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
         >
-          <Download size={18} />
+          <Download size={16} />
         </button>
 
         {!isMobile && (
           <button
-            title="Preset Library"
+            title={t('toolbar.presets')}
             onClick={() => setPresetLibraryOpen(true)}
             className="top-toolbar__transport-btn transport-btn"
             style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
           >
-            <Sparkles size={18} />
+            <Sparkles size={16} />
           </button>
         )}
 

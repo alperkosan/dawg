@@ -37,6 +37,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
 import ReactDOM from 'react-dom';
+import { getEffectIconSrc } from '@/config/brandAssets';
 import './PluginContainerV2.css';
 import {
   Power,
@@ -46,6 +47,7 @@ import {
   GitCompareArrows,
   Undo2,
   Redo2,
+  RotateCcw,
   Download,
   Upload,
   Search,
@@ -54,12 +56,15 @@ import {
   Sparkles
 } from 'lucide-react';
 import {
+  DAWG_BRAND,
   PluginColorPalette,
   PluginAnimations,
   PluginTypography,
   PluginSpacingHeader,
   getCategoryColors,
-  getPluginCategory
+  getPluginCategory,
+  getPluginBrand,
+  normalizeCategoryId
 } from '../PluginDesignSystem';
 import { TexturePack, DepthEffects } from '../PluginTexturePack';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -211,15 +216,15 @@ const PresetMenuV2 = ({
         top: position.top,
         left: position.left,
         zIndex: 9999,
-        background: categoryColors.background,
-        border: `1px solid ${categoryColors.primary}40`,
-        maxHeight: '60vh', // ✅ FIX: More compact height
-        maxWidth: '400px', // ✅ FIX: Fixed max width for dropdown appearance
-        width: '380px', // ✅ FIX: Fixed width for consistent dropdown size
+        background: 'rgba(var(--zenith-bg-primary-rgb), 0.97)',
+        border: `1px solid ${categoryColors.primary}45`,
+        maxHeight: '60vh',
+        maxWidth: '400px',
+        width: '380px',
         overflowY: 'auto',
         overflowX: 'hidden',
-        borderRadius: '8px',
-        boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
+        borderRadius: 'var(--zenith-radius-lg)',
+        boxShadow: `var(--zenith-shadow-xl), 0 0 0 1px var(--zenith-border-subtle)`,
         minWidth: '320px'
       }}
     >
@@ -391,7 +396,40 @@ const PresetMenuV2 = ({
 };
 
 /**
- * PLUGIN CONTAINER V2.0
+ * Crisp SVG DAWG Audio Emblem Mark
+ */
+const DawgAudioMark = ({ color }) => (
+  <svg
+    width="24"
+    height="24"
+    viewBox="0 0 24 24"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className="dawg-brand-emblem"
+    aria-hidden="true"
+  >
+    <rect
+      x="1"
+      y="1"
+      width="22"
+      height="22"
+      rx="6"
+      fill="rgba(7, 10, 17, 0.9)"
+      stroke={color}
+      strokeOpacity="0.45"
+      strokeWidth="1.2"
+    />
+    <path
+      d="M5 14.5V9.5M8 16.5V7.5M11 18.5V5.5M14 15.5V8.5M17 17V7M19.5 13.5V10.5"
+      stroke={color}
+      strokeWidth="1.75"
+      strokeLinecap="round"
+    />
+  </svg>
+);
+
+/**
+ * PLUGIN CONTAINER V3.0 — DAWG AUDIO STUDIO CHASSIS
  */
 const PluginContainerV2 = ({
   trackId,
@@ -401,21 +439,18 @@ const PluginContainerV2 = ({
   category: categoryProp,
   showPerformanceStats = false,
 }) => {
-  const { type: pluginType, presets: factoryPresets = [] } = definition;
+  const { type: pluginType, presets: factoryPresets = [], defaultSettings } = definition;
   const { handleMixerEffectChange } = useMixerStore.getState();
 
-  // Category-based theming
-  const category = categoryProp || getPluginCategory(pluginType);
+  // Brand identity & canonical category
+  const brand = useMemo(() => getPluginBrand(pluginType), [pluginType]);
+  const category = normalizeCategoryId(categoryProp || brand.category || getPluginCategory(pluginType));
   const categoryColors = useMemo(() => getCategoryColors(category), [category]);
+  const [abSlot, setAbSlot] = useState('A');
 
   // Preset Manager
   const presetManagerRef = useRef(null);
   if (!presetManagerRef.current) {
-    console.log('🔍 [PluginContainerV2] Creating PresetManager:', {
-      pluginType,
-      category,
-      factoryPresetsCount: factoryPresets?.length
-    });
     presetManagerRef.current = new PresetManager(
       pluginType,
       category,
@@ -556,324 +591,381 @@ const PluginContainerV2 = ({
   }, []);
 
   /**
-   * A/B COMPARISON
+   * A/B COMPARISON (intuitive single-click switching)
    */
-
-  const handleToggleAB = useCallback(() => {
-    const currentSlot = presetManager.getCurrentABSlot();
-    const newSlot = currentSlot === 'A' ? 'B' : 'A';
-
-    presetManager.recallState(newSlot, (settings) => {
+  const handleSelectABSlot = useCallback((targetSlot) => {
+    const currentSlot = presetManager.getCurrentABSlot() || abSlot;
+    if (currentSlot === targetSlot) {
+      presetManager.snapshotState(targetSlot, effect.settings);
+      return;
+    }
+    // Snapshot current slot before switching so edits aren't lost
+    presetManager.snapshotState(currentSlot, effect.settings);
+    const hasTarget = presetManager.recallState(targetSlot, (settings) => {
       handleMixerEffectChange(trackId, effect.id, settings);
     });
-  }, [trackId, effect.id]);
-
-  const handleSnapshotA = useCallback(() => {
-    presetManager.snapshotState('A', effect.settings);
-  }, [effect.settings]);
-
-  const handleSnapshotB = useCallback(() => {
-    presetManager.snapshotState('B', effect.settings);
-  }, [effect.settings]);
+    if (!hasTarget) {
+      // First time switching to B: seed B with current settings
+      presetManager.snapshotState(targetSlot, effect.settings);
+    }
+    setAbSlot(targetSlot);
+  }, [abSlot, effect.id, effect.settings, handleMixerEffectChange, presetManager, trackId]);
 
   const handleCopyAtoB = useCallback(() => {
-    presetManager.copyState('A', 'B');
-  }, []);
+    const currentSlot = presetManager.getCurrentABSlot() || abSlot;
+    const otherSlot = currentSlot === 'A' ? 'B' : 'A';
+    presetManager.snapshotState(currentSlot, effect.settings);
+    presetManager.snapshotState(otherSlot, effect.settings);
+  }, [abSlot, effect.settings, presetManager]);
 
   /**
-   * UNDO/REDO
+   * RESET TO DEFAULT SETTINGS
    */
+  const handleResetDefault = useCallback(() => {
+    if (!defaultSettings) return;
+    handleMixerEffectChange(trackId, effect.id, { ...defaultSettings }, null, { clearPreset: true });
+    setActivePresetName('Init');
+  }, [defaultSettings, effect.id, handleMixerEffectChange, trackId]);
 
+  /**
+   * UNDO/REDO (scoped to plugin container so global DAW Ctrl+Z is never hijacked)
+   */
   const handleUndo = useCallback(() => {
     presetManager.undo((settings) => {
       handleMixerEffectChange(trackId, effect.id, settings);
     });
-  }, [trackId, effect.id]);
+  }, [trackId, effect.id, handleMixerEffectChange, presetManager]);
 
   const handleRedo = useCallback(() => {
     presetManager.redo((settings) => {
       handleMixerEffectChange(trackId, effect.id, settings);
     });
-  }, [trackId, effect.id]);
+  }, [trackId, effect.id, handleMixerEffectChange, presetManager]);
 
-  // Keyboard shortcuts
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      // Cmd+Z / Ctrl+Z: Undo
-      if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !e.shiftKey) {
+  const handleContainerKeyDown = useCallback((e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+      if (e.shiftKey && canRedo) {
         e.preventDefault();
+        e.stopPropagation();
+        handleRedo();
+      } else if (!e.shiftKey && canUndo) {
+        e.preventDefault();
+        e.stopPropagation();
         handleUndo();
       }
-      // Cmd+Shift+Z / Ctrl+Shift+Z: Redo
-      if ((e.metaKey || e.ctrlKey) && e.key === 'z' && e.shiftKey) {
-        e.preventDefault();
-        handleRedo();
-      }
-    };
-
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [handleUndo, handleRedo]);
+    }
+  }, [canRedo, canUndo, handleRedo, handleUndo]);
 
   /**
    * BYPASS
    */
-
   const handleBypass = useCallback((e) => {
     e.stopPropagation();
     handleMixerEffectChange(trackId, effect.id, 'bypass', !effect.bypass);
-  }, [trackId, effect.id, effect.bypass]);
+  }, [trackId, effect.id, effect.bypass, handleMixerEffectChange]);
 
   /**
    * STYLES
    */
-
   const containerStyle = {
     background: PluginColorPalette.backgrounds.primary,
-    borderRadius: '12px',
-    border: `1px solid ${effect.bypass ? 'rgba(100, 116, 139, 0.3)' : `${categoryColors.primary}40`}`,
-    ...DepthEffects.containerShadow(categoryColors.glow),
-    ...(effect.bypass ? {} : DepthEffects.glowShadow(categoryColors.primary, 0.15)),
+    borderRadius: 'var(--zenith-radius-lg)',
+    border: `1px solid ${effect.bypass ? 'var(--zenith-border-medium)' : `${categoryColors.primary}42`}`,
+    boxShadow: effect.bypass
+      ? 'var(--zenith-shadow-lg)'
+      : `var(--zenith-shadow-xl), 0 0 0 1px ${categoryColors.primary}18`,
     overflow: 'hidden',
-    transition: `all ${PluginAnimations.normal}`,
-    opacity: effect.bypass ? 0.6 : 1,
+    transition: `border-color ${PluginAnimations.normal}, opacity ${PluginAnimations.normal}`,
+    opacity: effect.bypass ? 0.72 : 1,
     display: 'flex',
     flexDirection: 'column',
     width: '100%',
     height: '100%',
     position: 'relative',
+    outline: 'none',
+    color: 'var(--zenith-text-primary)',
+    fontFamily: 'var(--zenith-font-primary)',
   };
 
   const headerStyle = {
-    background: `linear-gradient(135deg, ${categoryColors.accent}40 0%, ${categoryColors.accent}20 100%)`,
-    borderBottom: `1px solid ${categoryColors.primary}40`,
+    background: 'linear-gradient(180deg, var(--zenith-bg-tertiary) 0%, var(--zenith-bg-secondary) 100%)',
+    borderBottom: '1px solid var(--zenith-border-medium)',
     padding: PluginSpacingHeader.padding,
-    height: '56px',
+    height: '58px',
     flexShrink: 0,
   };
 
   return (
-    <TexturePack
-      categoryColors={categoryColors}
-      intensity="medium"
-      enableGrain={true}
-      enableGradient={true}
-      enableScanlines={false}
+    <div
+      className="dawg-plugin-chassis"
+      style={containerStyle}
+      tabIndex={-1}
+      onKeyDown={handleContainerKeyDown}
     >
-      <div style={containerStyle}>
-        {/* HEADER */}
-        <div style={headerStyle} className="plugin-header__controls">
-          {/* Title Section */}
-          <div className="plugin-header__title-section">
-            {/* Bypass Button */}
-            <button
-              onClick={handleBypass}
-              className="plugin-bypass-button"
-              data-active={!effect.bypass}
-              title={effect.bypass ? 'Bypassed' : 'Active'}
-              style={{
-                background: !effect.bypass ? categoryColors.primary : 'transparent',
-              }}
-            >
-              <Power size={14} />
-            </button>
+      {/* Top Series Accent Rim */}
+      <div
+        className="dawg-plugin-rim"
+        style={{
+          height: '2px',
+          width: '100%',
+          background: effect.bypass
+            ? 'rgba(100, 116, 139, 0.35)'
+            : `linear-gradient(90deg, ${categoryColors.primary} 0%, ${categoryColors.secondary} 50%, ${categoryColors.primary}30 100%)`,
+          flexShrink: 0,
+        }}
+      />
 
-            {/* Title */}
-            <div>
-              <h1 style={{ ...PluginTypography.title, color: categoryColors.primary }}>
-                {pluginType}
-              </h1>
-              <h2 style={{ ...PluginTypography.label, color: categoryColors.secondary }}>
-                {categoryColors.name}
-              </h2>
-            </div>
-          </div>
-
-          {/* Preset Actions */}
-          <div className="preset-actions">
-            {/* Undo/Redo */}
-            <button
-              onClick={handleUndo}
-              disabled={!canUndo}
-              className="preset-action-btn"
-              title="Undo (Cmd+Z)"
-              style={{
-                opacity: canUndo ? 1 : 0.3,
-                color: categoryColors.primary,
-              }}
-            >
-              <Undo2 size={16} />
-            </button>
-            <button
-              onClick={handleRedo}
-              disabled={!canRedo}
-              className="preset-action-btn"
-              title="Redo (Cmd+Shift+Z)"
-              style={{
-                opacity: canRedo ? 1 : 0.3,
-                color: categoryColors.primary,
-              }}
-            >
-              <Redo2 size={16} />
-            </button>
-
-            {/* Preset Selector */}
-            <div className="preset-manager__selector">
-              <button
-                ref={buttonRef}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setIsMenuOpen(true);
-                }}
-                className={`preset-button ${isMenuOpen ? 'preset-button--open' : ''}`}
-                style={{
-                  borderColor: categoryColors.primary,
-                  background: `${categoryColors.primary}10`,
-                }}
-              >
-                <span className="preset-button__name">{activePresetName}</span>
-                <ChevronDown size={16} className="preset-button__chevron" />
-              </button>
-
-              <PresetMenuV2
-                isOpen={isMenuOpen}
-                onClose={() => setIsMenuOpen(false)}
-                anchorEl={buttonRef.current}
-                presetManager={presetManager}
-                onSelect={handlePresetSelect}
-                onDelete={handleDelete}
-                onImport={handleImport}
-                onExport={handleExport}
-                categoryColors={categoryColors}
-                onManagePresets={() => setShowPresetBrowser(true)}
-              />
-            </div>
-
-            {/* A/B Toggle */}
-            <div className="ab-toggle">
-              <button
-                onClick={handleSnapshotA}
-                onDoubleClick={handleToggleAB}
-                className={`ab-button ${presetManager.getCurrentABSlot() === 'A' ? 'ab-button--active' : ''}`}
-                title="Double-click to switch"
-                style={{
-                  background: presetManager.getCurrentABSlot() === 'A'
-                    ? categoryColors.primary
-                    : 'transparent',
-                  borderColor: categoryColors.primary,
-                }}
-              >
-                A
-              </button>
-              <button
-                onClick={handleSnapshotB}
-                onDoubleClick={handleToggleAB}
-                className={`ab-button ${presetManager.getCurrentABSlot() === 'B' ? 'ab-button--active' : ''}`}
-                title="Double-click to switch"
-                style={{
-                  background: presetManager.getCurrentABSlot() === 'B'
-                    ? categoryColors.primary
-                    : 'transparent',
-                  borderColor: categoryColors.primary,
-                }}
-              >
-                B
-              </button>
-            </div>
-
-            {/* Copy A→B */}
-            <button
-              onClick={handleCopyAtoB}
-              className="preset-action-btn"
-              title="Copy A to B"
-              style={{ color: categoryColors.primary }}
-            >
-              <GitCompareArrows size={16} />
-            </button>
-          </div>
-        </div>
-
-        {/* BODY */}
-        <div className="plugin-body" style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
-          {children}
-
-          {/* Preset Browser Overlay */}
-          {showPresetBrowser && (
-            <div
-              className="plugin-preset-browser-overlay"
-              onClick={(e) => e.stopPropagation()}
-              onMouseDown={(e) => e.stopPropagation()}
-              onMouseUp={(e) => e.stopPropagation()}
-              style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                background: 'rgba(10, 10, 20, 0.98)',
-                zIndex: 100,
-                padding: '12px',
-                overflowY: 'auto'
-              }}
-            >
-              <button
-                onClick={() => setShowPresetBrowser(false)}
-                style={{
-                  position: 'absolute',
-                  top: '8px',
-                  right: '8px',
-                  background: 'rgba(255, 255, 255, 0.1)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  borderRadius: '4px',
-                  padding: '8px',
-                  cursor: 'pointer',
-                  color: '#fff',
-                  zIndex: 101
-                }}
-              >
-                ✕
-              </button>
-
-              <Suspense fallback={<div>Loading...</div>}>
-                {(() => {
-                  const PresetBrowser = React.lazy(() => import('../../../features/instrument_editor/components/PresetBrowser'));
-                  return (
-                    <PresetBrowser
-                      targetData={effect.settings}
-                      presetType="effect"
-                      engineType={effect.type}
-                      onApplyPreset={(data) => {
-                        handleMixerEffectChange(trackId, effect.id, data);
-                        setShowPresetBrowser(false);
-                      }}
-                    />
-                  );
-                })()}
-              </Suspense>
-            </div>
-          )}
-        </div>
-
-        {/* PERFORMANCE STATS (Dev Mode) */}
-        {showPerformanceStats && (
-          <div
-            className="plugin-performance-stats"
+      {/* BRANDED HARDWARE HEADER */}
+      <div style={headerStyle} className="plugin-header__controls">
+        {/* Left: Power LED + DAWG Mark + Boutique Nameplate */}
+        <div className="plugin-header__title-section">
+          <button
+            onClick={handleBypass}
+            className="plugin-bypass-button"
+            data-active={!effect.bypass}
+            title={effect.bypass ? 'Bypassed (click to activate)' : 'Active (click to bypass)'}
             style={{
-              position: 'absolute',
-              bottom: 4,
-              right: 4,
-              background: 'rgba(0, 0, 0, 0.8)',
-              padding: '4px 8px',
-              borderRadius: '4px',
-              fontSize: '10px',
-              fontFamily: 'monospace',
-              color: categoryColors.primary,
+              background: !effect.bypass ? `${categoryColors.primary}22` : 'rgba(255,255,255,0.03)',
+              borderColor: !effect.bypass ? `${categoryColors.primary}90` : 'rgba(255,255,255,0.14)',
+              color: !effect.bypass ? categoryColors.primary : 'rgba(148, 163, 184, 0.55)',
+              boxShadow: !effect.bypass ? `0 0 12px ${categoryColors.primary}30, inset 0 0 8px ${categoryColors.primary}20` : 'none',
             }}
           >
-            {/* TODO: Add real performance metrics */}
-            60 FPS
+            <Power size={14} />
+          </button>
+
+          <img
+            src={getEffectIconSrc(effect.type)}
+            alt={brand.brandName}
+            width={32}
+            height={32}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 7,
+              objectFit: 'cover',
+              flexShrink: 0,
+              border: `1px solid ${effect.bypass ? 'rgba(148,163,184,0.28)' : `${categoryColors.primary}85`}`,
+              boxShadow: effect.bypass ? 'none' : `0 0 12px ${categoryColors.primary}35`,
+              opacity: effect.bypass ? 0.5 : 1,
+              transition: 'all 0.15s ease',
+            }}
+          />
+
+          <DawgAudioMark color={effect.bypass ? '#64748b' : categoryColors.primary} />
+
+          <div className="dawg-plugin-identity">
+            <div className="dawg-plugin-identity__row">
+              <h1 className="dawg-plugin-identity__name" style={{ color: 'var(--zenith-text-primary)' }}>
+                {brand.brandName}
+              </h1>
+              <span
+                className="dawg-plugin-identity__code"
+                style={{
+                  color: categoryColors.secondary,
+                  background: `${categoryColors.primary}18`,
+                  borderColor: `${categoryColors.primary}40`,
+                }}
+              >
+                {brand.modelCode}
+              </span>
+            </div>
+            <div className="dawg-plugin-identity__sub">
+              <span className="dawg-plugin-identity__maker" style={{ color: categoryColors.primary }}>
+                {DAWG_BRAND.company}
+              </span>
+              <span className="dawg-plugin-identity__sep">•</span>
+              <span className="dawg-plugin-identity__tagline">{brand.tagline}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Right: Precision Toolbar */}
+        <div className="preset-actions">
+          <button
+            onClick={handleUndo}
+            disabled={!canUndo}
+            className="preset-action-btn"
+            title="Undo (Ctrl+Z)"
+            style={{ opacity: canUndo ? 1 : 0.3, color: 'var(--zenith-text-secondary)' }}
+          >
+            <Undo2 size={14} />
+          </button>
+          <button
+            onClick={handleRedo}
+            disabled={!canRedo}
+            className="preset-action-btn"
+            title="Redo (Ctrl+Shift+Z)"
+            style={{ opacity: canRedo ? 1 : 0.3, color: 'var(--zenith-text-secondary)' }}
+          >
+            <Redo2 size={14} />
+          </button>
+
+          <div className="dawg-toolbar-divider" />
+
+          {/* Preset Selector */}
+          <div className="preset-manager__selector">
+            <button
+              ref={buttonRef}
+              onClick={(e) => {
+                e.stopPropagation();
+                setIsMenuOpen((prev) => !prev);
+              }}
+              className={`preset-button ${isMenuOpen ? 'preset-button--open' : ''}`}
+              style={{
+                borderColor: isMenuOpen ? categoryColors.primary : `${categoryColors.primary}45`,
+                background: 'rgba(var(--zenith-bg-primary-rgb), 0.78)',
+              }}
+            >
+              <span
+                className="preset-button__dot"
+                style={{ backgroundColor: categoryColors.primary }}
+              />
+              <span className="preset-button__name">{activePresetName}</span>
+              <ChevronDown size={14} className="preset-button__chevron" />
+            </button>
+
+            <PresetMenuV2
+              isOpen={isMenuOpen}
+              onClose={() => setIsMenuOpen(false)}
+              anchorEl={buttonRef.current}
+              presetManager={presetManager}
+              onSelect={handlePresetSelect}
+              onDelete={handleDelete}
+              onImport={handleImport}
+              onExport={handleExport}
+              categoryColors={categoryColors}
+              onManagePresets={() => setShowPresetBrowser(true)}
+            />
+          </div>
+
+          {/* A/B Single-Click Toggle */}
+          <div className="ab-toggle">
+            {['A', 'B'].map((slot) => {
+              const isActive = (presetManager.getCurrentABSlot() || abSlot) === slot;
+              return (
+                <button
+                  key={slot}
+                  onClick={() => handleSelectABSlot(slot)}
+                  className={`ab-button ${isActive ? 'ab-button--active' : ''}`}
+                  title={`Compare Slot ${slot}`}
+                  style={{
+                    background: isActive ? categoryColors.primary : 'transparent',
+                    color: isActive ? 'var(--zenith-bg-primary)' : 'var(--zenith-text-secondary)',
+                    borderColor: isActive ? categoryColors.primary : 'transparent',
+                  }}
+                >
+                  {slot}
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            onClick={handleCopyAtoB}
+            className="preset-action-btn"
+            title="Copy active slot to other A/B slot"
+            style={{ color: 'var(--zenith-text-secondary)' }}
+          >
+            <GitCompareArrows size={14} />
+          </button>
+
+          {defaultSettings && (
+            <button
+              onClick={handleResetDefault}
+              className="preset-action-btn"
+              title="Reset to default (Init)"
+              style={{ color: 'var(--zenith-text-secondary)' }}
+            >
+              <RotateCcw size={13} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* BODY */}
+      <div className="plugin-body" style={{ flex: 1, overflow: 'auto', position: 'relative' }}>
+        {children}
+
+        {/* Preset Browser Overlay */}
+        {showPresetBrowser && (
+          <div
+            className="plugin-preset-browser-overlay"
+            onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onMouseUp={(e) => e.stopPropagation()}
+            style={{
+              position: 'absolute',
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 0,
+              background: 'rgba(var(--zenith-bg-primary-rgb), 0.98)',
+              zIndex: 100,
+              padding: '12px',
+              overflowY: 'auto'
+            }}
+          >
+            <button
+              onClick={() => setShowPresetBrowser(false)}
+              style={{
+                position: 'absolute',
+                top: '8px',
+                right: '8px',
+                background: 'var(--zenith-overlay-medium)',
+                border: '1px solid var(--zenith-border-strong)',
+                borderRadius: 'var(--zenith-radius-sm)',
+                padding: '6px 10px',
+                cursor: 'pointer',
+                color: 'var(--zenith-text-primary)',
+                zIndex: 101
+              }}
+            >
+              ✕
+            </button>
+
+            <Suspense fallback={<div style={{ color: 'var(--zenith-text-secondary)', fontSize: 12 }}>Loading presets...</div>}>
+              {(() => {
+                const PresetBrowser = React.lazy(() => import('../../../features/instrument_editor/components/PresetBrowser'));
+                return (
+                  <PresetBrowser
+                    targetData={effect.settings}
+                    presetType="effect"
+                    engineType={effect.type}
+                    onApplyPreset={(data) => {
+                      handleMixerEffectChange(trackId, effect.id, data);
+                      setShowPresetBrowser(false);
+                    }}
+                  />
+                );
+              })()}
+            </Suspense>
           </div>
         )}
+      </div>
+
+      {/* BRANDED HARDWARE STATUS FOOTER */}
+      <div className="dawg-plugin-footer">
+        <div className="dawg-plugin-footer__left">
+          <span
+            className="dawg-plugin-footer__led"
+            style={{
+              backgroundColor: effect.bypass ? '#64748b' : categoryColors.primary,
+              boxShadow: effect.bypass ? 'none' : `0 0 6px ${categoryColors.primary}`,
+            }}
+          />
+          <span className="dawg-plugin-footer__status">
+            {effect.bypass ? 'BYPASSED' : 'ACTIVE'}
+          </span>
+          <span className="dawg-plugin-footer__sep">•</span>
+          <span className="dawg-plugin-footer__topology">{brand.topology}</span>
+        </div>
+
+        <div className="dawg-plugin-footer__right">
+          <span style={{ color: categoryColors.secondary }}>{categoryColors.name.toUpperCase()}</span>
+          <span className="dawg-plugin-footer__sep">//</span>
+          <span>{DAWG_BRAND.company} {DAWG_BRAND.dspBadge}</span>
+        </div>
       </div>
 
       {/* Confirmation Modal */}
@@ -887,7 +979,7 @@ const PluginContainerV2 = ({
         onConfirm={confirmDelete}
         onCancel={() => setDeleteConfirmation({ isOpen: false, presetId: null, presetName: '' })}
       />
-    </TexturePack>
+    </div>
   );
 };
 

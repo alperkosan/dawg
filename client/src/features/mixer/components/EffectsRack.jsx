@@ -9,10 +9,13 @@
  * - Add effect button
  */
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
+import { getPluginBrand, getCategoryColors } from '@/components/plugins/PluginDesignSystem';
+import { getEffectIconSrc, BRAND_ASSETS } from '@/config/brandAssets';
 import { useDrag, useDrop } from 'react-dnd';
 import {
   Plus,
@@ -21,35 +24,10 @@ import {
   Settings,
   GripVertical,
   ChevronDown,
-  Zap,
-  Volume2,
-  Waves,
-  Filter,
-  Sliders
+  Search,
+  X
 } from 'lucide-react';
 import './EffectsRack.css';
-
-const EFFECT_ICONS = {
-  'Reverb': Filter,
-  'Delay': Zap,
-  'Compressor': Volume2,
-  'MultiBandEQ': Waves,
-  'Saturator': Zap,
-  'StardustChorus': Waves,
-  'VortexPhaser': Waves,
-  'TidalFilter': Filter,
-  'OrbitPanner': Sliders,
-  'ArcadeCrusher': Zap,
-  'PitchShifter': Sliders,
-  'HalfTime': Sliders,
-  'FeedbackDelay': Zap,
-  'AtmosMachine': Filter,
-  'GhostLFO': Waves,
-  'SampleMorph': Sliders,
-  'BassEnhancer808': Volume2,
-  'SidechainCompressor': Volume2,
-  default: Settings
-};
 
 const DND_TYPE = 'MIXER_EFFECT';
 
@@ -57,7 +35,7 @@ const DND_TYPE = 'MIXER_EFFECT';
 // SORTABLE EFFECT ITEM
 // ============================================================================
 
-const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, setExpandedEffect }) => {
+const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, setExpandedEffect, t }) => {
   const ref = useRef(null);
   const {
     handleMixerEffectRemove,
@@ -126,7 +104,9 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
 
   drag(drop(ref));
 
-  const Icon = EFFECT_ICONS[effect.type] || EFFECT_ICONS.default;
+  const brand = getPluginBrand(effect.type);
+  const categoryColors = getCategoryColors(brand.category);
+  const iconSrc = getEffectIconSrc(effect.type);
   const isExpanded = expandedEffect === effect.id;
   const mix = effect.settings?.wet !== undefined ? effect.settings.wet : 1.0;
   const isEnabled = !effect.bypass;
@@ -139,7 +119,10 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
     <div
       ref={ref}
       className={`effects-rack__item ${effect.bypass ? 'effects-rack__item--disabled' : ''} ${isDragging ? 'effects-rack__item--dragging' : ''}`}
-      style={{ opacity: isDragging ? 0.5 : 1 }}
+      style={{
+        opacity: isDragging ? 0.5 : 1,
+        borderLeft: `2px solid ${isEnabled ? categoryColors.primary : 'rgba(148,163,184,0.3)'}`,
+      }}
     >
       {/* Effect Header */}
       <div className="effects-rack__item-header">
@@ -147,12 +130,48 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
           <GripVertical size={12} />
         </div>
 
-        <div className="effects-rack__item-info">
-          <Icon size={14} />
-          <span className="effects-rack__item-name">
-            {effect.type}
+        <button
+          type="button"
+          className="effects-rack__item-info"
+          onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
+          title={`Open ${brand.brandName} (${brand.modelCode})`}
+          style={{
+            background: 'transparent',
+            border: 'none',
+            padding: 0,
+            cursor: 'pointer',
+            textAlign: 'left',
+            flex: 1,
+            minWidth: 0,
+          }}
+        >
+          <img
+            src={iconSrc}
+            alt={brand.brandName}
+            width={22}
+            height={22}
+            className="effects-rack__item-badge"
+            style={{ borderColor: isEnabled ? `${categoryColors.primary}80` : 'rgba(148,163,184,0.25)' }}
+          />
+          <span className="effects-rack__item-name" style={{ fontWeight: 700, letterSpacing: '0.04em' }}>
+            {brand.brandName}
           </span>
-        </div>
+          <span
+            style={{
+              fontSize: '9px',
+              fontFamily: 'monospace',
+              fontWeight: 700,
+              padding: '1px 4px',
+              borderRadius: '3px',
+              color: categoryColors.secondary,
+              background: `${categoryColors.primary}1a`,
+              border: `1px solid ${categoryColors.primary}38`,
+              flexShrink: 0,
+            }}
+          >
+            {brand.modelCode}
+          </span>
+        </button>
 
         <div className="effects-rack__item-controls">
           <button
@@ -214,10 +233,10 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
             <button
               className="effects-rack__settings-btn"
               onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
-              title="Open Effect UI"
+              title={t('fx.editEffect')}
             >
               <Settings size={12} />
-              <span>Edit Effect</span>
+              <span>{t('fx.editEffect')}</span>
             </button>
           </div>
         </div>
@@ -227,21 +246,67 @@ const SortableEffectItem = ({ effect, track, index, moveEffect, expandedEffect, 
 };
 
 export const EffectsRack = ({ track }) => {
+  const { t } = useLocale();
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [expandedEffect, setExpandedEffect] = useState(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategory, setSelectedCategory] = useState('ALL');
 
   const {
     handleMixerEffectAdd,
     reorderEffect
   } = useMixerStore();
 
+  // Get available effects from plugin registry with DAWG Audio branding & AI badges
+  const availableEffects = useMemo(() => (
+    Object.keys(pluginRegistry).map(key => {
+      const brand = getPluginBrand(key);
+      const catColors = getCategoryColors(brand.category);
+      return {
+        type: key,
+        name: brand.brandName,
+        modelCode: brand.modelCode,
+        tagline: brand.tagline,
+        iconSrc: getEffectIconSrc(key),
+        category: catColors.name,
+        color: catColors.primary,
+        secondary: catColors.secondary,
+      };
+    })
+  ), []);
+
+  const categories = useMemo(() => {
+    const unique = Array.from(new Set(availableEffects.map(e => e.category)));
+    return ['ALL', ...unique];
+  }, [availableEffects]);
+
+  const filteredEffects = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return availableEffects.filter(e => {
+      const matchesCat = selectedCategory === 'ALL' || e.category === selectedCategory;
+      if (!matchesCat) return false;
+      if (!q) return true;
+      return (
+        e.name.toLowerCase().includes(q) ||
+        e.type.toLowerCase().includes(q) ||
+        e.modelCode.toLowerCase().includes(q) ||
+        e.category.toLowerCase().includes(q) ||
+        (e.tagline && e.tagline.toLowerCase().includes(q))
+      );
+    });
+  }, [availableEffects, searchQuery, selectedCategory]);
+
   if (!track) {
     return (
       <div className="effects-rack effects-rack--empty">
         <div className="effects-rack__empty">
-          <Settings size={48} stroke="#333" />
-          <p>No channel selected</p>
-          <span>Select a mixer channel to view effects</span>
+          <img
+            src={BRAND_ASSETS.inspectorEmpty}
+            alt="DAWG FX Rack"
+            className="effects-rack__empty-art"
+          />
+          <p>{t('fx.noChannel')}</p>
+          <span>{t('fx.selectChannel')}</span>
         </div>
       </div>
     );
@@ -252,6 +317,8 @@ export const EffectsRack = ({ track }) => {
   const handleAddEffect = (effectType) => {
     handleMixerEffectAdd(track.id, effectType);
     setShowAddMenu(false);
+    setSearchQuery('');
+    setSelectedCategory('ALL');
   };
 
   const moveEffect = (dragIndex, hoverIndex) => {
@@ -259,18 +326,6 @@ export const EffectsRack = ({ track }) => {
       reorderEffect(track.id, dragIndex, hoverIndex);
     }
   };
-
-  // Get available effects from plugin registry
-  const availableEffects = Object.keys(pluginRegistry).map(key => {
-    const plugin = pluginRegistry[key];
-    const Icon = EFFECT_ICONS[key] || EFFECT_ICONS.default;
-    return {
-      type: key,
-      name: key,
-      icon: Icon,
-      category: plugin.category
-    };
-  });
 
   return (
     <div className="effects-rack">
@@ -283,38 +338,97 @@ export const EffectsRack = ({ track }) => {
           />
           <div className="effects-rack__info">
             <h3>{track.name}</h3>
-            <span>{effects.length} {effects.length === 1 ? 'Effect' : 'Effects'}</span>
+            <span>{effects.length} {effects.length === 1 ? t('fx.effect') : t('fx.effects')}</span>
           </div>
         </div>
 
         <button
-          className="effects-rack__add-btn"
+          className={`effects-rack__add-btn ${showAddMenu ? 'effects-rack__add-btn--open' : ''}`}
           onClick={() => setShowAddMenu(!showAddMenu)}
+          title={t('fx.addEffect')}
         >
-          <Plus size={14} />
+          {showAddMenu ? <X size={14} /> : <Plus size={14} />}
         </button>
       </div>
 
-      {/* Add Effect Menu */}
+      {/* Add Effect Menu with Search + Category Chips + AI Hardware Badges */}
       {showAddMenu && (
         <div className="effects-rack__add-menu">
-          {availableEffects.map(effect => {
-            const Icon = effect.icon;
-            return (
+          <div className="effects-rack__add-search">
+            <Search size={13} className="effects-rack__add-search-icon" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={t('fx.search')}
+              className="effects-rack__add-search-input"
+              autoFocus
+            />
+            {searchQuery && (
               <button
-                key={effect.type}
-                className="effects-rack__add-item"
-                onClick={() => handleAddEffect(effect.type)}
-                title={effect.category}
+                type="button"
+                className="effects-rack__add-search-clear"
+                onClick={() => setSearchQuery('')}
               >
-                <Icon size={14} />
-                <div className="effects-rack__add-item-text">
-                  <span className="effects-rack__add-item-name">{effect.name}</span>
-                  <span className="effects-rack__add-item-category">{effect.category}</span>
-                </div>
+                <X size={12} />
               </button>
-            );
-          })}
+            )}
+          </div>
+
+          <div className="effects-rack__add-cats">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                type="button"
+                className={`effects-rack__add-cat ${selectedCategory === cat ? 'active' : ''}`}
+                onClick={() => setSelectedCategory(cat)}
+              >
+                {cat === 'ALL' ? t('fx.all') : cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="effects-rack__add-list">
+            {filteredEffects.length === 0 ? (
+              <div className="effects-rack__add-empty">{t('fx.noMatches')}</div>
+            ) : (
+              filteredEffects.map(effect => (
+                <button
+                  key={effect.type}
+                  className="effects-rack__add-item"
+                  onClick={() => handleAddEffect(effect.type)}
+                  title={effect.tagline}
+                >
+                  <img
+                    src={effect.iconSrc}
+                    alt={effect.name}
+                    width={30}
+                    height={30}
+                    className="effects-rack__add-badge"
+                    style={{ borderColor: `${effect.color}66` }}
+                  />
+                  <div className="effects-rack__add-item-text">
+                    <span className="effects-rack__add-item-name" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>{effect.name}</span>
+                      <span
+                        className="effects-rack__add-code"
+                        style={{
+                          color: effect.secondary,
+                          background: `${effect.color}1a`,
+                          borderColor: `${effect.color}3d`,
+                        }}
+                      >
+                        {effect.modelCode}
+                      </span>
+                    </span>
+                    <span className="effects-rack__add-item-category">
+                      {effect.category}{effect.tagline ? ` • ${effect.tagline}` : ''}
+                    </span>
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
         </div>
       )}
 
@@ -322,8 +436,8 @@ export const EffectsRack = ({ track }) => {
       <div className="effects-rack__list">
         {effects.length === 0 ? (
           <div className="effects-rack__no-effects">
-            <p>No effects</p>
-            <span>Click + to add an effect</span>
+            <p>{t('fx.noEffects')}</p>
+            <span>{t('fx.clickPlus')}</span>
           </div>
         ) : (
           effects.map((effect, index) => (
@@ -335,6 +449,7 @@ export const EffectsRack = ({ track }) => {
               moveEffect={moveEffect}
               expandedEffect={expandedEffect}
               setExpandedEffect={setExpandedEffect}
+              t={t}
             />
           ))
         )}
@@ -343,7 +458,7 @@ export const EffectsRack = ({ track }) => {
       {/* Routing Info */}
       {track.type !== 'master' && (
         <div className="effects-rack__routing">
-          <div className="effects-rack__routing-label">Output</div>
+          <div className="effects-rack__routing-label">{t('fx.output')}</div>
           <div className="effects-rack__routing-value">
             {track.output || 'Master'}
           </div>

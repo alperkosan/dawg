@@ -34,6 +34,16 @@
   color: var(--zenith-border-strong);
 }
 
+.effects-rack__empty-art {
+  width: 92px;
+  height: 92px;
+  border-radius: 16px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  opacity: 0.9;
+}
+
 /* =================== HEADER =================== */
 
 .effects-rack__header {
@@ -100,7 +110,7 @@
 }
 
 .effects-rack__add-btn:hover {
-  background: #2a4a6a;
+  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
   border-color: var(--zenith-accent-cool);
   box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.3);
 }
@@ -109,16 +119,134 @@
 
 .effects-rack__add-menu {
   width: 100%;
-  background: var(--zenith-bg-secondary);
-  border-bottom: 1px solid var(--zenith-bg-primary);
-  padding: 8px;
+  background: var(--zenith-bg-primary);
+  border-bottom: 1px solid var(--zenith-border-medium);
+  padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
   animation: slideDown 0.2s ease;
-  max-height: 400px;
-  overflow-y: auto;
+  max-height: 440px;
   flex-shrink: 0;
+}
+
+.effects-rack__add-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: 6px;
+}
+
+.effects-rack__add-search:focus-within {
+  border-color: var(--zenith-accent-cool);
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.16);
+}
+
+.effects-rack__add-search-icon {
+  color: var(--zenith-text-tertiary);
+  flex-shrink: 0;
+}
+
+.effects-rack__add-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  outline: none;
+}
+
+.effects-rack__add-search-clear {
+  background: transparent;
+  border: none;
+  color: var(--zenith-text-tertiary);
+  cursor: pointer;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+}
+
+.effects-rack__add-search-clear:hover {
+  color: var(--zenith-text-primary);
+}
+
+.effects-rack__add-cats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.effects-rack__add-cat {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  border: 1px solid var(--zenith-border-subtle);
+  background: var(--zenith-bg-secondary);
+  color: var(--zenith-text-secondary);
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.effects-rack__add-cat:hover {
+  color: var(--zenith-text-primary);
+  border-color: var(--zenith-border-medium);
+}
+
+.effects-rack__add-cat.active {
+  background: rgba(var(--zenith-accent-cool-rgb), 0.18);
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
+}
+
+.effects-rack__add-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow-y: auto;
+  max-height: 310px;
+  padding-right: 2px;
+}
+
+.effects-rack__add-empty {
+  padding: 18px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--zenith-text-tertiary);
+}
+
+.effects-rack__add-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  flex-shrink: 0;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+}
+
+.effects-rack__add-code {
+  font-size: 9px;
+  font-family: monospace;
+  font-weight: 700;
+  padding: 1px 4px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  flex-shrink: 0;
+}
+
+.effects-rack__item-badge {
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  flex-shrink: 0;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
 }
 
 .effects-rack__add-menu::-webkit-scrollbar {
@@ -351,12 +479,12 @@
 
 .effects-rack__power-btn.active {
   background: var(--zenith-success);
-  border-color: #16a34a;
-  color: var(--zenith-text-primary);
+  border-color: var(--zenith-success);
+  color: var(--zenith-text-inverse);
 }
 
 .effects-rack__delete-btn:hover {
-  background: #3f1a1a;
+  background: rgba(var(--zenith-error-rgb), 0.18);
   border-color: var(--zenith-error);
   color: var(--zenith-error);
 }
@@ -408,7 +536,7 @@
 }
 
 .effects-rack__mix-slider::-webkit-slider-thumb:hover {
-  background: #5aa9ff;
+  background: var(--zenith-accent-warm);
   box-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.6);
 }
 

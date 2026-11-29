@@ -8,38 +8,100 @@
   overflow: hidden;
 }
 
+.media-panel__hero {
+  position: relative;
+  background-size: cover;
+  background-position: center 35%;
+  border-bottom: 1px solid var(--zenith-border-medium);
+  flex-shrink: 0;
+}
+
+.media-panel__hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(10, 12, 18, 0.94) 0%,
+    rgba(10, 12, 18, 0.78) 55%,
+    rgba(10, 12, 18, 0.9) 100%
+  );
+  pointer-events: none;
+}
+
+.media-panel__hero-inner {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+}
+
+.media-panel__hero-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.media-panel__hero-badge {
+  font-size: 0.65rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--zenith-accent-cool);
+  margin-bottom: 2px;
+}
+
+.media-panel__hero-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: var(--zenith-text-primary);
+  line-height: 1.15;
+}
+
+.media-panel__hero-sub {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  color: var(--zenith-text-secondary);
+}
+
 .media-panel__tabs {
   display: flex;
-  gap: 0;
-  border-bottom: 1px solid var(--zenith-border-subtle);
-  background: var(--zenith-bg-secondary);
-  padding: 0 var(--zenith-space-4);
+  gap: 6px;
+  background: rgba(12, 15, 22, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  padding: 4px;
+  backdrop-filter: blur(10px);
 }
 
 .media-panel__tab {
   display: flex;
   align-items: center;
-  gap: var(--zenith-space-2);
-  padding: var(--zenith-space-3) var(--zenith-space-4);
+  gap: 6px;
+  padding: 6px 12px;
   background: transparent;
-  border: none;
-  border-bottom: 2px solid transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
   color: var(--zenith-text-secondary);
   cursor: pointer;
-  font-size: var(--zenith-font-size-sm);
-  font-weight: 500;
-  transition: all 0.2s ease;
+  font-size: 0.82rem;
+  font-weight: 600;
+  transition: all 0.18s ease;
 }
 
 .media-panel__tab:hover {
   color: var(--zenith-text-primary);
-  background: var(--zenith-bg-hover);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .media-panel__tab.active {
-  color: var(--zenith-accent-primary);
-  border-bottom-color: var(--zenith-accent-primary);
-  background: var(--zenith-bg-primary);
+  color: var(--zenith-accent-cool);
+  background: rgba(var(--zenith-accent-cool-rgb), 0.16);
+  border-color: rgba(var(--zenith-accent-cool-rgb), 0.4);
 }
 
 .media-panel__content {
