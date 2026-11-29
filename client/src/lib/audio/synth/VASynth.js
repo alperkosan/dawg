@@ -13,6 +13,7 @@ import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
+import { applyWaveformToOscillator } from './WavetableBank.js';
 
 export class VASynth {
     constructor(audioContext, bpm = 120) {
@@ -277,100 +278,45 @@ export class VASynth {
         this.currentVelocity = velocity;
         this.lastPlayedFreq = baseFrequency;
 
-        // Create oscillators
+        // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM & stereo unison)
+        const polyDrift = this.voiceMode === 'poly' ? (Math.random() - 0.5) * 2.8 : 0;
+
         this.oscillatorSettings.forEach((settings, i) => {
             if (!settings.enabled) return;
 
-            // Calculate frequency with octave offset
-            const octaveMultiplier = Math.pow(2, settings.octave);
-            const frequency = baseFrequency * octaveMultiplier;
+            // Calculate frequency with octave & optional semitone offset
+            const octaveMultiplier = Math.pow(2, settings.octave || 0);
+            const semiMultiplier = settings.semitone ? Math.pow(2, settings.semitone / 12) : 1;
+            const frequency = baseFrequency * octaveMultiplier * semiMultiplier;
+            const detuneWithDrift = (settings.detune || 0) + polyDrift;
 
-            // ✅ PWM: For square wave with pulse width, use two oscillators
-            if (settings.waveform === 'square' && settings.pulseWidth !== undefined && settings.pulseWidth !== 0.5) {
-                // ✅ PWM: Create two square wave oscillators for pulse width modulation
-                const osc1 = this.context.createOscillator();
-                const osc2 = this.context.createOscillator();
-                osc1.type = 'square';
-                osc2.type = 'square';
-
-                // Set frequencies
-                osc1.frequency.setValueAtTime(frequency, time);
-                osc2.frequency.setValueAtTime(frequency, time);
-
-                // Apply detune
-                osc1.detune.setValueAtTime(settings.detune, time);
-                osc2.detune.setValueAtTime(settings.detune, time);
-
-                // ✅ PWM: Phase offset for second oscillator (180 degrees = inverted)
-                // Pulse width 0.5 = 50% duty cycle (normal square)
-                // Pulse width < 0.5 = narrower pulse (more high, less low)
-                // Pulse width > 0.5 = wider pulse (less high, more low)
-                const pulseWidth = Math.max(0.01, Math.min(0.99, settings.pulseWidth)); // Clamp 0.01-0.99
-                const phaseOffset = (pulseWidth - 0.5) * Math.PI * 2; // Convert to phase offset
-
-                // Create gain nodes for mixing
-                const gain1 = this.context.createGain();
-                const gain2 = this.context.createGain();
-                const mixGain = this.context.createGain();
-
-                // ✅ PWM: Mix oscillators based on pulse width
-                // At 0.5 pulse width: equal mix (normal square)
-                // At < 0.5: more of osc1 (narrower pulse)
-                // At > 0.5: more of osc2 (wider pulse)
-                const mix1 = pulseWidth;
-                const mix2 = 1 - pulseWidth;
-
-                gain1.gain.setValueAtTime(mix1 * settings.level, time);
-                gain2.gain.setValueAtTime(mix2 * settings.level, time);
-                mixGain.gain.setValueAtTime(1.0, time);
-
-                // Connect: osc1 -> gain1 -> mixGain
-                //         osc2 -> gain2 -> mixGain
-                osc1.connect(gain1);
-                osc2.connect(gain2);
-                gain1.connect(mixGain);
-                gain2.connect(mixGain);
-
-                // Start both oscillators
-                osc1.start(time);
-                osc2.start(time);
-
-                // Store references
-                this.oscillators[i] = [osc1, osc2]; // Store array for PWM
-                this.oscillatorGains[i] = mixGain;
-            } else if (settings.waveform === 'supersaw') {
-                // ✅ SUPERSAW: Create supersaw oscillator with unison
+            if (settings.waveform === 'supersaw' || (settings.unisonVoices && settings.unisonVoices > 1)) {
                 const supersaw = new SupersawOscillator(
                     this.context,
                     frequency,
                     {
                         voices: settings.unisonVoices || 7,
-                        detune: settings.unisonDetune || 50,
-                        spread: settings.unisonSpread || 50
+                        detune: settings.unisonDetune ?? 40,
+                        spread: settings.unisonSpread ?? 60,
+                        waveform: settings.waveform,
+                        pulseWidth: settings.pulseWidth ?? 0.5,
+                        baseDetune: detuneWithDrift
                     }
                 );
 
-                // Apply level
                 const oscGain = this.context.createGain();
                 oscGain.gain.setValueAtTime(settings.level, time);
-
-                // Connect: Supersaw → Gain
                 supersaw.output.connect(oscGain);
-
-                // Start supersaw
                 supersaw.start(time);
 
-                // Store references
                 this.oscillators[i] = supersaw;
                 this.oscillatorGains[i] = oscGain;
             } else {
-                // ✅ NORMAL: Standard oscillator (non-square or square with 0.5 pulse width)
                 const osc = this.context.createOscillator();
-                osc.type = settings.waveform;
+                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
                 osc.frequency.setValueAtTime(frequency, time);
-                osc.detune.setValueAtTime(settings.detune, time);
+                osc.detune.setValueAtTime(detuneWithDrift, time);
 
-                // Create gain node for this oscillator
                 const oscGain = this.context.createGain();
                 oscGain.gain.setValueAtTime(settings.level, time);
 
@@ -459,9 +405,11 @@ export class VASynth {
 
         // ✅ Don't auto-connect to destination - let VASynthInstrument handle routing
 
-        // Start oscillators
+        // Start oscillators (skip PWM [osc1, osc2] arrays and SupersawOscillator which were already started above!)
         this.oscillators.forEach(osc => {
-            if (osc) {
+            if (!osc || Array.isArray(osc)) return;
+            if (osc instanceof SupersawOscillator) return;
+            if (typeof osc.start === 'function') {
                 osc.start(time);
             }
         });

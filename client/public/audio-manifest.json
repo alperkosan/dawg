@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2025-12-28T18:52:52.088Z",
-  "totalFiles": 37,
+  "generatedAt": "2026-11-29T18:46:01.075Z",
+  "totalFiles": 64,
   "directories": [
     {
       "name": "drums",
@@ -54,6 +54,67 @@
           "name": "snare.wav",
           "url": "/audio/samples/drums/snare.wav",
           "size": 110032,
+          "ext": "wav"
+        }
+      ]
+    },
+    {
+      "name": "nylon",
+      "path": "instruments/nylon",
+      "fileCount": 9,
+      "files": [
+        {
+          "name": "C2.wav",
+          "url": "/audio/samples/instruments/nylon/C2.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "C3.wav",
+          "url": "/audio/samples/instruments/nylon/C3.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "C4.wav",
+          "url": "/audio/samples/instruments/nylon/C4.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "C5.wav",
+          "url": "/audio/samples/instruments/nylon/C5.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "C6.wav",
+          "url": "/audio/samples/instruments/nylon/C6.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "F2.wav",
+          "url": "/audio/samples/instruments/nylon/F2.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "F3.wav",
+          "url": "/audio/samples/instruments/nylon/F3.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "F4.wav",
+          "url": "/audio/samples/instruments/nylon/F4.wav",
+          "size": 308744,
+          "ext": "wav"
+        },
+        {
+          "name": "F5.wav",
+          "url": "/audio/samples/instruments/nylon/F5.wav",
+          "size": 308744,
           "ext": "wav"
         }
       ]
@@ -243,6 +304,128 @@
           "url": "/audio/samples/instruments/piano/piano_c8.ogg",
           "size": 21746,
           "ext": "ogg"
+        }
+      ]
+    },
+    {
+      "name": "rhodes",
+      "path": "instruments/rhodes",
+      "fileCount": 9,
+      "files": [
+        {
+          "name": "C2.wav",
+          "url": "/audio/samples/instruments/rhodes/C2.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "C3.wav",
+          "url": "/audio/samples/instruments/rhodes/C3.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "C4.wav",
+          "url": "/audio/samples/instruments/rhodes/C4.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "C5.wav",
+          "url": "/audio/samples/instruments/rhodes/C5.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "C6.wav",
+          "url": "/audio/samples/instruments/rhodes/C6.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "F2.wav",
+          "url": "/audio/samples/instruments/rhodes/F2.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "F3.wav",
+          "url": "/audio/samples/instruments/rhodes/F3.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "F4.wav",
+          "url": "/audio/samples/instruments/rhodes/F4.wav",
+          "size": 326384,
+          "ext": "wav"
+        },
+        {
+          "name": "F5.wav",
+          "url": "/audio/samples/instruments/rhodes/F5.wav",
+          "size": 326384,
+          "ext": "wav"
+        }
+      ]
+    },
+    {
+      "name": "strings",
+      "path": "instruments/strings",
+      "fileCount": 9,
+      "files": [
+        {
+          "name": "C2.wav",
+          "url": "/audio/samples/instruments/strings/C2.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "C3.wav",
+          "url": "/audio/samples/instruments/strings/C3.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "C4.wav",
+          "url": "/audio/samples/instruments/strings/C4.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "C5.wav",
+          "url": "/audio/samples/instruments/strings/C5.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "C6.wav",
+          "url": "/audio/samples/instruments/strings/C6.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "F2.wav",
+          "url": "/audio/samples/instruments/strings/F2.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "F3.wav",
+          "url": "/audio/samples/instruments/strings/F3.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "F4.wav",
+          "url": "/audio/samples/instruments/strings/F4.wav",
+          "size": 379304,
+          "ext": "wav"
+        },
+        {
+          "name": "F5.wav",
+          "url": "/audio/samples/instruments/strings/F5.wav",
+          "size": 379304,
+          "ext": "wav"
         }
       ]
     }

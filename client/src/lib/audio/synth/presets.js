@@ -1,1634 +1,365 @@
 /**
- * VASynth Presets
- * Collection of synth presets for different instruments and sounds
+ * DAWG Volt (VA Synth Engine) Factory Presets
+ *
+ * Focused, classic analog mono/poly synth patches enhanced with custom analog
+ * wavetables (warm_saw, juno_pulse, rhodes_tine, sub_warm, acid_303, etc.)
+ * and dialed-in built-in Studio Stereo FX (Drive, EQ, Dimension Chorus, Delay, Reverb).
  */
 
+const osc = (overrides = {}) => ({
+  enabled: true,
+  waveform: 'warm_saw',
+  detune: 0,
+  octave: 0,
+  semitone: 0,
+  level: 0.45,
+  pulseWidth: 0.5,
+  unisonVoices: 1,
+  unisonDetune: 0,
+  unisonSpread: 0,
+  ...overrides,
+});
+
+const off = () => osc({ enabled: false, waveform: 'sine', level: 0 });
+
 export const SYNTH_PRESETS = {
-    // Classic Piano Sound
-    'Piano': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: -3,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 3,
-                octave: 1,  // Brightness
-                level: 0.2,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 4000,
-            resonance: 0.5,
-            envelopeAmount: 3000,
-            velocitySensitivity: 0.8
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.5,
-            sustain: 0.2,
-            release: 0.6,
-            velocitySensitivity: 0.7
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.7,
-            sustain: 0.3,
-            release: 1.0,
-            velocitySensitivity: 0.9
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Natural release
-        masterVolume: 0.7
+  // ===== KEYS =====
+  'E. Piano': {
+    oscillators: [
+      osc({ waveform: 'rhodes_tine', level: 0.62 }),
+      osc({ waveform: 'fm_epiano', octave: 1, detune: 5, level: 0.22 }),
+      osc({ waveform: 'sine', detune: -3, level: 0.3 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 2400,
+      resonance: 1.1,
+      envelopeAmount: 3400,
+      velocitySensitivity: 0.85,
+      drive: 0.16,
     },
-
-    // Electric Piano
-    'E. Piano': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 7,
-                octave: 1,
-                level: 0.25,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: -5,
-                octave: 2,  // Bell-like overtone
-                level: 0.12,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 2800,
-            resonance: 1.5,
-            envelopeAmount: 2000,
-            velocitySensitivity: 0.8
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.3,
-            sustain: 0.2,
-            release: 0.5,
-            velocitySensitivity: 0.7
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.5,
-            sustain: 0.3,
-            release: 0.8,
-            velocitySensitivity: 0.9
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Natural release
-        masterVolume: 0.7
+    filterEnvelope: { attack: 0.002, decay: 0.42, sustain: 0.22, release: 0.65, velocitySensitivity: 0.75 },
+    amplitudeEnvelope: { attack: 0.003, decay: 0.85, sustain: 0.34, release: 0.95, velocitySensitivity: 0.88 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.18,
+      eq: { low: 2.0, mid: 0.5, high: 1.8 },
+      chorus: { mix: 0.45, rate: 0.58, depth: 0.003 },
+      delay: { wet: 0.18, timeLeft: 0.25, timeRight: 0.375, feedback: 0.28, filterFreq: 3800 },
+      reverb: { wet: 0.32, roomType: 'plate', damping: 6200 },
     },
+    voiceMode: 'poly',
+    cutItself: false,
+    masterVolume: 0.74,
+  },
 
-    // Warm Pad
-    'Warm Pad': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -8,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 12,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 500,
-            resonance: 2.5,
-            envelopeAmount: 1800,
-            velocitySensitivity: 0.25
-        },
-        filterEnvelope: {
-            attack: 1.2,
-            decay: 0.6,
-            sustain: 0.5,
-            release: 2.0,
-            velocitySensitivity: 0.2
-        },
-        amplitudeEnvelope: {
-            attack: 1.5,
-            decay: 0.7,
-            sustain: 0.75,
-            release: 2.5,
-            velocitySensitivity: 0.3
-        },
-        lfo: {
-            frequency: 0.3,
-            depth: 0.2,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Natural release for pad
-        masterVolume: 0.6
+  'Organ': {
+    oscillators: [
+      osc({ waveform: 'organ_drawbar', level: 0.58 }),
+      osc({ waveform: 'organ_drawbar', octave: 1, detune: 4, level: 0.24 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.32 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 3800,
+      resonance: 0.8,
+      envelopeAmount: 900,
+      velocitySensitivity: 0.3,
+      drive: 0.26,
     },
-
-    // Classic Lead
-    'Classic Lead': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -7,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'square',
-                detune: 0,
-                octave: -1,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 800,
-            resonance: 4.0,
-            envelopeAmount: 4500,
-            velocitySensitivity: 0.7
-        },
-        filterEnvelope: {
-            attack: 0.08,
-            decay: 0.4,
-            sustain: 0.3,
-            release: 0.3,
-            velocitySensitivity: 0.6
-        },
-        amplitudeEnvelope: {
-            attack: 0.01,
-            decay: 0.25,
-            sustain: 0.65,
-            release: 0.4,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 5,
-            depth: 0.15,
-            waveform: 'sine'
-        },
-        // ✅ Monophonic with portamento for expressive leads
-        voiceMode: 'mono',
-        portamento: 0.05,
-        legato: false,
-        cutItself: false,  // ✅ Expressive lead needs natural release
-        masterVolume: 0.65
+    filterEnvelope: { attack: 0.003, decay: 0.12, sustain: 0.92, release: 0.2, velocitySensitivity: 0.25 },
+    amplitudeEnvelope: { attack: 0.004, decay: 0.08, sustain: 0.96, release: 0.18, velocitySensitivity: 0.35 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.3,
+      eq: { low: 2.0, mid: 1.5, high: 0.8 },
+      chorus: { mix: 0.52, rate: 4.4, depth: 0.0022 },
+      delay: { wet: 0.08, timeLeft: 0.24, timeRight: 0.36, feedback: 0.2, filterFreq: 3400 },
+      reverb: { wet: 0.28, roomType: 'room', damping: 5400 },
     },
+    voiceMode: 'poly',
+    cutItself: false,
+    masterVolume: 0.72,
+  },
 
-    // Bass
-    'Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: -1,  // Sub bass
-                level: 0.8,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 300,
-            resonance: 3.5,
-            envelopeAmount: 1200,
-            velocitySensitivity: 0.6
-        },
-        filterEnvelope: {
-            attack: 0.005,
-            decay: 0.2,
-            sustain: 0.15,
-            release: 0.25,
-            velocitySensitivity: 0.5
-        },
-        amplitudeEnvelope: {
-            attack: 0.003,
-            decay: 0.15,
-            sustain: 0.7,
-            release: 0.2,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        // ✅ Monophonic with legato for smooth bass lines
-        voiceMode: 'mono',
-        portamento: 0.02,
-        legato: true,
-        cutItself: false,  // ✅ Bass needs natural release for smooth lines
-        masterVolume: 0.85
+  // ===== PLUCK & LEADS =====
+  'Pluck': {
+    oscillators: [
+      osc({ waveform: 'nylon_pluck', level: 0.54, unisonVoices: 3, unisonDetune: 18, unisonSpread: 72 }),
+      osc({ waveform: 'juno_pulse', octave: 1, detune: -6, level: 0.24 }),
+      osc({ waveform: 'crystal_bell', octave: 1, detune: 5, level: 0.16 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 680,
+      resonance: 2.2,
+      envelopeAmount: 6200,
+      velocitySensitivity: 0.85,
+      drive: 0.12,
     },
-
-    // Pluck
-    'Pluck': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.7,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 12,
-                octave: 1,
-                level: 0.4,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1200,
-            resonance: 2.0,
-            envelopeAmount: 6000,
-            velocitySensitivity: 0.95
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.35,
-            sustain: 0.0,
-            release: 0.4,
-            velocitySensitivity: 0.9
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.4,
-            sustain: 0.0,
-            release: 0.5,
-            velocitySensitivity: 0.95
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        cutItself: true,  // ✅ Percussive, sustain=0, cut on retrigger
-        masterVolume: 0.7
+    filterEnvelope: { attack: 0.001, decay: 0.22, sustain: 0.08, release: 0.32, velocitySensitivity: 0.8 },
+    amplitudeEnvelope: { attack: 0.002, decay: 0.34, sustain: 0.06, release: 0.42, velocitySensitivity: 0.85 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.12,
+      eq: { low: 0, mid: 1.2, high: 2.6 },
+      chorus: { mix: 0.34, rate: 0.75, depth: 0.0024 },
+      delay: { wet: 0.34, timeLeft: 0.238, timeRight: 0.357, feedback: 0.4, filterFreq: 5400 },
+      reverb: { wet: 0.36, roomType: 'plate', damping: 7200 },
     },
+    voiceMode: 'poly',
+    cutItself: false,
+    masterVolume: 0.74,
+  },
 
-    // Organ
-    'Organ': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 1,  // Octave up
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 2,  // Two octaves up
-                level: 0.15,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 5000,
-            resonance: 0.5,
-            envelopeAmount: 0,
-            velocitySensitivity: 0.2
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.1,
-            sustain: 1.0,
-            release: 0.05,
-            velocitySensitivity: 0.1
-        },
-        amplitudeEnvelope: {
-            attack: 0.005,
-            decay: 0.1,
-            sustain: 1.0,
-            release: 0.05,
-            velocitySensitivity: 0.3
-        },
-        lfo: {
-            frequency: 6,
-            depth: 0.05,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Organ sustains naturally
-        masterVolume: 0.7
+  'Classic Lead': {
+    oscillators: [
+      osc({ waveform: 'warm_saw', level: 0.54, unisonVoices: 3, unisonDetune: 20, unisonSpread: 65 }),
+      osc({ waveform: 'juno_pulse', detune: -8, level: 0.38 }),
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.22 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 1200,
+      resonance: 3.4,
+      envelopeAmount: 4800,
+      velocitySensitivity: 0.75,
+      drive: 0.24,
     },
-
-    // Strings
-    'Strings': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -10,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 10,
-                octave: 0,
-                level: 0.25,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1200,
-            resonance: 1.0,
-            envelopeAmount: 800,
-            velocitySensitivity: 0.4
-        },
-        filterEnvelope: {
-            attack: 1.0,
-            decay: 0.6,
-            sustain: 0.7,
-            release: 1.8,
-            velocitySensitivity: 0.3
-        },
-        amplitudeEnvelope: {
-            attack: 1.2,
-            decay: 0.4,
-            sustain: 0.9,
-            release: 2.0,
-            velocitySensitivity: 0.4
-        },
-        lfo: {
-            frequency: 0.5,
-            depth: 0.1,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Strings need natural release
-        masterVolume: 0.65
+    filterEnvelope: { attack: 0.025, decay: 0.32, sustain: 0.42, release: 0.32, velocitySensitivity: 0.65 },
+    amplitudeEnvelope: { attack: 0.008, decay: 0.2, sustain: 0.78, release: 0.38, velocitySensitivity: 0.75 },
+    lfo: { frequency: 5.2, depth: 0.1, waveform: 'sine' },
+    effects: {
+      drive: 0.26,
+      eq: { low: 0.5, mid: 1.8, high: 2.2 },
+      chorus: { mix: 0.34, rate: 0.8, depth: 0.0024 },
+      delay: { wet: 0.28, timeLeft: 0.238, timeRight: 0.357, feedback: 0.36, filterFreq: 4800 },
+      reverb: { wet: 0.3, roomType: 'plate', damping: 6800 },
     },
+    voiceMode: 'mono',
+    portamento: 0.055,
+    legato: true,
+    cutItself: false,
+    masterVolume: 0.72,
+  },
 
-    '808 Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.9,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 0,
-                octave: 1,
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 500,
-            resonance: 2.0,
-            envelopeAmount: 800,
-            velocitySensitivity: 0.5
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.3,
-            sustain: 0.2,
-            release: 0.2,
-            velocitySensitivity: 0.4
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.5,
-            sustain: 0.3,
-            release: 0.4,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 0.1,
-            depth: 0.05,
-            waveform: 'sine'
-        },
-        voiceMode: 'mono',
-        portamento: 0.01,
-        legato: false,
-        cutItself: true,  // ✅ Drum-like, cut on retrigger
-        masterVolume: 0.9
+  'Acid Lead': {
+    oscillators: [
+      osc({ waveform: 'acid_303', level: 0.68 }),
+      osc({ waveform: 'pwm_thin', octave: 0, detune: -5, level: 0.3 }),
+      off(),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 380,
+      resonance: 8.5,
+      envelopeAmount: 5400,
+      velocitySensitivity: 0.9,
+      drive: 0.45,
     },
-
-    'Bell Synth': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 2,
-                level: 0.25,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 5,
-                octave: 3,
-                level: 0.15,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 3000,
-            resonance: 1.0,
-            envelopeAmount: 2000,
-            velocitySensitivity: 0.8
-        },
-        filterEnvelope: {
-            attack: 0.01,
-            decay: 0.6,
-            sustain: 0.1,
-            release: 0.4,
-            velocitySensitivity: 0.7
-        },
-        amplitudeEnvelope: {
-            attack: 0.01,
-            decay: 0.8,
-            sustain: 0.2,
-            release: 0.6,
-            velocitySensitivity: 0.8
-        },
-        lfo: {
-            frequency: 0.2,
-            depth: 0.1,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Natural release for bell sound
-        masterVolume: 0.7
+    filterEnvelope: { attack: 0.002, decay: 0.19, sustain: 0.08, release: 0.18, velocitySensitivity: 0.85 },
+    amplitudeEnvelope: { attack: 0.002, decay: 0.24, sustain: 0.58, release: 0.2, velocitySensitivity: 0.8 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.46,
+      eq: { low: 2.0, mid: 2.4, high: 1.2 },
+      chorus: { mix: 0.14, rate: 0.9, depth: 0.0018 },
+      delay: { wet: 0.26, timeLeft: 0.178, timeRight: 0.238, feedback: 0.38, filterFreq: 4200 },
+      reverb: { wet: 0.18, roomType: 'room', damping: 5200 },
     },
+    voiceMode: 'mono',
+    portamento: 0.04,
+    legato: true,
+    cutItself: false,
+    masterVolume: 0.74,
+  },
 
-    // 🔥 MODERN BASS PRESETS
-    'Sub Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 0,
-                level: 0.9,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 0,
-                octave: 1,
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'square',
-                detune: 0,
-                octave: 0,
-                level: 0.2,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 150,
-            resonance: 2.0,
-            envelopeAmount: 500,
-            velocitySensitivity: 0.4
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.15,
-            sustain: 0.1,
-            release: 0.2,
-            velocitySensitivity: 0.3
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.2,
-            sustain: 0.8,
-            release: 0.3,
-            velocitySensitivity: 0.6
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        voiceMode: 'mono',
-        portamento: 0.03,
-        legato: true,
-        cutItself: false,  // ✅ Sub bass needs natural decay
-        masterVolume: 0.95
+  // ===== PADS & STRINGS =====
+  'Warm Pad': {
+    oscillators: [
+      osc({ waveform: 'warm_saw', level: 0.46, unisonVoices: 5, unisonDetune: 24, unisonSpread: 82 }),
+      osc({ waveform: 'juno_pulse', detune: -8, level: 0.36 }),
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.22 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 680,
+      resonance: 2.0,
+      envelopeAmount: 2100,
+      velocitySensitivity: 0.35,
+      drive: 0.12,
     },
-
-    'Reese Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -15,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 12,
-                octave: -1,
-                level: 0.4,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 250,
-            resonance: 5.0,
-            envelopeAmount: 1500,
-            velocitySensitivity: 0.7
-        },
-        filterEnvelope: {
-            attack: 0.01,
-            decay: 0.25,
-            sustain: 0.2,
-            release: 0.3,
-            velocitySensitivity: 0.6
-        },
-        amplitudeEnvelope: {
-            attack: 0.005,
-            decay: 0.18,
-            sustain: 0.75,
-            release: 0.25,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 0.15,
-            depth: 0.3,
-            waveform: 'sine'
-        },
-        voiceMode: 'mono',
-        portamento: 0.02,
-        legato: true,
-        cutItself: false,  // ✅ Reese bass needs natural decay
-        masterVolume: 0.8
+    filterEnvelope: { attack: 0.65, decay: 0.9, sustain: 0.58, release: 1.8, velocitySensitivity: 0.3 },
+    amplitudeEnvelope: { attack: 0.55, decay: 0.7, sustain: 0.8, release: 2.0, velocitySensitivity: 0.4 },
+    lfo: { frequency: 0.35, depth: 0.14, waveform: 'sine' },
+    effects: {
+      drive: 0.14,
+      eq: { low: 2.2, mid: -0.6, high: 1.4 },
+      chorus: { mix: 0.64, rate: 0.5, depth: 0.0036 },
+      delay: { wet: 0.22, timeLeft: 0.36, timeRight: 0.52, feedback: 0.36, filterFreq: 3800 },
+      reverb: { wet: 0.48, roomType: 'hall', damping: 6400 },
     },
+    voiceMode: 'poly',
+    cutItself: false,
+    masterVolume: 0.68,
+  },
 
-    // 🎸 MODERN LEAD PRESETS
-    'Supersaw Lead': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -12,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 12,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1200,
-            resonance: 6.0,
-            envelopeAmount: 5000,
-            velocitySensitivity: 0.8
-        },
-        filterEnvelope: {
-            attack: 0.05,
-            decay: 0.35,
-            sustain: 0.35,
-            release: 0.3,
-            velocitySensitivity: 0.7
-        },
-        amplitudeEnvelope: {
-            attack: 0.008,
-            decay: 0.2,
-            sustain: 0.7,
-            release: 0.4,
-            velocitySensitivity: 0.8
-        },
-        lfo: {
-            frequency: 6.5,
-            depth: 0.18,
-            waveform: 'sine'
-        },
-        voiceMode: 'mono',
-        portamento: 0.04,
-        legato: false,
-        cutItself: false,  // ✅ Supersaw lead needs natural release
-        masterVolume: 0.6
+  'Strings': {
+    oscillators: [
+      osc({ waveform: 'strings_ens', level: 0.52, unisonVoices: 5, unisonDetune: 20, unisonSpread: 85 }),
+      osc({ waveform: 'strings_ens', octave: 1, detune: 7, level: 0.22 }),
+      osc({ waveform: 'warm_saw', octave: -1, detune: -6, level: 0.24 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 1900,
+      resonance: 0.9,
+      envelopeAmount: 2200,
+      velocitySensitivity: 0.45,
+      drive: 0.08,
     },
-
-    'Acid Lead': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: 0,
-                level: 0.7,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -5,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'square',
-                detune: 0,
-                octave: -1,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 400,
-            resonance: 8.0,
-            envelopeAmount: 7000,
-            velocitySensitivity: 0.9
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.25,
-            sustain: 0.15,
-            release: 0.2,
-            velocitySensitivity: 0.85
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.15,
-            sustain: 0.6,
-            release: 0.15,
-            velocitySensitivity: 0.8
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        voiceMode: 'mono',
-        portamento: 0.01,
-        legato: true,
-        cutItself: false,  // ✅ Acid lead needs natural release
-        masterVolume: 0.7
+    filterEnvelope: { attack: 0.42, decay: 0.8, sustain: 0.72, release: 1.5, velocitySensitivity: 0.4 },
+    amplitudeEnvelope: { attack: 0.38, decay: 0.65, sustain: 0.85, release: 1.7, velocitySensitivity: 0.5 },
+    lfo: { frequency: 0.4, depth: 0.08, waveform: 'sine' },
+    effects: {
+      drive: 0.08,
+      eq: { low: 1.5, mid: 0.4, high: 2.2 },
+      chorus: { mix: 0.52, rate: 0.55, depth: 0.003 },
+      delay: { wet: 0.14, timeLeft: 0.35, timeRight: 0.48, feedback: 0.26, filterFreq: 4800 },
+      reverb: { wet: 0.48, roomType: 'hall', damping: 7200 },
     },
+    voiceMode: 'poly',
+    cutItself: false,
+    masterVolume: 0.68,
+  },
 
-    // 🌊 MODERN PAD PRESETS
-    'Lush Pad': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -20,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 15,
-                octave: 1,
-                level: 0.25,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 800,
-            resonance: 3.5,
-            envelopeAmount: 2500,
-            velocitySensitivity: 0.3
-        },
-        filterEnvelope: {
-            attack: 2.0,
-            decay: 1.0,
-            sustain: 0.6,
-            release: 3.0,
-            velocitySensitivity: 0.2
-        },
-        amplitudeEnvelope: {
-            attack: 2.5,
-            decay: 0.8,
-            sustain: 0.85,
-            release: 3.5,
-            velocitySensitivity: 0.25
-        },
-        lfo: {
-            frequency: 0.25,
-            depth: 0.25,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Lush pad needs long natural release
-        masterVolume: 0.55
+  // ===== ANALOG BASS =====
+  'Sub Bass': {
+    oscillators: [
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.82 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.45 }),
+      osc({ waveform: 'triangle', octave: 0, level: 0.14 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 260,
+      resonance: 1.2,
+      envelopeAmount: 550,
+      velocitySensitivity: 0.5,
+      drive: 0.3,
     },
-
-    'Analog Pad': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: -10,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: 5,
-                octave: -1,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1000,
-            resonance: 2.0,
-            envelopeAmount: 1200,
-            velocitySensitivity: 0.35
-        },
-        filterEnvelope: {
-            attack: 1.5,
-            decay: 0.8,
-            sustain: 0.65,
-            release: 2.2,
-            velocitySensitivity: 0.25
-        },
-        amplitudeEnvelope: {
-            attack: 1.8,
-            decay: 0.6,
-            sustain: 0.8,
-            release: 2.5,
-            velocitySensitivity: 0.3
-        },
-        lfo: {
-            frequency: 0.4,
-            depth: 0.15,
-            waveform: 'sine'
-        },
-        cutItself: false,  // ✅ Analog pad needs natural release
-        masterVolume: 0.6
+    filterEnvelope: { attack: 0.003, decay: 0.16, sustain: 0.2, release: 0.25, velocitySensitivity: 0.45 },
+    amplitudeEnvelope: { attack: 0.004, decay: 0.25, sustain: 0.85, release: 0.3, velocitySensitivity: 0.65 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.32,
+      eq: { low: 4.2, mid: 0.8, high: -3.5 },
+      chorus: { mix: 0 },
+      delay: { wet: 0 },
+      reverb: { wet: 0 },
     },
+    voiceMode: 'mono',
+    portamento: 0.03,
+    legato: true,
+    cutItself: false,
+    masterVolume: 0.85,
+  },
 
-    // 🔥 VASYNTH V2 SHOWCASE PRESETS
-    // These presets demonstrate unison, modulation, and effects features
-
-    'Hyper Saw': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5,
-                // ✨ UNISON: 7 voices for ultra-wide stereo
-                unisonVoices: 7,
-                unisonDetune: 25,
-                unisonPan: 0.8
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 7,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5,
-                unisonVoices: 5,
-                unisonDetune: 18,
-                unisonPan: 0.6
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: -5,
-                octave: 0,
-                level: 0.25,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 2500,
-            resonance: 4.5,
-            envelopeAmount: 4000,
-            velocitySensitivity: 0.75
-        },
-        filterEnvelope: {
-            attack: 0.02,
-            decay: 0.4,
-            sustain: 0.4,
-            release: 0.35,
-            velocitySensitivity: 0.7
-        },
-        amplitudeEnvelope: {
-            attack: 0.01,
-            decay: 0.3,
-            sustain: 0.7,
-            release: 0.5,
-            velocitySensitivity: 0.8
-        },
-        lfo: {
-            frequency: 5.5,
-            depth: 0.12,
-            waveform: 'sine',
-            // 🎛️ MODULATION: LFO to filter cutoff for movement
-            target: 'filterCutoff'
-        },
-        effects: [
-            {
-                type: 'chorus',
-                bypass: false,
-                settings: {
-                    rate: 0.5,
-                    depth: 0.6,
-                    feedback: 0.3,
-                    mix: 0.35
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.6,
-                    damping: 0.5,
-                    mix: 0.2
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: false,  // ✅ Hyper saw needs natural release
-        masterVolume: 0.55
+  '808 Bass': {
+    oscillators: [
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.84 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.48 }),
+      osc({ waveform: 'warm_saw', octave: -1, level: 0.12 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 240,
+      resonance: 1.6,
+      envelopeAmount: 780,
+      velocitySensitivity: 0.6,
+      drive: 0.38,
     },
-
-    'Trance Pluck': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5,
-                // ✨ UNISON: 4 voices for thick pluck
-                unisonVoices: 4,
-                unisonDetune: 15,
-                unisonPan: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 12,
-                octave: 1,
-                level: 0.35,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'triangle',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1800,
-            resonance: 3.5,
-            envelopeAmount: 5500,
-            velocitySensitivity: 0.95
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.3,
-            sustain: 0.0,
-            release: 0.35,
-            velocitySensitivity: 0.9
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.35,
-            sustain: 0.0,
-            release: 0.4,
-            velocitySensitivity: 0.95
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        effects: [
-            {
-                type: 'delay',
-                bypass: false,
-                settings: {
-                    time: 0.375,  // Dotted eighth note
-                    feedback: 0.4,
-                    mix: 0.3
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.5,
-                    damping: 0.6,
-                    mix: 0.15
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: true,  // ✅ Trance pluck is percussive (sustain=0)
-        masterVolume: 0.65
+    filterEnvelope: { attack: 0.001, decay: 0.14, sustain: 0.12, release: 0.28, velocitySensitivity: 0.55 },
+    amplitudeEnvelope: { attack: 0.002, decay: 1.15, sustain: 0.32, release: 0.4, velocitySensitivity: 0.75 },
+    lfo: { frequency: 0, depth: 0, waveform: 'sine' },
+    effects: {
+      drive: 0.4,
+      eq: { low: 4.5, mid: 1.2, high: -3.0 },
+      chorus: { mix: 0 },
+      delay: { wet: 0 },
+      reverb: { wet: 0 },
     },
+    voiceMode: 'mono',
+    portamento: 0.04,
+    legato: true,
+    cutItself: false,
+    masterVolume: 0.85,
+  },
 
-    'Dream Pad': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.3,
-                pulseWidth: 0.5,
-                // ✨ UNISON: 6 voices for lush texture
-                unisonVoices: 6,
-                unisonDetune: 20,
-                unisonPan: 0.9
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: -8,
-                octave: 0,
-                level: 0.35,
-                pulseWidth: 0.5,
-                unisonVoices: 4,
-                unisonDetune: 12,
-                unisonPan: 0.7
-            },
-            {
-                enabled: true,
-                waveform: 'sine',
-                detune: 5,
-                octave: 1,
-                level: 0.2,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 600,
-            resonance: 2.5,
-            envelopeAmount: 2000,
-            velocitySensitivity: 0.25
-        },
-        filterEnvelope: {
-            attack: 2.5,
-            decay: 1.2,
-            sustain: 0.6,
-            release: 3.5,
-            velocitySensitivity: 0.2
-        },
-        amplitudeEnvelope: {
-            attack: 3.0,
-            decay: 0.8,
-            sustain: 0.85,
-            release: 4.0,
-            velocitySensitivity: 0.25
-        },
-        lfo: {
-            frequency: 0.18,
-            depth: 0.3,
-            waveform: 'sine',
-            // 🎛️ MODULATION: Slow LFO for shimmer
-            target: 'filterCutoff'
-        },
-        effects: [
-            {
-                type: 'chorus',
-                bypass: false,
-                settings: {
-                    rate: 0.3,
-                    depth: 0.8,
-                    feedback: 0.4,
-                    mix: 0.5
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.85,
-                    damping: 0.3,
-                    mix: 0.45
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: false,  // ✅ Dream pad needs long natural release
-        masterVolume: 0.5
+  'Reese Bass': {
+    oscillators: [
+      osc({ waveform: 'reese_grit', octave: -1, level: 0.56, unisonVoices: 5, unisonDetune: 32, unisonSpread: 60 }),
+      osc({ waveform: 'warm_saw', octave: -1, detune: -14, level: 0.4 }),
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.46 }),
+    ],
+    filter: {
+      type: 'lowpass',
+      cutoff: 360,
+      resonance: 3.4,
+      envelopeAmount: 1650,
+      velocitySensitivity: 0.7,
+      drive: 0.42,
     },
-
-    'Wobble Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.6,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: -7,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: -1,
-                level: 0.7,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 200,
-            resonance: 7.5,
-            envelopeAmount: 800,
-            velocitySensitivity: 0.5
-        },
-        filterEnvelope: {
-            attack: 0.01,
-            decay: 0.2,
-            sustain: 0.3,
-            release: 0.25,
-            velocitySensitivity: 0.4
-        },
-        amplitudeEnvelope: {
-            attack: 0.005,
-            decay: 0.15,
-            sustain: 0.85,
-            release: 0.2,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 4,
-            depth: 0.75,
-            waveform: 'sine',
-            // 🎛️ MODULATION: Fast LFO for wobble effect
-            target: 'filterCutoff'
-        },
-        effects: [
-            {
-                type: 'distortion',
-                bypass: false,
-                settings: {
-                    drive: 0.5,
-                    mix: 0.6
-                }
-            }
-        ],
-        voiceMode: 'mono',
-        portamento: 0.02,
-        legato: true,
-        cutItself: false,  // ✅ Wobble bass needs natural release
-        masterVolume: 0.75
+    filterEnvelope: { attack: 0.015, decay: 0.28, sustain: 0.26, release: 0.3, velocitySensitivity: 0.6 },
+    amplitudeEnvelope: { attack: 0.008, decay: 0.22, sustain: 0.82, release: 0.28, velocitySensitivity: 0.7 },
+    lfo: { frequency: 0.2, depth: 0.18, waveform: 'sine' },
+    effects: {
+      drive: 0.42,
+      eq: { low: 3.5, mid: 1.6, high: -1.5 },
+      chorus: { mix: 0.28, rate: 0.45, depth: 0.0026 },
+      delay: { wet: 0 },
+      reverb: { wet: 0.06, roomType: 'room', damping: 3000 },
     },
+    voiceMode: 'mono',
+    portamento: 0.05,
+    legato: true,
+    cutItself: false,
+    masterVolume: 0.8,
+  },
+};
 
-    'Arp Lead': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5,
-                unisonVoices: 3,
-                unisonDetune: 10,
-                unisonPan: 0.4
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 12,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: false,
-                waveform: 'triangle',
-                detune: 0,
-                octave: 1,
-                level: 0.25,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 1500,
-            resonance: 5.0,
-            envelopeAmount: 3500,
-            velocitySensitivity: 0.8
-        },
-        filterEnvelope: {
-            attack: 0.001,
-            decay: 0.12,
-            sustain: 0.2,
-            release: 0.1,
-            velocitySensitivity: 0.75
-        },
-        amplitudeEnvelope: {
-            attack: 0.001,
-            decay: 0.15,
-            sustain: 0.3,
-            release: 0.12,
-            velocitySensitivity: 0.85
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        effects: [
-            {
-                type: 'delay',
-                bypass: false,
-                settings: {
-                    time: 0.25,  // Sixteenth note
-                    feedback: 0.5,
-                    mix: 0.4
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.4,
-                    damping: 0.7,
-                    mix: 0.2
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: true,  // ✅ Arp lead is percussive/staccato
-        masterVolume: 0.7
-    },
-
-    'Fat Bass': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5,
-                // ✨ UNISON: 5 voices for fat bass
-                unisonVoices: 5,
-                unisonDetune: 12,
-                unisonPan: 0.3
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: -1,
-                level: 0.7,
-                pulseWidth: 0.5,
-                unisonVoices: 3,
-                unisonDetune: 8,
-                unisonPan: 0.2
-            },
-            {
-                enabled: true,
-                waveform: 'triangle',
-                detune: -5,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 350,
-            resonance: 4.0,
-            envelopeAmount: 1500,
-            velocitySensitivity: 0.6
-        },
-        filterEnvelope: {
-            attack: 0.008,
-            decay: 0.18,
-            sustain: 0.2,
-            release: 0.22,
-            velocitySensitivity: 0.5
-        },
-        amplitudeEnvelope: {
-            attack: 0.005,
-            decay: 0.2,
-            sustain: 0.75,
-            release: 0.25,
-            velocitySensitivity: 0.7
-        },
-        lfo: {
-            frequency: 0,
-            depth: 0,
-            waveform: 'sine'
-        },
-        effects: [
-            {
-                type: 'distortion',
-                bypass: false,
-                settings: {
-                    drive: 0.35,
-                    mix: 0.4
-                }
-            }
-        ],
-        voiceMode: 'mono',
-        portamento: 0.025,
-        legato: true,
-        cutItself: false,  // ✅ Fat bass needs natural release
-        masterVolume: 0.8
-    },
-
-    'Vocal Synth': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.45,
-                pulseWidth: 0.5,
-                unisonVoices: 4,
-                unisonDetune: 8,
-                unisonPan: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 1,  // Formant 1
-                level: 0.3,
-                pulseWidth: 0.5
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 0,
-                octave: 2,  // Formant 2
-                level: 0.2,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'bandpass',
-            cutoff: 1200,
-            resonance: 6.0,
-            envelopeAmount: 2000,
-            velocitySensitivity: 0.4
-        },
-        filterEnvelope: {
-            attack: 0.15,
-            decay: 0.4,
-            sustain: 0.5,
-            release: 0.8,
-            velocitySensitivity: 0.3
-        },
-        amplitudeEnvelope: {
-            attack: 0.08,
-            decay: 0.3,
-            sustain: 0.7,
-            release: 0.6,
-            velocitySensitivity: 0.5
-        },
-        lfo: {
-            frequency: 4.5,
-            depth: 0.2,
-            waveform: 'sine',
-            // 🎛️ MODULATION: Vibrato
-            target: 'pitch'
-        },
-        effects: [
-            {
-                type: 'chorus',
-                bypass: false,
-                settings: {
-                    rate: 0.4,
-                    depth: 0.5,
-                    feedback: 0.3,
-                    mix: 0.3
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.7,
-                    damping: 0.4,
-                    mix: 0.25
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: false,  // ✅ Vocal synth needs natural release
-        masterVolume: 0.6
-    },
-
-    'Sidechain Lead': {
-        oscillators: [
-            {
-                enabled: true,
-                waveform: 'sawtooth',
-                detune: 0,
-                octave: 0,
-                level: 0.5,
-                pulseWidth: 0.5,
-                unisonVoices: 6,
-                unisonDetune: 18,
-                unisonPan: 0.75
-            },
-            {
-                enabled: true,
-                waveform: 'square',
-                detune: 7,
-                octave: 0,
-                level: 0.4,
-                pulseWidth: 0.5,
-                unisonVoices: 4,
-                unisonDetune: 15,
-                unisonPan: 0.6
-            },
-            {
-                enabled: false,
-                waveform: 'triangle',
-                detune: 0,
-                octave: 1,
-                level: 0.25,
-                pulseWidth: 0.5
-            }
-        ],
-        filter: {
-            type: 'lowpass',
-            cutoff: 2000,
-            resonance: 5.5,
-            envelopeAmount: 3500,
-            velocitySensitivity: 0.7
-        },
-        filterEnvelope: {
-            attack: 0.03,
-            decay: 0.3,
-            sustain: 0.4,
-            release: 0.3,
-            velocitySensitivity: 0.65
-        },
-        amplitudeEnvelope: {
-            attack: 0.02,
-            decay: 0.25,
-            sustain: 0.65,
-            release: 0.35,
-            velocitySensitivity: 0.75
-        },
-        lfo: {
-            frequency: 8,
-            depth: 0.5,
-            waveform: 'saw',
-            // 🎛️ MODULATION: Pumping effect
-            target: 'volume'
-        },
-        effects: [
-            {
-                type: 'delay',
-                bypass: false,
-                settings: {
-                    time: 0.5,
-                    feedback: 0.35,
-                    mix: 0.25
-                }
-            },
-            {
-                type: 'reverb',
-                bypass: false,
-                settings: {
-                    roomSize: 0.6,
-                    damping: 0.5,
-                    mix: 0.2
-                }
-            }
-        ],
-        voiceMode: 'poly',
-        cutItself: false,  // ✅ Sidechain lead needs natural release
-        masterVolume: 0.6
-    }
+/**
+ * Backward-compatibility alias map so older saved projects referencing pruned VA preset names keep playing cleanly.
+ */
+const LEGACY_VA_ALIASES = {
+  'Piano': 'E. Piano',
+  'Bass': 'Sub Bass',
+  'Supersaw Lead': 'Classic Lead',
+  'Lush Pad': 'Warm Pad',
+  'Analog Pad': 'Warm Pad',
+  'Bell Synth': 'Pluck',
+  'Sidechain Lead': 'Classic Lead',
 };
 
 /**
  * Get list of preset names
  */
 export function getPresetNames() {
-    return Object.keys(SYNTH_PRESETS);
+  return Object.keys(SYNTH_PRESETS);
 }
 
 /**
- * Get preset by name
+ * Get preset by name (supports both active DAWG Volt presets and legacy aliases)
  */
 export function getPreset(name) {
-    return SYNTH_PRESETS[name] || null;
+  const resolved = SYNTH_PRESETS[name] ? name : (LEGACY_VA_ALIASES[name] || 'E. Piano');
+  const preset = SYNTH_PRESETS[resolved];
+  return preset ? JSON.parse(JSON.stringify(preset)) : null;
 }
 
 /**
- * Check if preset exists
+ * Check if preset exists (including legacy aliases)
  */
 export function hasPreset(name) {
-    return name in SYNTH_PRESETS;
+  return name in SYNTH_PRESETS || name in LEGACY_VA_ALIASES;
 }

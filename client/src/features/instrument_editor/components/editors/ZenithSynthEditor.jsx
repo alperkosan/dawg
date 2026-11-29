@@ -11,13 +11,14 @@
  */
 
 import React, { useCallback, useEffect, useState, useRef, useMemo } from 'react';
-import { Waves, SlidersHorizontal, TrendingUp, Activity, Music } from 'lucide-react';
+import { Waves, SlidersHorizontal, TrendingUp, Activity, Music, Sparkles } from 'lucide-react';
 import useInstrumentEditorStore from '../../../../store/useInstrumentEditorStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
+import { WAVETABLE_NAMES } from '@/lib/audio/synth/WavetableBank';
 import { FilterCurveCanvas } from '@/components/controls/canvas/FilterCurveCanvas';
 import { ADSRCanvas } from '@/components/controls/canvas/ADSRCanvas';
 import { ZenithKnob } from './zenith/ZenithKnob';
@@ -37,7 +38,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
     const [activeNote, setActiveNote] = useState(null);
 
     // Get preset data
-    const presetName = instrumentData.presetName || 'Deep Sub Bass';
+    const presetName = instrumentData.presetName || 'Crystal FM Keys';
     const presetData = getZenithPreset(presetName);
 
     // Initialize instrumentData with preset on mount
@@ -50,6 +51,13 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 filterEnvelope: presetData.filterEnvelope,
                 amplitudeEnvelope: presetData.amplitudeEnvelope,
                 lfos: presetData.lfos,
+                fm: presetData.fm || { enabled: false, ratio: 2, depth: 0, decay: 0.25 },
+                effects: presetData.effects || {
+                    drive: 0,
+                    chorus: { mix: 0 },
+                    delay: { wet: 0 },
+                    reverb: { wet: 0, roomType: 'hall' },
+                },
             };
             useInstrumentEditorStore.setState({ instrumentData: mergedData });
         }
@@ -198,6 +206,12 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 } else if (keys[0] === 'modSlots') {
                     const currentData = useInstrumentEditorStore.getState().instrumentData;
                     updateObj.modSlots = currentData?.modSlots;
+                } else if (keys[0] === 'effects') {
+                    const currentData = useInstrumentEditorStore.getState().instrumentData;
+                    updateObj.effects = currentData?.effects;
+                } else if (keys[0] === 'fm') {
+                    const currentData = useInstrumentEditorStore.getState().instrumentData;
+                    updateObj.fm = currentData?.fm;
                 }
 
                 instrument.updateParameters(updateObj);
@@ -283,6 +297,23 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
         if (values.release !== undefined) handleParameterChange(`${envKey}.release`, Math.max(0.001, Math.min(4, values.release)));
     }, [handleParameterChange]);
 
+    const fx = {
+        drive: 0,
+        chorus: { mix: 0 },
+        delay: { wet: 0 },
+        reverb: { wet: 0, roomType: 'hall' },
+        ...(presetData?.effects || {}),
+        ...(instrumentData.effects || {}),
+    };
+    const fm = {
+        enabled: false,
+        ratio: 2,
+        depth: 0,
+        decay: 0.25,
+        ...(presetData?.fm || {}),
+        ...(instrumentData.fm || {}),
+    };
+
     return (
         <div className="zenith-synth-editor">
             {/* Header */}
@@ -290,7 +321,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 <div className="zenith-synth-editor__preset-info">
                     <img
                         src={INSTRUMENT_CATEGORY_ICONS.zenithSynth}
-                        alt="Zenith Synth"
+                        alt="DAWG Nova"
                         width={42}
                         height={42}
                         style={{
@@ -303,13 +334,78 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                         }}
                     />
                     <div>
-                        <div className="zenith-synth-editor__preset-name">{presetName}</div>
+                        <div className="zenith-synth-editor__preset-name">DAWG Nova • {presetName}</div>
                         <div className="zenith-synth-editor__preset-desc">
                             {isTr
-                                ? '4 osilatörlü, çok modlu filtre ve modülasyon matrisli stüdyo sentezleyici'
-                                : '4-oscillator synthesizer with multi-mode filter, DAHDSR & modulation matrix'}
+                                ? 'Wavetable, 2-Op FM, 24dB filtre ve stüdyo Stereo FX iş istasyonu'
+                                : 'Wavetable, 2-Op FM, 24dB filter & built-in Studio Stereo FX workstation'}
                         </div>
                     </div>
+                </div>
+            </div>
+
+            {/* Studio Performance Macros (Nexus / Zenology-style instant tone & space shaping) */}
+            <div className="zenith-synth-editor__section">
+                <div className="zenith-synth-editor__section-header">
+                    <Sparkles size={15} className="zenith-synth-editor__section-icon" />
+                    <span className="zenith-synth-editor__section-title">
+                        {isTr ? 'Stüdyo FX & Karakter Makroları' : 'Studio FX & Character Macros'}
+                    </span>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, justifyContent: 'space-around', padding: '6px 4px' }}>
+                    <ZenithKnob
+                        label={isTr ? 'FM Parlaklık' : 'FM Shimmer'}
+                        value={fm.enabled ? (fm.depth || 0) : 0}
+                        min={0}
+                        max={4}
+                        size={62}
+                        color="#38bdf8"
+                        valueFormatter={(v) => `${Math.round((v / 4) * 100)}%`}
+                        onChange={(value) => {
+                            handleParameterChange('fm.enabled', value > 0.02);
+                            handleParameterChange('fm.depth', value);
+                        }}
+                    />
+                    <ZenithKnob
+                        label={isTr ? 'Analog Drive' : 'Analog Drive'}
+                        value={typeof fx.drive === 'number' ? fx.drive : 0}
+                        min={0}
+                        max={1}
+                        size={62}
+                        color="#f97316"
+                        valueFormatter={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(value) => handleParameterChange('effects.drive', value)}
+                    />
+                    <ZenithKnob
+                        label={isTr ? 'Stereo Chorus' : 'Stereo Chorus'}
+                        value={fx.chorus?.mix ?? 0}
+                        min={0}
+                        max={1}
+                        size={62}
+                        color="#a855f7"
+                        valueFormatter={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(value) => handleParameterChange('effects.chorus.mix', value)}
+                    />
+                    <ZenithKnob
+                        label={isTr ? 'Ping-Pong Delay' : 'Stereo Delay'}
+                        value={fx.delay?.wet ?? 0}
+                        min={0}
+                        max={0.85}
+                        size={62}
+                        color="#10b981"
+                        valueFormatter={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(value) => handleParameterChange('effects.delay.wet', value)}
+                    />
+                    <ZenithKnob
+                        label={isTr ? 'Stüdyo Reverb' : 'Studio Reverb'}
+                        value={fx.reverb?.wet ?? 0}
+                        min={0}
+                        max={0.85}
+                        size={62}
+                        color="#ec4899"
+                        valueFormatter={(v) => `${Math.round(v * 100)}%`}
+                        onChange={(value) => handleParameterChange('effects.reverb.wet', value)}
+                    />
                 </div>
             </div>
 
@@ -387,6 +483,34 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                                                 {waveform === 'noise' && '≋'}
                                             </button>
                                         ))}
+                                    </div>
+
+                                    {/* Wavetable Bank selector (18 Fourier wavetables) */}
+                                    <div style={{ marginTop: 6 }}>
+                                        <select
+                                            value={WAVETABLE_NAMES.includes(osc.waveform) ? osc.waveform : ''}
+                                            onChange={(e) => {
+                                                if (e.target.value) {
+                                                    handleParameterChange(`oscillators.${index}.waveform`, e.target.value);
+                                                }
+                                            }}
+                                            style={{
+                                                width: '100%',
+                                                padding: '5px 8px',
+                                                borderRadius: 6,
+                                                background: 'rgba(15, 19, 28, 0.85)',
+                                                color: WAVETABLE_NAMES.includes(osc.waveform) ? '#38bdf8' : 'rgba(255,255,255,0.6)',
+                                                border: '1px solid rgba(255,255,255,0.12)',
+                                                fontSize: 11,
+                                            }}
+                                        >
+                                            <option value="">{isTr ? '— Wavetable Seç (18) —' : '— Select Wavetable (18) —'}</option>
+                                            {WAVETABLE_NAMES.map((wt) => (
+                                                <option key={wt} value={wt}>
+                                                    {wt.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())}
+                                                </option>
+                                            ))}
+                                        </select>
                                     </div>
 
                                     {/* PWM for square wave */}

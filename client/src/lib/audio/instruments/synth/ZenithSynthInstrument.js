@@ -6,6 +6,7 @@
  */
 
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
+import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
 
@@ -13,45 +14,53 @@ export class ZenithSynthInstrument extends BaseInstrument {
     constructor(instrumentData, audioContext) {
         super(instrumentData, audioContext);
 
-        // Zenith Synth engine
+        // DAWG Nova (Zenith) Synth engine
         this.engine = null;
-        this.presetName = instrumentData.presetName || 'Deep Sub Bass';
+        this.presetName = instrumentData.presetName || 'Crystal FM Keys';
         this.preset = null;
 
         // Polyphony support
-        this.maxVoices = 16; // Zenith Synth supports 16 voices
+        this.maxVoices = 16; // Supports 16 voices
         this.voices = new Map(); // midiNote -> ZenithSynth instance
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId
 
-        // Master output
+        // Master output + built-in studio stereo FX bus
         this.masterGain = null;
+        this.effects = null;
     }
 
     /**
-     * Initialize Zenith Synth with preset
+     * Initialize synth with preset & built-in studio stereo FX rack
      */
     async initialize() {
         try {
-            // Load preset
+            // Load preset (fallback safely if legacy name missing)
             this.preset = getZenithPreset(this.presetName);
 
             if (!this.preset) {
-                throw new Error(`Zenith preset not found: ${this.presetName}`);
+                throw new Error(`Nova/Zenith preset not found: ${this.presetName}`);
             }
 
             // Create master gain for all voices
             this.masterGain = this.audioContext.createGain();
-            this.masterGain.gain.setValueAtTime(0.7, this.audioContext.currentTime);
+            this.masterGain.gain.setValueAtTime(0.72, this.audioContext.currentTime);
+
+            // Built-in Studio Stereo FX Bus (Drive -> EQ -> Dimension Chorus -> Ping-Pong Delay -> Lush Reverb -> Limiter)
+            this.effects = new SynthMasterFX(this.audioContext);
+            this.masterGain.connect(this.effects.input);
+
+            // Apply preset's built-in FX immediately so patch sounds mix-ready out of the box
+            if (this.preset.effects || this.preset.reverb || this.preset.chorus || this.preset.delay || this.preset.eq || this.preset.drive !== undefined) {
+                this.effects.update(this.preset);
+            }
 
             // Set as output
-            this.output = this.masterGain;
+            this.output = this.effects.output;
 
             this._isInitialized = true;
 
-            console.log(`🎹 Zenith Synth initialized: ${this.name} (${this.presetName})`);
-
         } catch (error) {
-            console.error(`❌ Zenith Synth init failed: ${this.name}:`, error);
+            console.error(`❌ Nova Synth init failed: ${this.name}:`, error);
             throw error;
         }
     }
@@ -358,9 +367,14 @@ export class ZenithSynthInstrument extends BaseInstrument {
         if (!this.panNode) {
             this.panNode = this.audioContext.createStereoPanner();
 
-            // Reconnect: masterGain -> panNode -> output destination
-            this.masterGain.disconnect();
-            this.masterGain.connect(this.panNode);
+            // Reconnect: effects.output (or masterGain) -> panNode -> output destination
+            if (this.effects) {
+                this.effects.output.disconnect();
+                this.effects.output.connect(this.panNode);
+            } else {
+                this.masterGain.disconnect();
+                this.masterGain.connect(this.panNode);
+            }
 
             // Update output and reconnect to destinations
             const oldOutput = this.output;
@@ -420,6 +434,12 @@ export class ZenithSynthInstrument extends BaseInstrument {
         this.presetName = presetName;
         this.preset = newPreset;
 
+        // Apply preset's built-in stereo FX
+        if (this.effects) {
+            this.effects.reset();
+            this.effects.update(this.preset);
+        }
+
         // Update all active voices
         this.voices.forEach(voice => {
             voice.loadPreset(this.preset);
@@ -448,6 +468,18 @@ export class ZenithSynthInstrument extends BaseInstrument {
         }
         if (updates.modSlots) {
             this.preset.modulation = updates.modSlots;
+        }
+        if (updates.fm) {
+            this.preset.fm = { ...(this.preset.fm || {}), ...updates.fm };
+        }
+        if (updates.transient) {
+            this.preset.transient = { ...(this.preset.transient || {}), ...updates.transient };
+        }
+        if (updates.effects || updates.eq || updates.chorus || updates.delay || updates.reverb || updates.drive !== undefined) {
+            this.preset.effects = { ...(this.preset.effects || {}), ...(updates.effects || {}) };
+            if (this.effects) {
+                this.effects.update(updates);
+            }
         }
         if (updates.voiceMode !== undefined) {
             this.preset.voiceMode = updates.voiceMode;
@@ -555,6 +587,10 @@ export class ZenithSynthInstrument extends BaseInstrument {
             } catch (e) {
                 // Already disconnected
             }
+        }
+
+        if (this.effects) {
+            this.effects.dispose();
         }
 
         super.dispose();

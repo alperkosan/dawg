@@ -1,0 +1,385 @@
+/**
+ * WavetableBank - Cached Fourier-series PeriodicWave & transient buffer library.
+ *
+ * Gives DAWG Nova & DAWG Volt lush, Nexus / Roland Zenology-caliber harmonic sources
+ * (Rhodes tines, DX7 FM keys, crystal bells, Hammond drawbars, choir formants,
+ * analog brass, orchestral strings, warm tape sub, true PWM) using native Web Audio
+ * PeriodicWave — zero network downloads, zero aliasing, cached per AudioContext.
+ */
+
+const STANDARD_WAVEFORMS = new Set(['sine', 'square', 'sawtooth', 'triangle']);
+
+// Per-AudioContext caches (WeakMap prevents memory leaks when contexts close)
+const waveCacheByContext = new WeakMap();
+const noiseCacheByContext = new WeakMap();
+
+const HARMONIC_COUNT = 64;
+
+/**
+ * Harmonic recipe generators returning { real: Float32Array, imag: Float32Array }.
+ * Index 0 is DC offset (always 0). Index k is the k-th harmonic.
+ */
+const WAVETABLE_BUILDERS = {
+  warm_saw: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    for (let k = 1; k < HARMONIC_COUNT; k++) {
+      // Analog rolled-off sawtooth (gentler highs than raw digital saw)
+      const rolloff = Math.exp(-k * 0.055);
+      imag[k] = (1 / k) * rolloff * (k % 2 === 0 ? -1 : 1);
+    }
+    return { real, imag };
+  },
+
+  supersaw_bright: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    for (let k = 1; k < HARMONIC_COUNT; k++) {
+      const presence = k >= 4 && k <= 16 ? 1.18 : 1.0;
+      const rolloff = Math.exp(-k * 0.025);
+      imag[k] = (1 / Math.pow(k, 0.92)) * presence * rolloff;
+    }
+    return { real, imag };
+  },
+
+  juno_pulse: () => buildPulseCoefficients(0.36, 0.045),
+
+  pwm_thin: () => buildPulseCoefficients(0.18, 0.04),
+
+  rhodes_tine: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Warm fundamental + classic Rhodes bell harmonics (2, 3, 4, 7, 11, 14)
+    imag[1] = 1.0;
+    imag[2] = 0.28;
+    imag[3] = 0.16;
+    imag[4] = 0.09;
+    imag[5] = 0.045;
+    imag[6] = 0.025;
+    imag[7] = 0.085; // signature tine sparkle
+    imag[9] = 0.032;
+    imag[11] = 0.042;
+    imag[14] = 0.028;
+    real[2] = 0.08;
+    real[7] = 0.04;
+    return { real, imag };
+  },
+
+  fm_epiano: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // DX7 / Nexus glassy electric piano spectrum
+    const weights = {
+      1: 1.0, 2: 0.35, 3: 0.22, 4: 0.14, 5: 0.11,
+      7: 0.16, 8: 0.09, 10: 0.075, 13: 0.065, 15: 0.055,
+      19: 0.038, 23: 0.024,
+    };
+    Object.entries(weights).forEach(([k, v]) => {
+      const idx = Number(k);
+      imag[idx] = v;
+      if (idx % 2 === 1) real[idx] = v * 0.25;
+    });
+    return { real, imag };
+  },
+
+  crystal_bell: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Sparkling crystalline bell partials
+    const weights = {
+      1: 0.85, 2: 0.42, 3: 0.34, 5: 0.28, 7: 0.24,
+      9: 0.19, 11: 0.16, 14: 0.14, 17: 0.11, 21: 0.08,
+      25: 0.06, 30: 0.04,
+    };
+    Object.entries(weights).forEach(([k, v]) => {
+      const idx = Number(k);
+      imag[idx] = v;
+      real[idx] = (idx % 3 === 0 ? 1 : -1) * v * 0.35;
+    });
+    return { real, imag };
+  },
+
+  organ_drawbar: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Hammond B3 classic jazz/gospel drawbars (16', 5-1/3', 8', 4', 2-2/3', 2', 1-3/5', 1-1/3', 1')
+    imag[1] = 0.85;
+    imag[2] = 0.9;
+    imag[3] = 0.65;
+    imag[4] = 0.72;
+    imag[6] = 0.36;
+    imag[8] = 0.42;
+    imag[10] = 0.18;
+    imag[12] = 0.22;
+    imag[16] = 0.16;
+    return { real, imag };
+  },
+
+  choir_ah: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Vocal formant envelope peaks around harmonics 1-3, 6-9, 14-18
+    for (let k = 1; k < HARMONIC_COUNT; k++) {
+      const f1 = Math.exp(-Math.pow((k - 2.2) / 1.8, 2));
+      const f2 = 0.55 * Math.exp(-Math.pow((k - 7.5) / 2.2, 2));
+      const f3 = 0.28 * Math.exp(-Math.pow((k - 15.5) / 2.8, 2));
+      const amp = (f1 + f2 + f3) / Math.pow(k, 0.35);
+      imag[k] = amp;
+      real[k] = amp * 0.15 * Math.sin(k * 0.7);
+    }
+    return { real, imag };
+  },
+
+  brass_ens: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Jupiter-8 / OB-Xa warm brassy curve (strong 2nd-7th harmonics, smooth upper edge)
+    for (let k = 1; k < 40; k++) {
+      const belly = 1 + 0.55 * Math.exp(-Math.pow((k - 4) / 2.6, 2));
+      const rolloff = Math.exp(-k * 0.065);
+      imag[k] = (1 / Math.pow(k, 0.8)) * belly * rolloff;
+    }
+    return { real, imag };
+  },
+
+  strings_ens: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Bowed string formant: lush fundamental, dip around 4th, silky shimmer 6-18
+    for (let k = 1; k < 48; k++) {
+      const dip = 1 - 0.3 * Math.exp(-Math.pow((k - 4) / 1.5, 2));
+      const silk = 1 + 0.35 * Math.exp(-Math.pow((k - 10) / 4.5, 2));
+      const rolloff = Math.exp(-k * 0.05);
+      imag[k] = (1 / k) * dip * silk * rolloff;
+      real[k] = imag[k] * 0.2 * (k % 2 === 0 ? 1 : -1);
+    }
+    return { real, imag };
+  },
+
+  nylon_pluck: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Acoustic nylon string plucked at ~1/5 bridge position (sin(k*pi/5))
+    for (let k = 1; k < 36; k++) {
+      const pluckPos = Math.abs(Math.sin((k * Math.PI) / 5.2)) + 0.22;
+      const warmth = Math.exp(-k * 0.085);
+      imag[k] = (1 / Math.pow(k, 1.05)) * pluckPos * warmth;
+    }
+    return { real, imag };
+  },
+
+  glass_pad: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Ethereal airy digital wavetable pad
+    const weights = {
+      1: 0.9, 2: 0.28, 3: 0.45, 5: 0.3, 6: 0.16,
+      8: 0.24, 10: 0.12, 12: 0.18, 16: 0.14, 20: 0.09, 24: 0.06,
+    };
+    Object.entries(weights).forEach(([k, v]) => {
+      const idx = Number(k);
+      imag[idx] = v;
+      real[idx] = v * 0.2 * (idx % 2 === 0 ? -1 : 1);
+    });
+    return { real, imag };
+  },
+
+  hollow_wood: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Kalimba / Marimba woody resonant harmonics
+    imag[1] = 1.0;
+    imag[2] = 0.08;
+    imag[3] = 0.12;
+    imag[4] = 0.34; // marimba 2-octave overtone
+    imag[6] = 0.05;
+    imag[9] = 0.14;
+    imag[10] = 0.1;
+    imag[15] = 0.04;
+    return { real, imag };
+  },
+
+  reese_grit: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Neuro / Reese bass harmonic profile: huge sub + snarling 2nd-12th harmonics
+    for (let k = 1; k < 36; k++) {
+      const subBoost = k === 1 ? 1.35 : 1.0;
+      const snarl = k >= 3 && k <= 11 ? 1.25 : 0.85;
+      const rolloff = Math.exp(-k * 0.06);
+      imag[k] = (1 / Math.pow(k, 0.88)) * subBoost * snarl * rolloff;
+      real[k] = imag[k] * 0.3 * (k % 2 === 0 ? 1 : -1);
+    }
+    return { real, imag };
+  },
+
+  acid_303: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // TB-303 squelchy saw/square hybrid
+    for (let k = 1; k < 44; k++) {
+      const oddAccent = k % 2 === 1 ? 1.25 : 0.72;
+      const rolloff = Math.exp(-k * 0.04);
+      imag[k] = (1 / k) * oddAccent * rolloff;
+    }
+    return { real, imag };
+  },
+
+  sub_warm: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Warm analog 808 / sub: pure weight + gentle 2nd/3rd harmonics so it translates on any speaker
+    imag[1] = 1.0;
+    imag[2] = 0.16;
+    imag[3] = 0.085;
+    imag[4] = 0.03;
+    imag[5] = 0.015;
+    return { real, imag };
+  },
+
+  lofi_tape: () => {
+    const real = new Float32Array(HARMONIC_COUNT);
+    const imag = new Float32Array(HARMONIC_COUNT);
+    // Mellow felt/tape key harmonics
+    imag[1] = 1.0;
+    imag[2] = 0.42;
+    imag[3] = 0.2;
+    imag[4] = 0.09;
+    imag[5] = 0.04;
+    imag[6] = 0.018;
+    real[2] = 0.06;
+    return { real, imag };
+  },
+};
+
+function buildPulseCoefficients(dutyCycle = 0.5, rolloffFactor = 0.045) {
+  const duty = Math.max(0.05, Math.min(0.95, dutyCycle));
+  const real = new Float32Array(HARMONIC_COUNT);
+  const imag = new Float32Array(HARMONIC_COUNT);
+  for (let k = 1; k < HARMONIC_COUNT; k++) {
+    const rolloff = Math.exp(-k * rolloffFactor);
+    const scale = (2 / (k * Math.PI)) * rolloff;
+    real[k] = scale * Math.sin(k * Math.PI * duty);
+    imag[k] = scale * (1 - Math.cos(k * Math.PI * duty));
+  }
+  return { real, imag };
+}
+
+function getContextCache(audioContext) {
+  let cache = waveCacheByContext.get(audioContext);
+  if (!cache) {
+    cache = new Map();
+    waveCacheByContext.set(audioContext, cache);
+  }
+  return cache;
+}
+
+/**
+ * List of available custom wavetable waveform identifiers.
+ */
+export const WAVETABLE_NAMES = Object.keys(WAVETABLE_BUILDERS);
+
+/**
+ * Returns true if the waveform name is a custom PeriodicWave wavetable.
+ */
+export function isCustomWavetable(waveform) {
+  return Boolean(waveform && Object.prototype.hasOwnProperty.call(WAVETABLE_BUILDERS, waveform));
+}
+
+/**
+ * Get (or create & cache) a PeriodicWave for a named wavetable on the given AudioContext.
+ */
+export function getWavetable(audioContext, name) {
+  if (!audioContext || !isCustomWavetable(name)) return null;
+  const cache = getContextCache(audioContext);
+  if (cache.has(name)) return cache.get(name);
+
+  const { real, imag } = WAVETABLE_BUILDERS[name]();
+  const wave = audioContext.createPeriodicWave(real, imag, { disableNormalization: false });
+  cache.set(name, wave);
+  return wave;
+}
+
+/**
+ * Get (or create & cache) an exact Fourier pulse wave for a given duty cycle (0.05 - 0.95).
+ */
+export function getPulseWave(audioContext, dutyCycle = 0.5) {
+  if (!audioContext) return null;
+  const quantized = Math.round(Math.max(0.05, Math.min(0.95, dutyCycle)) * 50) / 50;
+  const key = `__pwm_${quantized.toFixed(2)}`;
+  const cache = getContextCache(audioContext);
+  if (cache.has(key)) return cache.get(key);
+
+  const { real, imag } = buildPulseCoefficients(quantized, 0.035);
+  const wave = audioContext.createPeriodicWave(real, imag, { disableNormalization: false });
+  cache.set(key, wave);
+  return wave;
+}
+
+/**
+ * Configure an OscillatorNode to play either a standard waveform, custom wavetable,
+ * or true pulse-width modulated square wave.
+ */
+export function applyWaveformToOscillator(oscillator, audioContext, waveform = 'sawtooth', pulseWidth = 0.5) {
+  if (!oscillator) return;
+
+  if (waveform === 'square' && typeof pulseWidth === 'number' && Math.abs(pulseWidth - 0.5) > 0.02) {
+    const pwmWave = getPulseWave(audioContext, pulseWidth);
+    if (pwmWave) {
+      oscillator.setPeriodicWave(pwmWave);
+      return;
+    }
+  }
+
+  if (isCustomWavetable(waveform)) {
+    const wave = getWavetable(audioContext, waveform);
+    if (wave) {
+      oscillator.setPeriodicWave(wave);
+      return;
+    }
+  }
+
+  oscillator.type = STANDARD_WAVEFORMS.has(waveform) ? waveform : 'sawtooth';
+}
+
+/**
+ * Get a cached stereo white/pink noise AudioBuffer for the given AudioContext
+ * so transient & noise layers never reallocate buffers on noteOn.
+ */
+export function getCachedNoiseBuffer(audioContext, type = 'white') {
+  if (!audioContext) return null;
+  let cache = noiseCacheByContext.get(audioContext);
+  if (!cache) {
+    cache = new Map();
+    noiseCacheByContext.set(audioContext, cache);
+  }
+  if (cache.has(type)) return cache.get(type);
+
+  const length = Math.floor(audioContext.sampleRate * 2);
+  const buffer = audioContext.createBuffer(2, length, audioContext.sampleRate);
+
+  for (let ch = 0; ch < 2; ch++) {
+    const data = buffer.getChannelData(ch);
+    if (type === 'pink') {
+      let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+      for (let i = 0; i < length; i++) {
+        const white = Math.random() * 2 - 1;
+        b0 = 0.99886 * b0 + white * 0.0555179;
+        b1 = 0.99332 * b1 + white * 0.0750759;
+        b2 = 0.96900 * b2 + white * 0.1538520;
+        b3 = 0.86650 * b3 + white * 0.3104856;
+        b4 = 0.55000 * b4 + white * 0.5329522;
+        b5 = -0.7616 * b5 - white * 0.0168980;
+        data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+        b6 = white * 0.115926;
+      }
+    } else {
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+    }
+  }
+
+  cache.set(type, buffer);
+  return buffer;
+}

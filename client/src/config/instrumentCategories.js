@@ -3,188 +3,234 @@ import { INSTRUMENT_TYPES } from './constants';
 /**
  * 🎹 INSTRUMENT CATEGORIES
  *
- * Organized structure for instrument selection in Channel Rack
- * Groups instruments by their engine type and provides presets
+ * Playable melodic & studio instruments for DAWG Channel Rack.
+ * Note: Drum one-shots live in the File Browser (drag-and-drop onto Channel Rack)
+ * and are intentionally excluded from the Add Instrument browser.
  */
 
 export const INSTRUMENT_CATEGORIES = {
-  SAMPLER: 'sampler',
+  SAMPLER: 'sampler', // Kept for backward compatibility with single-sample drag-and-drop
+  ZENITH_SYNTH: 'zenithSynth',
   MULTI_SAMPLER: 'multiSampler',
   VA_SYNTH: 'vaSynth',
-  ZENITH_SYNTH: 'zenithSynth',
-  AI_INSTRUMENT: 'aiInstrument'
+  AI_INSTRUMENT: 'aiInstrument',
 };
+
+/**
+ * Ordered engines displayed inside the Add Instrument browser (excludes raw drum one-shots).
+ */
+export const PICKER_CATEGORIES = [
+  INSTRUMENT_CATEGORIES.ZENITH_SYNTH,
+  INSTRUMENT_CATEGORIES.MULTI_SAMPLER,
+  INSTRUMENT_CATEGORIES.VA_SYNTH,
+  INSTRUMENT_CATEGORIES.AI_INSTRUMENT,
+];
 
 export const CATEGORY_INFO = {
   [INSTRUMENT_CATEGORIES.SAMPLER]: {
     name: 'Sampler',
     icon: '🥁',
-    description: 'Single sample instruments (drums, one-shots)',
-    engine: 'SingleSampleInstrument'
-  },
-  [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: {
-    name: 'Multi-Sampler',
-    icon: '🎹',
-    description: 'Multi-sampled instruments (piano, chromatic)',
-    engine: 'MultiSampleInstrument'
-  },
-  [INSTRUMENT_CATEGORIES.VA_SYNTH]: {
-    name: 'VA Synthesizer',
-    icon: '🎛️',
-    description: 'Virtual analog synthesizer with presets',
-    engine: 'VASynthInstrument_v2'
+    description: 'Single sample instruments (dragged from File Browser)',
+    engine: 'SingleSampleInstrument',
   },
   [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: {
-    name: 'Zenith Synth',
+    name: 'DAWG Nova',
     icon: '⚡',
-    description: 'Premium synthesizer with 4 oscillators, advanced filter & modulation',
-    engine: 'ZenithSynthInstrument'
+    description: 'Flagship wavetable, FM & stereo FX workstation (Keys, Plucks, Leads, Pads, 808)',
+    engine: 'ZenithSynthInstrument',
+  },
+  [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: {
+    name: 'Studio Sampler',
+    icon: '🎹',
+    description: 'Multi-sampled acoustic & electro-mechanical instruments',
+    engine: 'MultiSampleInstrument',
+  },
+  [INSTRUMENT_CATEGORIES.VA_SYNTH]: {
+    name: 'DAWG Volt',
+    icon: '🎛️',
+    description: 'Classic analog mono/poly synthesizer with warm stereo FX',
+    engine: 'VASynthInstrument_v2',
   },
   [INSTRUMENT_CATEGORIES.AI_INSTRUMENT]: {
     name: 'AI Instrument',
     icon: '✨',
-    description: 'Generate instruments with AI (text-to-audio)',
-    engine: 'AIInstrument'
-  }
+    description: 'Generate bespoke playable instruments with AI (text-to-audio)',
+    engine: 'AIInstrument',
+  },
 };
 
 // =========================================================================
-// 🥁 SAMPLER PRESETS
+// 🥁 LEGACY SAMPLER PRESETS (Not shown in Instrument Picker — drums come from File Browser)
 // =========================================================================
-export const SAMPLER_PRESETS = {
-  drums: {
-    name: 'Drums',
-    presets: [
-      { id: 'kick', name: 'Kick', url: '/audio/samples/drums/kick.wav', color: '#FF6B6B', baseNote: 60 },
-      { id: 'snare', name: 'Snare', url: '/audio/samples/drums/snare.wav', color: '#4ECDC4', baseNote: 60 },
-      { id: 'hihat', name: 'Hi-Hat', url: '/audio/samples/drums/hihat.wav', color: '#95E1D3', baseNote: 60 },
-      { id: 'openhat', name: 'Open Hat', url: '/audio/samples/drums/openhat.wav', color: '#F38181', baseNote: 60 }
-    ]
-  }
-};
+export const SAMPLER_PRESETS = {};
 
 // =========================================================================
-// 🎹 MULTI-SAMPLER PRESETS
+// 🎹 STUDIO SAMPLER (MULTI-SAMPLED ACOUSTIC & ELECTRO-MECHANICAL)
 // =========================================================================
+const makeNineKeyMap = (folder) => [
+  { url: `/audio/samples/instruments/${folder}/C2.wav`, note: 'C2', midiNote: 36 },
+  { url: `/audio/samples/instruments/${folder}/F2.wav`, note: 'F2', midiNote: 41 },
+  { url: `/audio/samples/instruments/${folder}/C3.wav`, note: 'C3', midiNote: 48 },
+  { url: `/audio/samples/instruments/${folder}/F3.wav`, note: 'F3', midiNote: 53 },
+  { url: `/audio/samples/instruments/${folder}/C4.wav`, note: 'C4', midiNote: 60 },
+  { url: `/audio/samples/instruments/${folder}/F4.wav`, note: 'F4', midiNote: 65 },
+  { url: `/audio/samples/instruments/${folder}/C5.wav`, note: 'C5', midiNote: 72 },
+  { url: `/audio/samples/instruments/${folder}/F5.wav`, note: 'F5', midiNote: 77 },
+  { url: `/audio/samples/instruments/${folder}/C6.wav`, note: 'C6', midiNote: 84 },
+];
+
 export const MULTI_SAMPLER_PRESETS = {
   acoustic: {
     name: 'Acoustic',
     presets: [
       {
-        id: 'piano',
-        name: 'Piano',
-        color: '#FFD93D',
+        id: 'concert-grand-piano',
+        name: 'Concert Grand Piano',
+        color: '#f59e0b',
+        // Full 19-sample chromatic central octave + full 8-octave coverage!
         multiSamples: [
           { url: '/audio/samples/instruments/piano/C1.ogg', note: 'C1', midiNote: 24 },
           { url: '/audio/samples/instruments/piano/C2.ogg', note: 'C2', midiNote: 36 },
           { url: '/audio/samples/instruments/piano/C3.ogg', note: 'C3', midiNote: 48 },
           { url: '/audio/samples/instruments/piano/C4.ogg', note: 'C4', midiNote: 60 },
+          { url: '/audio/samples/instruments/piano/Cs4.ogg', note: 'C#4', midiNote: 61 },
+          { url: '/audio/samples/instruments/piano/D4.ogg', note: 'D4', midiNote: 62 },
+          { url: '/audio/samples/instruments/piano/Ds4.ogg', note: 'D#4', midiNote: 63 },
+          { url: '/audio/samples/instruments/piano/E4.ogg', note: 'E4', midiNote: 64 },
+          { url: '/audio/samples/instruments/piano/F4.ogg', note: 'F4', midiNote: 65 },
+          { url: '/audio/samples/instruments/piano/Fs4.ogg', note: 'F#4', midiNote: 66 },
+          { url: '/audio/samples/instruments/piano/G4.ogg', note: 'G4', midiNote: 67 },
+          { url: '/audio/samples/instruments/piano/Gs4.ogg', note: 'G#4', midiNote: 68 },
+          { url: '/audio/samples/instruments/piano/A4.ogg', note: 'A4', midiNote: 69 },
+          { url: '/audio/samples/instruments/piano/As4.ogg', note: 'A#4', midiNote: 70 },
+          { url: '/audio/samples/instruments/piano/B4.ogg', note: 'B4', midiNote: 71 },
           { url: '/audio/samples/instruments/piano/C5.ogg', note: 'C5', midiNote: 72 },
           { url: '/audio/samples/instruments/piano/C6.ogg', note: 'C6', midiNote: 84 },
           { url: '/audio/samples/instruments/piano/C7.ogg', note: 'C7', midiNote: 96 },
-          { url: '/audio/samples/instruments/piano/C8.ogg', note: 'C8', midiNote: 108 }
-        ]
-      }
-    ]
-  }
+          { url: '/audio/samples/instruments/piano/C8.ogg', note: 'C8', midiNote: 108 },
+        ],
+      },
+      {
+        id: 'velvet-rhodes-mk1',
+        name: 'Velvet Rhodes MK1',
+        color: '#a855f7',
+        multiSamples: makeNineKeyMap('rhodes'),
+      },
+      {
+        id: 'acoustic-nylon-guitar',
+        name: 'Acoustic Nylon Guitar',
+        color: '#10b981',
+        multiSamples: makeNineKeyMap('nylon'),
+      },
+      {
+        id: 'cinematic-ensemble-strings',
+        name: 'Cinematic Strings',
+        color: '#3b82f6',
+        multiSamples: makeNineKeyMap('strings'),
+      },
+    ],
+  },
 };
 
 // =========================================================================
-// 🎛️ VA SYNTH PRESETS
+// ⚡ DAWG NOVA (FLAGSHIP WAVETABLE + FM + STEREO FX WORKSTATION)
+// =========================================================================
+export const ZENITH_SYNTH_PRESETS = {
+  keys: {
+    name: 'Keys & Bells',
+    presets: [
+      { id: 'nova-crystal-fm-keys', name: 'Crystal FM Keys', presetName: 'Crystal FM Keys', color: '#38bdf8' },
+      { id: 'nova-midnight-rhodes', name: 'Midnight Rhodes', presetName: 'Midnight Rhodes', color: '#a855f7' },
+      { id: 'nova-felt-lofi-piano', name: 'Felt Lo-Fi Piano', presetName: 'Felt Lo-Fi Piano', color: '#f59e0b' },
+      { id: 'nova-gospel-b3-organ', name: 'Gospel B3 Organ', presetName: 'Gospel B3 Organ', color: '#f97316' },
+      { id: 'nova-nexus-glass-bell', name: 'Nexus Glass Bell', presetName: 'Nexus Glass Bell', color: '#22d3ee' },
+      { id: 'nova-afro-kalimba', name: 'Afro Kalimba', presetName: 'Afro Kalimba', color: '#14b8a6' },
+    ],
+  },
+  pluck: {
+    name: 'Plucks & Arps',
+    presets: [
+      { id: 'nova-skyline-trance-pluck', name: 'Skyline Trance Pluck', presetName: 'Skyline Trance Pluck', color: '#ec4899' },
+      { id: 'nova-harp-arpeggio', name: 'Harp Arpeggio', presetName: 'Harp Arpeggio', color: '#818cf8' },
+      { id: 'nova-cyber-marimba', name: 'Cyber Marimba', presetName: 'Cyber Marimba', color: '#06b6d4' },
+      { id: 'nova-muted-guitar-pluck', name: 'Muted Guitar Pluck', presetName: 'Muted Guitar Pluck', color: '#10b981' },
+    ],
+  },
+  lead: {
+    name: 'Leads',
+    presets: [
+      { id: 'nova-stadium-supersaw', name: 'Stadium Supersaw', presetName: 'Stadium Supersaw', color: '#f43f5e' },
+      { id: 'nova-anthem-trance-lead', name: 'Anthem Trance Lead', presetName: 'Anthem Trance Lead', color: '#fb7185' },
+      { id: 'nova-west-coast-glide', name: 'West Coast Glide', presetName: 'West Coast Glide', color: '#c084fc' },
+      { id: 'nova-jupiter-brass-lead', name: 'Jupiter Brass Lead', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
+    ],
+  },
+  pad: {
+    name: 'Pads & Choirs',
+    presets: [
+      { id: 'nova-angelic-choir-pad', name: 'Angelic Choir Pad', presetName: 'Angelic Choir Pad', color: '#8b5cf6' },
+      { id: 'nova-juno-dream-pad', name: 'Juno Dream Pad', presetName: 'Juno Dream Pad', color: '#6366f1' },
+      { id: 'nova-lush-horizon-strings', name: 'Lush Horizon Strings', presetName: 'Lush Horizon Strings', color: '#3b82f6' },
+      { id: 'nova-dark-noir-atmos', name: 'Dark Noir Atmos', presetName: 'Dark Noir Atmos', color: '#64748b' },
+      { id: 'nova-ethereal-glass-pad', name: 'Ethereal Glass Pad', presetName: 'Ethereal Glass Pad', color: '#0ea5e9' },
+    ],
+  },
+  bass: {
+    name: 'Bass & 808',
+    presets: [
+      { id: 'nova-spinz-808-sub', name: 'Spinz 808 Sub', presetName: 'Spinz 808 Sub', color: '#ef4444' },
+      { id: 'nova-dark-neuro-reese', name: 'Dark Neuro Reese', presetName: 'Dark Neuro Reese', color: '#9333ea' },
+      { id: 'nova-future-house-donk', name: 'Future House Donk', presetName: 'Future House Donk', color: '#ec4899' },
+      { id: 'nova-moog-punch-bass', name: 'Moog Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316' },
+    ],
+  },
+  fx: {
+    name: 'FX',
+    presets: [
+      { id: 'nova-cinematic-impact', name: 'Cinematic Impact', presetName: 'Cinematic Impact', color: '#4f46e5' },
+    ],
+  },
+};
+
+// =========================================================================
+// 🎛️ DAWG VOLT (CLASSIC ANALOG MONO / POLY SYNTH — CURATED ESSENTIALS)
 // =========================================================================
 export const VA_SYNTH_PRESETS = {
   keys: {
     name: 'Keys',
     presets: [
-      { id: 'piano', name: 'Piano', presetName: 'Piano', color: '#A8E6CF' },
-      { id: 'epiano', name: 'E.Piano', presetName: 'E. Piano', color: '#FFB6C1' },
-      { id: 'organ', name: 'Organ', presetName: 'Organ', color: '#FFDAB9' }
-    ]
+      { id: 'volt-velvet-epiano', name: 'Velvet E.Piano', presetName: 'E. Piano', color: '#c084fc' },
+      { id: 'volt-vintage-organ', name: 'Vintage Organ', presetName: 'Organ', color: '#fb923c' },
+    ],
   },
-  bass: {
-    name: 'Bass',
+  pluck: {
+    name: 'Pluck',
     presets: [
-      { id: 'bass', name: 'Bass', presetName: 'Bass', color: '#87CEEB' },
-      { id: '808bass', name: '808 Bass', presetName: '808 Bass', color: '#9370DB' },
-      { id: 'subbass', name: 'Sub Bass', presetName: 'Sub Bass', color: '#4B0082' },
-      { id: 'reesebass', name: 'Reese Bass', presetName: 'Reese Bass', color: '#8B008B' }
-    ]
+      { id: 'volt-analog-pluck', name: 'Analog Pluck', presetName: 'Pluck', color: '#f472b6' },
+    ],
   },
   lead: {
     name: 'Lead',
     presets: [
-      { id: 'classiclead', name: 'Classic Lead', presetName: 'Classic Lead', color: '#F08080' },
-      { id: 'pluck', name: 'Pluck', presetName: 'Pluck', color: '#DDA0DD' },
-      { id: 'supersawlead', name: 'Supersaw Lead', presetName: 'Supersaw Lead', color: '#FF1493' },
-      { id: 'acidlead', name: 'Acid Lead', presetName: 'Acid Lead', color: '#FF6347' }
-    ]
+      { id: 'volt-prophet-lead', name: 'Prophet Lead', presetName: 'Classic Lead', color: '#fb7185' },
+      { id: 'volt-tb303-acid', name: 'TB-303 Acid', presetName: 'Acid Lead', color: '#ef4444' },
+    ],
   },
   pad: {
     name: 'Pad',
     presets: [
-      { id: 'warmpad', name: 'Warm Pad', presetName: 'Warm Pad', color: '#D8BFD8' },
-      { id: 'strings', name: 'Strings', presetName: 'Strings', color: '#E6E6FA' },
-      { id: 'lushpad', name: 'Lush Pad', presetName: 'Lush Pad', color: '#DDA0DD' },
-      { id: 'analogpad', name: 'Analog Pad', presetName: 'Analog Pad', color: '#BA55D3' }
-    ]
+      { id: 'volt-juno-warm-pad', name: 'Juno Warm Pad', presetName: 'Warm Pad', color: '#818cf8' },
+      { id: 'volt-analog-strings', name: 'Analog Strings', presetName: 'Strings', color: '#60a5fa' },
+    ],
   },
-  other: {
-    name: 'Other',
-    presets: [
-      { id: 'bellsynth', name: 'Bell Synth', presetName: 'Bell Synth', color: '#B0E0E6' }
-    ]
-  }
-};
-
-// =========================================================================
-// ⚡ ZENITH SYNTH PRESETS
-// =========================================================================
-export const ZENITH_SYNTH_PRESETS = {
   bass: {
     name: 'Bass',
     presets: [
-      { id: 'deepsubbass', name: 'Deep Sub Bass', presetName: 'Deep Sub Bass', color: '#1a1a2e' },
-      { id: 'reesebass', name: 'Reese Bass', presetName: 'Reese Bass', color: '#16213e' },
-      { id: '808sub', name: '808 Sub', presetName: '808 Sub', color: '#0f3460' },
-      { id: 'acidbass', name: 'Acid Bass', presetName: 'Acid Bass', color: '#533483' },
-      { id: 'wobblebass', name: 'Wobble Bass', presetName: 'Wobble Bass', color: '#e94560' }
-    ]
+      { id: 'volt-moog-sub-bass', name: 'Moog Sub Bass', presetName: 'Sub Bass', color: '#38bdf8' },
+      { id: 'volt-808-analog', name: '808 Analog', presetName: '808 Bass', color: '#a855f7' },
+      { id: 'volt-reese-drive', name: 'Reese Drive', presetName: 'Reese Bass', color: '#c026d3' },
+    ],
   },
-  lead: {
-    name: 'Lead',
-    presets: [
-      { id: 'supersawlead', name: 'Supersaw Lead', presetName: 'Supersaw Lead', color: '#ff6b6b' },
-      { id: 'plucklead', name: 'Pluck Lead', presetName: 'Pluck Lead', color: '#ee5a6f' },
-      { id: 'synclead', name: 'Sync Lead', presetName: 'Sync Lead', color: '#f06595' },
-      { id: 'arplead', name: 'Arp Lead', presetName: 'Arp Lead', color: '#cc5de8' },
-      { id: 'brasslead', name: 'Brass Lead', presetName: 'Brass Lead', color: '#845ef7' }
-    ]
-  },
-  pad: {
-    name: 'Pad',
-    presets: [
-      { id: 'warmpad', name: 'Warm Pad', presetName: 'Warm Pad', color: '#5f3dc4' },
-      { id: 'dreampad', name: 'Dream Pad', presetName: 'Dream Pad', color: '#7950f2' },
-      { id: 'strings', name: 'Strings', presetName: 'Strings', color: '#7048e8' },
-      { id: 'ambientpad', name: 'Ambient Pad', presetName: 'Ambient Pad', color: '#6741d9' }
-    ]
-  },
-  fx: {
-    name: 'FX',
-    presets: [
-      { id: 'riser', name: 'Riser', presetName: 'Riser', color: '#4c6ef5' },
-      { id: 'impact', name: 'Impact', presetName: 'Impact', color: '#4263eb' },
-      { id: 'sweep', name: 'Sweep', presetName: 'Sweep', color: '#3b5bdb' }
-    ]
-  },
-  keys: {
-    name: 'Keys',
-    presets: [
-      { id: 'epiano', name: 'E.Piano', presetName: 'E.Piano', color: '#364fc7' },
-      { id: 'organ', name: 'Organ', presetName: 'Organ', color: '#1c7ed6' },
-      { id: 'bell', name: 'Bell', presetName: 'Bell', color: '#1971c2' }
-    ]
-  }
 };
 
 /**
@@ -196,11 +242,9 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
   const baseInstrument = {
     id: preset.id || `${category}_${Date.now()}`,
     name: customName || preset.name,
-    color: preset.color || '#888888'
+    color: preset.color || '#888888',
   };
 
-  // Only add mixerTrackId if explicitly provided
-  // Otherwise, let the instrument store auto-assign it
   if (mixerTrackId) {
     baseInstrument.mixerTrackId = mixerTrackId;
   }
@@ -211,33 +255,31 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.SAMPLE,
         url: preset.url,
-        baseNote: preset.baseNote || 60
+        baseNote: preset.baseNote || 60,
       };
 
     case INSTRUMENT_CATEGORIES.MULTI_SAMPLER:
       return {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.SAMPLE,
-        multiSamples: preset.multiSamples
+        multiSamples: preset.multiSamples,
       };
 
     case INSTRUMENT_CATEGORIES.VA_SYNTH:
       return {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.VASYNTH,
-        presetName: preset.presetName
+        presetName: preset.presetName,
       };
 
     case INSTRUMENT_CATEGORIES.ZENITH_SYNTH:
       return {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.ZENITH,
-        presetName: preset.presetName
+        presetName: preset.presetName,
       };
 
     case INSTRUMENT_CATEGORIES.AI_INSTRUMENT:
-      // AI instruments are created via AI Instrument Panel, not from preset
-      // This case should not be called, but included for completeness
       throw new Error('AI instruments must be created via AI Instrument Panel');
 
     default:
@@ -259,21 +301,15 @@ export function getPresetsForCategory(category) {
     case INSTRUMENT_CATEGORIES.ZENITH_SYNTH:
       return ZENITH_SYNTH_PRESETS;
     case INSTRUMENT_CATEGORIES.AI_INSTRUMENT:
-      // AI instruments don't have presets - they're generated on-demand
       return {};
     default:
       return {};
   }
 }
 
-// =========================================================================
-// ✨ AI INSTRUMENT PRESETS (Placeholder - actual generation happens in AI Panel)
-// =========================================================================
 export const AI_INSTRUMENT_PRESETS = {
-  // AI instruments are generated on-demand, not from presets
-  // This is a placeholder structure for future use
   quickStart: {
     name: 'Quick Start',
-    presets: []
-  }
+    presets: [],
+  },
 };

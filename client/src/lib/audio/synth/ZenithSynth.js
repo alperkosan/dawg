@@ -14,6 +14,7 @@ import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
+import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
 
 export class ZenithSynth {
     constructor(audioContext, bpm = 120) {
@@ -25,12 +26,36 @@ export class ZenithSynth {
         this.oscillators = [null, null, null, null]; // 4 oscillators
         this.oscillatorGains = [];
         this.filter = null;
+        this.filter2 = null; // 2nd stage for true 24dB/oct cascaded filtering
         this.filterDrive = null;
         this.amplitudeGain = null;
+        this.fmOsc = null;
+        this.fmGain = null;
+        this.transientNodes = [];
 
         // Master gain
         this.masterGain = this.context.createGain();
         this.masterGain.gain.setValueAtTime(0.7, this.context.currentTime);
+
+        // Optional per-voice 2-Op FM & Attack Transient layers (Nexus / Zenology punch & glass)
+        this.fmSettings = {
+            enabled: false,
+            ratio: 2.0,       // Harmonic ratio relative to base note (e.g., 2, 3.5, 7, 14)
+            depth: 0,         // Peak modulation index in Hz multiplier (0 - 6)
+            decay: 0.35,      // Exponential decay time of FM shimmer (seconds)
+            sustain: 0.08,    // Residual FM depth ratio (0 - 1)
+            waveform: 'sine',
+            targetOsc: 0
+        };
+
+        this.transientSettings = {
+            enabled: false,
+            type: 'click',    // 'click' | 'hammer' | 'mallet' | 'pick' | 'breath'
+            level: 0.2,       // 0 - 1
+            decay: 0.028,     // seconds
+            freq: 2600,       // resonant bandpass center Hz
+            q: 2.2
+        };
 
         // Envelopes (DAHDSR)
         this.filterEnvelope = new ADSREnvelope(audioContext);
@@ -249,78 +274,23 @@ export class ZenithSynth {
         this.currentVelocity = velocity;
         this.lastPlayedFreq = baseFrequency;
 
-        // Create oscillators
+        // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM, unison on ANY wave, and cached noise)
+        const polyDrift = this.voiceMode === 'poly' ? (Math.random() - 0.5) * 3.2 : 0;
+
         this.oscillatorSettings.forEach((settings, i) => {
-            if (!settings.enabled) {
-                if (import.meta.env.DEV) console.log(`🎹 ZenithSynth: Oscillator ${i} disabled.`);
-                return;
-            }
+            if (!settings.enabled) return;
 
-            const octaveMultiplier = Math.pow(2, settings.octave);
-            const frequency = baseFrequency * octaveMultiplier;
+            const octaveMultiplier = Math.pow(2, settings.octave || 0);
+            const semiMultiplier = settings.semitone ? Math.pow(2, settings.semitone / 12) : 1;
+            const frequency = baseFrequency * octaveMultiplier * semiMultiplier;
+            const detuneWithDrift = (settings.detune || 0) + polyDrift;
 
-            if (import.meta.env.DEV) console.log(`🎹 ZenithSynth: Creating oscillator ${i} (waveform: ${settings.waveform}, freq: ${frequency.toFixed(2)} Hz, detune: ${settings.detune}).`);
-
-            // PWM (Pulse Width Modulation)
-            if (settings.waveform === 'square' && settings.pulseWidth !== undefined && settings.pulseWidth !== 0.5) {
-                const osc1 = this.context.createOscillator();
-                const osc2 = this.context.createOscillator();
-                osc1.type = 'square';
-                osc2.type = 'square';
-
-                osc1.frequency.setValueAtTime(frequency, time);
-                osc2.frequency.setValueAtTime(frequency, time);
-
-                osc1.detune.setValueAtTime(settings.detune, time);
-                osc2.detune.setValueAtTime(settings.detune, time);
-
-                const pulseWidth = Math.max(0.01, Math.min(0.99, settings.pulseWidth));
-                const mix1 = pulseWidth;
-                const mix2 = 1 - pulseWidth;
-
-                const gain1 = this.context.createGain();
-                const gain2 = this.context.createGain();
-                const mixGain = this.context.createGain();
-
-                gain1.gain.setValueAtTime(mix1 * settings.level, time);
-                gain2.gain.setValueAtTime(mix2 * settings.level, time);
-                mixGain.gain.setValueAtTime(1.0, time);
-
-                osc1.connect(gain1);
-                osc2.connect(gain2);
-                gain1.connect(mixGain);
-                gain2.connect(mixGain);
-
-                osc1.start(time);
-                osc2.start(time);
-
-                this.oscillators[i] = [osc1, osc2];
-                this.oscillatorGains[i] = mixGain;
-            }
-            // Supersaw
-            else if (settings.waveform === 'supersaw') {
-                const supersaw = new SupersawOscillator(
+            // Noise layer (uses cached stereo noise buffer — zero per-note allocation!)
+            if (settings.waveform === 'noise' || settings.waveform === 'pink_noise') {
+                const noiseBuffer = getCachedNoiseBuffer(
                     this.context,
-                    frequency,
-                    {
-                        voices: settings.unisonVoices || 7,
-                        detune: settings.unisonDetune || 50,
-                        spread: settings.unisonSpread || 50
-                    }
+                    settings.waveform === 'pink_noise' ? 'pink' : 'white'
                 );
-
-                const oscGain = this.context.createGain();
-                oscGain.gain.setValueAtTime(settings.level, time);
-
-                supersaw.output.connect(oscGain);
-                supersaw.start(time);
-
-                this.oscillators[i] = supersaw;
-                this.oscillatorGains[i] = oscGain;
-            }
-            // Noise
-            else if (settings.waveform === 'noise') {
-                const noiseBuffer = this._createNoiseBuffer();
                 const noiseSource = this.context.createBufferSource();
                 noiseSource.buffer = noiseBuffer;
                 noiseSource.loop = true;
@@ -334,12 +304,36 @@ export class ZenithSynth {
                 this.oscillators[i] = noiseSource;
                 this.oscillatorGains[i] = oscGain;
             }
-            // Standard oscillator
+            // Supersaw OR multi-voice Stereo Unison on ANY wavetable/waveform
+            else if (settings.waveform === 'supersaw' || (settings.unisonVoices && settings.unisonVoices > 1)) {
+                const unison = new SupersawOscillator(
+                    this.context,
+                    frequency,
+                    {
+                        voices: settings.unisonVoices || 7,
+                        detune: settings.unisonDetune ?? 35,
+                        spread: settings.unisonSpread ?? 65,
+                        waveform: settings.waveform,
+                        pulseWidth: settings.pulseWidth ?? 0.5,
+                        baseDetune: detuneWithDrift
+                    }
+                );
+
+                const oscGain = this.context.createGain();
+                oscGain.gain.setValueAtTime(settings.level, time);
+
+                unison.output.connect(oscGain);
+                unison.start(time);
+
+                this.oscillators[i] = unison;
+                this.oscillatorGains[i] = oscGain;
+            }
+            // Single oscillator (standard waveforms, 18 custom PeriodicWave wavetables, or true Fourier PWM)
             else {
                 const osc = this.context.createOscillator();
-                osc.type = settings.waveform;
+                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
                 osc.frequency.setValueAtTime(frequency, time);
-                osc.detune.setValueAtTime(settings.detune, time);
+                osc.detune.setValueAtTime(detuneWithDrift, time);
 
                 const oscGain = this.context.createGain();
                 oscGain.gain.setValueAtTime(settings.level, time);
@@ -351,27 +345,64 @@ export class ZenithSynth {
                 this.oscillatorGains[i] = oscGain;
             }
         });
-        if (import.meta.env.DEV) console.log(`🎹 ZenithSynth: All oscillators created.`);
 
-        // Create filter
+        // 2-Operator FM Modulator (adds Nexus / Zenology glass, Rhodes bell tine, kalimba & digital sparkle)
+        if (this.fmSettings && this.fmSettings.enabled && this.fmSettings.depth > 0.001) {
+            const targetIdx = this.fmSettings.targetOsc ?? 0;
+            const carrierOsc = this.oscillators[targetIdx];
+            if (carrierOsc && carrierOsc.frequency) {
+                const fmOsc = this.context.createOscillator();
+                applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5);
+                const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
+                fmOsc.frequency.setValueAtTime(carrierFreq * (this.fmSettings.ratio || 2.0), time);
+
+                const velScale = 0.35 + (velocity / 127) * 0.65;
+                const peakDevHz = carrierFreq * this.fmSettings.depth * velScale;
+                const sustainDevHz = Math.max(0.01, peakDevHz * (this.fmSettings.sustain ?? 0.06));
+                const decaySec = Math.max(0.015, this.fmSettings.decay ?? 0.3);
+
+                const fmGain = this.context.createGain();
+                fmGain.gain.setValueAtTime(Math.max(0.01, peakDevHz), time);
+                fmGain.gain.exponentialRampToValueAtTime(sustainDevHz, time + decaySec);
+
+                fmOsc.connect(fmGain);
+                fmGain.connect(carrierOsc.frequency);
+                fmOsc.start(time);
+
+                this.fmOsc = fmOsc;
+                this.fmGain = fmGain;
+            }
+        }
+
+        // Create Filter (with TRUE 24dB/oct cascaded 2nd stage when type includes '24')
+        const is24dB = typeof this.filterSettings.type === 'string' && this.filterSettings.type.includes('24');
+        const biquadType = is24dB ? this.filterSettings.type.replace('24', '') : this.filterSettings.type;
+
         this.filter = this.context.createBiquadFilter();
-        this.filter.type = this.filterSettings.type.includes('24') ?
-            this.filterSettings.type.replace('24', '') :
-            this.filterSettings.type;
-        this.filter.Q.setValueAtTime(this.filterSettings.resonance, time);
+        this.filter.type = biquadType;
+        this.filter.Q.setValueAtTime(is24dB ? Math.max(0.5, this.filterSettings.resonance * 0.72) : this.filterSettings.resonance, time);
 
         // Apply key tracking
         let baseCutoff = this.filterSettings.cutoff;
         const keyTrackingAmount = this.filterSettings.keyTracking || 0;
         if (keyTrackingAmount > 0) {
             const noteFrequency = this.midiToFrequency(midiNote);
-            const baseFrequency = this.midiToFrequency(60); // C4
-            const frequencyRatio = noteFrequency / baseFrequency;
+            const refFrequency = this.midiToFrequency(60); // C4
+            const frequencyRatio = noteFrequency / refFrequency;
             const keyTrackingOffset = (frequencyRatio - 1) * keyTrackingAmount * baseCutoff * 0.5;
             baseCutoff = Math.max(20, Math.min(20000, baseCutoff + keyTrackingOffset));
         }
 
         this.filter.frequency.setValueAtTime(baseCutoff, time);
+
+        if (is24dB) {
+            this.filter2 = this.context.createBiquadFilter();
+            this.filter2.type = biquadType;
+            this.filter2.Q.setValueAtTime(Math.max(0.5, this.filterSettings.resonance * 0.72), time);
+            this.filter2.frequency.setValueAtTime(baseCutoff, time);
+        } else {
+            this.filter2 = null;
+        }
 
         // Create amplitude gain
         this.amplitudeGain = this.context.createGain();
@@ -393,13 +424,45 @@ export class ZenithSynth {
             });
         }
 
-        this.filter.connect(this.amplitudeGain);
+        if (this.filter2) {
+            this.filter.connect(this.filter2);
+            this.filter2.connect(this.amplitudeGain);
+        } else {
+            this.filter.connect(this.amplitudeGain);
+        }
         this.amplitudeGain.connect(this.masterGain);
-        if (import.meta.env.DEV) console.log(`🎹 ZenithSynth: Final connections made: Filter -> AmplitudeGain -> MasterGain.`);
+
+        // Attack Transient Layer (hammer thump, mallet wood strike, acoustic pick, choir breath)
+        if (this.transientSettings && this.transientSettings.enabled && this.transientSettings.level > 0.005) {
+            const tCfg = this.transientSettings;
+            const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
+            const src = this.context.createBufferSource();
+            src.buffer = noiseBuf;
+
+            const bp = this.context.createBiquadFilter();
+            bp.type = tCfg.type === 'breath' ? 'bandpass' : tCfg.type === 'click' ? 'highpass' : 'bandpass';
+            const trackedFreq = Math.min(14000, Math.max(180, (tCfg.freq || 2400) * Math.pow(baseFrequency / 261.63, 0.28)));
+            bp.frequency.setValueAtTime(trackedFreq, time);
+            bp.Q.setValueAtTime(tCfg.q || 2.0, time);
+
+            const tGain = this.context.createGain();
+            const velGain = (velocity / 127) * tCfg.level;
+            const decay = Math.max(0.008, tCfg.decay || 0.028);
+            tGain.gain.setValueAtTime(Math.max(0.0001, velGain), time);
+            tGain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
+
+            src.connect(bp);
+            bp.connect(tGain);
+            tGain.connect(this.masterGain);
+
+            src.start(time);
+            src.stop(time + decay + 0.02);
+            this.transientNodes = [src, bp, tGain];
+        }
 
         // Trigger envelopes
         const filterEnvAmount = this.filterSettings.envelopeAmount;
-        const peakCutoff = Math.max(20, Math.min(24000, baseCutoff + filterEnvAmount));
+        const peakCutoff = Math.max(20, Math.min(20000, baseCutoff + filterEnvAmount));
 
         this.filterEnvelope.triggerExponential(
             this.filter.frequency,
@@ -408,6 +471,15 @@ export class ZenithSynth {
             peakCutoff,
             velocity
         );
+        if (this.filter2) {
+            this.filterEnvelope.triggerExponential(
+                this.filter2.frequency,
+                time,
+                baseCutoff,
+                peakCutoff,
+                velocity
+            );
+        }
 
         this.amplitudeEnvelope.trigger(
             this.amplitudeGain.gain,
@@ -449,6 +521,9 @@ export class ZenithSynth {
         try {
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
                 this.filterEnvelope.release(this.filter.frequency, time);
+                if (this.filter2 && this.filter2.frequency) {
+                    this.filterEnvelope.release(this.filter2.frequency, time);
+                }
             }
 
             let releaseEnd = time + 0.5;
@@ -457,10 +532,10 @@ export class ZenithSynth {
             }
 
             // Stop oscillators
-            this.oscillators.forEach((osc, i) => {
+            const stopAt = releaseEnd + 0.1;
+            this.oscillators.forEach((osc) => {
                 if (osc) {
                     try {
-                        const stopAt = releaseEnd + 0.1;
                         if (Array.isArray(osc)) {
                             osc.forEach(o => o && o.stop(stopAt));
                         } else if (osc.stop) {
@@ -471,6 +546,10 @@ export class ZenithSynth {
                     }
                 }
             });
+
+            if (this.fmOsc) {
+                try { this.fmOsc.stop(stopAt); } catch { /* ignore */ }
+            }
 
             // Stop LFOs
             this.lfos.forEach(lfo => {
@@ -564,35 +643,43 @@ export class ZenithSynth {
 
         // Disconnect filter
         if (this.filter) {
-            try {
-                this.filter.disconnect();
-            } catch (e) {
-                // Already disconnected
-            }
+            try { this.filter.disconnect(); } catch (e) { /* Already disconnected */ }
+        }
+        if (this.filter2) {
+            try { this.filter2.disconnect(); } catch (e) { /* Already disconnected */ }
+        }
+        if (this.fmOsc) {
+            try { this.fmOsc.disconnect(); } catch (e) { /* ignore */ }
+            try { this.fmOsc.stop(); } catch (e) { /* ignore */ }
+        }
+        if (this.fmGain) {
+            try { this.fmGain.disconnect(); } catch (e) { /* ignore */ }
+        }
+        if (Array.isArray(this.transientNodes)) {
+            this.transientNodes.forEach((n) => {
+                try { n.disconnect(); } catch { /* ignore */ }
+                if (n.stop) { try { n.stop(); } catch { /* ignore */ } }
+            });
         }
 
         if (this.filterDrive) {
-            try {
-                this.filterDrive.disconnect();
-            } catch (e) {
-                // Already disconnected
-            }
+            try { this.filterDrive.disconnect(); } catch (e) { /* Already disconnected */ }
         }
 
         if (this.amplitudeGain) {
-            try {
-                this.amplitudeGain.disconnect();
-            } catch (e) {
-                // Already disconnected
-            }
+            try { this.amplitudeGain.disconnect(); } catch (e) { /* Already disconnected */ }
         }
 
         // Clear references
         this.oscillators = [null, null, null, null];
         this.oscillatorGains = [];
         this.filter = null;
+        this.filter2 = null;
         this.filterDrive = null;
         this.amplitudeGain = null;
+        this.fmOsc = null;
+        this.fmGain = null;
+        this.transientNodes = [];
     }
 
     /**
@@ -796,23 +883,26 @@ export class ZenithSynth {
         Object.assign(this.filterSettings, settings);
 
         if (this.filter) {
-            if (settings.type !== undefined) {
-                this.filter.type = settings.type.includes('24') ?
-                    settings.type.replace('24', '') :
-                    settings.type;
-            }
-            if (settings.cutoff !== undefined) {
-                this.filter.frequency.setValueAtTime(
-                    settings.cutoff,
-                    this.context.currentTime
-                );
-            }
-            if (settings.resonance !== undefined) {
-                this.filter.Q.setValueAtTime(
-                    settings.resonance,
-                    this.context.currentTime
-                );
-            }
+            const filters = this.filter2 ? [this.filter, this.filter2] : [this.filter];
+            filters.forEach((f) => {
+                if (settings.type !== undefined) {
+                    f.type = settings.type.includes('24') ?
+                        settings.type.replace('24', '') :
+                        settings.type;
+                }
+                if (settings.cutoff !== undefined) {
+                    f.frequency.setValueAtTime(
+                        settings.cutoff,
+                        this.context.currentTime
+                    );
+                }
+                if (settings.resonance !== undefined) {
+                    f.Q.setValueAtTime(
+                        this.filter2 ? Math.max(0.5, settings.resonance * 0.72) : settings.resonance,
+                        this.context.currentTime
+                    );
+                }
+            });
         }
     }
 
@@ -917,6 +1007,20 @@ export class ZenithSynth {
             this._updateModulationSlots(preset.modulation);
         } else if (preset.modSlots && Array.isArray(preset.modSlots)) {
             this._updateModulationSlots(preset.modSlots);
+        }
+
+        // Set 2-Op FM layer
+        if (preset.fm) {
+            this.fmSettings = { ...this.fmSettings, ...preset.fm };
+        } else {
+            this.fmSettings = { ...this.fmSettings, enabled: false, depth: 0 };
+        }
+
+        // Set Attack Transient layer
+        if (preset.transient) {
+            this.transientSettings = { ...this.transientSettings, ...preset.transient };
+        } else {
+            this.transientSettings = { ...this.transientSettings, enabled: false, level: 0 };
         }
 
         // Set master volume

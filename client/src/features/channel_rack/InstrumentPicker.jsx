@@ -14,13 +14,18 @@ import {
 } from 'lucide-react';
 import {
   INSTRUMENT_CATEGORIES,
+  PICKER_CATEGORIES,
   CATEGORY_INFO,
-  SAMPLER_PRESETS,
   MULTI_SAMPLER_PRESETS,
   VA_SYNTH_PRESETS,
   ZENITH_SYNTH_PRESETS,
   createInstrumentFromPreset,
 } from '@/config/instrumentCategories';
+import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
+import { VASynth } from '@/lib/audio/synth/VASynth';
+import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
+import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
+import { getPreset } from '@/lib/audio/synth/presets';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { INSTRUMENT_CATEGORY_ICONS, BRAND_ASSETS } from '@/config/brandAssets';
@@ -29,47 +34,39 @@ import './InstrumentPicker.css';
 const ALL_CATEGORY = 'all';
 
 const CATEGORY_PRESET_MAP = {
-  [INSTRUMENT_CATEGORIES.SAMPLER]: SAMPLER_PRESETS,
+  [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: ZENITH_SYNTH_PRESETS,
   [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: MULTI_SAMPLER_PRESETS,
   [INSTRUMENT_CATEGORIES.VA_SYNTH]: VA_SYNTH_PRESETS,
-  [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: ZENITH_SYNTH_PRESETS,
 };
 
 const GROUP_LABELS = {
-  drums: { en: 'Drums', tr: 'Davul' },
-  acoustic: { en: 'Acoustic', tr: 'Akustik' },
-  keys: { en: 'Keys', tr: 'Tuşlular' },
-  bass: { en: 'Bass', tr: 'Bas' },
-  lead: { en: 'Lead', tr: 'Lead' },
-  pad: { en: 'Pad', tr: 'Pad' },
+  acoustic: { en: 'Acoustic & Sampled', tr: 'Akustik & Sample' },
+  keys: { en: 'Keys & Bells', tr: 'Tuşlu & Çan' },
+  pluck: { en: 'Plucks & Arps', tr: 'Pluck & Arp' },
+  lead: { en: 'Leads', tr: 'Lead' },
+  pad: { en: 'Pads & Choirs', tr: 'Pad & Koro' },
+  bass: { en: 'Bass & 808', tr: 'Bas & 808' },
   fx: { en: 'FX', tr: 'Efekt' },
-  other: { en: 'Other', tr: 'Diğer' },
 };
 
 const ENGINE_META = {
-  [INSTRUMENT_CATEGORIES.SAMPLER]: {
-    en: 'Sampler',
-    tr: 'Sampler',
-    subEn: 'Drums & one-shots',
-    subTr: 'Davul ve tek vuruşlar',
+  [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: {
+    en: 'DAWG Nova',
+    tr: 'DAWG Nova',
+    subEn: 'Wavetable, FM & Stereo FX',
+    subTr: 'Wavetable, FM ve Stereo FX',
   },
   [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: {
-    en: 'Multi-Sampler',
-    tr: 'Multi-Sampler',
-    subEn: 'Pianos & acoustic kits',
-    subTr: 'Piyano ve akustik setler',
+    en: 'Studio Sampler',
+    tr: 'Stüdyo Sampler',
+    subEn: 'Multi-sampled acoustic kits',
+    subTr: 'Çoklu örnekli akustik setler',
   },
   [INSTRUMENT_CATEGORIES.VA_SYNTH]: {
-    en: 'VA Synth',
-    tr: 'VA Synth',
-    subEn: 'Virtual analog engine',
-    subTr: 'Sanal analog motor',
-  },
-  [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: {
-    en: 'Zenith Synth',
-    tr: 'Zenith Synth',
-    subEn: '4-osc flagship synth',
-    subTr: '4-osilatörlü stüdyo synth',
+    en: 'DAWG Volt',
+    tr: 'DAWG Volt',
+    subEn: 'Classic analog mono/poly',
+    subTr: 'Klasik analog mono/poli',
   },
   [INSTRUMENT_CATEGORIES.AI_INSTRUMENT]: {
     en: 'AI Instrument',
@@ -80,87 +77,158 @@ const ENGINE_META = {
 };
 
 /**
- * Lightweight instant synth audition for VA/Zenith presets so every item in the browser
- * has immediate audio feedback before adding to the Channel Rack.
+ * REAL Preset Audition Engine:
+ * Renders the ACTUAL preset through DAWG Nova (ZenithSynth) or DAWG Volt (VASynth)
+ * + SynthMasterFX using a musical phrase matched to the preset's role
+ * (lush chord for Keys/Pads, sparkling arp for Plucks, melodic riff for Leads, punchy groove for Bass).
  */
-function playSynthPreviewTone(ctx, item) {
-  const now = ctx.currentTime;
-  const group = item.groupKey;
-  const master = ctx.createGain();
-  const filter = ctx.createBiquadFilter();
+function playRealSynthAudition(ctx, item) {
+  const isNova = item.category === INSTRUMENT_CATEGORIES.ZENITH_SYNTH;
+  const preset = isNova
+    ? getZenithPreset(item.preset.presetName)
+    : getPreset(item.preset.presetName);
 
-  let freq = 261.63; // C4
-  let wave = 'sawtooth';
-  let cutoff = 2600;
-  let duration = 0.65;
-  let attack = 0.015;
+  if (!preset) {
+    return { stop: () => {}, durationMs: 400 };
+  }
+
+  const now = ctx.currentTime + 0.015;
+  const group = item.groupKey;
+  const fx = new SynthMasterFX(ctx);
+  const outGain = ctx.createGain();
+  outGain.gain.setValueAtTime(0.62, now);
+  fx.output.connect(outGain);
+  outGain.connect(ctx.destination);
+  fx.update(preset);
+
+  // Musical audition phrases (MIDI note, start offset sec, hold sec, velocity)
+  let events;
+  let tailHold = 0.75;
 
   if (group === 'bass') {
-    freq = 65.41; // C2
-    wave = item.preset.id.includes('sub') || item.preset.id.includes('808') ? 'sine' : 'sawtooth';
-    cutoff = 620;
-    duration = 0.75;
+    events = [
+      { note: 48, start: 0.0, dur: 0.36, vel: 112 },
+      { note: 48, start: 0.42, dur: 0.22, vel: 96 },
+      { note: 43, start: 0.68, dur: 0.48, vel: 108 },
+    ];
+    tailHold = 0.45;
+  } else if (group === 'pluck') {
+    events = [
+      { note: 60, start: 0.0, dur: 0.22, vel: 108 },
+      { note: 63, start: 0.16, dur: 0.22, vel: 100 },
+      { note: 67, start: 0.32, dur: 0.22, vel: 105 },
+      { note: 70, start: 0.48, dur: 0.32, vel: 112 },
+      { note: 72, start: 0.68, dur: 0.4, vel: 100 },
+    ];
+    tailHold = 0.95;
+  } else if (group === 'lead') {
+    if (preset.voiceMode === 'mono') {
+      events = [
+        { note: 60, start: 0.0, dur: 0.28, vel: 106 },
+        { note: 63, start: 0.25, dur: 0.26, vel: 102 },
+        { note: 67, start: 0.48, dur: 0.52, vel: 112 },
+      ];
+    } else {
+      // Poly stadium/brass lead: lush power triad
+      events = [
+        { note: 60, start: 0.0, dur: 0.85, vel: 104 },
+        { note: 63, start: 0.02, dur: 0.83, vel: 96 },
+        { note: 67, start: 0.04, dur: 0.81, vel: 102 },
+        { note: 72, start: 0.06, dur: 0.79, vel: 92 },
+      ];
+    }
+    tailHold = 0.85;
   } else if (group === 'pad') {
-    freq = 220; // A3
-    wave = 'triangle';
-    cutoff = 1600;
-    attack = 0.14;
-    duration = 1.05;
-  } else if (group === 'keys') {
-    freq = 329.63; // E4
-    wave = 'triangle';
-    cutoff = 3200;
-    duration = 0.7;
+    // Lush Cmin9 atmospheric chord
+    events = [
+      { note: 48, start: 0.0, dur: 1.25, vel: 92 },
+      { note: 55, start: 0.03, dur: 1.22, vel: 88 },
+      { note: 60, start: 0.06, dur: 1.19, vel: 94 },
+      { note: 63, start: 0.09, dur: 1.16, vel: 90 },
+      { note: 67, start: 0.12, dur: 1.13, vel: 86 },
+      { note: 70, start: 0.15, dur: 1.1, vel: 82 },
+    ];
+    tailHold = 1.25;
   } else if (group === 'fx') {
-    freq = 180;
-    wave = 'sawtooth';
-    cutoff = 4000;
-    duration = 0.8;
+    events = [{ note: 48, start: 0.0, dur: 1.1, vel: 118 }];
+    tailHold = 1.1;
   } else {
-    freq = 392.0; // G4
-    wave = 'sawtooth';
-    cutoff = 3400;
+    // Keys & Bells: expressive strummed Cmin9 chord
+    events = [
+      { note: 48, start: 0.0, dur: 0.95, vel: 100 },
+      { note: 55, start: 0.03, dur: 0.92, vel: 94 },
+      { note: 63, start: 0.06, dur: 0.89, vel: 102 },
+      { note: 67, start: 0.09, dur: 0.86, vel: 96 },
+      { note: 70, start: 0.12, dur: 0.83, vel: 92 },
+    ];
+    tailHold = 1.05;
   }
 
-  filter.type = 'lowpass';
-  filter.frequency.setValueAtTime(cutoff, now);
-  filter.Q.setValueAtTime(group === 'bass' ? 2.5 : 1.4, now);
+  const voices = [];
+  const timers = [];
+  let disposed = false;
 
-  master.gain.setValueAtTime(0.0001, now);
-  master.gain.linearRampToValueAtTime(0.22, now + attack);
-  master.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  const isMono = preset.voiceMode === 'mono';
+  let monoVoice = null;
 
-  const osc1 = ctx.createOscillator();
-  const osc2 = ctx.createOscillator();
-  osc1.type = wave;
-  osc2.type = group === 'bass' ? 'triangle' : wave;
-  osc1.frequency.setValueAtTime(freq, now);
-  osc2.frequency.setValueAtTime(freq * (group === 'pad' ? 1.5 : 1.004), now);
+  events.forEach((ev, idx) => {
+    const startSec = now + ev.start;
+    const stopSec = startSec + ev.dur;
 
-  if (group === 'fx') {
-    osc1.frequency.exponentialRampToValueAtTime(freq * 4, now + duration);
-    osc2.frequency.exponentialRampToValueAtTime(freq * 3.5, now + duration);
-  }
+    if (isMono) {
+      if (!monoVoice) {
+        monoVoice = isNova ? new ZenithSynth(ctx) : new VASynth(ctx);
+        monoVoice.loadPreset(preset);
+        monoVoice.masterGain.connect(fx.input);
+        voices.push(monoVoice);
+      }
+      const triggerDelayMs = Math.max(0, Math.round(ev.start * 1000));
+      timers.push(setTimeout(() => {
+        if (disposed) return;
+        monoVoice.noteOn(ev.note, ev.vel, ctx.currentTime);
+      }, triggerDelayMs));
+      if (idx === events.length - 1) {
+        timers.push(setTimeout(() => {
+          if (disposed) return;
+          monoVoice.noteOff(ctx.currentTime);
+        }, Math.round((ev.start + ev.dur) * 1000)));
+      }
+    } else {
+      const voice = isNova ? new ZenithSynth(ctx) : new VASynth(ctx);
+      voice.loadPreset(preset);
+      voice.masterGain.connect(fx.input);
+      voice.noteOn(ev.note, ev.vel, startSec);
+      voice.noteOff(stopSec);
+      voices.push(voice);
+    }
+  });
 
-  osc1.connect(filter);
-  osc2.connect(filter);
-  filter.connect(master);
-  master.connect(ctx.destination);
+  const lastEndSec = Math.max(...events.map((e) => e.start + e.dur));
+  const totalMs = Math.round((lastEndSec + tailHold) * 1000);
 
-  osc1.start(now);
-  osc2.start(now);
-  osc1.stop(now + duration + 0.04);
-  osc2.stop(now + duration + 0.04);
+  const cleanup = () => {
+    if (disposed) return;
+    disposed = true;
+    timers.forEach((id) => clearTimeout(id));
+    try {
+      const t = ctx.currentTime;
+      outGain.gain.cancelScheduledValues(t);
+      outGain.gain.setTargetAtTime(0.0001, t, 0.02);
+    } catch { /* ignore */ }
+    setTimeout(() => {
+      voices.forEach((v) => {
+        try { v.dispose(); } catch { /* ignore */ }
+      });
+      try { fx.dispose(); } catch { /* ignore */ }
+      try { outGain.disconnect(); } catch { /* ignore */ }
+    }, 90);
+  };
+
+  timers.push(setTimeout(cleanup, totalMs + 150));
 
   return {
-    stop: () => {
-      try {
-        osc1.stop();
-        osc2.stop();
-        master.disconnect();
-      } catch { /* ignore */ }
-    },
-    durationMs: duration * 1000,
+    stop: cleanup,
+    durationMs: totalMs,
   };
 }
 
@@ -205,7 +273,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
   // Category counts for left rail badges
   const categoryCounts = useMemo(() => {
     const counts = { [ALL_CATEGORY]: allItems.length };
-    Object.values(INSTRUMENT_CATEGORIES).forEach((cat) => {
+    PICKER_CATEGORIES.forEach((cat) => {
       counts[cat] = allItems.filter((item) => item.category === cat).length;
     });
     return counts;
@@ -317,34 +385,47 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
         const ctx = audioContextRef.current;
         if (ctx.state === 'suspended') await ctx.resume();
 
-        // Determine sample URL for Sampler or Multi-Sampler (C4 preferred)
-        let sampleUrl = item.preset.url || null;
-        if (!sampleUrl && Array.isArray(item.preset.multiSamples) && item.preset.multiSamples.length > 0) {
-          const c4 = item.preset.multiSamples.find((s) => s.note === 'C4') || item.preset.multiSamples[Math.floor(item.preset.multiSamples.length / 2)];
-          sampleUrl = c4?.url || null;
-        }
+        // Multi-Sampler audition: strum a warm C4-Eb4-G4 triad using real multi-sample buffers
+        if (Array.isArray(item.preset.multiSamples) && item.preset.multiSamples.length > 0) {
+          const c4 = item.preset.multiSamples.find((s) => s.note === 'C4')
+            || item.preset.multiSamples[Math.floor(item.preset.multiSamples.length / 2)];
+          if (c4?.url) {
+            const response = await fetch(c4.url);
+            const arrayBuffer = await response.arrayBuffer();
+            const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
 
-        if (sampleUrl) {
-          const response = await fetch(sampleUrl);
-          const arrayBuffer = await response.arrayBuffer();
-          const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
-          const source = ctx.createBufferSource();
-          source.buffer = audioBuffer;
-          const gainNode = ctx.createGain();
-          gainNode.gain.value = 0.72;
-          source.connect(gainNode);
-          gainNode.connect(ctx.destination);
-          source.onended = () => {
-            setPreviewingKey((curr) => (curr === item.key ? null : curr));
-            previewStopRef.current = null;
-          };
-          source.start(0);
-          previewStopRef.current = () => {
-            try { source.stop(); } catch { /* ignore */ }
-          };
+            const now = ctx.currentTime + 0.015;
+            const intervals = [0, 3, 7, 10]; // Cmin7 chord
+            const sources = [];
+            const masterGain = ctx.createGain();
+            masterGain.gain.setValueAtTime(0.45, now);
+            masterGain.connect(ctx.destination);
+
+            intervals.forEach((semi, idx) => {
+              const src = ctx.createBufferSource();
+              src.buffer = audioBuffer;
+              src.playbackRate.setValueAtTime(Math.pow(2, semi / 12), now + idx * 0.032);
+              const voiceGain = ctx.createGain();
+              voiceGain.gain.setValueAtTime(idx === 0 ? 1.0 : 0.78, now + idx * 0.032);
+              src.connect(voiceGain);
+              voiceGain.connect(masterGain);
+              src.start(now + idx * 0.032);
+              sources.push(src);
+            });
+
+            const durationMs = Math.min(2400, Math.max(900, Math.round(audioBuffer.duration * 1000)));
+            previewStopRef.current = () => {
+              sources.forEach((s) => { try { s.stop(); } catch { /* ignore */ } });
+              try { masterGain.disconnect(); } catch { /* ignore */ }
+            };
+            previewTimerRef.current = setTimeout(() => {
+              setPreviewingKey((curr) => (curr === item.key ? null : curr));
+              previewStopRef.current = null;
+            }, durationMs);
+          }
         } else {
-          // Synthesized preview tone for VA Synth & Zenith Synth presets
-          const handle = playSynthPreviewTone(ctx, item);
+          // Real engine audition for DAWG Nova & DAWG Volt presets (actual wavetables, FM, transients & Stereo FX!)
+          const handle = playRealSynthAudition(ctx, item);
           previewStopRef.current = handle.stop;
           previewTimerRef.current = setTimeout(() => {
             setPreviewingKey((curr) => (curr === item.key ? null : curr));
@@ -432,8 +513,8 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
               <h3>{t('picker.title')}</h3>
               <span className="instrument-picker__subtitle">
                 {isTr
-                  ? `${allItems.length} hazır ses • 5 ses motoru`
-                  : `${allItems.length} factory presets • 5 sound engines`}
+                  ? `${allItems.length} stüdyo enstrümanı • ${PICKER_CATEGORIES.length} motor (davullar Dosya Tarayıcısında)`
+                  : `${allItems.length} studio instruments • ${PICKER_CATEGORIES.length} engines (drums live in File Browser)`}
               </span>
             </div>
           </div>
@@ -499,7 +580,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
 
             <div className="instrument-picker__rail-divider" />
 
-            {Object.values(INSTRUMENT_CATEGORIES).map((category) => {
+            {PICKER_CATEGORIES.map((category) => {
               const meta = ENGINE_META[category] || { en: CATEGORY_INFO[category]?.name, tr: CATEGORY_INFO[category]?.name };
               const isActive = category === selectedCategory;
               const iconSrc = INSTRUMENT_CATEGORY_ICONS[category];

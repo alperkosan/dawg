@@ -13,9 +13,11 @@
  * - Sylenth1 unison
  */
 
+import { applyWaveformToOscillator } from './WavetableBank.js';
+
 export class SupersawOscillator {
     /**
-     * Create a supersaw oscillator
+     * Create a supersaw / stereo unison oscillator (supports any standard waveform or custom wavetable)
      * @param {AudioContext} audioContext - Web Audio context
      * @param {number} baseFrequency - Base frequency in Hz
      * @param {Object} options - Configuration options
@@ -26,8 +28,11 @@ export class SupersawOscillator {
 
         // Unison settings
         this.voices = options.voices || 7;           // 1-7 voices
-        this.detune = options.detune || 50;          // 0-100 cents
-        this.spread = options.spread || 50;          // 0-100 stereo width
+        this.detune = options.detune ?? 50;          // 0-100 cents
+        this.spread = options.spread ?? 50;          // 0-100 stereo width
+        this.waveform = options.waveform || 'supersaw_bright';
+        this.pulseWidth = options.pulseWidth ?? 0.5;
+        this.baseDetune = options.baseDetune ?? 0;
 
         // Audio nodes
         this.oscillators = [];
@@ -49,7 +54,6 @@ export class SupersawOscillator {
      */
     start(time = null) {
         if (this.isStarted) {
-            console.warn('SupersawOscillator already started');
             return;
         }
 
@@ -62,8 +66,6 @@ export class SupersawOscillator {
         }
 
         this.isStarted = true;
-
-        console.log(`🎵 Supersaw started: ${this.voices} voices, detune: ${this.detune}, spread: ${this.spread}`);
     }
 
     /**
@@ -71,24 +73,27 @@ export class SupersawOscillator {
      * @private
      */
     _createVoice(voiceIndex, time) {
-        // Create oscillator
+        // Create oscillator with requested waveform or custom wavetable
         const osc = this.context.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.value = this.baseFrequency;
+        const targetWave = this.waveform === 'supersaw' ? 'supersaw_bright' : this.waveform;
+        applyWaveformToOscillator(osc, this.context, targetWave, this.pulseWidth);
+        osc.frequency.setValueAtTime(this.baseFrequency, time);
 
-        // ✅ DETUNE: Serum-style exponential algorithm
-        const detuneAmount = this._calculateDetune(voiceIndex);
-        osc.detune.value = detuneAmount;
+        // ✅ DETUNE: Serum-style exponential spread + subtle analog drift to prevent phase-lock harshness
+        const analogJitter = this.voices > 1 ? (Math.random() - 0.5) * 3.0 : 0;
+        const detuneAmount = this.baseDetune + this._calculateDetune(voiceIndex) + analogJitter;
+        osc.detune.setValueAtTime(detuneAmount, time);
 
         // ✅ STEREO SPREAD: Pan voices across stereo field
         const panner = this.context.createStereoPanner();
         const panAmount = this._calculatePan(voiceIndex);
-        panner.pan.value = panAmount;
+        panner.pan.setValueAtTime(panAmount, time);
 
-        // ✅ GAIN: Compensate for multiple voices
+        // ✅ GAIN: Compensate for multiple voices (center voice slightly stronger for focus)
         const gain = this.context.createGain();
-        // Use sqrt for power-compensated mixing
-        gain.gain.value = Math.sqrt(1 / this.voices);
+        const center = (this.voices - 1) / 2;
+        const isCenter = Math.abs(voiceIndex - center) < 0.5;
+        gain.gain.setValueAtTime(Math.sqrt(1 / this.voices) * (isCenter ? 1.12 : 0.94), time);
 
         // Connect: Osc → Panner → Gain → Output
         osc.connect(panner);

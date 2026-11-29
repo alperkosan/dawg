@@ -6,9 +6,9 @@
  */
 
 import { VASynth } from '../../synth/VASynth.js';
+import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { getPreset } from '../../synth/presets.js';
-import { VASynthEffectChain } from './VASynthEffectChain.js';
 
 const normalizeModulationMatrix = (matrix) => {
     if (!Array.isArray(matrix)) {
@@ -76,11 +76,16 @@ export class VASynthInstrument extends BaseInstrument {
             this.masterGain = this.audioContext.createGain();
             this.masterGain.gain.setValueAtTime(0.7, this.audioContext.currentTime);
 
-            // ✅ PHASE 2: Initialize Effects Chain
-            this.effects = new VASynthEffectChain(this.audioContext);
+            // ✅ Built-in Studio Stereo FX Chain (Drive -> EQ -> Dimension Chorus -> Ping-Pong Delay -> Lush Reverb -> Limiter)
+            this.effects = new SynthMasterFX(this.audioContext);
 
             // ROUTING: MasterGain -> Effects -> Output
             this.masterGain.connect(this.effects.input);
+
+            // Apply preset's built-in FX immediately so every DAWG Volt patch sounds lush out of the box
+            if (this.preset.effects || this.preset.reverb || this.preset.chorus || this.preset.delay || this.preset.eq || this.preset.drive !== undefined) {
+                this.effects.update(this.preset);
+            }
 
             // Set as output (connect effects output to instrument output)
             this.output = this.effects.output;
@@ -608,6 +613,12 @@ export class VASynthInstrument extends BaseInstrument {
 
         this.presetName = presetName;
         this.preset = newPreset;
+
+        // Apply new preset's built-in FX
+        if (this.effects) {
+            this.effects.reset();
+            this.effects.update(this.preset);
+        }
 
         // Update all active voices with new preset
         this.voices.forEach(voice => {
