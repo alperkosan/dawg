@@ -59,7 +59,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 const template = ProjectSerializer.createEmptyProjectTemplate();
                 await ProjectSerializer.deserialize(template);
                 setCurrentProjectId(null);
-                setCurrentProjectTitle(import.meta.env.DEV ? 'DAWG Night Session (Dev)' : 'Untitled Project');
+                setCurrentProjectTitle(import.meta.env.DEV ? 'WUNNA Drip — Gunna Type (Dev)' : 'Untitled Project');
                 setTemplateInitialized(true);
                 setSaveStatus(markUnsaved ? 'unsaved' : 'saved');
                 hasUnsavedChangesRef.current = markUnsaved;
