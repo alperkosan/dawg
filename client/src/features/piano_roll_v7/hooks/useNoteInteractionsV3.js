@@ -2248,9 +2248,77 @@ export function useNoteInteractionsV3({
     }, [deleteNotesFromPattern]);
 
 
-    const updateNoteVelocity = useCallback((noteId, velocity) => {
-        updateNote(noteId, { velocity: Math.max(1, Math.min(127, Math.round(velocity))) });
+    const updateNoteVelocity = useCallback((noteId, velocity, skipUndo = false) => {
+        updateNote(noteId, { velocity: Math.max(1, Math.min(127, Math.round(velocity))) }, skipUndo);
     }, [updateNote]);
+
+    // ✅ BATCH ABSOLUTE VELOCITY UPDATE (live drag preview without undo spam + single undo commit on mouseup)
+    const setNotesVelocityBatch = useCallback((velocityById, options = {}) => {
+        const { skipUndo = false, initialVelocities = null } = options;
+        if (!activePatternId || !currentInstrument) return;
+        const entries = velocityById instanceof Map
+            ? Array.from(velocityById.entries())
+            : Object.entries(velocityById || {});
+        if (entries.length === 0) return;
+
+        const currentPattern = useArrangementStore.getState().patterns[activePatternId];
+        const currentNotes = currentPattern?.data?.[currentInstrument.id] || [];
+
+        if (skipUndo || !commandStackRef.current) {
+            const updatesMap = new Map();
+            entries.forEach(([noteId, vel]) => {
+                const clamped = Math.max(1, Math.min(127, Math.round(vel)));
+                const existing = currentNotes.find(n => n.id === noteId);
+                if (existing && (existing.velocity ?? 100) !== clamped) {
+                    updatesMap.set(noteId, { velocity: clamped });
+                }
+            });
+            if (updatesMap.size > 0) {
+                _updateNotes(updatesMap);
+            }
+            return;
+        }
+
+        // Commit a single clean Undo/Redo entry for the entire velocity drag/draw gesture
+        const noteUpdates = [];
+        entries.forEach(([noteId, vel]) => {
+            const note = currentNotes.find(n => n.id === noteId);
+            if (!note) return;
+            const clamped = Math.max(1, Math.min(127, Math.round(vel)));
+            const origVel = initialVelocities?.get?.(noteId) ?? (note.velocity ?? 100);
+            if (origVel === clamped) return;
+            noteUpdates.push({
+                noteId,
+                oldState: { ...note, velocity: origVel },
+                newState: { ...note, velocity: clamped }
+            });
+        });
+
+        if (noteUpdates.length === 0) return;
+
+        const batchCommand = new BatchUpdateNotesCommand(
+            noteUpdates,
+            (updatesMap) => {
+                const latestPattern = useArrangementStore.getState().patterns[activePatternId];
+                const latestNotes = latestPattern?.data?.[currentInstrument.id] || [];
+                const updated = latestNotes.map(n => updatesMap.get(n.id) || n);
+                updatePatternNotes(activePatternId, currentInstrument.id, updated);
+
+                noteUpdates.forEach(({ noteId }) => {
+                    const updatedNote = updated.find(n => n.id === noteId);
+                    if (updatedNote) {
+                        EventBus.emit('NOTE_MODIFIED', {
+                            patternId: activePatternId,
+                            instrumentId: currentInstrument.id,
+                            note: updatedNote
+                        });
+                    }
+                });
+            },
+            `Change velocity of ${noteUpdates.length} note(s)`
+        );
+        commandStackRef.current.execute(batchCommand);
+    }, [activePatternId, currentInstrument, updatePatternNotes, _updateNotes]);
 
     // ✅ BATCH: Update velocity of multiple notes at once (for Alt+wheel)
     const updateNotesVelocity = useCallback((noteIds, velocityChange) => {
@@ -3282,6 +3350,7 @@ export function useNoteInteractionsV3({
         pasteNotes,
         updateNoteVelocity,
         updateNotesVelocity, // ✅ BATCH: Update multiple notes velocity at once
+        setNotesVelocityBatch, // ✅ BATCH: Live drag preview + single undo commit
         quantizeNotes,
         duplicateSelection,
         undo: () => (commandStackRef.current || getCommandStack()).undo(),

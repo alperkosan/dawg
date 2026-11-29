@@ -16,6 +16,7 @@ function VelocityLane({
     selectedNoteIds = [],
     onNoteVelocityChange,
     onNotesVelocityChange, // ✅ BATCH: Update multiple notes velocity at once
+    onNotesVelocityBatch, // ✅ BATCH: Set exact velocities with optional skipUndo + single undo on mouseup
     onNoteSelect,
     onDeselectAll,
     dimensions,
@@ -312,6 +313,29 @@ function VelocityLane({
         drawingPathRef.current = [{ x: clickX, y: clickY, time: Date.now(), velocity }];
         lastDrawingTimeRef.current = Date.now();
 
+        const initialVelocities = new Map();
+        const latestVelocities = new Map();
+        const applyVelocityUpdates = (targetNotes, targetVel) => {
+            const batch = new Map();
+            targetNotes.forEach(note => {
+                if (!initialVelocities.has(note.id)) {
+                    initialVelocities.set(note.id, note.velocity ?? 100);
+                }
+                const prevSent = latestVelocities.get(note.id) ?? (note.velocity ?? 100);
+                if (prevSent !== targetVel) {
+                    latestVelocities.set(note.id, targetVel);
+                    batch.set(note.id, targetVel);
+                }
+            });
+            if (batch.size > 0) {
+                if (onNotesVelocityBatch) {
+                    onNotesVelocityBatch(batch, { skipUndo: true });
+                } else {
+                    batch.forEach((v, id) => onNoteVelocityChange?.(id, v));
+                }
+            }
+        };
+
         // Apply velocity to notes at this position
         const { stepWidth } = dimensions;
         const clickTime = clickX / stepWidth;
@@ -319,13 +343,10 @@ function VelocityLane({
             const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
             const noteStart = note.startTime;
             const noteEnd = noteStart + displayLength;
-            // Check if note is within brush size
             return clickTime >= noteStart - brushSize && clickTime <= noteEnd + brushSize;
         });
 
-        affectedNotes.forEach(note => {
-            onNoteVelocityChange?.(note.id, velocity);
-        });
+        applyVelocityUpdates(affectedNotes, velocity);
 
         const handleDrawingMouseMove = (moveEvent) => {
             if (!isDrawingRef.current) return;
@@ -334,60 +355,63 @@ function VelocityLane({
             const currentY = moveEvent.clientY - rect.top;
             const currentTime = Date.now();
 
-            // Throttle drawing updates (every 16ms for ~60fps)
-            if (currentTime - lastDrawingTimeRef.current < 16) return;
+            // Throttle drawing updates (every 20ms)
+            if (currentTime - lastDrawingTimeRef.current < 20) return;
             lastDrawingTimeRef.current = currentTime;
 
-            // Convert Y position to velocity
             const normalizedY = 1 - (currentY / canvasHeight);
-            const velocity = Math.max(1, Math.min(127, Math.round(normalizedY * 127)));
+            const nextVelocity = Math.max(1, Math.min(127, Math.round(normalizedY * 127)));
 
-            // Add point to drawing path
-            drawingPathRef.current.push({ x: currentX, y: currentY, time: currentTime, velocity });
+            drawingPathRef.current.push({ x: currentX, y: currentY, time: currentTime, velocity: nextVelocity });
 
-            // ✅ PHASE 1: Smooth interpolation between points
+            const pendingBatch = new Map();
+            const collectAt = (timePos, vel) => {
+                notes.forEach(note => {
+                    const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
+                    const noteStart = note.startTime;
+                    const noteEnd = noteStart + displayLength;
+                    if (timePos >= noteStart - brushSize && timePos <= noteEnd + brushSize) {
+                        if (!initialVelocities.has(note.id)) {
+                            initialVelocities.set(note.id, note.velocity ?? 100);
+                        }
+                        pendingBatch.set(note.id, vel);
+                    }
+                });
+            };
+
             if (drawingPathRef.current.length >= 2) {
                 const prevPoint = drawingPathRef.current[drawingPathRef.current.length - 2];
                 const currentPoint = drawingPathRef.current[drawingPathRef.current.length - 1];
-                
-                // Interpolate between previous and current point
                 const distance = Math.abs(currentPoint.x - prevPoint.x);
-                const steps = Math.max(1, Math.floor(distance / (stepWidth * 0.5))); // Interpolate every 0.5 steps
-                
+                const steps = Math.max(1, Math.floor(distance / (stepWidth * 0.5)));
+
                 for (let i = 1; i <= steps; i++) {
                     const t = i / steps;
                     const interpX = prevPoint.x + (currentPoint.x - prevPoint.x) * t;
-                    const interpY = prevPoint.y + (currentPoint.y - prevPoint.y) * t;
                     const interpVelocity = Math.round(prevPoint.velocity + (currentPoint.velocity - prevPoint.velocity) * t);
-                    
-                    const interpTime = interpX / stepWidth;
-                    
-                    // Find notes within brush size
-                    const affectedNotes = notes.filter(note => {
-                        const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-                        const noteStart = note.startTime;
-                        const noteEnd = noteStart + displayLength;
-                        return interpTime >= noteStart - brushSize && interpTime <= noteEnd + brushSize;
-                    });
-
-                    affectedNotes.forEach(note => {
-                        onNoteVelocityChange?.(note.id, interpVelocity);
-                    });
+                    collectAt(interpX / stepWidth, interpVelocity);
                 }
             }
 
-            // Apply velocity to notes at current position
-            const currentTimeStep = currentX / stepWidth;
-            const affectedNotes = notes.filter(note => {
-                const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-                const noteStart = note.startTime;
-                const noteEnd = noteStart + displayLength;
-                return currentTimeStep >= noteStart - brushSize && currentTimeStep <= noteEnd + brushSize;
+            collectAt(currentX / stepWidth, nextVelocity);
+
+            // Emit only genuinely changed notes in one single batch
+            const diffBatch = new Map();
+            pendingBatch.forEach((v, id) => {
+                const prevSent = latestVelocities.get(id) ?? initialVelocities.get(id);
+                if (prevSent !== v) {
+                    latestVelocities.set(id, v);
+                    diffBatch.set(id, v);
+                }
             });
 
-            affectedNotes.forEach(note => {
-                onNoteVelocityChange?.(note.id, velocity);
-            });
+            if (diffBatch.size > 0) {
+                if (onNotesVelocityBatch) {
+                    onNotesVelocityBatch(diffBatch, { skipUndo: true });
+                } else {
+                    diffBatch.forEach((v, id) => onNoteVelocityChange?.(id, v));
+                }
+            }
         };
 
         const handleDrawingMouseUp = () => {
@@ -396,11 +420,15 @@ function VelocityLane({
             lastDrawingTimeRef.current = null;
             document.removeEventListener('mousemove', handleDrawingMouseMove);
             document.removeEventListener('mouseup', handleDrawingMouseUp);
+
+            if (onNotesVelocityBatch && latestVelocities.size > 0) {
+                onNotesVelocityBatch(latestVelocities, { skipUndo: false, initialVelocities });
+            }
         };
 
         document.addEventListener('mousemove', handleDrawingMouseMove);
         document.addEventListener('mouseup', handleDrawingMouseUp);
-    }, [velocityTool, activeTool, notes, dimensions, viewport, brushSize, onNoteVelocityChange]);
+    }, [velocityTool, activeTool, notes, dimensions, viewport, brushSize, onNoteVelocityChange, onNotesVelocityBatch]);
 
     // Handle mouse interactions
     const handleMouseDown = useCallback((e) => {
@@ -496,27 +524,61 @@ function VelocityLane({
                 id: note.id,
                 velocity: note.velocity || 100
             }));
+            const initialVelocities = new Map(startVelocities.map(s => [s.id, s.velocity]));
+            const lastSentVelocities = new Map(startVelocities.map(s => [s.id, s.velocity]));
             const startY = clickY;
-            let hasMoved = false;
+            let didChange = false;
+            let lastEmitTime = 0;
+            let latestClientY = e.clientY;
 
-            const handleMouseMove = (moveEvent) => {
-                hasMoved = true;
-                const currentY = moveEvent.clientY - rect.top;
+            const computeDiffForClientY = (clientY) => {
+                const currentY = clientY - rect.top;
                 const deltaY = startY - currentY; // Inverted: up = increase velocity
-                // ✅ FIX: Calculate velocity change in MIDI range (0-127)
-                const velocityChange = (deltaY / rect.height) * 127; // Scale to MIDI range
-                
-                // ✅ FL STUDIO STYLE: Adjust all selected notes proportionally
+                const velocityChange = (deltaY / rect.height) * 127;
+
+                const diffBatch = new Map();
                 notesToAdjust.forEach((note, index) => {
                     const startVel = startVelocities[index].velocity;
                     const newVelocity = Math.max(1, Math.min(127, Math.round(startVel + velocityChange)));
-                    onNoteVelocityChange?.(note.id, newVelocity);
+                    if (lastSentVelocities.get(note.id) !== newVelocity) {
+                        lastSentVelocities.set(note.id, newVelocity);
+                        diffBatch.set(note.id, newVelocity);
+                        didChange = true;
+                    }
                 });
+                return diffBatch;
             };
 
-            const handleMouseUp = () => {
+            const handleMouseMove = (moveEvent) => {
+                latestClientY = moveEvent.clientY;
+                const now = performance.now();
+                if (now - lastEmitTime < 16) return;
+
+                const diffBatch = computeDiffForClientY(latestClientY);
+                if (diffBatch.size > 0) {
+                    lastEmitTime = now;
+                    if (onNotesVelocityBatch) {
+                        onNotesVelocityBatch(diffBatch, { skipUndo: true });
+                    } else {
+                        diffBatch.forEach((v, id) => onNoteVelocityChange?.(id, v));
+                    }
+                }
+            };
+
+            const handleMouseUp = (upEvent) => {
                 document.removeEventListener('mousemove', handleMouseMove);
                 document.removeEventListener('mouseup', handleMouseUp);
+
+                // Flush final pointer position so fast flicks never lose the last pixel
+                const finalDiff = computeDiffForClientY(upEvent?.clientY ?? latestClientY);
+                if (finalDiff.size > 0 && !onNotesVelocityBatch) {
+                    finalDiff.forEach((v, id) => onNoteVelocityChange?.(id, v));
+                }
+
+                // Commit single clean Undo/Redo step for the entire drag gesture
+                if (didChange && onNotesVelocityBatch) {
+                    onNotesVelocityBatch(lastSentVelocities, { skipUndo: false, initialVelocities });
+                }
             };
 
             document.addEventListener('mousemove', handleMouseMove);
@@ -527,7 +589,7 @@ function VelocityLane({
                 onDeselectAll?.();
             }
         }
-    }, [activeTool, velocityTool, notes, selectedNoteIds, dimensions, viewport, onNoteVelocityChange, onNoteSelect, onDeselectAll, handleDrawingMouseDown]);
+    }, [activeTool, velocityTool, notes, selectedNoteIds, dimensions, viewport, onNoteVelocityChange, onNotesVelocityBatch, onNoteSelect, onDeselectAll, handleDrawingMouseDown]);
 
     // ✅ FL STUDIO STYLE: Handle mouse hover to highlight topmost note
     const handleMouseMove = useCallback((e) => {
@@ -722,6 +784,7 @@ export default React.memo(VelocityLane, (prevProps, nextProps) => {
         prevProps.velocityTool === nextProps.velocityTool &&
         prevProps.brushSize === nextProps.brushSize &&
         prevProps.onNoteVelocityChange === nextProps.onNoteVelocityChange &&
+        prevProps.onNotesVelocityBatch === nextProps.onNotesVelocityBatch &&
         prevProps.onNoteSelect === nextProps.onNoteSelect &&
         prevProps.onDeselectAll === nextProps.onDeselectAll &&
         prevProps.dimensions === nextProps.dimensions &&

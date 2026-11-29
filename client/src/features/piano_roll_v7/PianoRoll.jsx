@@ -805,6 +805,13 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         noteInteractions.updateNoteVelocity?.(noteId, newVelocity);
     }, [noteInteractions]);
 
+    // ✅ BATCH: Set exact velocities for multiple notes (live drag preview + single undo on mouseup)
+    const handleNotesVelocityBatch = useCallback((velocityById, options) => {
+        if (noteInteractions.setNotesVelocityBatch) {
+            noteInteractions.setNotesVelocityBatch(velocityById, options);
+        }
+    }, [noteInteractions]);
+
     // ✅ BATCH: Update velocity of multiple notes at once (for Alt+wheel in velocity lane)
     const handleNotesVelocityChange = useCallback((noteIds, velocityChange) => {
         // Update notes velocity via note interactions batch function
@@ -2222,6 +2229,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     selectedNoteIds={selectedNoteIdsArray || []}
                     onNoteVelocityChange={handleNoteVelocityChange}
                     onNotesVelocityChange={handleNotesVelocityChange}
+                    onNotesVelocityBatch={handleNotesVelocityBatch}
                     onNoteSelect={noteInteractions.selectNote}
                     onDeselectAll={noteInteractions.deselectAll}
                     dimensions={engine.dimensions}
