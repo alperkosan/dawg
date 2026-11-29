@@ -17,15 +17,12 @@ import {
   PICKER_CATEGORIES,
   CATEGORY_INFO,
   MULTI_SAMPLER_PRESETS,
-  VA_SYNTH_PRESETS,
   ZENITH_SYNTH_PRESETS,
   createInstrumentFromPreset,
 } from '@/config/instrumentCategories';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
-import { VASynth } from '@/lib/audio/synth/VASynth';
 import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
 import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
-import { getPreset } from '@/lib/audio/synth/presets';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { INSTRUMENT_CATEGORY_ICONS, BRAND_ASSETS } from '@/config/brandAssets';
@@ -36,7 +33,6 @@ const ALL_CATEGORY = 'all';
 const CATEGORY_PRESET_MAP = {
   [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: ZENITH_SYNTH_PRESETS,
   [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: MULTI_SAMPLER_PRESETS,
-  [INSTRUMENT_CATEGORIES.VA_SYNTH]: VA_SYNTH_PRESETS,
 };
 
 const GROUP_LABELS = {
@@ -53,20 +49,14 @@ const ENGINE_META = {
   [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: {
     en: 'DAWG Nova',
     tr: 'DAWG Nova',
-    subEn: 'Wavetable, FM & Stereo FX',
-    subTr: 'Wavetable, FM ve Stereo FX',
+    subEn: 'Flagship wavetable, FM & Stereo FX',
+    subTr: 'Amiral gemisi wavetable, FM & Stereo FX',
   },
   [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: {
     en: 'Studio Sampler',
     tr: 'Stüdyo Sampler',
     subEn: 'Multi-sampled acoustic kits',
     subTr: 'Çoklu örnekli akustik setler',
-  },
-  [INSTRUMENT_CATEGORIES.VA_SYNTH]: {
-    en: 'DAWG Volt',
-    tr: 'DAWG Volt',
-    subEn: 'Classic analog mono/poly',
-    subTr: 'Klasik analog mono/poli',
   },
   [INSTRUMENT_CATEGORIES.AI_INSTRUMENT]: {
     en: 'AI Instrument',
@@ -78,15 +68,11 @@ const ENGINE_META = {
 
 /**
  * REAL Preset Audition Engine:
- * Renders the ACTUAL preset through DAWG Nova (ZenithSynth) or DAWG Volt (VASynth)
- * + SynthMasterFX using a musical phrase matched to the preset's role
- * (lush chord for Keys/Pads, sparkling arp for Plucks, melodic riff for Leads, punchy groove for Bass).
+ * Renders the ACTUAL preset through DAWG Nova (ZenithSynth) + SynthMasterFX
+ * using a musical phrase matched to the preset's role.
  */
 function playRealSynthAudition(ctx, item) {
-  const isNova = item.category === INSTRUMENT_CATEGORIES.ZENITH_SYNTH;
-  const preset = isNova
-    ? getZenithPreset(item.preset.presetName)
-    : getPreset(item.preset.presetName);
+  const preset = getZenithPreset(item.preset.presetName);
 
   if (!preset) {
     return { stop: () => {}, durationMs: 400 };
@@ -177,7 +163,7 @@ function playRealSynthAudition(ctx, item) {
 
     if (isMono) {
       if (!monoVoice) {
-        monoVoice = isNova ? new ZenithSynth(ctx) : new VASynth(ctx);
+        monoVoice = new ZenithSynth(ctx);
         monoVoice.loadPreset(preset);
         monoVoice.masterGain.connect(fx.input);
         voices.push(monoVoice);
@@ -194,7 +180,7 @@ function playRealSynthAudition(ctx, item) {
         }, Math.round((ev.start + ev.dur) * 1000)));
       }
     } else {
-      const voice = isNova ? new ZenithSynth(ctx) : new VASynth(ctx);
+      const voice = new ZenithSynth(ctx);
       voice.loadPreset(preset);
       voice.masterGain.connect(fx.input);
       voice.noteOn(ev.note, ev.vel, startSec);

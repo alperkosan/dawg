@@ -420,6 +420,58 @@ export const ZENITH_PRESETS = {
     masterVolume: 0.72,
   },
 
+  'Prophet Analog Lead': {
+    oscillators: [
+      osc({ waveform: 'warm_saw', level: 0.54, unisonVoices: 3, unisonDetune: 20, unisonSpread: 68 }),
+      osc({ waveform: 'juno_pulse', detune: -8, level: 0.38 }),
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.24 }),
+      off(),
+    ],
+    fm: { enabled: false, depth: 0 },
+    transient: { enabled: false, level: 0 },
+    filter: { type: 'lowpass24', cutoff: 1150, resonance: 3.4, envelopeAmount: 4900, velocitySensitivity: 0.78, keyTracking: 0.42, drive: 0.26 },
+    filterEnvelope: env(0.02, 0.32, 0.44, 0.32, 0.68),
+    amplitudeEnvelope: env(0.008, 0.2, 0.8, 0.36, 0.75),
+    lfos: IDLE_LFOS,
+    effects: {
+      drive: 0.28,
+      eq: { low: 0.8, mid: 1.8, high: 2.2 },
+      chorus: { mix: 0.34, rate: 0.78, depth: 0.0024 },
+      delay: { wet: 0.28, timeLeft: 0.238, timeRight: 0.357, feedback: 0.36, filterFreq: 4800 },
+      reverb: { wet: 0.3, roomType: 'plate', damping: 6800 },
+    },
+    voiceMode: 'mono',
+    portamento: 0.05,
+    legato: true,
+    masterVolume: 0.74,
+  },
+
+  'TB-303 Acid': {
+    oscillators: [
+      osc({ waveform: 'acid_303', level: 0.68 }),
+      osc({ waveform: 'pwm_thin', detune: -5, level: 0.28 }),
+      osc({ waveform: 'sub_warm', octave: -1, level: 0.2 }),
+      off(),
+    ],
+    fm: { enabled: false, depth: 0 },
+    transient: { enabled: true, type: 'click', level: 0.14, decay: 0.009, freq: 2400, q: 2.0 },
+    filter: { type: 'lowpass24', cutoff: 340, resonance: 8.8, envelopeAmount: 5600, velocitySensitivity: 0.9, keyTracking: 0.25, drive: 0.48 },
+    filterEnvelope: env(0.002, 0.19, 0.08, 0.18, 0.85),
+    amplitudeEnvelope: env(0.002, 0.24, 0.6, 0.2, 0.8),
+    lfos: IDLE_LFOS,
+    effects: {
+      drive: 0.48,
+      eq: { low: 2.2, mid: 2.4, high: 1.4 },
+      chorus: { mix: 0.12, rate: 0.9, depth: 0.0018 },
+      delay: { wet: 0.26, timeLeft: 0.178, timeRight: 0.238, feedback: 0.38, filterFreq: 4200 },
+      reverb: { wet: 0.18, roomType: 'room', damping: 5200 },
+    },
+    voiceMode: 'mono',
+    portamento: 0.04,
+    legato: true,
+    masterVolume: 0.76,
+  },
+
   // =========================================================================
   // PADS, CHOIRS & STRINGS (Cinematic / Zenology / R&B / Ambient)
   // =========================================================================
@@ -697,7 +749,9 @@ const LEGACY_ZENITH_ALIASES = {
   'Deep Sub Bass': 'Spinz 808 Sub',
   'Reese Bass': 'Dark Neuro Reese',
   '808 Sub': 'Spinz 808 Sub',
-  'Acid Bass': 'Moog Punch Bass',
+  'Acid Bass': 'TB-303 Acid',
+  'Acid Lead': 'TB-303 Acid',
+  'Classic Lead': 'Prophet Analog Lead',
   'Wobble Bass': 'Dark Neuro Reese',
   'Supersaw Lead': 'Stadium Supersaw',
   'Pluck Lead': 'Skyline Trance Pluck',
@@ -741,7 +795,7 @@ export function getZenithPresetsByCategory() {
   return {
     Keys: ['Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba'],
     Pluck: ['Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck'],
-    Lead: ['Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead'],
+    Lead: ['Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid'],
     Pad: ['Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad'],
     Bass: ['Spinz 808 Sub', 'Dark Neuro Reese', 'Future House Donk', 'Moog Punch Bass'],
     FX: ['Cinematic Impact'],

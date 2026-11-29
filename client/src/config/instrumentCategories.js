@@ -17,12 +17,13 @@ export const INSTRUMENT_CATEGORIES = {
 };
 
 /**
- * Ordered engines displayed inside the Add Instrument browser (excludes raw drum one-shots).
+ * Ordered engines displayed inside the Add Instrument browser.
+ * Unified flagship architecture: DAWG Nova (all synths) + Studio Sampler (multi-sampled) + AI Instrument.
+ * (Legacy VA_SYNTH & SAMPLER stay exported for saved-project backward compatibility.)
  */
 export const PICKER_CATEGORIES = [
   INSTRUMENT_CATEGORIES.ZENITH_SYNTH,
   INSTRUMENT_CATEGORIES.MULTI_SAMPLER,
-  INSTRUMENT_CATEGORIES.VA_SYNTH,
   INSTRUMENT_CATEGORIES.AI_INSTRUMENT,
 ];
 
@@ -163,6 +164,8 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-anthem-trance-lead', name: 'Anthem Trance Lead', presetName: 'Anthem Trance Lead', color: '#fb7185' },
       { id: 'nova-west-coast-glide', name: 'West Coast Glide', presetName: 'West Coast Glide', color: '#c084fc' },
       { id: 'nova-jupiter-brass-lead', name: 'Jupiter Brass Lead', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
+      { id: 'nova-prophet-analog-lead', name: 'Prophet Analog Lead', presetName: 'Prophet Analog Lead', color: '#fb923c' },
+      { id: 'nova-tb303-acid', name: 'TB-303 Acid', presetName: 'TB-303 Acid', color: '#ef4444' },
     ],
   },
   pad: {
