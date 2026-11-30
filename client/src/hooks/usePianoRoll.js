@@ -26,7 +26,9 @@ export const usePianoRoll = (instrumentId) => {
 
   // Store data
   const { activePatternId, patterns } = useArrangementStore();
-  const { bpm, currentStep, playbackState } = usePlaybackStore();
+  const bpm = usePlaybackStore(state => state.bpm);
+  const currentStep = usePlaybackStore(state => state.currentStep);
+  const playbackState = usePlaybackStore(state => state.playbackState);
   const activePattern = patterns[activePatternId];
   const notes = activePattern?.data[instrumentId] || [];
 

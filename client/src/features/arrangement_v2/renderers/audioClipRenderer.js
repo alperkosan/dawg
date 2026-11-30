@@ -77,13 +77,18 @@ function getAudioClipColors(clip, track) {
   const bgPrimary = globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F';
   const [br, bg, bb] = parseHexToRgb(bgPrimary) || [11, 11, 15];
 
+  const lighten = (val) => Math.min(255, val + 42);
+
   return {
-    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.84)`,
+    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.86)`,
     background: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    topAccent: `rgba(${r}, ${g}, ${b}, 0.92)`,
+    topAccent: `rgba(${r}, ${g}, ${b}, 0.94)`,
+    topAccentSelected: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 1)`,
     header: `rgba(${r}, ${g}, ${b}, 0.2)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.48)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.44)`,
+    borderHover: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.82)`,
     borderSelected: 'rgba(242, 239, 234, 0.96)',
+    borderSelectedHalo: `rgba(${r}, ${g}, ${b}, 0.34)`,
     text: 'rgba(242, 239, 234, 0.94)',
     waveform: `rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)}, 0.9)`,
     fadeOverlay: `rgba(${r}, ${g}, ${b}, 0.14)`,
@@ -113,13 +118,16 @@ function getAudioClipColors(clip, track) {
  * @param {number} zoomX - Horizontal zoom factor
  * @param {Object} track - Track data (for color inheritance)
  */
-export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isSelected, bpm = 140, lod = 2, pixelsPerBeat = 48, zoomX = 1, track = null) {
+export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isSelected, bpm = 140, lod = 2, pixelsPerBeat = 48, zoomX = 1, track = null, options = {}) {
   if (width <= 0.5 || height <= 0.5) return;
   ctx.save();
 
+  const { isHovered = false, isDraggingOrigin = false } = options;
   const colors = getAudioClipColors(clip, track);
   const radius = Math.min(CLIP_CORNER_RADIUS, width * 0.28, height * 0.24);
-  if (clip?.muted) {
+  if (isDraggingOrigin) {
+    ctx.globalAlpha = 0.26;
+  } else if (clip?.muted) {
     ctx.globalAlpha = 0.42;
   }
 
@@ -128,7 +136,7 @@ export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isS
   traceRoundedRect(ctx, x, y, width, height, radius);
   ctx.clip();
 
-  drawClipBackground(ctx, x, y, width, height, isSelected, colors);
+  drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors);
 
   if (audioBuffer) {
     drawWaveform(ctx, audioBuffer, clip, x, y, width, height, bpm, lod, pixelsPerBeat, zoomX, colors);
@@ -158,7 +166,7 @@ export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isS
 
   ctx.restore();
 
-  drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius);
+  drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius);
 
   ctx.restore();
 }
@@ -166,7 +174,7 @@ export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isS
 /**
  * Draw clip background with gradient
  */
-function drawClipBackground(ctx, x, y, width, height, isSelected, colors) {
+function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors) {
   ctx.fillStyle = colors.baseDark;
   ctx.fillRect(x, y, width, height);
 
@@ -176,9 +184,17 @@ function drawClipBackground(ctx, x, y, width, height, isSelected, colors) {
   ctx.fillStyle = gradient;
   ctx.fillRect(x, y, width, height);
 
+  if (isSelected) {
+    ctx.fillStyle = 'rgba(242, 239, 234, 0.065)';
+    ctx.fillRect(x, y, width, height);
+  } else if (isHovered) {
+    ctx.fillStyle = 'rgba(242, 239, 234, 0.04)';
+    ctx.fillRect(x, y, width, height);
+  }
+
   // Subtle top bar + 0dB waveform center axis
-  ctx.fillStyle = colors.topAccent;
-  ctx.fillRect(x, y, width, 2);
+  ctx.fillStyle = isSelected ? colors.topAccentSelected : colors.topAccent;
+  ctx.fillRect(x, y, width, isSelected ? 2.5 : 2);
 
   if (height > 34) {
     const midY = Math.round(y + height / 2) + 0.5;
@@ -210,14 +226,21 @@ function drawWaveform(ctx, audioBuffer, clip, x, y, width, height, bpm, lod, pix
   // Waveform LOD: 0 (low detail) -> 2 (high detail)
   const waveformLOD = lod >= 3 ? 0 : lod >= 1 ? 1 : 2;
 
-  // Try to get from cache
-  // ✅ FIX: Ensure waveform height is at least 1 pixel
-  const waveformHeight = Math.max(1, height - 16); // Leave space for padding
-  let waveformCanvas = waveformCache.get(clip.id, clip, width, waveformHeight, bpm, waveformLOD, pixelsPerBeat, zoomX);
+  // Try to get from cache (passes waveformColor so color changes invalidate cleanly)
+  const waveformHeight = Math.max(1, Math.floor(height - 16)); // Leave space for padding
+  let waveformCanvas = waveformCache.get(
+    clip.id,
+    clip,
+    width,
+    waveformHeight,
+    bpm,
+    waveformLOD,
+    pixelsPerBeat,
+    zoomX,
+    colors.waveform
+  );
 
-  const cacheHit = !!waveformCanvas;
-
-  // Render if not cached
+  // Render if not cached (or if clip expanded wider than cached width)
   if (!waveformCanvas) {
     waveformCanvas = waveformCache.renderWaveform(
       audioBuffer,
@@ -231,24 +254,36 @@ function drawWaveform(ctx, audioBuffer, clip, x, y, width, height, bpm, lod, pix
       zoomX
     );
 
-    // ✅ FIX: Only cache if render was successful
     if (waveformCanvas) {
-      waveformCache.set(clip.id, clip, width, waveformHeight, bpm, waveformLOD, waveformCanvas, pixelsPerBeat, zoomX);
+      waveformCache.set(
+        clip.id,
+        clip,
+        width,
+        waveformHeight,
+        bpm,
+        waveformLOD,
+        waveformCanvas,
+        pixelsPerBeat,
+        zoomX,
+        colors.waveform
+      );
     }
   }
 
-  // ✅ REMOVED: Too verbose for normal operation
-  // Debug logging can be re-enabled if needed for troubleshooting
-
-  // Draw cached waveform (with safety check)
-  // ✅ CRITICAL: Draw at canvas's actual size to avoid stretching!
+  // Draw cached waveform using 9-arg source-rect CROP so shortening a clip NEVER stretches/reshapes!
   if (waveformCanvas && waveformCanvas.width > 0 && waveformCanvas.height > 0) {
-    ctx.save();
-    ctx.globalAlpha = 0.8;
-    // Use canvas's actual dimensions, NOT the clip width
-    // This ensures waveform is time-accurate and doesn't stretch
-    ctx.drawImage(waveformCanvas, x, y + 8, waveformCanvas.width, waveformCanvas.height);
-    ctx.restore();
+    const drawWidth = Math.min(waveformCanvas.width, Math.ceil(width));
+    const drawHeight = Math.min(waveformCanvas.height, waveformHeight);
+    if (drawWidth > 0 && drawHeight > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.8;
+      ctx.drawImage(
+        waveformCanvas,
+        0, 0, drawWidth, drawHeight, // Source rect: 1:1 crop from left
+        x, y + 8, drawWidth, drawHeight // Dest rect: exact 1:1 pixel dimensions
+      );
+      ctx.restore();
+    }
   }
 }
 
@@ -333,15 +368,25 @@ function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPer
 }
 
 /**
- * Draw smooth rounded clip border with selection glow
+ * Draw smooth rounded clip border with crisp selection halo & hover state
  */
-function drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius = CLIP_CORNER_RADIUS) {
+function drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius = CLIP_CORNER_RADIUS) {
   ctx.save();
   ctx.lineJoin = 'round';
   if (isSelected) {
+    ctx.strokeStyle = colors.borderSelectedHalo;
+    ctx.lineWidth = 3.5;
+    traceRoundedRect(ctx, x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1), radius);
+    ctx.stroke();
+
     ctx.strokeStyle = colors.borderSelected;
-    ctx.lineWidth = 1.6;
-    traceRoundedRect(ctx, x + 0.8, y + 0.8, Math.max(0, width - 1.6), Math.max(0, height - 1.6), radius);
+    ctx.lineWidth = 1.75;
+    traceRoundedRect(ctx, x + 0.85, y + 0.85, Math.max(0, width - 1.7), Math.max(0, height - 1.7), radius);
+    ctx.stroke();
+  } else if (isHovered) {
+    ctx.strokeStyle = colors.borderHover;
+    ctx.lineWidth = 1.35;
+    traceRoundedRect(ctx, x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), radius);
     ctx.stroke();
   } else {
     ctx.strokeStyle = colors.border;
@@ -360,7 +405,8 @@ function drawClipName(ctx, clip, x, y, width, height, colors) {
 
   const hasGainBadge = typeof clip.gain === 'number' && Math.abs(clip.gain) >= 0.1 && width > 85;
   const hasMuteBadge = Boolean(clip.muted) && width > 70;
-  const rightReserve = hasMuteBadge ? 42 : hasGainBadge ? 52 : 12;
+  const hasFrozenBadge = Boolean(clip.isFrozen) && width > 78;
+  const rightReserve = (hasMuteBadge ? 42 : hasGainBadge ? 52 : 0) + (hasFrozenBadge ? 54 : 0) + 12;
 
   ctx.beginPath();
   ctx.rect(x + 6, y + 4, Math.max(0, width - rightReserve), 16);
@@ -376,14 +422,17 @@ function drawClipName(ctx, clip, x, y, width, height, colors) {
 
   ctx.restore();
 
+  let badgeRightX = x + width - 6;
+
   if (hasMuteBadge) {
     ctx.save();
     ctx.fillStyle = 'rgba(239, 68, 68, 0.92)';
     ctx.font = 'bold 9px Inter, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText('MUTE', x + width - 6, y + 6);
+    ctx.fillText('MUTE', badgeRightX, y + 6);
     ctx.restore();
+    badgeRightX -= 36;
   } else if (hasGainBadge) {
     ctx.save();
     const sign = clip.gain > 0 ? '+' : '';
@@ -391,7 +440,29 @@ function drawClipName(ctx, clip, x, y, width, height, colors) {
     ctx.font = 'bold 9px Inter, system-ui, sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
-    ctx.fillText(`${sign}${clip.gain.toFixed(1)}dB`, x + width - 6, y + 6);
+    ctx.fillText(`${sign}${clip.gain.toFixed(1)}dB`, badgeRightX, y + 6);
+    ctx.restore();
+    badgeRightX -= 46;
+  }
+
+  if (hasFrozenBadge) {
+    ctx.save();
+    const pillW = 46;
+    const pillH = 13;
+    const pillX = badgeRightX - pillW;
+    const pillY = y + 4;
+    ctx.fillStyle = 'rgba(6, 182, 212, 0.28)';
+    traceRoundedRect(ctx, pillX, pillY, pillW, pillH, 3);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(34, 211, 238, 0.72)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(165, 243, 252, 0.98)';
+    ctx.font = 'bold 8.5px Inter, system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('❄ AUDIO', pillX + pillW / 2, pillY + pillH / 2 + 0.5);
     ctx.restore();
   }
 }

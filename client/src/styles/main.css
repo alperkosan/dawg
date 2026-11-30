@@ -6,6 +6,7 @@
 /* 1. Temel ve Global Stiller */
 @import url("./base/_variables.css");
 @import url("./base/_base.css");
+@import url("./base/_cursors.css");
 
 /* 2. Utilities - Centralized common styles */
 @import url("./utilities/_index.css");

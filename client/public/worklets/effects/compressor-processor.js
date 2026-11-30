@@ -66,9 +66,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
       }
     ];
 
-    // Metering
+    // Metering (~15Hz instead of ~94Hz to minimize AudioWorklet -> Main Thread IPC pressure)
     this.meteringCounter = 0;
-    this.meteringInterval = 512; // Send GR updates every 512 samples
+    this.meteringInterval = Math.max(512, Math.round(this.sampleRate / 15));
 
     // 3-band frequency analysis for visual metering
     // Low: 0-250Hz, Mid: 250Hz-2.5kHz, High: 2.5kHz+
@@ -123,7 +123,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
         this.settings = { ...this.settings, ...data };
         break;
       case 'bypass':
-        this.bypassed = data.bypassed;
+        this.bypassed = Boolean(data?.bypassed ?? message.value);
         break;
       case 'reset':
         this.resetState();
@@ -180,70 +180,234 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
     const stereoLink = (this.getParam(parameters.stereoLink, 0) ?? (this.settings.stereoLink ?? 100)) / 100;
 
+    // Hoist block-constant compressor parameters & Math.exp coefficients ONCE per 128-sample block
+    const mixParam = this.getParam(parameters.mix, 0) ?? (this.settings.mix ?? 100);
+    const mix = Math.max(0, Math.min(100, mixParam)) / 100;
+    const dryMix = 1 - mix;
+
+    const threshold = this.getParam(parameters.threshold, 0) ?? this.settings.threshold ?? -24;
+    const ratio = this.getParam(parameters.ratio, 0) || this.settings.ratio || 4;
+    let attack = this.getParam(parameters.attack, 0) || this.settings.attack || 0.003;
+    let release = this.getParam(parameters.release, 0) || this.settings.release || 0.25;
+    let knee = this.getParam(parameters.knee, 0) ?? this.settings.knee ?? 30;
+    const upwardRatio = this.getParam(parameters.upwardRatio, 0) || this.settings.upwardRatio || 2;
+    const upwardDepth = this.getParam(parameters.upwardDepth, 0) ?? this.settings.upwardDepth ?? 0;
+    const autoMakeup = this.getParam(parameters.autoMakeup, 0) ?? this.settings.autoMakeup ?? 0;
+    const detectionMode = Math.round(this.getParam(parameters.detectionMode, 0) ?? this.settings.detectionMode ?? 0);
+    const rmsWindowMs = this.getParam(parameters.rmsWindow, 0) ?? this.settings.rmsWindow ?? 10;
+    const compressorModel = Math.round(this.getParam(parameters.compressorModel, 0) ?? this.settings.compressorModel ?? 0);
+
+    if (compressorModel === 1) {
+      attack *= 1.5;
+      release *= 1.8;
+      knee *= 1.2;
+    } else if (compressorModel === 2) {
+      attack *= 0.3;
+      release *= 0.6;
+      knee *= 0.5;
+    }
+
+    const targetRmsSize = Math.max(1, Math.ceil((rmsWindowMs / 1000) * this.sampleRate));
+    if (targetRmsSize !== this.rmsSize) {
+      this.rmsSize = Math.min(targetRmsSize, this.rmsBuf[0].length);
+      this.rmsSumSq[0] = 0;
+      this.rmsSumSq[1] = 0;
+    }
+
+    // Silence-block fast path (skips log10/pow/biquad on idle tracks like Kick between hits)
+    let blockPeak = 0;
+    for (let ch = 0; ch < channelCount; ch++) {
+      const inCh = input[ch];
+      for (let i = 0; i < blockSize; i += 4) {
+        const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
+        if (a > blockPeak) blockPeak = a;
+      }
+    }
+    if (blockPeak < 1e-6 && !scEnable) {
+      this._silentBlocks = (this._silentBlocks || 0) + 1;
+      if (this._silentBlocks > 24) {
+        for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
+        return true;
+      }
+    } else {
+      this._silentBlocks = 0;
+    }
+
+    // 4-sample control-rate envelope coefficients (12kHz detector rate = 0.083ms resolution,
+    // >100x faster than compressor attack times, cuts Math.log10/Math.pow calls by 4x!)
+    const ctrlRate = this.sampleRate * 0.25;
+    const attackCoeff = Math.exp(-1 / (attack * ctrlRate));
+    const fastRel = Math.max(0.02, release * 0.25);
+    const slowRel = Math.max(0.05, release * 1.5);
+    const fastCoeff = Math.exp(-1 / (fastRel * ctrlRate));
+    const slowCoeff = Math.exp(-1 / (slowRel * ctrlRate));
+    const invRatio = 1 / ratio;
+    const invUpwardRatio = 1 / upwardRatio;
+    const halfKnee = knee * 0.5;
+    const makeupGainDb = autoMakeup > 0 ? Math.abs(threshold / ratio) * autoMakeup : 0;
+    const hasMakeupOrUpward = makeupGainDb > 0 || upwardDepth > 0;
+    const useScBiquad = scFilterType !== 0 && Boolean(this.scBiquadCoeffs);
+    const scC = this.scBiquadCoeffs;
+    const scB0 = useScBiquad ? scC.b0 : 1, scB1 = useScBiquad ? scC.b1 : 0, scB2 = useScBiquad ? scC.b2 : 0;
+    const scA1 = useScBiquad ? scC.a1 : 0, scA2 = useScBiquad ? scC.a2 : 0;
+    const lpCoeff = this.lowpassCoeff;
+    const oneMinusLp = 1 - lpCoeff;
+    const hpCoeff = this.highpassCoeff;
+    const oneMinusHp = 1 - hpCoeff;
+
     for (let channel = 0; channel < channelCount; channel++) {
       const inputChannel = input[channel];
       const outputChannel = output[channel];
       const filterState = this.filterStates[channel] || this.filterStates[0];
+      const state = this.channelState[channel] || this.channelState[0];
+      const otherState = this.channelState[channel ^ 1];
+      const scState = this.scBiquadState[channel] || this.scBiquadState[0];
+      let scX1 = scState.x1, scX2 = scState.x2, scY1 = scState.y1, scY2 = scState.y2;
+      let env = state.envelope;
+      let lastGainLin = state.lastGainLin !== undefined ? state.lastGainLin : 1.0;
+      let lowSt = filterState.lowState;
+      let highSt = filterState.highState;
       const dBuf = this.delayBuf[channel];
       const dSize = dBuf.length;
+      const delaySamps = this.delaySamples;
       let di = this.delayIdx[channel] | 0;
+      const scCh = (scEnable && scInput && scInput[channel]) ? scInput[channel] : null;
+      const otherGr = otherState ? otherState.gainReduction : 0;
+      const rmsBuf = detectionMode === 1 ? this.rmsBuf[channel] : null;
+      let rmsIdx = detectionMode === 1 ? this.rmsIdx[channel] : 0;
+      let sumSq = detectionMode === 1 ? this.rmsSumSq[channel] : 0;
+      const rmsSize = this.rmsSize;
+
+      let ctrlPeak = 0;
+      let curGain = lastGainLin;
+      let gainStep = 0;
 
       for (let i = 0; i < blockSize; i++) {
         const drySample = inputChannel[i];
 
-        // Sidechain detection sample
-        let detect = drySample;
-        if (scEnable && scInput && scInput[channel] && scInput[channel].length > i) {
-          detect = scInput[channel][i] * scGain;
-        }
-        // 🎯 COMP-3: Apply SC filter (biquad 12dB/oct HPF/LPF) for sharper detection
-        if (scFilterType !== 0 && this.scBiquadCoeffs) {
-          detect = this.applyScBiquad(detect, channel);
+        // Sidechain detection sample (inlined Direct Form I biquad)
+        let detect = (scCh && scCh.length > i) ? scCh[i] * scGain : drySample;
+        if (useScBiquad) {
+          const y = scB0 * detect + scB1 * scX1 + scB2 * scX2 - scA1 * scY1 - scA2 * scY2;
+          scX2 = scX1; scX1 = detect; scY2 = scY1; scY1 = y;
+          detect = y;
         }
 
         // Write to lookahead buffer and read delayed sample
         dBuf[di] = drySample;
-        const readIndex = (di - this.delaySamples + dSize) % dSize;
+        let readIndex = di - delaySamps;
+        if (readIndex < 0) readIndex += dSize;
         const delayedSample = dBuf[readIndex];
-        di = (di + 1) % dSize;
+        di++;
+        if (di >= dSize) di = 0;
 
-        // If listening sidechain, route detection to output (debug)
         if (scListen) {
           outputChannel[i] = detect;
           continue;
         }
 
-        // 🎯 NEW: Get mix/blend parameter for parallel compression
-        const mixParam = this.getParam(parameters.mix, 0) ?? (this.settings.mix ?? 100);
-        const mix = Math.max(0, Math.min(100, mixParam)) / 100; // 0-1 range
+        if (detectionMode === 1) {
+          const oldSample = rmsBuf[rmsIdx];
+          sumSq += (detect * detect) - (oldSample * oldSample);
+          if (sumSq < 0) sumSq = 0;
+          rmsBuf[rmsIdx] = detect;
+          rmsIdx++;
+          if (rmsIdx >= rmsSize) rmsIdx = 0;
+        } else {
+          const absDet = detect < 0 ? -detect : detect;
+          if (absDet > ctrlPeak) ctrlPeak = absDet;
+        }
 
-        const wetSample = this.processEffect(delayedSample, channel, parameters, stereoLink, detect);
+        // Compute envelope & gain reduction once every 4 samples (12kHz control rate)
+        if ((i & 3) === 0) {
+          let inputLevel;
+          if (detectionMode === 1) {
+            const rmsValue = Math.sqrt(sumSq / rmsSize);
+            inputLevel = rmsValue > 0.00001 ? 20 * Math.log10(rmsValue) : -100;
+          } else {
+            inputLevel = ctrlPeak > 0.00001 ? 20 * Math.log10(ctrlPeak) : -100;
+            ctrlPeak = 0;
+          }
 
-        // 🎯 NEW: Parallel compression (mix control)
-        // mix=0: 100% dry (no compression), mix=1: 100% wet (full compression)
-        outputChannel[i] = drySample * (1 - mix) + wetSample * mix;
+          if (inputLevel > env) {
+            env = attackCoeff * env + (1 - attackCoeff) * inputLevel;
+          } else {
+            const delta = env - inputLevel;
+            const weight = delta > 20 ? 1 : (delta < 0 ? 0 : delta * 0.05);
+            const relCoeff = slowCoeff * (1 - weight) + fastCoeff * weight;
+            env = relCoeff * env + (1 - relCoeff) * inputLevel;
+          }
 
-        // Frequency band analysis (visual only)
-        const absSample = Math.abs(drySample);
+          let gainChange = 0;
+          if (knee > 0 && env > (threshold - halfKnee) && env < (threshold + halfKnee)) {
+            const kneeRange = env - threshold + halfKnee;
+            gainChange = (kneeRange * kneeRange) / (2 * knee) * (invRatio - 1);
+          } else if (env > threshold) {
+            gainChange = (threshold - env) * (1 - invRatio);
+          }
 
-        // Low band (0-250Hz) - one-pole lowpass
-        filterState.lowState = this.lowpassCoeff * filterState.lowState + (1 - this.lowpassCoeff) * absSample;
-        lowLevel += filterState.lowState;
+          if (upwardDepth > 0 && env < threshold) {
+            gainChange += (threshold - env) * (1 - invUpwardRatio) * upwardDepth;
+          }
 
-        // High band (2.5kHz+) - one-pole highpass
-        const highpassInput = absSample - filterState.highState;
-        filterState.highState = this.highpassCoeff * filterState.highState + (1 - this.highpassCoeff) * absSample;
-        highLevel += Math.abs(highpassInput);
+          const absGainChange = gainChange < 0 ? -gainChange : gainChange;
+          let grDb = absGainChange;
+          if (stereoLink > 0 && otherState) {
+            const other = otherGr || grDb;
+            grDb = grDb * stereoLink + other * (1 - stereoLink);
+          }
+          state.gainReduction = grDb;
 
-        // Mid band (250Hz-2.5kHz) - difference
-        midLevel += Math.max(0, absSample - filterState.lowState * 0.5 - Math.abs(highpassInput) * 0.5);
+          if (makeupGainDb > 0) {
+            gainChange += makeupGainDb;
+          }
+
+          const totalDb = gainChange - (grDb - absGainChange);
+          const targetGainLin = (!hasMakeupOrUpward && totalDb > -0.001 && totalDb < 0.001)
+            ? 1.0
+            : Math.pow(10, totalDb * 0.05);
+          gainStep = (targetGainLin - curGain) * 0.25;
+
+          // Subsample 3-band visual meter (every 4th sample is plenty for 15Hz UI bars)
+          const absSample = drySample < 0 ? -drySample : drySample;
+          lowSt = lpCoeff * lowSt + oneMinusLp * absSample;
+          lowLevel += lowSt;
+          const highpassInput = absSample - highSt;
+          highSt = hpCoeff * highSt + oneMinusHp * absSample;
+          const absHp = highpassInput < 0 ? -highpassInput : highpassInput;
+          highLevel += absHp;
+          const midVal = absSample - lowSt * 0.5 - absHp * 0.5;
+          if (midVal > 0) midLevel += midVal;
+        }
+
+        curGain += gainStep;
+        let wetSample = delayedSample * curGain;
+        if (compressorModel !== 0) {
+          wetSample = this.applyModelSaturation(wetSample, compressorModel);
+        }
+
+        outputChannel[i] = drySample * dryMix + wetSample * mix;
       }
 
       this.delayIdx[channel] = di;
+      state.envelope = Number.isFinite(env) ? env : -100;
+      state.lastGainLin = Number.isFinite(curGain) ? curGain : 1.0;
+      filterState.lowState = lowSt;
+      filterState.highState = highSt;
+      if (useScBiquad) {
+        if (!Number.isFinite(scY1)) { scX1 = scX2 = scY1 = scY2 = 0; }
+        scState.x1 = scX1; scState.x2 = scX2;
+        scState.y1 = (scY1 > -1e-20 && scY1 < 1e-20) ? 0 : scY1;
+        scState.y2 = (scY2 > -1e-20 && scY2 < 1e-20) ? 0 : scY2;
+      }
+      if (detectionMode === 1) {
+        this.rmsIdx[channel] = rmsIdx;
+        this.rmsSumSq[channel] = sumSq;
+      }
     }
 
-    // Average band levels
-    const sampleCount = blockSize * channelCount;
+    // Average band levels (accumulated every 4th sample)
+    const sampleCount = (blockSize >> 2) * channelCount;
     this.bandLevels.low = lowLevel / sampleCount;
     this.bandLevels.mid = midLevel / sampleCount;
     this.bandLevels.high = highLevel / sampleCount;

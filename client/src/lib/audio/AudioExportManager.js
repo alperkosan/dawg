@@ -161,10 +161,13 @@ export class AudioExportManager {
    * Export pattern as single audio file
    */
   async _exportSinglePattern(patternData, settings) {
+    const isFreeze = settings.type === EXPORT_TYPES.FREEZE;
     const renderResult = await this.renderEngine.renderPattern(patternData, {
       sampleRate: settings.quality.sampleRate,
       bitDepth: settings.quality.bitDepth,
-      includeEffects: settings.includeEffects
+      includeEffects: settings.includeEffects,
+      includeMasterEffects: settings.includeMasterEffects ?? !isFreeze,
+      fadeOut: settings.fadeOut ?? !isFreeze
     });
 
     // Process audio (normalize, fade, etc.)
@@ -441,13 +444,13 @@ export class AudioExportManager {
    * Freeze pattern implementation (internal)
    */
   async _freezePattern(patternData, settings) {
-    // Same as single pattern export but with freeze-specific optimizations
+    // 1:1 freeze: preserve mix balance (no forced normalization) and exclude Master Bus FX
     return await this._exportSinglePattern(patternData, {
       ...settings,
-      // Freeze-specific optimizations
-      includeEffects: true,
-      normalize: true,  // ✅ FIX: Enable normalization to prevent excessive gain
-      fadeOut: false   // No fade for frozen patterns
+      includeEffects: settings.includeEffects ?? true,
+      includeMasterEffects: false,
+      normalize: settings.normalize ?? false,
+      fadeOut: false
     });
   }
 

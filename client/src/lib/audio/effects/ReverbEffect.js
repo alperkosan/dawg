@@ -131,6 +131,19 @@ export class ReverbEffect extends BaseEffect {
     this.dampingFilter.frequency.value = filterFreq;
   }
 
+  flushTails() {
+    if (!this.context || !this.convolverNode) return;
+    const oldConvolver = this.convolverNode;
+    const irBuffer = oldConvolver.buffer;
+    try { this.preDelayNode.disconnect(oldConvolver); } catch {}
+    try { oldConvolver.disconnect(); } catch {}
+    const fresh = this.context.createConvolver();
+    if (irBuffer) fresh.buffer = irBuffer;
+    this.convolverNode = fresh;
+    this.preDelayNode.connect(fresh);
+    fresh.connect(this.dampingFilter);
+  }
+
   onParameterChange(name, value) {
     if (name === 'roomSize' || name === 'damping') {
       this._generateImpulseResponse();

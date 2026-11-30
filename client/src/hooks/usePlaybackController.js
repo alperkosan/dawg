@@ -19,38 +19,36 @@ export const usePlaybackController = (options = {}) => {
     trackGhost = false
   } = options;
 
-  // Use the unified store
-  const playbackState = usePlaybackStore();
+  // Use granular Zustand selectors so components never re-render on 24Hz transportPosition ticks
+  const isPlaying = usePlaybackStore(state => state.isPlaying);
+  const isPaused = usePlaybackStore(state => state.isPaused);
+  const currentStep = usePlaybackStore(state => (trackPosition ? state.currentStep : 0));
+  const bpm = usePlaybackStore(state => state.bpm);
+  const loopStart = usePlaybackStore(state => state.loopStart);
+  const loopEnd = usePlaybackStore(state => state.loopEnd);
+  const loopEnabled = usePlaybackStore(state => state.loopEnabled);
+  const ghostPosition = usePlaybackStore(state => (trackGhost ? state.ghostPosition : null));
 
-  // Actions
-  const {
-    play,
-    pause,
-    stop,
-    togglePlayPause,
-    setBPM,
-    setLoopPoints,
-    setLoopEnabled,
-    jumpToStep,
-    setGhostPosition,
-    // Note: PlaybackStore manages isScrubbing internally or exposes via getters if needed
-  } = playbackState;
-
-  // Map store state to expected hook format
-  // Note: Store uses 'currentStep' (steps), legacy might expect 'currentPosition' (could be bars or steps?)
-  // Checking original file: initController used state.currentPosition.
-  // Assuming 1:1 mapping for now.
+  const play = usePlaybackStore(state => state.play);
+  const pause = usePlaybackStore(state => state.pause);
+  const stop = usePlaybackStore(state => state.stop);
+  const togglePlayPause = usePlaybackStore(state => state.togglePlayPause);
+  const setBPM = usePlaybackStore(state => state.setBPM);
+  const setLoopPoints = usePlaybackStore(state => state.setLoopPoints);
+  const setLoopEnabled = usePlaybackStore(state => state.setLoopEnabled);
+  const jumpToStep = usePlaybackStore(state => state.jumpToStep);
+  const setGhostPosition = usePlaybackStore(state => state.setGhostPosition);
 
   const state = {
-    playbackState: playbackState.isPlaying ? 'playing' : (playbackState.isPaused ? 'paused' : 'stopped'),
-    isPlaying: playbackState.isPlaying,
-    currentPosition: trackPosition ? playbackState.currentStep : 0, // Should this be steps? Yes.
-    bpm: playbackState.bpm,
-    loopStart: playbackState.loopStart,
-    loopEnd: playbackState.loopEnd,
-    loopEnabled: playbackState.loopEnabled,
-    ghostPosition: trackGhost ? playbackState.ghostPosition : null,
-    isUserScrubbing: false // Store might not expose this reactively yet, defaulting false
+    playbackState: isPlaying ? 'playing' : (isPaused ? 'paused' : 'stopped'),
+    isPlaying,
+    currentPosition: trackPosition ? currentStep : 0,
+    bpm,
+    loopStart,
+    loopEnd,
+    loopEnabled,
+    ghostPosition: trackGhost ? ghostPosition : null,
+    isUserScrubbing: false
   };
 
   const actions = useCallback(() => {

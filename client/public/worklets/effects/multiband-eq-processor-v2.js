@@ -43,6 +43,10 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
 
     // Coefficient cache (dirty flag pattern)
     this.coeffsDirty = true;
+    this._activeBands = []; // Pre-filtered active bands for zero-branch hot loop
+    this._hasDynamicBand = false;
+    this._scratchBuf = new Float32Array(128);
+    this._silentBlocks = 0;
 
     // Message handler for band updates
     this.port.onmessage = (e) => {
@@ -69,7 +73,7 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
           }
         }
       } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
+        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
       }
     };
 
@@ -189,29 +193,37 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
   updateCoefficients() {
     if (!this.coeffsDirty) return;
 
-    for (let ch = 0; ch < this.channelState.length; ch++) {
-      for (let i = 0; i < this.bands.length; i++) {
-        const band = this.bands[i];
-        if (!band.active) {
-          // Bypass filter - passthrough coefficients
+    const activeBands = [];
+    let hasDynamic = false;
+
+    for (let i = 0; i < this.bands.length; i++) {
+      const band = this.bands[i];
+      const isGainNeutral = (band.type === 'peaking' || band.type === 'lowshelf' || band.type === 'highshelf')
+        && Math.abs(band.gain || 0) < 0.005;
+
+      if (!band.active || (isGainNeutral && !band.dynamicEnabled)) {
+        for (let ch = 0; ch < this.channelState.length; ch++) {
           const filter = this.channelState[ch].filters[i];
-          filter.b0 = 1;
-          filter.b1 = 0;
-          filter.b2 = 0;
-          filter.a1 = 0;
-          filter.a2 = 0;
-        } else {
-          const coeffs = this.calculateCoefficients(band);
-          const filter = this.channelState[ch].filters[i];
-          filter.b0 = coeffs.b0;
-          filter.b1 = coeffs.b1;
-          filter.b2 = coeffs.b2;
-          filter.a1 = coeffs.a1;
-          filter.a2 = coeffs.a2;
+          filter.b0 = 1; filter.b1 = 0; filter.b2 = 0; filter.a1 = 0; filter.a2 = 0;
         }
+        continue;
       }
+
+      const coeffs = this.calculateCoefficients(band);
+      for (let ch = 0; ch < this.channelState.length; ch++) {
+        const filter = this.channelState[ch].filters[i];
+        filter.b0 = coeffs.b0;
+        filter.b1 = coeffs.b1;
+        filter.b2 = coeffs.b2;
+        filter.a1 = coeffs.a1;
+        filter.a2 = coeffs.a2;
+      }
+      activeBands.push(i);
+      if (band.dynamicEnabled) hasDynamic = true;
     }
 
+    this._activeBands = activeBands;
+    this._hasDynamicBand = hasDynamic;
     this.coeffsDirty = false;
   }
 
@@ -288,11 +300,15 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     const input = inputs[0];
     const output = outputs[0];
 
-    // Bypass or no input
+    // Bypass or no input (zero allocation)
     if (!input || !input.length || this.bypassed) {
       if (output && output.length) {
         for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
+          if (input && input[channel]) {
+            output[channel].set(input[channel]);
+          } else {
+            output[channel].fill(0);
+          }
         }
       }
       return true;
@@ -306,29 +322,131 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     const dry = 1 - wet;
     const outputGain = parameters.output[0] !== undefined ? parameters.output[0] : 1.0;
 
-    // Process each channel
-    for (let channel = 0; channel < Math.min(input.length, output.length); channel++) {
+    const channelCount = Math.min(input.length, output.length);
+    const activeBands = this._activeBands;
+    const activeCount = activeBands.length;
+    const blockSize = input[0].length;
+
+    // Fast passthrough when no active bands need filtering
+    if (activeCount === 0 || wet <= 0.0001) {
+      if (outputGain === 1.0) {
+        for (let ch = 0; ch < channelCount; ch++) output[ch].set(input[ch]);
+      } else {
+        for (let ch = 0; ch < channelCount; ch++) {
+          const inCh = input[ch], outCh = output[ch];
+          for (let i = 0; i < blockSize; i++) outCh[i] = inCh[i] * outputGain;
+        }
+      }
+      return true;
+    }
+
+    // Silence-block fast path (skips 4-8 biquads on idle tracks once filter states decay)
+    let blockPeak = 0;
+    for (let ch = 0; ch < channelCount; ch++) {
+      const inCh = input[ch];
+      for (let i = 0; i < blockSize; i += 4) {
+        const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
+        if (a > blockPeak) blockPeak = a;
+      }
+    }
+    if (blockPeak < 1e-6) {
+      this._silentBlocks++;
+      if (this._silentBlocks > 8) {
+        for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
+        return true;
+      }
+    } else {
+      this._silentBlocks = 0;
+    }
+
+    // Fast register-flattened static EQ path (band-outer, sample-inner loop: ~10x faster in V8)
+    if (!this._hasDynamicBand) {
+      const isFullWet = wet >= 0.9999;
+      let workBuf = this._scratchBuf;
+      if (!isFullWet && workBuf.length !== blockSize) {
+        workBuf = new Float32Array(blockSize);
+        this._scratchBuf = workBuf;
+      }
+
+      for (let channel = 0; channel < channelCount; channel++) {
+        const inputChannel = input[channel];
+        const outputChannel = output[channel];
+        const filters = this.channelState[channel].filters;
+        const buf = isFullWet ? outputChannel : workBuf;
+
+        // First active band reads directly from inputChannel into buf
+        const firstFilter = filters[activeBands[0]];
+        {
+          const b0 = firstFilter.b0, b1 = firstFilter.b1, b2 = firstFilter.b2;
+          const a1 = firstFilter.a1, a2 = firstFilter.a2;
+          let s1 = firstFilter.s1, s2 = firstFilter.s2;
+          for (let i = 0; i < blockSize; i++) {
+            const x = inputChannel[i];
+            const y = b0 * x + s1;
+            s1 = b1 * x - a1 * y + s2;
+            s2 = b2 * x - a2 * y;
+            buf[i] = y;
+          }
+          if (!Number.isFinite(s1) || !Number.isFinite(s2)) {
+            firstFilter.s1 = 0; firstFilter.s2 = 0;
+            buf.set(inputChannel);
+          } else {
+            firstFilter.s1 = (s1 > -1e-20 && s1 < 1e-20) ? 0 : s1;
+            firstFilter.s2 = (s2 > -1e-20 && s2 < 1e-20) ? 0 : s2;
+          }
+        }
+
+        // Remaining active bands process in-place on buf
+        for (let bi = 1; bi < activeCount; bi++) {
+          const filter = filters[activeBands[bi]];
+          const b0 = filter.b0, b1 = filter.b1, b2 = filter.b2;
+          const a1 = filter.a1, a2 = filter.a2;
+          let s1 = filter.s1, s2 = filter.s2;
+          for (let i = 0; i < blockSize; i++) {
+            const x = buf[i];
+            const y = b0 * x + s1;
+            s1 = b1 * x - a1 * y + s2;
+            s2 = b2 * x - a2 * y;
+            buf[i] = y;
+          }
+          if (!Number.isFinite(s1) || !Number.isFinite(s2)) {
+            filter.s1 = 0; filter.s2 = 0;
+          } else {
+            filter.s1 = (s1 > -1e-20 && s1 < 1e-20) ? 0 : s1;
+            filter.s2 = (s2 > -1e-20 && s2 < 1e-20) ? 0 : s2;
+          }
+        }
+
+        // Apply dry/wet & outputGain if non-unity
+        if (!isFullWet) {
+          for (let i = 0; i < blockSize; i++) {
+            outputChannel[i] = (dry * inputChannel[i] + wet * buf[i]) * outputGain;
+          }
+        } else if (outputGain !== 1.0) {
+          for (let i = 0; i < blockSize; i++) {
+            outputChannel[i] *= outputGain;
+          }
+        }
+      }
+      return true;
+    }
+
+    // Dynamic EQ path (only used when at least one band has dynamicEnabled === true)
+    for (let channel = 0; channel < channelCount; channel++) {
       const inputChannel = input[channel];
       const outputChannel = output[channel];
       const state = this.channelState[channel];
 
-      for (let i = 0; i < inputChannel.length; i++) {
+      for (let i = 0; i < blockSize; i++) {
         const inputSample = inputChannel[i];
-
-        // Process through all active bands in series
         let processed = inputSample;
-        for (let b = 0; b < this.bands.length; b++) {
-          if (this.bands[b].active) {
-            processed = this.processBiquad(processed, state.filters[b]);
-
-            // ✅ NEW: Apply Dynamic EQ if enabled
-            if (this.bands[b].dynamicEnabled) {
-              processed = this.processDynamicEQ(processed, b, channel, state);
-            }
+        for (let bi = 0; bi < activeCount; bi++) {
+          const b = activeBands[bi];
+          processed = this.processBiquad(processed, state.filters[b]);
+          if (this.bands[b].dynamicEnabled) {
+            processed = this.processDynamicEQ(processed, b, channel, state);
           }
         }
-
-        // Mix dry/wet and apply output gain
         outputChannel[i] = (dry * inputSample + wet * processed) * outputGain;
       }
     }

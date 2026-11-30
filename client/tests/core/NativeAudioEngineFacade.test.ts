@@ -125,7 +125,7 @@ describe('NativeAudioEngineFacade', () => {
         it('should create facade with default state', () => {
             expect(facade.isInitialized).toBe(false);
             expect(facade.audioContext).toBeNull();
-            expect(facade.useWasmMixer).toBe(true);
+            expect(facade.useWasmMixer).toBe(false);
         });
 
         it('should have lazy-loaded services', () => {

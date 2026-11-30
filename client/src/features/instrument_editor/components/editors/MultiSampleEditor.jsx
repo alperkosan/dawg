@@ -15,6 +15,7 @@ import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
 import { Slider } from '@/components/controls/base/Slider';
 import { VelocityCurveType } from '@/lib/audio/instruments/sample/VelocityCurve';
 import WaveformDisplay from '../WaveformDisplay';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './MultiSampleEditor.css';
 
 const VELOCITY_CURVES = [
@@ -54,7 +55,7 @@ const VelocityCurveGraph = ({ curveType, onCycle }) => {
         borderRadius: 8,
         background: 'var(--zenith-bg-primary)',
         border: '1px solid var(--zenith-border-subtle)',
-        cursor: 'pointer',
+        cursor: CURSORS.pointer,
         display: 'block',
         marginBottom: 10,
       }}

@@ -9,12 +9,18 @@
  */
 
 import React, { useState } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Snowflake, Loader2 } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import './PatternBrowser.css';
 
-export function PatternBrowser({ onQuickInsertPattern }) {
+export function PatternBrowser({
+  onQuickInsertPattern,
+  onQuickInsertAudio,
+  onQuickRenderPattern,
+  renderingPatternId = null,
+  isConsolidating = false
+}) {
   const [activeTab, setActiveTab] = useState('patterns');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -94,7 +100,7 @@ export function PatternBrowser({ onQuickInsertPattern }) {
             className={`pattern-browser-tab ${activeTab === 'audio' ? 'active' : ''}`}
             onClick={() => setActiveTab('audio')}
           >
-            Audio
+            Audio{audioSamples.length > 0 ? ` (${audioSamples.length})` : ''}
           </button>
         </div>
 
@@ -150,6 +156,23 @@ export function PatternBrowser({ onQuickInsertPattern }) {
                     {noteCount} notes • {Math.round(steps / 16)} bar{steps > 16 ? 's' : ''}
                   </div>
                 </div>
+                {onQuickRenderPattern && noteCount > 0 && (
+                  <button
+                    type="button"
+                    className={`pattern-browser-render-btn ${renderingPatternId === patternId ? 'rendering' : ''}`}
+                    disabled={isConsolidating}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onQuickRenderPattern(patternId, { openOptions: e.shiftKey, onDone: () => setActiveTab('audio') });
+                    }}
+                    onDoubleClick={(e) => e.stopPropagation()}
+                    title="Pattern'i 1:1 Audio Clip olarak render al · Shift+Tık: Ayarlar"
+                  >
+                    {renderingPatternId === patternId
+                      ? <Loader2 size={12} className="pattern-browser-spin" />
+                      : <Snowflake size={12} />}
+                  </button>
+                )}
               </div>
             );
           })
@@ -160,8 +183,10 @@ export function PatternBrowser({ onQuickInsertPattern }) {
                 key={sample.id}
                 className="pattern-browser-item"
                 draggable
+                onDoubleClick={() => onQuickInsertAudio?.(sample)}
                 onDragStart={(e) => handleAudioDragStart(e, sample)}
                 onDragEnd={handleDragEnd}
+                title="Drag to timeline · Double-click to place at playhead"
               >
                 <div className="pattern-icon">
                   {sample.type === 'frozen' ? '❄️' : sample.type === 'stem' ? '🎚️' : '🔊'}

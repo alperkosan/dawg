@@ -38,6 +38,7 @@
 import React, { useState, useRef, useEffect, useCallback, useMemo, Suspense } from 'react';
 import ReactDOM from 'react-dom';
 import { getEffectIconSrc } from '@/config/brandAssets';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './PluginContainerV2.css';
 import {
   Power,
@@ -916,7 +917,7 @@ const PluginContainerV2 = ({
                 border: '1px solid var(--zenith-border-strong)',
                 borderRadius: 'var(--zenith-radius-sm)',
                 padding: '6px 10px',
-                cursor: 'pointer',
+                cursor: CURSORS.pointer,
                 color: 'var(--zenith-text-primary)',
                 zIndex: 101
               }}

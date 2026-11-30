@@ -74,22 +74,50 @@ class LimiterProcessor extends AudioWorkletProcessor {
     };
 
     // LUFS (Loudness Units relative to Full Scale) calculation
-    // K-weighting filter coefficients (simplified)
-    this.lufsState = {
-      // K-weighting filter state (pre-filter for LUFS)
-      x1: 0, x2: 0, y1: 0, y2: 0, // High shelf filter
-      // RMS calculation (400ms window for LUFS-I)
-      rmsBuffer: [],
-      rmsSum: 0,
-      rmsWindowSize: Math.floor(this.sampleRate * 0.4), // 400ms window
-      // Peak and LRA (Loudness Range)
-      peak: -144,
-      lra: 0,
-      lraBuffer: []
+    // Zero-allocation fixed-size ring buffers + precomputed stereo K-weighting coefficients
+    const rmsWindowSize = Math.max(128, Math.floor(this.sampleRate * 0.4)); // 400ms window
+    const kFc = 1500;
+    const kGain = 4;
+    const kQ = 0.707;
+    const kW = (2 * Math.PI * kFc) / this.sampleRate;
+    const kCos = Math.cos(kW);
+    const kSin = Math.sin(kW);
+    const kA = Math.pow(10, kGain / 40);
+    const kSqrtA = Math.sqrt(kA);
+    const kAlpha = kSin / (2 * kQ);
+    const kA0 = (kA + 1) - (kA - 1) * kCos + 2 * kSqrtA * kAlpha;
+    this.kCoeffs = {
+      b0: ((kA + 1) + (kA - 1) * kCos + 2 * kSqrtA * kAlpha) / kA0,
+      b1: (-2 * ((kA - 1) + (kA + 1) * kCos)) / kA0,
+      b2: ((kA + 1) + (kA - 1) * kCos - 2 * kSqrtA * kAlpha) / kA0,
+      a1: (2 * ((kA - 1) - (kA + 1) * kCos)) / kA0,
+      a2: ((kA + 1) - (kA - 1) * kCos - 2 * kSqrtA * kAlpha) / kA0
     };
 
-    // Metering interval (send every ~33ms for 30fps UI updates)
-    this.meteringInterval = Math.floor(this.sampleRate / 30); // ~30fps
+    this.lufsState = {
+      // Independent L/R K-weighting filter states
+      x1L: 0, x2L: 0, y1L: 0, y2L: 0,
+      x1R: 0, x2R: 0, y1R: 0, y2R: 0,
+      // Fixed-size O(1) ring buffer for 400ms momentary RMS
+      rmsRing: new Float32Array(rmsWindowSize),
+      rmsIndex: 0,
+      rmsCount: 0,
+      rmsSum: 0,
+      rmsWindowSize,
+      // Fixed-size LRA ring buffer sampled at metering rate (~15Hz -> 10s window = 150 entries)
+      peak: -144,
+      lra: 0,
+      lraRing: new Float32Array(150),
+      lraScratch: new Float32Array(150),
+      lraIndex: 0,
+      lraCount: 0
+    };
+
+    // Pre-allocated scratch buffers for mono-output fallback (zero per-block allocation)
+    this._scratchRight = new Float32Array(128);
+
+    // Metering interval (~15fps in 128-sample blocks)
+    this.meteringIntervalBlocks = Math.max(1, Math.round(this.sampleRate / (128 * 15)));
     this.meteringCounter = 0;
 
     // Mode profiles (professional settings)
@@ -142,10 +170,6 @@ class LimiterProcessor extends AudioWorkletProcessor {
       downBuffer: new Float32Array(128 * 8)
     };
 
-    // Metering output
-    this.meteringCounter = 0;
-    this.meteringInterval = 128; // Send metering every 128 samples
-
     // 🎯 NEW v2.0: TPDF Dither state (Triangular Probability Density Function)
     this.ditherState = {
       prev: [0, 0], // Previous random values for TPDF (per channel)
@@ -169,6 +193,17 @@ class LimiterProcessor extends AudioWorkletProcessor {
         this.lookaheadBuffer.right.fill(0);
         this.envelope.left = 1.0;
         this.envelope.right = 1.0;
+        const ls = this.lufsState;
+        ls.x1L = ls.x2L = ls.y1L = ls.y2L = 0;
+        ls.x1R = ls.x2R = ls.y1R = ls.y2R = 0;
+        ls.rmsRing.fill(0);
+        ls.rmsIndex = 0;
+        ls.rmsCount = 0;
+        ls.rmsSum = 0;
+        ls.lraRing.fill(0);
+        ls.lraIndex = 0;
+        ls.lraCount = 0;
+        ls.peak = -144;
       }
     };
   }
@@ -188,90 +223,49 @@ class LimiterProcessor extends AudioWorkletProcessor {
     return 20 * Math.log10(Math.max(linear, 0.00001));
   }
 
-  // K-weighting filter for LUFS (simplified high shelf + high pass)
-  applyKWeighting(sample) {
-    // Simplified K-weighting (high shelf filter at 1.5kHz, +4dB)
-    // This is a simplified version - full K-weighting is more complex
+  // Precomputed K-weighting filter for LUFS (stereo-safe, zero trig per sample)
+  applyKWeightingL(sample) {
     const state = this.lufsState;
-    
-    // High shelf filter (simplified)
-    const fc = 1500; // 1.5kHz
-    const gain = 4; // +4dB
-    const Q = 0.707;
-    const w = 2 * Math.PI * fc / this.sampleRate;
-    const cosw = Math.cos(w);
-    const sinw = Math.sin(w);
-    const A = Math.pow(10, gain / 40);
-    const alpha = sinw / (2 * Q);
-    const S = 1;
-    const b0 = S * (A + 1) + (A - 1) * cosw + 2 * Math.sqrt(A) * alpha;
-    const b1 = -2 * S * ((A - 1) + (A + 1) * cosw);
-    const b2 = S * (A + 1) + (A - 1) * cosw - 2 * Math.sqrt(A) * alpha;
-    const a0 = (A + 1) - (A - 1) * cosw + 2 * Math.sqrt(A) * alpha;
-    const a1 = 2 * ((A - 1) - (A + 1) * cosw);
-    const a2 = (A + 1) - (A - 1) * cosw - 2 * Math.sqrt(A) * alpha;
-
-    // Apply filter (simplified IIR)
-    const x = sample;
-    const y = (b0 / a0) * x + (b1 / a0) * state.x1 + (b2 / a0) * state.x2
-              - (a1 / a0) * state.y1 - (a2 / a0) * state.y2;
-    
-    state.x2 = state.x1;
-    state.x1 = x;
-    state.y2 = state.y1;
-    state.y1 = y;
-    
+    const c = this.kCoeffs;
+    let y = c.b0 * sample + c.b1 * state.x1L + c.b2 * state.x2L
+          - c.a1 * state.y1L - c.a2 * state.y2L;
+    if (y > -1e-20 && y < 1e-20) y = 0;
+    state.x2L = state.x1L;
+    state.x1L = sample;
+    state.y2L = state.y1L;
+    state.y1L = y;
     return y;
   }
 
-  // Calculate LUFS (simplified - uses K-weighted RMS)
-  calculateLUFS(samples) {
+  applyKWeightingR(sample) {
     const state = this.lufsState;
-    
-    // Apply K-weighting and accumulate RMS
-    for (let i = 0; i < samples.length; i++) {
-      const kWeighted = this.applyKWeighting(samples[i]);
-      const squared = kWeighted * kWeighted;
-      
-      state.rmsBuffer.push(squared);
-      state.rmsSum += squared;
-      
-      // Maintain window size
-      if (state.rmsBuffer.length > state.rmsWindowSize) {
-        const removed = state.rmsBuffer.shift();
-        state.rmsSum -= removed;
-      }
-    }
-    
-    // Calculate RMS
-    if (state.rmsBuffer.length === 0) return -144;
-    const rms = Math.sqrt(state.rmsSum / state.rmsBuffer.length);
-    
-    // Convert to LUFS (relative to -23 LUFS reference)
-    const lufs = this.linearToDb(rms) - 23;
-    
-    // Update peak
-    state.peak = Math.max(state.peak, lufs);
-    
-    // Update LRA buffer (for loudness range calculation)
-    state.lraBuffer.push(lufs);
-    if (state.lraBuffer.length > state.rmsWindowSize) {
-      state.lraBuffer.shift();
-    }
-    
-    return lufs;
+    const c = this.kCoeffs;
+    let y = c.b0 * sample + c.b1 * state.x1R + c.b2 * state.x2R
+          - c.a1 * state.y1R - c.a2 * state.y2R;
+    if (y > -1e-20 && y < 1e-20) y = 0;
+    state.x2R = state.x1R;
+    state.x1R = sample;
+    state.y2R = state.y1R;
+    state.y1R = y;
+    return y;
   }
 
-  // Calculate LRA (Loudness Range)
+  // Calculate LRA (Loudness Range) using pre-allocated scratch buffer (O(150 log 150) at 15Hz)
   calculateLRA() {
     const state = this.lufsState;
-    if (state.lraBuffer.length < 100) return 0;
-    
-    // Find 10th and 95th percentiles
-    const sorted = [...state.lraBuffer].sort((a, b) => a - b);
-    const p10 = sorted[Math.floor(sorted.length * 0.1)];
-    const p95 = sorted[Math.floor(sorted.length * 0.95)];
-    
+    const count = state.lraCount;
+    if (count < 10) return 0;
+
+    const scratch = state.lraScratch;
+    const ring = state.lraRing;
+    for (let i = 0; i < count; i++) {
+      scratch[i] = ring[i];
+    }
+    const view = scratch.subarray(0, count);
+    view.sort();
+    const p10 = view[Math.floor(count * 0.1)];
+    const p95 = view[Math.floor(count * 0.95)];
+
     return Math.max(0, p95 - p10);
   }
 
@@ -331,30 +325,20 @@ class LimiterProcessor extends AudioWorkletProcessor {
     return this.transientDetector.transientGain[channel];
   }
 
-  // True peak detection (simplified 4-point sinc interpolation)
-  detectTruePeak(samples) {
-    let truePeak = 0;
+  // Scalar 4-point Catmull-Rom inter-sample true peak check (zero allocation)
+  detectTruePeakScalar(y0, y1, y2, y3) {
+    const c0 = y1;
+    const c1 = 0.5 * (y2 - y0);
+    const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
+    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
 
-    for (let i = 1; i < samples.length - 2; i++) {
-      const y0 = samples[i - 1];
-      const y1 = samples[i];
-      const y2 = samples[i + 1];
-      const y3 = samples[i + 2];
+    const p25 = Math.abs(c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625);
+    const p50 = Math.abs(c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125);
+    const p75 = Math.abs(c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875);
 
-      // Check inter-sample peaks at 0.25, 0.5, 0.75 positions
-      for (let frac = 0.25; frac < 1.0; frac += 0.25) {
-        // Cubic interpolation (Catmull-Rom)
-        const c0 = y1;
-        const c1 = 0.5 * (y2 - y0);
-        const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
-        const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-
-        const interpSample = c0 + c1 * frac + c2 * frac * frac + c3 * frac * frac * frac;
-        truePeak = Math.max(truePeak, Math.abs(interpSample));
-      }
-    }
-
-    return truePeak;
+    let tp = p25 > p50 ? p25 : p50;
+    if (p75 > tp) tp = p75;
+    return tp;
   }
 
   // Soft knee calculation
@@ -379,15 +363,14 @@ class LimiterProcessor extends AudioWorkletProcessor {
     }
   }
 
-  // Gain computer (calculate required gain reduction)
-  computeGain(inputLevel, ceilingLinear, knee) {
+  // Gain computer with fast linear bypass below knee threshold (avoids Math.log10/pow on quiet samples)
+  computeGain(inputLevel, ceilingDb, kneeStartLinear, knee) {
+    if (inputLevel <= kneeStartLinear) {
+      return 1.0;
+    }
     const inputDb = this.linearToDb(inputLevel);
-    const ceilingDb = this.linearToDb(ceilingLinear);
-
-    // Calculate gain reduction in dB
     const reductionDb = this.applySoftKnee(inputDb, ceilingDb, knee);
-
-    // Convert to linear gain (inverted)
+    if (reductionDb <= 0) return 1.0;
     return this.dbToLinear(-reductionDb);
   }
 
@@ -402,8 +385,8 @@ class LimiterProcessor extends AudioWorkletProcessor {
     }
   }
 
-  // Process limiter for a block of samples
-  processLimiter(inputLeft, inputRight, parameters) {
+  // Process limiter directly into output buffers (zero per-block or per-sample allocations)
+  processLimiter(inputLeft, inputRight, outputLeft, outputRight, parameters) {
     const ceiling = this.getParam(parameters.ceiling, 0) ?? -0.1;
     const release = this.getParam(parameters.release, 0) ?? 100;
     const attack = this.getParam(parameters.attack, 0) ?? 0.1;
@@ -413,14 +396,12 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const autoGain = this.getParam(parameters.autoGain, 0) >= 0.5;
     const mode = Math.floor(this.getParam(parameters.mode, 0) || 0);
     const truePeak = this.getParam(parameters.truePeak, 0) >= 0.5;
-    // 🎯 NEW v2.0: Advanced parameters
     const dither = Math.floor(this.getParam(parameters.dither, 0) || 0);
     const outputTrim = this.getParam(parameters.outputTrim, 0) || 0;
     const transientPreserve = this.getParam(parameters.transientPreserve, 0) || 0;
 
     const modeProfile = this.modeProfiles[mode] || this.modeProfiles[0];
 
-    // Calculate coefficients
     const attackMs = parameters.attack ? attack : modeProfile.attackMs;
     const releaseMs = parameters.release ? release : modeProfile.releaseMs;
     const kneeAmount = parameters.knee !== undefined ? knee : modeProfile.knee;
@@ -429,133 +410,173 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const attackCoeff = Math.exp(-1 / (this.sampleRate * attackMs / 1000));
     const releaseCoeff = Math.exp(-1 / (this.sampleRate * releaseMs / 1000));
 
-    const ceilingLinear = this.dbToLinear(ceiling);
+    const kneeStartDb = kneeAmount > 0 ? ceiling - (3.0 * kneeAmount) : ceiling;
+    const kneeStartLinear = this.dbToLinear(kneeStartDb);
     const linkAmount = stereoLink / 100;
+    const useLinked = linkAmount > 0.5;
 
-    // Lookahead delay in samples
-    const lookaheadSamples = Math.floor((lookaheadMs / 1000) * this.sampleRate);
+    // Precompute constant block output gain multipliers once per block
+    let outGainMult = 1.0;
+    if (autoGain) outGainMult *= this.dbToLinear(-ceiling);
+    if (outputTrim !== 0) outGainMult *= this.dbToLinear(outputTrim);
+
+    const lb = this.lookaheadBuffer;
+    const lbSize = lb.size;
+    let lookaheadSamples = Math.floor((lookaheadMs / 1000) * this.sampleRate);
+    if (lookaheadSamples < 0) lookaheadSamples = 0;
+    else if (lookaheadSamples >= lbSize) lookaheadSamples = lbSize - 1;
+    const lbLeft = lb.left;
+    const lbRight = lb.right;
+    let wIdx = lb.writeIndex;
+
+    const ls = this.lufsState;
+    const rmsRing = ls.rmsRing;
+    const rmsWinSize = ls.rmsWindowSize;
+    let rmsIdx = ls.rmsIndex;
+    let rmsCount = ls.rmsCount;
+    let rmsSum = ls.rmsSum;
+
+    // Inline K-weighting biquad registers (zero per-sample method calls/object lookups)
+    const kc = this.kCoeffs;
+    const kb0 = kc.b0, kb1 = kc.b1, kb2 = kc.b2, ka1 = kc.a1, ka2 = kc.a2;
+    let kx1L = ls.x1L, kx2L = ls.x2L, ky1L = ls.y1L, ky2L = ls.y2L;
+    let kx1R = ls.x1R, kx2R = ls.x2R, ky1R = ls.y1R, ky2R = ls.y2R;
+
+    // Bandlimited ISP cannot cross kneeStartLinear when sample peak < 0.55 * kneeStartLinear
+    const tpGateLinear = kneeStartLinear * 0.55;
+
+    let envL = this.envelope.left;
+    let envR = this.envelope.right;
+    let minGrLinear = 1.0;
 
     const blockSize = inputLeft.length;
-    const outputLeft = new Float32Array(blockSize);
-    const outputRight = new Float32Array(blockSize);
 
     for (let i = 0; i < blockSize; i++) {
-      // Write to lookahead buffer
-      this.lookaheadBuffer.left[this.lookaheadBuffer.writeIndex] = inputLeft[i];
-      this.lookaheadBuffer.right[this.lookaheadBuffer.writeIndex] = inputRight[i];
+      const inL = inputLeft[i];
+      const inR = inputRight[i];
 
-      // Advance write index
-      this.lookaheadBuffer.writeIndex = (this.lookaheadBuffer.writeIndex + 1) % this.lookaheadBuffer.size;
+      lbLeft[wIdx] = inL;
+      lbRight[wIdx] = inR;
+      wIdx++;
+      if (wIdx >= lbSize) wIdx = 0;
 
-      // Calculate read index with lookahead offset
-      const readIndex = (this.lookaheadBuffer.writeIndex - lookaheadSamples + this.lookaheadBuffer.size) % this.lookaheadBuffer.size;
+      let readIndex = wIdx - lookaheadSamples;
+      if (readIndex < 0) readIndex += lbSize;
 
-      // Read delayed samples
-      const delayedLeft = this.lookaheadBuffer.left[readIndex];
-      const delayedRight = this.lookaheadBuffer.right[readIndex];
+      const delayedLeft = lbLeft[readIndex];
+      const delayedRight = lbRight[readIndex];
 
-      // Detect peak (with optional true peak detection)
-      let peakLeft = Math.abs(inputLeft[i]);
-      let peakRight = Math.abs(inputRight[i]);
+      let peakLeft = inL < 0 ? -inL : inL;
+      let peakRight = inR < 0 ? -inR : inR;
 
-      if (truePeak && i < blockSize - 3) {
-        // Simplified true peak (check current sample neighborhood)
-        peakLeft = Math.max(peakLeft, this.detectTruePeak([
-          inputLeft[Math.max(0, i - 1)],
-          inputLeft[i],
-          inputLeft[Math.min(blockSize - 1, i + 1)],
-          inputLeft[Math.min(blockSize - 1, i + 2)]
-        ]));
-        peakRight = Math.max(peakRight, this.detectTruePeak([
-          inputRight[Math.max(0, i - 1)],
-          inputRight[i],
-          inputRight[Math.min(blockSize - 1, i + 1)],
-          inputRight[Math.min(blockSize - 1, i + 2)]
-        ]));
+      if (truePeak && i < blockSize - 3 && (peakLeft > tpGateLinear || peakRight > tpGateLinear)) {
+        const prevIdx = i > 0 ? i - 1 : 0;
+        const tpL = this.detectTruePeakScalar(inputLeft[prevIdx], inL, inputLeft[i + 1], inputLeft[i + 2]);
+        if (tpL > peakLeft) peakLeft = tpL;
+        const tpR = this.detectTruePeakScalar(inputRight[prevIdx], inR, inputRight[i + 1], inputRight[i + 2]);
+        if (tpR > peakRight) peakRight = tpR;
       }
 
-      // Stereo linking
-      const linkedPeak = peakLeft * linkAmount + peakRight * linkAmount +
-                         peakLeft * (1 - linkAmount) * 0.5 +
-                         peakRight * (1 - linkAmount) * 0.5;
-
-      // Compute target gain for each channel
-      const targetGainLeft = this.computeGain(linkAmount > 0.5 ? linkedPeak : peakLeft, ceilingLinear, kneeAmount);
-      const targetGainRight = this.computeGain(linkAmount > 0.5 ? linkedPeak : peakRight, ceilingLinear, kneeAmount);
-
-      // 🎯 NEW v2.0: Transient preservation (reduce limiting on transients)
-      const transientGainL = this.detectTransient(delayedLeft, 0, transientPreserve);
-      const transientGainR = this.detectTransient(delayedRight, 1, transientPreserve);
-
-      // Update envelopes with transient compensation
-      this.envelope.left = this.updateEnvelope(targetGainLeft, this.envelope.left, attackCoeff, releaseCoeff);
-      this.envelope.right = this.updateEnvelope(targetGainRight, this.envelope.right, attackCoeff, releaseCoeff);
-
-      // Apply gain reduction with transient boost
-      let limitedLeft = delayedLeft * this.envelope.left * transientGainL;
-      let limitedRight = delayedRight * this.envelope.right * transientGainR;
-
-      // Track gain reduction for metering
-      const grLinear = Math.min(this.envelope.left, this.envelope.right);
-      const grDb = this.linearToDb(grLinear);
-      this.grHistory.peak = Math.min(this.grHistory.peak, grDb);
-
-      // Calculate LUFS continuously (K-weighted RMS on output)
-      const kWeightedL = this.applyKWeighting(limitedLeft);
-      const kWeightedR = this.applyKWeighting(limitedRight);
-      const squared = (kWeightedL * kWeightedL + kWeightedR * kWeightedR) / 2;
-      
-      this.lufsState.rmsBuffer.push(squared);
-      this.lufsState.rmsSum += squared;
-      
-      // Maintain window size (400ms)
-      if (this.lufsState.rmsBuffer.length > this.lufsState.rmsWindowSize) {
-        const removed = this.lufsState.rmsBuffer.shift();
-        this.lufsState.rmsSum -= removed;
-      }
-      
-      // Update LRA buffer and peak
-      if (this.lufsState.rmsBuffer.length > 0) {
-        const currentLufs = this.linearToDb(Math.sqrt(this.lufsState.rmsSum / this.lufsState.rmsBuffer.length)) - 23;
-        this.lufsState.lraBuffer.push(currentLufs);
-        if (this.lufsState.lraBuffer.length > this.lufsState.rmsWindowSize) {
-          this.lufsState.lraBuffer.shift();
-        }
-        this.lufsState.peak = Math.max(this.lufsState.peak, currentLufs);
+      let targetGainLeft;
+      let targetGainRight;
+      if (useLinked) {
+        const linkedPeak = peakLeft * linkAmount + peakRight * linkAmount +
+                           peakLeft * (1 - linkAmount) * 0.5 +
+                           peakRight * (1 - linkAmount) * 0.5;
+        const g = linkedPeak <= kneeStartLinear
+          ? 1.0
+          : this.computeGain(linkedPeak, ceiling, kneeStartLinear, kneeAmount);
+        targetGainLeft = g;
+        targetGainRight = g;
+      } else {
+        targetGainLeft = peakLeft <= kneeStartLinear
+          ? 1.0
+          : this.computeGain(peakLeft, ceiling, kneeStartLinear, kneeAmount);
+        targetGainRight = peakRight <= kneeStartLinear
+          ? 1.0
+          : this.computeGain(peakRight, ceiling, kneeStartLinear, kneeAmount);
       }
 
-      // 🎯 NEW v2.0: Output processing chain
-      // 1. Auto-gain compensation
-      if (autoGain) {
-        const gainCompensation = this.dbToLinear(-ceiling);
-        limitedLeft *= gainCompensation;
-        limitedRight *= gainCompensation;
+      const transientGainL = transientPreserve > 0 ? this.detectTransient(delayedLeft, 0, transientPreserve) : 1.0;
+      const transientGainR = transientPreserve > 0 ? this.detectTransient(delayedRight, 1, transientPreserve) : 1.0;
+
+      envL = targetGainLeft < envL
+        ? targetGainLeft + (envL - targetGainLeft) * attackCoeff
+        : targetGainLeft + (envL - targetGainLeft) * releaseCoeff;
+      envR = targetGainRight < envR
+        ? targetGainRight + (envR - targetGainRight) * attackCoeff
+        : targetGainRight + (envR - targetGainRight) * releaseCoeff;
+
+      let limitedLeft = delayedLeft * envL * transientGainL;
+      let limitedRight = delayedRight * envR * transientGainR;
+
+      const grLinear = envL < envR ? envL : envR;
+      if (grLinear < minGrLinear) minGrLinear = grLinear;
+
+      // Inlined K-weighted RMS accumulation (zero method calls, zero Array.shift)
+      const kWL = kb0 * limitedLeft + kb1 * kx1L + kb2 * kx2L - ka1 * ky1L - ka2 * ky2L;
+      kx2L = kx1L; kx1L = limitedLeft; ky2L = ky1L; ky1L = kWL;
+      const kWR = kb0 * limitedRight + kb1 * kx1R + kb2 * kx2R - ka1 * ky1R - ka2 * ky2R;
+      kx2R = kx1R; kx1R = limitedRight; ky2R = ky1R; ky1R = kWR;
+      const squared = (kWL * kWL + kWR * kWR) * 0.5;
+
+      if (rmsCount >= rmsWinSize) {
+        rmsSum -= rmsRing[rmsIdx];
+      } else {
+        rmsCount++;
+      }
+      rmsRing[rmsIdx] = squared;
+      rmsSum += squared;
+      if (rmsSum < 0) rmsSum = 0;
+      rmsIdx++;
+      if (rmsIdx >= rmsWinSize) rmsIdx = 0;
+
+      if (outGainMult !== 1.0) {
+        limitedLeft *= outGainMult;
+        limitedRight *= outGainMult;
       }
 
-      // 2. Output trim
-      if (outputTrim !== 0) {
-        const trimGain = this.dbToLinear(outputTrim);
-        limitedLeft *= trimGain;
-        limitedRight *= trimGain;
+      if (dither !== 0) {
+        outputLeft[i] = this.applyDither(limitedLeft, 0, dither);
+        outputRight[i] = this.applyDither(limitedRight, 1, dither);
+      } else {
+        outputLeft[i] = limitedLeft;
+        outputRight[i] = limitedRight;
       }
-
-      // 3. Dither (must be last step before output)
-      outputLeft[i] = this.applyDither(limitedLeft, 0, dither);
-      outputRight[i] = this.applyDither(limitedRight, 1, dither);
     }
 
-    return { left: outputLeft, right: outputRight };
+    lb.writeIndex = wIdx;
+    this.envelope.left = envL;
+    this.envelope.right = envR;
+    ls.x1L = kx1L; ls.x2L = kx2L;
+    ls.y1L = (ky1L > -1e-20 && ky1L < 1e-20) ? 0 : ky1L;
+    ls.y2L = (ky2L > -1e-20 && ky2L < 1e-20) ? 0 : ky2L;
+    ls.x1R = kx1R; ls.x2R = kx2R;
+    ls.y1R = (ky1R > -1e-20 && ky1R < 1e-20) ? 0 : ky1R;
+    ls.y2R = (ky2R > -1e-20 && ky2R < 1e-20) ? 0 : ky2R;
+    ls.rmsIndex = rmsIdx;
+    ls.rmsCount = rmsCount;
+    ls.rmsSum = rmsSum;
+
+    const blockGrDb = minGrLinear < 1.0 ? this.linearToDb(minGrLinear) : 0.0;
+    if (blockGrDb < this.grHistory.peak) {
+      this.grHistory.peak = blockGrDb;
+    }
   }
 
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
 
-    // Bypass mode
+    // Bypass mode (zero allocation)
     if (!input || !input.length || this.bypassed) {
       if (output && output.length) {
         for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
+          if (input && input[channel]) {
+            output[channel].set(input[channel]);
+          } else {
+            output[channel].fill(0);
+          }
         }
       }
       return true;
@@ -563,56 +584,42 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
     const inputLeft = input[0];
     const inputRight = input[1] || input[0]; // Mono fallback
+    const outLeft = output[0];
+    const outRight = output[1] || (this._scratchRight.length === inputLeft.length
+      ? this._scratchRight
+      : (this._scratchRight = new Float32Array(inputLeft.length)));
 
-    // Process limiter
-    const result = this.processLimiter(inputLeft, inputRight, parameters);
+    // Process limiter directly into output buffers
+    this.processLimiter(inputLeft, inputRight, outLeft, outRight, parameters);
 
-    // Write to output
-    output[0].set(result.left);
-    if (output[1]) {
-      output[1].set(result.right);
-    }
-
-    // Send metering data periodically
+    // Send metering data periodically (~15fps)
     this.meteringCounter++;
-    if (this.meteringCounter >= this.meteringInterval) {
+    if (this.meteringCounter >= this.meteringIntervalBlocks) {
       this.meteringCounter = 0;
 
-      // Calculate input/output levels and true-peak
       let inputSumSq = 0;
       let outputSumSq = 0;
       let truePeakIn = 0;
       let truePeakOut = 0;
       const blockSize = inputLeft.length;
 
-      const inputRight = input[1] || inputLeft; // Get from input, not processLimiter
-      
       for (let i = 0; i < blockSize; i++) {
-        // Input RMS
-        inputSumSq += inputLeft[i] * inputLeft[i];
-        if (inputRight && inputRight.length > i) {
-          inputSumSq += inputRight[i] * inputRight[i];
-        }
+        const inL = inputLeft[i];
+        const inR = inputRight[i];
+        const oL = outLeft[i];
+        const oR = outRight[i];
 
-        // Output RMS
-        outputSumSq += result.left[i] * result.left[i];
-        if (result.right && result.right.length > i) {
-          outputSumSq += result.right[i] * result.right[i];
-        }
+        inputSumSq += inL * inL + inR * inR;
+        outputSumSq += oL * oL + oR * oR;
 
-        // True-peak detection (simplified - check sample pairs)
-        if (i < blockSize - 1) {
-          const tpInL = Math.abs(inputLeft[i]) + Math.abs(inputLeft[i + 1]) * 0.5;
-          const tpOutL = Math.abs(result.left[i]) + Math.abs(result.left[i + 1]) * 0.5;
-          truePeakIn = Math.max(truePeakIn, tpInL);
-          truePeakOut = Math.max(truePeakOut, tpOutL);
-          if (inputRight && inputRight.length > i + 1 && result.right && result.right.length > i + 1) {
-            const tpInR = Math.abs(inputRight[i]) + Math.abs(inputRight[i + 1]) * 0.5;
-            const tpOutR = Math.abs(result.right[i]) + Math.abs(result.right[i + 1]) * 0.5;
-            truePeakIn = Math.max(truePeakIn, tpInR);
-            truePeakOut = Math.max(truePeakOut, tpOutR);
-          }
-        }
+        const aInL = inL < 0 ? -inL : inL;
+        const aInR = inR < 0 ? -inR : inR;
+        const aOutL = oL < 0 ? -oL : oL;
+        const aOutR = oR < 0 ? -oR : oR;
+        if (aInL > truePeakIn) truePeakIn = aInL;
+        if (aInR > truePeakIn) truePeakIn = aInR;
+        if (aOutL > truePeakOut) truePeakOut = aOutL;
+        if (aOutR > truePeakOut) truePeakOut = aOutR;
       }
 
       const inputRms = Math.sqrt(inputSumSq / (blockSize * 2));
@@ -622,13 +629,18 @@ class LimiterProcessor extends AudioWorkletProcessor {
       const truePeakInDb = this.linearToDb(truePeakIn);
       const truePeakOutDb = this.linearToDb(truePeakOut);
 
-      // Calculate average GR
       const avgGr = this.grHistory.peak;
 
-      // Get current LUFS (calculated continuously in processLimiter)
-      const lufs = this.lufsState.rmsBuffer.length > 0 
-        ? this.linearToDb(Math.sqrt(this.lufsState.rmsSum / this.lufsState.rmsBuffer.length)) - 23
+      const ls = this.lufsState;
+      const lufs = ls.rmsCount > 0
+        ? this.linearToDb(Math.sqrt(ls.rmsSum / ls.rmsCount)) - 23
         : -144;
+
+      if (lufs > ls.peak) ls.peak = lufs;
+      ls.lraRing[ls.lraIndex] = lufs;
+      ls.lraIndex = (ls.lraIndex + 1) % ls.lraRing.length;
+      if (ls.lraCount < ls.lraRing.length) ls.lraCount++;
+
       const lra = this.calculateLRA();
 
       this.port.postMessage({
@@ -644,11 +656,10 @@ class LimiterProcessor extends AudioWorkletProcessor {
           truePeakOutDb: isFinite(truePeakOutDb) ? truePeakOutDb : -144,
           lufs: isFinite(lufs) ? lufs : -144,
           lra: isFinite(lra) ? lra : 0,
-          peak: this.lufsState.peak
+          peak: ls.peak
         }
       });
 
-      // Reset peak
       this.grHistory.peak = 0.0;
     }
 

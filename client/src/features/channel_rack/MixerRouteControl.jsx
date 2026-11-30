@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ExternalLink, Plus, Check } from 'lucide-react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 /**
  * Multi-Function Channel Rack Mixer Route Control
@@ -146,7 +147,7 @@ export const MixerRouteControl = ({
         dragRef.current.moved = true;
         setIsOpen(false);
         setIsDragging(true);
-        document.body.style.cursor = 'ns-resize';
+        setGlobalCursor('resizeNS');
         if (btnRef.current) {
           const r = btnRef.current.getBoundingClientRect();
           setDragHudPos({ x: r.left + r.width / 2, y: r.top - 8 });
@@ -173,7 +174,7 @@ export const MixerRouteControl = ({
       dragRef.current.active = false;
       setIsDragging(false);
       setDragHudPos(null);
-      document.body.style.cursor = 'default';
+      clearGlobalCursor();
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
 

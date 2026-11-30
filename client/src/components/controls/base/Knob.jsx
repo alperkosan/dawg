@@ -12,6 +12,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useControlTheme } from '../useControlTheme';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 export const Knob = ({
   label,
@@ -129,7 +130,7 @@ export const Knob = ({
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
     setDragTooltipPos(null);
-    document.body.style.cursor = 'default';
+    clearGlobalCursor();
 
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -154,7 +155,7 @@ export const Knob = ({
     }
     setIsDragging(true);
     dragStartRef.current = { y: e.clientY, value };
-    document.body.style.cursor = 'ns-resize';
+    setGlobalCursor('resizeNS');
 
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);

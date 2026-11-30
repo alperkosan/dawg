@@ -30,8 +30,10 @@ export const Button = ({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      data-active={active ? 'true' : 'false'}
       {...props}
       className={`
+        zenith-ctrl-btn
         ${sizes[size]}
         font-semibold
         transition-all duration-150

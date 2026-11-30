@@ -31,6 +31,7 @@ import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react'
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { renderManager } from '@/services/CanvasRenderManager';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 const STEP_WIDTH = 16;
 const ROW_HEIGHT = 64;
@@ -168,7 +169,7 @@ const UnifiedGridCanvas = React.memo(({
 
     const canvas = document.createElement('canvas');
     canvas.style.display = 'block';
-    canvas.style.cursor = 'pointer';
+    canvas.style.cursor = CURSORS.pointer;
     canvas.style.width = '100%';
     canvas.style.height = '100%';
     host.appendChild(canvas);
@@ -1157,7 +1158,7 @@ const UnifiedGridCanvas = React.memo(({
         width: '100%',
         height: '100%',
         overflow: 'hidden',
-        cursor: 'pointer',
+        cursor: CURSORS.pointer,
       }}
       onMouseDown={handleMouseDown}
       onContextMenu={handleContextMenu}

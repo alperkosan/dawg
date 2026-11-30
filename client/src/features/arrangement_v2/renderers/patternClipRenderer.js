@@ -81,16 +81,20 @@ function getPatternClipColors(clip, track) {
   const lighten = (val) => Math.min(255, val + 42);
 
   return {
-    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.84)`,
+    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.86)`,
     background: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    topAccent: `rgba(${r}, ${g}, ${b}, 0.92)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.48)`,
+    topAccent: `rgba(${r}, ${g}, ${b}, 0.94)`,
+    topAccentSelected: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 1)`,
+    border: `rgba(${r}, ${g}, ${b}, 0.44)`,
+    borderHover: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.82)`,
     borderSelected: 'rgba(242, 239, 234, 0.96)',
+    borderSelectedHalo: `rgba(${r}, ${g}, ${b}, 0.32)`,
     borderSelectedInner: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.55)`,
     text: 'rgba(242, 239, 234, 0.94)',
     notes: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.92)`,
     notesBorder: `rgba(${r}, ${g}, ${b}, 0.5)`,
     header: `rgba(${r}, ${g}, ${b}, 0.22)`,
+    headerSelected: `rgba(${r}, ${g}, ${b}, 0.34)`,
     sheen: 'rgba(255, 255, 255, 0.12)',
     loopIndicator: 'rgba(242, 239, 234, 0.86)',
     loopSeam: `rgba(${r}, ${g}, ${b}, 0.35)`,
@@ -122,13 +126,16 @@ const MIDI_NOTE_RANGE = MAX_MIDI_NOTE - MIN_MIDI_NOTE;
  * @param {number} lod - Level of detail (0-4)
  * @param {Object} track - Track data (for color inheritance)
  */
-export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSelected, lod = 2, track = null) {
+export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSelected, lod = 2, track = null, options = {}) {
   if (width <= 0.5 || height <= 0.5) return;
   ctx.save();
 
+  const { isHovered = false, isDraggingOrigin = false } = options;
   const colors = getPatternClipColors(clip, track);
   const radius = Math.min(CLIP_CORNER_RADIUS, width * 0.28, height * 0.24);
-  if (clip?.muted) {
+  if (isDraggingOrigin) {
+    ctx.globalAlpha = 0.26;
+  } else if (clip?.muted) {
     ctx.globalAlpha = 0.42;
   }
 
@@ -138,11 +145,11 @@ export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSel
   ctx.clip();
 
   // Draw clip background
-  drawClipBackground(ctx, x, y, width, height, isSelected, colors);
+  drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors);
 
   // Draw header with pattern name, loop count & mute badge
   const headerHeight = 19;
-  drawClipHeader(ctx, clip, x, y, width, headerHeight, colors);
+  drawClipHeader(ctx, clip, x, y, width, headerHeight, colors, isSelected);
 
   // Draw MIDI preview (if pattern has notes and clip is large enough)
   if (pattern && pattern.notes && pattern.notes.length > 0 && height > 30) {
@@ -171,8 +178,8 @@ export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSel
 
   ctx.restore();
 
-  // Draw smooth rounded clip border + selection glow
-  drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius);
+  // Draw smooth rounded clip border + selection halo / hover lift
+  drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius);
 
   ctx.restore();
 }
@@ -180,7 +187,7 @@ export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSel
 /**
  * Draw clip background with gradient
  */
-function drawClipBackground(ctx, x, y, width, height, isSelected, colors) {
+function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors) {
   // Matte obsidian base keeps clip readable over any grid/bar band
   ctx.fillStyle = colors.baseDark;
   ctx.fillRect(x, y, width, height);
@@ -190,15 +197,23 @@ function drawClipBackground(ctx, x, y, width, height, isSelected, colors) {
   gradient.addColorStop(1, colors.gradientBottom);
   ctx.fillStyle = gradient;
   ctx.fillRect(x, y, width, height);
+
+  if (isSelected) {
+    ctx.fillStyle = 'rgba(242, 239, 234, 0.065)';
+    ctx.fillRect(x, y, width, height);
+  } else if (isHovered) {
+    ctx.fillStyle = 'rgba(242, 239, 234, 0.04)';
+    ctx.fillRect(x, y, width, height);
+  }
 }
 
-function drawClipHeader(ctx, clip, x, y, width, height, colors) {
-  ctx.fillStyle = colors.header;
+function drawClipHeader(ctx, clip, x, y, width, height, colors, isSelected = false) {
+  ctx.fillStyle = isSelected ? colors.headerSelected : colors.header;
   ctx.fillRect(x, y, width, height);
 
-  // Crisp 2px top identity stripe
-  ctx.fillStyle = colors.topAccent;
-  ctx.fillRect(x, y, width, 2);
+  // Crisp top identity stripe (brighter & taller when selected)
+  ctx.fillStyle = isSelected ? colors.topAccentSelected : colors.topAccent;
+  ctx.fillRect(x, y, width, isSelected ? 2.5 : 2);
 
   if (width > 40) {
     ctx.save();
@@ -264,7 +279,7 @@ function drawMIDIPreview(ctx, pattern, clip, x, y, width, height, lod, colors) {
   if (shouldDrawIndividualNotes) {
     drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale, patternDuration, x, y, width, height, colors);
   } else {
-    drawNoteDensity(ctx, notes, clip, timeScale, x, y, width, height, colors);
+    drawNoteDensity(ctx, notes, clip, timeScale, patternDuration, x, y, width, height, colors);
   }
 
   // Draw note range indicator (only if clip is wide enough)
@@ -342,20 +357,24 @@ function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale,
 
 /**
  * Draw note density heatmap (for very zoomed out view)
+ * Honors clip.patternOffset (16th-note steps) and true patternDuration tiling!
  */
-function drawNoteDensity(ctx, notes, clip, timeScale, x, y, width, height, colors) {
-  const bucketCount = Math.min(width, 50); // Max 50 buckets
+function drawNoteDensity(ctx, notes, clip, timeScale, patternDuration, x, y, width, height, colors) {
+  const bucketCount = Math.max(1, Math.min(Math.floor(width), 50)); // Max 50 buckets
   const buckets = new Array(bucketCount).fill(0);
-  const patternDuration = clip.duration / (clip.loopCount || 1);
-  const loopCount = clip.loopCount || 1;
+  const offsetBeats = (clip.patternOffset || 0) / 4;
+  const totalSpanBeats = clip.duration + offsetBeats;
+  const safePatternDuration = Math.max(0.25, patternDuration || clip.duration || 4);
+  const repeats = Math.max(1, Math.ceil(totalSpanBeats / safePatternDuration));
 
-  // Count notes per time bucket
-  for (let loop = 0; loop < loopCount; loop++) {
-    const loopOffsetBeats = loop * patternDuration;
+  // Count notes per visible time bucket, shifted by -offsetBeats
+  for (let rep = 0; rep < repeats; rep++) {
+    const loopOffsetBeats = (rep * safePatternDuration) - offsetBeats;
 
     notes.forEach(note => {
       const noteStartBeats = note.time + loopOffsetBeats;
-      const bucketIndex = Math.floor((noteStartBeats / clip.duration) * bucketCount);
+      if (noteStartBeats < 0 || noteStartBeats >= clip.duration) return;
+      const bucketIndex = Math.floor((noteStartBeats / Math.max(0.001, clip.duration)) * bucketCount);
 
       if (bucketIndex >= 0 && bucketIndex < bucketCount) {
         buckets[bucketIndex]++;
@@ -432,16 +451,27 @@ function drawEmptyPatternPlaceholder(ctx, x, y, width, height, colors) {
 }
 
 /**
- * Draw smooth rounded clip border with selection glow
+ * Draw smooth rounded clip border with crisp selection halo & hover state
  */
-function drawClipBorder(ctx, x, y, width, height, isSelected, colors, radius = CLIP_CORNER_RADIUS) {
+function drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius = CLIP_CORNER_RADIUS) {
   ctx.save();
   ctx.lineJoin = 'round';
   if (isSelected) {
-    // Crisp high-craft selected border (zero muddy neon shadowBlur)
+    // Subtle outer accent halo (crisp studio ring, zero muddy blur)
+    ctx.strokeStyle = colors.borderSelectedHalo;
+    ctx.lineWidth = 3.5;
+    traceRoundedRect(ctx, x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1), radius);
+    ctx.stroke();
+
+    // Primary high-contrast ivory frame
     ctx.strokeStyle = colors.borderSelected;
-    ctx.lineWidth = 1.6;
-    traceRoundedRect(ctx, x + 0.8, y + 0.8, Math.max(0, width - 1.6), Math.max(0, height - 1.6), radius);
+    ctx.lineWidth = 1.75;
+    traceRoundedRect(ctx, x + 0.85, y + 0.85, Math.max(0, width - 1.7), Math.max(0, height - 1.7), radius);
+    ctx.stroke();
+  } else if (isHovered) {
+    ctx.strokeStyle = colors.borderHover;
+    ctx.lineWidth = 1.35;
+    traceRoundedRect(ctx, x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), radius);
     ctx.stroke();
   } else {
     ctx.strokeStyle = colors.border;

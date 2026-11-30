@@ -60,6 +60,14 @@ export class InstrumentService {
             this.instruments.set(instrumentData.id, instrument);
             this.metrics.instrumentsCreated++;
 
+            // Apply active audio quality polyphony & Low Load mode to newly created instruments
+            if (this.engine?.settings?.maxPolyphony && typeof instrument.setMaxPolyphony === 'function') {
+                instrument.setMaxPolyphony(this.engine.settings.maxPolyphony);
+            }
+            if (typeof instrument.setLowLoadMode === 'function') {
+                instrument.setLowLoadMode(this.engine?.settings?.enableRealTimeEffects === false);
+            }
+
             // Apply initial mute state when hydrating saved projects
             if (instrumentData.isMuted) {
                 this.setInstrumentMute(instrumentData.id, true);

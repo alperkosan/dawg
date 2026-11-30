@@ -146,14 +146,17 @@ const arrangementStoreOrchestrator = (config) => (set, get, api) => {
   store.setActivePatternId = (...args) => {
     originalSetActivePatternId(...args);
     const activePatternId = args[0];
-    // Immediate for pattern changes (more critical)
-    usePlaybackStore.getState().updateLoopLength();
-    const engine = AudioEngineGlobal.get();
-    const playback = engine?.playbackFacade || engine?.playbackManager;
-    playback?.reschedule?.('active-pattern-change');
-    import('@/lib/core/EventBus').then(({ default: EventBus }) => {
-      EventBus.emit('pattern:changed', { patternId: activePatternId });
-    }).catch(() => {});
+    const playbackState = usePlaybackStore.getState();
+    // Selecting a clip or browsing patterns in Song mode must NEVER disrupt Song playback or overwrite Song loop length!
+    if (playbackState.playbackMode === 'pattern') {
+      playbackState.updateLoopLength();
+      const engine = AudioEngineGlobal.get();
+      const playback = engine?.playbackFacade || engine?.playbackManager;
+      playback?.reschedule?.('active-pattern-change');
+      import('@/lib/core/EventBus').then(({ default: EventBus }) => {
+        EventBus.emit('pattern:changed', { patternId: activePatternId });
+      }).catch(() => {});
+    }
   };
 
   return store;
@@ -1064,6 +1067,117 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     get().pushHistory({ type: 'MAKE_CLIP_UNIQUE', clipId, newPatternId, snapshot: prevSnapshot });
     get()._notifyArrangementChanged({ type: 'makeUnique', clipId, newPatternId });
     return newPatternId;
+  },
+
+  /**
+   * ❄️ Atomically apply a consolidated/frozen audio clip onto the arrangement timeline.
+   * Supports both 'replace' (in-place replacement with embedded restore backup) and
+   * 'mute' (FL Studio-style mute originals + place consolidated clip on a new track).
+   */
+  applyConsolidatedClip: ({ sourceClipIds = [], newClip, mode = 'replace' }) => {
+    if (!newClip) return null;
+    const state = get();
+    const prevSnapshot = cloneArrangementSnapshot(state);
+    const idSet = new Set(sourceClipIds);
+
+    const createdClip = {
+      ...newClip,
+      id: newClip.id || `clip-${nanoid(8)}`
+    };
+
+    if (createdClip.type === 'audio' && createdClip.assetId) {
+      audioAssetManager.addAssetReference(createdClip.assetId);
+    }
+
+    let nextClips;
+    if (mode === 'replace') {
+      // Release asset references of any replaced audio clips
+      state.arrangementClips.forEach(c => {
+        if (idSet.has(c.id) && c.type === 'audio' && c.assetId) {
+          audioAssetManager.removeAssetReference(c.assetId);
+        }
+      });
+      nextClips = [
+        ...state.arrangementClips.filter(c => !idSet.has(c.id)),
+        createdClip
+      ];
+    } else {
+      // Mute source clips non-destructively and append consolidated clip
+      nextClips = [
+        ...state.arrangementClips.map(c => (idSet.has(c.id) ? { ...c, muted: true } : c)),
+        createdClip
+      ];
+    }
+
+    set({
+      arrangementClips: nextClips,
+      selectedClipIds: [createdClip.id]
+    });
+
+    get().pushHistory({
+      type: 'CONSOLIDATE_CLIPS',
+      clipId: createdClip.id,
+      sourceClipIds,
+      mode,
+      snapshot: prevSnapshot
+    });
+    get()._notifyArrangementChanged({ type: 'consolidateClips', clipId: createdClip.id });
+    return createdClip.id;
+  },
+
+  /**
+   * 🔥 Unfreeze a consolidated audio clip — restores original MIDI/pattern clip(s) 1:1.
+   */
+  unfreezeArrangementClip: (audioClipId) => {
+    const state = get();
+    const frozenClip = state.arrangementClips.find(c => c.id === audioClipId);
+    if (!frozenClip || !frozenClip.isFrozen || !frozenClip.frozenSource) {
+      return null;
+    }
+
+    const prevSnapshot = cloneArrangementSnapshot(state);
+    const { mode, originalClips = [], mutedClipIds = [] } = frozenClip.frozenSource;
+
+    if (frozenClip.type === 'audio' && frozenClip.assetId) {
+      audioAssetManager.removeAssetReference(frozenClip.assetId);
+    }
+
+    let nextClips = state.arrangementClips.filter(c => c.id !== audioClipId);
+    let restoredIds = [];
+
+    if (mode === 'replace' && originalClips.length > 0) {
+      const existingIds = new Set(nextClips.map(c => c.id));
+      const restored = originalClips.map(orig => {
+        const clone = JSON.parse(JSON.stringify(orig));
+        if (existingIds.has(clone.id)) {
+          clone.id = `clip-${nanoid(8)}`;
+        }
+        if (clone.type === 'audio' && clone.assetId) {
+          audioAssetManager.addAssetReference(clone.assetId);
+        }
+        return clone;
+      });
+      nextClips = [...nextClips, ...restored];
+      restoredIds = restored.map(c => c.id);
+    } else if (mode === 'mute' && mutedClipIds.length > 0) {
+      const muteSet = new Set(mutedClipIds);
+      nextClips = nextClips.map(c => (muteSet.has(c.id) ? { ...c, muted: false } : c));
+      restoredIds = mutedClipIds.filter(id => nextClips.some(c => c.id === id));
+    }
+
+    set({
+      arrangementClips: nextClips,
+      selectedClipIds: restoredIds
+    });
+
+    get().pushHistory({
+      type: 'UNFREEZE_CLIP',
+      audioClipId,
+      restoredIds,
+      snapshot: prevSnapshot
+    });
+    get()._notifyArrangementChanged({ type: 'unfreezeClip', audioClipId, restoredIds });
+    return restoredIds;
   },
 
   duplicateArrangementClips: (clipIds, offsetBeats = 0) => {

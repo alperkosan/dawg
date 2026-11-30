@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 // ============================================================================
 // CONSTANTS
@@ -247,7 +248,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     if (e.button === 1 || (e.button === 0 && options.forcePan)) {
       isPanningRef.current = true;
       lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-      if (e.currentTarget?.style) e.currentTarget.style.cursor = 'grabbing';
+      setGlobalCursor('grabbing');
       if (e.button === 1) e.preventDefault();
     }
   }, []);
@@ -277,15 +278,15 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   const handleMouseUp = useCallback((e) => {
     if (isPanningRef.current && (e.button === 1 || e.button === 0)) {
       isPanningRef.current = false;
-      if (e.currentTarget?.style) e.currentTarget.style.cursor = '';
+      clearGlobalCursor();
     }
   }, []);
 
   // Mouse leave handler
-  const handleMouseLeave = useCallback((e) => {
+  const handleMouseLeave = useCallback(() => {
     if (isPanningRef.current) {
       isPanningRef.current = false;
-      if (e.currentTarget?.style) e.currentTarget.style.cursor = '';
+      clearGlobalCursor();
     }
   }, []);
 

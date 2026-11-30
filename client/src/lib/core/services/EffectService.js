@@ -57,6 +57,12 @@ export class EffectService {
         }
 
         try {
+            // Idempotent guard: if this storeEffectId already exists on the insert, do not stack duplicates
+            if (storeEffectId && insert.effects?.has(storeEffectId)) {
+                insert.updateEffectSettings?.(storeEffectId, settings);
+                return storeEffectId;
+            }
+
             // Create effect using factory
             const effect = EffectFactory.createEffect(this.audioContext, effectType, settings);
 
@@ -65,21 +71,26 @@ export class EffectService {
                 return null;
             }
 
+            // Use storeEffectId as the canonical insert key when provided so EngineStateSyncService
+            // lookups (insert.effects.has(effect.id)) always match and never duplicate effects.
+            const audioEffectId = storeEffectId || effect.id;
+            effect.id = audioEffectId;
+
+            // Respect global Low Load / enableRealTimeEffects setting on newly added effects
+            const rtEffectsDisabled = this.engine?.settings?.enableRealTimeEffects === false;
+            const initialBypass = rtEffectsDisabled;
+            if (rtEffectsDisabled && this.engine?._qualityBypassedEffects) {
+                this.engine._qualityBypassedEffects.add(`${insertId}:${audioEffectId}`);
+            }
+
             // Add to mixer insert chain
-            // ✅ FIX: Use effect.id instead of waiting for return value (MixerInsert.addEffect is void)
             // Signature: addEffect(effectId, effectNode, settings, bypass, type)
-            const audioEffectId = effect.id;
-            insert.addEffect(audioEffectId, effect, settings, false, effectType);
+            insert.addEffect(audioEffectId, effect, settings, initialBypass, effectType);
 
             if (audioEffectId) {
                 // Store mapping
                 this.effects.set(audioEffectId, { effect, type: effectType, insertId });
                 this.effectIdToInsertId.set(audioEffectId, insertId);
-
-                // Store mapping for store effect ID if provided
-                if (storeEffectId && storeEffectId !== audioEffectId) {
-                    this.effects.set(storeEffectId, { effect, type: effectType, insertId, audioEffectId });
-                }
 
                 this.metrics.effectsCreated++;
                 logger.info(NAMESPACES.AUDIO, `Added effect ${effectType} to ${insertId}: ${audioEffectId}`);

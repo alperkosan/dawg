@@ -11,6 +11,7 @@
 import React, { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './TimelineRuler.css';
 
 const PIXELS_PER_BEAT = 48;
@@ -27,6 +28,16 @@ function formatBarBeat(beats = 0) {
   return `${bar}:${beat}`;
 }
 
+function formatBarBeatDetail(beats = 0) {
+  const safe = Math.max(0, beats);
+  const totalSixteenths = Math.round(safe * 4);
+  const bar = Math.floor(totalSixteenths / (BEATS_PER_BAR * 4)) + 1;
+  const remSixteenths = totalSixteenths % (BEATS_PER_BAR * 4);
+  const beat = Math.floor(remSixteenths / 4) + 1;
+  const sub = (remSixteenths % 4) + 1;
+  return sub === 1 ? `${bar}:${beat}` : `${bar}:${beat}:${sub}`;
+}
+
 /**
  * TimelineRuler component
  */
@@ -35,6 +46,7 @@ export function TimelineRuler({
   cursorPosition,
   isPlaying = false,
   onSeek,
+  onHoverBeat,
   height = 40,
   markers = [],
   loopRegions = [],
@@ -54,6 +66,51 @@ export function TimelineRuler({
   const [editingMarker, setEditingMarker] = useState(null); // { markerId, x, y, draftLabel }
   const [themeVersion, setThemeVersion] = useState(0);
   const markerInputRef = useRef(null);
+  const didMouseDownSeekRef = useRef(false);
+  const lastScrubBeatRef = useRef(null);
+
+  // Track window-level mousemove while scrubbing (so dragging works smoothly even if cursor dips below the 40px ruler)
+  // and cleanly release drag state on window mouseup/blur
+  useEffect(() => {
+    if (!dragState) return;
+    const handleGlobalMove = (e) => {
+      if (dragState.type !== 'scrub' || !canvasRef.current) return;
+      const rect = canvasRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
+      const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+      const snappedBeat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+      const targetBeat = Math.max(0, e.shiftKey ? rawBeat : snappedBeat);
+      const screenX = targetBeat * pixelsPerBeat - viewport.scrollX;
+
+      if (onSeek && lastScrubBeatRef.current !== targetBeat) {
+        lastScrubBeatRef.current = targetBeat;
+        onSeek(targetBeat);
+      }
+      onHoverBeat?.({
+        beat: targetBeat,
+        screenX,
+        label: formatBarBeatDetail(targetBeat),
+        isScrubbing: true
+      });
+    };
+    const handleGlobalRelease = (e) => {
+      setDragState(null);
+      lastScrubBeatRef.current = null;
+      if (!e || e.target !== canvasRef.current) {
+        didMouseDownSeekRef.current = false;
+        onHoverBeat?.(null);
+      }
+    };
+    window.addEventListener('mousemove', handleGlobalMove);
+    window.addEventListener('mouseup', handleGlobalRelease);
+    window.addEventListener('blur', handleGlobalRelease);
+    return () => {
+      window.removeEventListener('mousemove', handleGlobalMove);
+      window.removeEventListener('mouseup', handleGlobalRelease);
+      window.removeEventListener('blur', handleGlobalRelease);
+    };
+  }, [dragState, viewport.zoomX, viewport.scrollX, snapEnabled, snapSize, onSeek, onHoverBeat]);
 
   useEffect(() => {
     const handleThemeChange = () => setThemeVersion(v => v + 1);
@@ -390,6 +447,11 @@ export function TimelineRuler({
 
   // Handle click to seek (enabled live during playback AND while stopped!)
   const handleClick = (e) => {
+    // Avoid double-firing onSeek when handleMouseDown/handleMouseUp already handled the seek
+    if (didMouseDownSeekRef.current) {
+      didMouseDownSeekRef.current = false;
+      return;
+    }
     if (!onSeek || dragState) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
@@ -481,9 +543,18 @@ export function TimelineRuler({
         setDragState({ ...dragState, moved, previewTime: snappedBeat });
         return;
       } else if (dragState.type === 'scrub') {
-        if (onSeek) {
-          onSeek(Math.max(0, e.shiftKey ? currentBeat : snappedBeat));
+        const targetBeat = Math.max(0, e.shiftKey ? currentBeat : snappedBeat);
+        const screenX = targetBeat * pixelsPerBeat - viewport.scrollX;
+        if (onSeek && lastScrubBeatRef.current !== targetBeat) {
+          lastScrubBeatRef.current = targetBeat;
+          onSeek(targetBeat);
         }
+        onHoverBeat?.({
+          beat: targetBeat,
+          screenX,
+          label: formatBarBeatDetail(targetBeat),
+          isScrubbing: true
+        });
         return;
       } else if (dragState.type === 'create') {
         // Update preview for loop creation
@@ -515,6 +586,13 @@ export function TimelineRuler({
     if (hitMarker) {
       setHoveredMarkerId(hitMarker.id);
       setHoveredRegion(null);
+      const markerScreenX = hitMarker.time * pixelsPerBeat - viewport.scrollX;
+      onHoverBeat?.({
+        beat: hitMarker.time,
+        screenX: markerScreenX,
+        label: `${hitMarker.label || 'Marker'} · ${formatBarBeat(hitMarker.time)}`,
+        isScrubbing: false
+      });
       return;
     }
     setHoveredMarkerId(null);
@@ -542,6 +620,21 @@ export function TimelineRuler({
     }
 
     setHoveredRegion(foundHover);
+
+    // Interactive transport seek preview (matches Channel Rack ghost playhead!)
+    if (foundHover) {
+      onHoverBeat?.(null);
+    } else if (onSeek) {
+      const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+      const targetBeat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+      const screenX = targetBeat * pixelsPerBeat - viewport.scrollX;
+      onHoverBeat?.({
+        beat: targetBeat,
+        screenX,
+        label: formatBarBeatDetail(targetBeat),
+        isScrubbing: false
+      });
+    }
   };
 
   // Mouse down - start drag operation
@@ -559,6 +652,7 @@ export function TimelineRuler({
     // Priority 1: Dragging or clicking a marker tag!
     const hitMarker = findMarkerAt(x, y);
     if (hitMarker) {
+      didMouseDownSeekRef.current = true;
       setDragState({
         type: 'move-marker',
         markerId: hitMarker.id,
@@ -596,7 +690,16 @@ export function TimelineRuler({
 
     // Standard left-click / drag scrubs playhead live!
     if (onSeek) {
-      onSeek(Math.max(0, e.shiftKey ? beat : snappedBeat));
+      const targetBeat = Math.max(0, e.shiftKey ? beat : snappedBeat);
+      didMouseDownSeekRef.current = true;
+      lastScrubBeatRef.current = targetBeat;
+      onSeek(targetBeat);
+      onHoverBeat?.({
+        beat: targetBeat,
+        screenX: targetBeat * pixelsPerBeat - viewport.scrollX,
+        label: formatBarBeatDetail(targetBeat),
+        isScrubbing: true
+      });
       setDragState({ type: 'scrub', startX: x });
       e.stopPropagation();
     }
@@ -635,17 +738,32 @@ export function TimelineRuler({
     }
 
     setDragState(null);
+    lastScrubBeatRef.current = null;
+    if (dragState.type === 'scrub' && onHoverBeat && canvasRef.current) {
+      const rect = canvasRef.current.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
+      const rawBeat = Math.max(0, (viewport.scrollX + x) / pixelsPerBeat);
+      const targetBeat = snapEnabled && !e.shiftKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
+      onHoverBeat({
+        beat: targetBeat,
+        screenX: targetBeat * pixelsPerBeat - viewport.scrollX,
+        label: formatBarBeatDetail(targetBeat),
+        isScrubbing: false
+      });
+    }
   };
 
-  // Cursor style based on hover state
+  // Cursor style based on hover state (unified DAWG studio cursors)
   const getCursor = () => {
-    if (dragState) return 'grabbing';
-    if (hoveredMarkerId) return 'grab';
+    if (dragState) return CURSORS.grabbing;
+    if (hoveredMarkerId) return CURSORS.grab;
     if (hoveredRegion) {
-      if (hoveredRegion.handle === 'start' || hoveredRegion.handle === 'end') return 'ew-resize';
-      if (hoveredRegion.handle === 'body') return 'grab';
+      if (hoveredRegion.handle === 'start') return CURSORS.resizeW;
+      if (hoveredRegion.handle === 'end') return CURSORS.resizeE;
+      if (hoveredRegion.handle === 'body') return CURSORS.grab;
     }
-    return onSeek ? 'pointer' : 'default';
+    return onSeek ? CURSORS.pointer : CURSORS.default;
   };
 
   const activeEditMarker = editingMarker
@@ -744,7 +862,12 @@ export function TimelineRuler({
         onMouseLeave={() => {
           setHoveredRegion(null);
           setHoveredMarkerId(null);
-          if (dragState && dragState.type !== 'move-marker') setDragState(null);
+          if (dragState?.type !== 'scrub') {
+            onHoverBeat?.(null);
+          }
+          if (dragState && dragState.type !== 'move-marker' && dragState.type !== 'scrub') {
+            setDragState(null);
+          }
         }}
         style={{ cursor: getCursor() }}
       />

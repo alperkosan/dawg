@@ -150,9 +150,10 @@ class ReverbProcessor extends AudioWorkletProcessor {
 
     state.allpassFilters.forEach(ap => {
       const delayed = ap.buffer[ap.index];
-      ap.buffer[ap.index] = apOutput + delayed * apFeedback;
+      const w = apOutput + delayed * apFeedback;
+      ap.buffer[ap.index] = w;
       ap.index = (ap.index + 1) % ap.delay;
-      apOutput = delayed - apOutput * apFeedback;
+      apOutput = delayed - w * apFeedback;
     });
 
     return apOutput * 0.5; // Output gain

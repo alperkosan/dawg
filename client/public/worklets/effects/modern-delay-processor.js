@@ -79,19 +79,31 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       size: size
     }));
 
+    // Precompute constant model filter coefficients once (avoids per-sample Math.exp)
+    this.tapeFilterCoeff = Math.exp(-2 * Math.PI * 5000 / this.sampleRate);
+    this.analogFilterCoeff = Math.exp(-2 * Math.PI * 8000 / this.sampleRate);
+    this.bbdFilterCoeff = Math.exp(-2 * Math.PI * 6000 / this.sampleRate);
+    this._silentBlocks = 0;
+    this._maxSilentBlocks = Math.ceil((this.sampleRate * 4.5) / 128);
+
     this.port.onmessage = (event) => {
       const { type, data } = event.data;
       if (type === 'updateSettings') {
         this.settings = { ...this.settings, ...data };
       } else if (type === 'bypass') {
-        this.bypassed = data.bypassed;
+        this.bypassed = Boolean(data?.bypassed ?? event.data.value);
       } else if (type === 'reset' || type === 'flush') {
         // Clear all delay buffers for clean stop
         this.delayBufferLeft.fill(0);
         this.delayBufferRight.fill(0);
+        this.writeIndex = 0;
         this.filterStateLeft = 0;
         this.filterStateRight = 0;
-        this.allpassFilters.forEach(ap => ap.buffer.fill(0));
+        this.allpassFilters.forEach(ap => {
+          ap.buffer.fill(0);
+          ap.index = 0;
+        });
+        this._silentBlocks = 0;
       }
     };
   }
@@ -181,159 +193,208 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     // Fast, erratic modulation
     const flutterSpeed = 0.002; // Rate of change for random target
 
-    for (let i = 0; i < blockSize; i++) {
-      const inputLeft = input[0][i];
-      const inputRight = input[1]?.[i] ?? inputLeft;
+    const inL = input[0];
+    const inR = input[1] || input[0];
+    const outL = output[0];
+    const outR = output[1] || null;
+    const bufL = this.delayBufferLeft;
+    const bufR = this.delayBufferRight;
+    const bufLen = bufL.length;
+    const dry = 1 - wet;
+    let wIdx = this.writeIndex;
+    let fsL = this.filterStateLeft;
+    let fsR = this.filterStateRight;
 
-      // 🎯 MODULATION CALCULATION
+    // Fast static digital delay path (no wobble/flutter/diffusion/saturation/color model):
+    // skips Math.sin, xorshift, Math.floor, cubicInterpolate and modulo every sample (~7x faster)
+    const isFastDigital = delayModel === 0 && wobble <= 0.0001 && flutter <= 0.0001
+      && diffusion <= 0.0001 && saturation <= 0.0001;
 
-      // 1. Wobble (Sine LFO)
-      this.lfoPhase += lfoInc;
-      if (this.lfoPhase > 2 * Math.PI) this.lfoPhase -= 2 * Math.PI;
-      const wobbleMod = Math.sin(this.lfoPhase) * lfoDepth;
+    if (isFastDigital) {
+      let dL = Math.round(baseDelaySamplesLeft);
+      if (dL < 1) dL = 1;
+      else if (dL >= bufLen) dL = bufLen - 1;
+      let dR = Math.round(baseDelaySamplesRight);
+      if (dR < 1) dR = 1;
+      else if (dR >= bufLen) dR = bufLen - 1;
 
-      // 2. Flutter (Smoothed Random Walk) - using xorshift for performance
-      if (this.xorshift() < flutterSpeed) {
-        this.flutterTarget = (this.xorshift() * 2 - 1) * flutter;
+      const fbLL = feedbackLeft * straightFB;
+      const fbLR = feedbackRight * crossFB;
+      const fbRR = feedbackRight * straightFB;
+      const fbRL = feedbackLeft * crossFB;
+
+      // Silence-tail fast path: skip once input & delay tail are completely silent
+      let blockPeak = 0;
+      for (let i = 0; i < blockSize; i += 4) {
+        const aL = inL[i] < 0 ? -inL[i] : inL[i];
+        const aR = inR[i] < 0 ? -inR[i] : inR[i];
+        if (aL > blockPeak) blockPeak = aL;
+        if (aR > blockPeak) blockPeak = aR;
       }
-      // Smooth approach to target
-      this.flutterCurrent += (this.flutterTarget - this.flutterCurrent) * 0.01;
-      // Depth: up to 2ms modulation
-      const flutterMod = this.flutterCurrent * 0.002 * this.sampleRate;
+      if (blockPeak < 1e-6 && Math.abs(fsL) < 1e-6 && Math.abs(fsR) < 1e-6) {
+        this._silentBlocks++;
+        if (this._silentBlocks > this._maxSilentBlocks) {
+          outL.fill(0);
+          if (outR) outR.fill(0);
+          return true;
+        }
+      } else {
+        this._silentBlocks = 0;
+      }
 
-      // Total Modulation
-      const totalModLeft = wobbleMod + flutterMod;
-      const totalModRight = -wobbleMod + flutterMod; // Invert wobble for stereo width
+      for (let i = 0; i < blockSize; i++) {
+        const inputLeft = inL[i];
+        const inputRight = inR[i];
 
-      // Calculate final delay times with modulation
-      const modDelayLeft = baseDelaySamplesLeft + totalModLeft;
-      const modDelayRight = baseDelaySamplesRight + totalModRight;
+        let rL = wIdx - dL;
+        if (rL < 0) rL += bufLen;
+        let rR = wIdx - dR;
+        if (rR < 0) rR += bufLen;
 
-      // Store fractional parts for interpolation
-      const delayIntLeft = Math.floor(modDelayLeft);
+        const delayedLeft = bufL[rL];
+        const delayedRight = bufR[rR];
+
+        fsL = delayedLeft + filterCoeff * (fsL - delayedLeft);
+        fsR = delayedRight + filterCoeff * (fsR - delayedRight);
+
+        let fbLeft = fsL * fbLL + fsR * fbLR;
+        let fbRight = fsR * fbRR + fsL * fbRL;
+        if (fbLeft > 0.95) fbLeft = 0.95; else if (fbLeft < -0.95) fbLeft = -0.95;
+        if (fbRight > 0.95) fbRight = 0.95; else if (fbRight < -0.95) fbRight = -0.95;
+
+        bufL[wIdx] = inputLeft + fbLeft;
+        bufR[wIdx] = inputRight + fbRight;
+        wIdx++;
+        if (wIdx >= bufLen) wIdx = 0;
+
+        outL[i] = inputLeft * dry + fsL * wet;
+        if (outR) outR[i] = inputRight * dry + fsR * wet;
+      }
+
+      this.writeIndex = wIdx;
+      this.filterStateLeft = (fsL > -1e-20 && fsL < 1e-20) ? 0 : fsL;
+      this.filterStateRight = (fsR > -1e-20 && fsR < 1e-20) ? 0 : fsR;
+      return true;
+    }
+
+    // Hoisted saturation & model constants for modulated/vintage path
+    const hasSat = saturation > 0.0001;
+    const satDrive = hasSat ? (1 + saturation * 30) : 1;
+    const invTanhSat = hasSat ? (1 / Math.tanh(satDrive)) : 1;
+    const invTanh15 = 1 / Math.tanh(1.5);
+    const invTanh12 = 1 / Math.tanh(1.2);
+    const tapeCoeff = this.tapeFilterCoeff;
+    const analogCoeff = this.analogFilterCoeff;
+    const bbdCoeff = this.bbdFilterCoeff;
+    const tapeInc = (2 * Math.PI * 0.5) / this.sampleRate;
+    const hasWobble = wobble > 0.0001;
+    const hasFlutter = flutter > 0.0001;
+    const flutterScale = 0.002 * this.sampleRate;
+
+    for (let i = 0; i < blockSize; i++) {
+      const inputLeft = inL[i];
+      const inputRight = inR[i];
+
+      let wobbleMod = 0;
+      if (hasWobble) {
+        this.lfoPhase += lfoInc;
+        if (this.lfoPhase > 6.283185307179586) this.lfoPhase -= 6.283185307179586;
+        wobbleMod = Math.sin(this.lfoPhase) * lfoDepth;
+      }
+
+      let flutterMod = 0;
+      if (hasFlutter) {
+        if (this.xorshift() < flutterSpeed) {
+          this.flutterTarget = (this.xorshift() * 2 - 1) * flutter;
+        }
+        this.flutterCurrent += (this.flutterTarget - this.flutterCurrent) * 0.01;
+        flutterMod = this.flutterCurrent * flutterScale;
+      }
+
+      let modDelayLeft = baseDelaySamplesLeft + wobbleMod + flutterMod;
+      let modDelayRight = baseDelaySamplesRight - wobbleMod + flutterMod;
+      if (modDelayLeft < 1) modDelayLeft = 1; else if (modDelayLeft > bufLen - 3) modDelayLeft = bufLen - 3;
+      if (modDelayRight < 1) modDelayRight = 1; else if (modDelayRight > bufLen - 3) modDelayRight = bufLen - 3;
+
+      const delayIntLeft = modDelayLeft | 0;
       const delayFracLeft = modDelayLeft - delayIntLeft;
-      const delayIntRight = Math.floor(modDelayRight);
+      const delayIntRight = modDelayRight | 0;
       const delayFracRight = modDelayRight - delayIntRight;
 
-      // 🎯 FRACTIONAL DELAY INTERPOLATION: Cubic for smooth modulation
-      // Read positions with fractional part
-      const readIdxLeftBase = (this.writeIndex - delayIntLeft + this.delayBufferLeft.length) % this.delayBufferLeft.length;
-      const readIdxRightBase = (this.writeIndex - delayIntRight + this.delayBufferRight.length) % this.delayBufferRight.length;
+      let readIdxLeftBase = wIdx - delayIntLeft;
+      if (readIdxLeftBase < 0) readIdxLeftBase += bufLen;
+      let readIdxRightBase = wIdx - delayIntRight;
+      if (readIdxRightBase < 0) readIdxRightBase += bufLen;
 
-      // Cubic interpolation for smooth delay time changes
-      let delayedLeft = this.cubicInterpolate(
-        this.delayBufferLeft,
-        readIdxLeftBase,
-        delayFracLeft
-      );
-      let delayedRight = this.cubicInterpolate(
-        this.delayBufferRight,
-        readIdxRightBase,
-        delayFracRight
-      );
+      let delayedLeft = this.cubicInterpolate(bufL, readIdxLeftBase, delayFracLeft);
+      let delayedRight = this.cubicInterpolate(bufR, readIdxRightBase, delayFracRight);
 
-      // 🎯 PROFESSIONAL DIFFUSION: Variable feedback (like Eventide)
       if (diffusion > 0) {
-        // Diffusion feedback: 0.3-0.6 range for natural sound
         const diffusionAmount = 0.3 + diffusion * 0.3;
-
-        // Process left through first 2 allpass
         delayedLeft = this.processAllpass(delayedLeft, this.allpassFilters[0], diffusionAmount);
         delayedLeft = this.processAllpass(delayedLeft, this.allpassFilters[1], diffusionAmount);
-
-        // Process right through last 2 allpass
         delayedRight = this.processAllpass(delayedRight, this.allpassFilters[2], diffusionAmount);
         delayedRight = this.processAllpass(delayedRight, this.allpassFilters[3], diffusionAmount);
       }
 
-      // ✅ NEW: Apply delay model characteristics
       let modelProcessedLeft = delayedLeft;
       let modelProcessedRight = delayedRight;
 
-      switch (delayModel) {
-        case 1: // Tape
-          // Tape characteristics: wow/flutter, saturation, high-frequency rolloff
-          this.tapePhase += (2 * Math.PI * 0.5) / this.sampleRate; // 0.5 Hz wow
-          if (this.tapePhase > Math.PI * 2) this.tapePhase -= Math.PI * 2;
-          const tapeMod = Math.sin(this.tapePhase) * 0.001 * this.sampleRate; // 1ms modulation
-          // Apply tape saturation
-          modelProcessedLeft = Math.tanh(delayedLeft * 1.5) / Math.tanh(1.5);
-          modelProcessedRight = Math.tanh(delayedRight * 1.5) / Math.tanh(1.5);
-          // High-frequency rolloff (tape characteristic)
-          const tapeFilterCoeff = Math.exp(-2 * Math.PI * 5000 / this.sampleRate);
-          this.filterStateLeft = modelProcessedLeft + tapeFilterCoeff * (this.filterStateLeft - modelProcessedLeft);
-          this.filterStateRight = modelProcessedRight + tapeFilterCoeff * (this.filterStateRight - modelProcessedRight);
-          modelProcessedLeft = this.filterStateLeft;
-          modelProcessedRight = this.filterStateRight;
-          break;
-        case 2: // Analog
-          // Analog characteristics: warm saturation, slight filtering
-          modelProcessedLeft = Math.tanh(delayedLeft * 1.2) / Math.tanh(1.2);
-          modelProcessedRight = Math.tanh(delayedRight * 1.2) / Math.tanh(1.2);
-          // Slight high-frequency rolloff
-          const analogFilterCoeff = Math.exp(-2 * Math.PI * 8000 / this.sampleRate);
-          this.filterStateLeft = modelProcessedLeft + analogFilterCoeff * (this.filterStateLeft - modelProcessedLeft);
-          this.filterStateRight = modelProcessedRight + analogFilterCoeff * (this.filterStateRight - modelProcessedRight);
-          modelProcessedLeft = this.filterStateLeft;
-          modelProcessedRight = this.filterStateRight;
-          break;
-        case 3: // BBD (Bucket Brigade Delay)
-          // BBD characteristics: noise, slight filtering, non-linear response
-          this.bbdNoise = (this.xorshift() * 2 - 1) * 0.0001; // Small noise
-          modelProcessedLeft = delayedLeft + this.bbdNoise;
-          modelProcessedRight = delayedRight + this.bbdNoise;
-          // BBD has limited bandwidth
-          const bbdFilterCoeff = Math.exp(-2 * Math.PI * 6000 / this.sampleRate);
-          this.filterStateLeft = modelProcessedLeft + bbdFilterCoeff * (this.filterStateLeft - modelProcessedLeft);
-          this.filterStateRight = modelProcessedRight + bbdFilterCoeff * (this.filterStateRight - modelProcessedRight);
-          modelProcessedLeft = this.filterStateLeft;
-          modelProcessedRight = this.filterStateRight;
-          break;
-        default: // Digital (0)
-          // Digital: clean, no processing
-          this.filterStateLeft = delayedLeft + filterCoeff * (this.filterStateLeft - delayedLeft);
-          this.filterStateRight = delayedRight + filterCoeff * (this.filterStateRight - delayedRight);
-          modelProcessedLeft = this.filterStateLeft;
-          modelProcessedRight = this.filterStateRight;
-          break;
+      if (delayModel === 1) {
+        this.tapePhase += tapeInc;
+        if (this.tapePhase > 6.283185307179586) this.tapePhase -= 6.283185307179586;
+        modelProcessedLeft = Math.tanh(delayedLeft * 1.5) * invTanh15;
+        modelProcessedRight = Math.tanh(delayedRight * 1.5) * invTanh15;
+        fsL = modelProcessedLeft + tapeCoeff * (fsL - modelProcessedLeft);
+        fsR = modelProcessedRight + tapeCoeff * (fsR - modelProcessedRight);
+        modelProcessedLeft = fsL;
+        modelProcessedRight = fsR;
+      } else if (delayModel === 2) {
+        modelProcessedLeft = Math.tanh(delayedLeft * 1.2) * invTanh12;
+        modelProcessedRight = Math.tanh(delayedRight * 1.2) * invTanh12;
+        fsL = modelProcessedLeft + analogCoeff * (fsL - modelProcessedLeft);
+        fsR = modelProcessedRight + analogCoeff * (fsR - modelProcessedRight);
+        modelProcessedLeft = fsL;
+        modelProcessedRight = fsR;
+      } else if (delayModel === 3) {
+        const noise = (this.xorshift() * 2 - 1) * 0.0001;
+        modelProcessedLeft = delayedLeft + noise;
+        modelProcessedRight = delayedRight + noise;
+        fsL = modelProcessedLeft + bbdCoeff * (fsL - modelProcessedLeft);
+        fsR = modelProcessedRight + bbdCoeff * (fsR - modelProcessedRight);
+        modelProcessedLeft = fsL;
+        modelProcessedRight = fsR;
+      } else {
+        fsL = delayedLeft + filterCoeff * (fsL - delayedLeft);
+        fsR = delayedRight + filterCoeff * (fsR - delayedRight);
+        modelProcessedLeft = fsL;
+        modelProcessedRight = fsR;
       }
 
-      let filteredLeft = modelProcessedLeft;
-      let filteredRight = modelProcessedRight;
-
-      // 🎯 FIX: Saturation ONLY on output, NOT in feedback loop (prevents runaway feedback)
-      // Saturation in feedback loop causes infinite buildup and crackling
-      let saturatedLeft = filteredLeft;
-      let saturatedRight = filteredRight;
-
-      if (saturation > 0) {
-        const drive = 1 + saturation * 30; // Reduced drive range for stability
-        saturatedLeft = Math.tanh(filteredLeft * drive) / Math.tanh(drive);
-        saturatedRight = Math.tanh(filteredRight * drive) / Math.tanh(drive);
+      let saturatedLeft = modelProcessedLeft;
+      let saturatedRight = modelProcessedRight;
+      if (hasSat) {
+        saturatedLeft = Math.tanh(modelProcessedLeft * satDrive) * invTanhSat;
+        saturatedRight = Math.tanh(modelProcessedRight * satDrive) * invTanhSat;
       }
 
-      // 🎯 FIX: Feedback loop with safety limiting (prevents infinite feedback)
-      // Calculate feedback signals with soft limiting
-      let fbLeft = filteredLeft * feedbackLeft * straightFB + filteredRight * feedbackRight * crossFB;
-      let fbRight = filteredRight * feedbackRight * straightFB + filteredLeft * feedbackLeft * crossFB;
+      let fbLeft = modelProcessedLeft * feedbackLeft * straightFB + modelProcessedRight * feedbackRight * crossFB;
+      let fbRight = modelProcessedRight * feedbackRight * straightFB + modelProcessedLeft * feedbackLeft * crossFB;
+      if (fbLeft > 0.95) fbLeft = 0.95; else if (fbLeft < -0.95) fbLeft = -0.95;
+      if (fbRight > 0.95) fbRight = 0.95; else if (fbRight < -0.95) fbRight = -0.95;
 
-      // 🎯 SAFETY LIMITER: Prevent feedback from exceeding 0.95 (prevents runaway)
-      const maxFeedbackLevel = 0.95;
-      fbLeft = Math.max(-maxFeedbackLevel, Math.min(maxFeedbackLevel, fbLeft));
-      fbRight = Math.max(-maxFeedbackLevel, Math.min(maxFeedbackLevel, fbRight));
+      bufL[wIdx] = inputLeft + fbLeft;
+      bufR[wIdx] = inputRight + fbRight;
+      wIdx++;
+      if (wIdx >= bufLen) wIdx = 0;
 
-      // Write to delay buffers with feedback (NO saturation in feedback path)
-      this.delayBufferLeft[this.writeIndex] = inputLeft + fbLeft;
-      this.delayBufferRight[this.writeIndex] = inputRight + fbRight;
-
-      this.writeIndex = (this.writeIndex + 1) % this.delayBufferLeft.length;
-
-      // Mix dry and wet (use saturated version for output only)
-      output[0][i] = inputLeft * (1 - wet) + saturatedLeft * wet;
-      if (output[1]) {
-        output[1][i] = inputRight * (1 - wet) + saturatedRight * wet;
-      }
+      outL[i] = inputLeft * dry + saturatedLeft * wet;
+      if (outR) outR[i] = inputRight * dry + saturatedRight * wet;
     }
+
+    this.writeIndex = wIdx;
+    this.filterStateLeft = (fsL > -1e-20 && fsL < 1e-20) ? 0 : fsL;
+    this.filterStateRight = (fsR > -1e-20 && fsR < 1e-20) ? 0 : fsR;
 
     return true;
   }

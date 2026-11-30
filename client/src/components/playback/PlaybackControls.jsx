@@ -75,12 +75,9 @@ export const PlaybackControls = () => {
   const TransportButtons = () => {
     // ✅ UNIFIED TRANSPORT: Use TransportController for consistent behavior
     const handleUnifiedStop = async () => {
-      // ✅ Stop recording if active
-      EventBus.emit('transport:stop', {});
-
       try {
         const transportController = AudioContextService.getTransportController();
-        transportController.stop();
+        await transportController.stop();
       } catch (error) {
         console.warn('TransportController not available, using fallback:', error);
         handleStop();
@@ -373,13 +370,11 @@ export const TimelineRuler = ({
   const [dragStart, setDragStart] = useState(null);
   const [dragEnd, setDragEnd] = useState(null);
 
-  const {
-    loopStartStep,
-    loopEndStep,
-    timelineSelection,
-    setTimelineSelection,
-    jumpToStep
-  } = usePlaybackStore();
+  const loopStartStep = usePlaybackStore(state => state.loopStartStep);
+  const loopEndStep = usePlaybackStore(state => state.loopEndStep);
+  const timelineSelection = usePlaybackStore(state => state.timelineSelection);
+  const setTimelineSelection = usePlaybackStore(state => state.setTimelineSelection);
+  const jumpToStep = usePlaybackStore(state => state.jumpToStep);
 
   const stepsPerBar = 16;
   const totalBars = Math.ceil(lengthInSteps / stepsPerBar);

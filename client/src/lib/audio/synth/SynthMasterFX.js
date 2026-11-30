@@ -24,10 +24,10 @@ function getCachedImpulseResponse(ctx, roomType = 'hall') {
   if (cache.has(roomType)) return cache.get(roomType);
 
   const profiles = {
-    room: { duration: 1.15, decay: 4.8, preDelayMs: 8, hfDamp: 0.25 },
-    plate: { duration: 2.1, decay: 3.4, preDelayMs: 14, hfDamp: 0.14 },
-    hall: { duration: 3.1, decay: 2.5, preDelayMs: 24, hfDamp: 0.22 },
-    shimmer: { duration: 4.0, decay: 2.0, preDelayMs: 30, hfDamp: 0.10 },
+    room: { duration: 0.95, decay: 5.0, preDelayMs: 8, hfDamp: 0.25 },
+    plate: { duration: 1.55, decay: 3.6, preDelayMs: 14, hfDamp: 0.14 },
+    hall: { duration: 2.0, decay: 2.8, preDelayMs: 22, hfDamp: 0.22 },
+    shimmer: { duration: 2.2, decay: 2.4, preDelayMs: 26, hfDamp: 0.12 },
   };
   const cfg = profiles[roomType] || profiles.hall;
 
@@ -100,15 +100,18 @@ function getCachedImpulseResponse(ctx, roomType = 'hall') {
 }
 
 function createWarmDriveCurve(amount = 0.25) {
-  const samples = 1024;
+  // Odd curve length guarantees exact 0.0 input maps to center sample 512 (zero idle DC offset!)
+  const samples = 1025;
   const curve = new Float32Array(samples);
   const drive = 1 + Math.max(0, Math.min(1, amount)) * 11;
   const norm = Math.tanh(drive);
+  const mid = (samples - 1) >> 1;
   for (let i = 0; i < samples; i++) {
-    const x = (i * 2) / samples - 1;
+    const x = (i * 2) / (samples - 1) - 1;
     // Slight even-harmonic asymmetry for analog tube warmth
     curve[i] = Math.tanh((x + 0.04 * amount * x * x) * drive) / norm;
   }
+  curve[mid] = 0;
   return curve;
 }
 
@@ -197,13 +200,12 @@ export class SynthMasterFX {
     this.delayDry.gain.value = 1;
     this.delayWet.gain.value = 0;
 
-    // 6. Studio Lush Convolver Reverb (cached stereo IR)
+    // 6. Studio Lush Convolver Reverb (cached stereo IR - loaded lazily when wet > 0)
     this.reverbDry = context.createGain();
     this.reverbWet = context.createGain();
     this.reverbSum = context.createGain();
     this.reverbConvolver = context.createConvolver();
     this.reverbConvolver.normalize = true;
-    this.reverbConvolver.buffer = getCachedImpulseResponse(context, this.roomType);
     this.reverbDamp = context.createBiquadFilter();
     this.reverbDamp.type = 'lowpass';
     this.reverbDamp.frequency.value = 6800;
@@ -212,6 +214,16 @@ export class SynthMasterFX {
     this.reverbHp.frequency.value = 140; // keeps reverb tail clean & mud-free!
     this.reverbDry.gain.value = 1;
     this.reverbWet.gain.value = 0;
+
+    // Track which wet branches are actively connected so zero-wet stages (especially
+    // stereo FFT ConvolverNode & 2x WaveShaper) consume zero CPU when unused.
+    this._driveConnected = false;
+    this._chorusConnected = false;
+    this._delayConnected = false;
+    this._reverbConnected = false;
+    this._chorusLfoStarted = false;
+    this._lowLoadMode = false;
+    this._lastParams = null;
 
     // 7. Safety Limiter (prevents chord clipping while preserving punch)
     this.limiter = context.createDynamicsCompressor();
@@ -224,67 +236,159 @@ export class SynthMasterFX {
     this._connectGraph();
   }
 
-  _connectGraph() {
-    // Input -> DC Blocker -> Drive
-    this.input.connect(this.dcBlocker);
-    this.dcBlocker.connect(this.driveDry);
-    this.dcBlocker.connect(this.driveShaper);
-    this.driveShaper.connect(this.driveWet);
-    this.driveDry.connect(this.driveSum);
-    this.driveWet.connect(this.driveSum);
+  _setDriveConnected(active) {
+    if (active === this._driveConnected || this._disposed) return;
+    if (active) {
+      this.input.connect(this.driveShaper);
+      this.driveShaper.connect(this.driveWet);
+      this.driveWet.connect(this.driveSum);
+      this._driveConnected = true;
+    } else {
+      try { this.input.disconnect(this.driveShaper); } catch {}
+      try { this.driveShaper.disconnect(this.driveWet); } catch {}
+      try { this.driveWet.disconnect(this.driveSum); } catch {}
+      this._driveConnected = false;
+    }
+  }
 
-    // Drive -> EQ
-    this.driveSum.connect(this.eq.low);
+  _setChorusConnected(active) {
+    if (active === this._chorusConnected || this._disposed) return;
+    if (active) {
+      this.eq.high.connect(this.chorusDelayL);
+      this.eq.high.connect(this.chorusDelayR);
+      this.chorusDelayL.connect(this.chorusPanL);
+      this.chorusDelayR.connect(this.chorusPanR);
+      this.chorusPanL.connect(this.chorusWet);
+      this.chorusPanR.connect(this.chorusWet);
+      this.chorusWet.connect(this.chorusSum);
+      this.chorusLfo.connect(this.chorusDepthL);
+      this.chorusLfo.connect(this.chorusDepthR);
+      this.chorusDepthL.connect(this.chorusDelayL.delayTime);
+      this.chorusDepthR.connect(this.chorusDelayR.delayTime);
+      if (!this._chorusLfoStarted) {
+        this.chorusLfo.start();
+        this._chorusLfoStarted = true;
+      }
+      this._chorusConnected = true;
+    } else {
+      try { this.eq.high.disconnect(this.chorusDelayL); } catch {}
+      try { this.eq.high.disconnect(this.chorusDelayR); } catch {}
+      try { this.chorusDelayL.disconnect(this.chorusPanL); } catch {}
+      try { this.chorusDelayR.disconnect(this.chorusPanR); } catch {}
+      try { this.chorusPanL.disconnect(this.chorusWet); } catch {}
+      try { this.chorusPanR.disconnect(this.chorusWet); } catch {}
+      try { this.chorusWet.disconnect(this.chorusSum); } catch {}
+      try { this.chorusLfo.disconnect(this.chorusDepthL); } catch {}
+      try { this.chorusLfo.disconnect(this.chorusDepthR); } catch {}
+      try { this.chorusDepthL.disconnect(this.chorusDelayL.delayTime); } catch {}
+      try { this.chorusDepthR.disconnect(this.chorusDelayR.delayTime); } catch {}
+      this._chorusConnected = false;
+    }
+  }
+
+  _setDelayConnected(active) {
+    if (active === this._delayConnected || this._disposed) return;
+    if (active) {
+      this.chorusSum.connect(this.delayFilter);
+      this.delayFilter.connect(this.delayL);
+      this.delayL.connect(this.delayPanL);
+      this.delayPanL.connect(this.delayWet);
+      this.delayL.connect(this.delayFbL);
+      this.delayFbL.connect(this.delayR);
+      this.delayR.connect(this.delayPanR);
+      this.delayPanR.connect(this.delayWet);
+      this.delayR.connect(this.delayFbR);
+      this.delayFbR.connect(this.delayFilter);
+      this.delayWet.connect(this.delaySum);
+      this._delayConnected = true;
+    } else {
+      try { this.chorusSum.disconnect(this.delayFilter); } catch {}
+      try { this.delayFilter.disconnect(this.delayL); } catch {}
+      try { this.delayL.disconnect(this.delayPanL); } catch {}
+      try { this.delayPanL.disconnect(this.delayWet); } catch {}
+      try { this.delayL.disconnect(this.delayFbL); } catch {}
+      try { this.delayFbL.disconnect(this.delayR); } catch {}
+      try { this.delayR.disconnect(this.delayPanR); } catch {}
+      try { this.delayPanR.disconnect(this.delayWet); } catch {}
+      try { this.delayR.disconnect(this.delayFbR); } catch {}
+      try { this.delayFbR.disconnect(this.delayFilter); } catch {}
+      try { this.delayWet.disconnect(this.delaySum); } catch {}
+      this._delayConnected = false;
+    }
+  }
+
+  _setReverbConnected(active) {
+    if (active === this._reverbConnected || this._disposed) return;
+    if (active) {
+      if (!this.reverbConvolver.buffer) {
+        this.reverbConvolver.buffer = getCachedImpulseResponse(this.context, this.roomType);
+      }
+      this.delaySum.connect(this.reverbHp);
+      this.reverbHp.connect(this.reverbConvolver);
+      this.reverbConvolver.connect(this.reverbDamp);
+      this.reverbDamp.connect(this.reverbWet);
+      this.reverbWet.connect(this.reverbSum);
+      this._reverbConnected = true;
+    } else {
+      try { this.delaySum.disconnect(this.reverbHp); } catch {}
+      try { this.reverbHp.disconnect(this.reverbConvolver); } catch {}
+      try { this.reverbConvolver.disconnect(this.reverbDamp); } catch {}
+      try { this.reverbDamp.disconnect(this.reverbWet); } catch {}
+      try { this.reverbWet.disconnect(this.reverbSum); } catch {}
+      this._reverbConnected = false;
+    }
+  }
+
+  _connectGraph() {
+    // Dry backbone always connected; DC blocker sits AFTER driveSum so any asymmetric tube
+    // drive DC is removed before EQ, Chorus, Delay, Reverb, and Mixer metering.
+    this.input.connect(this.driveDry);
+    this.driveDry.connect(this.driveSum);
+    this.driveSum.connect(this.dcBlocker);
+
+    this.dcBlocker.connect(this.eq.low);
     this.eq.low.connect(this.eq.mid);
     this.eq.mid.connect(this.eq.high);
 
-    // EQ -> Stereo Dimension Chorus
     this.eq.high.connect(this.chorusDry);
     this.chorusDry.connect(this.chorusSum);
 
-    this.eq.high.connect(this.chorusDelayL);
-    this.eq.high.connect(this.chorusDelayR);
-    this.chorusDelayL.connect(this.chorusPanL);
-    this.chorusDelayR.connect(this.chorusPanR);
-    this.chorusPanL.connect(this.chorusWet);
-    this.chorusPanR.connect(this.chorusWet);
-    this.chorusWet.connect(this.chorusSum);
-
-    this.chorusLfo.connect(this.chorusDepthL);
-    this.chorusLfo.connect(this.chorusDepthR);
-    this.chorusDepthL.connect(this.chorusDelayL.delayTime);
-    this.chorusDepthR.connect(this.chorusDelayR.delayTime);
-    this.chorusLfo.start();
-
-    // Chorus -> Ping-Pong Delay
     this.chorusSum.connect(this.delayDry);
     this.delayDry.connect(this.delaySum);
 
-    this.chorusSum.connect(this.delayFilter);
-    this.delayFilter.connect(this.delayL);
-    this.delayL.connect(this.delayPanL);
-    this.delayPanL.connect(this.delayWet);
-    this.delayL.connect(this.delayFbL);
-    this.delayFbL.connect(this.delayR);
-    this.delayR.connect(this.delayPanR);
-    this.delayPanR.connect(this.delayWet);
-    this.delayR.connect(this.delayFbR);
-    this.delayFbR.connect(this.delayFilter);
-    this.delayWet.connect(this.delaySum);
-
-    // Delay -> Lush Convolver Reverb
     this.delaySum.connect(this.reverbDry);
     this.reverbDry.connect(this.reverbSum);
 
-    this.delaySum.connect(this.reverbHp);
-    this.reverbHp.connect(this.reverbConvolver);
-    this.reverbConvolver.connect(this.reverbDamp);
-    this.reverbDamp.connect(this.reverbWet);
-    this.reverbWet.connect(this.reverbSum);
-
-    // Reverb -> Safety Limiter -> Output
     this.reverbSum.connect(this.limiter);
     this.limiter.connect(this.output);
+  }
+
+  /**
+   * Toggle Low Load bypass for heavy built-in synth FX (stereo FFT Convolver reverb,
+   * modulated chorus, ping-pong delay, 2x oversampled drive) while preserving 3-band EQ
+   * and safety limiter. Seamlessly restores preset FX when returning to Balanced/Studio.
+   */
+  setLowLoadMode(enabled) {
+    const next = Boolean(enabled);
+    if (next === this._lowLoadMode || this._disposed) return;
+    this._lowLoadMode = next;
+    const now = this.context.currentTime;
+
+    if (next) {
+      this._setDriveConnected(false);
+      this._setChorusConnected(false);
+      this._setDelayConnected(false);
+      this._setReverbConnected(false);
+      this.driveWet.gain.setTargetAtTime(0, now, 0.015);
+      this.driveDry.gain.setTargetAtTime(1, now, 0.015);
+      this.chorusWet.gain.setTargetAtTime(0, now, 0.015);
+      this.chorusDry.gain.setTargetAtTime(1, now, 0.015);
+      this.delayWet.gain.setTargetAtTime(0, now, 0.015);
+      this.reverbWet.gain.setTargetAtTime(0, now, 0.015);
+      this.reverbDry.gain.setTargetAtTime(1, now, 0.015);
+    } else if (this._lastParams) {
+      this.update(this._lastParams);
+    }
   }
 
   /**
@@ -292,21 +396,11 @@ export class SynthMasterFX {
    */
   update(params) {
     if (!params || this._disposed) return;
+    this._lastParams = params;
     const now = this.context.currentTime;
     const fx = params.effects ? { ...params, ...params.effects } : params;
 
-    // Warm Drive
-    if (fx.drive !== undefined) {
-      const driveAmt = typeof fx.drive === 'object' ? (fx.drive.amount ?? fx.drive.mix ?? 0) : Number(fx.drive);
-      const clamped = Math.max(0, Math.min(1, driveAmt || 0));
-      if (clamped > 0.01) {
-        this.driveShaper.curve = createWarmDriveCurve(clamped);
-      }
-      this.driveWet.gain.setTargetAtTime(clamped * 0.75, now, 0.015);
-      this.driveDry.gain.setTargetAtTime(1 - clamped * 0.35, now, 0.015);
-    }
-
-    // 3-Band EQ
+    // 3-Band EQ (always lightweight)
     if (fx.eq) {
       if (fx.eq.low !== undefined) this.eq.low.gain.setTargetAtTime(fx.eq.low, now, 0.02);
       if (fx.eq.mid !== undefined) this.eq.mid.gain.setTargetAtTime(fx.eq.mid, now, 0.02);
@@ -316,51 +410,175 @@ export class SynthMasterFX {
       if (fx.eq.highFreq !== undefined) this.eq.high.frequency.setTargetAtTime(fx.eq.highFreq, now, 0.02);
     }
 
-    // True Stereo Dimension Chorus
+    // In Low Load mode, keep heavy drive/chorus/delay/convolver disconnected (remembered in _lastParams)
+    if (this._lowLoadMode) {
+      this._setDriveConnected(false);
+      this._setChorusConnected(false);
+      this._setDelayConnected(false);
+      this._setReverbConnected(false);
+      this.driveWet.gain.setTargetAtTime(0, now, 0.015);
+      this.driveDry.gain.setTargetAtTime(1, now, 0.015);
+      this.chorusWet.gain.setTargetAtTime(0, now, 0.015);
+      this.chorusDry.gain.setTargetAtTime(1, now, 0.015);
+      this.delayWet.gain.setTargetAtTime(0, now, 0.015);
+      this.reverbWet.gain.setTargetAtTime(0, now, 0.015);
+      this.reverbDry.gain.setTargetAtTime(1, now, 0.015);
+      return;
+    }
+
+    // Warm Drive (disconnect 2x WaveShaper when amount <= 0.005)
+    if (fx.drive !== undefined) {
+      const driveAmt = typeof fx.drive === 'object' ? (fx.drive.amount ?? fx.drive.mix ?? 0) : Number(fx.drive);
+      const clamped = Math.max(0, Math.min(1, driveAmt || 0));
+      const active = clamped > 0.005;
+      this._setDriveConnected(active);
+      if (active) {
+        this.driveShaper.curve = createWarmDriveCurve(clamped);
+      }
+      this.driveWet.gain.setTargetAtTime(active ? clamped * 0.75 : 0, now, 0.015);
+      this.driveDry.gain.setTargetAtTime(active ? 1 - clamped * 0.35 : 1, now, 0.015);
+    }
+
+    // True Stereo Dimension Chorus (disconnect delay lines + LFO when mix <= 0.001)
     if (fx.chorus) {
       const mix = Math.max(0, Math.min(1, fx.chorus.mix ?? fx.chorus.wet ?? 0));
-      const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? 0.65));
-      const depth = Math.max(0, Math.min(0.008, fx.chorus.depth ?? 0.0028));
-      this.chorusLfo.frequency.setTargetAtTime(rate, now, 0.02);
-      this.chorusDepthL.gain.setTargetAtTime(depth, now, 0.02);
-      this.chorusDepthR.gain.setTargetAtTime(-depth, now, 0.02);
-      this.chorusWet.gain.setTargetAtTime(mix * 0.72, now, 0.02);
-      this.chorusDry.gain.setTargetAtTime(1 - mix * 0.28, now, 0.02);
+      const active = mix > 0.001;
+      this._setChorusConnected(active);
+      if (active) {
+        const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? 0.65));
+        const depth = Math.max(0, Math.min(0.008, fx.chorus.depth ?? 0.0028));
+        this.chorusLfo.frequency.setTargetAtTime(rate, now, 0.02);
+        this.chorusDepthL.gain.setTargetAtTime(depth, now, 0.02);
+        this.chorusDepthR.gain.setTargetAtTime(-depth, now, 0.02);
+      }
+      this.chorusWet.gain.setTargetAtTime(active ? mix * 0.72 : 0, now, 0.02);
+      this.chorusDry.gain.setTargetAtTime(active ? 1 - mix * 0.28 : 1, now, 0.02);
     }
 
-    // Stereo Ping-Pong Delay
+    // Stereo Ping-Pong Delay (disconnect feedback loop when wet <= 0.001)
     if (fx.delay) {
       const wet = Math.max(0, Math.min(1, fx.delay.wet ?? fx.delay.mix ?? 0));
-      const timeL = Math.max(0.04, Math.min(1.5, fx.delay.timeLeft ?? fx.delay.time ?? 0.25));
-      const timeR = Math.max(0.04, Math.min(1.5, fx.delay.timeRight ?? timeL * 1.5));
-      const fb = Math.max(0, Math.min(0.75, fx.delay.feedback ?? 0.32));
-      const filterFreq = Math.max(400, Math.min(16000, fx.delay.filterFreq ?? 4200));
+      const active = wet > 0.001;
+      this._setDelayConnected(active);
+      if (active) {
+        const timeL = Math.max(0.04, Math.min(1.5, fx.delay.timeLeft ?? fx.delay.time ?? 0.25));
+        const timeR = Math.max(0.04, Math.min(1.5, fx.delay.timeRight ?? timeL * 1.5));
+        const fb = Math.max(0, Math.min(0.75, fx.delay.feedback ?? 0.32));
+        const filterFreq = Math.max(400, Math.min(16000, fx.delay.filterFreq ?? 4200));
 
-      this.delayL.delayTime.setTargetAtTime(timeL, now, 0.03);
-      this.delayR.delayTime.setTargetAtTime(timeR, now, 0.03);
-      this.delayFbL.gain.setTargetAtTime(fb, now, 0.02);
-      this.delayFbR.gain.setTargetAtTime(fb, now, 0.02);
-      this.delayFilter.frequency.setTargetAtTime(filterFreq, now, 0.02);
-      this.delayWet.gain.setTargetAtTime(wet * 0.65, now, 0.02);
+        this.delayL.delayTime.setTargetAtTime(timeL, now, 0.03);
+        this.delayR.delayTime.setTargetAtTime(timeR, now, 0.03);
+        this.delayFbL.gain.setTargetAtTime(fb, now, 0.02);
+        this.delayFbR.gain.setTargetAtTime(fb, now, 0.02);
+        this.delayFilter.frequency.setTargetAtTime(filterFreq, now, 0.02);
+      }
+      this.delayWet.gain.setTargetAtTime(active ? wet * 0.65 : 0, now, 0.02);
     }
 
-    // Lush Convolver Reverb
+    // Lush Convolver Reverb (disconnect stereo FFT ConvolverNode when wet <= 0.001!)
     if (fx.reverb) {
       const wet = Math.max(0, Math.min(1, fx.reverb.wet ?? fx.reverb.mix ?? 0));
-      const nextRoom = fx.reverb.roomType || this.roomType;
-      if (nextRoom !== this.roomType) {
-        this.roomType = nextRoom;
-        this.reverbConvolver.buffer = getCachedImpulseResponse(this.context, nextRoom);
+      const active = wet > 0.001;
+      if (active) {
+        const nextRoom = fx.reverb.roomType || this.roomType;
+        if (nextRoom !== this.roomType || !this.reverbConvolver.buffer) {
+          this.roomType = nextRoom;
+          this.reverbConvolver.buffer = getCachedImpulseResponse(this.context, nextRoom);
+        }
+        if (fx.reverb.damping !== undefined) {
+          this.reverbDamp.frequency.setTargetAtTime(
+            Math.max(1200, Math.min(16000, fx.reverb.damping)),
+            now,
+            0.02
+          );
+        }
       }
-      if (fx.reverb.damping !== undefined) {
-        this.reverbDamp.frequency.setTargetAtTime(
-          Math.max(1200, Math.min(16000, fx.reverb.damping)),
-          now,
-          0.02
-        );
+      this._setReverbConnected(active);
+      this.reverbWet.gain.setTargetAtTime(active ? wet * 0.78 : 0, now, 0.02);
+      this.reverbDry.gain.setTargetAtTime(active ? 1 - wet * 0.18 : 1, now, 0.02);
+    }
+  }
+
+  /**
+   * Immediately flush lingering Ping-Pong Delay & Convolver Reverb tails (called on Stop / Panic)
+   * without losing any active preset parameters.
+   */
+  flushTails() {
+    if (this._disposed || !this.context) return;
+
+    // 0. Flush stereo dimension chorus short delay lines
+    if (this._chorusConnected) {
+      const oldCL = this.chorusDelayL;
+      const oldCR = this.chorusDelayR;
+      const timeCL = oldCL?.delayTime?.value ?? 0.015;
+      const timeCR = oldCR?.delayTime?.value ?? 0.019;
+
+      try { this.eq.high.disconnect(oldCL); } catch {}
+      try { this.eq.high.disconnect(oldCR); } catch {}
+      try { this.chorusDepthL.disconnect(oldCL.delayTime); } catch {}
+      try { this.chorusDepthR.disconnect(oldCR.delayTime); } catch {}
+      try { oldCL.disconnect(); } catch {}
+      try { oldCR.disconnect(); } catch {}
+
+      const newCL = this.context.createDelay(0.1);
+      const newCR = this.context.createDelay(0.1);
+      newCL.delayTime.value = timeCL;
+      newCR.delayTime.value = timeCR;
+      this.chorusDelayL = newCL;
+      this.chorusDelayR = newCR;
+
+      this.eq.high.connect(newCL);
+      this.eq.high.connect(newCR);
+      newCL.connect(this.chorusPanL);
+      newCR.connect(this.chorusPanR);
+      this.chorusDepthL.connect(newCL.delayTime);
+      this.chorusDepthR.connect(newCR.delayTime);
+    }
+
+    // 1. Flush stereo ping-pong delay lines by replacing DelayNodes with clean zero-filled ones
+    if (this._delayConnected) {
+      const timeL = this.delayL?.delayTime?.value ?? 0.25;
+      const timeR = this.delayR?.delayTime?.value ?? 0.375;
+      const oldDelayL = this.delayL;
+      const oldDelayR = this.delayR;
+
+      try { this.delayFilter.disconnect(oldDelayL); } catch {}
+      try { oldDelayL.disconnect(); } catch {}
+      try { this.delayFbL.disconnect(oldDelayR); } catch {}
+      try { oldDelayR.disconnect(); } catch {}
+
+      const newDelayL = this.context.createDelay(2.0);
+      const newDelayR = this.context.createDelay(2.0);
+      newDelayL.delayTime.value = timeL;
+      newDelayR.delayTime.value = timeR;
+      this.delayL = newDelayL;
+      this.delayR = newDelayR;
+
+      this.delayFilter.connect(newDelayL);
+      newDelayL.connect(this.delayPanL);
+      newDelayL.connect(this.delayFbL);
+      this.delayFbL.connect(newDelayR);
+      newDelayR.connect(this.delayPanR);
+      newDelayR.connect(this.delayFbR);
+    }
+
+    // 2. Flush ConvolverNode internal FFT history by swapping in a fresh ConvolverNode with cached IR
+    if (this._reverbConnected) {
+      const oldConvolver = this.reverbConvolver;
+      const irBuffer = oldConvolver?.buffer || getCachedImpulseResponse(this.context, this.roomType);
+
+      try { this.reverbHp.disconnect(oldConvolver); } catch {}
+      try { oldConvolver.disconnect(); } catch {}
+
+      const newConvolver = this.context.createConvolver();
+      newConvolver.normalize = true;
+      if (irBuffer) {
+        newConvolver.buffer = irBuffer;
       }
-      this.reverbWet.gain.setTargetAtTime(wet * 0.78, now, 0.02);
-      this.reverbDry.gain.setTargetAtTime(1 - wet * 0.18, now, 0.02);
+      this.reverbConvolver = newConvolver;
+
+      this.reverbHp.connect(newConvolver);
+      newConvolver.connect(this.reverbDamp);
     }
   }
 

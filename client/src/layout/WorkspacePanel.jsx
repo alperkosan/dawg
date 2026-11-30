@@ -13,6 +13,7 @@ import { pluginRegistry } from '@/config/pluginConfig';
 import PluginContainer from '@/components/plugins/container/PluginContainer';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { EffectService } from '@/lib/services/EffectService';
+import { CURSORS, setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 // Atmospheric effects
 import MatrixRain from '@/components/effects/MatrixRain';
@@ -56,7 +57,7 @@ function WorkspacePanel() {
   const handleMouseDown = (e) => {
     e.preventDefault();
     setIsResizing(true);
-    document.body.style.cursor = 'col-resize';
+    setGlobalCursor('resizeCol');
     document.body.style.userSelect = 'none';
   };
 
@@ -70,7 +71,7 @@ function WorkspacePanel() {
 
     const handleMouseUp = () => {
       setIsResizing(false);
-      document.body.style.cursor = '';
+      clearGlobalCursor();
       document.body.style.userSelect = '';
     };
 
@@ -87,7 +88,7 @@ function WorkspacePanel() {
   const handleMouseDownRight = (e) => {
     e.preventDefault();
     setIsResizingRight(true);
-    document.body.style.cursor = 'col-resize';
+    setGlobalCursor('resizeCol');
     document.body.style.userSelect = 'none';
   };
 
@@ -101,7 +102,7 @@ function WorkspacePanel() {
 
     const handleMouseUp = () => {
       setIsResizingRight(false);
-      document.body.style.cursor = '';
+      clearGlobalCursor();
       document.body.style.userSelect = '';
     };
 
@@ -228,7 +229,7 @@ function WorkspacePanel() {
                   right: -4,
                   width: 8,
                   height: '100%',
-                  cursor: 'col-resize',
+                  cursor: CURSORS.resizeCol,
                   zIndex: 100,
                   // Visual indicator on hover/drag
                   background: isResizing ? 'rgba(255,255,255,0.1)' : 'transparent',
@@ -397,7 +398,7 @@ function WorkspacePanel() {
                   left: -4,
                   width: 8,
                   height: '100%',
-                  cursor: 'col-resize',
+                  cursor: CURSORS.resizeCol,
                   zIndex: 100,
                   background: isResizingRight ? 'rgba(255,255,255,0.1)' : 'transparent',
                 }}

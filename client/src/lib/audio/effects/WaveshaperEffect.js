@@ -80,11 +80,12 @@ export class WaveshaperEffect extends BaseEffect {
   _updateCurve() {
     const drive = this.getParameter('drive');
     const curveType = this.getParameter('curve');
-    const samples = 4096;
+    const samples = 4097;
     const curve = new Float32Array(samples);
+    const mid = (samples - 1) >> 1;
 
     for (let i = 0; i < samples; i++) {
-      const x = (i * 2 / samples) - 1; // -1 to 1
+      const x = (i * 2) / (samples - 1) - 1; // -1 to 1
 
       switch (curveType) {
         case 'tanh':
@@ -134,6 +135,7 @@ export class WaveshaperEffect extends BaseEffect {
           curve[i] = x;
       }
     }
+    curve[mid] = 0;
 
     this.waveshaperNode.curve = curve;
     this.waveshaperNode.oversample = drive > 5 ? '4x' : '2x'; // Higher oversampling for heavy distortion

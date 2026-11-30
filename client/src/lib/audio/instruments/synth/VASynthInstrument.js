@@ -45,6 +45,8 @@ export class VASynthInstrument extends BaseInstrument {
         this.maxVoices = 8; // Default polyphony
         this.voices = new Map(); // midiNote -> VASynth instance
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId (for cleanup)
+        this._offlineVoices = [];
+        this._offlineNoteQueues = new Map();
 
         // Master output
         this.masterGain = null;
@@ -60,13 +62,32 @@ export class VASynthInstrument extends BaseInstrument {
         this.modulationMatrix = normalizeModulationMatrix(instrumentData?.modulationMatrix || []);
     }
 
+    _isOfflineContext() {
+        const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
+            ? OfflineAudioContext
+            : (typeof window !== 'undefined' ? (window.OfflineAudioContext || window.webkitOfflineAudioContext) : null);
+        return Boolean(OfflineCtx && this.audioContext instanceof OfflineCtx);
+    }
+
     /**
      * Initialize VASynth with preset
      */
     async initialize() {
         try {
-            // Load preset
-            this.preset = getPreset(this.presetName);
+            // Load preset (allow live snapshot override for 1:1 offline rendering)
+            const basePreset = getPreset(this.presetName);
+            const overridePreset = this.data?.preset;
+            if (overridePreset && typeof overridePreset === 'object') {
+                this.preset = {
+                    ...(basePreset || {}),
+                    ...overridePreset,
+                    effects: (basePreset?.effects || overridePreset.effects)
+                        ? { ...(basePreset?.effects || {}), ...(overridePreset.effects || {}) }
+                        : undefined
+                };
+            } else {
+                this.preset = basePreset;
+            }
 
             if (!this.preset) {
                 throw new Error(`Preset not found: ${this.presetName}`);
@@ -74,7 +95,10 @@ export class VASynthInstrument extends BaseInstrument {
 
             // Create master gain for all voices
             this.masterGain = this.audioContext.createGain();
-            this.masterGain.gain.setValueAtTime(0.7, this.audioContext.currentTime);
+            const initialMasterGain = typeof this.data?.masterGainValue === 'number' && Number.isFinite(this.data.masterGainValue)
+                ? this.data.masterGainValue
+                : 0.7;
+            this.masterGain.gain.setValueAtTime(initialMasterGain, this.audioContext.currentTime);
 
             // ✅ Built-in Studio Stereo FX Chain (Drive -> EQ -> Dimension Chorus -> Ping-Pong Delay -> Lush Reverb -> Limiter)
             this.effects = new SynthMasterFX(this.audioContext);
@@ -258,6 +282,31 @@ export class VASynthInstrument extends BaseInstrument {
 
             } else {
                 // ✅ POLYPHONIC MODE: Create separate voice per note
+                if (this._isOfflineContext()) {
+                    const voice = new VASynth(this.audioContext);
+                    voice.loadPreset(this.preset);
+                    if (this.modulationMatrix.length > 0) {
+                        voice.updateParameters({ modulationMatrix: this.modulationMatrix });
+                    }
+                    if (extendedParams?.pan !== undefined && extendedParams.pan !== 0) {
+                        const panner = this.audioContext.createStereoPanner();
+                        panner.pan.setValueAtTime(extendedParams.pan, time);
+                        voice.masterGain.connect(panner);
+                        panner.connect(this.masterGain);
+                    } else {
+                        voice.masterGain.connect(this.masterGain);
+                    }
+                    voice.noteOn(midiNote, velocity, time, extendedParams);
+                    this._offlineVoices.push(voice);
+                    let queue = this._offlineNoteQueues.get(midiNote);
+                    if (!queue) {
+                        queue = [];
+                        this._offlineNoteQueues.set(midiNote, queue);
+                    }
+                    queue.push(voice);
+                    this._trackNoteOn(midiNote, velocity, time);
+                    return;
+                }
 
                 // ✅ RETRIGGER HANDLING: Respect instrument's cutItself parameter
                 if (this.voices.has(midiNote)) {
@@ -421,6 +470,16 @@ export class VASynthInstrument extends BaseInstrument {
 
                 } else {
                     // ✅ POLYPHONIC MODE: Stop specific voice
+                    if (this._isOfflineContext()) {
+                        const queue = this._offlineNoteQueues.get(midiNote);
+                        const voice = queue && queue.length > 0 ? queue.shift() : null;
+                        if (voice) {
+                            voice.noteOff(time);
+                        }
+                        this._trackNoteOff(midiNote);
+                        return;
+                    }
+
                     const voice = this.voices.get(midiNote);
 
                     console.log(`🔴 VASynth noteOff: instrumentName=${this.name}, midiNote=${midiNote}, hasVoice=${!!voice}, voices.size=${this.voices.size}, voices.keys=[${Array.from(this.voices.keys()).join(',')}]`);
@@ -428,22 +487,18 @@ export class VASynthInstrument extends BaseInstrument {
                     if (voice) {
                         voice.noteOff(time);
 
-                        // ✅ OFFLINE RENDER FIX: Skip setTimeout in offline context
-                        if (this.audioContext instanceof (window.OfflineAudioContext || window.webkitOfflineAudioContext)) {
-                            voice.dispose();
-                            this.voices.delete(midiNote);
-                            this._trackNoteOff(midiNote);
-                        } else {
-                            const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
-                            const timeoutId = setTimeout(() => {
-                                voice.dispose();
+                        const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
+                        const futureOffset = Math.max(0, time - this.audioContext.currentTime);
+                        const timeoutId = setTimeout(() => {
+                            if (this.voices.get(midiNote) === voice) {
                                 this.voices.delete(midiNote);
-                                this.voiceTimeouts.delete(midiNote);
-                                this._trackNoteOff(midiNote);
-                            }, (releaseTime + 0.1) * 1000);
+                            }
+                            voice.dispose();
+                            this.voiceTimeouts.delete(midiNote);
+                            this._trackNoteOff(midiNote);
+                        }, (futureOffset + releaseTime + 0.1) * 1000);
 
-                            this.voiceTimeouts.set(midiNote, timeoutId);
-                        }
+                        this.voiceTimeouts.set(midiNote, timeoutId);
                     } else {
                         console.warn(`⚠️ VASynth noteOff: No voice found for midiNote=${midiNote}`);
                     }
@@ -583,8 +638,19 @@ export class VASynthInstrument extends BaseInstrument {
 
         // Clear state
         this.voices.clear();
+
+        if (Array.isArray(this._offlineVoices)) {
+            this._offlineVoices.forEach(voice => {
+                try { voice.dispose(); } catch { /* ignore */ }
+            });
+            this._offlineVoices = [];
+        }
+        this._offlineNoteQueues?.clear();
         this.activeNotes.clear();
         this._isPlaying = false;
+
+        // Immediately flush built-in delay/convolver reverb tails so Stop is dead silent
+        this.effects?.flushTails?.();
     }
 
     /**
@@ -780,6 +846,14 @@ export class VASynthInstrument extends BaseInstrument {
         });
 
         this.voices.clear();
+
+        if (Array.isArray(this._offlineVoices)) {
+            this._offlineVoices.forEach(voice => {
+                try { voice.dispose(); } catch { /* ignore */ }
+            });
+            this._offlineVoices = [];
+        }
+        this._offlineNoteQueues?.clear();
 
         // Disconnect master gain
         if (this.masterGain) {

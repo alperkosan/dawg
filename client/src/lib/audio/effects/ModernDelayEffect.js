@@ -331,12 +331,13 @@ export class ModernDelayEffect extends BaseEffect {
   }
 
   _updateSaturationCurve(amount) {
-    const samples = 1024;
+    const samples = 1025;
     const curve = new Float32Array(samples);
     const deg = amount * 100;
+    const mid = (samples - 1) >> 1;
 
     for (let i = 0; i < samples; i++) {
-      const x = (i * 2) / samples - 1;
+      const x = (i * 2) / (samples - 1) - 1;
       if (amount === 0) {
         curve[i] = x;
       } else {
@@ -344,6 +345,7 @@ export class ModernDelayEffect extends BaseEffect {
         curve[i] = Math.tanh(x * (1 + deg * 0.5)) / Math.tanh(1 + deg * 0.5);
       }
     }
+    curve[mid] = 0;
 
     this.waveshaperLeft.curve = curve;
     this.waveshaperRight.curve = curve;

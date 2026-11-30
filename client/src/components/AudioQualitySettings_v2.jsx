@@ -22,8 +22,8 @@ const PRESETS = [
     id: 'maximum-performance',
     nameTr: 'Düşük Yük',
     nameEn: 'Low Load',
-    descTr: 'Eski veya yoğun sistemlerde takılmadan stabil çalışma.',
-    descEn: 'Maximum stability and lowest CPU load on heavy sessions.',
+    descTr: 'Efektsiz güvenli mod — eski veya yoğun sistemlerde takılmadan taslak çalışma.',
+    descEn: 'FX-bypassed safe mode for maximum stability on low-spec systems.',
     settings: {
       sampleRate: 44100,
       latencyHint: 'playback',
@@ -38,15 +38,15 @@ const PRESETS = [
     id: 'balanced',
     nameTr: 'Dengeli',
     nameEn: 'Balanced',
-    descTr: 'Günlük beat ve miks için önerilen ideal denge.',
-    descEn: 'Recommended everyday balance of latency and stability.',
+    descTr: 'Günlük beat ve miks için önerilen pro standart (tüm efektler açık).',
+    descEn: 'Recommended pro mixing sweet spot with all real-time FX enabled.',
     settings: {
-      sampleRate: 48000,
-      latencyHint: 'interactive',
-      maxPolyphony: 32,
+      sampleRate: 44100,
+      latencyHint: 'playback',
+      maxPolyphony: 24,
       ppq: 96,
-      lookaheadTime: 0.12,
-      scheduleAheadTime: 0.15,
+      lookaheadTime: 0.16,
+      scheduleAheadTime: 0.2,
       enableRealTimeEffects: true,
     },
   },
@@ -54,8 +54,8 @@ const PRESETS = [
     id: 'high-quality',
     nameTr: 'Stüdyo',
     nameEn: 'Studio',
-    descTr: 'Yüksek MIDI çözünürlüğü, düşük gecikme ve bol polifoni.',
-    descEn: 'Tighter timing resolution, lower lookahead, more voices.',
+    descTr: 'Canlı MIDI çalma ve yüksek çözünürlük için düşük gecikmeli stüdyo modu.',
+    descEn: 'Low-latency studio mode for live MIDI input and tighter timing.',
     settings: {
       sampleRate: 48000,
       latencyHint: 'interactive',
@@ -98,12 +98,12 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
     const live = audioEngine?.getQualitySettings?.() || {};
     return {
       preset: live.preset || 'balanced',
-      sampleRate: live.sampleRate || audioEngine?.audioContext?.sampleRate || 48000,
-      latencyHint: live.latencyHint || 'interactive',
-      maxPolyphony: live.maxPolyphony || 32,
+      sampleRate: live.sampleRate || audioEngine?.audioContext?.sampleRate || 44100,
+      latencyHint: live.latencyHint || 'playback',
+      maxPolyphony: live.maxPolyphony || 24,
       ppq: live.ppq || 96,
-      lookaheadTime: live.lookaheadTime || 0.12,
-      scheduleAheadTime: live.scheduleAheadTime || 0.15,
+      lookaheadTime: live.lookaheadTime || 0.16,
+      scheduleAheadTime: live.scheduleAheadTime || 0.2,
       enableRealTimeEffects: live.enableRealTimeEffects ?? true,
     };
   }, [audioEngine]);
@@ -139,7 +139,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
   const needsReloadForDraft = Boolean(
     liveStats.sampleRate &&
       (draft.sampleRate !== liveStats.sampleRate ||
-        draft.latencyHint !== (audioEngine?.settings?.latencyHint || 'interactive'))
+        draft.latencyHint !== (audioEngine?.settings?.latencyHint || 'playback'))
   );
 
   const handleSelectPreset = (preset) => {
@@ -261,7 +261,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
                 {liveStats.latencyMs > 0 ? `${liveStats.latencyMs.toFixed(1)} ms` : '—'}
               </span>
             </div>
-            <div className={`stat-indicator ${liveStats.latencyMs <= 15 ? 'good' : liveStats.latencyMs <= 30 ? 'average' : 'poor'}`} />
+            <div className={`stat-indicator ${liveStats.latencyMs <= 28 ? 'good' : liveStats.latencyMs <= 45 ? 'average' : 'poor'}`} />
           </div>
 
           <div className="stat-card">
@@ -272,7 +272,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
                 {(liveStats.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz
               </span>
             </div>
-            <div className={`stat-indicator ${liveStats.sampleRate >= 48000 ? 'good' : 'average'}`} />
+            <div className={`stat-indicator ${liveStats.sampleRate >= 44100 ? 'good' : 'average'}`} />
           </div>
 
           <div className="stat-card">

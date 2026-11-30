@@ -222,9 +222,8 @@ export const usePlaybackStore = create((set, get) => ({
       console.error('🏪 No controller available for handleStop');
       return;
     }
+    // controller.stop() already stops audio, flushes tails, and rewinds position to 0
     await controller.stop();
-    // ✅ UX: Always rewind to start when transport is stopped from UI
-    await controller.jumpToPosition(0, { smooth: false });
     set({
       currentStep: 0,
       transportStep: 0,

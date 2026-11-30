@@ -41,30 +41,44 @@
 
 /* ✅ PHASE 2: Design Consistency - Using Zenith theme variables */
 .arr-v2-context-menu-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--spacing-2);
-  padding: var(--spacing-2) var(--spacing-3);
+  padding: 6px 10px;
   background: transparent;
-  border: none;
-  border-radius: var(--border-radius-md);
+  border: 1px solid transparent;
+  border-radius: var(--zenith-radius-sm, 4px);
   color: var(--zenith-text-primary);
   font-size: var(--font-size-sm);
   font-family: var(--font-body);
   cursor: pointer;
-  transition: all var(--zenith-duration-fast) var(--zenith-ease-in-out);
+  transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease, transform 90ms ease;
   text-align: left;
   white-space: nowrap;
 }
 
-.arr-v2-context-menu-item:hover:not(:disabled) {
-  background: var(--zenith-bg-secondary);
-  color: var(--zenith-accent-cool);
+.arr-v2-context-menu-item:hover:not(:disabled),
+.arr-v2-context-menu-item:focus-visible:not(:disabled) {
+  background: var(--zenith-bg-hover);
+  border-color: var(--zenith-border-medium);
+  color: var(--zenith-text-primary);
+  outline: none;
+}
+
+.arr-v2-context-menu-item:hover:not(:disabled) .arr-v2-context-menu-shortcut {
+  color: var(--zenith-text-secondary);
 }
 
 .arr-v2-context-menu-item:active:not(:disabled) {
-  background: var(--zenith-bg-tertiary);
-  transform: scale(0.98);
+  background: var(--zenith-bg-elevated);
+  transform: scale(0.985);
+}
+
+.arr-v2-context-menu-item--danger:hover:not(:disabled) {
+  background: rgba(var(--zenith-error-rgb), 0.16);
+  border-color: rgba(var(--zenith-error-rgb), 0.45);
+  color: #fca5a5;
 }
 
 .arr-v2-context-menu-item:disabled {

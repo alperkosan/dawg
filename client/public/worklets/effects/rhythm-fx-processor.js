@@ -106,7 +106,21 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
           }
           break;
         case 'bypass':
-          this.bypassed = data.value;
+          this.bypassed = Boolean(data?.bypassed ?? data?.value ?? e.data.value);
+          break;
+        case 'reset':
+        case 'flush':
+          this.circularBuffer.left.fill(0);
+          this.circularBuffer.right.fill(0);
+          this.circularBuffer.writeIndex = 0;
+          this.effectBuffer.left.fill(0);
+          this.effectBuffer.right.fill(0);
+          this.effectBuffer.readIndex = 0;
+          this.effectBuffer.isActive = false;
+          this.stutterState.repeating = false;
+          this.stutterState.repeatBuffer.left.fill(0);
+          this.stutterState.repeatBuffer.right.fill(0);
+          this.stepBuffer.isActive = false;
           break;
         default:
           break;

@@ -23,60 +23,78 @@ class WaveformCache {
   }
 
   /**
-   * Generate cache key from clip properties
-   * ✅ OPTIMIZED: Width removed from key - we'll resize canvas instead
-   * ✅ OPTIMIZED: Zoom bucketed to reduce cache misses
+   * Generate cache key from clip properties (time-scale locked — never stretches on width change!)
    */
-  _getCacheKey(clipId, height, lod, sampleOffset = 0, zoomX = 1, pixelsPerBeat = 48, bpm = 140) {
-    // Round values to avoid cache misses from floating point errors
-    const roundedOffset = Math.round(sampleOffset * 1000) / 1000;
-    // ✅ Bucket zoom to 0.25 increments (1.0, 1.25, 1.5, etc.)
-    const zoomBucket = Math.round(zoomX * 4) / 4;
-    const roundedPPB = Math.round(pixelsPerBeat * 10) / 10;
-    const roundedBPM = Math.round(bpm * 10) / 10;
-    return `${clipId}-h${height}-lod${lod}-off${roundedOffset}-z${zoomBucket}-ppb${roundedPPB}-bpm${roundedBPM}`;
+  _getCacheKey(clipId, height, lod, sampleOffset = 0, zoomX = 1, pixelsPerBeat = 48, bpm = 140, waveformColor = '', playbackRate = 1) {
+    const roundedOffset = Math.round((sampleOffset || 0) * 1000) / 1000;
+    // Use fine zoom precision (no 0.25 bucketing) so waveform stays pixel-locked to grid beats
+    const roundedZoom = Math.round((zoomX || 1) * 1000) / 1000;
+    const roundedPPB = Math.round((pixelsPerBeat || 48) * 10) / 10;
+    const roundedBPM = Math.round((bpm || 140) * 10) / 10;
+    const roundedRate = Math.round((playbackRate || 1) * 1000) / 1000;
+    return `${clipId}-h${Math.round(height)}-lod${lod}-off${roundedOffset}-z${roundedZoom}-ppb${roundedPPB}-bpm${roundedBPM}-r${roundedRate}-c${waveformColor}`;
   }
 
   /**
-   * Get cached waveform canvas
-   * ✅ OPTIMIZED: Resize cached canvas if width changed
+   * Get cached waveform canvas.
+   * NEVER stretches/scales cached canvas when clip width changes:
+   * - If cached.width >= requiredWidth (clip was shortened), return cached canvas as-is so
+   *   audioClipRenderer crops it 1:1 (source-rect drawImage) with zero reshaping!
+   * - If cached.width < requiredWidth (clip was lengthened past cached range), return null
+   *   to re-render the wider time range at exact 1:1 time scale.
    */
-  get(clipId, clip, width, height, bpm, lod, pixelsPerBeat, zoomX) {
-    const key = this._getCacheKey(clipId, height, lod, clip.sampleOffset, zoomX, pixelsPerBeat, bpm);
+  get(clipId, clip, width, height, bpm, lod, pixelsPerBeat, zoomX, waveformColor = '') {
+    const requiredWidth = Math.max(1, Math.ceil(width));
+    const key = this._getCacheKey(
+      clipId,
+      height,
+      lod,
+      clip.sampleOffset,
+      zoomX,
+      pixelsPerBeat,
+      bpm,
+      waveformColor,
+      clip.playbackRate
+    );
     const cached = this.cache.get(key);
 
     if (cached) {
-      // Move to end (LRU)
-      this.cache.delete(key);
-      this.cache.set(key, cached);
-
-      // ✅ If width changed, resize canvas (cheap operation vs re-render)
-      if (cached.width !== width) {
-        const resized = document.createElement('canvas');
-        resized.width = width;
-        resized.height = height;
-        const ctx = resized.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(cached, 0, 0, width, height);
-          return resized;
-        }
+      // Only reuse cached canvas if it covers the requested width at exact 1:1 pixel scale
+      if (cached.width >= requiredWidth) {
+        this.cache.delete(key);
+        this.cache.set(key, cached);
+        return cached;
       }
-
-      return cached;
+      // Clip was expanded wider than cached width -> miss so caller renders full width 1:1
+      return null;
     }
 
     return null;
   }
 
   /**
-   * Store waveform canvas in cache
-   * ✅ OPTIMIZED: Width not in key, proper LRU eviction
+   * Store waveform canvas in cache (keeps widest 1:1 render per time-scale key)
    */
-  set(clipId, clip, width, height, bpm, lod, canvas, pixelsPerBeat, zoomX) {
-    const key = this._getCacheKey(clipId, height, lod, clip.sampleOffset, zoomX, pixelsPerBeat, bpm);
+  set(clipId, clip, width, height, bpm, lod, canvas, pixelsPerBeat, zoomX, waveformColor = '') {
+    const key = this._getCacheKey(
+      clipId,
+      height,
+      lod,
+      clip.sampleOffset,
+      zoomX,
+      pixelsPerBeat,
+      bpm,
+      waveformColor,
+      clip.playbackRate
+    );
 
-    // ✅ Evict oldest if at max size (LRU)
-    if (this.cache.size >= this.maxSize) {
+    const existing = this.cache.get(key);
+    if (existing && existing.width >= canvas.width) {
+      return;
+    }
+
+    // Evict oldest if at max size (LRU)
+    if (!existing && this.cache.size >= this.maxSize) {
       const firstKey = this.cache.keys().next().value;
       this.cache.delete(firstKey);
     }
@@ -107,7 +125,7 @@ class WaveformCache {
     const MIN_CANVAS_HEIGHT = 1;
     const MAX_CANVAS_HEIGHT = 32767;
 
-    const clampedWidth = Math.max(MIN_CANVAS_WIDTH, Math.min(MAX_CANVAS_WIDTH, Math.floor(width)));
+    const clampedWidth = Math.max(MIN_CANVAS_WIDTH, Math.min(MAX_CANVAS_WIDTH, Math.ceil(width)));
     const clampedHeight = Math.max(MIN_CANVAS_HEIGHT, Math.min(MAX_CANVAS_HEIGHT, Math.floor(height)));
 
     // ✅ FIX: Only warn if clamping changed value significantly (not just rounding)
@@ -154,7 +172,8 @@ class WaveformCache {
     // This ensures waveform represents actual time, not stretched to fit clip
     const secondsPerBeat = 60 / bpm;
     const totalPixelsPerBeat = pixelsPerBeat * zoomX;
-    const secondsPerPixel = secondsPerBeat / totalPixelsPerBeat;
+    const playbackRate = Number(clip.playbackRate) > 0 ? Number(clip.playbackRate) : 1.0;
+    const secondsPerPixel = (secondsPerBeat / totalPixelsPerBeat) * playbackRate;
     const clipDurationSeconds = clampedWidth * secondsPerPixel; // Use clamped width
 
     // ✅ FIX: Add safety checks for calculation results

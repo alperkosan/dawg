@@ -74,7 +74,10 @@ export class NativeAudioEngineFacade {
         this.latencyCompensator = null;
 
         // =================== WASM MIXER ===================
-        this.useWasmMixer = true;
+        // Disabled by default: MixerService routes all MixerInserts directly to masterBusInput.
+        // Leaving UnifiedMixerWorklet attached to masterBusInput processed 32 empty channels
+        // every 128 samples and posted 70Hz zero-level IPC messages to the main thread.
+        this.useWasmMixer = false;
         this.unifiedMixer = null;
         this.channelAllocator = new Map();
         this.nextChannelIdx = 0;
@@ -120,15 +123,38 @@ export class NativeAudioEngineFacade {
             } catch { /* ignore storage errors */ }
         }
 
-        // Settings
+        // Settings: calibrate 'balanced' preset to the pro mixing sweet spot (44.1 kHz + 'playback' buffer)
+        // and migrate legacy saved 'balanced' presets that used tight 10ms 'interactive'/'balanced' buffers.
+        const isLegacyBalanced = persistedQuality?.preset === 'balanced' && (
+            persistedQuality?.latencyHint === 'interactive' ||
+            persistedQuality?.latencyHint === 'balanced' ||
+            persistedQuality?.sampleRate === 48000
+        );
+        if (isLegacyBalanced) {
+            persistedQuality = {
+                ...persistedQuality,
+                sampleRate: 44100,
+                latencyHint: 'playback',
+                maxPolyphony: 24,
+                lookaheadTime: 0.16,
+                scheduleAheadTime: 0.2,
+                enableRealTimeEffects: true,
+            };
+            if (typeof window !== 'undefined') {
+                try {
+                    window.localStorage.setItem('dawg-audio-quality-v1', JSON.stringify(persistedQuality));
+                } catch { /* ignore storage errors */ }
+            }
+        }
+
         this.settings = {
             bufferSize: persistedQuality?.bufferSize || 256,
-            latencyHint: persistedQuality?.latencyHint || 'interactive',
-            sampleRate: persistedQuality?.sampleRate || 48000,
-            maxPolyphony: persistedQuality?.maxPolyphony || 32,
+            latencyHint: persistedQuality?.latencyHint || 'playback',
+            sampleRate: persistedQuality?.sampleRate || 44100,
+            maxPolyphony: persistedQuality?.maxPolyphony || 24,
             ppq: persistedQuality?.ppq || 96,
-            lookaheadTime: persistedQuality?.lookaheadTime || 0.12,
-            scheduleAheadTime: persistedQuality?.scheduleAheadTime || 0.15,
+            lookaheadTime: persistedQuality?.lookaheadTime || 0.16,
+            scheduleAheadTime: persistedQuality?.scheduleAheadTime || 0.2,
             enableRealTimeEffects: persistedQuality?.enableRealTimeEffects ?? true,
             preset: persistedQuality?.preset || 'balanced',
         };
@@ -361,7 +387,12 @@ export class NativeAudioEngineFacade {
         });
 
         this.transport.on('tick', (data) => {
-            // ✅ MIGRATION: Use PlaybackFacade for position tracking
+            // Throttle React/Zustand transport display updates to ~24Hz (42ms) —
+            // canvas/CSS playheads read transport.getCurrentStep() directly via rAF.
+            const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+            if (now - (this._lastTransportUiEmit || 0) < 42) return;
+            this._lastTransportUiEmit = now;
+
             const playbackService = this.playbackFacade?.getPlaybackService();
             if (playbackService?.positionTracker) {
                 const position = playbackService.positionTracker.getDisplayPosition();
@@ -375,8 +406,12 @@ export class NativeAudioEngineFacade {
 
     _setupPlaybackFacadeCallbacks() {
         // ✅ MIGRATION: Setup callbacks for PlaybackFacade
+        // Only emit positionUpdate from playbackFacade when transport isn't actively playing
+        // (e.g. manual seek/stop), avoiding duplicate 60Hz+60Hz Zustand updates during playback.
         this.playbackFacade.on('positionUpdate', (data) => {
-            this.setTransportPosition(data.formatted, data.step);
+            if (!this.transport?.isPlaying) {
+                this.setTransportPosition(data.formatted, data.step);
+            }
         });
 
         this.playbackFacade.on('patternChange', (data) => {
@@ -725,17 +760,23 @@ export class NativeAudioEngineFacade {
                 logger.info(NAMESPACES.AUDIO, `PPQ updated to ${settings.ppq}`);
             }
 
-            // ✅ Apply Lookahead Time
+            // ✅ Apply Lookahead Time (Transport + ContinuousScheduler)
             if (settings.lookaheadTime && this.transport) {
+                this.settings.lookaheadTime = settings.lookaheadTime;
                 this.transport.lookAhead = settings.lookaheadTime * 1000;
                 if (this.transport.lookaheadScheduler) {
                     this.transport.lookaheadScheduler.baseLookahead = settings.lookaheadTime;
+                }
+                const continuousScheduler = this.playbackFacade?.getPlaybackService?.()?.schedulerAdapter?.continuousScheduler;
+                if (continuousScheduler) {
+                    continuousScheduler.lookaheadTime = settings.lookaheadTime;
                 }
                 logger.info(NAMESPACES.AUDIO, `Lookahead updated to ${settings.lookaheadTime * 1000}ms`);
             }
 
             // ✅ Apply Schedule Ahead Time
             if (settings.scheduleAheadTime && this.transport) {
+                this.settings.scheduleAheadTime = settings.scheduleAheadTime;
                 this.transport.scheduleAheadTime = settings.scheduleAheadTime;
                 logger.info(NAMESPACES.AUDIO, `Schedule ahead time updated to ${settings.scheduleAheadTime * 1000}ms`);
             }
@@ -751,27 +792,38 @@ export class NativeAudioEngineFacade {
                 logger.info(NAMESPACES.AUDIO, `Max polyphony set to ${settings.maxPolyphony}`);
             }
 
-            // ✅ Apply Real-Time Effects toggle (actually bypasses/restores insert FX)
-            if (typeof settings.enableRealTimeEffects === 'boolean' && this.mixerInserts) {
+            // ✅ Apply Real-Time Effects toggle (bypasses/restores insert FX AND heavy synth built-in FX)
+            if (typeof settings.enableRealTimeEffects === 'boolean') {
                 this.settings.enableRealTimeEffects = settings.enableRealTimeEffects;
-                this.mixerInserts.forEach((insert, insertId) => {
-                    const fxMap = insert.effects;
-                    if (!fxMap) return;
-                    fxMap.forEach((fx, fxId) => {
-                        const key = `${insertId}:${fxId}`;
-                        if (!settings.enableRealTimeEffects) {
-                            if (!fx.bypass) {
-                                this._qualityBypassedEffects.add(key);
-                                insert.setEffectBypass?.(fxId, true);
-                                fx.bypass = true;
-                            }
-                        } else if (this._qualityBypassedEffects.has(key)) {
-                            this._qualityBypassedEffects.delete(key);
-                            insert.setEffectBypass?.(fxId, false);
-                            fx.bypass = false;
-                        }
-                    });
+                const lowLoad = !settings.enableRealTimeEffects;
+
+                // Toggle Low Load optimization on synths (bypasses built-in Convolver/Chorus/Delay & caps unison)
+                this.instruments?.forEach((instrument) => {
+                    if (typeof instrument.setLowLoadMode === 'function') {
+                        instrument.setLowLoadMode(lowLoad);
+                    }
                 });
+
+                if (this.mixerInserts) {
+                    this.mixerInserts.forEach((insert, insertId) => {
+                        const fxMap = insert.effects;
+                        if (!fxMap) return;
+                        fxMap.forEach((fx, fxId) => {
+                            const key = `${insertId}:${fxId}`;
+                            if (!settings.enableRealTimeEffects) {
+                                if (!fx.bypass) {
+                                    this._qualityBypassedEffects.add(key);
+                                    insert.setEffectBypass?.(fxId, true);
+                                    fx.bypass = true;
+                                }
+                            } else if (this._qualityBypassedEffects.has(key)) {
+                                this._qualityBypassedEffects.delete(key);
+                                insert.setEffectBypass?.(fxId, false);
+                                fx.bypass = false;
+                            }
+                        });
+                    });
+                }
             }
 
             // Store merged settings
@@ -809,12 +861,12 @@ export class NativeAudioEngineFacade {
 
         return {
             preset: this.settings?.preset || 'balanced',
-            sampleRate: this.audioContext?.sampleRate || this.settings?.sampleRate || 48000,
-            latencyHint: this.settings?.latencyHint || 'interactive',
+            sampleRate: this.audioContext?.sampleRate || this.settings?.sampleRate || 44100,
+            latencyHint: this.settings?.latencyHint || 'playback',
             ppq: this.transport?.ppq || this.settings?.ppq || 96,
-            lookaheadTime: (this.transport?.lookAhead || 120) / 1000,
-            scheduleAheadTime: this.transport?.scheduleAheadTime || 0.15,
-            maxPolyphony: this.settings?.maxPolyphony || 32,
+            lookaheadTime: (this.transport?.lookAhead || 160) / 1000,
+            scheduleAheadTime: this.transport?.scheduleAheadTime || 0.2,
+            maxPolyphony: this.settings?.maxPolyphony || 24,
             enableRealTimeEffects: this.settings?.enableRealTimeEffects ?? true,
         };
     }

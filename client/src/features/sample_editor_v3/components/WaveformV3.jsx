@@ -1,5 +1,6 @@
 // WaveformV3.jsx - Orantılı Dalga Formu Düzeltmesi
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 export const WaveformV3 = ({ 
   buffer, 
@@ -651,19 +652,19 @@ export const WaveformV3 = ({
   const playbackWindowSeconds = regionControls
     ? (clamp01(regionControls.end ?? 1) - clamp01(regionControls.start ?? 0)) * waveformDuration
     : waveformDuration;
-  let cursorStyle = 'text';
+  let cursorStyle = CURSORS.text;
   if (isDragging) {
     if (isHandleDrag) {
-      cursorStyle = 'ew-resize';
+      cursorStyle = CURSORS.resizeEW;
     } else if (dragMode === 'selection' || dragMode === 'loopSelection') {
-      cursorStyle = 'grabbing';
+      cursorStyle = CURSORS.grabbing;
     }
   } else if (hoverHandle && handleNames.includes(hoverHandle)) {
-    cursorStyle = 'ew-resize';
+    cursorStyle = CURSORS.resizeEW;
   } else if (tools.slice) {
-    cursorStyle = 'crosshair';
+    cursorStyle = CURSORS.slice;
   } else if (tools.loop) {
-    cursorStyle = 'alias';
+    cursorStyle = CURSORS.slide;
   }
 
   return (

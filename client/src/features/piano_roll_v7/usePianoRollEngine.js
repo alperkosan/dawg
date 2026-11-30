@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager.js';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -255,8 +256,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         if (button === 1) {
             isPanningRef.current = true;
             lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-            // ✅ REMOVED: Cursor management now handled by PianoRollCursorManager
-            // e.target.style.cursor = 'grabbing';
+            setGlobalCursor('grabbing');
         }
     }, [setLoopRegion, setTransportPosition]);
 
@@ -291,10 +291,16 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
 
     const handleMouseUp = useCallback((e) => {
         if (isSettingLoopRef.current) isSettingLoopRef.current = false;
-        if (e.button === 1) {
+        if (e?.button === 1 || isPanningRef.current) {
             isPanningRef.current = false;
-            // ✅ REMOVED: Cursor management now handled by PianoRollCursorManager
-            // e.target.style.cursor = 'grab';
+            clearGlobalCursor();
+        }
+    }, []);
+
+    useEffect(() => () => {
+        if (isPanningRef.current) {
+            isPanningRef.current = false;
+            clearGlobalCursor();
         }
     }, []);
 

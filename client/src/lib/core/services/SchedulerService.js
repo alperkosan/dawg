@@ -55,7 +55,8 @@ export class SchedulerService {
 
         // Scheduled events
         this.scheduledEvents = new Map(); // eventId -> ScheduledEvent
-        this.scheduledNotes = new Map();  // instrumentId -> Map(noteId -> eventId)
+        this.scheduledNotes = new Map();  // instrumentId -> Map(noteId -> { noteOnId, noteOffId, pitch, noteOnExecuted })
+        this.activeNotes = new Map();     // noteOffId -> { instrumentId, noteId, pitch, noteOnId, noteOffId, startTime }
 
         // Optimization
         this.pendingSchedule = false;
@@ -147,14 +148,15 @@ export class SchedulerService {
         const noteOnEvent = new ScheduledEvent(
             ScheduledEventType.NOTE_ON,
             startTime,
-            { instrumentId, note }
+            { instrumentId, note, noteId: note.id, pitch: note.pitch, noteOffId: null }
         );
 
         const noteOffEvent = new ScheduledEvent(
             ScheduledEventType.NOTE_OFF,
             startTime + duration,
-            { instrumentId, noteId: note.id, pitch: note.pitch }
+            { instrumentId, noteId: note.id, pitch: note.pitch, noteOnId: noteOnEvent.id }
         );
+        noteOnEvent.data.noteOffId = noteOffEvent.id;
 
         // Store events
         this.scheduledEvents.set(noteOnEvent.id, noteOnEvent);
@@ -182,7 +184,9 @@ export class SchedulerService {
         }
         this.scheduledNotes.get(instrumentId).set(note.id, {
             noteOnId: noteOnEvent.id,
-            noteOffId: noteOffEvent.id
+            noteOffId: noteOffEvent.id,
+            pitch: note.pitch,
+            noteOnExecuted: false
         });
 
         this.stats.eventsScheduled += 2;
@@ -289,7 +293,8 @@ export class SchedulerService {
                 const clipStartSteps = (clip.startTime || 0) * 4;
                 const clipDurationSteps = (clip.duration || (pattern.length ? pattern.length / 4 : 16)) * 4;
                 const clipEndSteps = clipStartSteps + clipDurationSteps;
-                const clipOffsetSteps = (clip.patternOffset || clip.offset || 0) * 4;
+                // patternOffset is stored in 16th-note steps (4 steps = 1 beat)
+                const clipOffsetSteps = Number(clip.patternOffset || clip.offset || 0);
                 const patternLenSteps = pattern.length || 64;
 
                 Object.entries(pattern.data).forEach(([instrumentId, notes]) => {
@@ -341,6 +346,7 @@ export class SchedulerService {
                 event.cancelled = true;
                 this.stats.eventsCancelled++;
             }
+            this.activeNotes.delete(eventIds.noteOffId);
         }
 
         instrumentNotes.delete(noteId);
@@ -386,29 +392,42 @@ export class SchedulerService {
                 return; // Skip cancellation
             }
 
-            // ✅ CRITICAL FIX: Prevent hanging notes
-            // If we cancel a NoteOff for a note that is currently playing (NoteOn executed),
-            // we must force release it immediately.
+            // ✅ CRITICAL FIX: Prevent hanging notes (including sustained notes > 1s old whose
+            // NOTE_ON was already GC'd by _cleanup(currentTime - 1)!)
+            // Force-release immediately at currentTime (NOT at the original future event.time!).
             if (forceReleaseActive && event.type === ScheduledEventType.NOTE_OFF) {
-                // Find if the corresponding NoteOn was executed
-                // We can check if the note is active in scheduledNotes
-                const { instrumentId, noteId } = event.data;
+                const { instrumentId, noteId, noteOnId } = event.data;
                 const noteTracking = this.scheduledNotes.get(instrumentId)?.get(noteId);
+                const noteOnEvent = (noteOnId || noteTracking?.noteOnId)
+                    ? this.scheduledEvents.get(noteOnId || noteTracking.noteOnId)
+                    : null;
+                const isNoteActive =
+                    this.activeNotes.has(event.id) ||
+                    Boolean(noteTracking?.noteOnExecuted) ||
+                    Boolean(noteOnEvent?.executed);
 
-                if (noteTracking && noteTracking.noteOnId) {
-                    const noteOnEvent = this.scheduledEvents.get(noteTracking.noteOnId);
-                    if (noteOnEvent && noteOnEvent.executed) {
-                        // Note is active! executing off immediately
-                        // logger.debug(NAMESPACES.AUDIO, `🔌 Force releasing active note on cancelAll: ${noteId}`);
-                        this._executeEvent(event);
-                        return;
-                    }
+                if (isNoteActive) {
+                    this._executeEvent(event, currentTime);
+                    return;
                 }
             }
 
             event.cancelled = true;
             this.stats.eventsCancelled++;
         });
+
+        // Safety sweep: release any remaining active notes whose NOTE_OFF was already missing/cleaned up
+        if (forceReleaseActive && this.activeNotes.size > 0) {
+            this.activeNotes.forEach((entry) => {
+                const instrument = this.instruments?.get(entry.instrumentId);
+                if (instrument && typeof instrument.releaseNote === 'function') {
+                    try {
+                        instrument.releaseNote(entry.pitch, currentTime);
+                    } catch { /* ignore */ }
+                }
+            });
+            this.activeNotes.clear();
+        }
 
         // ✅ FIX #3: Only clear cancelled events, preserve imminent ones
         const eventsToDelete = [];
@@ -534,16 +553,31 @@ export class SchedulerService {
             });
         }*/
 
-        // Process events that should be triggered
-        this.scheduledEvents.forEach((event, eventId) => {
+        // Process due events in deterministic chronological order.
+        // On identical timestamps (e.g. clip/act or loop boundaries), always execute NOTE_OFF
+        // before NOTE_ON so an outgoing note's release can never kill an incoming note on the same pitch.
+        const dueEvents = [];
+        this.scheduledEvents.forEach((event) => {
             if (event.cancelled || event.executed) {
                 return;
             }
-
             if (event.time <= lookAheadEnd) {
-                this._executeEvent(event);
+                dueEvents.push(event);
             }
         });
+
+        if (dueEvents.length > 1) {
+            dueEvents.sort((a, b) => {
+                const dt = a.time - b.time;
+                if (Math.abs(dt) > 1e-6) return dt;
+                if (a.type === b.type) return 0;
+                return a.type === ScheduledEventType.NOTE_OFF ? -1 : 1;
+            });
+        }
+
+        for (let i = 0; i < dueEvents.length; i++) {
+            this._executeEvent(dueEvents[i]);
+        }
 
         // Cleanup old events
         this._cleanup(currentTime - 1); // Remove events older than 1 second
@@ -551,9 +585,11 @@ export class SchedulerService {
 
     /**
      * Execute a scheduled event
+     * @param {ScheduledEvent} event
+     * @param {number|null} [overrideTime=null] - Optional override AudioContext time (used by cancelAll to release NOW)
      * @private
      */
-    _executeEvent(event) {
+    _executeEvent(event, overrideTime = null) {
         if (event.cancelled || event.executed) {
             return;
         }
@@ -561,7 +597,8 @@ export class SchedulerService {
         event.executed = true;
         this.stats.eventsExecuted++;
 
-        const { instrumentId, note, noteId, pitch } = event.data;
+        const { instrumentId, note, noteId, pitch, noteOffId } = event.data;
+        const execTime = overrideTime !== null ? overrideTime : event.time;
 
         switch (event.type) {
             case ScheduledEventType.NOTE_ON: {
@@ -572,7 +609,7 @@ export class SchedulerService {
                         instrumentId,
                         pitch: note.pitch,
                         velocity: note.velocity,
-                        time: event.time.toFixed(3),
+                        time: execTime.toFixed(3),
                         currentTime: this.audioContext.currentTime.toFixed(3),
                         availableInstruments
                     });
@@ -597,16 +634,40 @@ export class SchedulerService {
                 }
 
                 if (verbose) {
-                    console.log(`✅ [SchedulerService] Triggering note on ${instrumentId}: pitch=${note.pitch}, velocity=${note.velocity}, time=${event.time.toFixed(3)}`);
+                    console.log(`✅ [SchedulerService] Triggering note on ${instrumentId}: pitch=${note.pitch}, velocity=${note.velocity}, time=${execTime.toFixed(3)}`);
                 }
-                instrument.triggerNote(note.pitch, note.velocity || 0.8, event.time);
+                instrument.triggerNote(note.pitch, note.velocity || 0.8, execTime);
+
+                // Track active note independently of scheduledEvents GC so notes > 1s old can always be released on seek/stop
+                if (noteOffId) {
+                    this.activeNotes.set(noteOffId, {
+                        instrumentId,
+                        noteId: note.id,
+                        pitch: note.pitch,
+                        noteOnId: event.id,
+                        noteOffId,
+                        startTime: execTime
+                    });
+                }
+                const noteTracking = this.scheduledNotes.get(instrumentId)?.get(note.id);
+                if (noteTracking && noteTracking.noteOnId === event.id) {
+                    noteTracking.noteOnExecuted = true;
+                }
                 break;
             }
 
             case ScheduledEventType.NOTE_OFF: {
                 const instrument = this.instruments?.get(instrumentId);
                 if (instrument && typeof instrument.releaseNote === 'function') {
-                    instrument.releaseNote(pitch, event.time);
+                    instrument.releaseNote(pitch, execTime);
+                }
+                this.activeNotes.delete(event.id);
+                const instNotes = this.scheduledNotes.get(instrumentId);
+                if (instNotes) {
+                    const tracking = instNotes.get(noteId);
+                    if (tracking && tracking.noteOffId === event.id) {
+                        instNotes.delete(noteId);
+                    }
                 }
                 break;
             }
@@ -639,6 +700,7 @@ export class SchedulerService {
         this.stop();
         this.scheduledEvents.clear();
         this.scheduledNotes.clear();
+        this.activeNotes.clear();
         logger.info(NAMESPACES.AUDIO, 'SchedulerService disposed');
     }
 }

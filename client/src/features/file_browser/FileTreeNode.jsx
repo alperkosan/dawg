@@ -4,6 +4,7 @@ import { Folder, FileAudio, ChevronRight, Loader2, Play, Pause } from 'lucide-re
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { getMediaPlayer } from '@/lib/media/MediaPlayer';
 import { DND_TYPES, FILE_SYSTEM_TYPES } from '@/config/constants'; // GÜNCELLENDİ
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 const DraggableFileNode = ({ node, onContextMenu, children }) => {
     const [isDragging, setIsDragging] = React.useState(false);
@@ -43,7 +44,7 @@ const DraggableFileNode = ({ node, onContextMenu, children }) => {
             onDragStart={handleDragStart}
             onDragEnd={handleDragEnd}
             draggable={isDraggable} // ✅ FIX: Allow dragging all files (system assets too)
-            style={{ opacity: isDragging ? 0.5 : 1, cursor: isDraggable ? 'grab' : 'default' }}
+            style={{ opacity: isDragging ? 0.5 : 1, cursor: isDraggable ? CURSORS.grab : CURSORS.default }}
         >
             {children}
         </div>

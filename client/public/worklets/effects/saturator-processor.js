@@ -12,6 +12,12 @@
  * ✅ Harmonic analyzer output
  */
 
+const SATURATION_CONFIGS = {
+  toasty: { threshold: 0.7, softness: 0.3, harmonicType: 'even' },
+  crunchy: { threshold: 0.5, softness: 0.15, harmonicType: 'odd' },
+  distress: { threshold: 0.3, softness: 0.4, harmonicType: 'mixed' }
+};
+
 class SaturatorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -114,6 +120,22 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     this.harmonicBuffer = new Float32Array(128);
     this.harmonicBufferIndex = 0;
 
+    // Pre-allocated block parameter cache (zero per-sample allocations or lookups)
+    this._blockParams = {
+      drive: 4.6,
+      headroomMult: 1.0,
+      autoGainMult: 0.7,
+      oversampleFactor: 2,
+      driveCurveMode: 3,
+      tapeBias: 0.5,
+      tapeWow: 0,
+      tapeFlutter: 0,
+      tapeSpeed: 1.0,
+      tapePhaseInc: 0,
+      flutterRatio: 0,
+      harmonicType: 'even'
+    };
+
     this.port.onmessage = (event) => {
       this.handleMessage(event.data);
     };
@@ -126,7 +148,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
         this.settings = { ...this.settings, ...data };
         break;
       case 'bypass':
-        this.bypassed = data.bypassed;
+        this.bypassed = Boolean(data?.bypassed ?? message.value);
         break;
       case 'reset':
         this.resetState();
@@ -159,24 +181,253 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       return true;
     }
 
-    // 🎯 NEW v2.0: Check if multiband mode is enabled
+    // Hoist all block-constant parameters & filter coefficient updates ONCE per 128-sample block
     const multiband = (this.getParam(parameters.multiband, 0) ?? 0) >= 0.5;
+    const distortion = this.getParam(parameters.distortion, 0) ?? 0.4;
+    const autoGainParam = this.getParam(parameters.autoGain, 0);
+    const autoGain = autoGainParam !== undefined ? autoGainParam : 1;
+    const lowCutFreq = this.getParam(parameters.lowCutFreq, 0) || 0;
+    const highCutFreq = this.getParam(parameters.highCutFreq, 0) || 20000;
+    const tone = this.getParam(parameters.tone, 0) || 0;
+    const headroom = this.getParam(parameters.headroom, 0) || 0;
+
+    const oversampleParam = this.getParam(parameters.oversampling, 0);
+    const oversampleFactor = oversampleParam !== undefined ? Math.max(1, Math.floor(oversampleParam)) : 2;
+    this.oversample = oversampleFactor;
+
+    const driveCurveParam = this.getParam(parameters.driveCurve, 0);
+    const driveCurveMode = driveCurveParam !== undefined ? Math.floor(driveCurveParam) : 3;
+
+    const tapeBias = this.getParam(parameters.tapeBias, 0) || 0.5;
+    const tapeWow = this.getParam(parameters.tapeWow, 0) || 0;
+    const tapeFlutter = this.getParam(parameters.tapeFlutter, 0) || 0;
+    const tapeSpeed = this.getParam(parameters.tapeSpeed, 0) || 1.0;
+
+    const drive = 1 + distortion * 9;
+    let autoGainMult = 0.7;
+    if (autoGain > 0.5) {
+      const driveDb = 20 * Math.log10(drive);
+      autoGainMult = Math.pow(10, (-driveDb * 0.4) / 20) * 0.85;
+    }
+
+    if (lowCutFreq !== this.lastLowCutFreq) {
+      this.cachedLowCutCoeffs = lowCutFreq > 20 ? this.calculateHighpass(lowCutFreq) : null;
+      this.lastLowCutFreq = lowCutFreq;
+    }
+    if (highCutFreq !== this.lastHighCutFreq) {
+      this.cachedHighCutCoeffs = highCutFreq < 19000 ? this.calculateLowpass(highCutFreq) : null;
+      this.lastHighCutFreq = highCutFreq;
+    }
+    if (tone !== this.lastTone) {
+      this.cachedTiltCoeffs = Math.abs(tone) > 0.1 ? this.calculateTilt(tone) : null;
+      this.lastTone = tone;
+    }
+
+    const bp = this._blockParams;
+    bp.drive = drive;
+    bp.headroomMult = drive * (1 + headroom / 12);
+    bp.autoGainMult = autoGainMult;
+    bp.oversampleFactor = oversampleFactor;
+    bp.driveCurveMode = driveCurveMode;
+    bp.tapeBias = tapeBias;
+    bp.tapeWow = tapeWow;
+    bp.tapeFlutter = tapeFlutter;
+    bp.tapeSpeed = tapeSpeed;
+    const wowFreq = 0.1 + tapeWow * 4.9;
+    bp.tapePhaseInc = (2 * Math.PI * wowFreq) / this.sampleRate;
+    bp.flutterRatio = (5 + tapeFlutter * 15) / wowFreq;
+    bp.harmonicType = (SATURATION_CONFIGS[this.saturationMode] || SATURATION_CONFIGS.toasty).harmonicType;
+    // Numeric mode IDs avoid per-sample string comparisons inside the hot loop
+    bp.harmonicModeId = bp.harmonicType === 'even' ? 0 : (bp.harmonicType === 'odd' ? 1 : (bp.harmonicType === 'mixed' ? 2 : 3));
+    if (this.frequencyMode === 'transformer') {
+      bp.t1 = 0.28; bp.t2 = 0.58; bp.k1 = 0.18;
+    } else if (this.frequencyMode === 'tape') {
+      bp.t1 = 0.38; bp.t2 = 0.72; bp.k1 = 0.12;
+    } else {
+      bp.t1 = 0.33; bp.t2 = 0.66; bp.k1 = 0.15;
+    }
+    bp.t1MinusK1 = bp.t1 - bp.k1;
+    bp.t1PlusK1 = bp.t1 + bp.k1;
+    bp.inv2K1 = 1 / (2 * bp.k1);
+    bp.invT2MinusT1 = 1 / (bp.t2 - bp.t1);
+    bp.t2Span = bp.t2 - bp.t1;
+    bp.oneMinusT2 = 1 - bp.t2;
+
+    const dry = 1 - wet;
+    const lowCutCoeffs = this.cachedLowCutCoeffs;
+    const highCutCoeffs = this.cachedHighCutCoeffs;
+    const tiltCoeffs = this.cachedTiltCoeffs;
+
+    // Silence-block fast path (skips Tube curve, biquads & harmonics on idle tracks)
+    let blockPeak = 0;
+    for (let ch = 0; ch < channelCount; ch++) {
+      const inCh = input[ch];
+      for (let i = 0; i < blockSize; i += 4) {
+        const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
+        if (a > blockPeak) blockPeak = a;
+      }
+    }
+    if (blockPeak < 1e-6) {
+      this._silentBlocks = (this._silentBlocks || 0) + 1;
+      if (this._silentBlocks > 12) {
+        for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
+        return true;
+      }
+    } else {
+      this._silentBlocks = 0;
+    }
 
     for (let channel = 0; channel < channelCount; channel++) {
       const inputChannel = input[channel];
       const outputChannel = output[channel];
 
-      for (let i = 0; i < blockSize; i++) {
-        const drySample = inputChannel[i];
-        let wetSample;
+      if (multiband) {
+        for (let i = 0; i < blockSize; i++) {
+          const drySample = inputChannel[i];
+          const wetSample = this.processMultiband(drySample, channel, parameters);
+          outputChannel[i] = drySample * dry + wetSample * wet;
+        }
+      } else {
+        const state = this.channelState[channel] || this.channelState[0];
+        const history = state.history;
+        const dcState = state.dcBlocker;
+        const lowCutState = state.lowCutFilter;
+        const highCutState = state.highCutFilter;
+        const tiltState = state.tiltFilter;
 
-        if (multiband) {
-          wetSample = this.processMultiband(drySample, channel, parameters);
-        } else {
-          wetSample = this.processEffect(drySample, channel, parameters);
+        // Hoist all filter coefficients & states into local scalar registers
+        const hasLowCut = Boolean(lowCutCoeffs);
+        const lcB0 = hasLowCut ? lowCutCoeffs.b0 : 1, lcB1 = hasLowCut ? lowCutCoeffs.b1 : 0, lcB2 = hasLowCut ? lowCutCoeffs.b2 : 0;
+        const lcA1 = hasLowCut ? lowCutCoeffs.a1 : 0, lcA2 = hasLowCut ? lowCutCoeffs.a2 : 0;
+        let lcX1 = lowCutState.x1, lcX2 = lowCutState.x2;
+
+        const hasHighCut = Boolean(highCutCoeffs);
+        const hcB0 = hasHighCut ? highCutCoeffs.b0 : 1, hcB1 = hasHighCut ? highCutCoeffs.b1 : 0, hcB2 = hasHighCut ? highCutCoeffs.b2 : 0;
+        const hcA1 = hasHighCut ? highCutCoeffs.a1 : 0, hcA2 = hasHighCut ? highCutCoeffs.a2 : 0;
+        let hcX1 = highCutState.x1, hcX2 = highCutState.x2;
+
+        const hasTilt = Boolean(tiltCoeffs);
+        const tlB0 = hasTilt ? tiltCoeffs.b0 : 1, tlB1 = hasTilt ? tiltCoeffs.b1 : 0, tlB2 = hasTilt ? tiltCoeffs.b2 : 0;
+        const tlA1 = hasTilt ? tiltCoeffs.a1 : 0, tlA2 = hasTilt ? tiltCoeffs.a2 : 0;
+        let tlX1 = tiltState.x1, tlX2 = tiltState.x2;
+
+        let dcX1 = dcState.x1, dcY1 = dcState.y1;
+        let prevDry = history[0];
+
+        const osFactor = bp.oversampleFactor;
+        const invOsFactor = 1 / osFactor;
+        const driveCurveModeLocal = bp.driveCurveMode;
+        const headroomMult = bp.headroomMult;
+        const autoGainMultLocal = bp.autoGainMult;
+        const driveLocal = bp.drive;
+        const harmonicModeId = bp.harmonicModeId;
+        const t1 = bp.t1, t2 = bp.t2, t1MinusK1 = bp.t1MinusK1, t1PlusK1 = bp.t1PlusK1;
+        const inv2K1 = bp.inv2K1, invT2MinusT1 = bp.invT2MinusT1, t2Span = bp.t2Span, oneMinusT2 = bp.oneMinusT2;
+        const h2Coef = 0.08 * driveLocal;
+        const h3Coef = 0.05 * driveLocal;
+        const h4Coef = 0.02 * driveLocal;
+        const h5Coef = 0.01 * driveLocal;
+
+        for (let i = 0; i < blockSize; i++) {
+          const drySample = inputChannel[i];
+          let processed = drySample;
+
+          if (hasLowCut) {
+            const y = lcB0 * processed + lcX1;
+            lcX1 = lcB1 * processed - lcA1 * y + lcX2;
+            lcX2 = lcB2 * processed - lcA2 * y;
+            processed = y;
+          }
+          if (hasHighCut) {
+            const y = hcB0 * processed + hcX1;
+            hcX1 = hcB1 * processed - hcA1 * y + hcX2;
+            hcX2 = hcB2 * processed - hcA2 * y;
+            processed = y;
+          }
+          if (hasTilt) {
+            const y = tlB0 * processed + tlX1;
+            tlX1 = tlB1 * processed - tlA1 * y + tlX2;
+            tlX2 = tlB2 * processed - tlA2 * y;
+            processed = y;
+          }
+
+          // Stage 2: Pre-emphasis
+          processed += prevDry * 0.15;
+          prevDry = drySample;
+
+          // Stage 3: Tape modeling (only when driveCurveMode === 4)
+          if (driveCurveModeLocal === 4) {
+            state.tapePhase = (state.tapePhase || 0) + bp.tapePhaseInc;
+            if (state.tapePhase > 6.283185307179586) state.tapePhase -= 6.283185307179586;
+            const flutterMod = bp.tapeFlutter > 0
+              ? Math.sin(state.tapePhase * bp.flutterRatio) * bp.tapeFlutter * 0.02
+              : 0;
+            processed = processed * (bp.tapeSpeed + flutterMod) + (bp.tapeBias - 0.5) * 0.1;
+          }
+
+          // Stage 4: Drive curve + oversampling (fast-inlined Tube curve = mode 3, zero Math.exp)
+          let x = processed * headroomMult;
+          if (driveCurveModeLocal === 3) {
+            for (let os = 0; os < osFactor; os++) {
+              const abs = x < 0 ? -x : x;
+              if (abs >= t1MinusK1) {
+                const sign = x < 0 ? -1 : 1;
+                if (abs < t1PlusK1) {
+                  const t = (abs - t1MinusK1) * inv2K1;
+                  const smooth = t * t * (3 - 2 * t);
+                  x = x * (1 - smooth) + sign * (t1 + (abs - t1) * 0.7) * smooth;
+                } else if (abs < t2) {
+                  const u = 1 - (abs - t1) * invT2MinusT1;
+                  x = sign * (t1 + t2Span * (1 - u * u));
+                } else {
+                  // Smooth fast rational soft-limit replacing Math.exp(-(abs - t2) * 10)
+                  const z = (abs - t2) * 10;
+                  const expNeg = 1 / (1 + z + 0.5 * z * z);
+                  const limited = t2 + oneMinusT2 * (1 - expNeg);
+                  x = sign * (limited < 0.95 ? limited : 0.95);
+                }
+              }
+            }
+          } else {
+            for (let os = 0; os < osFactor; os++) {
+              x = this.applyDriveCurve(x, driveCurveModeLocal);
+            }
+          }
+          if (osFactor > 1) x *= invOsFactor;
+
+          // Stage 5: Harmonics
+          const absX = x < 0 ? -x : x;
+          const x2 = x * x;
+          const h2 = x * absX * h2Coef;
+          const h3 = x2 * absX * h3Coef;
+          if (harmonicModeId === 0) {
+            x += h2 * 1.3 + x2 * x * absX * h4Coef * 0.15 + h3 * 0.1;
+          } else if (harmonicModeId === 1) {
+            x += h3 * 1.4 + x2 * x2 * absX * h5Coef * 0.2 + h2 * 0.2;
+          } else if (harmonicModeId === 2) {
+            x += h2 * 0.9 + h3 * 0.9 + x2 * x * absX * h4Coef * 0.1 + x2 * x2 * absX * h5Coef * 0.05;
+          } else {
+            x += h2 + h3 * 0.5;
+          }
+
+          // Stage 6: Inlined DC blocker
+          const dcOut = x - dcX1 + 0.995 * dcY1;
+          dcX1 = x;
+          dcY1 = dcOut;
+
+          outputChannel[i] = drySample * dry + dcOut * autoGainMultLocal * wet;
         }
 
-        outputChannel[i] = drySample * (1 - wet) + wetSample * wet;
+        // Write back register states with denormal/NaN guard once per block
+        lowCutState.x1 = Number.isFinite(lcX1) ? ((lcX1 > -1e-20 && lcX1 < 1e-20) ? 0 : lcX1) : 0;
+        lowCutState.x2 = Number.isFinite(lcX2) ? ((lcX2 > -1e-20 && lcX2 < 1e-20) ? 0 : lcX2) : 0;
+        highCutState.x1 = Number.isFinite(hcX1) ? ((hcX1 > -1e-20 && hcX1 < 1e-20) ? 0 : hcX1) : 0;
+        highCutState.x2 = Number.isFinite(hcX2) ? ((hcX2 > -1e-20 && hcX2 < 1e-20) ? 0 : hcX2) : 0;
+        tiltState.x1 = Number.isFinite(tlX1) ? ((tlX1 > -1e-20 && tlX1 < 1e-20) ? 0 : tlX1) : 0;
+        tiltState.x2 = Number.isFinite(tlX2) ? ((tlX2 > -1e-20 && tlX2 < 1e-20) ? 0 : tlX2) : 0;
+        dcState.x1 = Number.isFinite(dcX1) ? dcX1 : 0;
+        dcState.y1 = Number.isFinite(dcY1) ? ((dcY1 > -1e-20 && dcY1 < 1e-20) ? 0 : dcY1) : 0;
+        history[0] = prevDry;
       }
     }
 
@@ -282,50 +533,11 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     return processed;
   }
 
-  processEffect(sample, channel, parameters) {
-    const distortion = this.getParam(parameters.distortion, 0) || 0.4;
-    const autoGain = this.getParam(parameters.autoGain, 0) !== undefined
-      ? this.getParam(parameters.autoGain, 0) : 1;
-    const lowCutFreq = this.getParam(parameters.lowCutFreq, 0) || 0;
-    const highCutFreq = this.getParam(parameters.highCutFreq, 0) || 20000;
-    const tone = this.getParam(parameters.tone, 0) || 0;
-    const headroom = this.getParam(parameters.headroom, 0) || 0;
-    
-    // ✅ NEW: Oversampling parameter (1=off, 2=2x, 4=4x, 8=8x)
-    const oversampleParam = this.getParam(parameters.oversampling, 0);
-    const oversampleFactor = oversampleParam !== undefined ? Math.floor(oversampleParam) : 2;
-    this.oversample = oversampleFactor;
-    
-    // ✅ NEW: Drive curve mode (0=Soft, 1=Medium, 2=Hard, 3=Tube, 4=Tape)
-    const driveCurveParam = this.getParam(parameters.driveCurve, 0);
-    const driveCurveMode = driveCurveParam !== undefined ? Math.floor(driveCurveParam) : 3;
-    
-    // ✅ NEW: Tape modeling parameters (only active when driveCurveMode=4)
-    const tapeBias = this.getParam(parameters.tapeBias, 0) || 0.5;
-    const tapeWow = this.getParam(parameters.tapeWow, 0) || 0;
-    const tapeFlutter = this.getParam(parameters.tapeFlutter, 0) || 0;
-    const tapeSpeed = this.getParam(parameters.tapeSpeed, 0) || 1.0;
-
-    const drive = 1 + distortion * 9;
+  // Fast zero-allocation single-sample saturation using block-hoisted parameters
+  processEffectFast(sample, channel, bp) {
     const state = this.channelState[channel] || this.channelState[0];
-
-    // Update filter coefficients only when parameters change
-    if (lowCutFreq !== this.lastLowCutFreq) {
-      this.cachedLowCutCoeffs = lowCutFreq > 20 ? this.calculateHighpass(lowCutFreq) : null;
-      this.lastLowCutFreq = lowCutFreq;
-    }
-    if (highCutFreq !== this.lastHighCutFreq) {
-      this.cachedHighCutCoeffs = highCutFreq < 19000 ? this.calculateLowpass(highCutFreq) : null;
-      this.lastHighCutFreq = highCutFreq;
-    }
-    if (tone !== this.lastTone) {
-      this.cachedTiltCoeffs = Math.abs(tone) > 0.1 ? this.calculateTilt(tone) : null;
-      this.lastTone = tone;
-    }
-
     let processed = sample;
 
-    // Stage 1: Input filtering (using cached coefficients)
     if (this.cachedLowCutCoeffs) {
       processed = this.applyBiquadFilter(processed, state.lowCutFilter, this.cachedLowCutCoeffs);
     }
@@ -339,64 +551,37 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     // Stage 2: Pre-emphasis
     processed = processed + state.history[0] * 0.15;
 
-    // Stage 3: Frequency-dependent saturation
-    const saturationConfig = this.getSaturationConfig(this.saturationMode);
-
-    // ✅ NEW: Apply tape modeling (wow/flutter) before saturation
+    // Stage 3: Tape modeling (wow/flutter) only when driveCurveMode === 4
     let processedWithTape = processed;
-    if (driveCurveMode === 4) {
-      // Tape speed modulation (wow/flutter) - per channel
-      const wowFreq = 0.1 + tapeWow * 4.9; // Wow: 0.1-5 Hz
-      const tapePhaseInc = (2 * Math.PI * wowFreq) / this.sampleRate;
-      state.tapePhase = (state.tapePhase || 0) + tapePhaseInc;
+    if (bp.driveCurveMode === 4) {
+      state.tapePhase = (state.tapePhase || 0) + bp.tapePhaseInc;
       if (state.tapePhase > Math.PI * 2) state.tapePhase -= Math.PI * 2;
-      
-      const flutterFreq = 5 + tapeFlutter * 15; // Flutter: 5-20 Hz
-      const flutterMod = Math.sin(state.tapePhase * flutterFreq / wowFreq) * tapeFlutter * 0.02;
-      
-      // Apply tape speed variation
-      processedWithTape = processed * (tapeSpeed + flutterMod);
-      
-      // Tape bias (DC offset simulation)
-      processedWithTape += (tapeBias - 0.5) * 0.1;
+      const flutterMod = bp.tapeFlutter > 0
+        ? Math.sin(state.tapePhase * bp.flutterRatio) * bp.tapeFlutter * 0.02
+        : 0;
+      processedWithTape = processed * (bp.tapeSpeed + flutterMod) + (bp.tapeBias - 0.5) * 0.1;
     }
 
-    // 🎯 PROFESSIONAL OVERSAMPLING: Anti-aliasing for high-frequency content
-    // Process at higher sample rate, then downsample with filtering
-    let processedOversampled = processedWithTape * drive * (1 + headroom / 12);
-
-    // ✅ NEW: Apply drive curve based on mode
-    if (oversampleFactor > 1) {
-      // Process with oversampling
-      for (let os = 0; os < oversampleFactor; os++) {
-        processedOversampled = this.applyDriveCurve(processedOversampled, driveCurveMode);
+    // Stage 4: Drive curve + oversampling
+    let processedOversampled = processedWithTape * bp.headroomMult;
+    const osFactor = bp.oversampleFactor;
+    if (osFactor > 1) {
+      for (let os = 0; os < osFactor; os++) {
+        processedOversampled = this.applyDriveCurve(processedOversampled, bp.driveCurveMode);
       }
-      // Downsample (simple averaging for now)
-      processedOversampled /= oversampleFactor;
+      processedOversampled /= osFactor;
     } else {
-      // No oversampling
-      processedOversampled = this.applyDriveCurve(processedOversampled, driveCurveMode);
+      processedOversampled = this.applyDriveCurve(processedOversampled, bp.driveCurveMode);
     }
 
-    processed = processedOversampled;
-
-    // Stage 5: Add harmonics based on saturation mode
-    processed = this.addHarmonics(processed, drive, saturationConfig.harmonicType);
+    // Stage 5: Harmonics
+    processed = this.addHarmonics(processedOversampled, bp.drive, bp.harmonicType);
 
     // Stage 6: DC blocker
     processed = this.dcBlock(processed, state.dcBlocker);
 
-    // 🎯 PROFESSIONAL AUTO-GAIN: Energy-preserving compensation (like FabFilter Saturn)
-    if (autoGain > 0.5) {
-      // Professional compensation: Maintains perceived loudness across drive settings
-      // Uses logarithmic scaling for more accurate compensation
-      const driveDb = 20 * Math.log10(drive);
-      const compensationDb = -driveDb * 0.4; // 40% compensation (industry standard)
-      const compensation = Math.pow(10, compensationDb / 20);
-      processed *= compensation * 0.85; // Base output level
-    } else {
-      processed *= 0.7; // Fixed output level
-    }
+    // Stage 7: Precomputed auto-gain compensation
+    processed *= bp.autoGainMult;
 
     // Update history
     state.history[3] = state.history[2];
@@ -405,6 +590,10 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     state.history[0] = sample;
 
     return processed;
+  }
+
+  processEffect(sample, channel, parameters) {
+    return this.processEffectFast(sample, channel, this._blockParams);
   }
 
   // ✅ NEW: Apply drive curve based on mode
@@ -525,24 +714,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
   }
 
   getSaturationConfig(mode) {
-    const configs = {
-      toasty: {
-        threshold: 0.7,
-        softness: 0.3,
-        harmonicType: 'even'
-      },
-      crunchy: {
-        threshold: 0.5,
-        softness: 0.15,
-        harmonicType: 'odd'
-      },
-      distress: {
-        threshold: 0.3,
-        softness: 0.4,
-        harmonicType: 'mixed'
-      }
-    };
-    return configs[mode] || configs.toasty;
+    return SATURATION_CONFIGS[mode] || SATURATION_CONFIGS.toasty;
   }
 
   // Utility functions

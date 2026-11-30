@@ -31,10 +31,13 @@ import { ArrangementMinimap } from './components/ArrangementMinimap';
 import { ClipInspectorBar } from './components/ClipInspectorBar';
 import { PatternBrowser } from './components/PatternBrowser';
 import { AutomationLanes } from './components/AutomationLanes';
+import { ConsolidateModal } from './components/ConsolidateModal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
+import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
 import { StyleCache } from '@/lib/rendering/StyleCache';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './ArrangementPanelV2.css';
 
 /**
@@ -120,9 +123,14 @@ export function ArrangementPanelV2() {
   const gridCanvasRef = useRef(null);
   const clipsCanvasRef = useRef(null);
   const handlesCanvasRef = useRef(null);
+  const fxCanvasRef = useRef(null);
   // ✅ 60fps GPU-composited playhead refs (canvas needle + top ruler cap, zero React re-renders)
   const playheadRef = useRef(null);
   const rulerPlayheadRef = useRef(null);
+  // ✅ 60fps GPU-composited ghost transport preview refs (hover/scrub on ruler)
+  const ghostPlayheadRef = useRef(null);
+  const rulerGhostPlayheadRef = useRef(null);
+  const rulerGhostBadgeRef = useRef(null);
 
   // ✅ PHASE 1: Store Consolidation - Use unified store
   // Arrangement state (from unified store)
@@ -226,10 +234,14 @@ export function ArrangementPanelV2() {
 
   // ✅ THEME-AWARE: Track theme version to trigger re-renders on theme change
   const [themeVersion, setThemeVersion] = useState(0);
+  // Trigger clips canvas redraw whenever an async audio asset finishes hydrating (IndexedDB/URL/rehydrate)
+  const [audioAssetVersion, setAudioAssetVersion] = useState(0);
 
   // Live refs for the 60fps RAF loop so scroll/zoom/state changes never tear down or restart RAF
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
+  const dimensionsRef = useRef(dimensions);
+  dimensionsRef.current = dimensions;
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
   const playbackModeRef = useRef(playbackMode);
@@ -348,8 +360,18 @@ export function ArrangementPanelV2() {
     }
   }, [setActivePatternId]);
 
-  // Clip interaction
-  const clipInteraction = useClipInteraction(viewport, tracks, clips, constants, dimensions, TOOLBAR_HEIGHT, LEFT_OFFSET, handleClipDoubleClick);
+  // Clip interaction (pass containerRef for window-tracked continuous drag/resize/fade/gain/lasso!)
+  const clipInteraction = useClipInteraction(
+    viewport,
+    tracks,
+    clips,
+    constants,
+    dimensions,
+    TOOLBAR_HEIGHT,
+    LEFT_OFFSET,
+    handleClipDoubleClick,
+    containerRef
+  );
   const {
     marqueeBox,
     hoveredClipId,
@@ -358,6 +380,7 @@ export function ArrangementPanelV2() {
     resizeGhosts,
     fadeGhosts,
     gainGhosts,
+    activeInteractionMode,
     handleMouseDown,
     handleMouseMove,
     handleMouseUp,
@@ -365,22 +388,27 @@ export function ArrangementPanelV2() {
     cancelDrag,
     cancelResize,
     cancelFade,
-    cancelGain
+    cancelGain,
+    cancelMarquee
   } = clipInteraction;
 
   // Local state
   const [selectedTrackIndex, setSelectedTrackIndex] = useState(null);
   const [contextMenu, setContextMenu] = useState(null); // { x, y, clipIds }
   const [activeTool, setActiveTool] = useState('select'); // 'select' | 'delete' | 'split' | 'draw'
-  const [deletionMode, setDeletionMode] = useState(false);
+  const [deletionMode, setDeletionMode] = useState(false); // Strictly true ONLY while right-drag sweep-erase is actively held
   const [isHandPanning, setIsHandPanning] = useState(false);
   const [gestureHud, setGestureHud] = useState(null); // Brief non-intrusive HUD pill on shortcut/gesture
   const hudTimerRef = useRef(null);
   const springToolRef = useRef(null); // { code, prevTool, pressedAt, acted }
-  const rightDragRef = useRef(null); // { startX, startY, swept } for FL-style right-drag sweep erase
+  const rightDragRef = useRef(null); // { startX, startY, startLocalX, startLocalY, prevLocalX, prevLocalY, swept, erasedIds }
+  const suppressContextMenuUntilRef = useRef(0);
+  const rightDragWindowCleanupRef = useRef(null);
+  const vanishingClipsRef = useRef([]); // Smooth 60fps clip/pattern vanish animation queue
+  const sweepTrailRef = useRef([]); // Crisp crimson right-drag sweep-erase cursor trail
+  const fxRafRef = useRef(null);
   const emptyLaneClickRef = useRef({ time: 0, x: 0, y: 0 });
   const middleClickTimeRef = useRef(0);
-  const deletionTimerRef = useRef(null);
   const [splitPreview, setSplitPreview] = useState(null); // { x, y, clips } - preview line position and affected clips
   const [splitStart, setSplitStart] = useState(null); // { x, screenX } - first point when shift+click
   const [splitRange, setSplitRange] = useState(null); // { startX, endX, clips } - range between two points
@@ -388,18 +416,657 @@ export function ArrangementPanelV2() {
   const [drawStart, setDrawStart] = useState(null); // { x, y, trackId, startTime } - where drawing started
   const drawStartRef = useRef(null);
 
-  const showHud = useCallback((label) => {
+  const showHud = useCallback((label, durationMs = 1150) => {
     setGestureHud(label);
     if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
     hudTimerRef.current = setTimeout(() => {
       setGestureHud(null);
       hudTimerRef.current = null;
-    }, 1150);
+    }, durationMs);
   }, []);
+
+  // ============================================================================
+  // 60FPS CLIP VANISH DISSOLVE & RIGHT-DRAG SWEEP TRAIL FX ENGINE (0% idle CPU)
+  // ============================================================================
+
+  const startFxAnimation = useCallback(() => {
+    if (fxRafRef.current !== null) return;
+
+    const parseRgbString = (triplet, fallback) => {
+      if (!triplet || typeof triplet !== 'string') return fallback;
+      const parts = triplet.split(',').map(v => parseInt(v.trim(), 10));
+      return (parts.length >= 3 && parts.every(n => !Number.isNaN(n)))
+        ? [parts[0], parts[1], parts[2]]
+        : fallback;
+    };
+
+    const traceFxRect = (ctx, x, y, w, h, r = 7) => {
+      const radius = Math.max(0, Math.min(r, w * 0.45, h * 0.45));
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, w, h, radius);
+      } else {
+        ctx.rect(x, y, w, h);
+      }
+    };
+
+    const tick = (now) => {
+      const canvas = fxCanvasRef.current;
+      const ctx = canvas ? setupCanvas(canvas) : null;
+      if (!canvas || !ctx) {
+        fxRafRef.current = null;
+        return;
+      }
+
+      const rect = canvas.getBoundingClientRect();
+      const logicalW = rect.width || canvasContainerRef.current?.clientWidth || viewportRef.current.width || 0;
+      const logicalH = rect.height || canvasContainerRef.current?.clientHeight || viewportRef.current.height || 0;
+      ctx.clearRect(0, 0, logicalW, logicalH);
+
+      const vp = viewportRef.current;
+      const dims = dimensionsRef.current;
+      const pxPerBeat = pixelsPerBeatConstRef.current * (Number.isFinite(vp.zoomX) && vp.zoomX > 0 ? vp.zoomX : 1);
+      const trackHeight = dims?.trackHeight || 80;
+      const sc = styleCacheRef.current;
+      const hotRgb = parseRgbString(sc?.get?.('--zenith-accent-hot-rgb'), [217, 70, 47]);
+      const cutRgb = parseRgbString(sc?.get?.('--zenith-info-rgb'), [120, 150, 200]);
+
+      // 1. Render vanishing clips (smooth cubic ease-out shrink + lift + alpha glide + dissolve rim)
+      const activeVanish = [];
+      for (let i = 0; i < vanishingClipsRef.current.length; i++) {
+        const item = vanishingClipsRef.current[i];
+        const elapsed = now - item.startedAt;
+        if (elapsed >= item.durationMs) continue;
+        activeVanish.push(item);
+
+        const t = Math.max(0, Math.min(1, elapsed / item.durationMs));
+        const easeOut = 1 - Math.pow(1 - t, 3);
+        const cardAlpha = Math.pow(1 - t, 1.3);
+
+        const rawX = item.startTime * pxPerBeat - vp.scrollX;
+        const rawY = item.trackIndex * trackHeight - vp.scrollY + 4;
+        const rawW = Math.max(4, item.duration * pxPerBeat);
+        const rawH = Math.max(16, trackHeight - 8);
+
+        // Viewport cull
+        if (rawX + rawW < -32 || rawX > logicalW + 32 || rawY + rawH < -32 || rawY > logicalH + 32) {
+          continue;
+        }
+
+        const scaleX = 1 - 0.045 * easeOut;
+        const scaleY = 1 - 0.22 * easeOut;
+        const liftY = -5 * easeOut;
+        const cx = rawX + rawW / 2;
+        const cy = rawY + rawH / 2 + liftY;
+        const [r, g, b] = item.rgb;
+        const [er, eg, eb] = item.variant === 'cut' ? cutRgb : hotRgb;
+
+        // Layer A: Vanishing clip card body (retains its real accent bar, title & mini note/wave bars)
+        ctx.save();
+        ctx.globalAlpha = cardAlpha;
+        ctx.translate(cx, cy);
+        ctx.scale(scaleX, scaleY);
+        ctx.translate(-rawW / 2, -rawH / 2);
+
+        traceFxRect(ctx, 0, 0, rawW, rawH, 7);
+        ctx.save();
+        ctx.clip();
+
+        // Obsidian matte base + color tint wash
+        ctx.fillStyle = 'rgba(11, 13, 20, 0.88)';
+        ctx.fillRect(0, 0, rawW, rawH);
+
+        const bodyGrad = ctx.createLinearGradient(0, 0, 0, rawH);
+        bodyGrad.addColorStop(0, `rgba(${r}, ${g}, ${b}, 0.22)`);
+        bodyGrad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0.05)`);
+        ctx.fillStyle = bodyGrad;
+        ctx.fillRect(0, 0, rawW, rawH);
+
+        // Top accent rail
+        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, 0.94)`;
+        ctx.fillRect(0, 0, rawW, 2.5);
+
+        // Mini piano-roll note bars (for pattern clips) or soft wave spine (for audio clips)
+        if (item.type === 'pattern' && item.miniNotes && item.miniNotes.length > 0 && rawH > 28) {
+          const bodyTop = 20;
+          const bodyH = Math.max(8, rawH - bodyTop - 6);
+          ctx.fillStyle = `rgba(${Math.min(255, r + 42)}, ${Math.min(255, g + 42)}, ${Math.min(255, b + 42)}, 0.78)`;
+          for (let n = 0; n < item.miniNotes.length; n++) {
+            const mn = item.miniNotes[n];
+            const nx = mn.x * rawW;
+            const nw = Math.max(2, mn.w * rawW);
+            const ny = bodyTop + mn.y * (bodyH - 3);
+            ctx.fillRect(nx, ny, nw, 2.5);
+          }
+        } else if (item.type === 'audio' && rawH > 26) {
+          const midY = 18 + (rawH - 22) * 0.5;
+          ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.58)`;
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(6, midY);
+          ctx.lineTo(Math.max(6, rawW - 6), midY);
+          ctx.stroke();
+        }
+
+        // Clip title
+        if (rawW > 42) {
+          ctx.fillStyle = 'rgba(242, 239, 234, 0.92)';
+          ctx.font = '600 10.5px "Inter", system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'top';
+          ctx.fillText(item.name || 'Clip', 8, 6);
+        }
+
+        // Subtle liquid sheen sweep dissolving horizontally across the clip
+        if (t < 0.75) {
+          const sweepProg = t / 0.75;
+          const sheenW = Math.max(28, rawW * 0.32);
+          const sheenX = -sheenW + (rawW + sheenW * 2) * sweepProg;
+          const sheenGrad = ctx.createLinearGradient(sheenX, 0, sheenX + sheenW, 0);
+          const sheenAlpha = (1 - sweepProg) * 0.24;
+          sheenGrad.addColorStop(0, `rgba(${er}, ${eg}, ${eb}, 0)`);
+          sheenGrad.addColorStop(0.5, `rgba(255, 255, 255, ${sheenAlpha.toFixed(3)})`);
+          sheenGrad.addColorStop(1, `rgba(${er}, ${eg}, ${eb}, 0)`);
+          ctx.fillStyle = sheenGrad;
+          ctx.fillRect(0, 0, rawW, rawH);
+        }
+
+        ctx.restore(); // end clip
+
+        // Card border fading with card
+        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, 0.65)`;
+        ctx.lineWidth = 1.25;
+        traceFxRect(ctx, 0.5, 0.5, Math.max(0, rawW - 1), Math.max(0, rawH - 1), 7);
+        ctx.stroke();
+        ctx.restore();
+
+        // Layer B: Expanding crisp erase/cut halo rim (t ∈ [0, 0.66])
+        if (t < 0.66) {
+          const rimT = t / 0.66;
+          const rimEase = 1 - Math.pow(1 - rimT, 2.5);
+          const expand = 6 * rimEase;
+          const rimAlpha = Math.pow(1 - rimT, 1.2) * 0.85;
+          ctx.save();
+          ctx.strokeStyle = `rgba(${er}, ${eg}, ${eb}, ${rimAlpha.toFixed(3)})`;
+          ctx.lineWidth = 1.65 - 0.65 * rimT;
+          traceFxRect(
+            ctx,
+            rawX - expand,
+            rawY + liftY * 0.5 - expand * 0.65,
+            rawW + expand * 2,
+            rawH + expand * 1.3,
+            7 + expand * 0.35
+          );
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Layer C: Ultra-subtle rising dissolve motes along top rail
+        if (item.motes && t < 0.85) {
+          const moteAlpha = Math.pow(1 - t / 0.85, 1.4) * 0.62;
+          ctx.save();
+          ctx.fillStyle = `rgba(${Math.min(255, r + 45)}, ${Math.min(255, g + 45)}, ${Math.min(255, b + 45)}, ${moteAlpha.toFixed(3)})`;
+          for (let m = 0; m < item.motes.length; m++) {
+            const mt = item.motes[m];
+            const mx = rawX + mt.xRatio * rawW + mt.driftX * easeOut;
+            const my = rawY + mt.yOffset - mt.rise * easeOut;
+            const mr = Math.max(0.6, mt.size * (1 - t * 0.65));
+            ctx.beginPath();
+            ctx.arc(mx, my, mr, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
+      }
+      vanishingClipsRef.current = activeVanish;
+
+      // 2. Render subtle crimson right-drag sweep-erase trail & tip reticle
+      const TRAIL_LIFE_MS = 170;
+      const trail = [];
+      for (let i = 0; i < sweepTrailRef.current.length; i++) {
+        const pt = sweepTrailRef.current[i];
+        if (now - pt.t < TRAIL_LIFE_MS) {
+          trail.push(pt);
+        }
+      }
+      sweepTrailRef.current = trail;
+
+      if (trail.length >= 2) {
+        const [hr, hg, hb] = hotRgb;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        for (let i = 1; i < trail.length; i++) {
+          const prev = trail[i - 1];
+          const curr = trail[i];
+          const ageRatio = 1 - Math.min(1, (now - curr.t) / TRAIL_LIFE_MS);
+          const posRatio = i / (trail.length - 1);
+          const alpha = ageRatio * posRatio * 0.72;
+          if (alpha <= 0.01) continue;
+          ctx.strokeStyle = `rgba(${hr}, ${hg}, ${hb}, ${alpha.toFixed(3)})`;
+          ctx.lineWidth = 1.2 + posRatio * 2.4;
+          ctx.beginPath();
+          ctx.moveTo(prev.x, prev.y);
+          ctx.lineTo(curr.x, curr.y);
+          ctx.stroke();
+        }
+
+        // Precision mini crimson X reticle at live sweep head while right-drag is actively held
+        if (rightDragRef.current?.swept) {
+          const head = trail[trail.length - 1];
+          const s = 4.5;
+          ctx.strokeStyle = `rgba(${hr}, ${hg}, ${hb}, 0.92)`;
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(head.x - s, head.y - s);
+          ctx.lineTo(head.x + s, head.y + s);
+          ctx.moveTo(head.x + s, head.y - s);
+          ctx.lineTo(head.x - s, head.y + s);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      if (activeVanish.length > 0 || trail.length > 0) {
+        fxRafRef.current = requestAnimationFrame(tick);
+      } else {
+        fxRafRef.current = null;
+      }
+    };
+
+    fxRafRef.current = requestAnimationFrame(tick);
+  }, [setupCanvas]);
+
+  const spawnClipVanishFx = useCallback((clipIds, options = {}) => {
+    const ids = Array.isArray(clipIds) ? clipIds : [clipIds];
+    if (ids.length === 0) return;
+
+    const parseHex = (hex) => {
+      if (!hex || typeof hex !== 'string') return null;
+      const clean = hex.trim().replace('#', '');
+      if (clean.length === 3) {
+        return [
+          parseInt(clean[0] + clean[0], 16),
+          parseInt(clean[1] + clean[1], 16),
+          parseInt(clean[2] + clean[2], 16)
+        ];
+      }
+      if (clean.length === 6) {
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) return [r, g, b];
+      }
+      return null;
+    };
+
+    const parseTriplet = (str, fallback) => {
+      if (!str || typeof str !== 'string') return fallback;
+      const p = str.split(',').map(v => parseInt(v.trim(), 10));
+      return (p.length >= 3 && p.every(n => !Number.isNaN(n))) ? [p[0], p[1], p[2]] : fallback;
+    };
+
+    const state = useArrangementStore.getState();
+    const liveClips = state.arrangementClips || [];
+    const liveTracks = state.arrangementTracks || [];
+    const livePatterns = state.patterns || {};
+    const sc = styleCacheRef.current;
+    const warmDefault = parseTriplet(sc?.get?.('--zenith-accent-warm-rgb'), [217, 155, 67]);
+    const coolDefault = parseTriplet(sc?.get?.('--zenith-accent-cool-rgb'), [78, 205, 196]);
+    const now = performance.now();
+    const variant = options.variant || 'delete';
+    let spawned = false;
+
+    ids.forEach((cid) => {
+      const clip = liveClips.find(c => c.id === cid);
+      if (!clip) return;
+      const trackIndex = liveTracks.findIndex(t => t.id === clip.trackId);
+      if (trackIndex < 0) return;
+      const track = liveTracks[trackIndex];
+
+      const rgb =
+        parseHex(clip.color) ||
+        parseHex(track?.color) ||
+        (clip.type === 'audio' ? coolDefault : warmDefault);
+
+      // Snapshot simplified mini piano-roll note bars for pattern clips so the vanish matches real notes
+      let miniNotes = null;
+      if (clip.type === 'pattern' && clip.patternId && livePatterns[clip.patternId]) {
+        const pat = livePatterns[clip.patternId];
+        const rawNotes = convertPatternDataToNotes(pat);
+        if (rawNotes.length > 0) {
+          const offset = clip.patternOffset || 0;
+          const dur = Math.max(0.25, clip.duration || 4);
+          let minPitch = 127;
+          let maxPitch = 0;
+          const visibleNotes = [];
+          for (let i = 0; i < rawNotes.length; i++) {
+            const n = rawNotes[i];
+            const relStart = n.time - offset;
+            if (relStart + n.duration <= 0 || relStart >= dur) continue;
+            if (n.note < minPitch) minPitch = n.note;
+            if (n.note > maxPitch) maxPitch = n.note;
+            visibleNotes.push({ relStart, duration: n.duration, note: n.note });
+          }
+          const span = Math.max(12, maxPitch - minPitch);
+          const stride = Math.max(1, Math.ceil(visibleNotes.length / 28));
+          miniNotes = [];
+          for (let i = 0; i < visibleNotes.length; i += stride) {
+            const n = visibleNotes[i];
+            const x = Math.max(0, n.relStart) / dur;
+            const w = Math.min(dur - Math.max(0, n.relStart), n.duration) / dur;
+            const y = 1 - (n.note - minPitch) / span;
+            miniNotes.push({ x, y: Math.max(0, Math.min(1, y)), w: Math.max(0.015, w) });
+          }
+        }
+      }
+
+      // Deterministic subtle dissolve motes along clip edge
+      const moteCount = 6;
+      const motes = [];
+      for (let m = 0; m < moteCount; m++) {
+        const frac = (m + 0.5) / moteCount;
+        motes.push({
+          xRatio: Math.max(0.06, Math.min(0.94, frac + ((m % 2 === 0 ? 1 : -1) * 0.04))),
+          yOffset: 4 + (m % 3) * 5,
+          driftX: ((m % 2 === 0 ? 1 : -1) * (4 + (m % 3) * 3)),
+          rise: 9 + (m % 3) * 4.5,
+          size: 1.4 + (m % 2) * 0.65
+        });
+      }
+
+      vanishingClipsRef.current.push({
+        id: clip.id,
+        name: clip.name || 'Clip',
+        type: clip.type,
+        startTime: clip.startTime,
+        duration: clip.duration,
+        trackIndex,
+        rgb,
+        miniNotes,
+        motes,
+        variant,
+        startedAt: now,
+        durationMs: 260
+      });
+      spawned = true;
+    });
+
+    if (spawned) {
+      startFxAnimation();
+    }
+  }, [startFxAnimation]);
+
+  const removeClipsWithEffect = useCallback((clipIds) => {
+    const ids = Array.isArray(clipIds) ? clipIds : [clipIds];
+    if (ids.length === 0) return;
+    spawnClipVanishFx(ids, { variant: 'delete' });
+    removeClips(ids);
+  }, [spawnClipVanishFx, removeClips]);
+
+  const cutSelectionWithEffect = useCallback(() => {
+    const ids = useArrangementStore.getState().selectedClipIds || [];
+    if (ids.length === 0) return;
+    spawnClipVanishFx(ids, { variant: 'cut' });
+    cutSelection();
+  }, [spawnClipVanishFx, cutSelection]);
+
+  // Live hit-test in canvas-local coordinates (uses live store + refs so rapid sweeps never skip clips)
+  const findLiveClipAtLocalPoint = useCallback((localX, localY) => {
+    const vp = viewportRef.current;
+    const dims = dimensionsRef.current;
+    const canvasX = localX + vp.scrollX;
+    const canvasY = localY + vp.scrollY;
+    const trackHeight = dims?.trackHeight || 80;
+    const trackIndex = Math.floor(canvasY / trackHeight);
+    const state = useArrangementStore.getState();
+    const liveTracks = state.arrangementTracks || [];
+    if (trackIndex < 0 || trackIndex >= liveTracks.length) return null;
+    const track = liveTracks[trackIndex];
+    if (!track) return null;
+
+    const trackY = trackIndex * trackHeight;
+    if (canvasY < trackY + 4 || canvasY > trackY + trackHeight - 4) return null;
+
+    const zoomX = Number.isFinite(vp.zoomX) && vp.zoomX > 0 ? vp.zoomX : 1;
+    const pxPerBeat = pixelsPerBeatConstRef.current * zoomX;
+    const liveClips = state.arrangementClips || [];
+    for (let i = liveClips.length - 1; i >= 0; i--) {
+      const clip = liveClips[i];
+      if (clip.trackId !== track.id) continue;
+      const startX = clip.startTime * pxPerBeat;
+      const endX = startX + clip.duration * pxPerBeat;
+      if (canvasX >= startX && canvasX <= endX) {
+        return { clip, track };
+      }
+    }
+    return null;
+  }, []);
+
+  // Unconditionally terminate right-click sweep-erase (never touches activeTool!)
+  const endRightDragSweep = useCallback((wasSwept = false) => {
+    if (rightDragWindowCleanupRef.current) {
+      rightDragWindowCleanupRef.current();
+      rightDragWindowCleanupRef.current = null;
+    }
+    if (wasSwept) {
+      suppressContextMenuUntilRef.current = performance.now() + 260;
+      // One-shot window suppressor so releasing right-click over headers/toolbar after sweeping never opens browser context menu
+      const suppressTrailingContextMenu = (ev) => {
+        if (performance.now() <= suppressContextMenuUntilRef.current) {
+          ev.preventDefault();
+          ev.stopPropagation();
+        }
+        suppressContextMenuUntilRef.current = 0;
+        window.removeEventListener('contextmenu', suppressTrailingContextMenu, true);
+      };
+      window.addEventListener('contextmenu', suppressTrailingContextMenu, true);
+      setTimeout(() => {
+        window.removeEventListener('contextmenu', suppressTrailingContextMenu, true);
+      }, 280);
+    }
+    rightDragRef.current = null;
+    setDeletionMode(false);
+  }, []);
+
+  // Attach window-level mouseup/blur guards while right button is held
+  // so releasing right-click ANYWHERE (even outside the canvas or browser window) exits sweep-erase immediately!
+  const attachRightDragWindowListeners = useCallback(() => {
+    if (rightDragWindowCleanupRef.current) {
+      rightDragWindowCleanupRef.current();
+      rightDragWindowCleanupRef.current = null;
+    }
+
+    const onWindowMouseUp = (ev) => {
+      if (ev.button === 2 || (ev.buttons & 2) === 0) {
+        const swept = Boolean(rightDragRef.current?.swept);
+        endRightDragSweep(swept);
+      }
+    };
+
+    const onWindowBlur = () => {
+      endRightDragSweep(false);
+    };
+
+    window.addEventListener('mouseup', onWindowMouseUp, true);
+    window.addEventListener('blur', onWindowBlur);
+
+    rightDragWindowCleanupRef.current = () => {
+      window.removeEventListener('mouseup', onWindowMouseUp, true);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [endRightDragSweep]);
 
   useEffect(() => () => {
     if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    if (fxRafRef.current !== null) {
+      cancelAnimationFrame(fxRafRef.current);
+      fxRafRef.current = null;
+    }
+    if (rightDragWindowCleanupRef.current) {
+      rightDragWindowCleanupRef.current();
+      rightDragWindowCleanupRef.current = null;
+    }
   }, []);
+
+  // ❄️ FL Studio-style 1:1 Consolidation / Freeze state & handlers
+  const [isConsolidating, setIsConsolidating] = useState(false);
+  const [consolidateProgress, setConsolidateProgress] = useState(0);
+  const [consolidateError, setConsolidateError] = useState(null);
+  const [renderingPatternId, setRenderingPatternId] = useState(null);
+  const [consolidateModal, setConsolidateModal] = useState(null);
+
+  const handleOpenConsolidateModal = useCallback((config) => {
+    setConsolidateError(null);
+    setConsolidateProgress(0);
+    setConsolidateModal(config);
+  }, []);
+
+  const handleQuickConsolidateClips = useCallback(async (clipIds, options = {}) => {
+    const ids = Array.isArray(clipIds) ? clipIds : [clipIds];
+    if (ids.length === 0 || isConsolidating) return;
+    setIsConsolidating(true);
+    setConsolidateProgress(0.1);
+    showHud('❄️ 1:1 Audio render alınıyor...', 10000);
+    try {
+      const result = await consolidationService.consolidateClips(ids, {
+        ...options,
+        onProgress: ({ progress }) => setConsolidateProgress(progress)
+      });
+      showHud(
+        `❄️ "${result.name}" audio'ya çevrildi (${result.durationBeats.toFixed(1)}b) · Unfreeze ile geri alınabilir`,
+        2600
+      );
+    } catch (err) {
+      console.error('❌ Consolidation failed:', err);
+      showHud(`⚠️ Render hatası: ${err.message}`, 2800);
+    } finally {
+      setIsConsolidating(false);
+      setConsolidateProgress(0);
+    }
+  }, [isConsolidating, showHud]);
+
+  const handleQuickConsolidateTrack = useCallback(async (trackId, openOptions = false) => {
+    const track = useArrangementStore.getState().arrangementTracks.find(t => t.id === trackId);
+    const trackClips = useArrangementStore.getState().arrangementClips.filter(c => c.trackId === trackId && !c.muted);
+    if (!track || trackClips.length === 0) {
+      showHud('⚠️ Track üzerinde aktif clip yok');
+      return;
+    }
+
+    if (openOptions) {
+      handleOpenConsolidateModal({
+        targetType: 'track',
+        trackId,
+        title: `Track Consolidate: ${track.name}`,
+        subtitle: `${trackClips.length} aktif clip tek 1:1 Audio Clip olarak birleştirilecek`,
+        defaultPlacement: 'replace'
+      });
+      return;
+    }
+
+    if (isConsolidating) return;
+    setIsConsolidating(true);
+    setConsolidateProgress(0.1);
+    showHud(`❄️ "${track.name}" audio'ya çevriliyor...`, 10000);
+    try {
+      const result = await consolidationService.consolidateTrack(trackId, {
+        onProgress: ({ progress }) => setConsolidateProgress(progress)
+      });
+      showHud(
+        `❄️ "${track.name}" freeze edildi (${result.durationBeats.toFixed(1)}b) · Unfreeze ile geri alınabilir`,
+        2600
+      );
+    } catch (err) {
+      console.error('❌ Track consolidation failed:', err);
+      showHud(`⚠️ Track render hatası: ${err.message}`, 2800);
+    } finally {
+      setIsConsolidating(false);
+      setConsolidateProgress(0);
+    }
+  }, [isConsolidating, handleOpenConsolidateModal, showHud]);
+
+  const handleUnfreezeClip = useCallback((clipId) => {
+    const restored = consolidationService.unfreezeClip(clipId);
+    if (restored && restored.length > 0) {
+      showHud(`🔥 Unfreeze tamamlandı (${restored.length} clip geri yüklendi)`, 2200);
+    } else {
+      showHud('⚠️ Geri yüklenecek orijinal pattern bulunamadı', 2000);
+    }
+  }, [showHud]);
+
+  const handleQuickRenderPattern = useCallback(async (patternId, { openOptions = false, onDone = null } = {}) => {
+    const pat = useArrangementStore.getState().patterns?.[patternId];
+    if (!pat) return;
+
+    if (openOptions) {
+      handleOpenConsolidateModal({
+        targetType: 'pattern',
+        patternId,
+        title: `Pattern Render: ${pat.name || patternId}`,
+        subtitle: '1:1 Audio Clip olarak Audio sekmesine eklenecek',
+        defaultPlacement: 'replace',
+        onDone
+      });
+      return;
+    }
+
+    if (isConsolidating) return;
+    setIsConsolidating(true);
+    setRenderingPatternId(patternId);
+    showHud(`❄️ "${pat.name || patternId}" render alınıyor...`, 10000);
+    try {
+      const result = await consolidationService.quickRenderPattern(patternId);
+      onDone?.(result);
+      showHud(`❄️ "${result.name}" Audio sekmesine eklendi (${result.durationBeats.toFixed(1)}b)`, 2500);
+    } catch (err) {
+      console.error('❌ Quick pattern render failed:', err);
+      showHud(`⚠️ Pattern render hatası: ${err.message}`, 2800);
+    } finally {
+      setIsConsolidating(false);
+      setRenderingPatternId(null);
+    }
+  }, [isConsolidating, handleOpenConsolidateModal, showHud]);
+
+  const handleConfirmConsolidateModal = useCallback(async (options) => {
+    if (!consolidateModal || isConsolidating) return;
+    setIsConsolidating(true);
+    setConsolidateError(null);
+    setConsolidateProgress(0.08);
+    try {
+      let result;
+      if (consolidateModal.targetType === 'track') {
+        result = await consolidationService.consolidateTrack(consolidateModal.trackId, {
+          ...options,
+          onProgress: ({ progress }) => setConsolidateProgress(progress)
+        });
+      } else if (consolidateModal.targetType === 'pattern') {
+        setRenderingPatternId(consolidateModal.patternId);
+        result = await consolidationService.quickRenderPattern(consolidateModal.patternId, {
+          ...options,
+          onProgress: ({ progress }) => setConsolidateProgress(progress)
+        });
+        consolidateModal.onDone?.(result);
+      } else {
+        result = await consolidationService.consolidateClips(consolidateModal.clipIds, {
+          ...options,
+          onProgress: ({ progress }) => setConsolidateProgress(progress)
+        });
+      }
+      setConsolidateModal(null);
+      showHud(
+        `❄️ "${result.name}" hazır (${result.durationBeats.toFixed(1)}b · ${(result.sampleRate / 1000).toFixed(1)}kHz)`,
+        2600
+      );
+    } catch (err) {
+      console.error('❌ Consolidation modal failed:', err);
+      setConsolidateError(err.message || 'Render sırasında bir hata oluştu');
+    } finally {
+      setIsConsolidating(false);
+      setRenderingPatternId(null);
+      setConsolidateProgress(0);
+    }
+  }, [consolidateModal, isConsolidating, showHud]);
 
   // Shared Fit-to-View helper (used by F, 0, middle double-click, and toolbar button)
   const fitToView = useCallback(() => {
@@ -600,15 +1267,7 @@ export function ArrangementPanelV2() {
   // ✅ REMOVED: Empty useEffect that was causing excessive re-render logs
   // TimelineController is disabled for ArrangementV2 (uses own clip interaction system)
   // Playhead position comes directly from PlaybackStore (Single Source of Truth)
-
-  // Sync deletion mode with active tool
-  useEffect(() => {
-    if (activeTool === 'delete') {
-      setDeletionMode(true);
-    } else {
-      setDeletionMode(false);
-    }
-  }, [activeTool]);
+  // Note: deletionMode is strictly for active right-drag sweep-erase; explicit Delete tool is activeTool === 'delete'.
 
   // ============================================================================
   // CANVAS RENDERING
@@ -663,7 +1322,11 @@ export function ArrangementPanelV2() {
     const { start: startBeat, end: endBeat } = viewport.visibleBeats;
     const { start: startTrack, end: endTrack } = viewport.visibleTracks;
 
-    clips.forEach(async (clip) => {
+    const draggingMoveIds = dragGhosts && dragGhosts.length > 0 && !dragGhosts[0]?.isClone
+      ? new Set(dragGhosts.map(g => g.clipId))
+      : null;
+
+    clips.forEach((clip) => {
       const track = tracks.find(t => t.id === clip.trackId);
       if (!track) {
         console.warn('Clip has invalid trackId:', clip.name, clip.trackId);
@@ -683,23 +1346,20 @@ export function ArrangementPanelV2() {
       const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
       const height = dimensions.trackHeight;
 
-      // Convert to canvas space (canvas already positioned after headers, like grid)
-      // Canvas (0,0) = content area start (after headers)
-      // But clipping rect is in canvas coordinates at (TRACK_HEADER_WIDTH, TIMELINE_HEIGHT)
-      // So we need to account for that offset
       const x = worldX - viewport.scrollX;
       const y = worldY - viewport.scrollY + 4; // +4 for top padding
       const clipHeight = height - 8; // -8 for top/bottom padding
 
       const isSelected = selectedClipIds.includes(clip.id);
+      const isHovered = !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts && !marqueeBox && hoveredClipId === clip.id;
+      const isDraggingOrigin = Boolean(draggingMoveIds?.has(clip.id));
+      const renderOptions = { isHovered, isDraggingOrigin };
 
       // Render based on clip type
       if (clip.type === 'audio') {
-        // Load audio buffer if not already loaded
         let audioBuffer = null;
         if (clip.assetId) {
           try {
-            // Try to get from cache - don't await to keep rendering synchronous
             const asset = audioAssetManager.assets.get(clip.assetId);
             audioBuffer = asset?.buffer || null;
           } catch (error) {
@@ -707,23 +1367,20 @@ export function ArrangementPanelV2() {
           }
         }
 
-        renderAudioClip(ctx, audioBuffer, clip, x, y, width, clipHeight, isSelected, bpm, lod, constants.PIXELS_PER_BEAT, viewport.zoomX, track);
+        renderAudioClip(ctx, audioBuffer, clip, x, y, width, clipHeight, isSelected, bpm, lod, constants.PIXELS_PER_BEAT, viewport.zoomX, track, renderOptions);
       } else if (clip.type === 'pattern') {
-        // Load pattern data from pattern store
         const pattern = patterns[clip.patternId] || null;
-
-        // Convert pattern data to expected format (data -> notes)
         const patternData = pattern ? {
           ...pattern,
           notes: convertPatternDataToNotes(pattern)
         } : null;
 
-        renderPatternClip(ctx, patternData, clip, x, y, width, clipHeight, isSelected, lod, track);
+        renderPatternClip(ctx, patternData, clip, x, y, width, clipHeight, isSelected, lod, track, renderOptions);
       }
     });
 
     ctx.restore();
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, dimensions?.trackHeight, lod, patterns, bpm, themeVersion, LEFT_OFFSET]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, dimensions?.trackHeight, lod, patterns, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -748,6 +1405,16 @@ export function ArrangementPanelV2() {
     };
   }, []);
 
+  // Redraw audio clip waveforms immediately when audio assets finish loading/rehydrating
+  useEffect(() => {
+    const unsubscribe = audioAssetManager.subscribe(() => {
+      setAudioAssetVersion(prev => prev + 1);
+    });
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
+
   // Handles canvas (top layer) - interaction overlays
   useEffect(() => {
     const canvas = handlesCanvasRef.current;
@@ -760,22 +1427,32 @@ export function ArrangementPanelV2() {
     // Canvas is already positioned after headers (see HTML structure)
     ctx.save();
 
-    // Draw marquee selection box (marqueeBox is already in world space)
-    if (marqueeBox) {
-      ctx.strokeStyle = 'rgba(139, 92, 246, 0.8)';
-      ctx.fillStyle = 'rgba(139, 92, 246, 0.1)';
-      ctx.lineWidth = 2;
-      ctx.setLineDash([5, 5]);
+    // Theme tokens for cohesive Nocturnal Zenith overlays
+    const sc = styleCacheRef.current;
+    const infoRgb = sc?.get?.('--zenith-info-rgb') || '120, 150, 200';
+    const successRgb = sc?.get?.('--zenith-success-rgb') || '68, 199, 123';
+    const warmRgb = sc?.get?.('--zenith-accent-warm-rgb') || '217, 155, 67';
+    const hotRgb = sc?.get?.('--zenith-accent-hot-rgb') || '217, 70, 47';
+    const coolRgb = sc?.get?.('--zenith-accent-cool-rgb') || '242, 239, 234';
+    const bgDark = 'rgba(11, 13, 20, 0.92)';
 
-      // Convert marquee from world space to canvas space
-      const x = marqueeBox.x - viewport.scrollX;
-      const y = marqueeBox.y - viewport.scrollY;
+    const formatBeatPos = (beats = 0) => {
+      const safe = Math.max(0, beats);
+      const totalSixteenths = Math.round(safe * 4);
+      const bar = Math.floor(totalSixteenths / 16) + 1;
+      const beat = Math.floor((totalSixteenths % 16) / 4) + 1;
+      const sub = (totalSixteenths % 4) + 1;
+      return sub === 1 ? `${bar}:${beat}` : `${bar}:${beat}:${sub}`;
+    };
 
-      ctx.fillRect(x, y, marqueeBox.width, marqueeBox.height);
-      ctx.strokeRect(x, y, marqueeBox.width, marqueeBox.height);
-
-      ctx.setLineDash([]);
-    }
+    const formatDurationTag = (beats = 0) => {
+      const safe = Math.max(0, beats);
+      const bars = safe / 4;
+      if (Math.abs(bars - Math.round(bars)) < 0.01 && bars >= 1) {
+        return `${safe.toFixed(0)}b · ${Math.round(bars)} Bar${Math.round(bars) > 1 ? 's' : ''}`;
+      }
+      return `${safe.toFixed(2)}b`;
+    };
 
     // Helper for smooth rounded ghost rectangles matching clip corner radius
     const traceGhostRect = (gx, gy, gw, gh, r = 7) => {
@@ -788,390 +1465,567 @@ export function ArrangementPanelV2() {
       }
     };
 
-    // Draw drag ghost clips
+    // Helper to draw a crisp floating mono studio badge
+    const drawStudioPill = (text, px, py, accentRgb, align = 'left') => {
+      ctx.save();
+      ctx.font = '700 10px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
+      const textW = ctx.measureText(text).width;
+      const padX = 7;
+      const pillW = textW + padX * 2;
+      const pillH = 18;
+      let drawX = px;
+      if (align === 'center') drawX = px - pillW / 2;
+      else if (align === 'right') drawX = px - pillW;
+
+      const maxX = Math.max(4, (canvasContainerRef.current?.clientWidth || viewport.width) - pillW - 6);
+      const maxY = Math.max(4, (canvasContainerRef.current?.clientHeight || viewport.height) - pillH - 6);
+      drawX = Math.max(6, Math.min(maxX, drawX));
+      const drawY = Math.max(6, Math.min(maxY, py));
+
+      ctx.fillStyle = bgDark;
+      traceGhostRect(drawX, drawY, pillW, pillH, 4);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(${accentRgb}, 0.78)`;
+      ctx.lineWidth = 1;
+      traceGhostRect(drawX + 0.5, drawY + 0.5, pillW - 1, pillH - 1, 4);
+      ctx.stroke();
+
+      ctx.fillStyle = `rgba(${coolRgb}, 0.98)`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, drawX + pillW / 2, drawY + pillH / 2 + 0.5);
+      ctx.restore();
+    };
+
+    // =========================================================================
+    // 1. REDESIGNED STUDIO LASSO / MARQUEE SELECTION (Nocturnal Zenith Hardware)
+    // =========================================================================
+    if (marqueeBox && (marqueeBox.width > 2 || marqueeBox.height > 2)) {
+      const lassoRgb =
+        marqueeBox.mode === 'add' ? successRgb :
+        marqueeBox.mode === 'toggle' ? warmRgb :
+        infoRgb;
+
+      // Highlight matched clips live with subtle rounded selection rings before release
+      if (Array.isArray(marqueeBox.matchedIds) && marqueeBox.matchedIds.length > 0) {
+        marqueeBox.matchedIds.forEach(cid => {
+          const c = clips.find(cl => cl.id === cid);
+          if (!c) return;
+          const trIdx = tracks.findIndex(t => t.id === c.trackId);
+          if (trIdx < 0) return;
+          const cx = c.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
+          const cy = trIdx * dimensions.trackHeight - viewport.scrollY + 4;
+          const cw = c.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
+          const ch = dimensions.trackHeight - 8;
+
+          ctx.save();
+          ctx.fillStyle = `rgba(${lassoRgb}, 0.14)`;
+          traceGhostRect(cx, cy, cw, ch, 7);
+          ctx.fill();
+          ctx.strokeStyle = `rgba(${lassoRgb}, 0.92)`;
+          ctx.lineWidth = 1.75;
+          traceGhostRect(cx + 0.75, cy + 0.75, Math.max(0, cw - 1.5), Math.max(0, ch - 1.5), 7);
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      const x = marqueeBox.x - viewport.scrollX;
+      const y = marqueeBox.y - viewport.scrollY;
+      const w = marqueeBox.width;
+      const h = marqueeBox.height;
+
+      // Vertical translucent glass tint fill
+      const grad = ctx.createLinearGradient(x, y, x, y + Math.max(1, h));
+      grad.addColorStop(0, `rgba(${lassoRgb}, 0.16)`);
+      grad.addColorStop(1, `rgba(${lassoRgb}, 0.06)`);
+      ctx.fillStyle = grad;
+      traceGhostRect(x, y, w, h, 4);
+      ctx.fill();
+
+      // Subtle inner dashed technical line
+      if (w > 12 && h > 12) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(${coolRgb}, 0.18)`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        traceGhostRect(x + 2.5, y + 2.5, Math.max(0, w - 5), Math.max(0, h - 5), 3);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      // Crisp solid outer hairline
+      ctx.strokeStyle = `rgba(${lassoRgb}, 0.88)`;
+      ctx.lineWidth = 1.25;
+      traceGhostRect(x + 0.5, y + 0.5, Math.max(0, w - 1), Math.max(0, h - 1), 4);
+      ctx.stroke();
+
+      // Precision 8px L-bracket corner reticles (tactile CAD / DAW studio feel)
+      const bracket = Math.min(9, Math.max(4, Math.min(w, h) * 0.28));
+      if (w >= 10 && h >= 10) {
+        ctx.save();
+        ctx.strokeStyle = `rgba(${coolRgb}, 0.95)`;
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'square';
+        ctx.beginPath();
+        // Top-left
+        ctx.moveTo(x + 0.5, y + bracket);
+        ctx.lineTo(x + 0.5, y + 0.5);
+        ctx.lineTo(x + bracket, y + 0.5);
+        // Top-right
+        ctx.moveTo(x + w - bracket, y + 0.5);
+        ctx.lineTo(x + w - 0.5, y + 0.5);
+        ctx.lineTo(x + w - 0.5, y + bracket);
+        // Bottom-left
+        ctx.moveTo(x + 0.5, y + h - bracket);
+        ctx.lineTo(x + 0.5, y + h - 0.5);
+        ctx.lineTo(x + bracket, y + h - 0.5);
+        // Bottom-right
+        ctx.moveTo(x + w - bracket, y + h - 0.5);
+        ctx.lineTo(x + w - 0.5, y + h - 0.5);
+        ctx.lineTo(x + w - 0.5, y + h - bracket);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Live floating lasso HUD pill (right-aligned flush under bottom-right corner so it never clips off-panel)
+      if (w > 16 || h > 16) {
+        const count = marqueeBox.matchedIds?.length || 0;
+        const spanBeats = Math.max(0, (marqueeBox.endBeat || 0) - (marqueeBox.startBeat || 0));
+        const modePrefix =
+          marqueeBox.mode === 'add' ? '+ ADD · ' :
+          marqueeBox.mode === 'toggle' ? '± TOGGLE · ' : '';
+        const countPart = count > 0 ? `${count} CLIP${count > 1 ? 'S' : ''}` : 'SELECT';
+        const spanPart = spanBeats >= 0.25 ? ` · ${spanBeats.toFixed(1)}b` : '';
+        const containerH = canvasContainerRef.current?.clientHeight || viewport.height;
+        const pillY = (y + h + 26 > containerH) ? (y + h - 24) : (y + h + 6);
+        drawStudioPill(`${modePrefix}${countPart}${spanPart}`, x + w, pillY, lassoRgb, 'right');
+      }
+    }
+
+    // =========================================================================
+    // 2. DRAG GHOSTS (Move / Live Alt-Clone + Vertical Snap Guide + Bar:Beat Pill)
+    // =========================================================================
     if (dragGhosts && dragGhosts.length > 0) {
-      dragGhosts.forEach(ghost => {
+      const primary = dragGhosts[0];
+      const isClone = Boolean(primary?.isClone);
+      const accentRgb = isClone ? successRgb : infoRgb;
+      const snapX = primary.x - viewport.scrollX;
+
+      // Full-height razor snap-alignment hairline at leading clip edge
+      ctx.save();
+      ctx.strokeStyle = `rgba(${accentRgb}, 0.72)`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(snapX) + 0.5, 0);
+      ctx.lineTo(Math.round(snapX) + 0.5, viewport.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      dragGhosts.forEach((ghost, idx) => {
         const x = ghost.x - viewport.scrollX;
         const y = ghost.y - viewport.scrollY + 4;
         const width = ghost.width;
         const height = ghost.height - 8;
 
-        ctx.fillStyle = 'rgba(139, 92, 246, 0.28)';
-        traceGhostRect(x, y, width, height);
+        ctx.fillStyle = `rgba(${accentRgb}, 0.22)`;
+        traceGhostRect(x, y, width, height, 7);
         ctx.fill();
 
-        ctx.strokeStyle = 'rgba(167, 139, 250, 0.95)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+        ctx.strokeStyle = `rgba(${accentRgb}, 0.96)`;
+        ctx.lineWidth = 1.75;
+        ctx.setLineDash(ghost.isClone ? [5, 3] : []);
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-        ctx.font = '11px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'top';
-        ctx.fillText(ghost.isClone ? `+ ${ghost.clip.name}` : ghost.clip.name, x + 8, y + 6);
+        // Crisp top bar accent on ghost
+        ctx.save();
+        traceGhostRect(x, y, width, height, 7);
+        ctx.clip();
+        ctx.fillStyle = `rgba(${accentRgb}, 0.95)`;
+        ctx.fillRect(x, y, width, 2.5);
+        ctx.restore();
 
-        if (ghost.isClone && width > 70) {
-          ctx.fillStyle = 'rgba(52, 211, 153, 0.95)';
-          ctx.font = 'bold 9px Inter, system-ui, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText('CLONE', x + width - 6, y + 6);
-        }
-      });
-    }
-
-    // Draw resize ghosts
-    if (resizeGhosts && resizeGhosts.length > 0) {
-      resizeGhosts.forEach(ghost => {
-        const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
-        const width = ghost.width;
-        const height = ghost.height - 8;
-
-        ctx.fillStyle = 'rgba(59, 130, 246, 0.28)';
-        traceGhostRect(x, y, width, height);
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(96, 165, 250, 0.95)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
-        ctx.stroke();
-        ctx.setLineDash([]);
-
-        const durationBeats = ghost.newDuration.toFixed(2);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-        ctx.font = 'bold 11px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`${durationBeats} beats`, x + width / 2, y + height / 2);
-      });
-    }
-
-    // Draw fade ghosts (with gradient overlay)
-    if (fadeGhosts && fadeGhosts.length > 0) {
-      fadeGhosts.forEach(ghost => {
-        // Convert to canvas space
-        const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
-        const width = ghost.width;
-        const height = ghost.height - 8;
-
-        // Draw semi-transparent ghost overlay
-        ctx.fillStyle = 'rgba(236, 72, 153, 0.2)'; // Pink tint for fade
-        ctx.fillRect(x, y, width, height);
-
-        // Draw fade in gradient (if > 0)
-        if (ghost.newFadeIn > 0) {
-          const fadeInWidth = (ghost.newFadeIn / ghost.clip.duration) * width;
-          const gradient = ctx.createLinearGradient(x, y, x + fadeInWidth, y);
-          gradient.addColorStop(0, 'rgba(236, 72, 153, 0.6)');
-          gradient.addColorStop(1, 'rgba(236, 72, 153, 0)');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(x, y, fadeInWidth, height);
-
-          // Draw fade in label
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
+        if (width > 46) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(x + 6, y + 4, Math.max(0, width - 14), 16);
+          ctx.clip();
+          ctx.fillStyle = `rgba(${coolRgb}, 0.98)`;
+          ctx.font = '600 10.5px "JetBrains Mono", Inter, system-ui, sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
-          ctx.fillText(`In: ${ghost.newFadeIn.toFixed(2)}`, x + 4, y + 4);
+          ctx.fillText(ghost.isClone ? `+ ${ghost.clip.name}` : ghost.clip.name, x + 8, y + 6);
+          ctx.restore();
         }
 
-        // Draw fade out gradient (if > 0)
-        if (ghost.newFadeOut > 0) {
-          const fadeOutWidth = (ghost.newFadeOut / ghost.clip.duration) * width;
-          const gradient = ctx.createLinearGradient(x + width - fadeOutWidth, y, x + width, y);
-          gradient.addColorStop(0, 'rgba(236, 72, 153, 0)');
-          gradient.addColorStop(1, 'rgba(236, 72, 153, 0.6)');
-          ctx.fillStyle = gradient;
-          ctx.fillRect(x + width - fadeOutWidth, y, fadeOutWidth, height);
-
-          // Draw fade out label
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-          ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.textBaseline = 'top';
-          ctx.fillText(`Out: ${ghost.newFadeOut.toFixed(2)}`, x + width - 4, y + 4);
+        if (idx === 0) {
+          const posLabel = formatBeatPos(ghost.newStartTime);
+          const tag = ghost.isClone
+            ? `+ CLONE · ${posLabel}`
+            : dragGhosts.length > 1
+              ? `${dragGhosts.length} CLIPS · ${posLabel}`
+              : posLabel;
+          drawStudioPill(tag, x + 2, y - 22, accentRgb, 'left');
         }
-
-        // Draw dashed border
-        ctx.strokeStyle = 'rgba(236, 72, 153, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        ctx.strokeRect(x, y, width, height);
-        ctx.setLineDash([]);
       });
     }
 
-    // Draw gain ghosts (with gain indicator)
-    if (gainGhosts && gainGhosts.length > 0) {
-      gainGhosts.forEach(ghost => {
-        // Convert to canvas space
+    // =========================================================================
+    // 3. RESIZE GHOSTS (Trim Guide Line + Bar/Beat Duration Pill)
+    // =========================================================================
+    if (resizeGhosts && resizeGhosts.length > 0) {
+      const primary = resizeGhosts[0];
+      const activeEdgeX = (primary.handle === 'left' ? primary.x : primary.x + primary.width) - viewport.scrollX;
+
+      // Full-height snap hairline on active trimmed edge
+      ctx.save();
+      ctx.strokeStyle = `rgba(${warmRgb}, 0.78)`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.moveTo(Math.round(activeEdgeX) + 0.5, 0);
+      ctx.lineTo(Math.round(activeEdgeX) + 0.5, viewport.height);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      resizeGhosts.forEach((ghost, idx) => {
         const x = ghost.x - viewport.scrollX;
         const y = ghost.y - viewport.scrollY + 4;
         const width = ghost.width;
         const height = ghost.height - 8;
 
-        // Draw semi-transparent ghost overlay
-        ctx.fillStyle = 'rgba(168, 85, 247, 0.2)'; // Purple tint for gain
-        ctx.fillRect(x, y, width, height);
+        ctx.fillStyle = `rgba(${warmRgb}, 0.18)`;
+        traceGhostRect(x, y, width, height, 7);
+        ctx.fill();
 
-        // Draw gain indicator bar (vertical bar showing gain level)
-        const gainBarWidth = 4;
-        const gainBarX = x + width - gainBarWidth - 8;
-        const gainBarY = y + 4;
-        const gainBarHeight = height - 8;
+        ctx.strokeStyle = `rgba(${warmRgb}, 0.96)`;
+        ctx.lineWidth = 1.75;
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        ctx.stroke();
 
-        // Normalize gain to 0-1 (from -12 to +12)
-        const normalizedGain = (ghost.newGain + 12) / 24;
+        // Highlight active edge grip bar
+        const edgeX = ghost.handle === 'left' ? x + 2 : x + width - 5;
+        ctx.fillStyle = `rgba(${coolRgb}, 0.95)`;
+        traceGhostRect(edgeX, y + height / 2 - 12, 3, 24, 1.5);
+        ctx.fill();
 
-        // Draw background bar
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
-        ctx.fillRect(gainBarX, gainBarY, gainBarWidth, gainBarHeight);
-
-        // Draw gain level indicator
-        const gainIndicatorHeight = gainBarHeight * normalizedGain;
-        const gainIndicatorY = gainBarY + (gainBarHeight - gainIndicatorHeight);
-
-        // Color based on gain (green = normal, yellow = boost, red = high boost)
-        let gainColor;
-        if (ghost.newGain < 0) {
-          gainColor = 'rgba(34, 197, 94, 0.8)'; // Green for attenuation
-        } else if (ghost.newGain < 6) {
-          gainColor = 'rgba(168, 85, 247, 0.8)'; // Purple for moderate boost
-        } else {
-          gainColor = 'rgba(239, 68, 68, 0.8)'; // Red for high boost
+        if (idx === 0) {
+          drawStudioPill(formatDurationTag(ghost.newDuration), x + width / 2, y - 22, warmRgb, 'center');
         }
-
-        ctx.fillStyle = gainColor;
-        ctx.fillRect(gainBarX, gainIndicatorY, gainBarWidth, gainIndicatorHeight);
-
-        // Draw gain label
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-        ctx.textAlign = 'right';
-        ctx.textBaseline = 'bottom';
-        const gainText = ghost.newGain >= 0 ? `+${ghost.newGain.toFixed(1)} dB` : `${ghost.newGain.toFixed(1)} dB`;
-        ctx.fillText(gainText, x + width - 16, y + height - 4);
-
-        // Draw dashed border
-        ctx.strokeStyle = 'rgba(168, 85, 247, 0.9)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([4, 4]);
-        ctx.strokeRect(x, y, width, height);
-        ctx.setLineDash([]);
       });
     }
 
-    // Draw handle highlights (resize, fade, or gain)
-    if (hoveredHandle && !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts) {
-      const clip = clips.find(c => c.id === hoveredHandle.clipId);
-      if (clip) {
-        const track = tracks.find(t => t.id === clip.trackId);
-        const trackIndex = tracks.indexOf(track);
+    // =========================================================================
+    // 4. FADE GHOSTS (Rounded Clip Frame + Curved Audio Fade Slope + Pill)
+    // =========================================================================
+    if (fadeGhosts && fadeGhosts.length > 0) {
+      fadeGhosts.forEach((ghost, idx) => {
+        const x = ghost.x - viewport.scrollX;
+        const y = ghost.y - viewport.scrollY + 4;
+        const width = ghost.width;
+        const height = ghost.height - 8;
 
-        if (trackIndex >= 0) {
-          // Calculate in world space
-          const worldX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const worldY = trackIndex * dimensions.trackHeight;
-          const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const height = dimensions.trackHeight;
+        ctx.save();
+        traceGhostRect(x, y, width, height, 7);
+        ctx.clip();
 
-          // Convert to canvas space
-          const x = worldX - viewport.scrollX;
-          const y = worldY - viewport.scrollY + 4;
-          const clipHeight = height - 8;
+        if (ghost.newFadeIn > 0) {
+          const fadeInW = Math.min((ghost.newFadeIn / Math.max(0.001, ghost.clip.duration)) * width, width * 0.9);
+          ctx.fillStyle = 'rgba(5, 5, 7, 0.45)';
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + fadeInW, y);
+          ctx.quadraticCurveTo(x + fadeInW * 0.32, y + height * 0.25, x, y + height);
+          ctx.closePath();
+          ctx.fill();
 
-          if (hoveredHandle.handle === 'left' || hoveredHandle.handle === 'right') {
-            // Resize handle highlight (rectangular)
-            const handleWidth = 8;
-            const handleX = hoveredHandle.handle === 'left' ? x : x + width - handleWidth;
+          ctx.strokeStyle = `rgba(${warmRgb}, 0.98)`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(x, y + height);
+          ctx.quadraticCurveTo(x + fadeInW * 0.32, y + height * 0.25, x + fadeInW, y + 2);
+          ctx.stroke();
 
-            ctx.fillStyle = 'rgba(59, 130, 246, 0.4)'; // Blue highlight
-            ctx.fillRect(handleX, y, handleWidth, clipHeight);
-
-            ctx.strokeStyle = 'rgba(59, 130, 246, 0.9)';
-            ctx.lineWidth = 2;
-            ctx.strokeRect(handleX, y, handleWidth, clipHeight);
-          } else if (hoveredHandle.handle === 'fadeIn') {
-            // Fade in handle highlight (larger triangular - top-left corner)
-            const handleSize = 30; // Larger for better visibility
-            ctx.fillStyle = 'rgba(236, 72, 153, 0.5)'; // Brighter pink highlight
-            ctx.beginPath();
-            ctx.moveTo(x, y);
-            ctx.lineTo(x + handleSize, y);
-            ctx.lineTo(x, y + handleSize);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.strokeStyle = 'rgba(236, 72, 153, 1.0)'; // Solid pink border
-            ctx.lineWidth = 2;
-            ctx.stroke();
-          } else if (hoveredHandle.handle === 'fadeOut') {
-            // Fade out handle highlight (larger triangular - top-right corner)
-            const handleSize = 30; // Larger for better visibility
-            ctx.fillStyle = 'rgba(236, 72, 153, 0.5)'; // Brighter pink highlight
-            ctx.beginPath();
-            ctx.moveTo(x + width, y);
-            ctx.lineTo(x + width - handleSize, y);
-            ctx.lineTo(x + width, y + handleSize);
-            ctx.closePath();
-            ctx.fill();
-
-            ctx.strokeStyle = 'rgba(236, 72, 153, 1.0)'; // Solid pink border
-            ctx.lineWidth = 2;
-            ctx.stroke();
-          } else if (hoveredHandle.handle === 'gain') {
-            // Gain handle highlight (circular - center-bottom of clip)
-            // Scale with zoom (smaller when zoomed out)
-            const baseRadius = 10;
-            const minRadius = 6;
-            const handleRadius = Math.max(minRadius, baseRadius * Math.sqrt(viewport.zoomX));
-            const handleX = x + width / 2;
-            const handleY = y + clipHeight * 0.75; // 75% down from top
-
-            // Draw glow circle
-            ctx.fillStyle = 'rgba(168, 85, 247, 0.3)'; // Purple glow
-            ctx.beginPath();
-            ctx.arc(handleX, handleY, handleRadius + 4, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Draw handle circle
-            ctx.fillStyle = 'rgba(168, 85, 247, 0.6)'; // Purple highlight
-            ctx.beginPath();
-            ctx.arc(handleX, handleY, handleRadius, 0, Math.PI * 2);
-            ctx.fill();
-
-            // Draw border
-            ctx.strokeStyle = 'rgba(168, 85, 247, 1.0)'; // Solid purple border
-            ctx.lineWidth = 2;
-            ctx.stroke();
-
-            // Draw icon (vertical lines for gain) - scale with handle size
-            const iconScale = handleRadius / baseRadius;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
-            ctx.lineWidth = 1.5 * iconScale;
-            for (let i = -1; i <= 1; i++) {
-              const barHeight = (4 + Math.abs(i) * 2) * iconScale;
-              ctx.beginPath();
-              ctx.moveTo(handleX + i * 3 * iconScale, handleY - barHeight / 2);
-              ctx.lineTo(handleX + i * 3 * iconScale, handleY + barHeight / 2);
-              ctx.stroke();
-            }
-          }
+          // Anchor diamond
+          ctx.fillStyle = `rgba(${coolRgb}, 1)`;
+          ctx.beginPath();
+          ctx.moveTo(x + fadeInW, y + 1);
+          ctx.lineTo(x + fadeInW + 5, y + 6);
+          ctx.lineTo(x + fadeInW, y + 11);
+          ctx.lineTo(x + fadeInW - 5, y + 6);
+          ctx.closePath();
+          ctx.fill();
         }
-      }
+
+        if (ghost.newFadeOut > 0) {
+          const fadeOutW = Math.min((ghost.newFadeOut / Math.max(0.001, ghost.clip.duration)) * width, width * 0.9);
+          const startX = x + width - fadeOutW;
+          ctx.fillStyle = 'rgba(5, 5, 7, 0.45)';
+          ctx.beginPath();
+          ctx.moveTo(x + width, y);
+          ctx.lineTo(startX, y);
+          ctx.quadraticCurveTo(x + width - fadeOutW * 0.32, y + height * 0.25, x + width, y + height);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.strokeStyle = `rgba(${warmRgb}, 0.98)`;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(startX, y + 2);
+          ctx.quadraticCurveTo(x + width - fadeOutW * 0.32, y + height * 0.25, x + width, y + height);
+          ctx.stroke();
+
+          ctx.fillStyle = `rgba(${coolRgb}, 1)`;
+          ctx.beginPath();
+          ctx.moveTo(startX, y + 1);
+          ctx.lineTo(startX + 5, y + 6);
+          ctx.lineTo(startX, y + 11);
+          ctx.lineTo(startX - 5, y + 6);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        ctx.strokeStyle = `rgba(${warmRgb}, 0.9)`;
+        ctx.lineWidth = 1.5;
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        ctx.stroke();
+
+        if (idx === 0) {
+          const parts = [];
+          if (ghost.newFadeIn > 0.01) parts.push(`IN ${ghost.newFadeIn.toFixed(2)}b`);
+          if (ghost.newFadeOut > 0.01) parts.push(`OUT ${ghost.newFadeOut.toFixed(2)}b`);
+          drawStudioPill(parts.length ? `FADE · ${parts.join(' / ')}` : 'FADE · 0.00b', x + width / 2, y - 22, warmRgb, 'center');
+        }
+      });
     }
 
-    // Draw hover highlight
-    if (hoveredClipId && !selectedClipIds.includes(hoveredClipId) && !dragGhosts) {
-      const clip = clips.find(c => c.id === hoveredClipId);
-      if (clip) {
-        const track = tracks.find(t => t.id === clip.trackId);
-        const trackIndex = tracks.indexOf(track);
+    // =========================================================================
+    // 5. GAIN GHOSTS (Rounded Frame + 0dB Reference + Level Rail + dB Pill)
+    // =========================================================================
+    if (gainGhosts && gainGhosts.length > 0) {
+      gainGhosts.forEach((ghost, idx) => {
+        const x = ghost.x - viewport.scrollX;
+        const y = ghost.y - viewport.scrollY + 4;
+        const width = ghost.width;
+        const height = ghost.height - 8;
+        const gainRgb = ghost.newGain >= 6 ? hotRgb : ghost.newGain < 0 ? infoRgb : successRgb;
 
-        if (trackIndex >= 0) {
-          // Calculate in world space
-          const worldX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const worldY = trackIndex * dimensions.trackHeight;
-          const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const height = dimensions.trackHeight;
+        ctx.fillStyle = `rgba(${gainRgb}, 0.14)`;
+        traceGhostRect(x, y, width, height, 7);
+        ctx.fill();
 
-          // Convert to canvas space (canvas already after headers)
-          const x = worldX - viewport.scrollX;
-          const y = worldY - viewport.scrollY + 4;
-          const clipHeight = height - 8;
+        // Horizontal live gain line inside clip (normalized -12dB..+12dB)
+        const normalizedGain = (ghost.newGain + 12) / 24;
+        const levelY = y + height - 8 - normalizedGain * Math.max(4, height - 16);
+        const zeroY = y + height / 2;
 
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(x, y, width, clipHeight);
+        ctx.save();
+        ctx.strokeStyle = `rgba(${coolRgb}, 0.22)`;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x + 6, zeroY);
+        ctx.lineTo(x + width - 6, zeroY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = `rgba(${gainRgb}, 0.95)`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + 6, levelY);
+        ctx.lineTo(x + width - 6, levelY);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.strokeStyle = `rgba(${gainRgb}, 0.92)`;
+        ctx.lineWidth = 1.5;
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        ctx.stroke();
+
+        if (idx === 0) {
+          const sign = ghost.newGain > 0 ? '+' : '';
+          drawStudioPill(`GAIN · ${sign}${ghost.newGain.toFixed(1)} dB`, x + width / 2, y - 22, gainRgb, 'center');
         }
-      }
+      });
+    }
+
+    // =========================================================================
+    // 6. DISCOVERABLE MICRO-HANDLES ON HOVERED / SELECTED CLIPS (Idle State)
+    // =========================================================================
+    const isIdle = !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts && !marqueeBox;
+    if (isIdle && activeTool === 'select') {
+      const pxPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+      // Show sleek micro-handles on the hovered clip (and on single-selected clip)
+      const handleTargetIds = new Set();
+      if (hoveredHandle?.clipId) handleTargetIds.add(hoveredHandle.clipId);
+      if (hoveredClipId) handleTargetIds.add(hoveredClipId);
+      if (selectedClipIds.length === 1) handleTargetIds.add(selectedClipIds[0]);
+
+      handleTargetIds.forEach((cid) => {
+        const clip = clips.find(c => c.id === cid);
+        if (!clip) return;
+        const trIdx = tracks.findIndex(t => t.id === clip.trackId);
+        if (trIdx < 0) return;
+        const track = tracks[trIdx];
+        if (track?.locked || clip.locked) return;
+
+        const x = clip.startTime * pxPerBeat - viewport.scrollX;
+        const y = trIdx * dimensions.trackHeight - viewport.scrollY + 4;
+        const width = clip.duration * pxPerBeat;
+        const clipHeight = dimensions.trackHeight - 8;
+        if (x + width < -10 || x > viewport.width + 10) return;
+
+        const isLeftHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'left';
+        const isRightHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'right';
+        const isFadeInHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'fadeIn';
+        const isFadeOutHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'fadeOut';
+        const isGainHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'gain';
+
+        // Left & Right sleek vertical trim grips (only if clip wide enough)
+        if (width >= 26) {
+          const gripH = Math.min(22, clipHeight * 0.42);
+          const gripY = y + (clipHeight - gripH) / 2;
+
+          // Left trim grip
+          if (isLeftHot) {
+            ctx.save();
+            traceGhostRect(x, y, width, clipHeight, 7);
+            ctx.clip();
+            ctx.fillStyle = `rgba(${warmRgb}, 0.24)`;
+            ctx.fillRect(x, y, 8, clipHeight);
+            ctx.restore();
+          }
+          ctx.fillStyle = isLeftHot ? `rgba(${warmRgb}, 1)` : `rgba(${coolRgb}, 0.55)`;
+          traceGhostRect(x + 2, gripY, isLeftHot ? 3.5 : 2.5, gripH, 1.5);
+          ctx.fill();
+
+          // Right trim grip
+          if (isRightHot) {
+            ctx.save();
+            traceGhostRect(x, y, width, clipHeight, 7);
+            ctx.clip();
+            ctx.fillStyle = `rgba(${warmRgb}, 0.24)`;
+            ctx.fillRect(x + width - 8, y, 8, clipHeight);
+            ctx.restore();
+          }
+          ctx.fillStyle = isRightHot ? `rgba(${warmRgb}, 1)` : `rgba(${coolRgb}, 0.55)`;
+          traceGhostRect(x + width - (isRightHot ? 5.5 : 4.5), gripY, isRightHot ? 3.5 : 2.5, gripH, 1.5);
+          ctx.fill();
+        }
+
+        // Audio-specific Fade Diamonds & Bottom-Center Gain Capsule
+        if (clip.type === 'audio' && width >= 44) {
+          const fadeInPx = Math.min((clip.fadeIn || 0) * pxPerBeat, width / 2);
+          const fadeOutPx = Math.min((clip.fadeOut || 0) * pxPerBeat, width / 2);
+          const fiX = x + Math.max(7, fadeInPx);
+          const foX = x + width - Math.max(7, fadeOutPx);
+          const fY = y + 7;
+
+          const drawFadeDiamond = (dx, dy, hot) => {
+            const s = hot ? 5.5 : 4;
+            ctx.save();
+            ctx.fillStyle = hot ? `rgba(${warmRgb}, 1)` : `rgba(${coolRgb}, 0.72)`;
+            ctx.strokeStyle = 'rgba(5, 5, 7, 0.85)';
+            ctx.lineWidth = 1.25;
+            ctx.beginPath();
+            ctx.moveTo(dx, dy - s);
+            ctx.lineTo(dx + s, dy);
+            ctx.lineTo(dx, dy + s);
+            ctx.lineTo(dx - s, dy);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          };
+
+          drawFadeDiamond(fiX, fY, isFadeInHot);
+          drawFadeDiamond(foX, fY, isFadeOutHot);
+
+          if (isFadeInHot) {
+            drawStudioPill(
+              clip.fadeIn > 0.01 ? `FADE IN ${clip.fadeIn.toFixed(2)}b · 2× RESET` : 'DRAG FADE IN',
+              fiX, y - 22, warmRgb, 'left'
+            );
+          } else if (isFadeOutHot) {
+            drawStudioPill(
+              clip.fadeOut > 0.01 ? `FADE OUT ${clip.fadeOut.toFixed(2)}b · 2× RESET` : 'DRAG FADE OUT',
+              foX, y - 22, warmRgb, 'right'
+            );
+          }
+
+          // Bottom-center gain capsule
+          const gainX = x + width / 2;
+          const gainY = y + clipHeight - 11;
+          const gainVal = typeof clip.gain === 'number' ? clip.gain : 0;
+          const sign = gainVal > 0 ? '+' : '';
+          const gainLabel = isGainHot
+            ? `↕ ${sign}${gainVal.toFixed(1)} dB`
+            : (Math.abs(gainVal) >= 0.1 ? `${sign}${gainVal.toFixed(1)} dB` : '0 dB');
+
+          ctx.save();
+          ctx.font = '700 9px "JetBrains Mono", ui-monospace, monospace';
+          const tw = ctx.measureText(gainLabel).width;
+          const pillW = Math.max(28, tw + 10);
+          const pillH = 14;
+          ctx.fillStyle = isGainHot ? `rgba(${successRgb}, 0.92)` : 'rgba(11, 13, 20, 0.82)';
+          traceGhostRect(gainX - pillW / 2, gainY - pillH / 2, pillW, pillH, 7);
+          ctx.fill();
+          ctx.strokeStyle = isGainHot ? `rgba(${coolRgb}, 0.95)` : `rgba(${coolRgb}, 0.35)`;
+          ctx.lineWidth = 1;
+          traceGhostRect(gainX - pillW / 2 + 0.5, gainY - pillH / 2 + 0.5, pillW - 1, pillH - 1, 7);
+          ctx.stroke();
+          ctx.fillStyle = isGainHot ? '#050507' : `rgba(${coolRgb}, 0.92)`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(gainLabel, gainX, gainY + 0.5);
+          ctx.restore();
+        }
+      });
     }
 
     // Draw split preview line
     if (splitPreview && splitPreview.clips.length > 0) {
       const x = splitPreview.screenX;
 
-      // Draw vertical split line
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.9)'; // Purple
+      ctx.strokeStyle = `rgba(${hotRgb}, 0.92)`;
       ctx.lineWidth = 2;
-      ctx.setLineDash([8, 4]);
+      ctx.setLineDash([6, 4]);
       ctx.beginPath();
       ctx.moveTo(x, 0);
       ctx.lineTo(x, viewport.height);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw thicker highlight line at cursor
-      ctx.strokeStyle = 'rgba(168, 85, 247, 1.0)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, viewport.height);
-      ctx.stroke();
-
-      // Highlight affected clips
+      // Highlight affected clips with smooth rounded corners
       splitPreview.clips.forEach(clip => {
-        const track = tracks.find(t => t.id === clip.trackId);
-        const trackIndex = tracks.indexOf(track);
-
+        const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
         if (trackIndex >= 0) {
-          const worldX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const worldY = trackIndex * dimensions.trackHeight;
+          const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
+          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + 4;
           const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const height = dimensions.trackHeight;
+          const clipHeight = dimensions.trackHeight - 8;
 
-          const clipX = worldX - viewport.scrollX;
-          const clipY = worldY - viewport.scrollY + 4;
-          const clipHeight = height - 8;
+          ctx.fillStyle = `rgba(${hotRgb}, 0.12)`;
+          traceGhostRect(clipX, clipY, width, clipHeight, 7);
+          ctx.fill();
 
-          // Semi-transparent purple overlay on affected clips
-          ctx.fillStyle = 'rgba(168, 85, 247, 0.15)';
-          ctx.fillRect(clipX, clipY, width, clipHeight);
-
-          // Purple border
-          ctx.strokeStyle = 'rgba(168, 85, 247, 0.6)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(clipX, clipY, width, clipHeight);
+          ctx.strokeStyle = `rgba(${hotRgb}, 0.72)`;
+          ctx.lineWidth = 1.5;
+          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, width - 1.5), Math.max(0, clipHeight - 1.5), 7);
+          ctx.stroke();
         }
       });
 
-      // Draw split icon at cursor
-      const iconSize = 24;
-      const iconY = 10;
-
-      // Icon background
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.9)';
-      ctx.beginPath();
-      ctx.arc(x, iconY + iconSize / 2, iconSize / 2, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Scissors icon (simplified)
-      ctx.strokeStyle = 'rgba(255, 255, 255, 1.0)';
-      ctx.lineWidth = 2;
-      ctx.lineCap = 'round';
-
-      // Left blade
-      ctx.beginPath();
-      ctx.moveTo(x - 6, iconY + 8);
-      ctx.lineTo(x - 2, iconY + 12);
-      ctx.stroke();
-
-      // Right blade
-      ctx.beginPath();
-      ctx.moveTo(x + 6, iconY + 8);
-      ctx.lineTo(x + 2, iconY + 12);
-      ctx.stroke();
-
-      // Center pivot
-      ctx.fillStyle = 'rgba(255, 255, 255, 1.0)';
-      ctx.beginPath();
-      ctx.arc(x, iconY + 10, 2, 0, Math.PI * 2);
-      ctx.fill();
+      const splitBeat = splitPreview.x / (constants.PIXELS_PER_BEAT * viewport.zoomX);
+      drawStudioPill(`✂ SPLIT · ${formatBeatPos(splitBeat)}`, x, 8, hotRgb, 'center');
     }
 
     // Draw split range (rectangular area between two vertical lines)
@@ -1180,118 +2034,34 @@ export function ArrangementPanelV2() {
       const endX = splitRange.endScreenX;
       const width = endX - startX;
 
-      // Draw filled rectangle
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.2)'; // Purple semi-transparent
+      ctx.fillStyle = `rgba(${hotRgb}, 0.14)`;
       ctx.fillRect(startX, 0, width, viewport.height);
 
-      // Draw vertical lines at boundaries
-      ctx.strokeStyle = 'rgba(168, 85, 247, 0.9)';
+      ctx.strokeStyle = `rgba(${hotRgb}, 0.95)`;
       ctx.lineWidth = 2;
-      ctx.setLineDash([8, 4]);
-
-      // Start line
       ctx.beginPath();
       ctx.moveTo(startX, 0);
       ctx.lineTo(startX, viewport.height);
-      ctx.stroke();
-
-      // End line
-      ctx.beginPath();
       ctx.moveTo(endX, 0);
       ctx.lineTo(endX, viewport.height);
       ctx.stroke();
 
-      ctx.setLineDash([]);
-
-      // Draw solid lines
-      ctx.strokeStyle = 'rgba(168, 85, 247, 1.0)';
-      ctx.lineWidth = 3;
-
-      ctx.beginPath();
-      ctx.moveTo(startX, 0);
-      ctx.lineTo(startX, viewport.height);
-      ctx.stroke();
-
-      ctx.beginPath();
-      ctx.moveTo(endX, 0);
-      ctx.lineTo(endX, viewport.height);
-      ctx.stroke();
-
-      // Highlight affected clips
       splitRange.clips.forEach(clip => {
-        const track = tracks.find(t => t.id === clip.trackId);
-        const trackIndex = tracks.indexOf(track);
-
+        const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
         if (trackIndex >= 0) {
-          const worldX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const worldY = trackIndex * dimensions.trackHeight;
+          const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
+          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + 4;
           const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const height = dimensions.trackHeight;
+          const clipHeight = dimensions.trackHeight - 8;
 
-          const clipX = worldX - viewport.scrollX;
-          const clipY = worldY - viewport.scrollY + 4;
-          const clipHeight = height - 8;
-
-          // Purple border on affected clips
-          ctx.strokeStyle = 'rgba(168, 85, 247, 0.8)';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(clipX, clipY, clipWidth, clipHeight);
+          ctx.strokeStyle = `rgba(${hotRgb}, 0.85)`;
+          ctx.lineWidth = 1.5;
+          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, clipWidth - 1.5), Math.max(0, clipHeight - 1.5), 7);
+          ctx.stroke();
         }
       });
 
-      // Draw scissors icons at both boundaries
-      const iconSize = 24;
-      const positions = [
-        { x: startX, label: 'START' },
-        { x: endX, label: 'END' }
-      ];
-
-      positions.forEach(pos => {
-        const iconY = 10;
-
-        // Icon background
-        ctx.fillStyle = 'rgba(168, 85, 247, 0.95)';
-        ctx.beginPath();
-        ctx.arc(pos.x, iconY + iconSize / 2, iconSize / 2, 0, Math.PI * 2);
-        ctx.fill();
-
-        // Scissors icon
-        ctx.strokeStyle = 'rgba(255, 255, 255, 1.0)';
-        ctx.lineWidth = 2;
-        ctx.lineCap = 'round';
-
-        ctx.beginPath();
-        ctx.moveTo(pos.x - 6, iconY + 8);
-        ctx.lineTo(pos.x - 2, iconY + 12);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(pos.x + 6, iconY + 8);
-        ctx.lineTo(pos.x + 2, iconY + 12);
-        ctx.stroke();
-
-        ctx.fillStyle = 'rgba(255, 255, 255, 1.0)';
-        ctx.beginPath();
-        ctx.arc(pos.x, iconY + 10, 2, 0, Math.PI * 2);
-        ctx.fill();
-      });
-
-      // Draw range info label
-      const labelY = 50;
-      const labelX = (startX + endX) / 2;
-      const labelText = `${splitRange.clips.length} clip${splitRange.clips.length > 1 ? 's' : ''}`;
-
-      ctx.fillStyle = 'rgba(168, 85, 247, 0.95)';
-      ctx.font = 'bold 12px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      const labelWidth = ctx.measureText(labelText).width + 16;
-      const labelHeight = 24;
-
-      ctx.fillRect(labelX - labelWidth / 2, labelY, labelWidth, labelHeight);
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 1.0)';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(labelText, labelX, labelY + labelHeight / 2);
+      drawStudioPill(`✂ RANGE · ${splitRange.clips.length} CLIP${splitRange.clips.length > 1 ? 'S' : ''}`, (startX + endX) / 2, 10, hotRgb, 'center');
     }
 
     // Draw ghost clip (subtle hover preview before click, brighter solid ghost while dragging)
@@ -1302,25 +2072,24 @@ export function ArrangementPanelV2() {
       const height = drawGhost.height - 8;
       const isHover = Boolean(drawGhost.isHoverPreview);
 
-      ctx.fillStyle = isHover ? 'rgba(34, 197, 94, 0.12)' : 'rgba(34, 197, 94, 0.28)';
-      traceGhostRect(x, y, width, height);
+      ctx.fillStyle = isHover ? `rgba(${successRgb}, 0.11)` : `rgba(${successRgb}, 0.24)`;
+      traceGhostRect(x, y, width, height, 7);
       ctx.fill();
 
-      ctx.strokeStyle = isHover ? 'rgba(74, 222, 128, 0.65)' : 'rgba(74, 222, 128, 0.95)';
-      ctx.lineWidth = isHover ? 1.5 : 2;
+      ctx.strokeStyle = isHover ? `rgba(${successRgb}, 0.62)` : `rgba(${successRgb}, 0.96)`;
+      ctx.lineWidth = isHover ? 1.35 : 1.75;
       ctx.setLineDash([4, 4]);
-      traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+      traceGhostRect(x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), 7);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = isHover ? 'rgba(255, 255, 255, 0.7)' : 'rgba(255, 255, 255, 0.95)';
-      ctx.font = isHover ? '11px Inter, system-ui, sans-serif' : 'bold 12px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const durationText = isHover
-        ? `+ ${drawGhost.duration.toFixed(0)}b`
-        : `${drawGhost.duration.toFixed(2)} beats`;
-      ctx.fillText(durationText, x + width / 2, y + height / 2);
+      drawStudioPill(
+        isHover ? `+ ${drawGhost.duration.toFixed(0)}b · ${formatBeatPos(drawGhost.startTime)}` : formatDurationTag(drawGhost.duration),
+        x + width / 2,
+        y + height / 2 - 9,
+        successRgb,
+        'center'
+      );
     }
 
     // Draw pattern drag preview
@@ -1330,35 +2099,25 @@ export function ArrangementPanelV2() {
       const width = patternDragPreview.width;
       const height = patternDragPreview.height - 8;
 
-      ctx.fillStyle = 'rgba(34, 211, 238, 0.26)';
-      traceGhostRect(x, y, width, height);
+      ctx.fillStyle = `rgba(${infoRgb}, 0.24)`;
+      traceGhostRect(x, y, width, height, 7);
       ctx.fill();
 
-      ctx.strokeStyle = 'rgba(34, 211, 238, 0.95)';
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = `rgba(${infoRgb}, 0.96)`;
+      ctx.lineWidth = 1.75;
       ctx.setLineDash([4, 4]);
-      traceGhostRect(x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1));
+      traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
-      ctx.font = 'bold 12px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const label = `${patternDragPreview.patternId}`;
-      ctx.fillText(label, x + width / 2, y + height / 2);
-
-      ctx.font = '10px Inter, system-ui, sans-serif';
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'top';
-      ctx.fillText(`${patternDragPreview.startTime.toFixed(2)} beats`, x + 8, y + 5);
+      drawStudioPill(`${patternDragPreview.patternId} · ${formatBeatPos(patternDragPreview.startTime)}`, x + width / 2, y + height / 2 - 9, infoRgb, 'center');
     }
 
     // Playhead is now rendered by dedicated 60fps GPU-composited DOM layers (playheadRef + rulerPlayheadRef)
     // so playback never triggers React re-renders or canvas redraws here.
 
     ctx.restore();
-  }, [viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, themeVersion, LEFT_OFFSET]);
+  }, [viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
 
   // ============================================================================
   // GLOBAL KEYBOARD SHORTCUTS & SPRING-LOADED TOOL GESTURES
@@ -1415,9 +2174,10 @@ export function ArrangementPanelV2() {
         cancelResize();
         cancelFade();
         cancelGain();
+        cancelMarquee();
         setContextMenu(null);
         setIsHandPanning(false);
-        rightDragRef.current = null;
+        endRightDragSweep(false);
         springToolRef.current = null;
 
         let cancelledOp = false;
@@ -1461,8 +2221,37 @@ export function ArrangementPanelV2() {
         return true;
       }
 
+      // FL Studio Consolidate Selection / Track shortcut (Ctrl+Alt+C / Cmd+Alt+C)
+      if (hasCtrl && e.altKey && lower === 'c') {
+        e.preventDefault();
+        if (selectedClipIds.length > 0) {
+          const selClips = clips.filter(c => selectedClipIds.includes(c.id) && !c.muted);
+          if (selClips.length > 0) {
+            const distinctTracks = new Set(selClips.map(c => c.trackId));
+            handleOpenConsolidateModal({
+              targetType: 'clips',
+              clipIds: selClips.map(c => c.id),
+              title: selClips.length === 1
+                ? `Audio Clip'e Çevir: ${selClips[0].name || 'Clip'}`
+                : `Seçimi Birleştir (${selClips.length} clip)`,
+              subtitle: '1:1 ses kalitesi + sıfır synth CPU yükü · Ctrl+Z veya Unfreeze ile geri alınabilir',
+              defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
+            });
+          } else {
+            showHud('⚠️ Seçili kliplerin tümü muted');
+          }
+          return true;
+        }
+        if (selectedTrackIndex !== null && tracks[selectedTrackIndex]) {
+          handleQuickConsolidateTrack(tracks[selectedTrackIndex].id, true);
+          return true;
+        }
+        showHud('❄️ Consolidate için önce clip veya track seçin');
+        return true;
+      }
+
       // Clipboard & History shortcuts
-      if (hasCtrl && lower === 'c') {
+      if (hasCtrl && !e.altKey && lower === 'c') {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           copySelection();
@@ -1475,7 +2264,7 @@ export function ArrangementPanelV2() {
       if (hasCtrl && lower === 'x') {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
-          cutSelection();
+          cutSelectionWithEffect();
           showHud(`Cut ${selectedClipIds.length} clip${selectedClipIds.length > 1 ? 's' : ''}`);
           return true;
         }
@@ -1607,7 +2396,7 @@ export function ArrangementPanelV2() {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           const count = selectedClipIds.length;
-          removeClips(selectedClipIds);
+          removeClipsWithEffect(selectedClipIds);
           showHud(`Deleted ${count} clip${count > 1 ? 's' : ''}`);
           return true;
         }
@@ -1769,7 +2558,7 @@ export function ArrangementPanelV2() {
     const handleWindowBlur = () => {
       setIsHandPanning(false);
       springToolRef.current = null;
-      rightDragRef.current = null;
+      endRightDragSweep(false);
     };
 
     ShortcutManager.registerContext('ARRANGEMENT', SHORTCUT_PRIORITY.CONTEXTUAL + 1, {
@@ -1782,7 +2571,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, copySelection, cutSelection, paste, duplicateClips, removeClips, toggleClipsMute, makeClipUnique, updateClip, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -1798,21 +2587,69 @@ export function ArrangementPanelV2() {
 
   const handleTimelineSeek = (beat) => {
     // Live seeking enabled both while playing AND when stopped/paused!
-    setCursorPosition(Math.max(0, beat));
+    const safeBeat = Math.max(0, beat);
+    setCursorPosition(safeBeat);
+    // Instant 0-frame playhead snap on click/scrub
+    applyPlayheadPosition(safeBeat * 4);
   };
+
+  // ✅ 60fps zero-rerender ghost transport preview when hovering or scrubbing TimelineRuler
+  const handleTimelineHover = useCallback((preview) => {
+    const lineEl = ghostPlayheadRef.current;
+    const rulerEl = rulerGhostPlayheadRef.current;
+    const badgeEl = rulerGhostBadgeRef.current;
+    if (!lineEl && !rulerEl && !badgeEl) return;
+
+    const visibleWidth = canvasContainerRef.current?.clientWidth || viewportRef.current?.width || 0;
+    if (!preview || !Number.isFinite(preview.screenX) || visibleWidth <= 0 || preview.screenX < -10 || preview.screenX > visibleWidth + 10) {
+      if (lineEl && lineEl.style.display !== 'none') lineEl.style.display = 'none';
+      if (rulerEl && rulerEl.style.display !== 'none') rulerEl.style.display = 'none';
+      if (badgeEl && badgeEl.style.display !== 'none') badgeEl.style.display = 'none';
+      return;
+    }
+
+    const x = Math.round(preview.screenX);
+    const transform = `translate3d(${x}px, 0, 0)`;
+    const scrubbingAttr = preview.isScrubbing ? 'true' : 'false';
+
+    if (lineEl) {
+      lineEl.style.transform = transform;
+      lineEl.dataset.scrubbing = scrubbingAttr;
+      if (lineEl.style.display !== 'block') lineEl.style.display = 'block';
+    }
+    if (rulerEl) {
+      rulerEl.style.transform = transform;
+      rulerEl.dataset.scrubbing = scrubbingAttr;
+      if (rulerEl.style.display !== 'block') rulerEl.style.display = 'block';
+    }
+    if (badgeEl) {
+      const label = preview.label || '';
+      if (badgeEl.textContent !== label) badgeEl.textContent = label;
+      const flipLeft = x > visibleWidth - 96;
+      const badgeX = flipLeft ? Math.max(4, x - 6) : Math.min(visibleWidth - 6, x + 8);
+      badgeEl.style.transform = flipLeft
+        ? `translate3d(${badgeX}px, 0, 0) translateX(-100%)`
+        : `translate3d(${badgeX}px, 0, 0)`;
+      badgeEl.dataset.scrubbing = scrubbingAttr;
+      if (badgeEl.style.display !== 'flex') badgeEl.style.display = 'flex';
+    }
+  }, []);
 
   // Context menu handlers
   const handleContextMenu = (e) => {
     e.preventDefault();
     e.stopPropagation();
 
-    // Suppress context menu if right-drag sweep-delete was performed
-    if (rightDragRef.current?.swept) {
-      rightDragRef.current = null;
+    // Suppress context menu if right-drag sweep-delete was just performed
+    if (rightDragRef.current?.swept || performance.now() <= suppressContextMenuUntilRef.current) {
+      suppressContextMenuUntilRef.current = 0;
+      if (rightDragRef.current) {
+        endRightDragSweep(false);
+      }
       return;
     }
 
-    // Disable context menu during delete mode (right-click is for deleting)
+    // Disable context menu while actively holding right-drag sweep-erase
     if (deletionMode) {
       return;
     }
@@ -1850,20 +2687,8 @@ export function ArrangementPanelV2() {
         clipIds: menuClipIds
       });
     } else {
-      // Right-click on empty space - start deletion mode timer
+      // Quick right-click on empty space: simply close any open context menu (never switch to sticky delete mode!)
       setContextMenu(null);
-
-      // Clear any existing timer
-      if (deletionTimerRef.current) {
-        clearTimeout(deletionTimerRef.current);
-      }
-
-      // Start deletion mode after 500ms hold
-      deletionTimerRef.current = setTimeout(() => {
-        setDeletionMode(true);
-        setActiveTool('delete');
-        console.log('🗑️ Deletion mode activated - Click clips to delete them');
-      }, 500);
     }
   };
 
@@ -1915,19 +2740,27 @@ export function ArrangementPanelV2() {
     }
 
     // Right-click down: track for FL-style right-drag sweep-erase (>5px movement) while keeping quick right-click context menu!
+    // Releasing right-click anywhere on window immediately exits sweep-erase without touching activeTool.
     if (e.button === 2) {
-      rightDragRef.current = { startX: e.clientX, startY: e.clientY, swept: false };
+      const canvasRect = canvasContainerRef.current?.getBoundingClientRect();
+      const startLocalX = canvasRect ? e.clientX - canvasRect.left : -1;
+      const startLocalY = canvasRect ? e.clientY - canvasRect.top : -1;
+      rightDragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        startLocalX,
+        startLocalY,
+        prevLocalX: startLocalX,
+        prevLocalY: startLocalY,
+        swept: false,
+        erasedIds: new Set()
+      };
+      attachRightDragWindowListeners();
       return;
     }
 
-    // Cancel deletion mode timer if clicking
-    if (deletionTimerRef.current) {
-      clearTimeout(deletionTimerRef.current);
-      deletionTimerRef.current = null;
-    }
-
     // Check explicit Delete tool BEFORE clipInteraction.handleMouseDown so it doesn't start drag/marquee
-    if ((deletionMode || activeTool === 'delete') && e.button === 0) {
+    if (activeTool === 'delete' && e.button === 0) {
       const rect = e.currentTarget.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
@@ -1940,8 +2773,11 @@ export function ArrangementPanelV2() {
         const clip = findClipAtPosition(canvasX, canvasY);
 
         if (clip) {
-          if (springToolRef.current) springToolRef.current.acted = true;
-          removeClips([clip.id]);
+          const tr = tracks.find(t => t.id === clip.trackId);
+          if (!tr?.locked && !clip.locked) {
+            if (springToolRef.current) springToolRef.current.acted = true;
+            removeClipsWithEffect([clip.id]);
+          }
           return;
         }
       }
@@ -2173,33 +3009,62 @@ export function ArrangementPanelV2() {
   };
 
   const handleCombinedMouseMove = (e) => {
-    // FL Studio style right-click + drag sweep-erase gesture (works directly from ANY tool!)
+    // Safety guard: if right mouse button was released outside our window, exit sweep-erase immediately
+    if ((rightDragRef.current || deletionMode) && (e.buttons & 2) === 0) {
+      endRightDragSweep(Boolean(rightDragRef.current?.swept));
+    }
+
+    // FL Studio style right-click + drag sweep-erase gesture (works directly from ANY tool, exits immediately on release!)
     if ((e.buttons & 2) === 2) {
       const rd = rightDragRef.current;
+      const canvasRect = canvasContainerRef.current?.getBoundingClientRect();
+      const localX = canvasRect ? e.clientX - canvasRect.left : -1;
+      const localY = canvasRect ? e.clientY - canvasRect.top : -1;
+
       if (rd && !rd.swept && Math.hypot(e.clientX - rd.startX, e.clientY - rd.startY) > 5) {
         rd.swept = true;
         setContextMenu(null);
+        setDeletionMode(true);
         showHud('Sweep Erase');
+
+        // Seed sweep trail at drag start so the crimson stroke starts cleanly
+        if (rd.startLocalX >= 0 && rd.startLocalY >= 0) {
+          sweepTrailRef.current.push({ x: rd.startLocalX, y: rd.startLocalY, t: performance.now() });
+          startFxAnimation();
+        }
       }
-      if (rd?.swept || deletionMode) {
-        const rect = e.currentTarget.getBoundingClientRect();
-        const screenX = e.clientX - rect.left;
-        const screenY = e.clientY - rect.top;
 
-        const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
-        if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
-          const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
-          const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
-          const { findClipAtPosition } = clipInteraction;
-          const clip = findClipAtPosition(canvasX, canvasY);
+      if (rd?.swept && canvasRect) {
+        const now = performance.now();
+        const prevX = rd.prevLocalX >= 0 ? rd.prevLocalX : localX;
+        const prevY = rd.prevLocalY >= 0 ? rd.prevLocalY : localY;
 
-          if (clip) {
-            const tr = tracks.find(t => t.id === clip.trackId);
-            if (!tr?.locked && !clip.locked) {
-              removeClips([clip.id]);
-            }
+        // Sample along the stroke segment every 12px so rapid mouse sweeps never skip narrow clips
+        const dist = Math.hypot(localX - prevX, localY - prevY);
+        const steps = Math.max(1, Math.ceil(dist / 12));
+        for (let s = 0; s <= steps; s++) {
+          const ratio = s / steps;
+          const sx = prevX + (localX - prevX) * ratio;
+          const sy = prevY + (localY - prevY) * ratio;
+          if (sx < 0 || sy < 0 || sx > canvasRect.width || sy > canvasRect.height) continue;
+
+          const hit = findLiveClipAtLocalPoint(sx, sy);
+          if (hit && !hit.track?.locked && !hit.clip.locked && !rd.erasedIds.has(hit.clip.id)) {
+            rd.erasedIds.add(hit.clip.id);
+            removeClipsWithEffect([hit.clip.id]);
           }
         }
+
+        if (localX >= 0 && localY >= 0 && localX <= canvasRect.width && localY <= canvasRect.height) {
+          sweepTrailRef.current.push({ x: localX, y: localY, t: now });
+          if (sweepTrailRef.current.length > 42) {
+            sweepTrailRef.current.shift();
+          }
+          startFxAnimation();
+        }
+
+        rd.prevLocalX = localX;
+        rd.prevLocalY = localY;
       }
     }
 
@@ -2349,15 +3214,9 @@ export function ArrangementPanelV2() {
   };
 
   const handleCombinedMouseUp = (e) => {
-    // Exit right-drag sweep erase or delete mode on right-click release
+    // Exit right-drag sweep-erase immediately on right-click release (never leaves delete mode stuck!)
     if (e.button === 2) {
-      if (deletionMode) {
-        setDeletionMode(false);
-      }
-      // Keep rightDragRef.swept briefly so the immediately following contextmenu event knows to suppress popup
-      if (rightDragRef.current && !rightDragRef.current.swept) {
-        rightDragRef.current = null;
-      }
+      endRightDragSweep(Boolean(rightDragRef.current?.swept));
       return;
     }
 
@@ -3040,6 +3899,7 @@ export function ArrangementPanelV2() {
           viewport={viewport}
           isPlaying={isPlaying}
           onSeek={handleTimelineSeek}
+          onHoverBeat={handleTimelineHover}
           height={constants.TIMELINE_HEIGHT}
           markers={markers}
           loopRegions={loopRegions}
@@ -3055,6 +3915,19 @@ export function ArrangementPanelV2() {
           onRemoveLoopRegion={removeLoopRegion}
           snapEnabled={snapEnabled}
           snapSize={snapSize}
+        />
+        {/* 60fps GPU-composited ghost transport preview on ruler hover/scrub */}
+        <div
+          ref={rulerGhostPlayheadRef}
+          className="arr-v2-ruler-ghost-playhead"
+          data-scrubbing="false"
+          style={{ display: 'none' }}
+        />
+        <div
+          ref={rulerGhostBadgeRef}
+          className="arr-v2-ruler-ghost-badge"
+          data-scrubbing="false"
+          style={{ display: 'none' }}
         />
         {/* 60fps GPU-composited ruler playhead cap (pixel-locked to canvas needle) */}
         <div
@@ -3079,6 +3952,19 @@ export function ArrangementPanelV2() {
               const steps = p?.settings?.length || p?.length || 64;
               addPatternClip(targetTrack.id, startTime, patternId, steps / 4, 'default-instrument', p?.name || patternId);
             }}
+            onQuickInsertAudio={(sample) => {
+              if (!sample?.assetId) return;
+              const targetTrack = tracks[selectedTrackIndex ?? 0] || tracks[0];
+              if (!targetTrack || targetTrack.locked) return;
+              const beat = getLiveBeat();
+              const startTime = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
+              const addAudioClip = useArrangementStore.getState().addArrangementAudioClip;
+              addAudioClip(targetTrack.id, startTime, sample.assetId, sample.durationBeats || 16, sample.name || 'Audio Clip');
+              showHud(`🔊 "${sample.name}" eklendi`);
+            }}
+            onQuickRenderPattern={handleQuickRenderPattern}
+            renderingPatternId={renderingPatternId}
+            isConsolidating={isConsolidating}
           />
         )}
 
@@ -3090,7 +3976,11 @@ export function ArrangementPanelV2() {
             transform: `translateY(${-viewport.scrollY}px)`
           }}
         >
-          {tracks.map((track, index) => (
+          {tracks.map((track, index) => {
+            const trackClips = clips.filter(c => c.trackId === track.id && !c.muted);
+            const frozenTrackClips = trackClips.filter(c => c.isFrozen && c.frozenSource);
+            const isTrackFrozen = trackClips.length > 0 && frozenTrackClips.length === trackClips.length;
+            return (
             <React.Fragment key={track.id}>
               <TrackHeader
                 track={track}
@@ -3101,6 +3991,13 @@ export function ArrangementPanelV2() {
                 onDelete={() => removeTrack(track.id)}
                 onDuplicate={() => duplicateTrack(track.id)}
                 onReorder={(fromIdx, toIdx) => reorderTracks(fromIdx, toIdx)}
+                hasClips={trackClips.length > 0}
+                isTrackFrozen={isTrackFrozen}
+                isConsolidating={isConsolidating}
+                onConsolidateTrack={(openOptions) => handleQuickConsolidateTrack(track.id, openOptions)}
+                onUnfreezeTrack={isTrackFrozen ? () => {
+                  frozenTrackClips.forEach(fc => handleUnfreezeClip(fc.id));
+                } : null}
                 canDelete={tracks.length > 1}
                 isSelected={selectedTrackIndex === index}
                 showAutomation={automationExpandedTracks.has(track.id)}
@@ -3134,7 +4031,8 @@ export function ArrangementPanelV2() {
                 />
               )}
             </React.Fragment>
-          ))}
+            );
+          })}
 
           {/* Add Track Button */}
           <Button
@@ -3158,24 +4056,38 @@ export function ArrangementPanelV2() {
           className="arr-v2-canvas-container"
           style={{
             cursor:
-              isHandPanning ? 'grab' :
-                deletionMode ? 'not-allowed' :
-                  activeTool === 'split' ? 'col-resize' :
-                    activeTool === 'draw' ? 'crosshair' :
-                      hoveredHandle?.handle === 'fadeIn' || hoveredHandle?.handle === 'fadeOut' ? 'nw-resize' :
-                        hoveredHandle?.handle === 'gain' ? 'ns-resize' :
-                          hoveredHandle ? 'ew-resize' :
-                            dragGhosts ? 'grabbing' :
-                              resizeGhosts ? 'ew-resize' :
-                                fadeGhosts ? 'nw-resize' :
-                                  gainGhosts ? 'ns-resize' :
-                                    'default'
+              isHandPanning ? CURSORS.grab :
+                (deletionMode || activeTool === 'delete') ? CURSORS.erase :
+                  activeTool === 'split' ? CURSORS.slice :
+                    activeTool === 'draw' ? CURSORS.draw :
+                      activeInteractionMode === 'marquee' ? CURSORS.crosshair :
+                        dragGhosts?.[0]?.isClone ? CURSORS.copy :
+                          dragGhosts ? CURSORS.grabbing :
+                            resizeGhosts ? (resizeGhosts[0]?.handle === 'left' ? CURSORS.resizeW : CURSORS.resizeE) :
+                              fadeGhosts ? CURSORS.fade :
+                                gainGhosts ? CURSORS.gain :
+                                  hoveredHandle?.handle === 'fadeIn' || hoveredHandle?.handle === 'fadeOut' ? CURSORS.fade :
+                                    hoveredHandle?.handle === 'gain' ? CURSORS.gain :
+                                      hoveredHandle?.handle === 'left' ? CURSORS.resizeW :
+                                        hoveredHandle?.handle === 'right' ? CURSORS.resizeE :
+                                          hoveredHandle ? CURSORS.resizeEW :
+                                            hoveredClipId ? CURSORS.grab :
+                                              CURSORS.default
           }}
           onContextMenu={handleContextMenu}
         >
           <canvas ref={gridCanvasRef} className="arr-v2-canvas arr-v2-canvas-grid" />
           <canvas ref={clipsCanvasRef} className="arr-v2-canvas arr-v2-canvas-clips" />
           <canvas ref={handlesCanvasRef} className="arr-v2-canvas arr-v2-canvas-handles" />
+          <canvas ref={fxCanvasRef} className="arr-v2-canvas arr-v2-canvas-fx" />
+
+          {/* 60fps GPU-composited ghost transport preview needle across all tracks */}
+          <div
+            ref={ghostPlayheadRef}
+            className="arr-v2-ghost-playhead"
+            data-scrubbing="false"
+            style={{ display: 'none' }}
+          />
 
           {/* 60fps GPU-composited playhead needle */}
           <div
@@ -3202,18 +4114,35 @@ export function ArrangementPanelV2() {
         songLengthBars={Math.max(4, Math.ceil(clips.reduce((max, c) => Math.max(max, (c.startTime || 0) + (c.duration || 0)), 16) / 4))}
         activeTool={activeTool}
         focusRenameSignal={focusRenameSignal}
+        isConsolidating={isConsolidating}
         onUpdateClip={(clipId, updates) => updateClip(clipId, updates)}
         onToggleMute={(ids) => toggleClipsMute(ids)}
         onDuplicate={() => {
           const newIds = duplicateClips(selectedClipIds);
           useArrangementStore.getState().setArrangementSelection(newIds);
         }}
-        onDelete={() => removeClips(selectedClipIds)}
+        onDelete={() => removeClipsWithEffect(selectedClipIds)}
         onMakeUnique={(clipId) => {
           const newPatId = makeClipUnique(clipId);
           const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
           showHud(newName ? `Unique: ${newName}` : 'Made Unique');
         }}
+        onConsolidateQuick={(ids) => handleQuickConsolidateClips(ids)}
+        onConsolidateOptions={(ids) => {
+          const selClips = clips.filter(c => ids.includes(c.id) && !c.muted);
+          if (selClips.length === 0) return;
+          const distinctTracks = new Set(selClips.map(c => c.trackId));
+          handleOpenConsolidateModal({
+            targetType: 'clips',
+            clipIds: selClips.map(c => c.id),
+            title: selClips.length === 1
+              ? `Audio Clip'e Çevir: ${selClips[0].name || 'Clip'}`
+              : `Seçimi Birleştir (${selClips.length} clip)`,
+            subtitle: '1:1 ses kalitesi + CPU tasarrufu · Unfreeze veya Ctrl+Z ile geri alınabilir',
+            defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
+          });
+        }}
+        onUnfreeze={(clipId) => handleUnfreezeClip(clipId)}
         onOpenEditor={(clip) => handleClipDoubleClick(clip)}
         onColorChange={(color) => {
           selectedClipIds.forEach(clipId => updateClip(clipId, { color }));
@@ -3224,18 +4153,22 @@ export function ArrangementPanelV2() {
       {contextMenu && (() => {
         const menuClips = clips.filter(c => contextMenu.clipIds.includes(c.id));
         const firstClip = menuClips[0];
+        const distinctTracks = new Set(menuClips.map(c => c.trackId));
         return (
           <ClipContextMenu
             x={contextMenu.x}
             y={contextMenu.y}
             clipIds={contextMenu.clipIds}
             isPatternClip={firstClip?.type === 'pattern'}
+            isFrozenClip={Boolean(firstClip?.isFrozen)}
+            canUnfreeze={Boolean(firstClip?.isFrozen && firstClip?.frozenSource)}
             isMuted={menuClips.some(c => c.muted)}
+            isConsolidating={isConsolidating}
             hasClipboard={clipboard && clipboard.length > 0}
             onCopy={copySelection}
-            onCut={cutSelection}
+            onCut={cutSelectionWithEffect}
             onPaste={() => paste(getLiveBeat())}
-            onDelete={() => removeClips(contextMenu.clipIds)}
+            onDelete={() => removeClipsWithEffect(contextMenu.clipIds)}
             onDuplicate={() => {
               const newClipIds = duplicateClips(contextMenu.clipIds);
               useArrangementStore.getState().setArrangementSelection(newClipIds);
@@ -3246,6 +4179,17 @@ export function ArrangementPanelV2() {
               const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
               showHud(newName ? `Unique: ${newName}` : 'Made Unique');
             } : null}
+            onConsolidateQuick={() => handleQuickConsolidateClips(contextMenu.clipIds)}
+            onConsolidateOptions={() => handleOpenConsolidateModal({
+              targetType: 'clips',
+              clipIds: contextMenu.clipIds,
+              title: menuClips.length === 1
+                ? `Audio Clip'e Çevir: ${firstClip?.name || 'Clip'}`
+                : `Seçimi Birleştir (${menuClips.length} clip)`,
+              subtitle: '1:1 ses kalitesi + CPU tasarrufu · Unfreeze ile geri alınabilir',
+              defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
+            })}
+            onUnfreeze={firstClip?.isFrozen && firstClip?.frozenSource ? () => handleUnfreezeClip(firstClip.id) : null}
             onOpenEditor={firstClip ? () => handleClipDoubleClick(firstClip) : null}
             onRename={handleRenameClip}
             onColorChange={(color) => {
@@ -3257,6 +4201,20 @@ export function ArrangementPanelV2() {
           />
         );
       })()}
+
+      {/* FL Studio-Style Consolidate Options Modal (Ctrl+Alt+C) */}
+      <ConsolidateModal
+        isOpen={Boolean(consolidateModal)}
+        targetType={consolidateModal?.targetType || 'clips'}
+        title={consolidateModal?.title || 'Audio Clip\'e Çevir'}
+        subtitle={consolidateModal?.subtitle || ''}
+        defaultPlacement={consolidateModal?.defaultPlacement || 'replace'}
+        isRendering={isConsolidating}
+        progress={consolidateProgress}
+        error={consolidateError}
+        onConfirm={handleConfirmConsolidateModal}
+        onClose={() => setConsolidateModal(null)}
+      />
     </div>
   );
 }

@@ -41,7 +41,11 @@ class FeedbackDelayProcessor extends AudioWorkletProcessor {
       if (e.data.type === 'updateSettings') {
         Object.assign(this.settings, e.data.data);
       } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
+        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
+      } else if (e.data.type === 'reset' || e.data.type === 'flush') {
+        this.delayBuffer.forEach(b => b.fill(0));
+        this.writeIndex = [0, 0];
+        this.filterState.forEach(f => { f.lowpass = 0; f.highpass = 0; });
       }
     };
   }

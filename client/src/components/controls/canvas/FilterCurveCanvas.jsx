@@ -9,6 +9,7 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 const MIN_FREQ = 20;
 const MAX_FREQ = 20000;
@@ -317,7 +318,7 @@ export const FilterCurveCanvas = ({
         style={{
           display: 'block',
           width: '100%',
-          cursor: isDragging ? 'grabbing' : 'crosshair',
+          cursor: isDragging ? CURSORS.grabbing : CURSORS.crosshair,
         }}
         title="Drag X: Cutoff (Hz) • Drag Y: Resonance (Q) • Double-click: Reset"
       />

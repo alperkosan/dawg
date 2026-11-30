@@ -58,13 +58,33 @@
   letter-spacing: -0.5px;
 }
 
-/* ✅ PHASE 2: Toolbar Buttons - Using Button component from library */
+/* ✅ PHASE 2: Toolbar Buttons - Crisp hover, focus-visible & active hardware-key states */
 .arr-v2-toolbar-btn {
+  position: relative;
   display: flex !important;
   align-items: center;
   gap: var(--spacing-2);
   white-space: nowrap;
-  /* Button component handles styling, but we override for toolbar-specific needs */
+  transition: background-color 115ms ease, border-color 115ms ease, color 115ms ease, box-shadow 115ms ease, transform 90ms ease !important;
+}
+
+.arr-v2-toolbar .zenith-ctrl-btn:hover:not(:disabled):not([data-active="true"]) {
+  background-color: var(--zenith-bg-hover) !important;
+  border-color: var(--zenith-border-strong) !important;
+  color: var(--zenith-text-primary) !important;
+}
+
+.arr-v2-toolbar .zenith-ctrl-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.3) !important;
+}
+
+.arr-v2-toolbar .zenith-ctrl-btn[data-active="true"] {
+  box-shadow: inset 0 -2px 0 var(--zenith-accent-hot) !important;
+}
+
+.arr-v2-toolbar .zenith-ctrl-btn[data-active="true"]:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 /* Icon-only buttons need special sizing */
@@ -73,10 +93,11 @@
   height: 28px !important;
   min-width: 28px !important;
   min-height: 28px !important;
-  padding: var(--spacing-2) !important;
+  padding: 0 !important;
   display: flex !important;
   align-items: center;
   justify-content: center;
+  transition: background-color 115ms ease, border-color 115ms ease, color 115ms ease, box-shadow 115ms ease, transform 90ms ease !important;
 }
 
 .arr-v2-toolbar-btn-icon-only .arr-v2-toolbar-btn-label {
@@ -95,37 +116,33 @@
   font-weight: 500;
 }
 
-/* Icon-Only Buttons (for zoom controls) */
-.arr-v2-toolbar-btn-icon-only {
-  padding: var(--spacing-2);
-  width: 28px;
-  height: 28px;
-  justify-content: center;
-}
-
-.arr-v2-toolbar-btn-icon-only .arr-v2-toolbar-btn-label {
-  display: none;
-}
-
-/* Select Dropdown */
-.arr-v2-toolbar-select {
+/* Select Dropdown (works on native select inside Select wrapper AND standalone class) */
+.arr-v2-toolbar-select,
+.arr-v2-snap-select select {
   background-color: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
   border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--border-radius-sm);
-  padding: var(--spacing-1) var(--spacing-2);
-  font-size: var(--font-size-sm);
-  font-family: var(--font-body);
+  border-radius: var(--zenith-radius-sm, 4px);
+  padding: 3px 8px;
+  font-size: var(--font-size-xs);
+  font-family: var(--font-mono);
   cursor: pointer;
   outline: none;
-  transition: all var(--zenith-duration-normal) var(--zenith-ease-in-out);
-  min-width: 80px;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  min-width: 82px;
 }
 
 .arr-v2-toolbar-select:hover,
-.arr-v2-toolbar-select:focus {
-  border-color: var(--zenith-accent-cool);
-  background-color: var(--zenith-bg-tertiary);
+.arr-v2-snap-select select:hover {
+  border-color: var(--zenith-border-strong) !important;
+  background-color: var(--zenith-bg-hover) !important;
+}
+
+.arr-v2-toolbar-select:focus-visible,
+.arr-v2-snap-select select:focus-visible {
+  border-color: var(--zenith-accent-cool) !important;
+  background-color: var(--zenith-bg-tertiary) !important;
+  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.18);
 }
 
 /* Zoom Display */

@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music } from 'lucide-react';
+import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Snowflake, Flame, Loader2 } from 'lucide-react';
 import './ClipInspectorBar.css';
 
 const INSPECTOR_COLORS = [
@@ -31,11 +31,15 @@ export function ClipInspectorBar({
   songLengthBars = 4,
   activeTool = 'select',
   focusRenameSignal = 0,
+  isConsolidating = false,
   onUpdateClip,
   onToggleMute,
   onDuplicate,
   onDelete,
   onMakeUnique,
+  onConsolidateQuick,
+  onConsolidateOptions,
+  onUnfreeze,
   onOpenEditor,
   onColorChange
 }) {
@@ -92,7 +96,7 @@ export function ClipInspectorBar({
         <div className="arr-v2-inspector-hints">
           <span><kbd>1-4</kbd> Tools</span>
           <span><kbd>Esc</kbd> Select</span>
-          <span><kbd>H+Drag</kbd> Pan</span>
+          <span><kbd>Ctrl+Alt+C</kbd> Consolidate</span>
           <span><kbd>G</kbd>/<kbd>[ ]</kbd> Grid</span>
           <span><kbd>Alt+Drag</kbd> Clone</span>
           <span><kbd>R-Drag</kbd> Erase</span>
@@ -127,6 +131,23 @@ export function ClipInspectorBar({
             <Copy size={13} />
             <span>Duplicate</span>
           </button>
+          {(onConsolidateQuick || onConsolidateOptions) && (
+            <button
+              className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
+              disabled={isConsolidating}
+              onClick={(e) => {
+                if (e.shiftKey && onConsolidateOptions) {
+                  onConsolidateOptions(selectedClips.map(c => c.id));
+                } else {
+                  onConsolidateQuick?.(selectedClips.map(c => c.id));
+                }
+              }}
+              title="Seçili klipleri tek 1:1 Audio Clip'e birleştir (Ctrl+Alt+C · Shift+Tık: Ayarlar)"
+            >
+              {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
+              <span>{isConsolidating ? 'Rendering...' : 'Consolidate'}</span>
+            </button>
+          )}
           <button
             className="arr-v2-inspector-btn arr-v2-inspector-btn--danger"
             onClick={() => onDelete?.()}
@@ -156,6 +177,8 @@ export function ClipInspectorBar({
 
   // Single clip selected
   const isAudio = singleClip.type === 'audio';
+  const isFrozen = Boolean(singleClip.isFrozen);
+  const canUnfreeze = Boolean(isFrozen && singleClip.frozenSource);
   const gainVal = typeof singleClip.gain === 'number' ? singleClip.gain : 0;
 
   return (
@@ -165,8 +188,8 @@ export function ClipInspectorBar({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="arr-v2-inspector-group">
-        <span className={`arr-v2-inspector-badge ${isAudio ? 'audio' : 'pattern'}`}>
-          {isAudio ? 'AUDIO' : 'PATTERN'}
+        <span className={`arr-v2-inspector-badge ${isFrozen ? 'frozen' : isAudio ? 'audio' : 'pattern'}`}>
+          {isFrozen ? '❄ FROZEN' : isAudio ? 'AUDIO' : 'PATTERN'}
         </span>
 
         <input
@@ -241,6 +264,34 @@ export function ClipInspectorBar({
           >
             <Sparkles size={13} />
             <span>Make Unique</span>
+          </button>
+        )}
+
+        {canUnfreeze && onUnfreeze ? (
+          <button
+            className="arr-v2-inspector-btn arr-v2-inspector-btn--unfreeze"
+            disabled={isConsolidating}
+            onClick={() => onUnfreeze(singleClip.id)}
+            title="Orijinal MIDI pattern clip'ini 1:1 geri getir (Unfreeze)"
+          >
+            <Flame size={13} />
+            <span>Unfreeze</span>
+          </button>
+        ) : (onConsolidateQuick || onConsolidateOptions) && (
+          <button
+            className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
+            disabled={isConsolidating}
+            onClick={(e) => {
+              if (e.shiftKey && onConsolidateOptions) {
+                onConsolidateOptions([singleClip.id]);
+              } else {
+                onConsolidateQuick?.([singleClip.id]);
+              }
+            }}
+            title="1:1 Audio Clip'e çevir ve CPU rahatlat (Ctrl+Alt+C · Shift+Tık: Ayarlar)"
+          >
+            {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
+            <span>{isConsolidating ? 'Rendering...' : 'Audio\'ya Çevir'}</span>
           </button>
         )}
 

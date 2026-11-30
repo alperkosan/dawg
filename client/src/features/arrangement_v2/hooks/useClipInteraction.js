@@ -19,7 +19,7 @@
  * - Hover detection
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useRef, useEffect } from 'react';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
@@ -31,10 +31,10 @@ import { snapToGrid } from '../renderers/gridRenderer';
 
 const MARQUEE_MIN_SIZE = 5; // Minimum pixels to trigger marquee selection
 const DRAG_THRESHOLD = 3; // Pixels moved before starting drag
-const RESIZE_HANDLE_WIDTH = 8; // Pixels for resize handle hit area
+const RESIZE_HANDLE_WIDTH = 9; // Pixels for resize handle hit area (clamped on narrow clips)
 const MIN_CLIP_DURATION = 0.25; // Minimum clip duration in beats (1/16 note)
-const FADE_HANDLE_SIZE = 30; // Pixels for fade handle hit area (triangular corner) - increased for easier grab
-const GAIN_HANDLE_BASE_RADIUS = 10; // Base radius for gain handle at 1x zoom
+const FADE_HANDLE_SIZE = 16; // Crisp top-corner fade handle hit region (keeps clip body easy to grab!)
+const GAIN_HANDLE_BASE_RADIUS = 9; // Base radius for gain handle at 1x zoom
 const GAIN_HANDLE_MIN_RADIUS = 6; // Minimum radius when zoomed out
 const MIN_GAIN_DB = -12; // Minimum gain in dB
 const MAX_GAIN_DB = 12; // Maximum gain in dB
@@ -46,14 +46,25 @@ const MAX_GAIN_DB = 12; // Maximum gain in dB
 /**
  * Custom hook for clip interactions
  */
-export function useClipInteraction(viewport, tracks, clips, constants, dimensions, toolbarHeight = 0, leftOffset = 200, onClipDoubleClick = null) {
-  const [marqueeBox, setMarqueeBox] = useState(null); // { x, y, width, height }
+export function useClipInteraction(
+  viewport,
+  tracks,
+  clips,
+  constants,
+  dimensions,
+  toolbarHeight = 0,
+  leftOffset = 200,
+  onClipDoubleClick = null,
+  containerRef = null
+) {
+  const [marqueeBox, setMarqueeBox] = useState(null); // { x, y, width, height, mode, matchedIds, startBeat, endBeat }
   const [hoveredClipId, setHoveredClipId] = useState(null);
   const [hoveredHandle, setHoveredHandle] = useState(null); // { clipId, handle: 'left' | 'right' | 'fadeIn' | 'fadeOut' | 'gain' }
-  const [dragGhosts, setDragGhosts] = useState(null); // Array of {clipId, x, y, width, height}
+  const [dragGhosts, setDragGhosts] = useState(null); // Array of {clipId, x, y, width, height, ...}
   const [resizeGhosts, setResizeGhosts] = useState(null); // Array of ghosts for multi-resize
   const [fadeGhosts, setFadeGhosts] = useState(null); // Array of ghosts for fade manipulation
   const [gainGhosts, setGainGhosts] = useState(null); // Array of ghosts for gain manipulation
+  const [activeInteractionMode, setActiveInteractionMode] = useState('idle'); // React mirror for window capture & cursors
 
   // ✅ PHASE 1: Store Consolidation - Use unified store
   const setSelection = useArrangementStore(state => state.setArrangementSelection);
@@ -66,11 +77,18 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   const snapSize = useArrangementStore(state => state.snapSize);
   const snapEnabled = useArrangementStore(state => state.snapEnabled);
 
-  // Double-click detection
+  // Double-click detection (for clip bodies AND fade/gain handle resets)
   const lastClickRef = useRef({ time: 0, clipId: null });
+  const lastHandleClickRef = useRef({ time: 0, clipId: null, handle: null });
 
   // ✅ FIX: Track if double-click was handled (for preventing other interactions)
   const doubleClickHandledRef = useRef(false);
+
+  // Live ghost refs so window-level mouseup always commits the latest ghosts without stale closures
+  const dragGhostsRef = useRef(null);
+  const resizeGhostsRef = useRef(null);
+  const fadeGhostsRef = useRef(null);
+  const gainGhostsRef = useRef(null);
 
   // Interaction state machine
   const interactionStateRef = useRef({
@@ -79,6 +97,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     // Marquee state
     marqueeStartX: 0,
     marqueeStartY: 0,
+    marqueeBaseSelection: [], // Snapshot of selection when lasso began (enables true Shift-add & Ctrl-toggle!)
+    marqueeMode: 'replace', // 'replace' | 'add' | 'toggle'
 
     // Drag state
     draggedClipIds: [],
@@ -88,6 +108,8 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     dragStartScreenY: 0,
     originalClipStates: new Map(), // Map<clipId, {trackId, startTime, duration}>
     hasMoved: false, // Track if drag threshold exceeded
+    pendingSoloSelectClipId: null, // Narrow multi-selection to clicked clip on mouseup if no drag occurred
+    isAltClone: false,
 
     // Resize state
     resizingClipIds: [], // Array of clip IDs being resized together
@@ -145,24 +167,35 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     const clipAreaHeight = dimensions.trackHeight - 8;
     if (canvasY < clipAreaY || canvasY > clipAreaY + clipAreaHeight) return null;
 
-    // Find clip in this track
+    // Find clip in this track (topmost visually rendered clip wins!)
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
-    const beatsX = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
 
-    for (const clip of clips) {
+    for (let i = clips.length - 1; i >= 0; i--) {
+      const clip = clips[i];
       if (clip.trackId !== track.id) continue;
 
       const clipStartX = clip.startTime * constants.PIXELS_PER_BEAT * zoomX;
       const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * zoomX;
       const clipEndX = clipStartX + clipWidth;
 
-      // Check left handle (first 8px)
-      if (canvasX >= clipStartX && canvasX <= clipStartX + RESIZE_HANDLE_WIDTH) {
+      if (canvasX < clipStartX - 2 || canvasX > clipEndX + 2) continue;
+
+      // Clamp handle width on narrow clips so body remains grabbable!
+      const handleW = Math.min(RESIZE_HANDLE_WIDTH, Math.max(4, clipWidth * 0.25));
+
+      // Check left handle (avoid top corner fade zone on audio clips)
+      if (canvasX >= clipStartX - 2 && canvasX <= clipStartX + handleW) {
+        if (clip.type === 'audio' && clipWidth >= 40 && canvasY <= clipAreaY + FADE_HANDLE_SIZE) {
+          continue; // Yield top-left corner to Fade In handle
+        }
         return { clip, handle: 'left' };
       }
 
-      // Check right handle (last 8px)
-      if (canvasX >= clipEndX - RESIZE_HANDLE_WIDTH && canvasX <= clipEndX) {
+      // Check right handle (avoid top corner fade zone on audio clips)
+      if (canvasX >= clipEndX - handleW && canvasX <= clipEndX + 2) {
+        if (clip.type === 'audio' && clipWidth >= 40 && canvasY <= clipAreaY + FADE_HANDLE_SIZE) {
+          continue; // Yield top-right corner to Fade Out handle
+        }
         return { clip, handle: 'right' };
       }
     }
@@ -172,67 +205,51 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
 
   /**
    * Find fade handle at position (for audio clips only)
-   * Fade handles are in the corners: top-left (fadeIn) and top-right (fadeOut)
+   * Crisp top-corner studio diamond handles (positioned at current fade offset or corner!)
    * Returns { clip, handle } or null
    */
   const findFadeHandleAtPosition = useCallback((canvasX, canvasY) => {
-    // Find track first
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
     if (trackIndex < 0 || trackIndex >= tracks.length) return null;
 
     const track = tracks[trackIndex];
     if (!track) return null;
 
-    // Check if Y is within clip area (expanded hit area for easier grab)
     const trackY = trackIndex * dimensions.trackHeight;
     const clipAreaY = trackY + 4;
     const clipAreaHeight = dimensions.trackHeight - 8;
 
-    // Fade handles available in top half of clip for easier access
-    const fadeHandleHeight = clipAreaHeight * 0.6; // 60% of clip height
-    if (canvasY < clipAreaY || canvasY > clipAreaY + fadeHandleHeight) return null;
+    // Fade handles live cleanly in the top 18px strip so the clip body stays effortless to drag
+    const fadeZoneH = Math.min(20, clipAreaHeight * 0.36);
+    if (canvasY < clipAreaY - 2 || canvasY > clipAreaY + fadeZoneH) return null;
 
-    // Find clip in this track
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+    const pxPerBeat = constants.PIXELS_PER_BEAT * zoomX;
 
-    for (const clip of clips) {
+    for (let i = clips.length - 1; i >= 0; i--) {
+      const clip = clips[i];
       if (clip.trackId !== track.id) continue;
-      if (clip.type !== 'audio') continue; // Fade only for audio clips
+      if (clip.type !== 'audio') continue;
 
-      const clipStartX = clip.startTime * constants.PIXELS_PER_BEAT * zoomX;
-      const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * zoomX;
+      const clipStartX = clip.startTime * pxPerBeat;
+      const clipWidth = clip.duration * pxPerBeat;
       const clipEndX = clipStartX + clipWidth;
+      if (clipWidth < 36) continue;
+      if (canvasX < clipStartX - 2 || canvasX > clipEndX + 2) continue;
 
-      // Check if within clip X bounds
-      if (canvasX < clipStartX || canvasX > clipEndX) continue;
+      const fadeInPx = Math.min((clip.fadeIn || 0) * pxPerBeat, clipWidth / 2);
+      const fadeOutPx = Math.min((clip.fadeOut || 0) * pxPerBeat, clipWidth / 2);
 
-      // Expanded hit regions for easier grabbing
-      const fadeHandleWidth = Math.min(FADE_HANDLE_SIZE, clipWidth / 3);
-
-      // Check fade in handle (left region with generous hit area)
-      const fadeInRegionX = clipStartX + fadeHandleWidth;
-      if (canvasX >= clipStartX && canvasX <= fadeInRegionX) {
-        // More forgiving triangular detection
-        const relX = canvasX - clipStartX;
-        const relY = canvasY - clipAreaY;
-        // Expanded triangle: allow more vertical space
-        const maxY = fadeHandleHeight * (1.2 - (relX / fadeHandleWidth) * 0.5);
-        if (relY <= maxY) {
-          return { clip, handle: 'fadeIn' };
-        }
+      // Hit either the current fade-in diamond anchor OR the top-left corner when fadeIn === 0
+      const fadeInAnchorX = clipStartX + Math.max(6, fadeInPx);
+      if (Math.abs(canvasX - fadeInAnchorX) <= 10 || (fadeInPx < 4 && canvasX <= clipStartX + FADE_HANDLE_SIZE)) {
+        return { clip, handle: 'fadeIn' };
       }
 
-      // Check fade out handle (right region with generous hit area)
-      const fadeOutRegionX = clipEndX - fadeHandleWidth;
-      if (canvasX >= fadeOutRegionX && canvasX <= clipEndX) {
-        // More forgiving triangular detection
-        const relX = clipEndX - canvasX;
-        const relY = canvasY - clipAreaY;
-        // Expanded triangle: allow more vertical space
-        const maxY = fadeHandleHeight * (1.2 - (relX / fadeHandleWidth) * 0.5);
-        if (relY <= maxY) {
-          return { clip, handle: 'fadeOut' };
-        }
+      // Hit either the current fade-out diamond anchor OR the top-right corner when fadeOut === 0
+      const fadeOutAnchorX = clipEndX - Math.max(6, fadeOutPx);
+      if (Math.abs(canvasX - fadeOutAnchorX) <= 10 || (fadeOutPx < 4 && canvasX >= clipEndX - FADE_HANDLE_SIZE)) {
+        return { clip, handle: 'fadeOut' };
       }
     }
 
@@ -241,49 +258,40 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
 
   /**
    * Find gain handle at position (for audio clips only)
-   * Gain handle is a circular control in bottom-right corner
+   * Gain handle is a sleek pill/dot in bottom-center of audio clips
    * Returns { clip, handle } or null
    */
   const findGainHandleAtPosition = useCallback((canvasX, canvasY) => {
-    // Find track first
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
     if (trackIndex < 0 || trackIndex >= tracks.length) return null;
 
     const track = tracks[trackIndex];
     if (!track) return null;
 
-    // Check if Y is within clip area
     const trackY = trackIndex * dimensions.trackHeight;
     const clipAreaY = trackY + 4;
     const clipAreaHeight = dimensions.trackHeight - 8;
 
-    // Find clip in this track
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
-
-    // Calculate handle radius based on zoom (smaller when zoomed out)
     const handleRadius = Math.max(GAIN_HANDLE_MIN_RADIUS, GAIN_HANDLE_BASE_RADIUS * Math.sqrt(zoomX));
 
-    for (const clip of clips) {
+    for (let i = clips.length - 1; i >= 0; i--) {
+      const clip = clips[i];
       if (clip.trackId !== track.id) continue;
-      if (clip.type !== 'audio') continue; // Gain only for audio clips
+      if (clip.type !== 'audio') continue;
 
       const clipStartX = clip.startTime * constants.PIXELS_PER_BEAT * zoomX;
       const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * zoomX;
       const clipEndX = clipStartX + clipWidth;
-
-      // Check if within clip X bounds
+      if (clipWidth < 44) continue;
       if (canvasX < clipStartX || canvasX > clipEndX) continue;
 
-      // Gain handle is in the center-bottom of the clip
       const handleX = clipStartX + clipWidth / 2;
-      const handleY = clipAreaY + clipAreaHeight * 0.75; // 75% down from top
+      const handleY = clipAreaY + clipAreaHeight - 12;
 
-      // Check if within circular region
       const dx = canvasX - handleX;
       const dy = canvasY - handleY;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      if (distance <= handleRadius) {
+      if (Math.abs(dx) <= Math.max(handleRadius + 4, 14) && Math.abs(dy) <= handleRadius + 1) {
         return { clip, handle: 'gain' };
       }
     }
@@ -292,41 +300,28 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   }, [tracks, clips, dimensions, constants, viewport]);
 
   /**
-   * Find clip at given canvas coordinates
+   * Find clip at given canvas coordinates (topmost rendered clip first!)
    */
   const findClipAtPosition = useCallback((canvasX, canvasY) => {
-    // Find track (accounting for the fact that clips are drawn with padding)
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-
-    if (trackIndex < 0 || trackIndex >= tracks.length) {
-      return null;
-    }
+    if (trackIndex < 0 || trackIndex >= tracks.length) return null;
 
     const track = tracks[trackIndex];
-    if (!track) {
-      return null;
-    }
+    if (!track) return null;
 
-    // Calculate clip area within track (with 4px top/bottom padding)
     const trackY = trackIndex * dimensions.trackHeight;
-    const clipAreaY = trackY + 4; // Top padding
-    const clipAreaHeight = dimensions.trackHeight - 8; // 4px top + 4px bottom
+    const clipAreaY = trackY + 4;
+    const clipAreaHeight = dimensions.trackHeight - 8;
+    if (canvasY < clipAreaY || canvasY > clipAreaY + clipAreaHeight) return null;
 
-    // Check if Y is within clip area
-    if (canvasY < clipAreaY || canvasY > clipAreaY + clipAreaHeight) {
-      return null;
-    }
-
-    // Find clip in this track by X position
-    // Protect against NaN/invalid zoom
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
     const beatsX = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
 
-    for (const clip of clips) {
+    for (let i = clips.length - 1; i >= 0; i--) {
+      const clip = clips[i];
       if (clip.trackId !== track.id) continue;
 
       const clipEndBeat = clip.startTime + clip.duration;
-
       if (beatsX >= clip.startTime && beatsX <= clipEndBeat) {
         return clip;
       }
@@ -336,24 +331,21 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   }, [tracks, clips, dimensions, constants, viewport]);
 
   /**
-   * Get all clips inside marquee box
+   * Get all clips inside marquee box (exact visual clip bounds including 4px track padding!)
    */
   const getClipsInMarquee = useCallback((box) => {
     const clipsInBox = [];
+    const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
 
     clips.forEach(clip => {
-      const track = tracks.find(t => t.id === clip.trackId);
-      if (!track) return;
+      const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
+      if (trackIndex < 0) return;
 
-      const trackIndex = tracks.indexOf(track);
+      const clipX = clip.startTime * constants.PIXELS_PER_BEAT * zoomX;
+      const clipY = trackIndex * dimensions.trackHeight + 4;
+      const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * zoomX;
+      const clipHeight = dimensions.trackHeight - 8;
 
-      // Calculate clip bounds
-      const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-      const clipY = trackIndex * dimensions.trackHeight;
-      const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-      const clipHeight = dimensions.trackHeight;
-
-      // Check intersection with marquee box
       if (
         clipX < box.x + box.width &&
         clipX + clipWidth > box.x &&
@@ -371,7 +363,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
    * Start dragging clips
    * @param {string} clickedClipId - The clip that was clicked (will be included in drag)
    */
-  const startDrag = useCallback((clickedClipId, canvasX, canvasY, screenX, screenY, isAltClone = false) => {
+  const startDrag = useCallback((clickedClipId, canvasX, canvasY, screenX, screenY, isAltClone = false, pendingSoloSelectClipId = null) => {
     const state = interactionStateRef.current;
 
     // Determine which clips to drag
@@ -409,6 +401,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     // Update state
     state.mode = 'dragging';
     state.isAltClone = isAltClone;
+    state.pendingSoloSelectClipId = pendingSoloSelectClipId;
     state.draggedClipIds = clipsToDrag;
     state.dragStartCanvasX = canvasX;
     state.dragStartCanvasY = canvasY;
@@ -416,12 +409,13 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.dragStartScreenY = screenY;
     state.originalClipStates = originalStates;
     state.hasMoved = false;
+    setActiveInteractionMode('dragging');
   }, [selectedClipIds, clips, tracks]);
 
   /**
-   * Update drag position
+   * Update drag position (supports live Alt-clone toggling mid-drag & Shift snap bypass!)
    */
-  const updateDrag = useCallback((canvasX, canvasY, screenX, screenY, bypassSnap = false) => {
+  const updateDrag = useCallback((canvasX, canvasY, screenX, screenY, bypassSnap = false, altKeyHeld = null) => {
     const state = interactionStateRef.current;
     if (state.mode !== 'dragging') return;
 
@@ -435,6 +429,10 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     }
 
     state.hasMoved = true;
+    state.pendingSoloSelectClipId = null;
+    if (altKeyHeld !== null) {
+      state.isAltClone = Boolean(altKeyHeld);
+    }
 
     // Calculate delta in canvas space
     const deltaCanvasX = canvasX - state.dragStartCanvasX;
@@ -485,6 +483,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         clip,
         newTrackId: newTrack.id,
         newStartTime,
+        deltaBeats: newStartTime - originalState.startTime,
         isClone: !!state.isAltClone,
         x,
         y,
@@ -493,25 +492,33 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       });
     });
 
+    dragGhostsRef.current = ghosts;
     setDragGhosts(ghosts);
   }, [clips, tracks, dimensions, constants, viewport, snapSize, snapEnabled]);
 
   /**
-   * Commit drag operation (move or Alt+Drag clone)
+   * Commit drag operation (move or Alt+Drag clone; narrows selection if user clicked without dragging)
    */
   const commitDrag = useCallback(() => {
     const state = interactionStateRef.current;
     if (state.mode !== 'dragging' || !state.hasMoved) {
+      if (state.pendingSoloSelectClipId) {
+        setSelection([state.pendingSoloSelectClipId]);
+      }
       state.mode = 'idle';
       state.isAltClone = false;
+      state.pendingSoloSelectClipId = null;
+      dragGhostsRef.current = null;
       setDragGhosts(null);
+      setActiveInteractionMode('idle');
       return;
     }
 
-    if (dragGhosts) {
+    const currentGhosts = dragGhostsRef.current;
+    if (currentGhosts && currentGhosts.length > 0) {
       if (state.isAltClone) {
         const newIds = [];
-        dragGhosts.forEach(ghost => {
+        currentGhosts.forEach(ghost => {
           const { id: _oldId, ...rest } = ghost.clip;
           const createdId = addClip({
             ...rest,
@@ -524,7 +531,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
           setSelection(newIds);
         }
       } else {
-        dragGhosts.forEach(ghost => {
+        currentGhosts.forEach(ghost => {
           updateClip(ghost.clipId, {
             trackId: ghost.newTrackId,
             startTime: ghost.newStartTime
@@ -535,11 +542,14 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
 
     state.mode = 'idle';
     state.isAltClone = false;
+    state.pendingSoloSelectClipId = null;
     state.draggedClipIds = [];
     state.originalClipStates.clear();
     state.hasMoved = false;
+    dragGhostsRef.current = null;
     setDragGhosts(null);
-  }, [dragGhosts, updateClip, addClip, setSelection]);
+    setActiveInteractionMode('idle');
+  }, [updateClip, addClip, setSelection]);
 
   /**
    * Cancel drag operation
@@ -547,10 +557,14 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   const cancelDrag = useCallback(() => {
     const state = interactionStateRef.current;
     state.mode = 'idle';
+    state.isAltClone = false;
+    state.pendingSoloSelectClipId = null;
     state.draggedClipIds = [];
     state.originalClipStates.clear();
     state.hasMoved = false;
+    dragGhostsRef.current = null;
     setDragGhosts(null);
+    setActiveInteractionMode('idle');
   }, []);
 
   /**
@@ -577,13 +591,16 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.resizeStartCanvasX = canvasX;
     state.resizeStartScreenX = screenX;
     state.hasMoved = false;
+    setActiveInteractionMode('resizing');
 
     // Store original states for all clips being resized
     state.originalClipStates.clear();
     clipsToResize.forEach(c => {
       state.originalClipStates.set(c.id, {
         startTime: c.startTime,
-        duration: c.duration
+        duration: c.duration,
+        sampleOffset: c.sampleOffset || 0,
+        patternOffset: c.patternOffset || 0
       });
     });
 
@@ -647,22 +664,40 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
           newStartTime = original.startTime + original.duration - MIN_CLIP_DURATION;
         }
 
-        // For audio clips: adjust sample offset when resizing from left
+        // For audio clips: keep audio phase-locked to timeline grid when resizing from left!
+        // Never allow dragging left edge earlier than sample start 0.0s (which would shift the audio!).
         if (clip.type === 'audio') {
           const currentBPM = usePlaybackStore.getState().bpm || 140;
           const secondsPerBeat = 60 / currentBPM;
+          const origOffsetSec = original.sampleOffset ?? clip.sampleOffset ?? 0;
+          const minStartFromSampleZero = Math.max(0, original.startTime - (origOffsetSec / secondsPerBeat));
+
+          if (newStartTime < minStartFromSampleZero) {
+            newStartTime = minStartFromSampleZero;
+            newDuration = original.startTime + original.duration - newStartTime;
+          }
+
           const startTimeDelta = newStartTime - original.startTime;
           const startTimeDeltaSeconds = startTimeDelta * secondsPerBeat;
-
-          newSampleOffset = (clip.sampleOffset || 0) + startTimeDeltaSeconds;
-          newSampleOffset = Math.max(0, newSampleOffset); // Can't be negative
+          newSampleOffset = Math.max(0, origOffsetSec + startTimeDeltaSeconds);
         }
 
-        // ✅ FIX: For pattern clips, preserve pattern offset when resizing
-        // Pattern offset determines where in the pattern to start playing, which should NOT change
-        // when resizing the clip in the arrangement (only changes on split)
-        // Resizing from left just changes the clip's start time in the arrangement, not where it starts in the pattern
-        newPatternOffset = clip.patternOffset;
+        // For pattern clips: trim from the left by advancing patternOffset (in 16th-note steps, 4 steps/beat)
+        // so notes stay phase-locked to the timeline grid instead of shifting right!
+        if (clip.type === 'pattern') {
+          const origOffsetSteps = original.patternOffset ?? clip.patternOffset ?? 0;
+          const minStartFromPatternZero = Math.max(0, original.startTime - (origOffsetSteps / 4));
+
+          if (newStartTime < minStartFromPatternZero) {
+            newStartTime = minStartFromPatternZero;
+            newDuration = original.startTime + original.duration - newStartTime;
+          }
+
+          const startTimeDeltaBeats = newStartTime - original.startTime;
+          newPatternOffset = Math.max(0, origOffsetSteps + (startTimeDeltaBeats * 4));
+        } else {
+          newPatternOffset = clip.patternOffset;
+        }
       } else {
         // Resizing from right: adjust duration only
         newStartTime = original.startTime;
@@ -677,13 +712,9 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
           newDuration = MIN_CLIP_DURATION;
         }
 
-        // No sampleOffset change when resizing from right
-        newSampleOffset = clip.sampleOffset;
-
-        // ✅ FIX: For pattern clips, preserve pattern offset when resizing from right
-        // Pattern offset determines where in the pattern to start playing, which should NOT change
-        // when resizing the clip duration (only changes on split)
-        newPatternOffset = clip.patternOffset;
+        // No sampleOffset or patternOffset change when resizing from right
+        newSampleOffset = original.sampleOffset ?? clip.sampleOffset;
+        newPatternOffset = original.patternOffset ?? clip.patternOffset;
       }
 
       // Build ghost for this clip
@@ -695,6 +726,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       ghosts.push({
         clipId: clip.id,
         clip,
+        handle: state.resizeHandle,
         newStartTime,
         newDuration,
         newSampleOffset, // Include for audio clips
@@ -706,6 +738,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       });
     });
 
+    resizeGhostsRef.current = ghosts;
     setResizeGhosts(ghosts);
   }, [clips, tracks, dimensions, constants, viewport, snapSize, snapEnabled]);
 
@@ -716,13 +749,16 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     const state = interactionStateRef.current;
     if (state.mode !== 'resizing' || !state.hasMoved) {
       state.mode = 'idle';
+      resizeGhostsRef.current = null;
       setResizeGhosts(null);
+      setActiveInteractionMode('idle');
       return;
     }
 
     // Apply changes to all resized clips
-    if (resizeGhosts && resizeGhosts.length > 0) {
-      resizeGhosts.forEach(ghost => {
+    const currentGhosts = resizeGhostsRef.current;
+    if (currentGhosts && currentGhosts.length > 0) {
+      currentGhosts.forEach(ghost => {
         const updates = {
           startTime: ghost.newStartTime,
           duration: ghost.newDuration
@@ -736,18 +772,10 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
         // ✅ FIX: For pattern clips, update patternOffset if changed
         if (ghost.clip.type === 'pattern' && ghost.newPatternOffset !== undefined) {
           updates.patternOffset = ghost.newPatternOffset;
-          console.log(`🎵 Resize: Updated patternOffset for clip ${ghost.clipId}`, {
-            oldPatternOffset: ghost.clip.patternOffset || 0,
-            newPatternOffset: ghost.newPatternOffset,
-            startTime: ghost.newStartTime,
-            duration: ghost.newDuration
-          });
         }
 
         updateClip(ghost.clipId, updates);
       });
-
-      console.log(`Committed resize for ${resizeGhosts.length} clip(s)`);
     }
 
     // Reset state
@@ -756,8 +784,10 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.resizeHandle = null;
     state.originalClipStates.clear();
     state.hasMoved = false;
+    resizeGhostsRef.current = null;
     setResizeGhosts(null);
-  }, [resizeGhosts, updateClip]);
+    setActiveInteractionMode('idle');
+  }, [updateClip]);
 
   /**
    * Cancel resize operation
@@ -769,7 +799,9 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.resizeHandle = null;
     state.originalClipStates.clear();
     state.hasMoved = false;
+    resizeGhostsRef.current = null;
     setResizeGhosts(null);
+    setActiveInteractionMode('idle');
   }, []);
 
   /**
@@ -796,6 +828,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.fadeStartCanvasX = canvasX;
     state.fadeStartScreenX = screenX;
     state.hasMoved = false;
+    setActiveInteractionMode('fading');
 
     // Store original fade states
     state.originalFadeStates.clear();
@@ -878,6 +911,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       });
     });
 
+    fadeGhostsRef.current = ghosts;
     setFadeGhosts(ghosts);
   }, [clips, tracks, dimensions, constants, viewport]);
 
@@ -888,20 +922,21 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     const state = interactionStateRef.current;
     if (state.mode !== 'fading' || !state.hasMoved) {
       state.mode = 'idle';
+      fadeGhostsRef.current = null;
       setFadeGhosts(null);
+      setActiveInteractionMode('idle');
       return;
     }
 
     // Apply changes to all faded clips
-    if (fadeGhosts && fadeGhosts.length > 0) {
-      fadeGhosts.forEach(ghost => {
+    const currentGhosts = fadeGhostsRef.current;
+    if (currentGhosts && currentGhosts.length > 0) {
+      currentGhosts.forEach(ghost => {
         updateClip(ghost.clipId, {
           fadeIn: ghost.newFadeIn,
           fadeOut: ghost.newFadeOut
         });
       });
-
-      console.log(`Committed fade for ${fadeGhosts.length} clip(s)`);
     }
 
     // Reset state
@@ -910,8 +945,10 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.fadeHandle = null;
     state.originalFadeStates.clear();
     state.hasMoved = false;
+    fadeGhostsRef.current = null;
     setFadeGhosts(null);
-  }, [fadeGhosts, updateClip]);
+    setActiveInteractionMode('idle');
+  }, [updateClip]);
 
   /**
    * Cancel fade operation
@@ -923,7 +960,9 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.fadeHandle = null;
     state.originalFadeStates.clear();
     state.hasMoved = false;
+    fadeGhostsRef.current = null;
     setFadeGhosts(null);
+    setActiveInteractionMode('idle');
   }, []);
 
   /**
@@ -945,6 +984,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.gainStartCanvasY = canvasY;
     state.gainStartScreenY = screenY;
     state.hasMoved = false;
+    setActiveInteractionMode('gaining');
 
     // Store original gain states
     state.originalGainStates.clear();
@@ -1012,6 +1052,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       });
     });
 
+    gainGhostsRef.current = ghosts;
     setGainGhosts(ghosts);
   }, [clips, tracks, dimensions, constants, viewport]);
 
@@ -1022,19 +1063,20 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     const state = interactionStateRef.current;
     if (state.mode !== 'gaining' || !state.hasMoved) {
       state.mode = 'idle';
+      gainGhostsRef.current = null;
       setGainGhosts(null);
+      setActiveInteractionMode('idle');
       return;
     }
 
     // Apply changes
-    if (gainGhosts && gainGhosts.length > 0) {
-      gainGhosts.forEach(ghost => {
+    const currentGhosts = gainGhostsRef.current;
+    if (currentGhosts && currentGhosts.length > 0) {
+      currentGhosts.forEach(ghost => {
         updateClip(ghost.clipId, {
           gain: ghost.newGain
         });
       });
-
-      console.log(`Committed gain for ${gainGhosts.length} clip(s)`);
     }
 
     // Reset state
@@ -1042,8 +1084,10 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.gainingClipIds = [];
     state.originalGainStates.clear();
     state.hasMoved = false;
+    gainGhostsRef.current = null;
     setGainGhosts(null);
-  }, [gainGhosts, updateClip]);
+    setActiveInteractionMode('idle');
+  }, [updateClip]);
 
   /**
    * Cancel gain operation
@@ -1054,8 +1098,24 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     state.gainingClipIds = [];
     state.originalGainStates.clear();
     state.hasMoved = false;
+    gainGhostsRef.current = null;
     setGainGhosts(null);
+    setActiveInteractionMode('idle');
   }, []);
+
+  /**
+   * Cancel marquee operation (restores base selection on Escape)
+   */
+  const cancelMarquee = useCallback(() => {
+    const state = interactionStateRef.current;
+    if (state.mode === 'marquee') {
+      setSelection(state.marqueeBaseSelection || []);
+    }
+    state.mode = 'idle';
+    state.marqueeBaseSelection = [];
+    setMarqueeBox(null);
+    setActiveInteractionMode('idle');
+  }, [setSelection]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -1100,21 +1160,39 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       return;
     }
 
-    // PRIORITY 2: Check for fade handle (audio clips only, triangular corners)
+    // PRIORITY 2: Check for fade handle (audio clips only, crisp top corner diamonds)
     const fadeHandle = findFadeHandleAtPosition(canvasX, canvasY);
     if (fadeHandle) {
       const targetTrack = tracks.find(t => t.id === fadeHandle.clip?.trackId);
       if (!targetTrack?.locked && !fadeHandle.clip?.locked) {
+        const now = Date.now();
+        const prevH = lastHandleClickRef.current;
+        if (now - prevH.time < 320 && prevH.clipId === fadeHandle.clip.id && prevH.handle === fadeHandle.handle) {
+          // Double-click fade handle -> instant reset to 0!
+          updateClip(fadeHandle.clip.id, fadeHandle.handle === 'fadeIn' ? { fadeIn: 0 } : { fadeOut: 0 });
+          lastHandleClickRef.current = { time: 0, clipId: null, handle: null };
+          return;
+        }
+        lastHandleClickRef.current = { time: now, clipId: fadeHandle.clip.id, handle: fadeHandle.handle };
         startFade(fadeHandle.clip, fadeHandle.handle, canvasX, screenX);
       }
       return;
     }
 
-    // PRIORITY 3: Check for gain handle (audio clips only, bottom-right circle)
+    // PRIORITY 3: Check for gain handle (audio clips only, bottom-center pill)
     const gainHandle = findGainHandleAtPosition(canvasX, canvasY);
     if (gainHandle) {
       const targetTrack = tracks.find(t => t.id === gainHandle.clip?.trackId);
       if (!targetTrack?.locked && !gainHandle.clip?.locked) {
+        const now = Date.now();
+        const prevH = lastHandleClickRef.current;
+        if (now - prevH.time < 320 && prevH.clipId === gainHandle.clip.id && prevH.handle === 'gain') {
+          // Double-click gain handle -> instant reset to 0.0 dB!
+          updateClip(gainHandle.clip.id, { gain: 0 });
+          lastHandleClickRef.current = { time: 0, clipId: null, handle: null };
+          return;
+        }
+        lastHandleClickRef.current = { time: now, clipId: gainHandle.clip.id, handle: 'gain' };
         startGain(gainHandle.clip, canvasY, screenY);
       }
       return;
@@ -1128,28 +1206,14 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       const timeSinceLastClick = now - lastClickRef.current.time;
       const isDoubleClick = timeSinceLastClick < 300 && lastClickRef.current.clipId === clickedClip.id;
 
-      console.log('🖱️ CLIP CLICK DEBUG:', {
-        clipId: clickedClip.id,
-        clipType: clickedClip.type,
-        timeSinceLastClick,
-        isDoubleClick,
-        lastClickedClipId: lastClickRef.current.clipId
-      });
-
       if (isDoubleClick && onClipDoubleClick) {
-        // Double-click detected - trigger callback
-        console.log('✅ DOUBLE-CLICK CONFIRMED! Calling onClipDoubleClick');
         onClipDoubleClick(clickedClip);
-        lastClickRef.current = { time: 0, clipId: null }; // Reset
-        doubleClickHandledRef.current = true; // ✅ FIX: Mark double-click as handled
+        lastClickRef.current = { time: 0, clipId: null };
+        doubleClickHandledRef.current = true;
         return;
       }
 
-      // ✅ FIX: Reset double-click flag if this is a new click (not double-click)
-      console.log('❌ NOT a double-click - this is a single click');
       doubleClickHandledRef.current = false;
-
-      // Update last click info
       lastClickRef.current = { time: now, clipId: clickedClip.id };
 
       // Clicked on a clip - handle selection then prepare for drag
@@ -1157,42 +1221,60 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       const isCtrlHeld = e.ctrlKey || e.metaKey;
 
       if (isCtrlHeld) {
-        // Ctrl+Click: Toggle selection
         toggleSelection(clickedClip.id);
-        // Don't start drag on ctrl+click (used for multi-select)
         return;
       } else if (isShiftHeld) {
-        // Shift+Click: Add to selection
         if (!selectedClipIds.includes(clickedClip.id)) {
           addToSelection(clickedClip.id);
         }
-        // Don't start drag on shift+click (used for multi-select)
         return;
-      } else {
-        // Regular click: Select only this clip (unless already selected for drag)
-        if (!selectedClipIds.includes(clickedClip.id)) {
-          setSelection(clickedClip.id);
-        }
       }
 
-      // Start potential drag operation (Alt+Drag clones clips!)
-      startDrag(clickedClip.id, canvasX, canvasY, screenX, screenY, !!e.altKey);
+      // Regular click: if already part of a multi-selection, preserve all selected for multi-drag,
+      // and narrow down to just this clip on mouseup if the user didn't drag!
+      const alreadyInMulti = selectedClipIds.length > 1 && selectedClipIds.includes(clickedClip.id);
+      if (!selectedClipIds.includes(clickedClip.id)) {
+        setSelection(clickedClip.id);
+      }
+
+      startDrag(
+        clickedClip.id,
+        canvasX,
+        canvasY,
+        screenX,
+        screenY,
+        !!e.altKey,
+        alreadyInMulti ? clickedClip.id : null
+      );
     } else {
-      // Clicked on empty area - start marquee selection
+      // Clicked on empty area - start lasso / marquee selection
+      const isCtrlHeld = e.ctrlKey || e.metaKey;
+      const isShiftHeld = e.shiftKey;
+      const marqueeMode = isCtrlHeld ? 'toggle' : isShiftHeld ? 'add' : 'replace';
+      const baseSelection = marqueeMode === 'replace' ? [] : [...selectedClipIds];
+
       interactionStateRef.current.mode = 'marquee';
       interactionStateRef.current.marqueeStartX = canvasX;
       interactionStateRef.current.marqueeStartY = canvasY;
+      interactionStateRef.current.marqueeMode = marqueeMode;
+      interactionStateRef.current.marqueeBaseSelection = baseSelection;
+      setActiveInteractionMode('marquee');
 
-      // Clear selection if no modifier key held
-      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      if (marqueeMode === 'replace') {
         clearSelection();
       }
 
+      const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+      const startBeat = Math.max(0, canvasX / (constants.PIXELS_PER_BEAT * zoomX));
       setMarqueeBox({
         x: canvasX,
         y: canvasY,
         width: 0,
-        height: 0
+        height: 0,
+        mode: marqueeMode,
+        matchedIds: [],
+        startBeat,
+        endBeat: startBeat
       });
     }
   }, [
@@ -1202,6 +1284,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     startResize,
     startFade,
     startGain,
+    updateClip,
     onClipDoubleClick,
     tracks,
     leftOffset,
@@ -1218,6 +1301,82 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
   ]);
 
   /**
+   * Shared active-gesture pointer update (used by both canvas mousemove AND window mousemove!)
+   */
+  const processActiveGestureMove = useCallback((screenX, screenY, shiftKey, ctrlOrMetaKey, altKey) => {
+    const totalHeaderHeight = toolbarHeight + constants.TIMELINE_HEIGHT;
+    const canvasX = Math.max(0, screenX - leftOffset + viewport.scrollX);
+    const canvasY = Math.max(0, screenY - totalHeaderHeight + viewport.scrollY);
+    const state = interactionStateRef.current;
+
+    if (state.mode === 'gaining') {
+      updateGain(canvasY, screenY);
+      return true;
+    }
+    if (state.mode === 'fading') {
+      updateFade(canvasX, screenX);
+      return true;
+    }
+    if (state.mode === 'resizing') {
+      updateResize(canvasX, screenX, shiftKey);
+      return true;
+    }
+    if (state.mode === 'dragging') {
+      updateDrag(canvasX, canvasY, screenX, screenY, shiftKey, altKey);
+      return true;
+    }
+    if (state.mode === 'marquee') {
+      const startX = state.marqueeStartX;
+      const startY = state.marqueeStartY;
+      const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+      const pxPerBeat = constants.PIXELS_PER_BEAT * zoomX;
+
+      const x = Math.min(startX, canvasX);
+      const y = Math.min(startY, canvasY);
+      const width = Math.abs(canvasX - startX);
+      const height = Math.abs(canvasY - startY);
+
+      const liveMode = ctrlOrMetaKey ? 'toggle' : shiftKey ? 'add' : state.marqueeMode;
+      const matchedIds = (width > MARQUEE_MIN_SIZE || height > MARQUEE_MIN_SIZE)
+        ? getClipsInMarquee({ x, y, width, height })
+        : [];
+
+      const newBox = {
+        x,
+        y,
+        width,
+        height,
+        mode: liveMode,
+        matchedIds,
+        startBeat: Math.max(0, x / pxPerBeat),
+        endBeat: Math.max(0, (x + width) / pxPerBeat)
+      };
+
+      setMarqueeBox(newBox);
+
+      if (width > MARQUEE_MIN_SIZE || height > MARQUEE_MIN_SIZE) {
+        const base = state.marqueeBaseSelection || [];
+        if (liveMode === 'add') {
+          setSelection([...new Set([...base, ...matchedIds])]);
+        } else if (liveMode === 'toggle') {
+          const baseSet = new Set(base);
+          const matchSet = new Set(matchedIds);
+          const toggled = [];
+          baseSet.forEach(id => { if (!matchSet.has(id)) toggled.push(id); });
+          matchSet.forEach(id => { if (!baseSet.has(id)) toggled.push(id); });
+          setSelection(toggled);
+        } else {
+          setSelection(matchedIds);
+        }
+      } else if (liveMode === 'replace') {
+        setSelection([]);
+      }
+      return true;
+    }
+    return false;
+  }, [toolbarHeight, constants, leftOffset, viewport, updateGain, updateFade, updateResize, updateDrag, getClipsInMarquee, setSelection]);
+
+  /**
    * Handle mouse move on canvas
    */
   const handleMouseMove = useCallback((e) => {
@@ -1225,7 +1384,13 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     const screenX = e.clientX - rect.left;
     const screenY = e.clientY - rect.top;
 
-    // Skip if over toolbar, timeline or left sidebars
+    // Active gestures are processed even if pointer edges into headers/sidebars!
+    if (interactionStateRef.current.mode !== 'idle') {
+      processActiveGestureMove(screenX, screenY, !!e.shiftKey, !!(e.ctrlKey || e.metaKey), !!e.altKey);
+      return;
+    }
+
+    // Skip hover hit-testing if over toolbar, timeline or left sidebars
     const totalHeaderHeight = toolbarHeight + constants.TIMELINE_HEIGHT;
     if (screenX < leftOffset || screenY < totalHeaderHeight) {
       setHoveredClipId(null);
@@ -1233,156 +1398,151 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
       return;
     }
 
-    // Convert to canvas coordinates (relative to content area, accounting for scroll)
     const canvasX = screenX - leftOffset + viewport.scrollX;
     const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
 
-    const state = interactionStateRef.current;
-
-    if (state.mode === 'gaining') {
-      // Update gain position
-      updateGain(canvasY, screenY);
-    } else if (state.mode === 'fading') {
-      // Update fade position
-      updateFade(canvasX, screenX);
-    } else if (state.mode === 'resizing') {
-      // Update resize position (Shift temporarily bypasses snap)
-      updateResize(canvasX, screenX, !!e.shiftKey);
-    } else if (state.mode === 'dragging') {
-      // Update drag position (Shift temporarily bypasses snap)
-      updateDrag(canvasX, canvasY, screenX, screenY, !!e.shiftKey);
-    } else if (state.mode === 'marquee') {
-      // Update marquee
-      const startX = state.marqueeStartX;
-      const startY = state.marqueeStartY;
-
-      const newBox = {
-        x: Math.min(startX, canvasX),
-        y: Math.min(startY, canvasY),
-        width: Math.abs(canvasX - startX),
-        height: Math.abs(canvasY - startY)
-      };
-
-      setMarqueeBox(newBox);
-
-      // Select clips in marquee (if box is large enough)
-      if (newBox.width > MARQUEE_MIN_SIZE || newBox.height > MARQUEE_MIN_SIZE) {
-        const clipsInBox = getClipsInMarquee(newBox);
-
-        if (e.shiftKey) {
-          // Shift: Add to existing selection
-          const combined = [...new Set([...selectedClipIds, ...clipsInBox])];
-          setSelection(combined);
-        } else {
-          // Replace selection
-          setSelection(clipsInBox);
-        }
-      }
+    // Update hover state - check handles in priority order
+    const resizeHandle = findResizeHandleAtPosition(canvasX, canvasY);
+    if (resizeHandle) {
+      setHoveredHandle({ clipId: resizeHandle.clip.id, handle: resizeHandle.handle });
+      setHoveredClipId(resizeHandle.clip.id);
     } else {
-      // Update hover state - check handles in priority order
-      const resizeHandle = findResizeHandleAtPosition(canvasX, canvasY);
-      if (resizeHandle) {
-        setHoveredHandle({
-          clipId: resizeHandle.clip.id,
-          handle: resizeHandle.handle
-        });
-        setHoveredClipId(null);
+      const fadeHandle = findFadeHandleAtPosition(canvasX, canvasY);
+      if (fadeHandle) {
+        setHoveredHandle({ clipId: fadeHandle.clip.id, handle: fadeHandle.handle });
+        setHoveredClipId(fadeHandle.clip.id);
       } else {
-        const fadeHandle = findFadeHandleAtPosition(canvasX, canvasY);
-        if (fadeHandle) {
-          setHoveredHandle({
-            clipId: fadeHandle.clip.id,
-            handle: fadeHandle.handle
-          });
-          setHoveredClipId(null);
+        const gainHandle = findGainHandleAtPosition(canvasX, canvasY);
+        if (gainHandle) {
+          setHoveredHandle({ clipId: gainHandle.clip.id, handle: gainHandle.handle });
+          setHoveredClipId(gainHandle.clip.id);
         } else {
-          const gainHandle = findGainHandleAtPosition(canvasX, canvasY);
-          if (gainHandle) {
-            setHoveredHandle({
-              clipId: gainHandle.clip.id,
-              handle: gainHandle.handle
-            });
-            setHoveredClipId(null);
-          } else {
-            setHoveredHandle(null);
-            const hoveredClip = findClipAtPosition(canvasX, canvasY);
-            setHoveredClipId(hoveredClip?.id || null);
-          }
+          setHoveredHandle(null);
+          const hoveredClip = findClipAtPosition(canvasX, canvasY);
+          setHoveredClipId(hoveredClip?.id || null);
         }
       }
     }
   }, [
+    processActiveGestureMove,
     findClipAtPosition,
     findResizeHandleAtPosition,
     findFadeHandleAtPosition,
     findGainHandleAtPosition,
-    getClipsInMarquee,
-    updateGain,
-    updateFade,
-    updateResize,
-    updateDrag,
-    selectedClipIds,
-    setSelection,
+    leftOffset,
     constants,
     viewport,
     toolbarHeight
   ]);
 
   /**
-   * Handle mouse up on canvas
+   * Handle mouse up (canvas or window)
    */
   const handleMouseUp = useCallback((e) => {
-    if (e.button !== 0) return;
+    if (e && e.button !== undefined && e.button !== 0) return;
 
     const state = interactionStateRef.current;
 
     if (state.mode === 'gaining') {
-      // Commit gain
       commitGain();
     } else if (state.mode === 'fading') {
-      // Commit fade
       commitFade();
     } else if (state.mode === 'resizing') {
-      // Commit resize
       commitResize();
     } else if (state.mode === 'dragging') {
-      // Commit or cancel drag
       commitDrag();
     } else if (state.mode === 'marquee') {
-      // End marquee selection
       state.mode = 'idle';
+      state.marqueeBaseSelection = [];
       setMarqueeBox(null);
+      setActiveInteractionMode('idle');
     }
   }, [commitGain, commitFade, commitResize, commitDrag]);
 
   /**
-   * Handle mouse leave canvas
+   * Window-level tracking during active drag / resize / fade / gain / lasso
+   * so moving cursor outside the canvas NEVER cancels the user's gesture!
+   */
+  useEffect(() => {
+    if (activeInteractionMode === 'idle') return;
+
+    const onWindowMove = (e) => {
+      const container = containerRef?.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      // Only handle moves when pointer left container (inside container is already handled by React handler)
+      const inside =
+        e.clientX >= rect.left &&
+        e.clientX <= rect.right &&
+        e.clientY >= rect.top &&
+        e.clientY <= rect.bottom;
+      if (!inside) {
+        processActiveGestureMove(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          !!e.shiftKey,
+          !!(e.ctrlKey || e.metaKey),
+          !!e.altKey
+        );
+      }
+    };
+
+    const onWindowUp = (e) => {
+      if (interactionStateRef.current.mode !== 'idle') {
+        handleMouseUp(e);
+      }
+    };
+
+    const onWindowKey = (e) => {
+      if (e.key === 'Escape') {
+        const mode = interactionStateRef.current.mode;
+        if (mode === 'dragging') cancelDrag();
+        else if (mode === 'resizing') cancelResize();
+        else if (mode === 'fading') cancelFade();
+        else if (mode === 'gaining') cancelGain();
+        else if (mode === 'marquee') cancelMarquee();
+      } else if (e.key === 'Alt' && interactionStateRef.current.mode === 'dragging' && dragGhostsRef.current) {
+        // Live Alt-clone visual toggle even while mouse is held still!
+        const isClone = e.type === 'keydown';
+        interactionStateRef.current.isAltClone = isClone;
+        const updated = dragGhostsRef.current.map(g => ({ ...g, isClone }));
+        dragGhostsRef.current = updated;
+        setDragGhosts(updated);
+      }
+    };
+
+    const onWindowBlur = () => {
+      const mode = interactionStateRef.current.mode;
+      if (mode === 'dragging') cancelDrag();
+      else if (mode === 'resizing') cancelResize();
+      else if (mode === 'fading') cancelFade();
+      else if (mode === 'gaining') cancelGain();
+      else if (mode === 'marquee') cancelMarquee();
+    };
+
+    window.addEventListener('mousemove', onWindowMove);
+    window.addEventListener('mouseup', onWindowUp);
+    window.addEventListener('keydown', onWindowKey);
+    window.addEventListener('keyup', onWindowKey);
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('mousemove', onWindowMove);
+      window.removeEventListener('mouseup', onWindowUp);
+      window.removeEventListener('keydown', onWindowKey);
+      window.removeEventListener('keyup', onWindowKey);
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, [activeInteractionMode, containerRef, processActiveGestureMove, handleMouseUp, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee]);
+
+  /**
+   * Handle mouse leave canvas — keep active gestures alive via window listeners, only clear idle hover!
    */
   const handleMouseLeave = useCallback(() => {
-    const state = interactionStateRef.current;
-
-    if (state.mode === 'gaining') {
-      // Cancel gain on mouse leave
-      cancelGain();
-    } else if (state.mode === 'fading') {
-      // Cancel fade on mouse leave
-      cancelFade();
-    } else if (state.mode === 'resizing') {
-      // Cancel resize on mouse leave
-      cancelResize();
-    } else if (state.mode === 'dragging') {
-      // Cancel drag on mouse leave
-      cancelDrag();
-    } else if (state.mode === 'marquee') {
-      // End marquee
-      state.mode = 'idle';
-      setMarqueeBox(null);
+    if (interactionStateRef.current.mode === 'idle') {
+      setHoveredClipId(null);
+      setHoveredHandle(null);
     }
-
-    // Clear hover
-    setHoveredClipId(null);
-    setHoveredHandle(null);
-  }, [cancelGain, cancelFade, cancelResize, cancelDrag]);
+  }, []);
 
   // ============================================================================
   // RETURN
@@ -1397,6 +1557,7 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     resizeGhosts, // For rendering ghost clips during multi-resize
     fadeGhosts, // For rendering fade visualization during manipulation
     gainGhosts, // For rendering gain visualization during manipulation
+    activeInteractionMode,
 
     // Event handlers
     handleMouseDown,
@@ -1413,11 +1574,11 @@ export function useClipInteraction(viewport, tracks, clips, constants, dimension
     cancelResize,
     cancelFade,
     cancelGain,
+    cancelMarquee,
 
     // ✅ FIX: Export double-click handler flag for preventing other interactions
     wasDoubleClick: () => {
       const handled = doubleClickHandledRef.current;
-      // Reset flag after reading (one-time use)
       if (handled) {
         doubleClickHandledRef.current = false;
       }

@@ -146,6 +146,20 @@ export class SingleSampleInstrument extends BaseInstrument {
         };
     }
 
+    setBuffer(buffer) {
+        if (!buffer) return;
+        this.sampleBuffer = buffer;
+        this._markReverseDirty();
+    }
+
+    get buffer() {
+        return this.sampleBuffer;
+    }
+
+    set buffer(buffer) {
+        this.setBuffer(buffer);
+    }
+
     /**
      * Initialize instrument
      */
@@ -183,8 +197,9 @@ export class SingleSampleInstrument extends BaseInstrument {
 
         const when = startTime !== null ? startTime : this.audioContext.currentTime;
 
+        const isVerbose = import.meta.env.DEV && typeof window !== 'undefined' && Boolean(window.verboseLogging);
         const useChop = this._shouldUseSampleChop();
-        if (import.meta.env.DEV) {
+        if (isVerbose) {
             console.log(`[SampleChop][Single] noteOn ${this.name}`, {
                 midiNote,
                 mode: this.sampleChopMode,
@@ -202,19 +217,21 @@ export class SingleSampleInstrument extends BaseInstrument {
             return;
         }
 
-        console.log(`🥁 ${this.name}.noteOn:`, {
-            midiNote,
-            velocity,
-            when: when.toFixed(3) + 's',
-            params: {
-                pitch: this.data.pitch || 0,
-                gain: this.data.gain || 1,
-                pan: this.data.pan || 0,
-                loop: this.data.loop,
-                loopStart: this.data.loopStart,
-                loopEnd: this.data.loopEnd
-            }
-        });
+        if (isVerbose) {
+            console.log(`🥁 ${this.name}.noteOn:`, {
+                midiNote,
+                velocity,
+                when: when.toFixed(3) + 's',
+                params: {
+                    pitch: this.data.pitch || 0,
+                    gain: this.data.gain || 1,
+                    pan: this.data.pan || 0,
+                    loop: this.data.loop,
+                    loopStart: this.data.loopStart,
+                    loopEnd: this.data.loopEnd
+                }
+            });
+        }
 
         try {
             let activeFilter = null;
@@ -224,25 +241,33 @@ export class SingleSampleInstrument extends BaseInstrument {
                 return;
             }
 
-            // ✅ CUT ITSELF: Stop existing note at same pitch if enabled
+            // ✅ CUT ITSELF: Stop existing note at same pitch if enabled (click-free choke)
             const cutItself = this.data.cutItself !== undefined ? this.data.cutItself : true; // Default true for single samples (drums)
             if (cutItself && this.activeSources.has(midiNote)) {
-                // ✅ FIX: Quick fade-out before stopping to prevent clicks
                 const existingSource = this.activeSources.get(midiNote);
-                if (existingSource && existingSource.gainNode) {
+                this.activeSources.delete(midiNote);
+                this.activeNotes.delete(midiNote);
+                if (existingSource) {
+                    const fadeTime = 0.006; // 6ms smooth choke fade
+                    const chokeAt = Math.max(this.audioContext.currentTime, when);
                     try {
-                        const fadeTime = 0.005; // 5ms quick fade for smoother choking
-                        const currentGain = existingSource.gainNode.gain.value;
-
-                        // Prevent click with exponential ramp
-                        existingSource.gainNode.gain.cancelScheduledValues(when);
-                        existingSource.gainNode.gain.setValueAtTime(Math.max(0.0001, currentGain), when);
-                        existingSource.gainNode.gain.exponentialRampToValueAtTime(0.0001, when + fadeTime);
+                        if (existingSource.gainNode?.gain) {
+                            const g = existingSource.gainNode.gain;
+                            if (typeof g.cancelAndHoldAtTime === 'function') {
+                                g.cancelAndHoldAtTime(chokeAt);
+                            } else {
+                                g.cancelScheduledValues(chokeAt);
+                                g.setValueAtTime(g.value, chokeAt);
+                            }
+                            g.linearRampToValueAtTime(0, chokeAt + fadeTime);
+                        }
+                        if (existingSource.source) {
+                            existingSource.source.stop(chokeAt + fadeTime + 0.002);
+                        }
                     } catch (e) {
-                        // Ignore errors
+                        // Already stopped
                     }
                 }
-                this.noteOff(midiNote, when);
             }
 
             // Create buffer source
@@ -272,15 +297,16 @@ export class SingleSampleInstrument extends BaseInstrument {
             const totalPitchShift = baseShift + pitchParam + initialPitchBend;
             const playbackRate = Math.pow(2, totalPitchShift / 12);
 
-            // ✅ EXTRA DEBUG: Log pitch math to diagnose wrong pitch issues
-            console.log(`🎯 ${this.name}.pitchCalc:`, {
-                midiNote,
-                baseNote: this.baseNote,
-                baseShift,
-                pitchParam,
-                totalPitchShift,
-                playbackRate: Number.isFinite(playbackRate) ? playbackRate.toFixed(4) : playbackRate
-            });
+            if (isVerbose) {
+                console.log(`🎯 ${this.name}.pitchCalc:`, {
+                    midiNote,
+                    baseNote: this.baseNote,
+                    baseShift,
+                    pitchParam,
+                    totalPitchShift,
+                    playbackRate: Number.isFinite(playbackRate) ? playbackRate.toFixed(4) : playbackRate
+                });
+            }
             source.playbackRate.setValueAtTime(playbackRate, when);
 
             // Create gain node for velocity + instrument gain
@@ -463,12 +489,18 @@ export class SingleSampleInstrument extends BaseInstrument {
                     }
                 }
 
-                // Fade out with effective release time
-                gainNode.gain.setValueAtTime(gainNode.gain.value, when);
-                gainNode.gain.linearRampToValueAtTime(0, when + effectiveRelease);
+                // Fade out with effective release time (click-free cancelAndHoldAtTime for lookahead)
+                const relAt = Math.max(this.audioContext.currentTime, when);
+                if (typeof gainNode.gain.cancelAndHoldAtTime === 'function') {
+                    gainNode.gain.cancelAndHoldAtTime(relAt);
+                } else {
+                    gainNode.gain.cancelScheduledValues(relAt);
+                    gainNode.gain.setValueAtTime(gainNode.gain.value, relAt);
+                }
+                gainNode.gain.linearRampToValueAtTime(0, relAt + effectiveRelease);
 
                 // Stop source after release
-                source.stop(when + effectiveRelease);
+                source.stop(relAt + effectiveRelease + 0.002);
 
                 // Cleanup
                 this.activeSources.delete(midiNote);
@@ -489,13 +521,21 @@ export class SingleSampleInstrument extends BaseInstrument {
      */
     stopAll() {
         const now = this.audioContext.currentTime;
-        const release = (this.data.release || 50) / 1000;
+        const fadeTime = 0.008; // 8ms click-free stop fade (don't linger for full ADSR release on Stop)
 
         for (const [midiNote, { source, gainNode }] of this.activeSources) {
             try {
-                gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-                gainNode.gain.linearRampToValueAtTime(0, now + release);
-                source.stop(now + release);
+                if (gainNode?.gain) {
+                    const g = gainNode.gain;
+                    if (typeof g.cancelAndHoldAtTime === 'function') {
+                        g.cancelAndHoldAtTime(now);
+                    } else {
+                        g.cancelScheduledValues(now);
+                        g.setValueAtTime(g.value, now);
+                    }
+                    g.linearRampToValueAtTime(0, now + fadeTime);
+                }
+                source.stop(now + fadeTime + 0.002);
             } catch (error) {
                 // Already stopped
             }

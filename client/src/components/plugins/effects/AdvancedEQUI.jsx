@@ -21,6 +21,7 @@ import { EQCalculations } from '@/lib/audio/EQCalculations.js';
 import { Knob, Button, Toggle, ModeSelector } from '@/components/controls';
 import { SignalVisualizer } from '@/components/common/SignalVisualizer';
 import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import {
   Plus, Power, Grid, Copy, Save, Maximize2,
   Volume2, VolumeX, Headphones, BarChart3,
@@ -1362,7 +1363,7 @@ export const AdvancedEQUI = ({ trackId, effect, onChange }) => {
               style={{
                 background: bands.length < 8 ? COLORS.text.accent : COLORS.bg.tertiary,
                 color: bands.length < 8 ? COLORS.bg.primary : COLORS.text.muted,
-                cursor: bands.length < 8 ? 'pointer' : 'not-allowed'
+                cursor: bands.length < 8 ? CURSORS.pointer : CURSORS.notAllowed
               }}
             >
               <Plus size={14} />

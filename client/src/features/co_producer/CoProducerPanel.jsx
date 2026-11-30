@@ -49,7 +49,8 @@ const CoProducerPanel = () => {
     const { playPreview, playingUrl } = usePreviewPlayerStore();
     const { addAudioClip } = useArrangementStore();
     const { userAssets, systemAssets } = useFileBrowserStore();
-    const { currentStep, isPlaying } = usePlaybackStore();
+    const currentStep = usePlaybackStore(state => state.currentStep);
+    const isPlaying = usePlaybackStore(state => state.isPlaying);
 
     const [autoRefresh, setAutoRefresh] = useState(false);
     const lastVibeRef = useRef({ energy: 0, key: '' });

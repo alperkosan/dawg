@@ -8,6 +8,7 @@
  */
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { loadPianoRollPrefs, savePianoRollPrefs, isPersistableCoreTool } from '../pianoRollPrefs';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 export const TOOL_TYPES = {
   SELECT: 'select',           // Default selection tool
@@ -64,64 +65,64 @@ export const TOOL_INFO = {
     hotkey: 'V',
     numberKey: '2',
     description: 'Select, move and resize notes',
-    cursor: 'default'
+    cursor: CURSORS.default
   },
   [TOOL_TYPES.PAINT_BRUSH]: {
     name: 'Paint',
     hotkey: 'B',
     numberKey: '1',
     description: 'Draw notes by clicking or dragging',
-    cursor: 'crosshair'
+    cursor: CURSORS.draw
   },
   [TOOL_TYPES.ERASER]: {
     name: 'Eraser',
     hotkey: 'E',
     numberKey: '3',
     description: 'Erase notes by clicking or dragging',
-    cursor: 'not-allowed'
+    cursor: CURSORS.erase
   },
   [TOOL_TYPES.SLIDE]: {
     name: 'Slide',
     hotkey: 'G',
     numberKey: '4',
     description: 'Create portamento slide connections between notes',
-    cursor: 'alias'
+    cursor: CURSORS.slide
   },
   [TOOL_TYPES.CHOPPER]: {
     name: 'Chopper',
     hotkey: 'C',
     description: 'Slice selected notes into smaller rhythmic divisions',
-    cursor: 'col-resize'
+    cursor: CURSORS.slice
   },
   [TOOL_TYPES.STRUMIZER]: {
     name: 'Strum',
     hotkey: 'Alt+S',
     description: 'Create guitar-style strumming from selected chords',
-    cursor: 'grab'
+    cursor: CURSORS.grab
   },
   [TOOL_TYPES.ARPEGGIATOR]: {
     name: 'Arpeggio',
     hotkey: 'Alt+A',
     description: 'Generate arpeggio patterns from selected notes',
-    cursor: 'copy'
+    cursor: CURSORS.copy
   },
   [TOOL_TYPES.FLAM]: {
     name: 'Flam',
     hotkey: 'Alt+F',
     description: 'Create quick ghost repetitions for realistic drums',
-    cursor: 'pointer'
+    cursor: CURSORS.pointer
   },
   [TOOL_TYPES.RANDOMIZER]: {
     name: 'Randomize',
     hotkey: 'Alt+R',
     description: 'Humanize timing, velocity, pitch, or duration',
-    cursor: 'pointer'
+    cursor: CURSORS.pointer
   },
   [TOOL_TYPES.FLIP]: {
     name: 'Flip',
     hotkey: 'Alt+L',
     description: 'Mirror notes horizontally or vertically',
-    cursor: 'move'
+    cursor: CURSORS.move
   }
 };
 

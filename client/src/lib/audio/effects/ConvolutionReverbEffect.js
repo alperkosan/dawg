@@ -206,6 +206,20 @@ export class ConvolutionReverbEffect extends BaseEffect {
         this._generateImpulseResponse();
     }
 
+    flushTails() {
+        if (!this.context || !this.convolver) return;
+        const oldConvolver = this.convolver;
+        const irBuffer = oldConvolver.buffer;
+        try { this.preDelay.disconnect(oldConvolver); } catch {}
+        try { oldConvolver.disconnect(); } catch {}
+        const fresh = this.context.createConvolver();
+        fresh.normalize = true;
+        if (irBuffer) fresh.buffer = irBuffer;
+        this.convolver = fresh;
+        this.preDelay.connect(fresh);
+        fresh.connect(this.damping);
+    }
+
     onParameterChange(name, value) {
         // Regenerate impulse response if room type changes
         if (name === 'roomType' || name === 'size' || name === 'decay') {

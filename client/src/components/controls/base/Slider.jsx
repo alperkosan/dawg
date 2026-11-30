@@ -12,6 +12,7 @@
 
 import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { useControlTheme } from '../useControlTheme';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 export const Slider = ({
   label,
@@ -314,7 +315,7 @@ export const Slider = ({
             style={{
               height: 6,
               backgroundColor: colors.track,
-              cursor: disabled ? 'not-allowed' : 'pointer',
+              cursor: disabled ? CURSORS.notAllowed : CURSORS.resizeEW,
               opacity: disabled ? 0.5 : 1,
             }}
             onMouseDown={handleMouseDown}
@@ -405,7 +406,7 @@ export const Slider = ({
             width: 6,
             height,
             backgroundColor: colors.track,
-            cursor: disabled ? 'not-allowed' : 'pointer',
+            cursor: disabled ? CURSORS.notAllowed : CURSORS.resizeNS,
             opacity: disabled ? 0.5 : 1,
           }}
           onMouseDown={handleMouseDown}

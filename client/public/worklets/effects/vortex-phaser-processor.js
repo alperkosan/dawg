@@ -57,7 +57,12 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
       if (e.data.type === 'updateSettings') {
         Object.assign(this.settings, e.data.data);
       } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
+        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
+      } else if (e.data.type === 'reset' || e.data.type === 'flush') {
+        this.channelState.forEach(state => {
+          state.allpassStates.forEach(ap => { ap.x1 = 0; ap.y1 = 0; });
+          state.feedbackSample = 0;
+        });
       }
     };
 

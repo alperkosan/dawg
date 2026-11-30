@@ -1,0 +1,132 @@
+/* ==========================================================================
+   DAWG UNIFIED STUDIO CURSOR SYSTEM (_cursors.css)
+   Theme-synced custom hardware-DAW cursors applied consistently across the app.
+   Dynamic --dawg-cursor-* data URIs are written to :root by ThemeProvider.jsx.
+   ========================================================================== */
+
+html,
+body {
+  cursor: var(--dawg-cursor-default, default);
+}
+
+/* Base interactive elements inherit our sleek themed cursors automatically */
+a,
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+select:not(:disabled),
+summary,
+label[for],
+input[type="checkbox"]:not(:disabled),
+input[type="radio"]:not(:disabled),
+input[type="range"]:not(:disabled) {
+  cursor: var(--dawg-cursor-pointer, pointer);
+}
+
+input[type="text"]:not(:disabled),
+input[type="search"]:not(:disabled),
+input[type="number"]:not(:disabled),
+input[type="email"]:not(:disabled),
+input[type="password"]:not(:disabled),
+textarea:not(:disabled),
+[contenteditable="true"] {
+  cursor: var(--dawg-cursor-text, text);
+}
+
+button:disabled,
+input:disabled,
+select:disabled,
+textarea:disabled,
+[aria-disabled="true"] {
+  cursor: var(--dawg-cursor-not-allowed, not-allowed);
+}
+
+/* Global drag cursor lock (prevents hover flicker over child elements while dragging knobs/faders/splitters) */
+body[data-dawg-cursor="default"],
+body[data-dawg-cursor="default"] * {
+  cursor: var(--dawg-cursor-default, default) !important;
+}
+
+body[data-dawg-cursor="grab"],
+body[data-dawg-cursor="grab"] * {
+  cursor: var(--dawg-cursor-grab, grab) !important;
+}
+
+body[data-dawg-cursor="grabbing"],
+body[data-dawg-cursor="grabbing"] * {
+  cursor: var(--dawg-cursor-grabbing, grabbing) !important;
+}
+
+body[data-dawg-cursor="move"],
+body[data-dawg-cursor="move"] * {
+  cursor: var(--dawg-cursor-move, move) !important;
+}
+
+body[data-dawg-cursor="copy"],
+body[data-dawg-cursor="copy"] * {
+  cursor: var(--dawg-cursor-copy, copy) !important;
+}
+
+body[data-dawg-cursor="resizeEW"],
+body[data-dawg-cursor="resizeEW"] * {
+  cursor: var(--dawg-cursor-resize-ew, ew-resize) !important;
+}
+
+body[data-dawg-cursor="resizeW"],
+body[data-dawg-cursor="resizeW"] * {
+  cursor: var(--dawg-cursor-resize-w, w-resize) !important;
+}
+
+body[data-dawg-cursor="resizeE"],
+body[data-dawg-cursor="resizeE"] * {
+  cursor: var(--dawg-cursor-resize-e, e-resize) !important;
+}
+
+body[data-dawg-cursor="resizeNS"],
+body[data-dawg-cursor="resizeNS"] * {
+  cursor: var(--dawg-cursor-resize-ns, ns-resize) !important;
+}
+
+body[data-dawg-cursor="resizeCol"],
+body[data-dawg-cursor="resizeCol"] * {
+  cursor: var(--dawg-cursor-resize-col, col-resize) !important;
+}
+
+body[data-dawg-cursor="draw"],
+body[data-dawg-cursor="draw"] * {
+  cursor: var(--dawg-cursor-draw, crosshair) !important;
+}
+
+body[data-dawg-cursor="erase"],
+body[data-dawg-cursor="erase"] * {
+  cursor: var(--dawg-cursor-erase, crosshair) !important;
+}
+
+body[data-dawg-cursor="slice"],
+body[data-dawg-cursor="slice"] * {
+  cursor: var(--dawg-cursor-slice, col-resize) !important;
+}
+
+body[data-dawg-cursor="fade"],
+body[data-dawg-cursor="fade"] * {
+  cursor: var(--dawg-cursor-fade, col-resize) !important;
+}
+
+body[data-dawg-cursor="gain"],
+body[data-dawg-cursor="gain"] * {
+  cursor: var(--dawg-cursor-gain, ns-resize) !important;
+}
+
+body[data-dawg-cursor="crosshair"],
+body[data-dawg-cursor="crosshair"] * {
+  cursor: var(--dawg-cursor-crosshair, crosshair) !important;
+}
+
+body[data-dawg-cursor="slide"],
+body[data-dawg-cursor="slide"] * {
+  cursor: var(--dawg-cursor-slide, alias) !important;
+}
+
+body[data-dawg-cursor="wait"],
+body[data-dawg-cursor="wait"] * {
+  cursor: var(--dawg-cursor-wait, wait) !important;
+}

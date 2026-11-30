@@ -214,6 +214,11 @@
   pointer-events: none;
 }
 
+.arr-v2-canvas-fx {
+  z-index: 4;
+  pointer-events: none;
+}
+
 /* 60fps GPU-composited Playhead (matches Channel Rack: crisp 2px needle, zero glow flicker) */
 .arr-v2-playhead,
 .arr-v2-ruler-playhead {
@@ -241,23 +246,109 @@
   content: '';
   position: absolute;
   top: 0;
-  left: -4px;
+  left: -5px;
   width: 0;
   height: 0;
-  border-left: 5px solid transparent;
-  border-right: 5px solid transparent;
-  border-top: 7px solid var(--zenith-accent-cool);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 9px solid var(--zenith-accent-cool);
+  filter: drop-shadow(0 1px 4px rgba(78, 205, 196, 0.55));
   pointer-events: none;
 }
 
 .arr-v2-playhead[data-playing="false"],
 .arr-v2-ruler-playhead[data-playing="false"] {
   background-color: var(--zenith-accent-warm);
-  opacity: 0.85;
+  opacity: 0.9;
 }
 
 .arr-v2-ruler-playhead[data-playing="false"]::before {
   border-top-color: var(--zenith-accent-warm);
+  filter: drop-shadow(0 1px 4px rgba(245, 158, 11, 0.45));
+}
+
+/* Interactive Ghost Transport Preview (matches Channel Rack hover/scrub preview) */
+.arr-v2-ghost-playhead,
+.arr-v2-ruler-ghost-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 2px;
+  pointer-events: none;
+  will-change: transform;
+  z-index: 24;
+  transition: none !important;
+}
+
+.arr-v2-ghost-playhead {
+  background: repeating-linear-gradient(
+    to bottom,
+    var(--zenith-accent-cool) 0px,
+    var(--zenith-accent-cool) 5px,
+    transparent 5px,
+    transparent 9px
+  );
+  opacity: 0.48;
+}
+
+.arr-v2-ghost-playhead[data-scrubbing="true"] {
+  background: var(--zenith-accent-cool);
+  opacity: 0.78;
+}
+
+.arr-v2-ruler-ghost-playhead {
+  background-color: var(--zenith-accent-cool);
+  opacity: 0.45;
+}
+
+.arr-v2-ruler-ghost-playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid var(--zenith-accent-cool);
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.arr-v2-ruler-ghost-playhead[data-scrubbing="true"] {
+  opacity: 0.85;
+}
+
+.arr-v2-ruler-ghost-badge {
+  position: absolute;
+  top: 4px;
+  left: 0;
+  z-index: 27;
+  pointer-events: none;
+  will-change: transform;
+  display: flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: rgba(15, 19, 28, 0.92);
+  border: 1px solid rgba(78, 205, 196, 0.65);
+  color: var(--zenith-accent-cool);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  transition: none !important;
+}
+
+.arr-v2-ruler-ghost-badge[data-scrubbing="true"] {
+  background: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-cool);
+  color: #0b0e14;
+  box-shadow: 0 2px 10px rgba(78, 205, 196, 0.45);
 }
 
 /* Non-intrusive shortcut & gesture HUD pill — Brutalist Tape Stamp */
@@ -336,10 +427,11 @@
   background: var(--zenith-accent-cool);
 }
 
-/* Smooth transitions - ✅ PHASE 2: Using Zenith theme variables */
-.arr-v2-container * {
-  transition: background-color var(--zenith-duration-normal) var(--zenith-ease-in-out),
-              border-color var(--zenith-duration-normal) var(--zenith-ease-in-out);
+/* Targeted smooth transitions on interactive controls only (never wildcard * over canvases/sliders) */
+.arr-v2-container button,
+.arr-v2-container input,
+.arr-v2-container select {
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 /* Loading state */

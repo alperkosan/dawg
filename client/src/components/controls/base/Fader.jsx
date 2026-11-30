@@ -12,6 +12,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useControlTheme } from '../useControlTheme';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 export const Fader = ({
   label,
@@ -107,7 +108,7 @@ export const Fader = ({
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
     setHudPos(null);
-    document.body.style.cursor = 'default';
+    clearGlobalCursor();
 
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
@@ -142,7 +143,7 @@ export const Fader = ({
     }
 
     setIsDragging(true);
-    document.body.style.cursor = 'ns-resize';
+    setGlobalCursor('resizeNS');
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   }, [disabled, value, min, max, showValue, calculateAbsoluteValue, handleMouseMove, handleMouseUp]);

@@ -12,6 +12,7 @@ import { createPortal } from 'react-dom';
 import { useMixerStore } from '@/store/useMixerStore';
 import { ArrowUp } from 'lucide-react';
 import { Knob } from '@/components/controls/base/Knob';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './SendAcceptButton.css';
 
 export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
@@ -58,7 +59,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
               borderColor: 'rgba(255,255,255,0.05)',
               color: 'rgba(255,255,255,0.05)',
               background: 'transparent',
-              cursor: 'not-allowed'
+              cursor: CURSORS.notAllowed
             }}
           >
             <ArrowUp size={12} strokeWidth={2.5} />
@@ -276,7 +277,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
               style={{
                 color: '#22c55e',
                 borderColor: 'rgba(34, 197, 94, 0.3)',
-                cursor: 'default',
+                cursor: CURSORS.default,
                 fontSize: 9
               }}
               title="Exclusive Route (Output to this track)"

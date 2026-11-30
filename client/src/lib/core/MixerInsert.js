@@ -114,17 +114,25 @@ export class MixerInsert {
     // Initial routing (no effects)
     this._rebuildChain();
 
-    // ✅ FIX: Add silent keep-alive oscillator to prevent browser from suspending 
-    // the audio graph when no instruments are playing. This ensures reverb tails 
-    // and other time-based effects continue to process even when input is silent.
-    // Using 1Hz at -180dB (1e-9) to be invisible to meters and inaudible.
-    this._keepAliveOscillator = this.audioContext.createOscillator();
-    this._keepAliveOscillator.frequency.value = 1; // 1Hz (sub-audible)
-    this._keepAliveGain = this.audioContext.createGain();
-    this._keepAliveGain.gain.value = 0.000000001; // 1e-9 (invisible to 8-bit meters)
-    this._keepAliveOscillator.connect(this._keepAliveGain);
-    this._keepAliveGain.connect(this.input);
-    this._keepAliveOscillator.start();
+    // ✅ FIX: Add silent keep-alive oscillator in REALTIME contexts only to prevent browser from
+    // suspending the audio graph between notes. Skip in OfflineAudioContext (never suspends, avoids wasted DSP).
+    const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
+      ? OfflineAudioContext
+      : (typeof window !== 'undefined' ? (window.OfflineAudioContext || window.webkitOfflineAudioContext) : null);
+    const isOfflineContext = Boolean(OfflineCtx && this.audioContext instanceof OfflineCtx);
+
+    if (!isOfflineContext) {
+      this._keepAliveOscillator = this.audioContext.createOscillator();
+      this._keepAliveOscillator.frequency.value = 1; // 1Hz (sub-audible)
+      this._keepAliveGain = this.audioContext.createGain();
+      this._keepAliveGain.gain.value = 0.000000001; // 1e-9 (invisible to 8-bit meters)
+      this._keepAliveOscillator.connect(this._keepAliveGain);
+      this._keepAliveGain.connect(this.input);
+      this._keepAliveOscillator.start();
+    } else {
+      this._keepAliveOscillator = null;
+      this._keepAliveGain = null;
+    }
 
     // ✅ OPTIMIZATION: Auto-sleep monitoring is now handled by MixerInsertManager
     // Individual per-insert timers replaced with a single global timer
@@ -267,6 +275,14 @@ export class MixerInsert {
       this._autoSleepState.isSleeping = false;
       this._autoSleepState.belowTimer = 0;
       this._autoSleepState.aboveTimer = 0;
+    }
+
+    // Notify AudioWorklet processor directly about initial bypass state
+    const port = effectNode?.port || effectNode?.workletNode?.port;
+    if (port && typeof port.postMessage === 'function') {
+      try {
+        port.postMessage({ type: 'bypass', value: Boolean(bypass), data: { bypassed: Boolean(bypass) } });
+      } catch (e) { /* ignore worklet port errors */ }
     }
 
     this._rebuildChain();
@@ -491,6 +507,14 @@ export class MixerInsert {
 
     effect.bypass = bypass;
 
+    // Notify AudioWorklet processor directly about bypass state
+    const port = effect.node?.port || effect.node?.workletNode?.port;
+    if (port && typeof port.postMessage === 'function') {
+      try {
+        port.postMessage({ type: 'bypass', value: Boolean(bypass), data: { bypassed: Boolean(bypass) } });
+      } catch (e) { /* ignore worklet port errors */ }
+    }
+
     // ⚡ FIX: Reapply settings when enabling effect (bypass = false)
     if (!bypass && effect.settings) {
       this.updateEffectSettings(effectId, effect.settings);
@@ -656,6 +680,36 @@ export class MixerInsert {
     }
 
     console.log(`✅ Updated settings for ${effectId}`);
+  }
+
+  /**
+   * Flush/reset internal delay/reverb/granular buffers of all effects on this insert.
+   * Called on Transport Stop / Panic to immediately silence lingering effect tails.
+   */
+  flushEffects() {
+    if (!this.effects || this.effects.size === 0) return;
+
+    this.effects.forEach((effect) => {
+      const node = effect?.node;
+      if (!node) return;
+
+      const port = node.port || node.workletNode?.port;
+      if (port && typeof port.postMessage === 'function') {
+        try {
+          port.postMessage({ type: 'reset' });
+        } catch { /* ignore worklet port errors */ }
+      }
+
+      if (typeof node.flushTails === 'function') {
+        try {
+          node.flushTails();
+        } catch { /* ignore */ }
+      } else if (typeof node.reset === 'function' && !port) {
+        try {
+          node.reset();
+        } catch { /* ignore */ }
+      }
+    });
   }
 
   /**

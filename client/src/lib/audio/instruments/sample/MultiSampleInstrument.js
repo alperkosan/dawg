@@ -56,11 +56,10 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.velocityCurveType = instrumentData.velocityCurveType || VelocityCurveType.LINEAR;
         this.velocityCurveOptions = instrumentData.velocityCurveOptions || {};
 
-        // ✅ SYMPATHETIC RESONANCE: Piano string resonance simulation
+        // ✅ SYMPATHETIC RESONANCE: Piano string resonance simulation (opt-in to avoid spawning
+        // 6-8 extra BufferSource+Filter+Gain voices per note on guitars/plucks)
         this.sympatheticResonance = null;
-        this.sympatheticResonanceEnabled = instrumentData.sympatheticResonanceEnabled !== undefined
-            ? instrumentData.sympatheticResonanceEnabled
-            : true; // Default: enabled for piano
+        this.sympatheticResonanceEnabled = instrumentData.sympatheticResonanceEnabled === true;
         this.sympatheticResonanceGain = instrumentData.sympatheticResonanceGain !== undefined
             ? instrumentData.sympatheticResonanceGain
             : 0.08; // Default: subtle
@@ -124,6 +123,15 @@ export class MultiSampleInstrument extends BaseInstrument {
             this.voicePool.voices.forEach(voice => {
                 voice.output.connect(this.masterGain);
             });
+
+            // Wire dynamically expanded offline voices to masterGain as well
+            this.voicePool.onVoiceCreated = (voice) => {
+                if (this.timeStretchEnabled && this.timeStretcher) {
+                    voice.timeStretcher = this.timeStretcher;
+                    voice.timeStretchEnabled = true;
+                }
+                voice.output.connect(this.masterGain);
+            };
 
             // Build sample map
             this.sampleMap = this._buildSampleMap();
@@ -609,6 +617,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         // ✅ NEW: Stop all voices immediately via voice pool
         this.voicePool.stopAll();
+        this.sympatheticResonance?.stopAll?.();
 
         this.activeNotes.clear();
         this._isPlaying = false;

@@ -12,6 +12,7 @@
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { AutomationLane } from '@/features/piano_roll_v7/types/AutomationLane';
 import { STEPS_PER_BEAT } from '@/lib/audio/audioRenderConfig.js';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './AutomationLaneEditor.css';
 
 const POINT_SIZE = 6;
@@ -635,7 +636,7 @@ export function AutomationLaneEditor({
                 ref={canvasRef}
                 className="automation-lane-editor-canvas"
                 style={{
-                    cursor: draggingPoint ? 'grabbing' : hoveredPoint.pointIndex >= 0 ? 'pointer' : 'crosshair',
+                    cursor: draggingPoint ? CURSORS.grabbing : hoveredPoint.pointIndex >= 0 ? CURSORS.grab : CURSORS.crosshair,
                     position: 'absolute',
                     top: 0,
                     left: 0,

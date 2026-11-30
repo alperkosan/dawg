@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { Move, Repeat } from 'lucide-react';
 import { globalStyleCache } from '../../../lib/rendering/StyleCache';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './WaveformDisplay.css';
 
 const WaveformDisplay = ({
@@ -395,9 +396,9 @@ const WaveformDisplay = ({
 
     if (mode === 'loop') {
       const markerType = getMarkerAtPosition(x, width);
-      canvas.style.cursor = markerType ? 'ew-resize' : 'default';
+      canvas.style.cursor = markerType ? CURSORS.resizeEW : CURSORS.default;
     } else if (mode === 'pan') {
-      canvas.style.cursor = isPanning ? 'grabbing' : 'grab';
+      canvas.style.cursor = isPanning ? CURSORS.grabbing : CURSORS.grab;
     }
 
     setLastMouseX(x);

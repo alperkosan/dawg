@@ -320,6 +320,21 @@ export class ProjectSerializer {
         }
       });
 
+      // Clear master insert effects in both audio engine and store so old project master FX never stack
+      if (engine) {
+        if (engine.effectService?.clearEffects) {
+          engine.effectService.clearEffects('master');
+        } else {
+          engine.mixerInserts?.get('master')?.clearEffects?.();
+        }
+        engine._qualityBypassedEffects?.clear?.();
+      }
+      useMixerStore.setState(state => ({
+        mixerTracks: (state.mixerTracks || []).map(track =>
+          track.id === 'master' ? { ...track, insertEffects: [] } : track
+        )
+      }));
+
       // ✅ FIX: Clear ALL patterns completely (don't use deletePattern which keeps at least one)
       // Directly reset patterns state to empty object
       useArrangementStore.setState({
@@ -470,12 +485,189 @@ export class ProjectSerializer {
       }
 
       console.log('✅ Project deserialization complete');
-      return projectData;
 
     } finally {
       // ✅ OPTIMIZATION: Disable batch mode - triggers single sync for all queued operations
       syncService.setBatchMode(false);
     }
+
+    // Ensure arrangement track inserts exist & hydrate audio clip buffers
+    // (IndexedDB cache awaited immediately; URL / legacy frozenSource rehydrated right after!)
+    try {
+      await this._hydrateProjectAudioAssets();
+    } catch (err) {
+      console.warn('⚠️ Project audio asset hydration warning:', err);
+    }
+
+    return projectData;
+  }
+
+  /**
+   * Hydrate audio buffers for restored arrangement audio clips & frozen project samples.
+   * Tier 1 (awaited, <20ms): Local IndexedDB binary cache (`localAudioCache`).
+   * Tier 2 (background): Remote URL / CDN (`sample.url` / `storageKey`) + cache locally.
+   * Tier 3 (background): Automatic 1:1 re-render from `clip.frozenSource` / `originalPattern`
+   *                      for cross-device loads or projects saved prior to IndexedDB caching.
+   * @private
+   */
+  static async _hydrateProjectAudioAssets() {
+    const arrangementStore = useArrangementStore.getState();
+    const projectAudioStore = useProjectAudioStore.getState();
+    const audioClips = (arrangementStore.arrangementClips || []).filter(c => c && c.type === 'audio' && c.assetId);
+    const samples = projectAudioStore.samples || [];
+
+    // Sync arrangement track mixer inserts so restored audio clips route cleanly
+    if (audioClips.length > 0 && typeof arrangementStore._syncArrangementTracksToAudioEngine === 'function') {
+      try {
+        await arrangementStore._syncArrangementTracksToAudioEngine();
+      } catch (err) {
+        console.warn('⚠️ Failed to sync arrangement track inserts during hydration:', err);
+      }
+    }
+
+    if (audioClips.length === 0 && samples.length === 0) {
+      return;
+    }
+
+    const [{ audioAssetManager }, { localAudioCache }] = await Promise.all([
+      import('../audio/AudioAssetManager.js'),
+      import('../audio/LocalAudioCache.js')
+    ]);
+
+    const engine = AudioEngineGlobal.get();
+    const audioContext = engine?.audioContext || audioAssetManager.audioContext;
+    if (!audioContext) {
+      return;
+    }
+
+    // Build unified index of all needed assetIds
+    const sampleByAssetId = new Map();
+    samples.forEach(s => {
+      const id = s?.assetId || s?.id;
+      if (id) sampleByAssetId.set(id, s);
+    });
+
+    const clipByAssetId = new Map();
+    audioClips.forEach(c => {
+      if (c.assetId && !clipByAssetId.has(c.assetId)) {
+        clipByAssetId.set(c.assetId, c);
+      }
+    });
+
+    const allAssetIds = new Set([...sampleByAssetId.keys(), ...clipByAssetId.keys()]);
+    const missingForFallback = [];
+
+    // Tier 1: Fast IndexedDB restore (awaited so waveforms show on first frame!)
+    for (const assetId of allAssetIds) {
+      if (audioAssetManager.isLoaded(assetId)) continue;
+      try {
+        const cached = await localAudioCache.loadAudioAsset(assetId);
+        if (cached?.arrayBuffer) {
+          const decodedBuffer = await audioContext.decodeAudioData(cached.arrayBuffer);
+          const sample = sampleByAssetId.get(assetId);
+          const clip = clipByAssetId.get(assetId);
+          await audioAssetManager.addAsset({
+            id: assetId,
+            name: sample?.name || clip?.name || cached.metadata?.name || 'Frozen Audio',
+            buffer: decodedBuffer,
+            url: sample?.url || null,
+            type: sample?.type || 'frozen',
+            metadata: {
+              ...(cached.metadata || {}),
+              ...(sample?.metadata || {}),
+              addToInstruments: false,
+              duration: decodedBuffer.duration,
+              sampleRate: decodedBuffer.sampleRate,
+              numberOfChannels: decodedBuffer.numberOfChannels,
+              isFrozen: true
+            }
+          });
+          console.log(`⚡ Hydrated audio asset from IndexedDB: ${assetId}`);
+          continue;
+        }
+      } catch (err) {
+        console.warn(`⚠️ IndexedDB decode failed for ${assetId}:`, err);
+      }
+      missingForFallback.push(assetId);
+    }
+
+    if (missingForFallback.length === 0) {
+      return;
+    }
+
+    // Tier 2 & Tier 3: Remote URL fetch + frozenSource 1:1 rehydration (non-blocking background)
+    (async () => {
+      // Wait for newly created engine instruments to finish async initialization before rehydrating
+      const expectedInstCount = (useInstrumentsStore.getState().instruments || []).length;
+      const waitDeadline = Date.now() + 4000;
+      while (Date.now() < waitDeadline) {
+        const currentEngine = AudioEngineGlobal.get();
+        if (currentEngine?.instruments && currentEngine.instruments.size >= expectedInstCount) {
+          break;
+        }
+        await new Promise(resolve => setTimeout(resolve, 100));
+      }
+      // Small settle beat so mixer insert effects finish mounting
+      await new Promise(resolve => setTimeout(resolve, 150));
+
+      const stillMissingForRehydrate = [];
+
+      // Tier 2: Fetch from URL / CDN if available
+      for (const assetId of missingForFallback) {
+        if (audioAssetManager.isLoaded(assetId)) continue;
+        const sample = sampleByAssetId.get(assetId);
+        const remoteUrl = sample?.url || (sample?.storageKey ? storageService.getCDNUrl(sample.storageKey, assetId) : null);
+        if (remoteUrl && !remoteUrl.startsWith('blob:')) {
+          try {
+            const resp = await fetch(remoteUrl);
+            if (resp.ok) {
+              const arrayBuffer = await resp.arrayBuffer();
+              const bufferForCache = arrayBuffer.slice(0);
+              const decodedBuffer = await audioContext.decodeAudioData(arrayBuffer);
+              await audioAssetManager.addAsset({
+                id: assetId,
+                name: sample?.name || 'Audio Asset',
+                buffer: decodedBuffer,
+                url: remoteUrl,
+                type: sample?.type || 'audio',
+                metadata: {
+                  ...(sample?.metadata || {}),
+                  addToInstruments: false,
+                  duration: decodedBuffer.duration
+                }
+              });
+              await localAudioCache.saveAudioAsset(assetId, bufferForCache, { name: sample?.name });
+              console.log(`☁️ Hydrated audio asset from URL: ${assetId}`);
+              continue;
+            }
+          } catch (err) {
+            console.warn(`⚠️ Remote fetch failed for ${assetId}:`, err);
+          }
+        }
+        stillMissingForRehydrate.push(assetId);
+      }
+
+      if (stillMissingForRehydrate.length === 0) return;
+
+      // Tier 3: Auto-rehydrate frozen clips / samples from frozenSource or originalPattern
+      try {
+        const { consolidationService } = await import('../audio/ConsolidationService.js');
+        for (const assetId of stillMissingForRehydrate) {
+          if (audioAssetManager.isLoaded(assetId)) continue;
+          const clip = clipByAssetId.get(assetId);
+          if (clip && (clip.isFrozen || clip.frozenSource || clip.originalPattern)) {
+            await consolidationService.rehydrateFrozenClip(clip);
+            continue;
+          }
+          const sample = sampleByAssetId.get(assetId);
+          if (sample && (sample.type === 'frozen' || sample.originalPattern)) {
+            await consolidationService.rehydrateFrozenSample(sample);
+          }
+        }
+      } catch (err) {
+        console.warn('⚠️ Background frozen clip rehydration failed:', err);
+      }
+    })();
   }
 
   /**
@@ -672,6 +864,14 @@ export class ProjectSerializer {
       muted: clip.muted,
       locked: clip.locked,
       patternOffset: clip.patternOffset,
+      gain: clip.gain,
+      fadeIn: clip.fadeIn,
+      fadeOut: clip.fadeOut,
+      mixerChannelId: clip.mixerChannelId,
+      isFrozen: clip.isFrozen,
+      isFromExport: clip.isFromExport,
+      originalPattern: clip.originalPattern,
+      frozenSource: clip.frozenSource,
     }));
   }
 
@@ -1195,10 +1395,19 @@ export class ProjectSerializer {
                 trackId: clip.trackId,
                 startTime: clip.startTime,
                 duration: clip.duration,
+                color: clip.color,
                 patternId: clip.patternId,
                 assetId: clip.assetId,
                 sampleOffset: clip.sampleOffset || 0,
                 patternOffset: clip.patternOffset || 0,
+                gain: clip.gain ?? 0,
+                fadeIn: clip.fadeIn ?? 0,
+                fadeOut: clip.fadeOut ?? 0,
+                mixerChannelId: clip.mixerChannelId ?? null,
+                isFrozen: Boolean(clip.isFrozen),
+                isFromExport: Boolean(clip.isFromExport),
+                originalPattern: clip.originalPattern ?? null,
+                frozenSource: clip.frozenSource ?? null,
                 muted: clip.muted ?? false,
                 locked: clip.locked ?? false,
                 name: clip.name,
@@ -1486,7 +1695,7 @@ export class ProjectSerializer {
             console.log(`✅ Restored audio sample: ${sample.name}`);
           }
         } catch (error) {
-          console.error(`❌ Failed to restore asset ${asset.id}:`, error);
+          console.error(`❌ Failed to restore asset ${sample?.id}:`, error);
         }
       });
     } catch (error) {

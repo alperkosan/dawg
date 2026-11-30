@@ -164,7 +164,7 @@ function reducer(state, action) {
                     delta: { time: 0, pitch: 0 },
                     isDuplicate: action.payload.isDuplicate || false
                 },
-                cursor: 'grabbing'
+                cursor: action.payload.isDuplicate ? 'copy' : 'grabbing'
             };
 
         case Action.UPDATE_DRAG:
@@ -220,7 +220,8 @@ function reducer(state, action) {
                     start: action.payload.start,
                     end: action.payload.start,
                     path: action.payload.type === 'lasso' ? [action.payload.start] : null
-                }
+                },
+                cursor: 'crosshair'
             };
 
         case Action.UPDATE_AREA: {
@@ -239,7 +240,8 @@ function reducer(state, action) {
             return {
                 ...state,
                 mode: Mode.IDLE,
-                areaSelect: null
+                areaSelect: null,
+                cursor: 'default'
             };
 
         case Action.START_TIME_SELECT:
@@ -293,7 +295,7 @@ function reducer(state, action) {
             return {
                 ...state,
                 mode: Mode.ERASE,
-                cursor: 'crosshair'
+                cursor: 'erase'
             };
 
         case Action.END_ERASE:
@@ -307,7 +309,7 @@ function reducer(state, action) {
             return {
                 ...state,
                 mode: Mode.PAINT,
-                cursor: 'crosshair'
+                cursor: 'draw'
             };
 
         case Action.END_PAINT:
@@ -676,8 +678,7 @@ export function useNoteInteractionsV3({
         // - Range: [59.05, 60.0] (inclusive)
         //
         // Formula: bottomPitch = pitch - (keyHeight - 1) / keyHeight
-        const actualNoteHeight = keyHeight - 1;
-        const pitchRange = actualNoteHeight / keyHeight; // 19/20 = 0.95 for keyHeight=20
+        const pitchRange = 0.999; // Full row coverage matching Math.ceil(coords.pitch) with zero 1px dead seam between rows
 
         // ✅ WYSIWYG PRINCIPLE: Match noteRenderer's minimum rendered width (1 step)
         // so short/oval notes are clickable across their entire visible body
@@ -1230,9 +1231,12 @@ export function useNoteInteractionsV3({
     }, [state.selection, state.mode, getResizeHandle, select, startResize, startDrag, rememberNoteIntent, snapToGrid, numericSnapValue, addNotesToPattern, notes, getPreviewManager, dispatch]);
 
     const handleEraserTool = useCallback((e, coords, note) => {
-        if (!note) return;
-        deleteNotesFromPattern([note.id]);
-    }, [deleteNotesFromPattern]);
+        if (note) {
+            deleteNotesFromPattern([note.id]);
+        }
+        // Enable continuous sweep-erase while dragging with the Eraser tool (exits cleanly on mouseup)
+        dispatch({ type: Action.START_ERASE });
+    }, [deleteNotesFromPattern, dispatch]);
 
     const handleChopperTool = useCallback((e, coords, note) => {
         // Find notes to slice
@@ -1955,10 +1959,20 @@ export function useNoteInteractionsV3({
 
         if (state.mode === Mode.TIME_SELECT) {
             cursor = 'col-resize';
+        } else if (state.mode === Mode.ERASE) {
+            cursor = 'erase';
+        } else if (state.mode === Mode.PAINT) {
+            cursor = 'draw';
+        } else if (state.mode === Mode.AREA_SELECT) {
+            cursor = 'crosshair';
         } else if (state.mode === Mode.DRAG) {
-            cursor = 'grabbing';
+            cursor = state.drag?.isDuplicate ? 'copy' : 'grabbing';
         } else if (state.mode === Mode.RESIZE) {
             cursor = state.resize?.handle === 'left' ? 'w-resize' : 'e-resize';
+        } else if (coords && coords.y < RULER_HEIGHT) {
+            cursor = 'pointer';
+        } else if (coords && coords.x < KEYBOARD_WIDTH) {
+            cursor = 'pointer';
         } else if (activeTool === TOOL_TYPES.SELECT && note) {
             const handle = getResizeHandle(coords, note);
             if (handle) {
@@ -1967,7 +1981,7 @@ export function useNoteInteractionsV3({
                 cursor = 'grab';
             }
         } else if (activeTool === TOOL_TYPES.PAINT_BRUSH) {
-            // Smart Paint cursor: edge -> resize, note body -> grab (select/move), empty -> crosshair (draw)
+            // Smart Paint cursor: edge -> resize, note body -> grab (select/move), empty -> draw stylus
             if (note) {
                 const handle = getResizeHandle(coords, note);
                 if (handle) {
@@ -1976,22 +1990,43 @@ export function useNoteInteractionsV3({
                     cursor = 'grab';
                 }
             } else {
-                cursor = 'crosshair';
+                cursor = 'draw';
             }
         } else if (activeTool === TOOL_TYPES.ERASER) {
-            cursor = 'not-allowed';
+            cursor = 'erase';
+        } else if (activeTool === TOOL_TYPES.CHOPPER || activeTool === TOOL_TYPES.SLICE) {
+            cursor = 'slice';
+        } else if (activeTool === TOOL_TYPES.SLIDE) {
+            cursor = 'slide';
         }
 
         if (cursor !== state.cursor) {
             dispatch({ type: Action.SET_CURSOR, payload: { cursor } });
         }
-    }, [state.mode, state.cursor, state.resize, activeTool, getResizeHandle, dispatch]);
+    }, [state.mode, state.cursor, state.drag, state.resize, activeTool, getResizeHandle, dispatch]);
+
+    // Reset stale cursor state immediately when activeTool changes (so toolbar/hotkey switches reflect without mouse movement)
+    useEffect(() => {
+        if (state.mode === Mode.IDLE) {
+            dispatch({ type: Action.SET_CURSOR, payload: { cursor: 'default' } });
+        }
+    }, [activeTool, state.mode, dispatch]);
 
     // ===================================================================
     // MOUSE MOVE
     // ===================================================================
 
     const handleMouseMove = useCallback((e) => {
+        // Safety guard: if buttons were released outside window/canvas, never stay stuck in ERASE or PAINT mode
+        if (state.mode === Mode.ERASE && typeof e.buttons === 'number' && (e.buttons & 1) === 0 && (e.buttons & 2) === 0) {
+            dispatch({ type: Action.END_ERASE });
+            return;
+        }
+        if (state.mode === Mode.PAINT && typeof e.buttons === 'number' && (e.buttons & 1) === 0) {
+            dispatch({ type: Action.END_PAINT });
+            return;
+        }
+
         if (state.mode === Mode.TIME_SELECT) {
             const coords = getCoordinatesFromEvent(e);
             const snappedEnd = snapToGrid(coords.time);
@@ -2009,7 +2044,8 @@ export function useNoteInteractionsV3({
         }
 
         const coords = getCoordinatesFromEvent(e);
-        const foundNote = findNoteAtPosition(coords);
+        const isInGridArea = coords.x >= KEYBOARD_WIDTH && coords.y >= RULER_HEIGHT;
+        const foundNote = isInGridArea ? findNoteAtPosition(coords) : null;
 
         // Update hover
         dispatch({
@@ -2018,14 +2054,20 @@ export function useNoteInteractionsV3({
         });
 
         // ✅ BRUSH ERASE (FL Studio style) - If in erase mode and hovering a note, delete it
-        if (state.mode === Mode.ERASE && foundNote) {
-            deleteNotesFromPattern([foundNote.id]);
+        if (state.mode === Mode.ERASE) {
+            if (foundNote) {
+                deleteNotesFromPattern([foundNote.id]);
+            }
+            updateCursor(foundNote, coords);
             return;
         }
 
-        // ✅ BRUSH PAINT (FL Studio style) - If in paint mode and hovering empty space, create note
-        if (state.mode === Mode.PAINT && !foundNote) {
-            handlePaintTool(e, coords, null);
+        // ✅ BRUSH PAINT (FL Studio style) - If in paint mode and hovering empty grid, create note
+        if (state.mode === Mode.PAINT) {
+            if (isInGridArea && !foundNote) {
+                handlePaintTool(e, coords, null);
+            }
+            updateCursor(foundNote, coords);
             return;
         }
 
@@ -2173,6 +2215,21 @@ export function useNoteInteractionsV3({
             dispatch({ type: Action.END_PAINT });
         }
     }, [state.mode, state.drag, state.resize, state.areaSelect, state.timeRange, activeTool, finalizeDrag, finalizeResize, finalizeAreaSelection, setLoopRegion]);
+
+    // Global window mouseup & blur cleanup while any active gesture (ERASE/PAINT/DRAG/RESIZE/AREA/TIME_SELECT) is running
+    // Guarantees releasing right-click or left-click outside the Piano Roll canvas NEVER leaves a mode or cursor stuck!
+    useEffect(() => {
+        if (state.mode === Mode.IDLE) return;
+        const onWindowEnd = () => {
+            handleMouseUp();
+        };
+        window.addEventListener('mouseup', onWindowEnd, true);
+        window.addEventListener('blur', onWindowEnd);
+        return () => {
+            window.removeEventListener('mouseup', onWindowEnd, true);
+            window.removeEventListener('blur', onWindowEnd);
+        };
+    }, [state.mode, handleMouseUp]);
 
     // ===================================================================
     // CLIPBOARD OPERATIONS - Must be defined before handleKeyDown

@@ -147,8 +147,10 @@ export class InstrumentFactory {
                 console.warn(`⚠️ No buffer available for ${instrumentData.name}, will try to load on demand`);
             }
 
-            // Create instrument - SWITCH TO WASM
-            const instrument = new WasmSingleSampleInstrument(
+            // Create native Web Audio C++ SingleSampleInstrument for zero-copy, zero-FFI drum/one-shot playback.
+            // (WasmSingleSampleInstrument previously cloned the full stereo WAV into Rust Vec<f32> per hit
+            // and crossed JS<->WASM 3x per sample per voice.)
+            const instrument = new SingleSampleInstrument(
                 instrumentData,
                 audioContext,
                 sampleBuffer

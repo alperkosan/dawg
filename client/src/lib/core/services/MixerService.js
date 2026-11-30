@@ -72,6 +72,37 @@ export class MixerService {
         this.masterGain = this.audioContext.createGain();
         this.masterGain.gain.value = 1.0;
 
+        // Native C++ Master Safety Soft-Clipper - prevents DAC hard-clipping (> 0 dBFS) when
+        // Master insert Limiter is absent or bypassed (e.g. Low Load mode).
+        // Uses 0.5x pre-scale into a [-2.0, +2.0] unity-gain soft-knee curve:
+        //   - |u| <= 0.88 (-1.1 dBFS): exact 1:1 linear pass-through (zero coloration)
+        //   - |u| >  0.88 up to +6 dBFS: smooth tanh soft-knee capped at 0.985 ceiling
+        // Zero latency, zero makeup gain, ~0.02% CPU.
+        this.masterSafetyPreGain = null;
+        this.masterSafetyLimiter = null;
+        if (typeof this.audioContext.createWaveShaper === 'function') {
+            this.masterSafetyPreGain = this.audioContext.createGain();
+            this.masterSafetyPreGain.gain.value = 0.5;
+            const shaper = this.audioContext.createWaveShaper();
+            const n = 4097;
+            const curve = new Float32Array(n);
+            const knee = 0.88;
+            const ceiling = 0.985;
+            const headroom = ceiling - knee;
+            for (let i = 0; i < n; i++) {
+                const u = ((i * 2) / (n - 1) - 1) * 2.0; // maps [-1, 1] -> [-2.0, +2.0]
+                const au = Math.abs(u);
+                if (au <= knee) {
+                    curve[i] = u;
+                } else {
+                    curve[i] = Math.sign(u) * (knee + headroom * Math.tanh((au - knee) / headroom));
+                }
+            }
+            shaper.curve = curve;
+            shaper.oversample = 'none';
+            this.masterSafetyLimiter = shaper;
+        }
+
         // Master Analyzer - metering
         this.masterAnalyzer = this.audioContext.createAnalyser();
         this.masterAnalyzer.fftSize = 256;
@@ -80,7 +111,13 @@ export class MixerService {
         // Initial routing
         this.masterBusInput.connect(this.masterBusGain);
         this.masterBusGain.connect(this.masterGain);
-        this.masterGain.connect(this.masterAnalyzer);
+        if (this.masterSafetyPreGain && this.masterSafetyLimiter) {
+            this.masterGain.connect(this.masterSafetyPreGain);
+            this.masterSafetyPreGain.connect(this.masterSafetyLimiter);
+            this.masterSafetyLimiter.connect(this.masterAnalyzer);
+        } else {
+            this.masterGain.connect(this.masterAnalyzer);
+        }
         this.masterAnalyzer.connect(this.audioContext.destination);
 
         // Create master insert

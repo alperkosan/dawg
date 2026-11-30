@@ -102,17 +102,21 @@ export function collectEffectTypesFromMixerTracks(mixerTracks = {}) {
   return Array.from(effectTypes);
 }
 
-function resolveWorkletModules(effectTypes = []) {
+function resolveWorkletModules(effectTypes = [], { includeCore = true } = {}) {
   const modules = new Map();
 
-  CORE_WORKLETS.forEach(def => {
-    modules.set(def.processor, def);
-  });
+  if (includeCore) {
+    CORE_WORKLETS.forEach(def => {
+      modules.set(def.processor, def);
+    });
+  }
 
   const targetProcessors = new Set();
 
   if (effectTypes.length === 0) {
-    Object.keys(EFFECT_WORKLET_PATHS).forEach(proc => targetProcessors.add(proc));
+    if (includeCore) {
+      Object.keys(EFFECT_WORKLET_PATHS).forEach(proc => targetProcessors.add(proc));
+    }
   } else {
     effectTypes.forEach(type => {
       const processor = getProcessorName(type);
@@ -132,7 +136,7 @@ function resolveWorkletModules(effectTypes = []) {
   return Array.from(modules.values());
 }
 
-export async function ensureEffectWorkletsLoaded(audioContext, effectTypes = []) {
+export async function ensureEffectWorkletsLoaded(audioContext, effectTypes = [], options = {}) {
   if (!audioContext?.audioWorklet) {
     throw new Error('AudioContext is missing audioWorklet support');
   }
@@ -141,23 +145,30 @@ export async function ensureEffectWorkletsLoaded(audioContext, effectTypes = [])
     loaded: new Set()
   };
 
-  const modules = resolveWorkletModules(effectTypes);
+  const modules = resolveWorkletModules(effectTypes, options);
+  const sequential = modules.filter(m => m.sequential && !registry.loaded.has(m.processor));
+  const parallel = modules.filter(m => !m.sequential && !registry.loaded.has(m.processor));
 
-  for (const moduleDef of modules) {
-    if (registry.loaded.has(moduleDef.processor)) {
-      continue;
-    }
-
+  for (const moduleDef of sequential) {
     try {
       await audioContext.audioWorklet.addModule(moduleDef.path);
       registry.loaded.add(moduleDef.processor);
-      if (moduleDef.sequential) {
-        // ensure sequential modules finish before continuing
-        continue;
-      }
     } catch (error) {
       console.error(`❌ Failed to load worklet ${moduleDef.processor}:`, error);
     }
+  }
+
+  if (parallel.length > 0) {
+    await Promise.all(
+      parallel.map(async (moduleDef) => {
+        try {
+          await audioContext.audioWorklet.addModule(moduleDef.path);
+          registry.loaded.add(moduleDef.processor);
+        } catch (error) {
+          console.error(`❌ Failed to load worklet ${moduleDef.processor}:`, error);
+        }
+      })
+    );
   }
 }
 

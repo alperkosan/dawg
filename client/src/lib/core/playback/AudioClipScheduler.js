@@ -249,7 +249,10 @@ export class AudioClipScheduler {
             }
 
             const destination = this._getClipDestination(clip);
-            if (!destination || !(destination instanceof AudioNode)) return false;
+            const isValidAudioNode = typeof AudioNode !== 'undefined'
+                ? destination instanceof AudioNode
+                : Boolean(destination && typeof destination === 'object');
+            if (!destination || !isValidAudioNode) return false;
 
             const clipGainNode = ctx.createGain();
             // clip.gain is stored in dB (0 dB = unity linear gain 1.0)
@@ -375,6 +378,41 @@ export class AudioClipScheduler {
     }
 
     /**
+     * Smoothly fade out and stop a BufferSourceNode over 5ms to avoid hard discontinuity clicks.
+     * @private
+     */
+    _fadeAndStopSource(source) {
+        if (!source) return;
+        const ctx = this.transport?.audioContext || this.audioEngine?.audioContext;
+        const gainNode = source._clipGainNode;
+        const fadeSec = 0.005;
+
+        try {
+            if (ctx && gainNode?.gain && typeof gainNode.gain.linearRampToValueAtTime === 'function') {
+                const now = ctx.currentTime || 0;
+                const g = gainNode.gain;
+                if (typeof g.cancelAndHoldAtTime === 'function') {
+                    g.cancelAndHoldAtTime(now);
+                } else {
+                    g.cancelScheduledValues(now);
+                    g.setValueAtTime(typeof g.value === 'number' ? g.value : 1, now);
+                }
+                g.linearRampToValueAtTime(0.0001, now + fadeSec);
+                source.stop(now + fadeSec + 0.001);
+                return;
+            }
+        } catch {
+            // Fall back to immediate stop if AudioParam automation fails or source not started
+        }
+
+        try {
+            source.stop();
+        } catch {
+            // Already stopped or not started
+        }
+    }
+
+    /**
      * Clear all scheduled events and active sources for a specific clip
      *
      * @param {string} clipId - Clip ID to clear
@@ -391,29 +429,16 @@ export class AudioClipScheduler {
 
         // Stop any currently playing audio sources for this clip
         const sourcesToStop = this.activeAudioSources.filter(source => source.clipId === clipId);
-        sourcesToStop.forEach(source => {
-            try {
-                source.stop();
-            } catch (e) {
-                // Already stopped or not started
-            }
-        });
+        sourcesToStop.forEach(source => this._fadeAndStopSource(source));
 
         this.activeAudioSources = this.activeAudioSources.filter(source => source.clipId !== clipId);
     }
 
     /**
-     * Stop all active audio sources
+     * Stop all active audio sources click-freely
      */
     stopAll() {
-        this.activeAudioSources.forEach(source => {
-            try {
-                source.stop();
-            } catch (e) {
-                // Already stopped
-            }
-        });
-
+        this.activeAudioSources.forEach(source => this._fadeAndStopSource(source));
         this.activeAudioSources = [];
     }
 

@@ -481,6 +481,21 @@ export class BaseInstrument {
     }
 
     /**
+     * Dynamically update maximum polyphony limit (called by AudioQualitySettings / engine)
+     * Subclasses with VoicePool or custom voice maps can override if needed.
+     * @param {number} maxVoices
+     */
+    setMaxPolyphony(maxVoices) {
+        const clamped = Math.max(1, Math.min(128, Number(maxVoices) || 16));
+        if (typeof this.maxVoices === 'number') {
+            this.maxVoices = clamped;
+        }
+        if (typeof this.maxPolyphony === 'number') {
+            this.maxPolyphony = clamped;
+        }
+    }
+
+    /**
      * Get debug info
      */
     getDebugInfo() {

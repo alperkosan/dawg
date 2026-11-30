@@ -1240,15 +1240,16 @@ export class VASynth {
      * @returns {Float32Array} WaveShaper curve
      */
     _createDriveCurve(drive) {
-        const samples = 4096;
+        // Odd length ensures exact 0.0 input maps to center index 2048 (zero DC offset!)
+        const samples = 4097;
         const curve = new Float32Array(samples);
-        const deg = Math.PI / 180;
+        const mid = (samples - 1) >> 1;
 
         // Soft saturation curve (tanh-like)
         // Drive controls the amount of saturation
         // Higher drive = more distortion
         for (let i = 0; i < samples; i++) {
-            const x = (i * 2) / samples - 1; // -1 to 1
+            const x = (i * 2) / (samples - 1) - 1; // -1 to 1
             const driveAmount = drive * 3; // Scale drive (0-3)
 
             // Soft saturation using tanh
@@ -1259,6 +1260,7 @@ export class VASynth {
             const mix = drive; // 0 = original, 1 = fully saturated
             curve[i] = x * (1 - mix) + saturated * mix;
         }
+        curve[mid] = 0;
 
         return curve;
     }

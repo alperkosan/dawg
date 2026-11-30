@@ -7,6 +7,7 @@
 // --- Profesyonel Knob Bileşeni ---
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { PluginColorPalette, PluginAnimations } from '../PluginDesignSystem';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 // --- Profesyonel Knob Bileşeni ---
 // --- Profesyonel Knob Bileşeni - DAHA SAĞLAM ---
@@ -82,7 +83,7 @@ export const ProfessionalKnob = ({
 
   const handleMouseUp = useCallback(() => {
     setIsDragging(false);
-    document.body.style.cursor = 'default';
+    clearGlobalCursor();
 
     // Cancel any pending RAF
     if (rafRef.current !== null) {
@@ -101,7 +102,7 @@ export const ProfessionalKnob = ({
     
     e.preventDefault(); setIsDragging(true);
     dragStartRef.current = { y: e.clientY, value };
-    document.body.style.cursor = 'ns-resize';
+    setGlobalCursor('resizeNS');
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   }, [value, handleMouseMove, handleMouseUp]);

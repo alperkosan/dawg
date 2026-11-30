@@ -102,17 +102,9 @@ export const useSystemBoot = () => {
 
             AudioEngineGlobal.set(engine);
 
-            // ✅ Initialize AudioContextService with engine (sets up store subscriptions)
+            // ✅ Initialize AudioContextService with engine (sets up store subscriptions,
+            // IdleOptimizationManager, and performs initial mixer/instrument sync)
             await AudioContextService.setAudioEngine(engine);
-
-            // Initialize optimization manager
-            new IdleOptimizationManager(engine);
-
-            // Initial sync of mixer and instruments
-            try {
-                await EngineStateSyncService.getInstance().syncMixerTracks();
-                await EngineStateSyncService.getInstance().syncInstrumentsToMixerInserts();
-            } catch (e) { console.warn(e); }
 
             if (engine.audioContext) {
                 visualizationEngine.init(engine.audioContext);

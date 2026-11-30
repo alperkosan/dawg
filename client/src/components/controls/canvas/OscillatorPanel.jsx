@@ -5,6 +5,7 @@
  */
 
 import React, { useRef, useEffect, useCallback, useState } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './OscillatorPanel.css';
 
 // Helper to get computed CSS variable color
@@ -272,7 +273,7 @@ export const OscillatorPanel = ({
         onMouseDown={handleMouseDown}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        style={{ cursor: isDragging ? 'grabbing' : 'pointer' }}
+        style={{ cursor: isDragging ? CURSORS.grabbing : CURSORS.pointer }}
       />
     </div>
   );

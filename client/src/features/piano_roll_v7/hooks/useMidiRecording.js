@@ -128,6 +128,7 @@ export const useMidiRecording = ({
             window.addEventListener('midi:keyboardNoteOff', handleKeyboardNoteOff);
         }
         EventBus.on('transport:stop', handleTransportStop);
+        EventBus.on('playback:stopped', handleTransportStop);
 
         // Cleanup
         return () => {
@@ -141,6 +142,7 @@ export const useMidiRecording = ({
                 window.removeEventListener('midi:keyboardNoteOff', handleKeyboardNoteOff);
             }
             EventBus.off('transport:stop', handleTransportStop);
+            EventBus.off('playback:stopped', handleTransportStop);
             recorderRef.current = null;
         };
     }, [loopRegion, currentInstrument?.id]); // Re-init on loop region or instrument change

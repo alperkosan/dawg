@@ -100,11 +100,7 @@ function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSave
         </button>
         <button
           title={t('toolbar.stop')}
-          onClick={() => {
-            // ✅ Emit transport stop event to stop MIDI recording
-            EventBus.emit('transport:stop', {});
-            handleStop();
-          }}
+          onClick={handleStop}
           className={stopButtonClass}
         >
           <Square size={16} />

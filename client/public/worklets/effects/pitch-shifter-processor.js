@@ -89,12 +89,21 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
       if (e.data.type === 'updateSettings') {
         Object.assign(this.settings, e.data.data);
       } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
+        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
       } else if (e.data.type === 'parameters') {
         // ✅ FIX: Handle batched parameter updates from ParameterBatcher
         if (e.data.parameters) {
           Object.assign(this.settings, e.data.parameters);
         }
+      } else if (e.data.type === 'reset' || e.data.type === 'flush') {
+        this.channelState.forEach(state => {
+          state.buffer.fill(0);
+          state.writeIndex = 0;
+          state.phase = 0;
+          state.grainHistory = [];
+          state.transientDetector = 0;
+        });
+        this.allPassStates.forEach(ch => ch.forEach(s => { s.x1 = 0; s.y1 = 0; }));
       }
     };
   }

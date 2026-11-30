@@ -33,6 +33,7 @@ import { PANEL_IDS } from '@/config/constants';
 import { useMidiRecording } from './hooks/useMidiRecording';
 import { MIDIRecorder } from '@/lib/midi/MIDIRecorder';
 import { CountInOverlay } from '@/components/midi/CountInOverlay';
+import { CURSORS, getCursorCssValue, setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 // ✅ REMOVED: Complex cursor manager - using simple CSS cursors now
 // ✅ NEW TIMELINE SYSTEM
@@ -1188,31 +1189,19 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         };
     }, [isPianoRollVisible, paintBackgroundLayer, paintNotesLayer]);
 
-    // ✅ SIMPLE CURSOR SYSTEM - Map cursor state to CSS cursor
+    // Unified DAWG Studio Cursor mapping (matches Arrangement V2, Sample Editor, Mixer)
     const currentCursor = useMemo(() => {
         const cursorState = noteInteractions.cursorState;
-
-        // Simple CSS cursor mapping
-        const cursorMap = {
-            'grab': 'grab',
-            'grabbing': 'grabbing',
-            'resize-left': 'w-resize',
-            'resize-right': 'e-resize',
-            'resize-both': 'ew-resize',
-            'w-resize': 'w-resize', // ✅ V3: Direct CSS cursor values
-            'e-resize': 'e-resize', // ✅ V3: Direct CSS cursor values
-            'crosshair': 'crosshair',
-            'not-allowed': 'not-allowed',
-            'col-resize': 'col-resize',
-            'default': 'default', // ✅ V3: Direct CSS cursor value
-            'paint-premium': 'crosshair',
-            'erase-premium': 'not-allowed',
-            'slice-premium': 'col-resize',
-            'slide-premium': 'alias'
-        };
-
-        return cursorState ? (cursorMap[cursorState] || cursorState) : 'default';
-    }, [noteInteractions.cursorState]);
+        if (cursorState && cursorState !== 'default') {
+            return getCursorCssValue(cursorState);
+        }
+        // Fallback to active tool semantic cursor when idle on empty grid
+        if (activeTool === TOOL_TYPES.PAINT_BRUSH) return CURSORS.draw;
+        if (activeTool === TOOL_TYPES.ERASER) return CURSORS.erase;
+        if (activeTool === TOOL_TYPES.CHOPPER || activeTool === TOOL_TYPES.SLICE) return CURSORS.slice;
+        if (activeTool === TOOL_TYPES.SLIDE) return CURSORS.slide;
+        return CURSORS.default;
+    }, [noteInteractions.cursorState, activeTool]);
 
     const gridViewportWidth = Math.max(0, (engine.viewport?.width || 0) - KEYBOARD_WIDTH);
     const gridViewportHeight = Math.max(0, (engine.viewport?.height || 0) - RULER_HEIGHT);
@@ -2115,6 +2104,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     engine.eventHandlers.onMouseUp?.(mockEvent);
                 }}
                 onMouseDown={(e) => {
+                    if (e.button === 1) {
+                        e.preventDefault();
+                        engine.eventHandlers.onMouseDown?.(e);
+                        return;
+                    }
                     const rect = e.currentTarget.getBoundingClientRect();
                     const x = e.clientX - rect.left;
                     const y = e.clientY - rect.top;
@@ -2134,19 +2128,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     }
                 }}
                 onMouseMove={(e) => {
+                    engine.eventHandlers.onMouseMove?.(e);
                     const rect = e.currentTarget.getBoundingClientRect();
-                    const x = e.clientX - rect.left;
                     const y = e.clientY - rect.top;
                     const isInRuler = y <= 30;
-                    const isInGrid = x > 80 && y > 30;
-                    const isDraggingActive = Boolean(rawDragState || rawResizeState || isSelectingArea);
 
                     if (isInRuler) {
                         e.stopPropagation(); // ✅ Prevent TimelineController scrubbing
-                        noteInteractions.handleMouseMove(e);
-                    } else if (isInGrid || isDraggingActive) {
-                        noteInteractions.handleMouseMove(e);
                     }
+                    // Always forward so ruler, keyboard strip, and grid all update unified studio cursors cleanly
+                    noteInteractions.handleMouseMove(e);
                 }}
                 onMouseUp={(e) => {
                     // ✅ Stop keyboard preview note if active
@@ -2392,12 +2383,14 @@ const PianoRollScrollbar = ({
             window.removeEventListener('pointermove', dragHandlersRef.current.move);
             window.removeEventListener('pointerup', dragHandlersRef.current.up);
             dragHandlersRef.current = null;
+            clearGlobalCursor();
         }
     }, []);
 
     useEffect(() => cleanupDrag, [cleanupDrag]);
 
     const startDrag = useCallback((initialClientPos, initialThumb) => {
+        setGlobalCursor('grabbing');
         const handlePointerMove = (moveEvent) => {
             const pointerPos = isHorizontal ? moveEvent.clientX : moveEvent.clientY;
             const delta = pointerPos - initialClientPos;

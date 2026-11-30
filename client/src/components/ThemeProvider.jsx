@@ -1,6 +1,7 @@
 import React, { useLayoutEffect } from 'react';
 import { useThemeStore, hexToRGB } from '@/store/useThemeStore';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
+import { applyThemeCursors } from '@/lib/ui/cursorSystem';
 
 const RGB_DERIVED_TOKENS = [
   ['bg-primary', '10, 14, 26'],
@@ -160,6 +161,21 @@ export const ThemeProvider = ({ children }) => {
     root.setAttribute('data-theme-name', activeTheme.name);
     root.setAttribute('data-theme-category', activeTheme.category || 'underground');
     root.setAttribute('data-effects-enabled', effectsEnabled ? 'true' : 'false');
+
+    // 5.5 Apply unified theme-synced SVG studio cursors (--dawg-cursor-*)
+    applyThemeCursors(root, {
+      bgPrimary,
+      bgSecondary,
+      bgTertiary,
+      textPrimary,
+      textSecondary,
+      accentHot: z['accent-hot'] || errorColor,
+      accentWarm,
+      accentCool,
+      success: z['success'] || '#44C77B',
+      info: z['info'] || '#7896C8',
+      error: errorColor,
+    });
 
     // 6. Synchronously invalidate StyleCache BEFORE notifying canvas renderers
     globalStyleCache.invalidate();

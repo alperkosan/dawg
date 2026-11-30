@@ -64,8 +64,10 @@
 
 .loop-region-handle--left {
     left: -4px;
+    cursor: var(--dawg-cursor-resize-w, w-resize);
 }
 
 .loop-region-handle--right {
     right: -4px;
+    cursor: var(--dawg-cursor-resize-e, e-resize);
 }

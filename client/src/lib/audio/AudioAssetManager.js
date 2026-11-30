@@ -374,8 +374,16 @@ class AudioAssetManager {
   }
 }
 
-// Export singleton instance
-export const audioAssetManager = new AudioAssetManager();
+// Export true process-wide singleton instance (immune to Vite HMR / extension mismatch duplicates)
+const GLOBAL_ASSET_MANAGER_KEY = '__dawgAudioAssetManagerSingleton';
+export const audioAssetManager =
+  (typeof globalThis !== 'undefined' && globalThis[GLOBAL_ASSET_MANAGER_KEY])
+    ? globalThis[GLOBAL_ASSET_MANAGER_KEY]
+    : new AudioAssetManager();
+
+if (typeof globalThis !== 'undefined') {
+  globalThis[GLOBAL_ASSET_MANAGER_KEY] = audioAssetManager;
+}
 
 // Make globally accessible for PlaybackManager
 if (typeof window !== 'undefined') {

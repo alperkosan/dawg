@@ -20,6 +20,7 @@ import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { renderManager } from '@/services/CanvasRenderManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 
 const TimelineCanvas = React.memo(({
@@ -448,7 +449,7 @@ const TimelineCanvas = React.memo(({
         height: `${height}px`,
         overflow: 'hidden',
         userSelect: 'none',
-        cursor: 'pointer',
+        cursor: CURSORS.pointer,
       }}
     >
       {/* LAYER 1: GRID (Static) */}

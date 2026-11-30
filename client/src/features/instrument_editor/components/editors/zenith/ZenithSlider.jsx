@@ -9,6 +9,7 @@
  */
 
 import React, { useRef, useState, useCallback } from 'react';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 import './ZenithSlider.css';
 
 export const ZenithSlider = ({
@@ -79,7 +80,7 @@ export const ZenithSlider = ({
 
     const handleMouseUp = useCallback(() => {
         setIsDragging(false);
-        document.body.style.cursor = 'default';
+        clearGlobalCursor();
 
         if (rafRef.current !== null) {
             cancelAnimationFrame(rafRef.current);
@@ -97,7 +98,7 @@ export const ZenithSlider = ({
 
         e.preventDefault();
         setIsDragging(true);
-        document.body.style.cursor = 'ew-resize';
+        setGlobalCursor('resizeEW');
 
         handleMouseMove(e);
 

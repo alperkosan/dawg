@@ -66,6 +66,13 @@ export class PlaybackService {
         this._boundHandleLoopRestart = this._handleLoopRestart.bind(this);
         this._pendingBpmChange = null;
 
+        // Re-entrancy & anti-click master gain restoration state
+        this._isStartingPlayback = false;
+        this._savedMasterGain = null;
+        this._seekRestoreEndTime = 0;
+        this._stopRestoreTimer = null;
+        this._seekGainCleanupTimer = null;
+
         // ✅ LIVE NOTE SCHEDULING: Bind global events for immediate note scheduling
         this._bindGlobalEvents();
 
@@ -185,24 +192,48 @@ export class PlaybackService {
             return this;
         }
 
-        // ✅ FIX: Removed the isPaused check that was causing resume to start from 0
-        // TransportController.togglePlayPause() already handles pause/resume detection
-        // Having a second check here caused race conditions with SAB state
+        if (this._isStartingPlayback) {
+            logger.debug(NAMESPACES.AUDIO, 'play() ignored while start is already in progress');
+            return this;
+        }
+
+        // If already playing: honor explicit startStep as a clean live seek; otherwise no-op
+        if (this.isPlaying) {
+            if (startStep !== null && startStep !== undefined) {
+                return this.jumpToStep(startStep);
+            }
+            return this;
+        }
+
+        this._isStartingPlayback = true;
 
         try {
             // ✅ PHASE 1.1: Update loop settings before playback
             this._updateLoopSettings();
 
+            // Cancel any pending anti-click stop/seek fade-restore before starting playback
+            this._cancelPendingStopRestore();
+
             // ✅ PHASE 1.3: Improved position management
             let playPosition = this.currentPosition;
 
-            if (startStep !== null) {
-                // Explicit position: jump to requested step
-                playPosition = startStep;
-                this._jumpToStep(startStep);
+            if (startStep !== null && startStep !== undefined) {
+                playPosition = Math.max(0, startStep);
+                this._jumpToStep(playPosition);
             } else {
-                // Use current position (may have been set by timeline click)
                 playPosition = this.currentPosition;
+            }
+
+            // ✅ PHASE 1.4: Resume AudioContext if suspended
+            if (this.audioContext.state === 'suspended') {
+                await this.audioContext.resume();
+                logger.debug(NAMESPACES.AUDIO, 'AudioContext resumed for playback');
+                await new Promise(resolve => setTimeout(resolve, 5)); // 5ms stability delay
+            }
+
+            // Abort cleanly if stop()/pause() was called while awaiting AudioContext.resume()
+            if (!this._isStartingPlayback) {
+                return this;
             }
 
             this.startTime = this.audioContext.currentTime;
@@ -212,13 +243,6 @@ export class PlaybackService {
 
             // ✅ CRITICAL: Prevent idle mode during playback
             idleDetector.setPlaying(true);
-
-            // ✅ PHASE 1.4: Resume AudioContext if suspended
-            if (this.audioContext.state === 'suspended') {
-                await this.audioContext.resume();
-                logger.debug(NAMESPACES.AUDIO, 'AudioContext resumed for playback');
-                await new Promise(resolve => setTimeout(resolve, 5)); // 5ms stability delay
-            }
 
             // ✅ PHASE 1.2: Calculate ADC pre-delay for plugin latency compensation
             const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
@@ -340,6 +364,8 @@ export class PlaybackService {
             logger.info(NAMESPACES.AUDIO, `Playback started at step ${playPosition} (mode: ${this.playbackMode || 'pattern'})`);
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, 'Failed to start playback:', error);
+        } finally {
+            this._isStartingPlayback = false;
         }
 
         return this;
@@ -350,9 +376,21 @@ export class PlaybackService {
      * @returns {this}
      */
     stop() {
+        // Cancel any in-flight play()/resume() awaiting AudioContext.resume()
+        this._isStartingPlayback = false;
+
         const wasActive = this.isPlaying || this.isPaused;
         const wasNonZero = this.currentPosition !== 0;
+
+        // Even when already stopped at step 0, Stop acts as FL-style Panic / Tail Flush
+        // so stray ringing preview notes or reverb/delay tails are silenced immediately.
         if (!wasActive && !wasNonZero) {
+            try {
+                this._stopAllSounds();
+                this._flushAllEffectTailsWithAntiClick();
+            } catch (error) {
+                logger.error(NAMESPACES.AUDIO, 'Failed to panic-flush on idle stop():', error);
+            }
             return this;
         }
 
@@ -363,6 +401,11 @@ export class PlaybackService {
                 logger.debug(NAMESPACES.AUDIO, 'Scheduler stopped on stop()');
             }
 
+            // Stop ContinuousScheduler & active audio clips before flushing effects
+            if (this.schedulerAdapter) {
+                this.schedulerAdapter.onPlayStop();
+            }
+
             // Stop transport
             if (this.transport) {
                 this.transport.stop();
@@ -371,11 +414,10 @@ export class PlaybackService {
                 this.transport.off('loop', this._boundHandleLoopRestart);
             }
 
-            // Release all notes gracefully
-            this._releaseAllNotes();
-
-            // Stop all instrument sounds
+            // Stop all instrument voices & built-in synth FX tails immediately,
+            // then flush all mixer insert effect tails with an anti-click master dip.
             this._stopAllSounds();
+            this._flushAllEffectTailsWithAntiClick();
 
             // Reset state
             // ✅ UNIFIED: State now comes from SAB via getters
@@ -388,11 +430,6 @@ export class PlaybackService {
 
             // Stop position tracking
             this._stopPositionTracking();
-
-            // ===== NEW: STOP CONTINUOUS SCHEDULER =====
-            if (this.schedulerAdapter) {
-                this.schedulerAdapter.onPlayStop();
-            }
 
             // Emit event
             this._emit('stop', { time: this.audioContext?.currentTime });
@@ -410,33 +447,35 @@ export class PlaybackService {
      * @returns {this}
      */
     pause() {
+        this._isStartingPlayback = false;
         if (!this.isPlaying) {
             return this;
         }
 
         try {
-            // Pause transport
-            if (this.transport) {
-                this.transport.pause();
-            }
-
-            // Stop scheduler to prevent notes from continuing
+            // Stop scheduler & ContinuousScheduler (including active audio clips) FIRST
             if (this.schedulerService) {
                 this.schedulerService.stop();
                 logger.debug(NAMESPACES.AUDIO, 'Scheduler stopped on pause');
             }
 
-            // Release all notes gracefully
-            this._releaseAllNotes();
+            if (this.schedulerAdapter) {
+                this.schedulerAdapter.onPlayPause();
+            }
+
+            // Pause transport (preserves exact currentPosition for Resume)
+            if (this.transport) {
+                this.transport.pause();
+            }
+
+            // Immediately stop active instrument voices & flush effect tails click-freely
+            // so pausing in Song/Pattern mode leaves mixer meters completely silent.
+            this._stopAllSounds();
+            this._flushAllEffectTailsWithAntiClick();
 
             // ✅ UNIFIED: State now comes from SAB via getters
             this._fallbackIsPlaying = false;
             this._fallbackIsPaused = true;
-
-            // ===== NEW: PAUSE CONTINUOUS SCHEDULER =====
-            if (this.schedulerAdapter) {
-                this.schedulerAdapter.onPlayPause();
-            }
 
             // Emit event
             this._emit('pause', { position: this.currentPosition });
@@ -454,11 +493,25 @@ export class PlaybackService {
      * @returns {this}
      */
     async resume() {
-        if (!this.isPaused) {
+        if (!this.isPaused || this._isStartingPlayback) {
             return this;
         }
 
+        this._isStartingPlayback = true;
+
         try {
+            // Cancel any pending anti-click pause/seek fade-restore before resuming audio
+            this._cancelPendingStopRestore();
+
+            if (this.audioContext?.state === 'suspended') {
+                await this.audioContext.resume();
+                await new Promise(resolve => setTimeout(resolve, 5));
+            }
+
+            if (!this._isStartingPlayback) {
+                return this;
+            }
+
             // ✅ Update loop settings
             await this._updateLoopSettings();
 
@@ -470,21 +523,26 @@ export class PlaybackService {
             const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
             const adjustedStartTime = this.audioContext.currentTime + startDelay;
 
-            // Resume transport
+            // Resume transport (set position BEFORE start so pre-roll anchor is preserved)
             if (this.transport) {
-                this.transport.start(adjustedStartTime);
+                this.transport.off('loop', this._boundHandleLoopRestart);
+                this.transport.on('loop', this._boundHandleLoopRestart);
                 if (this.transport.setPosition) {
                     this.transport.setPosition(resumePosition);
                 }
+                this.transport.start(adjustedStartTime);
             }
 
             // ✅ UNIFIED: State now comes from SAB via getters
             this._fallbackIsPlaying = true;
             this._fallbackIsPaused = false;
             this.startTime = this.audioContext.currentTime;
+            idleDetector.setPlaying(true);
 
-            // ✅ CRITICAL: Start scheduler and reschedule notes from current position
-            if (this.schedulerService) {
+            // ✅ CRITICAL: Skip legacy scheduler if ContinuousScheduler is active (matches play()!)
+            if (this.schedulerAdapter?.useContinuousScheduler) {
+                logger.debug(NAMESPACES.AUDIO, '✅ ContinuousScheduler active - skipping legacy resume scheduling');
+            } else if (this.schedulerService) {
                 logger.info(NAMESPACES.AUDIO, '🎵 Rescheduling notes after resume...');
 
                 // ✅ FIX: Clear all previously scheduled events before rescheduling
@@ -560,6 +618,8 @@ export class PlaybackService {
             logger.info(NAMESPACES.AUDIO, `Playback resumed from position ${resumePosition}`);
         } catch (error) {
             logger.error(NAMESPACES.AUDIO, 'Failed to resume playback:', error);
+        } finally {
+            this._isStartingPlayback = false;
         }
 
         return this;
@@ -671,27 +731,36 @@ export class PlaybackService {
      */
     async jumpToStep(step) {
         const clampedStep = Math.max(0, step);
-        this.currentPosition = clampedStep;
+        this._currentPosition = clampedStep;
 
-        if (this.transport) {
-            this.transport.setPosition(clampedStep);
-        }
-
-        // ✅ FIX: If playing, reschedule notes from the new position
         if (this.isPlaying) {
+            const now = this.audioContext?.currentTime || 0;
+            // 15ms pre-roll places the new beat 1ms AFTER the 14ms anti-click masterGain dip restores to unity
+            const seekStartAnchor = now + 0.015;
+
+            // 1. Click-free 14ms masterGain dip-and-restore (preserves pre-scrub gain across rapid scrubs)
+            this._dipMasterGainForSeek();
+
+            // 2. Immediately cancel old scheduled notes, stop active audio clips, silence ringing voices,
+            //    and flush reverb/delay/convolver tails from the previous section
+            this.schedulerService?.cancelAll?.(true, true);
+            this.schedulerAdapter?.continuousScheduler?.audioClipScheduler?.stopAll?.();
+            this._stopAllSounds();
+            this._flushAllEffectTails();
+
+            // 3. Anchor transport ONCE at the exact seek pre-roll timestamp
+            if (this.transport) {
+                this.transport.setPosition(clampedStep, seekStartAnchor);
+            }
+
+            // 4. Reschedule from the new position
             if (this.schedulerAdapter?.useContinuousScheduler) {
                 this.schedulerAdapter.onSeek(clampedStep, 'jumpToStep');
             } else if (this.schedulerService) {
                 logger.info(NAMESPACES.AUDIO, `🔄 Rescheduling notes after jump to step ${clampedStep}`);
 
-                // Cancel all current scheduled notes
-                this.schedulerService.cancelAll();
-
-                // Calculate adjusted start time for new position
                 const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
-                const safetyBuffer = 0.050;
-                const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
-                const adjustedStartTime = this.audioContext.currentTime + startDelay;
+                const adjustedStartTime = Math.max(seekStartAnchor, now + maxLatency + 0.020);
 
                 const { useArrangementStore } = await import('@/store/useArrangementStore');
                 const arrangementStore = useArrangementStore.getState();
@@ -734,6 +803,8 @@ export class PlaybackService {
                     }
                 }
             }
+        } else if (this.transport) {
+            this.transport.setPosition(clampedStep);
         }
 
         const formatted = this.transport?.formatPosition?.(this.transport.currentTick) || '1:1:1';
@@ -974,19 +1045,191 @@ export class PlaybackService {
     }
 
     /**
-     * Stop all sounds immediately
+     * Stop all sounds immediately (voices + sympathetic resonance + built-in synth FX tails)
      * @private
      */
     _stopAllSounds() {
         const instruments = this.engine.instruments || this.engine.instrumentService?.instruments;
         if (instruments) {
             instruments.forEach(instrument => {
-                if (typeof instrument.stopAllVoices === 'function') {
+                if (!instrument) return;
+                if (typeof instrument.stopAll === 'function') {
+                    instrument.stopAll();
+                } else if (typeof instrument.stopAllVoices === 'function') {
                     instrument.stopAllVoices();
                 } else if (typeof instrument.allNotesOff === 'function') {
                     instrument.allNotesOff();
                 }
             });
+        }
+    }
+
+    /**
+     * Flush delay/reverb/granular tails across all MixerInserts (including master & send buses)
+     * and built-in instrument FX chains (SynthMasterFX convolver/delay/chorus).
+     * @private
+     */
+    _flushAllEffectTails() {
+        const instruments = this.engine?.instruments || this.engine?.instrumentService?.instruments;
+        if (instruments && typeof instruments.forEach === 'function') {
+            instruments.forEach(instrument => {
+                if (typeof instrument?.effects?.flushTails === 'function') {
+                    try {
+                        instrument.effects.flushTails();
+                    } catch { /* ignore */ }
+                }
+            });
+        }
+
+        const inserts = this.engine?.mixerInserts || this.engine?.mixerService?.mixerInserts;
+        if (!inserts || typeof inserts.forEach !== 'function') return;
+        inserts.forEach(insert => {
+            if (insert && typeof insert.flushEffects === 'function') {
+                insert.flushEffects();
+            }
+        });
+    }
+
+    /**
+     * Click-free 14ms masterGain dip-and-restore for live seeks during playback.
+     * Pure Web Audio AudioParam automation guarantees restoration to pre-seek unity even under
+     * rapid timeline scrubbing without ever latching masterGain muted.
+     * @private
+     */
+    _dipMasterGainForSeek() {
+        const ctx = this.audioContext;
+        const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
+        if (!ctx || !masterGainNode?.gain) {
+            return;
+        }
+
+        if (this._stopRestoreTimer) {
+            clearTimeout(this._stopRestoreTimer);
+            this._stopRestoreTimer = null;
+        }
+        if (this._seekGainCleanupTimer) {
+            clearTimeout(this._seekGainCleanupTimer);
+            this._seekGainCleanupTimer = null;
+        }
+
+        const now = ctx.currentTime;
+        const gainParam = masterGainNode.gain;
+        if (this._savedMasterGain === null || this._savedMasterGain === undefined) {
+            const currentVal = typeof gainParam.value === 'number' && gainParam.value > 0.01 ? gainParam.value : 1.0;
+            this._savedMasterGain = currentVal;
+        }
+        const restoreVal = this._savedMasterGain;
+
+        try {
+            if (typeof gainParam.cancelAndHoldAtTime === 'function') {
+                gainParam.cancelAndHoldAtTime(now);
+            } else {
+                gainParam.cancelScheduledValues(now);
+                gainParam.setValueAtTime(typeof gainParam.value === 'number' ? gainParam.value : restoreVal, now);
+            }
+            gainParam.linearRampToValueAtTime(0.0001, now + 0.004);
+            gainParam.setValueAtTime(0.0001, now + 0.009);
+            gainParam.linearRampToValueAtTime(restoreVal, now + 0.014);
+        } catch {
+            try { gainParam.value = restoreVal; } catch { /* ignore */ }
+        }
+
+        this._seekRestoreEndTime = now + 0.015;
+        this._seekGainCleanupTimer = setTimeout(() => {
+            this._seekGainCleanupTimer = null;
+            if (this.audioContext && this.audioContext.currentTime >= this._seekRestoreEndTime) {
+                this._savedMasterGain = null;
+            }
+        }, 30);
+    }
+
+    /**
+     * Click-free stop flush: dip masterGain briefly over 8ms while voices fade & effect
+     * buffers reset, run a second tail flush once 8ms voice fades finish, then restore unity.
+     * @private
+     */
+    _flushAllEffectTailsWithAntiClick() {
+        // Always flush synchronously first (also covers headless/unit tests)
+        this._flushAllEffectTails();
+
+        const ctx = this.audioContext;
+        const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
+        if (!ctx || !masterGainNode?.gain) {
+            return;
+        }
+
+        if (this._stopRestoreTimer) {
+            clearTimeout(this._stopRestoreTimer);
+            this._stopRestoreTimer = null;
+        }
+        if (this._seekGainCleanupTimer) {
+            clearTimeout(this._seekGainCleanupTimer);
+            this._seekGainCleanupTimer = null;
+        }
+
+        const now = ctx.currentTime;
+        const gainParam = masterGainNode.gain;
+        if (this._savedMasterGain === undefined || this._savedMasterGain === null) {
+            const currentVal = typeof gainParam.value === 'number' && gainParam.value > 0.01 ? gainParam.value : 1.0;
+            this._savedMasterGain = currentVal;
+        }
+
+        try {
+            if (typeof gainParam.cancelAndHoldAtTime === 'function') {
+                gainParam.cancelAndHoldAtTime(now);
+            } else {
+                gainParam.cancelScheduledValues(now);
+                gainParam.setValueAtTime(gainParam.value, now);
+            }
+            gainParam.linearRampToValueAtTime(0.0001, now + 0.008);
+        } catch { /* ignore mock AudioParam limitations */ }
+
+        this._stopRestoreTimer = setTimeout(() => {
+            this._stopRestoreTimer = null;
+            // Second flush after 8ms voice fades finish so zero fade-out energy lingers in reverb/delay tanks
+            this._flushAllEffectTails();
+            const restoreVal = this._savedMasterGain ?? 1.0;
+            this._savedMasterGain = null;
+            if (this.audioContext && masterGainNode?.gain) {
+                const t = this.audioContext.currentTime;
+                try {
+                    masterGainNode.gain.cancelScheduledValues(t);
+                    masterGainNode.gain.setValueAtTime(0.0001, t);
+                    masterGainNode.gain.linearRampToValueAtTime(restoreVal, t + 0.006);
+                } catch {
+                    masterGainNode.gain.value = restoreVal;
+                }
+            }
+        }, 28);
+    }
+
+    /**
+     * Cancel any pending post-Stop/Seek master fade restoration (called when Play/Resume starts immediately)
+     * @private
+     */
+    _cancelPendingStopRestore() {
+        if (this._stopRestoreTimer) {
+            clearTimeout(this._stopRestoreTimer);
+            this._stopRestoreTimer = null;
+        }
+        if (this._seekGainCleanupTimer) {
+            clearTimeout(this._seekGainCleanupTimer);
+            this._seekGainCleanupTimer = null;
+        }
+        const restoreVal = this._savedMasterGain;
+        this._savedMasterGain = null;
+        if (restoreVal !== undefined && restoreVal !== null) {
+            const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
+            if (this.audioContext && masterGainNode?.gain) {
+                const t = this.audioContext.currentTime;
+                try {
+                    masterGainNode.gain.cancelScheduledValues(t);
+                    masterGainNode.gain.setValueAtTime(masterGainNode.gain.value, t);
+                    masterGainNode.gain.linearRampToValueAtTime(restoreVal, t + 0.004);
+                } catch {
+                    masterGainNode.gain.value = restoreVal;
+                }
+            }
         }
     }
 
@@ -1133,15 +1376,12 @@ export class PlaybackService {
     }
 
     /**
-     * Jump to specific step
+     * Jump to specific step (internal helper before transport start)
      * @param {number} step - Step to jump to
      * @private
      */
     _jumpToStep(step) {
-        this.currentPosition = step;
-        if (this.transport && this.transport.setPosition) {
-            this.transport.setPosition(step);
-        }
+        this._currentPosition = step;
         this._emit('positionChange', { position: step });
         logger.debug(NAMESPACES.AUDIO, `Jumped to step ${step}`);
     }
@@ -1151,12 +1391,13 @@ export class PlaybackService {
      */
     dispose() {
         this.stop();
+        this._cancelPendingStopRestore();
         this._stopPositionTracking();
         this._unbindGlobalEvents();
 
-        // ✅ FIX #2: Cleanup loop listener on dispose
+        // ✅ FIX #2: Cleanup loop listener on dispose (use stored bound reference)
         if (this.transport) {
-            this.transport.off('loop', this._handleLoopRestart);
+            this.transport.off('loop', this._boundHandleLoopRestart);
         }
 
         this._listeners.clear();

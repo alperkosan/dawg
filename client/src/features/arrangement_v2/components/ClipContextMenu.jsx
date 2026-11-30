@@ -28,7 +28,10 @@ export function ClipContextMenu({
   y,
   clipIds,
   isPatternClip = false,
+  isFrozenClip = false,
+  canUnfreeze = false,
   isMuted = false,
+  isConsolidating = false,
   hasClipboard,
   onCopy,
   onCut,
@@ -37,6 +40,9 @@ export function ClipContextMenu({
   onDuplicate,
   onToggleMute,
   onMakeUnique,
+  onConsolidateQuick,
+  onConsolidateOptions,
+  onUnfreeze,
   onOpenEditor,
   onRename,
   onColorChange,
@@ -132,7 +138,7 @@ export function ClipContextMenu({
         </button>
 
         <button
-          className="arr-v2-context-menu-item"
+          className="arr-v2-context-menu-item arr-v2-context-menu-item--danger"
           onClick={() => handleAction(onDelete)}
         >
           <span className="arr-v2-context-menu-icon">🗑️</span>
@@ -140,6 +146,45 @@ export function ClipContextMenu({
           <span className="arr-v2-context-menu-shortcut">Del</span>
         </button>
       </div>
+
+      {/* Render / Consolidate / Unfreeze (FL Studio workflow) */}
+      {(onConsolidateQuick || onConsolidateOptions || (isSingleClip && canUnfreeze && onUnfreeze)) && (
+        <div className="arr-v2-context-menu-section">
+          {isSingleClip && isFrozenClip && canUnfreeze && onUnfreeze && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onUnfreeze)}
+              disabled={isConsolidating}
+            >
+              <span className="arr-v2-context-menu-icon">🔥</span>
+              <span className="arr-v2-context-menu-label">Pattern&apos;e Geri Döndür (Unfreeze)</span>
+            </button>
+          )}
+          {onConsolidateQuick && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onConsolidateQuick)}
+              disabled={isConsolidating}
+            >
+              <span className="arr-v2-context-menu-icon">❄️</span>
+              <span className="arr-v2-context-menu-label">
+                {isMultiClip ? 'Seçimi Audio\'ya Çevir (1:1)' : 'Audio Clip\'e Çevir (1:1)'}
+              </span>
+            </button>
+          )}
+          {onConsolidateOptions && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onConsolidateOptions)}
+              disabled={isConsolidating}
+            >
+              <span className="arr-v2-context-menu-icon">⚙️</span>
+              <span className="arr-v2-context-menu-label">Consolidate Ayarları...</span>
+              <span className="arr-v2-context-menu-shortcut">Ctrl+Alt+C</span>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Single clip operations */}
       {isSingleClip && (

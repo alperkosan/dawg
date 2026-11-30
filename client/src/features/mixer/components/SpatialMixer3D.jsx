@@ -13,6 +13,7 @@
 
 import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import * as THREE from 'three';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useMixerStore } from '@/store/useMixerStore';
 import { meterService } from '@/lib/services/MeterService';
 import { RotateCcw } from 'lucide-react';
@@ -472,13 +473,13 @@ const SpatialMixer3D = ({
         draggingIdRef.current = hitId;
         setDraggingId(hitId);
         callbacksRef.current.onSelectChannel?.(hitId);
-        renderer.domElement.style.cursor = 'grabbing';
+        renderer.domElement.style.cursor = CURSORS.grabbing;
         renderer.domElement.setPointerCapture?.(e.pointerId);
       } else {
         isOrbiting = true;
         orbitLastX = e.clientX;
         orbitLastY = e.clientY;
-        renderer.domElement.style.cursor = 'grabbing';
+        renderer.domElement.style.cursor = CURSORS.grabbing;
         renderer.domElement.setPointerCapture?.(e.pointerId);
       }
     };
@@ -525,7 +526,7 @@ const SpatialMixer3D = ({
       if (hitId !== hoveredIdRef.current) {
         hoveredIdRef.current = hitId;
         setHoveredId(hitId);
-        renderer.domElement.style.cursor = hitId ? 'grab' : 'default';
+        renderer.domElement.style.cursor = hitId ? CURSORS.grab : CURSORS.default;
       }
     };
 
@@ -535,7 +536,7 @@ const SpatialMixer3D = ({
         setDraggingId(null);
       }
       isOrbiting = false;
-      renderer.domElement.style.cursor = hoveredIdRef.current ? 'grab' : 'default';
+      renderer.domElement.style.cursor = hoveredIdRef.current ? CURSORS.grab : CURSORS.default;
       try { renderer.domElement.releasePointerCapture?.(e.pointerId); } catch {}
     };
 

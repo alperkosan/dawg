@@ -15,6 +15,11 @@ export class VoicePool {
         this.context = audioContext;
         this.maxVoices = maxVoices;
         this.VoiceClass = VoiceClass;
+        const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
+            ? OfflineAudioContext
+            : (typeof window !== 'undefined' ? (window.OfflineAudioContext || window.webkitOfflineAudioContext) : null);
+        this.isOffline = Boolean(OfflineCtx && audioContext instanceof OfflineCtx);
+        this.onVoiceCreated = null; // Optional hook for newly expanded offline voices
 
         // Pre-allocate all voices at initialization
         this.voices = [];
@@ -46,6 +51,25 @@ export class VoicePool {
      * @returns {BaseVoice|null} Allocated voice or null if failed
      */
     allocate(midiNote, allowPolyphony = true) {
+        // In OfflineAudioContext, all notes are pre-scheduled synchronously at t=0 before startRendering().
+        // Never steal or immediately cut earlier voices; expand pool on demand so every note renders 1:1.
+        if (this.isOffline) {
+            let voice = this.freeVoices.pop();
+            if (!voice) {
+                voice = new this.VoiceClass(this.context);
+                voice.initialize();
+                this.voices.push(voice);
+                if (typeof this.onVoiceCreated === 'function') {
+                    this.onVoiceCreated(voice);
+                }
+            }
+            if (!this.activeVoices.has(midiNote)) {
+                this.activeVoices.set(midiNote, new Set());
+            }
+            this.activeVoices.get(midiNote).add(voice);
+            return voice;
+        }
+
         // ✅ CRITICAL FIX: cutItself behavior - stop existing note before allocating new one
         // If polyphony is disabled (cutItself=true), we need to stop the existing note first
         if (!allowPolyphony && this.activeVoices.has(midiNote)) {
@@ -233,6 +257,12 @@ export class VoicePool {
      * @param {number} duration - Release duration
      */
     scheduleVoiceReturn(voice, startTime, duration) {
+        // In OfflineAudioContext, never spawn ConstantSourceNodes or setTimeouts;
+        // each note gets its own voice and is cleaned up when the offline pool disposes.
+        if (this.isOffline) {
+            return;
+        }
+
         // Create a dummy ConstantSourceNode for timing
         // This triggers onended callback at exact audio time
         const timer = this.context.createConstantSource();
@@ -267,13 +297,14 @@ export class VoicePool {
         timer.stop(startTime + duration);
 
         // ✅ MEMORY LEAK FIX: Fallback timeout in case onended doesn't fire
-        // Add 1 second buffer to account for timing variations
+        // Account for future-scheduled startTime + duration + 1s safety buffer
+        const futureOffset = Math.max(0, startTime - this.context.currentTime);
         const fallbackTimeout = setTimeout(() => {
             if (!voiceReturned) {
                 console.warn(`⚠️ Voice return fallback triggered for voice (onended didn't fire)`);
                 returnVoice();
             }
-        }, (duration * 1000) + 1000); // duration in ms + 1s buffer
+        }, ((futureOffset + duration) * 1000) + 1000);
         
         this.voiceReturnTimeouts.set(voice, fallbackTimeout);
     }
@@ -297,6 +328,10 @@ export class VoicePool {
      * Used for panic/stop button
      */
     stopAll() {
+        // Cancel any pending fallback return timers
+        this.voiceReturnTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
+        this.voiceReturnTimeouts.clear();
+
         // Clear release queue (cancel scheduled returns)
         this.releaseQueue = [];
 

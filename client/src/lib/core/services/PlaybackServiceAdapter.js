@@ -241,6 +241,8 @@ export class PlaybackServiceAdapter {
      */
     onPatternChange(patternId) {
         if (!this.useContinuousScheduler) return;
+        // Switching active pattern in Song mode must not dirty/reset the Song timeline
+        if (this.playbackService?.playbackMode === 'song') return;
 
         console.log(`🔄 [PlaybackServiceAdapter] Pattern changed: ${patternId}`);
         this.continuousScheduler.markDirty(patternId);

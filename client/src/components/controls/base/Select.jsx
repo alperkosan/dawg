@@ -37,18 +37,34 @@ export const Select = ({
         value={value || ''}
         onChange={handleChange}
         disabled={disabled}
-        className="w-full text-xs font-mono px-2 py-1 transition-all outline-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        className="zenith-ctrl-select w-full text-xs font-mono px-2 py-1 transition-all outline-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
           borderRadius: 'var(--zenith-radius-sm, 2px)',
           backgroundColor: 'var(--zenith-bg-primary)',
           color: 'var(--zenith-text-primary)',
           border: '1px solid var(--zenith-border-medium)',
         }}
+        onMouseEnter={(e) => {
+          if (!disabled && document.activeElement !== e.target) {
+            e.target.style.borderColor = 'var(--zenith-border-strong)';
+            e.target.style.backgroundColor = 'var(--zenith-bg-hover)';
+          }
+        }}
+        onMouseLeave={(e) => {
+          if (document.activeElement !== e.target) {
+            e.target.style.borderColor = 'var(--zenith-border-medium)';
+            e.target.style.backgroundColor = 'var(--zenith-bg-primary)';
+          }
+        }}
         onFocus={(e) => {
           e.target.style.borderColor = categoryColors?.primary || 'var(--zenith-accent-hot)';
+          e.target.style.backgroundColor = 'var(--zenith-bg-tertiary)';
+          e.target.style.boxShadow = '0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.14)';
         }}
         onBlur={(e) => {
           e.target.style.borderColor = 'var(--zenith-border-medium)';
+          e.target.style.backgroundColor = 'var(--zenith-bg-primary)';
+          e.target.style.boxShadow = 'none';
         }}
       >
         {placeholder && (

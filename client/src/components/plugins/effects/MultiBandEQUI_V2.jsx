@@ -33,6 +33,7 @@ import { useRenderer } from '@/services/CanvasRenderManager';
 import { useWebGLSpectrum } from '@/services/WebGLSpectrumAnalyzer';
 import { EQCalculations } from '@/lib/audio/EQCalculations.js';
 import { AudioContextService } from '@/lib/services/AudioContextService';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useMixerStore } from '@/store/useMixerStore';
 import {
   Plus, Volume2, VolumeX, Headphones,
@@ -123,7 +124,7 @@ const BandControl = ({
         borderLeft: `3px solid ${isActive ? bandColor : 'transparent'}`,
         padding: '12px',
         borderRadius: '8px',
-        cursor: 'pointer',
+        cursor: CURSORS.pointer,
         transition: 'all 0.2s ease',
         marginBottom: '8px'
       }}
@@ -811,7 +812,7 @@ const EQCurveCanvas = ({
       style={{
         width: '100%',
         height: '100%',
-        cursor: dragging ? 'grabbing' : hoverBand !== null ? 'grab' : 'crosshair',
+        cursor: dragging ? CURSORS.grabbing : hoverBand !== null ? CURSORS.grab : CURSORS.crosshair,
         borderRadius: '12px'
       }}
       title="Drag: Move | Shift+Drag: Fine tune | Alt+Drag: Adjust Q | Wheel: Q | Ctrl+Click: Solo | Double-click: Cycle type"

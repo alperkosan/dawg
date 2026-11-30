@@ -147,6 +147,23 @@ export class EngineStateSyncService {
             return;
         }
 
+        // Prevent concurrent syncMixerTracks calls from racing and stacking duplicate effects
+        if (this._syncMixerPromise) {
+            this._resyncMixerAfterCurrent = true;
+            return this._syncMixerPromise;
+        }
+
+        this._syncMixerPromise = this._runSyncMixerTracks().finally(() => {
+            this._syncMixerPromise = null;
+            if (this._resyncMixerAfterCurrent && !this._batchMode) {
+                this._resyncMixerAfterCurrent = false;
+                this.syncMixerTracks();
+            }
+        });
+        return this._syncMixerPromise;
+    }
+
+    async _runSyncMixerTracks() {
         const engine = AudioEngineGlobal.get();
         if (!engine) {
             console.warn('⚠️ Cannot sync mixer tracks: audio engine not ready');
@@ -200,12 +217,27 @@ export class EngineStateSyncService {
                 return insert;
             };
 
+            const rtEffectsDisabled = engine.settings?.enableRealTimeEffects === false;
+
             for (const track of normalizedTracks) {
                 const insert = ensureInsertForTrack(track);
                 if (!insert) continue;
 
-                if (track.insertEffects && Array.isArray(track.insertEffects) && track.insertEffects.length > 0) {
-                    for (const effect of track.insertEffects) {
+                const desiredEffects = Array.isArray(track.insertEffects) ? track.insertEffects : [];
+                const desiredEffectIds = new Set(desiredEffects.map(e => e?.id).filter(Boolean));
+
+                // Remove stale audio effects that no longer exist in store (e.g. after switching projects)
+                if (insert.effects && insert.effects.size > 0) {
+                    for (const existingId of Array.from(insert.effects.keys())) {
+                        if (!desiredEffectIds.has(existingId)) {
+                            engine.removeEffectFromInsert?.(track.id, existingId) || insert.removeEffect?.(existingId);
+                            engine._qualityBypassedEffects?.delete(`${track.id}:${existingId}`);
+                        }
+                    }
+                }
+
+                if (desiredEffects.length > 0) {
+                    for (const effect of desiredEffects) {
                         try {
                             const effectExists = insert.effects?.has(effect.id);
                             if (!effectExists) {
@@ -223,8 +255,17 @@ export class EngineStateSyncService {
                                 );
                             }
                             if (insert.effects?.has(effect.id)) {
-                                const bypassState = effect.bypass === true;
-                                insert.setEffectBypass(effect.id, bypassState);
+                                const key = `${track.id}:${effect.id}`;
+                                const storeBypass = effect.bypass === true;
+                                if (rtEffectsDisabled) {
+                                    if (!storeBypass) {
+                                        engine._qualityBypassedEffects?.add(key);
+                                    }
+                                    insert.setEffectBypass(effect.id, true);
+                                } else {
+                                    engine._qualityBypassedEffects?.delete(key);
+                                    insert.setEffectBypass(effect.id, storeBypass);
+                                }
                             }
                         } catch (error) {
                             console.error(`❌ Failed to add effect ${effect.type} to insert ${track.id}:`, error);

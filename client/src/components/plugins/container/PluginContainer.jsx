@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { Power, ChevronDown, Save, Trash2, GitCompareArrows, Sparkles } from 'lucide-react';
 import { PluginColorPalette, PluginAnimations, PluginTypography, PluginSpacingHeader } from '../PluginDesignSystem';
 import { useMixerStore } from '@/store/useMixerStore';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 // Preset Menüsü (Portal) Bileşeni - Değişiklik Yok
 const PresetMenu = ({ isOpen, onClose, anchorEl, factoryPresets, userPresets, onSelect, onDelete }) => {
@@ -141,7 +142,7 @@ const PluginContainer = ({ trackId, effect, definition, children }) => {
               <h3 style={{ fontSize: '14px', fontWeight: '600', color: '#00ffff', margin: 0 }}>Preset Manager</h3>
               <button
                 onClick={() => setShowBrowser(false)}
-                style={{ background: 'transparent', border: 'none', color: '#666', cursor: 'pointer' }}
+                style={{ background: 'transparent', border: 'none', color: '#666', cursor: CURSORS.pointer }}
               >
                 ✕
               </button>

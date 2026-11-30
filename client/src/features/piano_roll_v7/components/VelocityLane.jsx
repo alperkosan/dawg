@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useCallback } from 'react';
 import { useLocale } from '@/store/useLocaleStore';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './VelocityLane.css';
 
 const VELOCITY_LANE_HEIGHT = 100;
@@ -763,9 +764,9 @@ function VelocityLane({
                 style={{
                     width: '100%',
                     height: VELOCITY_LANE_HEIGHT,
-                    cursor: velocityTool === VELOCITY_TOOL_TYPES.DRAW 
-                        ? 'crosshair' 
-                        : 'pointer'
+                    cursor: velocityTool === VELOCITY_TOOL_TYPES.DRAW
+                        ? CURSORS.draw
+                        : CURSORS.pointer
                 }}
             />
         </div>

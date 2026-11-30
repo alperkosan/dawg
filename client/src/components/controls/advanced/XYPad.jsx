@@ -11,6 +11,7 @@
 
 import React, { useRef, useCallback, useEffect } from 'react';
 import { useControlTheme } from '../useControlTheme';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 export const XYPad = ({
   label,
@@ -129,7 +130,7 @@ export const XYPad = ({
           height: size,
           backgroundColor: colors.background,
           border: `1px solid ${colors.border}`,
-          cursor: disabled ? 'not-allowed' : 'crosshair',
+          cursor: disabled ? CURSORS.notAllowed : CURSORS.crosshair,
           opacity: disabled ? 0.5 : 1,
         }}
         onMouseDown={handleMouseDown}

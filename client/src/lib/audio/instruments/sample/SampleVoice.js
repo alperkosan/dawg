@@ -580,14 +580,19 @@ export class SampleVoice extends BaseVoice {
             }
         }
 
-        // Apply release envelope with effective release time
-        this.envelopeGain.gain.cancelScheduledValues(time);
-        this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, time);
-        this.envelopeGain.gain.linearRampToValueAtTime(0, time + effectiveReleaseTime);
+        // Apply release envelope with click-free cancelAndHoldAtTime for future lookahead times
+        const releaseStart = Math.max(this.context.currentTime, time);
+        if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
+            this.envelopeGain.gain.cancelAndHoldAtTime(releaseStart);
+        } else {
+            this.envelopeGain.gain.cancelScheduledValues(releaseStart);
+            this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, releaseStart);
+        }
+        this.envelopeGain.gain.linearRampToValueAtTime(0, releaseStart + effectiveReleaseTime);
 
         // Stop source after release
         try {
-            this.currentSource.stop(time + effectiveReleaseTime);
+            this.currentSource.stop(releaseStart + effectiveReleaseTime + 0.005);
         } catch (e) {
             // Already stopped or scheduled
         }
@@ -674,23 +679,29 @@ export class SampleVoice extends BaseVoice {
             return;
         }
 
-        const now = time || this.context.currentTime;
-        const fadeTime = 0.005; // 5ms quick fade for smoother choking
+        const now = Math.max(this.context.currentTime, time || this.context.currentTime);
+        const fadeTime = 0.008; // 8ms smooth fade to prevent zero-crossing clicks
+        const src = this.currentSource;
 
         try {
-            // Quick fade-out on envelope gain before stopping source
+            // Smooth fade-out on envelope gain before stopping source
             if (this.envelopeGain && this.envelopeGain.gain) {
-                const currentGain = this.envelopeGain.gain.value;
-                this.envelopeGain.gain.cancelScheduledValues(now);
-                this.envelopeGain.gain.setValueAtTime(Math.max(0.0001, currentGain), now);
-                this.envelopeGain.gain.exponentialRampToValueAtTime(0.0001, now + fadeTime);
+                if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
+                    this.envelopeGain.gain.cancelAndHoldAtTime(now);
+                } else {
+                    this.envelopeGain.gain.cancelScheduledValues(now);
+                    this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, now);
+                }
+                this.envelopeGain.gain.linearRampToValueAtTime(0, now + fadeTime);
             }
 
-            // Stop source after fade
-            this.currentSource.stop(now + fadeTime);
-            this.currentSource.disconnect();
+            // Stop source AFTER fade finishes; do NOT disconnect synchronously before fade completes!
+            src.onended = () => {
+                try { src.disconnect(); } catch { /* already disconnected */ }
+            };
+            src.stop(now + fadeTime + 0.002);
         } catch (e) {
-            // Already stopped or scheduled
+            try { src.disconnect(); } catch { /* ignore */ }
         }
 
         this.currentSource = null;
@@ -701,29 +712,34 @@ export class SampleVoice extends BaseVoice {
 
     /**
      * Stop current buffer source (internal helper)
-     * ✅ FIX: Quick fade-out to prevent clicks when cutting/retriggering
+     * ✅ FIX: Quick fade-out to prevent clicks when cutting/retriggering (disconnect after fade)
      */
     stopCurrentSource() {
         if (this.currentSource) {
+            const src = this.currentSource;
+            this.currentSource = null;
             try {
                 const now = this.context.currentTime;
-                const fadeTime = 0.005; // 5ms quick fade for smoother choking
+                const fadeTime = 0.006; // 6ms smooth fade for choking
 
-                // Quick fade-out on envelope gain before stopping source
                 if (this.envelopeGain && this.envelopeGain.gain) {
-                    const currentGain = this.envelopeGain.gain.value;
-                    this.envelopeGain.gain.cancelScheduledValues(now);
-                    this.envelopeGain.gain.setValueAtTime(Math.max(0.0001, currentGain), now);
-                    this.envelopeGain.gain.exponentialRampToValueAtTime(0.0001, now + fadeTime);
+                    if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
+                        this.envelopeGain.gain.cancelAndHoldAtTime(now);
+                    } else {
+                        this.envelopeGain.gain.cancelScheduledValues(now);
+                        this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, now);
+                    }
+                    this.envelopeGain.gain.linearRampToValueAtTime(0, now + fadeTime);
                 }
 
-                // Stop source after fade
-                this.currentSource.stop(now + fadeTime);
-                this.currentSource.disconnect();
+                // Disconnect onended so the fade actually renders instead of hard-cutting
+                src.onended = () => {
+                    try { src.disconnect(); } catch { /* already disconnected */ }
+                };
+                src.stop(now + fadeTime + 0.002);
             } catch (e) {
-                // Already stopped or scheduled
+                try { src.disconnect(); } catch { /* ignore */ }
             }
-            this.currentSource = null;
         }
     }
 

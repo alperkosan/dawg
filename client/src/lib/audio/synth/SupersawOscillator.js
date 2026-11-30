@@ -34,14 +34,16 @@ export class SupersawOscillator {
         this.pulseWidth = options.pulseWidth ?? 0.5;
         this.baseDetune = options.baseDetune ?? 0;
 
-        // Audio nodes
+        // Audio nodes (shared L/R stereo panners avoid allocating N per-oscillator StereoPanner + Gain nodes)
         this.oscillators = [];
         this.gains = [];
         this.panners = [];
+        this._leftPanner = null;
+        this._rightPanner = null;
 
-        // Output node
+        // Output node (carries unified 1/sqrt(N) unison gain compensation)
         this.output = audioContext.createGain();
-        this.output.gain.value = 1.0;
+        this.output.gain.value = Math.sqrt(1 / Math.max(1, this.voices));
 
         // State
         this.isStarted = false;
@@ -59,6 +61,26 @@ export class SupersawOscillator {
 
         const startTime = time !== null ? time : this.context.currentTime;
         this.startTime = startTime;
+
+        // Apply unified voice-count gain compensation once on output (saves N GainNodes per unison layer)
+        this.output.gain.setValueAtTime(Math.sqrt(1 / Math.max(1, this.voices)), startTime);
+
+        // Create at most 2 shared stereo panners (Left + Right) instead of N-1 individual panners
+        const spreadNorm = Math.max(0, Math.min(1, this.spread / 100));
+        if (this.voices > 1 && spreadNorm > 0.01) {
+            const panScale = this.voices >= 5 ? 0.78 : 1.0;
+            const panMag = spreadNorm * panScale;
+
+            this._leftPanner = this.context.createStereoPanner();
+            this._leftPanner.pan.setValueAtTime(-panMag, startTime);
+            this._leftPanner.connect(this.output);
+
+            this._rightPanner = this.context.createStereoPanner();
+            this._rightPanner.pan.setValueAtTime(panMag, startTime);
+            this._rightPanner.connect(this.output);
+
+            this.panners.push(this._leftPanner, this._rightPanner);
+        }
 
         // Create voices
         for (let i = 0; i < this.voices; i++) {
@@ -84,29 +106,21 @@ export class SupersawOscillator {
         const detuneAmount = this.baseDetune + this._calculateDetune(voiceIndex) + analogJitter;
         osc.detune.setValueAtTime(detuneAmount, time);
 
-        // ✅ STEREO SPREAD: Pan voices across stereo field
-        const panner = this.context.createStereoPanner();
+        // Route directly into shared Left/Right stereo bus or Center output (zero per-oscillator Gain/Panner overhead)
         const panAmount = this._calculatePan(voiceIndex);
-        panner.pan.setValueAtTime(panAmount, time);
-
-        // ✅ GAIN: Compensate for multiple voices (center voice slightly stronger for focus)
-        const gain = this.context.createGain();
-        const center = (this.voices - 1) / 2;
-        const isCenter = Math.abs(voiceIndex - center) < 0.5;
-        gain.gain.setValueAtTime(Math.sqrt(1 / this.voices) * (isCenter ? 1.12 : 0.94), time);
-
-        // Connect: Osc → Panner → Gain → Output
-        osc.connect(panner);
-        panner.connect(gain);
-        gain.connect(this.output);
+        if (panAmount < -0.01 && this._leftPanner) {
+            osc.connect(this._leftPanner);
+        } else if (panAmount > 0.01 && this._rightPanner) {
+            osc.connect(this._rightPanner);
+        } else {
+            osc.connect(this.output);
+        }
 
         // Start oscillator
         osc.start(time);
 
         // Store references
         this.oscillators.push(osc);
-        this.panners.push(panner);
-        this.gains.push(gain);
     }
 
     /**
@@ -218,6 +232,8 @@ export class SupersawOscillator {
         this.oscillators = [];
         this.panners = [];
         this.gains = [];
+        this._leftPanner = null;
+        this._rightPanner = null;
     }
 
     /**
@@ -240,12 +256,16 @@ export class SupersawOscillator {
      */
     setSpread(spread) {
         this.spread = Math.max(0, Math.min(100, spread));
+        const spreadNorm = this.spread / 100;
+        const panMag = spreadNorm * (this.voices >= 5 ? 0.78 : 1.0);
+        const now = this.context.currentTime;
 
-        // Update all panners
-        this.panners.forEach((panner, i) => {
-            const panAmount = this._calculatePan(i);
-            panner.pan.setValueAtTime(panAmount, this.context.currentTime);
-        });
+        if (this._leftPanner) {
+            this._leftPanner.pan.setValueAtTime(-panMag, now);
+        }
+        if (this._rightPanner) {
+            this._rightPanner.pan.setValueAtTime(panMag, now);
+        }
     }
 
     /**

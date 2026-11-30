@@ -104,6 +104,9 @@ export class RenderEngine {
       sampleRate = this.sampleRate, // Use synced sample rate
       bitDepth = 16,
       includeEffects = true,
+      includeTrackEffects = includeEffects,
+      includeMasterEffects = true,
+      applyMasterVolume = includeMasterEffects,
       fadeOut = true,
       length = null, // Auto-calculate if null
       startTime = 0,
@@ -242,15 +245,18 @@ export class RenderEngine {
 
       // 🎚️ MIXER SETUP: Create offline buses and channels (Ghost Mixer)
       // Map<busId, { input: AudioNode, output: AudioNode, effects: Array, ... }>
-      const offlineBuses = await this._createOfflineBuses(offlineContext, patternData.mixerTracks, masterBus, options);
+      const offlineBuses = await this._createOfflineBuses(offlineContext, patternData.mixerTracks, masterBus, {
+        ...options,
+        includeTrackEffects
+      });
 
       // Render each instrument's notes (pass master bus as destination)
-      const instrumentBuffers = await this._renderInstrumentNotes(
+      const ghostInstruments = await this._renderInstrumentNotes(
         patternData.data,
         offlineContext,
         audioEngine,
         {
-          includeEffects,
+          includeEffects: includeTrackEffects,
           automationData: options.automationData, // Pass automation data
           patternId: patternData.id,
           startTime,
@@ -264,44 +270,28 @@ export class RenderEngine {
         }
       );
 
-      // Apply master channel effects
-      // mixerTracks can be either ARRAY or OBJECT - handle both
+      // Apply master channel effects (OPTIONAL: disabled for 1:1 freeze/consolidation so Master FX aren't doubled!)
       const masterChannel = Array.isArray(patternData.mixerTracks)
         ? patternData.mixerTracks.find(track => track.id === 'master')
         : patternData.mixerTracks?.['master'];
 
-      console.log('🎛️ Master channel check:', {
-        hasMixerTracks: !!patternData.mixerTracks,
-        isArray: Array.isArray(patternData.mixerTracks),
-        trackCount: Array.isArray(patternData.mixerTracks)
-          ? patternData.mixerTracks.length
-          : Object.keys(patternData.mixerTracks || {}).length,
-        hasMaster: !!masterChannel,
-        masterHasEffects: !!masterChannel?.insertEffects?.length,
-        masterEffectCount: masterChannel?.insertEffects?.length || 0,
-        allTrackIds: Array.isArray(patternData.mixerTracks)
-          ? patternData.mixerTracks.map(t => t.id)
-          : Object.keys(patternData.mixerTracks || {})
-      });
-
       let finalOutput = masterBus;
 
-      if (masterChannel) {
+      if (includeMasterEffects && masterChannel) {
         console.log('🎛️ Applying master channel processing...');
         finalOutput = await this._createOfflineMixerChannel(offlineContext, masterBus, masterChannel);
-      } else {
-        console.warn('⚠️ No master channel found - skipping master effects');
       }
 
-      // ✅ FIX: Apply master volume (matches live playback)
-      // Live playback: masterGain.gain.value = 0.8 (default)
-      const masterVolume = audioEngine.masterGain?.gain?.value ?? 0.8;
-      if (masterVolume !== 1.0) {
-        console.log(`🎚️ Applying master volume: ${masterVolume.toFixed(2)}`);
-        const masterVolumeNode = offlineContext.createGain();
-        masterVolumeNode.gain.setValueAtTime(masterVolume, offlineContext.currentTime);
-        finalOutput.connect(masterVolumeNode);
-        finalOutput = masterVolumeNode;
+      // Apply master volume only when rendering full master mixdown (not 1:1 stem/clip consolidation)
+      if (applyMasterVolume) {
+        const masterVolume = audioEngine.masterGain?.gain?.value ?? 0.8;
+        if (masterVolume !== 1.0) {
+          console.log(`🎚️ Applying master volume: ${masterVolume.toFixed(2)}`);
+          const masterVolumeNode = offlineContext.createGain();
+          masterVolumeNode.gain.setValueAtTime(masterVolume, offlineContext.currentTime);
+          finalOutput.connect(masterVolumeNode);
+          finalOutput = masterVolumeNode;
+        }
       }
 
       // Connect to destination
@@ -312,8 +302,19 @@ export class RenderEngine {
         this._applyFadeOut(finalOutput, RENDER_CONFIG.DEFAULT_FADE_OUT);
       }
 
+      // Allow worklet port.postMessage (e.g. MultiBandEQ bands) to settle before offline render begins
+      await new Promise(resolve => setTimeout(resolve, 20));
+
       // Render offline context
       const renderedBuffer = await offlineContext.startRendering();
+
+      // Cleanup offline ghost instances
+      ghostInstruments.forEach(g => {
+        try { g?.instrument?.dispose?.(); } catch { /* ignore */ }
+      });
+      offlineBuses.forEach(b => {
+        try { b?.ghost?.dispose?.(); } catch { /* ignore */ }
+      });
 
       const result = {
         audioBuffer: renderedBuffer,
@@ -552,67 +553,45 @@ export class RenderEngine {
   }
 
   /**
-   * 🏗️ GHOST INSTRUMENT: Create a non-disposable instrument for streaming render
+   * 🏗️ GHOST INSTRUMENT: Create a full 1:1 instrument instance for offline rendering
+   * Uses the exact same Instrument classes as live playback (polyphony + SynthMasterFX + masterGain)
    * @private
    */
   async _createGhostInstrument(context, config) {
     const type = config.type || (config.audioBuffer || config.buffer ? 'sample' : 'unknown');
 
     try {
-      if (type === 'vasynth') {
-        const { VASynth } = await import('./synth/VASynth.js');
-        const instrument = new VASynth(context);
-
-        // ✅ FIX: Prioritize live settings from export snapshot
-        if (config.settings) {
-          // Apply live settings (includes all user modifications)
-          console.log(`🎹 Loading VASynth with live settings:`, Object.keys(config.settings));
-          if (typeof instrument.loadSettings === 'function') {
-            instrument.loadSettings(config.settings);
-          } else {
-            // Fallback: apply settings manually
-            Object.assign(instrument, config.settings);
-          }
-        } else if (config.preset) {
-          // Fallback to preset if no live settings
-          console.log(`🎹 Loading VASynth with preset:`, config.preset.name || 'Custom');
-          instrument.loadPreset(config.preset);
-        } else {
-          // Last resort: use config as preset
-          instrument.loadPreset(config);
-        }
-
-        return { instrument, type: 'vasynth', output: instrument.masterGain };
+      if (type === 'vasynth' || type === 'synth') {
+        const { VASynthInstrument } = await import('./instruments/synth/VASynthInstrument.js');
+        const instrument = new VASynthInstrument(config, context);
+        await instrument.initialize();
+        return { instrument, type: 'vasynth', output: instrument.output || instrument.masterGain };
       }
 
       if (type === 'zenith') {
-        const { ZenithSynth } = await import('./synth/ZenithSynth.js');
-        const bpm = getCurrentBPM();
-        const instrument = new ZenithSynth(context, bpm);
-
-        // ✅ FIX: Prioritize live settings from export snapshot
-        if (config.settings) {
-          console.log(`🎹 Loading Zenith with live settings:`, Object.keys(config.settings));
-          if (typeof instrument.loadSettings === 'function') {
-            instrument.loadSettings(config.settings);
-          } else {
-            Object.assign(instrument, config.settings);
-          }
-        } else if (config.preset) {
-          console.log(`🎹 Loading Zenith with preset:`, config.preset.name || 'Custom');
-          instrument.loadPreset(config.preset);
-        } else {
-          instrument.loadPreset(config);
-        }
-
-        return { instrument, type: 'zenith', output: instrument.masterGain };
+        const { ZenithSynthInstrument } = await import('./instruments/synth/ZenithSynthInstrument.js');
+        const instrument = new ZenithSynthInstrument(config, context);
+        await instrument.initialize();
+        return { instrument, type: 'zenith', output: instrument.output || instrument.masterGain };
       }
 
       if (type === 'sample' || type === 'sampler') {
         const { InstrumentFactory } = await import('./instruments/InstrumentFactory.js');
+        const audioEngine = AudioEngineGlobal.get();
+        const liveInst = config.id ? audioEngine?.instruments?.get(config.id) : null;
 
-        // ✅ ROBUST BUFFER LOOKUP: Ensure we find the sample even if deeply nested
-        let buffer = config.audioBuffer || config.buffer;
+        // Multi-sampled instrument: reuse already-decoded live sampleBuffers Map when available!
+        const isMultiSampled = Array.isArray(config.multiSamples) && config.multiSamples.length > 0;
+        if (isMultiSampled && liveInst?.sampleBuffers instanceof Map && liveInst.sampleBuffers.size > 0) {
+          const { MultiSampleInstrument } = await import('./instruments/sample/MultiSampleInstrument.js');
+          const instrument = new MultiSampleInstrument(config, context, liveInst.sampleBuffers);
+          await instrument.initialize();
+          const output = instrument.output || instrument.masterGain;
+          return { instrument, type: 'sample', output };
+        }
+
+        // ✅ ROBUST BUFFER LOOKUP: Reuse live engine buffer first (zero HTTP latency!), then caches
+        let buffer = config.audioBuffer || config.buffer || liveInst?.sampleBuffer || liveInst?.buffer || (config.id ? audioEngine?.sampleBuffers?.get(config.id) : null);
 
         if (!buffer) {
           const assetKey = config.url ||
@@ -621,59 +600,34 @@ export class RenderEngine {
             (config.samples && config.samples[0] && config.samples[0].url);
 
           if (assetKey) {
-            console.log(`🏗️ Ghost Instrument: Resolving buffer for key: ${assetKey.substring(0, 100)}...`);
-
-            // ✅ FIX: Handle base64 data URLs (AI-generated instruments)
+            // Handle base64 data URLs (AI-generated instruments)
             if (assetKey.startsWith('data:')) {
-              console.log(`🏗️ Decoding base64 data URL for AI instrument...`);
               try {
-                // Convert data URL to ArrayBuffer
                 const response = await fetch(assetKey);
                 const arrayBuffer = await response.arrayBuffer();
-
-                // Decode audio data
                 buffer = await context.decodeAudioData(arrayBuffer);
-                console.log(`✅ Successfully decoded AI instrument buffer: ${buffer.duration.toFixed(2)}s`);
               } catch (error) {
                 console.error(`❌ Failed to decode base64 audio data:`, error);
               }
             } else {
-              // Try ID lookup first (for frozen patterns)
-              buffer = audioAssetManager.getAsset(assetKey)?.buffer;
-
-              // Try URL lookup
-              if (!buffer) {
-                buffer = audioAssetManager.getAssetByUrl(assetKey)?.buffer;
-              }
-
-              // Try SampleLoader cache
-              if (!buffer) {
-                buffer = SampleLoader.getCached(assetKey);
-              }
+              buffer = audioAssetManager.getAsset(assetKey)?.buffer
+                || audioAssetManager.getAssetByUrl(assetKey)?.buffer
+                || SampleLoader.getCached(assetKey);
 
               if (!buffer) {
-                // Last attempt: fetch via AssetManager (might trigger async load)
-                console.log(`🏗️ Ghost Instrument: Asset not in cache, attempting async load: ${assetKey}`);
                 buffer = await audioAssetManager.loadAsset(assetKey);
               }
             }
           }
         }
 
-        if (!buffer) {
-          console.warn(`⚠️ Ghost Instrument: Could not resolve audio buffer for ${config.name || 'unknown sample'}`);
-        }
-
         const instrument = await InstrumentFactory.createPlaybackInstrument(
-          config,
+          { ...config, type: 'sample' },
           context,
           { existingBuffer: buffer }
         );
 
-        // SingleSampleInstrument usually has an output node (gain or filter)
-        // MultiSampleInstrument has an output gain node
         const output = instrument.output || instrument.masterGain || instrument.gainNode;
-
         return { instrument, type: 'sample', output };
       }
 
@@ -1559,31 +1513,21 @@ export class RenderEngine {
   }
 
   /**
-   * Convert AudioBuffer to WAV Blob for download/storage
+   * Convert AudioBuffer to WAV Blob for download/storage (zero-alloc direct DataView write)
    */
   audioBufferToWav(buffer) {
     const numberOfChannels = buffer.numberOfChannels;
     const sampleRate = buffer.sampleRate;
+    const length = buffer.length;
     const format = 1; // PCM
     const bitDepth = 16;
 
     const bytesPerSample = bitDepth / 8;
     const blockAlign = numberOfChannels * bytesPerSample;
-
-    const data = [];
-    for (let i = 0; i < buffer.length; i++) {
-      for (let channel = 0; channel < numberOfChannels; channel++) {
-        const sample = buffer.getChannelData(channel)[i];
-        const intSample = Math.max(-1, Math.min(1, sample)) * 0x7FFF;
-        data.push(intSample < 0 ? intSample + 0x10000 : intSample);
-      }
-    }
-
-    const dataLength = data.length * bytesPerSample;
+    const dataLength = length * blockAlign;
     const arrayBuffer = new ArrayBuffer(44 + dataLength);
     const view = new DataView(arrayBuffer);
 
-    // WAV header
     const writeString = (offset, string) => {
       for (let i = 0; i < string.length; i++) {
         view.setUint8(offset + i, string.charCodeAt(i));
@@ -1604,11 +1548,19 @@ export class RenderEngine {
     writeString(36, 'data');
     view.setUint32(40, dataLength, true);
 
-    // Write audio data
+    const channels = [];
+    for (let c = 0; c < numberOfChannels; c++) {
+      channels.push(buffer.getChannelData(c));
+    }
+
     let offset = 44;
-    for (let i = 0; i < data.length; i++) {
-      view.setInt16(offset, data[i], true);
-      offset += 2;
+    for (let i = 0; i < length; i++) {
+      for (let c = 0; c < numberOfChannels; c++) {
+        const s = channels[c][i];
+        const clamped = s > 1 ? 1 : s < -1 ? -1 : s;
+        view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
+        offset += 2;
+      }
     }
 
     return new Blob([arrayBuffer], { type: 'audio/wav' });
@@ -1617,7 +1569,7 @@ export class RenderEngine {
   /**
    * Load all effect worklet modules into the offline context
    */
-  async _loadEffectWorklets(audioContext, effectSources = []) {
+  async _loadEffectWorklets(audioContext, effectSources = [], options = {}) {
     if (!audioContext) return;
 
     let effectTypes = [];
@@ -1628,7 +1580,7 @@ export class RenderEngine {
       effectTypes = collectEffectTypesFromMixerTracks(effectSources);
     }
 
-    await ensureEffectWorkletsLoaded(audioContext, effectTypes);
+    await ensureEffectWorkletsLoaded(audioContext, effectTypes, options);
   }
 
   /**
@@ -1733,49 +1685,598 @@ export class RenderEngine {
   }
 
   /**
- * Create offline bus channels for sends
+ * Create offline bus channels & track inserts (with sends wired!)
  * @private
  */
-  async _createOfflineBuses(offlineContext, mixerTracks, masterBus, options) {
+  async _createOfflineBuses(offlineContext, mixerTracks, masterBus, options = {}) {
     const offlineBuses = new Map();
 
     if (!mixerTracks) return offlineBuses;
+
+    const includeTrackEffects = options.includeTrackEffects !== false;
 
     // Normalize mixerTracks to array
     const tracksArray = Array.isArray(mixerTracks)
       ? mixerTracks
       : Object.values(mixerTracks);
 
-    // Identify busses (non-master tracks)
-    const busTracks = tracksArray.filter(t => t.id !== 'master');
+    // Identify non-master tracks & buses
+    const busTracks = tracksArray.filter(t => t && t.id !== 'master');
 
-    console.log(`🎛️ Creating ${busTracks.length} offline buses for sends (Ghost Mixer)...`);
-
+    // Pass 1: create every offline MixerInsert (gain, pan, mute, mono, insert effects)
     for (const track of busTracks) {
       try {
-        console.log(`🔍 [BUS] Creating ghost bus ${track.id} (${track.name})`);
-
         const ghostBus = new MixerInsert(offlineContext, track.id, track.name);
-        await ghostBus.loadState(track, EffectFactory);
+        ghostBus.autoSleepConfig.enabled = false;
+        const effectiveTrack = includeTrackEffects
+          ? track
+          : { ...track, insertEffects: [], effects: [] };
+        await ghostBus.loadState(effectiveTrack, includeTrackEffects ? EffectFactory : null);
 
-        // Connect to Master (or whatever the next destination is)
-        // Note: In a more complex routing scenario, we would check track.outputId
-        ghostBus.output.connect(masterBus);
-
-        // Store bus entry
         offlineBuses.set(track.id, {
           input: ghostBus.input,
           output: ghostBus.output,
           ghost: ghostBus,
-          track: track
+          track: effectiveTrack
         });
-
       } catch (error) {
         console.warn(`⚠️ Failed to create offline bus for ${track.id}:`, error);
       }
     }
 
+    // Pass 2: connect track outputs (exclusive submix or master) + auxiliary sends!
+    for (const [, entry] of offlineBuses) {
+      const { ghost, track } = entry;
+      const exclusiveTarget = track.output && track.output !== 'master'
+        ? offlineBuses.get(track.output)
+        : null;
+      if (exclusiveTarget) {
+        ghost.output.connect(exclusiveTarget.input);
+      } else {
+        ghost.output.connect(masterBus);
+      }
+
+      if (includeTrackEffects && Array.isArray(track.sends) && track.sends.length > 0) {
+        ghost.sends.clear();
+        for (const send of track.sends) {
+          if (!send?.busId || !(send.level > 0)) continue;
+          const targetBus = offlineBuses.get(send.busId);
+          if (targetBus) {
+            ghost.addSend(send.busId, targetBus.input, send.level, Boolean(send.preFader));
+          }
+        }
+      }
+    }
+
     return offlineBuses;
+  }
+
+  /**
+   * ❄️ FL STUDIO-STYLE 1:1 CONSOLIDATION ENGINE
+   * Single-pass OfflineAudioContext render for 1 clip, multi-selected clips, or an entire track.
+   *
+   * Guarantees 1:1 fidelity:
+   * - Exact timing, clip offsets, pattern loops, note durations & velocities
+   * - Full ZenithSynth / VASynth / MultiSample / SingleSample engines (including SynthMasterFX)
+   * - Mixer track gain, pan, mute, sends & insert FX (optional, ON by default)
+   * - Excludes Master Bus FX & Master Gain by default so playback through live Master is 1:1!
+   * - Supports all 3 FL tail modes: 'leave' (with smart -72dB tail trim), 'cut', and 'wrap' (loopable)
+   * - Automatically trims ADC latency offset so transients stay sample-accurate on Beat 1
+   *
+   * @param {Array<object>} clips - Arrangement clips to consolidate
+   * @param {object} options
+   * @returns {Promise<object>}
+   */
+  async renderClipsToAudio(clips, options = {}) {
+    this.updateSampleRate();
+
+    const activeClips = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted);
+    if (activeClips.length === 0) {
+      throw new Error('No unmuted clips to consolidate');
+    }
+
+    const {
+      patterns = {},
+      instruments = {},
+      mixerTracks = {},
+      bpm = getCurrentBPM(),
+      sampleRate = this.sampleRate,
+      includeTrackEffects = true,
+      includeMasterEffects = false,
+      applyMasterVolume = includeMasterEffects,
+      tailMode = 'leave', // 'leave' | 'cut' | 'wrap'
+      rangeStartBeats = null,
+      rangeEndBeats = null,
+      maxTailSeconds = 4.5,
+      onProgress = null
+    } = options;
+
+    const minClipStart = Math.min(...activeClips.map(c => Number(c.startTime) || 0));
+    const maxClipEnd = Math.max(...activeClips.map(c => (Number(c.startTime) || 0) + (Number(c.duration) || 4)));
+    const startBeats = rangeStartBeats !== null ? Math.min(rangeStartBeats, minClipStart) : minClipStart;
+    const endBeats = rangeEndBeats !== null ? Math.max(rangeEndBeats, maxClipEnd) : maxClipEnd;
+    const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
+    const secondsPerBeat = 60 / bpm;
+    const selectionDurationSec = selectionDurationBeats * secondsPerBeat;
+
+    // Normalize instruments map
+    const instrumentMap = Array.isArray(instruments)
+      ? Object.fromEntries(instruments.map(inst => [inst.id, inst]))
+      : (instruments || {});
+
+    // Normalize mixer tracks map
+    const mixerTrackMap = Array.isArray(mixerTracks)
+      ? Object.fromEntries(mixerTracks.map(t => [t.id, t]))
+      : (mixerTracks || {});
+
+    // Estimate tail length cleanly based on active synth releases & reverb/delay FX
+    let tailSeconds = 0;
+    if (tailMode === 'leave' || tailMode === 'wrap') {
+      let estimatedTail = 1.2; // Baseline for drum/guitar natural decay
+      Object.values(instrumentMap).forEach(inst => {
+        const rel = inst?.preset?.amplitudeEnvelope?.release
+          ?? inst?.settings?.amplitudeEnvelope?.release
+          ?? 0;
+        if (typeof rel === 'number' && Number.isFinite(rel)) {
+          estimatedTail = Math.max(estimatedTail, rel + 0.6);
+        }
+        const reverbWet = inst?.preset?.effects?.reverb?.wet ?? inst?.preset?.reverb?.wet ?? 0;
+        const delayWet = inst?.preset?.effects?.delay?.wet ?? inst?.preset?.delay?.wet ?? 0;
+        if (reverbWet > 0.01 || delayWet > 0.01) {
+          estimatedTail = Math.max(estimatedTail, 2.8);
+        }
+      });
+
+      if (includeTrackEffects) {
+        Object.values(mixerTrackMap).forEach(track => {
+          if (!track || track.id === 'master') return;
+          const fxs = track.insertEffects || track.effects || [];
+          for (const fx of fxs) {
+            if (fx.bypass) continue;
+            const normType = (fx.type || '').toLowerCase();
+            if (normType.includes('reverb') || normType.includes('atmos')) {
+              const decay = Number(fx.settings?.decay ?? fx.parameters?.decay ?? 2.5);
+              estimatedTail = Math.max(estimatedTail, Math.min(5.0, decay + 0.8));
+            } else if (normType.includes('delay')) {
+              estimatedTail = Math.max(estimatedTail, 2.5);
+            }
+          }
+        });
+      }
+
+      tailSeconds = Math.min(maxTailSeconds, Math.max(0.5, estimatedTail));
+    }
+
+    // Collect participating mixer tracks & note events across all pattern clips
+    const participatingTrackIds = new Set();
+    const patternNoteEventsByInst = new Map();
+
+    for (const clip of activeClips) {
+      if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
+        const pattern = patterns[clip.patternId];
+        if (!pattern?.data) continue;
+
+        const clipStartBeats = Number(clip.startTime) || 0;
+        const clipDurationBeats = Number(clip.duration) || ((pattern.settings?.length || pattern.length || 64) / 4);
+        const clipEndBeats = clipStartBeats + clipDurationBeats;
+        const patternLenSteps = pattern.settings?.length || pattern.length || 64;
+        const clipOffsetSteps = Number(clip.patternOffset || clip.offset || 0);
+        const clipDurationSteps = clipDurationBeats * 4;
+
+        for (const [instrumentId, notes] of Object.entries(pattern.data)) {
+          if (!Array.isArray(notes) || notes.length === 0) continue;
+          const instConfig = instrumentMap[instrumentId];
+          if (!instConfig) continue;
+
+          const mixerTrackId = instConfig.mixerTrackId || 'master';
+          const mixerTrack = mixerTrackMap[mixerTrackId];
+          const isInstMuted = Boolean(instConfig.muted || instConfig.mute || instConfig.isMuted);
+          const isTrackMuted = Boolean(mixerTrack?.muted || mixerTrack?.mute);
+          if (isInstMuted || isTrackMuted) continue;
+
+          if (mixerTrackId !== 'master') {
+            participatingTrackIds.add(mixerTrackId);
+          }
+
+          if (!patternNoteEventsByInst.has(instrumentId)) {
+            patternNoteEventsByInst.set(instrumentId, []);
+          }
+          const events = patternNoteEventsByInst.get(instrumentId);
+
+          for (const note of notes) {
+            if (!note) continue;
+            const noteStep = Number(note.startTime ?? note.time ?? note.step ?? 0);
+            const rawDur = note.length ?? note.duration ?? 1;
+            const noteDurSteps = typeof rawDur === 'number'
+              ? rawDur
+              : this._durationToBeats(rawDur) * 4;
+
+            // Pitch
+            const pitchValue = note.pitch ?? note.note;
+            let midiNote = 60;
+            if (typeof pitchValue === 'string') {
+              midiNote = this._noteNameToMidi(pitchValue);
+            } else if (typeof pitchValue === 'number') {
+              midiNote = pitchValue;
+            }
+
+            // Velocity (handle both 0..1 and 0..127 safely)
+            const rawVel = note.velocity ?? 100;
+            const midiVelocity = rawVel > 1
+              ? Math.max(1, Math.min(127, Math.round(rawVel)))
+              : Math.max(1, Math.min(127, Math.round(rawVel * 127)));
+
+            const extendedParams = (note.pan !== undefined || note.pitchBend || note.modWheel !== undefined || note.aftertouch !== undefined)
+              ? {
+                  pan: note.pan,
+                  pitchBend: note.pitchBend,
+                  modWheel: note.modWheel,
+                  aftertouch: note.aftertouch
+                }
+              : null;
+
+            // Support repeating patterns when clip.duration > patternLenSteps
+            for (let rep = 0; rep * patternLenSteps < clipDurationSteps + clipOffsetSteps; rep++) {
+              const localStep = rep * patternLenSteps + noteStep - clipOffsetSteps;
+              if (localStep < 0 || localStep >= clipDurationSteps) continue;
+
+              const songBeat = clipStartBeats + (localStep / 4);
+              if (songBeat < startBeats - 1e-6 || songBeat >= endBeats - 1e-6) continue;
+
+              const maxStepsRemaining = Math.max(0.05, (Math.min(clipEndBeats, endBeats) - songBeat) * 4);
+              const clampedDurSteps = Math.min(noteDurSteps, maxStepsRemaining);
+
+              const noteStartSec = Math.max(0, (songBeat - startBeats) * secondsPerBeat);
+              const noteStopSec = noteStartSec + Math.max(0.01, (clampedDurSteps / 4) * secondsPerBeat);
+
+              events.push({ type: 'on', time: noteStartSec, midiNote, velocity: midiVelocity, extendedParams });
+              events.push({ type: 'off', time: noteStopSec, midiNote });
+            }
+          }
+        }
+      } else if (clip.type === 'audio') {
+        const trackId = clip.mixerChannelId || clip.channelId;
+        if (trackId && trackId !== 'master' && mixerTrackMap[trackId]) {
+          participatingTrackIds.add(trackId);
+        }
+      }
+    }
+
+    // Add bus targets of sends from participating tracks & calculate ADC latency
+    const trackLatencies = new Map();
+    let globalMaxLatencySamples = 0;
+    if (includeTrackEffects) {
+      for (const trackId of Array.from(participatingTrackIds)) {
+        const track = mixerTrackMap[trackId];
+        if (!track) continue;
+        let lat = 0;
+        for (const fx of (track.insertEffects || track.effects || [])) {
+          if (!fx.bypass) {
+            lat += EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, sampleRate);
+          }
+        }
+        trackLatencies.set(trackId, lat);
+        globalMaxLatencySamples = Math.max(globalMaxLatencySamples, lat);
+
+        if (Array.isArray(track.sends)) {
+          track.sends.forEach(s => {
+            if (s?.busId && mixerTrackMap[s.busId]) {
+              participatingTrackIds.add(s.busId);
+            }
+          });
+        }
+      }
+    }
+
+    const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
+    const tailFrames = Math.ceil(tailSeconds * sampleRate);
+    const totalRenderFrames = selectionFrames + tailFrames + globalMaxLatencySamples;
+
+    if (totalRenderFrames / sampleRate > this.maxRenderTime) {
+      throw new Error(`Consolidation duration ${(totalRenderFrames / sampleRate).toFixed(1)}s exceeds max ${this.maxRenderTime}s`);
+    }
+
+    const audioEngine = AudioEngineGlobal.get();
+    const ghostInstruments = [];
+    let offlineBuses = new Map();
+
+    try {
+      this.isRendering = true;
+      const tStart = performance.now();
+      onProgress?.({ stage: 'preparing', progress: 0.1 });
+
+      const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
+
+      // Build filtered mixer track map containing only tracks/buses needed for this render
+      const neededTracks = {};
+      participatingTrackIds.forEach(id => {
+        if (mixerTrackMap[id]) neededTracks[id] = mixerTrackMap[id];
+      });
+      if (includeMasterEffects && mixerTrackMap['master']) {
+        neededTracks['master'] = mixerTrackMap['master'];
+      }
+
+      if (includeTrackEffects || includeMasterEffects) {
+        const effectTypes = collectEffectTypesFromMixerTracks(neededTracks);
+        if (effectTypes.length > 0) {
+          // Only load the effect worklets actually used (skip unused core/WASM worklets, load in parallel!)
+          await this._loadEffectWorklets(offlineContext, effectTypes, { includeCore: false });
+        }
+      }
+      const tWorklets = performance.now();
+
+      onProgress?.({ stage: 'scheduling', progress: 0.25 });
+
+      const masterBus = offlineContext.createGain();
+      masterBus.gain.setValueAtTime(1.0, 0);
+
+      offlineBuses = await this._createOfflineBuses(offlineContext, neededTracks, masterBus, {
+        includeTrackEffects
+      });
+
+      // Instantiate ghost instruments & schedule sorted chronological ON/OFF events
+      for (const [instrumentId, events] of patternNoteEventsByInst.entries()) {
+        if (events.length === 0) continue;
+        const instConfig = instrumentMap[instrumentId];
+        const ghost = await this._createGhostInstrument(offlineContext, instConfig);
+        if (!ghost) continue;
+        ghostInstruments.push(ghost);
+
+        const mixerTrackId = instConfig.mixerTrackId || 'master';
+        const ghostInsert = offlineBuses.get(mixerTrackId);
+        ghost.output.connect(ghostInsert ? ghostInsert.input : masterBus);
+
+        const instLatency = trackLatencies.get(mixerTrackId) || 0;
+        const adcDelaySec = (globalMaxLatencySamples - instLatency) / sampleRate;
+
+        // Sort strictly chronologically; at identical timestamps run 'off' BEFORE 'on'
+        // so mono synth retrigger & legato behave identically to live playback!
+        events.sort((a, b) => {
+          const dt = a.time - b.time;
+          if (Math.abs(dt) > 1e-6) return dt;
+          if (a.type === b.type) return 0;
+          return a.type === 'off' ? -1 : 1;
+        });
+
+        for (const ev of events) {
+          const t = Math.max(0, ev.time + adcDelaySec);
+          if (ev.type === 'on') {
+            ghost.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.extendedParams);
+          } else {
+            ghost.instrument.noteOff?.(ev.midiNote, t);
+          }
+        }
+      }
+
+      // Schedule Audio Clips into the same offline graph
+      for (const clip of activeClips) {
+        if (clip.type !== 'audio') continue;
+
+        let srcBuffer = null;
+        if (clip.assetId) {
+          srcBuffer = audioAssetManager.getAsset(clip.assetId)?.buffer || null;
+        }
+        if (!srcBuffer && clip.audioBuffer) {
+          srcBuffer = clip.audioBuffer;
+        }
+        if (!srcBuffer && clip.sampleId) {
+          const liveInst = audioEngine?.instruments?.get(clip.sampleId);
+          srcBuffer = liveInst?.audioBuffer || liveInst?.buffer || null;
+        }
+        if (!srcBuffer) continue;
+
+        const clipStartBeats = Number(clip.startTime) || 0;
+        const clipDurationBeats = Number(clip.duration) || (srcBuffer.duration / secondsPerBeat);
+        const clipEndBeats = clipStartBeats + clipDurationBeats;
+
+        const overlapStart = Math.max(clipStartBeats, startBeats);
+        const overlapEnd = Math.min(clipEndBeats, endBeats);
+        if (overlapEnd <= overlapStart) continue;
+
+        const playbackRate = Number(clip.playbackRate) || 1.0;
+        const baseOffsetSec = Number(clip.sampleOffset || clip.offset || 0);
+        const trimOffsetSec = (overlapStart - clipStartBeats) * secondsPerBeat * playbackRate;
+        const startOffsetSec = baseOffsetSec + trimOffsetSec;
+        if (startOffsetSec >= srcBuffer.duration) continue;
+
+        const playDurationSec = Math.min(
+          (overlapEnd - overlapStart) * secondsPerBeat,
+          (srcBuffer.duration - startOffsetSec) / playbackRate
+        );
+        if (playDurationSec <= 0.001) continue;
+
+        const mixerTrackId = clip.mixerChannelId || clip.channelId;
+        const ghostInsert = (includeTrackEffects && mixerTrackId) ? offlineBuses.get(mixerTrackId) : null;
+        const trackLat = ghostInsert ? (trackLatencies.get(mixerTrackId) || 0) : 0;
+        const adcDelaySec = (globalMaxLatencySamples - trackLat) / sampleRate;
+        const whenSec = Math.max(0, (overlapStart - startBeats) * secondsPerBeat + adcDelaySec);
+
+        const source = offlineContext.createBufferSource();
+        source.buffer = srcBuffer;
+        source.playbackRate.setValueAtTime(playbackRate, whenSec);
+
+        const gainNode = offlineContext.createGain();
+        const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
+        const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
+        const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, playDurationSec * 0.5);
+        const fadeInSec = Math.max(0, rawFadeInSec - (overlapStart - clipStartBeats) * secondsPerBeat);
+        const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, playDurationSec * 0.5);
+
+        if (fadeInSec > 0.001) {
+          gainNode.gain.setValueAtTime(0.0001, whenSec);
+          gainNode.gain.linearRampToValueAtTime(baseGain, whenSec + fadeInSec);
+        } else {
+          gainNode.gain.setValueAtTime(baseGain, whenSec);
+        }
+        if (fadeOutSec > 0.001) {
+          const fadeOutStart = Math.max(whenSec + fadeInSec, whenSec + playDurationSec - fadeOutSec);
+          gainNode.gain.setValueAtTime(baseGain, fadeOutStart);
+          gainNode.gain.linearRampToValueAtTime(0.0001, whenSec + playDurationSec);
+        }
+
+        source.connect(gainNode);
+        gainNode.connect(ghostInsert ? ghostInsert.input : masterBus);
+        source.start(whenSec, startOffsetSec, playDurationSec * playbackRate);
+      }
+
+      // Master bus chain (OFF by default for 1:1 consolidation so live Master Bus isn't doubled!)
+      let finalOutput = masterBus;
+      if (includeMasterEffects && mixerTrackMap['master']) {
+        finalOutput = await this._createOfflineMixerChannel(offlineContext, masterBus, mixerTrackMap['master']);
+      }
+      if (applyMasterVolume) {
+        const masterVol = audioEngine?.masterGain?.gain?.value ?? 0.8;
+        if (masterVol !== 1.0) {
+          const mg = offlineContext.createGain();
+          mg.gain.setValueAtTime(masterVol, 0);
+          finalOutput.connect(mg);
+          finalOutput = mg;
+        }
+      }
+      finalOutput.connect(offlineContext.destination);
+
+      // Give worklets a brief tick to process port.postMessage (e.g. MultiBandEQ bands)
+      await new Promise(resolve => setTimeout(resolve, 25));
+      const tScheduled = performance.now();
+
+      onProgress?.({ stage: 'rendering', progress: 0.45 });
+      const rawBuffer = await offlineContext.startRendering();
+      const tRendered = performance.now();
+      onProgress?.({ stage: 'postprocessing', progress: 0.85 });
+
+      // Post-process: trim leading ADC latency + apply FL tailMode ('cut' | 'wrap' | 'leave')
+      const finalBuffer = this._finalizeConsolidatedBuffer(rawBuffer, {
+        adcTrimFrames: globalMaxLatencySamples,
+        selectionFrames,
+        tailMode,
+        sampleRate
+      });
+      const tPost = performance.now();
+
+      const renderedDurationBeats = finalBuffer.duration / secondsPerBeat;
+
+      onProgress?.({ stage: 'complete', progress: 1.0 });
+
+      return {
+        audioBuffer: finalBuffer,
+        duration: finalBuffer.duration,
+        sampleRate: finalBuffer.sampleRate,
+        channels: finalBuffer.numberOfChannels,
+        rangeStartBeats: startBeats,
+        rangeEndBeats: endBeats,
+        selectionDurationBeats,
+        renderedDurationBeats,
+        tailMode,
+        includeTrackEffects,
+        includeMasterEffects,
+        bpm,
+        timingsMs: {
+          worklets: Math.round(tWorklets - tStart),
+          schedule: Math.round(tScheduled - tWorklets),
+          render: Math.round(tRendered - tScheduled),
+          post: Math.round(tPost - tRendered),
+          total: Math.round(tPost - tStart)
+        }
+      };
+    } finally {
+      this.isRendering = false;
+      ghostInstruments.forEach(g => {
+        try { g?.instrument?.dispose?.(); } catch { /* ignore */ }
+      });
+      offlineBuses.forEach(b => {
+        try { b?.ghost?.dispose?.(); } catch { /* ignore */ }
+      });
+    }
+  }
+
+  /**
+   * Trim ADC latency offset and apply FL Studio tail mode ('cut' | 'wrap' | 'leave')
+   * @private
+   */
+  _finalizeConsolidatedBuffer(rawBuffer, { adcTrimFrames = 0, selectionFrames, tailMode = 'leave', sampleRate }) {
+    const numChannels = rawBuffer.numberOfChannels;
+    const rawLen = rawBuffer.length;
+    const startFrame = Math.min(Math.max(0, adcTrimFrames), Math.max(0, rawLen - 1));
+    const availableFrames = Math.max(1, rawLen - startFrame);
+    const targetSelectionFrames = Math.min(selectionFrames, availableFrames);
+
+    // Helper to create AudioBuffer cleanly without relying on live AudioContext
+    const createBuffer = (ch, len, sr) => {
+      if (typeof AudioBuffer !== 'undefined') {
+        try {
+          return new AudioBuffer({ numberOfChannels: ch, length: len, sampleRate: sr });
+        } catch { /* fallback below */ }
+      }
+      const ctx = new OfflineAudioContext(ch, len, sr);
+      return ctx.createBuffer(ch, len, sr);
+    };
+
+    if (tailMode === 'cut') {
+      const out = createBuffer(numChannels, targetSelectionFrames, sampleRate);
+      const fadeSamples = Math.min(Math.round(sampleRate * 0.005), targetSelectionFrames);
+      for (let c = 0; c < numChannels; c++) {
+        const src = rawBuffer.getChannelData(c);
+        const dst = out.getChannelData(c);
+        dst.set(src.subarray(startFrame, startFrame + targetSelectionFrames));
+        // Tiny 5ms anti-click tail fade
+        for (let i = 0; i < fadeSamples; i++) {
+          const idx = targetSelectionFrames - fadeSamples + i;
+          dst[idx] *= 1 - (i / fadeSamples);
+        }
+      }
+      return out;
+    }
+
+    if (tailMode === 'wrap') {
+      const out = createBuffer(numChannels, targetSelectionFrames, sampleRate);
+      const tailAvailable = Math.max(0, availableFrames - targetSelectionFrames);
+      for (let c = 0; c < numChannels; c++) {
+        const src = rawBuffer.getChannelData(c);
+        const dst = out.getChannelData(c);
+        dst.set(src.subarray(startFrame, startFrame + targetSelectionFrames));
+        // Fold tail back onto start for seamless looping
+        for (let i = 0; i < tailAvailable; i++) {
+          const wrapIdx = i % targetSelectionFrames;
+          const sum = dst[wrapIdx] + src[startFrame + targetSelectionFrames + i];
+          dst[wrapIdx] = sum > 1 ? 1 : sum < -1 ? -1 : sum;
+        }
+      }
+      return out;
+    }
+
+    // Default: 'leave' — preserve reverb/delay/release tail, auto-trim trailing silence below -72 dB
+    const SILENCE_THRESHOLD = 0.00025; // ~ -72 dBFS
+    let lastActiveFrame = targetSelectionFrames;
+
+    for (let c = 0; c < numChannels; c++) {
+      const src = rawBuffer.getChannelData(c);
+      for (let i = availableFrames - 1; i >= targetSelectionFrames; i--) {
+        if (Math.abs(src[startFrame + i]) > SILENCE_THRESHOLD) {
+          if (i + 1 > lastActiveFrame) {
+            lastActiveFrame = i + 1;
+          }
+          break;
+        }
+      }
+    }
+
+    // Keep slight 30ms release cushion when tail extended past selection, capped to availableFrames
+    const cushionFrames = lastActiveFrame > targetSelectionFrames ? Math.round(sampleRate * 0.03) : 0;
+    const finalFrames = Math.min(availableFrames, Math.max(targetSelectionFrames, lastActiveFrame + cushionFrames));
+
+    const out = createBuffer(numChannels, finalFrames, sampleRate);
+    const fadeSamples = Math.min(Math.round(sampleRate * 0.012), finalFrames);
+    for (let c = 0; c < numChannels; c++) {
+      const src = rawBuffer.getChannelData(c);
+      const dst = out.getChannelData(c);
+      dst.set(src.subarray(startFrame, startFrame + finalFrames));
+      // Smooth 12ms micro fade-out at the very end to guarantee zero end-of-buffer click
+      for (let i = 0; i < fadeSamples; i++) {
+        const idx = finalFrames - fadeSamples + i;
+        dst[idx] *= 1 - (i / fadeSamples);
+      }
+    }
+    return out;
   }
 }
 

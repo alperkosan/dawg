@@ -17,7 +17,7 @@ import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
 import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
-import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp, Copy, Trash2 } from 'lucide-react';
+import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
 import './TrackHeader.css';
 
 const TRACK_COLOR_PALETTE = [
@@ -34,6 +34,11 @@ export function TrackHeader({
   onDelete,
   onDuplicate,
   onReorder,
+  onConsolidateTrack,
+  onUnfreezeTrack,
+  hasClips = false,
+  isTrackFrozen = false,
+  isConsolidating = false,
   canDelete = true,
   isSelected = false,
   showAutomation = false,
@@ -176,6 +181,30 @@ export function TrackHeader({
 
             {!isEditing && (
               <div className="arr-v2-track-top-actions">
+                {isTrackFrozen && onUnfreezeTrack ? (
+                  <button
+                    type="button"
+                    className="arr-v2-track-micro-btn arr-v2-track-micro-btn--unfreeze"
+                    disabled={isConsolidating}
+                    onClick={(e) => { e.stopPropagation(); onUnfreezeTrack(); }}
+                    title="Frozen track'i orijinal pattern'lere geri döndür (Unfreeze)"
+                  >
+                    <Flame size={11} />
+                  </button>
+                ) : hasClips && onConsolidateTrack ? (
+                  <button
+                    type="button"
+                    className="arr-v2-track-micro-btn arr-v2-track-micro-btn--freeze"
+                    disabled={isConsolidating}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onConsolidateTrack(e.shiftKey);
+                    }}
+                    title="Track'i 1:1 Audio Clip'e çevir (Consolidate · Shift+Tık: Ayarlar)"
+                  >
+                    {isConsolidating ? <Loader2 size={11} className="arr-v2-spin" /> : <Snowflake size={11} />}
+                  </button>
+                ) : null}
                 {onDuplicate && (
                   <button
                     type="button"

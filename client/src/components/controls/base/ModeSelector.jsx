@@ -13,6 +13,7 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useControlTheme } from '../useControlTheme';
 
 export const ModeSelector = ({
@@ -174,7 +175,7 @@ export const ModeSelector = ({
               backgroundColor: 'transparent',
               border: 'none',
               borderRadius: 'var(--zenith-radius-sm)',
-              cursor: 'pointer',
+              cursor: CURSORS.pointer,
               color: isActive ? 'var(--zenith-bg-primary)' : colors.textMuted,
               fontSize: '10.5px',
               fontWeight: isActive ? 700 : 600,

@@ -43,21 +43,30 @@ export class ADSREnvelope {
         const velocityFactor = velocity / 127;
         const adjustedPeak = peakValue * (1 - this.velocitySensitivity + this.velocitySensitivity * velocityFactor);
 
-        // Clear any existing automation
-        param.cancelScheduledValues(triggerTime);
+        // Clear any existing automation.
+        // If retriggering an already-active/releasing voice (e.g. mono 808 sub-bass),
+        // NEVER slam gain instantaneously to 0 (which creates a huge 1-sample click/pop);
+        // hold the current automated value at triggerTime and ramp smoothly to peak.
+        const isRetrigger = this.triggerTime !== null;
+        if (isRetrigger && this.delay <= 0.001 && typeof param.cancelAndHoldAtTime === 'function') {
+            param.cancelAndHoldAtTime(triggerTime);
+        } else {
+            param.cancelScheduledValues(triggerTime);
+            // ✅ DELAY: Start from 0 and wait for delay period
+            const delayEnd = triggerTime + this.delay;
+            param.setValueAtTime(0, triggerTime);
 
-        // ✅ DELAY: Start from 0 and wait for delay period
-        const delayEnd = triggerTime + this.delay;
-        param.setValueAtTime(0, triggerTime);
-
-        // If delay > 0, stay at 0 during delay
-        if (this.delay > 0.001) {
-            param.setValueAtTime(0, delayEnd);
+            // If delay > 0, stay at 0 during delay
+            if (this.delay > 0.001) {
+                param.setValueAtTime(0, delayEnd);
+            }
         }
 
-        // ✅ ATTACK: Attack phase (0 → peak)
+        // ✅ ATTACK: Attack phase (current/0 → peak) with minimum 4ms anti-click attack on retrigger
+        const delayEnd = triggerTime + this.delay;
         const attackStart = delayEnd;
-        const attackEnd = attackStart + this.attack;
+        const effectiveAttack = isRetrigger ? Math.max(0.004, this.attack) : this.attack;
+        const attackEnd = attackStart + effectiveAttack;
         param.linearRampToValueAtTime(adjustedPeak, attackEnd);
 
         // ✅ HOLD: Hold at peak level (if hold > 0)
@@ -90,28 +99,30 @@ export class ADSREnvelope {
 
     /**
      * Release the envelope (called when note is released)
+     * Uses cancelAndHoldAtTime when available so future-scheduled noteOffs (lookahead)
+     * never snap to a stale param.value measured at `now` (which caused audible clicks).
      * @param {AudioParam} param - The parameter to release
      * @param {number} releaseTime - When to start the release
-     * @param {number} currentValue - Current value of the parameter
+     * @param {number|null} currentValue - Optional explicit start value (null = hold automated curve)
+     * @param {number} targetValue - Target value at end of release (0 for gain, baseCutoff for filter)
      */
-    release(param, releaseTime, currentValue = null) {
+    release(param, releaseTime, currentValue = null, targetValue = 0) {
         const now = this.context.currentTime;
         const releaseStart = Math.max(now, releaseTime);
 
-        // Get current value if not provided
-        if (currentValue === null) {
-            currentValue = param.value;
+        if (currentValue === null && typeof param.cancelAndHoldAtTime === 'function') {
+            param.cancelAndHoldAtTime(releaseStart);
+        } else {
+            if (currentValue === null) {
+                currentValue = param.value;
+            }
+            param.cancelScheduledValues(releaseStart);
+            param.setValueAtTime(currentValue, releaseStart);
         }
-
-        // Clear future automation
-        param.cancelScheduledValues(releaseStart);
-
-        // Set current value
-        param.setValueAtTime(currentValue, releaseStart);
 
         // Release phase
         const releaseEnd = releaseStart + this.releaseTime;
-        param.linearRampToValueAtTime(0, releaseEnd);
+        param.linearRampToValueAtTime(targetValue, releaseEnd);
 
         // ✅ ANALYTIC TRACKING
         this.releaseStartTime = releaseStart;
@@ -147,21 +158,27 @@ export class ADSREnvelope {
         // Ensure we never reach 0 (exponential can't reach 0)
         const minValue = Math.max(0.001, baseValue);
 
-        param.cancelScheduledValues(triggerTime);
-
-        // ✅ DELAY: Start from base value and wait for delay period
+        const isRetrigger = this.triggerTime !== null;
         const delayEnd = triggerTime + this.delay;
-        param.setValueAtTime(minValue, triggerTime);
+        if (isRetrigger && this.delay <= 0.001 && typeof param.cancelAndHoldAtTime === 'function') {
+            param.cancelAndHoldAtTime(triggerTime);
+        } else {
+            param.cancelScheduledValues(triggerTime);
 
-        // If delay > 0, stay at base value during delay
-        if (this.delay > 0.001) {
-            param.setValueAtTime(minValue, delayEnd);
+            // ✅ DELAY: Start from base value and wait for delay period
+            param.setValueAtTime(minValue, triggerTime);
+
+            // If delay > 0, stay at base value during delay
+            if (this.delay > 0.001) {
+                param.setValueAtTime(minValue, delayEnd);
+            }
         }
 
-        // ✅ ATTACK: Attack phase (base → peak)
+        // ✅ ATTACK: Attack phase (base/current → peak)
         const attackStart = delayEnd;
-        const attackEnd = attackStart + this.attack;
-        param.exponentialRampToValueAtTime(adjustedPeak, attackEnd);
+        const effectiveAttack = isRetrigger ? Math.max(0.004, this.attack) : this.attack;
+        const attackEnd = attackStart + effectiveAttack;
+        param.exponentialRampToValueAtTime(Math.max(0.001, adjustedPeak), attackEnd);
 
         // ✅ HOLD: Hold at peak level (if hold > 0)
         let holdEnd = attackEnd;
@@ -193,22 +210,24 @@ export class ADSREnvelope {
     /**
      * Release with exponential curve
      */
-    releaseExponential(param, releaseTime, currentValue = null) {
+    releaseExponential(param, releaseTime, currentValue = null, targetValue = 0.001) {
         const now = this.context.currentTime;
         const releaseStart = Math.max(now, releaseTime);
+        const safeTarget = Math.max(0.001, targetValue);
 
-        if (currentValue === null) {
-            currentValue = param.value;
+        if (currentValue === null && typeof param.cancelAndHoldAtTime === 'function') {
+            param.cancelAndHoldAtTime(releaseStart);
+        } else {
+            if (currentValue === null) {
+                currentValue = param.value;
+            }
+            currentValue = Math.max(0.001, currentValue);
+            param.cancelScheduledValues(releaseStart);
+            param.setValueAtTime(currentValue, releaseStart);
         }
 
-        // Ensure non-zero for exponential
-        currentValue = Math.max(0.001, currentValue);
-
-        param.cancelScheduledValues(releaseStart);
-        param.setValueAtTime(currentValue, releaseStart);
-
         const releaseEnd = releaseStart + this.releaseTime;
-        param.exponentialRampToValueAtTime(0.001, releaseEnd);
+        param.exponentialRampToValueAtTime(safeTarget, releaseEnd);
 
         // ✅ ANALYTIC TRACKING
         this.releaseStartTime = releaseStart;

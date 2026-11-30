@@ -132,6 +132,14 @@ export class WorkletEffect extends BaseEffect {
     return false;
   }
 
+  reset() {
+    if (this.workletNode?.port) {
+      try {
+        this.workletNode.port.postMessage({ type: 'reset' });
+      } catch (e) { /* ignore worklet port errors */ }
+    }
+  }
+
   disconnect() {
     if (this.workletNode) {
       this.workletNode.disconnect();

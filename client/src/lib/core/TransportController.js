@@ -281,9 +281,11 @@ class TransportController {
         const drift = Math.abs(interp.visualPosition - truePosition);
 
         if (drift > 0.5) { // Relaxed threshold from strict check
-            // Check if we just looped (this can cause false positive drift)
+            // Check if we just looped (use transport-backed loopStart/loopEnd getters, not stale private fields!)
+            const loopStart = this.loopStart;
+            const loopEnd = this.loopEnd;
             const isLoopBoundary = this.loopEnabled &&
-                (Math.abs(truePosition - this._loopStart) < 1 || Math.abs(truePosition - this._loopEnd) < 1);
+                (Math.abs(truePosition - loopStart) < 1 || Math.abs(truePosition - loopEnd) < 1);
 
             if (!isLoopBoundary) {
                 // Hard correction only if NOT at a loop boundary
@@ -327,9 +329,13 @@ class TransportController {
             interp.smoothingFactor
         );
 
-        // Handle loop wrapping
-        if (this._loopEnabled && interp.visualPosition >= this._loopEnd) {
-            interp.visualPosition = this._loopStart + (interp.visualPosition - this._loopEnd);
+        // Handle loop wrapping using transport-backed getters (never stale _loopEnd=64!)
+        const loopEnabled = this.loopEnabled;
+        const loopStart = this.loopStart;
+        const loopEnd = this.loopEnd;
+        const loopLen = loopEnd - loopStart;
+        if (loopEnabled && loopLen > 0 && interp.visualPosition >= loopEnd) {
+            interp.visualPosition = loopStart + ((interp.visualPosition - loopStart) % loopLen);
         }
 
         return interp.visualPosition;
@@ -433,19 +439,21 @@ class TransportController {
         const step = startStep ?? this.currentStep;
 
         // ✅ FIX: Only call PlaybackFacade.play() - it handles transport.start() internally
-        // Previously we were calling both transport.start() AND playbackFacade.play()
-        // which caused dual audio playback (one from transport, one from facade)
+        // Await so transport/SAB is actually started before emitting playback:stateChanged!
         if (this.audioEngine?.playbackFacade) {
-            // PlaybackFacade.play() handles: transport.start(), note scheduling, position
-            this.audioEngine.playbackFacade.play(step);
+            await this.audioEngine.playbackFacade.play(step);
+            // If stop()/pause() happened while awaiting AudioContext.resume(), abort cleanly
+            if (!this.isPlaying) {
+                return;
+            }
             console.log('🎵 PlaybackFacade started');
         } else if (this.transport) {
             // Fallback: only start transport if no playbackFacade
             console.warn('⚠️ PlaybackFacade not available, using transport directly');
-            this.transport.start();
             if (step !== 0) {
                 this.transport.setPosition(step);
             }
+            this.transport.start();
         }
 
         // ✅ UNIFIED: State is now in SAB, just update UI and emit events
@@ -479,7 +487,12 @@ class TransportController {
         const wasActive = this.isPlaying || this.isPaused;
         const wasNonZero = this.currentStep !== 0 || this._interpolation.visualPosition !== 0;
         if (!wasActive && !wasNonZero) {
-            console.log('🎮 Already stopped');
+            // Even when already stopped at step 0, run FL-style panic / tail flush
+            // and notify listeners (e.g. MIDI recorder) of explicit Stop press
+            if (this.audioEngine?.playbackFacade) {
+                await this.audioEngine.playbackFacade.stop();
+            }
+            EventBus.emit('playback:stopped', { idlePanic: true });
             return;
         }
 
@@ -488,7 +501,7 @@ class TransportController {
 
         // ✅ FIX: Only call PlaybackFacade.stop() - it handles transport.stop() internally
         if (this.audioEngine?.playbackFacade) {
-            this.audioEngine.playbackFacade.stop();
+            await this.audioEngine.playbackFacade.stop();
             console.log('🎵 PlaybackFacade stopped');
         } else if (this.transport) {
             // Fallback: only stop transport if no playbackFacade
@@ -566,7 +579,41 @@ class TransportController {
             console.log('🎮 Not paused');
             return;
         }
-        return this.play(this.currentStep);
+
+        this.clearGhostPosition();
+
+        if (this.audioEngine?.audioContext?.state === 'suspended') {
+            await this.audioEngine.audioContext.resume();
+        }
+
+        const resumeStep = this.currentStep;
+
+        if (this.audioEngine?.playbackFacade) {
+            await this.audioEngine.playbackFacade.resume();
+            if (!this.isPlaying) {
+                return;
+            }
+        } else {
+            return this.play(resumeStep);
+        }
+
+        this._fallbackCurrentStep = resumeStep;
+        this.lastUpdateTime = Date.now();
+        this._resetInterpolation(resumeStep);
+        this._updateAllTransportUI('play');
+
+        EventBus.emit('playback:stateChanged', {
+            isPlaying: true,
+            isPaused: false,
+            currentStep: resumeStep
+        });
+        EventBus.emit('TRANSPORT_PLAYBACK_STARTED', {
+            position: resumeStep,
+            bpm: this.bpm,
+            isPlaying: true
+        });
+
+        console.log(`▶️ Resume from step ${resumeStep}`);
     }
 
     /**
@@ -576,7 +623,6 @@ class TransportController {
         console.log(`🎮 [TransportController] togglePlayStop: isPlaying=${this.isPlaying}, isPaused=${this.isPaused}`);
 
         if (this.isPlaying) {
-            EventBus.emit('transport:stop', {});
             return this.stop();
         }
         return this.play();
@@ -682,13 +728,13 @@ class TransportController {
         // ✅ HYBRID PLAYHEAD: Reset interpolation to new position immediately
         this._resetInterpolation(newStep);
 
-        if (this.transport) {
-            this.transport.setPosition(newStep);
-        }
-
-        // Notify playback manager if available (handles seamless jumps)
+        // Single-path seek: let PlaybackFacade.jumpToStep() own transport.setPosition()
+        // so live seeks anchor once with the anti-click pre-roll instead of triple-setting position!
+        let seekResult;
         if (this.audioEngine?.playbackFacade) {
-            this.audioEngine.playbackFacade.jumpToStep(newStep);
+            seekResult = this.audioEngine.playbackFacade.jumpToStep(newStep);
+        } else if (this.transport) {
+            this.transport.setPosition(newStep);
         }
 
         if (updateUI) {
@@ -705,6 +751,7 @@ class TransportController {
 
         EventBus.emit('transport:positionChanged', { step: newStep });
         console.log(`⏩ Jump to step ${newStep}`);
+        return seekResult;
     }
 
     // =================== UI REGISTRATION ===================
@@ -922,7 +969,6 @@ class TransportController {
                     case 'Numpad0':
                     case 'Insert':
                         e.preventDefault();
-                        EventBus.emit('transport:stop', {});
                         this.stop();
                         return true;
                 }

@@ -8,6 +8,7 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 const MIN_SPEED = 0.1;
 const MAX_SPEED = 20;
@@ -199,7 +200,7 @@ export const LFOCanvas = ({
         style={{
           display: 'block',
           width: '100%',
-          cursor: isDragging ? 'grabbing' : 'crosshair',
+          cursor: isDragging ? CURSORS.grabbing : CURSORS.crosshair,
         }}
         title="Drag X: Speed (Hz) • Drag Y: Amount (%) • Double-click: Reset"
       />

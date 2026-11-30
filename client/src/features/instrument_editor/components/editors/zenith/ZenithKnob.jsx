@@ -11,6 +11,7 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
+import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 import './ZenithKnob.css';
 
 export const ZenithKnob = ({
@@ -198,7 +199,7 @@ export const ZenithKnob = ({
 
     const handleMouseUp = useCallback(() => {
         setIsDragging(false);
-        document.body.style.cursor = 'default';
+        clearGlobalCursor();
 
         if (rafRef.current !== null) {
             cancelAnimationFrame(rafRef.current);
@@ -217,7 +218,7 @@ export const ZenithKnob = ({
         e.preventDefault();
         setIsDragging(true);
         dragStartRef.current = { y: e.clientY, value };
-        document.body.style.cursor = 'ns-resize';
+        setGlobalCursor('resizeNS');
 
         window.addEventListener('mousemove', handleMouseMove);
         window.addEventListener('mouseup', handleMouseUp);

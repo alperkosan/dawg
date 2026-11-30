@@ -13,6 +13,7 @@
 
 import React, { useState } from 'react';
 import { useControlTheme } from '../useControlTheme';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 
 export const ExpandablePanel = ({
   title,
@@ -73,7 +74,7 @@ export const ExpandablePanel = ({
           backgroundColor: 'transparent',
           border: 'none',
           borderLeft: `3px solid ${colors.fill}`,
-          cursor: 'pointer',
+          cursor: CURSORS.pointer,
           display: 'flex',
           alignItems: 'center',
           gap: '12px',

@@ -418,8 +418,11 @@ export class ContinuousScheduler {
      * Schedule any notes between lastScheduledTick and windowEndTick
      */
     _fillScheduleWindow(windowStartTick, windowEndTick) {
+        // Capture initial-window flag BEFORE mutating lastScheduledTick so mid-clip audio seek works!
+        const isInitialWindow = this.lastScheduledTick < 0;
+
         // If this is first tick or position jumped
-        if (this.lastScheduledTick < 0) {
+        if (isInitialWindow) {
             this.lastScheduledTick = windowStartTick;
         }
 
@@ -432,7 +435,7 @@ export class ContinuousScheduler {
 
         // Song mode: schedule arrangement pattern clips and audio clips
         if (this._getPlaybackMode() === 'song') {
-            this._fillSongScheduleWindow(fillStart, fillEnd);
+            this._fillSongScheduleWindow(fillStart, fillEnd, isInitialWindow);
             return;
         }
 
@@ -534,7 +537,7 @@ export class ContinuousScheduler {
     /**
      * Schedule arrangement pattern & audio clips in Song mode for [fillStart, fillEnd)
      */
-    _fillSongScheduleWindow(fillStart, fillEnd) {
+    _fillSongScheduleWindow(fillStart, fillEnd, isInitialWindow = false) {
         const arrangementState = this._getArrangementState();
         if (!arrangementState) return;
 
@@ -630,7 +633,7 @@ export class ContinuousScheduler {
                 const localStart = loopEnabled && loopLength > 0
                     ? loopStartTick + ((((fillStart - loopStartTick) % loopLength) + loopLength) % loopLength)
                     : fillStart;
-                const startedMidClip = this.lastScheduledTick < 0 && localStart > clipStartTick && localStart < clipEndTick;
+                const startedMidClip = isInitialWindow && localStart > clipStartTick && localStart < clipEndTick;
                 const triggerTicks = occurrences.length > 0 ? occurrences : (startedMidClip ? [fillStart] : []);
 
                 for (const triggerTick of triggerTicks) {
@@ -640,9 +643,12 @@ export class ContinuousScheduler {
                     const localTrigger = loopEnabled && loopLength > 0
                         ? loopStartTick + ((((triggerTick - loopStartTick) % loopLength) + loopLength) % loopLength)
                         : triggerTick;
+                    const effectiveEndTick = (loopEnabled && loopEndTick > localTrigger)
+                        ? Math.min(clipEndTick, loopEndTick)
+                        : clipEndTick;
                     const elapsedBeats = Math.max(0, (localTrigger - clipStartTick) / ticksPerBeat);
                     const offsetSec = (clip.sampleOffset || clip.offset || 0) + elapsedBeats * secondsPerBeat;
-                    const remainingSec = Math.max(0, (clipEndTick - localTrigger) / ticksPerBeat * secondsPerBeat);
+                    const remainingSec = Math.max(0, (effectiveEndTick - localTrigger) / ticksPerBeat * secondsPerBeat);
                     const scheduledTime = this._continuousTickToAudioTime(triggerTick);
 
                     const ok = this.audioClipScheduler.scheduleAudioClipAtTime(clip, scheduledTime, offsetSec, remainingSec);
@@ -778,13 +784,21 @@ export class ContinuousScheduler {
         });
 
         // 2. Build set of active NOTE_OFF event IDs whose NOTE_ON has already executed
+        // Check activeNotes first so sustained notes > 1s old (whose NOTE_ON was GC'd) remain protected!
         const protectedNoteOffIds = new Set();
+        if (this.schedulerService?.activeNotes) {
+            this.schedulerService.activeNotes.forEach((_entry, noteOffId) => {
+                protectedNoteOffIds.add(noteOffId);
+            });
+        }
         if (this.schedulerService?.scheduledNotes) {
             this.schedulerService.scheduledNotes.forEach((instrumentNotes) => {
                 instrumentNotes.forEach((tracking) => {
-                    if (tracking?.noteOnId && tracking?.noteOffId) {
-                        const noteOnEvent = this.schedulerService.scheduledEvents.get(tracking.noteOnId);
-                        if (noteOnEvent?.executed) {
+                    if (tracking?.noteOffId) {
+                        const noteOnEvent = tracking.noteOnId
+                            ? this.schedulerService.scheduledEvents.get(tracking.noteOnId)
+                            : null;
+                        if (tracking.noteOnExecuted || noteOnEvent?.executed) {
                             protectedNoteOffIds.add(tracking.noteOffId);
                         }
                     }

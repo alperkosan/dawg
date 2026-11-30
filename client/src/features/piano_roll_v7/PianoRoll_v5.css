@@ -21,26 +21,27 @@
 }
 
 /* ========================================
-   CLEAN STUDIO PRECISION CURSORS
+   UNIFIED DAWG STUDIO PRECISION CURSORS
    ======================================== */
 .prv5-canvas-container[data-tool="select"] {
-  cursor: default;
+  cursor: var(--dawg-cursor-default, default);
 }
 
 .prv5-canvas-container[data-tool="paintBrush"] {
-  cursor: crosshair;
+  cursor: var(--dawg-cursor-draw, crosshair);
 }
 
 .prv5-canvas-container[data-tool="eraser"] {
-  cursor: not-allowed;
+  cursor: var(--dawg-cursor-erase, crosshair);
 }
 
 .prv5-canvas-container[data-tool="slide"] {
-  cursor: alias;
+  cursor: var(--dawg-cursor-slide, alias);
 }
 
+.prv5-canvas-container[data-tool="slice"],
 .prv5-canvas-container[data-tool="chopper"] {
-  cursor: col-resize;
+  cursor: var(--dawg-cursor-slice, col-resize);
 }
 
 .prv5-canvas-container[data-tool="strumizer"],
@@ -48,7 +49,7 @@
 .prv5-canvas-container[data-tool="flam"],
 .prv5-canvas-container[data-tool="randomizer"],
 .prv5-canvas-container[data-tool="flip"] {
-  cursor: pointer;
+  cursor: var(--dawg-cursor-pointer, pointer);
 }
 
 .prv5-canvas {
@@ -182,8 +183,12 @@
   background: var(--zenith-border-strong);
   border-radius: var(--zenith-radius-full);
   pointer-events: auto;
-  cursor: pointer;
+  cursor: var(--dawg-cursor-grab, grab);
   transition: background-color 120ms ease;
+}
+
+.prv5-scrollbar__thumb:active {
+  cursor: var(--dawg-cursor-grabbing, grabbing);
 }
 
 .prv5-scrollbar__thumb:hover {

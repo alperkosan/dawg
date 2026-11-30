@@ -117,9 +117,10 @@ export class PlaybackFacade {
     /**
      * Jump to specific step
      * @param {number} step - Target step position
+     * @returns {Promise<any>}
      */
     jumpToStep(step) {
-        this._playbackService.jumpToStep(step);
+        return this._playbackService.jumpToStep(step);
     }
 
     /**
@@ -187,13 +188,30 @@ export class PlaybackFacade {
      * @param {string} reason - Reason for rescheduling (for debugging)
      */
     reschedule(reason = 'manual') {
+        // Clicking a clip or selecting a pattern in Song mode must NEVER disrupt Song playback!
+        if (reason === 'active-pattern-change' && this.getPlaybackMode() === 'song') {
+            return;
+        }
+
+        if (!this._playbackService?.isPlaying) {
+            return;
+        }
+
+        // Pattern-mode live pattern switch: cleanly silence old pattern voices/tails via jumpToStep
+        if (reason === 'active-pattern-change') {
+            this._playbackService._updateLoopSettings?.();
+            const currentPos = this.getCurrentPosition();
+            const loopEnd = this._playbackService.loopSettings?.end || 64;
+            const loopStart = this._playbackService.loopSettings?.start || 0;
+            const targetStep = (currentPos >= loopEnd || currentPos < loopStart) ? loopStart : currentPos;
+            return this._playbackService.jumpToStep(targetStep);
+        }
+
         if (this._playbackService?.schedulerAdapter?.useContinuousScheduler) {
             this._playbackService.schedulerAdapter.onSeek(this.getCurrentPosition(), reason);
             return;
         }
-        if (this._playbackService?.isPlaying) {
-            return this._playbackService.jumpToStep(this.getCurrentPosition());
-        }
+        return this._playbackService.jumpToStep(this.getCurrentPosition());
     }
 
     /**

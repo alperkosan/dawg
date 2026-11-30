@@ -23,6 +23,7 @@ import LoadingScreen from './components/layout/LoadingScreen';
 import TopToolbar from './features/toolbars/TopToolbar';
 import MainToolbar from './features/toolbars/MainToolbar';
 import WorkspacePanel from './layout/WorkspacePanel';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import Taskbar from './features/taskbar/Taskbar';
 import InstrumentEditorPanel from './features/instrument_editor/InstrumentEditorPanel';
 import { PerformanceOverlay } from './components/debug/PerformanceOverlay';
@@ -242,7 +243,7 @@ function DAWApp() {
                   borderRadius: 6,
                   fontSize: 13,
                   fontWeight: 600,
-                  cursor: 'pointer',
+                  cursor: CURSORS.pointer,
                 }}
               >
                 Tekrar Dene

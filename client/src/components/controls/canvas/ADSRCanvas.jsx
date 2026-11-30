@@ -6,6 +6,7 @@
  */
 
 import React, { useRef, useEffect, useCallback, useState } from 'react';
+import { CURSORS } from '@/lib/ui/cursorSystem';
 import './ADSRCanvas.css';
 
 export const ADSRCanvas = ({
@@ -304,7 +305,7 @@ export const ADSRCanvas = ({
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHovering(null)}
-        style={{ cursor: dragging ? 'grabbing' : (hovering ? 'grab' : 'default') }}
+        style={{ cursor: dragging ? CURSORS.grabbing : (hovering ? CURSORS.grab : CURSORS.default) }}
       />
     </div>
   );

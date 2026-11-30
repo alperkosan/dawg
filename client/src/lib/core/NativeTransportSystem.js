@@ -481,7 +481,7 @@ export class NativeTransportSystem {
         return this.getCurrentStep();
     }
 
-    setPosition(step) {
+    setPosition(step, startAnchor = null) {
         const targetTick = this.stepsToTicks(step);
         this.currentTick = targetTick;
         this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
@@ -489,12 +489,16 @@ export class NativeTransportSystem {
 
         if (this.isPlaying) {
             const now = this.audioContext.currentTime;
-            // Anchor exact current audio time (0ms artificial offset) unless a future
-            // initial pre-roll anchor is still pending. ContinuousScheduler.handleSeek()
-            // schedules [seekTick, seekTick + lookahead) synchronously on the exact same tick.
-            const seekAnchor = (this._playbackStartTime !== undefined && this._playbackStartTime > now)
-                ? this._playbackStartTime
-                : now;
+            // Honor explicit future pre-roll startAnchor (e.g. anti-click seek anchor now + 0.015),
+            // otherwise anchor to exact current audio time unless an existing future pre-roll is pending.
+            let seekAnchor;
+            if (typeof startAnchor === 'number' && Number.isFinite(startAnchor) && startAnchor >= now) {
+                seekAnchor = startAnchor;
+            } else {
+                seekAnchor = (this._playbackStartTime !== undefined && this._playbackStartTime > now)
+                    ? this._playbackStartTime
+                    : now;
+            }
             this.nextTickTime = seekAnchor;
             this._playbackStartTime = seekAnchor;
             this._playbackStartTick = targetTick;
@@ -517,9 +521,9 @@ export class NativeTransportSystem {
         const currentEnabled = this.loopState?.enabled ?? true;
         this.loopState.setPoints(startStep, endStep, currentEnabled);
 
-        // Reset position AND timing anchor if outside new loop range
+        // Only clamp position into loop range when looping is actually enabled!
         const currentTick = this.currentTick;
-        if (currentTick < this.loopStartTick || currentTick >= this.loopEndTick) {
+        if (this.loop && (currentTick < this.loopStartTick || currentTick >= this.loopEndTick)) {
             this.currentTick = this.loopStartTick;
             const now = this.audioContext.currentTime;
             this.nextTickTime = now;
