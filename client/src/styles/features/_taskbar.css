@@ -3,10 +3,9 @@
    ========================================================================== */
 
 .taskbar {
-  position: absolute;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  /* Takes its own row, so it never covers the bottom of a window */
+  position: relative;
+  flex: none;
   height: 36px;
   background-color: var(--zenith-bg-primary);
   display: flex;
@@ -27,11 +26,9 @@
   background-color: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-medium);
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10.5px;
+  font-family: var(--brand-font);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
   cursor: pointer;
 }
@@ -44,4 +41,11 @@
 
 .taskbar__item:hover svg {
   color: inherit;
+}
+
+.taskbar__paint {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 3px;
 }

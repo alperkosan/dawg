@@ -54,9 +54,8 @@
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
@@ -155,13 +154,12 @@
 .instrument-row__name {
   flex: 1;
   min-width: 0;
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  letter-spacing: -0.01em;
 }
 
 .instrument-row__solo-tag {
@@ -171,10 +169,8 @@
   background: rgba(var(--zenith-accent-warm-rgb), 0.18);
   border: 1px solid rgba(var(--zenith-accent-warm-rgb), 0.5);
   color: var(--zenith-accent-warm);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 /* 3. Precision Pan & Volume Controls */
@@ -193,11 +189,9 @@
 }
 
 .instrument-row__control-label {
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
-  letter-spacing: 0.08em;
   line-height: 1;
 }
 
@@ -224,10 +218,8 @@
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: ns-resize;
   transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
@@ -264,8 +256,7 @@
   border: 1px solid var(--zenith-accent-hot);
   border-radius: var(--zenith-radius-sm, 6px);
   box-shadow: var(--zenith-shadow-lg);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 13px;
   white-space: nowrap;
 }
 
@@ -277,7 +268,7 @@
 }
 
 .mixer-route-hud__code {
-  font-weight: 800;
+  font-weight: 500;
   color: var(--zenith-text-primary);
 }
 
@@ -310,10 +301,8 @@
 }
 
 .mixer-route-popover__title {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.14em;
   color: var(--zenith-text-tertiary);
 }
 
@@ -326,9 +315,8 @@
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
 }
@@ -358,8 +346,7 @@
   border: 1px solid transparent;
   background: transparent;
   color: var(--zenith-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
@@ -386,7 +373,7 @@
 
 .mixer-route-popover__code {
   min-width: 18px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
 }
 
@@ -428,9 +415,8 @@
   border: 1px dashed var(--zenith-border-medium);
   background: transparent;
   color: var(--zenith-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
 }

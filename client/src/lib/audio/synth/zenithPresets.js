@@ -10,6 +10,8 @@
  * - Built-in per-preset Studio Stereo FX (Analog Drive, EQ, Dimension Chorus, Ping-Pong Delay, Lush Convolver Reverb)
  */
 
+import { factoryMacros } from './zenithMacros.js';
+
 const IDLE_LFOS = [
   { frequency: 0, depth: 0, waveform: 'sine', tempoSync: false, tempoSyncRate: '1/4' },
   { frequency: 0, depth: 0, waveform: 'sine', tempoSync: false, tempoSyncRate: '1/4' },
@@ -30,6 +32,11 @@ const osc = (overrides = {}) => ({
   unisonSpread: 0,
   ...overrides,
 });
+
+const lfos = (frequency, extra) => [{ ...IDLE_LFOS[0], frequency, ...extra }, ...IDLE_LFOS.slice(1)];
+const route = (source, destination, amount) => ({ enabled: true, source, destination, amount, curve: 'linear' });
+// A slow breath on the filter, closed until the Drift macro opens it
+const DRIFT = [route('lfo_1', 'filter.cutoff', 0)];
 
 const off = () => osc({ enabled: false, waveform: 'sine', level: 0 });
 
@@ -204,6 +211,34 @@ export const ZENITH_PRESETS = {
     portamento: 0,
     legato: false,
     masterVolume: 0.78,
+  },
+
+  // Struck like an electric piano, rings out like an organ
+  'Shifting Keys': {
+    oscillators: [
+      osc({ waveform: 'organ_drawbar', waveformB: 'fm_epiano', morph: 0, level: 0.56 }),
+      osc({ waveform: 'glass_pad', waveformB: 'rhodes_tine', morph: 0, detune: 6, level: 0.26, unisonVoices: 3, unisonDetune: 12, unisonSpread: 70 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.22 }),
+      off(),
+    ],
+    fm: { enabled: false, depth: 0 },
+    transient: { enabled: true, type: 'hammer', level: 0.12, decay: 0.02, freq: 2600, q: 1.6 },
+    filter: { type: 'lowpass', cutoff: 2600, resonance: 0.9, envelopeAmount: 3800, velocitySensitivity: 0.8, keyTracking: 0.4, drive: 0.08 },
+    filterEnvelope: env(0.002, 1.1, 0.08, 0.7, 0.7),
+    amplitudeEnvelope: env(0.003, 1.4, 0.5, 0.9, 0.8),
+    lfos: IDLE_LFOS,
+    modulation: [route('env_1', 'osc.1.morph', 1), route('env_1', 'osc.2.morph', 1)],
+    effects: {
+      drive: 0.1,
+      eq: { low: 1.0, mid: -0.5, high: 1.8 },
+      chorus: { mix: 0.4, rate: 0.6, depth: 0.0028 },
+      delay: { wet: 0.16, timeLeft: 0.3, timeRight: 0.45, feedback: 0.3, filterFreq: 4600 },
+      reverb: { wet: 0.32, roomType: 'plate', damping: 7000 },
+    },
+    voiceMode: 'poly',
+    portamento: 0,
+    legato: false,
+    masterVolume: 0.72,
   },
 
   // =========================================================================
@@ -477,7 +512,7 @@ export const ZENITH_PRESETS = {
   // =========================================================================
   'Angelic Choir Pad': {
     oscillators: [
-      osc({ waveform: 'choir_ah', level: 0.52, unisonVoices: 5, unisonDetune: 24, unisonSpread: 88 }),
+      osc({ waveform: 'choir_ah', waveformB: 'strings_ens', level: 0.52, unisonVoices: 5, unisonDetune: 24, unisonSpread: 88 }),
       osc({ waveform: 'glass_pad', octave: 1, level: 0.26, unisonVoices: 3, unisonDetune: 18, unisonSpread: 82 }),
       osc({ waveform: 'sine', octave: -1, level: 0.24 }),
       osc({ waveform: 'pink_noise', level: 0.025 }),
@@ -487,7 +522,8 @@ export const ZENITH_PRESETS = {
     filter: { type: 'lowpass', cutoff: 1400, resonance: 1.6, envelopeAmount: 2400, velocitySensitivity: 0.45, keyTracking: 0.3, drive: 0.06 },
     filterEnvelope: env(0.65, 1.2, 0.7, 2.1, 0.35),
     amplitudeEnvelope: env(0.55, 0.9, 0.82, 2.2, 0.45),
-    lfos: IDLE_LFOS,
+    lfos: lfos(0.13),
+    modulation: DRIFT,
     effects: {
       drive: 0.06,
       eq: { low: 0.5, mid: 1.6, high: 2.4 },
@@ -503,7 +539,7 @@ export const ZENITH_PRESETS = {
 
   'Juno Dream Pad': {
     oscillators: [
-      osc({ waveform: 'warm_saw', level: 0.46, unisonVoices: 5, unisonDetune: 26, unisonSpread: 85 }),
+      osc({ waveform: 'warm_saw', waveformB: 'choir_ah', level: 0.46, unisonVoices: 5, unisonDetune: 26, unisonSpread: 85 }),
       osc({ waveform: 'juno_pulse', detune: 8, level: 0.36, unisonVoices: 3, unisonDetune: 16, unisonSpread: 72 }),
       osc({ waveform: 'sub_warm', octave: -1, level: 0.24 }),
       off(),
@@ -513,7 +549,8 @@ export const ZENITH_PRESETS = {
     filter: { type: 'lowpass24', cutoff: 780, resonance: 2.1, envelopeAmount: 2200, velocitySensitivity: 0.4, keyTracking: 0.3, drive: 0.14 },
     filterEnvelope: env(0.55, 1.1, 0.62, 1.9, 0.35),
     amplitudeEnvelope: env(0.45, 0.8, 0.82, 2.0, 0.45),
-    lfos: IDLE_LFOS,
+    lfos: lfos(0.17),
+    modulation: DRIFT,
     effects: {
       drive: 0.16,
       eq: { low: 2.2, mid: -0.8, high: 1.6 },
@@ -529,7 +566,7 @@ export const ZENITH_PRESETS = {
 
   'Lush Horizon Strings': {
     oscillators: [
-      osc({ waveform: 'strings_ens', level: 0.52, unisonVoices: 5, unisonDetune: 22, unisonSpread: 90 }),
+      osc({ waveform: 'strings_ens', waveformB: 'brass_ens', level: 0.52, unisonVoices: 5, unisonDetune: 22, unisonSpread: 90 }),
       osc({ waveform: 'strings_ens', octave: 1, detune: -6, level: 0.24, unisonVoices: 3, unisonDetune: 18, unisonSpread: 80 }),
       osc({ waveform: 'warm_saw', octave: -1, detune: 5, level: 0.26 }),
       off(),
@@ -539,7 +576,8 @@ export const ZENITH_PRESETS = {
     filter: { type: 'lowpass', cutoff: 2100, resonance: 0.9, envelopeAmount: 2200, velocitySensitivity: 0.45, keyTracking: 0.35, drive: 0.08 },
     filterEnvelope: env(0.48, 0.9, 0.72, 1.6, 0.4),
     amplitudeEnvelope: env(0.42, 0.7, 0.86, 1.8, 0.5),
-    lfos: IDLE_LFOS,
+    lfos: lfos(0.15),
+    modulation: DRIFT,
     effects: {
       drive: 0.08,
       eq: { low: 1.8, mid: 0.4, high: 2.4 },
@@ -555,7 +593,7 @@ export const ZENITH_PRESETS = {
 
   'Dark Noir Atmos': {
     oscillators: [
-      osc({ waveform: 'reese_grit', octave: -1, level: 0.44, unisonVoices: 5, unisonDetune: 34, unisonSpread: 88 }),
+      osc({ waveform: 'reese_grit', waveformB: 'choir_ah', octave: -1, level: 0.44, unisonVoices: 5, unisonDetune: 34, unisonSpread: 88 }),
       osc({ waveform: 'lofi_tape', detune: -11, level: 0.34, unisonVoices: 3, unisonDetune: 20, unisonSpread: 75 }),
       osc({ waveform: 'glass_pad', octave: 1, semitone: 7, level: 0.14 }), // haunted 5th overtone!
       osc({ waveform: 'pink_noise', level: 0.03 }),
@@ -565,7 +603,8 @@ export const ZENITH_PRESETS = {
     filter: { type: 'lowpass24', cutoff: 520, resonance: 2.6, envelopeAmount: 1600, velocitySensitivity: 0.5, keyTracking: 0.2, drive: 0.24 },
     filterEnvelope: env(0.85, 1.4, 0.55, 2.4, 0.35),
     amplitudeEnvelope: env(0.65, 1.0, 0.82, 2.5, 0.4),
-    lfos: IDLE_LFOS,
+    lfos: lfos(0.09),
+    modulation: DRIFT,
     effects: {
       drive: 0.26,
       eq: { low: 3.0, mid: -1.5, high: -1.2 },
@@ -581,7 +620,7 @@ export const ZENITH_PRESETS = {
 
   'Ethereal Glass Pad': {
     oscillators: [
-      osc({ waveform: 'glass_pad', level: 0.48, unisonVoices: 5, unisonDetune: 20, unisonSpread: 92 }),
+      osc({ waveform: 'glass_pad', waveformB: 'strings_ens', level: 0.48, unisonVoices: 5, unisonDetune: 20, unisonSpread: 92 }),
       osc({ waveform: 'crystal_bell', octave: 1, level: 0.24, unisonVoices: 3, unisonDetune: 16, unisonSpread: 82 }),
       osc({ waveform: 'sine', octave: 0, level: 0.3 }),
       off(),
@@ -591,13 +630,46 @@ export const ZENITH_PRESETS = {
     filter: { type: 'lowpass', cutoff: 2600, resonance: 1.4, envelopeAmount: 3400, velocitySensitivity: 0.5, keyTracking: 0.4, drive: 0.04 },
     filterEnvelope: env(0.55, 1.1, 0.65, 2.2, 0.4),
     amplitudeEnvelope: env(0.45, 0.9, 0.78, 2.3, 0.5),
-    lfos: IDLE_LFOS,
+    lfos: lfos(0.12),
+    modulation: DRIFT,
     effects: {
       drive: 0.04,
       eq: { low: -1.0, mid: 0.2, high: 3.8 },
       chorus: { mix: 0.5, rate: 0.5, depth: 0.0032 },
       delay: { wet: 0.34, timeLeft: 0.357, timeRight: 0.476, feedback: 0.46, filterFreq: 7600 },
       reverb: { wet: 0.62, roomType: 'shimmer', damping: 9800 },
+    },
+    voiceMode: 'poly',
+    portamento: 0,
+    legato: false,
+    masterVolume: 0.68,
+  },
+
+  // Two pairs of waves that glide past each other and never meet twice in the same place
+  'Glass Tide': {
+    oscillators: [
+      osc({ waveform: 'lofi_tape', waveformB: 'supersaw_bright', morph: 0.5, level: 0.46, unisonVoices: 3, unisonDetune: 18, unisonSpread: 88 }),
+      osc({ waveform: 'crystal_bell', waveformB: 'sub_warm', morph: 0.5, octave: 1, detune: 5, level: 0.22, unisonVoices: 2, unisonDetune: 14, unisonSpread: 80 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.24 }),
+      off(),
+    ],
+    fm: { enabled: false, depth: 0 },
+    transient: { enabled: false, level: 0 },
+    filter: { type: 'lowpass', cutoff: 2600, resonance: 1.2, envelopeAmount: 3200, velocitySensitivity: 0.45, keyTracking: 0.35, drive: 0.05 },
+    filterEnvelope: env(0.7, 1.2, 0.7, 2.2, 0.35),
+    amplitudeEnvelope: env(0.5, 0.9, 0.82, 2.2, 0.45),
+    lfos: [
+      { ...IDLE_LFOS[0], frequency: 0.19 },
+      { ...IDLE_LFOS[0], frequency: 0.13, waveform: 'triangle' },
+      ...IDLE_LFOS.slice(2),
+    ],
+    modulation: [route('lfo_2', 'filter.cutoff', 0.1), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_2', 'osc.2.morph', 0.5)],
+    effects: {
+      drive: 0.05,
+      eq: { low: 0.8, mid: 0, high: 2.2 },
+      chorus: { mix: 0.45, rate: 0.4, depth: 0.0032 },
+      delay: { wet: 0.24, timeLeft: 0.4, timeRight: 0.6, feedback: 0.42, filterFreq: 5200 },
+      reverb: { wet: 0.55, roomType: 'hall', damping: 7600 },
     },
     voiceMode: 'poly',
     portamento: 0,
@@ -636,7 +708,7 @@ export const ZENITH_PRESETS = {
 
   'Dark Neuro Reese': {
     oscillators: [
-      osc({ waveform: 'reese_grit', octave: -1, level: 0.58, unisonVoices: 5, unisonDetune: 36, unisonSpread: 65 }),
+      osc({ waveform: 'reese_grit', waveformB: 'supersaw_bright', octave: -1, level: 0.58, unisonVoices: 5, unisonDetune: 36, unisonSpread: 65 }),
       osc({ waveform: 'warm_saw', octave: -1, detune: -16, level: 0.42 }),
       osc({ waveform: 'sub_warm', octave: -1, level: 0.48 }),
       off(),
@@ -658,6 +730,34 @@ export const ZENITH_PRESETS = {
     portamento: 0.055,
     legato: true,
     masterVolume: 0.8,
+  },
+
+  // The wave opens and closes like a mouth, in time with the song
+  'Talking Bass': {
+    oscillators: [
+      osc({ waveform: 'sub_warm', waveformB: 'supersaw_bright', morph: 0.5, level: 0.5 }),
+      osc({ waveform: 'sub_warm', waveformB: 'choir_ah', morph: 0.5, detune: 7, level: 0.4 }),
+      osc({ waveform: 'sine', octave: -1, level: 0.4 }),
+      off(),
+    ],
+    fm: { enabled: false, depth: 0 },
+    transient: { enabled: true, type: 'click', level: 0.08, decay: 0.012, freq: 2400, q: 1.2 },
+    filter: { type: 'lowpass24', cutoff: 800, resonance: 7, envelopeAmount: 700, velocitySensitivity: 0.4, keyTracking: 0.2, drive: 0.35 },
+    filterEnvelope: env(0.004, 0.3, 0.4, 0.2, 0.5),
+    amplitudeEnvelope: env(0.004, 0.25, 0.9, 0.16, 0.4),
+    lfos: lfos(4, { tempoSync: true, tempoSyncRate: '1/2' }),
+    modulation: [route('lfo_1', 'filter.cutoff', 0.32), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_1', 'osc.2.morph', 0.5)],
+    effects: {
+      drive: 0.3,
+      eq: { low: 2.0, mid: 1.5, high: 0.5 },
+      chorus: { mix: 0.12, rate: 0.4, depth: 0.002 },
+      delay: { wet: 0 },
+      reverb: { wet: 0.06, roomType: 'room', damping: 3600 },
+    },
+    voiceMode: 'mono',
+    portamento: 0.05,
+    legato: true,
+    masterVolume: 0.74,
   },
 
   'Future House Donk': {
@@ -778,7 +878,9 @@ export function getZenithPreset(presetName) {
     ? presetName
     : (LEGACY_ZENITH_ALIASES[presetName] || 'Crystal FM Keys');
   const preset = ZENITH_PRESETS[resolved];
-  return preset ? JSON.parse(JSON.stringify(preset)) : null;
+  if (!preset) return null;
+  const category = Object.entries(getZenithPresetsByCategory()).find(([, names]) => names.includes(resolved))?.[0];
+  return JSON.parse(JSON.stringify({ ...preset, macros: factoryMacros(preset, category) }));
 }
 
 /**
@@ -793,11 +895,11 @@ export function getZenithPresetNames() {
  */
 export function getZenithPresetsByCategory() {
   return {
-    Keys: ['Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba'],
+    Keys: ['Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys'],
     Pluck: ['Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck'],
     Lead: ['Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid'],
-    Pad: ['Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad'],
-    Bass: ['Spinz 808 Sub', 'Dark Neuro Reese', 'Future House Donk', 'Moog Punch Bass'],
+    Pad: ['Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide'],
+    Bass: ['Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass'],
     FX: ['Cinematic Impact'],
   };
 }

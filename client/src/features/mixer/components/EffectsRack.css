@@ -28,12 +28,12 @@
 .effects-rack__empty p {
   margin: 0;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
 }
 
 .effects-rack__empty span {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -83,10 +83,8 @@
 
 .effects-rack__info h3 {
   margin: 0;
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -94,8 +92,7 @@
 }
 
 .effects-rack__info span {
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -161,8 +158,7 @@
   border: none !important;
   background: transparent !important;
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 11.5px;
+  font-size: 13px;
   outline: none !important;
   box-shadow: none !important;
 }
@@ -211,8 +207,7 @@
 .effects-rack__add-cat {
   padding: 4px 8px;
   border-radius: 5px;
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   border: none;
@@ -231,7 +226,7 @@
 .effects-rack__add-cat.active {
   background: rgba(255, 255, 255, 0.1);
   color: var(--zenith-text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* Picker Results List — Borderless Matte Rows */
@@ -248,7 +243,7 @@
 .effects-rack__add-empty {
   padding: 28px 10px;
   text-align: center;
-  font-size: 11.5px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -300,25 +295,16 @@
 }
 
 .effects-rack__add-item-name {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.effects-rack__add-code {
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
-  font-weight: 500;
-  color: var(--zenith-text-tertiary);
-  opacity: 0.65;
-  flex-shrink: 0;
-}
-
 .effects-rack__add-item-category {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   white-space: nowrap;
   overflow: hidden;
@@ -351,10 +337,8 @@
 
 .effects-rack__no-effects p {
   margin: 0;
-  font-family: var(--zenith-font-mono);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 500;
-  letter-spacing: 0.06em;
   color: var(--zenith-text-tertiary);
 }
 
@@ -368,10 +352,8 @@
   border: none;
   border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -459,8 +441,8 @@
 }
 
 .effects-rack__item-name {
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -529,8 +511,7 @@
 }
 
 .effects-rack__mix-label {
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--zenith-text-tertiary);
   flex-shrink: 0;
@@ -571,8 +552,7 @@
 }
 
 .effects-rack__mix-value {
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--zenith-text-secondary);
@@ -596,12 +576,9 @@
 }
 
 .effects-rack__routing-label {
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
-  letter-spacing: 0.08em;
   flex-shrink: 0;
 }
 
@@ -610,10 +587,8 @@
   border-radius: 5px;
   border: none;
   background: rgba(255, 255, 255, 0.045);
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
 }
 
@@ -625,8 +600,7 @@
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   outline: none !important;
@@ -667,4 +641,18 @@
 .effects-rack__list::-webkit-scrollbar-thumb:hover,
 .effects-rack__add-list::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.16);
+}
+
+/* The plugin's own plate colour, so a slot and its window are recognisably the same thing */
+.effects-rack__paint {
+  width: 8px;
+  height: 20px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.effects-rack__paint--add {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
 }

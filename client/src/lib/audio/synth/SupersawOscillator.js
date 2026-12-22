@@ -33,6 +33,7 @@ export class SupersawOscillator {
         this.waveform = options.waveform || 'supersaw_bright';
         this.pulseWidth = options.pulseWidth ?? 0.5;
         this.baseDetune = options.baseDetune ?? 0;
+        this.jitter = options.jitter || Array.from({ length: this.voices }, () => (this.voices > 1 ? (Math.random() - 0.5) * 3.0 : 0));
 
         // Audio nodes (shared L/R stereo panners avoid allocating N per-oscillator StereoPanner + Gain nodes)
         this.oscillators = [];
@@ -102,8 +103,7 @@ export class SupersawOscillator {
         osc.frequency.setValueAtTime(this.baseFrequency, time);
 
         // ✅ DETUNE: Serum-style exponential spread + subtle analog drift to prevent phase-lock harshness
-        const analogJitter = this.voices > 1 ? (Math.random() - 0.5) * 3.0 : 0;
-        const detuneAmount = this.baseDetune + this._calculateDetune(voiceIndex) + analogJitter;
+        const detuneAmount = this.baseDetune + this._calculateDetune(voiceIndex) + this.jitter[voiceIndex];
         osc.detune.setValueAtTime(detuneAmount, time);
 
         // Route directly into shared Left/Right stereo bus or Center output (zero per-oscillator Gain/Panner overhead)
@@ -240,13 +240,14 @@ export class SupersawOscillator {
      * Update detune amount in real-time
      * @param {number} detune - New detune amount (0-100 cents)
      */
-    setDetune(detune) {
+    setDetune(detune, baseDetune = this.baseDetune) {
         this.detune = Math.max(0, Math.min(100, detune));
+        this.baseDetune = baseDetune;
 
         // Update all oscillators
         this.oscillators.forEach((osc, i) => {
-            const detuneAmount = this._calculateDetune(i);
-            osc.detune.setValueAtTime(detuneAmount, this.context.currentTime);
+            const detuneAmount = this.baseDetune + this._calculateDetune(i) + this.jitter[i];
+            osc.detune.setTargetAtTime(detuneAmount, this.context.currentTime, 0.015);
         });
     }
 
@@ -281,8 +282,12 @@ export class SupersawOscillator {
         this.oscillators.forEach(osc => {
             if (glideTime > 0.001) {
                 // Smooth glide
-                osc.frequency.cancelScheduledValues(when);
-                osc.frequency.setValueAtTime(osc.frequency.value, when);
+                if (osc.frequency.cancelAndHoldAtTime) {
+                    osc.frequency.cancelAndHoldAtTime(when);
+                } else {
+                    osc.frequency.cancelScheduledValues(when);
+                    osc.frequency.setValueAtTime(osc.frequency.value, when);
+                }
                 osc.frequency.exponentialRampToValueAtTime(frequency, when + glideTime);
             } else {
                 // Instant change

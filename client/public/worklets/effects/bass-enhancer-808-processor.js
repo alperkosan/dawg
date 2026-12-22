@@ -1,187 +1,176 @@
 /**
- * BassEnhancer808 Processor
- * Sub-bass enhancement with harmonic generation
+ * Subforge 808 (BassEnhancer808) Processor
+ *
+ * Every stage adds to the untouched full-band signal, so highs always pass:
+ * - subBoost:   low shelf at 70 Hz, up to +9 dB
+ * - punch:      transient emphasis on the low band
+ * - saturation: warm drive on the low band
+ * - texture:    upper harmonics of the bass, audible on small speakers
+ * - taste:      stereo modulated ambience above the low end (bass stays mono-safe)
  */
 
 class BassEnhancer808Processor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
-      { name: 'frequency', defaultValue: 60, minValue: 20, maxValue: 200 },
-      { name: 'amount', defaultValue: 0.5, minValue: 0, maxValue: 1 },
-      { name: 'harmonics', defaultValue: 0.3, minValue: 0, maxValue: 1 },
-      { name: 'tightness', defaultValue: 0.5, minValue: 0, maxValue: 1 },
-      { name: 'wet', defaultValue: 0.5, minValue: 0, maxValue: 1 }
+      { name: 'subBoost', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'saturation', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'punch', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'taste', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'texture', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }
     ];
   }
 
-  constructor(options) {
+  constructor() {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
-    this.effectType = options?.processorOptions?.effectType || 'BassEnhancer808';
-    this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
-
-    this.channelState = [
-      {
-        // Low-pass filter for bass isolation
-        lpf: { x1: 0, x2: 0, y1: 0, y2: 0 },
-        // High-pass filter for sub removal
-        hpf: { x1: 0, x2: 0, y1: 0, y2: 0 },
-        envelope: 0
-      },
-      {
-        lpf: { x1: 0, x2: 0, y1: 0, y2: 0 },
-        hpf: { x1: 0, x2: 0, y1: 0, y2: 0 },
-        envelope: 0
-      }
-    ];
+    this.lfoPhase = 0;
+    this.channels = [0, 1].map(() => ({
+      shelf: new Float64Array(2),
+      low: new Float64Array(2),
+      harmonicHp: new Float64Array(2),
+      harmonicLp: 0,
+      tasteLow: 0,
+      fast: 0,
+      slow: 0,
+      delay: new Float32Array(Math.ceil(this.sampleRate * 0.06)),
+      pos: 0
+    }));
 
     this.port.onmessage = (e) => {
-      if (e.data.type === 'updateSettings') {
-        Object.assign(this.settings, e.data.data);
-      } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
-      }
+      if (e.data.type === 'bypass') this.bypassed = Boolean(e.data.value);
     };
   }
 
-  getParam(param, index) {
-    if (!param) return undefined;
-    return param.length > 1 ? param[index] : param[0];
+  lowShelf(freq, gainDb) {
+    const A = Math.pow(10, gainDb / 40);
+    const w = 2 * Math.PI * freq / this.sampleRate;
+    const cos = Math.cos(w);
+    const k = 2 * Math.sqrt(A) * Math.sin(w) / 2 * Math.SQRT2;
+    const a0 = (A + 1) + (A - 1) * cos + k;
+    return [
+      A * ((A + 1) - (A - 1) * cos + k) / a0,
+      2 * A * ((A - 1) - (A + 1) * cos) / a0,
+      A * ((A + 1) - (A - 1) * cos - k) / a0,
+      -2 * ((A - 1) + (A + 1) * cos) / a0,
+      ((A + 1) + (A - 1) * cos - k) / a0
+    ];
   }
 
-  processBiquadLowpass(sample, filter, freq, q) {
-    const w0 = 2 * Math.PI * freq / this.sampleRate;
-    const cosw0 = Math.cos(w0);
-    const sinw0 = Math.sin(w0);
-    const alpha = sinw0 / (2 * q);
-
-    const b0 = (1 - cosw0) / 2;
-    const b1 = 1 - cosw0;
-    const b2 = (1 - cosw0) / 2;
-    const a0 = 1 + alpha;
-    const a1 = -2 * cosw0;
-    const a2 = 1 - alpha;
-
-    const y = (b0 / a0) * sample +
-      (b1 / a0) * filter.x1 +
-      (b2 / a0) * filter.x2 -
-      (a1 / a0) * filter.y1 -
-      (a2 / a0) * filter.y2;
-
-    filter.x2 = filter.x1;
-    filter.x1 = sample;
-    filter.y2 = filter.y1;
-    filter.y1 = y;
-
-    return y;
-  }
-
-  processBiquadHighpass(sample, filter, freq, q) {
-    const w0 = 2 * Math.PI * freq / this.sampleRate;
-    const cosw0 = Math.cos(w0);
-    const sinw0 = Math.sin(w0);
-    const alpha = sinw0 / (2 * q);
-
-    const b0 = (1 + cosw0) / 2;
-    const b1 = -(1 + cosw0);
-    const b2 = (1 + cosw0) / 2;
-    const a0 = 1 + alpha;
-    const a1 = -2 * cosw0;
-    const a2 = 1 - alpha;
-
-    const y = (b0 / a0) * sample +
-      (b1 / a0) * filter.x1 +
-      (b2 / a0) * filter.x2 -
-      (a1 / a0) * filter.y1 -
-      (a2 / a0) * filter.y2;
-
-    filter.x2 = filter.x1;
-    filter.x1 = sample;
-    filter.y2 = filter.y1;
-    filter.y1 = y;
-
-    return y;
-  }
-
-  processEffect(sample, channel, parameters) {
-    const frequency = this.getParam(parameters.frequency, 0) || 60;
-    const amount = this.getParam(parameters.amount, 0) || 0.5;
-    const harmonics = this.getParam(parameters.harmonics, 0) || 0.3;
-    const tightness = this.getParam(parameters.tightness, 0) || 0.5;
-
-    const state = this.channelState[channel];
-
-    // Isolate bass frequencies with low-pass
-    const bassSignal = this.processBiquadLowpass(sample, state.lpf, frequency * 2, 0.707);
-
-    // Remove sub-bass with high-pass (for cleaner enhancement)
-    const filteredBass = this.processBiquadHighpass(bassSignal, state.hpf, frequency * 0.5, 0.707);
-
-    // Envelope follower for dynamic processing
-    const rectified = Math.abs(filteredBass);
-    const attackCoeff = Math.exp(-1 / (0.01 * this.sampleRate)); // 10ms attack
-    const releaseCoeff = Math.exp(-1 / ((0.1 + tightness * 0.4) * this.sampleRate)); // 100-500ms release
-
-    if (rectified > state.envelope) {
-      state.envelope = attackCoeff * state.envelope + (1 - attackCoeff) * rectified;
-    } else {
-      state.envelope = releaseCoeff * state.envelope + (1 - releaseCoeff) * rectified;
-    }
-
-    // 🎯 PROFESSIONAL SUB-BASS SYNTHESIS: Octave down generation (like MaxxBass, RBass)
-    // Sub-harmonic generation: Full-wave rectification + filtering for natural sub
-
-
-    // 🎯 ANALOG-STYLE SUB: Square root compression for musical character
-    const subHarmonic = Math.sign(filteredBass) * Math.sqrt(rectified) * state.envelope * 0.8;
-
-    // 🎯 SECOND HARMONIC: Even harmonic for warmth (like tube saturation)
-    const secondHarmonic = filteredBass * rectified * harmonics * 0.4; // Reduced for balance
-
-    // 🎯 THIRD HARMONIC: Odd harmonic for presence (subtle)
-    const thirdHarmonic = filteredBass * filteredBass * Math.sign(filteredBass) * rectified * harmonics * 0.15;
-
-    // 🎯 PROFESSIONAL MIXING: Energy-preserving blend
-    // Original bass: preserve dynamics
-    const originalGain = 1.0 - (amount * 0.3); // Slight reduction to make room for harmonics
-    const enhanced = filteredBass * originalGain + subHarmonic * amount * 1.2 + secondHarmonic * 0.8 + thirdHarmonic;
-
-    // 🎯 AUTO-GAIN: Compensate for harmonic buildup
-    const compensation = 1.0 / (1 + amount * 0.6 + harmonics * 0.3);
-    return enhanced * compensation;
+  onePole(freq) {
+    return 1 - Math.exp(-2 * Math.PI * freq / this.sampleRate);
   }
 
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
-
+    if (!output || !output.length) return true;
     if (!input || !input.length || this.bypassed) {
-      if (output && output.length) {
-        for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
-        }
+      for (let ch = 0; ch < output.length; ch++) {
+        if (input && input[ch]) output[ch].set(input[ch]);
+        else output[ch].fill(0);
       }
       return true;
     }
 
-    const wetParam = this.getParam(parameters.wet, 0);
-    const wet = wetParam !== undefined ? wetParam :
-      (this.settings.wet !== undefined ? this.settings.wet : 0.5);
-    const dry = 1 - wet;
+    const sr = this.sampleRate;
+    const subBoost = parameters.subBoost[0];
+    const saturation = parameters.saturation[0];
+    const punch = parameters.punch[0];
+    const taste = parameters.taste[0];
+    const texture = parameters.texture[0];
+    const wet = parameters.wet[0];
 
-    for (let channel = 0; channel < output.length; channel++) {
-      const inputChannel = input[channel];
-      const outputChannel = output[channel];
+    const [b0, b1, b2, a1, a2] = this.lowShelf(70, subBoost * 9);
+    const aLow = this.onePole(180);
+    const aHarmHp = this.onePole(160);
+    const aHarmLp = this.onePole(3500);
+    const aTaste = this.onePole(300);
+    const aFast = this.onePole(120);
+    const aSlow = this.onePole(8);
+    const satDrive = 1 + saturation * 5;
+    const texDrive = 2 + texture * 8;
+    // Trim so the default setting stays close to the input level
+    const trim = 1 / (1 + subBoost * 0.35 + saturation * 0.15 + punch * 0.1);
 
-      for (let i = 0; i < inputChannel.length; i++) {
-        const inputSample = inputChannel[i];
-        const processedSample = this.processEffect(inputSample, channel, parameters);
-        outputChannel[i] = dry * inputSample + wet * processedSample;
+    const frames = input[0].length;
+    const channels = Math.min(output.length, 2);
+    const lfoInc = 2 * Math.PI * 0.6 / sr;
+
+    for (let ch = 0; ch < channels; ch++) {
+      const x = input[ch] || input[0];
+      const y = output[ch];
+      const st = this.channels[ch];
+      const { shelf, low, harmonicHp, delay } = st;
+      let phase = this.lfoPhase + ch * Math.PI * 0.5;
+
+      for (let i = 0; i < frames; i++) {
+        const dry = x[i];
+
+        // Sub shelf
+        const boosted = b0 * dry + shelf[0];
+        shelf[0] = b1 * dry - a1 * boosted + shelf[1];
+        shelf[1] = b2 * dry - a2 * boosted;
+
+        low[0] += aLow * (boosted - low[0]);
+        low[1] += aLow * (low[0] - low[1]);
+        const bass = low[1];
+
+        // Transient emphasis: how far the fast envelope runs ahead of the slow one
+        const level = bass < 0 ? -bass : bass;
+        st.fast += aFast * (level - st.fast);
+        st.slow += aSlow * (level - st.slow);
+        let hit = st.fast > st.slow ? (st.fast - st.slow) / (st.fast + 1e-4) : 0;
+        if (hit > 1) hit = 1;
+        const punched = bass * hit * punch * 1.2;
+
+        // Warmth: difference between driven and clean bass
+        const warm = (Math.tanh(bass * satDrive) / satDrive - bass) * saturation
+          + Math.tanh(bass * satDrive) * saturation * 0.15;
+
+        // Harmonics from an asymmetric shaper, with the original bass filtered out
+        const shaped = Math.tanh(bass * texDrive + 0.25) - 0.244919;
+        harmonicHp[0] += aHarmHp * (shaped - harmonicHp[0]);
+        const hp1 = shaped - harmonicHp[0];
+        harmonicHp[1] += aHarmHp * (hp1 - harmonicHp[1]);
+        st.harmonicLp += aHarmLp * (hp1 - harmonicHp[1] - st.harmonicLp);
+        const harmonics = st.harmonicLp * texture * 0.3;
+
+        // Modulated ambience, low end excluded
+        st.tasteLow += aTaste * (dry - st.tasteLow);
+        const air = dry - st.tasteLow + harmonics;
+        const mod = Math.sin(phase);
+        phase += lfoInc;
+        const d1 = this.readDelay(delay, st.pos, (0.014 + 0.003 * mod) * sr);
+        const d2 = this.readDelay(delay, st.pos, (0.037 + ch * 0.006 - 0.003 * mod) * sr);
+        delay[st.pos] = air + d2 * 0.35;
+        if (++st.pos >= delay.length) st.pos = 0;
+        const space = (d1 * 0.6 + d2 * 0.4) * taste * 0.6;
+
+        const processed = (boosted + punched + warm + harmonics + space) * trim;
+        y[i] = dry * (1 - wet) + processed * wet;
+      }
+
+      for (const state of [shelf, low, harmonicHp]) {
+        for (let k = 0; k < 2; k++) if (Math.abs(state[k]) < 1e-20) state[k] = 0;
+      }
+      for (const key of ['harmonicLp', 'tasteLow', 'fast', 'slow']) {
+        if (Math.abs(st[key]) < 1e-20) st[key] = 0;
       }
     }
 
+    this.lfoPhase = (this.lfoPhase + lfoInc * frames) % (2 * Math.PI);
     return true;
+  }
+
+  readDelay(buffer, pos, samples) {
+    let read = pos - samples;
+    if (read < 0) read += buffer.length;
+    const i0 = read | 0;
+    const frac = read - i0;
+    const i1 = i0 + 1 < buffer.length ? i0 + 1 : 0;
+    return buffer[i0] + (buffer[i1] - buffer[i0]) * frac;
   }
 }
 

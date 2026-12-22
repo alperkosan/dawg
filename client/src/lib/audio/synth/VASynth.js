@@ -10,13 +10,13 @@
  */
 
 import { ADSREnvelope } from './ADSREnvelope.js';
-import { LFO } from './LFO.js';
+import { LFO, tempo } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator } from './WavetableBank.js';
 
 export class VASynth {
-    constructor(audioContext, bpm = 120) {
+    constructor(audioContext, bpm = tempo.bpm) {
         this.context = audioContext;
         this.isPlaying = false;
         this.bpm = bpm; // ✅ TEMPO SYNC: Store BPM for tempo sync calculations

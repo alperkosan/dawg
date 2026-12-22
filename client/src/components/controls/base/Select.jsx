@@ -3,6 +3,7 @@
  */
 
 import React from 'react';
+import { ChevronDown } from 'lucide-react';
 import { getCategoryColors } from '@/components/plugins/PluginDesignSystem';
 
 export const Select = ({
@@ -33,11 +34,12 @@ export const Select = ({
           {label}
         </label>
       )}
+      <div className="relative">
       <select
         value={value || ''}
         onChange={handleChange}
         disabled={disabled}
-        className="zenith-ctrl-select w-full text-xs font-mono px-2 py-1 transition-all outline-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+        className="zenith-ctrl-select w-full appearance-none text-xs font-mono pl-2 pr-7 py-1 transition-all outline-none cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         style={{
           borderRadius: 'var(--zenith-radius-sm, 2px)',
           backgroundColor: 'var(--zenith-bg-primary)',
@@ -89,6 +91,13 @@ export const Select = ({
           );
         })}
       </select>
+      <ChevronDown
+        size={14}
+        aria-hidden="true"
+        className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"
+        style={{ color: 'var(--zenith-text-secondary)' }}
+      />
+      </div>
     </div>
   );
 };

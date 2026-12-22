@@ -52,6 +52,7 @@ import { UnifiedMixerNode } from './UnifiedMixerNode.js';
 import { setGlobalAudioContext } from '../utils/audioUtils.js';
 import { logger, NAMESPACES } from '../utils/debugLogger.js';
 import { mixerInsertManager } from './MixerInsertManager.js';
+import { followTransport } from '../audio/effects/songTempo.js';
 import { LatencyCompensator } from './utils/LatencyCompensator.js';
 
 export class NativeAudioEngineFacade {
@@ -377,6 +378,7 @@ export class NativeAudioEngineFacade {
     }
 
     _setupTransportCallbacks() {
+        followTransport(this.transport);
         this.transport.on('start', () => this.performanceService.start());
         // Keep performanceService running while stopped so CPU/memory/latency stay live
 

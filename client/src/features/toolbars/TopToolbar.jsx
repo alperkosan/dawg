@@ -1,263 +1,134 @@
-import React, { useState } from 'react';
-import { Play, Pause, Square, Repeat, Maximize2, ChevronRight, X, Download, Save, Loader2, Sparkles, Music, Keyboard } from 'lucide-react';
+import React, { useRef } from 'react';
 import { Knob } from '@/components/controls';
 import { BPMInput } from '@/components/controls/BPMInput';
 import { CPUMonitor } from '@/components/monitors/CPUMonitor';
+import HeaderMenu from '@/components/layout/HeaderMenu';
+import { BrandIcon } from '@/components/icons/BrandIcons';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
+import { keymap } from '@/config/keymapConfig';
+import { isPanelVisible } from '@/lib/utils/windowManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useMixerStore } from '@/store/useMixerStore';
+import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { useLocale } from '@/store/useLocaleStore';
-import { AudioContextService } from '@/lib/services/AudioContextService';
-import EventBus from '@/lib/core/EventBus.js';
+import './TopToolbar.css';
 
-// Format position for display (bar:beat:tick format)
+const SHORTCUTS = Object.fromEntries(Object.values(keymap.windows.bindings).map((b) => [b.panelId, b.default]));
+
+const TEMPOS = [70, 80, 90, 100, 110, 120, 125, 128, 130, 140, 145, 150, 160, 170, 174];
+
+// Song position is kept in sixteenths: show bar:beat:sixteenth
 const formatPosition = (position) => {
-  // Convert step position to bar:beat:tick format
   const step = Math.floor(position || 0);
-  const bar = Math.floor(step / 16) + 1;
-  const beat = Math.floor((step % 16) / 4) + 1;
-  const tick = (step % 4) + 1;
-
-  return `${bar}:${beat}:${tick}`;
+  return `${Math.floor(step / 16) + 1}:${Math.floor((step % 16) / 4) + 1}:${(step % 4) + 1}`;
 };
 
-const ModeButton = ({ label, mode, activeMode, onClick }) => {
-  const isActive = activeMode === mode;
-  const className = `top-toolbar__mode-btn ${isActive ? 'top-toolbar__mode-btn--active' : ''}`;
-  return (
-    <button onClick={() => onClick(mode)} className={className}>
-      {label}
-    </button>
-  );
-};
+const formatDb = (db) => (db <= -59.5 ? '-∞ dB' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
 
-function TopToolbar({ onExportClick, onSaveClick, saveStatus = 'saved', lastSavedAt = null }) {
-  const { t } = useLocale();
-  // ✅ UNIFIED STATE from PlaybackStore (single source of truth)
-  // Use selector pattern for better reactivity
-  const playbackMode = usePlaybackStore(state => state.playbackMode);
-  const isPlaying = usePlaybackStore(state => state.isPlaying);
-  const playbackState = usePlaybackStore(state => state.playbackState);
-  const bpm = usePlaybackStore(state => state.bpm);
-  const currentPosition = usePlaybackStore(state => state.currentStep);
-  const loopEnabled = usePlaybackStore(state => state.loopEnabled);
-  const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
+const Button = ({ icon, label, keys, open, className = '', ...rest }) => (
+  <button type="button" className={`deck__button ${className}`} title={keys ? `${label} (${keys})` : label} aria-label={label} {...rest}>
+    <BrandIcon name={icon} size={20} open={open} />
+  </button>
+);
 
-  const setPlaybackMode = usePlaybackStore(state => state.setPlaybackMode);
-  const setBPM = usePlaybackStore(state => state.handleBpmChange);
-  const setLoopEnabled = usePlaybackStore(state => state.setLoopEnabled);
-  const togglePlayPause = usePlaybackStore(state => state.togglePlayPause);
-  const handleStop = usePlaybackStore(state => state.handleStop);
-  const cycleFollowPlayheadMode = usePlaybackStore(state => state.cycleFollowPlayheadMode);
+function Position({ label }) {
+  const step = usePlaybackStore((s) => s.currentStep);
+  return <span className="deck__position" title={label}>{formatPosition(step)}</span>;
+}
 
-  const keyboardPianoMode = usePlaybackStore(state => state.keyboardPianoMode);
-  const setKeyboardPianoMode = usePlaybackStore(state => state.setKeyboardPianoMode);
-
-  const isReady = true; // Store is always ready
-
-  // Preset Library state
-  const setPresetLibraryOpen = usePanelsStore(state => state.setPresetLibraryOpen);
-
-  // Master volume state
-  const [masterVolume, setMasterVolume] = useState(0.8);
-
-  // Mobile detection
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-
-  React.useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  const handleMasterVolumeChange = (value) => {
-    setMasterVolume(value);
-    AudioContextService.setMasterVolume(value);
+function Tempo({ t }) {
+  const bpm = usePlaybackStore((s) => s.bpm);
+  const change = usePlaybackStore((s) => s.handleBpmChange);
+  const taps = useRef([]);
+  const tap = () => {
+    const now = performance.now();
+    // A pause of two seconds starts a new count
+    taps.current = [...(now - taps.current.at(-1) < 2000 ? taps.current : []), now].slice(-5);
+    const beats = taps.current.length - 1;
+    if (beats > 0) change(Math.round((600000 * beats) / (now - taps.current[0])) / 10);
   };
-
-  // ✅ Dynamic button classes with state-specific indicators
-  const playButtonClass = `top-toolbar__transport-btn transport-btn ${playbackState === PLAYBACK_STATES.PLAYING ? 'transport-btn--playing' :
-    playbackState === PLAYBACK_STATES.PAUSED ? 'transport-btn--paused' : ''
-    }`;
-  const stopButtonClass = `top-toolbar__transport-btn transport-btn ${playbackState === PLAYBACK_STATES.STOPPED ? 'transport-btn--stopped' : ''
-    }`;
-
-
   return (
-    <header className="top-toolbar">
-      <div className="toolbar__group">
-        <button
-          title={
-            playbackState === PLAYBACK_STATES.PLAYING ? t('toolbar.pause') :
-              playbackState === PLAYBACK_STATES.PAUSED ? t('toolbar.resume') : t('toolbar.play')
-          }
-          onClick={togglePlayPause}
-          className={playButtonClass}
-        >
-          {playbackState === PLAYBACK_STATES.PLAYING ? <Pause size={16} /> : <Play size={16} />}
-        </button>
-        <button
-          title={t('toolbar.stop')}
-          onClick={handleStop}
-          className={stopButtonClass}
-        >
-          <Square size={16} />
-        </button>
-        <button
-          title={loopEnabled ? t('toolbar.loopOn') : t('toolbar.loopOff')}
-          onClick={() => setLoopEnabled(!loopEnabled)}
-          className={`top-toolbar__transport-btn transport-btn ${loopEnabled ? 'transport-btn--active' : ''}`}
-        >
-          <Repeat size={16} />
-        </button>
-
-        {/* Hide complex controls on mobile */}
-        {!isMobile && (
+    <div className="deck__tempo">
+      <BPMInput value={bpm} onChange={change} precision={1} showPresets={false} showTapTempo={false} showButtons={false} />
+      <HeaderMenu className="deck__unit" label={t('dock.tempoMenu')} width={232} button="BPM">
+        {(close) => (
           <>
-            <button
-              title={`${t('toolbar.follow')}: ${followPlayheadMode}`}
-              onClick={cycleFollowPlayheadMode}
-              className={`top-toolbar__transport-btn transport-btn ${followPlayheadMode !== 'OFF' ? 'transport-btn--active' : ''}`}
-            >
-              {followPlayheadMode === 'CONTINUOUS' && <Maximize2 size={16} />}
-              {followPlayheadMode === 'PAGE' && <ChevronRight size={16} />}
-              {followPlayheadMode === 'OFF' && <X size={16} />}
-            </button>
-            <button
-              title={keyboardPianoMode ? t('toolbar.musicalTypingOn') : t('toolbar.musicalTypingOff')}
-              onClick={() => setKeyboardPianoMode(!keyboardPianoMode)}
-              className={`top-toolbar__transport-btn transport-btn ${keyboardPianoMode ? 'transport-btn--active' : ''}`}
-              style={{
-                color: keyboardPianoMode ? 'var(--zenith-warning)' : undefined,
-                borderColor: keyboardPianoMode ? 'var(--zenith-warning)' : undefined,
-                backgroundColor: keyboardPianoMode ? 'rgba(var(--zenith-warning-rgb), 0.14)' : undefined
-              }}
-            >
-              <Keyboard size={16} />
-            </button>
+            <button type="button" className="deck__tap" onPointerDown={tap}>{t('dock.tap')}</button>
+            <div className="deck__presets">
+              {TEMPOS.map((tempo) => (
+                <button key={tempo} type="button" aria-pressed={Math.abs(bpm - tempo) < 0.05} onClick={() => { change(tempo); close(); }}>{tempo}</button>
+              ))}
+            </div>
           </>
         )}
+      </HeaderMenu>
+    </div>
+  );
+}
 
-        {/* Compact Mode Toggle */}
-        <div className="top-toolbar__mode-toggle">
-          <ModeButton
-            label={isMobile ? "Pat" : t('toolbar.pattern')}
-            mode={PLAYBACK_MODES.PATTERN}
-            activeMode={playbackMode}
-            onClick={setPlaybackMode}
-          />
-          <ModeButton
-            label={t('toolbar.song')}
-            mode={PLAYBACK_MODES.SONG}
-            activeMode={playbackMode}
-            onClick={setPlaybackMode}
-          />
-        </div>
+function MainVolume({ label }) {
+  // The same value as the Master fader in the mixer; the knob's own tooltip gives it in dB
+  const volume = useMixerStore((s) => s.mixerTracks.find((track) => track.id === 'master')?.volume ?? 0);
+  const change = useMixerStore((s) => s.handleMixerParamChange);
+  return (
+    <Knob size={30} value={volume} min={-60} max={12} defaultValue={0} precision={1} showValue={false}
+      valueFormatter={formatDb} onChange={(value) => change('master', 'volume', value)} aria-label={label} />
+  );
+}
 
-        <div className="top-toolbar__display">
-          <BPMInput
-            value={bpm}
-            onChange={setBPM}
-            showPresets={!isMobile}
-            showTapTempo={!isMobile}
-            showButtons={!isMobile}
-            precision={1}
-            className="top-toolbar__bpm-input-wrapper"
-          />
-          {!isMobile && (
-            <div className="top-toolbar__transport-pos">
-              {formatPosition(currentPosition || 0)}
-            </div>
-          )}
+/** Second row of the studio: play controls on the left, windows in the middle, output on the right. */
+function TopToolbar() {
+  const { t } = useLocale();
+  const playbackMode = usePlaybackStore((s) => s.playbackMode);
+  const playbackState = usePlaybackStore((s) => s.playbackState);
+  const loopEnabled = usePlaybackStore((s) => s.loopEnabled);
+  const {
+    setPlaybackMode, setLoopEnabled, togglePlayPause, handleStop,
+  } = usePlaybackStore.getState();
+
+  const panels = usePanelsStore();
+  const { isBrowserVisible, toggleBrowser } = useFileBrowserStore();
+
+  const isPlaying = playbackState === PLAYBACK_STATES.PLAYING;
+  const playLabel = t(isPlaying ? 'toolbar.pause' : playbackState === PLAYBACK_STATES.PAUSED ? 'toolbar.resume' : 'toolbar.play');
+  const windows = [
+    ['arrangement-v2', 'arrangement', t('toolbar.arrangement')],
+    ['channel-rack', 'channel-rack', t('toolbar.channelRack')],
+    ['piano-roll', 'piano-roll', t('toolbar.pianoRoll')],
+    ['mixer', 'mixer', t('toolbar.mixer')],
+  ];
+
+  return (
+    <div className="deck">
+      <div className="deck__group">
+        <Button icon={isPlaying ? 'pause' : 'play'} label={playLabel} className="deck__play" data-state={playbackState} onClick={togglePlayPause} />
+        <Button icon="stop" label={t('toolbar.stop')} onClick={handleStop} />
+        <Button icon="loop" label={t(loopEnabled ? 'toolbar.loopOn' : 'toolbar.loopOff')} aria-pressed={loopEnabled}
+          onClick={() => setLoopEnabled(!loopEnabled)} />
+        <div className="app-switch">
+          {[[PLAYBACK_MODES.PATTERN, t('toolbar.pattern')], [PLAYBACK_MODES.SONG, t('toolbar.song')]].map(([mode, label]) => (
+            <button key={mode} type="button" aria-pressed={playbackMode === mode} onClick={() => setPlaybackMode(mode)}>{label}</button>
+          ))}
         </div>
+        <Position label={t('dock.position')} />
+        <Tempo t={t} />
       </div>
 
-      <div className="toolbar__group" style={{ width: 'auto', flexShrink: 0, justifyContent: 'flex-end', gap: '8px' }}>
-        {!isMobile && <CPUMonitor />}
-
-        {onSaveClick && (
-          <button
-            title={t('toolbar.save')}
-            onClick={() => {
-              if (onSaveClick && saveStatus !== 'saving') {
-                onSaveClick();
-              }
-            }}
-            className={`top-toolbar__transport-btn transport-btn ${saveStatus === 'unsaved' ? 'top-toolbar__save-btn--unsaved' : ''
-              } ${saveStatus === 'saving' ? 'top-toolbar__save-btn--saving' : ''} ${saveStatus === 'error' ? 'top-toolbar__save-btn--error' : ''
-              }`}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              position: 'relative',
-              gap: '4px'
-            }}
-            disabled={saveStatus === 'saving'}
-          >
-            {saveStatus === 'saving' ? (
-              <Loader2 size={16} className="spinner" style={{ animation: 'spin 1s linear infinite' }} />
-            ) : (
-              <Save size={16} />
-            )}
-            {/* Mobile simplified status dot */}
-            {saveStatus === 'unsaved' && (
-              <span style={{
-                position: 'absolute',
-                top: '4px',
-                right: '4px',
-                width: '6px',
-                height: '6px',
-                borderRadius: '50%',
-                background: 'var(--zenith-error)',
-                boxShadow: '0 0 4px rgba(var(--zenith-error-rgb), 0.8)'
-              }} />
-            )}
-          </button>
-        )}
-
-        <button
-          title={t('toolbar.export')}
-          onClick={() => onExportClick && onExportClick()}
-          className="top-toolbar__transport-btn transport-btn"
-          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-        >
-          <Download size={16} />
-        </button>
-
-        {!isMobile && (
-          <button
-            title={t('toolbar.presets')}
-            onClick={() => setPresetLibraryOpen(true)}
-            className="top-toolbar__transport-btn transport-btn"
-            style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-          >
-            <Sparkles size={16} />
-          </button>
-        )}
-
-        {!isMobile && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Knob
-              size={28}
-              value={masterVolume}
-              onChange={handleMasterVolumeChange}
-              min={0}
-              max={1}
-              defaultValue={0.8}
-              precision={2}
-              showValue={false}
-              aria-label="Master Volume"
-            />
-            <span style={{ fontSize: '10px', fontWeight: 800, color: 'var(--zenith-text-secondary)', letterSpacing: '0.1em' }}>M</span>
-          </div>
-        )}
+      <div className="deck__group">
+        <Button icon="library" label={t('dock.library')} open={isBrowserVisible} aria-pressed={isBrowserVisible} onClick={toggleBrowser} />
+        {windows.map(([id, icon, label]) => {
+          const open = isPanelVisible(panels, id);
+          return <Button key={id} icon={icon} label={label} keys={SHORTCUTS[id]} open={open} aria-pressed={open} onClick={() => panels.togglePanel(id)} />;
+        })}
       </div>
-    </header>
+
+      <div className="deck__group deck__output">
+        <CPUMonitor />
+        <MainVolume label={t('dock.volume')} />
+      </div>
+    </div>
   );
 }
 
 export default TopToolbar;
-

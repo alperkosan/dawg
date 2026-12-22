@@ -15,7 +15,8 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
 import { getPluginBrand, getCategoryColors } from '@/components/plugins/PluginDesignSystem';
-import { getEffectIconSrc, BRAND_ASSETS } from '@/config/brandAssets';
+import { getPlate } from '@/components/plugins/kit/plates';
+import { BRAND_ASSETS } from '@/config/brandAssets';
 import { useDrag, useDrop } from 'react-dnd';
 import {
   Plus,
@@ -78,8 +79,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
   drag(dragHandleRef);
   preview(drop(cardRef));
 
-  const brand = getPluginBrand(effect.type);
-  const iconSrc = getEffectIconSrc(effect.type);
+  const plate = getPlate(effect.type);
   const mix = effect.settings?.wet !== undefined ? effect.settings.wet : 1.0;
   const mixPercent = Math.round(mix * 100);
   const isEnabled = !effect.bypass;
@@ -107,16 +107,10 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           type="button"
           className="effects-rack__item-info"
           onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
-          title={`${brand.brandName} (${brand.modelCode}) — Düzenlemek için tıkla`}
+          title={`${plate.name} — ${plate.does}`}
         >
-          <img
-            src={iconSrc}
-            alt={brand.brandName}
-            width={20}
-            height={20}
-            className="effects-rack__item-badge"
-          />
-          <span className="effects-rack__item-name">{brand.brandName}</span>
+          <span className="effects-rack__paint" style={{ background: plate.paint }} aria-hidden="true" />
+          <span className="effects-rack__item-name">{plate.name}</span>
         </button>
 
         <div className="effects-rack__item-controls">
@@ -160,7 +154,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           onChange={(e) => handleWetDryChange(parseFloat(e.target.value))}
           className="effects-rack__mix-slider"
           style={{ '--mix-pct': `${mixPercent}%` }}
-          aria-label={`${brand.brandName} Mix`}
+          aria-label={`${plate.name} mix`}
         />
         <span className="effects-rack__mix-value">{mixPercent}%</span>
       </div>
@@ -211,10 +205,9 @@ export const EffectsRack = ({ track }) => {
       const shortCat = formatShortCategory(catColors.name);
       return {
         type: key,
-        name: brand.brandName,
-        modelCode: brand.modelCode,
-        tagline: brand.tagline,
-        iconSrc: getEffectIconSrc(key),
+        name: getPlate(key).name,
+        does: getPlate(key).does,
+        paint: getPlate(key).paint,
         category: shortCat,
       };
     })
@@ -234,9 +227,8 @@ export const EffectsRack = ({ track }) => {
       return (
         e.name.toLowerCase().includes(q) ||
         e.type.toLowerCase().includes(q) ||
-        e.modelCode.toLowerCase().includes(q) ||
         e.category.toLowerCase().includes(q) ||
-        (e.tagline && e.tagline.toLowerCase().includes(q))
+        e.does.toLowerCase().includes(q)
       );
     });
   }, [availableEffects, searchQuery, selectedCategory]);
@@ -358,22 +350,15 @@ export const EffectsRack = ({ track }) => {
                   type="button"
                   className="effects-rack__add-item"
                   onClick={() => handleAddEffect(effect.type)}
-                  title={effect.tagline}
+                  title={effect.does}
                 >
-                  <img
-                    src={effect.iconSrc}
-                    alt={effect.name}
-                    width={24}
-                    height={24}
-                    className="effects-rack__add-badge"
-                  />
+                  <span className="effects-rack__paint effects-rack__paint--add" style={{ background: effect.paint }} aria-hidden="true" />
                   <div className="effects-rack__add-item-text">
                     <div className="effects-rack__add-item-top">
                       <span className="effects-rack__add-item-name">{effect.name}</span>
-                      <span className="effects-rack__add-code">{effect.modelCode}</span>
                     </div>
                     <span className="effects-rack__add-item-category">
-                      {effect.tagline || effect.category}
+                      {effect.does}
                     </span>
                   </div>
                 </button>
@@ -413,7 +398,7 @@ export const EffectsRack = ({ track }) => {
       {track.type === 'master' ? (
         <div className="effects-rack__routing">
           <div className="effects-rack__routing-label">{t('fx.output')}</div>
-          <div className="effects-rack__routing-badge">MAIN OUT</div>
+          <div className="effects-rack__routing-badge">Main out</div>
         </div>
       ) : (
         <div className="effects-rack__routing">

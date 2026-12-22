@@ -18,6 +18,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.1",
     "busboy": "^1.6.0",
     "framer-motion": "^12.23.12",
     "immer": "^10.1.3",

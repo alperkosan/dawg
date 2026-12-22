@@ -9,7 +9,6 @@
     overflow-y: auto;
     background: linear-gradient(135deg, var(--zenith-bg-primary) 0%, var(--zenith-bg-secondary) 100%);
     color: var(--zenith-text-primary);
-    font-family: var(--zenith-font-primary);
     padding: 20px;
 }
 
@@ -31,13 +30,13 @@
 }
 
 .zenith-synth-editor__preset-icon {
-    font-size: 32px;
+    font-size: 13px;
     filter: drop-shadow(0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.5));
 }
 
 .zenith-synth-editor__preset-name {
-    font-size: 20px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     background: linear-gradient(135deg, var(--zenith-accent-cool) 0%, var(--zenith-accent-hot) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -77,14 +76,12 @@
 }
 
 .zenith-synth-editor__section-icon {
-    font-size: 18px;
+    font-size: 13px;
 }
 
 .zenith-synth-editor__section-title {
-    font-size: 14px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    font-size: 13px;
+    font-weight: 700;
     color: rgba(255, 255, 255, 0.9);
 }
 
@@ -119,8 +116,8 @@
     justify-content: space-between;
     align-items: center;
     margin-bottom: 12px;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     color: var(--zenith-accent-cool);
 }
 
@@ -189,7 +186,7 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 6px;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 16px;
+    font-size: 13px;
     cursor: pointer;
     transition: all 0.2s ease;
 }

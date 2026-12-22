@@ -21,7 +21,7 @@
 }
 
 .waveform-display__empty-message {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -49,7 +49,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 6px);
   color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   cursor: pointer;
   transition: all 0.15s ease;
@@ -81,19 +81,19 @@
 }
 
 .waveform-display__time {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-primary);
   font-variant-numeric: tabular-nums;
 }
 
 .waveform-display__details {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
 .waveform-display__zoom-level {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-tertiary);
   min-width: 40px;
@@ -127,7 +127,7 @@
   background: rgba(0, 0, 0, 0.8);
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 4px);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   pointer-events: none;
   backdrop-filter: blur(4px);
@@ -147,7 +147,7 @@
   display: flex;
   align-items: center;
   gap: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   flex-wrap: wrap;
 }
@@ -163,7 +163,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 4px);
   color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   cursor: pointer;
   transition: all 0.15s ease;

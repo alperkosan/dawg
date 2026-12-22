@@ -6,7 +6,6 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { Cpu } from 'lucide-react';
 import EventBus from '@/lib/core/EventBus';
 import { realCPUMonitor } from '@/lib/utils/RealCPUMonitor';
 import { useLocale } from '@/store/useLocaleStore';
@@ -56,12 +55,6 @@ export const CPUMonitor = () => {
   const isCritical = displayValue >= 85;
   const isWarning = !isCritical && displayValue >= 60;
 
-  const getColor = () => {
-    if (isCritical) return 'var(--zenith-error)';
-    if (isWarning) return 'var(--zenith-warning)';
-    return 'var(--zenith-success)';
-  };
-
   const statusText = isTr
     ? (isCritical ? 'Kritik yük' : isWarning ? 'Yüksek yük' : 'Normal')
     : (isCritical ? 'Critical load' : isWarning ? 'Moderate load' : 'Normal');
@@ -70,32 +63,19 @@ export const CPUMonitor = () => {
     ? `İşlemci: %${displayValue} (${statusText}) — Detaylı performans monitörü için tıkla (Ctrl+Shift+M)`
     : `CPU: ${displayValue}% (${statusText}) — Click for live Performance Monitor (Ctrl+Shift+M)`;
 
+  if (!isWarning && !isCritical && !overlayOpen) return null;
+
   return (
     <button
       type="button"
-      className={`cpu-monitor ${overlayOpen ? 'cpu-monitor--active' : ''}`}
+      className="cpu-monitor"
+      data-load={isCritical ? 'critical' : isWarning ? 'high' : 'normal'}
       onClick={() => EventBus.emit('ui:toggle-performance-overlay')}
       title={tooltip}
       aria-label={tooltip}
       aria-pressed={overlayOpen}
     >
-      <Cpu
-        size={13}
-        className="cpu-monitor__icon"
-        style={{ color: getColor() }}
-      />
-      <div className="cpu-monitor__bar-container">
-        <div
-          className={`cpu-monitor__bar ${isWarning ? 'cpu-monitor__bar--warning' : ''} ${isCritical ? 'cpu-monitor__bar--critical' : ''}`}
-          style={{ width: `${displayValue}%` }}
-        />
-      </div>
-      <span
-        className="cpu-monitor__value"
-        style={{ color: getColor() }}
-      >
-        {displayValue}%
-      </span>
+      CPU {displayValue}%
     </button>
   );
 };

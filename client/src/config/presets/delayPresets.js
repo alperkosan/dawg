@@ -14,6 +14,7 @@ export const delayPresets = [
     tags: ['vintage', 'mono', 'short'],
     author: 'DAWG',
     settings: {
+      delayModel: 1,          // Tape
       timeLeft: 0.095,        // 95ms - classic slapback range
       timeRight: 0.105,       // 105ms - slight stereo width
       feedbackLeft: 0.15,     // Minimal feedback (single repeat)
@@ -106,6 +107,7 @@ export const delayPresets = [
     tags: ['vintage', 'analog', 'warm', 'tape'],
     author: 'DAWG',
     settings: {
+      delayModel: 1,          // Tape
       timeLeft: 0.3,          // Medium delay
       timeRight: 0.35,        // Slight stereo offset
       feedbackLeft: 0.55,     // Multiple repeats (degrading)
@@ -152,6 +154,7 @@ export const delayPresets = [
     tags: ['lofi', 'cassette', 'degraded', 'noise'],
     author: 'DAWG',
     settings: {
+      delayModel: 1,          // Tape
       timeLeft: 0.4,
       timeRight: 0.41,
       feedbackLeft: 0.4,

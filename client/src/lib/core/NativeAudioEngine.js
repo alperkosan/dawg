@@ -20,6 +20,7 @@
  * This file will be removed in a future version.
  */
 
+import { tempo } from '../audio/synth/LFO.js';
 import { NativeTransportSystem } from './NativeTransportSystem.js';
 
 import { ImprovedWorkletManager } from '../audio/ImprovedWorkletManager.js';
@@ -339,6 +340,7 @@ export class NativeAudioEngine {
     }
 
     setBPM(bpm) {
+        tempo.bpm = bpm;
         if (this.transport) {
             this.transport.setBPM(bpm);
         }

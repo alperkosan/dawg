@@ -19,7 +19,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.7);
 }
 
@@ -30,7 +30,7 @@
   border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: 10px;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: 13px;
   min-width: 80px;
 }
 
@@ -52,7 +52,7 @@
 .sample-chop-editor__info {
   display: flex;
   gap: 12px;
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -71,8 +71,7 @@
   grid-auto-flow: column;
   grid-auto-columns: minmax(80px, 1fr);
   gap: 4px;
-  font-size: 11px;
-  text-transform: uppercase;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.5);
 }
 
@@ -170,8 +169,7 @@
 }
 
 .sample-chop-editor__slice-label {
-  font-size: 10px;
-  font-family: var(--zenith-font-mono, 'Roboto Mono', monospace);
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.9);
 }
 
@@ -229,7 +227,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.75);
 }
 
@@ -240,7 +238,7 @@
   border-radius: 8px;
   color: #ffffff;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: 13px;
 }
 
 .sample-chop-editor__inspector-field input[type="range"] {
@@ -249,7 +247,7 @@
 }
 
 .sample-chop-editor__inspector-value {
-  font-size: 11px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.6);
 }
 
@@ -257,7 +255,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.7);
 }
 

@@ -18,14 +18,17 @@ const SATURATION_CONFIGS = {
   distress: { threshold: 0.3, softness: 0.4, harmonicType: 'mixed' }
 };
 
+// Level where the tube curve starts to bend
+const TUBE_KNEE = { wide: 0.33, transformer: 0.28, tape: 0.38 };
+
 class SaturatorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
-      { name: 'distortion', defaultValue: 0.4, minValue: 0, maxValue: 1.5 },
-      { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
+      { name: 'distortion', defaultValue: 0.25, minValue: 0, maxValue: 1.5 },
+      { name: 'wet', defaultValue: 0.7, minValue: 0, maxValue: 1 },
       // v2.0 parameters
       { name: 'autoGain', defaultValue: 1, minValue: 0, maxValue: 1 },
-      { name: 'lowCutFreq', defaultValue: 0, minValue: 0, maxValue: 500 },
+      { name: 'lowCutFreq', defaultValue: 20, minValue: 0, maxValue: 500 },
       { name: 'highCutFreq', defaultValue: 20000, minValue: 2000, maxValue: 20000 },
       { name: 'tone', defaultValue: 0, minValue: -12, maxValue: 12 },
       { name: 'headroom', defaultValue: 0, minValue: -12, maxValue: 12 },
@@ -64,12 +67,14 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       {
         history: new Float32Array(4),
         dcBlocker: { x1: 0, y1: 0 },
-        tapePhase: 0 // ✅ NEW: For tape wow/flutter modulation
+        // Tape transport: a short delay whose length wobbles (wow and flutter)
+        tape: { buffer: new Float32Array(Math.ceil(this.sampleRate * 0.008)), pos: 0, wow: 0, flutter: 0, wowPhase: 0, flutterPhase: 0 }
       },
       {
         history: new Float32Array(4),
         dcBlocker: { x1: 0, y1: 0 },
-        tapePhase: 0 // ✅ NEW: For tape wow/flutter modulation
+        // Tape transport: a short delay whose length wobbles (wow and flutter)
+        tape: { buffer: new Float32Array(Math.ceil(this.sampleRate * 0.008)), pos: 0, wow: 0, flutter: 0, wowPhase: 0, flutterPhase: 0 }
       }
     ];
 
@@ -93,6 +98,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       state.lowCutFilter = { x1: 0, x2: 0 };
       state.highCutFilter = { x1: 0, x2: 0 };
       state.tiltFilter = { x1: 0, x2: 0 };
+      state.bandDc = [0, 1, 2].map(() => ({ x1: 0, y1: 0 }));
 
       // 🎯 NEW v2.0: Multiband crossover filters (Linkwitz-Riley 4th order = 2x Butterworth 2nd order)
       // Low band: Lowpass @ lowMidCrossover
@@ -131,8 +137,6 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       tapeWow: 0,
       tapeFlutter: 0,
       tapeSpeed: 1.0,
-      tapePhaseInc: 0,
-      flutterRatio: 0,
       harmonicType: 'even'
     };
 
@@ -198,7 +202,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     const driveCurveParam = this.getParam(parameters.driveCurve, 0);
     const driveCurveMode = driveCurveParam !== undefined ? Math.floor(driveCurveParam) : 3;
 
-    const tapeBias = this.getParam(parameters.tapeBias, 0) || 0.5;
+    const tapeBias = this.getParam(parameters.tapeBias, 0) ?? 0.5;
     const tapeWow = this.getParam(parameters.tapeWow, 0) || 0;
     const tapeFlutter = this.getParam(parameters.tapeFlutter, 0) || 0;
     const tapeSpeed = this.getParam(parameters.tapeSpeed, 0) || 1.0;
@@ -233,25 +237,10 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     bp.tapeWow = tapeWow;
     bp.tapeFlutter = tapeFlutter;
     bp.tapeSpeed = tapeSpeed;
-    const wowFreq = 0.1 + tapeWow * 4.9;
-    bp.tapePhaseInc = (2 * Math.PI * wowFreq) / this.sampleRate;
-    bp.flutterRatio = (5 + tapeFlutter * 15) / wowFreq;
     bp.harmonicType = (SATURATION_CONFIGS[this.saturationMode] || SATURATION_CONFIGS.toasty).harmonicType;
     // Numeric mode IDs avoid per-sample string comparisons inside the hot loop
     bp.harmonicModeId = bp.harmonicType === 'even' ? 0 : (bp.harmonicType === 'odd' ? 1 : (bp.harmonicType === 'mixed' ? 2 : 3));
-    if (this.frequencyMode === 'transformer') {
-      bp.t1 = 0.28; bp.t2 = 0.58; bp.k1 = 0.18;
-    } else if (this.frequencyMode === 'tape') {
-      bp.t1 = 0.38; bp.t2 = 0.72; bp.k1 = 0.12;
-    } else {
-      bp.t1 = 0.33; bp.t2 = 0.66; bp.k1 = 0.15;
-    }
-    bp.t1MinusK1 = bp.t1 - bp.k1;
-    bp.t1PlusK1 = bp.t1 + bp.k1;
-    bp.inv2K1 = 1 / (2 * bp.k1);
-    bp.invT2MinusT1 = 1 / (bp.t2 - bp.t1);
-    bp.t2Span = bp.t2 - bp.t1;
-    bp.oneMinusT2 = 1 - bp.t2;
+    bp.t1 = TUBE_KNEE[this.frequencyMode] ?? TUBE_KNEE.wide;
 
     const dry = 1 - wet;
     const lowCutCoeffs = this.cachedLowCutCoeffs;
@@ -321,8 +310,8 @@ class SaturatorProcessor extends AudioWorkletProcessor {
         const autoGainMultLocal = bp.autoGainMult;
         const driveLocal = bp.drive;
         const harmonicModeId = bp.harmonicModeId;
-        const t1 = bp.t1, t2 = bp.t2, t1MinusK1 = bp.t1MinusK1, t1PlusK1 = bp.t1PlusK1;
-        const inv2K1 = bp.inv2K1, invT2MinusT1 = bp.invT2MinusT1, t2Span = bp.t2Span, oneMinusT2 = bp.oneMinusT2;
+        const t1 = bp.t1;
+        const invRoom = 1 / (0.95 - t1);
         const h2Coef = 0.08 * driveLocal;
         const h3Coef = 0.05 * driveLocal;
         const h4Coef = 0.02 * driveLocal;
@@ -357,12 +346,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
 
           // Stage 3: Tape modeling (only when driveCurveMode === 4)
           if (driveCurveModeLocal === 4) {
-            state.tapePhase = (state.tapePhase || 0) + bp.tapePhaseInc;
-            if (state.tapePhase > 6.283185307179586) state.tapePhase -= 6.283185307179586;
-            const flutterMod = bp.tapeFlutter > 0
-              ? Math.sin(state.tapePhase * bp.flutterRatio) * bp.tapeFlutter * 0.02
-              : 0;
-            processed = processed * (bp.tapeSpeed + flutterMod) + (bp.tapeBias - 0.5) * 0.1;
+            processed = this.tapeTransport(processed, state.tape, bp) * bp.tapeSpeed + (bp.tapeBias - 0.5) * 0.1;
           }
 
           // Stage 4: Drive curve + oversampling (fast-inlined Tube curve = mode 3, zero Math.exp)
@@ -370,22 +354,11 @@ class SaturatorProcessor extends AudioWorkletProcessor {
           if (driveCurveModeLocal === 3) {
             for (let os = 0; os < osFactor; os++) {
               const abs = x < 0 ? -x : x;
-              if (abs >= t1MinusK1) {
-                const sign = x < 0 ? -1 : 1;
-                if (abs < t1PlusK1) {
-                  const t = (abs - t1MinusK1) * inv2K1;
-                  const smooth = t * t * (3 - 2 * t);
-                  x = x * (1 - smooth) + sign * (t1 + (abs - t1) * 0.7) * smooth;
-                } else if (abs < t2) {
-                  const u = 1 - (abs - t1) * invT2MinusT1;
-                  x = sign * (t1 + t2Span * (1 - u * u));
-                } else {
-                  // Smooth fast rational soft-limit replacing Math.exp(-(abs - t2) * 10)
-                  const z = (abs - t2) * 10;
-                  const expNeg = 1 / (1 + z + 0.5 * z * z);
-                  const limited = t2 + oneMinusT2 * (1 - expNeg);
-                  x = sign * (limited < 0.95 ? limited : 0.95);
-                }
+              if (abs > t1) {
+                // Straight up to the knee, then one smooth bend towards 0.95 (tanh as a fast ratio)
+                let z = (abs - t1) * invRoom;
+                z = z >= 3 ? 1 : z * (27 + z * z) / (27 + 9 * z * z);
+                x = (x < 0 ? -1 : 1) * (t1 + (0.95 - t1) * z);
               }
             }
           } else {
@@ -462,6 +435,12 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       this.cachedCrossoverCoeffs.midHigh.freq = midHighFreq;
     }
 
+    // Same input filters as the single-band path
+    if (this.cachedLowCutCoeffs) sample = this.applyBiquadFilter(sample, state.lowCutFilter, this.cachedLowCutCoeffs);
+    if (this.cachedHighCutCoeffs) sample = this.applyBiquadFilter(sample, state.highCutFilter, this.cachedHighCutCoeffs);
+    if (this.cachedTiltCoeffs) sample = this.applyBiquadFilter(sample, state.tiltFilter, this.cachedTiltCoeffs);
+    if (this._blockParams.driveCurveMode === 4) sample = this.tapeTransport(sample, state.tape, this._blockParams);
+
     // Split into 3 bands using Linkwitz-Riley crossovers (2x cascaded Butterworth)
     // LOW BAND: 2x lowpass @ lowMidFreq
     let lowBand = sample;
@@ -488,9 +467,9 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     const baseDrive = 1 + distortion * 9;
 
     // Process each band with its own drive
-    let lowProcessed = this.processSingleBand(lowBand, baseDrive * lowDrive, autoGain, channel);
-    let midProcessed = this.processSingleBand(midBand, baseDrive * midDrive, autoGain, channel);
-    let highProcessed = this.processSingleBand(highBand, baseDrive * highDrive, autoGain, channel);
+    let lowProcessed = this.processSingleBand(lowBand, baseDrive * lowDrive, autoGain, state.bandDc[0]);
+    let midProcessed = this.processSingleBand(midBand, baseDrive * midDrive, autoGain, state.bandDc[1]);
+    let highProcessed = this.processSingleBand(highBand, baseDrive * highDrive, autoGain, state.bandDc[2]);
 
     // Mix bands back together with per-band mix control
     const dryLow = lowBand * (1 - lowMix);
@@ -505,20 +484,22 @@ class SaturatorProcessor extends AudioWorkletProcessor {
   }
 
   // 🎯 NEW v2.0: Process single band (simplified saturation without filters)
-  processSingleBand(sample, drive, autoGain, channel) {
-    const state = this.channelState[channel] || this.channelState[0];
+  processSingleBand(sample, drive, autoGain, dcState) {
+    const bp = this._blockParams;
+    if (drive < 0.001) drive = 0.001; // the level match below is undefined at 0
+    if (bp.driveCurveMode === 4) sample = sample * bp.tapeSpeed + (bp.tapeBias - 0.5) * 0.1;
 
-    let processed = sample * drive;
+    let processed = sample * drive * (bp.headroomMult / bp.drive);
 
-    // Apply tube saturation
     const saturationConfig = this.getSaturationConfig(this.saturationMode);
-    processed = this.tubeSaturate(processed, this.frequencyMode);
+    processed = this.applyDriveCurve(processed, bp.driveCurveMode);
+    processed *= 0.5; // same level as the single-band path
 
     // Add harmonics
     processed = this.addHarmonics(processed, drive, saturationConfig.harmonicType);
 
     // DC blocker
-    processed = this.dcBlock(processed, state.dcBlocker);
+    processed = this.dcBlock(processed, dcState);
 
     // Auto-gain compensation
     if (autoGain > 0.5) {
@@ -533,67 +514,30 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     return processed;
   }
 
-  // Fast zero-allocation single-sample saturation using block-hoisted parameters
-  processEffectFast(sample, channel, bp) {
-    const state = this.channelState[channel] || this.channelState[0];
-    let processed = sample;
+  // Wow (slow) and flutter (fast) pitch drift. Exact pass-through when both are 0.
+  tapeTransport(sample, tape, bp) {
+    const { buffer } = tape;
+    const size = buffer.length;
+    const inc = 2 * Math.PI / this.sampleRate;
+    tape.wow += (bp.tapeWow - tape.wow) * 0.0005;
+    tape.flutter += (bp.tapeFlutter - tape.flutter) * 0.0005;
+    if (tape.wow < 1e-5) tape.wow = 0;
+    if (tape.flutter < 1e-5) tape.flutter = 0;
+    tape.wowPhase += 0.8 * inc;
+    if (tape.wowPhase > 6.283185307179586) tape.wowPhase -= 6.283185307179586;
+    tape.flutterPhase += 9 * inc;
+    if (tape.flutterPhase > 6.283185307179586) tape.flutterPhase -= 6.283185307179586;
 
-    if (this.cachedLowCutCoeffs) {
-      processed = this.applyBiquadFilter(processed, state.lowCutFilter, this.cachedLowCutCoeffs);
-    }
-    if (this.cachedHighCutCoeffs) {
-      processed = this.applyBiquadFilter(processed, state.highCutFilter, this.cachedHighCutCoeffs);
-    }
-    if (this.cachedTiltCoeffs) {
-      processed = this.applyBiquadFilter(processed, state.tiltFilter, this.cachedTiltCoeffs);
-    }
-
-    // Stage 2: Pre-emphasis
-    processed = processed + state.history[0] * 0.15;
-
-    // Stage 3: Tape modeling (wow/flutter) only when driveCurveMode === 4
-    let processedWithTape = processed;
-    if (bp.driveCurveMode === 4) {
-      state.tapePhase = (state.tapePhase || 0) + bp.tapePhaseInc;
-      if (state.tapePhase > Math.PI * 2) state.tapePhase -= Math.PI * 2;
-      const flutterMod = bp.tapeFlutter > 0
-        ? Math.sin(state.tapePhase * bp.flutterRatio) * bp.tapeFlutter * 0.02
-        : 0;
-      processedWithTape = processed * (bp.tapeSpeed + flutterMod) + (bp.tapeBias - 0.5) * 0.1;
-    }
-
-    // Stage 4: Drive curve + oversampling
-    let processedOversampled = processedWithTape * bp.headroomMult;
-    const osFactor = bp.oversampleFactor;
-    if (osFactor > 1) {
-      for (let os = 0; os < osFactor; os++) {
-        processedOversampled = this.applyDriveCurve(processedOversampled, bp.driveCurveMode);
-      }
-      processedOversampled /= osFactor;
-    } else {
-      processedOversampled = this.applyDriveCurve(processedOversampled, bp.driveCurveMode);
-    }
-
-    // Stage 5: Harmonics
-    processed = this.addHarmonics(processedOversampled, bp.drive, bp.harmonicType);
-
-    // Stage 6: DC blocker
-    processed = this.dcBlock(processed, state.dcBlocker);
-
-    // Stage 7: Precomputed auto-gain compensation
-    processed *= bp.autoGainMult;
-
-    // Update history
-    state.history[3] = state.history[2];
-    state.history[2] = state.history[1];
-    state.history[1] = state.history[0];
-    state.history[0] = sample;
-
-    return processed;
-  }
-
-  processEffect(sample, channel, parameters) {
-    return this.processEffectFast(sample, channel, this._blockParams);
+    buffer[tape.pos] = sample;
+    // Swing in seconds: 2.4 ms at 0.8 Hz is 1.2% pitch drift, 0.1 ms at 9 Hz is 0.6%
+    const delay = ((1 + Math.sin(tape.wowPhase)) * tape.wow * 0.0024
+      + (1 + Math.sin(tape.flutterPhase)) * tape.flutter * 0.0001) * this.sampleRate;
+    const whole = Math.floor(delay);
+    const frac = delay - whole;
+    const i0 = (tape.pos - whole + size) % size;
+    const i1 = (i0 - 1 + size) % size;
+    if (++tape.pos >= size) tape.pos = 0;
+    return buffer[i0] + (buffer[i1] - buffer[i0]) * frac;
   }
 
   // ✅ NEW: Apply drive curve based on mode
@@ -617,77 +561,17 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     }
   }
   
-  // ✅ NEW: Tape saturation curve (modeled after analog tape)
+  // Tape: bends early and gently, one smooth curve towards 0.95
   tapeSaturate(x) {
     const abs = Math.abs(x);
-    const sign = Math.sign(x);
-    
-    // Tape saturation: smooth compression with high-frequency rolloff
-    if (abs < 0.3) {
-      return x; // Linear region
-    } else if (abs < 0.7) {
-      // Soft saturation region
-      const t = (abs - 0.3) / 0.4;
-      const saturated = 0.3 + 0.4 * (1 - Math.exp(-t * 2));
-      return sign * saturated;
-    } else {
-      // Hard limiting region
-      const excess = abs - 0.7;
-      const limited = 0.7 + 0.25 * (1 - Math.exp(-excess / 0.15));
-      return sign * Math.min(0.95, limited);
-    }
+    return abs <= 0.3 ? x : Math.sign(x) * (0.3 + 0.65 * (1 - Math.exp(-(abs - 0.3) / 0.65)));
   }
 
-  // 🎯 PROFESSIONAL TUBE SATURATION: Industry-standard curves (like UAD, Waves)
+  // Tube: the same curve as the inlined one in process()
   tubeSaturate(x, frequencyMode = 'wide') {
-    const sign = Math.sign(x);
+    const knee = TUBE_KNEE[frequencyMode] ?? TUBE_KNEE.wide;
     const abs = Math.abs(x);
-
-    // Frequency-dependent saturation curves (professional modeling)
-    let threshold1 = 0.33, threshold2 = 0.66, knee1 = 0.15, knee2 = 0.25;
-    switch (frequencyMode) {
-      case 'transformer': // More bass saturation (modeled after input transformer)
-        threshold1 = 0.28;
-        threshold2 = 0.58;
-        knee1 = 0.18;
-        knee2 = 0.22;
-        break;
-      case 'tape': // More high-end saturation (tape saturation curve)
-        threshold1 = 0.38;
-        threshold2 = 0.72;
-        knee1 = 0.12;
-        knee2 = 0.28;
-        break;
-      default: // 'wide' - flat response (general tube saturation)
-        threshold1 = 0.33;
-        threshold2 = 0.66;
-        knee1 = 0.15;
-        knee2 = 0.25;
-    }
-
-    // 🎯 MULTI-STAGE TUBE CURVE: Smooth, musical saturation
-    if (abs < threshold1 - knee1) {
-      // Linear region (no saturation)
-      return x;
-    } else if (abs < threshold1 + knee1) {
-      // Soft knee transition (smooth entry)
-      const t = (abs - (threshold1 - knee1)) / (2 * knee1);
-      const smooth = t * t * (3 - 2 * t); // Smoothstep
-      const linearPart = x * (1 - smooth);
-      const saturatedPart = sign * (threshold1 + (abs - threshold1) * 0.7) * smooth;
-      return linearPart + saturatedPart;
-    } else if (abs < threshold2) {
-      // Gentle saturation region
-      const t = (abs - threshold1) / (threshold2 - threshold1);
-      // Polynomial curve for smooth saturation
-      const saturated = threshold1 + (threshold2 - threshold1) * (1 - Math.pow(1 - t, 2));
-      return sign * saturated;
-    } else {
-      // Hard limiting region (smooth approach to ceiling)
-      const excess = abs - threshold2;
-      const limited = threshold2 + (1 - threshold2) * (1 - Math.exp(-excess / 0.1));
-      return sign * Math.min(0.95, limited); // Soft ceiling at 0.95
-    }
+    return abs <= knee ? x : Math.sign(x) * (knee + (0.95 - knee) * Math.tanh((abs - knee) / (0.95 - knee)));
   }
 
   // 🎯 PROFESSIONAL HARMONIC GENERATION: Accurate modeling (like Soundtoys Decapitator)
@@ -826,6 +710,8 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       state.history.fill(0);
       state.dcBlocker.x1 = 0;
       state.dcBlocker.y1 = 0;
+      state.bandDc.forEach((dc) => { dc.x1 = 0; dc.y1 = 0; });
+      state.tape.buffer.fill(0);
 
       // Reset filters
       if (state.lowCutFilter) {

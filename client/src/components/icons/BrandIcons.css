@@ -1,0 +1,13 @@
+.dawg-icon { display: block; flex: none; }
+.dawg-icon__eye { fill: currentColor; transition: fill 120ms ease-out; }
+/* Inside a solid shape the closed eye is a hole */
+.dawg-icon__eye.is-cut { fill: transparent; }
+.dawg-icon.is-open .dawg-icon__eye { fill: var(--zenith-accent-hot, #E5492E); }
+/* Instruments: a tile in the channel's colour, printed with bone and black */
+.inst-icon { border-radius: 21%; fill: none; stroke: none; }
+.inst-icon .t { fill: var(--tone, #55535C); }
+.inst-icon .b { fill: #F2EFEA; }
+.inst-icon .k { fill: #121114; }
+.inst-icon .bs, .inst-icon .bj { stroke: #F2EFEA; stroke-linecap: round; stroke-linejoin: round; }
+.inst-icon .bj { stroke-linejoin: miter; }
+.inst-icon .ks { stroke: #121114; stroke-linecap: round; stroke-linejoin: round; }

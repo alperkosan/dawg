@@ -70,8 +70,9 @@ export const pluginRegistry = {
     story: "Vintage tüp amplifikatörlerin sıcaklığı - From subtle warmth to molten distortion.",
     toneNode: 'Saturator',
     uiComponent: SaturatorUI_V2,
-    initialSize: { width: 1100, height: 750 },
-    minSize: { width: 1000, height: 650 },
+    plate: true,
+    initialSize: { width: 880, height: 500 },
+    minSize: { width: 850, height: 440 },
     defaultSettings: {
       distortion: 0.25,  // More conservative starting point
       wet: 0.7,          // Blend for musicality instead of 100% wet
@@ -107,8 +108,9 @@ export const pluginRegistry = {
     story: "Kozmik Atölye'nin presi - From gentle control to aggressive limiting.",
     toneNode: 'Compressor',
     uiComponent: AdvancedCompressorUI_V2,
-    initialSize: { width: 1200, height: 800 },
-    minSize: { width: 1100, height: 700 },
+    plate: true,
+    initialSize: { width: 880, height: 500 },
+    minSize: { width: 850, height: 440 },
     defaultSettings: {
       threshold: -20,      // Less aggressive starting point
       ratio: 3,            // More musical ratio (3:1)
@@ -148,8 +150,9 @@ export const pluginRegistry = {
     story: "3-band upward/downward multiband dynamics engine.",
     toneNode: 'OTT',
     uiComponent: OTTUI_V2, // ✨ v2.0
-    initialSize: { width: 1180, height: 740 },
-    minSize: { width: 1000, height: 640 },
+    plate: true,
+    initialSize: { width: 880, height: 520 },
+    minSize: { width: 800, height: 470 },
     defaultSettings: {
       depth: 0.3,          // Gentler starting point (30%)
       time: 0.5,           // Medium timing
@@ -162,6 +165,8 @@ export const pluginRegistry = {
       highUpRatio: 3,      // Standard high-end
       highDownRatio: 3,
       highGain: 0,
+      lowCrossover: 250,   // Hz
+      highCrossover: 2500, // Hz
       wet: 1.0
     },
     // ✨ v2.0: Factory presets managed by PresetManager
@@ -171,13 +176,13 @@ export const pluginRegistry = {
   'MultiBandEQ': {
     type: 'MultiBandEQ',
     category: 'The Spectral Weave',
-    story: "Shape the spectrum like a sculptor - v2.0 with WebGL analyzer",
+    story: "Parametric EQ: any number of bands, each static or dynamic",
     toneNode: 'MultiBandEQ',
-    uiComponent: MultiBandEQUI_V2, // ✨ v2.0
-    initialSize: { width: 1200, height: 700 },
-    minSize: { width: 1000, height: 600 },
-    // --- DEĞİŞİKLİK BURADA ---
-    // Her banda benzersiz ve kalıcı bir 'id' eklendi.
+    uiComponent: MultiBandEQUI_V2,
+    plate: true,
+    initialSize: { width: 880, height: 540 },
+    minSize: { width: 760, height: 460 },
+    // Every band needs a unique, lasting id
     defaultSettings: {
       bands: [
         { id: 'band-1', type: 'highpass', frequency: 30, gain: 0, q: 0.71, active: true },    // Sub rumble filter
@@ -195,47 +200,45 @@ export const pluginRegistry = {
   'TidalFilter': {
     type: 'TidalFilter',
     category: 'The Spectral Weave',
-    story: "Professional state-variable filter with smooth morphing - v2.0 with spectral visualization",
+    story: "Resonant filter with four characters, drive and a cutoff LFO",
     toneNode: 'TidalFilter',
-    uiComponent: TidalFilterUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: TidalFilterUI_V2,
+    plate: true,
+    initialSize: { width: 880, height: 520 },
+    minSize: { width: 840, height: 440 },
     defaultSettings: {
       cutoff: 1000,
       resonance: 0.5,
-      filterType: 0, // 0=Lowpass, 0.5=Bandpass, 0.85=Highpass, 1=Notch
+      filterType: 0, // 0 low pass, 0.33 band pass, 0.66 high pass, 1 notch
       drive: 1.0,
       wet: 1.0,
-      // ✅ NEW: Filter model (0=State-Variable, 1=Moog, 2=Korg, 3=Oberheim)
-      filterModel: 0,
-      // ✅ NEW: LFO Modulation
+      filterModel: 0, // 0 clean, 1 ladder, 2 gritty, 3 smooth
       lfoEnabled: 0,
       lfoRate: 1.0,
       lfoDepth: 0.5,
       lfoShape: 0, // 0=sine, 1=triangle, 2=square, 3=sawtooth
       lfoTempoSync: 0,
-      lfoNoteDivision: 3, // 1/4 note
-      bpm: 120
+      lfoNoteDivision: 3 // 1/4 note
+      // bpm is not a setting: the window stores the project tempo beside these
     },
-    // ✨ v2.0: Factory presets managed by PresetManager
-    // See: @/config/presets/tidalFilterPresets.js
     presets: tidalFilterPresets
   },
   'StardustChorus': {
     type: 'StardustChorus',
     category: 'Cosmic Modulation',
-    story: "Professional chorus with galaxy particle visualization - v2.0 with rich spatial effects",
+    story: "One to five drifting copies of the sound, spread across the stereo field",
     toneNode: 'StardustChorus',
-    uiComponent: StardustChorusUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: StardustChorusUI_V2,
+    plate: true,
+    initialSize: { width: 840, height: 500 },
+    minSize: { width: 720, height: 420 },
     defaultSettings: {
-      rate: 1.5,
-      delayTime: 3.5,
-      depth: 0.7,
+      rate: 0.6,
+      delayTime: 8,
+      depth: 0.4,
       voices: 3,
-      stereoWidth: 0.5,
-      wet: 0.5
+      stereoWidth: 0.8,
+      wet: 0.4
     },
     // ✨ v2.0: Factory presets managed by PresetManager
     // See: @/config/presets/stardustChorusPresets.js
@@ -244,11 +247,12 @@ export const pluginRegistry = {
   'VortexPhaser': {
     type: 'VortexPhaser',
     category: 'Cosmic Modulation',
-    story: "Professional phaser with spectral visualization - v2.0 with sweeping notch filters",
+    story: "One to six notches sweeping through the sound",
     toneNode: 'VortexPhaser',
-    uiComponent: VortexPhaserUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 750 },
-    minSize: { width: 1000, height: 650 },
+    uiComponent: VortexPhaserUI_V2,
+    plate: true,
+    initialSize: { width: 860, height: 500 },
+    minSize: { width: 740, height: 420 },
     defaultSettings: {
       rate: 0.5,
       depth: 0.6,
@@ -264,11 +268,12 @@ export const pluginRegistry = {
   'OrbitPanner': {
     type: 'OrbitPanner',
     category: 'Cosmic Modulation',
-    story: "Professional auto-panner with orbit visualization - v2.0",
+    story: "Moves the sound from side to side, free or in time with the song",
     toneNode: 'OrbitPanner',
-    uiComponent: OrbitPannerUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: OrbitPannerUI_V2,
+    plate: true,
+    initialSize: { width: 800, height: 520 },
+    minSize: { width: 680, height: 430 },
     defaultSettings: {
       rate: 1.0,
       depth: 0.7,
@@ -287,9 +292,10 @@ export const pluginRegistry = {
     category: 'The Texture Lab',
     story: "Professional bit-crushing with retro arcade aesthetics - v2.0",
     toneNode: 'ArcadeCrusher',
-    uiComponent: ArcadeCrusherUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: ArcadeCrusherUI_V2,
+    plate: true,
+    initialSize: { width: 760, height: 480 },
+    minSize: { width: 660, height: 430 },
     defaultSettings: {
       bitDepth: 8,
       sampleRateReduction: 2,
@@ -304,15 +310,15 @@ export const pluginRegistry = {
     story: "Professional pitch-shifting with harmonic visualization - v2.0",
     toneNode: 'PitchShifter',
     uiComponent: PitchShifterUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 880, height: 490 },
+    minSize: { width: 820, height: 420 },
     defaultSettings: {
       pitch: 0,
       fineTune: 0,
       formantShift: 0,
-      quality: 1,        // 0=Fast, 1=Normal, 2=High
-      // ✅ NEW: Pitch Algorithm (0=PSOLA, 1=Phase Vocoder, 2=Elastique-like)
-      pitchAlgorithm: 1,
+      quality: 1,        // Unused; kept for saved projects
+      pitchAlgorithm: 1, // 0=Fast, 1=Smooth, 2=Punchy
       // ✅ NEW: Formant Preservation (0=off, 1=on)
       formantPreservation: 0,
       inputGain: 0,
@@ -327,9 +333,10 @@ export const pluginRegistry = {
     category: 'The Dynamics Forge',
     story: "Professional 808-style bass enhancement with TASTE & TEXTURE - v2.0",
     toneNode: 'BassEnhancer808',
-    uiComponent: BassEnhancer808UI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: BassEnhancer808UI_V2,
+    plate: true,
+    initialSize: { width: 800, height: 480 },
+    minSize: { width: 700, height: 430 },
     defaultSettings: {
       subBoost: 0.5,
       saturation: 0.5,
@@ -346,8 +353,9 @@ export const pluginRegistry = {
     story: "Shape the attack and sustain of any sound - From punchy drums to smooth textures - v2.0",
     toneNode: 'TransientDesigner',
     uiComponent: TransientDesignerUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 860, height: 500 },
+    minSize: { width: 780, height: 420 },
     defaultSettings: {
       attack: 0,
       sustain: 0,
@@ -373,8 +381,9 @@ export const pluginRegistry = {
     story: 'Freeverb algoritması ile profesyonel reverb motoru',
     toneNode: 'ModernReverb',
     uiComponent: ModernReverbUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 720 },
-    minSize: { width: 1100, height: 720 },
+    plate: true,
+    initialSize: { width: 880, height: 510 },
+    minSize: { width: 850, height: 440 },
     defaultSettings: {
       size: 0.5,         // Medium room - more versatile
       decay: 1.5,        // Shorter decay for general use
@@ -403,8 +412,9 @@ export const pluginRegistry = {
     story: 'Multi-tap stereo delay - Ping-pong, filtre ve saturasyon',
     toneNode: 'ModernDelay',
     uiComponent: ModernDelayUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 760 },
-    minSize: { width: 1100, height: 760 },
+    plate: true,
+    initialSize: { width: 880, height: 510 },
+    minSize: { width: 850, height: 440 },
     defaultSettings: {
       timeLeft: 0.375,     // 3/8 note (dotted eighth @ 120 BPM)
       timeRight: 0.5,      // Quarter note @ 120 BPM
@@ -415,7 +425,9 @@ export const pluginRegistry = {
       filterFreq: 8000,
       saturation: 0.0,     // Off by default
       diffusion: 0.0,      // Off by default
-      width: 1.0,          // Normal stereo width
+      wobble: 0,
+      flutter: 0,
+      width: 1.0,          // 0 = mono, 1 = as is, 2 = extra wide
       // ✅ NEW: Delay model, tempo sync, and note division
       delayModel: 0,       // Digital by default
       tempoSync: 0,        // Off by default
@@ -429,19 +441,25 @@ export const pluginRegistry = {
   'HalfTime': {
     type: 'HalfTime',
     category: 'The Spacetime Chamber',
-    story: 'Professional time-stretching with granular synthesis - v2.0',
+    story: 'Plays each bar at half speed, in time with the song',
     toneNode: 'HalfTime',
-    uiComponent: HalfTimeUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: HalfTimeUI_V2,
+    plate: true,
+    initialSize: { width: 880, height: 500 },
+    minSize: { width: 800, height: 440 },
     defaultSettings: {
       rate: 0.5,
+      cycle: 4,
+      bpm: 120,
       smoothing: 50,
       pitchShift: -12,
       grainSize: 100,
       grainDensity: 8,
-      pitchLock: 1,
+      pitchLock: 0,
       mix: 100,
+      mode: 0,
+      analogWarmth: 0,
+      glitchAmount: 0,
       reverse: 0
     },
     presets: halfTimePresets
@@ -454,8 +472,9 @@ export const pluginRegistry = {
     story: 'Professional mastering-grade peak limiter with true peak detection - v2.0',
     toneNode: 'Limiter',
     uiComponent: LimiterUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 860, height: 480 },
+    minSize: { width: 780, height: 420 },
     defaultSettings: {
       ceiling: -1.0,       // Streaming-era standard (-1dB TP)
       release: 100,
@@ -476,17 +495,17 @@ export const pluginRegistry = {
     story: 'Aggressive peak shaping with harmonic generation - v2.0',
     toneNode: 'Clipper',
     uiComponent: ClipperUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 860, height: 480 },
+    minSize: { width: 780, height: 420 },
     defaultSettings: {
       ceiling: 0.0,
       hardness: 100,
-      harmonics: 50,
+      harmonics: 0,
       preGain: 0,
       postGain: 0,
       mix: 100,
       mode: 0,
-      curve: 1,
       dcFilter: 1,
       oversample: 2
     },
@@ -499,21 +518,24 @@ export const pluginRegistry = {
     category: 'The Rhythm Forge',
     story: 'Infinite rhythmic possibilities - gate, stutter, glitch, repeat, reverse - v2.0',
     toneNode: 'RhythmFX',
-    uiComponent: RhythmFXUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    uiComponent: RhythmFXUI_V2,
+    plate: true,
+    initialSize: { width: 880, height: 520 },
+    minSize: { width: 800, height: 460 },
     defaultSettings: {
+      pattern: new Array(16).fill(1),
       division: 16,
       chance: 100,
       intensity: 100,
       swing: 50,
+      gateLength: 100,
       bufferSize: 500,
       fadeTime: 10,
       glitchAmount: 50,
       tapeSpeed: 100,
       mode: 0,
       bpm: 128,
-      tempoSync: 0,
+      tempoSync: 1,
       noteDivision: 0.25
     },
     presets: rhythmFXPresets
@@ -529,8 +551,9 @@ export const pluginRegistry = {
     story: 'Loudness maximizer with soft saturation and brick-wall limiting - v2.0',
     toneNode: 'Maximizer',
     uiComponent: MaximizerUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 860, height: 480 },
+    minSize: { width: 780, height: 420 },
     defaultSettings: {
       inputGain: 2,        // Gentle gain for audible maximizing
       saturation: 0.2,     // Conservative saturation
@@ -551,8 +574,9 @@ export const pluginRegistry = {
     story: '4-band stereo field & mid/side imaging processor.',
     toneNode: 'Imager',
     uiComponent: ImagerUI_V2, // ✨ v2.0
-    initialSize: { width: 1100, height: 700 },
-    minSize: { width: 1000, height: 600 },
+    plate: true,
+    initialSize: { width: 880, height: 520 },
+    minSize: { width: 780, height: 460 },
     defaultSettings: {
       band1Freq: 100,
       band2Freq: 600,
@@ -564,10 +588,11 @@ export const pluginRegistry = {
       band4Width: 0,
       globalWidth: 1.0,
       stereoize: 0,
-      midGain: 0,
-      sideGain: 0,
+      midGain: 1.0,        // Linear: 1 = unity
+      sideGain: 1.0,
       lowMono: 0,
-      crossover: 200
+      crossover: 160,
+      wet: 1.0
     },
     presets: imagerPresets
   }

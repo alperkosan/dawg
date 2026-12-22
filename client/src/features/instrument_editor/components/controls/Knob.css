@@ -37,18 +37,15 @@
 }
 
 .knob__label {
-  font-size: 11px;
+  font-size: 13px;
   color: #888;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .knob__value {
-  font-size: 12px;
+  font-size: 13px;
   color: #e0e0e0;
-  font-weight: 600;
-  font-family: 'Courier New', monospace;
+  font-weight: 500;
   min-width: 60px;
   text-align: center;
   background: rgba(255, 255, 255, 0.03);

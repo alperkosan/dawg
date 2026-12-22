@@ -4,8 +4,10 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
+import { useLocale } from '@/store/useLocaleStore';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
-import { Music, Piano, SlidersHorizontal, AlertTriangle } from 'lucide-react';
+import { BrandIcon } from '@/components/icons/BrandIcons';
+import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { Knob } from '@/components/controls';
 import { MixerRouteControl } from './MixerRouteControl';
 import commandManager from '@/lib/commands/CommandManager';
@@ -18,7 +20,6 @@ const selectSetTrackName = (state) => state.setTrackName;
 const selectHandleMixerParamChange = (state) => state.handleMixerParamChange;
 const selectSetActiveChannelId = (state) => state.setActiveChannelId;
 const selectToggleSolo = (state) => state.toggleSolo;
-const selectTogglePanel = (state) => state.togglePanel;
 
 const formatPanValue = (val) => {
   if (Math.abs(val) < 0.02) return 'C';
@@ -38,13 +39,13 @@ const InstrumentRow = ({
   onEditClick,
   onToggleSelection,
 }) => {
+  const isTr = useLocale().locale === 'tr';
   const updateInstrument = useInstrumentsStore(selectUpdateInstrument);
   const removeInstrument = useInstrumentsStore(selectRemoveInstrument);
   const setTrackName = useMixerStore(selectSetTrackName);
   const handleMixerParamChange = useMixerStore(selectHandleMixerParamChange);
   const setActiveChannelId = useMixerStore(selectSetActiveChannelId);
   const toggleSolo = useMixerStore(selectToggleSolo);
-  const togglePanel = usePanelsStore(selectTogglePanel);
 
   const mixerTrack = useMixerStore(
     useMemo(
@@ -120,11 +121,8 @@ const InstrumentRow = ({
       targetTrackIdOrEvent.stopPropagation();
     }
     setActiveChannelId(resolvedTrackId);
-    const mixerPanel = usePanelsStore.getState().panels?.[PANEL_IDS.MIXER];
-    if (!mixerPanel?.isOpen || mixerPanel?.isMinimized) {
-      togglePanel('mixer');
-    }
-  }, [mixerTrack.id, setActiveChannelId, togglePanel]);
+    usePanelsStore.getState().openPanel(PANEL_IDS.MIXER);
+  }, [mixerTrack.id, setActiveChannelId]);
 
   const handleRename = useCallback(() => {
     const newName = prompt('Yeni kanal adı:', instrument.name);
@@ -138,9 +136,9 @@ const InstrumentRow = ({
   const handleToggleCutItself = useCallback(() => {
     const currentValue = instrument.cutItself !== undefined
       ? instrument.cutItself
-      : (instrument.type === 'singleSample');
+      : (instrument.type === 'sample' && !instrument.multiSamples?.length);
     updateInstrument(instrument.id, { cutItself: !currentValue });
-  }, [instrument.id, instrument.cutItself, instrument.type, updateInstrument]);
+  }, [instrument.id, instrument.cutItself, instrument.type, instrument.multiSamples, updateInstrument]);
 
   const handleFillPattern = useCallback((stepInterval, clearExisting = false) => {
     const activePatternId = useArrangementStore.getState().activePatternId;
@@ -166,28 +164,28 @@ const InstrumentRow = ({
   const getContextMenuOptions = useCallback(() => {
     const cutItselfActive = instrument.cutItself !== undefined
       ? instrument.cutItself
-      : (instrument.type === 'singleSample');
+      : (instrument.type === 'sample' && !instrument.multiSamples?.length);
 
     return [
-      { label: 'Rename', action: handleRename },
-      { label: isSoloed ? 'Unsolo Channel' : 'Solo Channel', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
-      { label: 'Show in Mixer', action: openMixerAndFocus },
+      { label: isTr ? 'Yeniden adlandır' : 'Rename', action: handleRename },
+      { label: 'Solo', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
+      { label: isTr ? 'Mikserde göster' : 'Show in Mixer', action: openMixerAndFocus },
       { type: 'separator' },
-      { label: 'Cut Itself', action: handleToggleCutItself, isActive: cutItselfActive },
+      { label: isTr ? 'Kendini kes' : 'Cut Itself', action: handleToggleCutItself, isActive: cutItselfActive },
       { type: 'separator' },
       {
-        label: 'Fill Pattern',
+        label: isTr ? 'Patterni doldur' : 'Fill Pattern',
         children: [
-          { label: 'Fill each 2 steps', action: () => handleFillPattern(2) },
-          { label: 'Fill each 4 steps', action: () => handleFillPattern(4) },
-          { label: 'Fill each 8 steps', action: () => handleFillPattern(8) },
-          { label: 'Fill each 16 steps', action: () => handleFillPattern(16) },
+          { label: isTr ? 'Her 2 adımda' : 'Fill each 2 steps', action: () => handleFillPattern(2) },
+          { label: isTr ? 'Her 4 adımda' : 'Fill each 4 steps', action: () => handleFillPattern(4) },
+          { label: isTr ? 'Her 8 adımda' : 'Fill each 8 steps', action: () => handleFillPattern(8) },
+          { label: isTr ? 'Her 16 adımda' : 'Fill each 16 steps', action: () => handleFillPattern(16) },
         ]
       },
       { type: 'separator' },
-      { label: 'Delete Instrument', action: handleDeleteRequest, danger: true },
+      { label: isTr ? 'Enstrümanı sil' : 'Delete Instrument', action: handleDeleteRequest, danger: true },
     ];
-  }, [handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type]);
+  }, [isTr, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type]);
 
   const rowClasses = [
     'instrument-row',
@@ -196,52 +194,6 @@ const InstrumentRow = ({
     isPianoRollActive ? 'instrument-row--selected' : '',
     isSelected ? 'instrument-row--channel-selected' : '',
   ].filter(Boolean).join(' ');
-
-  const deleteMessage = useMemo(() => (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: '1fr 1fr',
-        gap: '12px',
-        background: 'var(--zenith-bg-tertiary)',
-        padding: '12px',
-        borderRadius: 'var(--zenith-radius-md)',
-        border: '1px solid var(--zenith-border-medium)'
-      }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '0.8em', color: 'var(--zenith-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Target</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--zenith-text-primary)', fontWeight: '600' }}>
-            <Music size={16} color="var(--zenith-accent-cool)" />
-            <span>{instrument.name}</span>
-          </div>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <span style={{ fontSize: '0.8em', color: 'var(--zenith-text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mixer Link</span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--zenith-text-primary)' }}>
-            <SlidersHorizontal size={16} color="var(--zenith-text-tertiary)" />
-            <span>{mixerTrack?.name || 'Unrouted'}</span>
-          </div>
-        </div>
-      </div>
-
-      <div style={{
-        display: 'flex',
-        gap: '12px',
-        background: 'rgba(var(--zenith-error-rgb), 0.12)',
-        border: '1px solid rgba(var(--zenith-error-rgb), 0.28)',
-        borderRadius: 'var(--zenith-radius-md)',
-        padding: '12px'
-      }}>
-        <AlertTriangle size={20} color="var(--zenith-error)" style={{ flexShrink: 0, marginTop: '2px' }} />
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-          <strong style={{ color: 'var(--zenith-error)', fontSize: '0.95em' }}>Destructive Action</strong>
-          <span style={{ fontSize: '0.9em', color: 'var(--zenith-text-secondary)', lineHeight: '1.4' }}>
-            This will permanently delete the instrument, remove it from all active patterns, and unlink its mixer track.
-          </span>
-        </div>
-      </div>
-    </div>
-  ), [instrument.name, mixerTrack?.name]);
 
   return (
     <>
@@ -285,7 +237,7 @@ const InstrumentRow = ({
           onClick={onEditClick}
           title={`${instrument.name} — Enstrüman editörünü aç (Sağ tık: seçenekler)`}
         >
-          <span className="instrument-row__color-bar" />
+          <InstrumentIcon of={instrument} color={trackColor} size={24} />
           <span className="instrument-row__name">{instrument.name}</span>
         </div>
 
@@ -304,7 +256,6 @@ const InstrumentRow = ({
               showValue={false}
               aria-label="Pan"
             />
-            <span className="instrument-row__control-label">P</span>
           </div>
           <div className="instrument-row__control-item">
             <Knob
@@ -318,7 +269,6 @@ const InstrumentRow = ({
               showValue={false}
               aria-label="Volume"
             />
-            <span className="instrument-row__control-label">V</span>
           </div>
         </div>
 
@@ -338,7 +288,7 @@ const InstrumentRow = ({
             }}
             title="Piano Roll'da Aç"
           >
-            <Piano size={14} />
+            <BrandIcon name="piano-roll" size={16} open={isPianoRollActive} />
           </button>
         </div>
 
@@ -354,10 +304,10 @@ const InstrumentRow = ({
 
       <ConfirmationModal
         isOpen={isDeleteConfirmOpen}
-        title="Delete Instrument?"
-        message={deleteMessage}
-        confirmText="Delete Forever"
-        cancelText="Cancel"
+        title={isTr ? `${instrument.name} silinsin mi?` : `Delete ${instrument.name}?`}
+        message={isTr ? 'Bütün patternlerdeki notaları da silinir.' : 'Its notes in every pattern go with it.'}
+        confirmText={isTr ? 'Sil' : 'Delete'}
+        cancelText={isTr ? 'Vazgeç' : 'Cancel'}
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={handleCancelDelete}

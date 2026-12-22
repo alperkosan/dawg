@@ -1,563 +1,236 @@
-/**
- * HALFTIME UI V2.0
- *
- * Professional time-stretching with granular synthesis
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout
- * ✅ CanvasRenderManager for visualization
- * ✅ Parameter Batching
- * ✅ Preset Manager integration
- * ✅ Category-based theming (creative-chaos)
- * ✅ Performance optimization with RAF batching
- *
- * Features:
- * - Real-time granular cloud visualization
- * - Time dilation animation
- * - Professional factory presets (12 presets)
- * - Multiple time-stretch modes
- */
+import React, { useRef } from 'react';
+import { D, Dial, Faceplate, Group, Screen, Segments, Stack, Switch, U, clamp, useNodeMessages } from '../kit';
+import { useSongPlugin } from './songSync';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob, Toggle } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
+const SPEEDS = [
+  { value: 0.25, label: '1/4' },
+  { value: 1 / 3, label: '1/3' },
+  { value: 0.5, label: '1/2' },
+  { value: 2 / 3, label: '2/3' },
+  { value: 0.75, label: '3/4' },
+  { value: 2, label: '2x' },
+];
+const LOOPS = [
+  { value: 1, label: '1 beat' },
+  { value: 2, label: '2 beats' },
+  { value: 4, label: '1 bar' },
+  { value: 8, label: '2 bars' },
+];
+const CHARACTERS = [
+  { value: 0, label: 'Clean' },
+  { value: 1, label: 'Tape', title: 'Warm, slightly unsteady' },
+  { value: 3, label: 'Vinyl', title: 'Slow wow, once per turn' },
+  { value: 4, label: 'Cassette', title: 'Dull and wobbly' },
+  { value: 2, label: 'Grains', title: 'Scattered grains blur the sound' },
+  { value: 5, label: 'Glitch', title: 'Trips over itself' },
+];
+const near = (a, b) => Math.abs(a - b) < 0.004;
+const speedText = (rate) => SPEEDS.find((s) => near(s.value, rate))?.label || U.x.show(rate);
 
-// ============================================================================
-// GRANULAR CLOUD VISUALIZER
-// ============================================================================
+const BINS = 64;
+const GUTTER = 44; // room for the track names
+const EDGE = 14;
 
-class GranularParticle {
-  constructor(width, height) {
-    this.x = Math.random() * width;
-    this.y = Math.random() * height;
-    this.vx = (Math.random() - 0.5) * 2;
-    this.vy = (Math.random() - 0.5) * 2;
-    this.life = 1.0;
-    this.size = 2 + Math.random() * 4;
-    this.hue = 270 + Math.random() * 60; // Purple to cyan
-  }
+/** Track positions, shared by the drawing and the handle. */
+const tracks = (h) => ({ inTop: 30, inEnd: h * 0.37, outTop: h * 0.52, outEnd: h - 30 });
 
-  update(width, height, speedFactor) {
-    this.x += this.vx * speedFactor;
-    this.y += this.vy * speedFactor;
-    this.life -= 0.01;
-
-    // Wrap around edges
-    if (this.x < 0) this.x = width;
-    if (this.x > width) this.x = 0;
-    if (this.y < 0) this.y = height;
-    if (this.y > height) this.y = 0;
-  }
-
-  draw(ctx, inputLevel) {
-    if (this.life <= 0) return;
-
-    const alpha = this.life * inputLevel;
-    const glowSize = this.size * 2;
-
-    // Glow
-    ctx.fillStyle = `hsla(${this.hue}, 70%, 50%, ${alpha * 0.2})`;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, glowSize, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Core
-    ctx.fillStyle = `hsla(${this.hue}, 80%, 60%, ${alpha})`;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-    ctx.fill();
-  }
-}
-
-class GranularCloudRenderer {
-  constructor() {
-    this.particles = [];
-    this.time = 0;
-  }
-
-  updateParticles(targetCount, width, height, rate, inputLevel) {
-    // Calculate particle count based on grain density
-    const speedFactor = 1 - rate * 0.7;
-
-    // Remove dead particles
-    this.particles = this.particles.filter(p => {
-      p.update(width, height, speedFactor);
-      return p.life > 0;
-    });
-
-    // Spawn new particles
-    while (this.particles.length < targetCount) {
-      this.particles.push(new GranularParticle(width, height));
-    }
-  }
-
-  draw(ctx, width, height, rate, smoothing, inputLevel, categoryColors) {
-    this.time += 0.016;
-
-    // Background gradient
-    const bgGradient = ctx.createLinearGradient(0, 0, 0, height);
-    bgGradient.addColorStop(0, 'rgba(20, 10, 20, 0.95)');
-    bgGradient.addColorStop(0.5, 'rgba(30, 15, 25, 0.95)');
-    bgGradient.addColorStop(1, 'rgba(15, 8, 15, 0.95)');
-    ctx.fillStyle = bgGradient;
-    ctx.fillRect(0, 0, width, height);
-
-    // Target particle count
-    const targetCount = Math.floor(smoothing / 10) * 2;
-
-    // Update particles
-    this.updateParticles(targetCount, width, height, rate, inputLevel);
-
-    // Draw particles
-    this.particles.forEach(p => p.draw(ctx, inputLevel));
-
-    // Time warp effect (concentric circles)
-    const centerX = width / 2;
-    const centerY = height / 2;
-    const maxRadius = Math.min(width, height) / 2;
-
-    ctx.strokeStyle = `${categoryColors.primary}${Math.round(0.2 * inputLevel * 255).toString(16)}`;
-    ctx.lineWidth = 2;
-
-    for (let r = 20; r < maxRadius; r += 40) {
-      const radius = Math.max(1, r + (Math.sin(this.time * rate * 2) * 10));
-      ctx.beginPath();
-      ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
-    // Rate indicator
-    ctx.fillStyle = `${categoryColors.primary}CC`;
-    ctx.font = 'bold 16px monospace';
-    ctx.textAlign = 'center';
-    const ratePercent = (rate * 100).toFixed(0);
-    const stretchFactor = rate <= 0.26 ? 'x4' : rate <= 0.51 ? 'x2' : 'x1';
-    ctx.fillText(`${ratePercent}% speed (${stretchFactor})`, centerX, height - 20);
-  }
-}
-
-const GranularCloudVisualizer = ({ rate, smoothing, inputLevel, trackId, effectId, categoryColors }) => {
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-  const rendererRef = useRef(new GranularCloudRenderer());
-
-  const { isPlaying } = useAudioPlugin(trackId, effectId, {
-    fftSize: 2048,
-    updateMetrics: true
-  });
-
-  const drawCloud = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    rendererRef.current.draw(ctx, displayWidth, displayHeight, rate, smoothing, inputLevel, categoryColors);
-
-    ctx.restore();
-  }, [rate, smoothing, inputLevel, categoryColors]);
-
-  // Canvas resize handling
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-    };
-
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Use CanvasRenderManager
-  useRenderer(drawCloud, 5, 16, [rate, smoothing, inputLevel, isPlaying]);
-
+/** The large speed choices printed on the plate. */
+function Speed({ value, onChange }) {
   return (
-    <div 
-      ref={containerRef} 
-      className="w-full h-[300px] rounded-xl overflow-hidden"
-      style={{
-        background: 'rgba(0, 0, 0, 0.5)',
-        borderColor: `${categoryColors.primary}33`,
-      }}
-    >
-      <canvas ref={canvasRef} className="w-full h-full" />
+    <div className="fp-field">
+      <span className="fp-label" style={{ fontSize: 15, fontWeight: 700 }}>Speed</span>
+      <div className="fp-segments" role="radiogroup" aria-label="Speed">
+        {SPEEDS.map((s) => (
+          <button key={s.label} type="button" role="radio" aria-checked={near(s.value, value)} onClick={() => onChange(s.value)}
+            style={{ width: 58, height: 54, padding: 0, fontSize: 25, fontWeight: 800, letterSpacing: '-.03em' }}>
+            {s.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
-};
+}
 
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
+export default function HalfTimeUI(props) {
+  const p = useSongPlugin(props);
+  const { v } = p;
+  const live = useRef({ phase: 0, source: 0, bins: new Float32Array(BINS), at: -1 });
 
-const HalfTimeUI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  const {
-    rate = 0.5,
-    smoothing = 50,
-    pitchShift = -12,
-    grainSize = 100,
-    grainDensity = 8,
-    pitchLock = 1,
-    mix = 100,
-    reverse = 0
-  } = effect.settings || {};
-
-  // Local state
-  const [localRate, setLocalRate] = useState(rate);
-  const [localSmoothing, setLocalSmoothing] = useState(smoothing);
-  const [localPitchShift, setLocalPitchShift] = useState(pitchShift);
-  const [localGrainSize, setLocalGrainSize] = useState(grainSize);
-  const [localGrainDensity, setLocalGrainDensity] = useState(grainDensity);
-  const [localPitchLock, setLocalPitchLock] = useState(pitchLock);
-  const [localMix, setLocalMix] = useState(mix);
-  const [localReverse, setLocalReverse] = useState(reverse);
-  const [inputLevel, setInputLevel] = useState(0.5);
-
-  // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('creative-chaos'), []);
-
-  // Use ParameterBatcher for smooth parameter updates
-  const { setParam, setParams } = useParameterBatcher(effectNode);
-
-  // Mixer store for parameter changes
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Audio plugin for visualization
-  const { metrics } = useAudioPlugin(trackId, effect.id, {
-    fftSize: 2048,
-    updateMetrics: true
+  useNodeMessages(p.effectNode, (m) => {
+    if (m.type !== 'time') return;
+    const s = live.current;
+    const bin = Math.min(BINS - 1, Math.floor(m.phase * BINS));
+    // Fill every bar passed since the last message; a bar starts over when the cycle reaches it again
+    if (bin !== s.at) {
+      for (let i = (s.at + 1) % BINS, n = 0; n < 8; i = (i + 1) % BINS, n++) {
+        s.bins[i] = m.peak;
+        if (i === bin) break;
+      }
+      s.at = bin;
+    } else s.bins[bin] = Math.max(s.bins[bin], m.peak);
+    s.phase = m.phase;
+    s.source = m.source;
   });
 
-  // Update input level from live audio metrics
-  useEffect(() => {
-    if (metrics?.peak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
-    } else {
-      setInputLevel(0.15);
-    }
-  }, [metrics]);
+  const { rate } = v;
+  const back = Boolean(v.reverse);
+  // Part of the incoming cycle that is heard, 0..1 (below 0 = from the cycle before)
+  const from = back ? 0 : Math.min(0, 1 - rate);
+  const to = back ? -rate : from + rate;
 
-  // Ghost values for smooth visual feedback
-  const ghostRate = useGhostValue(localRate, 400);
-  const ghostSmoothing = useGhostValue(localSmoothing, 400);
-  const ghostPitchShift = useGhostValue(localPitchShift, 400);
-  const ghostGrainDensity = useGhostValue(localGrainDensity, 400);
+  const draw = (ctx, w, h) => {
+    const s = live.current;
+    const t = tracks(h);
+    const x0 = GUTTER;
+    const width = w - GUTTER - EDGE;
+    const X = (u) => x0 + u * width;
+    const wrap = (u) => u - Math.floor(u);
+    const inMid = (t.inTop + t.inEnd) / 2;
+    const outMid = (t.outTop + t.outEnd) / 2;
+    const used = (u) => rate >= 1 || (back ? u >= 1 - rate : u < rate);
+    const shape = (peak) => Math.max(0.03, Math.min(1, peak) ** 0.7);
 
-  // Sync with effect.settings when presets are loaded
-  useEffect(() => {
-    if (!effectNode || !effect.settings) return;
+    // The stretch: the part that is used opens out to the full width underneath
+    const a = back ? Math.max(0, 1 - rate) : 0;
+    const b = back ? 1 : Math.min(1, rate);
+    ctx.fillStyle = D.tone(0.07);
+    ctx.beginPath();
+    ctx.moveTo(X(a), t.inEnd + 4);
+    ctx.lineTo(X(b), t.inEnd + 4);
+    ctx.lineTo(X(1), t.outTop - 4);
+    ctx.lineTo(X(0), t.outTop - 4);
+    ctx.fill();
 
-    const updates = {};
-    if (effect.settings.rate !== undefined) {
-      setLocalRate(effect.settings.rate);
-      updates.rate = effect.settings.rate;
+    // In: one cycle of the beat as it arrives
+    const step = width / BINS;
+    for (let i = 0; i < BINS; i++) {
+      const size = shape(s.bins[i]) * (t.inEnd - t.inTop);
+      ctx.fillStyle = D.tone(used((i + 0.5) / BINS) ? 0.95 : 0.24);
+      ctx.fillRect(X(i / BINS), inMid - size / 2, Math.max(1.5, step * 0.62), size);
     }
-    if (effect.settings.smoothing !== undefined) {
-      setLocalSmoothing(effect.settings.smoothing);
-      updates.smoothing = effect.settings.smoothing;
-    }
-    if (effect.settings.pitchShift !== undefined) {
-      setLocalPitchShift(effect.settings.pitchShift);
-      updates.pitchShift = effect.settings.pitchShift;
-    }
-    if (effect.settings.grainSize !== undefined) {
-      setLocalGrainSize(effect.settings.grainSize);
-      updates.grainSize = effect.settings.grainSize;
-    }
-    if (effect.settings.grainDensity !== undefined) {
-      setLocalGrainDensity(effect.settings.grainDensity);
-      updates.grainDensity = effect.settings.grainDensity;
-    }
-    if (effect.settings.pitchLock !== undefined) {
-      setLocalPitchLock(effect.settings.pitchLock);
-      updates.pitchLock = effect.settings.pitchLock;
-    }
-    if (effect.settings.mix !== undefined) {
-      setLocalMix(effect.settings.mix);
-      updates.mix = effect.settings.mix;
-    }
-    if (effect.settings.reverse !== undefined) {
-      setLocalReverse(effect.settings.reverse);
-      updates.reverse = effect.settings.reverse;
+    // Out: the same bars, as wide as the speed makes them
+    const count = Math.round(BINS * rate);
+    const wide = width / count;
+    for (let i = 0; i < count; i++) {
+      const u = from + ((i + 0.5) / count) * (to - from);
+      const size = shape(s.bins[Math.floor(wrap(u) * BINS) % BINS]) * (t.outEnd - t.outTop);
+      ctx.fillStyle = D.tone(i / count < s.phase ? 0.95 : 0.42);
+      ctx.fillRect(X(i / count), outMid - size / 2, Math.max(1.5, wide * 0.62), size);
     }
 
-    // Send all parameter updates to worklet immediately
-    // Note: Don't call handleMixerEffectChange here - it's already called by PresetManager
-    if (Object.keys(updates).length > 0) {
-      setParams(updates, { immediate: true });
+    // Beat numbers keep their place in the music, so the stretch reads without sound
+    const beats = v.cycle || 4;
+    for (let n = 0; n < beats; n++) {
+      D.text(ctx, String(n + 1), X(n / beats), t.inTop - 10, { size: 13, weight: 600, alpha: used((n + 0.01) / beats) ? 0.9 : 0.35 });
+      for (const lap of [-2, -1, 0]) {
+        const at = ((n + (back ? 1 : 0)) / beats + lap - from) / (to - from);
+        if (at >= -0.001 && at < 0.999) D.text(ctx, String(n + 1), X(Math.max(0, at)), h - 10, { size: 13, weight: 600, alpha: 0.9 });
+      }
     }
-  }, [effect.settings, effectNode, setParams]);
+    D.text(ctx, 'In', 14, inMid + 5, { size: 13, weight: 600, alpha: 0.6 });
+    D.text(ctx, 'Out', 14, outMid + 5, { size: 13, weight: 600, alpha: 0.6 });
 
-  // Handle parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
+    // Now, and the older moment that is being heard now
+    D.line(ctx, X(s.phase), t.inTop - 4, X(s.phase), t.inEnd + 4, D.tone(0.8), 1.5);
+    const heard = X(wrap(s.source));
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = D.HIT;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(heard, t.inEnd - 6);
+    ctx.lineTo(heard, t.inEnd + 4);
+    ctx.lineTo(X(s.phase), t.outTop - 4);
+    ctx.lineTo(X(s.phase), t.outEnd + 4);
+    ctx.stroke();
+  };
 
-    // Update local state
-    switch (key) {
-      case 'rate':
-        setLocalRate(value);
-        break;
-      case 'smoothing':
-        setLocalSmoothing(value);
-        break;
-      case 'pitchShift':
-        setLocalPitchShift(value);
-        break;
-      case 'grainSize':
-        setLocalGrainSize(value);
-        break;
-      case 'grainDensity':
-        setLocalGrainDensity(value);
-        break;
-      case 'pitchLock':
-        setLocalPitchLock(value);
-        break;
-      case 'mix':
-        setLocalMix(value);
-        break;
-      case 'reverse':
-        setLocalReverse(value);
-        break;
-    }
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
-
-  // Format helpers
-  const formatStretch = useCallback((value) => {
-    if (value <= 0.26) return 'x4';
-    if (value <= 0.51) return 'x2';
-    return 'x1';
-  }, []);
-
-  const formatPitch = useCallback((value) => {
-    const rounded = Math.round(value);
-    return `${rounded >= 0 ? '+' : ''}${rounded}st`;
-  }, []);
+  const setRate = (x) => {
+    const snap = SPEEDS.find((s) => Math.abs(s.value - x) < 0.018);
+    p.set('rate', snap ? snap.value : clamp(x, 0.25, 1));
+  };
+  const span = (u) => `calc(${GUTTER}px + (100% - ${GUTTER + EDGE}px) * ${u})`;
+  const follows = !(v.pitchLock >= 0.5);
+  const grains = v.mode === 2 || (!follows && Math.abs(2 ** (v.pitchShift / 12) / rate - 1) > 0.003);
 
   return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="creative-chaos"
-    >
-      <TwoPanelLayout
-        category="creative-chaos"
-
-        mainPanel={
-          <>
-            {/* Granular Cloud Visualizer */}
-            <GranularCloudVisualizer
-              rate={localRate}
-              smoothing={localSmoothing}
-              inputLevel={inputLevel}
-              trackId={trackId}
-              effectId={effect.id}
-              categoryColors={categoryColors}
-            />
-
-            {/* Main Controls */}
-            <div className="grid grid-cols-4 gap-4 p-6">
-              <Knob
-                label="RATE"
-                value={localRate}
-                ghostValue={ghostRate}
-                onChange={(val) => handleParamChange('rate', val)}
-                min={0.25}
-                max={2.0}
-                defaultValue={0.5}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-              />
-
-              <Knob
-                label="SMOOTHING"
-                value={localSmoothing}
-                ghostValue={ghostSmoothing}
-                onChange={(val) => handleParamChange('smoothing', val)}
-                min={0}
-                max={100}
-                defaultValue={50}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-
-              <Knob
-                label="PITCH SHIFT"
-                value={localPitchShift}
-                ghostValue={ghostPitchShift}
-                onChange={(val) => handleParamChange('pitchShift', val)}
-                min={-24}
-                max={24}
-                defaultValue={-12}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={formatPitch}
-              />
-
-              <Knob
-                label="GRAIN DENSITY"
-                value={localGrainDensity}
-                ghostValue={ghostGrainDensity}
-                onChange={(val) => handleParamChange('grainDensity', Math.round(val))}
-                min={1}
-                max={16}
-                defaultValue={8}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={(v) => `${Math.round(v)}x`}
-              />
-            </div>
-
-            {/* Secondary Controls */}
-            <div className="grid grid-cols-4 gap-4 px-4 py-3 items-center">
-              <Knob
-                label="GRAIN SIZE"
-                value={localGrainSize}
-                onChange={(val) => handleParamChange('grainSize', Math.round(val))}
-                min={50}
-                max={500}
-                defaultValue={100}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={(v) => `${Math.round(v)}ms`}
-              />
-
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold tracking-wider uppercase flex items-center justify-between" style={{ color: categoryColors.secondary }}>
-                  <span>PITCH LOCK</span>
-                  <Toggle
-                    value={localPitchLock > 0.5}
-                    onChange={(val) => handleParamChange('pitchLock', val ? 1 : 0)}
-                    category="creative-chaos"
-                  />
-                </label>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold tracking-wider uppercase flex items-center justify-between" style={{ color: categoryColors.secondary }}>
-                  <span>REVERSE</span>
-                  <Toggle
-                    value={localReverse > 0.5}
-                    onChange={(val) => handleParamChange('reverse', val ? 1 : 0)}
-                    category="creative-chaos"
-                  />
-                </label>
-                <div className="text-[8px] text-white/50">
-                  Playback backwards
-                </div>
-              </div>
-
-              <Knob
-                label="MIX"
-                value={localMix}
-                onChange={(val) => handleParamChange('mix', val)}
-                min={0}
-                max={100}
-                defaultValue={100}
-                sizeVariant="medium"
-                category="creative-chaos"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-            </div>
-          </>
-        }
-
-        sidePanel={
-          <>
-            {/* Stats Display */}
-            <div 
-              className="rounded-xl p-4"
-              style={{
-                background: `linear-gradient(135deg, rgba(0, 0, 0, 0.5) 0%, ${categoryColors.accent}20 100%)`,
-                border: `1px solid ${categoryColors.primary}1A`,
-              }}
-            >
-              <div 
-                className="text-[9px] uppercase tracking-wider mb-3 font-bold"
-                style={{ color: `${categoryColors.secondary}B3` }}
-              >
-                Processing Info
-              </div>
-              <div className="space-y-2.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Rate</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {(localRate * 100).toFixed(0)}% ({formatStretch(localRate)})
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Smoothing</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localSmoothing.toFixed(0)}%
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Pitch Shift</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {formatPitch(localPitchShift)}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Grain Size</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {Math.round(localGrainSize)}ms
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Grain Density</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {Math.round(localGrainDensity)}x
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Pitch Lock</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localPitchLock ? 'ON' : 'OFF'}
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Mix</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localMix.toFixed(0)}%
-                  </span>
-                </div>
-              </div>
-            </div>
-          </>
-        }
-      />
-    </PluginContainerV2>
+    <Faceplate
+      plugin={p}
+      screen={(
+        <Screen draw={draw} label="The incoming beat above, the slowed beat below">
+          <Edge left={span(back ? Math.max(0, 1 - rate) : Math.min(1, rate))} rate={rate} back={back}
+            onRate={setRate} onReset={() => p.set('rate', p.defaults.rate)} />
+        </Screen>
+      )}
+      pages={[
+        {
+          id: 'time', label: 'Time',
+          content: (
+            <>
+              <Stack>
+                <Speed value={rate} onChange={(x) => p.set('rate', x)} />
+                <Segments label="Starts over every" options={LOOPS} {...p.bind('cycle')} />
+              </Stack>
+              <Group>
+                <Dial label="Pitch" min={-24} max={24} step={1} unit={U.semi} disabled={follows} {...p.bind('pitchShift')}
+                  value={follows ? 12 * Math.log2(rate) : v.pitchShift} />
+              </Group>
+              <Stack>
+                <Switch label="Pitch follows speed" on={0} off={1} {...p.bind('pitchLock')} />
+                <Switch label="Backwards" {...p.bind('reverse')} />
+              </Stack>
+              <Group end>
+                <Dial size="l" label="Mix" min={0} max={100} unit={U.pct100} {...p.bind('mix')} />
+              </Group>
+            </>
+          ),
+        },
+        {
+          id: 'character', label: 'Character', on: v.mode > 0 || v.analogWarmth > 0 || v.glitchAmount > 0,
+          content: (
+            <>
+              <Stack><Segments label="Machine" options={CHARACTERS} {...p.bind('mode')} /></Stack>
+              <Group>
+                <Dial label="Warmth" min={0} max={100} unit={U.pct100} {...p.bind('analogWarmth')} />
+                <Dial label="Skips" min={0} max={100} unit={U.pct100} {...p.bind('glitchAmount')} />
+                <Dial label="Overlap" min={0} max={100} unit={U.pct100} {...p.bind('smoothing')} />
+              </Group>
+              <Group end>
+                <Dial label="Grain size" min={50} max={500} curve="log" unit={U.ms} disabled={!grains} {...p.bind('grainSize')} />
+              </Group>
+            </>
+          ),
+        },
+      ]}
+    />
   );
-};
+}
 
-export default HalfTimeUI_V2;
-
+/** Drag the end of the used part: the same setting as Speed, without steps. */
+function Edge({ left, rate, back, onRate, onReset }) {
+  const drag = useRef(null);
+  return (
+    <button type="button" className="fp-handle" aria-label={`Speed, ${speedText(rate)}`} style={{ left, top: '37%' }}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        drag.current = { x: e.clientX, rate: Math.min(1, rate), width: e.currentTarget.parentElement.clientWidth - GUTTER - EDGE };
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (d && e.clientX !== d.x) onRate(d.rate + ((e.clientX - d.x) / d.width) * (back ? -1 : 1));
+      }}
+      onPointerUp={() => { drag.current = null; }}
+      onPointerCancel={() => { drag.current = null; }}
+      onDoubleClick={onReset}
+      onKeyDown={(e) => {
+        const dir = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+        if (!dir) return;
+        e.preventDefault();
+        e.stopPropagation();
+        onRate(Math.min(1, rate) + dir * 0.02);
+      }}
+    >
+      <span className="fp-handle__tag">Speed<b>{speedText(rate)}</b></span>
+    </button>
+  );
+}

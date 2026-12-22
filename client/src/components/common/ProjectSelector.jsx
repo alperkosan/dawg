@@ -1,22 +1,18 @@
-/**
- * Project Selector Component
- * Lists user projects and allows switching between them
- */
-
+/** Name of the open project; opens the list of the user's projects. */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { projectService } from '../../services/projectService';
-import { FolderOpen, Plus, Loader2, X, Search } from 'lucide-react';
-import './ProjectSelector.css';
+import { ChevronDown } from 'lucide-react';
+import HeaderMenu from '../layout/HeaderMenu';
+import { useLocale } from '../../store/useLocaleStore';
 
-export default function ProjectSelector({ currentProjectId, onProjectSelect, onNewProject }) {
+export default function ProjectSelector({ currentProjectId, title, onProjectSelect, onNewProject, onRename }) {
   const { isAuthenticated, isGuest, user } = useAuthStore();
-  const [isOpen, setIsOpen] = useState(false);
+  const { t, locale } = useLocale();
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [error, setError] = useState(null);
-  const dropdownRef = useRef(null);
   const lastFetchedUserRef = useRef(null);
   const reloadedMissingProjectRef = useRef(null);
 
@@ -37,7 +33,7 @@ export default function ProjectSelector({ currentProjectId, onProjectSelect, onN
       setProjects(loadedProjects);
     } catch (err) {
       console.error('Failed to load projects:', err);
-      setError('Projeler yüklenemedi');
+      setError('project.loadFailed');
     } finally {
       setIsLoading(false);
     }
@@ -73,163 +69,55 @@ export default function ProjectSelector({ currentProjectId, onProjectSelect, onN
     }
   }, [currentProjectId, projects, isAuthenticated, isGuest, loadProjects]);
 
-  // Close dropdown when clicking outside
-  useEffect(() => {
-    const handleClickOutside = (event) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
-        setIsOpen(false);
-      }
-    };
-
-    if (isOpen) {
-      document.addEventListener('mousedown', handleClickOutside);
-    }
-
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-    };
-  }, [isOpen]);
-
-  const handleProjectClick = async (projectId) => {
-    if (projectId === currentProjectId) {
-      setIsOpen(false);
-      return;
-    }
-
+  const openProject = async (projectId, close) => {
+    if (projectId === currentProjectId) return close();
     try {
       setIsLoading(true);
+      setError(null);
       await onProjectSelect(projectId);
-      setIsOpen(false);
+      close();
     } catch (err) {
       console.error('Failed to load project:', err);
-      setError('Proje yüklenemedi');
+      setError('project.openFailed');
     } finally {
       setIsLoading(false);
     }
   };
 
-  const handleNewProject = () => {
-    setIsOpen(false);
-    if (onNewProject) {
-      onNewProject();
-    }
-  };
+  if (isGuest || !isAuthenticated) return null;
 
-  const filteredProjects = projects.filter(project =>
-    project.title?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    project.description?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
-
-  // ✅ FIX: Find current project, or if currentProjectId is set but not in projects yet, 
-  // show a loading state or the project ID
-  const currentProject = projects.find(p => p.id === currentProjectId);
-
-  // ✅ FIX: If currentProjectId is set but project not loaded yet, show it as "Loading..."
-  const displayText = currentProject
-    ? currentProject.title
-    : currentProjectId
-      ? (isLoading ? 'Yükleniyor...' : 'Proje Seç...')
-      : 'Proje Seç...';
-
-  if (isGuest || !isAuthenticated) {
-    return null;
-  }
+  const query = searchQuery.toLowerCase();
+  const shown = projects.filter((p) => [p.title, p.description].some((text) => text?.toLowerCase().includes(query)) || !query);
+  const note = error ? t(error)
+    : isLoading && !projects.length ? t('project.loading')
+      : !shown.length ? t(query ? 'project.noMatch' : 'project.empty') : null;
 
   return (
-    <div className="project-selector" ref={dropdownRef}>
-      <button
-        className="project-selector__trigger"
-        onClick={() => setIsOpen(!isOpen)}
-        title="Projeleri Görüntüle"
-      >
-        <FolderOpen size={18} />
-        <span className="project-selector__current">
-          {displayText}
-        </span>
-      </button>
-
-      {isOpen && (
-        <div className="project-selector__dropdown">
-          <div className="project-selector__header">
-            <h3 className="project-selector__title">Projelerim</h3>
-            <button
-              className="project-selector__close"
-              onClick={() => setIsOpen(false)}
-              aria-label="Kapat"
-            >
-              <X size={18} />
-            </button>
+    <HeaderMenu className="app-header__project" label={t('project.menu')}
+      button={<><span>{title || t('project.untitled')}</span><ChevronDown size={14} aria-hidden="true" /></>}>
+      {(close) => (
+        <>
+          <div className="header-menu__rows">
+            <button type="button" className="header-menu__row" onClick={() => { close(); onRename?.(); }}>{t('project.rename')}</button>
+            <button type="button" className="header-menu__row" onClick={() => { close(); onNewProject?.(); }}>{t('project.new')}</button>
           </div>
-
-          <div className="project-selector__search">
-            <Search size={16} />
-            <input
-              type="text"
-              placeholder="Proje ara..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="project-selector__search-input"
-            />
+          <input className="header-menu__search" type="search" placeholder={t('project.search')} aria-label={t('project.search')}
+            value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+          {note && <p className="header-menu__note">{note}</p>}
+          <div className="header-menu__list">
+            {shown.map((project) => (
+              <button key={project.id} type="button" className="header-menu__row" aria-current={project.id === currentProjectId || undefined}
+                disabled={isLoading} onClick={() => openProject(project.id, close)}>
+                <span>{project.title || t('project.untitled')}</span>
+                <small>
+                  {[project.bpm && `${project.bpm} BPM`, project.updatedAt && new Date(project.updatedAt)
+                    .toLocaleDateString(locale === 'tr' ? 'tr-TR' : 'en-GB', { day: 'numeric', month: 'short' })].filter(Boolean).join(', ')}
+                </small>
+              </button>
+            ))}
           </div>
-
-          {error && (
-            <div className="project-selector__error">
-              {error}
-            </div>
-          )}
-
-          <div className="project-selector__list">
-            {isLoading && projects.length === 0 ? (
-              <div className="project-selector__loading">
-                <Loader2 size={20} className="spinner" />
-                <span>Yükleniyor...</span>
-              </div>
-            ) : filteredProjects.length === 0 ? (
-              <div className="project-selector__empty">
-                {searchQuery ? 'Arama sonucu bulunamadı' : 'Henüz proje yok'}
-              </div>
-            ) : (
-              filteredProjects.map((project) => (
-                <button
-                  key={project.id}
-                  className={`project-selector__item ${project.id === currentProjectId ? 'project-selector__item--active' : ''
-                    }`}
-                  onClick={() => handleProjectClick(project.id)}
-                >
-                  <div className="project-selector__item-info">
-                    <div className="project-selector__item-title">{project.title || 'Untitled'}</div>
-                    {project.description && (
-                      <div className="project-selector__item-description">{project.description}</div>
-                    )}
-                    <div className="project-selector__item-meta">
-                      {project.bpm && <span>{project.bpm} BPM</span>}
-                      {project.updatedAt && (
-                        <span>
-                          {new Date(project.updatedAt).toLocaleDateString('tr-TR', {
-                            day: 'numeric',
-                            month: 'short',
-                          })}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </button>
-              ))
-            )}
-          </div>
-
-          <div className="project-selector__footer">
-            <button
-              className="project-selector__new-btn"
-              onClick={handleNewProject}
-            >
-              <Plus size={18} />
-              <span>Yeni Proje</span>
-            </button>
-          </div>
-        </div>
+        </>
       )}
-    </div>
+    </HeaderMenu>
   );
 }
-

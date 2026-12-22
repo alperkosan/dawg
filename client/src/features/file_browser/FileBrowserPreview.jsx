@@ -1,8 +1,10 @@
 import React, { useCallback } from 'react';
 import { AudioPreview } from '@/components/audio/AudioPreview';
+import { useLocale } from '@/store/useLocaleStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 
 export function FileBrowserPreview({ fileNode }) {
+  const { t } = useLocale();
   const { url, name } = fileNode || {};
   const handleAddNewInstrument = useInstrumentsStore(state => state.handleAddNewInstrument);
 
@@ -16,7 +18,7 @@ export function FileBrowserPreview({ fileNode }) {
   if (!fileNode || fileNode.type !== 'file') {
     return (
       <div className="preview">
-        <div className="preview__info">Select a file to preview</div>
+        <div className="preview__info">{t('library.pickFile')}</div>
         <div className="preview__content">
           <div className="preview__status"></div>
         </div>

@@ -60,7 +60,7 @@ export const arcadeCrusherPresets = [
     author: 'DAWG Factory',
     settings: {
       bitDepth: 16,
-      sampleRateReduction: 1,
+      sampleRateReduction: 2, // ~24kHz
       crush: 0.0,
       wet: 0.6
     }

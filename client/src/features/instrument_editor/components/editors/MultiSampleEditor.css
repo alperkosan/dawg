@@ -17,11 +17,9 @@
 }
 
 .multisample-editor__section-title {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-primary);
-  text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
   margin-bottom: var(--zenith-space-3, 0.75rem);
 }
 
@@ -61,7 +59,7 @@
 }
 
 .multisample-editor__sample-icon {
-  font-size: 20px;
+  font-size: 13px;
   width: 32px;
   height: 32px;
   display: flex;
@@ -76,16 +74,15 @@
 }
 
 .multisample-editor__sample-name {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   color: var(--zenith-text-primary);
   margin-bottom: 2px;
 }
 
 .multisample-editor__sample-meta {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
 }
 
 .multisample-editor__sample-action {
@@ -98,7 +95,7 @@
   border: 1px solid transparent;
   border-radius: var(--border-radius-sm, 6px);
   color: var(--zenith-text-secondary);
-  font-size: 14px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -133,8 +130,8 @@
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-secondary);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -159,13 +156,13 @@
 }
 
 .multisample-editor__keyboard-map-hint {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
 /* Info */
 .multisample-editor__info {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   line-height: var(--zenith-leading-relaxed, 1.75);
   color: var(--zenith-text-secondary);
 }
@@ -247,7 +244,7 @@
 .multisample-editor__key--black:nth-of-type(11) { left: calc((100% / 7) * 6 - 12px); }
 
 .multisample-editor__key-label {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   font-weight: var(--zenith-weight-semibold, 600);
 }
@@ -263,7 +260,7 @@
   gap: var(--zenith-space-2, 0.5rem);
   cursor: pointer;
   user-select: none;
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-primary);
   margin-bottom: var(--zenith-space-2, 0.5rem);
 }
@@ -280,7 +277,7 @@
   padding: var(--zenith-space-2, 0.5rem);
   background: var(--zenith-bg-tertiary);
   border-radius: var(--border-radius-md, 8px);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   line-height: 1.5;
 }
@@ -319,7 +316,7 @@
   gap: var(--zenith-space-2, 0.5rem);
   cursor: pointer;
   user-select: none;
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-primary);
 }
 
@@ -344,7 +341,7 @@
   display: flex;
   align-items: center;
   gap: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-primary);
 }
 
@@ -360,7 +357,7 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: var(--border-radius-sm, 6px);
   color: var(--zenith-text-primary);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   cursor: pointer;
   transition: border-color 0.15s ease;
 }
@@ -431,7 +428,7 @@
 
 .multisample-editor__velocity-curve-info p {
   margin: 0;
-  font-size: 12px;
+  font-size: 13px;
   color: #b0b0b0;
   line-height: 1.5;
 }

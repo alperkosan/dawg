@@ -352,7 +352,8 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
 
             // ✅ PHASE 2: Create filter - apply mod wheel, aftertouch, and key tracking if present
-            if (this.data.filterType && this.data.filterCutoff) {
+            const open = this.data.filterType === 'lowpass' && this.data.filterCutoff >= 19900;
+            if (this.data.filterType && this.data.filterCutoff && !open) {
                 const filter = this.audioContext.createBiquadFilter();
                 filter.type = this.data.filterType || 'lowpass';
 
@@ -611,10 +612,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             this._updateSampleChopPattern(params.sampleChop);
         }
 
-        // Update master gain if volume/gain changed
-        if (params.gain !== undefined && this.masterGain) {
-            this.setVolume(params.gain);
-        }
+        // `gain` is applied to every note when it starts; setting the master as well would count it twice
 
         console.log(`✅ Parameters updated for ${this.name}`);
     }

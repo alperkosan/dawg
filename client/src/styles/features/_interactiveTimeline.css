@@ -12,12 +12,11 @@
   justify-content: center;
   padding: var(--spacing-1) var(--spacing-2);
   height: 24px;
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   flex-shrink: 0;
 }
 
 .timeline__position-display {
-  font-family: var(--font-display);
   font-weight: 500;
   display: flex;
   align-items: center;
@@ -60,7 +59,7 @@
   top: 50%;
   left: var(--spacing-2);
   transform: translateY(-50%);
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   font-weight: 500;
   color: var(--color-text-primary);
   pointer-events: none;

@@ -19,6 +19,7 @@ export const reverbPresets = [
     tags: ['natural', 'tight', 'recording'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 0,
       size: 0.35,
       decay: 0.8,
       damping: 0.4,
@@ -41,6 +42,7 @@ export const reverbPresets = [
     tags: ['natural', 'spacious', 'classical'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.65,
       decay: 2.5,
       damping: 0.5,
@@ -63,6 +65,7 @@ export const reverbPresets = [
     tags: ['epic', 'long', 'ambient'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.9,
       decay: 6.0,
       damping: 0.7,
@@ -85,6 +88,7 @@ export const reverbPresets = [
     tags: ['vintage', 'recording', 'smooth'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 4,
       size: 0.55,
       decay: 1.2,
       damping: 0.5,
@@ -110,6 +114,7 @@ export const reverbPresets = [
     author: 'DAWG Audio',
     reference: 'Lexicon Plate',
     settings: {
+      reverbAlgorithm: 2,
       size: 0.5,
       decay: 1.8,
       damping: 0.2,
@@ -133,6 +138,7 @@ export const reverbPresets = [
     author: 'DAWG Audio',
     reference: 'Fender Spring Tank',
     settings: {
+      reverbAlgorithm: 3,
       size: 0.3,
       decay: 0.6,
       damping: 0.3,
@@ -157,6 +163,7 @@ export const reverbPresets = [
     tags: ['vocal', 'warm', 'musical'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 2,
       size: 0.45,
       decay: 1.5,
       damping: 0.6,
@@ -179,6 +186,7 @@ export const reverbPresets = [
     tags: ['ambient', 'infinite', 'cinematic'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.95,
       decay: 10.0,
       damping: 0.8,
@@ -201,6 +209,7 @@ export const reverbPresets = [
     tags: ['shimmer', 'ethereal', 'cinematic'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.92,
       decay: 8.0,
       damping: 0.75,
@@ -223,6 +232,7 @@ export const reverbPresets = [
     tags: ['shimmer', 'pad', 'choir'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.95,
       decay: 5.0,
       damping: 0.4,
@@ -247,6 +257,7 @@ export const reverbPresets = [
     tags: ['drums', 'tight', 'punchy'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 0,
       size: 0.25,
       decay: 0.5,
       damping: 0.4,
@@ -269,6 +280,7 @@ export const reverbPresets = [
     tags: ['vocal', 'intimate', 'close'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 0,
       size: 0.35,
       decay: 0.9,
       damping: 0.55,
@@ -291,6 +303,7 @@ export const reverbPresets = [
     tags: ['arena', 'epic', 'huge'],
     author: 'DAWG Audio',
     settings: {
+      reverbAlgorithm: 1,
       size: 0.85,
       decay: 4.5,
       damping: 0.6,

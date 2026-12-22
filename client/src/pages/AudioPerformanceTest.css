@@ -41,7 +41,7 @@
 }
 
 /* Section Styling */
-section {
+.audio-performance-test section {
     background: rgba(255, 255, 255, 0.05);
     border-radius: 12px;
     padding: 1.5rem;
@@ -50,7 +50,7 @@ section {
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
 }
 
-section h2 {
+.audio-performance-test section h2 {
     margin: 0 0 1.5rem 0;
     font-size: 1.5rem;
     color: #fff;

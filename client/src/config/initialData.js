@@ -564,7 +564,7 @@ export const initialInstruments = [
   // === PIANO (Multi-Sample) ===
   sampleInstrument({
     id: 'piano(sampled)',
-    name: 'Piano (Sampled)',
+    name: 'Grand Piano',
     type: INSTRUMENT_TYPES.SAMPLE,
     color: '#FFD93D',
     mixerTrackId: 'track-9',
@@ -581,8 +581,8 @@ export const initialInstruments = [
   }),
 
   // === VASYNTH INSTRUMENTS (Classic) ===
-  { id: 'piano(synth)', name: 'Piano (Synth)', type: INSTRUMENT_TYPES.VASYNTH, color: '#A8E6CF', presetName: 'Piano', mixerTrackId: 'track-10' },
-  { id: 'e.piano', name: 'E.Piano', type: INSTRUMENT_TYPES.VASYNTH, color: '#FFB6C1', presetName: 'E. Piano', mixerTrackId: 'track-11' },
+  { id: 'piano(synth)', name: 'Synth Piano', type: INSTRUMENT_TYPES.VASYNTH, color: '#A8E6CF', presetName: 'Piano', mixerTrackId: 'track-10' },
+  { id: 'e.piano', name: 'Electric Piano', type: INSTRUMENT_TYPES.VASYNTH, color: '#FFB6C1', presetName: 'E. Piano', mixerTrackId: 'track-11' },
   { id: 'organ', name: 'Organ', type: INSTRUMENT_TYPES.VASYNTH, color: '#FFDAB9', presetName: 'Organ', mixerTrackId: 'track-12' },
   { id: 'bass', name: 'Bass', type: INSTRUMENT_TYPES.VASYNTH, color: '#87CEEB', presetName: 'Bass', mixerTrackId: 'track-13' },
   { id: '808bass', name: '808 Bass', type: INSTRUMENT_TYPES.VASYNTH, color: '#9370DB', presetName: '808 Bass', mixerTrackId: 'track-14' },
@@ -590,7 +590,7 @@ export const initialInstruments = [
   { id: 'pluck', name: 'Pluck', type: INSTRUMENT_TYPES.VASYNTH, color: '#DDA0DD', presetName: 'Pluck', mixerTrackId: 'track-16' },
   { id: 'warmpad', name: 'Warm Pad', type: INSTRUMENT_TYPES.VASYNTH, color: '#D8BFD8', presetName: 'Warm Pad', mixerTrackId: 'track-17' },
   { id: 'strings', name: 'Strings', type: INSTRUMENT_TYPES.VASYNTH, color: '#E6E6FA', presetName: 'Strings', mixerTrackId: 'track-18' },
-  { id: 'bellsynth', name: 'Bell Synth', type: INSTRUMENT_TYPES.VASYNTH, color: '#B0E0E6', presetName: 'Bell Synth', mixerTrackId: 'track-19' },
+  { id: 'bellsynth', name: 'Bell', type: INSTRUMENT_TYPES.VASYNTH, color: '#B0E0E6', presetName: 'Bell Synth', mixerTrackId: 'track-19' },
 
   // === VASYNTH V2 INSTRUMENTS (Showcasing Unison, Modulation, Effects) ===
   { id: 'hypersaw', name: 'Hyper Saw', type: INSTRUMENT_TYPES.VASYNTH, color: '#FF1493', presetName: 'Hyper Saw', mixerTrackId: 'track-20' },
@@ -599,7 +599,7 @@ export const initialInstruments = [
   { id: 'wobblebass', name: 'Wobble Bass', type: INSTRUMENT_TYPES.VASYNTH, color: '#32CD32', presetName: 'Wobble Bass', mixerTrackId: 'track-23' },
   { id: 'arplead', name: 'Arp Lead', type: INSTRUMENT_TYPES.VASYNTH, color: '#FF6347', presetName: 'Arp Lead', mixerTrackId: 'track-24' },
   { id: 'fatbass', name: 'Fat Bass', type: INSTRUMENT_TYPES.VASYNTH, color: '#8B008B', presetName: 'Fat Bass', mixerTrackId: 'track-25' },
-  { id: 'vocalsynth', name: 'Vocal Synth', type: INSTRUMENT_TYPES.VASYNTH, color: '#FFD700', presetName: 'Vocal Synth', mixerTrackId: 'track-26' },
+  { id: 'vocalsynth', name: 'Synth Voice', type: INSTRUMENT_TYPES.VASYNTH, color: '#FFD700', presetName: 'Vocal Synth', mixerTrackId: 'track-26' },
   { id: 'sidechainlead', name: 'Sidechain Lead', type: INSTRUMENT_TYPES.VASYNTH, color: '#FF69B4', presetName: 'Sidechain Lead', mixerTrackId: 'track-27' },
   //     gain: 0.8               // master gain
   //   }

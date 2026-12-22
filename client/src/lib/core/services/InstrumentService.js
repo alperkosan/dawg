@@ -10,6 +10,7 @@
  * @module lib/core/services/InstrumentService
  */
 
+import { tempo } from '../../audio/synth/LFO.js';
 import { InstrumentFactory } from '../../audio/instruments/index.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 
@@ -192,6 +193,7 @@ export class InstrumentService {
      * @param {number} bpm 
      */
     updateBPM(bpm) {
+        tempo.bpm = bpm;
         this.instruments.forEach(instrument => {
             if (typeof instrument.updateBPM === 'function') {
                 try {

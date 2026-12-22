@@ -1,19 +1,18 @@
 import React from 'react';
-import { SlidersHorizontal, AudioLines, Music, Edit } from 'lucide-react';
+import { BrandIcon } from '@/components/icons/BrandIcons';
+import { panelIcon, panelTitle } from '@/config/panelDefinitions';
+import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
-import { PANEL_IDS } from '@/config/constants'; // GÜNCELLENDİ
-
-const panelIcons = {
-  'channel-rack': AudioLines,
-  'mixer': SlidersHorizontal,
-  'piano-roll': Music,
-  'sample-editor': Edit,
-  // Diğer panel ikonları buraya eklenebilir
-};
+import { useMixerStore } from '@/store/useMixerStore';
+import { getPlate } from '@/components/plugins/kit/plates';
 
 function Taskbar() {
+  const { t, locale } = useLocale();
   const minimizedPanels = usePanelsStore(state => state.minimizedPanels);
   const handleRestore = usePanelsStore(state => state.handleRestore);
+
+  const tracks = useMixerStore(state => state.mixerTracks);
+  const effectOf = (panel) => tracks.find(t => t.id === panel.trackId)?.insertEffects?.find(fx => fx.id === panel.effectId);
 
   if (!minimizedPanels || minimizedPanels.length === 0) {
     return null;
@@ -21,16 +20,19 @@ function Taskbar() {
 
   return (
     <div className="taskbar">
-      {minimizedPanels.map(({ id, title }) => {
-        const Icon = panelIcons[id] || Edit;
+      {minimizedPanels.map((panel) => {
+        const { id } = panel;
+        const title = panelTitle(panel, t);
+        const effect = panel.type === 'plugin' ? effectOf(panel) : null;
+        if (panel.type === 'plugin' && !effect) return null; // plugin silinmiş
         return (
           <button
             key={id}
             onClick={() => handleRestore(id)}
             className="taskbar__item"
-            title={`Restore ${title}`}
+            title={locale === 'tr' ? `Geri aç: ${title}` : `Restore ${title}`}
           >
-            <Icon size={16} />
+            {effect ? <span className="taskbar__paint" style={{ background: getPlate(effect.type).paint }} /> : <BrandIcon name={panelIcon(id)} size={16} />}
             <span className="truncate">{title}</span>
           </button>
         );

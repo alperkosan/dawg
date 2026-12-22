@@ -55,7 +55,7 @@ const selectChannelRackVisibility = (state) => {
   if (!panel) return true;
   const isOpen = panel.isOpen && !panel.isMinimized;
   if (!isOpen) return false;
-  if (state.fullscreenPanel && state.fullscreenPanel !== PANEL_IDS.CHANNEL_RACK) {
+  if (state.behindFullscreen?.includes(PANEL_IDS.CHANNEL_RACK)) {
     return false;
   }
   return true;
@@ -769,7 +769,7 @@ function ChannelRackComponent() {
             }}
             title="Pattern uzunluğu (Sol tık: artır • Sağ tık: azalt)"
           >
-            {Math.max(1, Math.round(audioLoopLength / 16))} BAR
+            {Math.max(1, Math.round(audioLoopLength / 16))} bar
           </button>
           <button
             type="button"
@@ -811,11 +811,10 @@ function ChannelRackComponent() {
             onClick={(e) => {
               e.stopPropagation();
               e.preventDefault();
-              console.log('➕ Add Instrument button clicked');
               setInstrumentPickerOpen(true);
             }}
             onMouseDown={(e) => e.stopPropagation()}
-            title="Add New Instrument (Click to add new instrument)"
+            title={t('picker.title')}
             role="button"
             tabIndex={0}
             onKeyDown={(e) => {

@@ -76,7 +76,7 @@
   padding: 6px 10px;
   border-radius: var(--zenith-radius-sm);
   color: var(--zenith-text-primary);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   border: none;
   background: transparent;
@@ -168,8 +168,8 @@
 
 /* Compact level display */
 .send-accept__level {
-  font-size: 8px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   text-align: center;
   min-width: 22px;
@@ -182,9 +182,8 @@
 
 /* Pre/Post fader toggle */
 .send-accept__pre-post {
-  font-size: 7px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
+  font-size: 11px;
+  font-weight: 500;
   padding: 2px 4px;
   border-radius: 2px;
   cursor: pointer;

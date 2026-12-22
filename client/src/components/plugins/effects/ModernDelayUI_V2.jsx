@@ -1,548 +1,276 @@
-/**
- * MODERN DELAY UI V2.0 - UNIFIED DESIGN
- *
- * Professional stereo delay with ping-pong visualization
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Full-width layout (removed TwoPanelLayout)
- * ✅ Expanded PingPongVisualizer
- * ✅ Added Modulation Controls (Wobble, Flutter)
- * ✅ Parameter Batching
- * ✅ Category-based theming (spacetime-chamber)
- */
-
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { Knob, Slider, Checkbox, ModeSelector } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useMixerStore } from '@/store/useMixerStore';
+import React, { useMemo, useRef, useState } from 'react';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
-import { selectBpm } from '@/store/selectors/playbackSelectors';
+import { D, Dial, Faceplate, Group, Screen, Segments, Stack, Switch, U, clamp, useNodeMessages } from '../kit';
+import { useSongPlugin } from './songSync';
 
-// ============================================================================
-// PING-PONG VISUALIZER - Using CanvasRenderManager
-// ============================================================================
+const MODELS = [
+  { value: 0, label: 'Digital', title: 'Clean repeats' },
+  { value: 1, label: 'Tape', title: 'Each repeat gets darker and thicker' },
+  { value: 2, label: 'Analog', title: 'A little soft and warm' },
+  { value: 3, label: 'BBD', title: 'Bucket brigade: dark, with a trace of noise' },
+];
+const TOP_END = [20000, 5000, 8000, 6000]; // the model's own high cut
 
-const PingPongVisualizer = ({
-  timeLeft,
-  timeRight,
-  feedbackLeft,
-  feedbackRight,
-  pingPong,
-  wet,
-  wobble,
-  flutter
-}) => {
-  const canvasRef = React.useRef(null);
-  const containerRef = React.useRef(null);
-  const animationPhaseRef = React.useRef(0);
+// Note values, short to long. `id` is the number the processor and saved projects use.
+const NOTES = [
+  { id: 0, label: '1/32', beats: 1 / 8 }, { id: 1, label: '1/16', beats: 1 / 4 }, { id: 8, label: '1/8 triplet', beats: 1 / 3 },
+  { id: 2, label: '1/8', beats: 1 / 2 }, { id: 9, label: '1/4 triplet', beats: 2 / 3 }, { id: 6, label: '1/8 dotted', beats: 3 / 4 },
+  { id: 3, label: '1/4', beats: 1 }, { id: 7, label: '1/4 dotted', beats: 1.5 }, { id: 4, label: '1/2', beats: 2 }, { id: 5, label: '1 bar', beats: 4 },
+];
+const noteUnit = {
+  show: (i) => NOTES[clamp(Math.round(i), 0, NOTES.length - 1)].label,
+  read: (text) => {
+    const i = NOTES.findIndex((n) => n.label === text.trim().toLowerCase());
+    return i < 0 ? NaN : i;
+  },
+};
+const nearestNote = (seconds, bpm) => {
+  const off = (n) => Math.abs(Math.log((n.beats * 60) / bpm / seconds));
+  return NOTES.reduce((a, b) => (off(b) < off(a) ? b : a));
+};
 
-  const drawPingPong = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+const WINDOWS = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 25]; // seconds across the screen
+const LEFT = 0.06;
+const SPAN = 0.92;
+const BEND = 0.6; // bar height = level ^ BEND, so late repeats stay visible
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+/** Every audible repeat of one click: [{ t, l, r }], following the processor's two feedback lines. */
+function echoes({ timeL, timeR, feedbackL, feedbackR, pingPong, width, until }) {
+  const found = new Map();
+  const stay = 1 - pingPong;
+  const cross = pingPong * 0.9;
+  const add = (t, side, level) => {
+    if (level < 0.012 || t > until) return;
+    const key = Math.round(t * 1e5);
+    const e = found.get(key) || { t, l: 0, r: 0 };
+    e[side] += level;
+    found.set(key, e);
+  };
+  add(timeL, 'l', 1);
+  add(timeR, 'r', 1 - pingPong);
+  const out = [];
+  while (found.size && out.length < 400) {
+    const key = Math.min(...found.keys());
+    const e = found.get(key);
+    found.delete(key);
+    const toL = Math.min(0.95, e.l * feedbackL * stay + e.r * feedbackR * cross);
+    const toR = Math.min(0.95, e.r * feedbackR * stay + e.l * feedbackL * cross);
+    add(e.t + timeL, 'l', toL);
+    add(e.t + timeR, 'r', toR);
+    out.push({
+      t: e.t,
+      l: Math.abs(e.l * (1 + width) + e.r * (1 - width)) / 2,
+      r: Math.abs(e.r * (1 + width) + e.l * (1 - width)) / 2,
+    });
+  }
+  return out;
+}
 
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
+export default function ModernDelayUI(props) {
+  const p = useSongPlugin(props, (s) => s.tempoSync > 0.5);
+  const { v, set } = p;
+  const bpm = usePlaybackStore((s) => s.bpm) || 120;
+  const synced = v.tempoSync > 0.5;
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.scale(dpr, dpr);
+  const note = Math.max(0, NOTES.findIndex((n) => n.id === v.noteDivision));
+  const noteTime = (NOTES[note].beats * 60) / bpm;
+  const timeL = Math.min(4, synced ? noteTime : v.timeLeft);
+  const timeR = Math.min(4, synced ? noteTime : v.timeRight);
 
-    // Background
-    // ctx.fillStyle = 'rgba(5, 5, 10, 0.98)';
-    // ctx.fillRect(0, 0, displayWidth, displayHeight);
+  // Time and Feedback move both sides and keep the ratio between them
+  const both = (a, b, min, max) => (x) => {
+    const ratio = v[a] > 0 ? v[b] / v[a] : 1;
+    const next = ratio > 0 ? clamp(x, Math.max(min, min / ratio), Math.min(max, max / ratio)) : x;
+    set({ [a]: next, [b]: next * ratio });
+  };
+  const setTime = both('timeLeft', 'timeRight', 0.001, 4);
+  const setFeedback = both('feedbackLeft', 'feedbackRight', 0, 1);
+  const pairDefault = (a, b, apply) => () => (a in p.defaults ? set({ [a]: p.defaults[a], [b]: p.defaults[b] }) : apply(0));
 
-    // Animation phase
-    animationPhaseRef.current = (animationPhaseRef.current + 0.02) % 1;
-    const phase = animationPhaseRef.current;
+  // The time scale stays put while an echo is being dragged
+  const [held, setHeld] = useState(null);
+  const fit = WINDOWS.find((s) => s >= 4.4 * Math.max(timeL, timeR)) || WINDOWS[WINDOWS.length - 1];
+  const across = held || fit;
+  const hold = () => {
+    if (held) return;
+    setHeld(across);
+    window.addEventListener('pointerup', () => setHeld(null), { once: true });
+  };
+  const toX = (t) => LEFT + (t / across) * SPAN;
 
-    const centerY = displayHeight / 2;
-    const leftX = displayWidth * 0.2;
-    const rightX = displayWidth * 0.8;
+  const shape = { timeL, timeR, feedbackL: v.feedbackLeft, feedbackR: v.feedbackRight, pingPong: v.pingPong, width: v.width };
+  const bars = useMemo(
+    () => echoes({ ...shape, until: across }),
+    [timeL, timeR, v.feedbackLeft, v.feedbackRight, v.pingPong, v.width, across] // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
-    // Draw stereo channels
-    ctx.strokeStyle = 'rgba(34, 211, 238, 0.6)';
-    ctx.lineWidth = 3;
-
-    // Left channel
-    ctx.beginPath();
-    ctx.arc(leftX, centerY, 30, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Right channel
-    ctx.beginPath();
-    ctx.arc(rightX, centerY, 30, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // Ping-pong connection line
-    if (pingPong > 0) {
-      ctx.strokeStyle = `rgba(168, 85, 247, ${pingPong * 0.8})`;
-      ctx.setLineDash([5, 5]);
-      ctx.beginPath();
-      ctx.moveTo(leftX, centerY);
-      ctx.lineTo(rightX, centerY);
-      ctx.stroke();
-      ctx.setLineDash([]);
+  const input = useRef([]);
+  useNodeMessages(p.effectNode, (m) => {
+    if (m.type !== 'input') return;
+    input.current.push({ at: performance.now(), level: Math.max(m.left, m.right) });
+    if (input.current.length > 1400) input.current.splice(0, 200);
+  });
+  const levelAt = (time) => {
+    const list = input.current;
+    let lo = 0;
+    let hi = list.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (list[mid].at < time) lo = mid + 1; else hi = mid;
     }
+    return list[lo] && Math.abs(list[lo].at - time) < 60 ? list[lo].level : 0;
+  };
 
-    // Delay time indicators
-    const maxTime = Math.max(timeLeft, timeRight, 0.5);
-    const leftDelayX = leftX + (timeLeft / maxTime) * (displayWidth * 0.25);
-    const rightDelayX = rightX - (timeRight / maxTime) * (displayWidth * 0.25);
+  const draw = (ctx, w, h, now) => {
+    const mid = h / 2;
+    const tall = h * 0.4;
+    const x = (t) => toX(t) * w;
 
-    // Wobble effect on position
-    const wobbleOffset = Math.sin(phase * 10) * wobble * 10;
-
-    // Left delay marker
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.8)';
-    ctx.beginPath();
-    ctx.arc(leftDelayX + wobbleOffset, centerY, 8, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Right delay marker
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.8)';
-    ctx.beginPath();
-    ctx.arc(rightDelayX - wobbleOffset, centerY, 8, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Feedback pulses
-    for (let i = 0; i < 3; i++) {
-      const pulsePhase = (phase + i * 0.33) % 1;
-      const opacity = (1 - pulsePhase) * feedbackLeft * wet;
-
-      // Flutter effect on radius
-      const flutterOffset = (Math.random() - 0.5) * flutter * 5;
-
-      ctx.strokeStyle = `rgba(34, 211, 238, ${opacity})`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(leftX, centerY, 30 + pulsePhase * 40 + flutterOffset, 0, Math.PI * 2);
-      ctx.stroke();
-
-      const opacityR = (1 - pulsePhase) * feedbackRight * wet;
-      ctx.strokeStyle = `rgba(168, 85, 247, ${opacityR})`;
-      ctx.beginPath();
-      ctx.arc(rightX, centerY, 30 + pulsePhase * 40 + flutterOffset, 0, Math.PI * 2);
-      ctx.stroke();
+    // Beats when synced, otherwise plain time
+    const beat = 60 / bpm;
+    let step = synced ? beat : across / 5;
+    if (synced) while ((step / across) * w * SPAN < 34) step *= 4;
+    for (let i = 0; i * step <= across * 1.001; i++) {
+      const bar = synced && Math.round((i * step) / beat) % 4 === 0;
+      D.line(ctx, x(i * step), 0, x(i * step), h, D.tone(bar ? 0.22 : 0.09));
+      if (i && x(i * step) < w - 50) D.text(ctx, synced ? String(Math.round((i * step) / beat) + 1) : U.sec.show(i * step), x(i * step) + 5, h - 8, { alpha: 0.45 });
     }
+    D.text(ctx, 'Left', 12, 20, { size: 12 });
+    D.text(ctx, 'Right', 12, h - 8, { size: 12 });
 
-    // Labels
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.9)';
-    ctx.font = 'bold 12px Inter, system-ui';
-    ctx.textAlign = 'center';
-    ctx.fillText('L', leftX, centerY + 5);
-    ctx.fillText(`${(timeLeft * 1000).toFixed(0)}ms`, leftX, centerY - 40);
-    ctx.fillText(`FB: ${(feedbackLeft * 100).toFixed(0)}%`, leftX, centerY + 50);
-
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.9)';
-    ctx.fillText('R', rightX, centerY + 5);
-    ctx.fillText(`${(timeRight * 1000).toFixed(0)}ms`, rightX, centerY - 40);
-    ctx.fillText(`FB: ${(feedbackRight * 100).toFixed(0)}%`, rightX, centerY + 50);
-
-    ctx.restore();
-  }, [timeLeft, timeRight, feedbackLeft, feedbackRight, pingPong, wet, wobble, flutter]);
-
-  // Canvas resize handling with DPR
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
+    const gap = (Math.min(timeL, timeR) / across) * SPAN * w;
+    const thick = clamp(gap * 0.2, 3, 14);
+    const column = (t, l, r, style, dx = 0, width = thick) => {
+      ctx.fillStyle = style;
+      const up = tall * l ** BEND;
+      const down = tall * r ** BEND;
+      ctx.fillRect(x(t) - width / 2 + dx, mid - up, width, up + down);
     };
 
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
+    // The sound going in
+    const direct = Math.sqrt(1 - v.wet);
+    const now0 = clamp(levelAt(now - 25) * 1.2, 0, 1);
+    column(0, direct, direct, D.tone(0.2));
+    column(0, direct * now0, direct * now0, D.tone(0.9));
 
-    return () => observer.disconnect();
-  }, []);
+    const smear = Math.round(v.diffusion * 7);
+    bars.forEach(({ t, l, r }) => {
+      for (let k = 1; k <= smear; k++) column(t, l * 0.62 ** k, r * 0.62 ** k, D.tone(0.5), thick / 2 + k * 4, 2);
+      column(t, l, r, D.tone(0.88));
+      // Red: this repeat, sounding now
+      const live = clamp(levelAt(now - t * 1000) * 1.2, 0, 1) * Math.min(1, v.wet * 4);
+      const sway = Math.sin(now * 0.00628 * (0.5 + v.wobble * 2.5) + t * 9) * v.wobble * 5 + Math.sin(now * 0.061 + t * 40) * v.flutter * 3;
+      column(t, l * live, r * live, D.HIT, sway);
+    });
+    D.line(ctx, 0, mid, w, mid, D.tone(0.35));
+  };
 
-  // Register with CanvasRenderManager (30fps)
-  useRenderer(drawPingPong, 5, 33.33, [timeLeft, timeRight, feedbackLeft, feedbackRight, pingPong, wet, wobble, flutter]);
+  // Second repeat: its height is the feedback
+  const full = (() => {
+    const top = Math.max(v.feedbackLeft, v.feedbackRight, 0.001);
+    const k = 1 / top;
+    const list = echoes({ ...shape, feedbackL: v.feedbackLeft * k, feedbackR: v.feedbackRight * k, until: 9 });
+    const at = v.pingPong > 0.5 ? timeL + timeR : 2 * timeL;
+    const e = list.find((b) => Math.abs(b.t - at) < 2e-5) || { l: 1, r: 1 };
+    const below = v.pingPong > 0.5;
+    return { at, below, level: Math.max(0.05, (below ? e.r : e.l) * v.feedbackLeft * k) };
+  })();
+  const second = clamp(v.feedbackLeft * full.level, 0, 1) ** BEND * 0.4;
 
-  return (
-    <div ref={containerRef} className="w-full h-full relative bg-black/40 rounded-lg border border-white/5 overflow-hidden">
-      <canvas ref={canvasRef} className="w-full h-full block" />
-    </div>
-  );
-};
+  const handles = [
+    {
+      id: 'time', label: 'Time', text: synced ? NOTES[note].label : U.sec.show(timeL), axis: 'x', x: toX(timeL), y: 0.5,
+      onDrag: ({ x }, e) => {
+        if (e.type === 'pointermove') hold();
+        if (synced && e.type === 'keydown') {
+          set('noteDivision', NOTES[clamp(note + (x > toX(timeL) ? 1 : -1), 0, NOTES.length - 1)].id);
+          return;
+        }
+        const t = clamp(((x - LEFT) / SPAN) * across, 0.001, 4);
+        if (synced) set('noteDivision', nearestNote(t, bpm).id); else setTime(t);
+      },
+      onReset: () => (synced ? set('noteDivision', p.defaults.noteDivision) : pairDefault('timeLeft', 'timeRight')()),
+      onWheel: (dir) => (synced ? set('noteDivision', NOTES[clamp(note + dir, 0, NOTES.length - 1)].id) : setTime(v.timeLeft * 1.02 ** dir)),
+    },
+    {
+      id: 'feedback', label: 'Feedback', text: U.pct.show(v.feedbackLeft), axis: 'y',
+      x: clamp(toX(full.at), 0, 0.98), y: full.below ? 0.5 + second : 0.5 - second,
+      onDrag: ({ y }) => setFeedback(clamp((Math.max(0, full.below ? y - 0.5 : 0.5 - y) / 0.4) ** (1 / BEND) / full.level, 0, 1)),
+      onReset: pairDefault('feedbackLeft', 'feedbackRight'),
+      onWheel: (dir) => setFeedback(v.feedbackLeft + dir * 0.02),
+    },
+  ];
 
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
-
-const ModernDelayUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
-  const {
-    timeLeft = 0.375,
-    timeRight = 0.5,
-    feedbackLeft = 0.4,
-    feedbackRight = 0.4,
-    pingPong = 0,
-    wet = 0.35,
-    filterFreq = 8000,
-    saturation = 0.0,
-    diffusion = 0.0,
-    wobble = 0.0,
-    flutter = 0.0,
-    width = 1.0
-  } = effect.settings || {};
-
-  // Local state
-  const [localTimeLeft, setLocalTimeLeft] = useState(timeLeft);
-  const [localTimeRight, setLocalTimeRight] = useState(timeRight);
-  const [localFeedbackLeft, setLocalFeedbackLeft] = useState(feedbackLeft);
-  const [localFeedbackRight, setLocalFeedbackRight] = useState(feedbackRight);
-  const [localPingPong, setLocalPingPong] = useState(pingPong);
-  const [localWet, setLocalWet] = useState(wet);
-  const [localFilterFreq, setLocalFilterFreq] = useState(filterFreq);
-  const [localSaturation, setLocalSaturation] = useState(saturation);
-  const [localDiffusion, setLocalDiffusion] = useState(diffusion);
-  const [localWobble, setLocalWobble] = useState(wobble);
-  const [localFlutter, setLocalFlutter] = useState(flutter);
-  const [localWidth, setLocalWidth] = useState(width);
-
-  // ✅ NEW: Delay model, tempo sync, and note division state
-  const [localDelayModel, setLocalDelayModel] = useState(effect.settings.delayModel !== undefined ? effect.settings.delayModel : 0);
-  const [localTempoSync, setLocalTempoSync] = useState(effect.settings.tempoSync !== undefined ? effect.settings.tempoSync : 0);
-  const [localNoteDivision, setLocalNoteDivision] = useState(effect.settings.noteDivision !== undefined ? effect.settings.noteDivision : 3);
-
-  // Get BPM from playback store
-  // ✅ PERFORMANCE FIX: Use selectBpm instead of entire store
-  // Before: Re-renders 10x/sec (currentStep updates) even though only needs BPM
-  // After: Re-renders ONLY when BPM changes (rare)
-  const bpm = usePlaybackStore(selectBpm);
-
-  const categoryColors = useMemo(() => getCategoryColors('spacetime-chamber'), []);
-  const { setParam } = useParameterBatcher(effectNode);
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // ✅ NEW: Update BPM parameter when BPM changes
-  useEffect(() => {
-    if (localTempoSync > 0.5) {
-      setParam('bpm', bpm);
-      handleMixerEffectChange(trackId, effect.id, { bpm });
-    }
-  }, [bpm, localTempoSync, setParam, handleMixerEffectChange, trackId, effect.id]);
-
-  // Sync with presets
-  useEffect(() => {
-    if (effect.settings.timeLeft !== undefined) setLocalTimeLeft(effect.settings.timeLeft);
-    if (effect.settings.timeRight !== undefined) setLocalTimeRight(effect.settings.timeRight);
-    if (effect.settings.feedbackLeft !== undefined) setLocalFeedbackLeft(effect.settings.feedbackLeft);
-    if (effect.settings.feedbackRight !== undefined) setLocalFeedbackRight(effect.settings.feedbackRight);
-    if (effect.settings.pingPong !== undefined) setLocalPingPong(effect.settings.pingPong);
-    if (effect.settings.wet !== undefined) setLocalWet(effect.settings.wet);
-    if (effect.settings.filterFreq !== undefined) setLocalFilterFreq(effect.settings.filterFreq);
-    if (effect.settings.saturation !== undefined) setLocalSaturation(effect.settings.saturation);
-    if (effect.settings.diffusion !== undefined) setLocalDiffusion(effect.settings.diffusion);
-    if (effect.settings.wobble !== undefined) setLocalWobble(effect.settings.wobble);
-    if (effect.settings.flutter !== undefined) setLocalFlutter(effect.settings.flutter);
-    if (effect.settings.width !== undefined) setLocalWidth(effect.settings.width);
-    if (effect.settings.delayModel !== undefined) setLocalDelayModel(effect.settings.delayModel);
-    if (effect.settings.tempoSync !== undefined) setLocalTempoSync(effect.settings.tempoSync);
-    if (effect.settings.noteDivision !== undefined) setLocalNoteDivision(effect.settings.noteDivision);
-  }, [effect.settings]);
-
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
-    onChange?.(key, value);
-
-    switch (key) {
-      case 'timeLeft': setLocalTimeLeft(value); break;
-      case 'timeRight': setLocalTimeRight(value); break;
-      case 'feedbackLeft': setLocalFeedbackLeft(value); break;
-      case 'feedbackRight': setLocalFeedbackRight(value); break;
-      case 'pingPong': setLocalPingPong(value); break;
-      case 'wet': setLocalWet(value); break;
-      case 'filterFreq': setLocalFilterFreq(value); break;
-      case 'saturation': setLocalSaturation(value); break;
-      case 'diffusion': setLocalDiffusion(value); break;
-      case 'wobble': setLocalWobble(value); break;
-      case 'flutter': setLocalFlutter(value); break;
-      case 'width': setLocalWidth(value); break;
-      case 'delayModel': setLocalDelayModel(value); break;
-      case 'tempoSync': setLocalTempoSync(value); break;
-      case 'noteDivision': setLocalNoteDivision(value); break;
-    }
-  }, [setParam, handleMixerEffectChange, trackId, effect.id, onChange]);
+  const mix = <Group end><Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>;
+  const topEnd = TOP_END[v.delayModel] || 20000;
 
   return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="spacetime-chamber"
-    >
-      <div className="flex flex-col h-full gap-3 p-3">
-
-        {/* TOP SECTION: Visualizer & Time Controls */}
-        <div className="flex flex-1 gap-3 min-h-0">
-
-          {/* Visualizer (Slightly reduced width to give more space to controls) */}
-          <div className="flex-[1.4] relative min-w-0">
-            <PingPongVisualizer
-              timeLeft={localTimeLeft}
-              timeRight={localTimeRight}
-              feedbackLeft={localFeedbackLeft}
-              feedbackRight={localFeedbackRight}
-              pingPong={localPingPong}
-              wet={localWet}
-              wobble={localWobble}
-              flutter={localFlutter}
-            />
-          </div>
-
-          {/* Time & Feedback Controls */}
-          <div className="flex-1 bg-gradient-to-br from-black/50 to-[#2d1854]/30 rounded-xl p-3 border border-[#A855F7]/20 flex flex-col justify-between min-w-0 overflow-y-auto">
-            <div className="text-[11px] font-bold text-[#22D3EE]/70 mb-2 uppercase tracking-wider truncate">Time & Space</div>
-
-            {/* Delay Model Selector */}
-            <div className="mb-3 bg-black/30 rounded-lg p-2 border border-[#A855F7]/20">
-              <div className="text-[9px] text-white/60 mb-1 text-center font-bold tracking-wider">DELAY MODEL</div>
-              <ModeSelector
-                modes={[
-                  { id: 0, name: 'Digital', description: 'Clean' },
-                  { id: 1, name: 'Tape', description: 'Vintage' },
-                  { id: 2, name: 'Analog', description: 'Warm' },
-                  { id: 3, name: 'BBD', description: 'Classic' }
-                ]}
-                activeMode={localDelayModel}
-                onChange={(mode) => handleParamChange('delayModel', mode)}
-                category="spacetime-chamber"
-                compact={true}
-              />
-            </div>
-
-            {/* Tempo Sync Toggle & Note Division */}
-            <div className="mb-3 bg-black/30 rounded-lg p-2 border border-[#A855F7]/20">
-              <div className="flex items-center justify-between mb-2">
-                <Checkbox
-                  checked={localTempoSync > 0.5}
-                  onChange={(checked) => handleParamChange('tempoSync', checked ? 1 : 0)}
-                  label="TEMPO SYNC"
-                  category="spacetime-chamber"
-                />
-              </div>
-              {localTempoSync > 0.5 && (
-                <div className="mt-2 animate-in fade-in duration-300">
-                  <div className="text-[9px] text-white/60 mb-1 text-center">NOTE DIVISION</div>
-                  <ModeSelector
-                    modes={[
-                      { id: 0, name: '1/32', description: '32nd' },
-                      { id: 1, name: '1/16', description: '16th' },
-                      { id: 2, name: '1/8', description: '8th' },
-                      { id: 3, name: '1/4', description: 'Quarter' },
-                      { id: 4, name: '1/2', description: 'Half' },
-                      { id: 5, name: '1/1', description: 'Whole' },
-                      { id: 6, name: '1/8.', description: 'Dotted 8th' },
-                      { id: 7, name: '1/4.', description: 'Dotted 4th' },
-                      { id: 8, name: '1/8t', description: '8th Triplet' },
-                      { id: 9, name: '1/4t', description: '4th Triplet' }
-                    ]}
-                    activeMode={localNoteDivision}
-                    onChange={(mode) => handleParamChange('noteDivision', mode)}
-                    category="spacetime-chamber"
-                    compact={true}
-                  />
-                </div>
-              )}
-            </div>
-
-            <div className="flex flex-col gap-2">
-              {/* Left */}
-              <div className="bg-white/5 rounded-lg p-2">
-                <div className="text-[9px] text-cyan-400 font-bold mb-1 truncate">LEFT CHANNEL</div>
-                <div className="flex items-center gap-3">
-                  <Knob
-                    label="TIME"
-                    value={localTimeLeft * 1000}
-                    onChange={(v) => handleParamChange('timeLeft', v / 1000)}
-                    min={10}
-                    max={2000}
-                    defaultValue={375}
-                    sizeVariant="medium"
-                    category="spacetime-chamber"
-                    valueFormatter={(v) => localTempoSync > 0.5 ? 'SYNC' : `${v.toFixed(0)} ms`}
-                    disabled={localTempoSync > 0.5}
-                  />
-                  <div className="flex-1 pt-3">
-                    <Slider
-                      label="FEEDBACK"
-                      value={localFeedbackLeft * 100}
-                      onChange={(v) => handleParamChange('feedbackLeft', v / 100)}
-                      min={0}
-                      max={100}
-                      defaultValue={40}
-                      unit="%"
-                      precision={0}
-                      category="spacetime-chamber"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Right */}
-              <div className="bg-white/5 rounded-lg p-2">
-                <div className="text-[9px] text-purple-400 font-bold mb-1 truncate">RIGHT CHANNEL</div>
-                <div className="flex items-center gap-3">
-                  <Knob
-                    label="TIME"
-                    value={localTimeRight * 1000}
-                    onChange={(v) => handleParamChange('timeRight', v / 1000)}
-                    min={10}
-                    max={2000}
-                    defaultValue={500}
-                    sizeVariant="medium"
-                    category="spacetime-chamber"
-                    valueFormatter={(v) => localTempoSync > 0.5 ? 'SYNC' : `${v.toFixed(0)} ms`}
-                    disabled={localTempoSync > 0.5}
-                  />
-                  <div className="flex-1 pt-3">
-                    <Slider
-                      label="FEEDBACK"
-                      value={localFeedbackRight * 100}
-                      onChange={(v) => handleParamChange('feedbackRight', v / 100)}
-                      min={0}
-                      max={100}
-                      defaultValue={40}
-                      unit="%"
-                      precision={0}
-                      category="spacetime-chamber"
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-2 pt-2 border-t border-white/5">
-              <Slider
-                label="PING-PONG"
-                value={localPingPong * 100}
-                onChange={(v) => handleParamChange('pingPong', v / 100)}
-                defaultValue={0}
-                unit="%"
-                precision={0}
-                category="spacetime-chamber"
-              />
-            </div>
-          </div>
-        </div>
-
-        {/* BOTTOM SECTION: Character, Modulation & Mix */}
-        <div className="h-32 flex gap-3 min-h-0">
-
-          {/* Character */}
-          <div className="flex-1 bg-gradient-to-br from-[#1e1b4b]/50 to-black/50 rounded-xl p-3 border border-[#A855F7]/10 min-w-0">
-            <div className="text-[11px] font-bold text-[#22D3EE]/70 mb-2 uppercase tracking-wider">Character</div>
-            <div className="flex gap-2 justify-between">
-              <Knob
-                label="FILTER"
-                value={localFilterFreq}
-                onChange={(v) => handleParamChange('filterFreq', v)}
-                min={200}
-                max={20000}
-                defaultValue={8000}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${(v / 1000).toFixed(1)}k`}
-              />
-              <Knob
-                label="SATURATE"
-                value={localSaturation * 100}
-                onChange={(v) => handleParamChange('saturation', v / 100)}
-                min={0}
-                max={100}
-                defaultValue={0}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="DIFFUSE"
-                value={localDiffusion * 100}
-                onChange={(v) => handleParamChange('diffusion', v / 100)}
-                min={0}
-                max={100}
-                defaultValue={0}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-            </div>
-          </div>
-
-          {/* Modulation (NEW) */}
-          <div className="flex-1 bg-gradient-to-br from-[#1e1b4b]/50 to-black/50 rounded-xl p-3 border border-[#A855F7]/10 min-w-0">
-            <div className="text-[11px] font-bold text-[#A855F7]/70 mb-2 uppercase tracking-wider">Modulation</div>
-            <div className="flex gap-2 justify-between">
-              <Knob
-                label="WOBBLE"
-                value={localWobble * 100}
-                onChange={(v) => handleParamChange('wobble', v / 100)}
-                min={0}
-                max={100}
-                defaultValue={0}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="FLUTTER"
-                value={localFlutter * 100}
-                onChange={(v) => handleParamChange('flutter', v / 100)}
-                min={0}
-                max={100}
-                defaultValue={0}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="WIDTH"
-                value={localWidth * 100}
-                onChange={(v) => handleParamChange('width', v / 100)}
-                min={0}
-                max={100}
-                defaultValue={100}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-            </div>
-          </div>
-
-          {/* Output */}
-          <div className="w-28 bg-black/40 rounded-xl p-3 border border-white/5 flex flex-col justify-center min-w-0">
-            <Knob
-              label="MIX"
-              value={localWet * 100}
-              onChange={(v) => handleParamChange('wet', v / 100)}
-              min={0}
-              max={100}
-              defaultValue={35}
-              sizeVariant="medium"
-              category="spacetime-chamber"
-              valueFormatter={(v) => `${v.toFixed(0)}%`}
-            />
-          </div>
-
-        </div>
-      </div>
-    </PluginContainerV2>
+    <Faceplate
+      plugin={p}
+      screen={<Screen label="Repeats over time, left channel above the line, right channel below" draw={draw} handles={handles} />}
+      pages={[
+        {
+          id: 'main', label: 'Echo',
+          content: (
+            <>
+              <Group>
+                {synced ? (
+                  <Dial size="l" label="Time" min={0} max={NOTES.length - 1} step={1} unit={noteUnit} value={note}
+                    defaultValue={NOTES.findIndex((n) => n.id === p.defaults.noteDivision)} onChange={(i) => set('noteDivision', NOTES[Math.round(i)].id)} />
+                ) : (
+                  <Dial size="l" label="Time" min={0.001} max={4} curve="log" unit={U.sec} value={v.timeLeft}
+                    defaultValue={p.defaults.timeLeft} onChange={setTime} />
+                )}
+                <Dial size="l" label="Feedback" min={0} max={1} unit={U.pct} value={v.feedbackLeft}
+                  defaultValue={p.defaults.feedbackLeft} onChange={setFeedback} />
+              </Group>
+              <Stack>
+                <Switch label="Sync to tempo" value={synced ? 1 : 0}
+                  onChange={(on) => set(on ? { tempoSync: 1, noteDivision: nearestNote(v.timeLeft, bpm).id } : { tempoSync: 0 })} />
+                <Segments label="Character" options={MODELS} {...p.bind('delayModel')} />
+              </Stack>
+              <Group>
+                <Dial label="Ping-pong" min={0} max={1} unit={U.pct} {...p.bind('pingPong')} />
+                <Dial label="Width" min={0} max={2} unit={U.pct} {...p.bind('width')} />
+              </Group>
+              {mix}
+            </>
+          ),
+        },
+        {
+          id: 'tone', label: 'Tone and movement',
+          content: (
+            <>
+              <Group>
+                <Dial label="High cut" min={100} max={topEnd} curve="log" unit={U.hz} {...p.bind('filterFreq')} value={Math.min(v.filterFreq, topEnd)} />
+                <Dial label="Saturation" min={0} max={1} unit={U.pct} {...p.bind('saturation')} />
+                <Dial label="Diffusion" min={0} max={1} unit={U.pct} {...p.bind('diffusion')} />
+              </Group>
+              <Group>
+                <Dial label="Wobble" min={0} max={1} unit={U.pct} {...p.bind('wobble')} />
+                <Dial label="Flutter" min={0} max={1} unit={U.pct} {...p.bind('flutter')} />
+              </Group>
+              {mix}
+            </>
+          ),
+        },
+        {
+          id: 'sides', label: 'Left and right',
+          content: (
+            <>
+              <Group label="Time">
+                <Dial label="Left" min={0.001} max={4} curve="log" unit={U.sec} disabled={synced} {...p.bind('timeLeft')} />
+                <Dial label="Right" min={0.001} max={4} curve="log" unit={U.sec} disabled={synced} {...p.bind('timeRight')} />
+              </Group>
+              <Group label="Feedback">
+                <Dial label="Left" min={0} max={1} unit={U.pct} {...p.bind('feedbackLeft')} />
+                <Dial label="Right" min={0} max={1} unit={U.pct} {...p.bind('feedbackRight')} />
+              </Group>
+              {mix}
+            </>
+          ),
+        },
+      ]}
+    />
   );
-};
-
-export default ModernDelayUI_V2;
+}

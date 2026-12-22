@@ -3,6 +3,7 @@
  *
  * Professional filter presets for creative sound design
  * Organized by category: Classic Sweeps, Resonant, Creative, Subtle
+ * filterType: 0 low pass, 0.33 band pass, 0.66 high pass, 1 notch
  */
 
 export const tidalFilterPresets = [
@@ -34,7 +35,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 2000,
       resonance: 0.5,
-      filterType: 0.85, // Highpass
+      filterType: 0.66, // High pass
       drive: 1.2,
       wet: 1.0
     }
@@ -49,7 +50,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 1500,
       resonance: 0.8,
-      filterType: 0.5, // Bandpass
+      filterType: 0.33, // Band pass
       drive: 1.8,
       wet: 0.9
     }
@@ -98,7 +99,8 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 1500,
       resonance: 0.7,
-      filterType: 0.1,
+      filterType: 0,
+      filterModel: 1, // Ladder
       drive: 1.8,
       wet: 1.0
     }
@@ -117,7 +119,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 800,
       resonance: 0.9,
-      filterType: 0.95, // Notch
+      filterType: 1, // Notch
       drive: 1.0,
       wet: 0.8
     }
@@ -132,7 +134,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 1200,
       resonance: 0.85,
-      filterType: 0.5,
+      filterType: 0.33,
       drive: 2.5,
       wet: 1.0
     }
@@ -147,7 +149,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 2000,
       resonance: 0.75,
-      filterType: 0.45,
+      filterType: 0.33,
       drive: 1.5,
       wet: 0.85
     }
@@ -181,7 +183,7 @@ export const tidalFilterPresets = [
     settings: {
       cutoff: 8000,
       resonance: 0.15,
-      filterType: 0.8,
+      filterType: 0.66,
       drive: 1.0,
       wet: 0.6
     }

@@ -173,7 +173,7 @@ const TimelineCanvas = React.memo(({
     }
 
     // Labels for all visible bars (dimmed past loopLength)
-    ctx.font = '11px Inter, sans-serif';
+    ctx.font = '500 13px "Archivo Variable", system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 

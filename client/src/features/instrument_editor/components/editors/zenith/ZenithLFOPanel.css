@@ -16,14 +16,12 @@
 }
 
 .zenith-lfo-panel__icon {
-    font-size: 18px;
+    font-size: 13px;
 }
 
 .zenith-lfo-panel__title {
-    font-size: 14px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    font-size: 13px;
+    font-weight: 700;
     color: rgba(255, 255, 255, 0.9);
 }
 
@@ -56,18 +54,16 @@
 }
 
 .zenith-lfo__name {
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 13px;
+    font-weight: 500;
     color: #00d9ff;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
 }
 
 .zenith-lfo__sync {
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 11px;
+    font-size: 13px;
     color: rgba(255, 255, 255, 0.7);
     cursor: pointer;
     user-select: none;
@@ -114,7 +110,7 @@
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 6px;
     color: rgba(255, 255, 255, 0.7);
-    font-size: 16px;
+    font-size: 13px;
     cursor: pointer;
     transition: all 0.2s ease;
 }

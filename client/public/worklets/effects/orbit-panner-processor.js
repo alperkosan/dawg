@@ -14,14 +14,14 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
       { name: 'rate', defaultValue: 1.0, minValue: 0.01, maxValue: 20 },
-      { name: 'depth', defaultValue: 0.8, minValue: 0, maxValue: 1 },
+      { name: 'depth', defaultValue: 0.7, minValue: 0, maxValue: 1 },
       { name: 'shape', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'stereoWidth', defaultValue: 1.0, minValue: 0, maxValue: 2 },
       { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
       // ✅ NEW: Tempo sync
       { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 }, // Same as ModernDelay
-      { name: 'bpm', defaultValue: 120, minValue: 60, maxValue: 200 }
+      { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
     ];
   }
 
@@ -33,12 +33,14 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     this.bypassed = false;
 
     this.lfoPhase = 0;
+    this.pan = null;
+    this._untilPost = 0;
 
     this.port.onmessage = (e) => {
       if (e.data.type === 'updateSettings') {
         Object.assign(this.settings, e.data.data);
       } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
+        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
       }
     };
   }
@@ -50,13 +52,12 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
 
   // ✅ NEW: Convert note division to seconds (same as ModernDelay and TidalFilter)
   noteValueToSeconds(noteDivision, bpm) {
-    const noteValues = [
-      1/32, 1/16, 1/8, 1/4, 1/2, 1/1,  // 0-5: standard
-      1/8 * 1.5, 1/4 * 1.5,              // 6-7: dotted
-      1/8 * 2/3, 1/4 * 2/3                // 8-9: triplet
+    const beats = [
+      1/8, 1/4, 1/2, 1, 2, 4,  // 0-5: 1/32, 1/16, 1/8, 1/4, 1/2, 1/1
+      0.75, 1.5,               // 6-7: dotted 1/8, dotted 1/4
+      1/3, 2/3                 // 8-9: triplet 1/8, triplet 1/4
     ];
-    const noteValue = noteValues[Math.floor(noteDivision)] || 1/4;
-    return (60 / bpm) * noteValue;
+    return (60 / bpm) * (beats[Math.floor(noteDivision)] || 1); // a beat is a quarter note
   }
 
   // ✅ NEW: Calculate LFO rate (Hz or tempo sync)
@@ -100,7 +101,8 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     if (!input || !input.length || this.bypassed) {
       if (output && output.length) {
         for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
+          if (input?.[channel]) output[channel].set(input[channel]);
+          else output[channel].fill(0);
         }
       }
       return true;
@@ -112,24 +114,31 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     const dry = 1 - wet;
 
     const rate = this.getParam(parameters.rate, 0) || 1.0;
-    const depth = this.getParam(parameters.depth, 0) || 0.8;
+    const depth = this.getParam(parameters.depth, 0) ?? 0.7;
     const shape = this.getParam(parameters.shape, 0) || 0;
-    const stereoWidth = this.getParam(parameters.stereoWidth, 0) || 1.0;
+    const stereoWidth = this.getParam(parameters.stereoWidth, 0) ?? 1.0;
     // ✅ NEW: Tempo sync
     const tempoSync = this.getParam(parameters.tempoSync, 0) || 0;
-    const noteDivision = this.getParam(parameters.noteDivision, 0) || 3;
+    const noteDivision = this.getParam(parameters.noteDivision, 0) ?? 3;
     const bpm = this.getParam(parameters.bpm, 0) || 120;
 
     // ✅ NEW: Calculate effective rate (Hz or tempo sync)
     const effectiveRate = this.calculateLFORate(rate, tempoSync, noteDivision, bpm);
     const lfoIncrement = (effectiveRate / this.sampleRate) * 2 * Math.PI;
 
+    // Largest pan step per sample: a full left-right jump takes 4 ms, so square shapes do not click.
+    // The fastest smooth shape (20 Hz, full width) stays below it and is untouched.
+    const maxStep = 2 / (0.004 * this.sampleRate);
+
     for (let i = 0; i < input[0].length; i++) {
       // Generate LFO value (-1 to 1)
       const lfoValue = this.generateLFO(this.lfoPhase, shape) * depth;
 
       // Calculate pan position (-1 = full left, 1 = full right)
-      const pan = lfoValue * stereoWidth;
+      const target = lfoValue * stereoWidth;
+      const last = this.pan ?? target;
+      const pan = Math.max(last - maxStep, Math.min(last + maxStep, target));
+      this.pan = pan;
 
       // Equal power panning law
       const panAngle = (pan + 1) * Math.PI / 4; // 0 to PI/2
@@ -159,6 +168,12 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
       if (this.lfoPhase > 2 * Math.PI) {
         this.lfoPhase -= 2 * Math.PI;
       }
+    }
+
+    // Tell the window where the sound is, about 23 times a second
+    if ((this._untilPost -= input[0].length) <= 0) {
+      this._untilPost = 2048;
+      this.port.postMessage({ type: 'lfo', phase: this.lfoPhase / (2 * Math.PI), time: globalThis.currentTime });
     }
 
     return true;

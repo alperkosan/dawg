@@ -39,7 +39,7 @@
   gap: 8px;
   padding: 0 10px;
   font-weight: 500;
-  font-size: var(--font-size-md);
+  font-size: 13px;
   color: var(--zenith-text-primary);
 }
 
@@ -64,10 +64,8 @@
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-secondary);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
@@ -123,10 +121,8 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: var(--zenith-radius-sm, 2px);
   color: var(--zenith-text-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
   min-width: 120px;
@@ -172,7 +168,7 @@
   background: transparent;
   border: none;
   color: var(--zenith-text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   text-align: left;
   cursor: pointer;
   transition: background-color 0.2s ease;
@@ -212,7 +208,7 @@
   background: transparent;
   border: none;
   color: var(--zenith-text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   cursor: pointer;
   border-radius: var(--border-radius-sm);
   transition: background-color 0.2s ease;
@@ -311,11 +307,8 @@
   border-left: none;
   border-right: none;
   background: var(--zenith-bg-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
+  font-size: 13px;
+  font-weight: 500;
   padding: 0 16px;
   position: relative;
   z-index: 100;
@@ -551,13 +544,13 @@
 }
 
 .channel-group__name {
-  font-weight: 600;
-  font-size: var(--font-size-sm);
+  font-weight: 500;
+  font-size: 13px;
   color: var(--zenith-text-primary);
 }
 
 .channel-group__stats {
-  font-size: var(--font-size-xs);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   margin-left: var(--spacing-2);
 }
@@ -614,7 +607,7 @@
   gap: var(--spacing-3);
   height: 48px;
   color: var(--zenith-text-secondary);
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   background: var(--zenith-overlay-light);
   border: 1px dashed var(--zenith-border-medium);
   border-radius: var(--border-radius-sm);
@@ -630,7 +623,7 @@
   color: var(--zenith-on-accent-cool);
   border: none;
   border-radius: var(--border-radius-sm);
-  font-size: var(--font-size-xs);
+  font-size: 13px;
   cursor: pointer;
   transition: background-color 0.2s ease, filter 0.2s ease;
 }
@@ -656,7 +649,7 @@
 
 .channel-group__settings-content h4 {
   margin: 0 0 var(--spacing-3) 0;
-  font-size: var(--font-size-md);
+  font-size: 13px;
   color: var(--zenith-text-primary);
 }
 
@@ -668,7 +661,7 @@
 }
 
 .channel-group__color-picker label {
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
 }
 
@@ -692,7 +685,7 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: var(--border-radius-sm);
   color: var(--zenith-text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -749,14 +742,14 @@
 
 .channel-rack-layout__drop-indicator h3 {
   margin: var(--spacing-4) 0 var(--spacing-2) 0;
-  font-size: var(--font-size-xl);
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary);
 }
 
 .channel-rack-layout__drop-indicator p {
   margin: 0;
-  font-size: var(--font-size-md);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
 }
 

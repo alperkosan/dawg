@@ -1,0 +1,178 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
+import { same, useHistory } from '@/components/plugins/kit';
+import { engineName } from '@/config/instrumentNames';
+import { apiClient } from '@/services/api';
+import { deletePreset, downloadPack, importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
+import { patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
+import { aimMacro, applyMacros, macroBase, macroOpen, macroSections, put, removeSlot } from '@/lib/audio/synth/macros';
+import { useAuthStore } from '@/store/useAuthStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useLocale } from '@/store/useLocaleStore';
+import { useMixerStore } from '@/store/useMixerStore';
+import { hearPatch } from './instrumentSound';
+
+/** One enamel per engine, so you know which machine you are in before reading anything. */
+const PLATES = {
+  Nova: { paint: '#2F3A5C', dark: true },
+  Volt: { paint: '#8A3A2B', dark: true },
+  Sampler: { paint: '#CFC7B6' },
+};
+
+const get = (source, path) => path.split('.').reduce((x, key) => x?.[key], source);
+
+/**
+ * State of an instrument window, in the shape <Faceplate> expects of a plugin.
+ *   p.v                                  the patch (see synthPatch.js)
+ *   p.set('filter.cutoff', 800)          or p.set({ 'fm.enabled': true, 'fm.depth': 2 })
+ *   p.bind('filter.cutoff')              { value, defaultValue, onChange }
+ * You hear a change at once; the project gets it a moment later, so dragging stays light.
+ */
+export function useInstrument(instrument, { onShare }) {
+  const { id, type } = instrument;
+  const { t } = useLocale();
+  const engine = engineName(instrument);
+  const [v, setV] = useState(() => readPatch(type, instrument));
+  const latest = useRef(v);
+  // The macro that is choosing its dials. Meanwhile every dial shows, sets and plays that macro's far end.
+  const [aiming, setAiming] = useState(null);
+  const aim = useRef(null);
+  const pending = useRef(null);
+
+  const flush = useCallback(() => {
+    if (!pending.current) return;
+    clearTimeout(pending.current.timer);
+    const { values } = pending.current;
+    pending.current = null;
+    useInstrumentsStore.getState().updateInstrument(id, values, false);
+  }, [id]);
+  useEffect(() => flush, [flush]);
+
+  const apply = useCallback((patch, keys, extra) => {
+    // A macro is heard through the dials it moves
+    const touched = keys.includes('macros') ? [...new Set([...keys, ...macroSections(latest.current.macros), ...macroSections(patch.macros)])] : keys;
+    latest.current = patch;
+    setV(patch);
+    hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), touched);
+    clearTimeout(pending.current?.timer);
+    pending.current = { values: { ...pending.current?.values, ...patch, ...extra }, timer: setTimeout(flush, 180) };
+  }, [id, type, flush]);
+
+  // Changed from outside (channel rack, community preset, project load)
+  useEffect(() => {
+    if (pending.current) return;
+    const next = readPatch(type, instrument);
+    if (same(next, latest.current)) return;
+    latest.current = next;
+    setV(next);
+  }, [type, instrument]);
+
+  const set = useCallback((pathOrValues, value) => {
+    const values = typeof pathOrValues === 'string' ? { [pathOrValues]: value } : pathOrValues;
+    let patch = latest.current;
+    const keys = Object.keys(values).map((path) => path.split('.')[0]);
+    for (const [path, x] of Object.entries(values)) {
+      if (aim.current !== null && typeof x === 'number' && macroBase(patch, path) !== undefined) {
+        patch = aimMacro(patch, aim.current, path, x);
+        keys.push('macros');
+      } else if (aim.current === null || !/^(fm|transient)\.enabled$/.test(path)) patch = put(patch, path.split('.'), x);
+    }
+    apply(patch, [...new Set(keys)]);
+  }, [apply]);
+  const aimWith = useCallback((index) => {
+    if (aim.current === index) return;
+    const keys = [aim.current, index].flatMap((i) => (i === null ? [] : macroSections([latest.current.macros[i]])));
+    aim.current = index;
+    setAiming(index);
+    hearPatch(id, type, index === null ? latest.current : macroOpen(latest.current, index), [...new Set(keys)]);
+  }, [id, type]);
+  const replace = useCallback((patch, extra) => apply(patch, patchKeys(type), extra), [apply, type]);
+
+  const steps = useHistory(v, replace);
+
+  // Presets
+  const [version, setVersion] = useState(0);
+  const presets = useMemo(() => listPresets(type), [type, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const presetId = instrument.presetId || `factory:${instrument.presetName}`;
+  const all = [...presets.factory, ...presets.user];
+  const current = all.find((x) => x.id === presetId);
+  const defaults = useMemo(
+    () => (current ? presetPatch(type, current) : readPatch(type, { presetName: instrument.presetName })),
+    [type, current?.id, version, instrument.presetName] // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const loadPreset = (preset) => replace(presetPatch(type, preset), {
+    presetId: preset.id,
+    ...(preset.presetName && { presetName: preset.presetName }),
+  });
+  const stepPreset = (dir) => {
+    if (!all.length) return;
+    const i = all.findIndex((x) => x.id === presetId);
+    loadPreset(all[i < 0 ? (dir > 0 ? 0 : all.length - 1) : (i + dir + all.length) % all.length]);
+  };
+  const keep = async (name) => {
+    const saved = savePreset(type, name, latest.current);
+    setVersion((n) => n + 1);
+    replace(latest.current, { presetId: saved.id });
+  };
+
+  const packs = {
+    open: async (file) => {
+      try {
+        const added = Object.values(importPack(await file.text())).reduce((a, b) => a + b, 0);
+        setVersion((n) => n + 1);
+        apiClient.showToast(added ? `${added} ${t('plate.packAdded')}` : t('plate.packNothing'), added ? 'success' : 'info', 3000);
+      } catch {
+        apiClient.showToast(t('plate.packBad'), 'warning', 3500);
+      }
+    },
+    save: () => downloadPack(`DAWG ${engine}`, type, presets.user),
+    share: () => {
+      if (useAuthStore.getState().accessToken) onShare(latest.current);
+      else apiClient.showToast(t('plate.login'), 'warning', 3000);
+    },
+  };
+
+  const shown = useMemo(() => (aiming === null ? v : macroOpen(v, aiming)), [v, aiming]);
+  const heard = useMemo(() => (aiming === null ? applyMacros(v) : shown), [v, aiming, shown]);
+  const bind = (path) => {
+    const base = aiming === null ? undefined : macroBase(v, path);
+    const target = v.macros?.flatMap((m, i) => (aiming === null || aiming === i ? m.targets : [])).find((x) => x.path === path);
+    return {
+      value: get(shown, path),
+      defaultValue: base ?? get(defaults, path), // while aiming, a double-click lets go of the dial
+      onChange: (x) => set(path, x),
+      reach: target && (aiming === null ? target.to : base),
+    };
+  };
+
+  return {
+    id, type, v: shown, heard, set, bind, defaults,
+    macros: v.macros, aiming, aim: aimWith,
+    setMacro: (i, change) => apply({ ...latest.current, macros: latest.current.macros.map((m, j) => (j === i ? { ...m, ...change } : m)) }, ['macros']),
+    removeSlot: (i) => apply(removeSlot(latest.current, i), ['modSlots', 'macros']),
+    cancel: () => {
+      if (aim.current === null) return false;
+      aimWith(null);
+      return true;
+    },
+    trackId: instrument.mixerTrackId,
+    plate: { ...PLATES[engine], name: instrument.name },
+    engine,
+    icon: <InstrumentIcon of={instrument} color={instrument.color} size={26} />,
+    rename: (name) => {
+      useInstrumentsStore.getState().updateInstrument(id, { name });
+      // The channel carries the instrument's name until someone names it differently
+      const track = useMixerStore.getState().mixerTracks.find((x) => x.id === instrument.mixerTrackId);
+      if (track?.name === instrument.name) useMixerStore.getState().setTrackName(track.id, name);
+    },
+    bypass: Boolean(instrument.isMuted),
+    toggleBypass: () => useInstrumentsStore.getState().handleToggleInstrumentMute(id),
+    reset: () => replace(defaults),
+    ...steps,
+    presets, presetId, presetName: current?.name || t('plate.presets'), edited: Boolean(current) && !same(defaults, v),
+    loadPreset, stepPreset, savePreset: keep,
+    deletePreset: (which) => { deletePreset(type, which); setVersion((n) => n + 1); },
+    packs: type === 'sample' ? null : packs,
+  };
+}

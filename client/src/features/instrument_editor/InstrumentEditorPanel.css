@@ -111,8 +111,8 @@
   background: rgba(var(--zenith-accent-cool-rgb), 0.16);
   border-bottom: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.4);
   color: var(--zenith-accent-cool);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -170,7 +170,7 @@
   padding: 0;
   background: transparent;
   border: none;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--zenith-text-primary);
   cursor: pointer;
@@ -209,8 +209,8 @@
   border: 1px solid var(--zenith-accent-cool);
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   outline: none;
 }
 
@@ -231,7 +231,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -241,7 +241,7 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: 5px;
   padding: 2px 8px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   max-width: 150px;
@@ -255,7 +255,7 @@
 
 .instrument-editor-panel__dirty {
   color: var(--zenith-accent-warm);
-  font-weight: 600;
+  font-weight: 500;
   white-space: nowrap;
 }
 
@@ -287,8 +287,8 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -369,8 +369,8 @@
   border-bottom: 2px solid transparent;
   border-radius: 6px 6px 0 0;
   color: var(--zenith-text-secondary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
   transition: all 0.15s ease;
@@ -425,8 +425,8 @@
   background: var(--zenith-bg-tertiary);
   border: 1px solid var(--zenith-border-medium);
   border-radius: 5px;
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
 }
 
@@ -437,9 +437,9 @@
 }
 
 .ab-panel__slot-status {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .ab-panel__slot-actions {
@@ -454,8 +454,8 @@
   gap: 4px;
   flex: 1;
   padding: 5px 8px;
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   border: 1px solid var(--zenith-border-subtle);
   border-radius: 5px;
   cursor: pointer;
@@ -537,14 +537,13 @@
 }
 
 .instrument-editor-panel__footer-info {
-  font-size: 11px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
 .instrument-editor-panel__footer-info span {
   color: var(--zenith-text-primary);
-  font-weight: 600;
-  text-transform: uppercase;
+  font-weight: 500;
 }
 
 .instrument-editor-panel__footer-kbd {
@@ -555,8 +554,7 @@
 
 .instrument-editor-panel__footer-kbd kbd {
   padding: 2px 5px;
-  font-size: 10px;
-  font-family: var(--font-mono, monospace);
+  font-size: 13px;
   border-radius: 4px;
   background: var(--zenith-bg-tertiary);
   border: 1px solid var(--zenith-border-medium);

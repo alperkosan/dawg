@@ -11,10 +11,8 @@
 }
 
 .zenith-knob__label {
-    font-size: 10px;
-    font-weight: 600;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
+    font-size: 13px;
+    font-weight: 500;
     color: var(--zenith-text-secondary);
     text-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.3);
 }
@@ -42,8 +40,7 @@
 }
 
 .zenith-knob__value {
-    font-size: 11px;
-    font-family: var(--zenith-font-mono);
+    font-size: 13px;
     color: var(--zenith-accent-cool);
     text-shadow: 0 0 8px rgba(var(--zenith-accent-cool-rgb), 0.5);
     min-width: 50px;

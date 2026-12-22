@@ -93,7 +93,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         try {
             // Create master gain
             this.masterGain = this.audioContext.createGain();
-            this.masterGain.gain.setValueAtTime(0.8, this.audioContext.currentTime);
+            this.masterGain.gain.setValueAtTime(0.8 * (this.data.gain ?? 1), this.audioContext.currentTime);
             this.output = this.masterGain;
 
             // ✅ TIME STRETCH: Initialize time stretcher if enabled
@@ -685,7 +685,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         // Update master gain if volume/gain changed
         if (params.gain !== undefined && this.masterGain) {
             this.masterGain.gain.setValueAtTime(
-                params.gain,
+                0.8 * params.gain,
                 this.audioContext.currentTime
             );
         }

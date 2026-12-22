@@ -47,11 +47,13 @@
 }
 
 .window-title {
-  font-family: var(--zenith-font-mono);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-family: var(--brand-font);
+  font-size: 13px;
   font-weight: 700;
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
   color: var(--zenith-text-primary);
 }
 
@@ -88,3 +90,9 @@
   align-items: center;
   gap: 6px;
 }
+
+/* The window that takes the keyboard is lit, the others step back */
+.window-base-new:not(.is-active) .window-title { color: var(--zenith-text-tertiary, var(--zenith-text-secondary)); }
+.window-base-new.is-active { border-color: var(--zenith-border-strong); }
+.window-base-new.is-maximized { border-radius: 0; border-color: transparent; }
+.window-base-new.is-maximized .window-header { cursor: default; border-radius: 0; }

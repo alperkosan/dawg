@@ -20,13 +20,12 @@
   justify-content: center;
   gap: 6px;
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-mono);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .spatial-mixer-3d--fallback span {
   color: var(--zenith-text-tertiary);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .spatial-mixer-3d__canvas-mount {
@@ -61,8 +60,7 @@
   padding: 2px 6px;
   border-radius: 4px;
   background: rgba(6, 6, 9, 0.72);
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   white-space: nowrap;
   will-change: transform, opacity;
   transition: background-color 120ms ease;
@@ -74,20 +72,19 @@
 
 .spatial-mixer-3d__label-code {
   color: var(--zenith-text-tertiary);
-  font-size: 8.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
 }
 
 .spatial-mixer-3d__label-name {
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
 }
 
 .spatial-mixer-3d__label.is-active .spatial-mixer-3d__label-name {
   color: var(--zenith-text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* =================== TOP HUD (CAMERA PRESETS) =================== */
@@ -123,9 +120,8 @@
   border-radius: 4px;
   background: transparent;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease;
 }
@@ -143,8 +139,7 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--zenith-text-tertiary);
   opacity: 0.72;
 }
@@ -174,8 +169,7 @@
   border-radius: 6px;
   backdrop-filter: blur(8px);
   pointer-events: auto;
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .spatial-mixer-3d__inspector-dot {
@@ -186,9 +180,8 @@
 }
 
 .spatial-mixer-3d__inspector-name {
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   max-width: 110px;
   white-space: nowrap;
@@ -221,9 +214,8 @@
   border-radius: 4px;
   background: rgba(255, 255, 255, 0.05);
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease;
 }
@@ -244,8 +236,7 @@
 }
 
 .spatial-mixer-3d__hint {
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
+  font-size: 11px;
   color: var(--zenith-text-tertiary);
   opacity: 0.62;
   white-space: nowrap;

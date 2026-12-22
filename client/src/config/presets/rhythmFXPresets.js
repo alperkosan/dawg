@@ -1,249 +1,201 @@
-/**
- * RHYTHM FX PRESETS v2.0
- *
- * Professional rhythmic effects presets
- * Categories: Gate Patterns, Stutter, Glitch, Creative, Tape Effects
- */
-
+/** Pulse presets. Anything not listed here loads at the plugin's default. */
 export const rhythmFXPresets = [
-  // ============================================================================
-  // GATE PATTERNS
-  // ============================================================================
   {
     id: 'gate-pattern',
     name: 'Gate Pattern',
-    category: 'Gate Patterns',
-    description: 'Classic rhythmic gating pattern',
-    tags: ['gate', 'rhythmic', 'pattern'],
+    category: 'Gate',
+    description: 'Classic trance gate',
+    tags: ['gate', 'trance'],
     author: 'DAWG Factory',
     settings: {
+      pattern: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0],
+      noteDivision: 0.25,
       division: 16,
-      chance: 100,
-      intensity: 100,
-      swing: 50,
-      bufferSize: 500,
-      fadeTime: 10,
-      glitchAmount: 50,
-      tapeSpeed: 100,
-      mode: 0,
-      bpm: 128
+      gateLength: 75,
+      fadeTime: 5,
     }
   },
   {
     id: 'euclidean-dream',
     name: 'Euclidean Dream',
-    category: 'Gate Patterns',
-    description: 'Euclidean rhythm pattern',
-    tags: ['euclidean', 'rhythm', 'pattern'],
+    category: 'Gate',
+    description: 'Five hits spread evenly over the bar',
+    tags: ['gate', 'even'],
     author: 'DAWG Factory',
     settings: {
+      pattern: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0],
+      noteDivision: 0.25,
       division: 16,
-      chance: 100,
-      intensity: 100,
-      swing: 50,
-      bufferSize: 500,
+      gateLength: 90,
       fadeTime: 5,
-      glitchAmount: 0,
-      tapeSpeed: 100,
-      mode: 0,
-      bpm: 128
+    }
+  },
+  {
+    id: 'offbeat-pump',
+    name: 'Offbeat Pump',
+    category: 'Gate',
+    description: 'Ducks on the beat and swells in between',
+    tags: ['gate', 'pump'],
+    author: 'DAWG Factory',
+    settings: {
+      pattern: [0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      fadeTime: 30,
+    }
+  },
+  {
+    id: 'swing-chop',
+    name: 'Swing Chop',
+    category: 'Gate',
+    description: 'Short swung chops with accents',
+    tags: ['gate', 'swing'],
+    author: 'DAWG Factory',
+    settings: {
+      pattern: [1, 0.4, 1, 0.4, 1, 0.4, 0.8, 0, 1, 0.4, 1, 0.4, 1, 0, 0.8, 0.4],
+      noteDivision: 0.25,
+      division: 16,
+      gateLength: 55,
+      swing: 62,
+      fadeTime: 4,
     }
   },
   {
     id: 'trap-hihat',
-    name: 'Trap Hi-Hat',
-    category: 'Gate Patterns',
-    description: 'Trap-style hi-hat gating',
-    tags: ['trap', 'hihat', 'gate'],
+    name: 'Trap Roll',
+    category: 'Stutter',
+    description: 'Rolls at the end of the bar',
+    tags: ['trap', 'roll'],
     author: 'DAWG Factory',
     settings: {
-      division: 32,
-      chance: 100,
-      intensity: 100,
-      bufferSize: 50,
-      fadeTime: 10,
-      swing: 60,
-      glitchAmount: 0,
-      tapeSpeed: 100,
+      pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      bufferSize: 30,
       mode: 1,
-      bpm: 140
     }
   },
-
-  // ============================================================================
-  // STUTTER
-  // ============================================================================
   {
     id: 'stutter-roll',
     name: 'Stutter Roll',
     category: 'Stutter',
-    description: 'Fast stutter repeats',
-    tags: ['stutter', 'repeat', 'fast'],
+    description: 'Fast repeats on every second beat',
+    tags: ['stutter', 'fast'],
     author: 'DAWG Factory',
     settings: {
-      division: 32,
-      chance: 100,
-      intensity: 100,
-      bufferSize: 100,
-      fadeTime: 5,
-      swing: 50,
-      glitchAmount: 0,
-      tapeSpeed: 100,
+      pattern: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      bufferSize: 60,
       mode: 1,
-      bpm: 128
     }
   },
   {
     id: 'gross-beat-style',
-    name: 'Gross Beat Style',
+    name: 'Beat Hold',
     category: 'Stutter',
-    description: 'Gross Beat-inspired stutter',
-    tags: ['stutter', 'gross-beat', 'groove'],
+    description: 'Holds half a beat, then lets go',
+    tags: ['repeat', 'hold'],
     author: 'DAWG Factory',
     settings: {
+      pattern: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
+      noteDivision: 0.25,
       division: 16,
-      chance: 100,
-      intensity: 85,
-      bufferSize: 200,
-      fadeTime: 8,
-      swing: 55,
-      glitchAmount: 0,
-      tapeSpeed: 100,
-      mode: 1,
-      bpm: 128
+      bufferSize: 125,
+      mode: 2,
     }
   },
-
-  // ============================================================================
-  // GLITCH
-  // ============================================================================
   {
-    id: 'glitch-mayhem',
-    name: 'Glitch Mayhem',
-    category: 'Glitch',
-    description: 'Intense glitch effects',
-    tags: ['glitch', 'chaos', 'intense'],
+    id: 'repeat-loop',
+    name: 'Repeat Loop',
+    category: 'Stutter',
+    description: 'Catches one beat and loops it',
+    tags: ['repeat', 'loop'],
     author: 'DAWG Factory',
     settings: {
-      division: 32,
-      chance: 75,
-      intensity: 100,
-      glitchAmount: 80,
-      bufferSize: 300,
-      fadeTime: 10,
-      swing: 50,
-      tapeSpeed: 100,
-      mode: 4,
-      bpm: 128
+      pattern: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      bufferSize: 500,
+      mode: 2,
     }
   },
   {
     id: 'subtle-glitch',
     name: 'Subtle Glitch',
     category: 'Glitch',
-    description: 'Gentle glitch texture',
-    tags: ['glitch', 'subtle', 'texture'],
+    description: 'A few steps out of place',
+    tags: ['glitch', 'subtle'],
     author: 'DAWG Factory',
     settings: {
+      pattern: [0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, 0.6, 0, 0, 0, 0, 0.6],
+      noteDivision: 0.25,
       division: 16,
-      chance: 60,
-      intensity: 50,
-      glitchAmount: 40,
       bufferSize: 400,
-      fadeTime: 15,
-      swing: 50,
-      tapeSpeed: 100,
+      glitchAmount: 60,
       mode: 4,
-      bpm: 128
     }
   },
-
-  // ============================================================================
-  // CREATIVE
-  // ============================================================================
   {
-    id: 'repeat-loop',
-    name: 'Repeat Loop',
-    category: 'Creative',
-    description: 'Looping with feedback',
-    tags: ['repeat', 'loop', 'feedback'],
+    id: 'glitch-mayhem',
+    name: 'Glitch Mayhem',
+    category: 'Glitch',
+    description: 'Cuts all over the bar',
+    tags: ['glitch', 'intense'],
     author: 'DAWG Factory',
     settings: {
-      division: 8,
-      chance: 100,
-      intensity: 80,
-      bufferSize: 1000,
-      fadeTime: 15,
-      swing: 50,
-      glitchAmount: 0,
-      tapeSpeed: 100,
-      mode: 2,
-      bpm: 128
+      pattern: [1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      bufferSize: 300,
+      glitchAmount: 90,
+      chance: 85,
+      mode: 4,
     }
   },
   {
     id: 'reverse-build',
     name: 'Reverse Build',
-    category: 'Creative',
-    description: 'Backwards playback effect',
-    tags: ['reverse', 'backwards', 'build'],
+    category: 'Tape',
+    description: 'The last beat plays backwards into the next bar',
+    tags: ['reverse', 'build'],
     author: 'DAWG Factory',
     settings: {
+      pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+      noteDivision: 0.25,
       division: 16,
-      chance: 100,
-      intensity: 100,
       bufferSize: 500,
-      fadeTime: 20,
-      swing: 50,
-      glitchAmount: 0,
-      tapeSpeed: 100,
       mode: 3,
-      bpm: 128
     }
   },
-
-  // ============================================================================
-  // TAPE EFFECTS
-  // ============================================================================
   {
     id: 'tape-stop',
     name: 'Tape Stop',
-    category: 'Tape Effects',
-    description: 'Vinyl/tape slowdown',
-    tags: ['tape', 'slowdown', 'vinyl'],
+    category: 'Tape',
+    description: 'The tape stops over the last beat',
+    tags: ['tape', 'stop'],
     author: 'DAWG Factory',
     settings: {
-      division: 8,
-      chance: 100,
-      intensity: 100,
-      tapeSpeed: 50,
-      bufferSize: 500,
-      fadeTime: 10,
-      swing: 50,
-      glitchAmount: 0,
+      pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      tapeSpeed: 0,
       mode: 5,
-      bpm: 128
     }
   },
   {
     id: 'vinyl-brake',
     name: 'Vinyl Brake',
-    category: 'Tape Effects',
-    description: 'DJ-style vinyl brake',
-    tags: ['vinyl', 'brake', 'dj'],
+    category: 'Tape',
+    description: 'Half a bar of slowing record',
+    tags: ['vinyl', 'brake'],
     author: 'DAWG Factory',
     settings: {
-      division: 4,
-      chance: 100,
-      intensity: 100,
-      tapeSpeed: 20,
-      bufferSize: 1000,
-      fadeTime: 5,
-      swing: 50,
-      glitchAmount: 0,
+      pattern: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
+      noteDivision: 0.25,
+      division: 16,
+      tapeSpeed: 0,
       mode: 5,
-      bpm: 128
     }
   }
 ];
-

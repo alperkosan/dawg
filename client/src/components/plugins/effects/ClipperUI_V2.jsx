@@ -1,480 +1,182 @@
-/**
- * CLIPPER UI V2.0
- *
- * Aggressive peak shaping with harmonic generation
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout
- * ✅ CanvasRenderManager for visualization (reuses ClippingVisualizer)
- * ✅ Parameter Batching
- * ✅ Preset Manager integration
- * ✅ Category-based theming (texture-lab)
- */
+import React, { useEffect, useRef } from 'react';
+import { D, Dial, Faceplate, Group, Pick, Screen, Stack, Switch, U, clamp, toDb, useNodeMessages, usePlugin } from '../kit';
+import { Figure, SplitScreen } from './LoudnessParts';
+import { showCut } from './loudness';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob, Toggle, ModeSelector } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useMixerStore } from '@/store/useMixerStore';
-import { useGhostValue, useAudioPlugin, useCanvasVisualization } from '@/hooks/useAudioPlugin';
+const FULL = 1.7;              // amplitude at the edge of the screen
+const VIEW = 1200;             // samples across the screen (25 ms)
 
-// Reuse ClippingVisualizer from old UI
-const ClippingVisualizer = ({ trackId, effectId, ceiling, mode, categoryColors }) => {
-  const { isPlaying, getTimeDomainData, metricsDb } = useAudioPlugin(trackId, effectId, {
-    fftSize: 2048,
-    updateMetrics: true
+const SHAPES = [
+  { value: 0, label: 'Hard' }, { value: 1, label: 'Soft' }, { value: 2, label: 'Tube' },
+  { value: 3, label: 'Diode' }, { value: 4, label: 'Fold' }, { value: 5, label: 'Crush' },
+];
+const CRUSH = 5;
+const bits = { show: (v) => `${Math.floor(4 + v * 0.12)} bit`, read: (t) => (U.int.read(t) - 4) / 0.12 + 0.01 };
+const lin = (db) => 10 ** (db / 20);
+
+/** The processor's shape(), used only to explain the setting while nothing is playing. */
+function shape(x, { mode, hardness, harmonics }, c) {
+  const a = Math.abs(x);
+  const h = hardness / 100;
+  const bend = (t, top, f) => (a > t ? t + (top - t) * f((a - t) / (top - t)) : a);
+  const half = x > 0 ? c : c * 0.8;
+  const step = 2 / 2 ** Math.floor(4 + h * 12);
+  const fold = (a - c) % (2 * c);
+  let y = [
+    () => Math.min(a, c),
+    () => bend(c * 0.85 * h, c, Math.tanh),
+    () => bend(half * 0.85 * h, half, Math.tanh),
+    () => bend(c * 0.5 * h, c, (z) => 1 - Math.exp(-z)),
+    () => (a > c ? Math.abs(c - fold) : a),
+    () => Math.min(c, Math.round(a / step) * step),
+  ][mode]();
+  if (a > y) y -= (harmonics / 200) * c * (a - y) / (a - y + c);
+  return Math.sign(x) * y;
+}
+
+export default function ClipperUI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const m = useRef({ before: null, after: null, start: 0, held: 0, at: -1e9, cut: 0, share: 0 });
+  const ceiling = lin(v.ceiling);
+  const playing = () => performance.now() - m.current.at < 400;
+
+  // The processor sends its waveform only while a window is open
+  useEffect(() => {
+    const port = p.effectNode?.port;
+    port?.postMessage({ type: 'scope', value: true });
+    return () => port?.postMessage({ type: 'scope', value: false });
+  }, [p.effectNode]);
+
+  useNodeMessages(p.effectNode, ({ type, before, after }) => {
+    if (type !== 'scope') return;
+    const s = m.current;
+    let [top, out, clipped, loudest] = [0, 0, 0, 0];
+    for (let i = 0; i < before.length; i++) {
+      if (Math.abs(before[i]) > top) { top = Math.abs(before[i]); loudest = i; }
+      out = Math.max(out, Math.abs(after[i]));
+      if (Math.abs(before[i]) - Math.abs(after[i]) > 0.01) clipped++;
+    }
+    if (top > 0.001) s.at = performance.now();
+    s.held *= 0.82;
+    if (top > 0.001 && top >= s.held) {
+      // Keep the loudest moment in view for a beat, starting where the wave rises through zero
+      let start = clamp(loudest - 300, 0, before.length - VIEW);
+      while (start > 0 && !(before[start - 1] < 0 && before[start] >= 0)) start--;
+      Object.assign(s, { before, after, start, held: top });
+    }
+    s.cut = Math.max(top > 0.001 ? toDb(top) - toDb(out) : 0, s.cut * 0.92);
+    s.share += (clipped / before.length - s.share) * 0.15;
   });
 
-  const [clippingPercentage, setClippingPercentage] = useState(0);
-  const plugin = useAudioPlugin(trackId, effectId, { fftSize: 2048, updateMetrics: false }).plugin;
+  const draw = (ctx, w, h) => {
+    const s = m.current;
+    const mid = h / 2;
+    const y = (x) => mid - (x / FULL) * mid;
+    const live = s.before && playing();
+    let read;
+    if (live) {
+      read = (wave, x) => {
+        const at = s.start + (x / w) * (VIEW - 1);
+        const i = Math.floor(at);
+        return wave[i] + (wave[i + 1] - wave[i]) * (at - i);
+      };
+    } else {
+      const drive = lin(v.preGain);
+      read = (wave, x) => { const sine = drive * Math.sin((x / w) * Math.PI * 4); return wave === 'after' ? shape(sine, v, ceiling) : sine; };
+    }
+    const before = live ? s.before : 'before';
+    const after = live ? s.after : 'after';
 
-  // Listen for metering from worklet
-  useEffect(() => {
-    const audioNode = plugin?.audioNode?.workletNode;
-    if (!audioNode?.port) return;
+    // What was cut
+    ctx.beginPath();
+    for (let x = 0; x <= w; x += 1) ctx.lineTo(x, y(read(before, x)));
+    for (let x = Math.floor(w); x >= 0; x -= 1) ctx.lineTo(x, y(read(after, x)));
+    ctx.fillStyle = live ? D.HIT : D.tone(0.16);
+    ctx.fill();
+    // What is left
+    ctx.beginPath();
+    ctx.moveTo(0, mid);
+    for (let x = 0; x <= w; x += 1) ctx.lineTo(x, y(read(after, x)));
+    ctx.lineTo(w, mid);
+    ctx.fillStyle = D.tone(live ? 0.78 : 0.36);
+    ctx.fill();
+    D.line(ctx, 0, mid, w, mid, D.tone(0.3));
+    D.line(ctx, 0, y(-ceiling), w, y(-ceiling), D.tone(), 2);
+  };
 
-    const handleMessage = (e) => {
-      if (e.data.type === 'metering') {
-        setClippingPercentage(e.data.data.clippingPercentage || 0);
-      }
+  const setCeiling = (amp) => p.set('ceiling', clamp(toDb(amp), -10, 3));
+  const handles = [{
+    id: 'ceiling', label: 'Ceiling', text: U.db.show(v.ceiling), shape: 'line', axis: 'y', x: 0, y: 0.5 - ceiling / FULL / 2,
+    onDrag: ({ y }) => setCeiling((0.5 - y) * 2 * FULL),
+    onReset: () => p.set('ceiling', p.defaults.ceiling),
+    onWheel: (dir) => p.set('ceiling', clamp(v.ceiling + dir * 0.1, -10, 3)),
+  }];
+
+  // The lower line moves the ceiling too; anywhere else the wave itself is pulled taller
+  const grab = (e) => {
+    if (e.button !== 0) return;
+    const el = e.currentTarget;
+    const { top, height } = el.getBoundingClientRect();
+    const lower = Math.abs((e.clientY - top) / height - (0.5 + ceiling / FULL / 2)) * height < 8;
+    const from = { y: e.clientY, drive: v.preGain, ceiling };
+    const move = (ev) => {
+      const by = (ev.clientY - from.y) / height;
+      if (lower) setCeiling(from.ceiling + by * 2 * FULL);
+      else p.set('preGain', clamp(from.drive - by * 24 * (ev.shiftKey ? 0.15 : 1), -12, 12));
     };
-
-    audioNode.port.onmessage = handleMessage;
-    return () => {
-      if (audioNode?.port) {
-        audioNode.port.onmessage = null;
-      }
+    const stop = () => {
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', stop);
+      el.removeEventListener('pointercancel', stop);
     };
-  }, [plugin]);
+    el.setPointerCapture(e.pointerId);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+  };
 
-  const drawClipping = useCallback((ctx, width, height) => {
-    ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
-    ctx.fillRect(0, 0, width, height);
-
-    if (!isPlaying) {
-      ctx.fillStyle = `${categoryColors.secondary}80`;
-      ctx.font = '12px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText('Audio Stopped', width / 2, height / 2);
-      return;
-    }
-
-    const timeData = getTimeDomainData();
-    if (!timeData) return;
-
-    const ceilingLinear = Math.pow(10, ceiling / 20);
-    const ceilingY = height / 2 - (ceilingLinear * height / 2);
-
-    // Ceiling line
-    ctx.strokeStyle = categoryColors.accent;
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(0, ceilingY);
-    ctx.lineTo(width, ceilingY);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(0, height - ceilingY);
-    ctx.lineTo(width, height - ceilingY);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Waveform (properly reset stroke color between clipped & unclipped segments!)
-    const sliceWidth = width / timeData.length;
-    let x = 0;
-    let wasClipped = false;
-    ctx.strokeStyle = categoryColors.primary;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-
-    for (let i = 0; i < timeData.length; i++) {
-      const v = timeData[i];
-      const y = (v + 1) * height / 2;
-      const isClipped = Math.abs(v) > ceilingLinear * 0.95;
-
-      if (i === 0) {
-        wasClipped = isClipped;
-        ctx.strokeStyle = isClipped ? '#ef4444' : categoryColors.primary;
-        ctx.moveTo(x, y);
-      } else {
-        ctx.lineTo(x, y);
-        if (isClipped !== wasClipped) {
-          ctx.stroke();
-          wasClipped = isClipped;
-          ctx.strokeStyle = isClipped ? '#ef4444' : categoryColors.primary;
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-        }
-      }
-
-      x += sliceWidth;
-    }
-
-    ctx.stroke();
-
-    // Labels
-    ctx.font = 'bold 9px monospace';
-    ctx.fillStyle = categoryColors.secondary;
-    ctx.textAlign = 'left';
-    ctx.fillText(`CEILING ${ceiling.toFixed(1)} dB`, 10, Math.max(14, ceilingY + 14));
-
-    if (clippingPercentage > 5) {
-      ctx.fillStyle = '#ef4444';
-      ctx.font = 'bold 11px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`CLIP ${clippingPercentage.toFixed(0)}%`, width - 10, 20);
-    }
-
-    if (metricsDb?.rmsDb !== undefined) {
-      ctx.fillStyle = `${categoryColors.secondary}E6`;
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(`RMS: ${metricsDb.rmsDb.toFixed(1)}dB`, width - 10, height - 25);
-      ctx.fillText(`PEAK: ${metricsDb.peakDb?.toFixed(1) || '-∞'}dB`, width - 10, height - 10);
-    }
-  }, [isPlaying, getTimeDomainData, ceiling, clippingPercentage, metricsDb, categoryColors]);
-
-  const { containerRef, canvasRef } = useCanvasVisualization(drawClipping, [ceiling, mode, clippingPercentage]);
+  // Every shape opens at a setting where it can be heard
+  const setShape = (mode) => {
+    const soft = mode >= 1 && mode <= 3;
+    const reset = (mode === CRUSH) !== (v.mode === CRUSH) || (soft && v.hardness > 90);
+    p.set(reset ? { mode, hardness: mode === CRUSH ? 25 : soft ? 50 : 100 } : { mode });
+  };
 
   return (
-    <div ref={containerRef} className="w-full h-[220px] rounded-xl overflow-hidden border flex-shrink-0" style={{
-      background: 'rgba(6, 9, 15, 0.72)',
-      borderColor: `${categoryColors.primary}33`,
-    }}>
-      <canvas ref={canvasRef} className="w-full h-full" />
-    </div>
-  );
-};
-
-const ClipperUI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  const {
-    ceiling = 0.0,
-    hardness = 100,
-    harmonics = 50,
-    preGain = 0,
-    postGain = 0,
-    mix = 100,
-    mode = 0,
-    curve = 1,
-    dcFilter = 1,
-    oversample = 2
-  } = effect.settings || {};
-
-  // Local state
-  const [localCeiling, setLocalCeiling] = useState(ceiling);
-  const [localHardness, setLocalHardness] = useState(hardness);
-  const [localHarmonics, setLocalHarmonics] = useState(harmonics);
-  const [localPreGain, setLocalPreGain] = useState(preGain);
-  const [localPostGain, setLocalPostGain] = useState(postGain);
-  const [localMix, setLocalMix] = useState(mix);
-  const [localMode, setLocalMode] = useState(mode);
-  const [localCurve, setLocalCurve] = useState(curve);
-  const [localDcFilter, setLocalDcFilter] = useState(dcFilter);
-  const [localOversample, setLocalOversample] = useState(oversample);
-
-  // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('texture-lab'), []);
-
-  // Use ParameterBatcher
-  const { setParam, setParams } = useParameterBatcher(effectNode);
-
-  // Mixer store
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Ghost values
-  const ghostCeiling = useGhostValue(localCeiling, 400);
-  const ghostHardness = useGhostValue(localHardness, 400);
-  const ghostHarmonics = useGhostValue(localHarmonics, 400);
-
-  // Sync with effect.settings
-  useEffect(() => {
-    if (!effectNode || !effect.settings) return;
-
-    const updates = {};
-    if (effect.settings.ceiling !== undefined) {
-      setLocalCeiling(effect.settings.ceiling);
-      updates.ceiling = effect.settings.ceiling;
-    }
-    if (effect.settings.hardness !== undefined) {
-      setLocalHardness(effect.settings.hardness);
-      updates.hardness = effect.settings.hardness;
-    }
-    if (effect.settings.harmonics !== undefined) {
-      setLocalHarmonics(effect.settings.harmonics);
-      updates.harmonics = effect.settings.harmonics;
-    }
-    if (effect.settings.preGain !== undefined) {
-      setLocalPreGain(effect.settings.preGain);
-      updates.preGain = effect.settings.preGain;
-    }
-    if (effect.settings.postGain !== undefined) {
-      setLocalPostGain(effect.settings.postGain);
-      updates.postGain = effect.settings.postGain;
-    }
-    if (effect.settings.mix !== undefined) {
-      setLocalMix(effect.settings.mix);
-      updates.mix = effect.settings.mix;
-    }
-    if (effect.settings.mode !== undefined) {
-      setLocalMode(effect.settings.mode);
-      updates.mode = effect.settings.mode;
-    }
-    if (effect.settings.curve !== undefined) {
-      setLocalCurve(effect.settings.curve);
-      updates.curve = effect.settings.curve;
-    }
-    if (effect.settings.dcFilter !== undefined) {
-      setLocalDcFilter(effect.settings.dcFilter);
-      updates.dcFilter = effect.settings.dcFilter;
-    }
-    if (effect.settings.oversample !== undefined) {
-      setLocalOversample(effect.settings.oversample);
-      updates.oversample = effect.settings.oversample;
-    }
-
-    if (Object.keys(updates).length > 0) {
-      setParams(updates, { immediate: true });
-    }
-  }, [effect.settings, effectNode, setParams]);
-
-  // Handle parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
-
-    const stateMap = {
-      ceiling: setLocalCeiling,
-      hardness: setLocalHardness,
-      harmonics: setLocalHarmonics,
-      preGain: setLocalPreGain,
-      postGain: setLocalPostGain,
-      mix: setLocalMix,
-      mode: setLocalMode,
-      curve: setLocalCurve,
-      dcFilter: setLocalDcFilter,
-      oversample: setLocalOversample
-    };
-    if (stateMap[key]) stateMap[key](value);
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
-
-  return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="texture-lab"
+    <Faceplate
+      plugin={p}
+      screen={(
+        <SplitScreen width={132} figures={(
+          <>
+            <Figure size={40} hot label="dB cut off" read={() => showCut(playing() ? m.current.cut : 0)} />
+            <Figure size={28} label="of the wave clipped" read={() => `${playing() ? Math.round(m.current.share * 100) : 0}%`} />
+          </>
+        )}>
+          <Screen label="The waveform between two ceiling lines, with the parts that are cut off" draw={draw} handles={handles}
+            onPointerDown={grab} style={{ cursor: 'ns-resize' }} />
+        </SplitScreen>
+      )}
     >
-      <TwoPanelLayout
-        category="texture-lab"
-
-        mainPanel={
-          <>
-            {/* Visualizer */}
-            <ClippingVisualizer
-              trackId={trackId}
-              effectId={effect.id}
-              ceiling={localCeiling}
-              mode={localMode}
-              categoryColors={categoryColors}
-            />
-
-            {/* Clipping Curve */}
-            <div className="px-4 py-2">
-              <div className="flex flex-col gap-2">
-                <label className="text-[10px] font-bold tracking-wider uppercase text-center" style={{ color: categoryColors.secondary }}>
-                  CLIPPING CURVE
-                </label>
-                <ModeSelector
-                  activeMode={localCurve.toString()}
-                  onChange={(val) => handleParamChange('curve', parseFloat(val))}
-                  modes={[
-                    { id: '0', label: 'Soft' },
-                    { id: '1', label: 'Medium' },
-                    { id: '2', label: 'Hard' }
-                  ]}
-                  category="texture-lab"
-                  compact={false}
-                />
-              </div>
-            </div>
-
-            {/* Main Controls */}
-            <div className="grid grid-cols-5 gap-3 px-4 py-2">
-              <Knob
-                label="CEILING"
-                value={localCeiling}
-                ghostValue={ghostCeiling}
-                onChange={(val) => handleParamChange('ceiling', val)}
-                min={-10}
-                max={3}
-                defaultValue={0.0}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v.toFixed(1)}dB`}
-              />
-
-              <Knob
-                label="HARDNESS"
-                value={localHardness}
-                ghostValue={ghostHardness}
-                onChange={(val) => handleParamChange('hardness', val)}
-                min={0}
-                max={100}
-                defaultValue={100}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-
-              <Knob
-                label="HARMONICS"
-                value={localHarmonics}
-                ghostValue={ghostHarmonics}
-                onChange={(val) => handleParamChange('harmonics', val)}
-                min={0}
-                max={100}
-                defaultValue={50}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-
-              <Knob
-                label="PRE GAIN"
-                value={localPreGain}
-                onChange={(val) => handleParamChange('preGain', val)}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}dB`}
-              />
-
-              <Knob
-                label="POST GAIN"
-                value={localPostGain}
-                onChange={(val) => handleParamChange('postGain', val)}
-                min={-12}
-                max={12}
-                defaultValue={0}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(1)}dB`}
-              />
-            </div>
-
-            {/* Secondary Controls */}
-            <div className="grid grid-cols-3 gap-4 px-4 py-2">
-              <Knob
-                label="MIX"
-                value={localMix}
-                onChange={(val) => handleParamChange('mix', val)}
-                min={0}
-                max={100}
-                defaultValue={100}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-
-              <Knob
-                label="OVERSAMPLE"
-                value={localOversample}
-                onChange={(val) => {
-                  const logVal = Math.log2(val);
-                  const rounded = Math.round(logVal);
-                  const result = Math.pow(2, rounded);
-                  handleParamChange('oversample', result);
-                }}
-                min={1}
-                max={8}
-                defaultValue={2}
-                sizeVariant="medium"
-                category="texture-lab"
-                valueFormatter={(v) => `${v}x`}
-              />
-
-              <Toggle
-                label="DC FILTER"
-                value={localDcFilter === 1}
-                onChange={(val) => handleParamChange('dcFilter', val ? 1 : 0)}
-                category="texture-lab"
-              />
-            </div>
-          </>
-        }
-
-        sidePanel={
-          <>
-            {/* Stats Display */}
-            <div
-              className="rounded-xl p-4"
-              style={{
-                background: `linear-gradient(135deg, rgba(0, 0, 0, 0.5) 0%, ${categoryColors.accent}20 100%)`,
-                border: `1px solid ${categoryColors.primary}1A`,
-              }}
-            >
-              <div
-                className="text-[9px] uppercase tracking-wider mb-3 font-bold"
-                style={{ color: `${categoryColors.secondary}B3` }}
-              >
-                Processing Info
-              </div>
-              <div className="space-y-2.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Ceiling</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localCeiling.toFixed(1)}dB
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Hardness</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localHardness.toFixed(0)}%
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Harmonics</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localHarmonics.toFixed(0)}%
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Pre Gain</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localPreGain >= 0 ? '+' : ''}{localPreGain.toFixed(1)}dB
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Post Gain</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localPostGain >= 0 ? '+' : ''}{localPostGain.toFixed(1)}dB
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Mix</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localMix.toFixed(0)}%
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Oversample</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {localOversample}x
-                  </span>
-                </div>
-              </div>
-            </div>
-          </>
-        }
-      />
-    </PluginContainerV2>
+      <Group>
+        <Dial size="l" label="Drive" min={-12} max={12} unit={U.db} {...p.bind('preGain')} />
+        <Dial size="l" label="Ceiling" min={-10} max={3} unit={U.db} {...p.bind('ceiling')} />
+      </Group>
+      <Stack>
+        <Pick label="Shape" options={SHAPES} value={v.mode} onChange={setShape} />
+        <Switch label="Oversampling" title="Keeps clipped highs from turning harsh" value={v.oversample >= 2 ? 1 : 0}
+          onChange={(on) => p.set('oversample', on ? 2 : 1)} />
+      </Stack>
+      <Group>
+        {v.mode === CRUSH
+          ? <Dial label="Bits" min={0} max={99.9} unit={bits} {...p.bind('hardness')} />
+          : <Dial label="Hardness" min={0} max={100} unit={U.pct100} disabled={v.mode === 0 || v.mode === 4} {...p.bind('hardness')} />}
+        <Dial label="Harmonics" min={0} max={100} unit={U.pct100} {...p.bind('harmonics')} />
+      </Group>
+      <Group end>
+        <Dial label="Output" min={-12} max={12} unit={U.db} {...p.bind('postGain')} />
+        <Dial label="Mix" min={0} max={100} unit={U.pct100} {...p.bind('mix')} />
+      </Group>
+    </Faceplate>
   );
-};
-
-export default ClipperUI_V2;
-
+}

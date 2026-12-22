@@ -155,12 +155,9 @@
 }
 
 .file-browser__title {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 13px;
   font-weight: 700;
   color: var(--zenith-text-primary);
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
   margin: 0;
   line-height: 1.2;
 }
@@ -231,8 +228,7 @@
   border: none;
   background: transparent;
   color: var(--zenith-text-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   outline: none;
 }
 
@@ -264,9 +260,8 @@
 }
 
 .file-browser__quota-text {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
   line-height: 1.2;
   white-space: nowrap;
@@ -322,12 +317,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
   margin-bottom: 8px;
 }
 
@@ -390,8 +382,7 @@
 }
 
 .file-browser__upload-item-name {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--zenith-text-primary);
   white-space: nowrap;
@@ -437,11 +428,8 @@
 }
 
 .preview__info {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -506,17 +494,14 @@
   background-color: var(--zenith-accent-cool);
   border: 1px solid var(--zenith-accent-cool);
   color: var(--zenith-on-accent-cool, #050507);
-  font-family: var(--font-mono);
-  font-size: 9.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   display: flex;
   align-items: center;
   gap: 4px;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
   cursor: pointer;
   pointer-events: auto;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
 }
 
 .preview__add-button:hover {
@@ -532,10 +517,7 @@
   align-items: center;
   justify-content: center;
   color: var(--zenith-text-tertiary);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 13px;
 }
 
 .preview__status--error {

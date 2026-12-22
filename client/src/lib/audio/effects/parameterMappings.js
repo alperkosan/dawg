@@ -39,6 +39,16 @@ export function normalizeEffectSettings(effectType, settings = {}) {
     const canonicalKey = normalizeKey(effectType, key);
     normalized[canonicalKey] = value;
   });
+
+  // Imager used to ship with mid/side gain 0, which is silence. Projects saved with
+  // that exact default get unity gain back.
+  if ((effectType || '').toString().toLowerCase() === 'imager'
+    && normalized.midGain === 0 && normalized.sideGain === 0 && normalized.crossover === 200) {
+    normalized.midGain = 1;
+    normalized.sideGain = 1;
+    normalized.crossover = 160;
+  }
+
   return normalized;
 }
 

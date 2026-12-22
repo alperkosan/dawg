@@ -37,7 +37,11 @@ export const saturatorPresets = [
       lowCutFreq: 30,
       highCutFreq: 18000,
       headroom: -2,
-      multiband: 0
+      multiband: 0,
+      driveCurve: 4,
+      tapeBias: 0.6,
+      tapeWow: 0.12,
+      tapeFlutter: 0.15
     }
   },
   {

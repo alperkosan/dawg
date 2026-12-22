@@ -66,14 +66,11 @@
   left: 10px;
   padding: 2px 6px;
   border-radius: var(--zenith-radius-sm, 2px);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  font-weight: 500;
   color: rgba(255,255,255,0.7);
   background: rgba(255,255,255,0.08);
   border: 1px solid rgba(255,255,255,0.12);
-  text-transform: uppercase;
   opacity: 0;
   transform: scale(0.9);
   transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
@@ -160,10 +157,9 @@
   position: absolute;
   left: 105%;
   top: -6px;
-  font-size: 7px;
+  font-size: 11px;
   color: var(--zenith-text-secondary);
   white-space: nowrap;
-  letter-spacing: 0.08em;
 }
 
 .channel-meter__scale-mark--label {
@@ -193,7 +189,6 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
   padding: 6px 6px 4px;
   background: rgba(255, 255, 255, 0.02);
   border-radius: 6px;
@@ -216,9 +211,8 @@
 }
 
 .channel-meter__telemetry-label {
-  font-size: 8.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
   opacity: 0.7;
 }
@@ -228,10 +222,9 @@
 }
 
 .channel-meter__telemetry-chip strong {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--zenith-text-secondary);
-  letter-spacing: 0.02em;
 }
 
 .channel-meter__telemetry-chip--peak,

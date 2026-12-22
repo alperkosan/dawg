@@ -60,10 +60,10 @@ export const orbitPannerPresets = [
   // ===================================
   {
     id: 'figure-8',
-    name: 'Figure-8',
-    description: 'Complex figure-8 stereo pattern',
+    name: 'Past the Speakers',
+    description: 'Swings beyond the speakers at each end',
     category: 'Pattern',
-    tags: ['figure8', 'complex', 'pattern'],
+    tags: ['wide', 'out of phase', 'pattern'],
     author: 'DAWG',
     settings: {
       rate: 1.5,
@@ -143,10 +143,10 @@ export const orbitPannerPresets = [
   // ===================================
   {
     id: 'random-walk',
-    name: 'Random Walk',
-    description: 'Unpredictable stereo movement',
+    name: 'Quick Switch',
+    description: 'Jumps between the sides, then slides on',
     category: 'Creative',
-    tags: ['random', 'unpredictable', 'creative'],
+    tags: ['switch', 'jump', 'creative'],
     author: 'DAWG',
     settings: {
       rate: 0.6,

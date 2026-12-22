@@ -9,11 +9,9 @@
 }
 
 .insert-routing-selector__label {
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 /* =================== BUTTON =================== */
@@ -39,8 +37,8 @@
 
 .insert-routing-selector__button-text {
   flex: 1;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -103,22 +101,20 @@
 }
 
 .insert-routing-selector__menu-name {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--zenith-text-primary);
 }
 
 .insert-routing-selector__menu-type {
-  font-size: 9px;
+  font-size: 11px;
   color: var(--zenith-text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .insert-routing-selector__menu-check {
-  font-size: 14px;
+  font-size: 13px;
   color: var(--zenith-accent-cool);
-  font-weight: 700;
+  font-weight: 500;
 }
 
 /* =================== SCROLLBAR =================== */

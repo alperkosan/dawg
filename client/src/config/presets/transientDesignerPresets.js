@@ -60,8 +60,8 @@ export const transientDesignerPresets = [
     tags: ['bass', 'tight', 'control', 'sustain'],
     author: 'DAWG Factory',
     settings: {
-      attack: -3,
-      sustain: 2,
+      attack: 2,
+      sustain: -5,
       mix: 1.0
     }
   },

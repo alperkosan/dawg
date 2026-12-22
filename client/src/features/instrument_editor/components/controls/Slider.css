@@ -15,18 +15,15 @@
 }
 
 .slider__label {
-  font-size: 11px;
+  font-size: 13px;
   color: #888;
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
 .slider__value {
-  font-size: 11px;
+  font-size: 13px;
   color: #e0e0e0;
-  font-weight: 600;
-  font-family: 'Courier New', monospace;
+  font-weight: 500;
   background: rgba(255, 255, 255, 0.03);
   padding: 2px 6px;
   border-radius: 3px;

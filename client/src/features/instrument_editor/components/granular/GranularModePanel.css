@@ -30,7 +30,7 @@
   padding: 6px 14px;
   border-radius: var(--zenith-radius-sm);
   color: var(--zenith-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   cursor: pointer;
   transition: background 0.2s ease, color 0.2s ease;
 }
@@ -240,9 +240,7 @@
   right: 14px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 13px;
   color: rgba(255, 255, 255, 0.8);
   background: rgba(0, 0, 0, 0.35);
 }

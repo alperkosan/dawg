@@ -19,7 +19,6 @@ export const pitchShifterPresets = [
     settings: {
       pitch: 12,
       wet: 1.0
-      // windowSize: auto-optimized based on pitch amount
     }
   },
   {
@@ -72,6 +71,36 @@ export const pitchShifterPresets = [
   },
 
   // ============================================================================
+  // VOICE
+  // ============================================================================
+  {
+    id: 'natural-up',
+    name: 'Natural Third Up',
+    category: 'Voice',
+    description: 'Sings three semitones higher and still sounds like the same person',
+    tags: ['vocal', 'natural', 'formant'],
+    author: 'DAWG Factory',
+    settings: {
+      pitch: 3,
+      formantPreservation: 1,
+      wet: 1.0
+    }
+  },
+  {
+    id: 'bigger-voice',
+    name: 'Bigger Voice',
+    category: 'Voice',
+    description: 'Same notes, larger throat',
+    tags: ['vocal', 'deep', 'formant'],
+    author: 'DAWG Factory',
+    settings: {
+      pitch: 0,
+      formantShift: -4,
+      wet: 1.0
+    }
+  },
+
+  // ============================================================================
   // CREATIVE EFFECTS
   // ============================================================================
   {
@@ -94,7 +123,8 @@ export const pitchShifterPresets = [
     tags: ['detune', 'chorus', 'width'],
     author: 'DAWG Factory',
     settings: {
-      pitch: 0.15,
+      pitch: 0,
+      fineTune: 15,
       wet: 0.4
     }
   },

@@ -1,551 +1,162 @@
-/**
- * BASSENHANCER808 UI V2.0
- *
- * Professional 808-style bass enhancement with TASTE & TEXTURE controls
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout
- * ✅ CanvasRenderManager for visualization
- * ✅ Parameter Batching
- * ✅ Preset Manager integration
- * ✅ Category-based theming (dynamics-forge)
- * ✅ Performance optimization with RAF batching
- *
- * Features:
- * - TASTE: Reverb, delay, chorus, modulation (tad verici efektler)
- * - TEXTURE: Saturation, harmonics, drive, warmth (dokusal özellikler)
- * - Real-time harmonic analyzer
- * - Professional factory presets (13 presets)
- */
+import React, { useMemo, useRef } from 'react';
+import { D, Dial, Faceplate, Group, Readout, Screen, U, clamp, fromPos, toDb, toPos, usePlugin, useSignal } from '../kit';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
+const LO = 20;
+const HI = 500;
+const BARS = 30;
+const TOP = -18;
+const BOTTOM = -66;
+const FOOT = 26; // px kept for the frequency scale
+const BASE = 0.8; // 0 dB of the shelf curve, as a share of the screen height
+const SPAN = 0.62; // share of the height that shows the full 9 dB
+const HUMP = 36; // Hz, where the handle rides on the curve
+const WINDOW_DB = 13.5; // a sine of amplitude 1 reads this much lower in the analyser
+const subDb = { show: (v) => `+${U.db.show(v * 9)}`, read: (t) => U.db.read(t) / 9 };
 
-// ============================================================================
-// HARMONIC ANALYZER 808
-// ============================================================================
+/** Magnitude of the processor's 70 Hz low shelf: returns hz -> linear gain. */
+function lowShelf(gainDb, sr) {
+  const A = 10 ** (gainDb / 40);
+  const w = (2 * Math.PI * 70) / sr;
+  const cos = Math.cos(w);
+  const k = Math.SQRT2 * Math.sqrt(A) * Math.sin(w);
+  const b = [A * (A + 1 - (A - 1) * cos + k), 2 * A * (A - 1 - (A + 1) * cos), A * (A + 1 - (A - 1) * cos - k)];
+  const a = [A + 1 + (A - 1) * cos + k, -2 * (A - 1 + (A + 1) * cos), A + 1 + (A - 1) * cos - k];
+  const size = (c, x) => Math.hypot(c[0] + c[1] * Math.cos(x) + c[2] * Math.cos(2 * x), c[1] * Math.sin(x) + c[2] * Math.sin(2 * x));
+  return (hz) => { const x = (2 * Math.PI * hz) / sr; return size(b, x) / size(a, x); };
+}
+const low = (hz) => 1 / (1 + (hz / 180) ** 2);
+const harmonicPass = (hz) => ((hz / 160) ** 2 / (1 + (hz / 160) ** 2)) / Math.hypot(1, hz / 3500);
 
-class HarmonicAnalyzer808Renderer {
-  constructor() {
-    this.harmonics = [];
-    this.lastParams = { subBoost: 0, saturation: 0, texture: 0 };
+/** Harmonic k of fn(sine): signed sine part for k = 1, magnitude above. */
+function partial(fn, k) {
+  let re = 0;
+  let im = 0;
+  for (let i = 0; i < 64; i++) {
+    const y = fn(Math.sin((2 * Math.PI * i) / 64)) / 32;
+    re += y * Math.cos((2 * Math.PI * k * i) / 64);
+    im += y * Math.sin((2 * Math.PI * k * i) / 64);
   }
-
-  updateHarmonics(freqData, subBoost, saturation, punch, taste, texture, inputLevel) {
-    if (!freqData || freqData.length === 0) return;
-
-    // Calculate harmonic amplitudes
-    const fundamentalFreq = 60; // 808 kick fundamental
-    const sampleRate = 48000;
-    const binWidth = sampleRate / 2 / freqData.length;
-
-    this.harmonics = [];
-    
-    for (let h = 1; h <= 8; h++) {
-      const harmonicFreq = fundamentalFreq * h;
-      const binIndex = Math.floor(harmonicFreq / binWidth);
-
-      if (binIndex < freqData.length) {
-        let amplitude = Math.max(0, Math.min(1, (freqData[binIndex] + 100) / 100));
-
-        // Apply processing
-        if (h === 1) amplitude *= (1 + subBoost * 0.8);
-        if (h <= 3) amplitude *= (1 + saturation * 0.6);
-        if (h >= 2) amplitude *= (1 + texture * h * 0.15);
-        amplitude *= (1 + punch * 0.3);
-        amplitude *= (1 + taste * 0.2);
-
-        this.harmonics.push({
-          harmonic: h,
-          amplitude: amplitude,
-          frequency: harmonicFreq
-        });
-      }
-    }
-
-    this.lastParams = { subBoost, saturation, texture };
-  }
-
-  draw(ctx, width, height, subBoost, saturation, punch, taste, texture, inputLevel, categoryColors) {
-    // Clear with gradient
-    const gradient = ctx.createLinearGradient(0, 0, 0, height);
-    gradient.addColorStop(0, 'rgba(10, 5, 5, 0.95)');
-    gradient.addColorStop(1, 'rgba(5, 5, 10, 0.95)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, width, height);
-
-    if (this.harmonics.length === 0) return;
-
-    const centerY = height / 2;
-    const barWidth = width / (this.harmonics.length + 1);
-
-    this.harmonics.forEach((harmonic, index) => {
-      const x = (index + 1) * barWidth;
-      const barHeight = harmonic.amplitude * height * 0.6 * inputLevel;
-
-      // Color coding with taste/texture influence
-      const hue = 0; // Red/orange spectrum
-      let saturationColor = 70;
-      let lightness = 50;
-
-      if (harmonic.harmonic === 1) {
-        saturationColor = 80 + subBoost * 20;
-        lightness = 50 + subBoost * 20;
-      } else if (harmonic.harmonic <= 3) {
-        saturationColor = 70 + punch * 20;
-        lightness = 50 + punch * 15;
-      } else {
-        saturationColor = 60 + texture * 30;
-        lightness = 50 + texture * 20;
-      }
-
-      // Taste adds shimmer/glow effect (valid CSS colors — no rgba+hex concat or negative hex!)
-      ctx.fillStyle = `${categoryColors.primary}CC`;
-      ctx.shadowColor = taste > 0.3 ? categoryColors.glow : 'transparent';
-      ctx.shadowBlur = harmonic.amplitude * 15 * (1 + taste * 0.5);
-
-      ctx.fillRect(x - barWidth / 3, centerY - barHeight / 2, barWidth / 1.5, barHeight);
-      ctx.shadowBlur = 0;
-
-      // Harmonic label
-      ctx.fillStyle = `${categoryColors.secondary}CC`;
-      ctx.font = '9px monospace';
-      ctx.textAlign = 'center';
-      ctx.fillText(`H${harmonic.harmonic}`, x, height - 10);
-    });
-
-    // Draw 808 character indicator with texture influence
-    const indicatorAlphaHex = Math.max(0, Math.min(255, Math.round((0.6 + saturation * 0.4) * 255))).toString(16).padStart(2, '0');
-    ctx.fillStyle = `${categoryColors.primary}${indicatorAlphaHex}`;
-    ctx.font = 'bold 24px monospace';
-    ctx.textAlign = 'center';
-    ctx.shadowColor = taste > 0.3 ? categoryColors.glow : 'transparent';
-    ctx.shadowBlur = 20 * (1 + taste * 0.5);
-    ctx.fillText('808', width / 2, centerY);
-    ctx.shadowBlur = 0;
-
-    // Sub indicator bar
-    const subIndicatorHeight = subBoost * height * 0.15;
-    const subAlphaHex = Math.max(0, Math.min(255, Math.round((0.3 + subBoost * 0.4) * 255))).toString(16).padStart(2, '0');
-    ctx.fillStyle = `${categoryColors.secondary}${subAlphaHex}`;
-    ctx.fillRect(width / 2 - 30, height - subIndicatorHeight - 10, 60, subIndicatorHeight);
-
-    // Animated pulse with taste influence (clamped 0..255 padded hex)
-    const time = performance.now() * 0.001;
-    const pulseWave = 0.5 + 0.5 * Math.sin(time * 2);
-    const pulseAlpha = Math.max(0, Math.min(0.45, (0.22 * inputLevel) * (1 + taste * 0.3) * pulseWave));
-    const pulseHex = Math.round(pulseAlpha * 255).toString(16).padStart(2, '0');
-    ctx.fillStyle = `${categoryColors.primary}${pulseHex}`;
-    ctx.beginPath();
-    ctx.arc(width / 2, centerY, 30 * (1 + inputLevel * 0.5), 0, Math.PI * 2);
-    ctx.fill();
-  }
+  return k === 1 ? im : Math.hypot(re, im);
 }
 
-const HarmonicAnalyzer808 = ({ subBoost, saturation, punch, taste, texture, inputLevel, trackId, effectId, categoryColors }) => {
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-  const rendererRef = useRef(new HarmonicAnalyzer808Renderer());
+/** How much the punch stage is adding right now, measured on the last 40 ms of the low band. */
+function punchNow(wave, sr) {
+  const c = (hz) => 1 - Math.exp((-2 * Math.PI * hz) / sr);
+  const [aLow, aFast, aSlow] = [c(180), c(120), c(8)];
+  let l0 = 0; let l1 = 0; let fast = 0; let slow = 0; let added = 0; let total = 1e-6;
+  const from = wave.length - Math.round(sr * 0.04);
+  for (let i = 0; i < wave.length; i++) {
+    l0 += aLow * (wave[i] - l0);
+    l1 += aLow * (l0 - l1);
+    const level = Math.abs(l1);
+    fast += aFast * (level - fast);
+    slow += aSlow * (level - slow);
+    if (i < from) continue;
+    total += level;
+    if (fast > slow) added += level * Math.min(1, (fast - slow) / (fast + 1e-4));
+  }
+  return added / total;
+}
 
-  const { isPlaying, getFrequencyData } = useAudioPlugin(trackId, effectId, {
-    fftSize: 2048,
-    updateMetrics: true
-  });
+export default function BassEnhancer808UI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const signal = useSignal(p, { fftSize: 8192, smoothing: 0.6 });
+  const meter = useRef({ added: 0 });
+  const sr = p.effectNode?.context?.sampleRate || 48000;
+  const sub = useMemo(() => lowShelf(v.subBoost * 9, sr), [v.subBoost, sr]);
 
-  const drawAnalyzer = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const draw = (ctx, w, h) => {
+    const floor = h - FOOT;
+    const y = (db) => clamp((TOP - db) / (TOP - BOTTOM), 0, 1) * (floor - 10) + 10;
+    const curveY = (hz) => h * (BASE - (toDb(sub(hz)) / 9) * SPAN);
+    const at = (x) => fromPos(x, LO, HI, 'log');
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    const bins = signal.freq();
+    const wave = signal.wave();
+    if (bins && wave) {
+      const hz = signal.binHz;
+      let f0 = 50;
+      let peak = -200;
+      for (let i = Math.ceil(25 / hz); i * hz < 150; i++) if (bins[i] > peak) { peak = bins[i]; f0 = i * hz; }
 
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
+      // Undo the plugin on the loudest low note, then run that note through its stages again
+      const trim = 1 / (1 + v.subBoost * 0.35 + v.saturation * 0.15 + v.punch * 0.1);
+      const dry = 10 ** ((peak + WINDOW_DB) / 20) / (1 - v.wet + v.wet * trim * sub(f0));
+      const bass = Math.max(1e-5, dry * sub(f0) * low(f0));
+      const warmDrive = 1 + v.saturation * 5;
+      const edgeDrive = 2 + v.texture * 8;
+      const warm = (s) => ((Math.tanh(bass * s * warmDrive) / warmDrive - bass * s) + Math.tanh(bass * s * warmDrive) * 0.15) * v.saturation;
+      const edge = (s) => Math.tanh(bass * s * edgeDrive + 0.25) * v.texture * 0.3;
+      const punch = punchNow(wave, sr) * v.punch * 1.2;
+      const body = punch + partial(warm, 1) / bass;
+      const gain = (f) => 1 - v.wet + v.wet * sub(f) * Math.max(0.05, 1 + low(f) * body);
+      const extra = [2, 3, 4, 5, 6, 7, 8, 9].map((k) => ({
+        hz: k * f0,
+        size: v.wet * trim * (partial(warm, k) + partial(edge, k) * harmonicPass(k * f0)) * 10 ** (-WINDOW_DB / 20),
+      }));
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    if (isPlaying) {
-      const freqData = getFrequencyData();
-      if (freqData && freqData.length > 0) {
-        rendererRef.current.updateHarmonics(
-          freqData.map(v => Math.max(-100, Math.min(0, v))),
-          subBoost,
-          saturation,
-          punch,
-          taste,
-          texture,
-          inputLevel
-        );
+      const slot = w / BARS;
+      for (let i = 0; i < BARS; i++) {
+        const [from, to] = [at(i / BARS), at((i + 1) / BARS)];
+        const mid = Math.sqrt(from * to);
+        const k = mid / hz;
+        let out = bins[Math.floor(k)] + (bins[Math.ceil(k)] - bins[Math.floor(k)]) * (k % 1);
+        for (let j = Math.ceil(from / hz); j <= to / hz; j++) out = Math.max(out, bins[j]);
+        if (!(out > BOTTOM)) continue;
+        const size = 10 ** (out / 20);
+        const wide = Math.max(hz * 1.6, (to - from) / 2);
+        const harmonic = extra.reduce((s, e) => s + e.size * Math.exp(-(((mid - e.hz) / wide) ** 2)), 0);
+        const before = toDb(Math.sqrt(Math.max(0, size * size - harmonic * harmonic)) / gain(mid));
+        const top = y(out);
+        const split = clamp(y(before), top, floor);
+        ctx.fillStyle = D.tone(0.78);
+        ctx.fillRect(i * slot + 1.5, split, slot - 3, floor - split);
+        ctx.fillStyle = D.HIT;
+        ctx.fillRect(i * slot + 1.5, top, slot - 3, split - top);
       }
+      const now = peak > BOTTOM ? Math.max(0, toDb(gain(f0))) : 0;
+      meter.current.added += (now - meter.current.added) * 0.25;
     }
 
-    rendererRef.current.draw(ctx, displayWidth, displayHeight, subBoost, saturation, punch, taste, texture, inputLevel, categoryColors);
+    // The sub shelf, cut out of the bars so it stays readable
+    D.curve(ctx, w, (x) => curveY(at(x / w)), '#110F0D', 9);
+    D.curve(ctx, w, (x) => curveY(at(x / w)), D.tone(), 3);
 
-    ctx.restore();
-  }, [subBoost, saturation, punch, taste, texture, inputLevel, isPlaying, getFrequencyData, categoryColors]);
-
-  // Canvas resize handling
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-    };
-
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Use CanvasRenderManager
-  useRenderer(drawAnalyzer, 5, 16, [subBoost, saturation, punch, taste, texture, inputLevel, isPlaying]);
-
-  // Container styling
-  const containerStyle = {
-    background: 'rgba(0, 0, 0, 0.5)',
-    borderColor: `${categoryColors.primary}33`,
+    for (const f of [30, 50, 100, 200, 400]) {
+      const x = toPos(f, LO, HI, 'log') * w;
+      D.text(ctx, `${f}${f === 400 ? ' Hz' : ''}`, x, h - 8, { align: 'center', size: 12, alpha: 0.6 });
+    }
   };
 
-  return (
-    <div 
-      ref={containerRef} 
-      className="w-full h-[300px] rounded-xl overflow-hidden"
-      style={containerStyle}
-    >
-      <canvas ref={canvasRef} className="w-full h-full" />
-    </div>
-  );
-};
-
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
-
-const BassEnhancer808UI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  const {
-    subBoost = 0.5,
-    saturation = 0.5,
-    punch = 0.5,
-    taste = 0.5,
-    texture = 0.5,
-    wet = 1.0
-  } = effect.settings || {};
-
-  // Local state
-  const [localSubBoost, setLocalSubBoost] = useState(subBoost);
-  const [localSaturation, setLocalSaturation] = useState(saturation);
-  const [localPunch, setLocalPunch] = useState(punch);
-  const [localTaste, setLocalTaste] = useState(taste);
-  const [localTexture, setLocalTexture] = useState(texture);
-  const [localWet, setLocalWet] = useState(wet);
-  const [inputLevel, setInputLevel] = useState(0.5);
-
-  // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('spectral-weave'), []);
-
-  // Use ParameterBatcher for smooth parameter updates
-  const { setParam, setParams } = useParameterBatcher(effectNode);
-
-  // Mixer store for parameter changes
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Audio plugin for visualization
-  const { metrics } = useAudioPlugin(trackId, effect.id, {
-    fftSize: 2048,
-    updateMetrics: true
-  });
-
-  // Update input level from live audio metrics (metrics.peak is 0..1 linear)
-  useEffect(() => {
-    if (metrics?.peak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
-    } else {
-      setInputLevel(0);
-    }
-  }, [metrics]);
-
-  // Ghost values for smooth visual feedback
-  const ghostSubBoost = useGhostValue(localSubBoost, 400);
-  const ghostSaturation = useGhostValue(localSaturation, 400);
-  const ghostPunch = useGhostValue(localPunch, 400);
-  const ghostTaste = useGhostValue(localTaste, 400);
-  const ghostTexture = useGhostValue(localTexture, 400);
-  const ghostWet = useGhostValue(localWet, 400);
-
-  // Sync with effect.settings when presets are loaded
-  useEffect(() => {
-    if (!effectNode || !effect.settings) return;
-
-    const updates = {};
-    if (effect.settings.subBoost !== undefined) {
-      setLocalSubBoost(effect.settings.subBoost);
-      updates.subBoost = effect.settings.subBoost;
-    }
-    if (effect.settings.saturation !== undefined) {
-      setLocalSaturation(effect.settings.saturation);
-      updates.saturation = effect.settings.saturation;
-    }
-    if (effect.settings.punch !== undefined) {
-      setLocalPunch(effect.settings.punch);
-      updates.punch = effect.settings.punch;
-    }
-    if (effect.settings.taste !== undefined) {
-      setLocalTaste(effect.settings.taste);
-      updates.taste = effect.settings.taste;
-    }
-    if (effect.settings.texture !== undefined) {
-      setLocalTexture(effect.settings.texture);
-      updates.texture = effect.settings.texture;
-    }
-    if (effect.settings.wet !== undefined) {
-      setLocalWet(effect.settings.wet);
-      updates.wet = effect.settings.wet;
-    }
-
-    // Send all parameter updates to worklet immediately
-    // Note: Don't call handleMixerEffectChange here - it's already called by PresetManager
-    // and would cause infinite loop by updating effect.settings again
-    if (Object.keys(updates).length > 0) {
-      setParams(updates, { immediate: true });
-    }
-  }, [effect.settings, effectNode, setParams]);
-
-  // Handle parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
-
-    // Update local state
-    switch (key) {
-      case 'subBoost':
-        setLocalSubBoost(value);
-        break;
-      case 'saturation':
-        setLocalSaturation(value);
-        break;
-      case 'punch':
-        setLocalPunch(value);
-        break;
-      case 'taste':
-        setLocalTaste(value);
-        break;
-      case 'texture':
-        setLocalTexture(value);
-        break;
-      case 'wet':
-        setLocalWet(value);
-        break;
-    }
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
+  const reach = toDb(lowShelf(9, sr)(HUMP)) / 9;
+  const handles = [{
+    id: 'sub', label: 'Sub', text: subDb.show(v.subBoost), axis: 'y',
+    x: toPos(HUMP, LO, HI, 'log'), y: BASE - (toDb(sub(HUMP)) / 9) * SPAN,
+    onDrag: ({ y }) => p.set('subBoost', clamp((BASE - y) / (SPAN * reach), 0, 1)),
+    onReset: () => p.set('subBoost', p.defaults.subBoost),
+    onWheel: (dir) => p.set('subBoost', clamp(v.subBoost + dir * 0.02, 0, 1)),
+  }];
 
   return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="spectral-weave"
+    <Faceplate
+      plugin={p}
+      screen={(
+        <Screen label="Low end from 20 to 500 Hz, with what the plugin adds" draw={draw} handles={handles}>
+          <Readout hot label="added to the low note" read={() => `+${meter.current.added.toFixed(1)}`} />
+        </Screen>
+      )}
     >
-      <TwoPanelLayout
-        category="spectral-weave"
-
-        mainPanel={
-          <>
-            {/* Harmonic Analyzer */}
-            <HarmonicAnalyzer808
-              subBoost={localSubBoost}
-              saturation={localSaturation}
-              punch={localPunch}
-              taste={localTaste}
-              texture={localTexture}
-              inputLevel={inputLevel}
-              trackId={trackId}
-              effectId={effect.id}
-              categoryColors={categoryColors}
-            />
-
-            {/* Main Controls: TASTE & TEXTURE */}
-            <div className="grid grid-cols-2 gap-6 p-6">
-              {/* TASTE Control */}
-              <div className="flex flex-col items-center gap-3">
-                <div className="text-center">
-                  <div 
-                    className="text-sm font-black uppercase tracking-wider mb-1"
-                    style={{ color: categoryColors.secondary }}
-                  >
-                    TASTE
-                  </div>
-                  <div className="text-[9px] text-white/50">
-                    Reverb • Delay • Chorus • Modulation
-                  </div>
-                </div>
-                <Knob
-                  label=""
-                  value={localTaste}
-                  ghostValue={ghostTaste}
-                  onChange={(val) => handleParamChange('taste', val)}
-                  min={0}
-                  max={1}
-                  defaultValue={0.5}
-                  sizeVariant="large"
-                  category="spectral-weave"
-                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                />
-              </div>
-
-              {/* TEXTURE Control */}
-              <div className="flex flex-col items-center gap-3">
-                <div className="text-center">
-                  <div 
-                    className="text-sm font-black uppercase tracking-wider mb-1"
-                    style={{ color: categoryColors.secondary }}
-                  >
-                    TEXTURE
-                  </div>
-                  <div className="text-[9px] text-white/50">
-                    Saturation • Harmonics • Drive • Warmth
-                  </div>
-                </div>
-                <Knob
-                  label=""
-                  value={localTexture}
-                  ghostValue={ghostTexture}
-                  onChange={(val) => handleParamChange('texture', val)}
-                  min={0}
-                  max={1}
-                  defaultValue={0.5}
-                  sizeVariant="large"
-                  category="spectral-weave"
-                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                />
-              </div>
-            </div>
-
-            {/* Advanced Controls */}
-            <div className="grid grid-cols-4 gap-4 p-6">
-              <Knob
-                label="SUB BOOST"
-                value={localSubBoost}
-                ghostValue={ghostSubBoost}
-                onChange={(val) => handleParamChange('subBoost', val)}
-                min={0}
-                max={1}
-                defaultValue={0.5}
-                sizeVariant="medium"
-                category="spectral-weave"
-                valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-              />
-
-              <Knob
-                label="SATURATION"
-                value={localSaturation}
-                ghostValue={ghostSaturation}
-                onChange={(val) => handleParamChange('saturation', val)}
-                min={0}
-                max={1}
-                defaultValue={0.5}
-                sizeVariant="medium"
-                category="spectral-weave"
-                valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-              />
-
-              <Knob
-                label="PUNCH"
-                value={localPunch}
-                ghostValue={ghostPunch}
-                onChange={(val) => handleParamChange('punch', val)}
-                min={0}
-                max={1}
-                defaultValue={0.5}
-                sizeVariant="medium"
-                category="spectral-weave"
-                valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-              />
-
-              <Knob
-                label="MIX"
-                value={localWet}
-                ghostValue={ghostWet}
-                onChange={(val) => handleParamChange('wet', val)}
-                min={0}
-                max={1}
-                defaultValue={1.0}
-                sizeVariant="medium"
-                category="spectral-weave"
-                valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-              />
-            </div>
-          </>
-        }
-
-        sidePanel={
-          <>
-            {/* Stats Display */}
-            <div 
-              className="rounded-xl p-4"
-              style={{
-                background: `linear-gradient(135deg, rgba(0, 0, 0, 0.5) 0%, ${categoryColors.accent}20 100%)`,
-                border: `1px solid ${categoryColors.primary}1A`,
-              }}
-            >
-              <div 
-                className="text-[9px] uppercase tracking-wider mb-3 font-bold"
-                style={{ color: `${categoryColors.secondary}B3` }}
-              >
-                Processing Info
-              </div>
-              <div className="space-y-2.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Taste</span>
-                  <span className="text-[10px] text-white font-mono">{(localTaste * 100).toFixed(0)}%</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Texture</span>
-                  <span className="text-[10px] text-white font-mono">{(localTexture * 100).toFixed(0)}%</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Sub Boost</span>
-                  <span className="text-[10px] text-white font-mono">{(localSubBoost * 100).toFixed(0)}%</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Saturation</span>
-                  <span className="text-[10px] text-white font-mono">{(localSaturation * 100).toFixed(0)}%</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Punch</span>
-                  <span className="text-[10px] text-white font-mono">{(localPunch * 100).toFixed(0)}%</span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Mix</span>
-                  <span className="text-[10px] text-white font-mono">{(localWet * 100).toFixed(0)}%</span>
-                </div>
-              </div>
-            </div>
-          </>
-        }
-      />
-    </PluginContainerV2>
+      <Group>
+        <Dial size="l" label="Sub" min={0} max={1} unit={subDb} {...p.bind('subBoost')} />
+        <Dial size="l" label="Punch" min={0} max={1} unit={U.pct} {...p.bind('punch')} />
+      </Group>
+      <Group>
+        <Dial label="Warmth" min={0} max={1} unit={U.pct} {...p.bind('saturation')} />
+        <Dial label="Harmonics" min={0} max={1} unit={U.pct} {...p.bind('texture')} />
+        <Dial label="Space" min={0} max={1} unit={U.pct} {...p.bind('taste')} />
+      </Group>
+      <Group end><Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>
+    </Faceplate>
   );
-};
-
-export default BassEnhancer808UI_V2;
-
+}

@@ -6,6 +6,7 @@
 import { useArrangementStore } from '@/store/useArrangementStore';
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useTimelineStore } from '@/store/TimelineStore';
@@ -794,7 +795,10 @@ export class ProjectSerializer {
         pianoRoll: inst.pianoRoll,
         multiSamples: resolvedSamples,
         presetName: inst.presetName,
+        presetId: inst.presetId,
         assetId: inst.assetId,
+        // The sound itself: every setting made in the instrument window
+        ...pickPatch(inst.type, inst),
         // Don't serialize audioBuffer - it's too large
       };
     });

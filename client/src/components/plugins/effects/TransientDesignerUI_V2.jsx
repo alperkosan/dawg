@@ -1,803 +1,141 @@
-/**
- * TRANSIENT DESIGNER UI V2.0
- *
- * Professional transient shaping with envelope visualization
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout
- * ✅ CanvasRenderManager for visualization
- * ✅ Parameter Batching
- * ✅ Preset Manager integration
- * ✅ Category-based theming (dynamics-forge)
- * ✅ Performance optimization with RAF batching
- *
- * Features:
- * - Real-time waveform and envelope visualization
- * - Bipolar attack/sustain controls (-12dB to +12dB)
- * - Professional factory presets (11 presets)
- * - Precise transient shaping
- */
+import React, { useRef } from 'react';
+import { D, Dial, Faceplate, Group, Readout, Screen, Segments, Stack, U, clamp, toDb, useNodeMessages, usePlugin } from '../kit';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { LinearSlider, ModeSelector, Knob } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
+const SPAN = 0.4; // seconds across the screen
+const BLOCK = 128;
+const START = 0.07; // where the hit begins, share of the width
+const PEAK = START + 0.018;
+const TAIL = 0.42; // where the tail handle sits
+const PER_DB = 0.03; // share of the half height per dB
 
-// ============================================================================
-// WAVEFORM VISUALIZER
-// ============================================================================
+const TARGETS = [
+  { value: 0, label: 'Whole hit', attack: 'attack', sustain: 'sustain' },
+  { value: 1, label: 'Low', attack: 'lowAttack', sustain: 'lowSustain' },
+  { value: 2, label: 'Mid', attack: 'midAttack', sustain: 'midSustain' },
+  { value: 3, label: 'High', attack: 'highAttack', sustain: 'highSustain' },
+];
 
-class WaveformRenderer {
-  constructor() {
-    this.waveformBuffer = new Array(200).fill(0);
-    this.envelopeBuffer = new Array(200).fill(0);
-    this.lastUpdate = 0;
-  }
+/** The drawn hit, 0..1 of the half height at x = 0..1. */
+const hitShape = (x, attack = 0, sustain = 0) => {
+  if (x < START) return 0;
+  if (x < PEAK) return ((x - START) / (PEAK - START)) * (0.58 + attack * PER_DB);
+  const t = x - PEAK;
+  const spike = Math.exp(-t * 22); // attack hands over to sustain
+  const tail = 0.4 * Math.exp(-t * 1.9) * (1 - (t / (1 - PEAK)) ** 3);
+  return spike * (0.58 + attack * PER_DB) + (1 - spike) * tail * (1 + sustain * 0.075);
+};
 
-  updateBuffers(timeData) {
-    const now = performance.now();
-    if (now - this.lastUpdate > 33) {
-      const step = Math.floor(timeData.length / 200);
-      for (let i = 0; i < 200; i++) {
-        const idx = i * step;
-        this.waveformBuffer[i] = timeData[idx] || 0;
+export default function TransientDesignerUI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const target = TARGETS[Math.floor(v.frequencyTargeting)] || TARGETS[0];
+  const attack = v[target.attack];
+  const sustain = v[target.sustain];
+  const live = useRef({ hits: [], floor: 0, gain: 0, strike: 0, ticks: 0, last: -1000 });
+  const rate = p.effectNode?.context?.sampleRate || 48000;
 
-        const absValue = Math.abs(this.waveformBuffer[i]);
-        if (i === 0) {
-          this.envelopeBuffer[i] = absValue;
-        } else {
-          const attack = 0.3;
-          const release = 0.05;
-          const coeff = absValue > this.envelopeBuffer[i - 1] ? attack : release;
-          this.envelopeBuffer[i] = this.envelopeBuffer[i - 1] * (1 - coeff) + absValue * coeff;
-        }
+  useNodeMessages(p.effectNode, (m) => {
+    if (m.type !== 'shape') return;
+    const s = live.current;
+    for (let i = 0; i < m.level.length; i++) {
+      const level = m.level[i];
+      s.ticks += 1;
+      if (level > 0.02 && level > s.floor * 1.6 && (s.ticks - s.last) * BLOCK > rate * 0.08) {
+        s.hits.push({ level: [], gain: [], top: level });
+        if (s.hits.length > 3) s.hits.shift();
+        s.last = s.ticks;
+        s.strike = 1;
       }
-      this.lastUpdate = now;
+      s.floor = Math.max(level, s.floor * 0.97);
+      const hit = s.hits[s.hits.length - 1];
+      if (hit && hit.level.length * BLOCK < rate * SPAN) {
+        hit.level.push(level);
+        hit.gain.push(m.gain[i]);
+        hit.top = Math.max(hit.top, level);
+      }
+      const db = level > 0.001 ? toDb(m.gain[i]) : 0;
+      s.gain += (db - s.gain) * 0.12;
     }
-  }
-
-  draw(ctx, width, height, attackAmount, sustainAmount, isPlaying, categoryColors) {
-    // Clear with fade
-    ctx.fillStyle = 'rgba(10, 10, 15, 0.3)';
-    ctx.fillRect(0, 0, width, height);
-
-    const centerY = height / 2;
-    const dataPoints = this.waveformBuffer;
-    const stepX = width / dataPoints.length;
-
-    if (!isPlaying) {
-      ctx.strokeStyle = `${categoryColors.primary}4D`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(0, centerY);
-      ctx.lineTo(width, centerY);
-      ctx.stroke();
-      return;
-    }
-
-    // Draw waveform (original)
-    ctx.strokeStyle = `${categoryColors.primary}66`;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    for (let i = 0; i < dataPoints.length; i++) {
-      const x = i * stepX;
-      const y = centerY - (dataPoints[i] * centerY * 0.8);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    // Draw envelope
-    ctx.strokeStyle = `${categoryColors.secondary}CC`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < this.envelopeBuffer.length; i++) {
-      const x = i * stepX;
-      const y = centerY - (this.envelopeBuffer[i] * centerY * 0.8);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    // Draw processed waveform preview
-    const attackMultiplier = 1 + (attackAmount / 12);
-    const sustainMultiplier = 1 + (sustainAmount / 12);
-    
-    ctx.strokeStyle = `${categoryColors.accent}FF`;
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < dataPoints.length; i++) {
-      const x = i * stepX;
-      const value = dataPoints[i];
-      const isTransient = i < dataPoints.length * 0.1 || this.envelopeBuffer[i] > 0.5;
-      const processedValue = value * (isTransient ? attackMultiplier : sustainMultiplier);
-      const y = centerY - (processedValue * centerY * 0.8);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-}
-
-const WaveformVisualizer = ({ trackId, effectId, attackAmount, sustainAmount, categoryColors }) => {
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-  const rendererRef = useRef(new WaveformRenderer());
-
-  const { isPlaying, getTimeDomainData } = useAudioPlugin(trackId, effectId, {
-    fftSize: 2048,
-    updateMetrics: false
   });
 
-  const drawWaveform = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+  const draw = (ctx, w, h) => {
+    const s = live.current;
+    const half = h / 2;
+    const y = (x, a, b) => half * 0.97 * hitShape(x / w, a, b);
+    D.line(ctx, 0, half, w, half, D.tone(0.18));
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    // The last few real hits, lined up with the drawn one
+    const step = (w * BLOCK) / rate / SPAN;
+    s.hits.forEach((hit, n) => {
+      const age = s.hits.length - 1 - n;
+      hit.level.forEach((level, i) => {
+        const tall = Math.min(half, (level / hit.top) * Math.sqrt(hit.gain[i]) * 0.58 * half);
+        ctx.fillStyle = D.tone([0.36, 0.18, 0.09][age]);
+        ctx.fillRect(START * w + i * step, half - tall, Math.max(1, step - 2), tall * 2);
+      });
+    });
 
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    if (isPlaying) {
-      const timeData = getTimeDomainData();
-      if (timeData && timeData.length > 0) {
-        rendererRef.current.updateBuffers(timeData);
+    // The hit itself, then what is added to it or taken away
+    s.strike *= 0.9;
+    const shade = 0.68 + s.strike * 0.27;
+    const bone = `rgb(${Math.round(242 * shade)}, ${Math.round(239 * shade)}, ${Math.round(234 * shade)})`;
+    for (let x = Math.floor(START * w); x < w; x += 2) {
+      const dry = y(x + 1, 0, 0);
+      const wet = y(x + 1, attack * v.mix, sustain * v.mix);
+      const inner = Math.min(dry, wet);
+      ctx.fillStyle = bone;
+      ctx.fillRect(x, half - inner, 2, inner * 2);
+      const change = Math.abs(dry - wet);
+      if (change > 0.5) {
+        ctx.fillStyle = D.HIT;
+        ctx.fillRect(x, half - inner - change, 2, change);
+        ctx.fillRect(x, half + inner, 2, change);
       }
     }
+    D.curve(ctx, w, (x) => half - y(x, attack * v.mix, sustain * v.mix), D.BONE, 3, 1);
+    D.curve(ctx, w, (x) => half + y(x, attack * v.mix, sustain * v.mix), D.BONE, 3, 1);
+  };
 
-    rendererRef.current.draw(ctx, displayWidth, displayHeight, attackAmount, sustainAmount, isPlaying, categoryColors);
-
-    ctx.restore();
-  }, [attackAmount, sustainAmount, isPlaying, getTimeDomainData, categoryColors]);
-
-  // Canvas resize handling
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-    };
-
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Use CanvasRenderManager
-  useRenderer(drawWaveform, 5, 33, [attackAmount, sustainAmount, isPlaying]);
+  const at = (x) => 0.5 - 0.485 * hitShape(x, attack * v.mix, sustain * v.mix);
+  // Drag distance for one dB, so the handle stays under the pointer
+  const handle = (id, key, label, x, perDb) => ({
+    id, label, text: U.db.show(v[key]), axis: 'y', x, y: at(x),
+    onDrag: ({ y }) => p.set(key, clamp(v[key] + (at(x) - y) / (perDb * Math.max(0.25, v.mix)), -12, 12)),
+    onReset: () => p.set(key, p.defaults[key]),
+    onWheel: (dir) => p.set(key, clamp(v[key] + dir * 0.5, -12, 12)),
+  });
+  const slope = (x, a, b) => 0.485 * (hitShape(x, a, b) - hitShape(x));
+  const handles = [
+    handle('attack', target.attack, 'Attack', PEAK, slope(PEAK, 1, 0)),
+    handle('sustain', target.sustain, 'Sustain', TAIL, slope(TAIL, 0, 1)),
+  ];
 
   return (
-    <div 
-      ref={containerRef} 
-      className="w-full h-[300px] rounded-xl overflow-hidden"
-      style={{
-        background: 'rgba(0, 0, 0, 0.5)',
-        borderColor: `${categoryColors.primary}33`,
-      }}
+    <Faceplate
+      plugin={p}
+      screen={(
+        <Screen label="A drum hit, with the attack and tail as they are being reshaped" draw={draw} handles={handles}>
+          <Readout hot label="gain now" read={() => {
+            const db = live.current.gain;
+            return Math.abs(db) < 0.05 ? '0.0' : `${db > 0 ? '+' : '-'}${Math.abs(db).toFixed(1)}`;
+          }} />
+        </Screen>
+      )}
     >
-      <canvas ref={canvasRef} className="w-full h-full" />
-    </div>
+      <Group>
+        <Dial size="l" label="Attack" min={-12} max={12} unit={U.db} {...p.bind(target.attack)} />
+        <Dial size="l" label="Sustain" min={-12} max={12} unit={U.db} {...p.bind(target.sustain)} />
+      </Group>
+      <Stack>
+        <Segments label="Works on" options={TARGETS} {...p.bind('frequencyTargeting')} value={target.value} />
+      </Stack>
+      <Group>
+        <Dial label="Low split" min={50} max={1000} curve="log" unit={U.hz}
+          disabled={target.value !== 1 && target.value !== 2} {...p.bind('lowCrossover')} />
+        <Dial label="High split" min={2000} max={15000} curve="log" unit={U.hz}
+          disabled={target.value < 2} {...p.bind('highCrossover')} />
+      </Group>
+      <Group end><Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('mix')} /></Group>
+    </Faceplate>
   );
-};
-
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
-
-const TransientDesignerUI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  const {
-    attack = 0,
-    sustain = 0,
-    mix = 1.0,
-    // ✅ NEW: Frequency Targeting
-    frequencyTargeting = 0,
-    lowAttack = 0,
-    lowSustain = 0,
-    midAttack = 0,
-    midSustain = 0,
-    highAttack = 0,
-    highSustain = 0,
-    lowCrossover = 200,
-    highCrossover = 5000
-  } = effect.settings || {};
-
-  // Local state
-  const [localAttack, setLocalAttack] = useState(attack);
-  const [localSustain, setLocalSustain] = useState(sustain);
-  const [localMix, setLocalMix] = useState(mix);
-  // ✅ NEW: Frequency Targeting state
-  const [localFrequencyTargeting, setLocalFrequencyTargeting] = useState(frequencyTargeting);
-  const [localLowAttack, setLocalLowAttack] = useState(lowAttack);
-  const [localLowSustain, setLocalLowSustain] = useState(lowSustain);
-  const [localMidAttack, setLocalMidAttack] = useState(midAttack);
-  const [localMidSustain, setLocalMidSustain] = useState(midSustain);
-  const [localHighAttack, setLocalHighAttack] = useState(highAttack);
-  const [localHighSustain, setLocalHighSustain] = useState(highSustain);
-  const [localLowCrossover, setLocalLowCrossover] = useState(lowCrossover);
-  const [localHighCrossover, setLocalHighCrossover] = useState(highCrossover);
-
-  // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('dynamics-forge'), []);
-
-  // Use ParameterBatcher for smooth parameter updates
-  const { setParam, setParams } = useParameterBatcher(effectNode);
-
-  // Mixer store for parameter changes
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Ghost values for smooth visual feedback
-  const ghostAttack = useGhostValue(localAttack, 400);
-  const ghostSustain = useGhostValue(localSustain, 400);
-  const ghostMix = useGhostValue(localMix * 100, 400);
-  // ✅ NEW: Frequency Targeting ghost values
-  const ghostLowAttack = useGhostValue(localLowAttack, 400);
-  const ghostLowSustain = useGhostValue(localLowSustain, 400);
-  const ghostMidAttack = useGhostValue(localMidAttack, 400);
-  const ghostMidSustain = useGhostValue(localMidSustain, 400);
-  const ghostHighAttack = useGhostValue(localHighAttack, 400);
-  const ghostHighSustain = useGhostValue(localHighSustain, 400);
-
-  // Sync with effect.settings when presets are loaded
-  useEffect(() => {
-    if (!effectNode || !effect.settings) return;
-
-    const updates = {};
-    if (effect.settings.attack !== undefined) {
-      setLocalAttack(effect.settings.attack);
-      updates.attack = effect.settings.attack;
-    }
-    if (effect.settings.sustain !== undefined) {
-      setLocalSustain(effect.settings.sustain);
-      updates.sustain = effect.settings.sustain;
-    }
-    if (effect.settings.mix !== undefined) {
-      setLocalMix(effect.settings.mix);
-      updates.mix = effect.settings.mix;
-    }
-    // ✅ NEW: Frequency Targeting
-    if (effect.settings.frequencyTargeting !== undefined) {
-      setLocalFrequencyTargeting(effect.settings.frequencyTargeting);
-      updates.frequencyTargeting = effect.settings.frequencyTargeting;
-    }
-    if (effect.settings.lowAttack !== undefined) {
-      setLocalLowAttack(effect.settings.lowAttack);
-      updates.lowAttack = effect.settings.lowAttack;
-    }
-    if (effect.settings.lowSustain !== undefined) {
-      setLocalLowSustain(effect.settings.lowSustain);
-      updates.lowSustain = effect.settings.lowSustain;
-    }
-    if (effect.settings.midAttack !== undefined) {
-      setLocalMidAttack(effect.settings.midAttack);
-      updates.midAttack = effect.settings.midAttack;
-    }
-    if (effect.settings.midSustain !== undefined) {
-      setLocalMidSustain(effect.settings.midSustain);
-      updates.midSustain = effect.settings.midSustain;
-    }
-    if (effect.settings.highAttack !== undefined) {
-      setLocalHighAttack(effect.settings.highAttack);
-      updates.highAttack = effect.settings.highAttack;
-    }
-    if (effect.settings.highSustain !== undefined) {
-      setLocalHighSustain(effect.settings.highSustain);
-      updates.highSustain = effect.settings.highSustain;
-    }
-    if (effect.settings.lowCrossover !== undefined) {
-      setLocalLowCrossover(effect.settings.lowCrossover);
-      updates.lowCrossover = effect.settings.lowCrossover;
-    }
-    if (effect.settings.highCrossover !== undefined) {
-      setLocalHighCrossover(effect.settings.highCrossover);
-      updates.highCrossover = effect.settings.highCrossover;
-    }
-
-    // Send all parameter updates to worklet immediately
-    // Note: Don't call handleMixerEffectChange here - it's already called by PresetManager
-    if (Object.keys(updates).length > 0) {
-      setParams(updates, { immediate: true });
-    }
-  }, [effect.settings, effectNode, setParams]);
-
-  // Handle parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
-
-    // Update local state
-    switch (key) {
-      case 'attack':
-        setLocalAttack(value);
-        break;
-      case 'sustain':
-        setLocalSustain(value);
-        break;
-      case 'mix':
-        setLocalMix(value);
-        break;
-      // ✅ NEW: Frequency Targeting
-      case 'frequencyTargeting':
-        setLocalFrequencyTargeting(value);
-        break;
-      case 'lowAttack':
-        setLocalLowAttack(value);
-        break;
-      case 'lowSustain':
-        setLocalLowSustain(value);
-        break;
-      case 'midAttack':
-        setLocalMidAttack(value);
-        break;
-      case 'midSustain':
-        setLocalMidSustain(value);
-        break;
-      case 'highAttack':
-        setLocalHighAttack(value);
-        break;
-      case 'highSustain':
-        setLocalHighSustain(value);
-        break;
-      case 'lowCrossover':
-        setLocalLowCrossover(value);
-        break;
-      case 'highCrossover':
-        setLocalHighCrossover(value);
-        break;
-    }
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
-
-  return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="dynamics-forge"
-    >
-      <TwoPanelLayout
-        category="dynamics-forge"
-
-        mainPanel={
-          <>
-            {/* Waveform Visualizer */}
-            <WaveformVisualizer
-              trackId={trackId}
-              effectId={effect.id}
-              attackAmount={localAttack}
-              sustainAmount={localSustain}
-              categoryColors={categoryColors}
-            />
-
-            {/* Main Controls */}
-            <div className="space-y-6 p-6">
-              {/* ✅ NEW: Frequency Targeting Mode Selector */}
-              <div className="bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#00A8E8]/20">
-                <div className="text-[9px] text-[#00B8F8]/70 font-bold uppercase tracking-wider mb-3">
-                  FREQUENCY TARGETING
-                </div>
-                <ModeSelector
-                  modes={[
-                    { id: 0, name: 'Full', description: 'Process full frequency spectrum' },
-                    { id: 1, name: 'Low', description: 'Process low frequencies only' },
-                    { id: 2, name: 'Mid', description: 'Process mid frequencies only' },
-                    { id: 3, name: 'High', description: 'Process high frequencies only' }
-                  ]}
-                  activeMode={localFrequencyTargeting}
-                  onChange={(mode) => handleParamChange('frequencyTargeting', mode)}
-                  category="dynamics-forge"
-                  compact={true}
-                />
-              </div>
-
-              {/* Full Band Controls (when frequencyTargeting === 0) */}
-              {localFrequencyTargeting === 0 && (
-                <>
-                  {/* Attack Slider (Bipolar) */}
-                  <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label 
-                    className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: categoryColors.secondary }}
-                  >
-                    ATTACK
-                  </label>
-                  <span
-                    className="text-xs font-mono font-bold"
-                    style={{
-                      color: localAttack >= 0 ? categoryColors.secondary : '#f87171'
-                    }}
-                  >
-                    {localAttack > 0 ? '+' : ''}{localAttack.toFixed(1)}dB
-                  </span>
-                </div>
-                <LinearSlider
-                  value={localAttack}
-                  ghostValue={ghostAttack}
-                  onChange={(val) => handleParamChange('attack', val)}
-                  min={-12}
-                  max={12}
-                  defaultValue={0}
-                  category="dynamics-forge"
-                  bipolar={true}
-                />
-              </div>
-
-              {/* Sustain Slider (Bipolar) */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label 
-                    className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: categoryColors.secondary }}
-                  >
-                    SUSTAIN
-                  </label>
-                  <span 
-                    className="text-xs font-mono font-bold"
-                    style={{ 
-                      color: localSustain >= 0 ? '#f59e0b' : '#ef4444' 
-                    }}
-                  >
-                    {localSustain > 0 ? '+' : ''}{localSustain.toFixed(1)}dB
-                  </span>
-                </div>
-                <LinearSlider
-                  value={localSustain}
-                  ghostValue={ghostSustain}
-                  onChange={(val) => handleParamChange('sustain', val)}
-                  min={-12}
-                  max={12}
-                  defaultValue={0}
-                  category="dynamics-forge"
-                  bipolar={true}
-                />
-              </div>
-
-              {/* Mix Slider */}
-              <div className="space-y-2">
-                <div className="flex justify-between items-center">
-                  <label 
-                    className="text-xs font-bold uppercase tracking-wider"
-                    style={{ color: categoryColors.secondary }}
-                  >
-                    MIX
-                  </label>
-                  <span 
-                    className="text-xs font-mono font-bold"
-                    style={{ color: categoryColors.primary }}
-                  >
-                    {(localMix * 100).toFixed(0)}%
-                  </span>
-                </div>
-                <LinearSlider
-                  value={localMix * 100}
-                  ghostValue={ghostMix}
-                  onChange={(val) => handleParamChange('mix', val / 100)}
-                  min={0}
-                  max={100}
-                  defaultValue={100}
-                  category="dynamics-forge"
-                />
-              </div>
-                </>
-              )}
-
-              {/* ✅ NEW: Frequency Band Controls */}
-              {localFrequencyTargeting > 0 && (
-                <div className="space-y-4">
-                  {/* Crossover Controls */}
-                  <div className="bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#00A8E8]/20">
-                    <div className="text-[9px] text-[#00B8F8]/70 font-bold uppercase tracking-wider mb-3">
-                      CROSSOVER FREQUENCIES
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      <Knob
-                        label="LOW"
-                        value={localLowCrossover}
-                        onChange={(val) => handleParamChange('lowCrossover', val)}
-                        min={50}
-                        max={1000}
-                        defaultValue={200}
-                        logarithmic
-                        category="dynamics-forge"
-                        valueFormatter={(v) => `${v < 1000 ? v.toFixed(0) : (v / 1000).toFixed(1) + 'k'}Hz`}
-                      />
-                      <Knob
-                        label="HIGH"
-                        value={localHighCrossover}
-                        onChange={(val) => handleParamChange('highCrossover', val)}
-                        min={2000}
-                        max={15000}
-                        defaultValue={5000}
-                        logarithmic
-                        category="dynamics-forge"
-                        valueFormatter={(v) => `${(v / 1000).toFixed(1)}kHz`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Band-specific Controls */}
-                  {(localFrequencyTargeting === 1 || localFrequencyTargeting === 0) && (
-                    <div className="bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#00A8E8]/20">
-                      <div className="text-[9px] text-[#00B8F8]/70 font-bold uppercase tracking-wider mb-3">
-                        LOW BAND
-                      </div>
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              ATTACK
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localLowAttack >= 0 ? categoryColors.accent : '#ef4444' }}>
-                              {localLowAttack > 0 ? '+' : ''}{localLowAttack.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localLowAttack}
-                            ghostValue={ghostLowAttack}
-                            onChange={(val) => handleParamChange('lowAttack', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              SUSTAIN
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localLowSustain >= 0 ? '#f59e0b' : '#ef4444' }}>
-                              {localLowSustain > 0 ? '+' : ''}{localLowSustain.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localLowSustain}
-                            ghostValue={ghostLowSustain}
-                            onChange={(val) => handleParamChange('lowSustain', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {(localFrequencyTargeting === 2 || localFrequencyTargeting === 0) && (
-                    <div className="bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#00A8E8]/20">
-                      <div className="text-[9px] text-[#00B8F8]/70 font-bold uppercase tracking-wider mb-3">
-                        MID BAND
-                      </div>
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              ATTACK
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localMidAttack >= 0 ? categoryColors.accent : '#ef4444' }}>
-                              {localMidAttack > 0 ? '+' : ''}{localMidAttack.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localMidAttack}
-                            ghostValue={ghostMidAttack}
-                            onChange={(val) => handleParamChange('midAttack', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              SUSTAIN
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localMidSustain >= 0 ? '#f59e0b' : '#ef4444' }}>
-                              {localMidSustain > 0 ? '+' : ''}{localMidSustain.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localMidSustain}
-                            ghostValue={ghostMidSustain}
-                            onChange={(val) => handleParamChange('midSustain', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {(localFrequencyTargeting === 3 || localFrequencyTargeting === 0) && (
-                    <div className="bg-gradient-to-br from-black/50 to-[#001829]/30 rounded-xl p-4 border border-[#00A8E8]/20">
-                      <div className="text-[9px] text-[#00B8F8]/70 font-bold uppercase tracking-wider mb-3">
-                        HIGH BAND
-                      </div>
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              ATTACK
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localHighAttack >= 0 ? categoryColors.accent : '#ef4444' }}>
-                              {localHighAttack > 0 ? '+' : ''}{localHighAttack.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localHighAttack}
-                            ghostValue={ghostHighAttack}
-                            onChange={(val) => handleParamChange('highAttack', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                        <div className="space-y-2">
-                          <div className="flex justify-between items-center">
-                            <label className="text-xs font-bold uppercase tracking-wider" style={{ color: categoryColors.secondary }}>
-                              SUSTAIN
-                            </label>
-                            <span className="text-xs font-mono font-bold" style={{ color: localHighSustain >= 0 ? '#f59e0b' : '#ef4444' }}>
-                              {localHighSustain > 0 ? '+' : ''}{localHighSustain.toFixed(1)}dB
-                            </span>
-                          </div>
-                          <LinearSlider
-                            value={localHighSustain}
-                            ghostValue={ghostHighSustain}
-                            onChange={(val) => handleParamChange('highSustain', val)}
-                            min={-12}
-                            max={12}
-                            defaultValue={0}
-                            category="dynamics-forge"
-                            bipolar={true}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Mix Slider */}
-                  <div className="space-y-2">
-                    <div className="flex justify-between items-center">
-                      <label 
-                        className="text-xs font-bold uppercase tracking-wider"
-                        style={{ color: categoryColors.secondary }}
-                      >
-                        MIX
-                      </label>
-                      <span 
-                        className="text-xs font-mono font-bold"
-                        style={{ color: categoryColors.primary }}
-                      >
-                        {(localMix * 100).toFixed(0)}%
-                      </span>
-                    </div>
-                    <LinearSlider
-                      value={localMix * 100}
-                      ghostValue={ghostMix}
-                      onChange={(val) => handleParamChange('mix', val / 100)}
-                      min={0}
-                      max={100}
-                      defaultValue={100}
-                      category="dynamics-forge"
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          </>
-        }
-
-        sidePanel={
-          <>
-            {/* Stats Display */}
-            <div 
-              className="rounded-xl p-4"
-              style={{
-                background: `linear-gradient(135deg, rgba(0, 0, 0, 0.5) 0%, ${categoryColors.accent}20 100%)`,
-                border: `1px solid ${categoryColors.primary}1A`,
-              }}
-            >
-              <div 
-                className="text-[9px] uppercase tracking-wider mb-3 font-bold"
-                style={{ color: `${categoryColors.secondary}B3` }}
-              >
-                Processing Info
-              </div>
-              <div className="space-y-2.5">
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Attack</span>
-                  <span 
-                    className="text-[10px] font-mono"
-                    style={{ 
-                      color: localAttack >= 0 ? categoryColors.accent : '#ef4444' 
-                    }}
-                  >
-                    {localAttack > 0 ? '+' : ''}{localAttack.toFixed(1)}dB
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Sustain</span>
-                  <span 
-                    className="text-[10px] font-mono"
-                    style={{ 
-                      color: localSustain >= 0 ? '#f59e0b' : '#ef4444' 
-                    }}
-                  >
-                    {localSustain > 0 ? '+' : ''}{localSustain.toFixed(1)}dB
-                  </span>
-                </div>
-                <div className="flex justify-between items-center">
-                  <span className="text-[10px] text-white/60">Mix</span>
-                  <span className="text-[10px] font-mono" style={{ color: categoryColors.primary }}>
-                    {(localMix * 100).toFixed(0)}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Info Panel */}
-            <div 
-              className="rounded-xl p-4 mt-4"
-              style={{
-                background: `linear-gradient(135deg, rgba(0, 0, 0, 0.5) 0%, ${categoryColors.accent}20 100%)`,
-                border: `1px solid ${categoryColors.primary}1A`,
-              }}
-            >
-              <div 
-                className="text-[9px] uppercase tracking-wider mb-3 font-bold"
-                style={{ color: `${categoryColors.secondary}B3` }}
-              >
-                How It Works
-              </div>
-              <div className="space-y-2 text-[10px] text-white/70 leading-relaxed">
-                <div>
-                  <span style={{ color: categoryColors.accent }} className="font-bold">Attack:</span> Shape initial transient hit
-                </div>
-                <div>
-                  <span style={{ color: '#f59e0b' }} className="font-bold">Sustain:</span> Control body and tail
-                </div>
-                <div>
-                  <span style={{ color: categoryColors.primary }} className="font-bold">Mix:</span> Blend dry/wet signal
-                </div>
-              </div>
-            </div>
-          </>
-        }
-      />
-    </PluginContainerV2>
-  );
-};
-
-export default TransientDesignerUI_V2;
-
+}

@@ -1,24 +1,38 @@
 /**
- * Navigation Header
- * Top navigation bar for switching between Media and DAW
+ * Top row, the same on every page: where you are, what you are working on, and your account.
+ * Project name, save and export only appear in the studio.
  */
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { authService } from '../../services/authService';
+import { useLocale } from '../../store/useLocaleStore';
 import QuickAuthModal from '../common/QuickAuthModal';
 import ProjectSelector from '../common/ProjectSelector';
-import { Home, LogOut, User, Music, Settings, FolderOpen, Edit2 } from 'lucide-react';
 import DawgLogo from '../common/DawgLogo';
-import { useLocale } from '../../store/useLocaleStore';
+import { BrandIcon } from '../icons/BrandIcons';
+import SettingsMenu from './SettingsMenu';
+import '@fontsource-variable/archivo/wdth.css';
 import './NavigationHeader.css';
 
-export default function NavigationHeader({ currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onEditTitle }) {
-  const location = useLocation();
+export default function NavigationHeader({
+  currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onEditTitle, onSave, onExport, saveStatus = 'saved',
+}) {
+  const { pathname } = useLocation();
   const { isAuthenticated, user, isGuest } = useAuthStore();
-  const { locale, setLocale, t } = useLocale();
+  const { t } = useLocale();
   const [showAuthModal, setShowAuthModal] = useState(false);
+
+  const isMember = isAuthenticated && !isGuest;
+  const inStudio = pathname.startsWith('/daw');
+  const userName = user?.displayName || user?.username || 'User';
+  const places = [
+    ['/daw', t('nav.daw')],
+    ['/media', t('nav.media')],
+    ...(isMember ? [['/projects', t('nav.projects')], ['/admin', t('nav.admin')]] : []),
+  ];
 
   const handleLogout = async () => {
     await authService.logout();
@@ -26,131 +40,54 @@ export default function NavigationHeader({ currentProjectId, currentProjectTitle
     window.location.href = '/';
   };
 
-  const handleAuthSuccess = () => {
-    // User is now authenticated, modal will close
-    // State is updated automatically by authService
-    setShowAuthModal(false);
-  };
-
   return (
-    <nav className="navigation-header">
-      <div className="navigation-header__container">
-        <div className="navigation-header__brand">
-          <Link to="/" className="navigation-header__logo">
-            <DawgLogo size={28} variant="icon" />
-            <span>DAWG</span>
-          </Link>
-        </div>
+    <header className="app-header">
+      <Link to="/" className="app-header__brand" aria-label="DAWG">
+        <DawgLogo size={26} variant="icon" />
+        <span>DAWG</span>
+      </Link>
+      <nav className="app-header__places">
+        {places.map(([to, label]) => (
+          <Link key={to} to={to} aria-current={pathname.startsWith(to) ? 'page' : undefined}>{label}</Link>
+        ))}
+      </nav>
 
-        <div className="navigation-header__links">
-          <Link
-            to="/media"
-            className={`navigation-header__link ${location.pathname.startsWith('/media') ? 'active' : ''}`}
-          >
-            <Home size={16} />
-            <span>{t('nav.media')}</span>
-          </Link>
-          <Link
-            to="/daw"
-            className={`navigation-header__link ${location.pathname.startsWith('/daw') ? 'active' : ''}`}
-          >
-            <Music size={16} />
-            <span>{t('nav.daw')}</span>
-          </Link>
-          {isAuthenticated && !isGuest && (
-            <>
-              <Link
-                to="/projects"
-                className={`navigation-header__link ${location.pathname.startsWith('/projects') ? 'active' : ''}`}
-              >
-                <FolderOpen size={16} />
-                <span>{t('nav.projects')}</span>
-              </Link>
-              <Link
-                to="/admin"
-                className={`navigation-header__link ${location.pathname.startsWith('/admin') ? 'active' : ''}`}
-              >
-                <Settings size={16} />
-                <span>{t('nav.admin')}</span>
-              </Link>
-            </>
-          )}
-          
-          {/* Project Selector and Title - Only show in DAW */}
-          {location.pathname.startsWith('/daw') && isAuthenticated && !isGuest && (
-            <>
-              {currentProjectTitle && (
-                <button
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    console.log('📝 Edit title button clicked');
-                    onEditTitle?.();
-                  }}
-                  className="navigation-header__project-title"
-                  title={t('nav.editTitle')}
-                  type="button"
-                >
-                  <span>{currentProjectTitle}</span>
-                  <Edit2 size={13} />
-                </button>
-              )}
-              <ProjectSelector
-                currentProjectId={currentProjectId}
-                onProjectSelect={onProjectSelect}
-                onNewProject={onNewProject}
-              />
-            </>
+      {inStudio && (
+        <div className="app-header__work">
+          {isMember
+            ? <ProjectSelector currentProjectId={currentProjectId} title={currentProjectTitle}
+                onProjectSelect={onProjectSelect} onNewProject={onNewProject} onRename={onEditTitle} />
+            : <span className="app-header__project">{t('project.untitled')}</span>}
+          {isMember && saveStatus !== 'saved' && (
+            <span className="app-header__status" data-status={saveStatus} role="status">{t(`header.${saveStatus}`)}</span>
           )}
         </div>
+      )}
 
-        <div className="navigation-header__user">
-          <div className="navigation-header__lang" role="group" aria-label="Language">
-            <button
-              type="button"
-              onClick={() => setLocale('tr')}
-              className={`navigation-header__lang-btn ${locale === 'tr' ? 'active' : ''}`}
-            >
-              TR
+      <div className="app-header__end">
+        {inStudio && (
+          <>
+            <button type="button" className="app-header__icon" title={t('toolbar.save')} aria-label={t('toolbar.save')} disabled={saveStatus === 'saving'} onClick={onSave}>
+              <BrandIcon name="save" size={18} />
             </button>
-            <button
-              type="button"
-              onClick={() => setLocale('en')}
-              className={`navigation-header__lang-btn ${locale === 'en' ? 'active' : ''}`}
-            >
-              EN
+            <button type="button" className="app-header__icon" title={t('toolbar.export')} aria-label={t('toolbar.export')} onClick={onExport}>
+              <BrandIcon name="export" size={18} />
             </button>
-          </div>
-          {isAuthenticated ? (
-            <>
-              <div className="navigation-header__user-info">
-                <User size={16} />
-                <span>{user?.displayName || user?.username || 'User'}</span>
-              </div>
-              <button
-                className="navigation-header__logout"
-                onClick={handleLogout}
-                title={t('nav.logout')}
-              >
-                <LogOut size={16} />
-              </button>
-            </>
-          ) : isGuest ? (
-            <button
-              onClick={() => setShowAuthModal(true)}
-              className="navigation-header__auth-link"
-            >
-              {t('nav.signIn')}
+          </>
+        )}
+        <SettingsMenu inStudio={inStudio} />
+        {isAuthenticated ? (
+          <>
+            <span className="app-header__user" title={userName}>{userName}</span>
+            <button type="button" className="app-header__icon" onClick={handleLogout} title={t('nav.logout')} aria-label={t('nav.logout')}>
+              <LogOut size={16} />
             </button>
-          ) : null}
-        </div>
+          </>
+        ) : isGuest ? (
+          <button type="button" className="app-header__sign-in" onClick={() => setShowAuthModal(true)}>{t('nav.signIn')}</button>
+        ) : null}
       </div>
-      <QuickAuthModal
-        isOpen={showAuthModal}
-        onClose={() => setShowAuthModal(false)}
-        onSuccess={handleAuthSuccess}
-      />
-    </nav>
+      <QuickAuthModal isOpen={showAuthModal} onClose={() => setShowAuthModal(false)} onSuccess={() => setShowAuthModal(false)} />
+    </header>
   );
 }
-

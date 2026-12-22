@@ -1,409 +1,103 @@
-/**
- * STARDUST CHORUS UI V2.0
- *
- * Professional chorus effect with galaxy particle visualization
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout
- * ✅ Parameter Batching
- * ✅ Preset Manager integration
- * ✅ Category-based theming (modulation-machines)
- * ✅ Performance optimization with RAF batching
- *
- * Features:
- * - Galaxy particle system visualization
- * - Real-time chorus modulation display
- * - Professional factory presets (13 presets)
- * - Multiple chorus characters (Subtle, Lush, Wide, Vintage, Creative)
- */
+import React from 'react';
+import { D, Dial, Faceplate, Group, Screen, Segments, Stack, U, clamp, fromPos, toPos, usePlugin } from '../kit';
+import { useLfoPhase } from './lfoPhase';
 
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
+const SECONDS = 4; // how much of the past the screen shows
+const EDGE = 26; // gap between "now" and the right edge
+const REACH = 0.4; // largest swing, as a share of the screen height
+const RATE = [0.1, 10];
+const VOICES = [1, 2, 3, 4, 5].map((n) => ({ value: n, label: String(n) }));
 
-// ============================================================================
-// PARTICLE CLASS (outside component to avoid recreation)
-// ============================================================================
-class ChorusParticle {
-  constructor(x, y) {
-    this.x = x;
-    this.y = y;
-    this.originalX = x;
-    this.originalY = y;
-    this.angle = Math.random() * Math.PI * 2;
-    this.size = 1 + Math.random() * 3;
-    this.life = 1;
-    this.color = `hsl(${200 + Math.random() * 100}, 80%, 60%)`;
-  }
-
-  update(currentTime, rate, modDepth) {
-    const lfoOffset = Math.sin(currentTime * rate * 0.1) * modDepth * 20;
-    this.x = this.originalX + Math.cos(this.angle + currentTime * 0.01) * lfoOffset;
-    this.y = this.originalY + Math.sin(this.angle + currentTime * 0.01) * lfoOffset;
-    this.life -= 0.005;
-    this.angle += 0.02;
-  }
-
-  draw(ctx, alpha) {
-    ctx.save();
-    ctx.globalAlpha = this.life * alpha;
-    ctx.fillStyle = this.color;
-    ctx.shadowColor = this.color;
-    ctx.shadowBlur = this.size * 3;
-    ctx.beginPath();
-    ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-  }
-}
-
-// ============================================================================
-// GALAXY PARTICLE SYSTEM VISUALIZER
-// ============================================================================
-
-const GalaxyParticleSystem = ({ rate, depth, delayTime, trackId, effectId }) => {
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-  const particlesRef = useRef([]);
-  const timeRef = useRef(0);
-
-  // Get audio metrics for input level
-  const { metrics } = useAudioPlugin(trackId, effectId, {
-    fftSize: 1024,
-    updateMetrics: true
-  });
-
-  const [inputLevel, setInputLevel] = useState(0);
-  useEffect(() => {
-    if (metrics?.peak !== undefined) {
-      setInputLevel(Math.max(0, Math.min(1, metrics.peak)));
-    } else {
-      setInputLevel(0.15);
-    }
-  }, [metrics]);
-
-  const drawVisualization = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
-
-    // Clear
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    const time = timeRef.current;
-
-    // Background gradient
-    const gradient = ctx.createRadialGradient(
-      displayWidth / 2, displayHeight / 2, 0,
-      displayWidth / 2, displayHeight / 2, Math.max(displayWidth, displayHeight) / 2
-    );
-    gradient.addColorStop(0, 'rgba(15, 15, 40, 0.95)');
-    gradient.addColorStop(1, 'rgba(5, 5, 20, 0.95)');
-    ctx.fillStyle = gradient;
-    ctx.fillRect(0, 0, displayWidth, displayHeight);
-
-    // Spawn new particles
-    if (inputLevel > 0.1 && particlesRef.current.length < 100) {
-      for (let i = 0; i < 3; i++) {
-        particlesRef.current.push(
-          new ChorusParticle(
-            displayWidth / 2 + (Math.random() - 0.5) * 100,
-            displayHeight / 2 + (Math.random() - 0.5) * 100
-          )
-        );
-      }
-    }
-
-    // Update and draw particles
-    particlesRef.current = particlesRef.current.filter(particle => {
-      particle.update(time, rate, depth);
-      particle.draw(ctx, inputLevel);
-      return particle.life > 0;
-    });
-
-    ctx.restore();
-
-    // Update time
-    timeRef.current += 0.5;
-  }, [rate, depth, inputLevel]);
-
-  // Handle canvas resizing
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-    };
-
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Use CanvasRenderManager for smooth rendering
-  useRenderer(drawVisualization, 5, 16, [rate, depth, inputLevel]);
-
-  return (
-    <div ref={containerRef} className="w-full h-[200px] bg-black/50 rounded-xl border border-[#a78bfa]/20 overflow-hidden">
-      <canvas ref={canvasRef} className="w-full h-full" />
-    </div>
-  );
+/** Same as the processor: the LFO shape, and the largest swing in ms the delay leaves room for. */
+const lfo = (cycles) => {
+  const t = cycles - Math.floor(cycles);
+  const tri = t < 0.25 ? 4 * t : t < 0.75 ? 2 - 4 * t : 4 * t - 4;
+  return Math.sin(t * 2 * Math.PI) * 0.7 + tri * 0.3;
 };
+const room = (delayTime) => Math.min(15, Math.max(0, delayTime - 0.5));
 
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
+/** Swing in ms <-> share of the screen height. Square root, so small swings stay readable. */
+const msToShare = (ms) => Math.sqrt(ms / 15) * REACH;
+const shareToMs = (share) => 15 * (clamp(share, 0, REACH) / REACH) ** 2;
 
-const StardustChorusUI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  // Extract settings with defaults
-  const settings = effect.settings || {};
-  const rate = settings.rate ?? settings.frequency ?? 1.5;
-  const delayTime = settings.delayTime ?? 3.5;
-  const depth = settings.depth ?? 0.7;
-  const wet = settings.wet ?? 0.5;
+export default function StardustChorusUI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const phaseAt = useLfoPhase(p.effectNode, v.rate);
+  const voices = clamp(Math.floor(v.voices), 1, 5);
+  const swing = v.depth * room(v.delayTime);
 
-  // Local state for UI
-  const [localRate, setLocalRate] = useState(rate);
-  const [localDelayTime, setLocalDelayTime] = useState(delayTime);
-  const [localDepth, setLocalDepth] = useState(depth);
-  const [localWet, setLocalWet] = useState(wet);
+  // Steepest part of the LFO bends the pitch most
+  const cents = 1200 * Math.log2(1 + (swing / 1000) * v.rate * (0.7 * 2 * Math.PI + 0.3 * 4));
 
-  // Get category colors
+  const draw = (ctx, w, h, now) => {
+    const phase = phaseAt(now);
+    const mid = h / 2;
+    const end = w - EDGE;
+    const perPixel = SECONDS / end;
+    const amp = msToShare(swing) * h;
+    const lead = 0.25 * v.stereoWidth; // the right channel runs ahead of the left
 
-
-  // Use ParameterBatcher for smooth parameter updates
-  const { setParam, setParams } = useParameterBatcher(effectNode);
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Ghost values
-  const ghostRate = useGhostValue(localRate, 400);
-  const ghostDelayTime = useGhostValue(localDelayTime, 400);
-  const ghostDepth = useGhostValue(localDepth * 100, 400);
-  const ghostWet = useGhostValue(localWet * 100, 400);
-
-  // Sync with effect.settings when presets are loaded
-  useEffect(() => {
-    if (!effectNode || !effect.settings) return;
-
-    console.log('[StardustChorus] Preset loaded, updating parameters:', effect.settings);
-    const updates = {};
-    if (effect.settings.rate !== undefined) {
-      setLocalRate(effect.settings.rate);
-      updates.rate = effect.settings.rate;
-    } else if (effect.settings.frequency !== undefined) {
-      setLocalRate(effect.settings.frequency);
-      updates.rate = effect.settings.frequency;
-    }
-    if (effect.settings.delayTime !== undefined) {
-      setLocalDelayTime(effect.settings.delayTime);
-      updates.delayTime = effect.settings.delayTime;
-    }
-    if (effect.settings.depth !== undefined) {
-      setLocalDepth(effect.settings.depth);
-      updates.depth = effect.settings.depth;
-    }
-    if (effect.settings.wet !== undefined) {
-      setLocalWet(effect.settings.wet);
-      updates.wet = effect.settings.wet;
+    for (let s = 1; s < SECONDS; s++) {
+      const x = end - s / perPixel;
+      D.line(ctx, x, 0, x, h, D.tone(0.09));
+      D.text(ctx, `${s} s ago`, x + 5, h - 9, { alpha: 0.4 });
     }
 
-    // Send all parameter updates to worklet immediately
-    // Note: Don't call handleMixerEffectChange here - it's already called by PresetManager
-    if (Object.keys(updates).length > 0) {
-      setParams(updates, { immediate: true });
+    D.text(ctx, `Detune ±${cents.toFixed(cents < 10 ? 1 : 0)} cents`, 14, h - 9, { alpha: 0.9, size: 13, weight: 600 });
+
+    const y = (voice, x, ahead) => mid - lfo(phase - (end - x) * perPixel * v.rate + voice / voices + ahead) * amp;
+    const strength = 0.25 + 0.75 * Math.min(1, v.wet * 1.6);
+    for (let i = 0; i < voices; i++) {
+      // The band between left and right is the stereo spread of this voice
+      ctx.fillStyle = D.tone(0.13 * strength);
+      ctx.beginPath();
+      for (let x = 0; x <= end; x += 2) ctx.lineTo(x, y(i, x, 0));
+      for (let x = end; x >= 0; x -= 2) ctx.lineTo(x, y(i, x, lead));
+      ctx.fill();
+      D.curve(ctx, end, (x) => y(i, x, lead / 2), D.tone(0.85 * strength), 2);
     }
-  }, [effect.settings, effectNode, setParams]);
 
-  // Handle parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
+    // The dry sound never moves
+    D.line(ctx, 0, mid, w, mid, D.tone(0.12 + 0.88 * Math.min(1, (1 - v.wet) * 1.4)), 5);
 
-    // Update local state
-    if (key === 'rate') setLocalRate(value);
-    else if (key === 'delayTime') setLocalDelayTime(value);
-    else if (key === 'depth') setLocalDepth(value);
-    else if (key === 'wet') setLocalWet(value);
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
+    // Where each voice is now
+    ctx.fillStyle = D.HIT;
+    for (let i = 0; i < voices; i++) {
+      ctx.beginPath();
+      ctx.arc(end, y(i, end, lead / 2), 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  };
+
+  const rateX = 0.06 + toPos(v.rate, ...RATE, 'log') * 0.78;
+  const handles = [{
+    id: 'swing', label: 'Rate and depth', text: `${U.hz.show(v.rate)}, ${U.pct.show(v.depth)}`,
+    x: rateX, y: 0.5 - msToShare(swing),
+    onDrag: ({ x, y }) => p.set({
+      rate: fromPos((x - 0.06) / 0.78, ...RATE, 'log'),
+      depth: clamp(shareToMs(0.5 - y) / Math.max(0.1, room(v.delayTime)), 0, 1),
+    }),
+    onReset: () => p.set({ rate: p.defaults.rate, depth: p.defaults.depth }),
+  }];
 
   return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="modulation-machines"
+    <Faceplate
+      plugin={p}
+      screen={<Screen label="Each chorus voice drifting around the dry sound" draw={draw} handles={handles} />}
     >
-      <TwoPanelLayout
-        category="modulation-machines"
-
-        mainPanel={
-          <>
-            {/* Galaxy Particle System */}
-            <GalaxyParticleSystem
-              trackId={trackId}
-              effectId={effect.id}
-              rate={localRate}
-              depth={localDepth}
-              delayTime={localDelayTime}
-            />
-
-            {/* Main Controls */}
-            <div className="bg-gradient-to-br from-black/50 to-[#1e1b4b]/30 rounded-xl p-6 border border-[#a78bfa]/20">
-              <div className="grid grid-cols-4 gap-6">
-                <Knob
-                  label="RATE"
-                  value={localRate}
-                  ghostValue={ghostRate}
-                  onChange={(val) => handleParamChange('rate', val)}
-                  min={0.1}
-                  max={10}
-                  defaultValue={1.5}
-                  sizeVariant="medium"
-                  category="modulation-machines"
-                  valueFormatter={(v) => `${v.toFixed(2)} Hz`}
-                />
-
-                <Knob
-                  label="DELAY"
-                  value={localDelayTime}
-                  ghostValue={ghostDelayTime}
-                  onChange={(val) => handleParamChange('delayTime', val)}
-                  min={1}
-                  max={20}
-                  defaultValue={3.5}
-                  sizeVariant="medium"
-                  category="modulation-machines"
-                  valueFormatter={(v) => `${v.toFixed(1)} ms`}
-                />
-
-                <Knob
-                  label="DEPTH"
-                  value={localDepth * 100}
-                  ghostValue={ghostDepth}
-                  onChange={(val) => handleParamChange('depth', val / 100)}
-                  min={0}
-                  max={100}
-                  defaultValue={70}
-                  sizeVariant="medium"
-                  category="modulation-machines"
-                  valueFormatter={(v) => `${v.toFixed(0)}%`}
-                />
-
-                <Knob
-                  label="MIX"
-                  value={localWet * 100}
-                  ghostValue={ghostWet}
-                  onChange={(val) => handleParamChange('wet', val / 100)}
-                  min={0}
-                  max={100}
-                  defaultValue={50}
-                  sizeVariant="medium"
-                  category="modulation-machines"
-                  valueFormatter={(v) => `${v.toFixed(0)}%`}
-                />
-              </div>
-            </div>
-          </>
-        }
-
-        sidePanel={
-          <>
-            {/* Processing Stats */}
-            <div className="bg-gradient-to-br from-[#1e1b4b]/50 to-black/50 rounded-xl p-4 border border-[#a78bfa]/10">
-              <div className="text-[9px] text-[#c4b5fd]/70 font-bold uppercase tracking-wider mb-3">
-                Modulation
-              </div>
-              <div className="space-y-2.5">
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-white/50">Rate</span>
-                  <span className="text-[#c4b5fd] font-mono font-bold tabular-nums">
-                    {localRate.toFixed(2)} Hz
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-white/50">Delay</span>
-                  <span className="text-[#a78bfa] font-mono font-bold tabular-nums">
-                    {localDelayTime.toFixed(1)} ms
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-white/50">Depth</span>
-                  <span className="text-[#c4b5fd] font-mono font-bold tabular-nums">
-                    {(localDepth * 100).toFixed(0)}%
-                  </span>
-                </div>
-                <div className="flex justify-between items-center text-[10px]">
-                  <span className="text-white/50">Mix</span>
-                  <span className="text-[#a78bfa] font-mono font-bold tabular-nums">
-                    {(localWet * 100).toFixed(0)}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* About Chorus */}
-            <div className="bg-gradient-to-br from-[#1e1b4b]/50 to-black/50 rounded-xl p-4 border border-[#a78bfa]/10">
-              <div className="text-[9px] text-[#c4b5fd]/70 font-bold uppercase tracking-wider mb-3">
-                About Chorus
-              </div>
-              <div className="space-y-2 text-[9px] text-white/50 leading-relaxed">
-                <p>
-                  <span className="text-[#c4b5fd] font-bold">Rate:</span> LFO modulation speed
-                </p>
-                <p>
-                  <span className="text-[#a78bfa] font-bold">Delay:</span> Time offset for voices
-                </p>
-                <p>
-                  <span className="text-[#c4b5fd] font-bold">Depth:</span> Modulation intensity
-                </p>
-                <p>
-                  <span className="text-[#a78bfa] font-bold">Mix:</span> Dry/wet balance
-                </p>
-                <p className="text-white/30 italic pt-2 text-[8px]">
-                  💫 Galaxy particle system visualizes chorus movement
-                </p>
-              </div>
-            </div>
-
-            {/* About */}
-            <div className="bg-gradient-to-br from-[#1e1b4b]/50 to-black/50 rounded-xl p-4 border border-[#a78bfa]/10">
-              <div className="text-[9px] text-[#c4b5fd]/70 font-bold uppercase tracking-wider mb-2">
-                About
-              </div>
-              <div className="text-[10px] text-white/60 leading-relaxed">
-                {definition.story}
-              </div>
-            </div>
-          </>
-        }
-      />
-    </PluginContainerV2>
+      <Group>
+        <Dial size="l" label="Rate" min={RATE[0]} max={RATE[1]} curve="log" unit={U.hz} {...p.bind('rate')} />
+        <Dial size="l" label="Depth" min={0} max={1} unit={U.pct} {...p.bind('depth')} />
+      </Group>
+      <Stack><Segments label="Voices" options={VOICES} {...p.bind('voices')} value={voices} /></Stack>
+      <Group>
+        <Dial label="Delay" min={1} max={20} unit={U.ms} {...p.bind('delayTime')} />
+        <Dial label="Spread" min={0} max={1} unit={U.pct} {...p.bind('stereoWidth')} />
+      </Group>
+      <Group end>
+        <Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} />
+      </Group>
+    </Faceplate>
   );
-};
-
-export default StardustChorusUI_V2;
+}

@@ -24,11 +24,11 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/saturator-processor.js',
       processorName: 'saturator-processor',
       parameters: [
-        { name: 'distortion', defaultValue: 0.4, minValue: 0, maxValue: 1.5 },
-        { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
+        { name: 'distortion', defaultValue: 0.25, minValue: 0, maxValue: 1.5 },
+        { name: 'wet', defaultValue: 0.7, minValue: 0, maxValue: 1 },
         // v2.0 parameters
         { name: 'autoGain', defaultValue: 1, minValue: 0, maxValue: 1 },
-        { name: 'lowCutFreq', defaultValue: 0, minValue: 0, maxValue: 500 },
+        { name: 'lowCutFreq', defaultValue: 20, minValue: 0, maxValue: 500 },
         { name: 'highCutFreq', defaultValue: 20000, minValue: 2000, maxValue: 20000 },
         { name: 'tone', defaultValue: 0, minValue: -12, maxValue: 12 },
         { name: 'headroom', defaultValue: 0, minValue: -12, maxValue: 12 },
@@ -101,6 +101,8 @@ export class EffectRegistry {
         { name: 'highUpRatio', defaultValue: 3, minValue: 1, maxValue: 20 },
         { name: 'highDownRatio', defaultValue: 3, minValue: 1, maxValue: 20 },
         { name: 'highGain', defaultValue: 0, minValue: -24, maxValue: 24 },
+        { name: 'lowCrossover', defaultValue: 250, minValue: 80, maxValue: 800 },
+        { name: 'highCrossover', defaultValue: 2500, minValue: 1000, maxValue: 8000 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
       ]
     });
@@ -152,9 +154,8 @@ export class EffectRegistry {
         { name: 'filterType', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'drive', defaultValue: 1.0, minValue: 1, maxValue: 10 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
-        // ✅ NEW: Filter model (0=State-Variable, 1=Moog, 2=Korg, 3=Oberheim)
+        // 0 clean, 1 ladder, 2 gritty, 3 smooth
         { name: 'filterModel', defaultValue: 0, minValue: 0, maxValue: 3 },
-        // ✅ NEW: LFO Modulation
         { name: 'lfoEnabled', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'lfoRate', defaultValue: 1.0, minValue: 0.1, maxValue: 20 },
         { name: 'lfoDepth', defaultValue: 0.5, minValue: 0, maxValue: 1 },
@@ -170,12 +171,12 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/stardust-chorus-processor.js',
       processorName: 'stardust-chorus-processor',
       parameters: [
-        { name: 'rate', defaultValue: 1.5, minValue: 0.1, maxValue: 10 },
-        { name: 'delayTime', defaultValue: 3.5, minValue: 1, maxValue: 20 },
-        { name: 'depth', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+        { name: 'rate', defaultValue: 0.6, minValue: 0.1, maxValue: 10 },
+        { name: 'delayTime', defaultValue: 8, minValue: 1, maxValue: 20 },
+        { name: 'depth', defaultValue: 0.4, minValue: 0, maxValue: 1 },
         { name: 'voices', defaultValue: 3, minValue: 1, maxValue: 5 },
-        { name: 'stereoWidth', defaultValue: 0.5, minValue: 0, maxValue: 1 },
-        { name: 'wet', defaultValue: 0.5, minValue: 0, maxValue: 1 }
+        { name: 'stereoWidth', defaultValue: 0.8, minValue: 0, maxValue: 1 },
+        { name: 'wet', defaultValue: 0.4, minValue: 0, maxValue: 1 }
       ]
     });
 
@@ -185,11 +186,11 @@ export class EffectRegistry {
       processorName: 'vortex-phaser-processor',
       parameters: [
         { name: 'rate', defaultValue: 0.5, minValue: 0.01, maxValue: 10 },
-        { name: 'depth', defaultValue: 0.7, minValue: 0, maxValue: 1 },
+        { name: 'depth', defaultValue: 0.6, minValue: 0, maxValue: 1 },
         { name: 'stages', defaultValue: 4, minValue: 2, maxValue: 12 },
-        { name: 'feedback', defaultValue: 0.5, minValue: 0, maxValue: 0.95 },
-        { name: 'stereoPhase', defaultValue: 90, minValue: 0, maxValue: 180 },
-        { name: 'wet', defaultValue: 0.5, minValue: 0, maxValue: 1 }
+        { name: 'feedback', defaultValue: 0.3, minValue: 0, maxValue: 0.95 },
+        { name: 'stereoPhase', defaultValue: 90, minValue: -90, maxValue: 180 },
+        { name: 'wet', defaultValue: 0.7, minValue: 0, maxValue: 1 }
       ]
     });
 
@@ -199,14 +200,13 @@ export class EffectRegistry {
       processorName: 'orbit-panner-processor',
       parameters: [
         { name: 'rate', defaultValue: 1.0, minValue: 0.01, maxValue: 20 },
-        { name: 'depth', defaultValue: 0.8, minValue: 0, maxValue: 1 },
+        { name: 'depth', defaultValue: 0.7, minValue: 0, maxValue: 1 },
         { name: 'shape', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'stereoWidth', defaultValue: 1.0, minValue: 0, maxValue: 2 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
-        // ✅ NEW: Tempo sync
         { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
-        { name: 'bpm', defaultValue: 120, minValue: 60, maxValue: 200 }
+        { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
       ]
     });
 
@@ -216,7 +216,7 @@ export class EffectRegistry {
       processorName: 'arcade-crusher-processor',
       parameters: [
         { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
-        { name: 'sampleRateReduction', defaultValue: 1, minValue: 1, maxValue: 50 },
+        { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
         { name: 'crush', defaultValue: 0.5, minValue: 0, maxValue: 1 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
       ]
@@ -266,16 +266,16 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/modern-reverb-processor.js',
       processorName: 'modern-reverb-processor',
       parameters: [
-        { name: 'size', defaultValue: 0.7, minValue: 0.0, maxValue: 1.0 },
-        { name: 'decay', defaultValue: 2.5, minValue: 0.1, maxValue: 15.0 },
+        { name: 'size', defaultValue: 0.5, minValue: 0.1, maxValue: 1.0 },
+        { name: 'decay', defaultValue: 1.5, minValue: 0.1, maxValue: 20.0 },
         { name: 'damping', defaultValue: 0.5, minValue: 0.0, maxValue: 1.0 },
         { name: 'width', defaultValue: 1.0, minValue: 0.0, maxValue: 2.0 },      // Updated: 0=mono, 1=normal, 2=ultra-wide
-        { name: 'preDelay', defaultValue: 0.02, minValue: 0.0, maxValue: 0.2 },
-        { name: 'wet', defaultValue: 0.35, minValue: 0.0, maxValue: 1.0 },
+        { name: 'preDelay', defaultValue: 0.015, minValue: 0.0, maxValue: 0.5 },
+        { name: 'wet', defaultValue: 0.25, minValue: 0.0, maxValue: 1.0 },
         { name: 'earlyLateMix', defaultValue: 0.5, minValue: 0.0, maxValue: 1.0 },
         { name: 'diffusion', defaultValue: 0.7, minValue: 0.0, maxValue: 1.0 },
         { name: 'modDepth', defaultValue: 0.3, minValue: 0.0, maxValue: 1.0 },   // Chorus modulation depth
-        { name: 'modRate', defaultValue: 0.5, minValue: 0.1, maxValue: 2.0 },    // LFO rate in Hz
+        { name: 'modRate', defaultValue: 0.5, minValue: 0.1, maxValue: 5.0 },    // LFO rate in Hz
         { name: 'lowCut', defaultValue: 100, minValue: 20, maxValue: 1000 },     // 🎯 NEW: High-pass filter
         { name: 'highCut', defaultValue: 20000, minValue: 2000, maxValue: 20000 }, // ✅ NEW: Low-pass filter
         { name: 'shimmer', defaultValue: 0.0, minValue: 0.0, maxValue: 1.0 },     // 🎯 NEW: Pitch shift amount
@@ -295,19 +295,16 @@ export class EffectRegistry {
         { name: 'pingPong', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'wet', defaultValue: 0.35, minValue: 0, maxValue: 1 },
         { name: 'filterFreq', defaultValue: 8000, minValue: 100, maxValue: 20000 },
-        { name: 'filterQ', defaultValue: 1.0, minValue: 0.1, maxValue: 20.0 },
         { name: 'saturation', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'diffusion', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'wobble', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'flutter', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'modDepth', defaultValue: 0.0, minValue: 0.0, maxValue: 0.05 },
-        { name: 'modRate', defaultValue: 0.5, minValue: 0.1, maxValue: 5.0 },
         { name: 'width', defaultValue: 1.0, minValue: 0.0, maxValue: 2.0 },
         // ✅ NEW: Delay model, tempo sync, and note division
         { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 3 },
         { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
-        { name: 'bpm', defaultValue: 120, minValue: 60, maxValue: 200 }
+        { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
       ]
     });
 
@@ -317,11 +314,13 @@ export class EffectRegistry {
       processorName: 'halftime-processor',
       parameters: [
         { name: 'rate', defaultValue: 0.5, minValue: 0.25, maxValue: 2.0 },
+        { name: 'cycle', defaultValue: 4, minValue: 1, maxValue: 8 },
+        { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 300 },
         { name: 'smoothing', defaultValue: 50, minValue: 0, maxValue: 100 },
         { name: 'pitchShift', defaultValue: -12, minValue: -24, maxValue: 24 },
         { name: 'grainSize', defaultValue: 100, minValue: 50, maxValue: 500 },
         { name: 'grainDensity', defaultValue: 8, minValue: 1, maxValue: 16 },
-        { name: 'pitchLock', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'pitchLock', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'mix', defaultValue: 100, minValue: 0, maxValue: 100 },
         { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 5 },
         { name: 'analogWarmth', defaultValue: 0, minValue: 0, maxValue: 100 },
@@ -336,11 +335,11 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/limiter-processor.js',
       processorName: 'limiter-processor',
       parameters: [
-        { name: 'ceiling', defaultValue: -0.1, minValue: -10, maxValue: 0 },
+        { name: 'ceiling', defaultValue: -1, minValue: -10, maxValue: 0 },
         { name: 'release', defaultValue: 100, minValue: 10, maxValue: 1000 },
         { name: 'attack', defaultValue: 0.1, minValue: 0.01, maxValue: 10 },
         { name: 'lookahead', defaultValue: 5, minValue: 0, maxValue: 10 },
-        { name: 'knee', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'knee', defaultValue: 0.2, minValue: 0, maxValue: 1 },
         { name: 'stereoLink', defaultValue: 100, minValue: 0, maxValue: 100 },
         { name: 'autoGain', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 4 },
@@ -360,7 +359,7 @@ export class EffectRegistry {
       parameters: [
         { name: 'ceiling', defaultValue: 0.0, minValue: -10, maxValue: 3 },
         { name: 'hardness', defaultValue: 100, minValue: 0, maxValue: 100 },
-        { name: 'harmonics', defaultValue: 50, minValue: 0, maxValue: 100 },
+        { name: 'harmonics', defaultValue: 0, minValue: 0, maxValue: 100 },
         { name: 'preGain', defaultValue: 0, minValue: -12, maxValue: 12 },
         { name: 'postGain', defaultValue: 0, minValue: -12, maxValue: 12 },
         { name: 'mix', defaultValue: 100, minValue: 0, maxValue: 100 },
@@ -379,12 +378,13 @@ export class EffectRegistry {
         { name: 'chance', defaultValue: 100, minValue: 0, maxValue: 100 },
         { name: 'intensity', defaultValue: 100, minValue: 0, maxValue: 100 },
         { name: 'swing', defaultValue: 50, minValue: 0, maxValue: 100 },
+        { name: 'gateLength', defaultValue: 100, minValue: 5, maxValue: 100 },
         { name: 'bufferSize', defaultValue: 500, minValue: 10, maxValue: 2000 },
         { name: 'fadeTime', defaultValue: 10, minValue: 1, maxValue: 50 },
         { name: 'glitchAmount', defaultValue: 50, minValue: 0, maxValue: 100 },
         { name: 'tapeSpeed', defaultValue: 100, minValue: -200, maxValue: 200 },
         { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 5 },
-        { name: 'bpm', defaultValue: 128, minValue: 60, maxValue: 200 },
+        { name: 'bpm', defaultValue: 128, minValue: 20, maxValue: 300 },
         { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'noteDivision', defaultValue: 0.25, minValue: 0.01, maxValue: 4 }
       ]
@@ -395,10 +395,10 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/maximizer-processor.js',
       processorName: 'maximizer-processor',
       parameters: [
-        { name: 'inputGain', defaultValue: 0, minValue: -12, maxValue: 12 },
-        { name: 'saturation', defaultValue: 0.3, minValue: 0, maxValue: 1 },
-        { name: 'ceiling', defaultValue: -0.1, minValue: -6, maxValue: 0 },
-        { name: 'release', defaultValue: 0.1, minValue: 0.01, maxValue: 1 },
+        { name: 'inputGain', defaultValue: 2, minValue: -12, maxValue: 12 },
+        { name: 'saturation', defaultValue: 0.2, minValue: 0, maxValue: 1 },
+        { name: 'ceiling', defaultValue: -0.5, minValue: -6, maxValue: 0 },
+        { name: 'release', defaultValue: 0.15, minValue: 0.01, maxValue: 1 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
         // New true-peak limiting controls
         { name: 'lookahead', defaultValue: 3, minValue: 0, maxValue: 10 },
@@ -423,21 +423,13 @@ export class EffectRegistry {
         { name: 'band3Width', defaultValue: 0, minValue: -100, maxValue: 100 },
         { name: 'band4Width', defaultValue: 0, minValue: -100, maxValue: 100 },
 
-        // Band mutes
-        { name: 'band1Mute', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band2Mute', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band3Mute', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band4Mute', defaultValue: 0, minValue: 0, maxValue: 1 },
-
-        // Band solos
-        { name: 'band1Solo', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band2Solo', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band3Solo', defaultValue: 0, minValue: 0, maxValue: 1 },
-        { name: 'band4Solo', defaultValue: 0, minValue: 0, maxValue: 1 },
-
         // Global controls
-        { name: 'stereoize', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'stereoize', defaultValue: 0, minValue: 0, maxValue: 100 },
         { name: 'globalWidth', defaultValue: 1.0, minValue: 0, maxValue: 2 },
+        { name: 'midGain', defaultValue: 1.0, minValue: 0, maxValue: 2 },
+        { name: 'sideGain', defaultValue: 1.0, minValue: 0, maxValue: 2 },
+        { name: 'lowMono', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'crossover', defaultValue: 160, minValue: 20, maxValue: 500 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
       ]
     });

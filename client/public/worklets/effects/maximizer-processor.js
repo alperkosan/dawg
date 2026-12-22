@@ -1,22 +1,25 @@
 /**
  * Maximizer Processor
  *
- * Loudness maximizer with:
- * - Input gain
- * - Soft saturation (analog warmth)
- * - Brick-wall limiter
- * - Output ceiling control
+ * Loudness maximizer:
+ * - Input gain + soft saturation
+ * - Stereo-linked brick-wall limiter with true lookahead: the gain is the minimum
+ *   needed over the lookahead window, smoothed across that same window, so peaks
+ *   are caught without overshoot or gain steps
+ * - Output never exceeds the ceiling
+ * - K-weighted loudness metering
  */
+
+const METER_FPS = 15;
 
 class MaximizerProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
-      { name: 'inputGain', defaultValue: 0, minValue: -12, maxValue: 12 },      // dB
-      { name: 'saturation', defaultValue: 0.3, minValue: 0, maxValue: 1 },
-      { name: 'ceiling', defaultValue: -0.1, minValue: -6, maxValue: 0 },       // dB
-      { name: 'release', defaultValue: 0.1, minValue: 0.01, maxValue: 1 },      // seconds
+      { name: 'inputGain', defaultValue: 2, minValue: -12, maxValue: 12 },      // dB
+      { name: 'saturation', defaultValue: 0.2, minValue: 0, maxValue: 1 },
+      { name: 'ceiling', defaultValue: -0.5, minValue: -6, maxValue: 0 },       // dB
+      { name: 'release', defaultValue: 0.15, minValue: 0.01, maxValue: 1 },      // seconds
       { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
-      // New: lookahead (ms) and true-peak detection toggle
       { name: 'lookahead', defaultValue: 3, minValue: 0, maxValue: 10 },        // milliseconds
       { name: 'truePeak', defaultValue: 1, minValue: 0, maxValue: 1 }
     ];
@@ -25,293 +28,224 @@ class MaximizerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
-    this.gainReduction = 0;
-    this.envelope = 0;
-    this.prevSampleL = 0;
-    this.prevSampleR = 0;
 
-    // Delay buffers for look-ahead (per channel)
-    this.delayBuffers = [
-      new Float32Array(1),
-      new Float32Array(1)
-    ];
-    this.delayIndex = [0, 0];
-    this.delaySamples = 0; // dynamic based on param
+    this.lookaheadSamples = -1;
+    this.setLookahead(3);
+    this.releaseGain = 1;
+    // Last three driven samples per channel, for inter-sample peak estimation
+    this.history = [new Float64Array(3), new Float64Array(3)];
 
     // Metering
+    this.meterInterval = Math.max(1, Math.round(this.sampleRate / (128 * METER_FPS)));
     this.blockCounter = 0;
-    this.blockGR = 0; // max GR in block
-    this.blockOut = 0; // max output peak in block
-
-    // LUFS (Loudness Units relative to Full Scale) calculation
-    this.lufsState = {
-      // K-weighting filter state (pre-filter for LUFS)
-      x1: 0, x2: 0, y1: 0, y2: 0, // High shelf filter
-      // RMS calculation (400ms window for LUFS-I)
-      rmsBuffer: [],
-      rmsSum: 0,
-      rmsWindowSize: Math.floor(this.sampleRate * 0.4), // 400ms window
-      // Peak and LRA (Loudness Range)
-      peak: -144,
-      lra: 0,
-      lraBuffer: []
-    };
+    this.minGain = 1;
+    this.outPeak = 0;
+    this.initLoudness();
   }
 
-  /**
-   * Convert dB to linear gain
-   */
-  dbToGain(db) {
-    return Math.pow(10, db / 20);
+  setLookahead(ms) {
+    const samples = Math.max(1, Math.round((ms / 1000) * this.sampleRate));
+    if (samples === this.lookaheadSamples) return;
+    this.lookaheadSamples = samples;
+    const size = samples + 1;
+    this.size = size;
+    this.pos = 0;
+    this.time = 0;
+    this.dryBuf = [new Float32Array(size), new Float32Array(size)];
+    this.wetBuf = [new Float32Array(size), new Float32Array(size)];
+    // Monotonic queue for the sliding minimum
+    this.queueGain = new Float64Array(size + 1);
+    this.queueTime = new Float64Array(size + 1);
+    this.queueHead = 0;
+    this.queueLength = 0;
+    // Moving average of the held gain
+    this.smoothBuf = new Float64Array(size).fill(1);
+    this.smoothSum = size;
   }
 
-  /**
-   * Convert linear to dB
-   */
-  linearToDb(linear) {
-    if (linear <= 0) return -144;
-    return 20 * Math.log10(linear);
+  // ITU-R BS.1770 K-weighting (shelf + high-pass), 400ms window, 100ms steps
+  initLoudness() {
+    const sr = this.sampleRate;
+    const shelf = (() => {
+      const K = Math.tan(Math.PI * 1681.974450955533 / sr);
+      const Q = 0.7071752369554196;
+      const Vh = Math.pow(10, 3.999843853973347 / 20);
+      const Vb = Math.pow(Vh, 0.4996667741545416);
+      const a0 = 1 + K / Q + K * K;
+      return [(Vh + Vb * K / Q + K * K) / a0, 2 * (K * K - Vh) / a0, (Vh - Vb * K / Q + K * K) / a0,
+        2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+    })();
+    const highpass = (() => {
+      const K = Math.tan(Math.PI * 38.13547087602444 / sr);
+      const Q = 0.5003270373238773;
+      const a0 = 1 + K / Q + K * K;
+      return [1, -2, 1, 2 * (K * K - 1) / a0, (1 - K / Q + K * K) / a0];
+    })();
+    this.kCoeffs = [shelf, highpass];
+    this.kState = [new Float64Array(4), new Float64Array(4)]; // two transposed biquads per channel
+    this.stepSize = Math.round(sr * 0.1);
+    this.stepCount = 0;
+    this.stepSum = 0;
+    this.steps = [];
+    this.loudness = -144;
+    this.loudnessPeak = -144;
+    this.loudnessHistory = []; // last 60s at 10 values/s
+    this.lra = 0;
   }
 
-  // K-weighting filter for LUFS (simplified high shelf + high pass)
-  applyKWeighting(sample) {
-    // Simplified K-weighting (high shelf filter at 1.5kHz, +4dB)
-    const state = this.lufsState;
-    
-    // High shelf filter (simplified)
-    const fc = 1500; // 1.5kHz
-    const gain = 4; // +4dB
-    const Q = 0.707;
-    const w = 2 * Math.PI * fc / this.sampleRate;
-    const cosw = Math.cos(w);
-    const sinw = Math.sin(w);
-    const A = Math.pow(10, gain / 40);
-    const alpha = sinw / (2 * Q);
-    const S = 1;
-    const b0 = S * (A + 1) + (A - 1) * cosw + 2 * Math.sqrt(A) * alpha;
-    const b1 = -2 * S * ((A - 1) + (A + 1) * cosw);
-    const b2 = S * (A + 1) + (A - 1) * cosw - 2 * Math.sqrt(A) * alpha;
-    const a0 = (A + 1) - (A - 1) * cosw + 2 * Math.sqrt(A) * alpha;
-    const a1 = 2 * ((A - 1) - (A + 1) * cosw);
-    const a2 = (A + 1) - (A - 1) * cosw - 2 * Math.sqrt(A) * alpha;
-
-    // Apply filter (simplified IIR)
-    const x = sample;
-    const y = (b0 / a0) * x + (b1 / a0) * state.x1 + (b2 / a0) * state.x2
-              - (a1 / a0) * state.y1 - (a2 / a0) * state.y2;
-    
-    state.x2 = state.x1;
-    state.x1 = x;
-    state.y2 = state.y1;
-    state.y1 = y;
-    
-    return y;
+  kWeight(x, z) {
+    const s = this.kCoeffs[0];
+    const h = this.kCoeffs[1];
+    const y = s[0] * x + z[0];
+    z[0] = s[1] * x - s[3] * y + z[1];
+    z[1] = s[2] * x - s[4] * y;
+    const out = h[0] * y + z[2];
+    z[2] = h[1] * y - h[3] * out + z[3];
+    z[3] = h[2] * y - h[4] * out;
+    return out;
   }
 
-  // Calculate LRA (Loudness Range)
-  calculateLRA() {
-    const state = this.lufsState;
-    if (state.lraBuffer.length < 100) return 0;
-    
-    // Find 10th and 95th percentiles
-    const sorted = [...state.lraBuffer].sort((a, b) => a - b);
-    const p10 = sorted[Math.floor(sorted.length * 0.1)];
-    const p95 = sorted[Math.floor(sorted.length * 0.95)];
-    
-    return Math.max(0, p95 - p10);
-  }
-
-  /**
-   * Soft saturation using tanh
-   */
-  saturate(sample, amount) {
-    if (amount === 0) return sample;
-
-    const drive = 1 + (amount * 4); // 1-5 range
-    return Math.tanh(sample * drive) / Math.tanh(drive);
-  }
-
-  /**
-   * Brick-wall limiter
-   */
-  limit(sample, threshold, release, sampleRate) {
-    const attack = 0.001; // 1ms attack (brick-wall)
-
-    // Envelope follower
-    const absInput = Math.abs(sample);
-
-    if (absInput > this.envelope) {
-      // Attack
-      this.envelope = absInput;
-    } else {
-      // Release
-      const releaseCoeff = Math.exp(-1 / (release * sampleRate));
-      this.envelope = releaseCoeff * this.envelope + (1 - releaseCoeff) * absInput;
+  finishLoudnessStep() {
+    this.steps.push(this.stepSum / this.stepSize);
+    if (this.steps.length > 4) this.steps.shift();
+    this.stepSum = 0;
+    this.stepCount = 0;
+    for (const z of this.kState) {
+      for (let i = 0; i < 4; i++) if (Math.abs(z[i]) < 1e-20) z[i] = 0;
     }
 
-    // Calculate gain reduction
-    if (this.envelope > threshold) {
-      this.gainReduction = threshold / this.envelope;
-    } else {
-      this.gainReduction = 1.0;
+    const mean = this.steps.reduce((a, b) => a + b, 0) / this.steps.length;
+    this.loudness = mean > 1e-14 ? 10 * Math.log10(mean) - 0.691 : -144;
+    if (this.loudness > this.loudnessPeak) this.loudnessPeak = this.loudness;
+    if (this.loudness > -70) {
+      this.loudnessHistory.push(this.loudness);
+      if (this.loudnessHistory.length > 600) this.loudnessHistory.shift();
     }
-
-    return sample * this.gainReduction;
+    if (this.loudnessHistory.length >= 20) {
+      const sorted = this.loudnessHistory.slice().sort((a, b) => a - b);
+      this.lra = sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.1)];
+    }
   }
 
-  /**
-   * Simple 2x true-peak estimate using linear interpolation between prev and current sample
-   */
-  truePeak2x(prev, current) {
-    const mid = prev + 0.5 * (current - prev); // linear interp @ 0.5
-    return Math.max(Math.abs(prev), Math.abs(mid), Math.abs(current));
-  }
-
-  updateDelay(linearLookaheadMs, sampleRate) {
-    const targetSamples = Math.max(0, Math.round((linearLookaheadMs / 1000) * sampleRate));
-    if (targetSamples === this.delaySamples) return;
-    this.delaySamples = targetSamples;
-    const size = Math.max(1, targetSamples + 8); // small headroom
-    this.delayBuffers = [new Float32Array(size), new Float32Array(size)];
-    this.delayIndex = [0, 0];
+  // Largest value of the cubic through four samples, between the middle two
+  interSamplePeak(y0, y1, y2, y3) {
+    const c1 = 0.5 * (y2 - y0);
+    const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
+    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
+    return Math.max(
+      Math.abs(y1 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625),
+      Math.abs(y1 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125),
+      Math.abs(y1 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875)
+    );
   }
 
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
+    if (!input || !input.length || !output || !output.length) return true;
 
-    if (!input || !input.length) {
-      return true;
-    }
+    const channels = Math.min(input.length, output.length, 2);
+    const inputGain = Math.pow(10, parameters.inputGain[0] / 20);
+    const saturation = parameters.saturation[0];
+    const drive = 1 + saturation * 4;
+    const driveNorm = 1 / Math.tanh(drive);
+    const ceiling = Math.pow(10, parameters.ceiling[0] / 20);
+    const releaseCoeff = Math.exp(-1 / (parameters.release[0] * this.sampleRate));
+    const wet = parameters.wet[0];
+    const dryMix = 1 - wet;
+    const truePeak = parameters.truePeak[0] >= 0.5;
+    this.setLookahead(parameters.lookahead[0]);
 
-    const inputGainParam = parameters.inputGain;
-    const saturationParam = parameters.saturation;
-    const ceilingParam = parameters.ceiling;
-    const releaseParam = parameters.release;
-    const wetParam = parameters.wet;
-    const lookParam = parameters.lookahead;
-    const truePeakParam = parameters.truePeak;
+    const size = this.size;
+    const queueSize = this.queueGain.length;
+    const { queueGain, queueTime, smoothBuf } = this;
 
-    const numChannels = Math.min(input.length, output.length);
+    for (let i = 0; i < input[0].length; i++) {
+      const pos = this.pos;
+      const readPos = pos + 1 < size ? pos + 1 : 0; // oldest sample = full lookahead delay
 
-    const releaseBlock = (releaseParam.length > 1 ? releaseParam[0] : releaseParam[0]);
-    const lookaheadMs = (lookParam && lookParam.length ? lookParam[0] : (lookParam || [3])[0] || 3);
-    const truePeakOn = (truePeakParam && truePeakParam.length ? truePeakParam[0] : 1) >= 0.5;
-    this.updateDelay(lookaheadMs, this.sampleRate);
+      // Stereo-linked peak detection
+      let peak = 0;
+      for (let ch = 0; ch < channels; ch++) {
+        const dry = input[ch][i];
+        let x = dry * inputGain;
+        if (saturation > 0) x = Math.tanh(x * drive) * driveNorm;
+        this.dryBuf[ch][pos] = dry;
+        this.wetBuf[ch][pos] = x;
 
-    for (let channel = 0; channel < numChannels; channel++) {
-      const inputChannel = input[channel];
-      const outputChannel = output[channel];
-
-      const delayBuf = this.delayBuffers[channel];
-      const delaySize = delayBuf.length;
-      let di = this.delayIndex[channel] | 0;
-      let prev = channel === 0 ? this.prevSampleL : this.prevSampleR;
-
-      for (let i = 0; i < inputChannel.length; i++) {
-        const inputGainDb = inputGainParam.length > 1 ? inputGainParam[i] : inputGainParam[0];
-        const saturation = saturationParam.length > 1 ? saturationParam[i] : saturationParam[0];
-        const ceilingDb = ceilingParam.length > 1 ? ceilingParam[i] : ceilingParam[0];
-        const release = releaseParam.length > 1 ? releaseParam[i] : releaseParam[0];
-        const wet = wetParam.length > 1 ? wetParam[i] : wetParam[0];
-
-        // Dry signal
-        const dry = inputChannel[i];
-
-        // 1. Input gain
-        const inputGain = this.dbToGain(inputGainDb);
-        let wet_signal = dry * inputGain;
-
-        // 2. Saturation
-        wet_signal = this.saturate(wet_signal, saturation);
-
-        // Write to lookahead buffer
-        delayBuf[di] = wet_signal;
-        const readIndex = (di - this.delaySamples + delaySize) % delaySize;
-        const delayed = delayBuf[readIndex];
-        di = (di + 1) % delaySize;
-
-        // 3. Limiter with optional true-peak detection on envelope
-        const ceilingLinear = this.dbToGain(ceilingDb);
-        // Peak estimate from current sample (preLimiter)
-        const peak = truePeakOn ? this.truePeak2x(prev, wet_signal) : Math.abs(wet_signal);
-        prev = wet_signal;
-
-        // Update envelope using same logic as limit(), but with custom peak
-        if (peak > this.envelope) {
-          this.envelope = peak;
-        } else {
-          const releaseCoeff = Math.exp(-1 / (release * this.sampleRate));
-          this.envelope = releaseCoeff * this.envelope + (1 - releaseCoeff) * peak;
+        const abs = x < 0 ? -x : x;
+        if (abs > peak) peak = abs;
+        const h = this.history[ch];
+        if (truePeak && (abs > ceiling * 0.5 || h[2] > ceiling * 0.5 || h[2] < -ceiling * 0.5)) {
+          const isp = this.interSamplePeak(h[0], h[1], h[2], x);
+          if (isp > peak) peak = isp;
         }
-
-        const gr = this.envelope > ceilingLinear ? (ceilingLinear / this.envelope) : 1.0;
-        this.gainReduction = gr;
-        let limited = delayed * gr;
-
-        // 4. Output gain compensation (bring back to near 0dB)
-        const outputGain = this.dbToGain(-ceilingDb);
-        wet_signal = limited * outputGain;
-
-        // Mix
-        outputChannel[i] = dry * (1 - wet) + wet_signal * wet;
-
-        // Meters
-        if (1 - gr > this.blockGR) this.blockGR = 1 - gr;
-        const absOut = Math.abs(outputChannel[i]);
-        if (absOut > this.blockOut) this.blockOut = absOut;
-
-        // Calculate LUFS continuously (K-weighted RMS on output) - only for first channel
-        if (channel === 0) {
-          const kWeighted = this.applyKWeighting(outputChannel[i]);
-          const squared = kWeighted * kWeighted;
-          
-          this.lufsState.rmsBuffer.push(squared);
-          this.lufsState.rmsSum += squared;
-          
-          // Maintain window size (400ms)
-          if (this.lufsState.rmsBuffer.length > this.lufsState.rmsWindowSize) {
-            const removed = this.lufsState.rmsBuffer.shift();
-            this.lufsState.rmsSum -= removed;
-          }
-          
-          // Update LRA buffer and peak
-          if (this.lufsState.rmsBuffer.length > 0) {
-            const currentLufs = this.linearToDb(Math.sqrt(this.lufsState.rmsSum / this.lufsState.rmsBuffer.length)) - 23;
-            this.lufsState.lraBuffer.push(currentLufs);
-            if (this.lufsState.lraBuffer.length > this.lufsState.rmsWindowSize) {
-              this.lufsState.lraBuffer.shift();
-            }
-            this.lufsState.peak = Math.max(this.lufsState.peak, currentLufs);
-          }
-        }
+        h[0] = h[1]; h[1] = h[2]; h[2] = x;
       }
+      const needed = peak > ceiling ? ceiling / peak : 1;
 
-      // Persist prev sample per channel
-      if (channel === 0) this.prevSampleL = prev; else this.prevSampleR = prev;
-      this.delayIndex[channel] = di;
+      // Sliding minimum over the lookahead window
+      const now = this.time++;
+      while (this.queueLength > 0) {
+        const last = (this.queueHead + this.queueLength - 1) % queueSize;
+        if (queueGain[last] < needed) break;
+        this.queueLength--;
+      }
+      const tail = (this.queueHead + this.queueLength) % queueSize;
+      queueGain[tail] = needed;
+      queueTime[tail] = now;
+      this.queueLength++;
+      if (queueTime[this.queueHead] <= now - size) {
+        this.queueHead = (this.queueHead + 1) % queueSize;
+        this.queueLength--;
+      }
+      const held = queueGain[this.queueHead];
+
+      // Release, then average across the window (reaches the minimum exactly on the peak)
+      this.releaseGain = held < this.releaseGain
+        ? held
+        : held + (this.releaseGain - held) * releaseCoeff;
+      this.smoothSum += this.releaseGain - smoothBuf[pos];
+      smoothBuf[pos] = this.releaseGain;
+      if (pos === 0) { // clear accumulated rounding error once per window
+        let sum = 0;
+        for (let k = 0; k < size; k++) sum += smoothBuf[k];
+        this.smoothSum = sum;
+      }
+      const gain = this.smoothSum / size;
+      if (gain < this.minGain) this.minGain = gain;
+
+      for (let ch = 0; ch < channels; ch++) {
+        let limited = this.wetBuf[ch][readPos] * gain;
+        if (limited > ceiling) limited = ceiling;
+        else if (limited < -ceiling) limited = -ceiling;
+        const out = this.dryBuf[ch][readPos] * dryMix + limited * wet;
+        output[ch][i] = out;
+
+        const abs = out < 0 ? -out : out;
+        if (abs > this.outPeak) this.outPeak = abs;
+        const k = this.kWeight(out, this.kState[ch]);
+        this.stepSum += channels === 1 ? 2 * k * k : k * k;
+      }
+      if (++this.stepCount >= this.stepSize) this.finishLoudnessStep();
+
+      this.pos = readPos;
     }
 
-    // Emit meters at ~60fps
-    this.blockCounter++;
-    if (this.blockCounter >= 3) { // 128 sample block ~ 3 blocks ≈ ~8ms @48k
-      // Get current LUFS (calculated continuously)
-      const lufs = this.lufsState.rmsBuffer.length > 0 
-        ? this.linearToDb(Math.sqrt(this.lufsState.rmsSum / this.lufsState.rmsBuffer.length)) - 23
-        : -144;
-      const lra = this.calculateLRA();
-      
-      this.port.postMessage({ 
-        type: 'meters', 
-        gr: this.blockGR, 
-        out: this.blockOut,
-        lufs: isFinite(lufs) ? lufs : -144,
-        lra: isFinite(lra) ? lra : 0,
-        peak: this.lufsState.peak
+    if (channels === 1 && output[1]) output[1].set(output[0]);
+
+    if (++this.blockCounter >= this.meterInterval) {
+      this.port.postMessage({
+        type: 'meters',
+        gr: 1 - this.minGain,
+        out: this.outPeak,
+        lufs: this.loudness,
+        lra: this.lra,
+        peak: this.loudnessPeak
       });
       this.blockCounter = 0;
-      this.blockGR = 0;
-      this.blockOut = 0;
+      this.minGain = 1;
+      this.outPeak = 0;
     }
 
     return true;

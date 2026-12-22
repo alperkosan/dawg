@@ -1,5 +1,6 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
+import { nameFromFile } from '@/config/instrumentNames';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 // ✅ Empty project - no initial data
@@ -8,6 +9,7 @@ import { AudioContextService } from '@/lib/services/AudioContextService';
 import { InstrumentService } from '@/lib/services/InstrumentService';
 import { MixerService } from '@/lib/services/MixerService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { pickPatch } from '@/lib/audio/synth/synthPatch';
 import { createDefaultSampleChopPattern } from '@/lib/audio/instruments/sample/sampleChopUtils.js';
 import { storeManager } from './StoreManager';
 import { useMixerStore } from './useMixerStore';
@@ -55,7 +57,7 @@ export const useInstrumentsStore = create((set, get) => ({
     // Extract name
     const baseName = isPreset
       ? instrumentData.name
-      : instrumentData.name.split('.')[0].replace(/_/g, ' ');
+      : nameFromFile(instrumentData.name);
 
     let newName = baseName;
     let counter = 2;
@@ -140,6 +142,9 @@ export const useInstrumentsStore = create((set, get) => ({
       isMuted: instrumentData.isMuted !== undefined ? instrumentData.isMuted : false, // ✅ FIX: Preserve mute state from saved project
       cutItself: instrumentData.cutItself !== undefined ? instrumentData.cutItself : false, // ✅ FIX: Preserve cutItself state
       pianoRoll: instrumentData.pianoRoll !== undefined ? instrumentData.pianoRoll : true,
+      // The sound the instrument was saved with (see synthPatch.js)
+      ...pickPatch(instrumentData.type || 'sample', instrumentData),
+      ...(instrumentData.presetId && { presetId: instrumentData.presetId }),
       // Type-specific fields
       ...(instrumentData.url && { url: instrumentData.url }),
       ...(instrumentData.multiSamples && { multiSamples: instrumentData.multiSamples }),

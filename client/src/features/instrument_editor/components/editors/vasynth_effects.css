@@ -26,14 +26,13 @@
 }
 
 .vasynth-effect-title {
-    font-size: var(--zenith-text-xs);
+    font-size: 13px;
     font-weight: var(--zenith-font-bold, 700);
-    letter-spacing: 1px;
     color: var(--zenith-text-secondary);
 }
 
 .vasynth-effect-status {
-    font-size: 10px;
+    font-size: 13px;
     font-weight: var(--zenith-weight-semibold, 600);
     padding: 2px 8px;
     border-radius: 10px;

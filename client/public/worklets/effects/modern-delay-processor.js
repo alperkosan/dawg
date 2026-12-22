@@ -25,12 +25,14 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       { name: 'flutter', defaultValue: 0, minValue: 0, maxValue: 1 },
       // ✅ NEW: Delay model (0=Digital, 1=Tape, 2=Analog, 3=BBD)
       { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 3 },
+      // Stereo width of the echoes: 0 = mono, 1 = as they are, 2 = twice the side signal
+      { name: 'width', defaultValue: 1, minValue: 0, maxValue: 2 },
       // ✅ NEW: Tempo sync (0=off, 1=on)
       { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
       // ✅ NEW: Note division (0=1/32, 1=1/16, 2=1/8, 3=1/4, 4=1/2, 5=1/1, 6=1/8., 7=1/4., 8=1/8t, 9=1/4t)
       { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
       // ✅ NEW: BPM (for tempo sync calculation)
-      { name: 'bpm', defaultValue: 120, minValue: 60, maxValue: 200 }
+      { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
     ];
   }
 
@@ -83,6 +85,9 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.tapeFilterCoeff = Math.exp(-2 * Math.PI * 5000 / this.sampleRate);
     this.analogFilterCoeff = Math.exp(-2 * Math.PI * 8000 / this.sampleRate);
     this.bbdFilterCoeff = Math.exp(-2 * Math.PI * 6000 / this.sampleRate);
+    this._meterBlocks = 0;
+    this._meterL = 0;
+    this._meterR = 0;
     this._silentBlocks = 0;
     this._maxSilentBlocks = Math.ceil((this.sampleRate * 4.5) / 128);
 
@@ -126,6 +131,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const filterFreq = this.getParam(parameters.filterFreq, 0) ?? this.settings.filterFreq ?? 8000;
     const saturation = this.getParam(parameters.saturation, 0) ?? this.settings.saturation ?? 0;
     const diffusion = this.getParam(parameters.diffusion, 0) ?? this.settings.diffusion ?? 0;
+    const width = this.getParam(parameters.width, 0) ?? this.settings.width ?? 1;
     const wobble = this.getParam(parameters.wobble, 0) ?? this.settings.wobble ?? 0;
     const flutter = this.getParam(parameters.flutter, 0) ?? this.settings.flutter ?? 0;
 
@@ -205,6 +211,16 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     let fsL = this.filterStateLeft;
     let fsR = this.filterStateRight;
 
+    this.meter(inL, inR);
+
+    // Ping-pong: the sound enters on the left only, so mono material bounces too
+    const toLeft = 1 - pingPong / 2;
+    const acrossIn = pingPong / 2;
+    const toRight = 1 - pingPong;
+    // Width: how much of each side ends up on its own side and on the other one
+    const own = (1 + width) / 2;
+    const across = (1 - width) / 2;
+
     // Fast static digital delay path (no wobble/flutter/diffusion/saturation/color model):
     // skips Math.sin, xorshift, Math.floor, cubicInterpolate and modulo every sample (~7x faster)
     const isFastDigital = delayModel === 0 && wobble <= 0.0001 && flutter <= 0.0001
@@ -262,13 +278,13 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
         if (fbLeft > 0.95) fbLeft = 0.95; else if (fbLeft < -0.95) fbLeft = -0.95;
         if (fbRight > 0.95) fbRight = 0.95; else if (fbRight < -0.95) fbRight = -0.95;
 
-        bufL[wIdx] = inputLeft + fbLeft;
-        bufR[wIdx] = inputRight + fbRight;
+        bufL[wIdx] = inputLeft * toLeft + inputRight * acrossIn + fbLeft;
+        bufR[wIdx] = inputRight * toRight + fbRight;
         wIdx++;
         if (wIdx >= bufLen) wIdx = 0;
 
-        outL[i] = inputLeft * dry + fsL * wet;
-        if (outR) outR[i] = inputRight * dry + fsR * wet;
+        outL[i] = inputLeft * dry + (fsL * own + fsR * across) * wet;
+        if (outR) outR[i] = inputRight * dry + (fsR * own + fsL * across) * wet;
       }
 
       this.writeIndex = wIdx;
@@ -280,12 +296,14 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     // Hoisted saturation & model constants for modulated/vintage path
     const hasSat = saturation > 0.0001;
     const satDrive = hasSat ? (1 + saturation * 30) : 1;
-    const invTanhSat = hasSat ? (1 / Math.tanh(satDrive)) : 1;
+    // Level-matched at -14 dBFS: saturation changes the tone, not how loud the echoes are
+    const satLevel = hasSat ? 0.2 / Math.tanh(satDrive * 0.2) : 1;
     const invTanh15 = 1 / Math.tanh(1.5);
     const invTanh12 = 1 / Math.tanh(1.2);
-    const tapeCoeff = this.tapeFilterCoeff;
-    const analogCoeff = this.analogFilterCoeff;
-    const bbdCoeff = this.bbdFilterCoeff;
+    // Each model has its own top end; the high cut can lower it further
+    const tapeCoeff = Math.max(this.tapeFilterCoeff, filterCoeff);
+    const analogCoeff = Math.max(this.analogFilterCoeff, filterCoeff);
+    const bbdCoeff = Math.max(this.bbdFilterCoeff, filterCoeff);
     const tapeInc = (2 * Math.PI * 0.5) / this.sampleRate;
     const hasWobble = wobble > 0.0001;
     const hasFlutter = flutter > 0.0001;
@@ -374,8 +392,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       let saturatedLeft = modelProcessedLeft;
       let saturatedRight = modelProcessedRight;
       if (hasSat) {
-        saturatedLeft = Math.tanh(modelProcessedLeft * satDrive) * invTanhSat;
-        saturatedRight = Math.tanh(modelProcessedRight * satDrive) * invTanhSat;
+        saturatedLeft = Math.tanh(modelProcessedLeft * satDrive) * satLevel;
+        saturatedRight = Math.tanh(modelProcessedRight * satDrive) * satLevel;
       }
 
       let fbLeft = modelProcessedLeft * feedbackLeft * straightFB + modelProcessedRight * feedbackRight * crossFB;
@@ -383,13 +401,13 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       if (fbLeft > 0.95) fbLeft = 0.95; else if (fbLeft < -0.95) fbLeft = -0.95;
       if (fbRight > 0.95) fbRight = 0.95; else if (fbRight < -0.95) fbRight = -0.95;
 
-      bufL[wIdx] = inputLeft + fbLeft;
-      bufR[wIdx] = inputRight + fbRight;
+      bufL[wIdx] = inputLeft * toLeft + inputRight * acrossIn + fbLeft;
+      bufR[wIdx] = inputRight * toRight + fbRight;
       wIdx++;
       if (wIdx >= bufLen) wIdx = 0;
 
-      outL[i] = inputLeft * dry + saturatedLeft * wet;
-      if (outR) outR[i] = inputRight * dry + saturatedRight * wet;
+      outL[i] = inputLeft * dry + (saturatedLeft * own + saturatedRight * across) * wet;
+      if (outR) outR[i] = inputRight * dry + (saturatedRight * own + saturatedLeft * across) * wet;
     }
 
     this.writeIndex = wIdx;
@@ -397,6 +415,21 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.filterStateRight = (fsR > -1e-20 && fsR < 1e-20) ? 0 : fsR;
 
     return true;
+  }
+
+  /** Input peaks for the window's display, about 47 times a second. */
+  meter(inL, inR) {
+    for (let i = 0; i < inL.length; i += 2) {
+      const l = Math.abs(inL[i]);
+      const r = Math.abs(inR[i]);
+      if (l > this._meterL) this._meterL = l;
+      if (r > this._meterR) this._meterR = r;
+    }
+    if (++this._meterBlocks < 8) return;
+    this.port.postMessage({ type: 'input', left: this._meterL, right: this._meterR });
+    this._meterBlocks = 0;
+    this._meterL = 0;
+    this._meterR = 0;
   }
 
   processAllpass(input, allpass, feedback) {

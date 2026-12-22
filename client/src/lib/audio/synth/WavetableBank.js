@@ -283,8 +283,96 @@ export const WAVETABLE_NAMES = Object.keys(WAVETABLE_BUILDERS);
  * Returns true if the waveform name is a custom PeriodicWave wavetable.
  */
 export function isCustomWavetable(waveform) {
-  return Boolean(waveform && Object.prototype.hasOwnProperty.call(WAVETABLE_BUILDERS, waveform));
+  return isUserWave(waveform) || Boolean(waveform && Object.prototype.hasOwnProperty.call(WAVETABLE_BUILDERS, waveform));
 }
+
+/**
+ * A wave made from the user's own sound. Its 63 harmonics are written into the waveform name itself
+ * ("user:Name:base64"), so it is saved, shared, rendered and undone wherever a waveform name goes.
+ */
+export const isUserWave = (waveform) => typeof waveform === 'string' && waveform.startsWith('user:');
+export const userWaveName = (waveform) => decodeURIComponent(waveform.split(':')[1] || '');
+
+function decodeUserWave(waveform) {
+  const real = new Float32Array(HARMONIC_COUNT);
+  const imag = new Float32Array(HARMONIC_COUNT);
+  try {
+    const bytes = Uint8Array.from(atob(waveform.split(':')[2]), (c) => c.charCodeAt(0));
+    const view = new DataView(bytes.buffer);
+    for (let k = 1; k < HARMONIC_COUNT; k++) {
+      real[k] = view.getInt16((k - 1) * 4, true) / 32767;
+      imag[k] = view.getInt16((k - 1) * 4 + 2, true) / 32767;
+    }
+  } catch {
+    imag[1] = 1; // damaged text: a plain sine instead of silence
+  }
+  return { real, imag };
+}
+
+/** One period of the sound: the whole file if it is a single-cycle wave, else a cycle from its loudest part. */
+function findCycle(samples, sampleRate) {
+  const n = samples.length;
+  if (n <= 4096) return [0, n];
+  if (n % 2048 === 0 && n <= 2048 * 256) return [Math.floor(n / 4096) * 2048, 2048]; // Serum-style table: its middle frame
+
+  const size = Math.min(4096, n >> 1);
+  let start = 0;
+  let loudest = -1;
+  for (let i = 0; i + size * 2 <= n; i += size) {
+    let sum = 0;
+    for (let j = 0; j < size; j++) sum += samples[i + j] ** 2;
+    if (sum > loudest) { loudest = sum; start = i; }
+  }
+  const from = Math.floor(sampleRate / 1000);
+  const to = Math.min(size, Math.floor(sampleRate / 40));
+  const scores = [];
+  let best = 0;
+  for (let lag = from; lag <= to; lag++) {
+    let sum = 0;
+    let a = 1e-9;
+    let b = 1e-9;
+    for (let j = 0; j < size; j += 2) {
+      const x = samples[start + j];
+      const y = samples[start + j + lag] || 0;
+      sum += x * y;
+      a += x * x;
+      b += y * y;
+    }
+    scores.push(sum / Math.sqrt(a * b));
+    best = Math.max(best, scores[scores.length - 1]);
+  }
+  // The shortest lag that repeats almost as well as the best one: later peaks are whole multiples of it
+  let i = scores.findIndex((s) => s > best * 0.9);
+  while (i + 1 < scores.length && scores[i + 1] > scores[i]) i++;
+  return [start, from + Math.max(0, i)];
+}
+
+/** Turn recorded samples into a waveform name every oscillator can play. Returns null for silence. */
+export function makeUserWave(samples, sampleRate, name) {
+  const [start, length] = findCycle(samples, sampleRate);
+  const values = new Float64Array((HARMONIC_COUNT - 1) * 2);
+  let peak = 0;
+  for (let k = 1; k < HARMONIC_COUNT && k <= length / 2; k++) {
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < length; i++) {
+      const phase = (2 * Math.PI * k * i) / length;
+      re += samples[start + i] * Math.cos(phase);
+      im += samples[start + i] * Math.sin(phase);
+    }
+    values[(k - 1) * 2] = re / length;
+    values[(k - 1) * 2 + 1] = im / length;
+    peak = Math.max(peak, Math.abs(re / length), Math.abs(im / length));
+  }
+  if (peak < 1e-5) return null;
+  const view = new DataView(new ArrayBuffer(values.length * 2));
+  values.forEach((x, i) => view.setInt16(i * 2, Math.round((x / peak) * 32767), true));
+  const text = btoa(String.fromCharCode(...new Uint8Array(view.buffer)));
+  return `user:${encodeURIComponent(String(name).slice(0, 40))}:${text}`;
+}
+
+/** Harmonics of a bank or user wave: { real, imag }. */
+export const waveHarmonics = (name) => (isUserWave(name) ? decodeUserWave(name) : WAVETABLE_BUILDERS[name]());
 
 /**
  * Get (or create & cache) a PeriodicWave for a named wavetable on the given AudioContext.
@@ -294,7 +382,7 @@ export function getWavetable(audioContext, name) {
   const cache = getContextCache(audioContext);
   if (cache.has(name)) return cache.get(name);
 
-  const { real, imag } = WAVETABLE_BUILDERS[name]();
+  const { real, imag } = waveHarmonics(name);
   const wave = audioContext.createPeriodicWave(real, imag, { disableNormalization: false });
   cache.set(name, wave);
   return wave;

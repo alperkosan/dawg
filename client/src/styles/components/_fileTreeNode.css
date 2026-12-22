@@ -11,9 +11,7 @@
   border: 1px solid transparent;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease, border-color 110ms ease;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.02em;
+  font-size: 13px;
   color: var(--zenith-text-secondary);
 }
 
@@ -26,7 +24,7 @@
   background-color: var(--zenith-bg-primary);
   border-color: var(--zenith-border-medium);
   color: var(--zenith-text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .file-node--selected::before {
@@ -66,10 +64,12 @@
 }
 
 .file-node__icon {
-  margin: 0 7px;
-  width: 14px;
-  height: 14px;
+  margin: 0 9px 0 5px;
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
+  display: grid;
+  place-items: center;
 }
 
 .file-node__icon--folder {
@@ -125,4 +125,12 @@
 .file-node--drop-zone:hover::before {
   border-color: var(--zenith-accent-hot);
   opacity: 0.6;
+}
+
+.file-node__name[data-playing] { color: var(--zenith-text-primary); font-weight: 700; }
+.file-node__name[data-loading] { opacity: .6; }
+
+/* Files stay quieter than the channels: their tiles have no colour */
+.file-node__icon .inst-icon {
+  --tone: #34333A;
 }

@@ -7,7 +7,7 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
       { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
-      { name: 'sampleRateReduction', defaultValue: 1, minValue: 1, maxValue: 50 },
+      { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
       { name: 'crush', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
     ];
@@ -42,13 +42,13 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   quantize(sample, bits) {
     const levels = Math.pow(2, bits);
     const step = 2 / levels;
-    return Math.floor(sample / step) * step;
+    return Math.round(sample / step) * step; // mid-tread: silence stays silent, no DC offset
   }
 
   processEffect(sample, channel, parameters) {
     const bitDepth = Math.floor(this.getParam(parameters.bitDepth, 0) || 8);
     const sampleRateReduction = Math.floor(this.getParam(parameters.sampleRateReduction, 0) || 1);
-    const crush = this.getParam(parameters.crush, 0) || 0.5;
+    const crush = this.getParam(parameters.crush, 0) ?? 0.5;
 
     const state = this.channelState[channel];
 
@@ -61,16 +61,15 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
 
     let processed = state.holdSample;
 
-    // Bit depth reduction
-    processed = this.quantize(processed, bitDepth);
-
-    // Additional crushing (distortion)
+    // Additional crushing (level-compensated drive, before quantizing so noise isn't amplified)
     if (crush > 0) {
-      const crushAmount = crush * 5;
-      processed = Math.sign(processed) * Math.pow(Math.abs(processed), 1 / (1 + crushAmount));
+      const drive = 1 + crush * 9;
+      const ref = 0.25; // around -12 dBFS keeps its level at any crush amount
+      processed = Math.tanh(processed * drive) * (ref / Math.tanh(ref * drive));
     }
 
-    return processed;
+    // Bit depth reduction
+    return this.quantize(processed, bitDepth);
   }
 
   process(inputs, outputs, parameters) {

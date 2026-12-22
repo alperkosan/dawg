@@ -8,7 +8,10 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useThemeStore } from '@/store/useThemeStore';
+import { activePanel, fitToWorkspace, isPanelVisible, panelLayer } from '@/lib/utils/windowManager';
 import { panelRegistry, panelDefinitions } from '@/config/panelConfig';
+import { panelIcon, panelTitle } from '@/config/panelDefinitions';
+import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
 import PluginContainer from '@/components/plugins/container/PluginContainer';
 import { AudioContextService } from '@/lib/services/AudioContextService';
@@ -27,10 +30,23 @@ import AudioRecordingPanel from '@/components/audio/AudioRecordingPanel';
 
 
 function WorkspacePanel() {
+  const { t } = useLocale();
+  const panelsState = usePanelsStore();
   const {
-    panels, panelStack, fullscreenPanel, pianoRollInstrumentId, editingInstrumentId,
-    bringPanelToFront, togglePanel, handleMinimize, handleMaximize, updatePanelState
-  } = usePanelsStore();
+    panels, fullscreenPanel, workspace, pianoRollInstrumentId, editingInstrumentId,
+    bringPanelToFront, closePanel, handleMinimize, handleMaximize, updatePanelState
+  } = panelsState;
+  const active = activePanel(panelsState);
+  const mainRef = React.useRef(null);
+
+  // Windows are kept inside this area, also when the browser window or a sidebar changes size
+  React.useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      usePanelsStore.getState().setWorkspace(Math.floor(entry.contentRect.width), Math.floor(entry.contentRect.height));
+    });
+    observer.observe(mainRef.current);
+    return () => observer.disconnect();
+  }, []);
 
   const isBrowserVisible = useFileBrowserStore(state => state.isBrowserVisible);
   const isCoProducerOpen = usePanelsStore(state => state.isCoProducerOpen);
@@ -241,7 +257,7 @@ function WorkspacePanel() {
         </>
       )}
       {/* 'workspace__main-content' flex-grow: 1 ile geri kalan alanı kaplayacak */}
-      <div className="workspace__main-content">
+      <div className="workspace__main-content" ref={mainRef}>
         {/* Atmospheric effects layer (above darkroom textures, below floating windows) */}
         <div className="workspace__effect-layer" aria-hidden="true">
           {renderThemeEffect()}
@@ -250,8 +266,8 @@ function WorkspacePanel() {
           // ✅ MOBILE: Force maximize if on mobile
           const isMaximized = isMobile ? true : (fullscreenPanel === panel.id);
 
-          if (fullscreenPanel && fullscreenPanel !== panel.id && !isMobile) return null;
           if (!panel.isOpen || panel.isMinimized) return null;
+          if (!isMobile && !isPanelVisible(panelsState, panel.id)) return null;
 
           // Mobile: Only show the "topmost" or specifically active panel if multiple are open?
           // For now, we rely on z-index or maybe we should only render the last touched one?
@@ -260,8 +276,7 @@ function WorkspacePanel() {
           let PanelContent;
           let panelDef = panelDefinitions[panel.id];
           const componentProps = { key: panel.id };
-          const isPanelVisible = panel.isOpen && !panel.isMinimized && (!fullscreenPanel || fullscreenPanel === panel.id);
-          componentProps.isVisible = isPanelVisible;
+          componentProps.isVisible = true;
 
           if (panel.type === 'plugin') {
             const track = mixerTracks.find(t => t.id === panel.trackId);
@@ -269,7 +284,7 @@ function WorkspacePanel() {
 
             if (!track || !effect) {
               // Auto-close the orphaned panel
-              setTimeout(() => togglePanel(panel.id), 100);
+              setTimeout(() => closePanel(panel.id), 100);
               return null;
             }
 
@@ -287,7 +302,8 @@ function WorkspacePanel() {
 
             panelDef = {
               minSize: definition.minSize || { width: 350, height: 200 },
-              initialSize: definition.initialSize || { width: 450, height: 300 }
+              initialSize: definition.initialSize || { width: 450, height: 300 },
+              frameless: definition.plate === true
             };
 
             // Get the effect node for visualization
@@ -342,22 +358,27 @@ function WorkspacePanel() {
             PanelContent = <PanelComponent {...componentProps} />;
           }
 
+          const shown = fitToWorkspace(panel.position, panel.size || panelDef.initialSize, workspace);
+
           return (
             <DraggableWindow
               key={panel.id}
               id={panel.id}
-              title={panel.title}
-              position={isMobile ? { x: 0, y: 0 } : panel.position}
-              zIndex={baseZIndex + panelStack.indexOf(panel.id)}
+              title={panel.type === 'plugin' ? panel.title : panelTitle(panel, t)}
+              icon={panelIcon(panel.id)}
+              position={isMobile ? { x: 0, y: 0 } : shown.position}
+              zIndex={baseZIndex + panelLayer(panelsState, panel.id)}
+              isActive={active === panel.id}
               onPositionChange={(newPos) => !isMobile && updatePanelState(panel.id, { position: newPos })}
               onSizeChange={(newSize) => !isMobile && updatePanelState(panel.id, { size: newSize })}
               onFocus={() => bringPanelToFront(panel.id)}
-              onClose={() => togglePanel(panel.id)}
+              onClose={() => closePanel(panel.id)}
               onMinimize={() => handleMinimize(panel.id, panel.title)}
               onMaximize={() => handleMaximize(panel.id)}
               isMaximized={isMaximized}
-              size={isMaximized ? { width: '100%', height: '100%' } : (panel.size || panelDef.initialSize)}
+              size={isMaximized ? { width: '100%', height: '100%' } : shown.size}
               minSize={panelDef?.minSize}
+              frameless={panelDef?.frameless}
               onContextMenu={(e) => e.preventDefault()}
               // ✅ MOBILE: Disable dragging on mobile
               draggable={!isMobile}

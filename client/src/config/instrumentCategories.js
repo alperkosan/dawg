@@ -30,31 +30,26 @@ export const PICKER_CATEGORIES = [
 export const CATEGORY_INFO = {
   [INSTRUMENT_CATEGORIES.SAMPLER]: {
     name: 'Sampler',
-    icon: '🥁',
     description: 'Single sample instruments (dragged from File Browser)',
     engine: 'SingleSampleInstrument',
   },
   [INSTRUMENT_CATEGORIES.ZENITH_SYNTH]: {
-    name: 'DAWG Nova',
-    icon: '⚡',
+    name: 'Nova',
     description: 'Flagship wavetable, FM & stereo FX workstation (Keys, Plucks, Leads, Pads, 808)',
     engine: 'ZenithSynthInstrument',
   },
   [INSTRUMENT_CATEGORIES.MULTI_SAMPLER]: {
-    name: 'Studio Sampler',
-    icon: '🎹',
+    name: 'Sampler',
     description: 'Multi-sampled acoustic & electro-mechanical instruments',
     engine: 'MultiSampleInstrument',
   },
   [INSTRUMENT_CATEGORIES.VA_SYNTH]: {
-    name: 'DAWG Volt',
-    icon: '🎛️',
+    name: 'Volt',
     description: 'Classic analog mono/poly synthesizer with warm stereo FX',
     engine: 'VASynthInstrument_v2',
   },
   [INSTRUMENT_CATEGORIES.AI_INSTRUMENT]: {
     name: 'AI Instrument',
-    icon: '✨',
     description: 'Generate bespoke playable instruments with AI (text-to-audio)',
     engine: 'AIInstrument',
   },
@@ -119,7 +114,7 @@ export const MULTI_SAMPLER_PRESETS = {
     presets: [
       {
         id: 'concert-grand-piano',
-        name: 'Concert Grand Piano',
+        name: 'Grand Piano',
         color: '#f59e0b',
         // Yamaha C5 Salamander Grand Piano (CC-BY 3.0) — 30 matched samples every minor 3rd (A0-C8)
         multiSamples: SALAMANDER_PIANO_MULTISAMPLES,
@@ -131,19 +126,19 @@ export const MULTI_SAMPLER_PRESETS = {
       },
       {
         id: 'velvet-rhodes-mk1',
-        name: 'Velvet Rhodes MK1',
+        name: 'Velvet Keys',
         color: '#a855f7',
         multiSamples: makeNineKeyMap('rhodes'),
       },
       {
         id: 'acoustic-nylon-guitar',
-        name: 'Acoustic Nylon Guitar',
+        name: 'Nylon Guitar',
         color: '#10b981',
         multiSamples: makeNineKeyMap('nylon'),
       },
       {
         id: 'cinematic-ensemble-strings',
-        name: 'Cinematic Strings',
+        name: 'Cinema Strings',
         color: '#3b82f6',
         multiSamples: makeNineKeyMap('strings'),
       },
@@ -158,57 +153,60 @@ export const ZENITH_SYNTH_PRESETS = {
   keys: {
     name: 'Keys & Bells',
     presets: [
-      { id: 'nova-crystal-fm-keys', name: 'Crystal FM Keys', presetName: 'Crystal FM Keys', color: '#38bdf8' },
-      { id: 'nova-midnight-rhodes', name: 'Midnight Rhodes', presetName: 'Midnight Rhodes', color: '#a855f7' },
-      { id: 'nova-felt-lofi-piano', name: 'Felt Lo-Fi Piano', presetName: 'Felt Lo-Fi Piano', color: '#f59e0b' },
-      { id: 'nova-gospel-b3-organ', name: 'Gospel B3 Organ', presetName: 'Gospel B3 Organ', color: '#f97316' },
-      { id: 'nova-nexus-glass-bell', name: 'Nexus Glass Bell', presetName: 'Nexus Glass Bell', color: '#22d3ee' },
-      { id: 'nova-afro-kalimba', name: 'Afro Kalimba', presetName: 'Afro Kalimba', color: '#14b8a6' },
+      { id: 'nova-crystal-fm-keys', name: 'Crystal Keys', presetName: 'Crystal FM Keys', color: '#38bdf8' },
+      { id: 'nova-midnight-rhodes', name: 'Midnight Keys', presetName: 'Midnight Rhodes', color: '#a855f7' },
+      { id: 'nova-felt-lofi-piano', name: 'Felt Piano', presetName: 'Felt Lo-Fi Piano', color: '#f59e0b' },
+      { id: 'nova-gospel-b3-organ', name: 'Gospel Organ', presetName: 'Gospel B3 Organ', color: '#f97316' },
+      { id: 'nova-nexus-glass-bell', name: 'Glass Bell', presetName: 'Nexus Glass Bell', color: '#22d3ee' },
+      { id: 'nova-afro-kalimba', name: 'Kalimba', presetName: 'Afro Kalimba', color: '#14b8a6' },
+      { id: 'nova-shifting-keys', name: 'Shifting Keys', presetName: 'Shifting Keys', color: '#facc15' },
     ],
   },
   pluck: {
     name: 'Plucks & Arps',
     presets: [
-      { id: 'nova-skyline-trance-pluck', name: 'Skyline Trance Pluck', presetName: 'Skyline Trance Pluck', color: '#ec4899' },
-      { id: 'nova-harp-arpeggio', name: 'Harp Arpeggio', presetName: 'Harp Arpeggio', color: '#818cf8' },
-      { id: 'nova-cyber-marimba', name: 'Cyber Marimba', presetName: 'Cyber Marimba', color: '#06b6d4' },
-      { id: 'nova-muted-guitar-pluck', name: 'Muted Guitar Pluck', presetName: 'Muted Guitar Pluck', color: '#10b981' },
+      { id: 'nova-skyline-trance-pluck', name: 'Skyline Pluck', presetName: 'Skyline Trance Pluck', color: '#ec4899' },
+      { id: 'nova-harp-arpeggio', name: 'Harp', presetName: 'Harp Arpeggio', color: '#818cf8' },
+      { id: 'nova-cyber-marimba', name: 'Neon Marimba', presetName: 'Cyber Marimba', color: '#06b6d4' },
+      { id: 'nova-muted-guitar-pluck', name: 'Muted Guitar', presetName: 'Muted Guitar Pluck', color: '#10b981' },
     ],
   },
   lead: {
     name: 'Leads',
     presets: [
-      { id: 'nova-stadium-supersaw', name: 'Stadium Supersaw', presetName: 'Stadium Supersaw', color: '#f43f5e' },
-      { id: 'nova-anthem-trance-lead', name: 'Anthem Trance Lead', presetName: 'Anthem Trance Lead', color: '#fb7185' },
-      { id: 'nova-west-coast-glide', name: 'West Coast Glide', presetName: 'West Coast Glide', color: '#c084fc' },
-      { id: 'nova-jupiter-brass-lead', name: 'Jupiter Brass Lead', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
-      { id: 'nova-prophet-analog-lead', name: 'Prophet Analog Lead', presetName: 'Prophet Analog Lead', color: '#fb923c' },
-      { id: 'nova-tb303-acid', name: 'TB-303 Acid', presetName: 'TB-303 Acid', color: '#ef4444' },
+      { id: 'nova-stadium-supersaw', name: 'Stadium Saw', presetName: 'Stadium Supersaw', color: '#f43f5e' },
+      { id: 'nova-anthem-trance-lead', name: 'Anthem Lead', presetName: 'Anthem Trance Lead', color: '#fb7185' },
+      { id: 'nova-west-coast-glide', name: 'West Coast Lead', presetName: 'West Coast Glide', color: '#c084fc' },
+      { id: 'nova-jupiter-brass-lead', name: 'Gold Brass', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
+      { id: 'nova-prophet-analog-lead', name: 'Analog Lead', presetName: 'Prophet Analog Lead', color: '#fb923c' },
+      { id: 'nova-tb303-acid', name: 'Acid Lead', presetName: 'TB-303 Acid', color: '#ef4444' },
     ],
   },
   pad: {
     name: 'Pads & Choirs',
     presets: [
-      { id: 'nova-angelic-choir-pad', name: 'Angelic Choir Pad', presetName: 'Angelic Choir Pad', color: '#8b5cf6' },
-      { id: 'nova-juno-dream-pad', name: 'Juno Dream Pad', presetName: 'Juno Dream Pad', color: '#6366f1' },
-      { id: 'nova-lush-horizon-strings', name: 'Lush Horizon Strings', presetName: 'Lush Horizon Strings', color: '#3b82f6' },
-      { id: 'nova-dark-noir-atmos', name: 'Dark Noir Atmos', presetName: 'Dark Noir Atmos', color: '#64748b' },
-      { id: 'nova-ethereal-glass-pad', name: 'Ethereal Glass Pad', presetName: 'Ethereal Glass Pad', color: '#0ea5e9' },
+      { id: 'nova-angelic-choir-pad', name: 'Choir', presetName: 'Angelic Choir Pad', color: '#8b5cf6' },
+      { id: 'nova-juno-dream-pad', name: 'Dream Pad', presetName: 'Juno Dream Pad', color: '#6366f1' },
+      { id: 'nova-lush-horizon-strings', name: 'Horizon Strings', presetName: 'Lush Horizon Strings', color: '#3b82f6' },
+      { id: 'nova-dark-noir-atmos', name: 'Noir Pad', presetName: 'Dark Noir Atmos', color: '#64748b' },
+      { id: 'nova-ethereal-glass-pad', name: 'Glass Pad', presetName: 'Ethereal Glass Pad', color: '#0ea5e9' },
+      { id: 'nova-glass-tide', name: 'Glass Tide', presetName: 'Glass Tide', color: '#2dd4bf' },
     ],
   },
   bass: {
     name: 'Bass & 808',
     presets: [
-      { id: 'nova-spinz-808-sub', name: 'Spinz 808 Sub', presetName: 'Spinz 808 Sub', color: '#ef4444' },
-      { id: 'nova-dark-neuro-reese', name: 'Dark Neuro Reese', presetName: 'Dark Neuro Reese', color: '#9333ea' },
-      { id: 'nova-future-house-donk', name: 'Future House Donk', presetName: 'Future House Donk', color: '#ec4899' },
-      { id: 'nova-moog-punch-bass', name: 'Moog Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316' },
+      { id: 'nova-spinz-808-sub', name: 'Sub 808', presetName: 'Spinz 808 Sub', color: '#ef4444' },
+      { id: 'nova-dark-neuro-reese', name: 'Reese Bass', presetName: 'Dark Neuro Reese', color: '#9333ea' },
+      { id: 'nova-talking-bass', name: 'Talking Bass', presetName: 'Talking Bass', color: '#f97316' },
+      { id: 'nova-future-house-donk', name: 'Donk Bass', presetName: 'Future House Donk', color: '#ec4899' },
+      { id: 'nova-moog-punch-bass', name: 'Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316' },
     ],
   },
   fx: {
     name: 'FX',
     presets: [
-      { id: 'nova-cinematic-impact', name: 'Cinematic Impact', presetName: 'Cinematic Impact', color: '#4f46e5' },
+      { id: 'nova-cinematic-impact', name: 'Impact', presetName: 'Cinematic Impact', color: '#4f46e5' },
     ],
   },
 };
@@ -220,7 +218,7 @@ export const VA_SYNTH_PRESETS = {
   keys: {
     name: 'Keys',
     presets: [
-      { id: 'volt-velvet-epiano', name: 'Velvet E.Piano', presetName: 'E. Piano', color: '#c084fc' },
+      { id: 'volt-velvet-epiano', name: 'Soft Keys', presetName: 'E. Piano', color: '#c084fc' },
       { id: 'volt-vintage-organ', name: 'Vintage Organ', presetName: 'Organ', color: '#fb923c' },
     ],
   },
@@ -233,23 +231,23 @@ export const VA_SYNTH_PRESETS = {
   lead: {
     name: 'Lead',
     presets: [
-      { id: 'volt-prophet-lead', name: 'Prophet Lead', presetName: 'Classic Lead', color: '#fb7185' },
-      { id: 'volt-tb303-acid', name: 'TB-303 Acid', presetName: 'Acid Lead', color: '#ef4444' },
+      { id: 'volt-prophet-lead', name: 'Classic Lead', presetName: 'Classic Lead', color: '#fb7185' },
+      { id: 'volt-tb303-acid', name: 'Acid Lead', presetName: 'Acid Lead', color: '#ef4444' },
     ],
   },
   pad: {
     name: 'Pad',
     presets: [
-      { id: 'volt-juno-warm-pad', name: 'Juno Warm Pad', presetName: 'Warm Pad', color: '#818cf8' },
+      { id: 'volt-juno-warm-pad', name: 'Warm Pad', presetName: 'Warm Pad', color: '#818cf8' },
       { id: 'volt-analog-strings', name: 'Analog Strings', presetName: 'Strings', color: '#60a5fa' },
     ],
   },
   bass: {
     name: 'Bass',
     presets: [
-      { id: 'volt-moog-sub-bass', name: 'Moog Sub Bass', presetName: 'Sub Bass', color: '#38bdf8' },
-      { id: 'volt-808-analog', name: '808 Analog', presetName: '808 Bass', color: '#a855f7' },
-      { id: 'volt-reese-drive', name: 'Reese Drive', presetName: 'Reese Bass', color: '#c026d3' },
+      { id: 'volt-moog-sub-bass', name: 'Sub Bass', presetName: 'Sub Bass', color: '#38bdf8' },
+      { id: 'volt-808-analog', name: 'Analog 808', presetName: '808 Bass', color: '#a855f7' },
+      { id: 'volt-reese-drive', name: 'Reese Bass', presetName: 'Reese Bass', color: '#c026d3' },
     ],
   },
 };

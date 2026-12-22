@@ -21,11 +21,9 @@ import { useToast } from './providers/ToastProvider';
 import StartupScreen from './components/StartUpScreen';
 import LoadingScreen from './components/layout/LoadingScreen';
 import TopToolbar from './features/toolbars/TopToolbar';
-import MainToolbar from './features/toolbars/MainToolbar';
 import WorkspacePanel from './layout/WorkspacePanel';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import Taskbar from './features/taskbar/Taskbar';
-import InstrumentEditorPanel from './features/instrument_editor/InstrumentEditorPanel';
 import { PerformanceOverlay } from './components/debug/PerformanceOverlay';
 import ApiLogOverlay from './components/debug/ApiLogOverlay';
 import ExportPanel from './components/ExportPanel';
@@ -79,7 +77,6 @@ function DAWApp() {
     isLoadingProject,
     loadingProjectTitle,
     saveStatus,
-    lastSavedAt,
     showLoginPrompt,
     showProjectTitleModal,
     handleProjectSelect,
@@ -263,6 +260,9 @@ function DAWApp() {
               onProjectSelect={handleProjectSelect}
               onNewProject={handleNewProject}
               onEditTitle={handleEditTitle}
+              onExport={() => setIsExportPanelOpen(true)}
+              onSave={() => handleSave(false)}
+              saveStatus={saveStatus}
             />
             {/* Modals outside app container */}
             <ProjectTitleModal
@@ -319,28 +319,21 @@ function DAWApp() {
             <div
               className="app-container"
               style={{
-                marginTop: '46px',
-                height: 'calc(100dvh - 46px)', // ✅ MOBILE FIX: Use dynamic viewport height
+                marginTop: 'var(--app-header)',
+                height: 'calc(100dvh - var(--app-header))', // ✅ MOBILE FIX: Use dynamic viewport height
                 opacity: isLoadingProject ? 0.3 : 1,
                 pointerEvents: isLoadingProject ? 'none' : 'auto',
                 transition: 'opacity 0.3s ease-out',
                 overflow: 'hidden'
               }}
             >
-              <TopToolbar
-                onExportClick={() => setIsExportPanelOpen(true)}
-                onSaveClick={() => handleSave(false)}
-                saveStatus={saveStatus}
-                lastSavedAt={lastSavedAt}
-              />
-              <MainToolbar />
+              <TopToolbar />
               <main className="app-main">
                 <Suspense fallback={<div>Yükleniyor...</div>}>
                   <WorkspacePanel />
                 </Suspense>
               </main>
               <Taskbar />
-              <InstrumentEditorPanel />
               <PerformanceOverlay performanceMonitor={audioEngineRef.current?.performanceMonitor} />
             </div>
           </>
@@ -350,7 +343,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, lastSavedAt, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen]);
+  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen]);
 
   return <>{renderContent()}</>;
 }
@@ -363,8 +356,8 @@ function MediaApp() {
       <div
         className="media-app"
         style={{
-          marginTop: '46px',
-          height: 'calc(100dvh - 46px)', // ✅ MOBILE FIX: Use dynamic viewport height
+          marginTop: 'var(--app-header)',
+          height: 'calc(100dvh - var(--app-header))', // ✅ MOBILE FIX: Use dynamic viewport height
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden'
@@ -446,7 +439,7 @@ function AppRouter() {
         <ProtectedRoute requireAuth={true}>
           <>
             <NavigationHeader />
-            <div style={{ marginTop: '46px', height: 'calc(100dvh - 46px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ marginTop: 'var(--app-header)', height: 'calc(100dvh - var(--app-header))', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <Suspense fallback={<LoadingScreen />}><AdminPanel /></Suspense>
             </div>
           </>
@@ -457,7 +450,7 @@ function AppRouter() {
         <ProtectedRoute requireAuth={true}>
           <>
             <NavigationHeader />
-            <div style={{ marginTop: '46px', height: 'calc(100dvh - 46px)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+            <div style={{ marginTop: 'var(--app-header)', height: 'calc(100dvh - var(--app-header))', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
               <Suspense fallback={<LoadingScreen />}><ProjectsPage /></Suspense>
             </div>
           </>

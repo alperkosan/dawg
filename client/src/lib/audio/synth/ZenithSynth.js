@@ -12,12 +12,20 @@
 
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
-import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
+import { VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
+import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
 
 // Module-level drive curve cache (prevents allocating a 1024-float Float32Array on every noteOn)
 const zenithDriveCurveCache = new Map();
+
+/** The native oscillators behind whatever makes up one of the four slots. */
+const inside = (osc) => (Array.isArray(osc) ? osc : osc?.oscillators || (osc ? [osc] : []));
+const isNoise = (waveform) => waveform === 'noise' || waveform === 'pink_noise';
+// Changes to these need new nodes, so a held voice cannot follow them
+const BUILT_IN = ['enabled', 'waveform', 'waveformB', 'unisonVoices', 'unisonSpread', 'pulseWidth'];
+const SMOOTH = 0.015;
 
 export class ZenithSynth {
     constructor(audioContext, bpm = 120) {
@@ -35,6 +43,10 @@ export class ZenithSynth {
         this.fmOsc = null;
         this.fmGain = null;
         this.transientNodes = [];
+        this.driveInput = null;
+        this._levelSources = [];
+        this._drift = 0;
+        this._noteCutoff = 2000;
 
         // Master gain
         this.masterGain = this.context.createGain();
@@ -64,11 +76,12 @@ export class ZenithSynth {
         this.filterEnvelope = new ADSREnvelope(audioContext);
         this.amplitudeEnvelope = new ADSREnvelope(audioContext);
 
-        // Lazy LFOs & Modulation Matrix (99% of factory polyphonic notes have 0 active mod slots;
-        // deferring 4x LFO + 16x ModulationSlot allocation slashes main-thread noteOn burst & GC churn)
+        // LFO settings, created when a sound first has any; the routes themselves are built per note
         this._lfos = null;
-        this._modulationEngine = null;
-        this.modulationTargets = null;
+        this.modSlots = [];
+        this._modulation = null;
+        // Set when a change cannot reach the nodes that are already running (matters for mono, which keeps them)
+        this.stale = false;
 
         // Synth parameters
         this.masterVolume = 0.7;
@@ -154,34 +167,12 @@ export class ZenithSynth {
                 new LFO(this.context),
                 new LFO(this.context)
             ];
-            if (this._modulationEngine) {
-                this._modulationEngine.setLFOs(this._lfos);
-            }
         }
         return this._lfos;
     }
 
     set lfos(value) {
         this._lfos = value;
-    }
-
-    get modulationEngine() {
-        if (!this._modulationEngine) {
-            this._modulationEngine = new ModulationEngine(this.context, 16);
-            if (!this.modulationTargets) {
-                this.modulationTargets = new Map();
-            }
-            this._modulationEngine.onModulationUpdate = (modulationMap) => {
-                this._applyModulation(modulationMap);
-            };
-            this._modulationEngine.setLFOs(this.lfos);
-            this._modulationEngine.setEnvelopes(this.filterEnvelope, this.amplitudeEnvelope);
-        }
-        return this._modulationEngine;
-    }
-
-    set modulationEngine(value) {
-        this._modulationEngine = value;
     }
 
     /**
@@ -198,12 +189,8 @@ export class ZenithSynth {
         const time = startTime !== null ? startTime : this.context.currentTime;
         this._cancelCleanupTimer();
 
-        // Update MIDI sources only if modulation engine has been instantiated
-        if (this._modulationEngine) {
-            const aftertouch = extendedParams?.aftertouch || 0;
-            const modWheel = extendedParams?.modWheel || 0;
-            this._modulationEngine.setMIDISources(velocity, aftertouch, modWheel);
-        }
+        const midi = (x) => ((x || 0) / 127) * 2 - 1;
+        const levels = { velocity: midi(velocity), aftertouch: midi(extendedParams?.aftertouch), mod_wheel: midi(extendedParams?.modWheel) };
 
         const baseFrequency = this.midiToFrequency(midiNote);
         this.currentBaseFrequency = baseFrequency;
@@ -244,17 +231,25 @@ export class ZenithSynth {
                     osc.forEach(o => holdAndGlideFreq(o.frequency, targetFreq));
                 } else if (osc.setFrequency) {
                     // Supersaw oscillator
-                    osc.setFrequency(targetFreq, glideTime > 0.001 ? time + glideTime : time);
+                    osc.setFrequency(targetFreq, time, glideTime);
                 } else if (osc.frequency) {
                     holdAndGlideFreq(osc.frequency, targetFreq);
                 }
             });
 
+            if (this.fmOsc) {
+                const carrier = baseFrequency * Math.pow(2, this.oscillatorSettings[this.fmSettings.targetOsc ?? 0]?.octave || 0);
+                holdAndGlideFreq(this.fmOsc.frequency, carrier * (this.fmSettings.ratio || 2.0));
+            }
+
             // Retrigger envelopes if not legato OR if voice was released (click-free via cancelAndHoldAtTime)
             const shouldRetrigger = !this.legato || !this.isPlaying || (this.amplitudeEnvelope && this.amplitudeEnvelope.isReleased);
 
             if (shouldRetrigger) {
+                if (this.fmGain) this._strikeFM(time, baseFrequency, velocity);
+                this._modulation?.retrigger(time, velocity, levels);
                 const baseCutoff = this.filterSettings.cutoff;
+                this._startCutoff(time);
                 const filterEnvAmount = this.filterSettings.envelopeAmount;
                 const peakCutoff = Math.max(20, Math.min(20000, baseCutoff + filterEnvAmount));
 
@@ -311,7 +306,9 @@ export class ZenithSynth {
         this.lastPlayedFreq = baseFrequency;
 
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM, unison on ANY wave, and cached noise)
+        const routed = new Set(usable(this.modSlots).map((s) => s.destination));
         const polyDrift = this.voiceMode === 'poly' ? (Math.random() - 0.5) * 3.2 : 0;
+        this._drift = polyDrift;
 
         this.oscillatorSettings.forEach((settings, i) => {
             if (!settings.enabled) return;
@@ -322,7 +319,7 @@ export class ZenithSynth {
             const detuneWithDrift = (settings.detune || 0) + polyDrift;
 
             // Noise layer (uses cached stereo noise buffer — zero per-note allocation!)
-            if (settings.waveform === 'noise' || settings.waveform === 'pink_noise') {
+            if (isNoise(settings.waveform)) {
                 // Skip ultra-subtle ambience noise layers in Low Load mode to save BufferSource nodes
                 if (this.lowLoadMode && (settings.level || 0) < 0.05) return;
                 const noiseBuffer = getCachedNoiseBuffer(
@@ -340,6 +337,29 @@ export class ZenithSynth {
                 noiseSource.start(time);
 
                 this.oscillators[i] = noiseSource;
+                this.oscillatorGains[i] = oscGain;
+            }
+            // Two waveforms with a position between them
+            else if (settings.waveformB) {
+                const voices = settings.unisonVoices || 1;
+                const morph = new MorphOscillator(this.context, frequency, {
+                    waveform: settings.waveform,
+                    waveformB: settings.waveformB,
+                    morph: settings.morph || 0,
+                    moving: routed.has(`osc.${i + 1}.morph`),
+                    eager: routed.has(`osc.${i + 1}.morph`) || routed.has(`osc.${i + 1}.detune`) || (this.fmSettings.enabled && (this.fmSettings.targetOsc ?? 0) === i),
+                    voices: this.lowLoadMode ? Math.min(voices, 2) : voices,
+                    detune: settings.unisonDetune || 0,
+                    spread: settings.unisonSpread || 0,
+                    pulseWidth: settings.pulseWidth ?? 0.5,
+                    baseDetune: detuneWithDrift
+                });
+                const oscGain = this.context.createGain();
+                oscGain.gain.setValueAtTime(settings.level, time);
+                morph.output.connect(oscGain);
+                morph.start(time);
+
+                this.oscillators[i] = morph;
                 this.oscillatorGains[i] = oscGain;
             }
             // Supersaw OR multi-voice Stereo Unison on ANY wavetable/waveform
@@ -391,27 +411,23 @@ export class ZenithSynth {
         if (this.fmSettings && this.fmSettings.enabled && this.fmSettings.depth > 0.001) {
             const targetIdx = this.fmSettings.targetOsc ?? 0;
             const carrierOsc = this.oscillators[targetIdx];
-            if (carrierOsc && carrierOsc.frequency) {
+            // Unison stacks stay clean: FM drives single oscillators only
+            const carriers = carrierOsc instanceof MorphOscillator
+                ? (carrierOsc.voices === 1 ? carrierOsc.oscillators : [])
+                : (carrierOsc?.frequency ? [carrierOsc] : []);
+            if (carriers.length) {
                 const fmOsc = this.context.createOscillator();
                 applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5);
                 const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
                 fmOsc.frequency.setValueAtTime(carrierFreq * (this.fmSettings.ratio || 2.0), time);
 
-                const velScale = 0.35 + (velocity / 127) * 0.65;
-                const peakDevHz = carrierFreq * this.fmSettings.depth * velScale;
-                const sustainDevHz = Math.max(0.01, peakDevHz * (this.fmSettings.sustain ?? 0.06));
-                const decaySec = Math.max(0.015, this.fmSettings.decay ?? 0.3);
+                this.fmGain = this.context.createGain();
+                this._strikeFM(time, baseFrequency, velocity);
 
-                const fmGain = this.context.createGain();
-                fmGain.gain.setValueAtTime(Math.max(0.01, peakDevHz), time);
-                fmGain.gain.exponentialRampToValueAtTime(sustainDevHz, time + decaySec);
-
-                fmOsc.connect(fmGain);
-                fmGain.connect(carrierOsc.frequency);
+                fmOsc.connect(this.fmGain);
+                carriers.forEach((osc) => this.fmGain.connect(osc.frequency));
                 fmOsc.start(time);
-
                 this.fmOsc = fmOsc;
-                this.fmGain = fmGain;
             }
         }
 
@@ -445,18 +461,24 @@ export class ZenithSynth {
             this.filter2 = null;
         }
 
+        this._startCutoff(time);
+
         // Create amplitude gain
         this.amplitudeGain = this.context.createGain();
         this.amplitudeGain.gain.setValueAtTime(0, time);
 
         // Filter drive (cached curve; preserve exact preset gain staging, reserve heavy 2x FIR oversampling for strong drive > 0.35)
-        if (this.filterSettings.drive > 0.001 && !this.lowLoadMode) {
+        const driveRouted = routed.has('filter.drive');
+        if ((this.filterSettings.drive > 0.001 || driveRouted) && !this.lowLoadMode) {
             this.filterDrive = this.context.createWaveShaper();
-            this.filterDrive.curve = this._createDriveCurve(this.filterSettings.drive);
+            this.filterDrive.curve = this._createDriveCurve(driveRouted ? Math.max(0.15, this.filterSettings.drive) : this.filterSettings.drive);
             this.filterDrive.oversample = this.filterSettings.drive > 0.35 ? '2x' : 'none';
 
+            // A routed drive pushes the sound harder into the same curve
+            this.driveInput = driveRouted ? this.context.createGain() : null;
+            this.driveInput?.connect(this.filterDrive);
             this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) oscGain.connect(this.filterDrive);
+                if (oscGain) oscGain.connect(this.driveInput || this.filterDrive);
             });
             this.filterDrive.connect(this.filter);
         } else {
@@ -529,26 +551,20 @@ export class ZenithSynth {
             velocity
         );
 
-        // Only start LFOs and 60Hz ModulationEngine timer when at least one modulation slot is active!
-        // Previously EVERY polyphonic voice started a 60Hz setInterval + unused LFO oscillator + rAF loop.
-        const activeModSlots = this._modulationEngine ? this._modulationEngine.getActiveSlots() : [];
-        if (activeModSlots.length > 0) {
-            const usedSources = new Set(activeModSlots.map(s => s.source));
-            this.lfos.forEach((lfo, index) => {
-                if (lfo.frequency > 0 && lfo.depth > 0 && usedSources.has(`lfo_${index + 1}`)) {
-                    if (lfo.isRunning) lfo.stop();
-                    if (lfo.tempoSync && this.bpm) {
-                        lfo.updateBPM(this.bpm);
-                    }
-                    lfo.start(time);
-                }
+        this.stale = false;
+        if (routed.size > 0) {
+            this._levelSources = this.oscillatorGains.map((gain, i) => (
+                gain && routed.has(`osc.${i + 1}.level`)
+                    ? clampedValue(this.context, this.oscillatorSettings[i].level, time, [[gain.gain, [0, 0, 1]]])
+                    : null
+            ));
+            this._modulation = new VoiceModulation(this.context, {
+                time, velocity, levels,
+                slots: this.modSlots,
+                lfos: this.lfos,
+                envelopes: { env_1: this.filterEnvelope, env_2: this.amplitudeEnvelope },
+                targets: this._modulationTargets()
             });
-
-            // Register modulation targets and start modulation updates
-            this._registerModulationTargets();
-            if (!this._modulationEngine.updateInterval) {
-                this._modulationEngine.startUpdates();
-            }
         }
 
         this.isPlaying = true;
@@ -563,7 +579,7 @@ export class ZenithSynth {
         const time = stopTime !== null ? stopTime : this.context.currentTime;
 
         try {
-            const safeBaseCutoff = Math.max(20, this.filterSettings?.cutoff || 200);
+            const safeBaseCutoff = Math.max(20, this._noteCutoff || 200);
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
                 this.filterEnvelope.release(this.filter.frequency, time, null, safeBaseCutoff);
                 if (this.filter2 && this.filter2.frequency) {
@@ -575,6 +591,8 @@ export class ZenithSynth {
             if (this.amplitudeEnvelope && this.amplitudeGain && this.amplitudeGain.gain) {
                 releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0);
             }
+
+            this._modulation?.release(time);
 
             // In mono mode, keep oscillators alive at gain=0 so subsequent notes glide/retrigger
             // seamlessly without hard-cutting a ringing release tail or reallocating nodes.
@@ -603,12 +621,8 @@ export class ZenithSynth {
                 try { this.fmOsc.stop(stopAt); } catch { /* ignore */ }
             }
 
-            // Stop LFOs at release end (not immediately at t=0 in OfflineAudioContext!)
-            if (this._lfos) {
-                this._lfos.forEach(lfo => {
-                    if (lfo.isRunning) lfo.stop(stopAt);
-                });
-            }
+            this._modulation?.stop(stopAt);
+            this._levelSources.forEach((source) => source?.stop(stopAt));
 
             // ✅ OFFLINE RENDER FIX: Don't use setTimeout for cleanup in offline context
             // The virtual clock moves too fast, causing premature cleanup/silence.
@@ -669,11 +683,8 @@ export class ZenithSynth {
             if (this.fmOsc) {
                 try { this.fmOsc.stop(stopAt); } catch { /* ignore */ }
             }
-            if (this._lfos) {
-                this._lfos.forEach(lfo => {
-                    if (lfo.isRunning) lfo.stop();
-                });
-            }
+            this._modulation?.stop(stopAt);
+            this._levelSources.forEach((source) => source?.stop(stopAt));
             this.isPlaying = false;
         } catch {
             this.cleanup();
@@ -771,9 +782,12 @@ export class ZenithSynth {
             try { this.amplitudeGain.disconnect(); } catch (e) { /* Already disconnected */ }
         }
 
-        if (this._modulationEngine) {
-            this._modulationEngine.stopUpdates();
-        }
+        this.driveInput?.disconnect();
+        this._modulation?.disconnect();
+        this._levelSources.forEach((source) => {
+            source?.stop();
+            source?.disconnect();
+        });
 
         // Clear references
         this.oscillators = [null, null, null, null];
@@ -785,6 +799,9 @@ export class ZenithSynth {
         this.fmOsc = null;
         this.fmGain = null;
         this.transientNodes = [];
+        this.driveInput = null;
+        this._modulation = null;
+        this._levelSources = [];
     }
 
     /**
@@ -837,190 +854,83 @@ export class ZenithSynth {
         return buffer;
     }
 
-    /**
-     * Register modulation targets
-     */
-    _registerModulationTargets() {
-        if (!this.modulationTargets) {
-            this.modulationTargets = new Map();
-        } else {
-            this.modulationTargets.clear();
-        }
-        if (!this.filter || !this.amplitudeGain) return;
-
-        // Filter cutoff
-        this.modulationTargets.set('filter.cutoff', {
-            param: this.filter.frequency,
-            apply: (value) => {
-                this.filter.frequency.cancelScheduledValues(this.context.currentTime);
-                this.filter.frequency.setValueAtTime(value, this.context.currentTime);
-            },
-            getBaseValue: () => this.filterSettings.cutoff,
-            getRange: () => 20000 - 20,
-            min: 20,
-            max: 20000
-        });
-
-        // Filter resonance
-        this.modulationTargets.set('filter.resonance', {
-            param: this.filter.Q,
-            apply: (value) => {
-                this.filter.Q.cancelScheduledValues(this.context.currentTime);
-                this.filter.Q.setValueAtTime(value, this.context.currentTime);
-            },
-            getBaseValue: () => this.filterSettings.resonance,
-            getRange: () => 30 - 0.0001,
-            min: 0.0001,
-            max: 30
-        });
-
-        // Filter drive
-        this.modulationTargets.set('filter.drive', {
-            apply: (value) => {
-                if (this.filterDrive) {
-                    this.filterDrive.curve = this._createDriveCurve(Math.max(0, Math.min(1, value)));
-                }
-            },
-            getBaseValue: () => this.filterSettings.drive,
-            getRange: () => 1,
-            min: 0,
-            max: 1
-        });
-
-        // Oscillator levels and detune
-        this.oscillatorGains.forEach((gain, i) => {
-            if (gain) {
-                this.modulationTargets.set(`osc.${i + 1}.level`, {
-                    param: gain.gain,
-                    apply: (value) => {
-                        gain.gain.cancelScheduledValues(this.context.currentTime);
-                        gain.gain.setValueAtTime(value, this.context.currentTime);
-                    },
-                    getBaseValue: () => this.oscillatorSettings[i].level,
-                    getRange: () => 1,
-                    min: 0,
-                    max: 1
-                });
-
-                // detune for non-array oscillators
-                const osc = this.oscillators[i];
-                if (osc && !Array.isArray(osc)) {
-                    if (osc.detune) {
-                        // Standard oscillator
-                        this.modulationTargets.set(`osc.${i + 1}.detune`, {
-                            param: osc.detune,
-                            apply: (value) => {
-                                osc.detune.cancelScheduledValues(this.context.currentTime);
-                                osc.detune.setValueAtTime(value, this.context.currentTime);
-                            },
-                            getBaseValue: () => this.oscillatorSettings[i].detune,
-                            getRange: () => 2400, // ± 1 octave
-                            min: -1200,
-                            max: 1200
-                        });
-                    } else if (osc.setDetune) {
-                        // Supersaw oscillator
-                        this.modulationTargets.set(`osc.${i + 1}.detune`, {
-                            apply: (value) => {
-                                // Map -1200..1200 cents to 0..100 supersaw detune param
-                                const normalized = (value + 1200) / 24; // 0..100
-                                osc.setDetune(normalized);
-                            },
-                            getBaseValue: () => (this.oscillatorSettings[i].unisonDetune || 50) * 24 - 1200,
-                            getRange: () => 2400,
-                            min: -1200,
-                            max: 1200
-                        });
-                    }
-                }
-            }
-        });
-
-        // LFO rates
-        this.lfos.forEach((lfo, i) => {
-            this.modulationTargets.set(`lfo.${i + 1}.rate`, {
-                apply: (value) => {
-                    lfo.setFrequency(value);
-                },
-                getBaseValue: () => lfo.frequency,
-                getRange: () => 19.99,
-                min: 0.01,
-                max: 20
-            });
-        });
+    /** The FM layer rings out from its peak on every note. */
+    _strikeFM(time, baseFrequency, velocity) {
+        const { targetOsc = 0, depth, sustain = 0.06, decay = 0.3 } = this.fmSettings;
+        const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetOsc]?.octave || 0);
+        const peak = carrierFreq * depth * (0.35 + (velocity / 127) * 0.65);
+        const { gain } = this.fmGain;
+        gain.cancelScheduledValues(time);
+        gain.setValueAtTime(Math.max(0.01, peak), time);
+        gain.exponentialRampToValueAtTime(Math.max(0.01, peak * sustain), time + Math.max(0.015, decay));
     }
 
     /**
-     * Apply modulation
+     * The envelope runs on the filter's frequency from the cutoff of this moment. Turning the cutoff later
+     * shifts the filter with its detune, so a held note follows the dial and keeps its envelope.
      */
-    _applyModulation(modulationMap) {
-        const time = this.context.currentTime;
+    _startCutoff(time) {
+        this._noteCutoff = this.filterSettings.cutoff;
+        [this.filter, this.filter2].forEach((f) => f?.detune?.setTargetAtTime(0, time, 0.005));
+    }
 
-        for (const [destination, modulationValue] of modulationMap.entries()) {
-            const target = this.modulationTargets.get(destination);
-            if (!target) continue;
-
-            const baseValue = target.getBaseValue ? target.getBaseValue() : target.param?.value;
-            const range = target.getRange ? target.getRange() : (target.max - target.min);
-
-            if (baseValue === undefined || range === undefined) continue;
-
-            const modulationOffset = modulationValue * (range / 2);
-            let newValue = baseValue + modulationOffset;
-
-            const min = target.min !== undefined ? target.min : -Infinity;
-            const max = target.max !== undefined ? target.max : Infinity;
-            newValue = Math.max(min, Math.min(max, newValue));
-
-            try {
-                if (target.apply) {
-                    target.apply(newValue, time);
-                } else if (target.param) {
-                    target.param.setValueAtTime(newValue, time);
-                }
-            } catch (e) {
-                // Failed to apply modulation
-            }
-        }
+    /** What the routes can move, and how far 100% goes. */
+    _modulationTargets() {
+        const filters = [this.filter, this.filter2].filter(Boolean);
+        const targets = {
+            'filter.cutoff': { params: filters.map((f) => f.detune), depth: 4800 }, // four octaves
+            'filter.resonance': { params: filters.map((f) => f.Q), depth: 15 },
+            'filter.drive': { params: this.driveInput ? [this.driveInput.gain] : [], depth: 3 }
+        };
+        this.oscillators.forEach((osc, i) => {
+            if (!osc) return;
+            targets[`osc.${i + 1}.level`] = { params: this._levelSources[i] ? [this._levelSources[i].offset] : [], depth: 0.5 };
+            targets[`osc.${i + 1}.detune`] = { params: inside(osc).map((o) => o.detune), depth: 1200 };
+            targets[`osc.${i + 1}.morph`] = { params: osc.position ? [osc.position.offset] : [], depth: 1 };
+        });
+        return targets;
     }
 
     /**
-     * Set oscillator parameters
+     * Set oscillator parameters. A sounding voice follows level, tuning and morph at once.
      */
     setOscillator(index, settings) {
         if (index < 0 || index >= 4) return;
+        const now = this.context.currentTime;
+        const before = { ...this.oscillatorSettings[index] };
+        const after = Object.assign(this.oscillatorSettings[index], settings);
+        const changed = (key) => before[key] !== after[key];
+        if (BUILT_IN.some(changed)) this.stale = true;
 
-        Object.assign(this.oscillatorSettings[index], settings);
+        const osc = this.oscillators[index];
+        const gain = this.oscillatorGains[index];
+        if (!osc || !gain) return;
+        if (changed('level')) (this._levelSources[index]?.offset || gain.gain).setTargetAtTime(after.level, now, SMOOTH);
+        if (changed('morph')) osc.setMorph?.(after.morph || 0);
+        if (changed('detune') || changed('unisonDetune')) {
+            const detune = (after.detune || 0) + this._drift;
+            if (osc.setDetune) osc.setDetune(after.unisonDetune || 0, detune);
+            else if (!isNoise(before.waveform)) osc.detune?.setTargetAtTime(detune, now, SMOOTH);
+        }
     }
 
     /**
      * Set filter parameters
      */
     setFilter(settings) {
-        Object.assign(this.filterSettings, settings);
+        const before = this.filterSettings;
+        this.filterSettings = { ...before, ...settings };
+        const { type, cutoff, resonance, drive } = this.filterSettings;
+        if (type !== before.type || drive !== before.drive) this.stale = true;
+        if (!this.filter) return;
 
-        if (this.filter) {
-            const filters = this.filter2 ? [this.filter, this.filter2] : [this.filter];
-            filters.forEach((f) => {
-                if (settings.type !== undefined) {
-                    f.type = settings.type.includes('24') ?
-                        settings.type.replace('24', '') :
-                        settings.type;
-                }
-                if (settings.cutoff !== undefined) {
-                    f.frequency.setValueAtTime(
-                        settings.cutoff,
-                        this.context.currentTime
-                    );
-                }
-                if (settings.resonance !== undefined) {
-                    f.Q.setValueAtTime(
-                        this.filter2 ? Math.max(0.5, settings.resonance * 0.72) : settings.resonance,
-                        this.context.currentTime
-                    );
-                }
-            });
-        }
+        const now = this.context.currentTime;
+        [this.filter, this.filter2].filter(Boolean).forEach((f) => {
+            f.type = type.replace('24', '');
+            if (cutoff !== before.cutoff) f.detune.setTargetAtTime(1200 * Math.log2(Math.max(20, cutoff) / Math.max(20, this._noteCutoff)), now, SMOOTH);
+            if (resonance !== before.resonance) f.Q.setTargetAtTime(this.filter2 ? Math.max(0.5, resonance * 0.72) : resonance, now, SMOOTH);
+        });
+        if (this.filterDrive && drive !== before.drive && !this.driveInput) this.filterDrive.curve = this._createDriveCurve(drive);
     }
 
     /**
@@ -1043,6 +953,21 @@ export class ZenithSynth {
     setLFO(index, settings) {
         if (index < 0 || index >= 4) return;
         this.lfos[index].setSettings(settings);
+        this._modulation?.setLfo(index, this.lfos[index]);
+    }
+
+    /** Routes: [{ enabled, source, destination, amount, curve }] */
+    setRoutes(slots) {
+        this.modSlots = slots || [];
+        const followed = this._modulation ? this._modulation.setSlots(this.modSlots) : usable(this.modSlots).length === 0;
+        if (!followed) this.stale = true;
+    }
+
+    /** FM and the strike are part of the attack, so they are heard from the next note. */
+    setLayers({ fm, transient }) {
+        if (fm) this.fmSettings = { ...this.fmSettings, ...fm };
+        if (transient) this.transientSettings = { ...this.transientSettings, ...transient };
+        this.stale = true;
     }
 
     /**
@@ -1051,10 +976,9 @@ export class ZenithSynth {
     setMasterVolume(volume) {
         this.masterVolume = Math.max(0, Math.min(1, volume));
         if (this.masterGain) {
-            this.masterGain.gain.setValueAtTime(
-                this.masterVolume,
-                this.context.currentTime
-            );
+            const now = this.context.currentTime;
+            if (this.isPlaying) this.masterGain.gain.setTargetAtTime(this.masterVolume, now, SMOOTH);
+            else this.masterGain.gain.setValueAtTime(this.masterVolume, now);
         }
     }
 
@@ -1064,9 +988,10 @@ export class ZenithSynth {
     updateBPM(bpm) {
         this.bpm = bpm;
         if (this._lfos) {
-            this._lfos.forEach(lfo => {
+            this._lfos.forEach((lfo, i) => {
                 if (lfo.tempoSync) {
                     lfo.updateBPM(bpm);
+                    this._modulation?.setLfo(i, lfo);
                 }
             });
         }
@@ -1101,7 +1026,10 @@ export class ZenithSynth {
 
         // Set LFOs lazily — skip allocating 4 LFO objects when all LFOs are idle (frequency=0 or depth=0)
         if (preset.lfos && Array.isArray(preset.lfos)) {
-            const hasActiveLfo = preset.lfos.some((l) => l && l.frequency > 0 && l.depth > 0);
+            // A routed LFO is in use whatever its own depth says: the slot sets the amount
+            const routed = preset.modulation || preset.modSlots || [];
+            const hasActiveLfo = preset.lfos.some((l) => l && l.frequency > 0 && l.depth > 0)
+                || routed.some((s) => s?.enabled && s.source?.startsWith('lfo_'));
             if (hasActiveLfo || this._lfos) {
                 preset.lfos.forEach((lfoSettings, index) => {
                     if (index < 4) {
@@ -1124,16 +1052,8 @@ export class ZenithSynth {
             this.legato = preset.legato;
         }
 
-        // Set modulation matrix slots lazily — avoid allocating 16 ModulationSlots when none are active
-        const modSlots = Array.isArray(preset.modulation)
-            ? preset.modulation
-            : (Array.isArray(preset.modSlots) ? preset.modSlots : null);
-        if (modSlots) {
-            const hasActiveMod = modSlots.some((s) => s && s.enabled && s.source && s.destination && s.amount !== 0);
-            if (hasActiveMod || this._modulationEngine) {
-                this._updateModulationSlots(modSlots);
-            }
-        }
+        const slots = preset.modulation || preset.modSlots;
+        if (Array.isArray(slots)) this.setRoutes(slots);
 
         // Set 2-Op FM layer
         if (preset.fm) {
@@ -1155,175 +1075,6 @@ export class ZenithSynth {
         }
     }
 
-    updateParameters(params) {
-        if (!params) return;
-        if (params.oscillatorSettings) {
-            params.oscillatorSettings.forEach((osc, index) => {
-                if (index < this.oscillatorSettings.length) {
-                    this.oscillatorSettings[index] = { ...this.oscillatorSettings[index], ...osc };
-                }
-            });
-        }
-        if (params.filterSettings) {
-            this.filterSettings = { ...this.filterSettings, ...params.filterSettings };
-        }
-        if (params.filterEnvelope) {
-            this.filterEnvelope.setParams(params.filterEnvelope);
-        }
-        if (params.amplitudeEnvelope) {
-            this.amplitudeEnvelope.setParams(params.amplitudeEnvelope);
-        }
-        if (params.lfos) {
-            params.lfos.forEach((lfo, index) => {
-                if (index < 4) {
-                    this.setLFO(index, lfo);
-                    if (index === 0) this.modulationEngine.setLFO(this.lfos[0]);
-                }
-            });
-        }
-        if (params.modSlots) {
-            this._updateModulationSlots(params.modSlots);
-        }
-    }
-
-    _updateModulationSlots(slots) {
-        if (!Array.isArray(slots)) return;
-        this.modulationEngine.clear();
-        slots.forEach((slot, index) => {
-            if (slot.enabled && slot.source && slot.destination && slot.amount !== 0) {
-                this.modulationEngine.updateSlot(`mod_${index}`, {
-                    enabled: true,
-                    source: slot.source,
-                    destination: slot.destination,
-                    amount: slot.amount,
-                    curve: slot.curve || 'linear'
-                });
-            }
-        });
-        const hasActiveSlots = slots.some(s => s.enabled && s.source && s.destination);
-        if (hasActiveSlots) {
-            this.modulationEngine.startUpdates();
-        } else {
-            this.modulationEngine.stopUpdates();
-        }
-    }
-
-    /**
-     * Export current synth settings as JSON preset
-     * @returns {Object} Preset data object
-     */
-    exportPreset() {
-        return {
-            oscillators: this.oscillatorSettings.map(osc => ({ ...osc })),
-            filter: { ...this.filterSettings },
-            filterEnvelope: {
-                delay: this.filterEnvelope.delay,
-                attack: this.filterEnvelope.attack,
-                hold: this.filterEnvelope.hold,
-                decay: this.filterEnvelope.decay,
-                sustain: this.filterEnvelope.sustain,
-                release: this.filterEnvelope.release,
-                velocitySensitivity: this.filterEnvelope.velocitySensitivity
-            },
-            amplitudeEnvelope: {
-                delay: this.amplitudeEnvelope.delay,
-                attack: this.amplitudeEnvelope.attack,
-                hold: this.amplitudeEnvelope.hold,
-                decay: this.amplitudeEnvelope.decay,
-                sustain: this.amplitudeEnvelope.sustain,
-                release: this.amplitudeEnvelope.release,
-                velocitySensitivity: this.amplitudeEnvelope.velocitySensitivity
-            },
-            lfos: this.lfos.map(lfo => ({
-                waveform: lfo.waveform,
-                rate: lfo.rate,
-                depth: lfo.depth,
-                tempoSync: lfo.tempoSync,
-                syncValue: lfo.syncValue
-            })),
-            modulation: this.modulationEngine.slots.map(slot => ({
-                enabled: slot.enabled,
-                source: slot.source,
-                destination: slot.destination,
-                amount: slot.amount,
-                curve: slot.curve
-            })),
-            voiceMode: this.voiceMode,
-            portamento: this.portamento,
-            legato: this.legato,
-            masterVolume: this.masterVolume
-        };
-    }
-
-    /**
-     * Import preset data and apply to synth
-     * @param {Object} presetData - Preset data object
-     */
-    importPreset(presetData) {
-        if (!presetData) return;
-
-        // Apply oscillators
-        if (presetData.oscillators) {
-            presetData.oscillators.forEach((osc, i) => {
-                if (i < this.oscillatorSettings.length) {
-                    this.oscillatorSettings[i] = { ...osc };
-                }
-            });
-        }
-
-        // Apply filter
-        if (presetData.filter) {
-            this.filterSettings = { ...presetData.filter };
-        }
-
-        // Apply envelopes
-        if (presetData.filterEnvelope) {
-            Object.assign(this.filterEnvelope, presetData.filterEnvelope);
-        }
-        if (presetData.amplitudeEnvelope) {
-            Object.assign(this.amplitudeEnvelope, presetData.amplitudeEnvelope);
-        }
-
-        // Apply LFOs
-        if (presetData.lfos) {
-            presetData.lfos.forEach((lfoData, i) => {
-                if (i < this.lfos.length) {
-                    const lfo = this.lfos[i];
-                    lfo.waveform = lfoData.waveform || 'sine';
-                    lfo.rate = lfoData.rate || 1;
-                    lfo.depth = lfoData.depth || 0;
-                    lfo.tempoSync = lfoData.tempoSync !== undefined ? lfoData.tempoSync : false;
-                    lfo.syncValue = lfoData.syncValue || '1/4';
-                }
-            });
-        }
-
-        // Apply modulation
-        if (presetData.modulation) {
-            presetData.modulation.forEach((slotData, i) => {
-                if (i < this.modulationEngine.slots.length) {
-                    const slot = this.modulationEngine.slots[i];
-                    slot.enabled = slotData.enabled !== undefined ? slotData.enabled : false;
-                    slot.source = slotData.source || null;
-                    slot.destination = slotData.destination || null;
-                    slot.amount = slotData.amount || 0;
-                    slot.curve = slotData.curve || 'linear';
-                }
-            });
-        }
-
-        // Apply voice settings
-        if (presetData.voiceMode) this.voiceMode = presetData.voiceMode;
-        if (presetData.portamento !== undefined) this.portamento = presetData.portamento;
-        if (presetData.legato !== undefined) this.legato = presetData.legato;
-        if (presetData.masterVolume !== undefined) {
-            this.masterVolume = presetData.masterVolume;
-            this.masterGain.gain.setValueAtTime(presetData.masterVolume, this.context.currentTime);
-        }
-
-        console.log('✅ ZenithSynth preset imported');
-    }
-
     /**
      * Dispose
      */
@@ -1332,10 +1083,6 @@ export class ZenithSynth {
         if (this._lfos) {
             this._lfos.forEach(lfo => lfo.dispose());
             this._lfos = null;
-        }
-        if (this._modulationEngine) {
-            this._modulationEngine.stopUpdates();
-            this._modulationEngine = null;
         }
         if (this.masterGain) {
             try {

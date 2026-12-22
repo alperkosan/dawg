@@ -319,27 +319,7 @@ export function ArrangementPanelV2() {
           });
 
           // Open sample editor panel and bring to front
-          const panelsState = usePanelsStore.getState();
-          const sampleEditorPanel = panelsState.panels['sample-editor'];
-
-          console.log('🔍 Panel state before:', {
-            isOpen: sampleEditorPanel?.isOpen,
-            panelStack: panelsState.panelStack
-          });
-
-          if (!sampleEditorPanel?.isOpen) {
-            console.log('📂 Opening sample editor panel...');
-            panelsState.togglePanel('sample-editor');
-            // Wait for next tick to bring to front after toggle completes
-            setTimeout(() => {
-              panelsState.bringPanelToFront('sample-editor');
-              console.log('📂 Brought to front (after toggle)');
-            }, 0);
-          } else {
-            // Already open, bring to front immediately
-            console.log('📂 Bringing to front (already open)...');
-            panelsState.bringPanelToFront('sample-editor');
-          }
+          usePanelsStore.getState().openPanel('sample-editor');
 
           setSampleEditorOpen(true);
         } else {
@@ -349,14 +329,7 @@ export function ArrangementPanelV2() {
     } else if (clip.type === 'pattern' && clip.patternId) {
       // Double-clicking a pattern clip switches to that pattern & opens Piano Roll (FL/Ableton workflow)
       setActivePatternId(clip.patternId);
-      const panelsState = usePanelsStore.getState();
-      const pianoRollPanel = panelsState.panels?.['piano-roll'];
-      if (!pianoRollPanel?.isOpen) {
-        panelsState.togglePanel('piano-roll');
-        setTimeout(() => panelsState.bringPanelToFront('piano-roll'), 0);
-      } else {
-        panelsState.bringPanelToFront('piano-roll');
-      }
+      usePanelsStore.getState().openPanel('piano-roll');
     }
   }, [setActivePatternId]);
 

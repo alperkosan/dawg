@@ -1,433 +1,325 @@
 /**
- * HalfTime Processor - Professional Grade
- * Advanced time-stretching using granular synthesis
- * Inspired by CableGuys HalfTime, Gross Beat, and dBlue Glitch
+ * HalfTime: replays the start of every cycle slower (or faster), then jumps back to "now".
  *
- * Features:
- * - High-quality granular synthesis with smooth crossfading
- * - Multiple algorithmic modes (Clean, Tape, Granular, Vinyl, Cassette, Glitch)
- * - Pitch-locked time stretching
- * - Anti-aliasing and artifact reduction
- * - Low CPU usage with optimized grain management
+ * A playhead reads the recorded input at `rate`. At each cycle start it returns to the live
+ * position, so at 1/2 speed the first half of the bar fills the whole bar. There is no latency.
+ * When the pitch should differ from the speed, the playhead is read through aligned grains.
+ *
+ * Messages in:  { type: 'sync', beats, time }  song position in beats at an audio context time
+ * Messages out: { type: 'time', phase, source, peak }  phase 0..1 in the cycle, source position
+ *               being heard on the same scale, and the input peak since the last message
  */
+const CLEAN = { flutter: 0, wowHz: 0, warmth: 0, lowpass: 0, glitch: 0 };
+const CHARACTERS = [
+  CLEAN,
+  { flutter: 0.5, wowHz: 0.7, warmth: 35, lowpass: 11000, glitch: 0 }, // tape
+  CLEAN, // grains: scattered grains instead of a clean read
+  { flutter: 0.8, wowHz: 0.55, warmth: 20, lowpass: 14000, glitch: 0 }, // vinyl, once per turn at 33 rpm
+  { flutter: 1.2, wowHz: 1.1, warmth: 45, lowpass: 5500, glitch: 0 }, // cassette
+  { ...CLEAN, glitch: 0.4 }, // glitch: skips
+];
+const GUARD = 3; // samples the interpolator needs behind the write position
+const MAX_GRAINS = 24;
 
 class HalfTimeProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
       { name: 'rate', defaultValue: 0.5, minValue: 0.25, maxValue: 2.0 },
-      { name: 'smoothing', defaultValue: 50, minValue: 0, maxValue: 100 },
-      { name: 'pitchShift', defaultValue: -12, minValue: -24, maxValue: 24 },
+      { name: 'cycle', defaultValue: 4, minValue: 1, maxValue: 8 }, // beats
+      { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 300 },
+      { name: 'smoothing', defaultValue: 50, minValue: 0, maxValue: 100 }, // tail kept at a jump
+      { name: 'pitchShift', defaultValue: -12, minValue: -24, maxValue: 24 }, // used with pitchLock
       { name: 'grainSize', defaultValue: 100, minValue: 50, maxValue: 500 },
       { name: 'grainDensity', defaultValue: 8, minValue: 1, maxValue: 16 },
-      { name: 'pitchLock', defaultValue: 1, minValue: 0, maxValue: 1 },
+      { name: 'pitchLock', defaultValue: 0, minValue: 0, maxValue: 1 }, // 0 = pitch follows speed
       { name: 'mix', defaultValue: 100, minValue: 0, maxValue: 100 },
       { name: 'mode', defaultValue: 0, minValue: 0, maxValue: 5 },
       { name: 'analogWarmth', defaultValue: 0, minValue: 0, maxValue: 100 },
       { name: 'glitchAmount', defaultValue: 0, minValue: 0, maxValue: 100 },
-      { name: 'reverse', defaultValue: 0, minValue: 0, maxValue: 1 } // 0=normal, 1=reverse
-    ];
+      { name: 'reverse', defaultValue: 0, minValue: 0, maxValue: 1 }
+    ].map((d) => ({ ...d, automationRate: 'k-rate' }));
   }
 
   constructor(options) {
-    super();
-    this.sampleRate = globalThis.sampleRate || 48000;
-    this.effectType = options?.processorOptions?.effectType || 'HalfTime';
-    this.settings = options?.processorOptions?.settings || {};
+    super(options);
+    this.sync = options?.processorOptions?.sync || null; // where the song is right now
+    this.sr = globalThis.sampleRate || 48000;
+    this.size = 1 << Math.ceil(Math.log2(this.sr * 16)); // at least 16 s
+    this.mask = this.size - 1;
+    this.buf = [new Float32Array(this.size), new Float32Array(this.size)];
+    this.grains = Array.from({ length: MAX_GRAINS }, () => ({ on: false, lag: 0, t: 0, len: 1, step: 0, gain: 0, slew: 0 }));
+    this.wet = new Float32Array(2);
+    this.lp = new Float32Array(2);
     this.bypassed = false;
-
-    // Maximum buffer size (4 seconds for safety)
-    const maxBufferSize = Math.ceil(4 * this.sampleRate);
-
-    // Per-channel state
-    this.channelState = [
-      this.createChannelState(maxBufferSize),
-      this.createChannelState(maxBufferSize)
-    ];
-
-    // Mode profiles (professional settings)
-    this.modeProfiles = {
-      0: { // CLEAN - Pristine digital
-        grainSizeMultiplier: 1.0,
-        grainDensityMultiplier: 1.2,
-        windowType: 'hann',
-        warmth: 0,
-        flutter: 0,
-        glitch: 0
-      },
-      1: { // TAPE - Analog tape simulation
-        grainSizeMultiplier: 1.5,
-        grainDensityMultiplier: 0.8,
-        windowType: 'tukey',
-        warmth: 40,
-        flutter: 0.15,
-        glitch: 0
-      },
-      2: { // GRANULAR - Dense texture
-        grainSizeMultiplier: 0.8,
-        grainDensityMultiplier: 1.8,
-        windowType: 'hann',
-        warmth: 0,
-        flutter: 0,
-        glitch: 0
-      },
-      3: { // VINYL - Record player
-        grainSizeMultiplier: 1.3,
-        grainDensityMultiplier: 0.9,
-        windowType: 'tukey',
-        warmth: 60,
-        flutter: 0.3,
-        glitch: 0.05
-      },
-      4: { // CASSETTE - Lo-fi tape
-        grainSizeMultiplier: 1.6,
-        grainDensityMultiplier: 1.0,
-        windowType: 'tukey',
-        warmth: 50,
-        flutter: 0.25,
-        glitch: 0.03
-      },
-      5: { // GLITCH - Stuttering broken time
-        grainSizeMultiplier: 0.5,
-        grainDensityMultiplier: 2.5,
-        windowType: 'rect',
-        warmth: 0,
-        flutter: 0,
-        glitch: 0.4
-      }
-    };
-
-    // LFO for analog modulation
-    this.flutterPhase = 0;
-    this.flutterRate = 0.3 + Math.random() * 0.4; // Vary flutter rate
-
-    // DC blocker state (remove DC offset)
-    this.dcBlockerState = [
-      { x1: 0, y1: 0 },
-      { x1: 0, y1: 0 }
-    ];
-
-    this.port.onmessage = (e) => {
-      if (e.data.type === 'updateSettings') {
-        Object.assign(this.settings, e.data.data);
-      } else if (e.data.type === 'bypass') {
-        this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
-      } else if (e.data.type === 'reset' || e.data.type === 'flush') {
-        this.channelState.forEach(state => {
-          state.buffer.fill(0);
-          state.writeIndex = 0;
-          state.readPosition = 0;
-          state.grains = [];
-          state.nextGrainSpawn = 0;
-        });
-        this.dcBlockerState.forEach(s => { s.x1 = 0; s.y1 = 0; });
-      }
+    this.speed = null; // { rate, reverse, length } in use
+    this.asked = '';
+    this.seed = 1;
+    this.clear();
+    this.port.onmessage = ({ data }) => {
+      if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
+      else if (data.type === 'reset' || data.type === 'flush') this.clear();
+      else if (data.type === 'sync') this.sync = data;
     };
   }
 
-  createChannelState(bufferSize) {
-    return {
-      buffer: new Float32Array(bufferSize),
-      writeIndex: 0,
-      readPosition: 0,
-      grains: [],
-      nextGrainSpawn: 0,
-      lastPitchRatio: 1.0
-    };
+  clear() {
+    this.buf[0].fill(0);
+    this.buf[1].fill(0);
+    this.w = 0;
+    this.c = 0; // samples into the cycle
+    this.lag = GUARD;
+    this.old = { lag: GUARD, t: Infinity, len: 1 };
+    this.grains.forEach((g) => { g.on = false; });
+    this.last = null;
+    this.nextGrain = 0;
+    this.grainMix = 0;
+    this.fresh = 1; // nothing to fade in after a stop, so the first hit keeps its attack
+    this.slice = 0;
+    this.skipped = 0;
+    this.wow = 0;
+    this.lp.fill(0);
+    this.peak = 0;
+    this.blocks = 0;
+    this.waiting = true; // after a stop the first cycle starts with the first sound
   }
 
-  getParam(param, index) {
-    if (!param) return undefined;
-    return param.length > 1 ? param[index] : param[0];
+  random() {
+    this.seed = (this.seed * 16807) % 2147483647;
+    return this.seed / 2147483647;
   }
 
-  // Window functions for grain envelopes
-  getWindowValue(type, phase) {
-    switch (type) {
-      case 'hann':
-        // Hann window (smooth, no clicks)
-        return 0.5 * (1 - Math.cos(2 * Math.PI * phase));
-
-      case 'tukey':
-        // Tukey window (softer attack/release than Hann)
-        const alpha = 0.5;
-        if (phase < alpha / 2) {
-          return 0.5 * (1 + Math.cos(Math.PI * (2 * phase / alpha - 1)));
-        } else if (phase > 1 - alpha / 2) {
-          return 0.5 * (1 + Math.cos(Math.PI * (2 * phase / alpha - 2 / alpha + 1)));
-        }
-        return 1.0;
-
-      case 'rect':
-        // Rectangular (for glitch mode)
-        return phase > 0.05 && phase < 0.95 ? 1.0 : 0.0;
-
-      default:
-        return 1.0;
-    }
+  /** How far behind "now" the playhead is at `c` samples into the cycle. */
+  lagAt(c) {
+    const { rate, reverse, length } = this.speed;
+    if (reverse) return c * (1 + rate);
+    return rate > 1 ? (length - c) * (rate - 1) : c * (1 - rate);
   }
 
-  // Create a new grain with proper initialization
-  createGrain(state, grainSizeSamples, pitchRatio, windowType) {
-    // Calculate grain start position (look back into buffer)
-    const lookbackSamples = Math.floor(grainSizeSamples * 1.5);
-    let startPos = state.writeIndex - lookbackSamples;
-    if (startPos < 0) startPos += state.buffer.length;
-
-    return {
-      startPos: startPos,
-      size: grainSizeSamples,
-      phase: 0,
-      pitchRatio: pitchRatio,
-      windowType: windowType,
-      active: true,
-      amplitude: 1.0
-    };
+  jump(lag, tail) {
+    this.old.lag = this.lag;
+    this.old.t = 0;
+    this.old.len = tail;
+    this.lag = lag;
+    this.fresh = 0;
   }
 
-  // Process a single grain with high-quality interpolation
-  processGrain(grain, state, reverse) {
-    if (!grain.active || grain.phase >= grain.size) {
-      grain.active = false;
-      return 0;
-    }
-
-    // Calculate read position with pitch shift
-    let readOffset = grain.phase * grain.pitchRatio;
-    if (reverse) {
-      // Reverse: read backwards from end of grain
-      readOffset = (grain.size - grain.phase) * grain.pitchRatio;
-    }
-    const readPos = (grain.startPos + readOffset) % state.buffer.length;
-
-    // Cubic interpolation for smoother sound
-    const index = Math.floor(readPos);
-    const frac = readPos - index;
-
-    const idx0 = (index - 1 + state.buffer.length) % state.buffer.length;
-    const idx1 = index;
-    const idx2 = (index + 1) % state.buffer.length;
-    const idx3 = (index + 2) % state.buffer.length;
-
-    const y0 = state.buffer[idx0] || 0;
-    const y1 = state.buffer[idx1] || 0;
-    const y2 = state.buffer[idx2] || 0;
-    const y3 = state.buffer[idx3] || 0;
-
-    // Cubic interpolation (Catmull-Rom spline)
-    const c0 = y1;
-    const c1 = 0.5 * (y2 - y0);
-    const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
-    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-
-    let sample = c0 + c1 * frac + c2 * frac * frac + c3 * frac * frac * frac;
-
-    // Apply window envelope
-    const windowPhase = grain.phase / grain.size;
-    const window = this.getWindowValue(grain.windowType, windowPhase);
-    sample *= window * grain.amplitude;
-
-    grain.phase++;
-    return sample;
+  read(buf, lag) {
+    const pos = this.w - Math.max(GUARD, lag);
+    const i = Math.floor(pos);
+    const f = pos - i;
+    const m = this.mask;
+    const y0 = buf[(i - 1) & m], y1 = buf[i & m], y2 = buf[(i + 1) & m], y3 = buf[(i + 2) & m];
+    return y1 + 0.5 * f * (y2 - y0 + f * (2 * y0 - 5 * y1 + 4 * y2 - y3 + f * (3 * (y1 - y2) + y3 - y0)));
   }
 
-  // Analog warmth (tube-style saturation)
-  applySaturation(sample, amount) {
-    if (amount <= 0) return sample;
-
-    const drive = 1 + amount * 4;
-    const driven = sample * drive;
-
-    // Soft clipping (tanh)
-    return Math.tanh(driven) / Math.tanh(drive);
-  }
-
-  // Analog flutter (wow & flutter simulation)
-  applyFlutter(pitchRatio, amount) {
-    if (amount <= 0) return pitchRatio;
-
-    // Multi-frequency flutter for realism
-    this.flutterPhase += (this.flutterRate * 2 * Math.PI) / this.sampleRate;
-    if (this.flutterPhase > 2 * Math.PI) this.flutterPhase -= 2 * Math.PI;
-
-    const lfo1 = Math.sin(this.flutterPhase);
-    const lfo2 = Math.sin(this.flutterPhase * 3.7) * 0.3;
-    const lfo3 = Math.sin(this.flutterPhase * 7.3) * 0.1;
-
-    const totalLfo = lfo1 + lfo2 + lfo3;
-    const modulation = 1 + (totalLfo * amount * 0.015);
-
-    return pitchRatio * modulation;
-  }
-
-  // DC blocker (remove DC offset that can cause clicks)
-  dcBlock(sample, channel) {
-    const state = this.dcBlockerState[channel];
-    const y = sample - state.x1 + 0.995 * state.y1;
-    state.x1 = sample;
-    state.y1 = y;
-    return y;
-  }
-
-  // Main processing per sample
-  processEffect(sample, channel, parameters) {
-    const rate = this.getParam(parameters.rate, 0) || 0.5;
-    const smoothing = this.getParam(parameters.smoothing, 0) || 50;
-    const pitchShift = this.getParam(parameters.pitchShift, 0) || -12;
-    const grainSize = this.getParam(parameters.grainSize, 0) || 100;
-    const grainDensity = this.getParam(parameters.grainDensity, 0) || 8;
-    const pitchLock = this.getParam(parameters.pitchLock, 0) >= 0.5;
-    const mode = Math.floor(this.getParam(parameters.mode, 0) || 0);
-    const analogWarmth = this.getParam(parameters.analogWarmth, 0) || 0;
-    const glitchAmount = this.getParam(parameters.glitchAmount, 0) || 0;
-    const reverse = this.getParam(parameters.reverse, 0) >= 0.5;
-
-    const state = this.channelState[channel];
-    const modeProfile = this.modeProfiles[mode] || this.modeProfiles[0];
-
-    // Write input to circular buffer
-    state.buffer[state.writeIndex] = sample;
-    state.writeIndex = (state.writeIndex + 1) % state.buffer.length;
-
-    // Calculate grain parameters
-    const actualGrainSize = grainSize * modeProfile.grainSizeMultiplier;
-    const grainSizeSamples = Math.floor((actualGrainSize / 1000) * this.sampleRate);
-
-    const actualGrainDensity = Math.max(1, Math.floor(
-      grainDensity * modeProfile.grainDensityMultiplier * (smoothing / 100)
-    ));
-
-    // 🎯 PROFESSIONAL GRAIN OVERLAP: Optimized calculation
-    // Overlap: 4-8 grains for smooth crossfading (industry standard)
-    const overlap = Math.max(4, Math.min(8, Math.floor(actualGrainDensity / 2.5)));
-    const grainSpacing = Math.max(1, Math.floor(grainSizeSamples / overlap));
-
-    // Calculate pitch ratio
-    let pitchRatio = 1.0;
-    if (pitchLock) {
-      // Pitch lock: compensate for time stretch
-      pitchRatio = 1.0 / rate;
-      // Apply additional pitch shift
-      pitchRatio *= Math.pow(2, pitchShift / 12);
-    } else {
-      // No pitch lock: pitch follows rate (like tape)
-      pitchRatio = 1.0;
-    }
-
-    // Apply flutter modulation
-    const totalFlutter = (modeProfile.flutter + (analogWarmth / 100) * 0.2);
-    pitchRatio = this.applyFlutter(pitchRatio, totalFlutter);
-
-    // 🎯 OPTIMIZED GRAIN SPAWNING: Better performance management
-    state.nextGrainSpawn--;
-    if (state.nextGrainSpawn <= 0) {
-      // Professional grain limit: balance quality vs performance
-      // More grains = smoother sound but higher CPU
-      const maxGrains = modeProfile.windowType === 'rect' ? 16 : 24; // Fewer for glitch mode
-      if (state.grains.length < maxGrains) {
-        const grain = this.createGrain(
-          state,
-          grainSizeSamples,
-          pitchRatio,
-          modeProfile.windowType
-        );
-        state.grains.push(grain);
+  /** Shift a new grain a little so its waveform lines up with the grain already sounding. */
+  align(lag, step) {
+    const prev = this.last;
+    if (!prev?.on) return lag;
+    const points = step > 0 ? Math.min(72, Math.floor((lag - GUARD) / (14 * step))) : 72;
+    if (points < 16) return lag;
+    const reach = Math.round(this.sr * 0.012);
+    const [L, R] = this.buf;
+    let best = -Infinity;
+    let found = lag;
+    for (let o = 0; o <= reach * 2; o += 6) {
+      let dot = 0;
+      let energy = 1e-6;
+      for (let k = 0; k < points; k++) {
+        const d = k * 14 * step;
+        const a = Math.floor(this.w - prev.lag + d) & this.mask;
+        const b = Math.floor(this.w - lag - o + d) & this.mask;
+        const y = L[b] + R[b];
+        dot += (L[a] + R[a]) * y;
+        energy += y * y;
       }
-      state.nextGrainSpawn = grainSpacing;
+      const score = dot / Math.sqrt(energy);
+      if (score > best) { best = score; found = lag + o; }
     }
+    return found;
+  }
 
-    // Process all active grains and mix
-    let output = 0;
-    let activeCount = 0;
+  spawn(len, step, scatter) {
+    const g = this.grains.find((x) => !x.on);
+    if (!g) return;
+    // Grains read faster than time passes when pitched up: start far enough back
+    const lag = Math.max(this.lag, GUARD + Math.max(0, step - 1) * len);
+    Object.assign(g, { on: true, t: 0, len, step, gain: 1, slew: 0 });
+    g.lag = scatter ? lag + this.random() * len * 0.7 : this.align(lag, step);
+    this.last = g;
+  }
 
-    for (let i = state.grains.length - 1; i >= 0; i--) {
-      const grain = state.grains[i];
-      if (grain.active) {
-        output += this.processGrain(grain, state, reverse);
-        activeCount++;
-      } else {
-        // Remove inactive grains
-        state.grains.splice(i, 1);
-      }
+  /** A cycle starts at full level at once, so the downbeat keeps its attack. */
+  restart(len, step, overlap, tail) {
+    for (const g of this.grains) if (g.on) g.slew = -1 / tail;
+    const lag = Math.max(this.lag, GUARD + Math.max(0, step - 1) * len);
+    const hop = Math.floor(len / overlap);
+    for (let k = overlap - 1; k >= 0; k--) {
+      const g = this.grains.find((x) => !x.on);
+      if (!g) return;
+      Object.assign(g, { on: true, t: k * hop, len, step, lag, gain: 0, slew: 1 / (this.sr * 0.002) });
+      this.last = g;
     }
-
-    // 🎯 PROFESSIONAL GRAIN NORMALIZATION: Energy-preserving scaling
-    // Use 1/sqrt(N) rule with slight adjustment for overlap
-    if (activeCount > 0) {
-      // Professional normalization: preserves energy across grain overlap
-      const overlapFactor = Math.min(1.2, overlap / 4); // Account for overlap
-      output /= Math.sqrt(activeCount) * (0.85 + overlapFactor * 0.15);
-    }
-
-    // Apply character processing
-    const totalWarmth = (analogWarmth + modeProfile.warmth) / 100;
-    if (totalWarmth > 0) {
-      output = this.applySaturation(output, totalWarmth);
-    }
-
-    // 🎯 PROFESSIONAL GLITCH: Sample-accurate artifacts (not per-sample random)
-    const totalGlitch = (modeProfile.glitch + glitchAmount / 100);
-    if (totalGlitch > 0) {
-      // Use deterministic pseudo-random for sample-accurate glitches
-      // Avoid Math.random() which is too slow and non-deterministic
-      const glitchSeed = (state.writeIndex * 7919 + channel * 9973) % 1000000;
-      const glitchRate = totalGlitch * 0.015; // Lower rate for quality
-      
-      // Amplitude glitch (deterministic)
-      if ((glitchSeed % 1000) < totalGlitch * 10) {
-        const glitchAmount = 0.3 + (glitchSeed % 700) / 1000; // 0.3-1.0 range
-        output *= glitchAmount;
-      }
-      
-      // Dropout glitch (rare but effective)
-      if ((glitchSeed % 5000) < totalGlitch * 2) {
-        output = 0;
-      }
-    }
-
-    // DC blocker (important for preventing clicks)
-    output = this.dcBlock(output, channel);
-
-    // Advance read position at stretched rate
-    state.readPosition += rate;
-
-    return output;
+    this.nextGrain = hop;
   }
 
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
-
-    // Bypass mode
-    if (!input || !input.length || this.bypassed) {
-      if (output && output.length) {
-        for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
-        }
-      }
+    if (!output?.length) return true;
+    if (!input?.length || this.bypassed) {
+      output.forEach((ch, i) => { const x = input?.[i] || input?.[0]; if (x) ch.set(x); else ch.fill(0); });
       return true;
     }
+    const P = (name) => parameters[name][0];
+    const inL = input[0];
+    const inR = input[1] || inL;
+    const n = inL.length;
 
-    // Get mix parameter
-    const mixParam = this.getParam(parameters.mix, 0);
-    const mix = mixParam !== undefined ? mixParam :
-                (this.settings.mix !== undefined ? this.settings.mix : 100);
-    const wet = mix / 100;
-    const dry = 1 - wet;
+    // Speed settings change only once they have stopped moving, with one clean jump
+    const rate = P('rate');
+    const reverse = P('reverse') >= 0.5;
+    const beat = (60 / P('bpm')) * this.sr;
+    let length = P('cycle') * beat;
+    const reach = reverse ? 1 + rate : Math.abs(rate - 1);
+    while (length * reach > this.size - this.sr * 3) length /= 2;
+    const asked = `${rate}|${reverse}|${length}`;
+    if (!this.speed) {
+      this.speed = { rate, reverse, length, key: asked };
+      this.lag = GUARD + this.lagAt(0);
+    } else if (asked !== this.speed.key && asked === this.asked) {
+      const phase = this.c / this.speed.length;
+      const relength = length !== this.speed.length;
+      this.speed = { rate, reverse, length, key: asked };
+      if (relength) this.c = (phase * length) % length;
+      this.skipped = 0;
+      this.jump(GUARD + this.lagAt(this.c), this.sr * 0.02);
+    }
+    this.asked = asked;
+    const S = this.speed;
 
-    // Process each channel
-    for (let channel = 0; channel < output.length; channel++) {
-      const inputChannel = input[channel];
-      const outputChannel = output[channel];
-
-      for (let i = 0; i < inputChannel.length; i++) {
-        const inputSample = inputChannel[i];
-        const processedSample = this.processEffect(inputSample, channel, parameters);
-
-        // Mix dry/wet
-        outputChannel[i] = dry * inputSample + wet * processedSample;
+    if (this.sync) {
+      const beats = this.sync.beats + ((globalThis.currentTime - this.sync.time) * P('bpm')) / 60;
+      const c = (((beats * beat) % S.length) + S.length) % S.length;
+      const off = Math.abs(c - this.c);
+      if (Math.min(off, S.length - off) > this.sr * 0.004) {
+        this.c = c;
+        this.jump(GUARD + this.lagAt(c), this.sr * 0.02);
       }
+      this.sync = null;
+      this.waiting = false;
     }
 
+    const mode = CHARACTERS[Math.round(P('mode'))] || CLEAN;
+    const scatter = Math.round(P('mode')) === 2;
+    const direction = S.reverse ? -1 : 1;
+    const pitch = P('pitchLock') >= 0.5 ? Math.pow(2, P('pitchShift') / 12) : S.rate;
+    const granular = scatter || Math.abs(pitch / S.rate - 1) > 0.003;
+    const grainLen = Math.floor((P('grainSize') / 1000) * this.sr);
+    const overlap = Math.min(8, Math.max(2, Math.round(P('grainDensity') / 2)));
+    const grainGain = (scatter ? 1.5 : 1) * 2 / overlap;
+    const tail = this.sr * (0.003 + 0.15 * (P('smoothing') / 100) ** 2);
+    const fadeIn = 1 / (this.sr * 0.002);
+    const glitch = Math.min(1, mode.glitch + P('glitchAmount') / 100);
+    const warmth = Math.min(1, (mode.warmth + P('analogWarmth')) / 100);
+    const drive = 1 + warmth * 4;
+    const makeup = Math.pow(drive, -0.62);
+    const lowpass = mode.lowpass ? 1 - Math.exp((-2 * Math.PI * mode.lowpass) / this.sr) : 0;
+    const mix = P('mix') / 100;
+    const outR = output[1];
+
+    for (let i = 0; i < n; i++) {
+      const xL = inL[i];
+      const xR = inR[i];
+      const level = Math.max(Math.abs(xL), Math.abs(xR));
+      if (level > this.peak) this.peak = level;
+      if (this.waiting) {
+        if (level > 1e-4) this.waiting = false;
+        else { this.c = -1; this.lag = GUARD; }
+      }
+      this.buf[0][this.w & this.mask] = xL;
+      this.buf[1][this.w & this.mask] = xR;
+      this.w++;
+
+      // Playhead
+      this.c++;
+      this.lag += 1 - S.rate * direction;
+      this.old.lag += 1 - S.rate * direction;
+      if (!this.waiting && (this.c >= S.length || this.c === 0)) {
+        if (this.c > 0) this.c -= S.length;
+        this.slice = 0;
+        this.skipped = 0;
+        this.jump(GUARD + this.lagAt(this.c), tail);
+        if (granular) this.restart(grainLen, pitch * direction, overlap, tail);
+      } else if ((glitch > 0 || this.skipped) && Math.floor((this.c / S.length) * 16) !== this.slice) {
+        this.slice = Math.floor((this.c / S.length) * 16);
+        const skip = this.random() < glitch ? (S.length / 16) * S.rate * direction : 0;
+        if (skip || this.skipped) this.jump(Math.max(GUARD, GUARD + this.lagAt(this.c) + skip), this.sr * 0.004);
+        this.skipped = skip;
+      }
+
+      let wobble = 0;
+      if (mode.flutter) {
+        this.wow += (2 * Math.PI) / this.sr;
+        wobble = mode.flutter * (45 * (1 + Math.sin(this.wow * mode.wowHz)) + 1.5 * (1 + Math.sin(this.wow * 7.3)));
+      }
+
+      const target = granular ? 1 : 0;
+      if (this.grainMix !== target) {
+        const d = target - this.grainMix;
+        this.grainMix += Math.sign(d) * Math.min(Math.abs(d), 1 / (this.sr * 0.012));
+      }
+
+      let wL = 0;
+      let wR = 0;
+      if (this.grainMix < 1) {
+        this.fresh = Math.min(1, this.fresh + fadeIn);
+        const g = this.fresh * (1 - this.grainMix);
+        wL = this.read(this.buf[0], this.lag + wobble) * g;
+        wR = this.read(this.buf[1], this.lag + wobble) * g;
+        if (this.old.t < this.old.len) {
+          const k = (1 - this.old.t++ / this.old.len) ** 2 * (1 - this.grainMix);
+          wL += this.read(this.buf[0], this.old.lag + wobble) * k;
+          wR += this.read(this.buf[1], this.old.lag + wobble) * k;
+        }
+      }
+      if (this.grainMix > 0) {
+        if (granular && --this.nextGrain <= 0) {
+          this.nextGrain = Math.floor(grainLen / overlap);
+          this.spawn(grainLen, pitch * direction, scatter);
+        }
+        for (const g of this.grains) {
+          if (!g.on) continue;
+          const k = (0.5 - 0.5 * Math.cos((2 * Math.PI * g.t) / g.len)) * grainGain * this.grainMix * g.gain;
+          wL += this.read(this.buf[0], g.lag + wobble) * k;
+          wR += this.read(this.buf[1], g.lag + wobble) * k;
+          g.lag += 1 - g.step;
+          if (g.slew) g.gain = Math.min(1, g.gain + g.slew);
+          if (++g.t >= g.len || g.gain <= 0) g.on = false;
+        }
+      }
+
+      if (warmth > 0) {
+        wL = Math.tanh(wL * drive) * makeup;
+        wR = Math.tanh(wR * drive) * makeup;
+      }
+      if (lowpass) {
+        wL = this.lp[0] += lowpass * (wL - this.lp[0]);
+        wR = this.lp[1] += lowpass * (wR - this.lp[1]);
+      }
+
+      output[0][i] = xL * (1 - mix) + wL * mix;
+      if (outR) outR[i] = xR * (1 - mix) + wR * mix;
+    }
+
+    if (++this.blocks >= 4) {
+      this.port.postMessage({
+        type: 'time', phase: Math.max(0, this.c) / S.length,
+        source: (this.c - this.lag + GUARD) / S.length, peak: this.peak,
+      });
+      this.blocks = 0;
+      this.peak = 0;
+    }
     return true;
   }
 }

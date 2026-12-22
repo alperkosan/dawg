@@ -1,3 +1,4 @@
+import { useCallback } from 'react';
 import { create } from 'zustand';
 
 const STORAGE_KEY = 'dawg-locale-v1';
@@ -55,6 +56,39 @@ const DICT = {
     'welcome.logout': 'Çıkış Yap',
 
     // Top & Main Toolbar
+    'project.menu': 'Projeler',
+    'project.untitled': 'Adsız proje',
+    'project.rename': 'Adını değiştir',
+    'project.new': 'Yeni proje',
+    'project.search': 'Proje ara',
+    'project.loading': 'Yükleniyor',
+    'project.empty': 'Henüz kayıtlı proje yok',
+    'project.noMatch': 'Bu adla proje bulunamadı',
+    'project.loadFailed': 'Projeler yüklenemedi',
+    'project.openFailed': 'Proje açılamadı',
+    'library.pickFile': 'Dinlemek için bir dosya seç',
+    'dock.position': 'Konum',
+    'dock.tap': 'Tempoyu vur',
+    'dock.tempoMenu': 'Tempo seç ya da vur',
+    'dock.follow': 'İmleci izle',
+    'dock.typing': 'Klavyeyle nota çal',
+    'follow.OFF': 'Kapalı',
+    'follow.PAGE': 'Sayfa',
+    'follow.CONTINUOUS': 'Sürekli',
+    'header.on': 'Açık',
+    'header.performance': 'Performans',
+    'dock.library': 'Kütüphane',
+    'dock.media-panel': 'Medya',
+    'dock.volume': 'Ana ses',
+    'header.settings': 'Ayarlar',
+    'header.theme': 'Tema',
+    'header.editTheme': 'Temayı düzenle',
+    'header.language': 'Dil',
+    'header.audio': 'Ses ayarları',
+    'header.shortcuts': 'Klavye kısayolları',
+    'header.unsaved': 'Kaydedilmedi',
+    'header.saving': 'Kaydediliyor',
+    'header.error': 'Kaydedilemedi',
     'toolbar.play': 'Çal (Space)',
     'toolbar.pause': 'Duraklat (Ctrl+Space)',
     'toolbar.resume': 'Devam Et (Ctrl+Space)',
@@ -73,6 +107,41 @@ const DICT = {
     'toolbar.showLibrary': 'Kütüphaneyi Göster',
     'toolbar.hideCoProducer': 'Co-Producer Gizle',
     'toolbar.showCoProducer': 'Co-Producer Göster',
+    'plate.rename': 'Yeniden adlandır',
+    'plate.presets': 'Hazır sesler',
+    'plate.find': 'Ses ara',
+    'plate.yours': 'Senin seslerin',
+    'plate.delete': 'Sil',
+    'plate.noMatch': 'Eşleşen ses yok:',
+    'plate.empty': 'Burada kendi seslerin görünür.',
+    'plate.saveAs': 'Bu sesi kaydet',
+    'plate.presetName': 'Ses adı',
+    'plate.save': 'Kaydet',
+    'plate.openPack': 'Paket aç',
+    'plate.savePack': 'Paket kaydet',
+    'plate.packHint': 'Kendi seslerinin hepsi tek dosyada',
+    'plate.share': 'Paylaş',
+    'plate.mute': 'Sustur',
+    'plate.unmute': 'Sesi aç',
+    'plate.on': 'Aç',
+    'plate.bypass': 'Devre dışı bırak',
+    'plate.prev': 'Önceki ses',
+    'plate.next': 'Sonraki ses',
+    'plate.undo': 'Geri al',
+    'plate.redo': 'Yinele',
+    'plate.reset': 'Başa dön',
+    'plate.compare': 'Karşılaştır',
+    'plate.copy': 'Kopyala',
+    'plate.minimize': 'Küçült',
+    'plate.maximize': 'Büyüt',
+    'plate.restore': 'Eski boyut',
+    'plate.close': 'Kapat',
+    'plate.packAdded': 'yeni ses eklendi',
+    'plate.packNothing': 'Bu sesler zaten sende var.',
+    'plate.packBad': 'Bu dosyada ses bulunamadı.',
+    'plate.login': 'Paylaşmak için giriş yap.',
+    'plate.silent': 'Bu dosyadan dalga çıkmadı.',
+    'plate.assignHint': 'Bu makronun oynatacağı düğmeleri çevir',
     'toolbar.arrangement': 'Aranjman',
     'toolbar.channelRack': 'Channel Rack',
     'toolbar.mixer': 'Mikser',
@@ -97,10 +166,8 @@ const DICT = {
 
     // Instrument Picker
     'picker.title': 'Enstrüman Ekle',
-    'picker.search': 'Enstrüman veya preset ara…',
-    'picker.hint': 'Eklemek için tıkla • Dinlemek için ▶ • Çıkmak için ESC',
-    'picker.noMatch': 'Aradığın enstrüman yok:',
-    'picker.openAi': 'AI Enstrüman Panelini Aç',
+    'picker.search': 'Enstrüman ara',
+    'picker.noMatch': 'Bulunamadı:',
 
     // Media Panel
     'media.badge': 'GECE AKIŞI // TOPLULUK',
@@ -316,7 +383,7 @@ const DICT = {
     'mixer.toggleFx': 'Efekt Zincirini Aç/Kapat',
     'mixer.master': 'MASTER',
     'mixer.buses': 'BUSLAR',
-    'mixer.tracks': 'KANALLAR',
+    'mixer.tracks': 'Kanallar',
     'mixer.closeRack': 'Paneli Kapat',
 
     // Channel Rack
@@ -551,6 +618,39 @@ const DICT = {
     'welcome.logout': 'Sign Out',
 
     // Top & Main Toolbar
+    'project.menu': 'Projects',
+    'project.untitled': 'Untitled project',
+    'project.rename': 'Rename',
+    'project.new': 'New project',
+    'project.search': 'Search projects',
+    'project.loading': 'Loading',
+    'project.empty': 'No saved projects yet',
+    'project.noMatch': 'No project with that name',
+    'project.loadFailed': 'Could not load your projects',
+    'project.openFailed': 'Could not open the project',
+    'library.pickFile': 'Select a file to preview',
+    'dock.position': 'Position',
+    'dock.tap': 'Tap tempo',
+    'dock.tempoMenu': 'Pick or tap a tempo',
+    'dock.follow': 'Follow playhead',
+    'dock.typing': 'Play notes by typing',
+    'follow.OFF': 'Off',
+    'follow.PAGE': 'Page',
+    'follow.CONTINUOUS': 'Smooth',
+    'header.on': 'On',
+    'header.performance': 'Performance',
+    'dock.library': 'Library',
+    'dock.media-panel': 'Media',
+    'dock.volume': 'Main volume',
+    'header.settings': 'Settings',
+    'header.theme': 'Theme',
+    'header.editTheme': 'Edit theme',
+    'header.language': 'Language',
+    'header.audio': 'Audio settings',
+    'header.shortcuts': 'Keyboard shortcuts',
+    'header.unsaved': 'Not saved',
+    'header.saving': 'Saving',
+    'header.error': 'Could not save',
     'toolbar.play': 'Play (Space)',
     'toolbar.pause': 'Pause (Ctrl+Space)',
     'toolbar.resume': 'Resume (Ctrl+Space)',
@@ -569,6 +669,41 @@ const DICT = {
     'toolbar.showLibrary': 'Show Library',
     'toolbar.hideCoProducer': 'Hide Co-Producer',
     'toolbar.showCoProducer': 'Show Co-Producer',
+    'plate.rename': 'Rename',
+    'plate.presets': 'Presets',
+    'plate.find': 'Find a preset',
+    'plate.yours': 'Yours',
+    'plate.delete': 'Delete',
+    'plate.noMatch': 'No preset matches',
+    'plate.empty': 'Your own presets appear here.',
+    'plate.saveAs': 'Save current sound as',
+    'plate.presetName': 'Preset name',
+    'plate.save': 'Save',
+    'plate.openPack': 'Open pack',
+    'plate.savePack': 'Save pack',
+    'plate.packHint': 'All of your own sounds in one file',
+    'plate.share': 'Share',
+    'plate.mute': 'Mute',
+    'plate.unmute': 'Unmute',
+    'plate.on': 'Turn on',
+    'plate.bypass': 'Bypass',
+    'plate.prev': 'Previous preset',
+    'plate.next': 'Next preset',
+    'plate.undo': 'Undo',
+    'plate.redo': 'Redo',
+    'plate.reset': 'Reset',
+    'plate.compare': 'Compare',
+    'plate.copy': 'Copy',
+    'plate.minimize': 'Minimize',
+    'plate.maximize': 'Maximize',
+    'plate.restore': 'Restore',
+    'plate.close': 'Close',
+    'plate.packAdded': 'new sounds added',
+    'plate.packNothing': 'You already have these sounds.',
+    'plate.packBad': 'No sounds found in this file.',
+    'plate.login': 'Sign in to share.',
+    'plate.silent': 'No wave found in this file.',
+    'plate.assignHint': 'Turn the dials this macro should move',
     'toolbar.arrangement': 'Arranger',
     'toolbar.channelRack': 'Channel Rack',
     'toolbar.mixer': 'Mixer',
@@ -593,10 +728,8 @@ const DICT = {
 
     // Instrument Picker
     'picker.title': 'Add Instrument',
-    'picker.search': 'Search instruments or presets…',
-    'picker.hint': 'Click to add • ▶ to preview • ESC to close',
-    'picker.noMatch': 'No instruments found matching:',
-    'picker.openAi': 'Open AI Instrument Panel',
+    'picker.search': 'Search instruments',
+    'picker.noMatch': 'Nothing found for',
 
     // Media Panel
     'media.badge': 'NIGHT FEED // COMMUNITY',
@@ -812,7 +945,7 @@ const DICT = {
     'mixer.toggleFx': 'Toggle Effects Rack',
     'mixer.master': 'MASTER',
     'mixer.buses': 'BUSES',
-    'mixer.tracks': 'TRACKS',
+    'mixer.tracks': 'Tracks',
     'mixer.closeRack': 'Close Rack',
 
     // Channel Rack
@@ -1006,6 +1139,9 @@ const DICT = {
   },
 };
 
+// Büyük harf kuralı sayfa dilinden gelir: İngilizcede "SIGN IN", Türkçede "GİRİŞ"
+if (typeof document !== 'undefined') document.documentElement.lang = loadInitialLocale();
+
 export const useLocaleStore = create((set, get) => ({
   locale: loadInitialLocale(),
   setLocale: (next) => {
@@ -1026,6 +1162,7 @@ export function useLocale() {
   const locale = useLocaleStore((s) => s.locale);
   const setLocale = useLocaleStore((s) => s.setLocale);
   const toggleLocale = useLocaleStore((s) => s.toggleLocale);
-  const t = (key) => DICT[locale]?.[key] ?? DICT.en[key] ?? key;
+  // Same function until the language changes: effects list it as a dependency (the media feed reloaded forever)
+  const t = useCallback((key) => DICT[locale]?.[key] ?? DICT.en[key] ?? key, [locale]);
   return { locale, setLocale, toggleLocale, t };
 }

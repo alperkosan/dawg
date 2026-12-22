@@ -1,12 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Rnd } from 'react-rnd';
+import { BrandIcon } from '@/components/icons/BrandIcons';
 import WindowControls from './WindowControls';
+import { WindowFrameContext } from './WindowFrameContext';
 
 function DraggableWindow({
-  id, title, children, position, size, onPositionChange, onSizeChange,
+  title, icon, children, position, size, onPositionChange, onSizeChange,
   minSize = { width: 200, height: 150 },
-  zIndex = 'auto', onFocus, onClose, onMinimize, onMaximize, isMaximized,
-  onContextMenu
+  zIndex = 'auto', onFocus, onClose, onMinimize, onMaximize, isMaximized, isActive,
+  onContextMenu,
+  frameless = false // content draws its own title bar (class "fp-drag") and window buttons
 }) {
   const [isAnimatingOut, setIsAnimatingOut] = useState(false);
   const [isMounted, setIsMounted] = useState(false);
@@ -44,23 +47,25 @@ function DraggableWindow({
     // Kalan tüm alanı doldur
     flexGrow: 1,
     // Scroll'u etkinleştir - auto ile ihtiyaç olduğunda scroll bar gösterir
-    overflow: 'auto',
+    overflow: frameless ? 'hidden' : 'auto',
     // Yüksekliği dinamik olarak hesapla
-    height: `calc(100% - ${headerHeight}px)`,
+    height: frameless ? '100%' : `calc(100% - ${headerHeight}px)`,
     // Minimum yükseklik belirle ki çok küçük window'larda da scroll çalışsın
     minHeight: '100px'
   };
 
   return (
     <Rnd
-      className={`window-base-new ${isDragging ? 'is-dragging' : ''}`}
+      className={`window-base-new ${isDragging ? 'is-dragging' : ''} ${isActive ? 'is-active' : ''} ${isMaximized ? 'is-maximized' : ''}`}
       style={rndStyle}
       size={isMaximized ? { width: '100%', height: '100%' } : size}
       position={isMaximized ? { x: 0, y: 0 } : position}
-      minWidth={minSize.width} minHeight={minSize.height}
-      dragHandleClassName="window-header"
+      minWidth={Math.min(minSize.width, size.width) || minSize.width} minHeight={Math.min(minSize.height, size.height) || minSize.height}
+      dragHandleClassName={frameless ? 'fp-drag' : 'window-header'}
+      cancel=".fp-nodrag, .window-controls"
+      disableDragging={isMaximized}
+      enableResizing={!isMaximized}
       enableUserSelectHack={false}
-      onMouseDown={onFocus}
       onDragStart={() => setIsDragging(true)}
       onDragStop={(e, d) => {
         setIsDragging(false);
@@ -75,14 +80,18 @@ function DraggableWindow({
       bounds="parent"
       onContextMenu={onContextMenu}
     >
-      {/* Header */}
-      <header ref={headerRef} className="window-header">
-        <span className="window-title">{title}</span>
-        <WindowControls {...{ onMinimize, onMaximize, onClose: handleClose, isMaximized }} />
-      </header>
+      {!frameless && (
+        <header ref={headerRef} className="window-header" onPointerDownCapture={onFocus}
+          onDoubleClick={(e) => !e.target.closest('.window-controls') && onMaximize?.()}>
+          <span className="window-title">{icon && <BrandIcon name={icon} size={16} open={isActive} />}{title}</span>
+          <WindowControls {...{ onMinimize, onMaximize, onClose: handleClose, isMaximized }} />
+        </header>
+      )}
       {/* İçerik */}
-      <div className="window-content-new" style={contentStyle}>
-        {children}
+      <div className="window-content-new" style={contentStyle} onPointerDownCapture={onFocus}>
+        {frameless
+          ? <WindowFrameContext.Provider value={{ onMinimize, onMaximize, onClose: handleClose, isMaximized }}>{children}</WindowFrameContext.Provider>
+          : children}
       </div>
     </Rnd>
   );

@@ -1,11 +1,22 @@
 // src/store/usePanelsStore.js
 // Ses motorundan bağımsız, sadece UI panellerini yönetir.
 import { create } from 'zustand';
-import { panelDefinitions } from '@/config/panelConfig';
-import { getNextCascadePosition } from '@/lib/utils/windowManager';
-import { AudioContextService } from '@/lib/services/AudioContextService';
-import { INSTRUMENT_TYPES, PANEL_IDS } from '@/config/constants';
-import { getPluginBrand } from '@/components/plugins/PluginDesignSystem';
+import { panelDefinitions } from '@/config/panelDefinitions';
+import { centered, freePosition, isPanelCovered, isPanelVisible } from '@/lib/utils/windowManager';
+import { PANEL_IDS } from '@/config/constants';
+import { getPlate } from '@/components/plugins/kit/plates';
+
+// Pencerelerin yeri ve boyutu tarayıcıda saklanır, her açılışta kaldığı yerden gelir.
+const LAYOUT_KEY = 'dawg.windowLayout';
+const savedLayout = (() => {
+  try {
+    return JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
+  } catch {
+    return {};
+  }
+})();
+const isPoint = (p) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+const isSize = (s) => s?.width > 0 && s?.height > 0;
 
 // Başlangıç durumunu panel tanımlarından dinamik olarak oluştur.
 const initialPanelsState = Object.keys(panelDefinitions).reduce((acc, id) => {
@@ -15,20 +26,26 @@ const initialPanelsState = Object.keys(panelDefinitions).reduce((acc, id) => {
     title: def.title,
     isOpen: id === PANEL_IDS.CHANNEL_RACK || id === PANEL_IDS.MIXER_2, // Channel Rack ve Mixer_2 açık
     isMinimized: false,
-    position: def.initialPos,
-    size: def.initialSize
+    position: isPoint(savedLayout[id]?.position) ? savedLayout[id].position : def.initialPos,
+    size: isSize(savedLayout[id]?.size) ? savedLayout[id].size : def.initialSize
   };
   return acc;
 }, {});
 
+const without = (list, id) => list.filter((x) => x !== id);
+
 export const usePanelsStore = create((set, get) => ({
   panels: initialPanelsState,
   panelStack: [PANEL_IDS.CHANNEL_RACK, PANEL_IDS.MIXER_2], // Hangi panelin en üstte olduğunu takip eder
-  fullscreenPanel: null,
+  fullscreenPanel: null, // zemini kaplayan pencere; sonra açılanlar üstünde yüzer
+  behindFullscreen: [], // tam ekrana geçilirken açık olan pencereler, öne çağrılana kadar arkada bekler
+  fullscreenHistory: [], // üst üste tam ekran: [{ id, behind }]
+  workspace: { width: 0, height: 0 },
   minimizedPanels: [],
 
   // Editörler için özel state'ler
   editingInstrumentId: null, // Hangi enstrümanın düzenlendiği
+  instrumentEditorId: null, // Enstrüman penceresinde açık olan enstrüman
   editingClipId: null, // Hangi audio clip'in düzenlendiği (arrangement'tan)
   editorBuffer: null,      // Sample Editor için anlık AudioBuffer
   editorClipData: null, // Sample Editor için clip metadata (name, color, etc.)
@@ -65,56 +82,106 @@ export const usePanelsStore = create((set, get) => ({
     set({ minimizedPanels: minimized });
   },
 
+  setWorkspace: (width, height) => set({ workspace: { width, height } }),
+
   bringPanelToFront: (panelId) => {
+    // Daha önce tam ekran olan bir pencere öne çağrılırsa yine tam ekran gelir
+    if (get().fullscreenHistory.some((h) => h.id === panelId)) {
+      get()._enterFullscreen(panelId);
+      return;
+    }
     set(state => {
-      // Zaten en üstteyse bir şey yapma.
-      if (state.panelStack.length > 0 && state.panelStack[state.panelStack.length - 1] === panelId) {
-        return {};
-      }
-      // Paneli yığının en üstüne taşı.
-      return { panelStack: [...state.panelStack.filter(p => p !== panelId), panelId] };
+      const onTop = state.panelStack[state.panelStack.length - 1] === panelId;
+      const behind = state.behindFullscreen.includes(panelId);
+      if (onTop && !behind) return state;
+      return {
+        panelStack: onTop ? state.panelStack : [...without(state.panelStack, panelId), panelId],
+        behindFullscreen: behind ? without(state.behindFullscreen, panelId) : state.behindFullscreen
+      };
     });
   },
 
-  togglePanel: (panelId) => {
+  _enterFullscreen: (panelId) => set(state => {
+    const { fullscreenPanel, behindFullscreen } = state;
+    const history = state.fullscreenHistory.filter((h) => h.id !== panelId);
+    return {
+      fullscreenPanel: panelId,
+      fullscreenHistory: fullscreenPanel && fullscreenPanel !== panelId ? [...history, { id: fullscreenPanel, behind: behindFullscreen }] : history,
+      behindFullscreen: Object.values(state.panels).filter((p) => p.isOpen && p.id !== panelId).map((p) => p.id),
+      panelStack: [...without(state.panelStack, panelId), panelId]
+    };
+  }),
+
+  // Tam ekrandan çıkınca altındaki düzen (varsa bir önceki tam ekran) geri gelir
+  _leaveFullscreen: (panelId) => set(state => {
+    if (state.fullscreenPanel !== panelId) {
+      return { fullscreenHistory: state.fullscreenHistory.filter((h) => h.id !== panelId) };
+    }
+    const history = state.fullscreenHistory.filter((h) => state.panels[h.id]?.isOpen);
+    const previous = history.pop();
+    return {
+      fullscreenPanel: previous?.id ?? null,
+      fullscreenHistory: history,
+      behindFullscreen: without(previous?.behind ?? [], panelId)
+    };
+  }),
+
+  // Paneli açar ya da açıksa öne getirir. Pencere bıraktığın yerde açılır.
+  openPanel: (panelId, changes = {}) => {
+    const state = get();
+    const panel = { ...state.panels[panelId], ...changes, id: panelId };
+    if (!state.panels[panelId]?.isOpen) {
+      panel.position = freePosition(state, panelId, panel.position || centered(state.workspace, panel.size || undefined));
+    }
+    const { wasFullscreen, ...rest } = panel;
+    set({ panels: { ...state.panels, [panelId]: { ...rest, isOpen: true, isMinimized: false } } });
+    if (wasFullscreen) get()._enterFullscreen(panelId);
+    else get().bringPanelToFront(panelId);
+    get()._updateMinimizedPanels();
+  },
+
+  closePanel: (panelId) => {
     const panel = get().panels[panelId];
     if (!panel) return;
-
-    if (panel.isOpen) {
-      if (get().fullscreenPanel === panelId) set({ fullscreenPanel: null });
-      const newState = { panels: { ...get().panels, [panelId]: { ...panel, isOpen: false } } };
+    set(state => ({
+      panels: { ...state.panels, [panelId]: { ...panel, isOpen: false, isMinimized: false, wasFullscreen: false } },
+      behindFullscreen: without(state.behindFullscreen, panelId),
       // Panel kapanırsa, ilgili enstrüman ID'sini de temizle.
-      if (panelId === PANEL_IDS.PIANO_ROLL) newState.pianoRollInstrumentId = null;
-      if (panelId === PANEL_IDS.SAMPLE_EDITOR) newState.editingInstrumentId = null;
-      set(newState);
-    } else {
-      const newPosition = getNextCascadePosition(get().panels);
-      set(state => ({
-        panels: { ...state.panels, [panelId]: { ...panel, isOpen: true, isMinimized: false, position: newPosition } }
-      }));
-      get().bringPanelToFront(panelId);
-    }
+      ...(panelId === PANEL_IDS.PIANO_ROLL && { pianoRollInstrumentId: null }),
+      ...(panelId === PANEL_IDS.SAMPLE_EDITOR && { editingInstrumentId: null })
+    }));
+    get()._leaveFullscreen(panelId);
     get()._updateMinimizedPanels();
+  },
+
+  // Düğme ve kısayollar: kapalıysa aç, başka pencerenin altındaysa öne getir, görünüyorsa kapat.
+  togglePanel: (panelId) => {
+    const state = get();
+    if (!state.panels[panelId]) return;
+    if (state.panels[panelId].isOpen && !isPanelCovered(state, panelId)) state.closePanel(panelId);
+    else state.openPanel(panelId);
   },
 
   // Bir paneli tam ekran yapar veya eski haline getirir.
   handleMaximize: (panelId) => {
-    set(state => ({ fullscreenPanel: state.fullscreenPanel === panelId ? null : panelId }));
-    if (get().fullscreenPanel === panelId) get().bringPanelToFront(panelId);
+    if (get().fullscreenPanel === panelId) {
+      get()._leaveFullscreen(panelId);
+      if (isPanelVisible(get(), panelId)) get().bringPanelToFront(panelId);
+    } else get()._enterFullscreen(panelId);
   },
 
-  // Bir paneli görev çubuğuna küçültür.
+  // Bir paneli görev çubuğuna küçültür. Tam ekransa geri gelince yine tam ekran olur.
   handleMinimize: (panelId, title) => {
-    set(state => ({ panels: { ...state.panels, [panelId]: { ...state.panels[panelId], isOpen: false, isMinimized: true, title } } }));
+    set(state => ({
+      panels: { ...state.panels, [panelId]: { ...state.panels[panelId], isOpen: false, isMinimized: true, title, wasFullscreen: state.fullscreenPanel === panelId } },
+      behindFullscreen: without(state.behindFullscreen, panelId)
+    }));
+    get()._leaveFullscreen(panelId);
     get()._updateMinimizedPanels();
   },
 
   // Görev çubuğundan bir paneli geri yükler.
-  handleRestore: (panelId) => {
-    set(state => ({ panels: { ...state.panels, [panelId]: { ...state.panels[panelId], isOpen: true, isMinimized: false } } }));
-    get().bringPanelToFront(panelId);
-    get()._updateMinimizedPanels();
-  },
+  handleRestore: (panelId) => get().openPanel(panelId),
 
   // Bir panelin pozisyonunu veya boyutunu günceller (DraggableWindow'dan gelir).
   updatePanelState: (panelId, newState) => {
@@ -124,142 +191,49 @@ export const usePanelsStore = create((set, get) => ({
   },
 
   // Bir enstrümanı düzenlemek için ilgili editör panelini açar.
-  handleEditInstrument: async (instrument) => {
+  handleEditInstrument: (instrument) => {
     if (!instrument) return;
-
-    // ✅ NEW: Use unified Instrument Editor Panel
-    const { default: useInstrumentEditorStore } = await import('./useInstrumentEditorStore');
-    const editorStore = useInstrumentEditorStore.getState();
-
-    // Open the instrument editor with this instrument
-    editorStore.openEditor(instrument.id, instrument);
-
-    console.log('🎹 Opening Instrument Editor for:', instrument.name);
-    return;
-
-    // ⚠️ LEGACY CODE BELOW (kept for reference, but not executed)
-    /*
-    let panelId;
-    switch (instrument.type) {
-        case INSTRUMENT_TYPES.SYNTH:
-            panelId = 'instrument-editor-forgesynth';
-            break;
-        case INSTRUMENT_TYPES.SAMPLE:
-            panelId = PANEL_IDS.SAMPLE_EDITOR;
-            break;
-        default:
-            console.warn(`Bilinmeyen enstrüman tipi için editör açılamadı: ${instrument.type}`);
-            return;
-    }
-
-    const state = get();
-    if (!state.panels[panelId]) {
-        console.error(`Panel tanımı bulunamadı: ${panelId}`);
-        return;
-    }
-
-    const isAlreadyOpenAndFocused = state.editingInstrumentId === instrument.id && state.panels[panelId]?.isOpen;
-
-    if (isAlreadyOpenAndFocused) {
-      get().bringPanelToFront(panelId);
-      return;
-    }
-    */
-
-    // Eğer bir sample ise, ses motorundan buffer'ını iste.
-    if (instrument.type === INSTRUMENT_TYPES.SAMPLE) {
-      const buffer = await AudioContextService.requestInstrumentBuffer(instrument.id);
-      if (!buffer) {
-        console.error(`"${instrument.name}" için ses verisi bulunamadı.`);
-        return;
-      }
-      set({ editorBuffer: buffer });
-    }
-
-    const newPosition = getNextCascadePosition(get().panels);
-    set(state => ({
-      editingInstrumentId: instrument.id,
-      panels: {
-        ...state.panels,
-        [panelId]: { ...state.panels[panelId], title: `Editor: ${instrument.name}`, isOpen: true, isMinimized: false, position: newPosition }
-      }
-    }));
-    get().bringPanelToFront(panelId);
+    set({ instrumentEditorId: instrument.id });
+    get().openPanel('instrument-editor', { title: instrument.name });
   },
 
   // Bir enstrüman için Piano Roll panelini açar.
   openPianoRollForInstrument: (instrument) => {
     if (!instrument) return;
-    const state = get();
-    const { panels, pianoRollInstrumentId } = state;
-    const panel = panels[PANEL_IDS.PIANO_ROLL];
+    set({ pianoRollInstrumentId: instrument.id });
+    get().openPanel(PANEL_IDS.PIANO_ROLL, { title: `Piano Roll: ${instrument.name}` });
+  },
 
-    if (panel.isOpen && pianoRollInstrumentId === instrument.id) {
-      get().bringPanelToFront(PANEL_IDS.PIANO_ROLL);
+  // Plugin penceresini açar, öne getirir ya da kapatır (togglePanel ile aynı kural).
+  togglePluginPanel: (effect, track) => {
+    const panelId = `effect-${effect.id}`;
+    if (get().panels[panelId]?.isOpen) {
+      get().togglePanel(panelId);
       return;
     }
-
-    const newPosition = getNextCascadePosition(panels);
-    set({
-      pianoRollInstrumentId: instrument.id,
-      panels: {
-        ...panels,
-        [PANEL_IDS.PIANO_ROLL]: {
-          ...panel,
-          title: `Piano Roll: ${instrument.name}`,
-          isOpen: true,
-          isMinimized: false,
-          position: newPosition,
-        },
-      },
+    get().openPanel(panelId, {
+      type: 'plugin', // WorkspacePanel bu alana göre plugin çizer
+      title: `${getPlate(effect.type).name} — ${track.name || 'Track'}`,
+      size: get().panels[panelId]?.size ?? null, // null: pluginin kendi boyutu
+      effectId: effect.id,
+      trackId: track.id
     });
-    get().bringPanelToFront(PANEL_IDS.PIANO_ROLL);
-  },
-
-  // Plugin/Effect panel toggle fonksiyonu
-  togglePluginPanel: (effect, track) => {
-    console.log('🔌 togglePluginPanel:', effect, track);
-
-    // For now, just log the action - this would typically open a plugin UI
-    // In a full implementation, this would:
-    // 1. Check if plugin panel is already open for this effect
-    // 2. Create/update plugin panel state
-    // 3. Open the appropriate plugin UI component
-
-    // Temporary implementation - could open a generic effect editor
-    const panelId = `effect-${effect.id}`;
-    const state = get();
-
-    if (state.panels[panelId]?.isOpen) {
-      // Close if already open
-      set(state => ({
-        panels: {
-          ...state.panels,
-          [panelId]: { ...state.panels[panelId], isOpen: false }
-        }
-      }));
-    } else {
-      // Open new plugin panel
-      const newPosition = getNextCascadePosition(state.panels);
-      const brand = getPluginBrand(effect.type);
-      set(state => ({
-        panels: {
-          ...state.panels,
-          [panelId]: {
-            id: panelId,
-            type: 'plugin', // ✅ CRITICAL: This type is needed for WorkspacePanel routing
-            title: `${brand.brandName} [${brand.modelCode}] — ${track.name || 'Track'}`,
-            isOpen: true,
-            isMinimized: false,
-            position: newPosition,
-            size: { width: 400, height: 300 },
-            effectId: effect.id,
-            trackId: track.id
-          }
-        }
-      }));
-
-      get().bringPanelToFront(panelId);
-    }
   },
 }));
+
+// Yer ve boyutları sakla (plugin pencereleri projeye ait olduğu için hariç)
+let layoutTimer = null;
+usePanelsStore.subscribe((state, previous) => {
+  if (state.panels === previous.panels) return;
+  clearTimeout(layoutTimer);
+  layoutTimer = setTimeout(() => {
+    const layout = {};
+    for (const id of Object.keys(panelDefinitions)) {
+      const { position, size } = usePanelsStore.getState().panels[id];
+      layout[id] = { position, size };
+    }
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    } catch { /* depolama kapalı ya da dolu */ }
+  }, 400);
+});

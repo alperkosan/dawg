@@ -29,11 +29,9 @@
 }
 
 .drumsampler-editor__section-title {
-  font-size: 11px;
-  font-weight: 800;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-accent-cool);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
   margin-bottom: 10px;
   display: block;
 }
@@ -85,7 +83,7 @@
 
 .drumsampler-editor__sample-name {
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 500;
   color: var(--zenith-text-primary);
   margin-bottom: 2px;
   overflow: hidden;
@@ -94,9 +92,8 @@
 }
 
 .drumsampler-editor__sample-path {
-  font-size: 10px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono, monospace);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -111,8 +108,8 @@
   color: var(--zenith-on-accent-warm);
   border: none;
   border-radius: 7px;
-  font-size: 12px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
   transition: all 0.15s ease;
@@ -145,7 +142,7 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: 6px;
   padding: 4px 8px;
-  font-size: 11px;
+  font-size: 13px;
   cursor: pointer;
 }
 
@@ -181,10 +178,8 @@
   color: var(--zenith-text-secondary);
   border-radius: 6px;
   padding: 6px 8px;
-  font-size: 11px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.14s ease;
 }
@@ -208,8 +203,8 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: all 0.14s ease;
   display: inline-flex;

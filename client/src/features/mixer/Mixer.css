@@ -8,7 +8,6 @@
   height: 100%;
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
   overflow: hidden;
 }
 
@@ -56,10 +55,8 @@
   border-radius: 4px;
   background: transparent;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
 }
@@ -74,8 +71,8 @@
 }
 
 .mixer-2__seg-count {
-  font-size: 9.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
   font-variant-numeric: tabular-nums;
 }
@@ -95,10 +92,8 @@
   border: none;
   border-radius: 6px;
   color: var(--zenith-text-secondary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
   white-space: nowrap;
@@ -125,8 +120,7 @@
   max-width: 170px;
   background: transparent;
   border: none;
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .mixer-2__active-chip-dot {
@@ -138,14 +132,13 @@
 }
 
 .mixer-2__active-chip-idx {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--zenith-text-tertiary);
-  letter-spacing: 0.05em;
   flex-shrink: 0;
 }
 
 .mixer-2__active-chip-name {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -163,10 +156,8 @@
   border: none;
   border-radius: 6px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
   white-space: nowrap;
@@ -196,8 +187,8 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.14);
   color: var(--zenith-text-primary);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1;
 }
 
@@ -265,13 +256,13 @@
 }
 
 .mixer-2__add-menu-title {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 700;
   color: var(--zenith-text-primary);
 }
 
 .mixer-2__add-menu-desc {
-  font-size: 10.5px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -327,10 +318,8 @@
   align-items: center;
   justify-content: center;
   background: #060609;
-  font-family: var(--zenith-font-mono);
-  font-size: 10.5px;
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
-  letter-spacing: 0.06em;
 }
 
 .mixer-2__channels {
@@ -355,12 +344,9 @@
 }
 
 .mixer-2__separator-label {
-  font-family: var(--zenith-font-mono);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
-  text-transform: uppercase;
   writing-mode: vertical-rl;
   text-orientation: mixed;
   transform: rotate(180deg);
@@ -439,11 +425,8 @@
 .mixer-primary-meter__nameplate {
   flex: 1;
   min-width: 0;
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 11px;
+  font-weight: 700;
   color: var(--zenith-text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -476,8 +459,7 @@
   padding: 0 12px;
   background: var(--zenith-bg-primary);
   border-top: 1px solid rgba(255, 255, 255, 0.05);
-  font-family: var(--zenith-font-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   color: var(--zenith-text-tertiary);
   opacity: 0.78;
   flex-shrink: 0;
@@ -503,9 +485,8 @@
   align-items: center;
   justify-content: center;
   padding: 1px 4px;
-  font-family: var(--zenith-font-mono);
-  font-size: 8.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   line-height: 1.2;
   color: var(--zenith-text-secondary);
   background: rgba(255, 255, 255, 0.045);
@@ -579,7 +560,7 @@
   color: var(--zenith-text-primary);
   border: none;
   border-bottom: 1px solid var(--zenith-border-medium);
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
 }

@@ -91,10 +91,8 @@
 }
 
 .mixer-channel-2__index {
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
   opacity: 0.65;
 }
@@ -116,17 +114,15 @@
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-mono);
-  font-size: 8.5px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
 .mixer-channel-2__name {
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--zenith-text-secondary);
   text-align: center;
@@ -140,7 +136,7 @@
 
 .mixer-channel-2--active .mixer-channel-2__name {
   color: var(--zenith-text-primary);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .mixer-channel-2__name:hover {
@@ -153,9 +149,8 @@
   border: 1px solid var(--zenith-border-strong);
   border-radius: 4px;
   color: var(--zenith-text-primary);
-  font-family: var(--zenith-font-ui, 'Inter', system-ui, sans-serif);
-  font-size: 10.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   text-align: center;
   padding: 2px 3px;
   outline: none !important;
@@ -173,10 +168,8 @@
   border: 1px solid transparent;
   border-radius: 4px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 120ms ease, color 120ms ease;
@@ -214,12 +207,10 @@
 }
 
 .mixer-channel-2__pan-label {
-  font-family: var(--zenith-font-mono);
-  font-size: 8.5px;
-  font-weight: 600;
+  font-size: 11px;
+  font-weight: 500;
   color: var(--zenith-text-tertiary);
   opacity: 0.7;
-  letter-spacing: 0.04em;
   line-height: 1;
 }
 
@@ -256,9 +247,8 @@
 
 /* 5. dB Readout — borderless clean mono typography */
 .mixer-channel-2__volume-label {
-  font-family: var(--zenith-font-mono);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--zenith-text-tertiary);
   text-align: center;
@@ -303,9 +293,8 @@
   border: 1px solid transparent;
   border-radius: 4px;
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 9px;
-  font-weight: 700;
+  font-size: 11px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease;
 }
@@ -352,9 +341,7 @@
   border: none;
   background: rgba(255, 255, 255, 0.04);
   color: var(--zenith-text-tertiary);
-  font-family: var(--zenith-font-mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+  font-size: 11px;
+  font-weight: 500;
   flex-shrink: 0;
 }

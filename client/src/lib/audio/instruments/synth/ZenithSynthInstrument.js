@@ -8,6 +8,7 @@
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { patchToPreset } from '../../synth/synthPatch.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
 
 export class ZenithSynthInstrument extends BaseInstrument {
@@ -48,7 +49,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
     async initialize() {
         try {
             // Load preset (allow live snapshot preset override for 1:1 offline rendering)
-            const basePreset = getZenithPreset(this.presetName);
+            // A saved or edited sound sits on top of the factory preset it started from
+            const basePreset = { ...getZenithPreset(this.presetName), ...patchToPreset('zenith', this.data) };
             const overridePreset = this.data?.preset;
             if (overridePreset && typeof overridePreset === 'object') {
                 this.preset = {
@@ -231,6 +233,21 @@ export class ZenithSynthInstrument extends BaseInstrument {
             if (isMono) {
                 // Monophonic mode: Use single shared voice
                 let monoVoice = this.voices.get('mono');
+
+                // The sound changed in a way the running voice cannot follow: fade it out under a fresh one
+                if (monoVoice?.stale) {
+                    const old = monoVoice;
+                    monoVoice = null;
+                    this.voices.delete('mono');
+                    this._releasingVoices.add(old);
+                    old.fastStop(time, 0.03);
+                    const key = `stale_${Date.now()}_${Math.random()}`;
+                    this.voiceTimeouts.set(key, setTimeout(() => {
+                        this._releasingVoices.delete(old);
+                        this.voiceTimeouts.delete(key);
+                        old.dispose();
+                    }, (Math.max(0, time - this.audioContext.currentTime) + 0.15) * 1000));
+                }
 
                 if (!monoVoice) {
                     // Create mono voice
@@ -775,9 +792,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     });
                 }
 
-                if (updates.modSlots && voice._updateModulationSlots) {
-                    voice._updateModulationSlots(updates.modSlots);
-                }
+                if (updates.modSlots) voice.setRoutes(updates.modSlots);
+                if (updates.fm || updates.transient) voice.setLayers(updates);
 
                 // Global voice parameters
                 if (updates.voiceMode !== undefined) {
@@ -930,9 +946,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         // Set modulation slots
         if (preset.modulation && Array.isArray(preset.modulation)) {
             this.voices.forEach(voice => {
-                if (voice._updateModulationSlots) {
-                    voice._updateModulationSlots(preset.modulation);
-                }
+                voice.setRoutes?.(preset.modulation);
             });
         }
 

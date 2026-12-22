@@ -182,7 +182,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
     // Hoist block-constant compressor parameters & Math.exp coefficients ONCE per 128-sample block
     const mixParam = this.getParam(parameters.mix, 0) ?? (this.settings.mix ?? 100);
-    const mix = Math.max(0, Math.min(100, mixParam)) / 100;
+    const mix = Math.max(0, Math.min(100, mixParam)) / 100 * wet; // rack mix (wet) scales the plugin mix
     const dryMix = 1 - mix;
 
     const threshold = this.getParam(parameters.threshold, 0) ?? this.settings.threshold ?? -24;
@@ -272,7 +272,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       const delaySamps = this.delaySamples;
       let di = this.delayIdx[channel] | 0;
       const scCh = (scEnable && scInput && scInput[channel]) ? scInput[channel] : null;
-      const otherGr = otherState ? otherState.gainReduction : 0;
+      // Unlinked reduction of the other channel (linked values would feed back and latch)
+      const otherGr = otherState ? (otherState.ownGainReduction || 0) : 0;
       const rmsBuf = detectionMode === 1 ? this.rmsBuf[channel] : null;
       let rmsIdx = detectionMode === 1 ? this.rmsIdx[channel] : 0;
       let sumSq = detectionMode === 1 ? this.rmsSumSq[channel] : 0;
@@ -350,19 +351,17 @@ class CompressorProcessor extends AudioWorkletProcessor {
             gainChange += (threshold - env) * (1 - invUpwardRatio) * upwardDepth;
           }
 
-          const absGainChange = gainChange < 0 ? -gainChange : gainChange;
-          let grDb = absGainChange;
-          if (stereoLink > 0 && otherState) {
-            const other = otherGr || grDb;
-            grDb = grDb * stereoLink + other * (1 - stereoLink);
-          }
-          state.gainReduction = grDb;
+          // Stereo link: pull this channel towards the louder channel's reduction
+          const ownGr = gainChange < 0 ? -gainChange : 0;
+          state.ownGainReduction = ownGr;
+          const linkExtra = otherGr > ownGr ? (otherGr - ownGr) * stereoLink : 0;
+          state.gainReduction = ownGr + linkExtra;
 
           if (makeupGainDb > 0) {
             gainChange += makeupGainDb;
           }
 
-          const totalDb = gainChange - (grDb - absGainChange);
+          const totalDb = gainChange - linkExtra;
           const targetGainLin = (!hasMakeupOrUpward && totalDb > -0.001 && totalDb < 0.001)
             ? 1.0
             : Math.pow(10, totalDb * 0.05);
@@ -386,7 +385,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
           wetSample = this.applyModelSaturation(wetSample, compressorModel);
         }
 
-        outputChannel[i] = drySample * dryMix + wetSample * mix;
+        // Dry path uses the lookahead-delayed sample so parallel mix stays phase aligned
+        outputChannel[i] = delayedSample * dryMix + wetSample * mix;
       }
 
       this.delayIdx[channel] = di;

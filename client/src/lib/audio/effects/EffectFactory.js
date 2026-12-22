@@ -11,6 +11,7 @@ import { ReverbEffect } from './ReverbEffect.js';
 import { WorkletEffect } from './WorkletEffect.js';
 import { ModernReverbEffect } from './ModernReverbEffect.js';
 import { ModernDelayEffect } from './ModernDelayEffect.js';
+import { joinSong } from './songTempo.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
@@ -337,11 +338,13 @@ export class EffectFactory {
         normalizedType || key.toLowerCase(),
         def.processorName,
         key,
-        paramsObj
+        paramsObj,
+        preset
       );
       if (preset) {
         effect.setParametersState(preset);
       }
+      joinSong(effect, preset);
       console.log(`🎨 Factory created registry worklet effect: ${effect.name} (${type})`);
       return effect;
     }
@@ -354,13 +357,15 @@ export class EffectFactory {
         normalizedType,
         workletDef.workletName,
         workletDef.displayName,
-        workletDef.params
+        workletDef.params,
+        preset
       );
 
       // Apply preset if provided
       if (preset) {
         effect.setParametersState(preset);
       }
+      joinSong(effect, preset);
 
       console.log(`🎨 Factory created worklet effect: ${effect.name} (${type})`);
       return effect;
@@ -464,22 +469,16 @@ export class EffectFactory {
    * Deserialize effect from saved state
    */
   static deserialize(data, context) {
-    const effect = this.createEffect(context, data.type);
+    // Mixer store uses 'settings', but some serialized data may use 'parameters'
+    const parameters = data.parameters || data.settings;
+    const valid = parameters && typeof parameters === 'object' && Object.keys(parameters).length > 0;
+    if (!valid) console.warn(`⚠️ [EffectFactory] Effect ${data.type} has no valid parameters, using defaults`);
+
+    const effect = this.createEffect(context, data.type, valid ? parameters : null);
     if (!effect) return null;
 
     effect.id = data.id;
     effect.enabled = data.enabled ?? true;
-
-    // ✅ FIX: Support both 'parameters' and 'settings' field names
-    // Mixer store uses 'settings', but some serialized data may use 'parameters'
-    const parameters = data.parameters || data.settings;
-
-    // Only set parameters if they exist and are valid
-    if (parameters && typeof parameters === 'object' && Object.keys(parameters).length > 0) {
-      effect.setParametersState(parameters);
-    } else {
-      console.warn(`⚠️ [EffectFactory] Effect ${data.type} has no valid parameters, using defaults`);
-    }
 
     return effect;
   }

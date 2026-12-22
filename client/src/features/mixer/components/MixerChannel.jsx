@@ -11,6 +11,7 @@
  * 7. Target-Based Send Routing Slot (reactive!)
  */
 
+import { getPlate } from '@/components/plugins/kit/plates';
 import React, { useState, useRef, memo, useCallback, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
@@ -194,13 +195,13 @@ const MixerChannelComponent = ({
         onClick={handleFxSlotClick}
         title={
           effectsList.length > 0
-            ? `${effectsList.map(fx => fx.name || fx.type).join(' → ')} (Efekt rafını aç)`
+            ? `${effectsList.map(fx => getPlate(fx.type).name).join(' → ')} (Efekt rafını aç)`
             : 'Efekt ekle / Efekt rafını aç'
         }
       >
         {effectsList.length > 0 ? (
           <span className="mixer-channel-2__fx-summary">
-            {effectsList[0]?.name || effectsList[0]?.type || 'FX'}
+            {getPlate(effectsList[0].type).name}
             {effectsList.length > 1 ? ` +${effectsList.length - 1}` : ''}
           </span>
         ) : (
@@ -303,7 +304,7 @@ const MixerChannelComponent = ({
       {/* 7. Bottom Routing Slot (identical 44px height on Master & Tracks for horizontal fader alignment) */}
       <div className="mixer-channel-2__bottom">
         {isMaster ? (
-          <div className="mixer-channel-2__master-tag">MAIN OUT</div>
+          <div className="mixer-channel-2__master-tag">Main out</div>
         ) : (
           <SendAcceptButton targetTrack={track} sourceTrack={sourceTrack} />
         )}

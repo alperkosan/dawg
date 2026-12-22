@@ -1,0 +1,71 @@
+import { ZENITH_SYNTH_PRESETS } from './instrumentCategories';
+
+/**
+ * Names on screen. One or two words, and the last word says what it is ("Felt Piano", "Reese Bass"),
+ * so a row can be read at a glance and gets the right drawing. `presetName` in projects is a lookup key and stays.
+ */
+const LABELS = Object.fromEntries(
+  Object.values(ZENITH_SYNTH_PRESETS).flatMap((g) => g.presets.map((p) => [p.presetName, p.name])));
+
+/** What to print for a stored preset key. */
+export const presetLabel = (key) => LABELS[key] || key || '';
+
+/** The engine behind an instrument. */
+export const engineName = (inst) => {
+  if (inst?.type === 'zenith') return 'Nova';
+  if (inst?.type === 'vasynth') return 'Volt';
+  if (inst?.type === 'synth') return 'Forge';
+  return 'Sampler';
+};
+
+/** "TR_punch-kick 01.wav" -> "TR punch kick 01" */
+export const nameFromFile = (file) => String(file || '')
+  .split(/[\\/]/).pop()
+  .replace(/\.(wav|mp3|ogg|flac|aiff?|m4a|webm)$/i, '')
+  .replace(/[_\-\s]+/g, ' ')
+  .trim()
+  .replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+
+// First match wins, so the narrower word comes first ("open hat" before "hat", "bas" after "brass")
+const KINDS = [
+  ['open-hat', /open ?-?_?(hi ?-?)?hat|\bohh?\b|açık (hi|zil)/],
+  ['hat', /hi ?-?_?hat|\bhats?\b|\bhh\b|\bchh\b/],
+  ['kick', /kick|\bbd\b|bass ?drum|davul/],
+  ['snare', /snare|\bsd\b|trampet/],
+  ['clap', /clap|snap|alkış|şıklat/],
+  ['rim', /\brim|side ?stick/],
+  ['cymbal', /crash|ride|cymbal|splash|\bzil/],
+  ['sub', /808|\bsub\b/],
+  ['drum', /\btoms?\b|perc|conga|bongo|shaker|tamb|cowbell|darbuka|drum/],
+  ['kalimba', /kalimba|mbira/],
+  ['mallet', /marimba|xylo|vibraphone|mallet/],
+  ['harp', /\bharp\b|\barp\b(?! lead)/],
+  ['organ', /organ|\borg\b/],
+  ['bell', /bell|glocken|celesta|chime|\bçan\b/],
+  ['guitar', /guitar|gitar|nylon|\bgtr\b|ukulele|bağlama/],
+  ['strings', /string|violin|cello|viola|keman|yaylı/],
+  ['brass', /brass|trumpet|horn|trombone|\bsax/],
+  ['sub', /bass|\bbas\b|reese|donk/],
+  ['voice', /choir|voice|vocal|\bvox\b|koro|vokal|\bses\b/],
+  ['pad', /\bpad\b|atmos|ambien/],
+  ['pluck', /pluck/],
+  ['lead', /lead|\bsaw\b|supersaw|hyper ?saw|acid|glide/],
+  ['fx', /\bfx\b|impact|riser|sweep|downlifter|siren|\bhit\b/],
+  ['keys', /keys|rhodes|wurli|e\.? ?piano|electric piano|clav/],
+  ['piano', /piano|piyano|grand/],
+];
+
+/** Which drawing fits: the name first, then the preset, the sample file, and last the engine. */
+export function instrumentKind(of) {
+  if (!of) return 'synth';
+  const { name, presetName, url, type, multiSamples } = typeof of === 'string' ? { name: of } : of;
+  const file = url && !/^(data|blob):/.test(url) ? url.split('/').pop() : '';
+  for (const text of [name, presetName, file]) {
+    // "_" counts as a letter for \b, so split on it
+    const t = (text || '').toLocaleLowerCase('en').replace(/_/g, ' ');
+    const hit = t && KINDS.find(([, words]) => words.test(t));
+    if (hit) return hit[0];
+  }
+  if (multiSamples?.length) return 'keys';
+  return type && type !== 'sample' ? 'synth' : 'wave';
+}

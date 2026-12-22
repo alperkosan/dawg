@@ -266,7 +266,7 @@ export const MixerRouteControl = ({
           onMouseDown={(e) => e.stopPropagation()}
         >
           <div className="mixer-route-popover__header">
-            <span className="mixer-route-popover__title">MİKSER KANALI</span>
+            <span className="mixer-route-popover__title">Mikser kanalı</span>
             <button
               type="button"
               className="mixer-route-popover__jump"
@@ -276,7 +276,7 @@ export const MixerRouteControl = ({
               }}
               title="Bu kanalı mikserde aç ve odakla"
             >
-              <span>Mikserde Aç</span>
+              <span>Mikserde aç</span>
               <ExternalLink size={11} />
             </button>
           </div>
@@ -315,7 +315,7 @@ export const MixerRouteControl = ({
               onClick={handleCreateAndRoute}
             >
               <Plus size={12} />
-              <span>Yeni Kanal Oluştur &amp; Bağla</span>
+              <span>Yeni kanal</span>
             </button>
           </div>
         </div>,

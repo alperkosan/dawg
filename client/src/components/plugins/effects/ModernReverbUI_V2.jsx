@@ -1,469 +1,182 @@
-/**
- * MODERN REVERB UI V2.0 - UNIFIED DESIGN
- *
- * Professional algorithmic reverb with decay envelope visualization
- *
- * v2.0 Changes:
- * ✅ Integrated with PluginContainerV2
- * ✅ Uses TwoPanelLayout (unified design)
- * ✅ PresetManager integration (NO ModeSelector)
- * ✅ CanvasRenderManager for visualization
- * ✅ Parameter Batching
- * ✅ Category-based theming (spacetime-chamber)
- *
- * Features:
- * - Real-time decay envelope visualization
- * - RT60 indicator
- * - Early reflections markers
- * - Professional factory presets (12 presets)
- * - A/B comparison (via PluginContainerV2)
- * - Undo/Redo (via PluginContainerV2)
- */
+import React, { useMemo, useRef } from 'react';
+import { D, Dial, Faceplate, Group, Screen, Segments, Stack, U, clamp, usePlugin, useSignal } from '../kit';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { TwoPanelLayout } from '../layout/TwoPanelLayout';
-import { Knob, ModeSelector } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
+const SPACES = [
+  { value: 0, label: 'Room', title: 'Close walls, short and natural' },
+  { value: 1, label: 'Hall', title: 'Large and slow to build' },
+  { value: 2, label: 'Plate', title: 'Dense and bright, right away' },
+  { value: 3, label: 'Spring', title: 'Small, twangy' },
+  { value: 4, label: 'Chamber', title: 'Between room and hall' },
+];
+const LOOP = [0.038, 0.0543, 0.0254, 0.0195, 0.0408]; // average tank delay of each space, seconds
 
-// ============================================================================
-// DECAY ENVELOPE VISUALIZER - Using CanvasRenderManager
-// ============================================================================
+const ROWS = 26;
+const ROW_HZ = Array.from({ length: ROWS }, (_, i) => 60 * (12000 / 60) ** (i / (ROWS - 1))); // front row = lowest
+const MARKS = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20];
 
-const DecayEnvelopeVisualizer = ({
-  decay,
-  damping,
-  earlyLateMix,
-  size,
-  categoryColors
-}) => {
-  const canvasRef = React.useRef(null);
-  const containerRef = React.useRef(null);
+// Time axis: early reflections and a 20 second tail have to fit side by side
+const LEFT = 0.05;
+const RIGHT = 0.95;
+const BEND = 0.03; // linear below this many seconds, logarithmic above
+const FULL = Math.log1p(20.5 / BEND);
+const timeX = (s) => LEFT + ((RIGHT - LEFT) * Math.log1p(Math.max(0, s) / BEND)) / FULL;
+const xTime = (x) => BEND * Math.expm1(clamp((x - LEFT) / (RIGHT - LEFT), 0, 1) * FULL);
 
-  const drawDecay = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Use display dimensions (accounting for DPR)
-    const dpr = window.devicePixelRatio || 1;
-    const displayWidth = canvas.width / dpr;
-    const displayHeight = canvas.height / dpr;
-
-    // Clear (use full canvas dimensions)
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    // Scale context for sharp rendering on retina
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    // Dark gradient background
-    const bgGradient = ctx.createLinearGradient(0, 0, 0, displayHeight);
-    bgGradient.addColorStop(0, 'rgba(10, 15, 30, 0.95)');
-    bgGradient.addColorStop(1, 'rgba(5, 8, 18, 0.95)');
-    ctx.fillStyle = bgGradient;
-    ctx.fillRect(0, 0, displayWidth, displayHeight);
-
-    // Decay envelope curve (cyan - spacetime-chamber)
-    const gradient = ctx.createLinearGradient(0, 0, 0, displayHeight);
-    gradient.addColorStop(0, 'rgba(34, 211, 238, 0.9)'); // cyan
-    gradient.addColorStop(1, 'rgba(34, 211, 238, 0.1)');
-
-    ctx.fillStyle = gradient;
-    ctx.beginPath();
-    ctx.moveTo(0, displayHeight);
-
-    for (let x = 0; x <= displayWidth; x++) {
-      const t = x / displayWidth;
-      const decayFactor = Math.exp(-t * (8 / decay));
-      const dampFactor = Math.exp(-t * damping * 4);
-      const amplitude = decayFactor * dampFactor;
-      const y = displayHeight - amplitude * displayHeight * 0.85;
-      ctx.lineTo(x, y);
-    }
-
-    ctx.lineTo(displayWidth, displayHeight);
-    ctx.closePath();
-    ctx.fill();
-
-    // Early reflections markers (yellow accent)
-    const earlyReflectionTime = earlyLateMix * 0.15;
-    const earlyX = earlyReflectionTime * displayWidth;
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.8)';
-    ctx.lineWidth = 2;
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.moveTo(earlyX, 0);
-    ctx.lineTo(earlyX, displayHeight);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // RT60 indicator (60dB decay time)
-    const rt60 = decay * 0.6;
-    ctx.fillStyle = 'rgba(168, 85, 247, 0.9)';
-    ctx.font = 'bold 11px Inter, system-ui';
-    ctx.fillText(`RT60: ${rt60.toFixed(2)}s`, 10, displayHeight - 10);
-
-    // Size indicator
-    ctx.fillStyle = 'rgba(34, 211, 238, 0.8)';
-    ctx.font = '10px Inter, system-ui';
-    ctx.fillText(`Size: ${(size * 100).toFixed(0)}%`, 10, 20);
-
-    ctx.restore();
-  }, [decay, damping, earlyLateMix, size, categoryColors]);
-
-  // Canvas resize handling with DPR
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
-
-    const updateDimensions = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      canvas.style.width = `${rect.width}px`;
-      canvas.style.height = `${rect.height}px`;
-    };
-
-    updateDimensions();
-    const observer = new ResizeObserver(updateDimensions);
-    observer.observe(container);
-
-    return () => observer.disconnect();
-  }, []);
-
-  // Register with CanvasRenderManager (30fps)
-  useRenderer(drawDecay, 5, 33.33, [decay, damping, earlyLateMix, size, categoryColors]);
-
-  return (
-    <div ref={containerRef} className="w-full h-full relative bg-black/40 rounded-lg">
-      <canvas
-        ref={canvasRef}
-        className="w-full h-full"
-      />
-    </div>
-  );
+/** Fixed ripple for every row, so the landscape stands still in silence. */
+const RIPPLE = Float32Array.from({ length: 4096 }, (_, i) => {
+  const s = Math.sin(i * 127.1 + 311.7) * 43758.5453;
+  return s - Math.floor(s);
+});
+const ripple = (row, u) => {
+  const i = Math.floor(u);
+  const f = u - i;
+  const s = f * f * (3 - 2 * f);
+  const at = row * 157 + i;
+  return RIPPLE[at & 4095] * (1 - s) + RIPPLE[(at + 1) & 4095] * s;
 };
 
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
+const HISTORY = 1300; // frames of band levels, enough for the longest tail
 
-const ModernReverbUI_V2 = ({ trackId, effect, effectNode, onChange, definition }) => {
-  const {
-    size = 0.7,
-    decay = 2.5,
-    damping = 0.5,
-    width = 1.0,
-    preDelay = 0.02,
-    wet = 0.35,
-    earlyLateMix = 0.5,
-    diffusion = 0.7,
-    modDepth = 0.3,
-    modRate = 0.5,
-    lowCut = 100,
-    shimmer = 0.0
-  } = effect.settings || {};
+export default function ModernReverbUI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const signal = useSignal(p, { smoothing: 0.4 });
+  const past = useRef({ at: 0, level: new Float32Array(HISTORY * ROWS), time: new Float64Array(HISTORY).fill(-1e9) });
 
-  // Local state for all parameters
-  const [localSize, setLocalSize] = useState(size);
-  const [localDecay, setLocalDecay] = useState(decay);
-  const [localDamping, setLocalDamping] = useState(damping);
-  const [localWidth, setLocalWidth] = useState(width);
-  const [localPreDelay, setLocalPreDelay] = useState(preDelay);
-  const [localWet, setLocalWet] = useState(wet);
-  const [localEarlyLateMix, setLocalEarlyLateMix] = useState(earlyLateMix);
-  const [localDiffusion, setLocalDiffusion] = useState(diffusion);
-  const [localModDepth, setLocalModDepth] = useState(modDepth);
-  const [localModRate, setLocalModRate] = useState(modRate);
-  const [localLowCut, setLocalLowCut] = useState(lowCut);
-  const [localShimmer, setLocalShimmer] = useState(shimmer);
-  
-  // ✅ NEW: Reverb algorithm and high-cut state
-  const [localReverbAlgorithm, setLocalReverbAlgorithm] = useState(effect.settings.reverbAlgorithm !== undefined ? effect.settings.reverbAlgorithm : 0);
-  const [localHighCut, setLocalHighCut] = useState(effect.settings.highCut !== undefined ? effect.settings.highCut : 20000);
+  // How long each row rings, worked out the way the processor does it
+  const rows = useMemo(() => {
+    const loop = Math.max(0.006, LOOP[v.reverbAlgorithm] * Math.max(0.15, v.size));
+    const damp = 1000 + (1 - v.damping) * 10000;
+    return ROW_HZ.map((hz) => {
+      const perPass = (-3 * loop) / v.decay - 0.5 * Math.log10(1 + (hz / damp) ** 2);
+      const cut = 1 / Math.sqrt(1 + (v.lowCut / hz) ** 2) / Math.sqrt(1 + (v.highCut >= 20000 ? 0 : hz / v.highCut) ** 2);
+      return { length: (-3 * loop) / perPass, gain: cut };
+    });
+  }, [v.reverbAlgorithm, v.size, v.damping, v.decay, v.lowCut, v.highCut]);
 
-  // Get category colors
-  const categoryColors = useMemo(() => getCategoryColors('spacetime-chamber'), []);
-
-  // Use ParameterBatcher for smooth parameter updates
-  const { setParam } = useParameterBatcher(effectNode);
-
-  // Mixer store
-  const { handleMixerEffectChange } = useMixerStore.getState();
-
-  // Ghost values (400ms lag for smooth visual feedback)
-  const ghostSize = useGhostValue(localSize * 100, 400);
-  const ghostDecay = useGhostValue(localDecay, 400);
-  const ghostDamping = useGhostValue(localDamping * 100, 400);
-  const ghostWet = useGhostValue(localWet * 100, 400);
-
-  // Sync with effect.settings when presets are loaded
-  useEffect(() => {
-    console.log('[ModernReverb] Preset loaded, updating parameters:', effect.settings);
-    if (effect.settings.size !== undefined) setLocalSize(effect.settings.size);
-    if (effect.settings.decay !== undefined) setLocalDecay(effect.settings.decay);
-    if (effect.settings.damping !== undefined) setLocalDamping(effect.settings.damping);
-    if (effect.settings.width !== undefined) setLocalWidth(effect.settings.width);
-    if (effect.settings.preDelay !== undefined) setLocalPreDelay(effect.settings.preDelay);
-    if (effect.settings.wet !== undefined) setLocalWet(effect.settings.wet);
-    if (effect.settings.earlyLateMix !== undefined) setLocalEarlyLateMix(effect.settings.earlyLateMix);
-    if (effect.settings.diffusion !== undefined) setLocalDiffusion(effect.settings.diffusion);
-    if (effect.settings.modDepth !== undefined) setLocalModDepth(effect.settings.modDepth);
-    if (effect.settings.modRate !== undefined) setLocalModRate(effect.settings.modRate);
-    if (effect.settings.lowCut !== undefined) setLocalLowCut(effect.settings.lowCut);
-    if (effect.settings.shimmer !== undefined) setLocalShimmer(effect.settings.shimmer);
-    if (effect.settings.reverbAlgorithm !== undefined) setLocalReverbAlgorithm(effect.settings.reverbAlgorithm);
-    if (effect.settings.highCut !== undefined) setLocalHighCut(effect.settings.highCut);
-  }, [effect.settings]);
-
-  // Handle individual parameter changes
-  const handleParamChange = useCallback((key, value) => {
-    setParam(key, value);
-    handleMixerEffectChange(trackId, effect.id, { [key]: value });
-    onChange?.(key, value);
-
-    // Update local state
-    switch (key) {
-      case 'size': setLocalSize(value); break;
-      case 'decay': setLocalDecay(value); break;
-      case 'damping': setLocalDamping(value); break;
-      case 'width': setLocalWidth(value); break;
-      case 'preDelay': setLocalPreDelay(value); break;
-      case 'wet': setLocalWet(value); break;
-      case 'earlyLateMix': setLocalEarlyLateMix(value); break;
-      case 'diffusion': setLocalDiffusion(value); break;
-      case 'modDepth': setLocalModDepth(value); break;
-      case 'modRate': setLocalModRate(value); break;
-      case 'lowCut': setLocalLowCut(value); break;
-      case 'shimmer': setLocalShimmer(value); break;
-      case 'reverbAlgorithm': setLocalReverbAlgorithm(value); break;
-      case 'highCut': setLocalHighCut(value); break;
+  const listen = (now) => {
+    const h = past.current;
+    const bins = signal.freq();
+    h.at = (h.at + 1) % HISTORY;
+    h.time[h.at] = now;
+    for (let r = 0; r < ROWS; r++) {
+      let top = -120;
+      if (bins) {
+        const from = Math.max(1, Math.floor(ROW_HZ[r] / 1.12 / signal.binHz));
+        const to = Math.max(from, Math.floor((ROW_HZ[r] * 1.12) / signal.binHz));
+        for (let i = from; i <= to && i < bins.length; i++) if (bins[i] > top) top = bins[i];
+      }
+      // Highs carry less energy; tilt so every row can move
+      h.level[h.at * ROWS + r] = clamp((top + 78 + r * 0.9) / 62, 0, 1);
     }
-  }, [setParam, handleMixerEffectChange, trackId, effect.id, onChange]);
+  };
+  const levelAt = (row, ago, now) => {
+    const h = past.current;
+    const back = Math.min(HISTORY - 1, Math.round(ago * 60));
+    const i = (h.at - back + HISTORY) % HISTORY;
+    return now - h.time[i] < ago * 1000 + 4000 ? h.level[i * ROWS + row] : 0;
+  };
+
+  const floorY = 0.86; // front row
+  const spread = 0.32 + 0.12 * v.width; // wider reverb, deeper landscape
+  const draw = (ctx, w, h, now) => {
+    listen(now);
+    MARKS.forEach((s) => {
+      const x = timeX(s) * w;
+      D.line(ctx, x, 0, x, h - 22, D.tone(0.07));
+      D.text(ctx, s < 1 ? `${s * 1000} ms` : `${s} s`, x, h - 8, { align: 'center', alpha: 0.45 });
+    });
+
+    const x0 = timeX(v.preDelay) * w;
+    const tall = h * (0.2 + 0.03 * v.width);
+    const grain = 5 + (1 - v.diffusion) * 13; // pixels per ripple: few separate echoes, or a dense wash
+    const rough = 0.45 + (1 - v.diffusion) * 0.55;
+    const drift = v.modDepth * 1.4;
+    ctx.lineJoin = 'round';
+    for (let r = ROWS - 1; r >= 0; r--) {
+      const base = h * (floorY - (spread * r) / (ROWS - 1));
+      const { length, gain } = rows[r];
+      const x1 = timeX(v.preDelay + length) * w;
+      ctx.beginPath();
+      ctx.moveTo(x0, base);
+      for (let x = x0; x < x1; x += 3) {
+        const t = Math.max(0, xTime(x / w) - v.preDelay);
+        const fall = (1 - t / length) ** 1.6;
+        const rise = Math.min(1, (x - x0) / 14);
+        const early = t < 0.09 ? 1.35 - v.earlyLateMix * 0.7 : 0.55 + v.earlyLateMix * 0.9;
+        const n = ripple(r, (x - x0) / grain + Math.sin(now * 0.000628 * v.modRate * 10 + r) * drift);
+        const shape = 1 - rough + rough * n * (0.4 + 1.2 * n);
+        const live = levelAt(r, t, now);
+        ctx.lineTo(x, base - tall * rise * fall * early * gain * shape * (0.28 + 0.95 * live));
+      }
+      ctx.lineTo(x1, base);
+      ctx.fillStyle = '#110F0D';
+      ctx.fill();
+      ctx.strokeStyle = D.tone(0.25 + 0.7 * gain);
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
+  };
+
+  const handles = [
+    {
+      id: 'decay', label: 'Decay', text: U.sec.show(v.decay), axis: 'x', shape: 'line',
+      x: timeX(v.preDelay + v.decay), y: floorY,
+      onDrag: ({ x }) => p.set('decay', clamp(xTime(x) - v.preDelay, 0.1, 20)),
+      onReset: () => p.set('decay', p.defaults.decay),
+      onWheel: (dir) => p.set('decay', clamp(v.decay * 1.04 ** dir, 0.1, 20)),
+    },
+    {
+      id: 'preDelay', label: 'Pre-delay', text: U.sec.show(v.preDelay), axis: 'x',
+      x: timeX(v.preDelay), y: floorY,
+      onDrag: ({ x }) => p.set('preDelay', clamp(xTime(x), 0, 0.5)),
+      onReset: () => p.set('preDelay', p.defaults.preDelay),
+      onWheel: (dir) => p.set('preDelay', clamp(v.preDelay + dir * 0.002, 0, 0.5)),
+    },
+  ];
 
   return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      category="spacetime-chamber"
-    >
-      <div className="flex flex-col h-full p-4 gap-4">
-        {/* TOP: Visualizer (Expanded) */}
-        <div className="flex-1 min-h-[220px] bg-black/40 rounded-lg overflow-hidden border border-[#22D3EE]/20 relative shadow-[0_0_30px_rgba(34,211,238,0.05)]">
-          <DecayEnvelopeVisualizer
-            decay={localDecay}
-            damping={localDamping}
-            earlyLateMix={localEarlyLateMix}
-            size={localSize}
-            categoryColors={categoryColors}
-          />
-          {/* Reverb Algorithm Selector (Top Right — clear of canvas Size/Decay labels on left!) */}
-          <div className="absolute top-3 right-3 bg-black/75 rounded-lg p-2 border border-purple-500/25 backdrop-blur-sm pointer-events-auto">
-            <div className="text-[9px] text-white/60 mb-1 text-center font-bold tracking-wider">ALGORITHM</div>
-            <ModeSelector
-              modes={[
-                { id: 0, name: 'Room', description: 'Small' },
-                { id: 1, name: 'Hall', description: 'Large' },
-                { id: 2, name: 'Plate', description: 'Metallic' },
-                { id: 3, name: 'Spring', description: 'Vintage' },
-                { id: 4, name: 'Chamber', description: 'Studio' }
-              ]}
-              activeMode={localReverbAlgorithm}
-              onChange={(mode) => handleParamChange('reverbAlgorithm', mode)}
-              category="spacetime-chamber"
-              compact={true}
-            />
-          </div>
-        </div>
-
-        {/* MIDDLE: Main Controls (Hero Section) */}
-        <div className="bg-gradient-to-r from-black/60 via-[#1e1b4b]/40 to-black/60 rounded-xl p-5 border border-[#22D3EE]/10 flex items-center justify-around shadow-lg">
-          <Knob
-            label="SIZE"
-            value={localSize * 100}
-            ghostValue={ghostSize}
-            onChange={(val) => handleParamChange('size', val / 100)}
-            min={0}
-            max={100}
-            defaultValue={70}
-            sizeVariant="large"
-            category="spacetime-chamber"
-            valueFormatter={(v) => `${v.toFixed(0)}%`}
-          />
-          <Knob
-            label="DECAY"
-            value={localDecay}
-            ghostValue={ghostDecay}
-            onChange={(val) => handleParamChange('decay', val)}
-            min={0.1}
-            max={15}
-            defaultValue={2.5}
-            sizeVariant="large"
-            category="spacetime-chamber"
-            valueFormatter={(v) => `${v.toFixed(1)} s`}
-          />
-          <Knob
-            label="DAMPING"
-            value={localDamping * 100}
-            ghostValue={ghostDamping}
-            onChange={(val) => handleParamChange('damping', val / 100)}
-            min={0}
-            max={100}
-            defaultValue={50}
-            sizeVariant="large"
-            category="spacetime-chamber"
-            valueFormatter={(v) => `${v.toFixed(0)}%`}
-          />
-          <Knob
-            label="MIX"
-            value={localWet * 100}
-            ghostValue={ghostWet}
-            onChange={(val) => handleParamChange('wet', val / 100)}
-            min={0}
-            max={100}
-            defaultValue={35}
-            sizeVariant="large"
-            category="spacetime-chamber"
-            valueFormatter={(v) => `${v.toFixed(0)}%`}
-          />
-        </div>
-
-        {/* BOTTOM: Advanced Controls (Split Groups) */}
-        <div className="grid grid-cols-2 gap-4 h-[180px]">
-
-          {/* Group 1: Reflections & Stereo */}
-          <div className="bg-black/40 rounded-xl p-4 border border-white/5 flex flex-col">
-            <div className="text-[10px] font-bold text-[#A855F7]/70 mb-3 uppercase tracking-widest flex items-center gap-2">
-              <div className="w-1 h-1 rounded-full bg-[#A855F7]"></div>
-              Reflections & Stereo
-            </div>
-            <div className="flex items-center justify-between flex-1 px-2">
-              <Knob
-                label="EARLY/LATE"
-                value={localEarlyLateMix * 100}
-                onChange={(val) => handleParamChange('earlyLateMix', val / 100)}
-                min={0}
-                max={100}
-                defaultValue={50}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="PRE-DELAY"
-                value={localPreDelay * 1000}
-                onChange={(val) => handleParamChange('preDelay', val / 1000)}
-                min={0}
-                max={100}
-                defaultValue={20}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)} ms`}
-              />
-              <Knob
-                label="DIFFUSION"
-                value={localDiffusion * 100}
-                onChange={(val) => handleParamChange('diffusion', val / 100)}
-                min={0}
-                max={100}
-                defaultValue={70}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="WIDTH"
-                value={localWidth * 100}
-                onChange={(val) => handleParamChange('width', val / 100)}
-                min={0}
-                max={100}
-                defaultValue={100}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-            </div>
-          </div>
-
-          {/* Group 2: Modulation & Tone */}
-          <div className="bg-black/40 rounded-xl p-4 border border-white/5 flex flex-col">
-            <div className="text-[10px] font-bold text-[#22D3EE]/70 mb-3 uppercase tracking-widest flex items-center gap-2">
-              <div className="w-1 h-1 rounded-full bg-[#22D3EE]"></div>
-              Modulation & Tone
-            </div>
-            <div className="flex items-center justify-between flex-1 px-2">
-              <Knob
-                label="MOD DEPTH"
-                value={localModDepth * 100}
-                onChange={(val) => handleParamChange('modDepth', val / 100)}
-                min={0}
-                max={100}
-                defaultValue={30}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-              <Knob
-                label="MOD RATE"
-                value={localModRate}
-                onChange={(val) => handleParamChange('modRate', val)}
-                min={0.1}
-                max={5}
-                defaultValue={0.5}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(1)} Hz`}
-              />
-              <Knob
-                label="LOW CUT"
-                value={localLowCut}
-                onChange={(val) => handleParamChange('lowCut', val)}
-                min={20}
-                max={1000}
-                defaultValue={100}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)} Hz`}
-              />
-              <Knob
-                label="HIGH CUT"
-                value={localHighCut}
-                onChange={(val) => handleParamChange('highCut', val)}
-                min={2000}
-                max={20000}
-                defaultValue={20000}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => v >= 20000 ? 'OFF' : `${(v / 1000).toFixed(1)} kHz`}
-              />
-              <Knob
-                label="SHIMMER"
-                value={localShimmer * 100}
-                onChange={(val) => handleParamChange('shimmer', val / 100)}
-                min={0}
-                max={100}
-                defaultValue={0}
-                sizeVariant="small"
-                category="spacetime-chamber"
-                valueFormatter={(v) => `${v.toFixed(0)}%`}
-              />
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </PluginContainerV2>
+    <Faceplate
+      plugin={p}
+      screen={<Screen label="The reverb tail over time, low frequencies in front" draw={draw} handles={handles} />}
+      pages={[
+        {
+          id: 'main', label: 'Space',
+          content: (
+            <>
+              <Dial size="l" label="Decay" min={0.1} max={20} curve="log" unit={U.sec} {...p.bind('decay')} />
+              <Group>
+                <Dial label="Size" min={0.1} max={1} unit={U.pct} {...p.bind('size')} />
+                <Dial label="Pre-delay" min={0} max={0.5} unit={U.sec} {...p.bind('preDelay')} />
+                <Dial label="Width" min={0} max={2} unit={U.pct} {...p.bind('width')} />
+              </Group>
+              <Stack><Segments label="Type" options={SPACES} {...p.bind('reverbAlgorithm')} /></Stack>
+              <Group end><Dial size="l" label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>
+            </>
+          ),
+        },
+        {
+          id: 'tone', label: 'Tone and texture',
+          content: (
+            <>
+              <Group>
+                <Dial label="Low cut" min={20} max={1000} curve="log" unit={U.hz} {...p.bind('lowCut')} />
+                <Dial label="High cut" min={2000} max={20000} curve="log" unit={U.hz} {...p.bind('highCut')} />
+                <Dial label="Damping" min={0} max={1} unit={U.pct} {...p.bind('damping')} />
+              </Group>
+              <Group>
+                <Dial label="Early / late" min={0} max={1} unit={U.pct} {...p.bind('earlyLateMix')} />
+                <Dial label="Diffusion" min={0} max={1} unit={U.pct} {...p.bind('diffusion')} />
+                <Dial label="Shimmer" min={0} max={1} unit={U.pct} {...p.bind('shimmer')} />
+              </Group>
+              <Group end>
+                <Dial label="Drift" min={0} max={1} unit={U.pct} {...p.bind('modDepth')} />
+                <Dial label="Drift rate" min={0.1} max={5} curve="log" unit={U.hz} disabled={!(v.modDepth > 0)} {...p.bind('modRate')} />
+              </Group>
+            </>
+          ),
+        },
+      ]}
+    />
   );
-};
-
-export default ModernReverbUI_V2;
+}

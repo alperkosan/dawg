@@ -1,692 +1,249 @@
+import React, { useMemo, useRef } from 'react';
+import { D, Dial, Faceplate, Group, Screen, Segments, Stack, Switch, U, clamp, toDb, usePlugin, useSignal } from '../kit';
+import { ScreenPad } from './ScreenPad';
+
+const MAX_DRIVE = 1.5;
+const LEVEL = 0.3; // the drawn note comes in around -10 dBFS
+const N = 256;
+const HARMONICS = [2, 3, 4, 5, 6, 7, 8];
+const SIDE = 0.24;
+
+const CURVES = [
+  { value: 0, label: 'Soft' },
+  { value: 1, label: 'Medium' },
+  { value: 2, label: 'Hard' },
+  { value: 3, label: 'Tube' },
+  { value: 4, label: 'Tape' },
+];
+
+const driveDb = { show: (v) => U.db.show(toDb(1 + v * 9)), read: (t) => (10 ** (U.db.read(t) / 20) - 1) / 9 };
+const cutUnit = (off, isOff) => ({ show: (v) => (isOff(v) ? 'Off' : U.hz.show(v)), read: (t) => (/off/i.test(t) ? off : U.hz.read(t)) });
+const lowCut = cutUnit(20, (v) => v <= 20);
+const highCut = cutUnit(20000, (v) => v >= 19000);
+const biasUnit = { show: (v) => U.signedPct100.show((v - 0.5) * 200), read: (t) => 0.5 + U.pct100.read(t) / 200 };
+
+/** The curves of saturator-processor.js, for a positive input. */
+const CURVE = [
+  (a) => (a < 0.7 ? a : 0.7 + (a - 0.7) * 0.1),
+  (a) => (a < 0.5 ? a : 0.5 + (a - 0.5) * 0.3),
+  (a) => Math.min(0.95, a * 0.8),
+  (a) => (a <= 0.33 ? a : 0.33 + 0.62 * Math.tanh((a - 0.33) / 0.62)),
+  (a) => (a <= 0.3 ? a : 0.3 + 0.65 * (1 - Math.exp(-(a - 0.3) / 0.65))),
+];
+
 /**
- * SATURATOR UI V2.0
- *
- * Professional analog saturation with multiband capability
- *
- * v2.0 Changes:
- * ✅ Full-width layout (removed TwoPanelLayout)
- * ✅ Multiband controls (Low/Mid/High Drive & Mix)
- * ✅ Crossover frequency controls
- * ✅ Enhanced visualizer integration
- * ✅ "Texture Lab" theme
+ * One period of a clean sine through the processor's chain, scaled to a peak of 1,
+ * and the level of each harmonic it gained in dB below the note.
  */
-
-import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import PluginContainerV2 from '../container/PluginContainerV2';
-import { Knob, Slider, Checkbox, ModeSelector } from '@/components/controls';
-import { getCategoryColors } from '../PluginDesignSystem';
-import { useParameterBatcher } from '@/services/ParameterBatcher';
-import { useRenderer } from '@/services/CanvasRenderManager';
-import { useAudioPlugin, useGhostValue } from '@/hooks/useAudioPlugin';
-import { useMixerStore } from '@/store/useMixerStore';
-
-// ============================================================================
-// HARMONIC VISUALIZER
-// ============================================================================
-
-const TransferCurveVisualizer = ({ trackId, effectId, drive, mix, categoryColors, multiband }) => {
-  const canvasRef = useRef(null);
-  const containerRef = useRef(null);
-
-  const { isPlaying, metricsDb } = useAudioPlugin(trackId, effectId, {
-    updateMetrics: true,
-    rmsSmoothing: 0.3,
-    peakSmoothing: 0.1
-  });
-
-  // Copy of the DSP logic for accurate visualization
-  const tubeSaturate = useCallback((x) => {
+function shape(v, drive, mix, band) {
+  const curve = CURVE[Math.floor(v.driveCurve)] || CURVE[3];
+  const passes = band ? 1 : Math.max(1, Math.floor(v.oversampling));
+  const tape = Math.floor(v.driveCurve) === 4;
+  const gain = v.autoGain > 0.5 ? drive ** -0.4 * 0.85 : 0.7;
+  const out = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const dry = LEVEL * Math.sin((2 * Math.PI * i) / N);
+    let x = band ? dry : dry * 1.15;
+    if (tape) x = x * v.tapeSpeed + (v.tapeBias - 0.5) * 0.1;
+    x *= drive * (1 + v.headroom / 12);
     const sign = Math.sign(x);
-    const abs = Math.abs(x);
-
-    // 'wide' mode parameters (default)
-    const threshold1 = 0.33;
-    const threshold2 = 0.66;
-    const knee1 = 0.15;
-
-    if (abs < threshold1 - knee1) {
-      return x;
-    } else if (abs < threshold1 + knee1) {
-      const t = (abs - (threshold1 - knee1)) / (2 * knee1);
-      const smooth = t * t * (3 - 2 * t);
-      const linearPart = x * (1 - smooth);
-      const saturatedPart = sign * (threshold1 + (abs - threshold1) * 0.7) * smooth;
-      return linearPart + saturatedPart;
-    } else if (abs < threshold2) {
-      const t = (abs - threshold1) / (threshold2 - threshold1);
-      const saturated = threshold1 + (threshold2 - threshold1) * (1 - Math.pow(1 - t, 2));
-      return sign * saturated;
-    } else {
-      const excess = abs - threshold2;
-      const limited = threshold2 + (1 - threshold2) * (1 - Math.exp(-excess / 0.1));
-      return sign * Math.min(0.95, limited);
+    for (let k = 0; k < passes; k++) x = sign * curve(Math.abs(x));
+    x /= band ? 2 : passes;
+    const a = Math.abs(x);
+    x += drive * (x * a * 0.104 + x * x * x * a * 0.003 + a * a * a * 0.005);
+    out[i] = dry * (1 - mix) + x * gain * mix;
+  }
+  const part = (k) => {
+    let re = 0;
+    let im = 0;
+    for (let i = 0; i < N; i++) {
+      re += out[i] * Math.cos((2 * Math.PI * k * i) / N);
+      im += out[i] * Math.sin((2 * Math.PI * k * i) / N);
     }
-  }, []);
+    return (Math.hypot(re, im) * 2) / N;
+  };
+  const f1 = part(1) || 1;
+  const dc = out.reduce((s, x) => s + x, 0) / N;
+  const peak = out.reduce((m, x) => Math.max(m, Math.abs(x - dc)), 1e-6);
+  return { wave: out.map((x) => (x - dc) / peak), harmonics: HARMONICS.map((k) => toDb(part(k) / f1)) };
+}
 
-  const drawCurve = useCallback((timestamp) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+function drawWave(ctx, x0, w, h, wave, heat, cycles, weight) {
+  const amp = h * 0.4;
+  const steps = Math.ceil(w / 2);
+  const index = (i) => ((i / steps) * cycles * N) % N;
+  const driven = (i) => {
+    const k = Math.floor(index(i));
+    return h / 2 - (wave[k] + (wave[(k + 1) % N] - wave[k]) * (index(i) - k)) * amp;
+  };
+  const clean = (i) => h / 2 - Math.sin((index(i) / N) * 2 * Math.PI) * amp;
+  const trace = (fn, start) => { for (let i = 0; i <= steps; i++) ctx[i || !start ? 'lineTo' : 'moveTo'](x0 + (i / steps) * w, fn(i)); };
 
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+  ctx.fillStyle = D.hit(0.3 + 0.7 * heat);
+  ctx.beginPath();
+  trace(driven, true);
+  for (let i = steps; i >= 0; i--) ctx.lineTo(x0 + (i / steps) * w, clean(i));
+  ctx.fill();
 
-    const dpr = window.devicePixelRatio || 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = D.tone(0.45);
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  trace(clean, true);
+  ctx.stroke();
+  ctx.strokeStyle = D.tone();
+  ctx.lineWidth = weight;
+  ctx.beginPath();
+  trace(driven, true);
+  ctx.stroke();
+}
 
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+export default function SaturatorUI(props) {
+  const p = usePlugin(props);
+  const { v } = p;
+  const signal = useSignal(p);
+  const heat = useRef([0, 0, 0]);
+  const split = v.multiband >= 0.5;
+  const tape = Math.floor(v.driveCurve) === 4;
+
+  const shapes = useMemo(() => {
+    const drive = 1 + v.distortion * 9;
+    if (!split) return [shape(v, drive, v.wet, false)];
+    return ['low', 'mid', 'high'].map((b) => shape(v, Math.max(0.001, drive * v[`${b}Drive`]), v.wet * v[`${b}Mix`], true));
+  }, [v, split]);
+
+  const draw = (ctx, w, h) => {
+    const glide = (i, level) => {
+      const target = clamp(level, 0, 1);
+      heat.current[i] += (target - heat.current[i]) * (target > heat.current[i] ? 0.6 : 0.12);
+      return heat.current[i];
+    };
+
+    if (split) {
+      const bins = signal.freq();
+      const edges = [20, v.lowMidCrossover, v.midHighCrossover, 20000];
+      const [lo, hi] = [U.hz.show(v.lowMidCrossover), U.hz.show(v.midHighCrossover)];
+      const ranges = [`below ${lo}`, `${lo} to ${hi}`, `above ${hi}`];
+      ['Low', 'Mid', 'High'].forEach((name, i) => {
+        const x = (w / 3) * i;
+        let top = -140;
+        if (bins) for (let k = Math.max(1, Math.round(edges[i] / signal.binHz)); k < Math.min(bins.length, edges[i + 1] / signal.binHz); k++) top = Math.max(top, bins[k]);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(x, 0, w / 3, h);
+        ctx.clip();
+        drawWave(ctx, x, w / 3, h, shapes[i].wave, glide(i, (top + 80) / 55), 1, 6);
+        ctx.restore();
+        if (i) D.line(ctx, x, 0, x, h, D.tone(0.25));
+        D.text(ctx, name, x + 14, h - 27, { size: 13, weight: 600, alpha: 0.9 });
+        D.text(ctx, ranges[i], x + 14, h - 11, { size: 12 });
+      });
+      return;
+    }
+
+    const live = glide(0, signal.peak() * 2.2);
+    const main = Math.round(w * (1 - SIDE));
     ctx.save();
-    ctx.scale(dpr, dpr);
-
-    // Grid
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
-    ctx.lineWidth = 1;
     ctx.beginPath();
-    // Horizontal center
-    ctx.moveTo(0, height / 2);
-    ctx.lineTo(width, height / 2);
-    // Vertical center
-    ctx.moveTo(width / 2, 0);
-    ctx.lineTo(width / 2, height);
-    ctx.stroke();
-
-    // Calculate effective drive (matching processor logic: 1 + distortion * 9)
-    const effectiveDrive = 1 + drive * 9;
-
-    // Draw Transfer Curve
-    ctx.beginPath();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = categoryColors.primary;
-
-    const steps = 100;
-    for (let i = 0; i <= steps; i++) {
-      // x goes from -1 to 1
-      const x = (i / steps) * 2 - 1;
-
-      // Apply drive then saturate
-      const drivenX = x * effectiveDrive;
-      const saturatedY = tubeSaturate(drivenX);
-
-      // Map to screen coordinates
-      // x: -1 -> 0, 1 -> width
-      // y: 1 -> 0, -1 -> height (inverted y)
-      const screenX = ((x + 1) / 2) * width;
-      const screenY = height - ((saturatedY + 1) / 2) * height;
-
-      if (i === 0) ctx.moveTo(screenX, screenY);
-      else ctx.lineTo(screenX, screenY);
-    }
-    ctx.stroke();
-
-    // Draw Linear Reference (faint)
-    ctx.beginPath();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
-    ctx.setLineDash([4, 4]);
-    ctx.moveTo(0, height);
-    ctx.lineTo(width, 0);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Visualize Signal Level (Ball)
-    if (isPlaying) {
-      // Convert dB to linear (0-1)
-      const peakLinear = Math.pow(10, metricsDb.peakDb / 20);
-      // Clamp to 0-1
-      const clampedPeak = Math.min(1, Math.max(0, peakLinear));
-
-      if (clampedPeak > 0.001) {
-        // Calculate position on the curve
-        // We show the positive peak
-        const x = clampedPeak;
-        const drivenX = x * effectiveDrive;
-        const saturatedY = tubeSaturate(drivenX);
-
-        const screenX = ((x + 1) / 2) * width;
-        const screenY = height - ((saturatedY + 1) / 2) * height;
-
-        // Draw ball
-        ctx.beginPath();
-        ctx.fillStyle = '#fff';
-        ctx.shadowColor = categoryColors.accent;
-        ctx.shadowBlur = 10;
-        ctx.arc(screenX, screenY, 4, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.shadowBlur = 0;
-
-        // Mirror ball (for symmetry visual)
-        const screenXMirror = ((-x + 1) / 2) * width;
-        const screenYMirror = height - ((-saturatedY + 1) / 2) * height;
-
-        ctx.beginPath();
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
-        ctx.arc(screenXMirror, screenYMirror, 3, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    // Metrics Overlay (bottom-left so top-right Mode/OS overlay never overlaps!)
-    const formatDb = (val) => val < -100 ? '-Inf' : val.toFixed(1);
-
-    ctx.font = 'bold 10px monospace';
-    ctx.textAlign = 'left';
-
-    // RMS
-    ctx.fillStyle = categoryColors.primary;
-    ctx.fillText(`RMS: ${formatDb(metricsDb.rmsDb)} dB`, 10, height - 24);
-
-    // Peak
-    ctx.fillStyle = categoryColors.secondary;
-    ctx.fillText(`PEAK: ${formatDb(metricsDb.peakDb)} dB`, 10, height - 10);
-
-    // Clip
-    if (metricsDb.clipping) {
-      ctx.fillStyle = '#ef4444';
-      ctx.fillText('CLIP', 120, height - 10);
-    }
-
-    // Multiband Label
-    if (multiband) {
-      ctx.textAlign = 'left';
-      ctx.fillStyle = categoryColors.secondary;
-      ctx.fillText('MULTIBAND ACTIVE', 10, 18);
-      ctx.fillStyle = 'rgba(255,255,255,0.45)';
-      ctx.fillText('(Global transfer character)', 10, 32);
-    }
-
+    ctx.rect(0, 0, main, h);
+    ctx.clip();
+    D.line(ctx, 0, h / 2, main, h / 2);
+    drawWave(ctx, 0, main, h, shapes[0].wave, live, 1.5, 7);
     ctx.restore();
-  }, [drive, categoryColors, isPlaying, metricsDb, tubeSaturate, multiband]);
 
-  // Setup canvas sizing
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    const container = containerRef.current;
-    if (!canvas || !container) return;
+    // Harmonics added, relative to the note itself
+    ctx.fillStyle = '#1C1916';
+    ctx.fillRect(main, 0, w - main, h);
+    D.text(ctx, 'Harmonics', main + 14, 24, { size: 12, alpha: 0.65 });
+    const step = (w - main - 28) / HARMONICS.length;
+    const floor = h - 30;
+    HARMONICS.forEach((k, i) => {
+      const x = main + 14 + i * step;
+      const tall = clamp((shapes[0].harmonics[i] + 60) / 60, 0, 1) * (floor - 40);
+      ctx.fillStyle = D.tone(0.18);
+      ctx.fillRect(x, floor, step - 5, 2);
+      ctx.fillStyle = D.hit(0.3 + 0.7 * live);
+      ctx.fillRect(x, floor - tall, step - 5, tall);
+      D.text(ctx, String(k), x + (step - 5) / 2, h - 11, { align: 'center', size: 12 });
+    });
+  };
 
-    const updateSize = () => {
-      const rect = container.getBoundingClientRect();
-      const dpr = window.devicePixelRatio || 1;
-
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-    };
-
-    updateSize();
-
-    const resizeObserver = new ResizeObserver(updateSize);
-    resizeObserver.observe(container);
-
-    return () => {
-      resizeObserver.disconnect();
-    };
-  }, []);
-
-  useRenderer(drawCurve);
+  const setDrive = (x) => p.set('distortion', clamp(x, 0, MAX_DRIVE));
 
   return (
-    <div ref={containerRef} className="w-full h-full relative rounded-lg overflow-hidden bg-black/40 border border-white/5">
-      <canvas ref={canvasRef} className="w-full h-full block" />
-    </div>
-  );
-};
-
-// ============================================================================
-// MAIN COMPONENT
-// ============================================================================
-
-const SaturatorUI_V2 = ({ trackId, effect, effectNode, definition }) => {
-  // Theme colors from design system
-  const categoryColors = getCategoryColors('texture-lab');
-
-  // Parameter batcher
-  const { setParam } = useParameterBatcher(effectNode);
-  const handleMixerEffectChange = useMixerStore.getState().handleMixerEffectChange;
-
-  // Local state for smooth UI
-  const [localDistortion, setLocalDistortion] = useState(effect.settings.distortion || 0.4);
-  const [localWet, setLocalWet] = useState(effect.settings.wet || 1.0);
-  const [localAutoGain, setLocalAutoGain] = useState(effect.settings.autoGain || 1);
-  const [localLowCut, setLocalLowCut] = useState(effect.settings.lowCutFreq || 0);
-  const [localHighCut, setLocalHighCut] = useState(effect.settings.highCutFreq || 20000);
-  const [localTone, setLocalTone] = useState(effect.settings.tone || 0);
-  const [localHeadroom, setLocalHeadroom] = useState(effect.settings.headroom || 0);
-
-  // Multiband State
-  const [isMultiband, setIsMultiband] = useState((effect.settings.multiband || 0) === 1);
-  const [localLowMidX, setLocalLowMidX] = useState(effect.settings.lowMidCrossover || 250);
-  const [localMidHighX, setLocalMidHighX] = useState(effect.settings.midHighCrossover || 2500);
-
-  const [localLowDrive, setLocalLowDrive] = useState(effect.settings.lowDrive || 1.0);
-  const [localMidDrive, setLocalMidDrive] = useState(effect.settings.midDrive || 1.0);
-  const [localHighDrive, setLocalHighDrive] = useState(effect.settings.highDrive || 1.0);
-
-  const [localLowMix, setLocalLowMix] = useState(effect.settings.lowMix || 1.0);
-  const [localMidMix, setLocalMidMix] = useState(effect.settings.midMix || 1.0);
-  const [localHighMix, setLocalHighMix] = useState(effect.settings.highMix || 1.0);
-  
-  // ✅ NEW: Oversampling, Drive Curve, and Tape Modeling state
-  const [localOversampling, setLocalOversampling] = useState(effect.settings.oversampling || 2);
-  const [localDriveCurve, setLocalDriveCurve] = useState(effect.settings.driveCurve !== undefined ? effect.settings.driveCurve : 3);
-  const [localTapeBias, setLocalTapeBias] = useState(effect.settings.tapeBias || 0.5);
-  const [localTapeWow, setLocalTapeWow] = useState(effect.settings.tapeWow || 0);
-  const [localTapeFlutter, setLocalTapeFlutter] = useState(effect.settings.tapeFlutter || 0);
-  const [localTapeSpeed, setLocalTapeSpeed] = useState(effect.settings.tapeSpeed || 1.0);
-
-  // Sync with presets
-  useEffect(() => {
-    setLocalDistortion(effect.settings.distortion ?? 0.4);
-    setLocalWet(effect.settings.wet ?? 1.0);
-    setLocalAutoGain(effect.settings.autoGain ?? 1);
-    setLocalLowCut(effect.settings.lowCutFreq ?? 0);
-    setLocalHighCut(effect.settings.highCutFreq ?? 20000);
-    setLocalTone(effect.settings.tone ?? 0);
-    setLocalHeadroom(effect.settings.headroom ?? 0);
-
-    setIsMultiband((effect.settings.multiband ?? 0) === 1);
-    setLocalLowMidX(effect.settings.lowMidCrossover ?? 250);
-    setLocalMidHighX(effect.settings.midHighCrossover ?? 2500);
-    setLocalLowDrive(effect.settings.lowDrive ?? 1.0);
-    setLocalMidDrive(effect.settings.midDrive ?? 1.0);
-    setLocalHighDrive(effect.settings.highDrive ?? 1.0);
-    setLocalLowMix(effect.settings.lowMix ?? 1.0);
-    setLocalMidMix(effect.settings.midMix ?? 1.0);
-    setLocalHighMix(effect.settings.highMix ?? 1.0);
-    
-    // ✅ NEW: Sync oversampling, drive curve, and tape modeling
-    setLocalOversampling(effect.settings.oversampling ?? 2);
-    setLocalDriveCurve(effect.settings.driveCurve !== undefined ? effect.settings.driveCurve : 3);
-    setLocalTapeBias(effect.settings.tapeBias ?? 0.5);
-    setLocalTapeWow(effect.settings.tapeWow ?? 0);
-    setLocalTapeFlutter(effect.settings.tapeFlutter ?? 0);
-    setLocalTapeSpeed(effect.settings.tapeSpeed ?? 1.0);
-  }, [effect.settings, effect.id]); // Added effect.id to force update on preset change
-
-  // Handlers
-  const handleParamChange = useCallback((param, value) => {
-    // Update local state immediately
-    switch (param) {
-      case 'distortion': setLocalDistortion(value); break;
-      case 'wet': setLocalWet(value); break;
-      case 'autoGain': setLocalAutoGain(value); break;
-      case 'lowCutFreq': setLocalLowCut(value); break;
-      case 'highCutFreq': setLocalHighCut(value); break;
-      case 'tone': setLocalTone(value); break;
-      case 'headroom': setLocalHeadroom(value); break;
-      case 'multiband': setIsMultiband(value === 1); break;
-      case 'lowMidCrossover': setLocalLowMidX(value); break;
-      case 'midHighCrossover': setLocalMidHighX(value); break;
-      case 'lowDrive': setLocalLowDrive(value); break;
-      case 'midDrive': setLocalMidDrive(value); break;
-      case 'highDrive': setLocalHighDrive(value); break;
-      case 'lowMix': setLocalLowMix(value); break;
-      case 'midMix': setLocalMidMix(value); break;
-      case 'highMix': setLocalHighMix(value); break;
-      case 'oversampling': setLocalOversampling(value); break;
-      case 'driveCurve': setLocalDriveCurve(value); break;
-      case 'tapeBias': setLocalTapeBias(value); break;
-      case 'tapeWow': setLocalTapeWow(value); break;
-      case 'tapeFlutter': setLocalTapeFlutter(value); break;
-      case 'tapeSpeed': setLocalTapeSpeed(value); break;
-      default: break;
-    }
-
-    // Send to audio engine + store
-    setParam(param, value);
-    handleMixerEffectChange(trackId, effect.id, param, value);
-  }, [setParam, handleMixerEffectChange, trackId, effect.id]);
-
-  return (
-    <PluginContainerV2
-      trackId={trackId}
-      effect={effect}
-      definition={definition}
-      title="SATURATOR"
-      subtitle="TUBE HARMONICS"
-      category="texture-lab"
-      presets={[
-        { id: 'default', name: 'Default' },
-        { id: 'warm_tube', name: 'Warm Tube' },
-        { id: 'crushed', name: 'Crushed' },
-        { id: 'master_warmth', name: 'Master Warmth' },
-        { id: 'vocal_grit', name: 'Vocal Grit' },
-        { id: 'bass_growl', name: 'Bass Growl' }, // New
-        { id: 'drum_bus', name: 'Drum Bus Crush' }, // New
-        { id: 'multiband_master', name: 'Multiband Master' } // New
-      ]}
-    >
-      <div className="flex flex-col h-full gap-4 p-2">
-
-        {/* TOP SECTION: Visualizer & Mode Switch */}
-        <div className="h-48 flex gap-4">
-          {/* Visualizer (Expanded) */}
-          <div className="flex-1 relative">
-            <TransferCurveVisualizer
-              trackId={trackId}
-              effectId={effect.id}
-              drive={localDistortion}
-              mix={localWet}
-              categoryColors={categoryColors}
-              multiband={isMultiband}
-            />
-
-            {/* Mode Switch Overlay */}
-            <div className="absolute top-2 right-2 flex flex-col gap-2">
-              <div className="flex bg-black/60 rounded-lg p-1 backdrop-blur-sm border border-white/10">
-                <button
-                  className={`px-3 py-1 text-[10px] font-bold rounded-md transition-colors ${!isMultiband ? 'bg-[#F97316] text-black' : 'text-white/60 hover:text-white'}`}
-                  onClick={() => handleParamChange('multiband', 0)}
-                >
-                  SINGLE BAND
-                </button>
-                <button
-                  className={`px-3 py-1 text-[10px] font-bold rounded-md transition-colors ${isMultiband ? 'bg-[#F97316] text-black' : 'text-white/60 hover:text-white'}`}
-                  onClick={() => handleParamChange('multiband', 1)}
-                >
-                  MULTIBAND
-                </button>
-              </div>
-              
-              {/* ✅ NEW: Oversampling Selector */}
-              <div className="bg-black/60 rounded-lg p-2 backdrop-blur-sm border border-white/10">
-                <div className="text-[9px] text-white/60 mb-1 text-center">OVERSAMPLING</div>
-                <ModeSelector
-                  modes={[
-                    { id: 1, name: '1x', description: 'Off' },
-                    { id: 2, name: '2x', description: 'Standard' },
-                    { id: 4, name: '4x', description: 'High Quality' },
-                    { id: 8, name: '8x', description: 'Ultra' }
-                  ]}
-                  activeMode={localOversampling}
-                  onChange={(mode) => handleParamChange('oversampling', mode)}
-                  category="texture-lab"
-                  compact={true}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* MAIN CONTROLS */}
-        <div className="flex-1 bg-black/20 rounded-lg p-4 border border-[#F97316]/10">
-
-          {/* SINGLE BAND MODE */}
-          {!isMultiband && (
-            <div className="h-full flex flex-col justify-between animate-in fade-in duration-300">
-              <div className="flex justify-center gap-12 items-center flex-1">
-                <Knob
-                  label="DRIVE"
-                  value={localDistortion}
-                  onChange={(v) => handleParamChange('distortion', v)}
-                  min={0}
-                  max={1.5}
-                  defaultValue={0.4}
-                  sizeVariant="large"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                />
-                <Knob
-                  label="MIX"
-                  value={localWet}
-                  onChange={(v) => handleParamChange('wet', v)}
-                  min={0}
-                  max={1}
-                  defaultValue={1}
-                  sizeVariant="large"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                />
-              </div>
-
-              {/* ✅ NEW: Drive Curve Selector */}
-              <div className="flex justify-center mb-4">
-                <div className="bg-black/30 rounded-lg p-3 border border-[#F97316]/20">
-                  <div className="text-xs text-white/60 mb-2 text-center">DRIVE CURVE</div>
-                  <ModeSelector
-                    modes={[
-                      { id: 0, name: 'Soft', description: 'Gentle' },
-                      { id: 1, name: 'Medium', description: 'Balanced' },
-                      { id: 2, name: 'Hard', description: 'Aggressive' },
-                      { id: 3, name: 'Tube', description: 'Warm' },
-                      { id: 4, name: 'Tape', description: 'Vintage' }
-                    ]}
-                    activeMode={localDriveCurve}
-                    onChange={(mode) => handleParamChange('driveCurve', mode)}
-                    category="texture-lab"
-                    compact={true}
-                  />
-                </div>
-              </div>
-              
-              {/* ✅ NEW: Tape Modeling Controls (only visible when Tape mode is selected) */}
-              {localDriveCurve === 4 && (
-                <div className="bg-[#F97316]/10 rounded-lg p-4 mb-4 border border-[#F97316]/30 animate-in fade-in duration-300">
-                  <div className="text-xs font-bold text-[#F97316] mb-3 text-center">TAPE MODELING</div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Knob
-                      label="BIAS"
-                      value={localTapeBias}
-                      onChange={(v) => handleParamChange('tapeBias', v)}
-                      min={0}
-                      max={1}
-                      defaultValue={0.5}
-                      sizeVariant="small"
-                      category="texture-lab"
-                      valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                    />
-                    <Knob
-                      label="SPEED"
-                      value={localTapeSpeed}
-                      onChange={(v) => handleParamChange('tapeSpeed', v)}
-                      min={0.5}
-                      max={2.0}
-                      defaultValue={1.0}
-                      sizeVariant="small"
-                      category="texture-lab"
-                      valueFormatter={(v) => `${v.toFixed(2)}x`}
-                    />
-                    <Knob
-                      label="WOW"
-                      value={localTapeWow}
-                      onChange={(v) => handleParamChange('tapeWow', v)}
-                      min={0}
-                      max={1}
-                      defaultValue={0}
-                      sizeVariant="small"
-                      category="texture-lab"
-                      valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                    />
-                    <Knob
-                      label="FLUTTER"
-                      value={localTapeFlutter}
-                      onChange={(v) => handleParamChange('tapeFlutter', v)}
-                      min={0}
-                      max={1}
-                      defaultValue={0}
-                      sizeVariant="small"
-                      category="texture-lab"
-                      valueFormatter={(v) => `${(v * 100).toFixed(0)}%`}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {/* Tone Controls */}
-              <div className="flex justify-center gap-8 pt-4 border-t border-white/5">
-                <Knob
-                  label="TONE"
-                  value={localTone}
-                  onChange={(v) => handleParamChange('tone', v)}
-                  min={-12}
-                  max={12}
-                  defaultValue={0}
-                  sizeVariant="small"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${v > 0 ? '+' : ''}${v.toFixed(1)}`}
-                />
-                <Knob
-                  label="LOW CUT"
-                  value={localLowCut}
-                  onChange={(v) => handleParamChange('lowCutFreq', v)}
-                  min={0}
-                  max={500}
-                  defaultValue={0}
-                  sizeVariant="small"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${v.toFixed(0)} Hz`}
-                />
-                <Knob
-                  label="HIGH CUT"
-                  value={localHighCut}
-                  onChange={(v) => handleParamChange('highCutFreq', v)}
-                  min={5000}
-                  max={20000}
-                  defaultValue={20000}
-                  sizeVariant="small"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${(v / 1000).toFixed(1)} kHz`}
-                />
-                <Knob
-                  label="HEADROOM"
-                  value={localHeadroom}
-                  onChange={(v) => handleParamChange('headroom', v)}
-                  min={-6}
-                  max={6}
-                  defaultValue={0}
-                  sizeVariant="small"
-                  category="texture-lab"
-                  valueFormatter={(v) => `${v.toFixed(1)} dB`}
-                />
-              </div>
-            </div>
-          )}
-
-          {/* MULTIBAND MODE */}
-          {isMultiband && (
-            <div className="h-full flex flex-col gap-4 animate-in fade-in duration-300">
-              {/* Crossovers */}
-              <div className="flex gap-4 px-4 py-2 bg-black/20 rounded-lg border border-[#F97316]/10">
-                <div className="flex-1">
-                  <Slider
-                    label="LOW X-OVER"
-                    value={localLowMidX}
-                    onChange={(v) => handleParamChange('lowMidCrossover', v)}
-                    min={50}
-                    max={500}
-                    defaultValue={250}
-                    category="texture-lab"
-                    valueFormatter={(v) => `${v.toFixed(0)} Hz`}
-                  />
-                </div>
-                <div className="flex-1">
-                  <Slider
-                    label="HIGH X-OVER"
-                    value={localMidHighX}
-                    onChange={(v) => handleParamChange('midHighCrossover', v)}
-                    min={1000}
-                    max={8000}
-                    defaultValue={2500}
-                    category="texture-lab"
-                    valueFormatter={(v) => `${(v / 1000).toFixed(1)} kHz`}
-                  />
-                </div>
-              </div>
-
-              {/* 3 Bands */}
-              <div className="grid grid-cols-3 gap-4 flex-1">
-                {/* Low Band */}
-                <div className="bg-black/20 rounded-lg p-4 border border-[#F97316]/10 flex flex-col items-center gap-4">
-                  <div className="text-xs font-bold text-[#F97316]">LOW BAND</div>
-                  <Knob
-                    label="DRIVE"
-                    value={localLowDrive}
-                    onChange={(v) => handleParamChange('lowDrive', v)}
-                    min={0}
-                    max={2}
-                    defaultValue={1}
-                    sizeVariant="medium"
-                    category="texture-lab"
-                  />
-                  <Slider
-                    label="MIX"
-                    value={localLowMix * 100}
-                    onChange={(v) => handleParamChange('lowMix', v / 100)}
-                    min={0}
-                    max={100}
-                    defaultValue={100}
-                    category="texture-lab"
-                    unit="%"
-                  />
-                </div>
-
-                {/* Mid Band */}
-                <div className="bg-black/20 rounded-lg p-4 border border-[#F97316]/10 flex flex-col items-center gap-4">
-                  <div className="text-xs font-bold text-[#F97316]">MID BAND</div>
-                  <Knob
-                    label="DRIVE"
-                    value={localMidDrive}
-                    onChange={(v) => handleParamChange('midDrive', v)}
-                    min={0}
-                    max={2}
-                    defaultValue={1}
-                    sizeVariant="medium"
-                    category="texture-lab"
-                  />
-                  <Slider
-                    label="MIX"
-                    value={localMidMix * 100}
-                    onChange={(v) => handleParamChange('midMix', v / 100)}
-                    min={0}
-                    max={100}
-                    defaultValue={100}
-                    category="texture-lab"
-                    unit="%"
-                  />
-                </div>
-
-                {/* High Band */}
-                <div className="bg-black/20 rounded-lg p-4 border border-[#F97316]/10 flex flex-col items-center gap-4">
-                  <div className="text-xs font-bold text-[#F97316]">HIGH BAND</div>
-                  <Knob
-                    label="DRIVE"
-                    value={localHighDrive}
-                    onChange={(v) => handleParamChange('highDrive', v)}
-                    min={0}
-                    max={2}
-                    defaultValue={1}
-                    sizeVariant="medium"
-                    category="texture-lab"
-                  />
-                  <Slider
-                    label="MIX"
-                    value={localHighMix * 100}
-                    onChange={(v) => handleParamChange('highMix', v / 100)}
-                    min={0}
-                    max={100}
-                    defaultValue={100}
-                    category="texture-lab"
-                    unit="%"
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* FOOTER */}
-        <div className="flex justify-between items-center px-4 py-2 bg-black/20 rounded-lg border border-[#F97316]/10">
-          <Checkbox
-            checked={localAutoGain === true || localAutoGain === 1}
-            onChange={(checked) => handleParamChange('autoGain', checked ? 1 : 0)}
-            label="AUTO GAIN"
-            category="texture-lab"
+    <Faceplate
+      plugin={p}
+      screen={(
+        <Screen label="A clean wave bent by the drive, with the harmonics it adds" draw={draw}>
+          <ScreenPad
+            label="Drive" text={driveDb.show(v.distortion)} y={v.distortion / MAX_DRIVE}
+            tag={split ? { left: 58.3, top: 72 } : { left: (1 - SIDE) * 50, top: 82 }}
+            onMove={({ y }) => setDrive(y * MAX_DRIVE)}
+            onNudge={(dx, dy) => setDrive(v.distortion + (dx + dy) * 0.015)}
+            onReset={() => p.set('distortion', p.defaults.distortion)}
           />
-          <div className="text-[10px] text-white/40">
-            {isMultiband ? 'MULTIBAND PROCESSING ACTIVE' : 'SINGLE BAND TUBE EMULATION'}
-          </div>
-        </div>
-
-      </div>
-    </PluginContainerV2>
+        </Screen>
+      )}
+      pages={[
+        {
+          id: 'main', label: 'Saturate',
+          content: (
+            <>
+              <Group>
+                <Dial size="l" label="Drive" min={0} max={MAX_DRIVE} unit={driveDb} {...p.bind('distortion')} />
+                <Dial size="l" label="Tone" min={-12} max={12} unit={U.db} {...p.bind('tone')} />
+              </Group>
+              <Stack>
+                <Segments label="Type" options={CURVES} {...p.bind('driveCurve')} />
+                <Switch label="Match level" title="Turns the output down as you add drive" {...p.bind('autoGain')} />
+              </Stack>
+              <Group end><Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>
+            </>
+          ),
+        },
+        {
+          id: 'input', label: 'Input', on: v.lowCutFreq > 20 || v.highCutFreq < 19000 || v.headroom !== 0,
+          content: (
+            <Group>
+              <Dial label="Gain" min={-6} max={6} unit={U.db} value={clamp(toDb(1 + v.headroom / 12), -6, 6)} defaultValue={0}
+                onChange={(db) => p.set('headroom', clamp(12 * (10 ** (db / 20) - 1), -12, 12))} />
+              <Dial label="Low cut" min={20} max={500} curve="log" unit={lowCut} {...p.bind('lowCutFreq')} />
+              <Dial label="High cut" min={2000} max={20000} curve="log" unit={highCut} {...p.bind('highCutFreq')} />
+            </Group>
+          ),
+        },
+        {
+          id: 'bands', label: 'Bands', on: split,
+          content: (
+            <>
+              <Stack><Switch label="Three bands" {...p.bind('multiband')} /></Stack>
+              <Group label="Split at">
+                <Dial label="Low" min={50} max={500} curve="log" unit={U.hz} disabled={!split} {...p.bind('lowMidCrossover')} />
+                <Dial label="High" min={1000} max={8000} curve="log" unit={U.hz} disabled={!split} {...p.bind('midHighCrossover')} />
+              </Group>
+              {['Low', 'Mid', 'High'].map((b) => (
+                <Group key={b} label={b}>
+                  <Dial label="Drive" min={0} max={2} unit={U.pct} disabled={!split} {...p.bind(`${b.toLowerCase()}Drive`)} />
+                  <Dial label="Mix" min={0} max={1} unit={U.pct} disabled={!split} {...p.bind(`${b.toLowerCase()}Mix`)} />
+                </Group>
+              ))}
+            </>
+          ),
+        },
+        {
+          id: 'tape', label: 'Tape', on: tape,
+          content: (
+            <>
+              <Stack><Switch label="Tape" on={4} off={3} {...p.bind('driveCurve')} /></Stack>
+              <Group>
+                <Dial label="Bias" min={0} max={1} bipolar unit={biasUnit} disabled={!tape} {...p.bind('tapeBias')} />
+                <Dial label="Wow" min={0} max={1} unit={U.pct} disabled={!tape} {...p.bind('tapeWow')} />
+                <Dial label="Flutter" min={0} max={1} unit={U.pct} disabled={!tape} {...p.bind('tapeFlutter')} />
+              </Group>
+            </>
+          ),
+        },
+      ]}
+    />
   );
-};
-
-export default SaturatorUI_V2;
+}

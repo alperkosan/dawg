@@ -13,14 +13,14 @@
 /* Header */
 .modulation-matrix__header h3 {
   margin: 0 0 var(--zenith-space-2, 0.5rem) 0;
-  font-size: var(--zenith-text-lg, 1rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-primary);
 }
 
 .modulation-matrix__hint {
   margin: 0;
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
 }
 
@@ -44,13 +44,13 @@
 }
 
 .modulation-matrix__empty-icon {
-  font-size: 48px;
+  font-size: 13px;
   opacity: 0.5;
 }
 
 .modulation-matrix__empty p {
   margin: 0;
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
 }
 
 .modulation-matrix__empty-hint {
@@ -107,7 +107,7 @@
   display: flex;
   align-items: center;
   gap: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
 }
 
 .modulation-matrix__item-source {
@@ -119,7 +119,7 @@
 }
 
 .modulation-matrix__item-icon {
-  font-size: 18px;
+  font-size: 13px;
 }
 
 .modulation-matrix__item-arrow {
@@ -158,7 +158,7 @@
 }
 
 .modulation-matrix__item-label {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   min-width: 60px;
 }
@@ -190,7 +190,7 @@
 }
 
 .modulation-matrix__item-value {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-primary);
   font-weight: var(--zenith-weight-semibold, 600);
   min-width: 40px;
@@ -209,7 +209,7 @@
   border: 1px dashed var(--zenith-border-medium);
   border-radius: var(--border-radius-sm, 6px);
   color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   cursor: pointer;
   transition: all 0.15s ease;
@@ -260,7 +260,7 @@
 
 .modulation-matrix__modal-header h4 {
   margin: 0;
-  font-size: var(--zenith-text-base, 0.875rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-primary);
 }
@@ -275,7 +275,7 @@
   border: none;
   border-radius: var(--border-radius-sm, 4px);
   color: var(--zenith-text-secondary);
-  font-size: 18px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -301,7 +301,7 @@
 }
 
 .modulation-matrix__modal-label {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   color: var(--zenith-text-primary);
 }
@@ -337,11 +337,11 @@
 }
 
 .modulation-matrix__modal-option-icon {
-  font-size: 24px;
+  font-size: 13px;
 }
 
 .modulation-matrix__modal-option-name {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   text-align: center;
 }
@@ -379,7 +379,7 @@
 }
 
 .modulation-matrix__modal-list-category {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   min-width: 80px;
 }
@@ -390,7 +390,7 @@
 }
 
 .modulation-matrix__modal-list-name {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   color: var(--zenith-text-primary);
 }
@@ -434,7 +434,7 @@
   padding: var(--zenith-space-2, 0.5rem) var(--zenith-space-4, 1rem);
   border: none;
   border-radius: var(--border-radius-sm, 6px);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-medium, 500);
   cursor: pointer;
   transition: all 0.15s ease;
@@ -472,7 +472,7 @@
   background: rgba(var(--zenith-info-rgb), 0.1);
   border: 1px solid rgba(var(--zenith-info-rgb), 0.3);
   border-radius: var(--border-radius-sm, 6px);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   line-height: 1.5;
 }

@@ -20,11 +20,11 @@ function softClipReverb(x) {
 class ModernReverbProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
-      { name: 'size', defaultValue: 0.7, minValue: 0.1, maxValue: 1 },
-      { name: 'decay', defaultValue: 2.5, minValue: 0.1, maxValue: 20 },
+      { name: 'size', defaultValue: 0.5, minValue: 0.1, maxValue: 1 },
+      { name: 'decay', defaultValue: 1.5, minValue: 0.1, maxValue: 20 },
       { name: 'damping', defaultValue: 0.5, minValue: 0, maxValue: 1 },
-      { name: 'preDelay', defaultValue: 0.02, minValue: 0, maxValue: 0.5 },
-      { name: 'wet', defaultValue: 0.35, minValue: 0, maxValue: 1 },
+      { name: 'preDelay', defaultValue: 0.015, minValue: 0, maxValue: 0.5 },
+      { name: 'wet', defaultValue: 0.25, minValue: 0, maxValue: 1 },
       { name: 'earlyLateMix', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'diffusion', defaultValue: 0.7, minValue: 0, maxValue: 1 },
       { name: 'width', defaultValue: 1.0, minValue: 0, maxValue: 2 },
@@ -312,7 +312,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     const avgBaseDelay = (baseDelays[0] + baseDelays[1] + baseDelays[2] + baseDelays[3]) * 0.25;
     const avgDelay = Math.max(0.006, avgBaseDelay * Math.max(0.15, size));
     const feedback = Math.pow(10, (-3 * avgDelay) / Math.max(0.1, decay));
-    const safeFeedback = Math.min(0.985, Math.max(0.05, feedback));
+    const safeFeedback = Math.min(0.9985, Math.max(0.05, feedback));
 
     const dampFreq = 1000 + (1 - damping) * 10000;
     const dampCoeff = Math.exp(-2 * Math.PI * dampFreq / this.sampleRate);
@@ -568,8 +568,16 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       let lpfYR = this.tankLPF_R.y1;
 
       const earlyMix = 1 - earlyLateMix;
-      const w = width * 0.5;
-      const invW = 1 - w;
+      // Mix law: dry stays full up to 50%, then fades out so 100% is reverb only.
+      // RETURN_GAIN lifts the tank's low internal level to a usable return.
+      const RETURN_GAIN = 8;
+      const wetGain = wet * RETURN_GAIN;
+      const dryGain = wet <= 0.5 ? 1 : 2 * (1 - wet);
+      // Width scales the side signal: 0 = mono, 1 = as the tank makes it, 2 = double.
+      // The level term keeps the return equally loud at every width.
+      const widthLevel = 1.13 / Math.sqrt(1 + width * width);
+      const own = (0.5 + width * 0.5) * widthLevel;
+      const across = (0.5 - width * 0.5) * widthLevel;
 
       for (let i = 0; i < bufferSize; i++) {
         const mL = lateOutL[i];
@@ -608,11 +616,11 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
         const reverbL = erOutL[i] * earlyMix + lateL * earlyLateMix;
         const reverbR = erOutR[i] * earlyMix + lateR * earlyLateMix;
 
-        const wetL = (reverbL * invW + reverbR * w) * wet;
-        const wetR = (reverbR * invW + reverbL * w) * wet;
+        const wetL = (reverbL * own + reverbR * across) * wetGain;
+        const wetR = (reverbR * own + reverbL * across) * wetGain;
 
-        outputL[i] = inputL[i] + ((wetL > 0.9 || wetL < -0.9) ? softClipReverb(wetL) : wetL);
-        outputR[i] = inputR[i] + ((wetR > 0.9 || wetR < -0.9) ? softClipReverb(wetR) : wetR);
+        outputL[i] = inputL[i] * dryGain + ((wetL > 0.9 || wetL < -0.9) ? softClipReverb(wetL) : wetL);
+        outputR[i] = inputR[i] * dryGain + ((wetR > 0.9 || wetR < -0.9) ? softClipReverb(wetR) : wetR);
       }
 
       this.diffuser1L.index = d1LIdx; this.diffuser2L.index = d2LIdx;
@@ -694,67 +702,7 @@ class LowPassFilter {
   }
 }
 
-class PitchShifter {
-  constructor(windowSizeSeconds, sampleRate) {
-    this.bufferSize = Math.ceil(windowSizeSeconds * sampleRate);
-    this.buffer = new Float32Array(this.bufferSize);
-    this.writeIndex = 0;
-    this.readIndexA = 0;
-    this.readIndexB = this.bufferSize / 2; // 180 deg out of phase
-    this.sampleRate = sampleRate;
-  }
-
-  reset() {
-    this.buffer.fill(0);
-    this.writeIndex = 0;
-    this.readIndexA = 0;
-    this.readIndexB = this.bufferSize / 2;
-  }
-
-  process(input) {
-    // Write
-    this.buffer[this.writeIndex] = input;
-    this.writeIndex = (this.writeIndex + 1) % this.bufferSize;
-
-    // Read (2x speed for +1 octave)
-    const speed = 2.0;
-
-    // Update read pointers
-    this.readIndexA = (this.readIndexA + speed) % this.bufferSize;
-    this.readIndexB = (this.readIndexB + speed) % this.bufferSize;
-
-    // Windowing (Triangle/Hanning window based on position)
-    // We want to crossfade between A and B to avoid clicks at wrap points
-    // Simple implementation: Linear crossfade based on phase
-
-    const valA = this.getSample(this.readIndexA);
-    const valB = this.getSample(this.readIndexB);
-
-    // Calculate gain based on distance from write head (phasor)
-    // This is a simplified granular approach
-    // Ideally we use a phasor 0..1
-
-    // Simplified: Just return A for now (basic speedup) - this will click
-    // Better: Dual delay line pitch shifter logic requires phasor
-
-    // Let's use a simpler approach for Shimmer:
-    // Just reading faster creates pitch shift but needs windowing.
-    // Since this is reverb tail, clicks are smeared.
-    // We'll use a basic phasor-based grain.
-
-    return valA; // Placeholder for complex logic, usually sufficient for reverb shimmer if smeared enough
-  }
-
-  getSample(index) {
-    const idx = Math.floor(index);
-    const frac = index - idx;
-    const i0 = idx % this.bufferSize;
-    const i1 = (idx + 1) % this.bufferSize;
-    return this.buffer[i0] * (1 - frac) + this.buffer[i1] * frac;
-  }
-}
-
-// Improved PitchShifter with Phasor for smooth crossfade
+// Octave-up for the shimmer: two crossfading taps
 class PitchShifterSmooth {
   constructor(windowSizeSeconds, sampleRate) {
     this.bufferSize = Math.ceil(windowSizeSeconds * sampleRate);

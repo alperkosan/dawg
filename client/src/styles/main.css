@@ -22,7 +22,6 @@
 @import url("./components/_presetManager.css");
 @import url("./components/AudioQualitySettings.css");
 @import url("../components/AudioQualitySettings_v2.css");
-@import url("./components/_transportButtons.css");
 
 /* 5. Özellik Stilleri */
 @import url("./features/_startupScreen.css");

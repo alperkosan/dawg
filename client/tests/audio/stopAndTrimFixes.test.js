@@ -380,21 +380,20 @@ describe('Act Transition & Synth Performance Optimizations', () => {
     expect(ss._rightPanner.pan.value).toBeCloseTo(0.39, 2);
   });
 
-  it('ZenithSynth lazily defers LFO and ModulationEngine allocation for standard presets', () => {
+  it('ZenithSynth lazily defers LFO and modulation allocation for sounds without routes', () => {
     const ctx = createMockAudioContext();
     const synth = new ZenithSynth(ctx);
-    synth.loadPreset(getZenithPreset('Angelic Choir Pad'));
+    synth.loadPreset({ ...getZenithPreset('Angelic Choir Pad'), modulation: [] });
     synth.noteOn(60, 90, 1.0);
 
-    // Zero LFO / ModulationEngine allocations during normal polyphonic playback
+    // Zero LFO / modulation allocations during normal polyphonic playback
     expect(synth._lfos).toBeNull();
-    expect(synth._modulationEngine).toBeNull();
+    expect(synth._modulation).toBeNull();
     // Subtle filter.drive=0.06 keeps exact preset gain staging with lightweight oversample='none'
     expect(synth.filterDrive?.oversample).toBe('none');
 
     // Accessing getters transparently initializes on demand when needed (e.g. preset editor/export)
     expect(synth.lfos.length).toBe(4);
-    expect(synth.modulationEngine.slots.length).toBe(16);
     synth.dispose();
   });
 

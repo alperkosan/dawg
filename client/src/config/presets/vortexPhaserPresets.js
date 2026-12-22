@@ -105,7 +105,7 @@ export const vortexPhaserPresets = [
       depth: 0.7,
       stages: 6,
       feedback: 0.4,
-      stereoPhase: 180,
+      stereoPhase: 90,
       wet: 0.75
     }
   },
@@ -173,7 +173,7 @@ export const vortexPhaserPresets = [
       depth: 0.85,
       stages: 10,
       feedback: 0.7,
-      stereoPhase: 180,
+      stereoPhase: 90,
       wet: 0.85
     }
   },

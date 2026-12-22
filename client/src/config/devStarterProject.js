@@ -73,7 +73,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     '#14b8a6', // Open Hat
     '#dc2626', // Spinz 808
     '#22c55e', // Nylon Guitar
-    '#a855f7', // Felt Keys
+    '#a855f7', // Felt Piano
     '#38bdf8', // Glass Bell
     '#8b5cf6', // Choir Atmos
   ];
@@ -100,7 +100,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     },
     {
       id: 'rim-1',
-      name: 'Wheezy Rim',
+      name: 'Dry Rim',
       type: 'sample',
       url: '/audio/samples/drums/rim.wav',
       mixerTrackId: 'track-3',
@@ -124,7 +124,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     },
     {
       id: '808-1',
-      name: 'Spinz 808',
+      name: 'Sub 808',
       type: 'zenith',
       presetName: 'Spinz 808 Sub',
       mixerTrackId: 'track-6',
@@ -140,7 +140,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     },
     {
       id: 'keys-1',
-      name: 'Felt Keys',
+      name: 'Felt Piano',
       type: 'zenith',
       presetName: 'Felt Lo-Fi Piano',
       mixerTrackId: 'track-8',
@@ -156,7 +156,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     },
     {
       id: 'choir-1',
-      name: 'Choir Atmos',
+      name: 'Choir',
       type: 'zenith',
       presetName: 'Angelic Choir Pad',
       mixerTrackId: 'track-10',
@@ -340,7 +340,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
     return steps.map(([s, v], i) => makeNote(`clap_${tag}`, i, s, 60, 1, v));
   };
 
-  // 8. Wheezy Rim Bounce: Atlanta syncopated perk pocket
+  // 8. Dry Rim Bounce: Atlanta syncopated perk pocket
   const makeRimBounce = (tag, sparse = false) => {
     const steps = [];
     for (let bar = 0; bar < 8; bar++) {
@@ -459,10 +459,10 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       settings: { length: 128, quantization: '16n' },
     },
 
-    // Pattern 3: Verse 1A — Wheezy Pocket (stripped back for clean rap vocals)
+    // Pattern 3: Verse 1A — Pocket (stripped back for clean rap vocals)
     'pattern-3': {
       id: 'pattern-3',
-      name: 'Verse A — Wheezy Pocket',
+      name: 'Verse A — Pocket',
       length: 128,
       data: {
         'clap-1': makeTrapClap('p3', false),
@@ -615,7 +615,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       ],
     },
     {
-      name: 'Wheezy Rim',
+      name: 'Dry Rim',
       volume: -6.2,
       pan: 0.16,
       eq: { enabled: true, lowGain: -4.0, midGain: 1.6, highGain: 1.0 },
@@ -654,7 +654,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       insertEffects: [],
     },
     {
-      name: 'Spinz 808',
+      name: 'Sub 808',
       volume: -1.8,
       pan: 0,
       eq: { enabled: true, lowGain: 2.2, midGain: -0.8, highGain: -3.2 },
@@ -702,7 +702,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       ],
     },
     {
-      name: 'Felt Keys',
+      name: 'Felt Piano',
       volume: -6.4,
       pan: 0.16,
       eq: { enabled: true, lowGain: -3.2, midGain: 0.8, highGain: -0.6 },
@@ -736,7 +736,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       ],
     },
     {
-      name: 'Choir Atmos',
+      name: 'Choir',
       volume: -8.6,
       pan: 0,
       eq: { enabled: true, lowGain: -6.0, midGain: 0.6, highGain: 1.8 },
@@ -829,7 +829,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       muted: false,
       locked: false,
     },
-    // Bars 17-24 (beats 64-96): Verse 1A (Wheezy Pocket)
+    // Bars 17-24 (beats 64-96): Verse 1A (Pocket)
     {
       id: 'gunna-clip-3',
       type: 'pattern',
@@ -839,7 +839,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       patternId: 'pattern-3',
       patternOffset: 0,
       loopCount: 1,
-      name: 'Verse A — Wheezy Pocket',
+      name: 'Verse A — Pocket',
       muted: false,
       locked: false,
     },

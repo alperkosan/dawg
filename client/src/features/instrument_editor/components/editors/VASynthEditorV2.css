@@ -4,7 +4,6 @@
   color: var(--zenith-text-primary);
   height: 100%;
   overflow-y: auto;
-  font-family: var(--zenith-font-primary);
 }
 
 .vasynth-editor-v2__header {
@@ -19,14 +18,14 @@
 }
 
 .vasynth-editor-v2__title {
-  font-size: var(--zenith-text-xl);
+  font-size: 13px;
   font-weight: var(--zenith-font-semibold, 600);
   color: var(--zenith-text-primary);
   margin: 0;
 }
 
 .vasynth-editor-v2__preset {
-  font-size: var(--zenith-text-sm);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   padding: 4px 12px;
   background: var(--zenith-bg-secondary);
@@ -39,9 +38,8 @@
 }
 
 .vasynth-editor-v2__section-title {
-  font-size: var(--zenith-text-xs);
+  font-size: 13px;
   font-weight: var(--zenith-font-bold, 700);
-  letter-spacing: 1px;
   color: var(--zenith-text-tertiary);
   margin-bottom: 16px;
   padding-left: 4px;
@@ -82,8 +80,7 @@
   border: none;
   cursor: pointer;
   transition: all 0.15s ease;
-  font-family: var(--zenith-font-mono);
-  font-size: var(--zenith-text-xs);
+  font-size: 13px;
   user-select: none;
 }
 
@@ -138,7 +135,7 @@
   bottom: 8px;
   left: 50%;
   transform: translateX(-50%);
-  font-size: 10px;
+  font-size: 13px;
   color: #666;
   pointer-events: none;
 }
@@ -165,11 +162,10 @@
 }
 
 .vasynth-editor-v2__envelope-label {
-  font-size: var(--zenith-text-xs);
+  font-size: 13px;
   font-weight: var(--zenith-font-semibold, 600);
   color: var(--zenith-text-secondary);
   margin-bottom: 12px;
-  letter-spacing: 0.5px;
 }
 
 /* Make canvas components responsive */
@@ -264,10 +260,9 @@
 }
 
 .vasynth-editor-v2__label {
-  font-size: var(--zenith-text-xs);
+  font-size: 13px;
   font-weight: var(--zenith-font-semibold, 600);
   color: var(--zenith-text-secondary);
-  letter-spacing: 0.5px;
 }
 
 .vasynth-editor-v2__select {
@@ -276,8 +271,7 @@
   border: 1px solid var(--zenith-border-medium);
   border-radius: var(--zenith-radius-sm, 6px);
   color: var(--zenith-text-primary);
-  font-size: var(--zenith-text-sm);
-  font-family: var(--zenith-font-primary);
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.2s ease;
 }
@@ -332,7 +326,7 @@
 }
 
 .vasynth-preset-selector__label {
-  font-size: var(--zenith-text-xs);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   font-weight: var(--zenith-font-semibold, 600);
 }
@@ -343,7 +337,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--zenith-radius-sm, 4px);
   color: var(--zenith-text-primary);
-  font-size: var(--zenith-text-sm);
+  font-size: 13px;
   font-weight: var(--zenith-font-medium, 500);
   cursor: pointer;
   transition: all 0.2s ease;
@@ -379,7 +373,7 @@
   border: 2px solid var(--zenith-border-subtle);
   border-radius: var(--zenith-radius-sm, 6px);
   color: var(--zenith-text-secondary);
-  font-size: 20px;
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.2s ease;
   min-width: 80px;
@@ -399,8 +393,6 @@
 }
 
 .vasynth-filter-type-label {
-  font-size: 10px;
+  font-size: 13px;
   font-weight: var(--zenith-font-semibold, 600);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }

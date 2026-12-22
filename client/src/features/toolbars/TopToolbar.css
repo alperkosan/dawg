@@ -1,0 +1,49 @@
+/* Play on the left, windows in the middle, output on the right. Names live in the tooltips. */
+.deck {
+  position: relative;
+  z-index: 100;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+  height: 44px;
+  padding: 0 12px;
+  background: var(--zenith-bg-secondary);
+  border-bottom: 1px solid var(--zenith-border-medium);
+  color: var(--zenith-text-primary);
+  font-family: var(--brand-font);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.deck__group { display: flex; align-items: center; gap: 4px; }
+.deck__output { justify-content: flex-end; gap: 12px; }
+
+/* Off is dim, on is bright. Red is only ever the moving part of an open window's icon. */
+.deck__button { display: grid; place-items: center; width: 36px; height: 32px; border-radius: 6px; }
+.deck__button[aria-pressed=false] svg { opacity: .55; }
+.deck__button:hover { background: var(--zenith-overlay-medium); }
+.deck__button:hover svg { opacity: 1; }
+.deck__play[data-state=playing], .deck__play[data-state=playing]:hover { background: var(--zenith-accent-cool); color: var(--zenith-on-accent-cool); }
+.deck__play[data-state=paused] { color: var(--zenith-warning); }
+
+.deck .app-switch { margin: 0 12px 0 8px; }
+.deck__position { width: 58px; font-weight: 700; }
+.deck__tempo { display: flex; align-items: center; gap: 2px; }
+.deck .bpm-input-container, .deck .bpm-input-container:hover:not(.disabled) { gap: 0; height: 32px; padding: 0; background: none; border: 0; }
+.deck .bpm-input { width: 44px; height: 28px; padding: 0; font: inherit; font-weight: 700; line-height: 1.2; border: 0; border-radius: 4px; }
+.deck .bpm-input:hover { background: var(--zenith-overlay-medium); }
+.deck .bpm-input-label { display: none; }
+.deck__unit { height: 28px; padding: 0 5px; border-radius: 4px; color: var(--zenith-text-secondary); }
+.deck__unit:hover, .deck__unit[aria-expanded=true] { color: var(--zenith-text-primary); background: var(--zenith-overlay-medium); }
+
+.deck__tap { height: 40px; border-radius: 6px; background: var(--zenith-accent-cool); color: var(--zenith-on-accent-cool); font-weight: 700; }
+.deck__tap:active { opacity: .75; }
+.deck__presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
+.deck__presets button { height: 32px; border-radius: 5px; }
+.deck__presets button:hover, .deck__presets button[aria-pressed=true] { background: var(--zenith-overlay-medium); }
+.deck__presets button[aria-pressed=true] { font-weight: 700; }
+
+@media (max-width: 900px) { .deck { display: flex; overflow-x: auto; scrollbar-width: none; } .deck__group { flex: none; } }

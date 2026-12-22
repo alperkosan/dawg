@@ -4,9 +4,11 @@
  *
  * Architecture:
  * - Message-based band updates (not AudioParam)
- * - Dynamic band count (1-8 bands)
+ * - Any number of bands
  * - Per-band type support (peaking, lowshelf, highshelf, notch, lowpass, highpass)
  * - Cached coefficient calculation
+ * - Dynamic bands (bell and shelves): when the input around the band rises above its threshold, the
+ *   band's gain is turned down by ratio. Posts { type: 'dynamics', reduction: { [bandId]: dB } }.
  */
 
 class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
@@ -18,28 +20,24 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
   }
 
   constructor(options) {
-    super();
+    super(options);
     this.sampleRate = globalThis.sampleRate || 48000;
 
-    // Default bands (3-band EQ)
-    this.bands = [
+    // Bands given at creation, else a flat 3-band EQ
+    const saved = options?.processorOptions?.settings?.bands;
+    this.bands = Array.isArray(saved) ? saved : [
       { id: 'band-1', type: 'lowshelf', frequency: 100, gain: 0, q: 0.71, active: true, dynamicEnabled: false, threshold: -12, ratio: 2, attack: 10, release: 100 },
       { id: 'band-2', type: 'peaking', frequency: 1000, gain: 0, q: 1.5, active: true, dynamicEnabled: false, threshold: -12, ratio: 2, attack: 10, release: 100 },
       { id: 'band-3', type: 'highshelf', frequency: 8000, gain: 0, q: 0.71, active: true, dynamicEnabled: false, threshold: -12, ratio: 2, attack: 10, release: 100 }
     ];
 
-    // Stereo channel state
+    // Filter state per channel, one filter per band
     this.channelState = [
-      {
-        filters: this.createFilters(this.bands.length),
-        // ✅ NEW: Dynamic EQ state per band (envelope followers)
-        dynamicState: this.bands.map(() => ({ envelope: 0, gainReduction: 1.0 }))
-      },
-      {
-        filters: this.createFilters(this.bands.length),
-        dynamicState: this.bands.map(() => ({ envelope: 0, gainReduction: 1.0 }))
-      }
+      { filters: this.createFilters(this.bands.length) },
+      { filters: this.createFilters(this.bands.length) }
     ];
+    this.detectors = this.bands.map(() => this.createDetector());
+    this._sincePost = 0;
 
     // Coefficient cache (dirty flag pattern)
     this.coeffsDirty = true;
@@ -51,27 +49,22 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     // Message handler for band updates
     this.port.onmessage = (e) => {
       if (e.data.type === 'updateBands' || (e.data.type === 'updateSettings' && Array.isArray(e.data.settings?.bands))) {
-        this.bands = e.data.bands || e.data.settings?.bands || this.bands;
+        const next = e.data.bands || e.data.settings?.bands || this.bands;
         this.coeffsDirty = true;
 
-        // Resize filters if band count changed
-        const requiredFilters = this.bands.length;
-        for (let ch = 0; ch < this.channelState.length; ch++) {
-          const current = this.channelState[ch].filters.length;
-          if (current < requiredFilters) {
-            // Add filters
-            for (let i = current; i < requiredFilters; i++) {
-              this.channelState[ch].filters.push(this.createFilter());
-              // ✅ NEW: Add dynamic EQ state for new band
-              this.channelState[ch].dynamicState.push({ envelope: 0, gainReduction: 1.0 });
-            }
-          } else if (current > requiredFilters) {
-            // Remove filters
-            this.channelState[ch].filters.length = requiredFilters;
-            // ✅ NEW: Remove dynamic EQ state for removed band
-            this.channelState[ch].dynamicState.length = requiredFilters;
-          }
+        // Each band keeps its own filter memory when others are added, removed or reordered (no clicks)
+        const taken = new Set();
+        const from = next.map((band, i) => {
+          const old = band.id === undefined ? i : this.bands.findIndex((b, j) => b.id === band.id && !taken.has(j));
+          if (old < 0 || old >= this.bands.length || taken.has(old)) return -1;
+          taken.add(old);
+          return old;
+        });
+        for (const state of this.channelState) {
+          state.filters = from.map((i) => (i < 0 ? this.createFilter() : state.filters[i]));
         }
+        this.detectors = from.map((i) => (i < 0 ? this.createDetector() : this.detectors[i]));
+        this.bands = next;
       } else if (e.data.type === 'bypass') {
         this.bypassed = Boolean(e.data.data?.bypassed ?? e.data.value);
       }
@@ -91,6 +84,10 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     };
   }
 
+  createDetector() {
+    return { on: false, s1: 0, s2: 0, envelope: 0, reduction: 0, applied: 0 };
+  }
+
   createFilters(count) {
     const filters = [];
     for (let i = 0; i < count; i++) {
@@ -102,9 +99,9 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
   /**
    * Calculate biquad coefficients for different filter types
    */
-  calculateCoefficients(band) {
+  calculateCoefficients(band, reduction = 0) {
     const freq = Math.max(20, Math.min(20000, band.frequency));
-    const gain = Math.max(-24, Math.min(24, band.gain));
+    const gain = Math.max(-24, Math.min(24, band.gain)) - reduction;
     const q = Math.max(0.1, Math.min(18, band.q));
 
     const w0 = 2 * Math.PI * freq / this.sampleRate;
@@ -112,6 +109,8 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     const sinw0 = Math.sin(w0);
     const alpha = sinw0 / (2 * q);
     const A = Math.pow(10, gain / 40); // dB to linear
+
+    const sqrtA = Math.sqrt(A);
 
     let b0, b1, b2, a0, a1, a2;
 
@@ -126,7 +125,6 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
         break;
 
       case 'lowshelf':
-        const sqrtA = Math.sqrt(A);
         b0 = A * ((A + 1) - (A - 1) * cosw0 + 2 * sqrtA * alpha);
         b1 = 2 * A * ((A - 1) - (A + 1) * cosw0);
         b2 = A * ((A + 1) - (A - 1) * cosw0 - 2 * sqrtA * alpha);
@@ -136,13 +134,12 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
         break;
 
       case 'highshelf':
-        const sqrtA2 = Math.sqrt(A);
-        b0 = A * ((A + 1) + (A - 1) * cosw0 + 2 * sqrtA2 * alpha);
+        b0 = A * ((A + 1) + (A - 1) * cosw0 + 2 * sqrtA * alpha);
         b1 = -2 * A * ((A - 1) + (A + 1) * cosw0);
-        b2 = A * ((A + 1) + (A - 1) * cosw0 - 2 * sqrtA2 * alpha);
-        a0 = (A + 1) - (A - 1) * cosw0 + 2 * sqrtA2 * alpha;
+        b2 = A * ((A + 1) + (A - 1) * cosw0 - 2 * sqrtA * alpha);
+        a0 = (A + 1) - (A - 1) * cosw0 + 2 * sqrtA * alpha;
         a1 = 2 * ((A - 1) - (A + 1) * cosw0);
-        a2 = (A + 1) - (A - 1) * cosw0 - 2 * sqrtA2 * alpha;
+        a2 = (A + 1) - (A - 1) * cosw0 - 2 * sqrtA * alpha;
         break;
 
       case 'notch':
@@ -198,18 +195,27 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
 
     for (let i = 0; i < this.bands.length; i++) {
       const band = this.bands[i];
-      const isGainNeutral = (band.type === 'peaking' || band.type === 'lowshelf' || band.type === 'highshelf')
-        && Math.abs(band.gain || 0) < 0.005;
+      const hasGain = band.type === 'peaking' || band.type === 'lowshelf' || band.type === 'highshelf';
+      const isGainNeutral = hasGain && Math.abs(band.gain || 0) < 0.005;
+      const dynamic = Boolean(hasGain && band.dynamicEnabled);
 
-      if (!band.active || (isGainNeutral && !band.dynamicEnabled)) {
+      if (!band.active || (isGainNeutral && !dynamic)) {
         for (let ch = 0; ch < this.channelState.length; ch++) {
           const filter = this.channelState[ch].filters[i];
           filter.b0 = 1; filter.b1 = 0; filter.b2 = 0; filter.a1 = 0; filter.a2 = 0;
+          filter.s1 = 0; filter.s2 = 0;
         }
+        this.detectors[i].on = false;
+        this.detectors[i].reduction = 0;
         continue;
       }
 
-      const coeffs = this.calculateCoefficients(band);
+      const detector = this.detectors[i];
+      if (dynamic) this.setDetector(detector, band);
+      else { detector.on = false; detector.reduction = 0; }
+      detector.applied = detector.reduction;
+
+      const coeffs = this.calculateCoefficients(band, detector.reduction);
       for (let ch = 0; ch < this.channelState.length; ch++) {
         const filter = this.channelState[ch].filters[i];
         filter.b0 = coeffs.b0;
@@ -219,7 +225,7 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
         filter.a2 = coeffs.a2;
       }
       activeBands.push(i);
-      if (band.dynamicEnabled) hasDynamic = true;
+      if (dynamic) hasDynamic = true;
     }
 
     this._activeBands = activeBands;
@@ -227,73 +233,50 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     this.coeffsDirty = false;
   }
 
-  /**
-   * 🎯 EQ-1: Process single sample through biquad filter
-   * Transposed Direct Form II (TDF-II) for better numerical stability
-   * with high-Q filters near Nyquist frequency (industry standard)
-   */
-  processBiquad(sample, filter) {
-    // TDF-II: y = b0*x + s1
-    const y = filter.b0 * sample + filter.s1;
-
-    // Update state registers
-    filter.s1 = filter.b1 * sample - filter.a1 * y + filter.s2;
-    filter.s2 = filter.b2 * sample - filter.a2 * y;
-
-    // Safety check for numerical stability
-    if (!isFinite(y)) {
-      filter.s1 = filter.s2 = 0;
-      return sample;
-    }
-
-    return y;
+  /** What a dynamic band listens to: the input below, around or above its frequency. */
+  setDetector(d, band) {
+    const f = Math.max(20, Math.min(20000, band.frequency));
+    const g = Math.tan((Math.PI * Math.min(f, this.sampleRate * 0.45)) / this.sampleRate);
+    d.on = true;
+    d.type = band.type;
+    d.k = band.type === 'peaking' ? 1 / Math.max(0.4, Math.min(8, band.q)) : 1.41;
+    d.a1 = 1 / (1 + g * (g + d.k));
+    d.a2 = g * d.a1;
+    d.a3 = g * d.a2;
+    d.threshold = band.threshold ?? -12;
+    d.slope = 1 - 1 / Math.max(1, band.ratio ?? 2);
+    d.attack = Math.exp(-1000 / (Math.max(0.1, band.attack ?? 10) * this.sampleRate));
+    d.release = Math.exp(-1000 / (Math.max(1, band.release ?? 100) * this.sampleRate));
   }
 
-  /**
-   * ✅ NEW: Process Dynamic EQ (compression per band)
-   * Measures band output level and applies gain reduction when threshold is exceeded
-   */
-  processDynamicEQ(sample, bandIndex, channel, state) {
-    const band = this.bands[bandIndex];
-    const dynamicState = state.dynamicState[bandIndex];
-
-    // Convert sample to dB
-    const absSample = Math.abs(sample);
-    const sampleDb = absSample > 0.0001 ? 20 * Math.log10(absSample) : -80;
-
-    // Envelope follower (RMS-style, with attack/release)
-    const targetEnvelope = Math.abs(sample);
-    const currentEnvelope = dynamicState.envelope;
-
-    // Attack/release coefficients
-    const attackTime = Math.max(0.001, band.attack / 1000); // ms to seconds
-    const releaseTime = Math.max(0.001, band.release / 1000);
-    const attackCoeff = Math.exp(-1 / (attackTime * this.sampleRate));
-    const releaseCoeff = Math.exp(-1 / (releaseTime * this.sampleRate));
-
-    // Update envelope
-    if (targetEnvelope > currentEnvelope) {
-      dynamicState.envelope = targetEnvelope + (currentEnvelope - targetEnvelope) * attackCoeff;
-    } else {
-      dynamicState.envelope = targetEnvelope + (currentEnvelope - targetEnvelope) * releaseCoeff;
+  /** Follows one dynamic band over a few samples and moves its gain. Channels are linked. */
+  followBand(index, input, channelCount, start, end) {
+    const d = this.detectors[index];
+    let { s1, s2, envelope } = d;
+    for (let i = start; i < end; i++) {
+      const x = channelCount > 1 ? (input[0][i] + input[1][i]) * 0.5 : input[0][i];
+      const v3 = x - s2;
+      const v1 = d.a1 * s1 + d.a2 * v3;
+      const v2 = s2 + d.a2 * s1 + d.a3 * v3;
+      s1 = 2 * v1 - s1;
+      s2 = 2 * v2 - s2;
+      const y = Math.abs(d.type === 'peaking' ? d.k * v1 : d.type === 'lowshelf' ? v2 : x - d.k * v1 - v2);
+      envelope = y + (envelope - y) * (y > envelope ? d.attack : d.release);
     }
+    if (!Number.isFinite(s1) || !Number.isFinite(s2)) { s1 = 0; s2 = 0; envelope = 0; }
+    d.s1 = Math.abs(s1) < 1e-15 ? 0 : s1;
+    d.s2 = Math.abs(s2) < 1e-15 ? 0 : s2;
+    d.envelope = envelope < 1e-15 ? 0 : envelope;
 
-    // Convert envelope to dB
-    const envelopeDb = dynamicState.envelope > 0.0001 ? 20 * Math.log10(dynamicState.envelope) : -80;
-
-    // Calculate gain reduction if threshold is exceeded
-    if (envelopeDb > band.threshold) {
-      const overThreshold = envelopeDb - band.threshold;
-      const gainReductionDb = overThreshold - (overThreshold / band.ratio);
-      const gainReductionLinear = Math.pow(10, gainReductionDb / 20);
-      dynamicState.gainReduction = gainReductionLinear;
-    } else {
-      // Release gain reduction smoothly
-      dynamicState.gainReduction = 1.0 + (dynamicState.gainReduction - 1.0) * releaseCoeff;
+    const over = (envelope > 1e-6 ? 20 * Math.log10(envelope) : -120) - d.threshold;
+    d.reduction = over > 0 ? Math.min(24, over * d.slope) : 0;
+    if (Math.abs(d.reduction - d.applied) < 0.02) return;
+    d.applied = d.reduction;
+    const c = this.calculateCoefficients(this.bands[index], d.reduction);
+    for (let ch = 0; ch < channelCount; ch++) {
+      const f = this.channelState[ch].filters[index];
+      f.b0 = c.b0; f.b1 = c.b1; f.b2 = c.b2; f.a1 = c.a1; f.a2 = c.a2;
     }
-
-    // Apply gain reduction
-    return sample * dynamicState.gainReduction;
   }
 
   process(inputs, outputs, parameters) {
@@ -344,14 +327,21 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
     let blockPeak = 0;
     for (let ch = 0; ch < channelCount; ch++) {
       const inCh = input[ch];
-      for (let i = 0; i < blockSize; i += 4) {
+      for (let i = 0; i < blockSize; i++) { // every sample: a stride goes blind to tones at its own rate
         const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
         if (a > blockPeak) blockPeak = a;
       }
     }
     if (blockPeak < 1e-6) {
       this._silentBlocks++;
-      if (this._silentBlocks > 8) {
+      let ringing = false;
+      for (let ch = 0; ch < channelCount && !ringing; ch++) {
+        for (const b of activeBands) {
+          const f = this.channelState[ch].filters[b];
+          if (Math.abs(f.s1) + Math.abs(f.s2) > 1e-6) { ringing = true; break; }
+        }
+      }
+      if (this._silentBlocks > 8 && !ringing) {
         for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
         return true;
       }
@@ -431,24 +421,43 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
       return true;
     }
 
-    // Dynamic EQ path (only used when at least one band has dynamicEnabled === true)
-    for (let channel = 0; channel < channelCount; channel++) {
-      const inputChannel = input[channel];
-      const outputChannel = output[channel];
-      const state = this.channelState[channel];
-
-      for (let i = 0; i < blockSize; i++) {
-        const inputSample = inputChannel[i];
-        let processed = inputSample;
-        for (let bi = 0; bi < activeCount; bi++) {
-          const b = activeBands[bi];
-          processed = this.processBiquad(processed, state.filters[b]);
-          if (this.bands[b].dynamicEnabled) {
-            processed = this.processDynamicEQ(processed, b, channel, state);
-          }
-        }
-        outputChannel[i] = (dry * inputSample + wet * processed) * outputGain;
+    // Dynamic path: band gains move every 16 samples
+    for (let start = 0; start < blockSize; start += 16) {
+      const end = Math.min(blockSize, start + 16);
+      for (let bi = 0; bi < activeCount; bi++) {
+        if (this.detectors[activeBands[bi]].on) this.followBand(activeBands[bi], input, channelCount, start, end);
       }
+      for (let channel = 0; channel < channelCount; channel++) {
+        const inputChannel = input[channel];
+        const outputChannel = output[channel];
+        const filters = this.channelState[channel].filters;
+        for (let i = start; i < end; i++) {
+          let y = inputChannel[i];
+          for (let bi = 0; bi < activeCount; bi++) {
+            const f = filters[activeBands[bi]];
+            const x = y;
+            y = f.b0 * x + f.s1;
+            f.s1 = f.b1 * x - f.a1 * y + f.s2;
+            f.s2 = f.b2 * x - f.a2 * y;
+          }
+          outputChannel[i] = (dry * inputChannel[i] + wet * y) * outputGain;
+        }
+      }
+    }
+    for (let bi = 0; bi < activeCount; bi++) {
+      for (let channel = 0; channel < channelCount; channel++) {
+        const f = this.channelState[channel].filters[activeBands[bi]];
+        if (!Number.isFinite(f.s1) || Math.abs(f.s1) < 1e-20) f.s1 = 0;
+        if (!Number.isFinite(f.s2) || Math.abs(f.s2) < 1e-20) f.s2 = 0;
+      }
+    }
+
+    this._sincePost += blockSize;
+    if (this._sincePost >= 768) {
+      this._sincePost = 0;
+      const reduction = {};
+      for (const b of activeBands) if (this.detectors[b].on) reduction[this.bands[b].id ?? b] = this.detectors[b].reduction;
+      this.port.postMessage({ type: 'dynamics', reduction });
     }
 
     return true;

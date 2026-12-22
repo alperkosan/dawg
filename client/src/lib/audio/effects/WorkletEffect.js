@@ -5,9 +5,15 @@
  */
 
 import { BaseEffect } from './BaseEffect.js';
+import { leaveSong, songTiming } from './songTempo.js';
+
+// Lists such as EQ bands or a step pattern; plain numbers go through AudioParams
+const listsOf = (settings) => Object.fromEntries(
+  Object.entries(settings || {}).filter(([, value]) => Array.isArray(value)).map(([name, value]) => [name, JSON.parse(JSON.stringify(value))])
+);
 
 export class WorkletEffect extends BaseEffect {
-  constructor(context, effectType, workletName, displayName, parameterDefinitions = {}) {
+  constructor(context, effectType, workletName, displayName, parameterDefinitions = {}, settings = null) {
     super(context, effectType, displayName);
 
     this.workletName = workletName;
@@ -20,10 +26,10 @@ export class WorkletEffect extends BaseEffect {
       // Create AudioWorkletNode (Compressor requires 2 inputs for sidechain routing!)
       const nodeOptions = this.workletName === 'compressor-processor'
         ? { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2] }
-        : undefined;
-      this.workletNode = nodeOptions
-        ? new AudioWorkletNode(this.context, this.workletName, nodeOptions)
-        : new AudioWorkletNode(this.context, this.workletName);
+        : {};
+      // Given at creation because a message can arrive after an offline render has started
+      nodeOptions.processorOptions = { settings: listsOf(settings), sync: songTiming(this.context).sync };
+      this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
       this.workletNode.__dawgEffectType = effectType;
 
       // Connect to our input/output
@@ -74,6 +80,10 @@ export class WorkletEffect extends BaseEffect {
       } catch (e) {
         console.warn(`[WorkletEffect] Failed to post initial bands for ${this.name}:`, e);
       }
+    }
+
+    if (Array.isArray(params.pattern)) {
+      this.workletNode.port?.postMessage({ type: 'setPattern', data: { pattern: params.pattern } });
     }
 
     if (!this.workletNode.parameters) return;
@@ -136,11 +146,12 @@ export class WorkletEffect extends BaseEffect {
     if (this.workletNode?.port) {
       try {
         this.workletNode.port.postMessage({ type: 'reset' });
-      } catch (e) { /* ignore worklet port errors */ }
+      } catch { /* ignore worklet port errors */ }
     }
   }
 
   disconnect() {
+    leaveSong(this);
     if (this.workletNode) {
       this.workletNode.disconnect();
     }

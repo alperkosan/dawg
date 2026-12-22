@@ -1,3 +1,6 @@
+/** The project's tempo. A synced LFO is created with every note, so it has to start from the current one. */
+export const tempo = { bpm: 120 };
+
 /**
  * LFO (Low Frequency Oscillator) - Native Web Audio implementation
  * For modulation of synth parameters (vibrato, tremolo, filter sweep, etc.)
@@ -17,7 +20,7 @@ export class LFO {
         // ✅ TEMPO SYNC: Tempo sync settings
         this.tempoSync = false; // Enable tempo sync
         this.tempoSyncRate = '1/4'; // Rate division (1/64, 1/32, 1/16, 1/8, 1/4, 1/2, 1, 2, 4)
-        this.bpm = 120; // Current BPM (updated from transport)
+        this.bpm = tempo.bpm;
 
         // Connections
         this.connectedParams = new Set();

@@ -1,0 +1,55 @@
+/* On top of the plugin kit (kit.css): only what an instrument has and an effect does not */
+.inst { height: 100%; }
+.inst .fp-deck__row { min-height: 226px; align-items: center; justify-content: space-between; }
+.inst .fp-group__row { gap: 6px; }
+.inst .fp-group h3 .fp-switch { height: 20px; font-weight: 700; }
+
+.inst-osc { flex: 1 1 0; min-width: 0; max-width: 300px; }
+.inst-osc + .inst-osc { padding-left: 20px; border-left: 1px solid var(--soft); }
+.inst-osc__head { display: flex; align-items: center; justify-content: space-between; gap: 10px; height: 28px; margin-bottom: 12px; }
+.inst-osc__head .fp-switch { flex-direction: row-reverse; }
+.inst-osc__head .fp-field { min-width: 0; }
+.inst-osc__head .fp-pick select { width: 128px; }
+.inst-osc__dials { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 2px; justify-items: center; }
+.inst-osc[data-off] .inst-osc__dials { opacity: .35; }
+
+.inst-move { display: grid; grid-template-columns: auto 1fr; gap: 28px; width: 100%; height: 226px; }
+.inst-move__lfos { display: grid; grid-template-columns: repeat(2, auto); gap: 6px 26px; align-content: center; }
+.inst-lfo .inst-osc__head { margin-bottom: 4px; }
+.inst-lfo .fp-pick select { width: 96px; }
+.inst-lfo__row { display: flex; align-items: center; gap: 16px; min-height: 64px; }
+.inst-lfo .fp-dial { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: 6px; }
+.inst-lfo .fp-dial__knob { grid-row: 1 / 3; grid-column: 1; }
+.inst-lfo .fp-dial .fp-label { grid-column: 2; align-self: end; padding-left: 4px; }
+.inst-lfo .fp-dial .fp-value { grid-column: 2; align-self: start; text-align: left; }
+.inst-routes { min-width: 0; padding-left: 28px; border-left: 1px solid var(--soft); overflow-y: auto; }
+.inst-routes > div { display: flex; align-items: center; gap: 8px; height: 38px; }
+.inst-routes .fp-pick select { width: 118px; }
+.inst-routes .fp-fader { margin-left: 6px; }
+.inst-routes .fp-fader .fp-label { display: none; }
+.fp .inst-add { display: inline-flex; align-items: center; gap: 6px; height: 28px; margin-top: 5px; padding: 0 12px 0 9px; border-radius: 5px; background: var(--soft); font-weight: 600; }
+.inst-fx { display: flex; justify-content: space-between; gap: 14px 40px; width: 100%; }
+.inst-fx:has(> :nth-child(5)) { display: grid; grid-template-columns: repeat(3, auto); } /* Nova: two rows whose columns line up */
+.inst-fx .fp-group h3 { margin-bottom: 4px; }
+
+.inst-osc__morph { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 28px; margin: -6px 0 10px; }
+.inst-osc__morph .fp-fader { margin-left: 5px; }
+.inst-osc__morph .fp-fader .fp-value, .inst-osc__morph .fp-fader .fp-label { display: none; }
+.inst-osc__morph .fp-pick select { width: 128px; }
+.inst-osc[data-off] .inst-osc__morph { opacity: .35; }
+
+/* Macros sit beside the page names, so they are at hand on every page */
+.inst .fp-pages .fp-pages { margin: 0; }
+.inst-macros { display: flex; align-items: center; gap: 18px; height: 56px; margin-left: auto; }
+.inst-macros p { order: -1; margin: 0 6px 0 0; color: var(--quiet); }
+.inst-macro { display: grid; grid-template-columns: auto minmax(64px, auto); column-gap: 5px; align-content: center; }
+.inst-macro .fp-dial { display: contents; }
+.inst-macro .fp-dial > .fp-label, .inst-macro .fp-dial > .fp-value { display: none; }
+.inst-macro .fp-dial__knob { grid-row: 1 / 3; }
+.fp .inst-macros .inst-macro__name, .fp .inst-macros .inst-macro__aim { justify-self: start; padding: 0; border: 0; text-align: left; line-height: 18px; }
+.fp .inst-macros .inst-macro__name { align-self: end; max-width: 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 700; }
+.fp .inst-macros input.inst-macro__name { width: 88px; background: var(--soft); border-radius: 3px; color: inherit; font: inherit; }
+.fp .inst-macros .inst-macro__aim { align-self: start; color: var(--quiet); font-weight: 500; }
+.fp .inst-macros .inst-macro__aim:hover { color: var(--ink); }
+.fp .inst-macros .inst-macro__aim[aria-pressed=true] { padding: 0 8px; border-radius: 3px; background: var(--ink); color: var(--plate); font-weight: 700; }
+.inst-macro[data-empty] .fp-dial__knob { opacity: .35; }

@@ -216,7 +216,7 @@ const selectPianoRollVisibility = (state) => {
     if (!panel) return true;
     const isOpen = panel.isOpen && !panel.isMinimized;
     if (!isOpen) return false;
-    if (state.fullscreenPanel && state.fullscreenPanel !== PANEL_IDS.PIANO_ROLL) {
+    if (state.behindFullscreen?.includes(PANEL_IDS.PIANO_ROLL)) {
         return false;
     }
     return true;

@@ -8,6 +8,7 @@
 import { VASynth } from '../../synth/VASynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { patchToPreset } from '../../synth/synthPatch.js';
 import { getPreset } from '../../synth/presets.js';
 
 const normalizeModulationMatrix = (matrix) => {
@@ -75,7 +76,8 @@ export class VASynthInstrument extends BaseInstrument {
     async initialize() {
         try {
             // Load preset (allow live snapshot override for 1:1 offline rendering)
-            const basePreset = getPreset(this.presetName);
+            // A saved or edited sound sits on top of the factory preset it started from
+            const basePreset = { ...getPreset(this.presetName), ...patchToPreset('vasynth', this.data) };
             const overridePreset = this.data?.preset;
             if (overridePreset && typeof overridePreset === 'object') {
                 this.preset = {
@@ -711,6 +713,9 @@ export class VASynthInstrument extends BaseInstrument {
         }
         if (updates.amplitudeEnvelope) {
             this.preset.amplitudeEnvelope = updates.amplitudeEnvelope;
+        }
+        for (const key of ['effects', 'voiceMode', 'portamento', 'legato', 'masterVolume']) {
+            if (updates[key] !== undefined) this.preset[key] = updates[key];
         }
         // ✅ LFO PLAYBACK: Update LFO settings in preset
         if (updates.lfo1) {

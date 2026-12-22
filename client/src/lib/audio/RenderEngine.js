@@ -20,6 +20,7 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
+import { setRenderPosition } from './effects/songTempo.js';
 import {
   ensureEffectWorkletsLoaded,
   collectEffectTypesFromMixerTracks
@@ -465,6 +466,7 @@ export class RenderEngine {
 
       // 3. CREATE OFFLINE CONTEXT
       const offlineContext = new OfflineAudioContext(2, renderLength, sampleRate);
+      setRenderPosition(offlineContext, bpm);
 
       // 4. LOAD WORKLETS
       await this._loadEffectWorklets(offlineContext, Array.from(allEffectTypes));
@@ -822,6 +824,7 @@ export class RenderEngine {
 
       // Create offline context
       const offlineContext = new OfflineAudioContext(2, renderLength, this.sampleRate);
+      setRenderPosition(offlineContext, bpm, startTime);
 
       // ✅ LOAD WORKLETS: Ensure all effect processors are loaded
       await this._loadEffectWorklets(offlineContext);
@@ -1986,6 +1989,7 @@ export class RenderEngine {
       onProgress?.({ stage: 'preparing', progress: 0.1 });
 
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
+      setRenderPosition(offlineContext, bpm, startBeats);
 
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};

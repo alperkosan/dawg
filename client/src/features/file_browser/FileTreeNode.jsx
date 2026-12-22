@@ -1,6 +1,9 @@
 import React, { useState } from 'react';
 import { useDrag } from 'react-dnd';
-import { Folder, FileAudio, ChevronRight, Loader2, Play, Pause } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
+import { BrandIcon } from '@/components/icons/BrandIcons';
+import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
+import { nameFromFile } from '@/config/instrumentNames';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { getMediaPlayer } from '@/lib/media/MediaPlayer';
 import { DND_TYPES, FILE_SYSTEM_TYPES } from '@/config/constants'; // GÜNCELLENDİ
@@ -196,21 +199,14 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
                 {isFolder && <ChevronRight size={16} />}
             </div>
             <div className={`file-node__icon ${iconClass}`}>
-                {isFolder ? (
-                    <Folder size={16} />
-                ) : (
-                    isLoadingNode ? (
-                        <Loader2 size={16} className="spinning text-blue-500" />
-                    ) : isPlayingNode ? (
-                        <Pause size={16} className="text-green-500" />
-                    ) : (
-                        <FileAudio size={16} />
-                    )
-                )}
+                {isFolder
+                    ? <BrandIcon name="crate" size={16} />
+                    : isPlayingNode
+                        ? <BrandIcon name="pause" size={16} />
+                        : <InstrumentIcon of={node.name} size={18} />}
             </div>
-            <span className={`file-node__name ${isPlayingNode ? 'text-green-500 font-medium' : ''} ${isLoadingNode ? 'text-blue-500' : ''}`}>
-                {node.name}
-                {isLoadingNode && <span className="ml-2 text-xs opacity-70">(Yükleniyor...)</span>}
+            <span className="file-node__name" data-playing={isPlayingNode || undefined} data-loading={isLoadingNode || undefined} title={node.name}>
+                {isFile ? nameFromFile(node.name) : node.name}
             </span>
         </div>
     );

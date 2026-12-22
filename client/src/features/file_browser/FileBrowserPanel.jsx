@@ -434,7 +434,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                         style={{
                             padding: '24px 12px',
                             textAlign: 'center',
-                            fontSize: '12px',
+                            fontSize: '13px',
                             color: 'var(--zenith-text-tertiary)',
                         }}
                     >

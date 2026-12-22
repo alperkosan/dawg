@@ -25,23 +25,21 @@
 }
 
 .vasynth-editor__section-title {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-primary);
-  text-transform: uppercase;
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
 }
 
 /* Preset */
 .vasynth-editor__preset-name {
-  font-size: var(--zenith-text-xl, 1.25rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-bold, 700);
   color: var(--zenith-accent-cold);
   margin-bottom: var(--zenith-space-3, 0.75rem);
 }
 
 .vasynth-editor__preset-hint {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   line-height: var(--zenith-leading-relaxed, 1.75);
   color: var(--zenith-text-secondary);
 }
@@ -84,12 +82,11 @@
 }
 
 .vasynth-editor__oscillator-header {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   color: var(--zenith-text-secondary);
   text-align: center;
   margin-bottom: var(--zenith-space-3, 0.75rem);
-  letter-spacing: var(--zenith-tracking-wide, 0.025em);
 }
 
 .vasynth-editor__oscillator-controls {
@@ -111,7 +108,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 4px);
   color: var(--zenith-text-tertiary);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   cursor: pointer;
   transition: all 0.15s ease;
@@ -214,7 +211,7 @@
 .vasynth-editor__key--black:nth-of-type(11) { left: calc((100% / 7) * 6 - 12px); }
 
 .vasynth-editor__key-label {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   font-weight: var(--zenith-weight-semibold, 600);
 }
@@ -243,7 +240,7 @@
 }
 
 .vasynth-editor__mod-target label {
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   color: var(--zenith-text-secondary);
   font-weight: var(--zenith-weight-medium, 500);
 }
@@ -256,7 +253,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 4px);
   color: var(--zenith-text-primary);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   cursor: pointer;
   transition: all 0.15s ease;
 }
@@ -291,7 +288,7 @@
   border: 1px solid var(--zenith-border-subtle);
   border-radius: var(--border-radius-sm, 6px);
   color: var(--zenith-text-secondary);
-  font-size: var(--zenith-text-sm, 0.75rem);
+  font-size: 13px;
   font-weight: var(--zenith-weight-semibold, 600);
   cursor: pointer;
   transition: all 0.2s ease;
@@ -312,7 +309,7 @@
 }
 
 .vasynth-editor__hint {
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   text-align: center;
   font-style: italic;
@@ -339,7 +336,7 @@
   position: absolute;
   top: var(--zenith-space-2, 0.5rem);
   left: var(--zenith-space-2, 0.5rem);
-  font-size: var(--zenith-text-xs, 0.625rem);
+  font-size: 13px;
   color: var(--zenith-text-tertiary);
   font-weight: var(--zenith-weight-semibold, 600);
   pointer-events: none;

@@ -19,12 +19,11 @@ export const clipperPresets = [
     settings: {
       ceiling: 0.0,
       hardness: 100,
-      harmonics: 30,
+      harmonics: 0,
       preGain: 0,
       postGain: 0,
       mix: 100,
       mode: 0,
-      curve: 2,
       dcFilter: 1,
       oversample: 2
     }
@@ -44,7 +43,6 @@ export const clipperPresets = [
       postGain: -3,
       mix: 100,
       mode: 0,
-      curve: 2,
       dcFilter: 1,
       oversample: 4
     }
@@ -68,7 +66,6 @@ export const clipperPresets = [
       postGain: 0,
       mix: 100,
       mode: 1,
-      curve: 0,
       dcFilter: 1,
       oversample: 2
     }
@@ -88,7 +85,6 @@ export const clipperPresets = [
       postGain: -1,
       mix: 100,
       mode: 2,
-      curve: 0,
       dcFilter: 1,
       oversample: 4
     }
@@ -108,7 +104,6 @@ export const clipperPresets = [
       postGain: 0,
       mix: 100,
       mode: 3,
-      curve: 1,
       dcFilter: 1,
       oversample: 4
     }
@@ -132,7 +127,6 @@ export const clipperPresets = [
       postGain: -4,
       mix: 100,
       mode: 4,
-      curve: 2,
       dcFilter: 1,
       oversample: 4
     }
@@ -146,13 +140,12 @@ export const clipperPresets = [
     author: 'DAWG Factory',
     settings: {
       ceiling: -1.0,
-      hardness: 70,
+      hardness: 25,
       harmonics: 60,
       preGain: 4,
       postGain: -2,
       mix: 80,
       mode: 5,
-      curve: 1,
       dcFilter: 1,
       oversample: 2
     }
@@ -172,7 +165,6 @@ export const clipperPresets = [
       postGain: -6,
       mix: 100,
       mode: 4,
-      curve: 2,
       dcFilter: 1,
       oversample: 8
     }
@@ -196,7 +188,6 @@ export const clipperPresets = [
       postGain: 0,
       mix: 50,
       mode: 2,
-      curve: 0,
       dcFilter: 1,
       oversample: 4
     }
@@ -216,7 +207,6 @@ export const clipperPresets = [
       postGain: -1,
       mix: 70,
       mode: 1,
-      curve: 1,
       dcFilter: 1,
       oversample: 4
     }
