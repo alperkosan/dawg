@@ -43,7 +43,7 @@
 .fp .fp-icon:hover:not(:disabled) { background: var(--soft); }
 /* Which channel this copy sits on; gives way first when the window is narrow */
 .fp-track { flex: 0 20 auto; min-width: 0; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 500; color: var(--quiet); }
-.fp-preset { display: flex; align-items: center; min-width: 0; margin: 0 auto; }
+.fp-preset { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0 auto; }
 .fp .fp-preset__name { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 168px; min-width: 0; height: 28px; padding: 0 8px 0 10px; border-radius: 5px; background: var(--soft); font-weight: 600; }
 .fp-preset__name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fp-preset__name svg { flex: none; }
