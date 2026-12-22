@@ -783,7 +783,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const {
         notes,
         selectedNoteIds,
-        hoveredNoteId,
+        hoveredNoteId: gridHoveredNoteId,
         selectionArea,
         isSelectingArea,
         isSelectingTimeRange,
@@ -794,6 +794,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         dragState: rawDragState,
         resizeState: rawResizeState
     } = noteInteractions;
+
+    // Pointing at a velocity stem lights up its note in the grid
+    const [laneHoveredNoteId, setLaneHoveredNoteId] = useState(null);
+    const hoveredNoteId = laneHoveredNoteId || gridHoveredNoteId;
 
     // ✅ FIX: Memoize selectedNoteIds array early to prevent initialization errors
     const selectedNoteIdsArray = useMemo(
@@ -880,30 +884,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 }
             }
 
-            // ✅ Velocity lane keyboard shortcuts (ArrowUp/ArrowDown when in draw mode)
-            const hasSelectedNotes = selectedNoteIds && selectedNoteIds.size > 0;
-            const isVelocityContext = velocityTool === VELOCITY_TOOL_TYPES.DRAW ||
-                (hasSelectedNotes && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey);
-
-            if (isVelocityContext && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-                const selectedArray = Array.from(selectedNoteIds || []);
-                if (selectedArray.length > 0) {
-                    e.preventDefault();
-                    const isIncrease = e.key === 'ArrowUp';
-                    const step = e.shiftKey ? 1 : 5;
-
-                    selectedArray.forEach(noteId => {
-                        const note = (noteInteractions.notes || []).find(n => n.id === noteId);
-                        if (note) {
-                            const currentVelocity = note.velocity || 100;
-                            const newVelocity = isIncrease
-                                ? Math.min(127, currentVelocity + step)
-                                : Math.max(1, currentVelocity - step);
-                            handleNoteVelocityChange(noteId, newVelocity);
-                        }
-                    });
-                    return true;
-                }
+            // Alt + Up/Down: velocity of the selected notes (Shift for fine steps)
+            if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && selectedNoteIds?.size > 0) {
+                e.preventDefault();
+                const step = e.shiftKey ? 1 : 5;
+                handleNotesVelocityChange(Array.from(selectedNoteIds), e.key === 'ArrowUp' ? step : -step);
+                return true;
             }
 
             // ? or H key: Toggle shortcuts panel
@@ -944,7 +930,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         });
 
         return () => ShortcutManager.unregisterContext('PIANO_ROLL');
-    }, [keyboardPianoMode, velocityTool, selectedNoteIds, noteInteractions.notes, handleNoteVelocityChange, activeTool]);
+    }, [keyboardPianoMode, selectedNoteIds, handleNotesVelocityChange, activeTool]);
 
     const rendererDragState = useMemo(() => {
         if (rawDragState && rawDragState.noteIds) {
@@ -1463,13 +1449,26 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // Auto-center vertical view on notes (or C4) when switching instrument
     const lastCenteredInstRef = useRef(null);
+    const viewTouchedRef = useRef(false);
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) return;
+        const touch = () => { viewTouchedRef.current = true; };
+        container.addEventListener('pointerdown', touch, true);
+        container.addEventListener('wheel', touch, { capture: true, passive: true });
+        return () => {
+            container.removeEventListener('pointerdown', touch, true);
+            container.removeEventListener('wheel', touch, { capture: true });
+        };
+    }, []);
     useEffect(() => {
         const instId = currentInstrument?.id;
-        if (!instId || instId === lastCenteredInstRef.current) return;
+        if (!instId || (instId === lastCenteredInstRef.current && viewTouchedRef.current)) return;
         const currentEngine = engineRef.current;
         if (!currentEngine?.viewport?.height || !currentEngine?.dimensions?.keyHeight) return;
 
         lastCenteredInstRef.current = instId;
+        viewTouchedRef.current = false;
         const activePat = activePatternId ? patterns?.[activePatternId] : null;
         const rawList = activePat?.data?.[instId];
         const gridH = Math.max(160, currentEngine.viewport.height - RULER_HEIGHT);
@@ -1487,8 +1486,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             }
         }
         const targetScrollY = Math.max(0, (127 - targetPitch) * keyH - gridH / 2);
-        requestViewportUpdate({ scrollY: targetScrollY, smooth: true });
-    }, [currentInstrument?.id, activePatternId, patterns, requestViewportUpdate]);
+        requestViewportUpdate({ scrollY: targetScrollY, smooth: false });
+        // Runs when the instrument changes, and on a resize until the user first touches
+        // the grid. Never on an edit: the view must not move under the hand.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentInstrument?.id, viewportData.height, requestViewportUpdate]);
 
     const handleSelectInstrument = useCallback((inst) => {
         if (!inst) return;
@@ -2248,6 +2250,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     onNotesVelocityChange={handleNotesVelocityChange}
                     onNotesVelocityBatch={handleNotesVelocityBatch}
                     onNoteSelect={noteInteractions.selectNote}
+                    onNoteHover={setLaneHoveredNoteId}
                     onDeselectAll={noteInteractions.deselectAll}
                     dimensions={engine.dimensions}
                     viewport={engine.viewport}

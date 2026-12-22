@@ -265,7 +265,7 @@ function Toolbar({
             type="button"
             className={`prv7-pill-btn prv7-transform-btn ${activeTransformItem ? 'is-active' : ''} ${openMenu === 'transform' ? 'is-open' : ''}`}
             onClick={() => setOpenMenu(openMenu === 'transform' ? null : 'transform')}
-            title={t('pr.transformTitle')}
+            title={activeTransformItem ? t(activeTransformItem.labelKey) : t('pr.transformTitle')}
           >
             {activeTransformItem ? (
               <activeTransformItem.icon size={14} />
@@ -273,11 +273,8 @@ function Toolbar({
               <Wand2 size={14} />
             )}
             <span className="prv7-pill-label">
-              {activeTransformItem ? t(activeTransformItem.labelKey) : t('pr.transformTools')}
+              {t('pr.transformTools')}
             </span>
-            {selectedCount > 0 && (
-              <span className="prv7-badge">{selectedCount}</span>
-            )}
             <ChevronDown size={12} className="prv7-chevron" />
           </button>
 

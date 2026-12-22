@@ -14,7 +14,6 @@ import {
     DeleteNotesCommand,
     UpdateNoteCommand,
     MoveNotesCommand,
-    TransposeNotesCommand,
     BatchCommand
 } from '@/features/piano_roll_v7/lib/tools/CommandStack';
 import { BatchUpdateNotesCommand } from '@/features/piano_roll_v7/lib/tools/MultiNoteCommand';
@@ -3121,27 +3120,34 @@ export function useNoteInteractionsV3({
 
         // ✅ ARROW KEYS - Move selected notes
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-            if (state.selection.size > 0) {
+            // Alt + arrows is velocity (handled by the piano roll itself)
+            if (state.selection.size > 0 && !(e.altKey && !e.ctrlKey && !e.metaKey)) {
                 e.preventDefault();
 
                 const selectedNotes = notes.filter(n => state.selection.has(n.id));
                 if (selectedNotes.length === 0) return false;
 
+                // Arrows: a semitone / a grid step. With Shift (or Ctrl/Cmd): an octave / a bar.
+                const big = e.shiftKey || e.ctrlKey || e.metaKey;
                 let pitchDelta = 0;
                 let timeDelta = 0;
+                if (e.key === 'ArrowUp') pitchDelta = big ? 12 : 1;
+                else if (e.key === 'ArrowDown') pitchDelta = big ? -12 : -1;
+                else if (e.key === 'ArrowRight') timeDelta = big ? 16 : (numericSnapValue || 1);
+                else timeDelta = -(big ? 16 : (numericSnapValue || 1));
 
-                if (e.key === 'ArrowUp') {
-                    // Shift + Up/Down: semitone (1 pitch)
-                    // Ctrl/Cmd + Up/Down: octave (12 pitches)
-                    pitchDelta = (e.ctrlKey || e.metaKey) ? 12 : (e.shiftKey ? 1 : 0);
-                } else if (e.key === 'ArrowDown') {
-                    pitchDelta = (e.ctrlKey || e.metaKey) ? -12 : (e.shiftKey ? -1 : 0);
-                } else if (e.key === 'ArrowRight') {
-                    // Shift + Right/Left: step by step (1 step)
-                    // Ctrl/Cmd + Right/Left: bar by bar (16 steps)
-                    timeDelta = (e.ctrlKey || e.metaKey) ? 16 : (e.shiftKey ? 1 : 0);
-                } else if (e.key === 'ArrowLeft') {
-                    timeDelta = (e.ctrlKey || e.metaKey) ? -16 : (e.shiftKey ? -1 : 0);
+                // Stop the whole group at the edges so chords and rhythms keep their shape
+                let low = 127, high = 0, first = Infinity;
+                selectedNotes.forEach(n => {
+                    low = Math.min(low, n.pitch);
+                    high = Math.max(high, n.pitch);
+                    first = Math.min(first, n.startTime);
+                });
+                if (pitchDelta) pitchDelta = Math.max(-low, Math.min(127 - high, pitchDelta));
+                if (timeDelta) timeDelta = Math.max(-first, timeDelta);
+
+                if (pitchDelta && selectedNotes.length === 1) {
+                    getPreviewManager()?.previewNote?.(selectedNotes[0].pitch + pitchDelta, selectedNotes[0].velocity ?? 100, 0.2);
                 }
 
                 // Only update if there's a delta
@@ -3214,47 +3220,6 @@ export function useNoteInteractionsV3({
             return false;
         }
 
-        // ✅ TRANSPOSE - Ctrl/Cmd + Up/Down (1 semitone), Ctrl/Cmd + Alt + Up/Down (1 octave)
-        if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
-            if (state.selection.size === 0) return false;
-            e.preventDefault();
-
-            const selectedNotes = notes.filter(n => state.selection.has(n.id));
-            if (selectedNotes.length === 0) return false;
-
-            const direction = e.key === 'ArrowUp' ? 1 : -1;
-            const semitones = e.altKey ? direction * 12 : direction; // Alt = octave, otherwise semitone
-
-            // ✅ COMMAND STACK: Use TransposeNotesCommand
-            const stack = commandStackRef.current;
-            if (stack && activePatternId && currentInstrument) {
-                const updatePatternStoreFn = (transposedNotes) => {
-                    const finalNotes = notes.map(note => {
-                        const transposed = transposedNotes.find(t => t.id === note.id);
-                        return transposed || note;
-                    });
-                    updatePatternNotes(activePatternId, currentInstrument.id, finalNotes);
-
-                    // EventBus notifications
-                    transposedNotes.forEach(note => {
-                        EventBus.emit('NOTE_MODIFIED', {
-                            patternId: activePatternId,
-                            instrumentId: currentInstrument.id,
-                            note
-                        });
-                    });
-                };
-
-                const command = new TransposeNotesCommand(
-                    selectedNotes,
-                    semitones,
-                    updatePatternStoreFn
-                );
-                stack.execute(command);
-            }
-            return true;
-        }
-
         // Duplicate - Ctrl/Cmd + B (FL Studio style)
         if ((e.ctrlKey || e.metaKey) && e.key === 'b') {
             e.preventDefault();
@@ -3277,7 +3242,7 @@ export function useNoteInteractionsV3({
             return true;
         }
         return false; // Event not handled
-    }, [keyboardPianoMode, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, onNoteActive, duplicateSelection]);
+    }, [keyboardPianoMode, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, onNoteActive, duplicateSelection, numericSnapValue]);
 
     // ✅ RECORDING: Handle keyboard Note Off events
     const _handleKeyUpInternal = useCallback((e) => {

@@ -457,12 +457,6 @@ export class PremiumNoteRenderer {
             this.drawRoundedRect(ctx, x - 1, y - 1, width + 2, height + 2, 3.5);
             ctx.stroke();
 
-            // Gentle selection glow
-            // FL Studio Style: Red selection glow
-            ctx.shadowColor = 'rgba(255, 0, 0, 0.4)';
-            ctx.shadowBlur = 4;
-            ctx.shadowOffsetY = 0;
-
             // Simplify inner effects for LOD >= 1
             if (options.lod && options.lod >= 1) return;
 
@@ -472,8 +466,6 @@ export class PremiumNoteRenderer {
             ctx.lineWidth = 1;
             this.drawRoundedRect(ctx, x + 0.5, y + 0.5, width - 1, height - 1, 2.5);
             ctx.stroke();
-
-            ctx.shadowBlur = 0;
 
             // Minimal corner indicators (only top corners)
             const cornerSize = 4;
@@ -597,6 +589,11 @@ export class PremiumNoteRenderer {
             // console.log('🧹 Gradient cache cleared (Zoom changed)');
         }
 
+        // Dragged notes are drawn at their offset; a Set keeps big selections linear
+        const draggedIds = dragState?.currentDelta
+            ? new Set(dragState.noteIds || [dragState.noteId])
+            : null;
+
         // Sort notes by pitch (render lower notes first for proper layering)
         const sortedNotes = [...notes].sort((a, b) => b.pitch - a.pitch);
 
@@ -618,22 +615,10 @@ export class PremiumNoteRenderer {
 
             // ✅ DRAG VISUAL FEEDBACK - Apply delta to note position during drag
             let renderNote = note;
-            if (dragState && dragState.currentDelta) {
-                if (dragState.type === 'moving' && dragState.noteIds && dragState.noteIds.includes(note.id)) {
+            if (draggedIds?.has(note.id)) {
+                if (dragState.type === 'moving') {
                     // Moving: apply delta to position
                     const original = dragState.originalNotes.get(note.id);
-
-                    // DEBUG: Log first note being rendered during drag
-                    if (note.id === dragState.noteIds[0] && typeof window !== 'undefined' && !window.__dragLogShown) {
-                        window.__dragLogShown = true;
-                        console.log('🎨 Renderer: Moving notes:', {
-                            noteIdsCount: dragState.noteIds.length,
-                            currentNoteId: note.id,
-                            hasOriginal: !!original,
-                            delta: dragState.currentDelta
-                        });
-                        setTimeout(() => { window.__dragLogShown = false; }, 1000);
-                    }
 
                     if (original) {
                         const { deltaTime, deltaPitch } = dragState.currentDelta;
@@ -646,10 +631,9 @@ export class PremiumNoteRenderer {
                     }
                 } else if (dragState.type === 'resizing') {
                     // ✅ MULTI-NOTE RESIZE: Check if this note is being resized
-                    const noteIds = dragState.noteIds || [dragState.noteId];
                     const originalNotes = dragState.originalNotes || new Map([[dragState.noteId, dragState.originalNote]]);
 
-                    if (noteIds.includes(note.id)) {
+                    {
                         // This note is being resized - apply delta
                         const { deltaTime } = dragState.currentDelta;
                         const original = originalNotes.get(note.id);

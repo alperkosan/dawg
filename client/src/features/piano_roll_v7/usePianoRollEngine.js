@@ -19,7 +19,7 @@ const MIN_ZOOM_X = 0.15;    // ~20 bars visible without collapsing notes to dust
 const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
 const MIN_ZOOM_Y = 0.6;     // 12px/key compact overview
 const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
-const SMOOTHNESS = 0.2; // Yumuşaklık faktörü
+const SMOOTHNESS = 0.4; // Share of the remaining distance covered per frame
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const {
@@ -96,11 +96,11 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
                 const dZoomX = vp.targetZoomX - vp.zoomX;
                 const dZoomY = vp.targetZoomY - vp.zoomY;
 
-                if (Math.abs(dx) > 0.1) { vp.scrollX += dx * SMOOTHNESS; needsRender = true; }
-                else { vp.scrollX = vp.targetScrollX; }
+                if (Math.abs(dx) > 0.5) { vp.scrollX += dx * SMOOTHNESS; needsRender = true; }
+                else if (dx) { vp.scrollX = vp.targetScrollX; needsRender = true; }
 
-                if (Math.abs(dy) > 0.1) { vp.scrollY += dy * SMOOTHNESS; needsRender = true; }
-                else { vp.scrollY = vp.targetScrollY; }
+                if (Math.abs(dy) > 0.5) { vp.scrollY += dy * SMOOTHNESS; needsRender = true; }
+                else if (dy) { vp.scrollY = vp.targetScrollY; needsRender = true; }
 
                 if (Math.abs(dZoomX) > 0.001) { vp.zoomX += dZoomX * SMOOTHNESS; needsRender = true; }
                 else { vp.zoomX = vp.targetZoomX; }
@@ -187,29 +187,22 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             vp.targetScrollY += deltaY;
         }
 
-        // ✅ FIX: maxScrollX should be in screen coordinates (same as scrollX)
-        // totalWidth is in world coordinates (includes zoomX)
-        // maxScrollX = totalWidth - viewportWidth (both in same units)
-        // Since scrollX is in screen coordinates, maxScrollX should also be in screen coordinates
-        // But totalWidth is world coordinates, so we need to convert
-        // Actually, maxScrollX = totalWidth - viewportWidth, both should be in same units
-        // If scrollX is screen, then maxScrollX should be screen too
-        // But totalWidth is world, so: maxScrollX (screen) = totalWidth (world) - viewportWidth (screen)
-        // This doesn't work! We need scrollX and maxScrollX in same units
-        // Solution: Keep scrollX in screen coordinates, but maxScrollX calculation needs adjustment
         const totalWidth = TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH * vp.targetZoomX;
         const totalHeight = TOTAL_KEYS * BASE_KEY_HEIGHT * vp.targetZoomY;
-        // scrollX is in screen coordinates, so maxScrollX should be screen coordinates too
-        // totalWidth is world coordinates, viewportWidth is screen coordinates
-        // maxScrollX (screen) = totalWidth (world) - viewportWidth (screen) doesn't work
-        // We need to keep scrollX in screen coordinates, so maxScrollX = totalWidth - viewportWidth
-        // But this only works if totalWidth and viewportWidth are in same units
-        // Actually, scrollX represents the screen offset, so maxScrollX = totalWidth - viewportWidth
-        // where both are in screen pixels (1:1 mapping after translate)
         const maxScrollX = Math.max(0, totalWidth - (viewportSize.width - KEYBOARD_WIDTH));
         const maxScrollY = Math.max(0, totalHeight - (viewportSize.height - RULER_HEIGHT));
         vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
         vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
+
+        // A trackpad already sends a smooth stream: follow the fingers exactly.
+        // Only the coarse notches of a mouse wheel are eased.
+        const isTrackpad = e.deltaMode === 0
+            && e.wheelDeltaX === -3 * deltaX && e.wheelDeltaY === -3 * deltaY;
+        if (isTrackpad) {
+            vp.scrollX = vp.targetScrollX;
+            vp.scrollY = vp.targetScrollY;
+            setRenderTrigger(n => n + 1);
+        }
     }, [viewportSize.width, viewportSize.height]);
 
     const handleMouseDown = useCallback((e) => {
@@ -286,6 +279,10 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             const maxScrollY = Math.max(0, totalHeight - (viewportSize.height - RULER_HEIGHT));
             vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
             vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
+            // The canvas stays under the hand
+            vp.scrollX = vp.targetScrollX;
+            vp.scrollY = vp.targetScrollY;
+            setRenderTrigger(n => n + 1);
         }
     }, [viewportSize.width, viewportSize.height, setLoopRegion]);
 

@@ -1,10 +1,12 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocale } from '@/store/useLocaleStore';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { layoutVelocityStems, pickVelocityNotes } from '../utils/velocityStems';
 import './VelocityLane.css';
 
 const VELOCITY_LANE_HEIGHT = 100;
 const KEYBOARD_WIDTH = 80;
+const BAR_RANGE = 0.8; // tallest stem, leaves room for the number above it
 
 // ✅ PHASE 1: Velocity lane tool types
 const VELOCITY_TOOL_TYPES = {
@@ -19,6 +21,7 @@ function VelocityLane({
     onNotesVelocityChange, // ✅ BATCH: Update multiple notes velocity at once
     onNotesVelocityBatch, // ✅ BATCH: Set exact velocities with optional skipUndo + single undo on mouseup
     onNoteSelect,
+    onNoteHover,
     onDeselectAll,
     dimensions,
     viewport,
@@ -38,7 +41,12 @@ function VelocityLane({
     });
     const dirtyRef = useRef(true);
     const lastViewportRef = useRef({ scrollX: 0, width: 0 });
-    const hoveredNoteIdRef = useRef(null);
+    const hoveredNoteIdsRef = useRef(new Set());
+    const groups = useMemo(
+        () => layoutVelocityStems(notes, dimensions?.stepWidth || 0),
+        [notes, dimensions?.stepWidth]
+    );
+    const groupsRef = useRef(groups);
     // ✅ PHASE 1: Drawing tool state
     const isDrawingRef = useRef(false);
     const drawingPathRef = useRef([]); // Array of {x, y, time} points
@@ -49,6 +57,7 @@ function VelocityLane({
     }, []);
 
     useEffect(() => {
+        groupsRef.current = groups;
         payloadRef.current = {
             notes,
             selectedNoteIds,
@@ -57,7 +66,7 @@ function VelocityLane({
             activeTool
         };
         markDirty();
-    }, [notes, selectedNoteIds, dimensions, viewport, activeTool, markDirty]);
+    }, [notes, groups, selectedNoteIds, dimensions, viewport, activeTool, markDirty]);
 
     useEffect(() => {
         if (typeof ResizeObserver === 'undefined') return;
@@ -97,8 +106,8 @@ function VelocityLane({
 
         drawVelocityBars(ctx, {
             ...payload,
-            canvasHeight: rect.height,
-            hoveredNoteId: hoveredNoteIdRef.current
+            groups: groupsRef.current,
+            canvasHeight: rect.height
         });
     }, []);
 
@@ -127,171 +136,47 @@ function VelocityLane({
         };
     }, [renderVelocityLane]);
 
-    const drawVelocityBars = (ctx, { notes, selectedNoteIds, dimensions, viewport, canvasHeight, activeTool: currentTool, hoveredNoteId = null }) => {
+    const drawVelocityBars = (ctx, { groups, selectedNoteIds, viewport, canvasHeight }) => {
         const styles = getComputedStyle(document.documentElement);
-        const { stepWidth } = dimensions;
+        const color = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
+        const plain = color('--zenith-text-secondary', '#9ca3af');
+        const strong = color('--zenith-text-primary', '#ffffff');
+        const selected = new Set(selectedNoteIds);
+        const hovered = hoveredNoteIdsRef.current;
+        const left = viewport.scrollX;
+        const right = left + viewport.width - KEYBOARD_WIDTH;
 
-        // ✅ FL STUDIO STYLE: Sort notes by z-index
-        // 1. Unselected notes first (drawn first = bottom layer)
-        // 2. Selected notes last (drawn last = top layer)
-        // 3. Last selected note (last in selectedNoteIds array) = topmost
-        const sortedNotes = [...notes].sort((a, b) => {
-            const aSelected = selectedNoteIds.includes(a.id);
-            const bSelected = selectedNoteIds.includes(b.id);
-            
-            // Unselected notes go first
-            if (!aSelected && bSelected) return -1;
-            if (aSelected && !bSelected) return 1;
-            
-            // Both selected or both unselected - check selection order
-            if (aSelected && bSelected) {
-                const aIndex = selectedNoteIds.indexOf(a.id);
-                const bIndex = selectedNoteIds.indexOf(b.id);
-                // Last selected (higher index) should be drawn last (topmost)
-                return aIndex - bIndex;
-            }
-            
-            // Both unselected - maintain original order
-            return 0;
-        });
-
-        // Translate for scroll
         ctx.save();
-        ctx.translate(-viewport.scrollX, 0);
+        ctx.translate(-left, 0);
+        ctx.font = '500 11px Archivo, sans-serif';
+        ctx.textAlign = 'center';
 
-        // Track overlapping notes for visual distinction
-        const noteOverlaps = new Map(); // noteId -> array of overlapping noteIds
+        for (const group of groups) {
+            if (group.x > right) break;
+            if (group.end < left) continue;
 
-        sortedNotes.forEach(note => {
-            const isSelected = selectedNoteIds.includes(note.id);
-            const isHovered = hoveredNoteId === note.id;
-            const selectionIndex = isSelected ? selectedNoteIds.indexOf(note.id) : -1;
-            const isTopmostSelected = isSelected && selectionIndex === selectedNoteIds.length - 1;
-            
-            // ✅ FIX: Velocity is in MIDI format (0-127), default is 100
-            const velocity = note.velocity || 100;
-            const normalizedVelocity = velocity / 127; // Normalize to 0-1 for rendering
+            // How long the notes are held: a quiet line on the floor of the lane
+            ctx.globalAlpha = 0.25;
+            ctx.fillStyle = plain;
+            ctx.fillRect(group.x, canvasHeight - 2, Math.max(1, group.end - group.x - 2), 2);
 
-            // ✅ FL STUDIO STYLE: Use visualLength for display, length for audio
-            // Oval notes (visualLength < length) should show as 1 step in velocity lane
-            const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
+            for (const { note, x, width } of group.stems) {
+                const velocity = note.velocity ?? 100;
+                const isHovered = hovered.has(note.id);
+                const isStrong = isHovered || selected.has(note.id);
+                const top = canvasHeight - (velocity / 127) * canvasHeight * BAR_RANGE;
 
-            const noteX = note.startTime * stepWidth;
-            const noteWidth = Math.max(1, displayLength * stepWidth);
-            const barDrawWidth = noteWidth > 5 ? noteWidth - 2 : noteWidth;
-            const barHeight = normalizedVelocity * canvasHeight * 0.8; // 80% of canvas height max
-            const barY = canvasHeight - barHeight;
+                ctx.fillStyle = isStrong ? strong : plain;
+                ctx.globalAlpha = isStrong ? 1 : 0.65;
+                ctx.fillRect(x, top, width, canvasHeight - top);
 
-            // Only draw if in viewport
-            if (noteX + noteWidth < viewport.scrollX || noteX > viewport.scrollX + viewport.width - KEYBOARD_WIDTH) {
-                return;
-            }
-
-            // Find overlapping notes
-            const overlappingNotes = sortedNotes.filter(otherNote => {
-                if (otherNote.id === note.id) return false;
-                const otherDisplayLength = otherNote.visualLength !== undefined ? otherNote.visualLength : otherNote.length;
-                const otherX = otherNote.startTime * stepWidth;
-                const otherWidth = Math.max(1, otherDisplayLength * stepWidth);
-                // Check if notes overlap in time
-                return !(noteX + noteWidth <= otherX || otherX + otherWidth <= noteX);
-            });
-
-            if (overlappingNotes.length > 0) {
-                noteOverlaps.set(note.id, overlappingNotes.map(n => n.id));
-            }
-
-            // ✅ FL STUDIO STYLE: Visual offset for overlapping notes
-            // Topmost selected note gets no offset, others get slight offset to show stacking
-            const hasOverlap = overlappingNotes.length > 0;
-            const offsetX = hasOverlap && !isTopmostSelected ? 1 : 0;
-            const offsetY = hasOverlap && !isTopmostSelected ? -1 : 0;
-
-            // Bar color based on selection and velocity (MIDI thresholds)
-            let barColor;
-            if (isSelected) {
-                barColor = styles.getPropertyValue('--zenith-accent-cool').trim() || '#3b82f6';
-            } else if (velocity > 102) { // ~80% of 127
-                barColor = styles.getPropertyValue('--zenith-accent-hot').trim() || '#ef4444';
-            } else if (velocity > 64) { // ~50% of 127
-                barColor = styles.getPropertyValue('--zenith-accent-warm').trim() || '#f59e0b';
-            } else {
-                barColor = styles.getPropertyValue('--zenith-accent-cool').trim() || '#10b981';
-            }
-
-            // ✅ FL STUDIO STYLE: Draw shadow/outline for overlapping notes
-            if (hasOverlap) {
-                ctx.save();
-                ctx.shadowColor = 'rgba(0, 0, 0, 0.3)';
-                ctx.shadowBlur = isTopmostSelected ? 4 : 2;
-                ctx.shadowOffsetX = 0;
-                ctx.shadowOffsetY = isTopmostSelected ? -2 : -1;
-            }
-
-            // Draw velocity bar with clean 2px breathing gap between adjacent notes
-            ctx.fillStyle = barColor;
-            ctx.globalAlpha = isSelected ? 1.0 : (hasOverlap ? 0.6 : 0.72);
-            ctx.fillRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
-
-            // ✅ FL STUDIO STYLE: Draw outline for topmost selected note
-            if (isTopmostSelected) {
-                ctx.strokeStyle = styles.getPropertyValue('--zenith-accent-cool').trim() || '#60a5fa';
-                ctx.lineWidth = 1.5;
-                ctx.globalAlpha = 1.0;
-                ctx.strokeRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
-            } else if (isSelected && hasOverlap) {
-                ctx.strokeStyle = styles.getPropertyValue('--zenith-accent-cool').trim() || '#3b82f6';
-                ctx.lineWidth = 1;
-                ctx.globalAlpha = 0.8;
-                ctx.strokeRect(noteX + offsetX, barY + offsetY, barDrawWidth, barHeight);
-            }
-
-            if (hasOverlap) {
-                ctx.restore();
-            }
-
-            // Draw velocity value text only if visible portion of bar fits cleanly (no clipped "00" at left edge)
-            const visibleLeft = Math.max(noteX + offsetX, viewport.scrollX + 2);
-            const visibleRight = Math.min(noteX + offsetX + barDrawWidth, viewport.scrollX + viewport.width - KEYBOARD_WIDTH - 2);
-            if (visibleRight - visibleLeft >= 24) {
-                const textPrimary = styles.getPropertyValue('--zenith-text-primary').trim();
-                ctx.fillStyle = textPrimary || '#ffffff';
-                ctx.globalAlpha = isTopmostSelected ? 1.0 : (hasOverlap ? 0.7 : 0.9);
-                ctx.font = isTopmostSelected ? '11px monospace' : '10px monospace';
-                ctx.textAlign = 'center';
-                ctx.fillText(velocity.toString(), (visibleLeft + visibleRight) / 2, barY - 3 + offsetY);
-            }
-
-            // ✅ FIX: Draw resize handles for selected notes in all tools - velocity lane should work independently
-            if (isSelected) {
-                const textPrimary = styles.getPropertyValue('--zenith-text-primary').trim();
-                ctx.fillStyle = textPrimary || '#ffffff';
-                ctx.globalAlpha = 1.0;
-                const handleSize = isTopmostSelected ? 5 : 4;
-
-                // Top handle for velocity adjustment
-                const handleX = noteX + noteWidth/2 - handleSize/2 + offsetX;
-                const handleY = barY - handleSize/2 + offsetY;
-                ctx.fillRect(handleX, handleY, handleSize, handleSize);
-                
-                // ✅ FL STUDIO STYLE: Highlight handle for topmost selected note
-                if (isTopmostSelected) {
-                    ctx.strokeStyle = styles.getPropertyValue('--zenith-accent-cool').trim() || '#60a5fa';
-                    ctx.lineWidth = 1;
-                    ctx.strokeRect(handleX, handleY, handleSize, handleSize);
+                // A number only where it can be read: a lone note, or the stem under the pointer
+                const alone = group.stems.length === 1 && group.end - group.x >= 24;
+                if (alone || (isHovered && hovered.size === 1)) {
+                    ctx.fillText(String(velocity), Math.max(x + width / 2, left + 12), top - 4);
                 }
             }
-
-            // ✅ FL STUDIO STYLE: Hover highlight
-            if (isHovered && !isSelected) {
-                ctx.strokeStyle = styles.getPropertyValue('--zenith-text-secondary').trim() || '#9ca3af';
-                ctx.lineWidth = 1;
-                ctx.globalAlpha = 0.8;
-                ctx.setLineDash([2, 2]);
-                ctx.strokeRect(noteX + offsetX, barY + offsetY, noteWidth, barHeight);
-                ctx.setLineDash([]);
-            }
-        });
+        }
 
         ctx.restore();
     };
@@ -447,84 +332,26 @@ function VelocityLane({
         const clickX = e.clientX - rect.left + viewport.scrollX;
         const clickY = e.clientY - rect.top;
 
-        // Find note at click position
-        // ✅ FIX: Select note at clicked Y position (velocity height)
-        const { stepWidth } = dimensions;
-        const clickTime = clickX / stepWidth;
-        const canvasHeight = canvas.height / (window.devicePixelRatio || 1);
+        // One stem, or the whole chord when grabbed further along the held notes
+        const picked = pickVelocityNotes(groups, clickX);
 
-        // Find all notes at click X position
-        // ✅ FL STUDIO STYLE: Use visualLength for click detection in velocity lane
-        const notesAtPosition = notes.filter(note => {
-            const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-            return clickTime >= note.startTime && clickTime <= (note.startTime + displayLength);
-        });
+        if (picked.length > 0) {
+            const selected = new Set(selectedNoteIds);
+            const pickedIds = picked.map(note => note.id);
+            const isAlreadySelected = pickedIds.every(id => selected.has(id));
 
-        if (notesAtPosition.length === 0) return;
-
-        // ✅ FL STUDIO STYLE: Find note at click position with z-index priority
-        // Priority: 1. Topmost selected note, 2. Other selected notes, 3. Unselected notes
-        // Sort notes by selection priority (same as drawing order)
-        const sortedNotesAtPosition = [...notesAtPosition].sort((a, b) => {
-            const aSelected = selectedNoteIds.includes(a.id);
-            const bSelected = selectedNoteIds.includes(b.id);
-            
-            if (!aSelected && bSelected) return 1; // Selected notes first
-            if (aSelected && !bSelected) return -1;
-            
-            if (aSelected && bSelected) {
-                const aIndex = selectedNoteIds.indexOf(a.id);
-                const bIndex = selectedNoteIds.indexOf(b.id);
-                // Last selected (higher index) = topmost = highest priority
-                return bIndex - aIndex;
-            }
-            
-            return 0;
-        });
-
-        // Find note whose velocity bar contains the click Y position
-        // Check from topmost to bottommost
-        let clickedNote = null;
-        for (const note of sortedNotesAtPosition) {
-            // ✅ FIX: Velocity is in MIDI format (0-127)
-            const velocity = note.velocity || 100;
-            const normalizedVelocity = velocity / 127;
-            const barHeight = normalizedVelocity * canvasHeight * 0.8;
-            const barY = canvasHeight - barHeight;
-
-            // Check if click is within this note's velocity bar
-            if (clickY >= barY && clickY <= canvasHeight) {
-                // ✅ FL STUDIO STYLE: Topmost note at this position gets priority
-                clickedNote = note;
-                break; // Take the first (topmost) matching note
-            }
-        }
-
-        // If no note bar was clicked (clicked below all bars), select topmost note
-        if (!clickedNote && sortedNotesAtPosition.length > 0) {
-            clickedNote = sortedNotesAtPosition[0]; // Topmost note
-        }
-
-        if (clickedNote) {
-            // ✅ SELECT NOTE - If not already selected, select it
-            const isAlreadySelected = selectedNoteIds.includes(clickedNote.id);
-
-            if (!isAlreadySelected) {
-                // Select note (with Ctrl/Cmd for multi-select — pass 'toggle' | 'replace' mode string!)
-                onNoteSelect?.(clickedNote.id, (e.ctrlKey || e.metaKey) ? 'toggle' : 'replace');
-            } else if (!e.ctrlKey && !e.metaKey && selectedNoteIds.length > 1) {
-                // Keep multi-selection intact while dragging all selected notes' velocities
+            if (e.ctrlKey || e.metaKey) {
+                onNoteSelect?.(pickedIds, 'toggle');
+            } else if (!isAlreadySelected) {
+                onNoteSelect?.(pickedIds, 'replace');
             }
 
-            // ✅ FL STUDIO STYLE: START VELOCITY DRAG - For all selected notes
-            // If multiple notes are selected, adjust all of them together
-            const notesToAdjust = selectedNoteIds.length > 1 && selectedNoteIds.includes(clickedNote.id)
-                ? selectedNoteIds.map(id => notes.find(n => n.id === id)).filter(Boolean)
-                : [clickedNote];
-            
+            // Grabbing part of a selection moves the whole selection together
+            const notesToAdjust = isAlreadySelected ? notes.filter(note => selected.has(note.id)) : picked;
+
             const startVelocities = notesToAdjust.map(note => ({
                 id: note.id,
-                velocity: note.velocity || 100
+                velocity: note.velocity ?? 100
             }));
             const initialVelocities = new Map(startVelocities.map(s => [s.id, s.velocity]));
             const lastSentVelocities = new Map(startVelocities.map(s => [s.id, s.velocity]));
@@ -536,7 +363,7 @@ function VelocityLane({
             const computeDiffForClientY = (clientY) => {
                 const currentY = clientY - rect.top;
                 const deltaY = startY - currentY; // Inverted: up = increase velocity
-                const velocityChange = (deltaY / rect.height) * 127;
+                const velocityChange = (deltaY / (rect.height * BAR_RANGE)) * 127; // the stem follows the pointer
 
                 const diffBatch = new Map();
                 notesToAdjust.forEach((note, index) => {
@@ -591,105 +418,24 @@ function VelocityLane({
                 onDeselectAll?.();
             }
         }
-    }, [activeTool, velocityTool, notes, selectedNoteIds, dimensions, viewport, onNoteVelocityChange, onNotesVelocityBatch, onNoteSelect, onDeselectAll, handleDrawingMouseDown]);
+    }, [velocityTool, notes, groups, selectedNoteIds, viewport, onNoteVelocityChange, onNotesVelocityBatch, onNoteSelect, onDeselectAll, handleDrawingMouseDown]);
 
-    // ✅ FL STUDIO STYLE: Handle mouse hover to highlight topmost note
-    const handleMouseMove = useCallback((e) => {
-        // ✅ FIX: Allow hover highlighting in all tools - velocity lane should work independently
-
-        const canvas = canvasRef.current;
-        const rect = canvas.getBoundingClientRect();
-        const mouseX = e.clientX - rect.left + viewport.scrollX;
-        const mouseY = e.clientY - rect.top;
-        const { stepWidth } = dimensions;
-        const clickTime = mouseX / stepWidth;
-        const canvasHeight = canvas.height / (window.devicePixelRatio || 1);
-
-        // Find all notes at mouse X position
-        const notesAtPosition = notes.filter(note => {
-            const displayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-            return clickTime >= note.startTime && clickTime <= (note.startTime + displayLength);
-        });
-
-        if (notesAtPosition.length === 0) {
-            hoveredNoteIdRef.current = null;
-            markDirty();
-            return;
-        }
-
-        // Sort by selection priority (same as click detection)
-        const sortedNotesAtPosition = [...notesAtPosition].sort((a, b) => {
-            const aSelected = selectedNoteIds.includes(a.id);
-            const bSelected = selectedNoteIds.includes(b.id);
-            
-            if (!aSelected && bSelected) return 1;
-            if (aSelected && !bSelected) return -1;
-            
-            if (aSelected && bSelected) {
-                const aIndex = selectedNoteIds.indexOf(a.id);
-                const bIndex = selectedNoteIds.indexOf(b.id);
-                return bIndex - aIndex;
-            }
-            
-            return 0;
-        });
-
-        // Find topmost note at mouse Y position
-        let hoveredNote = null;
-        for (const note of sortedNotesAtPosition) {
-            const velocity = note.velocity || 100;
-            const normalizedVelocity = velocity / 127;
-            const barHeight = normalizedVelocity * canvasHeight * 0.8;
-            const barY = canvasHeight - barHeight;
-
-            if (mouseY >= barY && mouseY <= canvasHeight) {
-                hoveredNote = note;
-                break;
-            }
-        }
-
-        // If mouse is below all bars, hover the topmost note
-        if (!hoveredNote && sortedNotesAtPosition.length > 0) {
-            hoveredNote = sortedNotesAtPosition[0];
-        }
-
-        if (hoveredNoteIdRef.current !== hoveredNote?.id) {
-            hoveredNoteIdRef.current = hoveredNote?.id || null;
-            markDirty();
-        }
-    }, [activeTool, notes, selectedNoteIds, dimensions, viewport, markDirty]);
-
-    const handleMouseLeave = useCallback(() => {
-        hoveredNoteIdRef.current = null;
+    const setHovered = useCallback((ids) => {
+        const current = hoveredNoteIdsRef.current;
+        if (ids.length === current.size && ids.every(id => current.has(id))) return;
+        hoveredNoteIdsRef.current = new Set(ids);
+        onNoteHover?.(ids.length === 1 ? ids[0] : null);
         markDirty();
-    }, [markDirty]);
+    }, [markDirty, onNoteHover]);
 
-    // ✅ Alt + wheel: Change velocity of selected notes
-    const handleWheel = useCallback((e) => {
-        if (e.altKey && selectedNoteIds.length > 0) {
-            e.preventDefault();
-            e.stopPropagation();
-            
-            const delta = -e.deltaY; // Positive = scroll up = increase
-            const step = e.shiftKey ? 1 : 5; // Shift = fine adjustment (1), normal (5)
-            const change = delta > 0 ? step : -step;
-            
-            // ✅ FIX: Use batch update function if available, otherwise fallback to individual updates
-            if (onNotesVelocityChange) {
-                onNotesVelocityChange(selectedNoteIds, change);
-            } else {
-                // Fallback: update individually
-                selectedNoteIds.forEach(noteId => {
-                    const note = notes.find(n => n.id === noteId);
-                    if (note) {
-                        const currentVelocity = note.velocity || 100;
-                        const newVelocity = Math.max(1, Math.min(127, currentVelocity + change));
-                        onNoteVelocityChange?.(noteId, newVelocity);
-                    }
-                });
-            }
-        }
-    }, [selectedNoteIds, notes, onNoteVelocityChange, onNotesVelocityChange]);
+    const handleMouseMove = useCallback((e) => {
+        if (e.buttons) return; // while dragging, keep what was grabbed lit
+        const rect = canvasRef.current.getBoundingClientRect();
+        const x = e.clientX - rect.left + viewport.scrollX;
+        setHovered(pickVelocityNotes(groups, x).map(note => note.id));
+    }, [groups, viewport, setHovered]);
+
+    const handleMouseLeave = useCallback(() => setHovered([]), [setHovered]);
 
     // ✅ FIX: Handle wheel events with preventDefault using manual event listener
     // React's onWheel is passive by default, so we need to use addEventListener with { passive: false }
