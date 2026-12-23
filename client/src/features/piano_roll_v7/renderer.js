@@ -425,7 +425,7 @@ function drawTimeline(ctx, { viewport, dimensions }) {
 
     // Draw bar numbers (always crisp, left-aligned just past the bar line)
     if (barLabels.length > 0) {
-        ctx.font = '600 11px Inter, sans-serif';
+        ctx.font = '600 11px Archivo, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const textPrimary = globalStyleCache.get('--zenith-text-primary');
@@ -437,7 +437,7 @@ function drawTimeline(ctx, { viewport, dimensions }) {
 
     // Draw subtle beat sub-labels when zoomed in closely
     if (beatLabels.length > 0) {
-        ctx.font = '500 9.5px Inter, sans-serif';
+        ctx.font = '500 9.5px Archivo, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         const textTertiary = globalStyleCache.get('--zenith-text-tertiary');
@@ -582,6 +582,11 @@ function drawLoopRegionOnTimeline(ctx, engine) {
     ctx.restore();
 }
 
+const IVORY = '#D8D3CA';
+const KEY_GAP = 'rgba(5, 5, 7, 0.28)';
+const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
+const BLACK_KEY_LENGTH = 48;
+
 function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
     // ✅ Keyboard rendering & labels depend ONLY on vertical keyHeight — NEVER on horizontal zoom/LOD!
     ctx.save();
@@ -590,75 +595,52 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
     ctx.rect(0, 0, KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
     ctx.clip();
     ctx.translate(0, -viewport.scrollY);
-    const bgTertiary = globalStyleCache.get('--zenith-bg-tertiary');
-    ctx.fillStyle = bgTertiary || '#2d3748';
-    ctx.fillRect(0, 0, KEYBOARD_WIDTH, dimensions.totalHeight);
 
     const { startKey, endKey } = viewport.visibleKeys;
     const keyHeight = dimensions.keyHeight;
-    const bgPrimary = globalStyleCache.get('--zenith-bg-primary');
-    const textPrimary = globalStyleCache.get('--zenith-text-primary');
-    const accentCool = globalStyleCache.get('--zenith-accent-cool');
+    const ink = globalStyleCache.get('--zenith-bg-primary') || '#050507';
+    const active = globalStyleCache.get('--zenith-accent-hot') || '#D9462F';
 
-    const showAllLabels = keyHeight >= 15;
-    const showOctaveLabels = keyHeight >= 9;
+    // A real keyboard lying on its side: ivory to the edge, shorter black keys on top
+    ctx.fillStyle = IVORY;
+    ctx.fillRect(0, startKey * keyHeight, KEYBOARD_WIDTH, (endKey - startKey + 1) * keyHeight);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
 
     for (let key = startKey; key <= endKey; key++) {
         const y = key * keyHeight;
         const midiNote = 127 - key;
         const pitchClass = midiNote % 12;
-        const isBlack = [1, 3, 6, 8, 10].includes(pitchClass);
-        const isC = pitchClass === 0;
-        const isActive = activeKeyboardNote !== null && activeKeyboardNote !== undefined && midiNote === activeKeyboardNote;
+        const isActive = midiNote === activeKeyboardNote;
+
+        if (BLACK_KEYS.has(pitchClass)) {
+            // The gap between two white keys runs under the middle of the black one
+            ctx.fillStyle = KEY_GAP;
+            ctx.fillRect(0, Math.round(y + keyHeight / 2), KEYBOARD_WIDTH, 1);
+            ctx.fillStyle = isActive ? active : ink;
+            ctx.beginPath();
+            ctx.roundRect(0, y + 1, BLACK_KEY_LENGTH, keyHeight - 2, [0, 2, 2, 0]);
+            ctx.fill();
+            continue;
+        }
 
         if (isActive) {
-            ctx.fillStyle = accentCool || '#3b82f6';
-            ctx.globalAlpha = isBlack ? 0.85 : 0.65;
-            ctx.fillRect(0, y, KEYBOARD_WIDTH, keyHeight);
-            ctx.globalAlpha = 1.0;
-        } else {
-            ctx.fillStyle = isBlack ? '#111318' : '#eceff4';
+            ctx.fillStyle = active;
             ctx.fillRect(0, y, KEYBOARD_WIDTH, keyHeight);
         }
-
-        // Draw crisp note labels based purely on vertical keyHeight
-        if (showAllLabels || (showOctaveLabels && isC)) {
-            const octave = Math.floor(midiNote / 12) - 1;
-            const noteName = NOTES[pitchClass];
-            const pitchLabel = `${noteName}${octave}`;
-
-            const fontSize = keyHeight >= 22 ? 10.5 : keyHeight >= 15 ? 9.5 : 8.5;
-            ctx.font = `${isC ? '700' : '500'} ${fontSize}px Inter, sans-serif`;
-            ctx.textAlign = 'right';
-            ctx.textBaseline = 'middle';
-
-            const labelX = KEYBOARD_WIDTH - 6;
-            const labelY = y + keyHeight / 2;
-
-            if (isBlack) {
-                ctx.fillStyle = textPrimary || '#e2e8f0';
-                ctx.globalAlpha = 0.88;
-            } else {
-                ctx.fillStyle = bgPrimary || '#14171f';
-                ctx.globalAlpha = isC ? 0.95 : 0.72;
-            }
-            ctx.fillText(pitchLabel, labelX, labelY);
-            ctx.globalAlpha = 1.0;
+        // E-F and B-C have no black key between them
+        if (pitchClass === 0 || pitchClass === 5) {
+            ctx.fillStyle = KEY_GAP;
+            ctx.fillRect(0, Math.round(y + keyHeight) - 1, KEYBOARD_WIDTH, 1);
         }
-    }
-
-    // Batch keyboard borders
-    if (keyHeight >= 8) {
-        ctx.beginPath();
-        const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || 'rgba(74, 85, 104, 0.7)';
-        ctx.lineWidth = 0.75;
-        for (let key = startKey; key <= endKey; key++) {
-            const y = key * keyHeight;
-            ctx.moveTo(0, y);
-            ctx.lineTo(KEYBOARD_WIDTH, y);
+        const isC = pitchClass === 0;
+        if (keyHeight >= (isC ? 9 : 15)) {
+            ctx.font = `${isC ? 700 : 500} ${keyHeight >= 15 ? 11 : 9}px Archivo, sans-serif`;
+            ctx.fillStyle = ink;
+            ctx.globalAlpha = isC ? 1 : 0.5;
+            ctx.fillText(isC ? `C${midiNote / 12 - 1}` : NOTES[pitchClass], KEYBOARD_WIDTH - 6, y + keyHeight / 2 + 1);
+            ctx.globalAlpha = 1;
         }
-        ctx.stroke();
     }
     ctx.restore();
 }
@@ -692,7 +674,8 @@ function drawNotes(ctx, engine) {
         activeTool,
         dragState,
         engine.snapValue,
-        engine.lod || 0
+        engine.lod || 0,
+        engine.noteColor
     );
 
     // Render preview note if exists
@@ -701,7 +684,8 @@ function drawNotes(ctx, engine) {
             ctx,
             engine.previewNote,
             engine.dimensions,
-            engine.viewport
+            engine.viewport,
+            engine.noteColor
         );
     }
 
@@ -720,12 +704,10 @@ function drawSelectionArea(ctx, engine) {
     ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
     ctx.clip();
 
-    const time = Date.now() * 0.002;
-    const dashOffset = (time * 20) % 16;
-    const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '78, 205, 196';
-    const selectionColor = `rgba(${accentCoolRgb}, 0.12)`;
-    const selectionBorder = `rgba(${accentCoolRgb}, 0.85)`;
-    const selectionGlow = `rgba(${accentCoolRgb}, 0.4)`;
+    const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '242, 239, 234';
+    ctx.fillStyle = `rgba(${accentCoolRgb}, 0.08)`;
+    ctx.strokeStyle = `rgba(${accentCoolRgb}, 0.8)`;
+    ctx.lineWidth = 1;
 
     // ✅ Lasso mode: Draw freehand polygon
     if (selectionArea.type === 'lasso' && selectionArea.path && selectionArea.path.length > 1) {
@@ -741,15 +723,7 @@ function drawSelectionArea(ctx, engine) {
         }
         ctx.closePath();
 
-        ctx.fillStyle = selectionColor;
         ctx.fill();
-
-        ctx.shadowColor = selectionGlow;
-        ctx.shadowBlur = 6;
-        ctx.strokeStyle = selectionBorder;
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([8, 4]);
-        ctx.lineDashOffset = -dashOffset;
         ctx.stroke();
 
         ctx.restore();
@@ -773,35 +747,8 @@ function drawSelectionArea(ctx, engine) {
         return;
     }
 
-    ctx.fillStyle = selectionColor;
     ctx.fillRect(x, y, width, height);
-
-    ctx.shadowColor = selectionGlow;
-    ctx.shadowBlur = 6;
-    ctx.strokeStyle = selectionBorder;
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([8, 4]);
-    ctx.lineDashOffset = -dashOffset;
-    ctx.strokeRect(x, y, width, height);
-
-    // Corner indicators (Red)
-    const cornerSize = Math.min(8, width * 0.1, height * 0.1);
-    ctx.fillStyle = selectionBorder;
-    ctx.setLineDash([]);
-    ctx.shadowBlur = 0;
-
-    // Top-left
-    ctx.fillRect(x, y, cornerSize, 2);
-    ctx.fillRect(x, y, 2, cornerSize);
-    // Top-right
-    ctx.fillRect(x + width - cornerSize, y, cornerSize, 2);
-    ctx.fillRect(x + width - 2, y, 2, cornerSize);
-    // Bottom-left
-    ctx.fillRect(x, y + height - 2, cornerSize, 2);
-    ctx.fillRect(x, y + height - cornerSize, 2, cornerSize);
-    // Bottom-right
-    ctx.fillRect(x + width - cornerSize, y + height - 2, cornerSize, 2);
-    ctx.fillRect(x + width - 2, y + height - cornerSize, 2, cornerSize);
+    ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(width), Math.round(height));
 
     ctx.restore();
 }
@@ -833,51 +780,20 @@ function drawPlayhead(ctx, engine) {
         return;
     }
 
-    // Theme-reactive playhead
     const isRecording = engine.isRecording || false;
-    const errorColor = globalStyleCache.get('--zenith-error') || '#EF4444';
-    const accentCool = globalStyleCache.get('--zenith-accent-cool') || '#4ECDC4';
-    const accentWarm = globalStyleCache.get('--zenith-accent-warm') || '#FFB627';
-    const playheadColor = isRecording ? errorColor : (playhead.isPlaying ? accentCool : accentWarm);
-    const lineWidth = isRecording ? 3 : 2; // Thicker line when recording
-    const arrowSize = 8;
+    const playheadColor = isRecording
+        ? (globalStyleCache.get('--zenith-error') || '#EF4444')
+        : (globalStyleCache.get('--zenith-accent-cool') || '#F2EFEA');
 
     // Main vertical line
     ctx.strokeStyle = playheadColor;
-    ctx.lineWidth = lineWidth;
+    ctx.lineWidth = isRecording ? 2 : 1.5;
     ctx.globalAlpha = 0.9;
-
-    // Add glow effect when playing or recording
-    if (playhead.isPlaying || isRecording) {
-        ctx.shadowColor = playheadColor;
-        ctx.shadowBlur = isRecording ? 12 : 8; // Stronger glow when recording
-    }
 
     ctx.beginPath();
     ctx.moveTo(playheadX, 0);
     ctx.lineTo(playheadX, viewport.height - RULER_HEIGHT);
     ctx.stroke();
-
-    // Reset shadow
-    ctx.shadowBlur = 0;
-
-    /* Arrow indicator at top
-    ctx.fillStyle = playheadColor;
-    ctx.beginPath();
-    ctx.moveTo(playheadX, 0);
-    ctx.lineTo(playheadX - arrowSize/2, arrowSize);
-    ctx.lineTo(playheadX + arrowSize/2, arrowSize);
-    ctx.closePath();
-    ctx.fill();
-
-    // Position text (optional, for debug)
-    if (playhead.isPlaying) {
-        ctx.fillStyle = playheadColor;
-        ctx.font = '10px monospace';
-        ctx.textAlign = 'center';
-        ctx.fillText(`${playhead.position.toFixed(1)}`, playheadX, arrowSize + 15);
-    }
-    */
 
     ctx.restore();
 }

@@ -33,8 +33,9 @@ import {
 } from 'lucide-react';
 import { getToolManager, TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { SCALES, NOTE_NAMES } from '@/lib/music/ScaleSystem';
-import { INSTRUMENT_CATEGORY_ICONS } from '@/config/brandAssets';
+import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { useLocale } from '@/store/useLocaleStore';
+import { useMixerStore } from '@/store/useMixerStore';
 import './Toolbar.css';
 
 const REGULAR_SNAP_OPTIONS = [
@@ -67,15 +68,6 @@ const TRANSFORM_TOOL_ITEMS = [
   { id: TOOL_TYPES.RANDOMIZER, labelKey: 'pr.tool.randomizer', descKey: 'pr.toolDesc.randomizer', icon: Shuffle, hotkey: 'Alt+R' },
   { id: TOOL_TYPES.FLIP, labelKey: 'pr.tool.flip', descKey: 'pr.toolDesc.flip', icon: FlipHorizontal2, hotkey: 'Alt+L' },
 ];
-
-function getInstrumentThumb(inst) {
-  const type = String(inst?.type || '').toLowerCase();
-  if (type.includes('zenith')) return INSTRUMENT_CATEGORY_ICONS.zenithSynth;
-  if (type.includes('va') || type.includes('synth')) return INSTRUMENT_CATEGORY_ICONS.vaSynth;
-  if (type.includes('multi')) return INSTRUMENT_CATEGORY_ICONS.multiSampler;
-  if (type.includes('ai')) return INSTRUMENT_CATEGORY_ICONS.aiInstrument;
-  return INSTRUMENT_CATEGORY_ICONS.sampler;
-}
 
 function Toolbar({
   currentInstrument = null,
@@ -149,7 +141,8 @@ function Toolbar({
   const activeTransformItem = TRANSFORM_TOOL_ITEMS.find((item) => item.id === activeTool);
   const scaleInfo = scaleHighlight?.getScaleInfo?.();
   const currentScale = scaleHighlight?.getScale?.();
-  const scaleColor = scaleInfo?.color || 'var(--zenith-accent-cool)';
+  const mixerTracks = useMixerStore((state) => state.mixerTracks);
+  const colorOf = (inst) => mixerTracks?.find((track) => track.id === inst.mixerTrackId)?.color || inst.color;
   const zoomPercent = Math.round((zoom || 1) * 100);
 
   return (
@@ -166,15 +159,7 @@ function Toolbar({
           >
             {currentInstrument ? (
               <>
-                <img
-                  src={getInstrumentThumb(currentInstrument)}
-                  alt=""
-                  className="prv7-inst-thumb"
-                />
-                <span
-                  className="prv7-inst-dot"
-                  style={{ backgroundColor: currentInstrument.color || 'var(--zenith-accent-cool)' }}
-                />
+                <InstrumentIcon of={currentInstrument} color={currentInstrument.color} size={20} className="prv7-inst-thumb" />
                 <span className="prv7-inst-name">{currentInstrument.name}</span>
               </>
             ) : (
@@ -214,15 +199,7 @@ function Toolbar({
                           setOpenMenu(null);
                         }}
                       >
-                        <img
-                          src={getInstrumentThumb(inst)}
-                          alt=""
-                          className="prv7-inst-option__thumb"
-                        />
-                        <span
-                          className="prv7-inst-dot"
-                          style={{ backgroundColor: inst.color || 'var(--zenith-accent-cool)' }}
-                        />
+                        <InstrumentIcon of={inst} color={colorOf(inst)} size={22} className="prv7-inst-option__thumb" />
                         <span className="prv7-inst-option__name">{inst.name}</span>
                         {count > 0 && (
                           <span className="prv7-inst-option__count">{count}</span>
@@ -253,7 +230,6 @@ function Toolbar({
                 title={`${t(tool.labelKey)} (${tool.hotkey}) — ${t(tool.descKey)}`}
               >
                 <Icon size={15} />
-                <span className="prv7-seg-hotkey">{tool.hotkey}</span>
               </button>
             );
           })}
@@ -429,7 +405,6 @@ function Toolbar({
             onClick={() => setOpenMenu(openMenu === 'scale' ? null : 'scale')}
             title={t('pr.scale')}
           >
-            <span className="prv7-scale-dot" style={{ backgroundColor: scaleColor }} />
             <span className="prv7-scale-name">{scaleInfo?.name || 'C Major'}</span>
             <ChevronDown size={12} className="prv7-chevron" />
           </button>
@@ -440,7 +415,7 @@ function Toolbar({
             title={scaleHighlightEnabled ? t('pr.scaleHide') : t('pr.scaleShow')}
           >
             {scaleHighlightEnabled ? (
-              <Eye size={14} style={{ color: scaleColor }} />
+              <Eye size={14} />
             ) : (
               <EyeOff size={14} />
             )}
@@ -458,7 +433,6 @@ function Toolbar({
                         key={note}
                         type="button"
                         className={`prv7-root-btn ${isSelected ? 'is-active' : ''}`}
-                        style={isSelected ? { borderColor: scaleColor, color: scaleColor } : undefined}
                         onClick={() => {
                           onScaleChange?.(index, currentScale?.scaleType || 'major');
                         }}
@@ -480,7 +454,6 @@ function Toolbar({
                         key={key}
                         type="button"
                         className={`prv7-scale-option ${isSelected ? 'is-active' : ''}`}
-                        style={{ borderLeftColor: scale.color }}
                         onClick={() => {
                           onScaleChange?.(currentScale?.root ?? 0, key);
                           setOpenMenu(null);

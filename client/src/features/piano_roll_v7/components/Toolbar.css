@@ -10,7 +10,7 @@
   background: var(--zenith-bg-primary);
   border-bottom: 1px solid var(--zenith-border-medium);
   font-family: var(--font-body);
-  font-size: 12px;
+  font-size: 13px;
   flex-shrink: 0;
   flex-wrap: wrap;
   z-index: 40;
@@ -103,8 +103,8 @@
 }
 
 .prv7-inst-name {
-  font-weight: 600;
-  font-size: 12px;
+  font-weight: 500;
+  font-size: 13px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -158,20 +158,9 @@
   background: var(--zenith-accent-cool);
   color: var(--zenith-on-accent-cool);
   border-color: var(--zenith-accent-cool);
-  font-weight: 600;
+  font-weight: 500;
 }
 
-.prv7-seg-hotkey {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  opacity: 0.65;
-  letter-spacing: 0.02em;
-}
-
-.prv7-seg-btn.is-active .prv7-seg-hotkey {
-  opacity: 0.9;
-}
 
 /* =========================================
    GENERIC ICON & PILL BUTTONS
@@ -224,7 +213,7 @@
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-secondary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
@@ -254,8 +243,8 @@
   border-radius: 999px;
   background: rgba(var(--zenith-accent-cool-rgb), 0.18);
   color: var(--zenith-accent-cool);
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -300,9 +289,9 @@
   color: var(--zenith-text-primary);
   border: none;
   outline: none;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   padding-right: 2px;
 }
@@ -334,8 +323,8 @@
   border-radius: 7px 0 0 7px;
   background: transparent;
   color: var(--zenith-text-primary);
-  font-size: 11.5px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 120ms ease;
@@ -344,13 +333,6 @@
 .prv7-scale-trigger:hover,
 .prv7-scale-trigger.is-open {
   background: var(--zenith-bg-tertiary);
-}
-
-.prv7-scale-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
 }
 
 .prv7-scale-name {
@@ -421,9 +403,9 @@
   border-radius: 5px;
   background: transparent;
   color: var(--zenith-text-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   text-align: center;
 }
@@ -498,10 +480,8 @@
 }
 
 .prv7-popover__title {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--zenith-text-secondary);
   margin-bottom: 6px;
 }
@@ -511,10 +491,8 @@
 }
 
 .prv7-popover__sub {
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--zenith-text-tertiary);
   margin-bottom: 6px;
 }
@@ -523,7 +501,7 @@
   padding: 12px 8px;
   text-align: center;
   color: var(--zenith-text-tertiary);
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* Instrument Switcher Dropdown */
@@ -575,7 +553,7 @@
 
 .prv7-inst-option__name {
   flex: 1;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -583,8 +561,8 @@
 }
 
 .prv7-inst-option__count {
-  font-family: var(--font-mono);
-  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
@@ -612,7 +590,7 @@
   background: rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.12);
   border: 1px solid rgba(var(--zenith-accent-warm-rgb, 245, 158, 11), 0.28);
   color: var(--zenith-text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.35;
 }
 
@@ -659,19 +637,19 @@
 
 .prv7-transform-card__name {
   flex: 1;
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .prv7-transform-card__desc {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--zenith-text-tertiary);
   line-height: 1.3;
 }
 
 .prv7-kbd {
-  font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
   padding: 1px 5px;
   border-radius: 4px;
   background: var(--zenith-bg-primary);
@@ -701,7 +679,7 @@
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: border-color 120ms ease, background-color 120ms ease;
@@ -738,9 +716,9 @@
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   transition: background-color 110ms ease, border-color 110ms ease;
 }
@@ -770,7 +748,6 @@
   padding: 7px 10px;
   border-radius: 6px;
   border: 1px solid var(--zenith-border-subtle);
-  border-left-width: 3px;
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
   text-align: left;
@@ -788,12 +765,12 @@
 }
 
 .prv7-scale-option__name {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .prv7-scale-option__desc {
-  font-size: 10.5px;
+  font-size: 12px;
   color: var(--zenith-text-tertiary);
 }
 
@@ -812,7 +789,7 @@
 }
 
 .prv7-field__label {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--zenith-text-secondary);
 }
 
@@ -824,7 +801,7 @@
   border: 1px solid var(--zenith-border-medium);
   background: var(--zenith-bg-secondary);
   color: var(--zenith-text-primary);
-  font-size: 12px;
+  font-size: 13px;
   outline: none;
   cursor: pointer;
 }

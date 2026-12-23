@@ -23,11 +23,11 @@ const TEMPO_MARKER_SIZE = 12;
 const TIME_SIG_MARKER_SIZE = 14;
 
 // ✅ PERFORMANCE: Cached font strings (avoid string concatenation every frame)
-const FONT_MARKER_NAME = '10px Inter, sans-serif';
-const FONT_LOOP_NAME = '11px Inter, sans-serif';
-const FONT_BAR_NUMBER = '11px Inter, sans-serif';
-const FONT_TIME_SIGNATURE = '9px Inter, sans-serif';
-const FONT_BEAT_NUMBER = '9px Inter, sans-serif';
+const FONT_MARKER_NAME = '10px Archivo, sans-serif';
+const FONT_LOOP_NAME = '11px Archivo, sans-serif';
+const FONT_BAR_NUMBER = '11px Archivo, sans-serif';
+const FONT_TIME_SIGNATURE = '9px Archivo, sans-serif';
+const FONT_BEAT_NUMBER = '9px Archivo, sans-serif';
 
 // ═══════════════════════════════════════════════════════════
 // TIMELINE RENDERER CLASS
@@ -87,7 +87,7 @@ export class TimelineRenderer {
 
     for (const ts of timeSignatures) {
       if (ts.position > endStep) break;
-      if (ts.position < startStep) continue;
+      if (ts.position < startStep || ts.position === 0) continue; // the start needs no mark
 
       const x = this.coordinateSystem.stepToPixel(
         ts.position,
@@ -128,7 +128,7 @@ export class TimelineRenderer {
 
     for (const tempo of tempoMarkers) {
       if (tempo.position > endStep) break;
-      if (tempo.position < startStep) continue;
+      if (tempo.position < startStep || tempo.position === 0) continue;
 
       const x = this.coordinateSystem.stepToPixel(
         tempo.position,

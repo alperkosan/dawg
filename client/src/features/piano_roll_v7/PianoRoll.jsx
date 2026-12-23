@@ -18,9 +18,10 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { useMixerStore } from '@/store/useMixerStore';
 import { AutomationLane } from './types/AutomationLane';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
-import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS, TOOL_INFO } from './lib/tools/PianoRollToolManager';
+import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
 import { getCommandStack } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
 import { useLocale } from '@/store/useLocaleStore';
@@ -339,6 +340,15 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }
         return instruments[0] || null;
     }, [instruments, pianoRollInstrumentId, initialPrefs.lastInstrumentId]);
+
+    // Same colour as the channel rack: the mixer channel's, else the instrument's own
+    const noteColor = useMixerStore(state =>
+        state.mixerTracks?.find(track => track.id === currentInstrument?.mixerTrackId)?.color
+    ) || currentInstrument?.color || null;
+    const coloredInstrument = useMemo(
+        () => currentInstrument && { ...currentInstrument, color: noteColor },
+        [currentInstrument, noteColor]
+    );
 
     // Auto-sync store when Piano Roll opens without an explicitly chosen instrument
     useEffect(() => {
@@ -1036,6 +1046,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             qualityLevel,
             ghostPosition,
             activeTool,
+            noteColor,
             loopRegion,
             dragState: rendererDragState,
             scaleHighlight: scaleHighlightEnabled ? scaleSystem : null,
@@ -1073,6 +1084,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         sliceRange,
         snapValue,
         hoveredNoteId,
+        noteColor,
         qualityLevel
     ]);
 
@@ -1126,6 +1138,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         loopRegion,
         activeKeyboardNote,
         ghostPosition,
+        noteColor,
         qualityLevel,
         markNotesDirty
     ]);
@@ -1933,19 +1946,18 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         };
     }, [selectedNoteIds, noteInteractions, engine]);
 
-    const activeToolHint = useMemo(() => {
-        if (activeTool === TOOL_TYPES.PAINT_BRUSH) return t('pr.hint.paintBrush');
-        if (activeTool === TOOL_TYPES.SELECT) return t('pr.hint.select');
-        if (activeTool === TOOL_TYPES.ERASER) return t('pr.hint.eraser');
-        if (activeTool === TOOL_TYPES.SLIDE) return t('pr.hint.slide');
-        return t('pr.hint.transform');
-    }, [activeTool, t]);
-
-    const activeToolMeta = TOOL_INFO[activeTool] || TOOL_INFO[TOOL_TYPES.PAINT_BRUSH];
+    // Only the tools that need a word of explanation get one
+    const activeToolHint = [TOOL_TYPES.PAINT_BRUSH, TOOL_TYPES.SELECT, TOOL_TYPES.ERASER].includes(activeTool)
+        ? null
+        : t(activeTool === TOOL_TYPES.SLIDE ? 'pr.hint.slide' : 'pr.hint.transform');
 
     // Format learned brush note length in musical terms (16 steps = Bar, 4 = 1/4, 2 = 1/8, 1 = 1/16, 0.5 = 1/32)
     const formatNoteLengthLabel = (steps) => {
-        if (steps == null) return t('pr.brushAuto');
+        if (steps == null) {
+            // Follows the grid
+            const triplets = { '2.67T': '1/4T', '1.33T': '1/8T', '0.67T': '1/16T' };
+            return triplets[snapValue] || formatNoteLengthLabel(Number(snapValue) || 1);
+        }
         const map = { 16: 'Bar', 8: '1/2', 4: '1/4', 2: '1/8', 1: '1/16', 0.5: '1/32', 0.25: '1/64' };
         if (map[steps]) return map[steps];
         return `${Number(steps.toFixed(2))} st`;
@@ -1965,7 +1977,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             />
 
             <Toolbar
-                currentInstrument={currentInstrument}
+                currentInstrument={coloredInstrument}
                 instruments={instruments}
                 noteCountByInstrument={noteCountByInstrument}
                 onSelectInstrument={handleSelectInstrument}
@@ -2244,6 +2256,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             {/* ✅ VELOCITY LANE (toggleable, persisted) */}
             {showVelocityLane && (
                 <VelocityLane
+                    noteColor={noteColor}
                     notes={noteInteractions.notes}
                     selectedNoteIds={selectedNoteIdsArray || []}
                     onNoteVelocityChange={handleNoteVelocityChange}
@@ -2296,33 +2309,22 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
             {/* ✅ STUDIO STATUS BAR */}
             <div className="prv7-statusbar">
-                <div className="prv7-statusbar__left">
-                    <span className="prv7-status-tool">
-                        <strong>{t(`pr.tool.${activeTool}`) || activeToolMeta.name}</strong>
-                        <kbd>{activeToolMeta.hotkey}</kbd>
-                    </span>
-                    <span className="prv7-status-tip">{activeToolHint}</span>
-                </div>
-                <div className="prv7-statusbar__right">
-                    <button
-                        type="button"
-                        className={`prv7-status-chip prv7-status-chip--btn ${brushTpl.length != null ? 'prv7-status-chip--learned' : ''}`}
-                        onClick={() => noteInteractions.resetNoteLengthIntent?.()}
-                        title={t('pr.brushResetHint')}
-                    >
-                        {t('pr.brushLen')}: {formatNoteLengthLabel(brushTpl.length)} · V:{brushTpl.velocity}
-                    </button>
-                    <span className="prv7-status-chip">{activePatternName}</span>
-                    <span className="prv7-status-chip">
-                        {noteInteractions.notes.length} {t('pr.notesCount')}
-                    </span>
-                    {selectedNoteIds.size > 0 && (
-                        <span className="prv7-status-chip prv7-status-chip--accent">
-                            {selectedNoteIds.size} {t('pr.selected')}
-                        </span>
-                    )}
-                    <span className="prv7-status-nav">{t('pr.navHint')}</span>
-                </div>
+                <span className="prv7-status-item">{activePatternName}</span>
+                <span className="prv7-status-item">
+                    {selectedNoteIds.size > 0
+                        ? `${selectedNoteIds.size} / ${noteInteractions.notes.length} ${t('pr.selected')}`
+                        : `${noteInteractions.notes.length} ${t('pr.notesCount')}`}
+                </span>
+                {activeToolHint && <span className="prv7-status-tip">{activeToolHint}</span>}
+                <button
+                    type="button"
+                    className="prv7-status-brush"
+                    disabled={brushTpl.length == null}
+                    onClick={() => noteInteractions.resetNoteLengthIntent?.()}
+                    title={brushTpl.length != null ? t('pr.brushResetHint') : t('pr.brushAutoHint')}
+                >
+                    {t('pr.brushLen')}: {formatNoteLengthLabel(brushTpl.length)}, {brushTpl.velocity}
+                </button>
             </div>
 
             {/* ✅ SHORTCUTS PANEL */}

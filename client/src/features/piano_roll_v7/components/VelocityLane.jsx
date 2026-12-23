@@ -23,6 +23,7 @@ function VelocityLane({
     onNoteSelect,
     onNoteHover,
     onDeselectAll,
+    noteColor = null,
     dimensions,
     viewport,
     activeTool = 'select',
@@ -63,10 +64,11 @@ function VelocityLane({
             selectedNoteIds,
             dimensions,
             viewport,
-            activeTool
+            activeTool,
+            noteColor
         };
         markDirty();
-    }, [notes, groups, selectedNoteIds, dimensions, viewport, activeTool, markDirty]);
+    }, [notes, groups, selectedNoteIds, dimensions, viewport, activeTool, noteColor, markDirty]);
 
     useEffect(() => {
         if (typeof ResizeObserver === 'undefined') return;
@@ -136,11 +138,11 @@ function VelocityLane({
         };
     }, [renderVelocityLane]);
 
-    const drawVelocityBars = (ctx, { groups, selectedNoteIds, viewport, canvasHeight }) => {
+    const drawVelocityBars = (ctx, { groups, selectedNoteIds, viewport, canvasHeight, noteColor: stemColor }) => {
         const styles = getComputedStyle(document.documentElement);
         const color = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
         const plain = color('--zenith-text-secondary', '#9ca3af');
-        const strong = color('--zenith-text-primary', '#ffffff');
+        const strong = color('--zenith-accent-cool', '#ffffff');
         const selected = new Set(selectedNoteIds);
         const hovered = hoveredNoteIdsRef.current;
         const left = viewport.scrollX;
@@ -166,13 +168,14 @@ function VelocityLane({
                 const isStrong = isHovered || selected.has(note.id);
                 const top = canvasHeight - (velocity / 127) * canvasHeight * BAR_RANGE;
 
-                ctx.fillStyle = isStrong ? strong : plain;
-                ctx.globalAlpha = isStrong ? 1 : 0.65;
+                ctx.fillStyle = isStrong ? strong : (stemColor || plain);
+                ctx.globalAlpha = isStrong ? 1 : 0.8;
                 ctx.fillRect(x, top, width, canvasHeight - top);
 
                 // A number only where it can be read: a lone note, or the stem under the pointer
                 const alone = group.stems.length === 1 && group.end - group.x >= 24;
                 if (alone || (isHovered && hovered.size === 1)) {
+                    ctx.fillStyle = isStrong ? strong : plain;
                     ctx.fillText(String(velocity), Math.max(x + width / 2, left + 12), top - 4);
                 }
             }
@@ -527,6 +530,7 @@ export default React.memo(VelocityLane, (prevProps, nextProps) => {
     // Custom comparison for performance
     return (
         prevProps.notes === nextProps.notes &&
+        prevProps.noteColor === nextProps.noteColor &&
         prevProps.selectedNoteIds === nextProps.selectedNoteIds &&
         prevProps.activeTool === nextProps.activeTool &&
         prevProps.velocityTool === nextProps.velocityTool &&
