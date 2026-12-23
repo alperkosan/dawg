@@ -2,7 +2,7 @@
  * Project Card - Nocturnal Underground Session Card
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Heart, MessageCircle, Share2, GitBranch, Headphones, ExternalLink } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
@@ -37,15 +37,8 @@ export default function ProjectCard({ project }) {
     }
   };
 
-  const resolvedPreviewUrl = useMemo(() => {
-    if (!previewUrlRaw) return '';
-    const clean = previewUrlRaw.replace(/[\n\r\t\s]+/g, '').trim();
-    if (!clean) return '';
-    if (clean.startsWith('/api/')) {
-      return `${apiClient.baseURL}${clean}`;
-    }
-    return clean;
-  }, [previewUrlRaw]);
+  // Absolute CDN address or a path on this site; both work as they are
+  const resolvedPreviewUrl = (previewUrlRaw || '').trim();
 
   const handleShare = async (e) => {
     e.stopPropagation();

@@ -186,11 +186,14 @@ class MediaPlayer {
       return;
     }
 
-    // Stop current playback
+    // Stop current playback. Its listeners must hear it now: once the URL changes,
+    // later events go to the new one and the old player would look as if it still plays.
     this.stop();
+    this._notifyListeners('ended');
 
     // Load new URL
     this.currentUrl = url;
+    this.duration = 0;
     this.isLoading = true;
     this.error = null;
     this.audioElement.src = url;

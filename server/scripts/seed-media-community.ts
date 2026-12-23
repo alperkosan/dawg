@@ -18,12 +18,7 @@ import { getDatabase, closeDatabase } from '../src/services/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PREVIEW_DIRS = Array.from(
-  new Set([
-    path.resolve(__dirname, '../../client/public/audio/previews'),
-    'C:\\Users\\swag\\Documents\\Codex\\2026-11-29\\pc\\dawg\\client\\public\\audio\\previews',
-  ])
-);
+const PREVIEW_DIRS = [path.resolve(__dirname, '../../client/public/audio/previews')];
 
 const DEMO_PASSWORD = 'DawgTest123!';
 

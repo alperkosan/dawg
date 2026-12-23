@@ -8,7 +8,6 @@ import {
   leaveSession,
   updateCursor,
   getSessionUsers,
-  getSessionUserIds,
 } from '../services/collaboration.js';
 import {
   registerConnection,
@@ -16,7 +15,7 @@ import {
   broadcastToProject,
   sendToUser,
 } from '../services/websocket-manager.js';
-import { canAccessProject } from '../services/projects.js';
+import { canAccessProject, canEditProject } from '../services/projects.js';
 import { findUserById } from '../services/auth.js';
 import { logger } from '../utils/logger.js';
 import { JWTPayload } from '../middleware/auth.js';
@@ -28,13 +27,13 @@ interface WebSocketMessage {
 }
 
 export async function registerWebSocketRoutes(server: FastifyInstance) {
-  server.get('/ws', { websocket: true }, async (connection, request) => {
+  server.get('/ws', { websocket: true }, (socket) => {
     let userId: string | null = null;
     let projectId: string | null = null;
-    let username: string | null = null;
+    let canEdit = false;
     
     // Authenticate WebSocket connection
-    connection.socket.on('message', async (message: Buffer) => {
+    socket.on('message', async (message: Buffer) => {
       try {
         const msg: WebSocketMessage = JSON.parse(message.toString());
         
@@ -43,62 +42,37 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
           // Verify JWT token
           const token = msg.data?.token;
           if (!token) {
-            connection.socket.send(JSON.stringify({
+            socket.send(JSON.stringify({
               type: 'error',
               data: { message: 'Token required' },
             }));
-            connection.socket.close();
+            socket.close();
             return;
           }
           
           try {
-            const decoded = await server.jwt.verify<JWTPayload>(token);
-            // ✅ FIX: Type-safe JWT payload access
-            if (typeof decoded === 'object' && decoded !== null && 'userId' in decoded) {
-              const payload = decoded as JWTPayload;
-              userId = payload.userId;
-              username = payload.username;
-            }
-            
-            // Get project ID
-            projectId = msg.data?.projectId;
-            if (!projectId) {
-              connection.socket.send(JSON.stringify({
-                type: 'error',
-                data: { message: 'Project ID required' },
-              }));
-              connection.socket.close();
-              return;
-            }
-            
-            // Check access
-            const hasAccess = await canAccessProject(userId, projectId);
-            if (!hasAccess) {
-              connection.socket.send(JSON.stringify({
-                type: 'error',
-                data: { message: 'Access denied' },
-              }));
-              connection.socket.close();
-              return;
-            }
-            
-            // Get user details
-            const user = await findUserById(userId);
-            if (!user) {
-              connection.socket.close();
-              return;
-            }
-            
-            // Join session
-            const session = await joinSession(
-              projectId,
-              userId,
-              username,
-              user.display_name || user.displayName
-            );
+            const claims = server.jwt.verify<JWTPayload>(token);
+            const requestedProject = msg.data?.projectId;
+            const refuse = (message: string) => {
+              socket.send(JSON.stringify({ type: 'error', data: { message } }));
+              socket.close();
+            };
+
+            if (!requestedProject) return refuse('Project ID required');
+            if (!(await canAccessProject(claims.userId, requestedProject))) return refuse('Access denied');
+            const user = await findUserById(claims.userId);
+            if (!user) return refuse('Access denied');
+
+            // Set only now: until here every other message is ignored
+            canEdit = await canEditProject(claims.userId, requestedProject);
+            const displayName = user.display_name || user.displayName;
+            await joinSession(requestedProject, claims.userId, claims.username, displayName);
+            userId = claims.userId;
+            projectId = requestedProject as string;
+            const username = claims.username;
             
             // Send connection success
-            connection.socket.send(JSON.stringify({
+            socket.send(JSON.stringify({
               type: 'connected',
               data: {
                 userId,
@@ -108,7 +82,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
             }));
             
             // Register WebSocket connection
-            registerConnection(projectId, userId, connection.socket);
+            registerConnection(projectId, userId, socket);
             
             // Send current session users
             const users = getSessionUsers(projectId);
@@ -130,7 +104,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
               data: {
                 userId,
                 username,
-                displayName: user.display_name || user.displayName,
+                displayName,
                 timestamp: Date.now(),
               },
             }, userId);
@@ -138,11 +112,11 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
             logger.info(`WebSocket connected: user ${userId} to project ${projectId}`);
           } catch (error: any) {
             logger.error('WebSocket authentication failed', error);
-            connection.socket.send(JSON.stringify({
+            socket.send(JSON.stringify({
               type: 'error',
               data: { message: 'Authentication failed' },
             }));
-            connection.socket.close();
+            socket.close();
             return;
           }
           
@@ -174,7 +148,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
         // Handle project changes
         if (msg.type === 'collaboration:change') {
           // Validate change
-          if (!msg.data?.change) {
+          if (!canEdit || !msg.data?.change) {
             return;
           }
           
@@ -193,7 +167,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
         
         // Handle ping (keep-alive)
         if (msg.type === 'ping') {
-          connection.socket.send(JSON.stringify({
+          socket.send(JSON.stringify({
             type: 'pong',
             timestamp: Date.now(),
           }));
@@ -202,7 +176,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
         
       } catch (error: any) {
         logger.error('WebSocket message error', error);
-        connection.socket.send(JSON.stringify({
+        socket.send(JSON.stringify({
           type: 'error',
           data: { message: 'Invalid message format' },
         }));
@@ -210,7 +184,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
     });
     
     // Handle disconnect
-    connection.socket.on('close', () => {
+    socket.on('close', () => {
       if (userId && projectId) {
         leaveSession(projectId, userId);
         unregisterConnection(projectId, userId);
@@ -229,7 +203,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
     });
     
     // Handle errors
-    connection.socket.on('error', (error) => {
+    socket.on('error', (error: Error) => {
       logger.error('WebSocket error', error);
       if (userId && projectId) {
         leaveSession(projectId, userId);

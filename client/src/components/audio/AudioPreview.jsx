@@ -10,6 +10,8 @@ import { getMediaPlayer } from '@/lib/media/MediaPlayer';
 import { useLocale } from '@/store/useLocaleStore';
 import './AudioPreview.css';
 
+const MAX_WAVEFORM_BYTES = 8 * 1024 * 1024;
+
 /**
  * AudioPreview Component
  * 
@@ -31,7 +33,6 @@ export function AudioPreview({
   variant = 'default',
 }) {
   const { t } = useLocale();
-  const audioRef = useRef(null);
   const waveformAbortRef = useRef(null);
   const mediaPlayerRef = useRef(null);
   const unsubscribeRef = useRef(null);
@@ -40,8 +41,8 @@ export function AudioPreview({
   const [error, setError] = useState(null);
   const [duration, setDuration] = useState(0);
   const [currentTime, setCurrentTime] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(() => getMediaPlayer().volume);
+  const [isMuted, setIsMuted] = useState(() => getMediaPlayer().isMuted);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [waveformData, setWaveformData] = useState(null);
   const [isWaveformLoading, setIsWaveformLoading] = useState(false);
@@ -75,6 +76,8 @@ export function AudioPreview({
         case 'loadstart':
           setIsLoading(true);
           setError(null);
+          setVolume(mediaPlayer.volume);
+          setIsMuted(mediaPlayer.isMuted);
           break;
         case 'error':
           setError(data.error);
@@ -90,19 +93,15 @@ export function AudioPreview({
 
     unsubscribeRef.current = unsubscribe;
 
-    // Load URL if provided
-    if (url) {
-      mediaPlayer.load(url);
+    // The player is shared by every preview on the page, so it is taken over on play,
+    // not on mount. Only pick up its state if it already has this URL.
+    if (url && mediaPlayer.currentUrl === url) {
       const state = mediaPlayer.getState();
       setIsPlaying(state.isPlaying);
       setIsLoading(state.isLoading);
       setDuration(state.duration);
       setCurrentTime(state.currentTime);
-      setVolume(state.volume);
-      setIsMuted(state.isMuted);
-      if (state.error) {
-        setError(state.error);
-      }
+      setError(state.error);
     }
 
     return () => {
@@ -123,16 +122,6 @@ export function AudioPreview({
     };
   }, []);
 
-  // Keep hidden audio element for waveform generation (not for playback)
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || !url) return;
-
-    // Only use for waveform generation, not playback
-    audio.src = url;
-    audio.load();
-  }, [url]);
-
   // Generate waveform background based on audio data
   useEffect(() => {
     if (!url || typeof window === 'undefined' || !window.AudioContext && !window.webkitAudioContext) {
@@ -151,6 +140,12 @@ export function AudioPreview({
         const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) {
           throw new Error(`Failed to load waveform: ${response.status}`);
+        }
+        // Drawing the wave needs the whole file; not worth it for a long recording
+        if (Number(response.headers.get('content-length')) > MAX_WAVEFORM_BYTES) {
+          controller.abort();
+          setIsWaveformLoading(false);
+          return;
         }
         const arrayBuffer = await response.arrayBuffer();
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -190,15 +185,6 @@ export function AudioPreview({
 
   // Time updates are handled by MediaPlayer subscription
 
-  // Update volume via MediaPlayer
-  useEffect(() => {
-    const mediaPlayer = mediaPlayerRef.current;
-    if (!mediaPlayer) return;
-    
-    mediaPlayer.setVolume(volume);
-    mediaPlayer.setMuted(isMuted);
-  }, [volume, isMuted]);
-
   const handlePlayPause = useCallback(async () => {
     const mediaPlayer = mediaPlayerRef.current;
     if (!mediaPlayer || !url) return;
@@ -213,7 +199,7 @@ export function AudioPreview({
 
   const handleSeek = useCallback((e) => {
     const mediaPlayer = mediaPlayerRef.current;
-    if (!mediaPlayer || !duration) return;
+    if (!mediaPlayer || !duration || mediaPlayer.currentUrl !== url) return;
 
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
@@ -222,16 +208,19 @@ export function AudioPreview({
 
     mediaPlayer.seek(newTime);
     setCurrentTime(newTime);
-  }, [duration]);
+  }, [duration, url]);
 
   const handleVolumeChange = useCallback((e) => {
     const newVolume = parseFloat(e.target.value);
     setVolume(newVolume);
     setIsMuted(newVolume === 0);
+    mediaPlayerRef.current?.setVolume(newVolume);
+    mediaPlayerRef.current?.setMuted(newVolume === 0);
   }, []);
 
   const toggleMute = useCallback(() => {
     setIsMuted(!isMuted);
+    mediaPlayerRef.current?.setMuted(!isMuted);
   }, [isMuted]);
 
   const formatTime = (seconds) => {
@@ -278,11 +267,11 @@ export function AudioPreview({
           !isWaveformLoading && <div className="audio-preview__wave-placeholder" />
         )}
       </div>
-      {/* Hidden audio element */}
+      {/* Only reads the length, so it shows before the first play */}
       <audio
-        ref={audioRef}
         src={url}
         preload="metadata"
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
         crossOrigin="anonymous"
         style={{ display: 'none' }}
       />
@@ -347,7 +336,7 @@ export function AudioPreview({
                     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                       e.preventDefault();
                       const mediaPlayer = mediaPlayerRef.current;
-                      if (!mediaPlayer || !duration) return;
+                      if (!mediaPlayer || !duration || mediaPlayer.currentUrl !== url) return;
                       const delta = e.key === 'ArrowLeft' ? -5 : 5;
                       const newTime = Math.max(0, Math.min(duration, currentTime + delta));
                       mediaPlayer.seek(newTime);

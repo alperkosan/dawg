@@ -4,10 +4,10 @@
 
 import { readdir, readFile } from 'fs/promises';
 import { join, dirname } from 'path';
-import { fileURLToPath } from 'url';
+import { fileURLToPath, pathToFileURL } from 'url';
+import type { PoolClient } from 'pg';
 import { getDatabase } from './services/database.js';
 import { logger } from './utils/logger.js';
-import { config } from './config/index.js';
 
 // ✅ FIX: Get migrations directory relative to this file
 // Works both in local dev (server/src/migrate.ts) and Vercel (api/index.ts imports from server/src/migrate.ts)
@@ -62,48 +62,47 @@ async function getAppliedMigrations(): Promise<string[]> {
   return result.rows.map(r => r.version);
 }
 
-async function applyMigration(migration: Migration) {
-  const db = getDatabase();
-  
-  logger.info(`Applying migration: ${migration.version}`);
-  
-  await db.query('BEGIN');
+/**
+ * Runs work in a real transaction. BEGIN and COMMIT must go over the same
+ * connection, so this takes one client instead of calling pool.query().
+ * The lock keeps two servers that start together from applying the same migration.
+ */
+async function inTransaction(work: (client: PoolClient) => Promise<void>) {
+  const client = await getDatabase().connect();
   try {
-    await db.query(migration.up);
-    await db.query(
-      'INSERT INTO migrations (version, filename) VALUES ($1, $2)',
-      [migration.version, migration.filename]
-    );
-    await db.query('COMMIT');
-    logger.info(`Migration ${migration.version} applied successfully`);
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('dawg-migrations'))");
+    await work(client);
+    await client.query('COMMIT');
   } catch (error) {
-    await db.query('ROLLBACK');
-    logger.error(`Migration ${migration.version} failed:`, error);
+    await client.query('ROLLBACK');
     throw error;
+  } finally {
+    client.release();
   }
 }
 
+async function applyMigration(migration: Migration) {
+  await inTransaction(async (client) => {
+    const done = await client.query('SELECT 1 FROM migrations WHERE version = $1', [migration.version]);
+    if (done.rows.length > 0) return;
+    await client.query(migration.up);
+    await client.query('INSERT INTO migrations (version, filename) VALUES ($1, $2)', [migration.version, migration.filename]);
+    logger.info(`Migration ${migration.version} applied`);
+  });
+}
+
 async function rollbackMigration(migration: Migration) {
-  const db = getDatabase();
-  
-  if (!migration.down) {
+  const { down } = migration;
+  if (!down) {
     logger.warn(`No rollback script for migration: ${migration.version}`);
     return;
   }
-
-  logger.info(`Rolling back migration: ${migration.version}`);
-  
-  await db.query('BEGIN');
-  try {
-    await db.query(migration.down);
-    await db.query('DELETE FROM migrations WHERE version = $1', [migration.version]);
-    await db.query('COMMIT');
-    logger.info(`Migration ${migration.version} rolled back successfully`);
-  } catch (error) {
-    await db.query('ROLLBACK');
-    logger.error(`Rollback ${migration.version} failed:`, error);
-    throw error;
-  }
+  await inTransaction(async (client) => {
+    await client.query(down);
+    await client.query('DELETE FROM migrations WHERE version = $1', [migration.version]);
+    logger.info(`Migration ${migration.version} rolled back`);
+  });
 }
 
 export async function runMigrations() {
@@ -147,8 +146,8 @@ export async function rollbackLastMigration() {
   await rollbackMigration(migration);
 }
 
-// CLI
-if (import.meta.url === `file://${process.argv[1]}`) {
+// CLI. pathToFileURL also handles spaces and letters like İ in the folder name.
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const command = process.argv[2];
 
   if (command === 'up') {

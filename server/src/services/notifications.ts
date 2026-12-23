@@ -3,7 +3,6 @@
  */
 
 import { Pool } from 'pg';
-import { getDatabase } from './database.js';
 import { logger } from '../utils/logger.js';
 import { sendNotificationToUser } from './websocket-manager.js';
 

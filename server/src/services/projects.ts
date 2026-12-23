@@ -3,6 +3,7 @@
  */
 
 import { getDatabase } from './database.js';
+import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import type { Project } from '../types/index.js';
 import crypto from 'crypto';
@@ -195,7 +196,7 @@ export async function updateProject(
   }
 
   if (updates.length === 0) {
-    throw new Error('No fields to update');
+    throw new BadRequestError('No fields to update');
   }
 
   // ✅ DISABLED: Client-side render is now used instead of Puppeteer
@@ -250,7 +251,7 @@ export async function updateProject(
   );
 
   if (result.rows.length === 0) {
-    throw new Error('Project not found');
+    throw new NotFoundError('Project not found');
   }
 
   const updatedProject = result.rows[0];
@@ -366,7 +367,7 @@ export async function deleteProject(id: string): Promise<void> {
   );
 
   if (result.rowCount === 0) {
-    throw new Error('Project not found');
+    throw new NotFoundError('Project not found');
   }
 }
 
@@ -376,6 +377,8 @@ export async function deleteProject(id: string): Promise<void> {
 export async function listProjects(options: {
   userId?: string;
   isPublic?: boolean;
+  /** Only public projects and those of this user (null = visitor). Leave out for an admin. */
+  visibleTo?: string | null;
   search?: string;
   page?: number;
   limit?: number;
@@ -388,7 +391,8 @@ export async function listProjects(options: {
   const limit = options.limit || 20;
   const offset = (page - 1) * limit;
   const sortBy = options.sortBy || 'created_at';
-  const sortOrder = options.sortOrder || 'desc';
+  // Goes into the SQL text, so only these two words are possible
+  const sortOrder = options.sortOrder === 'asc' ? 'ASC' : 'DESC';
 
   const conditions: string[] = ['p.deleted_at IS NULL'];
   const values: any[] = [];
@@ -402,6 +406,11 @@ export async function listProjects(options: {
   if (options.isPublic !== undefined) {
     conditions.push(`p.is_public = $${paramIndex++}`);
     values.push(options.isPublic);
+  }
+
+  if (options.visibleTo !== undefined) {
+    conditions.push(`(p.is_public = true OR p.user_id = $${paramIndex++}::uuid)`);
+    values.push(options.visibleTo);
   }
 
   if (options.search) {
@@ -431,7 +440,7 @@ export async function listProjects(options: {
   // Get projects with author handle and live counts
   const projectsResult = await db.query<Project>(
     `SELECT p.id, p.user_id, p.title, p.description, p.thumbnail_url, p.bpm, p.key_signature,
-            p.time_signature, p.project_data, p.version, p.is_public, p.is_unlisted,
+            p.time_signature, p.version, p.is_public, p.is_unlisted,
             p.share_token, p.play_count, p.created_at,
             p.updated_at, p.published_at, p.deleted_at, p.preview_audio_url,
             p.preview_audio_duration, p.preview_audio_rendered_at, p.preview_audio_status,
@@ -525,17 +534,15 @@ export async function canEditProject(userId: string, projectId: string): Promise
  * Duplicate project
  */
 export async function duplicateProject(projectId: string, userId: string, newTitle?: string): Promise<Project> {
-  const db = getDatabase();
-
   const original = await findProjectById(projectId);
   if (!original) {
-    throw new Error('Project not found');
+    throw new NotFoundError('Project not found');
   }
 
   // Check access
   const hasAccess = await canAccessProject(userId, projectId);
   if (!hasAccess) {
-    throw new Error('Access denied');
+    throw new ForbiddenError('Access denied');
   }
 
   // Create new project

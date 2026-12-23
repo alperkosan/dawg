@@ -3,7 +3,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Heart, MessageCircle, Share2, GitBranch, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Heart, MessageCircle, Share2, GitBranch, ListMusic, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from '../Feed/ProjectCard';
@@ -15,6 +15,15 @@ const TABS = {
   COMMENTS: 'comments',
   SHARES: 'shares',
   REMIXES: 'remixes',
+  PLAYLISTS: 'playlists',
+};
+
+const API_KIND = {
+  [TABS.LIKES]: 'liked',
+  [TABS.COMMENTS]: 'commented',
+  [TABS.SHARES]: 'shared',
+  [TABS.REMIXES]: 'remixes',
+  [TABS.PLAYLISTS]: 'playlisted',
 };
 
 export default function InteractionsView() {
@@ -27,7 +36,10 @@ export default function InteractionsView() {
   const [hasNextPage, setHasNextPage] = useState(false);
   const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
 
+  const latestRequest = useRef(0);
+
   const loadInteractions = useCallback(async (tab, page = 1, append = false) => {
+    const request = ++latestRequest.current;
     try {
       if (page === 1) {
         setIsLoading(true);
@@ -36,19 +48,9 @@ export default function InteractionsView() {
         setIsFetchingNextPage(true);
       }
 
-      const response = await apiClient.getFeed({
-        page,
-        limit: 20,
-        sort: 'recent',
-        filter: 'all',
-      });
-
-      let list = response.projects || [];
-      if (tab === TABS.LIKES) {
-        list = list.filter((p) => p.isLiked);
-      } else if (tab === TABS.REMIXES) {
-        list = list.filter((p) => (p.stats?.remixes || 0) > 0 || Boolean(p.remixedFromId));
-      }
+      const response = await apiClient.getInteractions(API_KIND[tab], { page, limit: 20 });
+      if (request !== latestRequest.current) return; // another tab was opened meanwhile
+      const list = response.projects || [];
 
       if (append) {
         setProjects((prev) => [...prev, ...list]);
@@ -59,13 +61,16 @@ export default function InteractionsView() {
       setHasNextPage(Boolean(response.pagination?.hasMore));
       setCurrentPage(page);
     } catch (err) {
+      if (request !== latestRequest.current) return;
       setError(err);
       setTimeout(() => {
         apiClient.showToast(t('media.interactionsError'), 'error');
       }, 0);
     } finally {
-      setIsLoading(false);
-      setIsFetchingNextPage(false);
+      if (request === latestRequest.current) {
+        setIsLoading(false);
+        setIsFetchingNextPage(false);
+      }
     }
   }, [t]);
 
@@ -120,6 +125,8 @@ export default function InteractionsView() {
         return <Share2 size={14} />;
       case TABS.REMIXES:
         return <GitBranch size={14} />;
+      case TABS.PLAYLISTS:
+        return <ListMusic size={14} />;
       default:
         return null;
     }
@@ -135,6 +142,8 @@ export default function InteractionsView() {
         return t('media.tabShares');
       case TABS.REMIXES:
         return t('media.tabRemixes');
+      case TABS.PLAYLISTS:
+        return t('media.tabPlaylists');
       default:
         return '';
     }

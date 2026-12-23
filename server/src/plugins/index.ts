@@ -11,6 +11,7 @@ import websocket from '@fastify/websocket';
 import fastifyMultipart from '@fastify/multipart';
 import { config } from '../config/index.js';
 import { registerAuthMiddleware } from '../middleware/auth.js';
+import { MAX_UPLOAD_SIZE } from '../services/chunkedUpload.js';
 import { registerErrorHandler } from './error-handler.js';
 
 export async function registerPlugins(server: FastifyInstance) {
@@ -47,15 +48,9 @@ export async function registerPlugins(server: FastifyInstance) {
   await server.register(websocket);
   
   // Multipart (for file uploads)
-  // ✅ FIX: @fastify/multipart v8 API
+  // The form is not attached to request.body; routes read it with readUpload()
   await server.register(fastifyMultipart, {
-    limits: {
-      fileSize: 1073741824, // 1GB max file size
-    },
-    // ✅ FIX: attachFieldsToBody can be true, false, or 'keyValues'
-    // 'keyValues' attaches form fields as key-value pairs to request.body
-    // Files are NOT attached to body (use request.file() to access files)
-    attachFieldsToBody: 'keyValues',
+    limits: { fileSize: MAX_UPLOAD_SIZE, files: 1 },
   });
   
   // Auth middleware

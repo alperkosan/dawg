@@ -6,6 +6,7 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { UserPlus, UserCheck, Loader2 } from 'lucide-react';
 import { interactionService } from '../../services/interactionService';
 import { apiClient } from '@/services/api.js';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import './FollowButton.css';
 
@@ -18,6 +19,7 @@ export default function FollowButton({
   followerCount,
 }) {
   const { locale, t } = useLocale();
+  const ownId = useAuthStore((state) => state.user?.id);
   const [isFollowing, setIsFollowing] = useState(initialIsFollowing);
   const [isLoading, setIsLoading] = useState(false);
   const [count, setCount] = useState(followerCount || 0);
@@ -69,6 +71,8 @@ export default function FollowButton({
   }, [followerCount]);
 
   const buttonClass = `follow-button follow-button--${variant} ${isFollowing ? 'following' : ''} ${isLoading ? 'loading' : ''}`;
+
+  if (userId === ownId) return null;
 
   if (variant === 'icon') {
     return (

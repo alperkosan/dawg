@@ -30,7 +30,7 @@ async function api<T = any>(
       ...headers,
     },
   });
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as T;
   return { status: res.status, data };
 }
 
@@ -41,7 +41,6 @@ describe('DAWG Media & Community Live E2E', () => {
   const ephemeralPassword = 'DawgTest123!';
 
   let kurtToken = '';
-  let kurtUserId = '';
   let ephemeralToken = '';
   let ephemeralUserId = '';
   let publishedProjectId = '';
@@ -65,7 +64,6 @@ describe('DAWG Media & Community Live E2E', () => {
     expect(login.status).toBe(200);
     expect(login.data.accessToken).toBeTruthy();
     kurtToken = login.data.accessToken;
-    kurtUserId = login.data.user.id;
 
     // 2. Register an ephemeral producer for write/publish/interaction testing
     const reg = await api('/api/auth/register', {

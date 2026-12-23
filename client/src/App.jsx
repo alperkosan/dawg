@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, Suspense, useCallback, useMemo, lazy } from 'react';
+import React, { useState, useEffect, useRef, Suspense, useCallback, useMemo, lazy, startTransition } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 
 // Core Systems
@@ -404,7 +404,9 @@ function AppRouter() {
   if (!authChecked) return <LoadingScreen />;
 
   if (showWelcome && isAuthenticated) {
-    return <WelcomeScreen onChoose={() => setShowWelcome(false)} />;
+    // The router changes the address in a transition. Closing the screen in the same
+    // one keeps "/" from rendering first, which would send every choice to the studio.
+    return <WelcomeScreen onChoose={() => startTransition(() => setShowWelcome(false))} />;
   }
 
   return (

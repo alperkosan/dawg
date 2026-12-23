@@ -5,7 +5,6 @@
 import bcrypt from 'bcrypt';
 import crypto from 'crypto';
 import { getDatabase } from './database.js';
-import { config } from '../config/index.js';
 import { logger } from '../utils/logger.js';
 import type { User } from '../types/index.js';
 
@@ -246,3 +245,18 @@ export async function usernameExists(username: string): Promise<boolean> {
   return result.rows.length > 0;
 }
 
+
+/**
+ * Does the user hold the admin role? Read on every admin request, so taking
+ * the role away works at once and does not wait for the token to expire.
+ */
+export async function isAdmin(userId: string | null | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const result = await getDatabase().query(
+    `SELECT 1 FROM user_roles r
+     JOIN users u ON u.id = r.user_id
+     WHERE r.user_id = $1 AND r.role_type = 'admin' AND u.is_active IS NOT FALSE`,
+    [userId]
+  );
+  return result.rows.length > 0;
+}

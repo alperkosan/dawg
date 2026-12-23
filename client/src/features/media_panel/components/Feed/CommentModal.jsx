@@ -6,6 +6,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom';
 import { X, Send, Trash2, Edit2 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import './CommentModal.css';
 
@@ -41,7 +42,7 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
     try {
       const response = await apiClient.getComments(projectId, 1, 100);
       setComments(response.comments || []);
-      setCommentCount(response.pagination?.total || response.comments?.length || 0);
+      setCommentCount(response.commentCount ?? 0);
     } catch (error) {
       console.error('Failed to load comments:', error);
       apiClient.showToast(locale === 'tr' ? 'Yorumlar yüklenemedi' : 'Failed to load comments', 'error');
@@ -111,47 +112,28 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
 
   const handleSaveEdit = async (commentId) => {
     if (!editText.trim()) return;
-    setComments((prev) =>
-      prev.map((comment) =>
-        comment.id === commentId ? { ...comment, text: editText.trim() } : comment
-      )
-    );
-    setEditingComment(null);
-    setEditText('');
+    try {
+      const { text } = await apiClient.updateComment(commentId, editText.trim());
+      const edit = (comment) => (comment.id === commentId ? { ...comment, text } : comment);
+      setComments((prev) => prev.map((comment) => ({ ...edit(comment), replies: comment.replies?.map(edit) })));
+      handleCancelEdit();
+    } catch (error) {
+      console.error('Failed to edit comment:', error); // the API client shows the message
+    }
   };
 
   const handleDeleteComment = async (commentId) => {
     if (!confirm(locale === 'tr' ? 'Bu yorumu silmek istiyor musun?' : 'Delete this comment?')) return;
-    setComments((prev) => prev.filter((comment) => comment.id !== commentId));
-    const newCount = Math.max(0, commentCount - 1);
-    setCommentCount(newCount);
-    onCommentCountChange?.(newCount);
+    try {
+      const { commentCount: newCount } = await apiClient.deleteComment(commentId);
+      const others = (list) => list?.filter((comment) => comment.id !== commentId);
+      setComments((prev) => others(prev).map((comment) => ({ ...comment, replies: others(comment.replies) })));
+      setCommentCount(newCount);
+      onCommentCountChange?.(newCount);
+    } catch (error) {
+      console.error('Failed to delete comment:', error); // the API client shows the message
+    }
   };
-
-  const buildCommentTree = (items) => {
-    const commentMap = new Map();
-    const rootComments = [];
-
-    items.forEach((comment) => {
-      commentMap.set(comment.id, { ...comment, replies: [] });
-    });
-
-    items.forEach((comment) => {
-      const commentNode = commentMap.get(comment.id);
-      if (comment.parentId) {
-        const parent = commentMap.get(comment.parentId);
-        if (parent) {
-          parent.replies.push(commentNode);
-        }
-      } else {
-        rootComments.push(commentNode);
-      }
-    });
-
-    return rootComments;
-  };
-
-  const commentTree = buildCommentTree(comments);
 
   if (!isOpen) return null;
 
@@ -170,11 +152,11 @@ export default function CommentModal({ projectId, isOpen, onClose, initialCommen
         <div className="comment-modal__content">
           {isLoading ? (
             <div className="comment-modal__empty">{t('media.commentsLoading')}</div>
-          ) : commentTree.length === 0 ? (
+          ) : comments.length === 0 ? (
             <div className="comment-modal__empty">{t('media.commentsEmpty')}</div>
           ) : (
             <div className="comment-modal__comments">
-              {commentTree.map((comment) => (
+              {comments.map((comment) => (
                 <CommentItem
                   key={comment.id}
                   comment={comment}
@@ -247,7 +229,9 @@ function CommentItem({
   locale,
   t,
 }) {
-  const isOwnComment = false;
+  const userId = useAuthStore((state) => state.user?.id);
+  const isOwnComment = Boolean(userId) && comment.author?.id === userId;
+  const isReply = Boolean(comment.parentId);
   const isEditing = editingComment === comment.id;
 
   return (
@@ -288,13 +272,15 @@ function CommentItem({
         )}
 
         <div className="comment-item__actions">
-          <button
-            type="button"
-            className="comment-item__action"
-            onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
-          >
-            {t('media.reply')}
-          </button>
+          {!isReply && (
+            <button
+              type="button"
+              className="comment-item__action"
+              onClick={() => setReplyingTo(replyingTo === comment.id ? null : comment.id)}
+            >
+              {t('media.reply')}
+            </button>
+          )}
           {isOwnComment && (
             <>
               <button type="button" className="comment-item__action" onClick={() => onStartEdit(comment)}>

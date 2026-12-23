@@ -33,6 +33,9 @@ import {
 } from 'lucide-react';
 import './ProjectsPage.css';
 
+// MAX_PREVIEW_SIZE in server/src/services/chunkedUpload.ts
+const MAX_PREVIEW_MB = 100;
+
 export default function ProjectsPage() {
   const navigate = useNavigate();
   const { user, isAuthenticated, isGuest } = useAuthStore();
@@ -284,8 +287,6 @@ export default function ProjectsPage() {
 
       const { runProjectExportSession } = await import('@/lib/audio/export/ExportSessionManager.js');
       const { exportManager } = await import('@/lib/audio/AudioExportManager.js');
-      const { useArrangementStore } = await import('@/store/useArrangementStore');
-      const { usePlaybackStore } = await import('@/store/usePlaybackStore');
 
       setPublishProgress({ progress: 15, status: locale === 'tr' ? 'Proje verileri alınıyor…' : 'Fetching project data…', error: null });
       const projectResponse = await apiClient.getProject(project.id);
@@ -297,85 +298,34 @@ export default function ProjectsPage() {
 
       setPublishProgress({ progress: 25, status: locale === 'tr' ? 'Render ortamı hazırlanıyor…' : 'Preparing export workspace…', error: null });
 
-      const { exportResult, durationBeats, bpm } = await runProjectExportSession(
+      const { file: audioBlob, duration } = await runProjectExportSession(
         projectData.projectData,
         async () => {
           setPublishProgress({ progress: 35, status: locale === 'tr' ? 'Ses motoruna yükleniyor…' : 'Loading audio engine…', error: null });
           await new Promise((resolve) => setTimeout(resolve, 900));
 
-          const arrangementStore = useArrangementStore.getState();
-          const playbackStore = usePlaybackStore.getState();
-          const bpmValue = playbackStore.bpm || projectData.bpm || 120;
-
-          const clips = arrangementStore.arrangementClips || [];
-          let maxEndTime = 0;
-          clips.forEach((clip) => {
-            maxEndTime = Math.max(maxEndTime, (clip.startTime || 0) + (clip.duration || 0));
-          });
-          const durationBeatsValue = maxEndTime > 0 ? maxEndTime : 16;
-
           setPublishProgress({ progress: 50, status: locale === 'tr' ? 'Önizleme sesi işleniyor…' : 'Rendering audio preview…', error: null });
-          const exportResultLocal = await exportManager.exportChannels(
-            ['master'],
-            {
-              format: 'wav',
-              quality: 'DEMO',
-              mode: 'OFFLINE',
-              includeEffects: true,
-              normalize: true,
-              fadeOut: true,
-              fadeOutDuration: 0.1,
-              stereo: true,
-              startTime: 0,
-              endTime: durationBeatsValue,
-              download: false,
-            },
-            (_channelId, progress, status) => {
-              const mapped = 50 + progress * 0.4;
-              setPublishProgress({
-                progress: Math.round(mapped),
-                status: status || (locale === 'tr' ? 'Render alınıyor…' : 'Rendering…'),
-                error: null,
-              });
-            }
-          );
-
-          if (!exportResultLocal || exportResultLocal.length === 0 || !exportResultLocal[0]?.file) {
-            throw new Error(locale === 'tr' ? 'Ses çıktısı oluşturulamadı' : 'Export failed - no result');
-          }
-
-          return {
-            exportResult: exportResultLocal,
-            durationBeats: durationBeatsValue,
-            bpm: bpmValue,
-          };
+          return exportManager.exportSong();
         },
         { preserveWorkspace: true }
       );
 
       setPublishProgress({ progress: 90, status: locale === 'tr' ? 'Önizleme yükleniyor…' : 'Uploading preview…', error: null });
-      const exportData = exportResult[0].file;
-      const audioBlob = exportData?.file || exportData?.blob;
-      if (!audioBlob || typeof audioBlob.arrayBuffer !== 'function') {
-        throw new Error('Export result missing valid audio Blob');
-      }
-
       const fileSizeMB = audioBlob.size / (1024 * 1024);
-      if (fileSizeMB > 4.0) {
+      if (fileSizeMB > MAX_PREVIEW_MB) {
         throw new Error(
           locale === 'tr'
-            ? `Ses dosyası çok büyük (${fileSizeMB.toFixed(2)} MB). Üst sınır 4 MB.`
-            : `Audio file too large (${fileSizeMB.toFixed(2)} MB). Max size is 4 MB.`
+            ? `Ses dosyası çok büyük (${fileSizeMB.toFixed(2)} MB). Üst sınır ${MAX_PREVIEW_MB} MB.`
+            : `Audio file too large (${fileSizeMB.toFixed(2)} MB). Max size is ${MAX_PREVIEW_MB} MB.`
         );
       }
 
-      const durationSeconds = (durationBeats / 4) * (60 / bpm);
       const { uploadFile: uploadFileService, UploadType } = await import('@/lib/services/uploadService.js');
 
       await uploadFileService(audioBlob, {
         type: UploadType.PROJECT_PREVIEW,
         projectId: project.id,
-        duration: durationSeconds,
+        duration,
         onProgress: (progress) => {
           setPublishProgress({
             progress: Math.round(90 + progress * 0.05),

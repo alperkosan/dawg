@@ -18,6 +18,7 @@ import {
   emailExists,
   usernameExists,
   generateRefreshToken,
+  isAdmin,
 } from '../services/auth.js';
 import { BadRequestError, UnauthorizedError, ConflictError } from '../utils/errors.js';
 
@@ -104,6 +105,7 @@ export async function authRoutes(server: FastifyInstance) {
           displayName: user.display_name || user.displayName,
           avatarUrl: user.avatar_url || user.avatarUrl,
           isVerified: user.is_verified || user.isVerified || false,
+          isAdmin: await isAdmin(user.id),
           createdAt: user.created_at || user.createdAt,
         },
         accessToken,
@@ -195,6 +197,7 @@ export async function authRoutes(server: FastifyInstance) {
           displayName: user.display_name || user.displayName,
           avatarUrl: user.avatar_url || user.avatarUrl,
           isVerified: user.is_verified || user.isVerified || false,
+          isAdmin: await isAdmin(user.id),
         },
         accessToken,
         expiresIn: 900, // 15 minutes in seconds
@@ -307,7 +310,7 @@ export async function authRoutes(server: FastifyInstance) {
   // Get current user
   server.get('/me', {
     preHandler: [server.authenticate],
-  }, async (request: FastifyRequest, reply: FastifyReply) => {
+  }, async (request: FastifyRequest) => {
     if (!request.user) {
       throw new UnauthorizedError();
     }
@@ -326,6 +329,7 @@ export async function authRoutes(server: FastifyInstance) {
         avatarUrl: user.avatar_url || user.avatarUrl,
         bio: user.bio,
         isVerified: user.is_verified || user.isVerified || false,
+        isAdmin: await isAdmin(user.id),
         createdAt: user.created_at || user.createdAt,
         updatedAt: user.updated_at || user.updatedAt,
         lastLogin: user.last_login || user.lastLogin,

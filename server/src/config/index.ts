@@ -21,14 +21,22 @@ if (envResult.error) {
   console.log(`🔑 [Config] ElevenLabs Key present: ${!!process.env.ELEVENLABS_API_KEY}`);
 }
 
+/** A guessable secret would let anyone sign in as anyone, so production refuses to start without one. */
+function secret(name: string): string {
+  const value = process.env[name];
+  if (value) return value;
+  if (process.env.NODE_ENV === 'production' || process.env.VERCEL) throw new Error(`${name} is not set`);
+  return 'local-development-only';
+}
+
 export const config = {
   // Server
   env: process.env.NODE_ENV || 'development',
   port: parseInt(process.env.PORT || '3001', 10),
   host: process.env.HOST || '0.0.0.0',
-  clientUrl: process.env.CLIENT_URL || process.env.VERCEL_URL
-    ? `https://${process.env.VERCEL_URL}`
-    : 'http://localhost:5173',
+  clientUrl:
+    process.env.CLIENT_URL ||
+    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : 'http://localhost:5173'),
 
   // Database
   database: {
@@ -46,7 +54,7 @@ export const config = {
 
   // JWT
   jwt: {
-    secret: process.env.JWT_SECRET || 'change-this-secret',
+    secret: secret('JWT_SECRET'),
     expiresIn: process.env.JWT_EXPIRES_IN || '24h', // Increased from 15m for better UX
   },
 
@@ -57,7 +65,7 @@ export const config = {
 
   // Cookie
   cookie: {
-    secret: process.env.COOKIE_SECRET || 'change-this-secret',
+    secret: secret('COOKIE_SECRET'),
   },
 
   // Storage
@@ -78,6 +86,7 @@ export const config = {
     // Bunny CDN specific
     bunny: {
       pullZoneUrl: process.env.BUNNY_PULL_ZONE_URL || 'https://dawg.b-cdn.net',
+      storageHost: process.env.BUNNY_STORAGE_HOST || 'https://storage.bunnycdn.com',
       storageZoneName: process.env.BUNNY_STORAGE_ZONE_NAME || 'dawg-storage',
       storageZoneRegion: process.env.BUNNY_STORAGE_ZONE_REGION || 'de', // de, ny, la, sg, etc.
       // ✅ FIX: Require API keys from environment (no hardcoded secrets)

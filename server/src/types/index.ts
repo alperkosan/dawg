@@ -284,3 +284,37 @@ export interface SystemAssetUsage {
   last_used_at?: Date; // Alias
 }
 
+
+/** Row of user_assets: a file or a folder (mime_type "folder") */
+export interface UserAsset {
+  id: string;
+  user_id: string;
+  filename: string;
+  original_filename: string;
+  file_size: number;
+  mime_type: string;
+  duration_seconds?: number;
+  storage_key: string;
+  storage_url: string;
+  storage_provider?: string;
+  storage_bucket?: string;
+  metadata: Record<string, unknown>;
+  folder_path: string;
+  parent_folder_id?: string | null;
+  is_processed: boolean;
+  processing_status: string;
+  processing_error?: string | null;
+  thumbnail_url?: string | null;
+  waveform_data?: unknown;
+  created_at: Date;
+  updated_at: Date;
+  processed_at?: Date | null;
+}
+
+export interface UserStorageQuota {
+  user_id: string;
+  quota_bytes: number;
+  used_bytes: number;
+  created_at?: Date;
+  updated_at?: Date;
+}

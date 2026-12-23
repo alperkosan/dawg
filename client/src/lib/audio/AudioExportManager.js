@@ -1268,6 +1268,48 @@ export class AudioExportManager {
   }
 
   /**
+   * The project as a listener hears it: every audible clip of the arrangement, or
+   * the open pattern when nothing is arranged yet.
+   * @returns {Promise<{ file: Blob, duration: number }>} WAV and its length in seconds
+   */
+  async exportSong() {
+    const { useArrangementStore } = await import('../../store/useArrangementStore');
+    const { usePlaybackStore } = await import('../../store/usePlaybackStore');
+    const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
+
+    const anySolo = arrangementTracks.some((track) => track.solo);
+    const silent = new Set(arrangementTracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id));
+    const clips = arrangementClips.filter((clip) => !clip.muted && !silent.has(clip.trackId));
+
+    if (arrangementClips.length === 0) {
+      const { file, audioBuffer } = await this.exportMaster({ normalize: true, fadeOut: true });
+      return { file, duration: audioBuffer.duration };
+    }
+    if (clips.length === 0) throw new Error('Every clip in the arrangement is muted');
+
+    // The renderer skips a recording it has no sound for, so wait for all of them
+    const missing = () =>
+      clips.filter((c) => c.type === 'audio' && c.assetId && !c.audioBuffer && !audioAssetManager.getAsset(c.assetId)?.buffer);
+    for (let waited = 0; missing().length > 0; waited += 200) {
+      if (waited >= 20000) throw new Error(`Recording could not be loaded: ${missing()[0].name || missing()[0].assetId}`);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+
+    const { buildLiveConsolidationSnapshot } = await import('./ConsolidationService');
+    const { audioBuffer } = await getRenderEngine().renderClipsToAudio(clips, {
+      ...buildLiveConsolidationSnapshot(),
+      patterns,
+      bpm: usePlaybackStore.getState().bpm || 120,
+      sampleRate: 44100,
+      includeMasterEffects: true,
+      tailMode: 'leave',
+      rangeStartBeats: 0,
+    });
+    const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, fadeOut: true });
+    return { file: await this.audioProcessor.audioBufferToWav(processed, 16), duration: processed.duration };
+  }
+
+  /**
    * Export arrangement
    */
   async exportArrangement(arrangementId = null, options = {}, onProgress = null) {

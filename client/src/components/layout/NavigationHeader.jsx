@@ -31,7 +31,8 @@ export default function NavigationHeader({
   const places = [
     ['/daw', t('nav.daw')],
     ['/media', t('nav.media')],
-    ...(isMember ? [['/projects', t('nav.projects')], ['/admin', t('nav.admin')]] : []),
+    ...(isMember ? [['/projects', t('nav.projects')]] : []),
+    ...(isMember && user?.isAdmin ? [['/admin', t('nav.admin')]] : []),
   ];
 
   const handleLogout = async () => {

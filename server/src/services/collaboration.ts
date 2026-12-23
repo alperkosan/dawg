@@ -5,7 +5,6 @@
 
 import { getDatabase } from './database.js';
 import { logger } from '../utils/logger.js';
-import { canAccessProject } from './projects.js';
 
 interface CollaborationSession {
   projectId: string;

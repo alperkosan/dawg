@@ -35,7 +35,8 @@ import {
 import './AdminPanel.css';
 
 export default function AdminPanel() {
-  const { isAuthenticated } = useAuthStore();
+  const { isAuthenticated, user } = useAuthStore();
+  const isAdmin = isAuthenticated && Boolean(user?.isAdmin);
   const { locale, t } = useLocale();
   const [activeTab, setActiveTab] = useState('assets');
   const [assets, setAssets] = useState([]);
@@ -120,18 +121,18 @@ export default function AdminPanel() {
 
   // Load categories & packs once on mount for modal dropdowns and name lookups
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAdmin) {
       loadCategories();
       loadPacks();
     }
-  }, [isAuthenticated, loadCategories, loadPacks]);
+  }, [isAdmin, loadCategories, loadPacks]);
 
   // Load active tab data (NOT on searchQuery keystrokes!)
   useEffect(() => {
-    if (isAuthenticated) {
+    if (isAdmin) {
       loadData(activeTab);
     }
-  }, [isAuthenticated, activeTab, loadData]);
+  }, [isAdmin, activeTab, loadData]);
 
   const handleTabSwitch = (nextTab) => {
     setActiveTab(nextTab);
@@ -336,13 +337,13 @@ export default function AdminPanel() {
     });
   };
 
-  if (!isAuthenticated) {
+  if (!isAdmin) {
     return (
       <div className="admin-panel">
         <div className="admin-panel__content">
           <div className="admin-panel__state">
             <h2>{t('admin.accessDenied')}</h2>
-            <p>{t('admin.loginRequired')}</p>
+            <p>{t(isAuthenticated ? 'admin.adminOnly' : 'admin.loginRequired')}</p>
           </div>
         </div>
       </div>

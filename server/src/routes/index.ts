@@ -13,10 +13,11 @@ import { interactionRoutes } from './interactions.js';
 import { notificationRoutes } from './notifications.js';
 import { registerWebSocketRoutes } from './websocket.js';
 import { presetRoutes } from './presets.js';
+import { playlistRoutes } from './playlists.js';
 import { coProducerRoutes } from './co-producer.js';
 
 export async function registerRoutes(server: FastifyInstance) {
-  // Health check is in index.ts
+  // Health check is in app.ts
 
   // API routes
   await server.register(authRoutes, { prefix: '/api/auth' });
@@ -33,6 +34,7 @@ export async function registerRoutes(server: FastifyInstance) {
   await server.register(feedRoutes, { prefix: '/api/feed' });
   await server.register(interactionRoutes, { prefix: '/api/interactions' });
   await server.register(notificationRoutes, { prefix: '/api/notifications' });
+  await server.register(playlistRoutes, { prefix: '/api/playlists' });
 
   // Preset Library routes
   await server.register(presetRoutes, { prefix: '/api/presets' });

@@ -15,10 +15,15 @@ import {
   duplicateProject,
   incrementPlayCount,
 } from '../services/projects.js';
-import { getDatabase } from '../services/database.js';
+import { isAdmin } from '../services/auth.js';
+import { assembleChunks, MAX_PREVIEW_SIZE, saveChunk } from '../services/chunkedUpload.js';
+import { storageService } from '../services/storage.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
-import { JWTPayload } from '../middleware/auth.js';
+import { acceptChunks, queryBoolean, readUpload, sendAudio } from '../utils/http.js';
+import { currentUserId } from '../middleware/auth.js';
+
+const ProjectParams = z.object({ id: z.string().uuid('Invalid id') });
 
 const CreateProjectSchema = z.object({
   title: z.string().min(1).max(255),
@@ -34,7 +39,7 @@ const CreateProjectSchema = z.object({
 
 const UpdateProjectSchema = CreateProjectSchema.partial().extend({
   // ✅ FIX: Add preview audio fields for client-side upload
-  previewAudioUrl: z.string().url().optional(),
+  previewAudioUrl: z.string().url().or(z.string().startsWith('/api/')).optional(),
   previewAudioDuration: z.number().int().nonnegative().optional(),
   previewAudioRenderedAt: z.union([
     z.string(), // ISO string - will be converted to Date in updateProject
@@ -43,86 +48,60 @@ const UpdateProjectSchema = CreateProjectSchema.partial().extend({
   previewAudioStatus: z.enum(['pending', 'rendering', 'ready', 'failed']).optional(),
 });
 
+const ListProjectsSchema = z.object({
+  userId: z.string().uuid().optional(),
+  public: queryBoolean.optional(),
+  search: z.string().max(200).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(1000).default(20),
+  sortBy: z.enum(['created_at', 'updated_at', 'play_count', 'like_count']).optional(),
+  sortOrder: z.enum(['asc', 'desc']).optional(),
+});
+
+const PreviewSchema = z.object({
+  size: z.coerce.number().int().positive().max(MAX_PREVIEW_SIZE),
+  duration: z.coerce.number().positive().max(24 * 3600),
+});
+
+const previewKey = (projectId: string) => `project-previews/${projectId}/${projectId}-preview.wav`;
+
+/** Points the project at its freshly stored preview. ?v= gets past cached older ones. */
+async function publishPreview(projectId: string, duration: number) {
+  const previewAudioUrl = `${storageService.getCDNUrl(previewKey(projectId))}?v=${Date.now()}`;
+  await updateProject(projectId, {
+    previewAudioUrl,
+    previewAudioDuration: Math.round(duration),
+    previewAudioRenderedAt: new Date(),
+    previewAudioStatus: 'ready',
+  });
+  return { previewAudioUrl, duration: Math.round(duration) };
+}
+
+async function requireOwnProject(projectId: string, userId: string) {
+  const project = await findProjectById(projectId);
+  if (!project) throw new NotFoundError('Project not found');
+  if (project.user_id !== userId) throw new ForbiddenError('You do not own this project');
+}
+
 export async function projectRoutes(server: FastifyInstance) {
-  // Get all projects
-  server.get('/', async (request: FastifyRequest) => { // Removed unused reply
+  acceptChunks(server);
+
+  // List projects. Visitors and members see public projects plus their own;
+  // an admin sees everything.
+  server.get('/', { preHandler: [server.optionalAuth] }, async (request: FastifyRequest) => {
     try {
-      const query = request.query as {
-        userId?: string;
-        public?: string;
-        search?: string;
-        page?: string;
-        limit?: string;
-        sortBy?: string;
-        sortOrder?: string;
-      };
-
-      // 🔒 SECURITY HARDENING
-      // Get authenticated user (if any)
-      const user = (request as any).user as JWTPayload | undefined;
-      const currentUserId = user?.userId; // ✅ Fixed: use userId instead of id
-      const targetUserId = query.userId;
-
-      logger.info('🔍 [LIST_PROJECTS] Request received', {
-        query,
-        currentUserId,
-        targetUserId,
-        userRoleCheck: 'checking...'
-      });
-
-      // Check if user is admin
-      let isAdmin = false;
-      if (currentUserId) {
-        const db = getDatabase();
-        const roleResult = await db.query(
-          `SELECT 1 FROM user_roles WHERE user_id = $1 AND role_type = 'admin'`,
-          [currentUserId]
-        );
-        isAdmin = roleResult.rows.length > 0;
-        logger.info('👮‍♂️ [LIST_PROJECTS] Admin check result:', { isAdmin, userId: currentUserId });
-      }
-
-      let isPublicFilter = query.public === 'true' ? true : query.public === 'false' ? false : undefined;
-
-      // If Admin, bypass restrictions (unless explicitly filtering)
-      /* 🔒 SECURITY DISABLED FOR DIAGNOSTICS */
-      // If Admin, bypass restrictions (unless explicitly filtering)
-      if (isAdmin && !isPublicFilter) {
-        // Allow viewing all logic (keep isPublicFilter as undefined)
-      } else {
-        // Rule 1: Cross-User Access
-        // If asking for a specific user's projects...
-        if (targetUserId) {
-          // ...and that user is NOT me...
-          if (!currentUserId || targetUserId !== currentUserId) {
-            // ...FORCE public only.
-            if (isPublicFilter === false) {
-              // throw new ForbiddenError('Cannot view private projects of another user');
-              logger.warn('⚠️ [DIAGNOSTICS] Allowing private view of another user');
-            }
-            // isPublicFilter = true; // DISABLED
-          }
-          // If it IS me, let isPublicFilter stay as is (can see my own private/public)
-        }
-        // Rule 2: Global Feed (No specific user)
-        else {
-          // Always FORCE public for global lists to prevent leaking private projects
-          if (isPublicFilter === false) {
-            // throw new ForbiddenError('Cannot view global list of private projects');
-            logger.warn('⚠️ [DIAGNOSTICS] Allowing global private view');
-          }
-          // isPublicFilter = true; // DISABLED
-        }
-      }
+      const query = ListProjectsSchema.parse(request.query);
+      const viewerId = currentUserId(request);
 
       const result = await listProjects({
-        userId: targetUserId,
-        isPublic: isPublicFilter,
+        userId: query.userId,
+        isPublic: query.public,
+        visibleTo: (await isAdmin(viewerId)) ? undefined : viewerId,
         search: query.search,
-        page: query.page ? parseInt(query.page, 10) : undefined,
-        limit: query.limit ? parseInt(query.limit, 10) : undefined,
-        sortBy: query.sortBy as any,
-        sortOrder: query.sortOrder as 'asc' | 'desc',
+        page: query.page,
+        limit: query.limit,
+        sortBy: query.sortBy,
+        sortOrder: query.sortOrder,
       });
 
       return {
@@ -152,10 +131,10 @@ export async function projectRoutes(server: FastifyInstance) {
           previewAudioStatus: p.preview_audio_status,
         })),
         pagination: {
-          page: query.page ? parseInt(query.page, 10) : 1,
-          limit: query.limit ? parseInt(query.limit, 10) : 20,
+          page: query.page,
+          limit: query.limit,
           total: result.total,
-          totalPages: Math.ceil(result.total / (query.limit ? parseInt(query.limit, 10) : 20)),
+          totalPages: Math.ceil(result.total / query.limit),
         },
       };
     } catch (error: any) {
@@ -175,7 +154,7 @@ export async function projectRoutes(server: FastifyInstance) {
       const body = CreateProjectSchema.parse(request.body);
 
       const project = await createProject({
-        userId: (request.user as any).userId,
+        userId: request.user.userId,
         title: body.title,
         description: body.description,
         thumbnailUrl: body.thumbnailUrl,
@@ -225,25 +204,11 @@ export async function projectRoutes(server: FastifyInstance) {
   });
 
   // Get project by ID (optional auth - public projects can be accessed without login)
-  server.get('/:id', async (request: FastifyRequest) => { // Removed unused reply
+  server.get('/:id', { preHandler: [server.optionalAuth] }, async (request: FastifyRequest) => { // Removed unused reply
     try {
-      const { id } = request.params as { id: string };
+      const { id } = ProjectParams.parse(request.params);
 
-      // Try to get userId from token (optional authentication)
-      let userId: string | null = null;
-      try {
-        const authHeader = request.headers.authorization;
-        if (authHeader && authHeader.startsWith('Bearer ')) {
-          const token = authHeader.substring(7);
-          const decoded = await server.jwt.verify<JWTPayload>(token);
-          // ✅ FIX: Type-safe JWT payload access
-          if (typeof decoded === 'object' && decoded !== null && 'userId' in decoded) {
-            userId = (decoded as JWTPayload).userId;
-          }
-        }
-      } catch (error) {
-        // Ignore auth errors - user will be treated as anonymous
-      }
+      const userId = currentUserId(request);
 
       const project = await findProjectById(id);
       if (!project) {
@@ -298,7 +263,7 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Authentication required');
       }
 
-      const { id } = request.params as { id: string };
+      const { id } = ProjectParams.parse(request.params);
 
       // ✅ FIX: Better error handling for validation
       let body;
@@ -313,7 +278,7 @@ export async function projectRoutes(server: FastifyInstance) {
       }
 
       // Check if user can edit
-      const canEdit = await canEditProject((request.user as any).userId, id);
+      const canEdit = await canEditProject(request.user.userId, id);
       if (!canEdit) {
         throw new ForbiddenError('You do not have permission to edit this project');
       }
@@ -387,7 +352,7 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Authentication required');
       }
 
-      const { id } = request.params as { id: string };
+      const { id } = ProjectParams.parse(request.params);
 
       // Check if user owns project
       const project = await findProjectById(id);
@@ -395,9 +360,9 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new NotFoundError('Project not found');
       }
 
-      if (project.user_id !== (request.user as any).userId) {
+      if (project.user_id !== request.user.userId) {
         // Check if user can delete (collaborator with can_delete permission)
-        const canEdit = await canEditProject((request.user as any).userId, id);
+        const canEdit = await canEditProject(request.user.userId, id);
         if (!canEdit) {
           throw new ForbiddenError('You do not have permission to delete this project');
         }
@@ -407,7 +372,7 @@ export async function projectRoutes(server: FastifyInstance) {
         const collaboratorResult = await db.query(
           `SELECT can_delete FROM project_collaborators
            WHERE project_id = $1 AND user_id = $2 AND is_active = true`,
-          [id, (request.user as any).userId]
+          [id, request.user.userId]
         );
 
         if (collaboratorResult.rows.length === 0 || !collaboratorResult.rows[0].can_delete) {
@@ -434,10 +399,10 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Authentication required');
       }
 
-      const { id } = request.params as { id: string };
+      const { id } = ProjectParams.parse(request.params);
 
       // Check if user can edit
-      const canEdit = await canEditProject((request.user as any).userId, id);
+      const canEdit = await canEditProject(request.user.userId, id);
       if (!canEdit) {
         throw new ForbiddenError('You do not have permission to render this project');
       }
@@ -463,217 +428,46 @@ export async function projectRoutes(server: FastifyInstance) {
     }
   });
 
-  // Upload client-side rendered preview audio
-  // ✅ FIX: Support both base64 (legacy) and multipart/form-data (streaming) uploads
-  server.post('/:id/upload-preview', {
-    preHandler: [server.authenticate],
-  }, async (request: FastifyRequest) => { // Removed unused reply
-    try {
-      if (!request.user) {
-        throw new ForbiddenError('Authentication required');
-      }
-      const { id } = request.params as { id: string };
+  // Preview audio, small file in one request
+  server.post('/:id/upload-preview', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+    const { id } = ProjectParams.parse(request.params);
+    await requireOwnProject(id, request.user.userId);
 
-      const project = await findProjectById(id);
-      if (!project) {
-        throw new NotFoundError('Project not found');
-      }
-
-      // Only owner can upload preview
-      if (project.user_id !== (request.user as any).userId) {
-        throw new ForbiddenError('You do not have permission to upload preview for this project');
-      }
-
-      const contentType = request.headers['content-type'] || '';
-      let audioBuffer: Buffer | null = null;
-      let duration: number;
-
-      // ✅ NEW: Support multipart/form-data (streaming upload, no base64 overhead)
-      // ✅ FIX: Also check for application/json with pre-parsed multipart data
-      const isMultipartRequest = contentType.includes('multipart/form-data') ||
-        (contentType.includes('application/json') &&
-          request.body &&
-          typeof request.body === 'object' &&
-          'fields' in request.body &&
-          'files' in request.body);
-
-      if (isMultipartRequest) {
-        logger.info(`📦 [UPLOAD_PREVIEW] Starting multipart parsing...`);
-        logger.info(`📦 [UPLOAD_PREVIEW] Content-Type: ${contentType}`);
-        logger.info(`📦 [UPLOAD_PREVIEW] Request body type: ${typeof request.body}`);
-        logger.info(`📦 [UPLOAD_PREVIEW] Request body keys: ${request.body ? Object.keys(request.body as any) : 'null'}`);
-        logger.info(`📦 [UPLOAD_PREVIEW] Request body stringified length: ${request.body ? JSON.stringify(request.body).length : 0}`);
-
-        const body = request.body as any;
-
-        // ✅ FIX: Check if multipart data was pre-parsed by Vercel handler (formidable)
-        // This data comes as application/json with fields and files (base64 encoded)
-        if (body && typeof body === 'object' && 'fields' in body && 'files' in body) {
-          logger.info(`✅ [UPLOAD_PREVIEW] Using pre-parsed multipart data from Vercel handler`);
-          const parsedData = body as {
-            fields: Record<string, string>;
-            files: Record<string, { bufferBase64?: string; buffer?: Buffer; filename: string; mimetype: string }>
-          };
-
-          // Get duration from fields
-          const durationValue = parsedData.fields['duration'];
-          if (!durationValue) {
-            throw new BadRequestError('duration field is required');
-          }
-
-          // Get file from files (accept any file field name)
-          const fileKeys = Object.keys(parsedData.files);
-          if (fileKeys.length === 0) {
-            throw new BadRequestError('No file provided in multipart form');
-          }
-
-          const fileKey = fileKeys[0]; // Use first file
-          const fileInfo = parsedData.files[fileKey];
-
-          // ✅ FIX: Decode base64 buffer if present (from JSON serialization)
-          if (fileInfo.bufferBase64) {
-            audioBuffer = Buffer.from(fileInfo.bufferBase64, 'base64');
-            logger.info(`📁 [UPLOAD_PREVIEW] File buffer decoded from base64: ${fileInfo.filename}, size: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-          } else if (fileInfo.buffer) {
-            audioBuffer = fileInfo.buffer;
-            logger.info(`📁 [UPLOAD_PREVIEW] File buffer (direct): ${fileInfo.filename}, size: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-          } else {
-            throw new BadRequestError('File buffer not found in parsed data');
-          }
-
-          duration = parseFloat(durationValue);
-
-          logger.info(`📤 [UPLOAD_PREVIEW] Multipart upload completed: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB, duration: ${duration}s`);
-        } else {
-          // ✅ FALLBACK: Try request.parts() if pre-parsed data not available
-          let fileData: any = null;
-          let durationValue: string | null = null;
-
-          // Try request.body first (if attachFieldsToBody works)
-          if (body && typeof body === 'object' && 'duration' in body) {
-            durationValue = body.duration;
-            logger.info(`📝 [UPLOAD_PREVIEW] Duration from request.body: ${durationValue}`);
-          }
-
-          // Use request.parts() to parse multipart data
-          try {
-            logger.info(`🔄 [UPLOAD_PREVIEW] Calling request.parts()...`);
-            let partCount = 0;
-            for await (const part of request.parts()) {
-              partCount++;
-              logger.info(`📦 [UPLOAD_PREVIEW] Part ${partCount}: type=${part.type}, fieldname=${(part as any).fieldname || 'N/A'}`);
-
-              if (part.type === 'field') {
-                const field = part as any;
-                logger.info(`📝 [UPLOAD_PREVIEW] Field: ${field.fieldname} = ${field.value?.substring(0, 50) || 'empty'}...`);
-                if (field.fieldname === 'duration') {
-                  durationValue = field.value;
-                  logger.info(`✅ [UPLOAD_PREVIEW] Duration from parts(): ${durationValue}`);
-                }
-              } else if (part.type === 'file') {
-                fileData = part;
-                logger.info(`📁 [UPLOAD_PREVIEW] File part found: ${(fileData as any).filename || 'unknown'}`);
-                audioBuffer = await fileData!.toBuffer();
-                logger.info(`✅ [UPLOAD_PREVIEW] File buffer created: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-              }
-            }
-            logger.info(`✅ [UPLOAD_PREVIEW] Parts loop completed. Total parts: ${partCount}`);
-          } catch (error: any) {
-            logger.error(`❌ [UPLOAD_PREVIEW] Error parsing multipart: ${error.message}`);
-            logger.error(`❌ [UPLOAD_PREVIEW] Error stack: ${error.stack}`);
-            // Fallback: try request.file() if parts() fails
-            if (!fileData) {
-              logger.info(`🔄 [UPLOAD_PREVIEW] Trying fallback: request.file()...`);
-              try {
-                const fallbackFile = await request.file();
-                if (fallbackFile) {
-                  fileData = fallbackFile;
-                  audioBuffer = await fileData!.toBuffer();
-                  logger.info(`✅ [UPLOAD_PREVIEW] File received via fallback: ${fileData.filename || 'unknown'}, size: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-                } else {
-                  logger.error(`❌ [UPLOAD_PREVIEW] request.file() also returned null`);
-                }
-              } catch (fallbackError: any) {
-                logger.error(`❌ [UPLOAD_PREVIEW] Fallback request.file() also failed: ${fallbackError.message}`);
-              }
-            }
-          }
-
-          if (!fileData || !audioBuffer) {
-            logger.error('❌ [UPLOAD_PREVIEW] No file received in multipart form');
-            logger.error('❌ [UPLOAD_PREVIEW] Content-Type:', contentType);
-            logger.error('❌ [UPLOAD_PREVIEW] Request body keys:', Object.keys(body || {}));
-            logger.error('❌ [UPLOAD_PREVIEW] Request headers:', JSON.stringify(request.headers, null, 2));
-            throw new BadRequestError('No file provided in multipart form');
-          }
-
-          if (!durationValue) {
-            logger.error('❌ [UPLOAD_PREVIEW] Duration not found in request.body or parts()');
-            logger.error('❌ [UPLOAD_PREVIEW] Request body:', JSON.stringify(body, null, 2));
-            throw new BadRequestError('duration field is required');
-          }
-
-          duration = parseFloat(durationValue);
-          logger.info(`📤 [UPLOAD_PREVIEW] Multipart upload completed: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB, duration: ${duration}s`);
-        }
-      } else {
-        // ✅ LEGACY: Support base64 JSON (for backward compatibility)
-        const body = request.body as { audioBuffer: string; duration: number };
-        if (!body.audioBuffer || !body.duration) {
-          throw new BadRequestError('audioBuffer and duration are required');
-        }
-
-        // Decode base64 to buffer
-        audioBuffer = Buffer.from(body.audioBuffer, 'base64');
-        duration = body.duration;
-
-        logger.info(`📤 [UPLOAD_PREVIEW] Base64 upload: ${(audioBuffer.length / 1024 / 1024).toFixed(2)}MB`);
-      }
-
-      if (!audioBuffer) {
-        throw new BadRequestError('No audio data provided');
-      }
-
-      const filename = `${id}-preview.wav`;
-      const storageKey = `project-previews/${id}/${filename}`;
-
-      // Upload to CDN
-      logger.info(`📤 [UPLOAD_PREVIEW] Starting CDN upload for project ${id}...`);
-      const cdnUploadStartTime = Date.now();
-      const { storageService } = await import('../services/storage.js');
-      const storageResult = await storageService.uploadFile(
-        project.user_id,
-        id, // assetId
-        filename,
-        audioBuffer,
-        false, // not system asset
-        undefined,
-        undefined,
-        storageKey
-      );
-      const cdnUploadTime = Date.now() - cdnUploadStartTime;
-      logger.info(`✅ [UPLOAD_PREVIEW] CDN upload completed in ${cdnUploadTime}ms: ${storageResult.storageUrl}`);
-
-      // Update project with preview URL
-      logger.info(`💾 [UPLOAD_PREVIEW] Updating project ${id} with preview URL...`);
-      await updateProject(id, {
-        previewAudioUrl: storageResult.storageUrl,
-        previewAudioDuration: Math.round(duration),
-        previewAudioRenderedAt: new Date(),
-        previewAudioStatus: 'ready',
-      });
-      logger.info(`✅ [UPLOAD_PREVIEW] Project ${id} updated successfully`);
-
-      return {
-        message: 'Preview uploaded successfully',
-        previewAudioUrl: storageResult.storageUrl,
-        duration: Math.round(duration),
-      };
-    } catch (error: any) {
-      logger.error(`[UPLOAD_PREVIEW] Error uploading preview for project:`, error);
-      throw error;
-    }
+    const { fields, file } = await readUpload(request);
+    if (!file) throw new BadRequestError('No audio file provided');
+    const { duration } = PreviewSchema.parse({ size: file.buffer.length, duration: fields.duration });
+    await storageService.putFile(previewKey(id), file.buffer);
+    return publishPreview(id, duration);
   });
+
+  // Preview audio, any size: send the pieces, then complete
+  server.put('/:id/preview/chunks/:index', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+    const { id, index } = ProjectParams.extend({ index: z.string() }).parse(request.params);
+    await requireOwnProject(id, request.user.userId);
+    await saveChunk(`preview-${id}`, index, MAX_PREVIEW_SIZE, request.body);
+    return { success: true };
+  });
+
+  server.post('/:id/preview/complete', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+    const { id } = ProjectParams.parse(request.params);
+    const { size, duration } = PreviewSchema.parse(request.body);
+    await requireOwnProject(id, request.user.userId);
+    await assembleChunks(`preview-${id}`, size, previewKey(id));
+    return publishPreview(id, duration);
+  });
+
+  // Preview audio when there is no CDN. <audio> cannot send a token, so this
+  // follows the project's visibility: public for everyone, private for its people.
+  server.get(
+    '/:id/preview-audio',
+    { preHandler: [server.optionalAuth], config: { rateLimit: false } },
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const { id } = ProjectParams.parse(request.params);
+      if (!(await canAccessProject(currentUserId(request), id))) throw new NotFoundError('Preview not found');
+      const buffer = await storageService.getFile(previewKey(id));
+      return sendAudio(request, reply, buffer, 'audio/wav', 'no-cache');
+    }
+  );
 
   // Duplicate project
   server.post('/:id/duplicate', {
@@ -684,10 +478,10 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Authentication required');
       }
 
-      const { id } = request.params as { id: string };
+      const { id } = ProjectParams.parse(request.params);
       const body = request.body as { title?: string } | undefined;
 
-      const newProject = await duplicateProject(id, (request.user as any).userId, body?.title);
+      const newProject = await duplicateProject(id, request.user.userId, body?.title);
 
       reply.code(201);
 

@@ -14,22 +14,23 @@ export async function coProducerRoutes(server: FastifyInstance) {
             return { suggestions };
         } catch (error) {
             logger.error('❌ Co-Producer suggestions failed:', error);
-            return reply.status(500).send({ error: 'Internal Server Error' });
+            return reply.status(500).send({ error: { message: 'Internal server error', code: 'INTERNAL_ERROR' } });
         }
     });
 
     /**
      * POST /api/co-producer/generate
+     * Sign-in required: every call spends paid AI credits.
      * Triggers AI audio generation based on prompt and context
      */
-    server.post('/generate', async (request: FastifyRequest, reply: FastifyReply) => {
+    server.post('/generate', { preHandler: [server.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
         try {
             const { prompt, context, options } = request.body as { prompt: string, context: ProjectContext, options?: any };
             const result = await coProducerService.generateVariation(prompt, context, options);
             return result;
         } catch (error) {
             logger.error('❌ Co-Producer generation failed:', error);
-            return reply.status(500).send({ error: 'Internal Server Error' });
+            return reply.status(500).send({ error: { message: 'Internal server error', code: 'INTERNAL_ERROR' } });
         }
     });
 

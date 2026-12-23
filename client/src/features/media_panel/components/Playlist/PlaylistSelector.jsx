@@ -5,7 +5,6 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Plus, Search, Check, Loader2 } from 'lucide-react';
-import { playlistService } from '../../services/playlistService';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
 import './PlaylistSelector.css';
@@ -29,14 +28,9 @@ export default function PlaylistSelector({
 
     setIsLoading(true);
     try {
-      const response = await playlistService.getUserPlaylists(1, 50);
-      setPlaylists(response.playlists || []);
-
-      if (projectId) {
-        const projectPlaylistsResponse = await playlistService.getPlaylistsForProject(projectId);
-        const playlistIds = (projectPlaylistsResponse.playlists || []).map((p) => p.id);
-        setProjectPlaylists(new Set(playlistIds));
-      }
+      const { playlists: list } = await apiClient.getPlaylists(projectId);
+      setPlaylists(list);
+      setProjectPlaylists(new Set(list.filter((p) => p.hasProject).map((p) => p.id)));
     } catch (error) {
       console.error('Failed to load playlists:', error);
       apiClient.showToast(locale === 'tr' ? 'Listeler yüklenemedi' : 'Failed to load playlists', 'error');
@@ -53,12 +47,16 @@ export default function PlaylistSelector({
     playlist.name.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const changeCount = (playlistId, by) =>
+    setPlaylists((prev) => prev.map((p) => (p.id === playlistId ? { ...p, projectCount: p.projectCount + by } : p)));
+
   const handleTogglePlaylist = useCallback(async (playlistId) => {
     const isInPlaylist = projectPlaylists.has(playlistId);
 
     try {
       if (isInPlaylist) {
-        await playlistService.removeProjectFromPlaylist(playlistId, projectId);
+        await apiClient.setInPlaylist(playlistId, projectId, false);
+        changeCount(playlistId, -1);
         setProjectPlaylists((prev) => {
           const next = new Set(prev);
           next.delete(playlistId);
@@ -66,7 +64,8 @@ export default function PlaylistSelector({
         });
         apiClient.showToast(locale === 'tr' ? 'Listeden çıkarıldı' : 'Removed from playlist', 'success');
       } else {
-        await playlistService.addProjectToPlaylist(playlistId, projectId);
+        await apiClient.setInPlaylist(playlistId, projectId, true);
+        changeCount(playlistId, 1);
         setProjectPlaylists((prev) => new Set([...prev, playlistId]));
         apiClient.showToast(locale === 'tr' ? 'Listeye eklendi' : 'Added to playlist', 'success');
       }
@@ -84,14 +83,15 @@ export default function PlaylistSelector({
 
     setIsCreating(true);
     try {
-      const response = await playlistService.createPlaylist(newPlaylistName.trim());
+      const response = await apiClient.createPlaylist(newPlaylistName.trim());
       const newPlaylist = response.playlist;
 
       setPlaylists((prev) => [newPlaylist, ...prev]);
       setNewPlaylistName('');
 
       if (projectId) {
-        await playlistService.addProjectToPlaylist(newPlaylist.id, projectId);
+        await apiClient.setInPlaylist(newPlaylist.id, projectId, true);
+        changeCount(newPlaylist.id, 1);
         setProjectPlaylists((prev) => new Set([...prev, newPlaylist.id]));
       }
       apiClient.showToast(locale === 'tr' ? 'Liste oluşturuldu' : 'Playlist created', 'success');

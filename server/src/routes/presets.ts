@@ -263,7 +263,7 @@ export async function presetRoutes(server: FastifyInstance) {
 
     // Administrative Delete preset
     server.delete('/admin/:id', {
-        preHandler: [server.authenticate],
+        preHandler: [server.requireAdmin],
     }, async (request: FastifyRequest, _reply: FastifyReply) => {
         try {
             if (!request.user) {
@@ -271,9 +271,6 @@ export async function presetRoutes(server: FastifyInstance) {
             }
 
             const { id } = request.params as { id: string };
-
-            // TODO: Add isAdmin check when roles are implemented
-            // For now, following the pattern of systemAssets.ts where all auth users can access admin
 
             await deletePreset(id);
 

@@ -4,7 +4,7 @@
  */
 
 import { getDatabase } from './database.js';
-import { NotFoundError, BadRequestError, ForbiddenError } from '../utils/errors.js';
+import { NotFoundError, BadRequestError } from '../utils/errors.js';
 import { storageService } from './storage.js';
 import crypto from 'crypto';
 import type { UserAsset, UserStorageQuota } from '../types/index.js';
@@ -126,7 +126,7 @@ export const assetsService = {
     mimeType: string,
     folderPath: string = '/',
     parentFolderId?: string
-  ): Promise<{ assetId: string; uploadId: string; presignedUrl?: string; storageKey: string }> {
+  ): Promise<{ assetId: string; uploadId: string; storageKey: string }> {
     // Check quota
     const quota = await this.getUserQuota(userId);
     if (quota.used_bytes + size > quota.quota_bytes) {
@@ -178,40 +178,10 @@ export const assetsService = {
       [assetId, userId, filename, filename, size, mimeType, storageKey, storageUrl, folderPath, validParentFolderId]
     );
 
-    // ✅ FIX: Generate Bunny CDN direct upload URL for client-side upload
-    // Bunny CDN supports direct client-side upload using PUT method
-    // We'll return the upload URL and a temporary token for security
-    const { config } = await import('../config/index.js');
-    
-    let uploadUrl: string | undefined;
-    let uploadToken: string | undefined;
-    
-    if (config.cdn.provider === 'bunny' && config.cdn.bunny.storageZoneName) {
-      // Generate Bunny CDN direct upload URL
-      // Format: https://storage.bunnycdn.com/{storageZoneName}/{storageKey}
-      uploadUrl = `https://storage.bunnycdn.com/${config.cdn.bunny.storageZoneName}/${storageKey}`;
-      
-      // ✅ SECURITY: Generate a temporary upload token (JWT) that expires in 1 hour
-      // This token contains: userId, assetId, storageKey, expiresAt
-      // Client will send this token to a server endpoint that validates it and returns the AccessKey
-      // OR: We can create a proxy endpoint that validates the token and forwards the upload
-      
-      // For now, we'll use a simpler approach: Create a server endpoint that validates the token
-      // and returns the AccessKey (or proxies the upload)
-      // This way, AccessKey never leaves the server
-      
-      // ✅ SECURITY: We'll create a server endpoint that validates the upload
-      // For now, return uploadUrl - client will need to get AccessKey from server endpoint
-      // OR: We can create a proxy endpoint that handles the upload securely
-    }
-    
     return {
       assetId,
       uploadId: assetId, // Same as assetId for now
       storageKey,
-      uploadUrl, // Bunny CDN direct upload URL (client will use this)
-      uploadToken, // Temporary JWT token for authorization
-      expiresIn: 3600, // 1 hour
     };
   },
 
@@ -228,7 +198,7 @@ export const assetsService = {
     if (!storageUrl || storageUrl.startsWith('/api/')) {
       // Generate CDN URL from storage_key
       const { storageService } = await import('./storage.js');
-      storageUrl = storageService.getCDNUrl(asset.storage_key, assetId);
+      storageUrl = storageService.getCDNUrl(asset.storage_key);
       // Clean URL before storing
       storageUrl = storageUrl.replace(/[\n\r\t\s]+/g, '').trim();
     }
@@ -340,22 +310,10 @@ export const assetsService = {
 
     // ✅ FIX: Delete from storage first
     try {
-      // Extract local path from storage_key or construct it
-      const path = await import('path');
-      let localPath: string | undefined;
-      
-      if (asset.storage_key && asset.storage_key.includes('uploads')) {
-        localPath = path.join(process.cwd(), asset.storage_key);
-      } else {
-        // Construct local path from assetId
-        const fileExtension = path.extname(asset.filename) || '.wav';
-        localPath = path.join(process.cwd(), 'uploads', userId, `${assetId}${fileExtension}`);
-      }
-      
-      await storageService.deleteFile(asset.storage_key, localPath);
+      await storageService.deleteFile(asset.storage_key);
       console.log(`✅ Deleted file from storage: ${asset.storage_key}`);
     } catch (error) {
-      console.warn(`⚠️ Failed to delete file from storage: ${error.message}`);
+      console.warn(`⚠️ Failed to delete file from storage: ${error instanceof Error ? error.message : String(error)}`);
       // Continue with DB deletion even if storage deletion fails
     }
 

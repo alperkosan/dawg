@@ -3,7 +3,7 @@
  * Headless browser-based audio rendering for project previews
  */
 
-import puppeteer, { Browser, Page } from 'puppeteer';
+import puppeteer, { Browser } from 'puppeteer';
 import { config } from '../config/index.js';
 import { storageService } from './storage.js';
 import { findProjectById, updateProject } from './projects.js';
@@ -58,7 +58,7 @@ export class AudioRenderService {
    */
   async renderProjectPreview(
     projectId: string,
-    options: RenderOptions = {}
+    _options: RenderOptions = {}
   ): Promise<{ previewAudioUrl: string; duration: number }> {
     logger.info(`🎬 [RENDER] Starting render for project: ${projectId}`);
     
@@ -87,14 +87,15 @@ export class AudioRenderService {
       const text = msg.text();
       if (type === 'error') {
         logger.error(`🌐 [BROWSER] Console error: ${text}`);
-      } else if (type === 'warning') {
+      } else if ((type as string) === 'warn' || (type as string) === 'warning') {
         logger.warn(`🌐 [BROWSER] Console warning: ${text}`);
       } else {
         logger.info(`🌐 [BROWSER] Console ${type}: ${text}`);
       }
     });
     
-    page.on('pageerror', (error) => {
+    page.on('pageerror', (thrown) => {
+      const error = thrown instanceof Error ? thrown : new Error(String(thrown));
       logger.error(`🌐 [BROWSER] Page error:`, error);
       logger.error(`🌐 [BROWSER] Error message: ${error.message}`);
       logger.error(`🌐 [BROWSER] Error stack: ${error.stack}`);
@@ -256,15 +257,8 @@ export class AudioRenderService {
       // Upload to CDN
       logger.info(`📤 [RENDER] Uploading rendered audio to CDN... (${(audioBuffer.length / 1024 / 1024).toFixed(2)} MB)`);
       const uploadStart = Date.now();
-      const storageResult = await storageService.uploadFile(
-        project.user_id,
-        filename,
-        audioBuffer,
-        false, // not system asset
-        undefined,
-        undefined,
-        storageKey
-      );
+      await storageService.putFile(storageKey, audioBuffer);
+      const storageResult = { storageUrl: `${storageService.getCDNUrl(storageKey)}?v=${Date.now()}` };
       const uploadTime = Date.now() - uploadStart;
       logger.info(`✅ [RENDER] Audio uploaded to CDN in ${uploadTime}ms: ${storageResult.storageUrl}`);
 

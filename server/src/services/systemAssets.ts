@@ -4,10 +4,10 @@
  */
 
 import { getDatabase } from './database.js';
-import { NotFoundError, BadRequestError, ForbiddenError, ConflictError } from '../utils/errors.js';
+import { NotFoundError, BadRequestError, ConflictError } from '../utils/errors.js';
 import { storageService } from './storage.js';
 import { logger } from '../utils/logger.js';
-import type { SystemAsset, SystemAssetPack, SystemAssetCategory, SystemAssetUsage } from '../types/index.js';
+import type { SystemAsset, SystemAssetPack, SystemAssetCategory } from '../types/index.js';
 import crypto from 'crypto';
 
 export const systemAssetsService = {
@@ -759,7 +759,7 @@ export const systemAssetsService = {
     try {
       await storageService.deleteFile(asset.storageKey);
     } catch (error) {
-      console.warn(`⚠️ Failed to delete file from storage: ${error.message}`);
+      console.warn(`⚠️ Failed to delete file from storage: ${error instanceof Error ? error.message : String(error)}`);
     }
 
     // Delete from database

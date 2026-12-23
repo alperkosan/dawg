@@ -4,8 +4,7 @@
  */
 
 import type { VercelRequest, VercelResponse } from '@vercel/node';
-import crypto from 'crypto';
-import Fastify, { FastifyInstance } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import formidable from 'formidable';
 
 // ✅ FIX: Disable Vercel's bodyParser for multipart requests
@@ -17,151 +16,30 @@ export const vercelConfig = {
 };
 // ✅ FIX: nodenext moduleResolution için .js uzantısı kullan (TypeScript'te .ts, runtime'da .js)
 // ✅ FIX: Renamed to avoid conflict with exported config
-import { config } from '../server/src/config/index.js';
-import { registerPlugins } from '../server/src/plugins/index.js';
-import { registerRoutes } from '../server/src/routes/index.js';
 import { logger } from '../server/src/utils/logger.js';
-import { testConnection } from '../server/src/services/database.js';
-import { runMigrations } from '../server/src/migrate.js';
+import { buildApp } from '../server/src/app.js';
 
-// Global server instance (reused across invocations for better performance)
-let serverInstance: FastifyInstance | null = null;
-let isInitialized = false;
+// One app per instance. The promise is shared, so requests that arrive during a
+// cold start wait for the same startup instead of each starting their own.
+let app: Promise<FastifyInstance> | null = null;
 
-async function createServer() {
-  if (serverInstance && isInitialized) {
-    return serverInstance;
-  }
-
-  // ✅ FIX: Vercel/serverless ortamında pino-pretty kullanma
-  // pino-pretty development tool'u, serverless'te sorun yaratır
-  const isVercel = !!process.env.VERCEL || !!process.env.VERCEL_ENV;
-  const isDev = process.env.NODE_ENV === 'development' && !isVercel;
-
-  const server = Fastify({
-    logger: isDev ? {
-      level: 'info',
-      transport: {
-        target: 'pino-pretty',
-        options: {
-          colorize: true,
-          translateTime: 'HH:MM:ss Z',
-          ignore: 'pid,hostname',
-        },
-      },
-    } : false, // Vercel'de logger'ı kapat, console.log kullan
-    requestIdLogLabel: 'reqId',
-    genReqId: () => crypto.randomUUID(),
-    // ✅ Vercel: Disable request logging (console.log kullanıyoruz)
-    disableRequestLogging: true,
-    // ✅ FIX: Increase body size limit to 10MB (Vercel's limit is 4.5MB, but we allow up to 10MB for JSON payloads)
-    // Note: Vercel's actual limit is 4.5MB, but we set this higher to handle base64-encoded files
-    bodyLimit: 10 * 1024 * 1024, // 10MB
-  });
-
-  try {
-    // Test database connection
-    if (!isInitialized) {
-      console.log('🔵 Step 1: Testing database connection...');
-      console.log('Database URL present:', process.env.DATABASE_URL ? 'YES' : 'NO');
-      console.log('Neon URL present:', process.env.NEON_DATABASE_URL ? 'YES' : 'NO');
-
-      // ✅ FIX: Log database URL (masked) for debugging
-      if (process.env.DATABASE_URL) {
-        const dbUrl = process.env.DATABASE_URL;
-        const maskedUrl = dbUrl.substring(0, 20) + '...' + dbUrl.substring(dbUrl.length - 10);
-        console.log('Database URL (masked):', maskedUrl);
-        console.log('Is Neon URL:', dbUrl.includes('neon.tech') || dbUrl.includes('neon') || dbUrl.includes('pooler'));
-      }
-
-      try {
-        const dbConnected = await testConnection();
-        if (!dbConnected) {
-          console.error('❌ Database connection test returned false');
-          // ✅ FIX: More detailed error message
-          throw new Error('Database connection test failed. Check DATABASE_URL and network connectivity.');
-        }
-        console.log('✅ Database connection successful');
-      } catch (dbError) {
-        console.error('❌ Database connection error:', dbError);
-        console.error('Database URL:', process.env.DATABASE_URL ? 'SET' : 'NOT SET');
-        console.error('Neon URL:', process.env.NEON_DATABASE_URL ? 'SET' : 'NOT SET');
-
-        // ✅ FIX: Check if DATABASE_URL is valid format
-        if (process.env.DATABASE_URL) {
-          const dbUrl = process.env.DATABASE_URL;
-          if (!dbUrl.startsWith('postgresql://') && !dbUrl.startsWith('postgres://')) {
-            console.error('⚠️ DATABASE_URL does not start with postgresql:// or postgres://');
-          }
-          if (!dbUrl.includes('@')) {
-            console.error('⚠️ DATABASE_URL missing @ (credentials separator)');
-          }
-        }
-
-        throw dbError;
-      }
-
-      // Run migrations (only once on cold start)
-      console.log('🔵 Step 2: Running database migrations...');
-      try {
-        await runMigrations();
-        console.log('✅ Migrations completed');
-      } catch (migrationError) {
-        console.error('❌ Migration error:', migrationError);
-        throw migrationError;
-      }
-
-      isInitialized = true;
-    }
-
-    // Register plugins
-    console.log('🔵 Step 3: Registering plugins...');
-    try {
-      await registerPlugins(server);
-      console.log('✅ Plugins registered');
-    } catch (pluginError) {
-      console.error('❌ Plugin registration error:', pluginError);
-      throw pluginError;
-    }
-
-    // Register routes
-    console.log('🔵 Step 4: Registering routes...');
-    try {
-      await registerRoutes(server);
-      console.log('✅ Routes registered');
-    } catch (routeError) {
-      console.error('❌ Route registration error:', routeError);
-      throw routeError;
-    }
-
-    // Health check
-    server.get('/health', async () => {
-      return { status: 'ok', timestamp: new Date().toISOString() };
-    });
-
-    // Prepare server (don't listen, we're in serverless mode)
-    console.log('🔵 Step 5: Preparing server...');
-    try {
+function getApp(): Promise<FastifyInstance> {
+  if (!app) {
+    app = buildApp({ logger: false, disableRequestLogging: true }).then(async (server) => {
       await server.ready();
-      console.log('✅ Server ready');
-    } catch (readyError) {
-      console.error('❌ Server ready error:', readyError);
-      throw readyError;
-    }
-
-    serverInstance = server;
-    console.log('✅ Server instance created successfully');
-    return server;
-  } catch (error) {
-    console.error('❌ Failed to create server:', error);
-    console.error('Error details:', {
-      message: error instanceof Error ? error.message : String(error),
-      stack: error instanceof Error ? error.stack : undefined,
-      name: error instanceof Error ? error.name : undefined,
+      return server;
     });
-    // Don't use logger here, it might fail too
-    throw error;
+    app.catch(() => {
+      app = null; // try again on the next request
+    });
   }
+  return app;
+}
+
+function visitorAddress(req: VercelRequest): string {
+  const header = req.headers['x-real-ip'] || req.headers['x-forwarded-for'];
+  const value = Array.isArray(header) ? header[0] : header;
+  return value?.split(',')[0].trim() || '127.0.0.1';
 }
 
 // Vercel serverless function handler
@@ -203,7 +81,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       console.warn('Logger error (ignored):', loggerError);
     }
 
-    const server = await createServer();
+    const server = await getApp();
 
     // ✅ FIX: Vercel rewrite sonrası URL'yi doğru al
     // Vercel'de rewrite kullanırken, req.url orijinal path'i içerir
@@ -360,7 +238,6 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     console.log('🟢 Processing request:', {
       method: req.method,
       url: url,
-      payloadSize: payload ? JSON.stringify(payload).length : 0,
     });
 
     // ✅ FIX: Safe logger call
@@ -407,6 +284,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // This prevents Fastify's multipart plugin from trying to parse it as a stream
     // We've already parsed it with formidable, so we pass it as JSON
     const injectHeaders = { ...req.headers } as Record<string, string>;
+    // The body was parsed and is written again, so its old length no longer holds
+    delete injectHeaders['content-length'];
+    delete injectHeaders['transfer-encoding'];
     if (isMultipart && injectPayload) {
       // Change Content-Type to application/json so Fastify doesn't try to parse as multipart
       injectHeaders['content-type'] = 'application/json';
@@ -420,6 +300,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       headers: injectHeaders,
       query: req.query as Record<string, string>,
       payload: injectPayload,
+      // The real visitor, as set by Vercel. Without it everyone shares one rate limit.
+      remoteAddress: visitorAddress(req),
     });
 
     console.log('🟡 Fastify response:', {

@@ -92,6 +92,11 @@ export async function registerErrorHandler(server: FastifyInstance) {
       });
     }
 
+    // Malformed id in the address (PostgreSQL: invalid text representation)
+    if ((error as { code?: string }).code === '22P02') {
+      return reply.code(400).send({ error: { message: 'Invalid id', code: 'INVALID_ID' } });
+    }
+
     // Default error response
     const statusCode = error.statusCode || 500;
     const message = statusCode === 500 ? 'Internal server error' : error.message;

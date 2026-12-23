@@ -46,7 +46,6 @@ export const ENDPOINTS = {
     GET: (id) => `/projects/${id}`,
     UPDATE: (id) => `/projects/${id}`,
     DELETE: (id) => `/projects/${id}`,
-    FORK: (id) => `/projects/${id}/fork`,
   },
   PRESETS: {
     LIST: '/presets',
@@ -543,6 +542,44 @@ class ApiClient {
     return this.request(`/interactions/projects/${projectId}/comments?${params.toString()}`, {
       method: 'GET',
     });
+  }
+
+  async updateComment(commentId, content) {
+    return this.request(`/interactions/comments/${commentId}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ content }),
+    });
+  }
+
+  async deleteComment(commentId) {
+    return this.request(`/interactions/comments/${commentId}`, { method: 'DELETE' });
+  }
+
+  /**
+   * The user's own activity: 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted'
+   */
+  async getInteractions(kind, { page = 1, limit = 20 } = {}) {
+    return this.request(`/interactions/${kind}?page=${page}&limit=${limit}`);
+  }
+
+  async reportProject(projectId, reason) {
+    return this.request(`/interactions/projects/${projectId}/report`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    });
+  }
+
+  // Playlists
+  async getPlaylists(projectId) {
+    return this.request(`/playlists${projectId ? `?projectId=${projectId}` : ''}`);
+  }
+
+  async createPlaylist(name) {
+    return this.request('/playlists', { method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  async setInPlaylist(playlistId, projectId, included) {
+    return this.request(`/playlists/${playlistId}/projects/${projectId}`, { method: included ? 'PUT' : 'DELETE' });
   }
 
   /**

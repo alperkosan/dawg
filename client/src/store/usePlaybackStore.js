@@ -47,8 +47,8 @@ export const usePlaybackStore = create((set, get) => ({
   _isInitialized: false,
   _currentPositionMode: 'pattern', // ✅ Track which mode the current position is for
 
-  // ✅ PHASE 1: Follow Playhead Mode ('PAGE' keeps playhead visible across 4+ bar patterns & wraps back to bar 1)
-  followPlayheadMode: 'PAGE', // 'CONTINUOUS' | 'PAGE' | 'OFF'
+  // Follow Playhead Mode: off until the user asks for it, so the view never moves by itself
+  followPlayheadMode: 'OFF', // 'CONTINUOUS' | 'PAGE' | 'OFF'
 
   // ✅ GLOBAL SHORTCUTS: Musical Typing mode
   keyboardPianoMode: false,

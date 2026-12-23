@@ -2,6 +2,7 @@ import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { NativeAudioEngineFacade } from '@/lib/core/NativeAudioEngineFacade';
+import { EffectFactory } from '@/lib/audio/effects/EffectFactory';
 
 /**
  * Runs an export task inside an isolated workspace so we don't mutate
@@ -40,13 +41,21 @@ export async function runProjectExportSession(projectData, executor, options = {
   await ProjectSerializer.clearAll();
 
   const exportEngine = new NativeAudioEngineFacade();
-  await exportEngine.initialize();
-  await AudioContextService.setAudioEngine(exportEngine);
-  await exportEngine.resumeAudioContext();
-
-  await ProjectSerializer.deserialize(projectData);
 
   try {
+    await exportEngine.initialize();
+    await exportEngine.workletManager?.loadMultipleWorklets([
+      { path: '/worklets/wasm-sampler-processor.js', name: 'wasm-sampler-processor' },
+      ...EffectFactory.getWorkletConfigs(),
+    ]);
+    // The exporter reads the live state from here; without it there is no engine
+    // to read when the studio was never opened, and the wrong one when it was.
+    AudioEngineGlobal.set(exportEngine);
+    await AudioContextService.setAudioEngine(exportEngine);
+    await exportEngine.resumeAudioContext();
+
+    await ProjectSerializer.deserialize(projectData);
+
     return await executor({ audioEngine: exportEngine });
   } finally {
     try {
@@ -65,6 +74,7 @@ export async function runProjectExportSession(projectData, executor, options = {
       console.warn('⚠️ Failed to dispose export engine:', error);
     }
 
+    AudioEngineGlobal.set(previousEngine);
     if (previousEngine) {
       await AudioContextService.setAudioEngine(previousEngine);
     } else {

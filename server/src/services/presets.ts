@@ -4,6 +4,7 @@
  */
 
 import { getDatabase } from './database.js';
+import { NotFoundError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 
 export interface Preset {
@@ -162,7 +163,7 @@ export async function updatePreset(
     );
 
     if (result.rows.length === 0) {
-        throw new Error('Preset not found');
+        throw new NotFoundError('Preset not found');
     }
 
     return result.rows[0];
@@ -180,7 +181,7 @@ export async function deletePreset(id: string): Promise<void> {
     );
 
     if (result.rowCount === 0) {
-        throw new Error('Preset not found');
+        throw new NotFoundError('Preset not found');
     }
 
     logger.info(`🗑️ Preset deleted: ${id}`);

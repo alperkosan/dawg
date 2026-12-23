@@ -98,13 +98,10 @@ export default function QuickActions({ project, onFork }) {
     setIsLoading(true);
 
     try {
-      const response = await apiClient.forkProject(project.id);
+      const { remixProject } = await apiClient.createRemix(project.id);
       apiClient.showToast(locale === 'tr' ? 'Proje remix için kopyalandı' : 'Project forked!', 'success');
-      onFork?.(response.project);
-
-      if (response.project?.id) {
-        window.location.href = `/daw?project=${response.project.id}`;
-      }
+      onFork?.(remixProject);
+      window.location.href = `/daw?project=${remixProject.id}`;
     } catch (error) {
       console.error('Failed to fork project:', error);
       apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Failed to fork project', 'error');
@@ -131,11 +128,13 @@ export default function QuickActions({ project, onFork }) {
     try {
       const url = project.previewAudioUrl || project.preview_audio_url;
       const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const blob = await response.blob();
 
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
-      link.download = `${project.title || 'project'}.mp3`;
+      const extension = /\.(wav|mp3|ogg|flac|m4a)(\?|$)/i.exec(url)?.[1] || 'wav';
+      link.download = `${project.title || 'project'}.${extension}`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -165,9 +164,14 @@ export default function QuickActions({ project, onFork }) {
     setIsOpen(false);
   };
 
-  const handleReport = (e) => {
+  const handleReport = async (e) => {
     e.stopPropagation();
-    apiClient.showToast(locale === 'tr' ? 'Bildirimin alındı' : 'Report received', 'info');
+    try {
+      await apiClient.reportProject(project.id);
+      apiClient.showToast(locale === 'tr' ? 'Bildirimin alındı' : 'Report received', 'info');
+    } catch (error) {
+      console.error('Failed to report project:', error); // the API client shows the message
+    }
     setIsOpen(false);
   };
 
