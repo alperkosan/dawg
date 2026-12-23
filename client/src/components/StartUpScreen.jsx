@@ -139,6 +139,13 @@ function StartupScreen({ onStart }) {
       // Room base
       ctx.fillStyle = rgba(day.base, 1);
       ctx.fillRect(0, 0, w, h);
+      if (day.top) {
+        const sky = ctx.createLinearGradient(0, 0, 0, h);
+        sky.addColorStop(0, rgba(day.top, 1));
+        sky.addColorStop(1, rgba(day.top, 0));
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, w, h);
+      }
 
       // Slow breathing underground sodium / ember chiaroscuro wash
       const breath = 0.5 + 0.5 * Math.sin(elapsed * 0.55);
@@ -180,21 +187,6 @@ function StartupScreen({ onStart }) {
       shaft.addColorStop(1, rgba(ray.rgb, 0));
       ctx.fillStyle = shaft;
       ctx.fillRect(-shaftHalfW * 1.15, -h, shaftHalfW * 2.3, h * 2);
-      if (ray.panes) {
-        // Midday: the window itself lands on the wall, two panes with a bar between them
-        const paneW = shaftHalfW * 0.62;
-        const gap = Math.max(8, w * 0.009);
-        const topY = -h * 0.36;
-        const paneH = h * (0.62 + door * 0.05);
-        for (const x of [-paneW - gap / 2, gap / 2]) {
-          const pane = ctx.createLinearGradient(0, topY, 0, topY + paneH);
-          pane.addColorStop(0, rgba(ray.rgb, ray.panes + door * 0.2));
-          pane.addColorStop(1, rgba(ray.rgb, ray.panes * 0.45 + door * 0.2));
-          ctx.fillStyle = pane;
-          ctx.fillRect(x, topY, paneW, paneH * 0.48);
-          ctx.fillRect(x, topY + paneH * 0.48 + gap, paneW, paneH * 0.52 - gap);
-        }
-      }
       ctx.restore();
 
       // Project the exact same oblique beam onto the DAWG monolith so ONLY the slice

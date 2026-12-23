@@ -17,15 +17,15 @@ export const DAY_PARTS = {
     vignette: { rgb: [104, 128, 150], a: 0.34 },
     beam: { rgb: [255, 236, 216], edge: [255, 214, 186], a: 0.75 },
   },
-  // High, white, crisp window light on a pale wall
+  // Noon sky: deep overhead, pale at the horizon, the sun high up and its light falling from there
   day: {
     from: 11, light: true,
-    base: [240, 239, 235], ink: [20, 21, 23], hot: [176, 44, 24], card: [248, 248, 246],
-    sun: { x: 0.7, y: 0.1, rgb: [255, 255, 252], a: 0.9, mid: [246, 246, 242], midA: 0.5 },
-    cold: { rgb: [204, 212, 218], a: 0.5 },
-    shaft: { theta: -0.36, rgb: [255, 255, 255], a: 0.2, edge: [255, 255, 255], edgeA: 0.1, panes: 0.8 },
-    vignette: { rgb: [158, 168, 176], a: 0.3 },
-    beam: { rgb: [255, 255, 255], edge: [255, 255, 255], a: 0.8 },
+    base: [226, 236, 241], top: [112, 172, 220], ink: [16, 24, 33], hot: [168, 40, 22], card: [240, 246, 249],
+    sun: { x: 0.79, y: 0.13, rgb: [255, 255, 250], a: 0.92, mid: [236, 246, 252], midA: 0.34 },
+    cold: { rgb: [226, 236, 241], a: 0 },
+    shaft: { theta: 0.34, rgb: [255, 255, 255], a: 0.2, edge: [255, 255, 255], edgeA: 0.1 },
+    vignette: { rgb: [92, 146, 190], a: 0.22 },
+    beam: { rgb: [255, 255, 255], edge: [255, 255, 255], a: 0.7 },
   },
   // Sun on the horizon, the room already dim
   evening: {
@@ -71,6 +71,8 @@ export function dayPartStyle(part) {
   return {
     colorScheme: p.light ? 'light' : 'dark',
     '--day-base': list(p.base),
+    // Only noon has a sky that deepens upwards
+    ...(p.top && { '--day-top': list(p.top), '--day-top-a': 1 }),
     '--day-ink': list(p.ink),
     '--day-hot': list(p.hot),
     '--day-card': list(p.card),

@@ -20,6 +20,7 @@ describe('dayPart', () => {
   it('keeps text readable at every hour', () => {
     for (const p of Object.values(DAY_PARTS)) {
       expect(contrast(p.ink, p.base)).toBeGreaterThan(9);
+      if (p.top) expect(contrast(p.ink, p.top)).toBeGreaterThan(6);
       expect(contrast(p.hot, p.base)).toBeGreaterThan(4);
     }
   });

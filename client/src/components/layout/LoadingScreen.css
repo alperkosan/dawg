@@ -40,7 +40,8 @@
       ellipse 45% 45% at 20% 82%,
       rgba(var(--day-cold, 38, 46, 72), var(--day-cold-a, 0.12)) 0%,
       transparent 68%
-    );
+    ),
+    linear-gradient(rgba(var(--day-top, 0, 0, 0), var(--day-top-a, 0)), rgba(var(--day-top, 0, 0, 0), 0));
   animation: studioBootBreath 6.4s ease-in-out infinite alternate;
 }
 

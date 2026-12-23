@@ -24,7 +24,8 @@
   pointer-events: none;
   background:
     radial-gradient(820px 520px at var(--day-sun-x, 78%) var(--day-sun-y, 36%), rgba(var(--day-sun, 196, 56, 36), var(--day-sun-a, 0.14)), transparent 70%),
-    radial-gradient(640px 440px at 14% 86%, rgba(var(--day-cold, 38, 46, 72), var(--day-cold-a, 0.14)), transparent 70%);
+    radial-gradient(640px 440px at 14% 86%, rgba(var(--day-cold, 38, 46, 72), var(--day-cold-a, 0.14)), transparent 70%),
+    linear-gradient(rgba(var(--day-top, 0, 0, 0), var(--day-top-a, 0)), rgba(var(--day-top, 0, 0, 0), 0));
 }
 
 .welcome-topbar {
