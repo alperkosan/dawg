@@ -24,10 +24,15 @@ const DICT = {
     'nav.editTitle': 'Proje adını değiştir',
 
     // Startup & Loading
-    'boot.tagline': 'Gece Seansı',
-    'boot.headlineTop': 'Gece uzun.',
+    'boot.tagline.morning': 'Sabah Seansı',
+    'boot.tagline.day': 'Gündüz Seansı',
+    'boot.tagline.evening': 'Akşam Seansı',
+    'boot.tagline.night': 'Gece Seansı',
+    'boot.headlineTop.morning': 'Gün yeni.',
+    'boot.headlineTop.day': 'Gün uzun.',
+    'boot.headlineTop.evening': 'Gün bitti.',
+    'boot.headlineTop.night': 'Gece uzun.',
     'boot.headlineBottom': 'İçeri geç.',
-    'boot.description': 'Lafla olmaz. Çal.',
     'boot.enter': 'Stüdyoya Gir',
     'boot.pressEnter': "Enter'a bas",
     'boot.ready': 'Stüdyo Açık',
@@ -47,7 +52,10 @@ const DICT = {
     'boot.feat3': 'Canlı Ortak Çalışma & Medya',
 
     // Welcome Screen
-    'welcome.hello': 'Hoş geldin',
+    'welcome.hello.morning': 'Günaydın',
+    'welcome.hello.day': 'İyi günler',
+    'welcome.hello.evening': 'İyi akşamlar',
+    'welcome.hello.night': 'Hoş geldin',
     'welcome.subtitle': 'Nereden başlıyoruz?',
     'welcome.mediaTitle': 'DAWG Medya',
     'welcome.mediaDesc': 'Beatleri dinle, yeni prodüktörlerle tanış, beğendiğin projeleri tek tıkla remixle.',
@@ -588,10 +596,15 @@ const DICT = {
     'nav.editTitle': 'Click to edit project title',
 
     // Startup & Loading
-    'boot.tagline': 'Underground Session',
-    'boot.headlineTop': 'Late night.',
+    'boot.tagline.morning': 'Morning Session',
+    'boot.tagline.day': 'Day Session',
+    'boot.tagline.evening': 'Evening Session',
+    'boot.tagline.night': 'Underground Session',
+    'boot.headlineTop.morning': 'Early start.',
+    'boot.headlineTop.day': 'Broad daylight.',
+    'boot.headlineTop.evening': 'Day’s done.',
+    'boot.headlineTop.night': 'Late night.',
     'boot.headlineBottom': 'Step inside.',
-    'boot.description': 'Don’t explain. Play.',
     'boot.enter': 'Enter Studio',
     'boot.pressEnter': 'Press Enter',
     'boot.ready': 'Line Open',
@@ -611,7 +624,10 @@ const DICT = {
     'boot.feat3': 'Live Collab & Media',
 
     // Welcome Screen
-    'welcome.hello': 'Welcome',
+    'welcome.hello.morning': 'Good morning',
+    'welcome.hello.day': 'Good afternoon',
+    'welcome.hello.evening': 'Good evening',
+    'welcome.hello.night': 'Welcome',
     'welcome.subtitle': 'Where would you like to start today?',
     'welcome.mediaTitle': 'DAWG Media',
     'welcome.mediaDesc': 'Discover, get inspired, and share. Explore Top 10 charts, connect with producers, and remix projects.',

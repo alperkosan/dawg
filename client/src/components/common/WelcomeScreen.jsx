@@ -10,6 +10,7 @@ import { useAuthStore } from '../../store/useAuthStore';
 import { useLocale } from '../../store/useLocaleStore';
 import { authService } from '../../services/authService';
 import { ArrowUpRight, LogOut, Sliders, Disc3 } from 'lucide-react';
+import { dayPartStyle, useDayPart } from '../../utils/dayPart';
 import DawgLogo from './DawgLogo';
 import './WelcomeScreen.css';
 
@@ -17,6 +18,8 @@ export default function WelcomeScreen({ onChoose }) {
   const navigate = useNavigate();
   const { user } = useAuthStore();
   const { locale, setLocale, t } = useLocale();
+
+  const part = useDayPart();
 
   const handleChoose = (path) => {
     sessionStorage.setItem('user-has-chosen', JSON.stringify(true));
@@ -40,7 +43,7 @@ export default function WelcomeScreen({ onChoose }) {
   const producerName = user?.displayName || user?.username || 'Producer';
 
   return (
-    <div className="welcome-screen">
+    <div className="welcome-screen" style={dayPartStyle(part)}>
       <header className="welcome-topbar">
         <div className="welcome-brand">
           <DawgLogo size={28} variant="icon" />
@@ -82,7 +85,7 @@ export default function WelcomeScreen({ onChoose }) {
         <div className="welcome-header">
           <div className="welcome-eyebrow">
             <span className="welcome-eyebrow__rule" aria-hidden="true" />
-            <span>{t('welcome.hello')}, {producerName}</span>
+            <span>{t(`welcome.hello.${part}`)}, {producerName}</span>
           </div>
           <h1 className="welcome-title">{t('welcome.subtitle')}</h1>
         </div>

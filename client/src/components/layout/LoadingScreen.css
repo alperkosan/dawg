@@ -1,4 +1,4 @@
-/* src/components/layout/LoadingScreen.css — Nocturnal Underground Studio Boot */
+/* src/components/layout/LoadingScreen.css — Studio Boot */
 
 .studio-boot {
   position: relative;
@@ -31,14 +31,14 @@
   pointer-events: none;
   background:
     radial-gradient(
-      ellipse 54% 48% at 58% 46%,
-      rgba(var(--accent-hot-rgb, var(--zenith-accent-hot-rgb, 217, 70, 47)), 0.13) 0%,
-      rgba(var(--accent-hot-rgb, var(--zenith-accent-hot-rgb, 217, 70, 47)), 0.045) 42%,
+      ellipse 54% 48% at var(--day-sun-x, 58%) var(--day-sun-y, 46%),
+      rgba(var(--day-sun, var(--accent-hot-rgb, 217, 70, 47)), var(--day-sun-a, 0.13)) 0%,
+      rgba(var(--day-sun, var(--accent-hot-rgb, 217, 70, 47)), calc(var(--day-sun-a, 0.13) * 0.35)) 42%,
       transparent 74%
     ),
     radial-gradient(
       ellipse 45% 45% at 20% 82%,
-      rgba(38, 46, 72, 0.12) 0%,
+      rgba(var(--day-cold, 38, 46, 72), var(--day-cold-a, 0.12)) 0%,
       transparent 68%
     );
   animation: studioBootBreath 6.4s ease-in-out infinite alternate;
@@ -62,7 +62,7 @@
   pointer-events: none;
   background-image: linear-gradient(
     to right,
-    rgba(242, 239, 234, 0.024) 1px,
+    rgba(var(--day-ink, 242, 239, 234), calc(0.024 * var(--day-k, 1))) 1px,
     transparent 1px
   );
   background-size: calc(100% / 6) 100%;
@@ -100,7 +100,7 @@
   background: radial-gradient(
     ellipse 64% 64% at 50% 50%,
     transparent 30%,
-    rgba(0, 0, 0, 0.74) 100%
+    rgba(var(--day-edge, 0, 0, 0), var(--day-edge-a, 0.74)) 100%
   );
 }
 
@@ -114,7 +114,7 @@
   font-weight: 900;
   letter-spacing: -0.055em;
   line-height: 0.85;
-  color: rgba(242, 239, 234, 0.024);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.024 * var(--day-k, 1)));
   pointer-events: none;
   white-space: nowrap;
   z-index: 0;
@@ -194,11 +194,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(11, 11, 15, 0.85);
-  border: 1px solid rgba(242, 239, 234, 0.11);
+  background: rgba(var(--day-card, 11, 11, 15), 0.85);
+  border: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.11 * var(--day-k, 1)));
   box-shadow:
-    inset 0 1px 0 rgba(242, 239, 234, 0.06),
-    0 18px 48px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(var(--day-ink, 242, 239, 234), calc(0.06 * var(--day-k, 1))),
+    0 18px 48px rgba(var(--day-edge, 0, 0, 0), var(--day-edge-a, 0.72)),
     0 0 36px rgba(var(--accent-hot-rgb, 217, 70, 47), 0.1);
   margin-bottom: 22px;
 }
@@ -236,7 +236,7 @@
   position: relative;
   width: min(240px, 72vw);
   height: 2px;
-  background: rgba(242, 239, 234, 0.09);
+  background: rgba(var(--day-ink, 242, 239, 234), calc(0.09 * var(--day-k, 1)));
   overflow: hidden;
   border-radius: 1px;
   margin-bottom: 18px;
@@ -252,7 +252,7 @@
     90deg,
     transparent 0%,
     rgba(var(--accent-hot-rgb, 217, 70, 47), 0.85) 45%,
-    #f2efea 62%,
+    rgb(var(--day-ink, 242, 239, 234)) 62%,
     transparent 100%
   );
   animation: studioBootSweep 1.65s cubic-bezier(0.45, 0, 0.55, 1) infinite;

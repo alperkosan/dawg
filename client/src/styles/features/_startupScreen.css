@@ -1,6 +1,6 @@
 /* ==========================================================================
    DAWG Launch Screen (_startupScreen.css)
-   Nocturnal underground subculture — dense, stark, unhurried.
+   Dense, stark, unhurried. Colours come from the hour (utils/dayPart.js).
    ========================================================================== */
 
 .startup-screen {
@@ -10,8 +10,8 @@
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  background-color: var(--zenith-bg-primary, #050507);
-  color: var(--zenith-text-primary, #f2efea);
+  background-color: rgb(var(--day-base, 5, 5, 7));
+  color: rgb(var(--day-ink, 242, 239, 234));
   font-family: var(--font-body, 'Inter', system-ui, sans-serif);
   overflow: hidden;
   user-select: none;
@@ -46,12 +46,12 @@
     linear-gradient(
       var(--beam-deg, 76deg),
       transparent calc(50% + var(--beam-offset, 140px) - var(--beam-half, 220px)),
-      rgba(212, 82, 46, calc(var(--beam-intensity, 0.015) * 0.45)) calc(50% + var(--beam-offset, 140px) - var(--beam-half, 220px) * 0.48),
-      rgba(248, 158, 108, var(--beam-intensity, 0.015)) calc(50% + var(--beam-offset, 140px)),
-      rgba(212, 82, 46, calc(var(--beam-intensity, 0.015) * 0.5)) calc(50% + var(--beam-offset, 140px) + var(--beam-half, 220px) * 0.45),
+      rgba(var(--day-beam-edge, 212, 82, 46), calc(var(--beam-intensity, 0.015) * 0.45)) calc(50% + var(--beam-offset, 140px) - var(--beam-half, 220px) * 0.48),
+      rgba(var(--day-beam, 248, 158, 108), var(--beam-intensity, 0.015)) calc(50% + var(--beam-offset, 140px)),
+      rgba(var(--day-beam-edge, 212, 82, 46), calc(var(--beam-intensity, 0.015) * 0.5)) calc(50% + var(--beam-offset, 140px) + var(--beam-half, 220px) * 0.45),
       transparent calc(50% + var(--beam-offset, 140px) + var(--beam-half, 220px))
     ),
-    linear-gradient(0deg, rgba(242, 239, 234, 0.028), rgba(242, 239, 234, 0.028));
+    linear-gradient(0deg, rgba(var(--day-ink, 242, 239, 234), calc(0.028 * var(--day-k, 1))), rgba(var(--day-ink, 242, 239, 234), calc(0.028 * var(--day-k, 1))));
 }
 
 /* Minimal Perimeter Top Bar */
@@ -76,7 +76,7 @@
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.24em;
-  color: rgba(242, 239, 234, 0.9);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.9 * var(--day-k, 1)));
 }
 
 .startup-topbar__right {
@@ -89,7 +89,7 @@
   font-family: var(--font-mono, 'JetBrains Mono', monospace);
   font-size: 11px;
   letter-spacing: 0.14em;
-  color: rgba(242, 239, 234, 0.38);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.38 * var(--day-k, 1)));
   font-variant-numeric: tabular-nums;
 }
 
@@ -107,23 +107,23 @@
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.14em;
-  color: rgba(242, 239, 234, 0.32);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.32 * var(--day-k, 1)));
   cursor: pointer;
   transition: color 160ms ease;
 }
 
 .startup-lang__btn:hover {
-  color: rgba(242, 239, 234, 0.72);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.72 * var(--day-k, 1)));
 }
 
 .startup-lang__btn.active {
-  color: #f2efea;
+  color: rgb(var(--day-ink, 242, 239, 234));
 }
 
 .startup-lang__slash {
   font-family: var(--font-mono, monospace);
   font-size: 11px;
-  color: rgba(242, 239, 234, 0.16);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.16 * var(--day-k, 1)));
 }
 
 /* Main Editorial Stage */
@@ -170,7 +170,7 @@
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: rgba(242, 239, 234, 0.46);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.46 * var(--day-k, 1)));
 }
 
 .startup-signal__dot {
@@ -202,20 +202,12 @@
   font-weight: 800;
   line-height: 0.94;
   letter-spacing: -0.048em;
-  color: #f2efea;
+  color: rgb(var(--day-ink, 242, 239, 234));
 }
 
 .startup-headline__shadow {
   padding-top: 0.06em;
-  color: rgba(242, 239, 234, 0.34);
-}
-
-.startup-manifesto {
-  margin: 26px 0 0;
-  font-family: var(--font-mono, monospace);
-  font-size: 13px;
-  letter-spacing: 0.1em;
-  color: rgba(242, 239, 234, 0.44);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.34 * var(--day-k, 1)));
 }
 
 /* The Door — Heavy Brutalist Entry Trigger */
@@ -224,7 +216,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 22px;
-  margin-top: 44px;
+  margin-top: 54px;
 }
 
 .startup-door-btn {
@@ -234,9 +226,9 @@
   height: 52px;
   padding: 0 28px;
   border-radius: 6px;
-  border: 1px solid rgba(242, 239, 234, 0.85);
-  background: #f2efea;
-  color: #050507;
+  border: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.85 * var(--day-k, 1)));
+  background: rgb(var(--day-ink, 242, 239, 234));
+  color: rgb(var(--day-base, 5, 5, 7));
   font-family: var(--font-body, 'Inter', sans-serif);
   font-size: 13px;
   font-weight: 800;
@@ -292,7 +284,7 @@
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(242, 239, 234, 0.34);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.34 * var(--day-k, 1)));
 }
 
 .startup-enter-hint kbd {
@@ -303,9 +295,9 @@
   height: 22px;
   padding: 0 6px;
   border-radius: 5px;
-  border: 1px solid rgba(242, 239, 234, 0.16);
-  background: rgba(242, 239, 234, 0.03);
-  color: rgba(242, 239, 234, 0.62);
+  border: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.16 * var(--day-k, 1)));
+  background: rgba(var(--day-ink, 242, 239, 234), calc(0.03 * var(--day-k, 1)));
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.62 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
 }
@@ -318,12 +310,12 @@
   align-items: center;
   justify-content: space-between;
   padding: 18px clamp(28px, 5vw, 68px);
-  border-top: 1px solid rgba(242, 239, 234, 0.06);
+  border-top: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.06 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 10px;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: rgba(242, 239, 234, 0.3);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.3 * var(--day-k, 1)));
   flex-shrink: 0;
 }
 
@@ -336,8 +328,8 @@
 .startup-rec-tag {
   padding: 2px 5px;
   border-radius: 2px;
-  border: 1px solid rgba(217, 70, 47, 0.45);
-  color: #d9462f;
+  border: 1px solid rgba(var(--day-hot, 217, 70, 47), 0.45);
+  color: rgb(var(--day-hot, 217, 70, 47));
   font-weight: 700;
   font-size: 9px;
   letter-spacing: 0.16em;

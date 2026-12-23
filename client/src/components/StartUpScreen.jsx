@@ -2,6 +2,9 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ArrowRight } from 'lucide-react';
 import DawgLogo from './common/DawgLogo';
 import { useLocale } from '../store/useLocaleStore';
+import { DAY_PARTS, dayPartStyle, useDayPart } from '../utils/dayPart';
+
+const rgba = (rgb, a) => `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${Math.max(0, Math.min(1, a))})`;
 
 function formatClock(date) {
   const hh = String(date.getHours()).padStart(2, '0');
@@ -12,7 +15,7 @@ function formatClock(date) {
 
 /**
  * DAWG Launch Screen
- * Dense, nocturnal underground studio atmosphere:
+ * The studio door at the hour it is outside (utils/dayPart.js); at night a dense underground atmosphere:
  * 35mm analog grain, slow chiaroscuro sodium light, silent ticking session clock,
  * monumental typography, zero feature brochures or demo widgets.
  */
@@ -21,6 +24,10 @@ function StartupScreen({ onStart }) {
   const [isHoveringDoor, setIsHoveringDoor] = useState(false);
   const [clock, setClock] = useState(() => formatClock(new Date()));
   const { locale, setLocale, t } = useLocale();
+
+  const part = useDayPart();
+  const partRef = useRef(part);
+  partRef.current = part;
 
   const canvasRef = useRef(null);
   const monolithRef = useRef(null);
@@ -125,20 +132,24 @@ function StartupScreen({ onStart }) {
       }
       const door = rawDoor * rawDoor * rawDoor * (rawDoor * (rawDoor * 6 - 15) + 10);
 
-      // Pitch obsidian room base
-      ctx.fillStyle = '#050507';
+      const day = DAY_PARTS[partRef.current];
+      const { sun, cold, shaft: ray, vignette, beam } = day;
+      const clear = rgba(day.base, 0);
+
+      // Room base
+      ctx.fillStyle = rgba(day.base, 1);
       ctx.fillRect(0, 0, w, h);
 
       // Slow breathing underground sodium / ember chiaroscuro wash
       const breath = 0.5 + 0.5 * Math.sin(elapsed * 0.55);
-      const cx1 = w * (0.68 + (p.x - 0.5) * 0.12 + Math.sin(elapsed * 0.22) * 0.035 - door * 0.035);
-      const cy1 = h * (0.44 + (p.y - 0.5) * 0.12 + Math.cos(elapsed * 0.19) * 0.035);
+      const cx1 = w * (sun.x + (p.x - 0.5) * 0.12 + Math.sin(elapsed * 0.22) * 0.035 - door * 0.035);
+      const cy1 = h * (sun.y + (p.y - 0.5) * 0.12 + Math.cos(elapsed * 0.19) * 0.035);
       const r1 = Math.max(w, h) * (0.56 + breath * 0.035 + door * 0.08);
 
       const emberGrad = ctx.createRadialGradient(cx1, cy1, 0, cx1, cy1, r1);
-      emberGrad.addColorStop(0, `rgba(196, 56, 36, ${0.14 + breath * 0.035 + door * 0.065})`);
-      emberGrad.addColorStop(0.38, `rgba(116, 34, 24, ${0.07 + door * 0.032})`);
-      emberGrad.addColorStop(1, 'rgba(5, 5, 7, 0)');
+      emberGrad.addColorStop(0, rgba(sun.rgb, sun.a + breath * 0.035 + door * 0.065));
+      emberGrad.addColorStop(0.38, rgba(sun.mid, sun.midA + door * 0.032));
+      emberGrad.addColorStop(1, clear);
       ctx.fillStyle = emberGrad;
       ctx.fillRect(0, 0, w, h);
 
@@ -147,28 +158,43 @@ function StartupScreen({ onStart }) {
       const cy2 = h * (0.82 - (p.y - 0.5) * 0.08);
       const r2 = Math.max(w, h) * 0.55;
       const coldGrad = ctx.createRadialGradient(cx2, cy2, 0, cx2, cy2, r2);
-      coldGrad.addColorStop(0, `rgba(38, 46, 72, ${0.14 - door * 0.025})`);
-      coldGrad.addColorStop(0.55, 'rgba(18, 20, 30, 0.05)');
-      coldGrad.addColorStop(1, 'rgba(5, 5, 7, 0)');
+      coldGrad.addColorStop(0, rgba(cold.rgb, cold.a - door * 0.025));
+      coldGrad.addColorStop(0.55, partRef.current === 'night' ? 'rgba(18, 20, 30, 0.05)' : rgba(cold.rgb, cold.a * 0.36));
+      coldGrad.addColorStop(1, clear);
       ctx.fillStyle = coldGrad;
       ctx.fillRect(0, 0, w, h);
 
       // Off-frame oblique light spill — shared physical geometry between canvas beam and DAWG monolith
       const shaftX = w * (0.70 - door * 0.055 + (p.x - 0.5) * 0.025);
       const shaftY = h * 0.5;
-      const shaftTheta = -0.24 + door * 0.04;
+      const shaftTheta = ray.theta + door * 0.04;
       const shaftHalfW = w * (0.15 + door * 0.075);
 
       ctx.save();
       ctx.translate(shaftX, shaftY);
       ctx.rotate(shaftTheta);
       const shaft = ctx.createLinearGradient(-shaftHalfW, 0, shaftHalfW, 0);
-      shaft.addColorStop(0, 'rgba(255, 214, 178, 0)');
-      shaft.addColorStop(0.46, `rgba(255, 194, 148, ${0.02 + breath * 0.01 + door * 0.036})`);
-      shaft.addColorStop(0.68, `rgba(217, 74, 46, ${0.008 + door * 0.024})`);
-      shaft.addColorStop(1, 'rgba(255, 214, 178, 0)');
+      shaft.addColorStop(0, rgba(ray.rgb, 0));
+      shaft.addColorStop(0.46, rgba(ray.rgb, ray.a + breath * 0.01 + door * 0.036));
+      shaft.addColorStop(0.68, rgba(ray.edge, ray.edgeA + door * 0.024));
+      shaft.addColorStop(1, rgba(ray.rgb, 0));
       ctx.fillStyle = shaft;
       ctx.fillRect(-shaftHalfW * 1.15, -h, shaftHalfW * 2.3, h * 2);
+      if (ray.panes) {
+        // Midday: the window itself lands on the wall, two panes with a bar between them
+        const paneW = shaftHalfW * 0.62;
+        const gap = Math.max(8, w * 0.009);
+        const topY = -h * 0.36;
+        const paneH = h * (0.62 + door * 0.05);
+        for (const x of [-paneW - gap / 2, gap / 2]) {
+          const pane = ctx.createLinearGradient(0, topY, 0, topY + paneH);
+          pane.addColorStop(0, rgba(ray.rgb, ray.panes + door * 0.2));
+          pane.addColorStop(1, rgba(ray.rgb, ray.panes * 0.45 + door * 0.2));
+          ctx.fillStyle = pane;
+          ctx.fillRect(x, topY, paneW, paneH * 0.48);
+          ctx.fillRect(x, topY + paneH * 0.48 + gap, paneW, paneH * 0.52 - gap);
+        }
+      }
       ctx.restore();
 
       // Project the exact same oblique beam onto the DAWG monolith so ONLY the slice
@@ -179,7 +205,7 @@ function StartupScreen({ onStart }) {
         const sinT = Math.sin(shaftTheta);
         const perpDist = (monoCenter.x - shaftX) * cosT + (monoCenter.y - shaftY) * sinT;
         const cssDeg = 90 + (shaftTheta * 180) / Math.PI;
-        const beamIntensity = 0.014 + breath * 0.008 + door * 0.21;
+        const beamIntensity = beam.a + breath * 0.008 + door * 0.21;
         const beamHalfPx = shaftHalfW * 0.78;
 
         monoEl.style.setProperty('--beam-deg', `${cssDeg.toFixed(2)}deg`);
@@ -189,7 +215,7 @@ function StartupScreen({ onStart }) {
       }
 
       // Subtle vertical sub-bass architectural hairlines in the shadows
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.022 + door * 0.006})`;
+      ctx.strokeStyle = rgba(day.light ? day.ink : [255, 255, 255], (day.light ? 0.05 : 0.022) + door * 0.006);
       ctx.lineWidth = 1;
       const cols = 6;
       for (let i = 1; i < cols; i++) {
@@ -207,8 +233,11 @@ function StartupScreen({ onStart }) {
       }
       const pattern = ctx.createPattern(grainCanvas, 'repeat');
       if (pattern) {
+        // Grey grain dirties a bright wall, so daylight gets half of it
+        ctx.globalAlpha = day.light ? 0.5 : 1;
         ctx.fillStyle = pattern;
         ctx.fillRect(0, 0, w, h);
+        ctx.globalAlpha = 1;
       }
 
       // Heavy edge vignette gently relaxing its grip as the unseen threshold opens
@@ -220,8 +249,8 @@ function StartupScreen({ onStart }) {
         h * 0.5,
         Math.max(w, h) * (0.78 + door * 0.05)
       );
-      vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-      vig.addColorStop(1, `rgba(0, 0, 0, ${0.76 - door * 0.1})`);
+      vig.addColorStop(0, rgba(vignette.rgb, 0));
+      vig.addColorStop(1, rgba(vignette.rgb, vignette.a - door * 0.1));
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
 
@@ -243,6 +272,7 @@ function StartupScreen({ onStart }) {
   return (
     <div
       className={`startup-screen ${isReady ? 'is-ready' : ''} ${isHoveringDoor ? 'is-door-lit' : ''}`}
+      style={dayPartStyle(part)}
       onMouseMove={handlePointerMove}
     >
       {/* Living darkroom atmosphere canvas (includes architectural studio doorway) */}
@@ -290,15 +320,13 @@ function StartupScreen({ onStart }) {
         <div className="startup-hero">
           <div className="startup-signal">
             <span className="startup-signal__dot" aria-hidden="true" />
-            <span>{t('boot.tagline')}</span>
+            <span>{t(`boot.tagline.${part}`)}</span>
           </div>
 
           <h1 className="startup-headline">
-            <span>{t('boot.headlineTop')}</span>
+            <span>{t(`boot.headlineTop.${part}`)}</span>
             <span className="startup-headline__shadow">{t('boot.headlineBottom')}</span>
           </h1>
-
-          <p className="startup-manifesto">{t('boot.description')}</p>
 
           <div className="startup-entry">
             <button

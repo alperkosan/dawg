@@ -1,5 +1,5 @@
 /**
- * Welcome Screen — Nocturnal Underground Subculture Aesthetic
+ * Welcome Screen — colours come from the hour (utils/dayPart.js)
  * Matches StartUpScreen density, restraint, and brutalist tension.
  */
 
@@ -8,8 +8,8 @@
   height: 100dvh;
   display: flex;
   flex-direction: column;
-  background-color: #050507;
-  color: #f2efea;
+  background-color: rgb(var(--day-base, 5, 5, 7));
+  color: rgb(var(--day-ink, 242, 239, 234));
   position: relative;
   overflow-y: auto;
   overflow-x: hidden;
@@ -23,8 +23,8 @@
   inset: 0;
   pointer-events: none;
   background:
-    radial-gradient(820px 520px at 78% 36%, rgba(196, 56, 36, 0.14), transparent 70%),
-    radial-gradient(640px 440px at 14% 86%, rgba(38, 46, 72, 0.14), transparent 70%);
+    radial-gradient(820px 520px at var(--day-sun-x, 78%) var(--day-sun-y, 36%), rgba(var(--day-sun, 196, 56, 36), var(--day-sun-a, 0.14)), transparent 70%),
+    radial-gradient(640px 440px at 14% 86%, rgba(var(--day-cold, 38, 46, 72), var(--day-cold-a, 0.14)), transparent 70%);
 }
 
 .welcome-topbar {
@@ -34,7 +34,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 24px clamp(28px, 5vw, 68px);
-  border-bottom: 1px solid rgba(242, 239, 234, 0.06);
+  border-bottom: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.06 * var(--day-k, 1)));
 }
 
 .welcome-brand {
@@ -52,13 +52,13 @@
   font-size: 13px;
   font-weight: 800;
   letter-spacing: 0.24em;
-  color: rgba(242, 239, 234, 0.9);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.9 * var(--day-k, 1)));
 }
 
 .welcome-brand__sep {
   width: 1px;
   height: 12px;
-  background: rgba(242, 239, 234, 0.14);
+  background: rgba(var(--day-ink, 242, 239, 234), calc(0.14 * var(--day-k, 1)));
 }
 
 .welcome-brand__user {
@@ -66,7 +66,7 @@
   font-size: 11px;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: rgba(242, 239, 234, 0.45);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.45 * var(--day-k, 1)));
 }
 
 .welcome-topbar__right {
@@ -85,7 +85,7 @@
   padding: 2px 4px;
   border: none;
   background: transparent;
-  color: rgba(242, 239, 234, 0.34);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.34 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   font-weight: 600;
@@ -95,7 +95,7 @@
 }
 
 .welcome-lang__btn.active {
-  color: #f2efea;
+  color: rgb(var(--day-ink, 242, 239, 234));
 }
 
 .welcome-logout {
@@ -104,9 +104,9 @@
   gap: 6px;
   padding: 6px 12px;
   background: transparent;
-  border: 1px solid rgba(242, 239, 234, 0.14);
+  border: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.14 * var(--day-k, 1)));
   border-radius: 2px;
-  color: rgba(242, 239, 234, 0.54);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.54 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -116,8 +116,8 @@
 }
 
 .welcome-logout:hover {
-  border-color: #d9462f;
-  color: #d9462f;
+  border-color: rgb(var(--day-hot, 217, 70, 47));
+  color: rgb(var(--day-hot, 217, 70, 47));
 }
 
 .welcome-container {
@@ -150,7 +150,7 @@
   font-weight: 600;
   letter-spacing: 0.2em;
   text-transform: uppercase;
-  color: #d9462f;
+  color: rgb(var(--day-hot, 217, 70, 47));
 }
 
 .welcome-eyebrow__rule {
@@ -166,7 +166,7 @@
   font-weight: 800;
   line-height: 1.02;
   letter-spacing: -0.04em;
-  color: #f2efea;
+  color: rgb(var(--day-ink, 242, 239, 234));
 }
 
 .welcome-options {
@@ -176,8 +176,8 @@
 }
 
 .welcome-option {
-  background: rgba(12, 12, 16, 0.84);
-  border: 1px solid rgba(242, 239, 234, 0.1);
+  background: rgba(var(--day-card, 12, 12, 16), 0.84);
+  border: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.1 * var(--day-k, 1)));
   border-radius: 3px;
   padding: 28px 30px;
   cursor: pointer;
@@ -190,13 +190,13 @@
 }
 
 .welcome-option--primary {
-  border-color: rgba(242, 239, 234, 0.24);
+  border-color: rgba(var(--day-ink, 242, 239, 234), calc(0.24 * var(--day-k, 1)));
 }
 
 .welcome-option:hover {
   transform: translateY(-2px);
-  border-color: #d9462f;
-  background: rgba(18, 15, 18, 0.92);
+  border-color: rgb(var(--day-hot, 217, 70, 47));
+  background: rgba(var(--day-card, 18, 15, 18), 0.96);
 }
 
 .welcome-option__top {
@@ -210,16 +210,16 @@
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.18em;
-  color: rgba(242, 239, 234, 0.36);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.36 * var(--day-k, 1)));
 }
 
 .welcome-option__icon {
-  color: rgba(242, 239, 234, 0.58);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.58 * var(--day-k, 1)));
   transition: color 180ms ease;
 }
 
 .welcome-option:hover .welcome-option__icon {
-  color: #d9462f;
+  color: rgb(var(--day-hot, 217, 70, 47));
 }
 
 .welcome-option__body {
@@ -233,14 +233,14 @@
   font-size: 24px;
   font-weight: 800;
   letter-spacing: -0.025em;
-  color: #f2efea;
+  color: rgb(var(--day-ink, 242, 239, 234));
 }
 
 .welcome-option__description {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.65;
-  color: rgba(242, 239, 234, 0.5);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.5 * var(--day-k, 1)));
 }
 
 .welcome-option__foot {
@@ -248,18 +248,18 @@
   align-items: center;
   justify-content: space-between;
   padding-top: 16px;
-  border-top: 1px solid rgba(242, 239, 234, 0.07);
+  border-top: 1px solid rgba(var(--day-ink, 242, 239, 234), calc(0.07 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: rgba(242, 239, 234, 0.78);
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.78 * var(--day-k, 1)));
   transition: color 180ms ease;
 }
 
 .welcome-option:hover .welcome-option__foot {
-  color: #d9462f;
+  color: rgb(var(--day-hot, 217, 70, 47));
 }
 
 @media (max-width: 760px) {

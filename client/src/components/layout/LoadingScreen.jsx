@@ -1,19 +1,36 @@
 import React from 'react';
 import { useThemeStore } from '../../store/useThemeStore';
 import { useLocale } from '../../store/useLocaleStore';
+import { DAY_PARTS, dayPartStyle, useDayPart } from '../../utils/dayPart';
 import DawgLogo from '../common/DawgLogo';
 import './LoadingScreen.css';
 
+// The studio theme colours the night; by day the screen keeps the light of the entry screen
+const daylight = (part) => {
+  const { ink, hot } = DAY_PARTS[part];
+  return {
+    ...dayPartStyle(part),
+    '--bg-primary': 'rgb(var(--day-base))',
+    '--text-primary': `rgb(${ink})`,
+    '--text-secondary': `rgba(${ink}, 0.78)`,
+    '--text-tertiary': `rgba(${ink}, 0.66)`,
+    '--accent-hot': `rgb(${hot})`,
+    '--accent-hot-rgb': hot.join(', '),
+  };
+};
+
 /**
  * DAWG Studio Boot Loading Screen
- * Seamless darkroom transition from StartUpScreen into the live audio studio.
+ * Seamless transition from StartUpScreen into the live audio studio, in the same light.
  */
 const LoadingScreen = ({ message }) => {
   const getActiveTheme = useThemeStore((state) => state.getActiveTheme);
   const { t } = useLocale();
   const theme = getActiveTheme();
 
-  const style = {
+  const part = useDayPart();
+
+  const style = part !== 'night' ? daylight(part) : {
     '--bg-primary': theme.zenith['bg-primary'],
     '--bg-secondary': theme.zenith['bg-secondary'],
     '--bg-tertiary': theme.zenith['bg-tertiary'],
