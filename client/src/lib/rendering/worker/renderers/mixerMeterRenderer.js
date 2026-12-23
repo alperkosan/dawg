@@ -43,11 +43,11 @@ export const mixerMeterRenderer = {
       peakHold: -60,
       ghostTrail: -60,
       peakHoldTimestamp: 0,
-      ghostTimestamp: 0,
       lastRenderTs: 0
     };
 
-    const updateState = (nextState = {}) => {
+    // Times are this worker's frame times: performance.now() of the page counts from another start
+    const updateState = (nextState, now) => {
       const nextPalette = nextState.palette
         ? { ...state.palette, ...nextState.palette }
         : state.palette;
@@ -59,32 +59,34 @@ export const mixerMeterRenderer = {
       };
 
       if (nextState.levels) {
-        const { peak = -60, rms = -60, timestamp = performance.now() } = nextState.levels;
+        const { peak = -60, rms = -60 } = nextState.levels;
         state.peak = peak;
         state.rms = rms;
 
-        if (peak >= state.peakHold || timestamp - state.peakHoldTimestamp > PEAK_HOLD_DURATION) {
+        if (peak >= state.peakHold) {
           state.peakHold = peak;
-          state.peakHoldTimestamp = timestamp;
+          state.peakHoldTimestamp = now;
         }
 
-        if (peak >= state.ghostTrail) {
-          state.ghostTrail = peak;
-          state.ghostTimestamp = timestamp;
-        }
+        if (peak >= state.ghostTrail) state.ghostTrail = peak;
       }
-
-      markDirty();
     };
 
+    let holdTimer = null;
     const animateDynamics = (timestamp) => {
-      const delta = state.lastRenderTs ? (timestamp - state.lastRenderTs) / 1000 : 0;
+      // After a rest the last frame is long ago; the fall still starts smoothly
+      const delta = Math.min(0.05, (timestamp - state.lastRenderTs) / 1000);
       let needsAnimation = false;
 
-      if (timestamp - state.peakHoldTimestamp > PEAK_HOLD_DURATION && state.peakHold > state.peak) {
-        const falloff = PEAK_RELEASE_RATE * delta;
-        state.peakHold = Math.max(state.peak, state.peakHold - falloff);
-        needsAnimation = true;
+      if (state.peakHold > state.peak) {
+        const wait = PEAK_HOLD_DURATION - (timestamp - state.peakHoldTimestamp);
+        if (wait <= 0) {
+          state.peakHold = Math.max(state.peak, state.peakHold - PEAK_RELEASE_RATE * delta);
+          needsAnimation = true;
+        } else if (!holdTimer) {
+          // Nothing moves until the hold ends: sleep instead of drawing the same picture
+          holdTimer = setTimeout(() => { holdTimer = null; markDirty(); }, wait + 1);
+        }
       }
 
       if (state.ghostTrail > state.peak) {
@@ -241,17 +243,14 @@ export const mixerMeterRenderer = {
       ctx.restore();
     };
 
-    return (canvas, ctx, nextState, timestamp) => {
-      if (nextState) {
-        const { width, height, devicePixelRatio, palette, levels } = nextState;
-        updateState({
-          width: width ?? state.width,
-          height: height ?? state.height,
-          devicePixelRatio: devicePixelRatio ?? state.devicePixelRatio,
-          palette,
-          levels
-        });
-      }
+    return (canvas, ctx, patches, timestamp) => {
+      patches.forEach(({ width, height, devicePixelRatio, palette, levels }) => updateState({
+        width: width ?? state.width,
+        height: height ?? state.height,
+        devicePixelRatio: devicePixelRatio ?? state.devicePixelRatio,
+        palette,
+        levels
+      }, timestamp));
       render(canvas, ctx, state, timestamp);
     };
   }

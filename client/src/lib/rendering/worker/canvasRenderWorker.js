@@ -35,6 +35,7 @@ function registerSurface({ surfaceId, renderer, state }) {
   surfaces.set(surfaceId, {
     renderer,
     state: state || {},
+    patches: [],   // updates since the last frame, in order
     canvas: null,
     ctx: null,
     rafId: null,
@@ -54,7 +55,7 @@ function initSurfaceCanvas({ surfaceId, canvas }) {
 function updateSurfaceState({ surfaceId, state }) {
   const surface = surfaces.get(surfaceId);
   if (!surface) return;
-  surface.state = { ...surface.state, ...state };
+  surface.patches.push(state);
   markSurfaceDirty(surfaceId);
 }
 
@@ -77,9 +78,8 @@ async function attachRenderer(surfaceId, rendererName) {
   surface.renderFn = renderer.create(surface.state, {
     markDirty: () => markSurfaceDirty(surfaceId),
   });
-  markSurfaceDirty(surfaceId);
-
-  // ✅ FIX: Start render loop now that renderer is ready
+  // Registered dirty, so ask for the first frame directly
+  surface.dirty = true;
   requestRenderLoop(surfaceId);
 }
 
@@ -115,21 +115,18 @@ function requestRenderLoop(surfaceId) {
   const surface = surfaces.get(surfaceId);
   if (!surface || !surface.renderFn) return;
 
-  const loop = (timestamp) => {
-    if (surface.dirty) {
-      surface.dirty = false;
-      try {
-        surface.renderFn(surface.canvas, surface.ctx, surface.state, timestamp);
-      } catch (error) {
-        surfaceError(surfaceId, error);
-      }
+  // One frame per change. A renderer that is still moving calls markDirty() while it draws.
+  if (surface.rafId) return;
+  surface.rafId = scheduleFrame((timestamp) => {
+    surface.rafId = null;
+    if (!surface.dirty) return;
+    surface.dirty = false;
+    try {
+      surface.renderFn(surface.canvas, surface.ctx, surface.patches.splice(0), timestamp);
+    } catch (error) {
+      surfaceError(surfaceId, error);
     }
-    surface.rafId = scheduleFrame(loop);
-  };
-
-  if (!surface.rafId) {
-    surface.rafId = scheduleFrame(loop);
-  }
+  });
 }
 
 function surfaceError(surfaceId, error) {

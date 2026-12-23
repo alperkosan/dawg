@@ -27,7 +27,7 @@ const DEFAULT_PALETTE = {
 };
 
 export const channelRackGridRenderer = {
-  create(initialState = {}, { markDirty }) {
+  create(initialState = {}) {
     let state = {
       instruments: [],
       notesData: {},
@@ -66,7 +66,6 @@ export const channelRackGridRenderer = {
         ? { ...state.palette, ...rest.palette }
         : state.palette;
       state = { ...state, ...rest, palette: nextPalette };
-      markDirty();
     };
 
     const render = (canvas, ctx) => {
@@ -78,10 +77,15 @@ export const channelRackGridRenderer = {
       }
 
       const dpr = state.devicePixelRatio || self.devicePixelRatio || 1;
-      canvas.width = Math.max(1, Math.round(state.viewportWidth * dpr));
-      canvas.height = Math.max(1, Math.round(state.viewportHeight * dpr));
+      const width = Math.max(1, Math.round(state.viewportWidth * dpr));
+      const height = Math.max(1, Math.round(state.viewportHeight * dpr));
+      if (canvas.width !== width || canvas.height !== height) { // setting a size allocates a new bitmap
+        canvas.width = width;
+        canvas.height = height;
+      }
       ctx.save();
       ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, state.viewportWidth, state.viewportHeight);
 
       ctx.fillStyle = styles.bgPrimary;
       ctx.fillRect(0, 0, state.viewportWidth, state.viewportHeight);
@@ -98,8 +102,8 @@ export const channelRackGridRenderer = {
       ctx.restore();
     };
 
-    return (canvas, ctx, nextState) => {
-      updateState(nextState);
+    return (canvas, ctx, patches) => {
+      patches.forEach(updateState);
       render(canvas, ctx);
     };
   }

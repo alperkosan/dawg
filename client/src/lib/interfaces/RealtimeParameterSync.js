@@ -20,7 +20,6 @@ export class RealtimeParameterSync {
     this.smoothingTime = 0.02; // 20ms smoothing
     
     console.log('Real-time Parameter Sync initialized');
-    this.startParameterProcessor();
   }
 
   // =================== PARAMETER CHANGE MANAGEMENT ===================
@@ -51,6 +50,7 @@ export class RealtimeParameterSync {
     if (this.isCriticalParameter(targetId, parameter)) {
       this.processParameterChange(changeId);
     }
+    if (this.parameterQueue.size > 0) this.startParameterProcessor();
     
     // Emit UI update event
     this.eventBus.emit('parameterChanged', {
@@ -292,10 +292,12 @@ export class RealtimeParameterSync {
   // =================== BATCH PROCESSING ===================
 
   /**
-   * Start the parameter processing loop
+   * Process the queue in one batch interval, and again until it is empty. Nothing runs while it is.
    */
   startParameterProcessor() {
+    if (this.batchTimeout) return;
     const processBatch = () => {
+      this.batchTimeout = null;
       if (this.parameterQueue.size > 0) {
         const startTime = performance.now();
         let processed = 0;
@@ -321,6 +323,7 @@ export class RealtimeParameterSync {
           if (processed >= this.maxBatchSize) break;
           
           this.processParameterChange(changeId);
+          this.parameterQueue.delete(changeId); // also when its target is unknown
           processed++;
         }
         
@@ -330,10 +333,10 @@ export class RealtimeParameterSync {
         }
       }
       
-      this.batchTimeout = setTimeout(processBatch, this.batchInterval);
+      if (this.parameterQueue.size > 0) this.batchTimeout = setTimeout(processBatch, this.batchInterval);
     };
     
-    processBatch();
+    this.batchTimeout = setTimeout(processBatch, this.batchInterval);
   }
 
   /**
