@@ -9,9 +9,14 @@
  *             2 = gritty, 12 dB low pass that clips inside its resonance
  *             3 = smooth, 12 dB low pass with a mild resonance
  *
+ * Drive runs at twice the sample rate, so it does not fold back. Latency: 31 samples, with drive or without.
+ *
  * Posts { type: 'lfo', cutoff } about 90 times a second while the LFO runs.
  * TidalFilterUI_V2.jsx draws the same maths: change both together.
  */
+import { fastTanh } from '../fast-tanh.js';
+import { gated } from '../idle-gate.js';
+import { BlockDelay, Oversampler } from '../oversampler.js';
 const STEP = 16; // samples between coefficient updates
 const NOTES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 3 / 16, 3 / 8, 1 / 12, 1 / 6]; // of a whole note
 
@@ -38,6 +43,8 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
     super();
     this.bypassed = false;
     this.state = [new Float64Array(4), new Float64Array(4)];
+    this.drivers = [0, 1].map(() => ({ os: new Oversampler(2), dry: new BlockDelay(31), out: new Float32Array(128) }));
+    this.clean = [null, null];
     this.model = 0;
     this.cutoff = 0; // smoothed, 0 = not started
     this.phase = 0; // LFO, 0..1
@@ -105,6 +112,20 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
 
     const n = output[0].length;
     const channels = Math.min(output.length, 2);
+    for (let ch = 0; ch < channels; ch++) {
+      const { os, dry: line, out } = this.drivers[ch];
+      const source = input[ch] || input[0];
+      const clean = line.push(source);
+      this.clean[ch] = clean;
+      if (amount > 0) {
+        const high = os.up(source);
+        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * drive) * makeup;
+        os.down(out);
+        for (let i = 0; i < n; i++) out[i] = clean[i] + (out[i] - clean[i]) * amount;
+      } else {
+        for (let i = 0; i < n; i++) out[i] = clean[i];
+      }
+    }
     const glide = 1 - Math.exp(-STEP / (0.004 * sampleRate));
     let swept = target;
 
@@ -127,18 +148,18 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
       const solve = 1 / (1 + feedback * G * G * G * G);
 
       for (let ch = 0; ch < channels; ch++) {
-        const from = input[ch] || input[0];
+        const clean = this.clean[ch];
+        const drivenIn = this.drivers[ch].out;
         const to = output[ch];
         const s = this.state[ch];
         for (let i = start; i < end; i++) {
-          const x = from[i];
-          let v = x;
-          if (amount > 0) v += (Math.tanh(x * drive) * makeup - x) * amount;
+          const x = clean[i];
+          const v = drivenIn[i];
 
           let y;
           if (model === 1) {
             const held = (((s[0] * G + s[1]) * G + s[2]) * G + s[3]) * h;
-            let u = Math.tanh((v * (1 + feedback * 0.5) - feedback * held) * solve);
+            let u = fastTanh((v * (1 + feedback * 0.5) - feedback * held) * solve);
             for (let k = 0; k < 4; k++) {
               const d = (u - s[k]) * G;
               u = d + s[k];
@@ -151,7 +172,7 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
             const v2 = s[1] + a2 * s[0] + a3 * v3;
             s[0] = 2 * v1 - s[0];
             s[1] = 2 * v2 - s[1];
-            if (model === 2) s[0] = Math.tanh(s[0]);
+            if (model === 2) s[0] = fastTanh(s[0]);
             y = low * v2 + band * v1 + high * (v - damping * v1 - v2);
           }
           to[i] = dry * x + wet * 0.5 * y;
@@ -171,4 +192,4 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('tidal-filter-processor', TidalFilterProcessor);
+registerProcessor('tidal-filter-processor', gated(TidalFilterProcessor, { sleeps: false }));

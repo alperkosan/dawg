@@ -9,6 +9,7 @@
  * partials stay whole instead of falling apart into grains. Left and right share one set of phase
  * rotations, which keeps the stereo image. Formants are moved by reshaping the smoothed spectrum.
  */
+import { gated } from '../idle-gate.js';
 const TAU = 2 * Math.PI;
 const wrap = (x) => x - TAU * Math.round(x / TAU);
 
@@ -408,4 +409,4 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('pitch-shifter-processor', PitchShifterProcessor);
+registerProcessor('pitch-shifter-processor', gated(PitchShifterProcessor));

@@ -9,7 +9,8 @@ export class EffectRegistry {
   constructor() {
     this.effects = new Map();
     this.workletPaths = new Map();
-    this.loadedWorklets = new Set();
+    // A worklet module belongs to one audio context (live, export, plugin lab): context -> path -> promise
+    this.loadedWorklets = new WeakMap();
 
     this.registerEffects();
   }
@@ -468,21 +469,24 @@ export class EffectRegistry {
       throw new Error(`Effect not registered: ${effectType}`);
     }
 
-    if (this.loadedWorklets.has(config.processorName)) {
-      return config.processorName;
-    }
-
     try {
-      // WASM polyfill loading removed as ModernReverb and ModernDelay are now pure JS
-
-      await audioContext.audioWorklet.addModule(config.workletPath);
-      this.loadedWorklets.add(config.processorName);
-      console.log(`✅ Loaded effect worklet: ${effectType}`);
+      await this._addModule(audioContext, config.workletPath);
       return config.processorName;
     } catch (error) {
       console.error(`❌ Failed to load effect worklet: ${effectType}`, error);
       throw error;
     }
+  }
+
+  _addModule(audioContext, path) {
+    let modules = this.loadedWorklets.get(audioContext);
+    if (!modules) this.loadedWorklets.set(audioContext, modules = new Map());
+    if (!modules.has(path)) {
+      const loading = audioContext.audioWorklet.addModule(path);
+      modules.set(path, loading);
+      loading.catch(() => modules.delete(path)); // so a later call can try again
+    }
+    return modules.get(path);
   }
 
   /**
@@ -544,15 +548,11 @@ export class EffectRegistry {
     const processorName = 'dynamic-effect-processor';
 
     // Load dynamic effect worklet if not loaded
-    if (!this.loadedWorklets.has(processorName)) {
-      try {
-        await audioContext.audioWorklet.addModule('/worklets/dynamic-effect-processor.js');
-        this.loadedWorklets.add(processorName);
-        console.log('✅ Loaded dynamic effect processor');
-      } catch (error) {
-        console.error('❌ Failed to load dynamic effect processor', error);
-        throw error;
-      }
+    try {
+      await this._addModule(audioContext, '/worklets/dynamic-effect-processor.js');
+    } catch (error) {
+      console.error('❌ Failed to load dynamic effect processor', error);
+      throw error;
     }
 
     const nodeOptions = {

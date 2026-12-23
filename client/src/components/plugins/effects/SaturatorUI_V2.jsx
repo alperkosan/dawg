@@ -37,7 +37,7 @@ const CURVE = [
  */
 function shape(v, drive, mix, band) {
   const curve = CURVE[Math.floor(v.driveCurve)] || CURVE[3];
-  const passes = band ? 1 : Math.max(1, Math.floor(v.oversampling));
+  const passes = band ? 1 : 2;
   const tape = Math.floor(v.driveCurve) === 4;
   const gain = v.autoGain > 0.5 ? drive ** -0.4 * 0.85 : 0.7;
   const out = new Float32Array(N);
@@ -48,7 +48,7 @@ function shape(v, drive, mix, band) {
     x *= drive * (1 + v.headroom / 12);
     const sign = Math.sign(x);
     for (let k = 0; k < passes; k++) x = sign * curve(Math.abs(x));
-    x /= band ? 2 : passes;
+    x /= 2;
     const a = Math.abs(x);
     x += drive * (x * a * 0.104 + x * x * x * a * 0.003 + a * a * a * 0.005);
     out[i] = dry * (1 - mix) + x * gain * mix;

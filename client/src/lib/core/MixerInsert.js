@@ -114,26 +114,6 @@ export class MixerInsert {
     // Initial routing (no effects)
     this._rebuildChain();
 
-    // ✅ FIX: Add silent keep-alive oscillator in REALTIME contexts only to prevent browser from
-    // suspending the audio graph between notes. Skip in OfflineAudioContext (never suspends, avoids wasted DSP).
-    const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
-      ? OfflineAudioContext
-      : (typeof window !== 'undefined' ? (window.OfflineAudioContext || window.webkitOfflineAudioContext) : null);
-    const isOfflineContext = Boolean(OfflineCtx && this.audioContext instanceof OfflineCtx);
-
-    if (!isOfflineContext) {
-      this._keepAliveOscillator = this.audioContext.createOscillator();
-      this._keepAliveOscillator.frequency.value = 1; // 1Hz (sub-audible)
-      this._keepAliveGain = this.audioContext.createGain();
-      this._keepAliveGain.gain.value = 0.000000001; // 1e-9 (invisible to 8-bit meters)
-      this._keepAliveOscillator.connect(this._keepAliveGain);
-      this._keepAliveGain.connect(this.input);
-      this._keepAliveOscillator.start();
-    } else {
-      this._keepAliveOscillator = null;
-      this._keepAliveGain = null;
-    }
-
     // ✅ OPTIMIZATION: Auto-sleep monitoring is now handled by MixerInsertManager
     // Individual per-insert timers replaced with a single global timer
     // this._initAutoSleepMonitor(); // DISABLED - managed globally
@@ -678,8 +658,6 @@ export class MixerInsert {
         });
       }
     }
-
-    console.log(`✅ Updated settings for ${effectId}`);
   }
 
   /**
@@ -1471,13 +1449,6 @@ export class MixerInsert {
 
     // Disconnect all nodes
     try {
-      // ✅ FIX: Cleanup keep-alive oscillator
-      if (this._keepAliveOscillator) {
-        this._keepAliveOscillator.stop();
-        this._keepAliveOscillator.disconnect();
-        this._keepAliveGain.disconnect();
-      }
-
       this.input.disconnect();
       this.gainNode.disconnect();
       this.panNode.disconnect();

@@ -14,6 +14,7 @@
  * ✅ Detection mode parameter (0=Peak, 1=RMS)
  * ✅ RMS window size control (1-50ms)
  */
+import { gated } from '../idle-gate.js';
 
 class CompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -218,14 +219,16 @@ class CompressorProcessor extends AudioWorkletProcessor {
     let blockPeak = 0;
     for (let ch = 0; ch < channelCount; ch++) {
       const inCh = input[ch];
-      for (let i = 0; i < blockSize; i += 4) {
+      for (let i = 0; i < blockSize; i++) {
         const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
         if (a > blockPeak) blockPeak = a;
       }
     }
     if (blockPeak < 1e-6 && !scEnable) {
       this._silentBlocks = (this._silentBlocks || 0) + 1;
-      if (this._silentBlocks > 24) {
+      // Only once the gain has recovered: sleeping earlier froze the reduction and squashed the next hit
+      const settled = this.channelState.every((state) => !(state.gainReduction > 0.01));
+      if (this._silentBlocks > 24 && settled) {
         for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
         return true;
       }
@@ -715,4 +718,4 @@ class CompressorProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('compressor-processor', CompressorProcessor);
+registerProcessor('compressor-processor', gated(CompressorProcessor, { hold: 4 }));

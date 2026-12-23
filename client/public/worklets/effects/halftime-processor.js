@@ -9,6 +9,7 @@
  * Messages out: { type: 'time', phase, source, peak }  phase 0..1 in the cycle, source position
  *               being heard on the same scale, and the input peak since the last message
  */
+import { gated } from '../idle-gate.js';
 const CLEAN = { flutter: 0, wowHz: 0, warmth: 0, lowpass: 0, glitch: 0 };
 const CHARACTERS = [
   CLEAN,
@@ -324,4 +325,4 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('halftime-processor', HalfTimeProcessor);
+registerProcessor('halftime-processor', gated(HalfTimeProcessor, { sleeps: false }));

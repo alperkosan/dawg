@@ -10,6 +10,7 @@
  * - Dynamic bands (bell and shelves): when the input around the band rises above its threshold, the
  *   band's gain is turned down by ratio. Posts { type: 'dynamics', reduction: { [bandId]: dB } }.
  */
+import { gated } from '../idle-gate.js';
 
 class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -464,4 +465,4 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('multiband-eq-processor-v2', MultiBandEQProcessorV2);
+registerProcessor('multiband-eq-processor-v2', gated(MultiBandEQProcessorV2, { hold: 3 }));

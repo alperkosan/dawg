@@ -7,6 +7,7 @@
  * Posts { type: 'metering', gr, bands: { low, mid, high } } where each band is
  * { level, gain }: the detector level and the gain applied to it right now, in dB.
  */
+import { gated } from '../idle-gate.js';
 
 const { abs, cos, exp, log, max, min, sin } = Math;
 const DB = 20 / Math.LN10; // natural log of a linear gain -> dB
@@ -194,4 +195,4 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('multiband-compressor-processor', MultibandCompressorProcessor);
+registerProcessor('multiband-compressor-processor', gated(MultibandCompressorProcessor, { hold: 3 }));

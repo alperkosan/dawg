@@ -10,7 +10,12 @@
  * ✅ Crossover filters (Linkwitz-Riley 4th order)
  * ✅ Per-band saturation type selection
  * ✅ Harmonic analyzer output
+ *
+ * The curve runs at 2, 4 or 8 times the sample rate, so its harmonics do not fold back into the audible range.
+ * `oversampling` changes only that, never level or tone. Latency: oversamplingLatency(oversampling).
  */
+import { gated } from '../idle-gate.js';
+import { BlockDelay, Oversampler, oversamplingFactor } from '../oversampler.js';
 
 const SATURATION_CONFIGS = {
   toasty: { threshold: 0.7, softness: 0.3, harmonicType: 'even' },
@@ -78,9 +83,6 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       }
     ];
 
-    // ✅ NEW: Oversampling (will be set from parameter)
-    this.oversample = 2;
-
     // v2.0 mode switches
     this.saturationMode = 'toasty'; // 'toasty' | 'crunchy' | 'distress'
     this.frequencyMode = 'wide'; // 'transformer' | 'wide' | 'tape'
@@ -98,7 +100,6 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       state.lowCutFilter = { x1: 0, x2: 0 };
       state.highCutFilter = { x1: 0, x2: 0 };
       state.tiltFilter = { x1: 0, x2: 0 };
-      state.bandDc = [0, 1, 2].map(() => ({ x1: 0, y1: 0 }));
 
       // 🎯 NEW v2.0: Multiband crossover filters (Linkwitz-Riley 4th order = 2x Butterworth 2nd order)
       // Low band: Lowpass @ lowMidCrossover
@@ -122,16 +123,10 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       midHigh: { lp: null, hp: null, freq: -1 }
     };
 
-    // Harmonic analysis buffer
-    this.harmonicBuffer = new Float32Array(128);
-    this.harmonicBufferIndex = 0;
-
     // Pre-allocated block parameter cache (zero per-sample allocations or lookups)
     this._blockParams = {
       drive: 4.6,
       headroomMult: 1.0,
-      autoGainMult: 0.7,
-      oversampleFactor: 2,
       driveCurveMode: 3,
       tapeBias: 0.5,
       tapeWow: 0,
@@ -197,7 +192,6 @@ class SaturatorProcessor extends AudioWorkletProcessor {
 
     const oversampleParam = this.getParam(parameters.oversampling, 0);
     const oversampleFactor = oversampleParam !== undefined ? Math.max(1, Math.floor(oversampleParam)) : 2;
-    this.oversample = oversampleFactor;
 
     const driveCurveParam = this.getParam(parameters.driveCurve, 0);
     const driveCurveMode = driveCurveParam !== undefined ? Math.floor(driveCurveParam) : 3;
@@ -230,8 +224,6 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     const bp = this._blockParams;
     bp.drive = drive;
     bp.headroomMult = drive * (1 + headroom / 12);
-    bp.autoGainMult = autoGainMult;
-    bp.oversampleFactor = oversampleFactor;
     bp.driveCurveMode = driveCurveMode;
     bp.tapeBias = tapeBias;
     bp.tapeWow = tapeWow;
@@ -243,15 +235,12 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     bp.t1 = TUBE_KNEE[this.frequencyMode] ?? TUBE_KNEE.wide;
 
     const dry = 1 - wet;
-    const lowCutCoeffs = this.cachedLowCutCoeffs;
-    const highCutCoeffs = this.cachedHighCutCoeffs;
-    const tiltCoeffs = this.cachedTiltCoeffs;
 
     // Silence-block fast path (skips Tube curve, biquads & harmonics on idle tracks)
     let blockPeak = 0;
     for (let ch = 0; ch < channelCount; ch++) {
       const inCh = input[ch];
-      for (let i = 0; i < blockSize; i += 4) {
+      for (let i = 0; i < blockSize; i++) {
         const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
         if (a > blockPeak) blockPeak = a;
       }
@@ -266,252 +255,208 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       this._silentBlocks = 0;
     }
 
+    this.setup(oversampleFactor, blockSize);
     for (let channel = 0; channel < channelCount; channel++) {
       const inputChannel = input[channel];
       const outputChannel = output[channel];
+      const state = this.channelState[channel] || this.channelState[0];
 
-      if (multiband) {
-        for (let i = 0; i < blockSize; i++) {
-          const drySample = inputChannel[i];
-          const wetSample = this.processMultiband(drySample, channel, parameters);
-          outputChannel[i] = drySample * dry + wetSample * wet;
-        }
-      } else {
-        const state = this.channelState[channel] || this.channelState[0];
-        const history = state.history;
-        const dcState = state.dcBlocker;
-        const lowCutState = state.lowCutFilter;
-        const highCutState = state.highCutFilter;
-        const tiltState = state.tiltFilter;
+      // Everything linear first; `shaped` gets the curve's output, back at the normal rate
+      const shaped = this.shaped;
+      const clean = multiband
+        ? this.renderMultiband(inputChannel, shaped, state, parameters, distortion, autoGain)
+        : this.renderWide(inputChannel, shaped, state);
 
-        // Hoist all filter coefficients & states into local scalar registers
-        const hasLowCut = Boolean(lowCutCoeffs);
-        const lcB0 = hasLowCut ? lowCutCoeffs.b0 : 1, lcB1 = hasLowCut ? lowCutCoeffs.b1 : 0, lcB2 = hasLowCut ? lowCutCoeffs.b2 : 0;
-        const lcA1 = hasLowCut ? lowCutCoeffs.a1 : 0, lcA2 = hasLowCut ? lowCutCoeffs.a2 : 0;
-        let lcX1 = lowCutState.x1, lcX2 = lowCutState.x2;
-
-        const hasHighCut = Boolean(highCutCoeffs);
-        const hcB0 = hasHighCut ? highCutCoeffs.b0 : 1, hcB1 = hasHighCut ? highCutCoeffs.b1 : 0, hcB2 = hasHighCut ? highCutCoeffs.b2 : 0;
-        const hcA1 = hasHighCut ? highCutCoeffs.a1 : 0, hcA2 = hasHighCut ? highCutCoeffs.a2 : 0;
-        let hcX1 = highCutState.x1, hcX2 = highCutState.x2;
-
-        const hasTilt = Boolean(tiltCoeffs);
-        const tlB0 = hasTilt ? tiltCoeffs.b0 : 1, tlB1 = hasTilt ? tiltCoeffs.b1 : 0, tlB2 = hasTilt ? tiltCoeffs.b2 : 0;
-        const tlA1 = hasTilt ? tiltCoeffs.a1 : 0, tlA2 = hasTilt ? tiltCoeffs.a2 : 0;
-        let tlX1 = tiltState.x1, tlX2 = tiltState.x2;
-
-        let dcX1 = dcState.x1, dcY1 = dcState.y1;
-        let prevDry = history[0];
-
-        const osFactor = bp.oversampleFactor;
-        const invOsFactor = 1 / osFactor;
-        const driveCurveModeLocal = bp.driveCurveMode;
-        const headroomMult = bp.headroomMult;
-        const autoGainMultLocal = bp.autoGainMult;
-        const driveLocal = bp.drive;
-        const harmonicModeId = bp.harmonicModeId;
-        const t1 = bp.t1;
-        const invRoom = 1 / (0.95 - t1);
-        const h2Coef = 0.08 * driveLocal;
-        const h3Coef = 0.05 * driveLocal;
-        const h4Coef = 0.02 * driveLocal;
-        const h5Coef = 0.01 * driveLocal;
-
-        for (let i = 0; i < blockSize; i++) {
-          const drySample = inputChannel[i];
-          let processed = drySample;
-
-          if (hasLowCut) {
-            const y = lcB0 * processed + lcX1;
-            lcX1 = lcB1 * processed - lcA1 * y + lcX2;
-            lcX2 = lcB2 * processed - lcA2 * y;
-            processed = y;
-          }
-          if (hasHighCut) {
-            const y = hcB0 * processed + hcX1;
-            hcX1 = hcB1 * processed - hcA1 * y + hcX2;
-            hcX2 = hcB2 * processed - hcA2 * y;
-            processed = y;
-          }
-          if (hasTilt) {
-            const y = tlB0 * processed + tlX1;
-            tlX1 = tlB1 * processed - tlA1 * y + tlX2;
-            tlX2 = tlB2 * processed - tlA2 * y;
-            processed = y;
-          }
-
-          // Stage 2: Pre-emphasis
-          processed += prevDry * 0.15;
-          prevDry = drySample;
-
-          // Stage 3: Tape modeling (only when driveCurveMode === 4)
-          if (driveCurveModeLocal === 4) {
-            processed = this.tapeTransport(processed, state.tape, bp) * bp.tapeSpeed + (bp.tapeBias - 0.5) * 0.1;
-          }
-
-          // Stage 4: Drive curve + oversampling (fast-inlined Tube curve = mode 3, zero Math.exp)
-          let x = processed * headroomMult;
-          if (driveCurveModeLocal === 3) {
-            for (let os = 0; os < osFactor; os++) {
-              const abs = x < 0 ? -x : x;
-              if (abs > t1) {
-                // Straight up to the knee, then one smooth bend towards 0.95 (tanh as a fast ratio)
-                let z = (abs - t1) * invRoom;
-                z = z >= 3 ? 1 : z * (27 + z * z) / (27 + 9 * z * z);
-                x = (x < 0 ? -1 : 1) * (t1 + (0.95 - t1) * z);
-              }
-            }
-          } else {
-            for (let os = 0; os < osFactor; os++) {
-              x = this.applyDriveCurve(x, driveCurveModeLocal);
-            }
-          }
-          if (osFactor > 1) x *= invOsFactor;
-
-          // Stage 5: Harmonics
-          const absX = x < 0 ? -x : x;
-          const x2 = x * x;
-          const h2 = x * absX * h2Coef;
-          const h3 = x2 * absX * h3Coef;
-          if (harmonicModeId === 0) {
-            x += h2 * 1.3 + x2 * x * absX * h4Coef * 0.15 + h3 * 0.1;
-          } else if (harmonicModeId === 1) {
-            x += h3 * 1.4 + x2 * x2 * absX * h5Coef * 0.2 + h2 * 0.2;
-          } else if (harmonicModeId === 2) {
-            x += h2 * 0.9 + h3 * 0.9 + x2 * x * absX * h4Coef * 0.1 + x2 * x2 * absX * h5Coef * 0.05;
-          } else {
-            x += h2 + h3 * 0.5;
-          }
-
-          // Stage 6: Inlined DC blocker
-          const dcOut = x - dcX1 + 0.995 * dcY1;
-          dcX1 = x;
-          dcY1 = dcOut;
-
-          outputChannel[i] = drySample * dry + dcOut * autoGainMultLocal * wet;
-        }
-
-        // Write back register states with denormal/NaN guard once per block
-        lowCutState.x1 = Number.isFinite(lcX1) ? ((lcX1 > -1e-20 && lcX1 < 1e-20) ? 0 : lcX1) : 0;
-        lowCutState.x2 = Number.isFinite(lcX2) ? ((lcX2 > -1e-20 && lcX2 < 1e-20) ? 0 : lcX2) : 0;
-        highCutState.x1 = Number.isFinite(hcX1) ? ((hcX1 > -1e-20 && hcX1 < 1e-20) ? 0 : hcX1) : 0;
-        highCutState.x2 = Number.isFinite(hcX2) ? ((hcX2 > -1e-20 && hcX2 < 1e-20) ? 0 : hcX2) : 0;
-        tiltState.x1 = Number.isFinite(tlX1) ? ((tlX1 > -1e-20 && tlX1 < 1e-20) ? 0 : tlX1) : 0;
-        tiltState.x2 = Number.isFinite(tlX2) ? ((tlX2 > -1e-20 && tlX2 < 1e-20) ? 0 : tlX2) : 0;
-        dcState.x1 = Number.isFinite(dcX1) ? dcX1 : 0;
-        dcState.y1 = Number.isFinite(dcY1) ? ((dcY1 > -1e-20 && dcY1 < 1e-20) ? 0 : dcY1) : 0;
-        history[0] = prevDry;
+      const delayed = state.dryDelay.push(inputChannel);
+      const dcState = state.dcBlocker;
+      let dcX1 = dcState.x1, dcY1 = dcState.y1;
+      const level = multiband ? 1 : autoGainMult;
+      for (let i = 0; i < blockSize; i++) {
+        const x = shaped[i];
+        const dcOut = x - dcX1 + 0.995 * dcY1;
+        dcX1 = x;
+        dcY1 = dcOut;
+        outputChannel[i] = delayed[i] * dry + (dcOut * level + (clean ? clean[i] : 0)) * wet;
       }
+      dcState.x1 = Number.isFinite(dcX1) ? dcX1 : 0;
+      dcState.y1 = Number.isFinite(dcY1) && Math.abs(dcY1) > 1e-20 ? dcY1 : 0;
     }
 
     return true;
   }
 
-  // 🎯 NEW v2.0: Multiband saturation processing
-  processMultiband(sample, channel, parameters) {
-    const state = this.channelState[channel] || this.channelState[0];
-
-    // Get crossover frequencies
-    const lowMidFreq = this.getParam(parameters.lowMidCrossover, 0) ?? 250;
-    const midHighFreq = this.getParam(parameters.midHighCrossover, 0) ?? 2500;
-
-    // Get per-band drive and mix
-    const lowDrive = this.getParam(parameters.lowDrive, 0) ?? 1.0;
-    const midDrive = this.getParam(parameters.midDrive, 0) ?? 1.0;
-    const highDrive = this.getParam(parameters.highDrive, 0) ?? 1.0;
-    const lowMix = this.getParam(parameters.lowMix, 0) ?? 1.0;
-    const midMix = this.getParam(parameters.midMix, 0) ?? 1.0;
-    const highMix = this.getParam(parameters.highMix, 0) ?? 1.0;
-
-    // Update crossover coefficients if frequencies changed
-    if (lowMidFreq !== this.cachedCrossoverCoeffs.lowMid.freq) {
-      this.cachedCrossoverCoeffs.lowMid.lp = this.calculateLowpass(lowMidFreq);
-      this.cachedCrossoverCoeffs.lowMid.hp = this.calculateHighpass(lowMidFreq);
-      this.cachedCrossoverCoeffs.lowMid.freq = lowMidFreq;
+  /** Oversamplers and delays, made anew when the factor changes */
+  setup(value, frames) {
+    const factor = oversamplingFactor(value);
+    if (factor === this.factor && frames === this.frames) return;
+    this.factor = factor;
+    this.frames = frames;
+    this.shaped = new Float32Array(frames);
+    this.linear = new Float32Array(frames);
+    this.bands = [0, 1, 2].map(() => new Float32Array(frames));
+    for (const state of this.channelState) {
+      state.oversamplers = [0, 1, 2].map(() => new Oversampler(factor, frames));
+      state.dryDelay = new BlockDelay(state.oversamplers[0].latency, frames);
+      state.cleanDelay = new BlockDelay(state.oversamplers[0].latency, frames);
     }
-    if (midHighFreq !== this.cachedCrossoverCoeffs.midHigh.freq) {
-      this.cachedCrossoverCoeffs.midHigh.lp = this.calculateLowpass(midHighFreq);
-      this.cachedCrossoverCoeffs.midHigh.hp = this.calculateHighpass(midHighFreq);
-      this.cachedCrossoverCoeffs.midHigh.freq = midHighFreq;
+  }
+
+  /** Input filters, pre-emphasis and tape at the normal rate, then curve and harmonics at the high rate. */
+  renderWide(input, shaped, state) {
+    const bp = this._blockParams;
+    const frames = input.length;
+    const { linear } = this;
+    const tape = bp.driveCurveMode === 4;
+    const lowCut = this.cachedLowCutCoeffs, highCut = this.cachedHighCutCoeffs, tilt = this.cachedTiltCoeffs;
+    linear.set(input);
+    if (lowCut) this.filterBlock(linear, state.lowCutFilter, lowCut);
+    if (highCut) this.filterBlock(linear, state.highCutFilter, highCut);
+    if (tilt) this.filterBlock(linear, state.tiltFilter, tilt);
+
+    let previous = state.history[0];
+    for (let i = 0; i < frames; i++) {
+      let x = linear[i] + previous * 0.15;
+      previous = input[i];
+      if (tape) x = this.tapeTransport(x, state.tape, bp) * bp.tapeSpeed + (bp.tapeBias - 0.5) * 0.1;
+      linear[i] = x * bp.headroomMult;
+    }
+    state.history[0] = previous;
+
+    const os = state.oversamplers[0];
+    const high = os.up(linear);
+    this.curveBlock(high, frames * os.factor, 2);
+    this.harmonicsBlock(high, frames * os.factor, bp.drive);
+    os.down(shaped);
+    return null;
+  }
+
+  /**
+   * Three bands, each with its own drive. The curves run at the high rate and share one way back.
+   * Returns the unprocessed part of the bands (what the band mixes leave dry), equally late.
+   */
+  renderMultiband(input, shaped, state, parameters, distortion, autoGain) {
+    const P = (name, fallback) => this.getParam(parameters[name], 0) ?? fallback;
+    const bp = this._blockParams;
+    const cross = this.cachedCrossoverCoeffs;
+    const frames = input.length;
+    const { linear, bands } = this;
+    const tape = bp.driveCurveMode === 4;
+
+    for (const [pair, freq] of [[cross.lowMid, P('lowMidCrossover', 250)], [cross.midHigh, P('midHighCrossover', 2500)]]) {
+      if (freq === pair.freq) continue;
+      pair.lp = this.calculateLowpass(freq);
+      pair.hp = this.calculateHighpass(freq);
+      pair.freq = freq;
     }
 
     // Same input filters as the single-band path
-    if (this.cachedLowCutCoeffs) sample = this.applyBiquadFilter(sample, state.lowCutFilter, this.cachedLowCutCoeffs);
-    if (this.cachedHighCutCoeffs) sample = this.applyBiquadFilter(sample, state.highCutFilter, this.cachedHighCutCoeffs);
-    if (this.cachedTiltCoeffs) sample = this.applyBiquadFilter(sample, state.tiltFilter, this.cachedTiltCoeffs);
-    if (this._blockParams.driveCurveMode === 4) sample = this.tapeTransport(sample, state.tape, this._blockParams);
+    linear.set(input);
+    if (this.cachedLowCutCoeffs) this.filterBlock(linear, state.lowCutFilter, this.cachedLowCutCoeffs);
+    if (this.cachedHighCutCoeffs) this.filterBlock(linear, state.highCutFilter, this.cachedHighCutCoeffs);
+    if (this.cachedTiltCoeffs) this.filterBlock(linear, state.tiltFilter, this.cachedTiltCoeffs);
+    if (tape) for (let i = 0; i < frames; i++) linear[i] = this.tapeTransport(linear[i], state.tape, bp);
 
-    // Split into 3 bands using Linkwitz-Riley crossovers (2x cascaded Butterworth)
-    // LOW BAND: 2x lowpass @ lowMidFreq
-    let lowBand = sample;
-    lowBand = this.applyBiquadFilter(lowBand, state.lowBandLP1, this.cachedCrossoverCoeffs.lowMid.lp);
-    lowBand = this.applyBiquadFilter(lowBand, state.lowBandLP2, this.cachedCrossoverCoeffs.lowMid.lp);
+    // Linkwitz-Riley crossovers: each side is two Butterworth filters in a row
+    const [low, mid, top] = bands;
+    low.set(linear);
+    this.filterBlock(low, state.lowBandLP1, cross.lowMid.lp);
+    this.filterBlock(low, state.lowBandLP2, cross.lowMid.lp);
+    mid.set(linear);
+    this.filterBlock(mid, state.midBandHP1, cross.lowMid.hp);
+    this.filterBlock(mid, state.midBandHP2, cross.lowMid.hp);
+    this.filterBlock(mid, state.midBandLP1, cross.midHigh.lp);
+    this.filterBlock(mid, state.midBandLP2, cross.midHigh.lp);
+    top.set(linear);
+    this.filterBlock(top, state.highBandHP1, cross.midHigh.hp);
+    this.filterBlock(top, state.highBandHP2, cross.midHigh.hp);
 
-    // MID BAND: (2x highpass @ lowMidFreq) + (2x lowpass @ midHighFreq)
-    let midBand = sample;
-    midBand = this.applyBiquadFilter(midBand, state.midBandHP1, this.cachedCrossoverCoeffs.lowMid.hp);
-    midBand = this.applyBiquadFilter(midBand, state.midBandHP2, this.cachedCrossoverCoeffs.lowMid.hp);
-    midBand = this.applyBiquadFilter(midBand, state.midBandLP1, this.cachedCrossoverCoeffs.midHigh.lp);
-    midBand = this.applyBiquadFilter(midBand, state.midBandLP2, this.cachedCrossoverCoeffs.midHigh.lp);
+    const mixes = [P('lowMix', 1), P('midMix', 1), P('highMix', 1)];
+    const drives = [P('lowDrive', 1), P('midDrive', 1), P('highDrive', 1)];
+    linear.fill(0);
+    let sum = null;
+    for (let b = 0; b < 3; b++) {
+      const band = bands[b];
+      const mix = mixes[b];
+      const drive = Math.max(0.001, (1 + distortion * 9) * drives[b]); // the level match below is undefined at 0
+      if (mix < 1) for (let i = 0; i < frames; i++) linear[i] += band[i] * (1 - mix);
 
-    // HIGH BAND: 2x highpass @ midHighFreq
-    let highBand = sample;
-    highBand = this.applyBiquadFilter(highBand, state.highBandHP1, this.cachedCrossoverCoeffs.midHigh.hp);
-    highBand = this.applyBiquadFilter(highBand, state.highBandHP2, this.cachedCrossoverCoeffs.midHigh.hp);
+      const into = drive * (bp.headroomMult / bp.drive);
+      const scale = tape ? bp.tapeSpeed * into : into;
+      const offset = tape ? (bp.tapeBias - 0.5) * 0.1 * into : 0;
+      for (let i = 0; i < frames; i++) band[i] = band[i] * scale + offset;
 
-    // Apply saturation to each band independently
-    const distortion = this.getParam(parameters.distortion, 0) ?? 0.4;
-    const autoGain = this.getParam(parameters.autoGain, 0) ?? 1;
-
-    // Create temporary parameters for each band
-    const baseDrive = 1 + distortion * 9;
-
-    // Process each band with its own drive
-    let lowProcessed = this.processSingleBand(lowBand, baseDrive * lowDrive, autoGain, state.bandDc[0]);
-    let midProcessed = this.processSingleBand(midBand, baseDrive * midDrive, autoGain, state.bandDc[1]);
-    let highProcessed = this.processSingleBand(highBand, baseDrive * highDrive, autoGain, state.bandDc[2]);
-
-    // Mix bands back together with per-band mix control
-    const dryLow = lowBand * (1 - lowMix);
-    const dryMid = midBand * (1 - midMix);
-    const dryHigh = highBand * (1 - highMix);
-
-    const wetLow = lowProcessed * lowMix;
-    const wetMid = midProcessed * midMix;
-    const wetHigh = highProcessed * highMix;
-
-    return (dryLow + wetLow) + (dryMid + wetMid) + (dryHigh + wetHigh);
+      const os = state.oversamplers[b];
+      const high = os.up(band);
+      const n = frames * os.factor;
+      this.curveBlock(high, n, 1);
+      this.harmonicsBlock(high, n, drive);
+      const gain = mix * (autoGain > 0.5 ? Math.pow(drive, -0.4) * 0.85 : 0.7);
+      if (b === 0) {
+        sum = high;
+        for (let i = 0; i < n; i++) sum[i] *= gain;
+      } else {
+        for (let i = 0; i < n; i++) sum[i] += high[i] * gain;
+      }
+    }
+    state.oversamplers[0].down(shaped);
+    return state.cleanDelay.push(linear);
   }
 
-  // 🎯 NEW v2.0: Process single band (simplified saturation without filters)
-  processSingleBand(sample, drive, autoGain, dcState) {
-    const bp = this._blockParams;
-    if (drive < 0.001) drive = 0.001; // the level match below is undefined at 0
-    if (bp.driveCurveMode === 4) sample = sample * bp.tapeSpeed + (bp.tapeBias - 0.5) * 0.1;
-
-    let processed = sample * drive * (bp.headroomMult / bp.drive);
-
-    const saturationConfig = this.getSaturationConfig(this.saturationMode);
-    processed = this.applyDriveCurve(processed, bp.driveCurveMode);
-    processed *= 0.5; // same level as the single-band path
-
-    // Add harmonics
-    processed = this.addHarmonics(processed, drive, saturationConfig.harmonicType);
-
-    // DC blocker
-    processed = this.dcBlock(processed, dcState);
-
-    // Auto-gain compensation
-    if (autoGain > 0.5) {
-      const driveDb = 20 * Math.log10(drive);
-      const compensationDb = -driveDb * 0.4;
-      const compensation = Math.pow(10, compensationDb / 20);
-      processed *= compensation * 0.85;
-    } else {
-      processed *= 0.7;
+  /** The drive curve, `passes` times, at half level */
+  curveBlock(x, n, passes) {
+    const mode = this._blockParams.driveCurveMode;
+    if (mode >= 0 && mode < 3 || mode === 4) {
+      for (let i = 0; i < n; i++) {
+        let y = x[i];
+        for (let p = 0; p < passes; p++) y = this.applyDriveCurve(y, mode);
+        x[i] = y * 0.5;
+      }
+      return;
     }
+    // Tube: straight up to the knee, then one smooth bend towards 0.95 (tanh as a fast ratio)
+    const knee = this._blockParams.t1;
+    const room = 0.95 - knee;
+    const perRoom = 1 / room;
+    for (let i = 0; i < n; i++) {
+      let y = x[i];
+      for (let p = 0; p < passes; p++) {
+        const a = y < 0 ? -y : y;
+        if (a <= knee) break;
+        let z = (a - knee) * perRoom;
+        z = z >= 3 ? 1 : (z * (27 + z * z)) / (27 + 9 * z * z);
+        y = (y < 0 ? -1 : 1) * (knee + room * z);
+      }
+      x[i] = y * 0.5;
+    }
+  }
 
-    return processed;
+  /** Harmonics on top of the curve: 0 even (warm), 1 odd (edgy), 2 mixed */
+  harmonicsBlock(x, n, drive) {
+    const mode = this._blockParams.harmonicModeId;
+    const h2 = 0.08 * drive * (mode === 0 ? 1.3 : mode === 1 ? 0.2 : mode === 2 ? 0.9 : 1);
+    const h3 = 0.05 * drive * (mode === 0 ? 0.1 : mode === 1 ? 1.4 : mode === 2 ? 0.9 : 0.5);
+    const h4 = 0.02 * drive * (mode === 0 ? 0.15 : mode === 2 ? 0.1 : 0);
+    const h5 = 0.01 * drive * (mode === 1 ? 0.2 : mode === 2 ? 0.05 : 0);
+    for (let i = 0; i < n; i++) {
+      const y = x[i];
+      const a = y < 0 ? -y : y;
+      const s = y * y;
+      x[i] = y + a * (y * h2 + s * h3 + s * y * h4 + s * s * h5);
+    }
+  }
+
+  /** Biquad over a whole block, in place (Direct Form II Transposed) */
+  filterBlock(x, state, { b0, b1, b2, a1, a2 }) {
+    let { x1, x2 } = state;
+    for (let i = 0; i < x.length; i++) {
+      const input = x[i];
+      const y = b0 * input + x1;
+      x1 = b1 * input - a1 * y + x2;
+      x2 = b2 * input - a2 * y;
+      x[i] = y;
+    }
+    state.x1 = Number.isFinite(x1) && Math.abs(x1) > 1e-20 ? x1 : 0;
+    state.x2 = Number.isFinite(x2) && Math.abs(x2) > 1e-20 ? x2 : 0;
   }
 
   // Wow (slow) and flutter (fast) pitch drift. Exact pass-through when both are 0.
@@ -574,45 +519,10 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     return abs <= knee ? x : Math.sign(x) * (knee + (0.95 - knee) * Math.tanh((abs - knee) / (0.95 - knee)));
   }
 
-  // 🎯 PROFESSIONAL HARMONIC GENERATION: Accurate modeling (like Soundtoys Decapitator)
-  addHarmonics(sample, drive, harmonicType = 'even') {
-    // 🎯 EVEN HARMONICS (2nd, 4th): Warm, tube-like
-    const harmonic2 = sample * Math.abs(sample) * 0.08 * drive; // 2nd harmonic
-    const harmonic4 = sample * sample * sample * Math.abs(sample) * 0.02 * drive; // 4th harmonic
-
-    // 🎯 ODD HARMONICS (3rd, 5th): Edgy, transistor-like
-    const harmonic3 = sample * sample * Math.abs(sample) * 0.05 * drive; // 3rd harmonic
-    const harmonic5 = sample * sample * sample * sample * Math.abs(sample) * 0.01 * drive; // 5th harmonic
-
-    // 🎯 FREQUENCY-DEPENDENT MIXING: Professional harmonic balance
-    switch (harmonicType) {
-      case 'even': // Toasty - warm, musical (tube emulation)
-        return sample + harmonic2 * 1.3 + harmonic4 * 0.15 + harmonic3 * 0.1;
-      case 'odd': // Crunchy - aggressive (transistor emulation)
-        return sample + harmonic3 * 1.4 + harmonic5 * 0.2 + harmonic2 * 0.2;
-      case 'mixed': // Distress - compressed (tape emulation)
-        return sample + harmonic2 * 0.9 + harmonic3 * 0.9 + harmonic4 * 0.1 + harmonic5 * 0.05;
-      default:
-        return sample + harmonic2 * 1.0 + harmonic3 * 0.5;
-    }
-  }
-
-  getSaturationConfig(mode) {
-    return SATURATION_CONFIGS[mode] || SATURATION_CONFIGS.toasty;
-  }
-
   // Utility functions
   getParam(param, index) {
     if (!param) return undefined;
     return param.length > 1 ? param[index] : param[0];
-  }
-
-  dcBlock(sample, state) {
-    const R = 0.995;
-    const output = sample - state.x1 + R * state.y1;
-    state.x1 = sample;
-    state.y1 = output;
-    return output;
   }
 
   // Biquad filter calculations
@@ -688,29 +598,14 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: a1 / a0, a2: a2 / a0 };
   }
 
-  applyBiquadFilter(sample, filterState, coeffs) {
-    // Direct Form II Transposed implementation
-    const y = coeffs.b0 * sample + filterState.x1;
-
-    filterState.x1 = coeffs.b1 * sample - coeffs.a1 * y + filterState.x2;
-    filterState.x2 = coeffs.b2 * sample - coeffs.a2 * y;
-
-    // Safety check for NaN/Infinity
-    if (!isFinite(y)) {
-      filterState.x1 = 0;
-      filterState.x2 = 0;
-      return sample;
-    }
-
-    return y;
-  }
-
   resetState() {
     this.channelState.forEach(state => {
       state.history.fill(0);
       state.dcBlocker.x1 = 0;
       state.dcBlocker.y1 = 0;
-      state.bandDc.forEach((dc) => { dc.x1 = 0; dc.y1 = 0; });
+      state.oversamplers?.forEach((os) => os.reset());
+      state.dryDelay?.reset();
+      state.cleanDelay?.reset();
       state.tape.buffer.fill(0);
 
       // Reset filters
@@ -727,4 +622,4 @@ class SaturatorProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('saturator-processor', SaturatorProcessor);
+registerProcessor('saturator-processor', gated(SaturatorProcessor));

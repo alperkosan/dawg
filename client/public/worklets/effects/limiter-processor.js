@@ -21,6 +21,7 @@
  * ✅ Output trim control (-12 to +12dB)
  * ✅ Improved transient preservation algorithm
  */
+import { gated } from '../idle-gate.js';
 
 const COLUMN = 1024;
 
@@ -456,7 +457,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
       wIdx++;
       if (wIdx >= lbSize) wIdx = 0;
 
-      let readIndex = wIdx - lookaheadSamples;
+      let readIndex = wIdx - 1 - lookaheadSamples; // wIdx already points past the newest sample
       if (readIndex < 0) readIndex += lbSize;
 
       const delayedLeft = lbLeft[readIndex];
@@ -676,4 +677,4 @@ class LimiterProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('limiter-processor', LimiterProcessor);
+registerProcessor('limiter-processor', gated(LimiterProcessor, { hold: 4 }));

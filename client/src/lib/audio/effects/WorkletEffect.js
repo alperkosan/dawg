@@ -24,9 +24,14 @@ export class WorkletEffect extends BaseEffect {
     // Initialize worklet synchronously
     try {
       // Create AudioWorkletNode (Compressor requires 2 inputs for sidechain routing!)
-      const nodeOptions = this.workletName === 'compressor-processor'
-        ? { numberOfInputs: 2, numberOfOutputs: 1, outputChannelCount: [2] }
-        : {};
+      // Always stereo, like the live nodes of EffectRegistry: a mono sound left the right side silent otherwise
+      const nodeOptions = {
+        numberOfInputs: this.workletName === 'compressor-processor' ? 2 : 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+        channelCount: 2,
+        channelCountMode: 'explicit',
+      };
       // Given at creation because a message can arrive after an offline render has started
       nodeOptions.processorOptions = { settings: listsOf(settings), sync: songTiming(this.context).sync };
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
@@ -116,7 +121,6 @@ export class WorkletEffect extends BaseEffect {
       const param = this.workletNode.parameters.get(name);
       if (param) {
         const actualValue = typeof value === 'object' ? value.value : value;
-        console.log(`🔧 [${this.name}] AudioParam ${name}:`, actualValue);
         // Use setTargetAtTime for smooth parameter changes (20ms ramp)
         param.setTargetAtTime(actualValue, this.context.currentTime, 0.02);
         return true;
@@ -130,7 +134,6 @@ export class WorkletEffect extends BaseEffect {
           type: 'updateParams',
           [name]: typeof value === 'object' ? value.value : value
         };
-        console.log(`📨 [${this.name}] Message:`, updateData);
         this.workletNode.port.postMessage(updateData);
         return true;
       } catch (error) {

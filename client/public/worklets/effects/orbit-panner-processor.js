@@ -9,6 +9,7 @@
  * - Equal power panning law
  * - Tempo sync (note divisions)
  */
+import { gated } from '../idle-gate.js';
 
 class OrbitPannerProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -180,4 +181,4 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('orbit-panner-processor', OrbitPannerProcessor);
+registerProcessor('orbit-panner-processor', gated(OrbitPannerProcessor, { sleeps: false }));

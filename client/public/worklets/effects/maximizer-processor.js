@@ -2,13 +2,17 @@
  * Maximizer Processor
  *
  * Loudness maximizer:
- * - Input gain + soft saturation
+ * - Input gain + soft saturation, at twice the sample rate so its harmonics do not fold back
  * - Stereo-linked brick-wall limiter with true lookahead: the gain is the minimum
  *   needed over the lookahead window, smoothed across that same window, so peaks
  *   are caught without overshoot or gain steps
  * - Output never exceeds the ceiling
  * - K-weighted loudness metering
+ * Latency: lookahead + 31 samples, as EffectFactory.getLatencySamples() reports
  */
+import { fastTanh } from '../fast-tanh.js';
+import { gated } from '../idle-gate.js';
+import { BlockDelay, Oversampler } from '../oversampler.js';
 
 const METER_FPS = 15;
 
@@ -29,6 +33,7 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
 
+    this.shapers = [0, 1].map(() => ({ os: new Oversampler(2), dry: new BlockDelay(31), out: new Float32Array(128) }));
     this.lookaheadSamples = -1;
     this.setLookahead(3);
     this.releaseGain = 1;
@@ -156,21 +161,36 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     const truePeak = parameters.truePeak[0] >= 0.5;
     this.setLookahead(parameters.lookahead[0]);
 
+    const frames = input[0].length;
+    const drySignal = [];
+    for (let ch = 0; ch < channels; ch++) {
+      const { os, dry, out } = this.shapers[ch];
+      const delayed = dry.push(input[ch]);
+      const high = os.up(input[ch]); // always run, so turning saturation up does not click
+      if (saturation > 0) {
+        const gain = inputGain * drive;
+        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * gain) * driveNorm;
+        os.down(out);
+      } else {
+        os.down(out);
+        for (let i = 0; i < frames; i++) out[i] = delayed[i] * inputGain;
+      }
+      drySignal[ch] = delayed;
+    }
+
     const size = this.size;
     const queueSize = this.queueGain.length;
     const { queueGain, queueTime, smoothBuf } = this;
 
-    for (let i = 0; i < input[0].length; i++) {
+    for (let i = 0; i < frames; i++) {
       const pos = this.pos;
       const readPos = pos + 1 < size ? pos + 1 : 0; // oldest sample = full lookahead delay
 
       // Stereo-linked peak detection
       let peak = 0;
       for (let ch = 0; ch < channels; ch++) {
-        const dry = input[ch][i];
-        let x = dry * inputGain;
-        if (saturation > 0) x = Math.tanh(x * drive) * driveNorm;
-        this.dryBuf[ch][pos] = dry;
+        const x = this.shapers[ch].out[i];
+        this.dryBuf[ch][pos] = drySignal[ch][i];
         this.wetBuf[ch][pos] = x;
 
         const abs = x < 0 ? -x : x;
@@ -252,4 +272,4 @@ class MaximizerProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('maximizer-processor', MaximizerProcessor);
+registerProcessor('maximizer-processor', gated(MaximizerProcessor, { hold: 4 }));

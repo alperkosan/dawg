@@ -8,6 +8,7 @@
  * - High/Low Cut Filters
  * - Shimmer (Pitch Shift)
  */
+import { gated } from '../idle-gate.js';
 
 // Pre-allocated 128-sample pass buffers live on each processor instance to keep
 // every inner loop within CPU register budget (zero stack spills, zero per-sample division).
@@ -351,7 +352,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     // Silence-tail fast path: skip full FDN + ER + diffuser math when input & tail are silent
     let blockPeak = 0;
-    for (let i = 0; i < bufferSize; i += 4) {
+    for (let i = 0; i < bufferSize; i++) {
       const aL = inputL[i] < 0 ? -inputL[i] : inputL[i];
       const aR = inputR[i] < 0 ? -inputR[i] : inputR[i];
       if (aL > blockPeak) blockPeak = aL;
@@ -361,7 +362,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       + (tf2 < 0 ? -tf2 : tf2) + (tf3 < 0 ? -tf3 : tf3);
     if (blockPeak < 1e-6 && tankEnergy < 1e-6) {
       this._silentBlocks++;
-      if (this._silentBlocks > 64) {
+      if (this._silentBlocks * bufferSize > this.sampleRate * 0.6) { // longer than the pre-delay, or a late tail is lost
         outputL.set(inputL);
         if (output.length > 1) outputR.set(inputR);
         return true;
@@ -858,4 +859,4 @@ class AllpassFilter {
   }
 }
 
-registerProcessor('modern-reverb-processor', ModernReverbProcessor);
+registerProcessor('modern-reverb-processor', gated(ModernReverbProcessor));

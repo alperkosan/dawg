@@ -7,10 +7,15 @@
  * brought back; it is then added to the clean, equally delayed signal. So when nothing is clipped the
  * output is the input, bit for bit, whatever the oversampling.
  *
+ * The way back to the input rate can push peaks slightly over the ceiling again. Cutting those off would fold
+ * back just like clipping without oversampling, so the gain dips around them instead, within GUARD samples.
+ *
  * Latency: 16 x oversample samples (0 when oversample is 1), as EffectFactory.getLatencySamples() reports.
  */
+import { gated } from '../idle-gate.js';
 
 const HALF = 12;         // filter reach, in input samples to each side
+const GUARD = 8;         // samples the gain takes to dip, within the latency the filters leave free
 const SCOPE = 2048;      // samples per picture sent to an open window
 
 class ClipperProcessor extends AudioWorkletProcessor {
@@ -75,7 +80,8 @@ class ClipperProcessor extends AudioWorkletProcessor {
       dry: new Float32Array(size),       // untouched input, for mix
       delta: new Float64Array(256),      // high-rate difference
       late: new Float64Array(size),      // filtered difference, waiting for the clean signal
-      hot: 0, tail: 0, dcX: 0, dcY: 0
+      hot: 0, tail: 0, dcX: 0, dcY: 0,
+      guard: { out: new Float64Array(GUARD), need: new Float64Array(GUARD).fill(1), held: new Float64Array(GUARD).fill(1), at: 0, busy: 0 }
     }));
   }
 
@@ -127,6 +133,25 @@ class ClipperProcessor extends AudioWorkletProcessor {
     return out;
   }
 
+  /** Keeps the signal under the ceiling without a corner. Returns the sample from GUARD - 1 samples ago. */
+  guard(g, x, ceiling) {
+    const at = g.at;
+    const a = x < 0 ? -x : x;
+    g.out[at] = x;
+    g.need[at] = a > ceiling ? ceiling / a : 1;
+    if (a > ceiling) g.busy = 2 * GUARD;
+    g.at = at + 1 < GUARD ? at + 1 : 0;
+    const late = g.out[g.at];
+    if (g.busy <= 0) { g.held[at] = 1; return late; }
+    g.busy--;
+    let low = 1;
+    for (let k = 0; k < GUARD; k++) if (g.need[k] < low) low = g.need[k];
+    g.held[at] = low;
+    let sum = 0;
+    for (let k = 0; k < GUARD; k++) sum += g.held[k];
+    return (late * sum) / GUARD;
+  }
+
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
@@ -155,7 +180,8 @@ class ClipperProcessor extends AudioWorkletProcessor {
     this.gate = ceiling * knee * 0.6; // peaks between samples can stand above the samples
 
     const { mask, latency, factor } = this;
-    const hold = latency - (factor === 1 ? 0 : 2 * HALF);  // what the filters do not already delay
+    const early = factor === 1 ? 0 : GUARD - 1;            // the guard's own delay
+    const hold = latency - early - (factor === 1 ? 0 : 2 * HALF); // what the filters do not already delay
     const channels = Math.min(input.length, output.length, 2);
     const frames = output[0].length;
 
@@ -176,7 +202,8 @@ class ClipperProcessor extends AudioWorkletProcessor {
           d = ch.dcY;
         }
         const before = ch.clean[(pos - latency) & mask];
-        let after = before + d;
+        let after = ch.clean[(pos - latency + early) & mask] + d;
+        if (early) after = this.guard(ch.guard, after, ceiling);
         if (after > ceiling) after = ceiling; else if (after < -ceiling) after = -ceiling;
 
         output[c][i] = ch.dry[(pos - latency) & mask] * (1 - wet) + after * post * wet;
@@ -203,4 +230,4 @@ class ClipperProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('clipper-processor', ClipperProcessor);
+registerProcessor('clipper-processor', gated(ClipperProcessor));

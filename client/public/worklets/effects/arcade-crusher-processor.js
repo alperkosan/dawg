@@ -2,6 +2,7 @@
  * ArcadeCrusher Processor
  * Bit crusher with sample rate reduction and quantization
  */
+import { gated } from '../idle-gate.js';
 
 class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -105,4 +106,4 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('arcade-crusher-processor', ArcadeCrusherProcessor);
+registerProcessor('arcade-crusher-processor', gated(ArcadeCrusherProcessor));

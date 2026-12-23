@@ -8,6 +8,8 @@
  * - texture:    upper harmonics of the bass, audible on small speakers
  * - taste:      stereo modulated ambience above the low end (bass stays mono-safe)
  */
+import { fastTanh } from '../fast-tanh.js';
+import { gated } from '../idle-gate.js';
 
 class BassEnhancer808Processor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -126,11 +128,11 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
         const punched = bass * hit * punch * 1.2;
 
         // Warmth: difference between driven and clean bass
-        const warm = (Math.tanh(bass * satDrive) / satDrive - bass) * saturation
-          + Math.tanh(bass * satDrive) * saturation * 0.15;
+        const warm = (fastTanh(bass * satDrive) / satDrive - bass) * saturation
+          + fastTanh(bass * satDrive) * saturation * 0.15;
 
         // Harmonics from an asymmetric shaper, with the original bass filtered out
-        const shaped = Math.tanh(bass * texDrive + 0.25) - 0.244919;
+        const shaped = fastTanh(bass * texDrive + 0.25) - 0.244919;
         harmonicHp[0] += aHarmHp * (shaped - harmonicHp[0]);
         const hp1 = shaped - harmonicHp[0];
         harmonicHp[1] += aHarmHp * (hp1 - harmonicHp[1]);
@@ -174,4 +176,4 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('bass-enhancer-808-processor', BassEnhancer808Processor);
+registerProcessor('bass-enhancer-808-processor', gated(BassEnhancer808Processor));

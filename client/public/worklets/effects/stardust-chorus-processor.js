@@ -2,6 +2,7 @@
  * StardustChorus Processor
  * Lush chorus effect with multiple modulated delay lines
  */
+import { gated } from '../idle-gate.js';
 
 class StardustChorusProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -132,7 +133,7 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     let blockPeak = 0;
     for (let ch = 0; ch < channelCount; ch++) {
       const inCh = input[ch];
-      for (let i = 0; i < blockSize; i += 4) {
+      for (let i = 0; i < blockSize; i++) {
         const a = inCh[i] < 0 ? -inCh[i] : inCh[i];
         if (a > blockPeak) blockPeak = a;
       }
@@ -210,4 +211,4 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('stardust-chorus-processor', StardustChorusProcessor);
+registerProcessor('stardust-chorus-processor', gated(StardustChorusProcessor));

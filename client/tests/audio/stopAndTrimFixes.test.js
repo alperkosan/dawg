@@ -224,12 +224,14 @@ describe('PlaybackService.stop() & MixerInsert.flushEffects()', () => {
 describe('ModernReverbProcessor Unitary Allpass Stability (No Self-Oscillation)', () => {
   it('decays monotonically without self-oscillating even at decay=4.8s and extreme decay=15s', () => {
     const workletPath = path.resolve(process.cwd(), 'public/worklets/effects/modern-reverb-processor.js');
-    const src = fs.readFileSync(workletPath, 'utf8');
+    // The bare processor, without its idle gate (that has its own tests)
+    const src = fs.readFileSync(workletPath, 'utf8').replace(/^import .*$/gm, '');
     let ProcessorClass;
     const sandbox = {
       sampleRate: 44100,
       Float32Array, Int32Array, Math, Array, Object, Number, Boolean, console,
       AudioWorkletProcessor: class { constructor() { this.port = { onmessage: null, postMessage() {} }; } },
+      gated: (cls) => cls,
       registerProcessor: (_name, cls) => { ProcessorClass = cls; }
     };
     sandbox.globalThis = sandbox;

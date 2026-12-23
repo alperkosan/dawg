@@ -487,20 +487,25 @@ export class EffectFactory {
    * Get latency in samples for an effect type and settings
    * Useful for ADC (Automatic Delay Compensation)
    */
-  static getLatencySamples(type, settings = {}, sampleRate = 48000) {
+  static getLatencySamples(type, settings, sampleRate = 48000) {
+    settings = settings || {};
     const normalizedType = this.normalizeType(type);
 
-    // 1. Limiter (lookahead)
-    if (normalizedType === 'limiter') {
-      const lookaheadMs = settings.lookahead !== undefined ? Number(settings.lookahead) : 5;
-      return Math.round((lookaheadMs / 1000) * sampleRate);
-    }
+    const lookahead = (ms, fallback) => ((ms !== undefined ? Number(ms) : fallback) / 1000) * sampleRate;
+    // oversamplingLatency() of public/worklets/oversampler.js, which a page module cannot import
+    const oversampled = (factor) => (factor >= 8 ? 37 : factor >= 4 ? 35 : factor >= 2 ? 31 : 0);
 
-    // 2. Clipper (oversampling)
-    if (normalizedType === 'clipper' && settings.oversample > 1) {
-      // Linear phase oversampling filters add delay
-      // Simplified: each stage adds roughly 32 samples of group delay
-      return Math.round(Number(settings.oversample) * 16);
+    // 1. Dynamics (lookahead)
+    if (normalizedType === 'limiter') return Math.floor(lookahead(settings.lookahead, 5));
+    if (normalizedType === 'compressor') return Math.round(lookahead(settings.lookahead, 3));
+    if (normalizedType === 'maximizer') return Math.max(1, Math.round(lookahead(settings.lookahead, 3))) + oversampled(2);
+
+    // 2. Saturation (linear-phase oversampling)
+    if (normalizedType === 'saturator') return oversampled(Number(settings.oversampling ?? 2));
+    if (normalizedType === 'tidal-filter' || normalizedType === 'tidalfilter') return oversampled(2);
+    if (normalizedType === 'clipper') {
+      const factor = Number(settings.oversample ?? 2);
+      return factor >= 8 ? 128 : factor >= 4 ? 64 : factor >= 2 ? 32 : 0;
     }
 
     // 3. Sidechain Compressor (lookahead)

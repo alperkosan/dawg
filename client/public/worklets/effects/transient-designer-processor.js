@@ -7,6 +7,7 @@
  * Posts { type: 'shape', level, gain }: for each of the last 8 blocks, the peak that
  * came in (linear, of the band being shaped) and the gain applied to it.
  */
+import { gated } from '../idle-gate.js';
 
 const { abs, exp, floor, max, min, pow, sin, PI } = Math;
 const RISE = 0.02; // level detector: share of the distance covered per sample when rising
@@ -108,4 +109,4 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('transient-designer-processor', TransientDesignerProcessor);
+registerProcessor('transient-designer-processor', gated(TransientDesignerProcessor));

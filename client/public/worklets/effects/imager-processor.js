@@ -11,6 +11,7 @@
  * Between f3 and f4 the high-mid and high widths blend.
  * Only the side signal is split, and the bands sum back to the exact input.
  */
+import { gated } from '../idle-gate.js';
 
 class ImagerProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -156,4 +157,4 @@ class ImagerProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('imager-processor', ImagerProcessor);
+registerProcessor('imager-processor', gated(ImagerProcessor));

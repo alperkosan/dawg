@@ -8,6 +8,9 @@
  * - Tape-style saturation
  * - Diffusion (allpass)
  */
+import { fastTanh } from '../fast-tanh.js';
+import { gated } from '../idle-gate.js';
+import { Oversampler } from '../oversampler.js';
 
 class ModernDelayProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -80,6 +83,10 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       index: 0,
       size: size
     }));
+
+    // Echo saturation runs at twice the sample rate, so it does not fold back (echoes come 31 samples later)
+    this.satOversamplers = [new Oversampler(2), new Oversampler(2)];
+    this.echo = [new Float32Array(128), new Float32Array(128)];
 
     // Precompute constant model filter coefficients once (avoids per-sample Math.exp)
     this.tapeFilterCoeff = Math.exp(-2 * Math.PI * 5000 / this.sampleRate);
@@ -241,7 +248,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
 
       // Silence-tail fast path: skip once input & delay tail are completely silent
       let blockPeak = 0;
-      for (let i = 0; i < blockSize; i += 4) {
+      for (let i = 0; i < blockSize; i++) {
         const aL = inL[i] < 0 ? -inL[i] : inL[i];
         const aR = inR[i] < 0 ? -inR[i] : inR[i];
         if (aL > blockPeak) blockPeak = aL;
@@ -308,6 +315,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const hasWobble = wobble > 0.0001;
     const hasFlutter = flutter > 0.0001;
     const flutterScale = 0.002 * this.sampleRate;
+    const [echoL, echoR] = this.echo;
 
     for (let i = 0; i < blockSize; i++) {
       const inputLeft = inL[i];
@@ -361,15 +369,15 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       if (delayModel === 1) {
         this.tapePhase += tapeInc;
         if (this.tapePhase > 6.283185307179586) this.tapePhase -= 6.283185307179586;
-        modelProcessedLeft = Math.tanh(delayedLeft * 1.5) * invTanh15;
-        modelProcessedRight = Math.tanh(delayedRight * 1.5) * invTanh15;
+        modelProcessedLeft = fastTanh(delayedLeft * 1.5) * invTanh15;
+        modelProcessedRight = fastTanh(delayedRight * 1.5) * invTanh15;
         fsL = modelProcessedLeft + tapeCoeff * (fsL - modelProcessedLeft);
         fsR = modelProcessedRight + tapeCoeff * (fsR - modelProcessedRight);
         modelProcessedLeft = fsL;
         modelProcessedRight = fsR;
       } else if (delayModel === 2) {
-        modelProcessedLeft = Math.tanh(delayedLeft * 1.2) * invTanh12;
-        modelProcessedRight = Math.tanh(delayedRight * 1.2) * invTanh12;
+        modelProcessedLeft = fastTanh(delayedLeft * 1.2) * invTanh12;
+        modelProcessedRight = fastTanh(delayedRight * 1.2) * invTanh12;
         fsL = modelProcessedLeft + analogCoeff * (fsL - modelProcessedLeft);
         fsR = modelProcessedRight + analogCoeff * (fsR - modelProcessedRight);
         modelProcessedLeft = fsL;
@@ -389,12 +397,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
         modelProcessedRight = fsR;
       }
 
-      let saturatedLeft = modelProcessedLeft;
-      let saturatedRight = modelProcessedRight;
-      if (hasSat) {
-        saturatedLeft = Math.tanh(modelProcessedLeft * satDrive) * satLevel;
-        saturatedRight = Math.tanh(modelProcessedRight * satDrive) * satLevel;
-      }
+      echoL[i] = modelProcessedLeft;
+      echoR[i] = modelProcessedRight;
 
       let fbLeft = modelProcessedLeft * feedbackLeft * straightFB + modelProcessedRight * feedbackRight * crossFB;
       let fbRight = modelProcessedRight * feedbackRight * straightFB + modelProcessedLeft * feedbackLeft * crossFB;
@@ -405,9 +409,21 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       bufR[wIdx] = inputRight * toRight + fbRight;
       wIdx++;
       if (wIdx >= bufLen) wIdx = 0;
+    }
 
-      outL[i] = inputLeft * dry + (saturatedLeft * own + saturatedRight * across) * wet;
-      if (outR) outR[i] = inputRight * dry + (saturatedRight * own + saturatedLeft * across) * wet;
+    if (hasSat) {
+      for (let ch = 0; ch < 2; ch++) {
+        const os = this.satOversamplers[ch];
+        const high = os.up(this.echo[ch]);
+        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * satDrive) * satLevel;
+        os.down(this.echo[ch]);
+      }
+    }
+    for (let i = 0; i < blockSize; i++) {
+      const l = inL[i];
+      const r = inR[i];
+      outL[i] = l * dry + (echoL[i] * own + echoR[i] * across) * wet;
+      if (outR) outR[i] = r * dry + (echoR[i] * own + echoL[i] * across) * wet;
     }
 
     this.writeIndex = wIdx;
@@ -479,4 +495,4 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('modern-delay-processor', ModernDelayProcessor);
+registerProcessor('modern-delay-processor', gated(ModernDelayProcessor, { hold: 5 }));

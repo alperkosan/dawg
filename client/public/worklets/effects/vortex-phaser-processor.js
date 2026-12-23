@@ -2,6 +2,7 @@
  * VortexPhaser: a chain of first-order all-pass stages swept by a sine LFO, mixed with the dry signal.
  * Every two stages make one notch. Feedback sharpens the peaks between the notches.
  */
+import { gated } from '../idle-gate.js';
 const STAGES = 12;
 const STEP = 16; // samples between exact coefficients; in between they are interpolated
 const LOW = 200;
@@ -120,4 +121,4 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('vortex-phaser-processor', VortexPhaserProcessor);
+registerProcessor('vortex-phaser-processor', gated(VortexPhaserProcessor));

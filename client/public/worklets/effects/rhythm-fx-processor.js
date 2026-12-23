@@ -9,6 +9,7 @@
  *               generateEuclidean { steps, pulses, rotation }, sync { beats, time }
  * Messages out: currentStep { step }, patternGenerated { pattern }
  */
+import { gated } from '../idle-gate.js';
 const GATE = 0, STUTTER = 1, REPEAT = 2, REVERSE = 3, GLITCH = 4, TAPE = 5;
 
 class RhythmFXProcessor extends AudioWorkletProcessor {
@@ -260,4 +261,4 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
   }
 }
 
-registerProcessor('rhythm-fx-processor', RhythmFXProcessor);
+registerProcessor('rhythm-fx-processor', gated(RhythmFXProcessor, { sleeps: false }));
