@@ -16,6 +16,7 @@
 
 import { audioAssetManager } from './AudioAssetManager';
 import { AudioContextService } from '../services/AudioContextService';
+import { idleDetector } from '../utils/IdleDetector.js';
 
 // ═══════════════════════════════════════════════════════════
 // RECORDING STATES
@@ -69,6 +70,9 @@ export class AudioRecorder {
             totalRecordings: 0,
             totalDuration: 0
         };
+
+        // The microphone runs through the studio's audio context: keep it going
+        this.releaseAwake = idleDetector.keepAwake(() => Boolean(this.state.sourceNode));
 
         console.log('🎙️ AudioRecorder initialized');
     }
@@ -675,6 +679,7 @@ export class AudioRecorder {
      */
     dispose() {
         this.cleanup();
+        this.releaseAwake();
         this.eventListeners.clear();
         console.log('🎙️ AudioRecorder disposed');
     }

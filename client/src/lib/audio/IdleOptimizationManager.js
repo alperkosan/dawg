@@ -1,5 +1,10 @@
 import { idleDetector } from '../utils/IdleDetector.js';
 
+// The window is longer than the pause between two looks, so no echo slips through
+const LISTEN_WINDOW = 32768;
+const LISTEN_INTERVAL = 500;
+const AUDIBLE = 0.00025; // -72 dBFS
+
 /**
  * Handles Audio Context suspension/resumption based on user activity and route.
  * Improves battery life and performance when the DAW is in the background.
@@ -26,8 +31,10 @@ export class IdleOptimizationManager {
         const interval = setInterval(checkRoute, 1000);
         this.cleanupFns.push(() => clearInterval(interval));
 
+        this._listenForSound();
+
         // Idle Detector Hooks
-        idleDetector.onIdle(async () => {
+        this.cleanupFns.push(idleDetector.onIdle(async () => {
             if (!this.isOnDawRoute) return;
 
             const context = this.audioEngine?.audioContext;
@@ -41,9 +48,9 @@ export class IdleOptimizationManager {
                     console.warn('Failed to suspend:', e);
                 }
             }
-        });
+        }));
 
-        idleDetector.onActive(async () => {
+        this.cleanupFns.push(idleDetector.onActive(async () => {
             const context = this.audioEngine?.audioContext;
             if (context?.state === 'suspended') {
                 try {
@@ -53,6 +60,39 @@ export class IdleOptimizationManager {
                     console.warn('Failed to resume:', e);
                 }
             }
+        }));
+    }
+
+    /**
+     * Suspending the context freezes whatever still sounds, so a reverb tail or a held
+     * note keeps the studio awake until the master output is silent.
+     */
+    _listenForSound() {
+        const context = this.audioEngine?.audioContext;
+        const master = this.audioEngine?.masterAnalyzer;
+        if (!context || !master) return;
+
+        const ear = context.createAnalyser();
+        ear.fftSize = LISTEN_WINDOW;
+        master.connect(ear);
+
+        const samples = new Float32Array(LISTEN_WINDOW);
+        let heard = false; // since the last idle check
+        const interval = setInterval(() => {
+            if (heard || idleDetector.isPlaying || context.state !== 'running') return;
+            ear.getFloatTimeDomainData(samples);
+            heard = samples.some((x) => Math.abs(x) > AUDIBLE);
+        }, LISTEN_INTERVAL);
+        const release = idleDetector.keepAwake(() => {
+            const was = heard;
+            heard = false;
+            return was;
+        });
+
+        this.cleanupFns.push(() => {
+            clearInterval(interval);
+            release();
+            try { master.disconnect(ear); } catch { /* engine already torn down */ }
         });
     }
 

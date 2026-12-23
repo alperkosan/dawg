@@ -13,6 +13,8 @@
  * - Performance optimized
  */
 
+import { idleDetector } from '../utils/IdleDetector.js';
+
 // ═══════════════════════════════════════════════════════════
 // MIDI MESSAGE TYPES
 // ═══════════════════════════════════════════════════════════
@@ -256,6 +258,8 @@ export class MIDIDeviceManager {
     handleMIDIMessage(event) {
         const [status, data1, data2] = event.data;
         const command = status & 0xf0;
+        // Playing counts as activity; clock and active sensing (0xF0 and up) arrive on their own
+        if (command < 0xf0) idleDetector.markActive();
         const channel = status & 0x0f;
 
         // Update stats

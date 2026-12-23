@@ -8,6 +8,7 @@ import { useLocale } from '@/store/useLocaleStore';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { idleDetector } from '@/lib/utils/IdleDetector.js';
 
 import { WaveformWorkbench } from './components/WaveformWorkbench';
 import { ControlDeck } from './components/ControlDeck';
@@ -196,6 +197,9 @@ const SampleEditorV3 = ({ instrument }) => {
   }, [instrument?.id]);
 
   useEffect(() => () => stopPreview(), [stopPreview]);
+
+  // The clip preview goes straight to the speakers, past the master output that is listened to
+  useEffect(() => idleDetector.keepAwake(() => clipSourceRef.current !== null), []);
 
   const handlePreviewToggle = useCallback(() => {
     if (isPlaying) {

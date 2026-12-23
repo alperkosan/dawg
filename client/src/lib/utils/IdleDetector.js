@@ -28,6 +28,9 @@ export class IdleDetector {
     // ⚡ PLAYBACK STATE: Never go idle while playing
     this.isPlaying = false;
 
+    // Checks that hold off idling while they return true (a ringing tail, a recording)
+    this.keepAwakeChecks = new Set();
+
     // Track activity
     this.activityEvents = [
       'mousemove',
@@ -105,6 +108,23 @@ export class IdleDetector {
   }
 
   /**
+   * Report activity that is not a DOM event, such as a MIDI note
+   */
+  markActive() {
+    this._handleActivity();
+  }
+
+  /**
+   * Hold off idling while the check returns true. The idle time starts over once
+   * no check does.
+   * @returns {Function} removes the check
+   */
+  keepAwake(check) {
+    this.keepAwakeChecks.add(check);
+    return () => this.keepAwakeChecks.delete(check);
+  }
+
+  /**
    * Check if user is idle
    */
   _checkIdleState() {
@@ -114,6 +134,10 @@ export class IdleDetector {
     }
 
     const now = Date.now();
+    if (!this.isIdle && [...this.keepAwakeChecks].some((check) => check())) {
+      this.lastActivityTime = now;
+      return;
+    }
     const timeSinceActivity = now - this.lastActivityTime;
 
     if (!this.isIdle && timeSinceActivity >= this.idleTimeout) {
@@ -168,17 +192,17 @@ export class IdleDetector {
    */
   setPlaying(isPlaying) {
     this.isPlaying = isPlaying;
+    this.lastActivityTime = Date.now();
 
     if (isPlaying) {
       // Resume from idle if needed
-      this.lastActivityTime = Date.now();
       if (this.isIdle) {
         this.isIdle = false;
         this._triggerCallbacks('onActive');
         console.log('🎵 Resumed from idle (playback started)');
       }
     }
-    // Note: When stopped, idle detection will resume normally
+    // Note: When stopped, a fresh idle time starts
   }
 
   /**
