@@ -2441,6 +2441,34 @@ export function useNoteInteractionsV3({
         commandStackRef.current.execute(batchCommand);
     }, [activePatternId, currentInstrument, updatePatternNotes, _updateNotes, rememberNoteIntent]);
 
+    // Mute the notes; when all of them are muted already, bring them back
+    const toggleMute = useCallback((noteIds) => {
+        if (!activePatternId || !currentInstrument || !commandStackRef.current) return;
+        const readNotes = () => useArrangementStore.getState().patterns[activePatternId]?.data?.[currentInstrument.id] || [];
+        const ids = new Set(noteIds);
+        const targets = readNotes().filter(note => ids.has(note.id));
+        if (targets.length === 0) return;
+
+        const isMuted = targets.some(note => !note.isMuted);
+        const changes = targets
+            .filter(note => Boolean(note.isMuted) !== isMuted)
+            .map(note => ({ noteId: note.id, oldState: { isMuted: !isMuted }, newState: { isMuted } }));
+
+        commandStackRef.current.execute(new BatchUpdateNotesCommand(
+            changes,
+            (updates) => {
+                const updated = readNotes().map(note => updates.has(note.id) ? { ...note, ...updates.get(note.id) } : note);
+                updatePatternNotes(activePatternId, currentInstrument.id, updated);
+                updated.filter(note => updates.has(note.id)).forEach(note => EventBus.emit('NOTE_MODIFIED', {
+                    patternId: activePatternId,
+                    instrumentId: currentInstrument.id,
+                    note
+                }));
+            },
+            `${isMuted ? 'Mute' : 'Unmute'} ${changes.length} note(s)`
+        ));
+    }, [activePatternId, currentInstrument, updatePatternNotes]);
+
     // ✅ BATCH: Update velocity of multiple notes at once (for Alt+wheel)
     const updateNotesVelocity = useCallback((noteIds, velocityChange) => {
         if (!activePatternId || !currentInstrument || noteIds.length === 0) return;
@@ -3109,6 +3137,14 @@ export function useNoteInteractionsV3({
             return true;
         }
 
+        // M - mute the selected notes, or bring them back
+        if (lowerKey === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            if (state.selection.size === 0) return false;
+            e.preventDefault();
+            if (!e.repeat) toggleMute(Array.from(state.selection));
+            return true;
+        }
+
         // Delete/Backspace
         if (e.key === 'Delete' || e.key === 'Backspace') {
             e.preventDefault();
@@ -3242,7 +3278,7 @@ export function useNoteInteractionsV3({
             return true;
         }
         return false; // Event not handled
-    }, [keyboardPianoMode, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, onNoteActive, duplicateSelection, numericSnapValue]);
+    }, [keyboardPianoMode, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, onNoteActive, duplicateSelection, toggleMute, numericSnapValue]);
 
     // ✅ RECORDING: Handle keyboard Note Off events
     const _handleKeyUpInternal = useCallback((e) => {

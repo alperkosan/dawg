@@ -502,7 +502,7 @@ export class ContinuousScheduler {
 
             // Iterate through notes
             instrumentNotes.forEach(note => {
-                if (!note) return;
+                if (!note || note.isMuted) return;
 
                 // Get note step position (time = step position)
                 const noteStep = note.time ?? note.step ?? 0;
@@ -587,7 +587,7 @@ export class ContinuousScheduler {
                 Object.entries(pattern.data).forEach(([instrumentId, instrumentNotes]) => {
                     if (!Array.isArray(instrumentNotes)) return;
                     instrumentNotes.forEach(note => {
-                        if (!note) return;
+                        if (!note || note.isMuted) return;
                         const noteStep = note.time ?? note.step ?? 0;
                         const noteStepTick = noteStep * ticksPerStep;
 

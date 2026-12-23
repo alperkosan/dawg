@@ -647,6 +647,7 @@ export class RenderEngine {
    * @private
    */
   async _scheduleInstrumentNoteOnTimeline(ghostEntry, note, context, options) {
+    if (note.isMuted) return;
     const { instrument } = ghostEntry;
     const bpm = getCurrentBPM();
 
@@ -1899,7 +1900,7 @@ export class RenderEngine {
           const events = patternNoteEventsByInst.get(instrumentId);
 
           for (const note of notes) {
-            if (!note) continue;
+            if (!note || note.isMuted) continue;
             const noteStep = Number(note.startTime ?? note.time ?? note.step ?? 0);
             const rawDur = note.length ?? note.duration ?? 1;
             const noteDurSteps = typeof rawDur === 'number'
