@@ -17,11 +17,11 @@
 import { getMIDIDeviceManager, MIDI_MESSAGE_TYPE } from './MIDIDeviceManager';
 import { Metronome } from '@/lib/audio/Metronome.js';
 import { AudioContextService } from '../services/AudioContextService';
-import { InstrumentService } from '../services/InstrumentService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { STEPS_PER_BEAT } from '@/lib/audio/audioRenderConfig.js';
 
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
 
 // ═══════════════════════════════════════════════════════════
 // STRUCTURED LOGGING SYSTEM
@@ -145,8 +145,7 @@ export const RECORD_MODE = {
 // ═══════════════════════════════════════════════════════════
 
 export class MIDIRecorder {
-    constructor(playbackStore, arrangementStore, timelineStore, loopRegion = null, activeInstrumentId = null) {
-        this.playbackStore = playbackStore;
+    constructor(arrangementStore, timelineStore, loopRegion = null, activeInstrumentId = null) {
         this.arrangementStore = arrangementStore;
         this.timelineStore = timelineStore;
         this.midiDeviceManager = getMIDIDeviceManager();
@@ -191,6 +190,11 @@ export class MIDIRecorder {
         // ✅ Metronome for count-in
         this.metronome = null;
         this.countInBeatCount = 0;
+    }
+
+    /** Always the current state: whether the song plays changes during a take */
+    get playbackStore() {
+        return usePlaybackStore.getState();
     }
 
     // ═══════════════════════════════════════════════════════════
@@ -435,7 +439,7 @@ export class MIDIRecorder {
 
                     // Debug: Log position sources for troubleshooting
                     MIDILog.session('POSITION_DEBUG', {
-                        initialPlayhead: initialPlayheadStep.toFixed(2),
+                        initialPlayhead: this.state.initialPlayheadStep.toFixed(2),
                         actualPosition: actualRecordStartStep.toFixed(2),
                         wasAlreadyPlaying,
                         transportTicks: audioEngine.transport?.currentTick ?? 'N/A'
@@ -457,11 +461,6 @@ export class MIDIRecorder {
             bpm: this.state.recordingBPM,
             loopDisabled: currentLoopEnabled
         });
-
-        // ✅ Initialize MIDI device manager if needed
-        if (!this.midiDeviceManager.state.isInitialized) {
-            await this.midiDeviceManager.initialize();
-        }
 
         // Subscribe to MIDI events
         this.unsubscribeMIDI = this.midiDeviceManager.subscribe((midiEvent) => {
@@ -520,11 +519,6 @@ export class MIDIRecorder {
 
         // Stop live note update loop
         this.stopLiveNoteUpdateLoop();
-
-        // Stop all pending note previews
-        this.state.pendingNotes.forEach((pendingNote) => {
-            this.previewNoteOff(pendingNote.pitch);
-        });
 
         // Clear state
         this.state.recordStartTime = null;
@@ -654,69 +648,7 @@ export class MIDIRecorder {
         // ✅ LIVE DRAWING: Add note to pattern immediately with minimum length
         // This allows the user to see the note as they press the key
         this.addLiveNote(noteId, pitch, velocity, startTimeSteps);
-
-        // ✅ AUDIO PREVIEW: Play the note sound while recording
-        this.previewNoteOn(pitch, velocity);
-    }
-
-    /**
-     * Play note preview sound (called on Note On during recording)
-     */
-    previewNoteOn(pitch, velocity) {
-        try {
-            // Get active instrument ID
-            let activeInstrumentId = this.activeInstrumentId;
-            if (!activeInstrumentId) {
-                if (typeof window !== 'undefined' && window.usePanelsStore) {
-                    const panelsStore = window.usePanelsStore.getState();
-                    activeInstrumentId = panelsStore.pianoRollInstrumentId;
-                }
-            }
-            if (!activeInstrumentId) {
-                const freshState = useArrangementStore.getState();
-                const instruments = freshState.instruments || [];
-                if (instruments.length > 0) {
-                    activeInstrumentId = instruments[0].id;
-                }
-            }
-
-            if (activeInstrumentId) {
-                // Convert velocity (0-127) to normalized (0-1)
-                const normalizedVelocity = velocity / 127;
-                InstrumentService.auditionNoteOn(activeInstrumentId, pitch, normalizedVelocity);
-            }
-        } catch (e) {
-            // Preview is optional, don't fail recording if preview fails
-        }
-    }
-
-    /**
-     * Stop note preview sound (called on Note Off during recording)
-     */
-    previewNoteOff(pitch) {
-        try {
-            // Get active instrument ID
-            let activeInstrumentId = this.activeInstrumentId;
-            if (!activeInstrumentId) {
-                if (typeof window !== 'undefined' && window.usePanelsStore) {
-                    const panelsStore = window.usePanelsStore.getState();
-                    activeInstrumentId = panelsStore.pianoRollInstrumentId;
-                }
-            }
-            if (!activeInstrumentId) {
-                const freshState = useArrangementStore.getState();
-                const instruments = freshState.instruments || [];
-                if (instruments.length > 0) {
-                    activeInstrumentId = instruments[0].id;
-                }
-            }
-
-            if (activeInstrumentId) {
-                AudioContextService.auditionNoteOff(activeInstrumentId, pitch);
-            }
-        } catch (e) {
-            // Preview is optional, don't fail recording if preview fails
-        }
+        // The sound itself comes from whoever played the note: MidiLiveInput or musical typing
     }
 
     /**
@@ -970,9 +902,6 @@ export class MIDIRecorder {
         // Add to recorded notes
         this.state.recordedNotes.set(note.id, note);
 
-        // ✅ AUDIO PREVIEW: Stop the note sound
-        this.previewNoteOff(pendingNote.pitch);
-
         // Remove from pending
         this.state.pendingNotes.delete(pitch);
 
@@ -1052,8 +981,6 @@ export class MIDIRecorder {
         for (const [pitch, pendingNote] of this.state.pendingNotes) {
             const lengthSteps = Math.max(1, currentStep - (pendingNote.startTimeSteps || pendingNote.startTime * STEPS_PER_BEAT));
             const lengthBeats = lengthSteps / STEPS_PER_BEAT;
-            const minLengthBeats = 0.25 / STEPS_PER_BEAT;
-            const length = Math.max(minLengthBeats, lengthBeats);
 
             const pitchToString = (midiPitch) => {
                 const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
@@ -1075,9 +1002,9 @@ export class MIDIRecorder {
                 time: pendingNote.startTime,
                 pitch: pitchToString(pendingNote.pitch),
                 velocity: pendingNote.velocity,
-                duration: lengthToDuration(length),
-                length,
-                visualLength: length,
+                duration: lengthToDuration(lengthBeats),
+                length: lengthSteps,
+                visualLength: lengthSteps,
                 isMuted: false
             };
 

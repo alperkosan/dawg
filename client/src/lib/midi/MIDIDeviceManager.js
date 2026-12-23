@@ -46,6 +46,8 @@ export class MIDIDeviceManager {
             listeners: new Set(),
             midiAccess: null
         };
+        this.listening = true;
+        this._onMessage = this.handleMIDIMessage.bind(this);
 
         // Performance tracking
         this.stats = {
@@ -63,6 +65,8 @@ export class MIDIDeviceManager {
      * Initialize Web MIDI API
      */
     async initialize() {
+        if (this.state.isInitialized) return true;
+
         // Check browser support
         if (!navigator.requestMIDIAccess) {
             console.warn('🎹 Web MIDI API not supported in this browser');
@@ -130,6 +134,7 @@ export class MIDIDeviceManager {
             });
         }
 
+        this._attachInputs();
         console.log(`🎹 Scanned ${this.state.devices.size} MIDI devices`);
     }
 
@@ -155,6 +160,7 @@ export class MIDIDeviceManager {
         } else if (port.state === 'disconnected') {
             // Remove device
             this.state.devices.delete(port.id);
+            this.state.activeNotes.clear(); // its note offs will never come
 
             // If this was the selected device, clear selection
             if (port.id === this.state.selectedInputId) {
@@ -164,6 +170,8 @@ export class MIDIDeviceManager {
                 this.state.selectedOutputId = null;
             }
         }
+
+        this._attachInputs();
 
         // Notify listeners
         this.notifyListeners({
@@ -178,6 +186,25 @@ export class MIDIDeviceManager {
     // ═══════════════════════════════════════════════════════════
 
     /**
+     * Every connected input is heard, unless a single one has been selected
+     */
+    _attachInputs() {
+        const { devices, selectedInputId } = this.state;
+        for (const device of devices.values()) {
+            if (!device.midiInput) continue;
+            const heard = this.listening && (!selectedInputId || device.id === selectedInputId);
+            device.midiInput.onmidimessage = heard ? this._onMessage : null;
+        }
+    }
+
+    /** Turn all inputs on or off without giving up the browser's permission */
+    setListening(listening) {
+        this.listening = listening;
+        if (!listening) this.state.activeNotes.clear();
+        this._attachInputs();
+    }
+
+    /**
      * Select MIDI input device
      */
     selectInput(deviceId) {
@@ -188,17 +215,8 @@ export class MIDIDeviceManager {
             return false;
         }
 
-        // Unsubscribe from previous device
-        if (this.state.selectedInputId) {
-            const prevDevice = this.state.devices.get(this.state.selectedInputId);
-            if (prevDevice?.midiInput) {
-                prevDevice.midiInput.onmidimessage = null;
-            }
-        }
-
-        // Subscribe to new device
         this.state.selectedInputId = deviceId;
-        device.midiInput.onmidimessage = this.handleMIDIMessage.bind(this);
+        this._attachInputs();
 
         console.log('🎹 MIDI input selected:', device.name);
 

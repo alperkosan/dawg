@@ -5,6 +5,8 @@ import { BrandIcon } from '@/components/icons/BrandIcons';
 import { useThemeStore, THEME_CATEGORIES } from '@/store/useThemeStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { pickMidiTarget, useMidiInputStore } from '@/store/useMidiInputStore';
 import EventBus from '@/lib/core/EventBus';
 import { useLocale } from '@/store/useLocaleStore';
 
@@ -19,6 +21,10 @@ export default function SettingsMenu({ inStudio }) {
   const followMode = usePlaybackStore((s) => s.followPlayheadMode);
   const typing = usePlaybackStore((s) => s.keyboardPianoMode);
   const { setFollowPlayheadMode, setKeyboardPianoMode } = usePlaybackStore.getState();
+  const { status: midi, inputs: midiInputs, touchedId, setEnabled: setMidi } = useMidiInputStore();
+  const midiTarget = useInstrumentsStore((s) => pickMidiTarget(s.instruments, touchedId)?.name);
+  const midiPlays = midiInputs.length > 0 && midiTarget && `${midiInputs.join(', ')} → ${midiTarget}`;
+  const midiNote = midi === 'off' ? null : midi === 'on' ? midiPlays || t('midi.none') : t(`midi.${midi}`);
 
   const groups = useMemo(() => THEME_CATEGORIES.filter((c) => c.id !== 'all').map((c) => ({
     id: c.id,
@@ -74,6 +80,14 @@ export default function SettingsMenu({ inStudio }) {
                   <button type="button" aria-pressed={typing} onClick={() => setKeyboardPianoMode(true)}>{t('header.on')}</button>
                 </span>
               </div>
+              <div className="header-menu__field">
+                <span>{t('dock.midi')}</span>
+                <span className="app-switch" role="group" aria-label={t('dock.midi')}>
+                  <button type="button" aria-pressed={midi !== 'on'} onClick={() => setMidi(false)}>{t('follow.OFF')}</button>
+                  <button type="button" aria-pressed={midi === 'on'} onClick={() => setMidi(true)}>{t('header.on')}</button>
+                </span>
+              </div>
+              {midiNote && <p className="header-menu__note" role="status">{midiNote}</p>}
             </>
           )}
           {inStudio && (

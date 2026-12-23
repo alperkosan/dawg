@@ -29,12 +29,10 @@ export const useMidiRecording = ({
         // Actually, original code re-created recorder when `loopRegion` or `currentInstrument` changed?
         // No, deps were `[loopRegion]`.
 
-        const playbackStore = usePlaybackStore.getState();
         const arrangementStore = useArrangementStore.getState();
         const timelineStore = useTimelineStore.getState();
 
         const recorder = new MIDIRecorder(
-            playbackStore,
             arrangementStore,
             timelineStore,
             loopRegion,
