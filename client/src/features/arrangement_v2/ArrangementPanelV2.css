@@ -126,6 +126,10 @@
   position: relative;
   z-index: 10;
   flex-shrink: 0;
+  /* As tall as its tracks: the list scrolls by moving as a whole, so at the height of
+     the visible area it clipped every track below the fold */
+  align-self: flex-start;
+  min-height: 100%;
   background: var(--zenith-bg-secondary);
   border-right: 1px solid var(--zenith-border-medium);
   box-shadow: var(--zenith-shadow-md);
