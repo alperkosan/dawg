@@ -305,8 +305,10 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const satDrive = hasSat ? (1 + saturation * 30) : 1;
     // Level-matched at -14 dBFS: saturation changes the tone, not how loud the echoes are
     const satLevel = hasSat ? 0.2 / Math.tanh(satDrive * 0.2) : 1;
-    const invTanh15 = 1 / Math.tanh(1.5);
-    const invTanh12 = 1 / Math.tanh(1.2);
+    // Inside the loop the colour curve has gain 1, or tape and analog echoes would grow instead of fade.
+    // The makeup for the level it takes is applied to what is heard, once.
+    const colour = delayModel === 1 ? 1.5 : delayModel === 2 ? 1.2 : 0;
+    const makeup = colour ? colour / Math.tanh(colour) : 1;
     // Each model has its own top end; the high cut can lower it further
     const tapeCoeff = Math.max(this.tapeFilterCoeff, filterCoeff);
     const analogCoeff = Math.max(this.analogFilterCoeff, filterCoeff);
@@ -369,15 +371,15 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       if (delayModel === 1) {
         this.tapePhase += tapeInc;
         if (this.tapePhase > 6.283185307179586) this.tapePhase -= 6.283185307179586;
-        modelProcessedLeft = fastTanh(delayedLeft * 1.5) * invTanh15;
-        modelProcessedRight = fastTanh(delayedRight * 1.5) * invTanh15;
+        modelProcessedLeft = fastTanh(delayedLeft * 1.5) / 1.5;
+        modelProcessedRight = fastTanh(delayedRight * 1.5) / 1.5;
         fsL = modelProcessedLeft + tapeCoeff * (fsL - modelProcessedLeft);
         fsR = modelProcessedRight + tapeCoeff * (fsR - modelProcessedRight);
         modelProcessedLeft = fsL;
         modelProcessedRight = fsR;
       } else if (delayModel === 2) {
-        modelProcessedLeft = fastTanh(delayedLeft * 1.2) * invTanh12;
-        modelProcessedRight = fastTanh(delayedRight * 1.2) * invTanh12;
+        modelProcessedLeft = fastTanh(delayedLeft * 1.2) / 1.2;
+        modelProcessedRight = fastTanh(delayedRight * 1.2) / 1.2;
         fsL = modelProcessedLeft + analogCoeff * (fsL - modelProcessedLeft);
         fsR = modelProcessedRight + analogCoeff * (fsR - modelProcessedRight);
         modelProcessedLeft = fsL;
@@ -397,8 +399,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
         modelProcessedRight = fsR;
       }
 
-      echoL[i] = modelProcessedLeft;
-      echoR[i] = modelProcessedRight;
+      echoL[i] = modelProcessedLeft * makeup;
+      echoR[i] = modelProcessedRight * makeup;
 
       let fbLeft = modelProcessedLeft * feedbackLeft * straightFB + modelProcessedRight * feedbackRight * crossFB;
       let fbRight = modelProcessedRight * feedbackRight * straightFB + modelProcessedLeft * feedbackLeft * crossFB;
