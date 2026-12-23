@@ -16,6 +16,7 @@ import { VoiceModulation, clampedValue, usable } from './modulation/VoiceModulat
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
+import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 // Module-level drive curve cache (prevents allocating a 1024-float Float32Array on every noteOn)
 const zenithDriveCurveCache = new Map();
@@ -207,13 +208,8 @@ export class ZenithSynth {
             const glideTime = this.portamento;
             const holdAndGlideFreq = (freqParam, targetFreq) => {
                 if (glideTime > 0.001) {
-                    if (typeof freqParam.cancelAndHoldAtTime === 'function') {
-                        freqParam.cancelAndHoldAtTime(time);
-                    } else {
-                        freqParam.cancelScheduledValues(time);
-                        freqParam.setValueAtTime(Math.max(1, freqParam.value || targetFreq), time);
-                    }
-                    freqParam.exponentialRampToValueAtTime(Math.max(1, targetFreq), time + glideTime);
+                    holdParam(freqParam, time, this.context.currentTime);
+                    rampParam(freqParam, Math.max(1, targetFreq), time + glideTime, true);
                 } else {
                     freqParam.setValueAtTime(Math.max(1, targetFreq), time);
                 }
@@ -603,6 +599,7 @@ export class ZenithSynth {
 
             // Stop oscillators (polyphonic voice)
             const stopAt = releaseEnd + 0.1;
+            this.stopsAt = stopAt;
             this.oscillators.forEach((osc) => {
                 if (osc) {
                     try {
@@ -660,13 +657,8 @@ export class ZenithSynth {
         try {
             if (this.amplitudeGain?.gain) {
                 const g = this.amplitudeGain.gain;
-                if (typeof g.cancelAndHoldAtTime === 'function') {
-                    g.cancelAndHoldAtTime(startAt);
-                } else {
-                    g.cancelScheduledValues(startAt);
-                    g.setValueAtTime(g.value, startAt);
-                }
-                g.linearRampToValueAtTime(0, endAt);
+                holdParam(g, startAt, now);
+                rampParam(g, 0, endAt);
             }
 
             const stopAt = endAt + 0.01;

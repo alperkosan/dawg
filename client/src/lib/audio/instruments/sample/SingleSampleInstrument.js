@@ -15,6 +15,7 @@
 
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
+import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
 export class SingleSampleInstrument extends BaseInstrument {
     hasReleaseSustain() {
@@ -253,13 +254,8 @@ export class SingleSampleInstrument extends BaseInstrument {
                     try {
                         if (existingSource.gainNode?.gain) {
                             const g = existingSource.gainNode.gain;
-                            if (typeof g.cancelAndHoldAtTime === 'function') {
-                                g.cancelAndHoldAtTime(chokeAt);
-                            } else {
-                                g.cancelScheduledValues(chokeAt);
-                                g.setValueAtTime(g.value, chokeAt);
-                            }
-                            g.linearRampToValueAtTime(0, chokeAt + fadeTime);
+                            holdParam(g, chokeAt, this.audioContext.currentTime);
+                            rampParam(g, 0, chokeAt + fadeTime);
                         }
                         if (existingSource.source) {
                             existingSource.source.stop(chokeAt + fadeTime + 0.002);
@@ -328,17 +324,17 @@ export class SingleSampleInstrument extends BaseInstrument {
 
                 // Attack: Start from very small value instead of 0 to prevent click
                 gainNode.gain.setValueAtTime(0.0001, when);
-                gainNode.gain.linearRampToValueAtTime(totalGain, when + attack);
+                rampParam(gainNode.gain, totalGain, when + attack);
 
                 // Decay to sustain
                 if (decay > 0) {
-                    gainNode.gain.linearRampToValueAtTime(totalGain * sustain, when + attack + decay);
+                    rampParam(gainNode.gain, totalGain * sustain, when + attack + decay);
                 }
             } else {
                 // ✅ FIX: Even without ADSR, use minimum attack to prevent clicks
                 const minAttackTime = 0.001; // 1ms minimum
                 gainNode.gain.setValueAtTime(0.0001, when);
-                gainNode.gain.linearRampToValueAtTime(totalGain, when + minAttackTime);
+                rampParam(gainNode.gain, totalGain, when + minAttackTime);
             }
 
             // ✅ PHASE 2: Create panner - use note pan if available, otherwise instrument pan
@@ -492,13 +488,8 @@ export class SingleSampleInstrument extends BaseInstrument {
 
                 // Fade out with effective release time (click-free cancelAndHoldAtTime for lookahead)
                 const relAt = Math.max(this.audioContext.currentTime, when);
-                if (typeof gainNode.gain.cancelAndHoldAtTime === 'function') {
-                    gainNode.gain.cancelAndHoldAtTime(relAt);
-                } else {
-                    gainNode.gain.cancelScheduledValues(relAt);
-                    gainNode.gain.setValueAtTime(gainNode.gain.value, relAt);
-                }
-                gainNode.gain.linearRampToValueAtTime(0, relAt + effectiveRelease);
+                holdParam(gainNode.gain, relAt, this.audioContext.currentTime);
+                rampParam(gainNode.gain, 0, relAt + effectiveRelease);
 
                 // Stop source after release
                 source.stop(relAt + effectiveRelease + 0.002);
@@ -528,13 +519,8 @@ export class SingleSampleInstrument extends BaseInstrument {
             try {
                 if (gainNode?.gain) {
                     const g = gainNode.gain;
-                    if (typeof g.cancelAndHoldAtTime === 'function') {
-                        g.cancelAndHoldAtTime(now);
-                    } else {
-                        g.cancelScheduledValues(now);
-                        g.setValueAtTime(g.value, now);
-                    }
-                    g.linearRampToValueAtTime(0, now + fadeTime);
+                    holdParam(g, now, this.audioContext.currentTime);
+                    rampParam(g, 0, now + fadeTime);
                 }
                 source.stop(now + fadeTime + 0.002);
             } catch (error) {

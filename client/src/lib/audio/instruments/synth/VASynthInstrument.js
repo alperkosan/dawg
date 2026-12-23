@@ -63,6 +63,18 @@ export class VASynthInstrument extends BaseInstrument {
         this.modulationMatrix = normalizeModulationMatrix(instrumentData?.modulationMatrix || []);
     }
 
+    /**
+     * Offline rendering: let go of voices that are silent before `time`. Kept until the
+     * end, every note of a song would be processed for the whole song.
+     */
+    disposeFinishedVoices(time) {
+        this._offlineVoices = this._offlineVoices.filter((voice) => {
+            if (!(voice.stopsAt < time)) return true;
+            voice.dispose();
+            return false;
+        });
+    }
+
     _isOfflineContext() {
         const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
             ? OfflineAudioContext

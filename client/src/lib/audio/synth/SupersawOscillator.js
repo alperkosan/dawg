@@ -14,6 +14,7 @@
  */
 
 import { applyWaveformToOscillator } from './WavetableBank.js';
+import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 export class SupersawOscillator {
     /**
@@ -282,13 +283,8 @@ export class SupersawOscillator {
         this.oscillators.forEach(osc => {
             if (glideTime > 0.001) {
                 // Smooth glide
-                if (osc.frequency.cancelAndHoldAtTime) {
-                    osc.frequency.cancelAndHoldAtTime(when);
-                } else {
-                    osc.frequency.cancelScheduledValues(when);
-                    osc.frequency.setValueAtTime(osc.frequency.value, when);
-                }
-                osc.frequency.exponentialRampToValueAtTime(frequency, when + glideTime);
+                holdParam(osc.frequency, when, this.context.currentTime);
+                rampParam(osc.frequency, frequency, when + glideTime, true);
             } else {
                 // Instant change
                 osc.frequency.setValueAtTime(frequency, when);

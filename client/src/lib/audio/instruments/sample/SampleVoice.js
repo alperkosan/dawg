@@ -12,6 +12,7 @@
  */
 
 import { BaseVoice } from '../base/BaseVoice.js';
+import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -403,7 +404,7 @@ export class SampleVoice extends BaseVoice {
             // ✅ FL Studio behavior: Envelope OFF - minimal envelope just for click prevention
             // Start from very small value and quickly ramp to full volume
             this.envelopeGain.gain.setValueAtTime(0.0001, time);
-            this.envelopeGain.gain.linearRampToValueAtTime(1, time + attack);
+            rampParam(this.envelopeGain.gain, 1, time + attack);
             this.envelopePhase = 'attack';
         } else if (useADSR) {
             // ✅ Envelope ON: Full ADSR envelope
@@ -411,11 +412,11 @@ export class SampleVoice extends BaseVoice {
             this.envelopeGain.gain.setValueAtTime(0.0001, time);
 
             // Attack: 0.0001 -> 1 (with minimum attack time to prevent clicks)
-            this.envelopeGain.gain.linearRampToValueAtTime(1, time + attack);
+            rampParam(this.envelopeGain.gain, 1, time + attack);
 
             // Decay: 1 -> sustain level
             if (decay > 0) {
-                this.envelopeGain.gain.linearRampToValueAtTime(sustain, time + attack + decay);
+                rampParam(this.envelopeGain.gain, sustain, time + attack + decay);
                 this.envelopePhase = 'decay';
             } else {
                 this.envelopePhase = 'sustain';
@@ -423,7 +424,7 @@ export class SampleVoice extends BaseVoice {
         } else {
             // Simple attack envelope (legacy behavior)
             this.envelopeGain.gain.setValueAtTime(0.0001, time);
-            this.envelopeGain.gain.linearRampToValueAtTime(1, time + attack);
+            rampParam(this.envelopeGain.gain, 1, time + attack);
             this.envelopePhase = 'attack';
         }
 
@@ -582,13 +583,8 @@ export class SampleVoice extends BaseVoice {
 
         // Apply release envelope with click-free cancelAndHoldAtTime for future lookahead times
         const releaseStart = Math.max(this.context.currentTime, time);
-        if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
-            this.envelopeGain.gain.cancelAndHoldAtTime(releaseStart);
-        } else {
-            this.envelopeGain.gain.cancelScheduledValues(releaseStart);
-            this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, releaseStart);
-        }
-        this.envelopeGain.gain.linearRampToValueAtTime(0, releaseStart + effectiveReleaseTime);
+        holdParam(this.envelopeGain.gain, releaseStart, this.context.currentTime);
+        rampParam(this.envelopeGain.gain, 0, releaseStart + effectiveReleaseTime);
 
         // Stop source after release
         try {
@@ -686,13 +682,8 @@ export class SampleVoice extends BaseVoice {
         try {
             // Smooth fade-out on envelope gain before stopping source
             if (this.envelopeGain && this.envelopeGain.gain) {
-                if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
-                    this.envelopeGain.gain.cancelAndHoldAtTime(now);
-                } else {
-                    this.envelopeGain.gain.cancelScheduledValues(now);
-                    this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, now);
-                }
-                this.envelopeGain.gain.linearRampToValueAtTime(0, now + fadeTime);
+                holdParam(this.envelopeGain.gain, now, this.context.currentTime);
+                rampParam(this.envelopeGain.gain, 0, now + fadeTime);
             }
 
             // Stop source AFTER fade finishes; do NOT disconnect synchronously before fade completes!
@@ -723,13 +714,8 @@ export class SampleVoice extends BaseVoice {
                 const fadeTime = 0.006; // 6ms smooth fade for choking
 
                 if (this.envelopeGain && this.envelopeGain.gain) {
-                    if (typeof this.envelopeGain.gain.cancelAndHoldAtTime === 'function') {
-                        this.envelopeGain.gain.cancelAndHoldAtTime(now);
-                    } else {
-                        this.envelopeGain.gain.cancelScheduledValues(now);
-                        this.envelopeGain.gain.setValueAtTime(this.envelopeGain.gain.value, now);
-                    }
-                    this.envelopeGain.gain.linearRampToValueAtTime(0, now + fadeTime);
+                    holdParam(this.envelopeGain.gain, now, this.context.currentTime);
+                    rampParam(this.envelopeGain.gain, 0, now + fadeTime);
                 }
 
                 // Disconnect onended so the fade actually renders instead of hard-cutting

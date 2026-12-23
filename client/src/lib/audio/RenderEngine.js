@@ -1693,6 +1693,7 @@ export class RenderEngine {
  */
   async _createOfflineBuses(offlineContext, mixerTracks, masterBus, options = {}) {
     const offlineBuses = new Map();
+    let silentKey = null;
 
     if (!mixerTracks) return offlineBuses;
 
@@ -1747,6 +1748,17 @@ export class RenderEngine {
           if (targetBus) {
             ghost.addSend(send.busId, targetBus.input, send.level, Boolean(send.preFader));
           }
+        }
+      }
+
+      // Sidechain keys, as NativeAudioEngine connects them live. Without the key a
+      // compressor falls back to its own signal and ducks the wrong thing.
+      for (const fx of track.insertEffects || track.effects || []) {
+        const source = fx.settings?.scSourceId;
+        if (source) {
+          // A source that is not part of this render is a silent key: no ducking
+          silentKey ||= { output: offlineContext.createGain() };
+          ghost.updateSidechainSource(fx.id, source, (id) => offlineBuses.get(id)?.ghost || silentKey);
         }
       }
     }
@@ -2018,7 +2030,8 @@ export class RenderEngine {
         includeTrackEffects
       });
 
-      // Instantiate ghost instruments & schedule sorted chronological ON/OFF events
+      // Instantiate ghost instruments & queue sorted chronological ON/OFF events
+      const noteQueues = [];
       for (const [instrumentId, events] of patternNoteEventsByInst.entries()) {
         if (events.length === 0) continue;
         const instConfig = instrumentMap[instrumentId];
@@ -2042,14 +2055,38 @@ export class RenderEngine {
           return a.type === 'off' ? -1 : 1;
         });
 
-        for (const ev of events) {
-          const t = Math.max(0, ev.time + adcDelaySec);
-          if (ev.type === 'on') {
-            ghost.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.extendedParams);
-          } else {
-            ghost.instrument.noteOff?.(ev.midiNote, t);
+        noteQueues.push({ instrument: ghost.instrument, events, delay: adcDelaySec, next: 0 });
+      }
+
+      // Notes are created window by window while rendering, like live playback does.
+      // Creating them all up front made every voice run for the whole song, so the
+      // render time grew with the square of the length.
+      const scheduleNotesUntil = (until) => {
+        for (const queue of noteQueues) {
+          for (; queue.next < queue.events.length; queue.next++) {
+            const ev = queue.events[queue.next];
+            const t = Math.max(0, ev.time + queue.delay);
+            if (t >= until) break;
+            if (ev.type === 'on') {
+              queue.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.extendedParams);
+            } else {
+              queue.instrument.noteOff?.(ev.midiNote, t);
+            }
           }
         }
+      };
+      const WINDOW = 1;
+      const MARGIN = 0.1; // seconds a note is known before it sounds
+      scheduleNotesUntil(WINDOW + MARGIN);
+      for (let at = WINDOW; at < totalRenderFrames / sampleRate; at += WINDOW) {
+        offlineContext.suspend(at).then(() => {
+          try {
+            noteQueues.forEach(({ instrument }) => instrument.disposeFinishedVoices?.(at));
+            scheduleNotesUntil(at + WINDOW + MARGIN);
+          } finally {
+            offlineContext.resume();
+          }
+        });
       }
 
       // Schedule Audio Clips into the same offline graph

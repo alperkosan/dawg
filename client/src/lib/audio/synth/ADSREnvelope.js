@@ -1,3 +1,5 @@
+import { holdParam, rampParam } from '../utils/paramRamp.js';
+
 /**
  * ADSR Envelope - Native Web Audio implementation
  * Attack, Decay, Sustain, Release envelope for synth parameters
@@ -49,7 +51,7 @@ export class ADSREnvelope {
         // hold the current automated value at triggerTime and ramp smoothly to peak.
         const isRetrigger = this.triggerTime !== null;
         if (isRetrigger && this.delay <= 0.001 && typeof param.cancelAndHoldAtTime === 'function') {
-            param.cancelAndHoldAtTime(triggerTime);
+            holdParam(param, triggerTime, now);
         } else {
             param.cancelScheduledValues(triggerTime);
             // ✅ DELAY: Start from 0 and wait for delay period
@@ -67,19 +69,19 @@ export class ADSREnvelope {
         const attackStart = delayEnd;
         const effectiveAttack = isRetrigger ? Math.max(0.004, this.attack) : this.attack;
         const attackEnd = attackStart + effectiveAttack;
-        param.linearRampToValueAtTime(adjustedPeak, attackEnd);
+        rampParam(param, adjustedPeak, attackEnd);
 
         // ✅ HOLD: Hold at peak level (if hold > 0)
         let holdEnd = attackEnd;
         if (this.hold > 0.001) {
             holdEnd = attackEnd + this.hold;
-            param.setValueAtTime(adjustedPeak, holdEnd);
+            rampParam(param, adjustedPeak, holdEnd);
         }
 
         // ✅ DECAY: Decay phase (peak → sustain)
         const decayEnd = holdEnd + this.decay;
         const sustainLevel = adjustedPeak * this.sustain;
-        param.linearRampToValueAtTime(sustainLevel, decayEnd);
+        rampParam(param, sustainLevel, decayEnd);
 
         // Hold at sustain level (will be released later)
 
@@ -111,7 +113,7 @@ export class ADSREnvelope {
         const releaseStart = Math.max(now, releaseTime);
 
         if (currentValue === null && typeof param.cancelAndHoldAtTime === 'function') {
-            param.cancelAndHoldAtTime(releaseStart);
+            holdParam(param, releaseStart, now);
         } else {
             if (currentValue === null) {
                 currentValue = param.value;
@@ -122,7 +124,7 @@ export class ADSREnvelope {
 
         // Release phase
         const releaseEnd = releaseStart + this.releaseTime;
-        param.linearRampToValueAtTime(targetValue, releaseEnd);
+        rampParam(param, targetValue, releaseEnd);
 
         // ✅ ANALYTIC TRACKING
         this.releaseStartTime = releaseStart;
@@ -161,7 +163,7 @@ export class ADSREnvelope {
         const isRetrigger = this.triggerTime !== null;
         const delayEnd = triggerTime + this.delay;
         if (isRetrigger && this.delay <= 0.001 && typeof param.cancelAndHoldAtTime === 'function') {
-            param.cancelAndHoldAtTime(triggerTime);
+            holdParam(param, triggerTime, now);
         } else {
             param.cancelScheduledValues(triggerTime);
 
@@ -178,20 +180,20 @@ export class ADSREnvelope {
         const attackStart = delayEnd;
         const effectiveAttack = isRetrigger ? Math.max(0.004, this.attack) : this.attack;
         const attackEnd = attackStart + effectiveAttack;
-        param.exponentialRampToValueAtTime(Math.max(0.001, adjustedPeak), attackEnd);
+        rampParam(param, Math.max(0.001, adjustedPeak), attackEnd, true);
 
         // ✅ HOLD: Hold at peak level (if hold > 0)
         let holdEnd = attackEnd;
         if (this.hold > 0.001) {
             holdEnd = attackEnd + this.hold;
-            param.setValueAtTime(adjustedPeak, holdEnd);
+            rampParam(param, Math.max(0.001, adjustedPeak), holdEnd, true);
         }
 
         // ✅ DECAY: Decay phase (peak → sustain)
         const decayEnd = holdEnd + this.decay;
         const decayTarget = baseValue + (adjustedPeak - baseValue) * this.sustain;
         const sustainLevel = Math.max(minValue, decayTarget);
-        param.exponentialRampToValueAtTime(sustainLevel, decayEnd);
+        rampParam(param, sustainLevel, decayEnd, true);
 
         // ✅ ANALYTIC TRACKING
         this.triggerTime = triggerTime;
@@ -216,7 +218,7 @@ export class ADSREnvelope {
         const safeTarget = Math.max(0.001, targetValue);
 
         if (currentValue === null && typeof param.cancelAndHoldAtTime === 'function') {
-            param.cancelAndHoldAtTime(releaseStart);
+            holdParam(param, releaseStart, now);
         } else {
             if (currentValue === null) {
                 currentValue = param.value;
@@ -227,7 +229,7 @@ export class ADSREnvelope {
         }
 
         const releaseEnd = releaseStart + this.releaseTime;
-        param.exponentialRampToValueAtTime(safeTarget, releaseEnd);
+        rampParam(param, safeTarget, releaseEnd, true);
 
         // ✅ ANALYTIC TRACKING
         this.releaseStartTime = releaseStart;

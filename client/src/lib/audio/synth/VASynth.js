@@ -707,6 +707,7 @@ export class VASynth {
                 if (osc) {
                     try {
                         const stopAt = releaseEnd + 0.1;
+                        this.stopsAt = stopAt;
                         // ✅ PWM: Handle array of oscillators (PWM mode)
                         if (Array.isArray(osc)) {
                             osc.forEach(o => {
