@@ -1,4 +1,5 @@
 import { INSTRUMENT_TYPES } from './constants';
+import { STUDIO_RECORDINGS } from './studioRecordings';
 
 /**
  * 🎹 INSTRUMENT CATEGORIES
@@ -108,6 +109,9 @@ const SALAMANDER_PIANO_MULTISAMPLES = [
   { url: '/audio/samples/instruments/salamander-piano/C8.mp3', note: 'C8', midiNote: 108 },
 ];
 
+/** The recording keeps its own shape; only letting go of the key fades it. */
+const ringOut = (release) => ({ envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release });
+
 export const MULTI_SAMPLER_PRESETS = {
   acoustic: {
     name: 'Acoustic',
@@ -124,6 +128,12 @@ export const MULTI_SAMPLER_PRESETS = {
         sustain: 100,
         release: 520,
       },
+      { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...ringOut(300) },
+      { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...ringOut(260) },
+      { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180) },
+      { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500) },
+      { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
+      // The first generation stays for the ones who like it
       {
         id: 'velvet-rhodes-mk1',
         name: 'Velvet Keys',
@@ -160,6 +170,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-nexus-glass-bell', name: 'Glass Bell', presetName: 'Nexus Glass Bell', color: '#22d3ee' },
       { id: 'nova-afro-kalimba', name: 'Kalimba', presetName: 'Afro Kalimba', color: '#14b8a6' },
       { id: 'nova-shifting-keys', name: 'Shifting Keys', presetName: 'Shifting Keys', color: '#facc15' },
+      { id: 'nova-velvet-reed-keys', name: 'Velvet Reed', presetName: 'Velvet Reed Keys', color: '#38bdf8' },
+      { id: 'nova-neon-poly-keys', name: 'Neon Poly', presetName: 'Neon Poly Keys', color: '#0ea5e9' },
+      { id: 'nova-dusty-cassette-keys', name: 'Cassette Keys', presetName: 'Dusty Cassette Keys', color: '#67e8f9' },
+      { id: 'nova-glitch-candy-keys', name: 'Glitch Candy', presetName: 'Glitch Candy Keys', color: '#7dd3fc' },
     ],
   },
   pluck: {
@@ -169,6 +183,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-harp-arpeggio', name: 'Harp', presetName: 'Harp Arpeggio', color: '#818cf8' },
       { id: 'nova-cyber-marimba', name: 'Neon Marimba', presetName: 'Cyber Marimba', color: '#06b6d4' },
       { id: 'nova-muted-guitar-pluck', name: 'Muted Guitar', presetName: 'Muted Guitar Pluck', color: '#10b981' },
+      { id: 'nova-lagos-sunset-pluck', name: 'Lagos Pluck', presetName: 'Lagos Sunset Pluck', color: '#10b981' },
+      { id: 'nova-midnight-drill-bell', name: 'Drill Bell', presetName: 'Midnight Drill Bell', color: '#14b8a6' },
+      { id: 'nova-satin-arp-pluck', name: 'Satin Pluck', presetName: 'Satin Arp Pluck', color: '#34d399' },
+      { id: 'nova-hyper-bubble-pluck', name: 'Hyper Pluck', presetName: 'Hyper Bubble Pluck', color: '#2dd4bf' },
     ],
   },
   lead: {
@@ -180,6 +198,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-jupiter-brass-lead', name: 'Gold Brass', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
       { id: 'nova-prophet-analog-lead', name: 'Analog Lead', presetName: 'Prophet Analog Lead', color: '#fb923c' },
       { id: 'nova-tb303-acid', name: 'Acid Lead', presetName: 'TB-303 Acid', color: '#ef4444' },
+      { id: 'nova-outrun-sync-lead', name: 'Outrun Lead', presetName: 'Outrun Sync Lead', color: '#f59e0b' },
+      { id: 'nova-silk-flute-lead', name: 'Silk Flute', presetName: 'Silk Flute Lead', color: '#fb7185' },
+      { id: 'nova-pixel-glitch-lead', name: 'Pixel Glitch', presetName: 'Pixel Glitch Lead', color: '#ec4899' },
+      { id: 'nova-amber-bow-lead', name: 'Amber Bow', presetName: 'Amber Bow Lead', color: '#f97316' },
     ],
   },
   pad: {
@@ -191,6 +213,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-dark-noir-atmos', name: 'Noir Pad', presetName: 'Dark Noir Atmos', color: '#64748b' },
       { id: 'nova-ethereal-glass-pad', name: 'Glass Pad', presetName: 'Ethereal Glass Pad', color: '#0ea5e9' },
       { id: 'nova-glass-tide', name: 'Glass Tide', presetName: 'Glass Tide', color: '#2dd4bf' },
+      { id: 'nova-solar-drift-pad', name: 'Solar Drift', presetName: 'Solar Drift Pad', color: '#8b5cf6' },
+      { id: 'nova-obsidian-tension-pad', name: 'Obsidian Pad', presetName: 'Obsidian Tension Pad', color: '#6366f1' },
+      { id: 'nova-pulse-horizon-pad', name: 'Pulse Horizon', presetName: 'Pulse Horizon Pad', color: '#818cf8' },
+      { id: 'nova-prism-vocal-cloud', name: 'Prism Cloud', presetName: 'Prism Vocal Cloud', color: '#c084fc' },
     ],
   },
   bass: {
@@ -201,6 +227,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-talking-bass', name: 'Talking Bass', presetName: 'Talking Bass', color: '#f97316' },
       { id: 'nova-future-house-donk', name: 'Donk Bass', presetName: 'Future House Donk', color: '#ec4899' },
       { id: 'nova-moog-punch-bass', name: 'Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316' },
+      { id: 'nova-amapiano-log-drum', name: 'Amapiano Log', presetName: 'Amapiano Log Drum', color: '#ef4444' },
+      { id: 'nova-chrome-arp-bass', name: 'Chrome Bass', presetName: 'Chrome Arp Bass', color: '#f97316' },
+      { id: 'nova-garage-organ-bass', name: 'Garage Bass', presetName: 'Garage Organ Bass', color: '#e11d48' },
+      { id: 'nova-drill-glide-bass', name: 'Drill Glide', presetName: 'Drill Glide Bass', color: '#dc2626' },
     ],
   },
   fx: {

@@ -194,6 +194,7 @@ export class MultiSampleInstrument extends BaseInstrument {
                                 baseName: sample.note,
                                 pitchShift, // semitones
                                 url: sample.url,
+                                sustainLoop: sample.sustainLoop,
                                 velocityRange: sample.velocityRange,
                                 roundRobinIndex: sample.roundRobinIndex // Store for round-robin
                             });
@@ -224,6 +225,7 @@ export class MultiSampleInstrument extends BaseInstrument {
                             baseNote: nearestSample.midiNote,
                             baseName: nearestSample.note,
                             pitchShift, // semitones
+                            sustainLoop: nearestSample.sustainLoop,
                             url: nearestSample.url
                         });
                     }

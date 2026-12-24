@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-11-29T20:15:34.159Z",
-  "totalFiles": 94,
+  "generatedAt": "2026-12-23T15:03:14.898Z",
+  "totalFiles": 150,
   "directories": [
     {
       "name": "drums",
@@ -55,6 +55,370 @@
           "url": "/audio/samples/drums/snare.wav",
           "size": 110032,
           "ext": "wav"
+        }
+      ]
+    },
+    {
+      "name": "anatolia",
+      "path": "drums/anatolia",
+      "fileCount": 12,
+      "files": [
+        {
+          "name": "Bendir.flac",
+          "url": "/audio/samples/drums/anatolia/Bendir.flac",
+          "size": 79403,
+          "ext": "flac"
+        },
+        {
+          "name": "Bendir_Hand.flac",
+          "url": "/audio/samples/drums/anatolia/Bendir_Hand.flac",
+          "size": 85716,
+          "ext": "flac"
+        },
+        {
+          "name": "Bendir_Mute.flac",
+          "url": "/audio/samples/drums/anatolia/Bendir_Mute.flac",
+          "size": 31891,
+          "ext": "flac"
+        },
+        {
+          "name": "Bendir_Small.flac",
+          "url": "/audio/samples/drums/anatolia/Bendir_Small.flac",
+          "size": 70579,
+          "ext": "flac"
+        },
+        {
+          "name": "Bendir_Small_Mute.flac",
+          "url": "/audio/samples/drums/anatolia/Bendir_Small_Mute.flac",
+          "size": 31351,
+          "ext": "flac"
+        },
+        {
+          "name": "Darbuka_Dum.flac",
+          "url": "/audio/samples/drums/anatolia/Darbuka_Dum.flac",
+          "size": 39364,
+          "ext": "flac"
+        },
+        {
+          "name": "Darbuka_Hit_3.flac",
+          "url": "/audio/samples/drums/anatolia/Darbuka_Hit_3.flac",
+          "size": 25476,
+          "ext": "flac"
+        },
+        {
+          "name": "Darbuka_Hit_4.flac",
+          "url": "/audio/samples/drums/anatolia/Darbuka_Hit_4.flac",
+          "size": 40415,
+          "ext": "flac"
+        },
+        {
+          "name": "Darbuka_Hit_5.flac",
+          "url": "/audio/samples/drums/anatolia/Darbuka_Hit_5.flac",
+          "size": 34491,
+          "ext": "flac"
+        },
+        {
+          "name": "Darbuka_Tek.flac",
+          "url": "/audio/samples/drums/anatolia/Darbuka_Tek.flac",
+          "size": 20232,
+          "ext": "flac"
+        },
+        {
+          "name": "Def.flac",
+          "url": "/audio/samples/drums/anatolia/Def.flac",
+          "size": 66594,
+          "ext": "flac"
+        },
+        {
+          "name": "Zil.flac",
+          "url": "/audio/samples/drums/anatolia/Zil.flac",
+          "size": 245858,
+          "ext": "flac"
+        }
+      ]
+    },
+    {
+      "name": "live",
+      "path": "drums/live",
+      "fileCount": 16,
+      "files": [
+        {
+          "name": "Live_Crash.flac",
+          "url": "/audio/samples/drums/live/Live_Crash.flac",
+          "size": 384332,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Cross_Stick.flac",
+          "url": "/audio/samples/drums/live/Live_Cross_Stick.flac",
+          "size": 36042,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Hat.flac",
+          "url": "/audio/samples/drums/live/Live_Hat.flac",
+          "size": 37596,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Hat_Half.flac",
+          "url": "/audio/samples/drums/live/Live_Hat_Half.flac",
+          "size": 117692,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Hat_Pedal.flac",
+          "url": "/audio/samples/drums/live/Live_Hat_Pedal.flac",
+          "size": 37982,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Hat_Soft.flac",
+          "url": "/audio/samples/drums/live/Live_Hat_Soft.flac",
+          "size": 27984,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_High_Tom.flac",
+          "url": "/audio/samples/drums/live/Live_High_Tom.flac",
+          "size": 68682,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Kick.flac",
+          "url": "/audio/samples/drums/live/Live_Kick.flac",
+          "size": 22796,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Kick_Soft.flac",
+          "url": "/audio/samples/drums/live/Live_Kick_Soft.flac",
+          "size": 25345,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Low_Tom.flac",
+          "url": "/audio/samples/drums/live/Live_Low_Tom.flac",
+          "size": 84777,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Open_Hat.flac",
+          "url": "/audio/samples/drums/live/Live_Open_Hat.flac",
+          "size": 190085,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Ride.flac",
+          "url": "/audio/samples/drums/live/Live_Ride.flac",
+          "size": 320548,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Ride_Bell.flac",
+          "url": "/audio/samples/drums/live/Live_Ride_Bell.flac",
+          "size": 364805,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Snare.flac",
+          "url": "/audio/samples/drums/live/Live_Snare.flac",
+          "size": 52031,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Snare_Ghost.flac",
+          "url": "/audio/samples/drums/live/Live_Snare_Ghost.flac",
+          "size": 36659,
+          "ext": "flac"
+        },
+        {
+          "name": "Live_Snare_Rimshot.flac",
+          "url": "/audio/samples/drums/live/Live_Snare_Rimshot.flac",
+          "size": 74186,
+          "ext": "flac"
+        }
+      ]
+    },
+    {
+      "name": "percussion",
+      "path": "drums/percussion",
+      "fileCount": 18,
+      "files": [
+        {
+          "name": "Bongo_High.flac",
+          "url": "/audio/samples/drums/percussion/Bongo_High.flac",
+          "size": 27103,
+          "ext": "flac"
+        },
+        {
+          "name": "Bongo_Low.flac",
+          "url": "/audio/samples/drums/percussion/Bongo_Low.flac",
+          "size": 29457,
+          "ext": "flac"
+        },
+        {
+          "name": "Cabasa.flac",
+          "url": "/audio/samples/drums/percussion/Cabasa.flac",
+          "size": 39394,
+          "ext": "flac"
+        },
+        {
+          "name": "Claves.flac",
+          "url": "/audio/samples/drums/percussion/Claves.flac",
+          "size": 23510,
+          "ext": "flac"
+        },
+        {
+          "name": "Conga.flac",
+          "url": "/audio/samples/drums/percussion/Conga.flac",
+          "size": 38507,
+          "ext": "flac"
+        },
+        {
+          "name": "Conga_Mute.flac",
+          "url": "/audio/samples/drums/percussion/Conga_Mute.flac",
+          "size": 31935,
+          "ext": "flac"
+        },
+        {
+          "name": "Cowbell.flac",
+          "url": "/audio/samples/drums/percussion/Cowbell.flac",
+          "size": 22448,
+          "ext": "flac"
+        },
+        {
+          "name": "Guiro_Long.flac",
+          "url": "/audio/samples/drums/percussion/Guiro_Long.flac",
+          "size": 102998,
+          "ext": "flac"
+        },
+        {
+          "name": "Guiro_Short.flac",
+          "url": "/audio/samples/drums/percussion/Guiro_Short.flac",
+          "size": 44355,
+          "ext": "flac"
+        },
+        {
+          "name": "Hand_Clap.flac",
+          "url": "/audio/samples/drums/percussion/Hand_Clap.flac",
+          "size": 30790,
+          "ext": "flac"
+        },
+        {
+          "name": "Shaker_Down.flac",
+          "url": "/audio/samples/drums/percussion/Shaker_Down.flac",
+          "size": 38702,
+          "ext": "flac"
+        },
+        {
+          "name": "Shaker_Up.flac",
+          "url": "/audio/samples/drums/percussion/Shaker_Up.flac",
+          "size": 50291,
+          "ext": "flac"
+        },
+        {
+          "name": "Tambourine.flac",
+          "url": "/audio/samples/drums/percussion/Tambourine.flac",
+          "size": 50722,
+          "ext": "flac"
+        },
+        {
+          "name": "Triangle.flac",
+          "url": "/audio/samples/drums/percussion/Triangle.flac",
+          "size": 190105,
+          "ext": "flac"
+        },
+        {
+          "name": "Triangle_Mute.flac",
+          "url": "/audio/samples/drums/percussion/Triangle_Mute.flac",
+          "size": 52084,
+          "ext": "flac"
+        },
+        {
+          "name": "Tumba.flac",
+          "url": "/audio/samples/drums/percussion/Tumba.flac",
+          "size": 33028,
+          "ext": "flac"
+        },
+        {
+          "name": "Woodblock_High.flac",
+          "url": "/audio/samples/drums/percussion/Woodblock_High.flac",
+          "size": 37260,
+          "ext": "flac"
+        },
+        {
+          "name": "Woodblock_Low.flac",
+          "url": "/audio/samples/drums/percussion/Woodblock_Low.flac",
+          "size": 35217,
+          "ext": "flac"
+        }
+      ]
+    },
+    {
+      "name": "trap",
+      "path": "drums/trap",
+      "fileCount": 10,
+      "files": [
+        {
+          "name": "Trap_808_C2.flac",
+          "url": "/audio/samples/drums/trap/Trap_808_C2.flac",
+          "size": 24841,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_808_Kick.flac",
+          "url": "/audio/samples/drums/trap/Trap_808_Kick.flac",
+          "size": 9438,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_808_Sub_C1.flac",
+          "url": "/audio/samples/drums/trap/Trap_808_Sub_C1.flac",
+          "size": 29022,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Clap.flac",
+          "url": "/audio/samples/drums/trap/Trap_Clap.flac",
+          "size": 35974,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Hat_Accent.flac",
+          "url": "/audio/samples/drums/trap/Trap_Hat_Accent.flac",
+          "size": 18427,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Hat_Tight.flac",
+          "url": "/audio/samples/drums/trap/Trap_Hat_Tight.flac",
+          "size": 13129,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Open_Hat.flac",
+          "url": "/audio/samples/drums/trap/Trap_Open_Hat.flac",
+          "size": 87521,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Perc.flac",
+          "url": "/audio/samples/drums/trap/Trap_Perc.flac",
+          "size": 5457,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Punch_Kick.flac",
+          "url": "/audio/samples/drums/trap/Trap_Punch_Kick.flac",
+          "size": 5605,
+          "ext": "flac"
+        },
+        {
+          "name": "Trap_Snare.flac",
+          "url": "/audio/samples/drums/trap/Trap_Snare.flac",
+          "size": 22034,
+          "ext": "flac"
         }
       ]
     },

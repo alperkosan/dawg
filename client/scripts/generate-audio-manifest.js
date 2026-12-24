@@ -26,6 +26,8 @@ function scanDirectory(dir, relativePath = '') {
     const relativeFilePath = path.join(relativePath, entry.name).replace(/\\/g, '/');
 
     if (entry.isDirectory()) {
+      // Single notes of the studio instruments belong to the instrument picker, not to the file browser
+      if (relativeFilePath === 'instruments/studio') continue;
       // Recursively scan subdirectories
       files.push(...scanDirectory(fullPath, relativeFilePath));
     } else if (entry.isFile()) {

@@ -487,6 +487,11 @@ export class SampleVoice extends BaseVoice {
             playbackLoopStart = playbackOffset;
             playbackLoopEnd = Math.min(bufferDuration, playbackOffset + playbackDuration);
             playbackReverse = Boolean(sliceParams.reverse);
+        } else if (sampleData.sustainLoop) {
+            // A recording that goes on while the key is held: { start, end } in seconds
+            playbackLoop = true;
+            playbackLoopStart = sampleData.sustainLoop.start;
+            playbackLoopEnd = Math.min(bufferDuration, sampleData.sustainLoop.end);
         }
 
         if (playbackLoop) {

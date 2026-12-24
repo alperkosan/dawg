@@ -195,7 +195,8 @@ function playRealSynthAudition(ctx, item) {
 
 /** A soft minor seventh chord from the recording nearest to middle C. */
 async function playSampleAudition(ctx, item) {
-  const c4 = item.multiSamples.find((s) => s.note === 'C4') || item.multiSamples[Math.floor(item.multiSamples.length / 2)];
+  const fromMiddle = (s) => Math.abs(s.midiNote - 60) * 128 + Math.abs((s.velocityRange?.max ?? 100) - 100);
+  const c4 = item.multiSamples.reduce((best, s) => (fromMiddle(s) < fromMiddle(best) ? s : best));
   const response = await fetch(c4.url);
   const arrayBuffer = await response.arrayBuffer();
   const audioBuffer = await ctx.decodeAudioData(arrayBuffer);

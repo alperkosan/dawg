@@ -10,6 +10,7 @@
  * - Built-in per-preset Studio Stereo FX (Analog Drive, EQ, Dimension Chorus, Ping-Pong Delay, Lush Convolver Reverb)
  */
 
+import { STUDIO_PRESETS } from './studioPresets.js';
 import { factoryMacros } from './zenithMacros.js';
 
 const IDLE_LFOS = [
@@ -51,6 +52,7 @@ const env = (attack, decay, sustain, release, velocitySensitivity = 0.65) => ({
 });
 
 export const ZENITH_PRESETS = {
+  ...STUDIO_PRESETS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -895,11 +897,26 @@ export function getZenithPresetNames() {
  */
 export function getZenithPresetsByCategory() {
   return {
-    Keys: ['Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys'],
-    Pluck: ['Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck'],
-    Lead: ['Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid'],
-    Pad: ['Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide'],
-    Bass: ['Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass'],
+    Keys: [
+      'Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys',
+      'Velvet Reed Keys', 'Neon Poly Keys', 'Dusty Cassette Keys', 'Glitch Candy Keys',
+    ],
+    Pluck: [
+      'Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck',
+      'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck',
+    ],
+    Lead: [
+      'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',
+      'Outrun Sync Lead', 'Silk Flute Lead', 'Pixel Glitch Lead', 'Amber Bow Lead',
+    ],
+    Pad: [
+      'Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide',
+      'Solar Drift Pad', 'Obsidian Tension Pad', 'Pulse Horizon Pad', 'Prism Vocal Cloud',
+    ],
+    Bass: [
+      'Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass',
+      'Amapiano Log Drum', 'Chrome Arp Bass', 'Garage Organ Bass', 'Drill Glide Bass',
+    ],
     FX: ['Cinematic Impact'],
   };
 }
