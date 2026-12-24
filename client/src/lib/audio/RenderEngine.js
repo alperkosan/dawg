@@ -5,6 +5,9 @@
  * Supports real-time and offline rendering of patterns and arrangements
  */
 
+import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
+import { patternPlan, songPlan } from '@/lib/automation/automationValues';
+import { noteExpression, pressureAt } from './noteExpression.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import {
@@ -26,7 +29,6 @@ import {
   collectEffectTypesFromMixerTracks
 } from './effects/workletRegistry';
 // ✅ SYNC: Import AutomationManager for automation support in offline rendering
-import { getAutomationManager } from '../automation/AutomationManager';
 import { UnifiedMixerNode } from '../core/UnifiedMixerNode'; // ✅ NEW: Import for Wasm mixing
 import { SampleLoader } from './instruments/loaders/SampleLoader';
 import { audioAssetManager } from './AudioAssetManager';
@@ -498,9 +500,13 @@ export class RenderEngine {
       // This will be populated lazily or upfront. For streaming, upfront is better for resource planning.
 
       // 7. MULTI-PASS SCHEDULING: Iterate sequence and schedule notes
-      const audioEngine = AudioEngineGlobal.get();
+      const plan = songPlan(
+        patternSequence.map(({ patternData, startTime, duration }) => ({ patternId: patternData.id, startTime, duration })),
+        Object.fromEntries(patternSequence.map(({ patternData }) => [patternData.id, patternData]))
+      );
+      const secondsPerStep = beatsToSeconds(stepsToBeat(1), bpm);
 
-      for (const { patternData, startTime: patternStartTimeBeats, duration } of patternSequence) {
+      for (const { patternData, startTime: patternStartTimeBeats } of patternSequence) {
         const patternStartTimeSeconds = beatsToSeconds(patternStartTimeBeats, bpm);
         const innerPatternData = patternData.data || {};
 
@@ -519,6 +525,7 @@ export class RenderEngine {
             if (instrument) {
               instrument.output.connect(destination);
               ghostInstruments.set(instrumentId, instrument);
+              automateOffline(instrument.instrument, plan.get(instrumentId), instrumentId, (time) => time / secondsPerStep)(renderDurationSeconds);
             }
           }
 
@@ -529,7 +536,7 @@ export class RenderEngine {
           for (const note of notes) {
             // ✅ FIX: Use unified scheduling that combines pattern offset + note local time
             const noteWithOffset = { ...note, startTimeSecondsOverride: patternStartTimeSeconds };
-            await this._scheduleInstrumentNoteOnTimeline(instrument, noteWithOffset, offlineContext, options);
+            await this._scheduleInstrumentNoteOnTimeline(instrument, noteWithOffset, offlineContext, { ...options, patternId: patternData.id, instrumentId });
           }
         }
       }
@@ -567,14 +574,14 @@ export class RenderEngine {
         const { VASynthInstrument } = await import('./instruments/synth/VASynthInstrument.js');
         const instrument = new VASynthInstrument(config, context);
         await instrument.initialize();
-        return { instrument, type: 'vasynth', output: instrument.output || instrument.masterGain };
+        return { instrument, type: 'vasynth', output: attachAutomation(instrument).output };
       }
 
       if (type === 'zenith') {
         const { ZenithSynthInstrument } = await import('./instruments/synth/ZenithSynthInstrument.js');
         const instrument = new ZenithSynthInstrument(config, context);
         await instrument.initialize();
-        return { instrument, type: 'zenith', output: instrument.output || instrument.masterGain };
+        return { instrument, type: 'zenith', output: attachAutomation(instrument).output };
       }
 
       if (type === 'sample' || type === 'sampler') {
@@ -588,8 +595,7 @@ export class RenderEngine {
           const { MultiSampleInstrument } = await import('./instruments/sample/MultiSampleInstrument.js');
           const instrument = new MultiSampleInstrument(config, context, liveInst.sampleBuffers);
           await instrument.initialize();
-          const output = instrument.output || instrument.masterGain;
-          return { instrument, type: 'sample', output };
+          return { instrument, type: 'sample', output: attachAutomation(instrument).output };
         }
 
         // ✅ ROBUST BUFFER LOOKUP: Reuse live engine buffer first (zero HTTP latency!), then caches
@@ -684,17 +690,13 @@ export class RenderEngine {
       ? Math.max(1, Math.min(127, Math.round(rawVel)))
       : Math.max(1, Math.min(127, Math.round(rawVel * 127)));
 
-    const stopTime = timelineStartSeconds + noteLength;
-
-    // Unified MIDI Interface (Standardized in Phase 1)
-    if (instrument.noteOn) {
-      instrument.noteOn(midiNote, midiVelocity, timelineStartSeconds);
-    }
-
-    if (instrument.noteOff) {
-      // Instruments expect noteOff(midiNote, stopTime)
-      instrument.noteOff(midiNote, stopTime);
-    }
+    const { params, duration, releaseVelocity } = noteExpression(note, {
+      secondsPerStep: beatsToSeconds(stepsToBeat(1), bpm),
+      duration: noteLength,
+      aftertouch: pressureAt(options.patternId, options.instrumentId, noteLocalSteps)
+    });
+    instrument.noteOn?.(midiNote, midiVelocity, timelineStartSeconds, params);
+    instrument.noteOff?.(midiNote, timelineStartSeconds + duration, releaseVelocity);
   }
 
   /**
@@ -983,12 +985,19 @@ export class RenderEngine {
           continue;
         }
 
+        const secondsPerStep = beatsToSeconds(stepsToBeat(1), getCurrentBPM());
+        const patternId = options.patternData.id;
+        automateOffline(
+          ghost.instrument, patternPlan(patternId, { data: patternData }).get(instrumentId), instrumentId,
+          (time) => Math.max(0, time - instrumentAdcDelay) / secondsPerStep
+        )(offlineContext.length / sampleRate);
+
         // Schedule notes
         for (const note of notes) {
           // ✅ FIX: For renderPattern, the timeline offset is 0. 
           // The scheduler will add the note's local time correctly.
           const noteWithOffset = { ...note, startTimeSecondsOverride: 0 };
-          await this._scheduleInstrumentNoteOnTimeline(ghost, noteWithOffset, offlineContext, optionsWithAdc);
+          await this._scheduleInstrumentNoteOnTimeline(ghost, noteWithOffset, offlineContext, { ...optionsWithAdc, patternId, instrumentId });
         }
 
         console.log(`🎬 Successfully scheduled instrument ${instrumentId} with ${notes.length} notes`);
@@ -1588,107 +1597,6 @@ export class RenderEngine {
   }
 
   /**
-   * ✅ SYNC: Apply automation to offline audio node (sample-accurate)
-   * @param {Array} lanes - Automation lanes with data points
-   * @param {AudioParam} audioParam - Audio parameter to automate (e.g., gain.gain)
-   * @param {OfflineAudioContext} offlineContext - Offline audio context
-   * @param {string} patternId - Pattern ID
-   * @param {string} instrumentId - Instrument ID
-   * @param {number} renderDuration - Render duration in seconds
-   * @private
-   */
-  _applyAutomationToOfflineNode(lanes, audioParam, offlineContext, patternId, instrumentId, renderDuration) {
-    const bpm = getCurrentBPM();
-
-    // Default values for when automation ends
-    const defaults = {
-      7: 127,   // Volume - default to full (127 = 100%)
-      10: 64,   // Pan - default to center
-      11: 127,  // Expression - default to full
-    };
-
-    lanes.forEach(lane => {
-      const points = lane.getPoints();
-      if (!points || points.length === 0) return;
-
-      // Get automation curve - convert step times to seconds
-      const keyframes = [];
-
-      points.forEach(point => {
-        const stepTime = beatsToSeconds(stepsToBeat(point.time), bpm);
-        keyframes.push({ time: stepTime, value: point.value });
-      });
-
-      // Sort by time
-      keyframes.sort((a, b) => a.time - b.time);
-
-      // Apply automation based on CC number
-      switch (lane.ccNumber) {
-        case 7: // Volume
-          // Volume automation: normalize 0-127 to 0-1 gain
-          this._applyKeyframeAutomation(
-            audioParam,
-            keyframes,
-            renderDuration,
-            (value) => value / 127, // Normalize
-            defaults[7] / 127 // Default normalized
-          );
-          break;
-        case 10: // Pan
-          // Pan automation: normalize 0-127 to -1 to 1
-          this._applyKeyframeAutomation(
-            audioParam,
-            keyframes,
-            renderDuration,
-            (value) => (value - 64) / 64, // Normalize to -1 to 1
-            (defaults[10] - 64) / 64 // Default center
-          );
-          break;
-        // Other automation types can be added here
-      }
-    });
-  }
-
-  /**
-   * ✅ SYNC: Apply keyframe-based automation to audio parameter
-   * @param {AudioParam} audioParam - Audio parameter to automate
-   * @param {Array} keyframes - Array of {time, value} keyframes
-   * @param {number} duration - Total duration in seconds
-   * @param {Function} valueTransform - Transform function for values
-   * @param {number} defaultValue - Default value when automation ends
-   * @private
-   */
-  _applyKeyframeAutomation(audioParam, keyframes, duration, valueTransform, defaultValue) {
-    if (keyframes.length === 0) return;
-
-    // Set initial value
-    const initialValue = valueTransform(keyframes[0].value);
-    audioParam.setValueAtTime(initialValue, 0);
-
-    // Apply linear interpolation between keyframes
-    for (let i = 0; i < keyframes.length - 1; i++) {
-      const current = keyframes[i];
-      const next = keyframes[i + 1];
-
-      const currentTime = current.time;
-      const nextTime = next.time;
-      const currentValue = valueTransform(current.value);
-      const nextValue = valueTransform(next.value);
-
-      // Linear ramp between keyframes
-      audioParam.linearRampToValueAtTime(nextValue, nextTime);
-    }
-
-    // Set default value after last keyframe
-    if (keyframes.length > 0) {
-      const lastTime = keyframes[keyframes.length - 1].time;
-      if (lastTime < duration) {
-        audioParam.linearRampToValueAtTime(defaultValue, duration);
-      }
-    }
-  }
-
-  /**
  * Create offline bus channels & track inserts (with sends wired!)
  * @private
  */
@@ -1922,15 +1830,6 @@ export class RenderEngine {
               ? Math.max(1, Math.min(127, Math.round(rawVel)))
               : Math.max(1, Math.min(127, Math.round(rawVel * 127)));
 
-            const extendedParams = (note.pan !== undefined || note.pitchBend || note.modWheel !== undefined || note.aftertouch !== undefined)
-              ? {
-                  pan: note.pan,
-                  pitchBend: note.pitchBend,
-                  modWheel: note.modWheel,
-                  aftertouch: note.aftertouch
-                }
-              : null;
-
             // Support repeating patterns when clip.duration > patternLenSteps
             for (let rep = 0; rep * patternLenSteps < clipDurationSteps + clipOffsetSteps; rep++) {
               const localStep = rep * patternLenSteps + noteStep - clipOffsetSteps;
@@ -1943,10 +1842,14 @@ export class RenderEngine {
               const clampedDurSteps = Math.min(noteDurSteps, maxStepsRemaining);
 
               const noteStartSec = Math.max(0, (songBeat - startBeats) * secondsPerBeat);
-              const noteStopSec = noteStartSec + Math.max(0.01, (clampedDurSteps / 4) * secondsPerBeat);
+              const { params, duration, releaseVelocity } = noteExpression(note, {
+                secondsPerStep: secondsPerBeat / 4,
+                duration: Math.max(0.01, (clampedDurSteps / 4) * secondsPerBeat),
+                aftertouch: pressureAt(clip.patternId, instrumentId, noteStep)
+              });
 
-              events.push({ type: 'on', time: noteStartSec, midiNote, velocity: midiVelocity, extendedParams });
-              events.push({ type: 'off', time: noteStopSec, midiNote });
+              events.push({ type: 'on', time: noteStartSec, midiNote, velocity: midiVelocity, params });
+              events.push({ type: 'off', time: noteStartSec + duration, midiNote, releaseVelocity });
             }
           }
         }
@@ -2033,6 +1936,7 @@ export class RenderEngine {
 
       // Instantiate ghost instruments & queue sorted chronological ON/OFF events
       const noteQueues = [];
+      const plan = songPlan(activeClips, patterns);
       for (const [instrumentId, events] of patternNoteEventsByInst.entries()) {
         if (events.length === 0) continue;
         const instConfig = instrumentMap[instrumentId];
@@ -2056,7 +1960,11 @@ export class RenderEngine {
           return a.type === 'off' ? -1 : 1;
         });
 
-        noteQueues.push({ instrument: ghost.instrument, events, delay: adcDelaySec, next: 0 });
+        const automateUntil = automateOffline(
+          ghost.instrument, plan.get(instrumentId), instrumentId,
+          (time) => startBeats * 4 + (time - adcDelaySec) / (secondsPerBeat / 4)
+        );
+        noteQueues.push({ instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
 
       // Notes are created window by window while rendering, like live playback does.
@@ -2064,14 +1972,15 @@ export class RenderEngine {
       // render time grew with the square of the length.
       const scheduleNotesUntil = (until) => {
         for (const queue of noteQueues) {
+          queue.automateUntil(until);
           for (; queue.next < queue.events.length; queue.next++) {
             const ev = queue.events[queue.next];
             const t = Math.max(0, ev.time + queue.delay);
             if (t >= until) break;
             if (ev.type === 'on') {
-              queue.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.extendedParams);
+              queue.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.params);
             } else {
-              queue.instrument.noteOff?.(ev.midiNote, t);
+              queue.instrument.noteOff?.(ev.midiNote, t, ev.releaseVelocity);
             }
           }
         }

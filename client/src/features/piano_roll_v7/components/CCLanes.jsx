@@ -1,209 +1,56 @@
-/**
- * CC Lanes Component - Refactored to use shared AutomationLaneEditor
- * 
- * ✅ NEW: Uses shared AutomationLaneEditor component and useAutomationEditor hook
- * This ensures consistency across Piano Roll and Arrangement panel
- */
-
-import React, { useState, useCallback, useEffect } from 'react';
+/** The automation of the open channel in this pattern, one lane at a time. */
+import React, { useState } from 'react';
 import { AutomationLaneEditor } from '@/components/automation/AutomationLaneEditor';
-import { useAutomationEditor } from '@/hooks/useAutomationEditor';
-import { useArrangementStore } from '@/store/useArrangementStore';
-import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useAutomationLane, useDrawnLanes } from '@/hooks/useAutomationLane';
+import { getAutomationManager } from '@/lib/automation/AutomationManager';
+import { WORKING_LANES } from '@/lib/automation/automationValues';
+import { useLocale } from '@/store/useLocaleStore';
 import './CCLanes.css';
 
-const CC_LANE_HEIGHT = 80;
 const KEYBOARD_WIDTH = 80;
 
-/**
- * CC Lanes Component
- * Wrapper around shared AutomationLaneEditor for Piano Roll
- * ✅ NEW: Uses shared useAutomationEditor hook
- */
-function CCLanes({
-    lanes = [], // Array of AutomationLane instances (legacy prop - will be replaced by hook)
-    selectedNoteIds = [],
-    onLaneChange, // (laneId, lane) => void (legacy - will be replaced by hook)
-    onPointAdd, // (laneId, time, value) => void (legacy - will be replaced by hook)
-    onPointRemove, // (laneId, pointIndex) => void (legacy - will be replaced by hook)
-    onPointUpdate, // (laneId, pointIndex, updates) => void (legacy - will be replaced by hook)
-    onScroll, // (deltaX, deltaY) => void - Scroll callback to sync with Piano Roll
-    dimensions,
-    viewport,
-    activeTool = 'select',
-    snapValue = 1,
-    instrumentId = null // ✅ NEW: Accept instrumentId as prop (from PianoRoll)
-}) {
-    // Get active pattern and instrument
-    const activePatternId = useArrangementStore(state => state.activePatternId);
-    // Unconditional hook calls (Rules of Hooks!)
-    const currentInstrumentFromStore = useInstrumentsStore(state => state.currentInstrument);
-    const instrumentById = useInstrumentsStore(state =>
-        instrumentId ? state.instruments.find(inst => inst.id === instrumentId) : null
-    );
-    const currentInstrument = instrumentId ? instrumentById : currentInstrumentFromStore;
+function CCLanes({ patternId, instrumentId, dimensions, viewport, activeTool, snapValue, onScroll }) {
+  const { t } = useLocale();
+  const drawn = useDrawnLanes(patternId, instrumentId);
+  const [chosen, setChosen] = useState(null);
+  const lane = chosen ?? drawn[0] ?? 7;
+  const { points, setPoints, commit } = useAutomationLane(patternId, instrumentId, lane);
+  // Lanes that do nothing are only listed when an older project has something in them
+  const lanes = [...WORKING_LANES, ...drawn.filter((id) => !WORKING_LANES.includes(id))];
+  const nameOf = (id) => (WORKING_LANES.includes(id) || id === 'aftertouch'
+    ? t(`auto.${id}`)
+    : getAutomationManager().getPresetByCC(id)?.name || `CC${id}`);
 
-    // ✅ NEW: Use shared automation editor hook
-    // ✅ FIX: Memoize onLanesChange callback to prevent infinite loops
-    // ✅ FIX: Use queueMicrotask to avoid React render-phase state updates
-    const handleLanesChange = useCallback((updatedLanes) => {
-        // Sync with legacy onLaneChange callback if provided
-        // Use queueMicrotask to ensure this runs after render
-        queueMicrotask(() => {
-            if (onLaneChange && updatedLanes.length > 0) {
-                updatedLanes.forEach(lane => {
-                    onLaneChange(lane.id || lane.ccNumber, lane);
-                });
-            }
-        });
-    }, [onLaneChange]);
-
-    const {
-        lanes: hookLanes,
-        selectedLane,
-        selectedLaneIndex,
-        setSelectedLaneIndex,
-        handlePointAdd: hookHandlePointAdd,
-        handlePointUpdate: hookHandlePointUpdate,
-        handlePointRemove: hookHandlePointRemove
-    } = useAutomationEditor({
-        patternId: activePatternId,
-        instrumentId: currentInstrument?.id,
-        timeUnit: 'steps', // Piano Roll uses steps
-        onLanesChange: handleLanesChange
-    });
-
-    // Use hook lanes if available, otherwise fall back to prop lanes (backward compatibility)
-    const effectiveLanes = hookLanes.length > 0 ? hookLanes : lanes;
-    const effectiveSelectedLane = selectedLane || effectiveLanes[selectedLaneIndex] || null;
-    
-    // ✅ DEBUG: Log lane state
-    useEffect(() => {
-        console.log('🎚️ CCLanes: Lane state', { 
-            hookLanesLength: hookLanes.length, 
-            propLanesLength: lanes.length,
-            effectiveLanesLength: effectiveLanes.length,
-            selectedLaneIndex,
-            hasSelectedLane: !!selectedLane,
-            hasEffectiveSelectedLane: !!effectiveSelectedLane,
-            selectedLanePoints: selectedLane?.getPoints().length,
-            effectiveSelectedLanePoints: effectiveSelectedLane?.getPoints().length
-        });
-    }, [hookLanes, lanes, effectiveLanes, selectedLaneIndex, selectedLane, effectiveSelectedLane]);
-
-    // ✅ FIX: Always use hook handlers when available (hook manages state internally)
-    // Legacy callbacks are only used as fallback for backward compatibility
-    const handlePointAdd = useCallback((time, value) => {
-        console.log('🎚️ CCLanes: handlePointAdd called', { 
-            hasHookHandlePointAdd: !!hookHandlePointAdd, 
-            activePatternId, 
-            instrumentId: currentInstrument?.id,
-            hasEffectiveSelectedLane: !!effectiveSelectedLane,
-            hasOnPointAdd: !!onPointAdd,
-            effectiveSelectedLaneId: effectiveSelectedLane?.id,
-            effectiveSelectedLaneCCNumber: effectiveSelectedLane?.ccNumber
-        });
-        
-        // ✅ FIX: If hook is available and instrumentId exists, use hook
-        // Otherwise, use legacy callback with effectiveSelectedLane
-        if (hookHandlePointAdd && activePatternId && currentInstrument?.id) {
-            // Use hook handler (manages state internally, no render-phase updates)
-            console.log('🎚️ CCLanes: Using hook handler');
-            hookHandlePointAdd(time, value);
-        } else if (effectiveSelectedLane && onPointAdd) {
-            // Fall back to legacy callback (wrap in queueMicrotask to avoid render-phase updates)
-            console.log('🎚️ CCLanes: Using legacy callback', { 
-                laneId: effectiveSelectedLane.id, 
-                ccNumber: effectiveSelectedLane.ccNumber 
-            });
-            queueMicrotask(() => {
-                onPointAdd(effectiveSelectedLane.id || effectiveSelectedLane.ccNumber, time, value);
-            });
-        } else {
-            console.warn('🎚️ CCLanes: No handler available for point add');
-        }
-    }, [hookHandlePointAdd, effectiveSelectedLane, onPointAdd, activePatternId, currentInstrument]);
-
-    const handlePointUpdate = useCallback((pointIndex, updates) => {
-        if (hookHandlePointUpdate && activePatternId && currentInstrument?.id) {
-            // Use hook handler (manages state internally, no render-phase updates)
-            hookHandlePointUpdate(pointIndex, updates);
-        } else if (effectiveSelectedLane && onPointUpdate) {
-            // Fall back to legacy callback (wrap in queueMicrotask to avoid render-phase updates)
-            queueMicrotask(() => {
-                onPointUpdate(effectiveSelectedLane.id || effectiveSelectedLane.ccNumber, pointIndex, updates);
-            });
-        }
-    }, [hookHandlePointUpdate, effectiveSelectedLane, onPointUpdate, activePatternId, currentInstrument]);
-
-    const handlePointRemove = useCallback((pointIndex) => {
-        if (hookHandlePointRemove && activePatternId && currentInstrument?.id) {
-            // Use hook handler (manages state internally, no render-phase updates)
-            hookHandlePointRemove(pointIndex);
-        } else if (effectiveSelectedLane && onPointRemove) {
-            // Fall back to legacy callback (wrap in queueMicrotask to avoid render-phase updates)
-            queueMicrotask(() => {
-                onPointRemove(effectiveSelectedLane.id || effectiveSelectedLane.ccNumber, pointIndex);
-            });
-        }
-    }, [hookHandlePointRemove, effectiveSelectedLane, onPointRemove, activePatternId, currentInstrument]);
-
-    // Handle scroll (pass to parent)
-    const handleScroll = useCallback((e) => {
-        if (onScroll) {
-            onScroll(e.deltaX, e.deltaY);
-        }
-    }, [onScroll]);
-
-    return (
-        <div className="cc-lanes">
-            <div className="cc-lanes-header">
-                <div className="cc-lanes-label">
-                    <span>Automation</span>
-                </div>
-                <div className="cc-lanes-selector">
-                    <select
-                        value={selectedLaneIndex}
-                        onChange={(e) => setSelectedLaneIndex(parseInt(e.target.value))}
-                        className="cc-lane-select"
-                    >
-                        {effectiveLanes.map((lane, index) => (
-                            <option key={index} value={index}>
-                                {lane.name}
-                            </option>
-                        ))}
-                    </select>
-                </div>
-            </div>
-            {/* ✅ NEW: Use shared AutomationLaneEditor component */}
-            {effectiveSelectedLane ? (
-                <div 
-                    className="cc-lanes-editor-container"
-                    style={{ height: CC_LANE_HEIGHT, width: '100%' }}
-                    onWheel={handleScroll}
-                >
-                    <AutomationLaneEditor
-                        lane={effectiveSelectedLane}
-                        dimensions={dimensions}
-                        viewport={viewport}
-                        onPointAdd={handlePointAdd}
-                        onPointUpdate={handlePointUpdate}
-                        onPointRemove={handlePointRemove}
-                        keyboardWidth={KEYBOARD_WIDTH}
-                        showGrid={true}
-                        snapValue={snapValue}
-                        activeTool={activeTool}
-                        timeUnit="steps" // Piano Roll uses steps
-                        className="cc-lanes-editor"
-                    />
-                </div>
-            ) : (
-                <div className="cc-lanes-empty" style={{ height: CC_LANE_HEIGHT }}>
-                    <span>No automation lanes available</span>
-                </div>
-            )}
-        </div>
-    );
+  return (
+    <div className="cc-lanes" onWheel={(e) => onScroll?.(e.deltaX, e.deltaY)}>
+      <div className="cc-lanes-header" role="group" aria-label={t('auto.title')}>
+        <span className="cc-lanes-label">{t('auto.title')}</span>
+        {lanes.map((id) => (
+          <button key={id} type="button" className="cc-lane-tab" aria-pressed={id === lane} data-drawn={drawn.includes(id) || undefined} onClick={() => setChosen(id)}>
+            {nameOf(id)}
+          </button>
+        ))}
+        {points.length > 0 && (
+          <button type="button" className="cc-lane-tab cc-lane-clear" onClick={() => commit(points, [])}>{t('auto.clear')}</button>
+        )}
+      </div>
+      <div className="cc-lanes-editor">
+        <AutomationLaneEditor
+          ccNumber={lane}
+          points={points}
+          setPoints={setPoints}
+          commit={commit}
+          stepWidth={dimensions?.stepWidth || 1}
+          scrollX={viewport.scrollX}
+          offsetX={KEYBOARD_WIDTH}
+          snapValue={snapValue}
+          activeTool={activeTool}
+        />
+        <div className="cc-lanes-scale" aria-hidden="true" />
+        {points.length === 0 && <span className="cc-lanes-empty">{t('auto.empty')}</span>}
+      </div>
+    </div>
+  );
 }
 
 export default React.memo(CCLanes);

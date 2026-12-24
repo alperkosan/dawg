@@ -5,9 +5,10 @@
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LogOut } from 'lucide-react';
+import { LogOut, Piano } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { authService } from '../../services/authService';
+import { usePlaybackStore } from '../../store/usePlaybackStore';
 import { useLocale } from '../../store/useLocaleStore';
 import QuickAuthModal from '../common/QuickAuthModal';
 import ProjectSelector from '../common/ProjectSelector';
@@ -24,6 +25,7 @@ export default function NavigationHeader({
   const { pathname } = useLocation();
   const { isAuthenticated, user, isGuest } = useAuthStore();
   const { t } = useLocale();
+  const typing = usePlaybackStore((s) => s.keyboardPianoMode);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   const isMember = isAuthenticated && !isGuest;
@@ -74,6 +76,10 @@ export default function NavigationHeader({
       <div className="app-header__end">
         {inStudio && (
           <>
+            <button type="button" className="app-header__icon" aria-pressed={typing} title={t(typing ? 'header.typingOn' : 'header.typingOff')}
+              aria-label={t('dock.typing')} onClick={() => usePlaybackStore.getState().setKeyboardPianoMode(!typing)}>
+              <Piano size={18} />
+            </button>
             <button type="button" className="app-header__icon" title={t('toolbar.save')} aria-label={t('toolbar.save')} disabled={saveStatus === 'saving'} onClick={onSave}>
               <BrandIcon name="save" size={18} />
             </button>

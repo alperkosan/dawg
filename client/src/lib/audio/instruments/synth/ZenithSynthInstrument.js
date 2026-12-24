@@ -223,6 +223,20 @@ export class ZenithSynthInstrument extends BaseInstrument {
         });
     }
 
+    /** Where a note sits between left and right. A voice that is never moved costs nothing. */
+    _place(voice, pan = 0, time) {
+        if (pan && !voice.panner) {
+            voice.panner = this.audioContext.createStereoPanner();
+            // Two channels in: a mono voice would lose 3 dB in the centre
+            voice.panner.channelCount = 2;
+            voice.panner.channelCountMode = 'explicit';
+            voice.masterGain.disconnect();
+            voice.masterGain.connect(voice.panner);
+            voice.panner.connect(this.masterGain);
+        }
+        voice.panner?.pan.setValueAtTime(pan, time);
+    }
+
     /**
      * Play a note
      */
@@ -270,7 +284,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     this.voices.set('mono', monoVoice);
                 }
 
-                monoVoice.noteOn(midiNote, velocity, time, extendedParams);
+                this._place(monoVoice, extendedParams?.pan, time);
+                monoVoice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
                 this.activeNotes.set(midiNote, { startTime: time, velocity, extendedParams });
 
             } else {
@@ -284,7 +299,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     voice.lowLoadMode = false;
                     voice.loadPreset(this.preset);
                     voice.masterGain.connect(this.masterGain);
-                    voice.noteOn(midiNote, velocity, time, extendedParams);
+                    this._place(voice, extendedParams?.pan, time);
+                    voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 
                     this._offlineVoices.push(voice);
                     let queue = this._offlineNoteQueues.get(midiNote);
@@ -391,7 +407,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 if (verbose) {
                     console.log(`🎵 Creating ZenithSynth voice: note=${midiNote}, masterGain connected to ${this.masterGain ? 'output' : 'NULL'}`);
                 }
-                voice.noteOn(midiNote, velocity, time, extendedParams);
+                this._place(voice, extendedParams?.pan, time);
+                voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 
                 this.voices.set(midiNote, voice);
                 this._releasedAt.delete(midiNote);
@@ -412,7 +429,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
     /**
      * Stop a note
      */
-    noteOff(midiNote = null, stopTime = null) {
+    noteOff(midiNote = null, stopTime = null, releaseVelocity = null) {
         if (!this._isInitialized) return;
 
         const time = stopTime !== null ? stopTime : this.audioContext.currentTime;
@@ -436,7 +453,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     if (this.activeNotes.size === 0) {
                         const monoVoice = this.voices.get('mono');
                         if (monoVoice) {
-                            monoVoice.noteOff(time);
+                            monoVoice.noteOff(time, releaseVelocity);
                         }
                     }
 
@@ -448,7 +465,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                         const voice = queue && queue.length > 0 ? queue.shift() : null;
                         if (voice) {
                             // Schedule release envelope & oscillator stop WITHOUT synchronous dispose()
-                            voice.noteOff(time);
+                            voice.noteOff(time, releaseVelocity);
                         }
                         this._trackNoteOff(midiNote);
                         return;
@@ -457,7 +474,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     const voice = this.voices.get(midiNote);
 
                     if (voice) {
-                        voice.noteOff(time);
+                        voice.noteOff(time, releaseVelocity);
                         this._releasedAt.set(midiNote, time);
 
                         // ✅ FIX: Ensure releaseTime is a valid number and at least minimal duration
@@ -619,84 +636,6 @@ export class ZenithSynthInstrument extends BaseInstrument {
 
         // Immediately flush built-in delay/convolver reverb tails so Stop is dead silent
         this.effects?.flushTails?.();
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument volume (real-time automation)
-     */
-    setVolume(volume, time = null) {
-        if (!this.masterGain) return;
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedVolume = Math.max(0, Math.min(1, volume));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
-        this.masterGain.gain.linearRampToValueAtTime(clampedVolume, now + 0.005);
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument pan (real-time automation)
-     */
-    setPan(pan, time = null) {
-        if (!this.masterGain) return;
-
-        // Create panner node if it doesn't exist
-        if (!this.panNode) {
-            this.panNode = this.audioContext.createStereoPanner();
-
-            // Reconnect: effects.output (or masterGain) -> panNode -> output destination
-            if (this.effects) {
-                this.effects.output.disconnect();
-                this.effects.output.connect(this.panNode);
-            } else {
-                this.masterGain.disconnect();
-                this.masterGain.connect(this.panNode);
-            }
-
-            // Update output and reconnect to destinations
-            const oldOutput = this.output;
-            this.output = this.panNode;
-
-            if (oldOutput && oldOutput !== this.panNode) {
-                this.connectedDestinations.forEach(dest => {
-                    try {
-                        oldOutput.disconnect(dest);
-                        this.output.connect(dest);
-                    } catch (e) {
-                        // Ignore
-                    }
-                });
-            }
-        }
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedPan = Math.max(-1, Math.min(1, pan));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.panNode.pan.cancelScheduledValues(now);
-        this.panNode.pan.setValueAtTime(this.panNode.pan.value, now);
-        this.panNode.pan.linearRampToValueAtTime(clampedPan, now + 0.005);
-    }
-
-    /**
-     * ✅ PHASE 4: Set filter cutoff (real-time automation)
-     */
-    setFilterCutoff(cutoff, time = null) {
-        // Apply to all active voices
-        this.voices.forEach(voice => {
-            if (voice.filter && voice.filter.frequency) {
-                const now = time !== null ? time : this.audioContext.currentTime;
-                // Map CC 0-127 to Hz (approximate 20Hz - 20kHz)
-                const freqHz = 20 + (cutoff / 127) * 19980;
-
-                // ✅ IMPROVED: Linear ramping for smoother filter automation (Phase 2)
-                voice.filter.frequency.cancelScheduledValues(now);
-                voice.filter.frequency.setValueAtTime(voice.filter.frequency.value, now);
-                voice.filter.frequency.linearRampToValueAtTime(freqHz, now + 0.005);
-            }
-        });
     }
 
     /**

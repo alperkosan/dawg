@@ -27,6 +27,24 @@ import { AudioContextService } from '@/lib/services/AudioContextService';
  * @see TransportController.js for core implementation
  */
 
+const FOLLOW_MODES = ['CONTINUOUS', 'PAGE', 'OFF'];
+const SETTINGS_KEY = 'dawg-studio-settings';
+
+/** What the user has set up for themselves; it belongs to the browser, not to a project. */
+const savedSettings = () => {
+  try {
+    return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+  } catch {
+    return {};
+  }
+};
+const saveSettings = (changes) => {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({ ...savedSettings(), ...changes }));
+  } catch { /* storage is full or forbidden: the setting holds until the page closes */ }
+};
+const saved = savedSettings();
+
 const ARRANGEMENT = 'arrangement-v2';
 
 /** Of the windows that edit something playable, the one in front. The mixer and the rest have no say. */
@@ -61,10 +79,10 @@ export const usePlaybackStore = create((set, get) => ({
   _currentPositionMode: 'pattern', // ✅ Track which mode the current position is for
 
   // Follow Playhead Mode: off until the user asks for it, so the view never moves by itself
-  followPlayheadMode: 'OFF', // 'CONTINUOUS' | 'PAGE' | 'OFF'
+  followPlayheadMode: FOLLOW_MODES.includes(saved.followPlayheadMode) ? saved.followPlayheadMode : 'OFF', // 'CONTINUOUS' | 'PAGE' | 'OFF'
 
   // ✅ GLOBAL SHORTCUTS: Musical Typing mode
-  keyboardPianoMode: false,
+  keyboardPianoMode: saved.keyboardPianoMode === true,
 
   // =============== INITIALIZATION ===============
   _initController: async () => {
@@ -436,11 +454,12 @@ export const usePlaybackStore = create((set, get) => ({
   // ✅ PHASE 1: Follow Playhead Mode Actions
   setFollowPlayheadMode: (mode) => {
     set({ followPlayheadMode: mode });
+    saveSettings({ followPlayheadMode: mode });
     console.log('🎯 Follow Playhead Mode:', mode);
   },
 
   cycleFollowPlayheadMode: () => {
-    const modes = ['CONTINUOUS', 'PAGE', 'OFF'];
+    const modes = FOLLOW_MODES;
     const currentMode = get().followPlayheadMode;
     const currentIndex = modes.indexOf(currentMode);
     const nextIndex = (currentIndex + 1) % modes.length;
@@ -450,6 +469,7 @@ export const usePlaybackStore = create((set, get) => ({
 
   setKeyboardPianoMode: (active) => {
     set({ keyboardPianoMode: active });
+    saveSettings({ keyboardPianoMode: active });
     console.log('🎹 Global Musical Typing:', active ? 'ON' : 'OFF');
   },
 

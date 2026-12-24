@@ -8,6 +8,7 @@ import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/co
 import { performanceMonitor } from '@/utils/PerformanceMonitor';
 import Toolbar from './components/Toolbar';
 import VelocityLane, { VELOCITY_TOOL_TYPES } from './components/VelocityLane';
+import { noteControls } from '@/lib/audio/noteExpression';
 import CCLanes from './components/CCLanes';
 import NotePropertiesPanel from './components/NotePropertiesPanel';
 import LoopRegionOverlay from './components/LoopRegionOverlay';
@@ -19,8 +20,6 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
-import { AutomationLane } from './types/AutomationLane';
-import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
 import { getCommandStack } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
@@ -32,6 +31,7 @@ import EventBus from '@/lib/core/EventBus.js';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { PANEL_IDS } from '@/config/constants';
 import { useMidiRecording } from './hooks/useMidiRecording';
+import { useTypedNotes } from '@/hooks/useTypedNotes';
 import { MIDIRecorder } from '@/lib/midi/MIDIRecorder';
 import { CountInOverlay } from '@/components/midi/CountInOverlay';
 import { CURSORS, getCursorCssValue, setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
@@ -231,7 +231,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const backgroundDirtyRef = useRef(true);
     const notesDirtyRef = useRef(true);
     const notesDirtyRegionRef = useRef(null);
-    const midiRecorderRef = useRef(null); // MIDI Recording
 
     const markBackgroundDirty = useCallback(() => {
         backgroundDirtyRef.current = true;
@@ -402,7 +401,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const [showShortcuts, setShowShortcuts] = useState(false);
 
     // ✅ PHASE 2: CC LANES STATE
-    const [ccLanes, setCCLanes] = useState([]);
     const [showCCLanes, setShowCCLanesState] = useState(initialPrefs.showCCLanes);
 
     // ✅ PHASE 2: NOTE PROPERTIES PANEL STATE
@@ -460,18 +458,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         isRecording,
         isCountingIn,
         countInBars,
-        recorder: midiRecorder,
         toggleRecording,
-        setIsRecording,
-        setIsCountingIn,
-        setCountInBars
+        setIsCountingIn
     } = useMidiRecording({
         currentInstrument,
         loopRegion
     });
-
-    // Assign to ref so callbacks can access it
-    midiRecorderRef.current = midiRecorder;
 
 
     // ✅ Listen for double-click events to open Note Properties Panel
@@ -659,6 +651,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     // ✅ KEYBOARD PREVIEW - Track active keyboard preview note
     const activeKeyboardNoteRef = useRef(null);
     const [activeKeyboardNote, setActiveKeyboardNote] = useState(null);
+    const typedNotes = useTypedNotes(currentInstrument?.id);
+    const typedNote = typedNotes.at(-1) ?? null;
+    useEffect(() => setActiveKeyboardNote(typedNote), [typedNote]);
 
 
     // ✅ KEYBOARD PREVIEW - Start note when mouse down on keyboard
@@ -756,38 +751,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         currentInstrument,
         loopRegion,
         setLoopRegion, // ✅ FL STUDIO FEATURE: Ctrl+L support
-        keyboardPianoMode,
         // ✅ MIDI Recording
-        isRecording,
-        onRecordToggle: useCallback(async () => {
-            const recorder = midiRecorderRef.current;
-            if (!recorder) return;
-
-            if (isRecording) {
-                await recorder.stopRecording();
-                setIsRecording(false);
-                setIsCountingIn(false);
-            } else {
-                // Set count-in bars from recorder state
-                const bars = recorder.state.countInBars || 1;
-                setCountInBars(bars);
-
-                const success = recorder.startRecording({
-                    mode: 'replace', // Default mode
-                    quantizeStrength: 0,
-                    countInBars: bars
-                });
-                if (success) {
-                    // Count-in will be handled by MIDIRecorder
-                    // We'll update isCountingIn via event listeners
-                    setIsCountingIn(bars > 0);
-                    if (bars === 0) {
-                        setIsRecording(true);
-                    }
-                }
-            }
-        }, [isRecording]),
-        onNoteActive: setActiveKeyboardNote // ✅ Added for keyboard highlighting
+        isRecording: isRecording || isCountingIn,
+        onRecordToggle: toggleRecording
     });
 
     const {
@@ -1526,141 +1492,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ NOTE: handleNoteVelocityChange is now defined earlier (after selectedNoteIdsArray)
 
-    // ✅ PHASE 2: CC LANES HANDLERS (activePatternId is already declared at top)
-
-    // ✅ PHASE 4: Initialize CC lanes from AutomationManager (per pattern + instrument)
-    useEffect(() => {
-        if (!activePatternId || !currentInstrument) {
-            setCCLanes([]);
-            return;
-        }
-
-        const automationManager = getAutomationManager();
-
-        // Get lanes from AutomationManager (pattern + instrument specific)
-        let lanes = automationManager.getLanes(activePatternId, currentInstrument.id);
-
-        // If no lanes exist, create defaults
-        if (lanes.length === 0) {
-            const defaultLanes = [
-                new AutomationLane(7, 'Volume'),      // CC7 - Essential mixing control
-                new AutomationLane(10, 'Pan'),        // CC10 - Essential mixing control
-                new AutomationLane(1, 'Mod Wheel'),   // CC1 - Common modulation
-                new AutomationLane('pitchBend', 'Pitch Bend'),
-                new AutomationLane('aftertouch', 'Aftertouch')
-            ];
-
-            // Save to AutomationManager
-            automationManager.setLanes(activePatternId, currentInstrument.id, defaultLanes);
-            lanes = defaultLanes;
-        }
-
-        setCCLanes(lanes);
-    }, [activePatternId, currentInstrument]);
-
-    // ✅ PHASE 4: Sync with AutomationManager - Listen for lane changes from Instrument Editor
-    useEffect(() => {
-        if (!activePatternId || !currentInstrument) return;
-
-        const automationManager = getAutomationManager();
-
-        // Subscribe to automation manager events
-        const unsubscribe = automationManager.subscribe((event) => {
-            // Only update if this is for the current pattern/instrument
-            const currentKey = automationManager.getLaneKey(activePatternId, currentInstrument.id);
-
-            // Check if event is for current pattern/instrument
-            const eventPatternId = event.patternId || activePatternId;
-            const eventInstrumentId = event.instrumentId || currentInstrument.id;
-            const eventKey = automationManager.getLaneKey(eventPatternId, eventInstrumentId);
-
-            if (eventKey !== currentKey) return;
-
-            // ✅ FIX: Use queueMicrotask to avoid render-phase state updates
-            // Sync ccLanes with AutomationManager
-            queueMicrotask(() => {
-                const managerLanes = automationManager.getLanes(activePatternId, currentInstrument.id);
-                setCCLanes(managerLanes);
-            });
-        });
-
-        return unsubscribe;
-    }, [activePatternId, currentInstrument]);
-
-    // ✅ FIX: Legacy handler - CCLanes now uses useAutomationEditor hook internally
-    // This handler is only used as fallback, wrap in queueMicrotask to avoid render-phase updates
-    const handleCCLanePointAdd = useCallback((ccNumber, time, value) => {
-        if (!activePatternId || !currentInstrument) return;
-
-        queueMicrotask(() => {
-            const automationManager = getAutomationManager();
-
-            setCCLanes(prevLanes => {
-                const updatedLanes = prevLanes.map(lane => {
-                    if (lane.ccNumber === ccNumber) {
-                        const newLane = lane.clone();
-                        newLane.addPoint(time, value);
-                        return newLane;
-                    }
-                    return lane;
-                });
-
-                // ✅ PHASE 4: Save to AutomationManager (pattern + instrument specific)
-                automationManager.setLanes(activePatternId, currentInstrument.id, updatedLanes);
-
-                return updatedLanes;
-            });
-        });
-    }, [activePatternId, currentInstrument]);
-
-    // ✅ FIX: Legacy handler - CCLanes now uses useAutomationEditor hook internally
-    // This handler is only used as fallback, wrap in queueMicrotask to avoid render-phase updates
-    const handleCCLanePointRemove = useCallback((ccNumber, pointIndex) => {
-        if (!activePatternId || !currentInstrument) return;
-
-        queueMicrotask(() => {
-            const automationManager = getAutomationManager();
-
-            setCCLanes(prevLanes => {
-                const updatedLanes = prevLanes.map(lane => {
-                    if (lane.ccNumber === ccNumber) {
-                        const newLane = lane.clone();
-                        newLane.removePoint(pointIndex);
-                        return newLane;
-                    }
-                    return lane;
-                });
-
-                // ✅ PHASE 4: Save to AutomationManager (pattern + instrument specific)
-                automationManager.setLanes(activePatternId, currentInstrument.id, updatedLanes);
-
-                return updatedLanes;
-            });
-        });
-    }, [activePatternId, currentInstrument]);
-
-    const handleCCLanePointUpdate = useCallback((ccNumber, pointIndex, updates) => {
-        if (!activePatternId || !currentInstrument) return;
-
-        const automationManager = getAutomationManager();
-
-        setCCLanes(prevLanes => {
-            const updatedLanes = prevLanes.map(lane => {
-                if (lane.ccNumber === ccNumber) {
-                    const newLane = lane.clone();
-                    newLane.updatePoint(pointIndex, updates);
-                    return newLane;
-                }
-                return lane;
-            });
-
-            // ✅ PHASE 4: Save to AutomationManager (pattern + instrument specific)
-            automationManager.setLanes(activePatternId, currentInstrument.id, updatedLanes);
-
-            return updatedLanes;
-        });
-    }, [activePatternId, currentInstrument]);
-
     // ✅ PHASE 4: Handle scroll from CC Lanes to sync Piano Roll viewport
     const handleCCLanesScroll = useCallback((_deltaX, deltaY) => {
         const currentEngine = engineRef.current;
@@ -1687,13 +1518,22 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return null;
     })();
 
-    const handleNotePropertyChange = useCallback((property, value) => {
-        if (!selectedNote) return;
-
-        // Update via note interactions
-        const updates = { [property]: value };
-        noteInteractions.updateNote?.(selectedNote.id, updates);
-    }, [selectedNote, noteInteractions]);
+    const { updateNote } = noteInteractions;
+    const selectedNoteId = selectedNote?.id;
+    /** Without `before` the hand is still moving: heard and seen, but not yet a step for undo. */
+    const handleNoteSettings = useCallback((updates, before) => {
+        const apply = (values) => updateNote(selectedNoteId, values, true);
+        if (!before) {
+            apply(updates);
+            return;
+        }
+        getCommandStack().execute({
+            execute: () => apply(updates),
+            undo: () => apply(before),
+            getDescription: () => 'Note settings'
+        });
+    }, [updateNote, selectedNoteId]);
+    const liveInstrument = currentInstrument && AudioContextService.getAudioEngine()?.instruments?.get(currentInstrument.id);
 
     // ✅ REMOVED: Cursor manager cleanup - using simple CSS cursors now
     // ✅ NOTE: selectedNoteIdsArray is now defined earlier (after noteInteractions destructuring)
@@ -2017,16 +1857,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onScaleHighlightToggle={() => setScaleHighlightEnabled(prev => !prev)}
                 isRecording={isRecording || isCountingIn}
                 onRecordToggle={async () => {
-                    const wasRecording = isRecording;
-                    await toggleRecording();
-
-                    if (!wasRecording && !keyboardPianoMode) {
-                        setKeyboardPianoMode(true);
-                    }
-
-                    if (!wasRecording) {
-                        handleToolChange('select');
-                    }
+                    if (!(await toggleRecording())) return;
+                    // For this take only: the switch in the header is the user's own setting
+                    usePlaybackStore.setState({ keyboardPianoMode: true });
+                    handleToolChange('select');
                 }}
                 onQuantizeSelected={contextMenuOperations.onQuantize}
                 onHumanizeSelected={contextMenuOperations.onHumanize}
@@ -2253,6 +2087,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 )}
             </div>
 
+            {/* The lanes scroll among themselves, so the status bar and the grid always stay */}
+            <div className="prv7-lanes">
             {/* ✅ VELOCITY LANE (toggleable, persisted) */}
             {showVelocityLane && (
                 <VelocityLane
@@ -2275,37 +2111,30 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             )}
 
             {/* ✅ PHASE 2: CC LANES */}
-            {
-                showCCLanes && ccLanes.length > 0 && (
-                    <CCLanes
-                        lanes={ccLanes}
-                        selectedNoteIds={selectedNoteIdsArray || []}
-                        instrumentId={currentInstrument?.id}
-                        onLaneChange={() => {}}
-                        onPointAdd={handleCCLanePointAdd}
-                        onPointRemove={handleCCLanePointRemove}
-                        onPointUpdate={handleCCLanePointUpdate}
-                        onScroll={handleCCLanesScroll}
-                        dimensions={engine.dimensions}
-                        viewport={engine.viewport}
-                        activeTool={activeTool}
-                        snapValue={snapValue}
-                    />
-                )
-            }
+            {showCCLanes && activePatternId && currentInstrument && (
+                <CCLanes
+                    key={`${activePatternId}.${currentInstrument.id}`}
+                    patternId={activePatternId}
+                    instrumentId={currentInstrument.id}
+                    onScroll={handleCCLanesScroll}
+                    dimensions={engine.dimensions}
+                    viewport={engine.viewport}
+                    activeTool={activeTool}
+                    snapValue={snapValue}
+                />
+            )}
+            </div>
 
-            {/* ✅ PHASE 2: NOTE PROPERTIES PANEL */}
-            {
-                showNoteProperties && (
-                    <NotePropertiesPanel
-                        selectedNote={selectedNote}
-                        onPropertyChange={handleNotePropertyChange}
-                        collapsed={propertiesPanelCollapsed}
-                        onToggleCollapse={() => setPropertiesPanelCollapsed(prev => !prev)}
-                        allNotes={noteInteractions.notes}
-                    />
-                )
-            }
+            {showNoteProperties && (
+                <NotePropertiesPanel
+                    selectedNote={selectedNote}
+                    controls={noteControls(currentInstrument, liveInstrument)}
+                    onChange={handleNoteSettings}
+                    collapsed={propertiesPanelCollapsed}
+                    onToggleCollapse={() => setPropertiesPanelCollapsed(prev => !prev)}
+                    allNotes={noteInteractions.notes}
+                />
+            )}
 
             {/* ✅ STUDIO STATUS BAR */}
             <div className="prv7-statusbar">

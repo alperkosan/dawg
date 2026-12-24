@@ -32,7 +32,6 @@ import { ArrangementToolbar } from './components/ArrangementToolbar';
 import { ArrangementMinimap } from './components/ArrangementMinimap';
 import { ClipInspectorBar } from './components/ClipInspectorBar';
 import { PatternBrowser } from './components/PatternBrowser';
-import { AutomationLanes } from './components/AutomationLanes';
 import { ConsolidateModal } from './components/ConsolidateModal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
@@ -235,9 +234,6 @@ export function ArrangementPanelV2() {
 
   // Sample editor state
   const [sampleEditorOpen, setSampleEditorOpen] = useState(false);
-
-  // ✅ NEW: Automation lanes visibility per track
-  const [automationExpandedTracks, setAutomationExpandedTracks] = useState(new Set());
 
   // ✅ THEME-AWARE: Track theme version to trigger re-renders on theme change
   const [themeVersion, setThemeVersion] = useState(0);
@@ -4001,36 +3997,7 @@ export function ArrangementPanelV2() {
                 } : null}
                 canDelete={tracks.length > 1}
                 isSelected={selectedTrackIndex === index}
-                showAutomation={automationExpandedTracks.has(track.id)}
-                onToggleAutomation={() => {
-                  setAutomationExpandedTracks(prev => {
-                    const newSet = new Set(prev);
-                    if (newSet.has(track.id)) {
-                      newSet.delete(track.id);
-                    } else {
-                      newSet.add(track.id);
-                    }
-                    return newSet;
-                  });
-                }}
               />
-              {automationExpandedTracks.has(track.id) && (
-                <AutomationLanes
-                  trackId={track.id}
-                  trackIndex={index}
-                  viewport={viewport}
-                  dimensions={dimensions}
-                  snapValue={snapSize}
-                  activeTool={activeTool}
-                  onScroll={(deltaX, deltaY) => {
-                    if (typeof eventHandlers.onScroll === 'function') {
-                      eventHandlers.onScroll(deltaX, deltaY);
-                    } else if (typeof eventHandlers.onWheel === 'function') {
-                      eventHandlers.onWheel({ deltaX, deltaY, preventDefault: () => {}, stopPropagation: () => {} });
-                    }
-                  }}
-                />
-              )}
             </React.Fragment>
             );
           })}

@@ -24,6 +24,7 @@ export class BaseInstrument {
 
         // Audio routing
         this.output = null;
+        this.automation = null; // see AutomationStage
         this.connectedDestinations = new Set();
 
         // State
@@ -249,6 +250,7 @@ export class BaseInstrument {
 
         // Disconnect all
         this.disconnect();
+        this.automation?.dispose();
 
         this._isPlaying = false;
         this._isInitialized = false;
@@ -256,105 +258,10 @@ export class BaseInstrument {
         console.log(`🗑️ ${this.name} disposed`);
     }
 
-    /**
-     * Apply automation parameters to instrument
-     * Called during playback to apply real-time automation
-     *
-     * @param {Object} params - Automation parameters
-     * @param {number} params.volume - Volume (0-1, optional)
-     * @param {number} params.pan - Pan (-1 to 1, optional)
-     * @param {number} params.expression - Expression (0-1, optional)
-     * @param {number} params.filterCutoff - Filter cutoff (0-127, optional)
-     * @param {number} params.filterResonance - Filter resonance (0-127, optional)
-     * @param {number} time - AudioContext time to apply (optional)
-     */
-    applyAutomation(params, time = null) {
-        const now = time !== null ? time : this.audioContext.currentTime;
-
-        // Volume automation
-        if (params.volume !== undefined) {
-            // ✅ DEBUG: Log volume automation application (only occasionally to avoid spam)
-            if (Math.random() < 0.01) { // 1% chance to log
-                console.log(`🎚️ Applying volume automation: ${params.volume.toFixed(3)} to ${this.constructor.name}`);
-            }
-            this.setVolume(params.volume, now);
-        }
-
-        // Expression automation (similar to volume but separate)
-        if (params.expression !== undefined) {
-            this.setExpression(params.expression, now);
-        }
-
-        // Pan automation
-        if (params.pan !== undefined) {
-            this.setPan(params.pan, now);
-        }
-
-        // Filter automation
-        if (params.filterCutoff !== undefined) {
-            this.setFilterCutoff(params.filterCutoff, now);
-        }
-
-        if (params.filterResonance !== undefined) {
-            this.setFilterResonance(params.filterResonance, now);
-        }
-
-        // Other automation can be added here
-    }
-
-    /**
-     * Set instrument volume
-     *
-     * @param {number} volume - Volume (0-1)
-     * @param {number} time - AudioContext time (optional)
-     */
-    setVolume(volume, time = null) {
-        // Override in subclass if volume control is supported
-        // Default: no-op
-    }
-
-    /**
-     * Set instrument expression (dynamic volume)
-     *
-     * @param {number} expression - Expression (0-1)
-     * @param {number} time - AudioContext time (optional)
-     */
-    setExpression(expression, time = null) {
-        // Override in subclass if expression control is supported
-        // Default: no-op
-    }
-
-    /**
-     * Set instrument pan
-     *
-     * @param {number} pan - Pan (-1 to 1)
-     * @param {number} time - AudioContext time (optional)
-     */
-    setPan(pan, time = null) {
-        // Override in subclass if pan control is supported
-        // Default: no-op
-    }
-
-    /**
-     * Set filter cutoff
-     *
-     * @param {number} cutoff - Cutoff (0-127)
-     * @param {number} time - AudioContext time (optional)
-     */
-    setFilterCutoff(cutoff, time = null) {
-        // Override in subclass if filter control is supported
-        // Default: no-op
-    }
-
-    /**
-     * Set filter resonance
-     *
-     * @param {number} resonance - Resonance (0-127)
-     * @param {number} time - AudioContext time (optional)
-     */
-    setFilterResonance(resonance, time = null) {
-        // Override in subclass if filter control is supported
-        // Default: no-op
+    /** What a voice needs to know, with the pitch wheel of the automation when there is one. */
+    _voiceParams(extendedParams) {
+        const wheel = this.automation?.pitch;
+        return wheel ? { ...extendedParams, wheel } : extendedParams;
     }
 
     // =================== GETTERS ===================

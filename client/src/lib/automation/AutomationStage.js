@@ -1,0 +1,158 @@
+import { holdParam, rampParam } from '../audio/utils/paramRamp.js';
+import { getAutomationManager } from './AutomationManager';
+import { NEUTRAL, partsNeeded, valuesAt } from './automationValues.js';
+
+export const lanesOf = (patternId, instrumentId) => getAutomationManager().getLanes(patternId, instrumentId);
+
+const GRID = 0.01; // seconds between two written values
+const VIBRATO_HZ = 5.5;
+
+/**
+ * The last stretch of an instrument before the mixer, moved by its automation lanes.
+ * The instrument's own level stays untouched, so nothing has to be restored afterwards.
+ * The same stage is used live and while rendering.
+ */
+export class AutomationStage {
+  constructor(context) {
+    this.context = context;
+    this.input = context.createGain();
+    this.panner = context.createStereoPanner();
+    // Two channels all the way: a mono sound would lose 3 dB in the centre
+    this.panner.channelCount = 2;
+    this.panner.channelCountMode = 'explicit';
+    this.output = context.createGain(); // free for mute
+    this.input.connect(this.panner);
+    this.panner.connect(this.output);
+    this.filter = null;
+    this.pitch = null; // voices add this to their detune, in cents
+    this.tracks = { gain: this._track(this.input.gain), pan: this._track(this.panner.pan) };
+  }
+
+  _track(param, scale = (v) => v) {
+    return { param, scale, value: null, time: null, moving: false };
+  }
+
+  /** Build the parts that cost something. */
+  prepare({ filter, pitch }) {
+    const { context } = this;
+    if (filter && !this.filter) {
+      this.filter = context.createBiquadFilter();
+      this.filter.type = 'lowpass';
+      this.input.disconnect();
+      this.input.connect(this.filter);
+      this.filter.connect(this.panner);
+      this.tracks.cutoff = this._track(this.filter.frequency, (hz) => Math.min(hz, (context.sampleRate || 44100) / 2));
+      this.tracks.resonance = this._track(this.filter.Q, (v) => v * 21 - 3); // dB, flat at zero
+    }
+    if (pitch && !this.pitch) {
+      this.pitch = context.createGain();
+      this.bend = context.createConstantSource();
+      this.bend.offset.setValueAtTime(0, 0);
+      this.vibrato = context.createOscillator();
+      this.vibrato.frequency.setValueAtTime(VIBRATO_HZ, 0);
+      this.vibratoDepth = context.createGain();
+      this.vibratoDepth.gain.setValueAtTime(0, 0);
+      this.bend.connect(this.pitch);
+      this.vibrato.connect(this.vibratoDepth);
+      this.vibratoDepth.connect(this.pitch);
+      this.bend.start();
+      this.vibrato.start();
+      this.tracks.bend = this._track(this.bend.offset);
+      this.tracks.vibrato = this._track(this.vibratoDepth.gain);
+    }
+  }
+
+  _partsFor(values) {
+    if (!this.filter && (values.cutoff !== NEUTRAL.cutoff || values.resonance)) this.prepare({ filter: true });
+    if (!this.pitch && (values.bend || values.vibrato)) this.prepare({ pitch: true });
+  }
+
+  /** Be at these values now; whatever was planned is dropped. */
+  begin(values, time) {
+    this._partsFor(values);
+    for (const [key, track] of Object.entries(this.tracks)) {
+      const value = track.scale(values[key]);
+      track.param.cancelScheduledValues(time);
+      track.param.setValueAtTime(value, time);
+      Object.assign(track, { value, time, moving: true });
+    }
+  }
+
+  /** Reach these values at `time`, from the last written ones. */
+  write(values, time) {
+    this._partsFor(values);
+    for (const [key, track] of Object.entries(this.tracks)) {
+      if (track.time !== null && time <= track.time) continue;
+      const value = track.scale(values[key]);
+      if (track.time === null) {
+        track.param.setValueAtTime(value, time);
+        track.moving = true;
+      } else if (value !== track.value) {
+        // A ramp starts at the previous event, so a flat stretch needs one at its end
+        if (!track.moving) track.param.setValueAtTime(track.value, track.time);
+        rampParam(track.param, value, time);
+        track.moving = true;
+      } else {
+        track.moving = false;
+      }
+      track.value = value;
+      track.time = time;
+    }
+  }
+
+  /** The song stopped: neutral again, once the tail has gone. */
+  rest(now) {
+    for (const [key, track] of Object.entries(this.tracks)) {
+      if (track.value === null) continue;
+      holdParam(track.param, now, now);
+      track.param.setTargetAtTime(track.scale(NEUTRAL[key]), now + 0.4, 0.02);
+      Object.assign(track, { value: null, time: null, moving: false });
+    }
+  }
+
+  dispose() {
+    this.bend?.stop();
+    this.vibrato?.stop();
+    [this.input, this.filter, this.panner, this.output, this.bend, this.vibrato, this.vibratoDepth, this.pitch]
+      .forEach((n) => n?.disconnect());
+  }
+}
+
+/**
+ * Write `valuesFor(time)` from `from` to `to`; returns where to go on.
+ * Every value is written one grid step early: a jump between two notes has then
+ * happened when the second one starts, instead of eating into its attack.
+ */
+export function writeSpan(stage, valuesFor, from, to) {
+  let time = from;
+  for (; time < to; time += GRID) stage.write(valuesFor(time + GRID), time);
+  return time;
+}
+
+/**
+ * Move an instrument of a render along its lanes. Call before its first note.
+ * @param {Array|undefined} segments from `patternPlan` or `songPlan`
+ * @param {(time: number) => number} stepAt the step of the song at a time of the render
+ * @returns {(until: number) => void} writes up to a time
+ */
+export function automateOffline(instrument, segments, instrumentId, stepAt) {
+  const stage = instrument.automation;
+  const parts = stage && segments && partsNeeded(segments, instrumentId, lanesOf);
+  if (!parts?.any) return () => {};
+  const valuesFor = (time) => valuesAt(segments, instrumentId, stepAt(time), lanesOf);
+  stage.prepare(parts);
+  stage.begin(valuesFor(0), 0);
+  let at = 0;
+  return (until) => { at = writeSpan(stage, valuesFor, at, until); };
+}
+
+/** Put a stage behind an instrument. Everything that connects its `output` then goes through it. */
+export function attachAutomation(instrument) {
+  const source = instrument?.output;
+  if (!source || instrument.automation) return instrument;
+  const stage = new AutomationStage(instrument.audioContext);
+  source.connect(stage.input);
+  instrument.output = stage.output;
+  instrument.automation = stage;
+  return instrument;
+}

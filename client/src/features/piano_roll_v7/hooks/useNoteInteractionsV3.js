@@ -334,15 +334,12 @@ export function useNoteInteractionsV3({
     currentInstrument,
     loopRegion,
     setLoopRegion, // ✅ FL STUDIO FEATURE: Ctrl+L support
-    keyboardPianoMode,
     // ✅ MIDI Recording
     isRecording = false,
-    onRecordToggle = null,
-    onNoteActive = null // ✅ Added for keyboard highlighting
+    onRecordToggle = null
 }) {
     const [state, dispatch] = useReducer(reducer, null, createInitialState);
     const commandStackRef = useRef(null);
-    const pressedKeysRef = useRef(new Set()); // Track pressed keys for Note Off events
     const lastPreviewedPitchRef = useRef(null); // Track last previewed pitch during drag
     const previewThrottleRef = useRef(null); // Throttle preview to avoid excessive calls
 
@@ -1372,7 +1369,7 @@ export function useNoteInteractionsV3({
         } else if (activeTool === TOOL_TYPES.CHOPPER) {
             handleChopperTool(e, coords, foundNote);
         }
-    }, [activeTool, keyboardPianoMode, getCoordinatesFromEvent, findNoteAtPosition, handleSelectTool, handlePaintTool, handleEraserTool, handleChopperTool, deleteNotesFromPattern, isRecording, dispatch, getPreviewManager]);
+    }, [activeTool, getCoordinatesFromEvent, findNoteAtPosition, handleSelectTool, handlePaintTool, handleEraserTool, handleChopperTool, deleteNotesFromPattern, isRecording, dispatch, getPreviewManager]);
 
     // ===================================================================
     // FINALIZE & CURSOR - Must be defined before mouse handlers
@@ -2701,51 +2698,12 @@ export function useNoteInteractionsV3({
 
     // Keyboard Handlers
     const _handleKeyDownInternal = useCallback((e) => {
-        // ✅ MUSICAL TYPING (Keyboard Piano) - Key Down
-        if (keyboardPianoMode) {
-            const KEYBOARD_TO_PITCH = {
-                'z': 60, 's': 61, 'x': 62, 'd': 63, 'c': 64, 'v': 65, 'g': 66, 'b': 67, 'h': 68, 'n': 69, 'j': 70, 'm': 71,
-                'a': 72, 'w': 73, 'f': 74, 'e': 75, 'k': 76, 't': 77, 'l': 78, 'y': 79, ';': 80, 'u': 81, "'": 82, 'o': 83,
-                'q': 84, '2': 85, 'r': 86, '3': 87, 'i': 88, '5': 89, 'p': 90, '6': 91, '[': 92, '7': 93, ']': 94, '0': 95,
-                '1': 96, '`': 97, '4': 98, '~': 99, '8': 100, '!': 101, '9': 102, '@': 103, '-': 104, '#': 105, '=': 106, '$': 107,
-            };
-
-            const key = e.key.toLowerCase();
-            const pitch = KEYBOARD_TO_PITCH[key];
-
-            // If it's a piano key and not in input field AND no modifiers (except Shift for higher octave if supported later)
-            if (pitch !== undefined && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !e.ctrlKey && !e.metaKey) {
-                e.preventDefault();
-
-                // Prevent key repeat
-                if (pressedKeysRef.current.has(key)) return true;
-                pressedKeysRef.current.add(key);
-
-                // ✅ SOUND PREVIEW: Play the note immediately (null-safe)
-                try {
-                    getPreviewManager()?.previewNote?.(pitch, 100, null); // null = sustain until key up
-                    // ✅ HIGHLIGHT: Update piano roll highlight
-                    if (onNoteActive) onNoteActive(pitch);
-                } catch (err) {
-                    console.error('🎹 Musical typing error:', err);
-                }
-
-                // ✅ RECORDING: Emit MIDI event for recording if active
-                if (isRecording && typeof window !== 'undefined' && window.dispatchEvent) {
-                    window.dispatchEvent(new CustomEvent('midi:keyboardNoteOn', {
-                        detail: { pitch, velocity: 100, timestamp: performance.now() }
-                    }));
-                }
-                return true; // Restore return for musical typing
-            }
-        }
-
         // ✅ RECORD TOGGLE - R key
         if (e.key === 'r' || e.key === 'R') {
             // Only if not in input field and record handler is available
             if (e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && onRecordToggle) {
                 e.preventDefault();
-                onRecordToggle();
+                if (!e.repeat) onRecordToggle();
                 return true;
             }
         }
@@ -3278,78 +3236,7 @@ export function useNoteInteractionsV3({
             return true;
         }
         return false; // Event not handled
-    }, [keyboardPianoMode, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, onNoteActive, duplicateSelection, toggleMute, numericSnapValue]);
-
-    // ✅ RECORDING: Handle keyboard Note Off events
-    const _handleKeyUpInternal = useCallback((e) => {
-        // ✅ MUSICAL TYPING (Keyboard Piano) - Key Up
-        if (keyboardPianoMode) {
-            const KEYBOARD_TO_PITCH = {
-                'z': 60, 's': 61, 'x': 62, 'd': 63, 'c': 64, 'v': 65, 'g': 66, 'b': 67, 'h': 68, 'n': 69, 'j': 70, 'm': 71,
-                'a': 72, 'w': 73, 'f': 74, 'e': 75, 'k': 76, 't': 77, 'l': 78, 'y': 79, ';': 80, 'u': 81, "'": 82, 'o': 83,
-                'q': 84, '2': 85, 'r': 86, '3': 87, 'i': 88, '5': 89, 'p': 90, '6': 91, '[': 92, '7': 93, ']': 94, '0': 95,
-                '1': 96, '`': 97, '4': 98, '~': 99, '8': 100, '!': 101, '9': 102, '@': 103, '-': 104, '#': 105, '=': 106, '$': 107,
-            };
-
-            const key = e.key.toLowerCase();
-            const pitch = KEYBOARD_TO_PITCH[key];
-
-            // If it's a piano key and not in input field AND no modifiers
-            if (pitch !== undefined && e.target.tagName !== 'INPUT' && e.target.tagName !== 'TEXTAREA' && !e.ctrlKey && !e.metaKey) {
-                e.preventDefault();
-
-                // Remove from pressed keys
-                pressedKeysRef.current.delete(key);
-
-                // ✅ SOUND PREVIEW: Stop the note
-                try {
-                    getPreviewManager().stopNote(pitch);
-                    // ✅ HIGHLIGHT: Update piano roll highlight (turn off)
-                    if (onNoteActive) onNoteActive(null);
-                } catch (err) { }
-
-                // ✅ RECORDING: Emit MIDI Note Off event for recording if active
-                if (isRecording && typeof window !== 'undefined' && window.dispatchEvent) {
-                    window.dispatchEvent(new CustomEvent('midi:keyboardNoteOff', {
-                        detail: { pitch, timestamp: performance.now() }
-                    }));
-                }
-                return true;
-            }
-        }
-        return false; // Event not handled
-    }, [isRecording, keyboardPianoMode, onNoteActive]);
-
-    // Release any held musical-typing notes on blur, unmount, or mode off (prevents stuck notes!)
-    useEffect(() => {
-        const releaseAllHeldKeys = () => {
-            if (pressedKeysRef.current.size === 0) return;
-            const pm = getPreviewManager();
-            const KEYBOARD_TO_PITCH = {
-                'z': 60, 's': 61, 'x': 62, 'd': 63, 'c': 64, 'v': 65, 'g': 66, 'b': 67, 'h': 68, 'n': 69, 'j': 70, 'm': 71,
-                'a': 72, 'w': 73, 'f': 74, 'e': 75, 'k': 76, 't': 77, 'l': 78, 'y': 79, ';': 80, 'u': 81, "'": 82, 'o': 83,
-                'q': 84, '2': 85, 'r': 86, '3': 87, 'i': 88, '5': 89, 'p': 90, '6': 91, '[': 92, '7': 93, ']': 94, '0': 95,
-                '1': 96, '`': 97, '4': 98, '~': 99, '8': 100, '!': 101, '9': 102, '@': 103, '-': 104, '#': 105, '=': 106, '$': 107,
-            };
-            pressedKeysRef.current.forEach((k) => {
-                const pitch = KEYBOARD_TO_PITCH[k];
-                if (pitch !== undefined) {
-                    try { pm?.stopNote?.(pitch); } catch {}
-                }
-            });
-            pressedKeysRef.current.clear();
-            if (onNoteActive) onNoteActive(null);
-        };
-
-        if (!keyboardPianoMode) {
-            releaseAllHeldKeys();
-        }
-        window.addEventListener('blur', releaseAllHeldKeys);
-        return () => {
-            window.removeEventListener('blur', releaseAllHeldKeys);
-            releaseAllHeldKeys();
-        };
-    }, [keyboardPianoMode, getPreviewManager, onNoteActive]);
+    }, [isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
 
     // Clear stale selection/timeRange when switching active pattern or instrument
     useEffect(() => {
@@ -3359,10 +3246,9 @@ export function useNoteInteractionsV3({
 
     // ✅ KEYBOARD SHORTCUTS REGISTRATION
     // Use CONTEXTUAL priority (50) for editing shortcuts so we don't hijack Arrangement/Mixer/CC Lanes,
-    // and only intercept when Musical Typing is active OR Piano Roll is focused/active!
+    // and only intercept when Piano Roll is focused/active! Typed notes are taken before this (useMidiInputStore).
     useEffect(() => {
         const isPianoRollActiveOrFocused = (e) => {
-            if (keyboardPianoMode) return true;
             const target = e?.target;
             if (target instanceof Element && target.closest('.piano-roll-v7, .piano-roll-container, [data-panel="piano-roll"]')) {
                 return true;
@@ -3378,15 +3264,14 @@ export function useNoteInteractionsV3({
             return true;
         };
 
-        ShortcutManager.registerContext('PIANO_ROLL_V3', keyboardPianoMode ? SHORTCUT_PRIORITY.MUSICAL_TYPING : SHORTCUT_PRIORITY.CONTEXTUAL, {
+        ShortcutManager.registerContext('PIANO_ROLL_V3', SHORTCUT_PRIORITY.CONTEXTUAL, {
             onKeyDown: (e) => {
                 if (!isPianoRollActiveOrFocused(e)) return false;
                 return _handleKeyDownInternal(e);
-            },
-            onKeyUp: (e) => _handleKeyUpInternal(e)
+            }
         });
         return () => ShortcutManager.unregisterContext('PIANO_ROLL_V3');
-    }, [_handleKeyDownInternal, _handleKeyUpInternal, keyboardPianoMode]);
+    }, [_handleKeyDownInternal]);
 
     return {
         // State
@@ -3412,7 +3297,6 @@ export function useNoteInteractionsV3({
         handleMouseMove,
         handleMouseUp,
         handleKeyDown: (e) => _handleKeyDownInternal(e),
-        handleKeyUp: (e) => _handleKeyUpInternal(e),
         handleWheel: useCallback((e) => {
             // ✅ UX FIX 2: Shift + wheel: Change duration of hovered or selected notes
             if (e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {

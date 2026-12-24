@@ -19,8 +19,7 @@ export default function SettingsMenu({ inStudio }) {
   const openPanel = usePanelsStore((s) => s.openPanel);
 
   const followMode = usePlaybackStore((s) => s.followPlayheadMode);
-  const typing = usePlaybackStore((s) => s.keyboardPianoMode);
-  const { setFollowPlayheadMode, setKeyboardPianoMode } = usePlaybackStore.getState();
+  const { setFollowPlayheadMode } = usePlaybackStore.getState();
   const { status: midi, inputs: midiInputs, touchedId, setEnabled: setMidi } = useMidiInputStore();
   const midiTarget = useInstrumentsStore((s) => pickMidiTarget(s.instruments, touchedId)?.name);
   const midiPlays = midiInputs.length > 0 && midiTarget && `${midiInputs.join(', ')} → ${midiTarget}`;
@@ -71,13 +70,6 @@ export default function SettingsMenu({ inStudio }) {
                   {['OFF', 'PAGE', 'CONTINUOUS'].map((mode) => (
                     <button key={mode} type="button" aria-pressed={followMode === mode} onClick={() => setFollowPlayheadMode(mode)}>{t(`follow.${mode}`)}</button>
                   ))}
-                </span>
-              </div>
-              <div className="header-menu__field">
-                <span>{t('dock.typing')}</span>
-                <span className="app-switch" role="group" aria-label={t('dock.typing')}>
-                  <button type="button" aria-pressed={!typing} onClick={() => setKeyboardPianoMode(false)}>{t('follow.OFF')}</button>
-                  <button type="button" aria-pressed={typing} onClick={() => setKeyboardPianoMode(true)}>{t('header.on')}</button>
                 </span>
               </div>
               <div className="header-menu__field">

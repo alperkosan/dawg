@@ -189,6 +189,7 @@ export class MIDIRecorder {
 
         // ✅ Metronome for count-in
         this.metronome = null;
+        this.countInTimer = null;
         this.countInBeatCount = 0;
     }
 
@@ -201,12 +202,17 @@ export class MIDIRecorder {
     // RECORDING CONTROL
     // ═══════════════════════════════════════════════════════════
 
+    /** Counting in or recording: the record button now means "stop". */
+    get isActive() {
+        return this.state.isCountingIn || this.state.isRecording;
+    }
+
     /**
      * Start recording
      */
     async startRecording(options = {}) {
-        if (this.state.isRecording) {
-            MIDILog.warn('Already recording - ignoring start request');
+        if (this.isActive) {
+            MIDILog.warn('Already recording or counting in - ignoring start request');
             return false;
         }
 
@@ -268,14 +274,14 @@ export class MIDIRecorder {
                 }
                 await this.beginRecording();
                 // ✅ Emit recording start event
-                if (typeof window !== 'undefined' && window.dispatchEvent) {
+                if (this.state.isRecording && typeof window !== 'undefined' && window.dispatchEvent) {
                     window.dispatchEvent(new CustomEvent('midi:recordingStart'));
                 }
             });
         } else {
             await this.beginRecording();
             // ✅ Emit recording start event
-            if (typeof window !== 'undefined' && window.dispatchEvent) {
+            if (this.state.isRecording && typeof window !== 'undefined' && window.dispatchEvent) {
                 window.dispatchEvent(new CustomEvent('midi:recordingStart'));
             }
         }
@@ -329,18 +335,21 @@ export class MIDIRecorder {
         }
 
         // Stop metronome and call callback after count-in duration
-        setTimeout(() => {
-            if (this.metronome) {
-                this.metronome.stop();
-                this.metronome = null;
-            }
-            this.state.isCountingIn = false;
-            this.countInBeatCount = 0;
-            if (this.state.countInCallback) {
-                this.state.countInCallback();
-                this.state.countInCallback = null;
-            }
+        this.countInTimer = setTimeout(() => {
+            const begin = this.state.countInCallback;
+            this._endCountIn();
+            begin?.();
         }, countInDuration);
+    }
+
+    _endCountIn() {
+        clearTimeout(this.countInTimer);
+        this.countInTimer = null;
+        this.metronome?.dispose();
+        this.metronome = null;
+        this.state.isCountingIn = false;
+        this.state.countInCallback = null;
+        this.countInBeatCount = 0;
     }
 
     /**
@@ -419,6 +428,7 @@ export class MIDIRecorder {
             // Wait for transport to actually start and position to stabilize
             await new Promise(resolve => setTimeout(resolve, 100));
         }
+        if (!this.state.isRecording) return; // stopped while the song was starting
 
         // Get AudioContext time and ACTUAL position AFTER playback starts
         let actualStartAudioTime = null;
@@ -472,6 +482,14 @@ export class MIDIRecorder {
      * Stop recording
      */
     async stopRecording() {
+        if (this.state.isCountingIn) {
+            // Called off before the first note: nothing to finish
+            this._endCountIn();
+            if (typeof window !== 'undefined' && window.dispatchEvent) {
+                window.dispatchEvent(new CustomEvent('midi:countInEnd'));
+            }
+            return true;
+        }
         if (!this.state.isRecording) {
             MIDILog.warn('Not recording - ignoring stop request');
             return false;
@@ -1215,7 +1233,7 @@ export class MIDIRecorder {
      * Cleanup
      */
     destroy() {
-        if (this.state.isRecording) {
+        if (this.isActive) {
             this.stopRecording();
         }
 

@@ -15,6 +15,7 @@
 
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
+import { bendSource } from '../voicePitch.js';
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
 export class SingleSampleInstrument extends BaseInstrument {
@@ -304,6 +305,7 @@ export class SingleSampleInstrument extends BaseInstrument {
                 });
             }
             source.playbackRate.setValueAtTime(playbackRate, when);
+            bendSource(this.audioContext, source, when, this._voiceParams(extendedParams));
 
             // Create gain node for velocity + instrument gain
             const gainNode = this.audioContext.createGain();
@@ -547,24 +549,6 @@ export class SingleSampleInstrument extends BaseInstrument {
     }
 
     /**
-     * Connect to destination
-     */
-    connect(destination) {
-        if (this.masterGain) {
-            this.masterGain.connect(destination);
-        }
-    }
-
-    /**
-     * Disconnect
-     */
-    disconnect() {
-        if (this.masterGain) {
-            this.masterGain.disconnect();
-        }
-    }
-
-    /**
      * Update parameters in real-time
      * Called when user changes parameters in the editor
      */
@@ -604,77 +588,12 @@ export class SingleSampleInstrument extends BaseInstrument {
     }
 
     /**
-     * ✅ PHASE 4: Set instrument volume (real-time automation)
-     */
-    setVolume(volume, time = null) {
-        if (!this.masterGain) return;
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedVolume = Math.max(0, Math.min(1, volume));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
-        this.masterGain.gain.linearRampToValueAtTime(clampedVolume, now + 0.005);
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument pan (real-time automation)
-     */
-    setPan(pan, time = null) {
-        if (!this.masterGain) return;
-
-        // Create panner node if it doesn't exist
-        if (!this.panNode) {
-            this.panNode = this.audioContext.createStereoPanner();
-
-            // Reconnect: masterGain -> panNode -> output destinations
-            const oldOutput = this.output;
-            this.output = this.panNode;
-
-            if (oldOutput && oldOutput !== this.panNode) {
-                this.connectedDestinations.forEach(dest => {
-                    try {
-                        oldOutput.disconnect(dest);
-                        this.panNode.connect(dest);
-                    } catch (e) { }
-                });
-            }
-            this.masterGain.connect(this.panNode);
-        }
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedPan = Math.max(-1, Math.min(1, pan));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.panNode.pan.cancelScheduledValues(now);
-        this.panNode.pan.setValueAtTime(this.panNode.pan.value, now);
-        this.panNode.pan.linearRampToValueAtTime(clampedPan, now + 0.005);
-    }
-
-    /**
-     * ✅ PHASE 4: Set filter cutoff (real-time automation)
-     */
-    setFilterCutoff(cutoff, time = null) {
-        // Apply to all active sources that have a filter
-        this.activeSources.forEach(voice => {
-            if (voice.filter && voice.filter.frequency) {
-                const now = time !== null ? time : this.audioContext.currentTime;
-                const freqHz = 20 + (cutoff / 127) * 19980;
-
-                // ✅ IMPROVED: Linear ramping for smoother filter automation (Phase 2)
-                voice.filter.frequency.cancelScheduledValues(now);
-                voice.filter.frequency.setValueAtTime(voice.filter.frequency.value, now);
-                voice.filter.frequency.linearRampToValueAtTime(freqHz, now + 0.005);
-            }
-        });
-    }
-
-    /**
      * Cleanup
      */
     dispose() {
         this.stopAll();
+        this.disconnect();
+        this.automation?.dispose();
 
         if (this.masterGain) {
             this.masterGain.disconnect();

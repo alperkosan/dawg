@@ -17,6 +17,7 @@ import { SingleSampleInstrument } from './sample/SingleSampleInstrument.js';
 import { WasmSingleSampleInstrument } from './sample/WasmSingleSampleInstrument.js'; // ✅ WASM
 import { VASynthInstrument } from './synth/VASynthInstrument.js';
 import { ZenithSynthInstrument } from './synth/ZenithSynthInstrument.js';
+import { attachAutomation } from '../../automation/AutomationStage.js';
 import { INSTRUMENT_TYPES } from '../../../config/constants.js';
 
 export class InstrumentFactory {
@@ -29,6 +30,10 @@ export class InstrumentFactory {
      * @returns {Promise<BaseInstrument>}
      */
     static async createPlaybackInstrument(instrumentData, audioContext, options = {}) {
+        return attachAutomation(await this._createInstrument(instrumentData, audioContext, options));
+    }
+
+    static async _createInstrument(instrumentData, audioContext, options) {
         const {
             preloadSamples = true,
             onProgress = null,

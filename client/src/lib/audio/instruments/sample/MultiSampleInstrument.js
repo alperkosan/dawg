@@ -409,7 +409,7 @@ export class MultiSampleInstrument extends BaseInstrument {
             const frequency = this.midiToFrequency(midiNote);
 
             // ✅ PHASE 2: Trigger voice with sample data and extended params
-            voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, extendedParams);
+            voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, this._voiceParams(extendedParams));
 
             // ✅ SYMPATHETIC RESONANCE: Trigger harmonic resonances
             if (this.sympatheticResonance && this.sympatheticResonanceEnabled) {
@@ -624,21 +624,6 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.activeNotes.clear();
         this._isPlaying = false;
         this._stopSampleChopPlayback();
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument volume (real-time automation)
-     */
-    setVolume(volume, time = null) {
-        if (!this.masterGain) return;
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedVolume = Math.max(0, Math.min(1, volume));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
-        this.masterGain.gain.linearRampToValueAtTime(clampedVolume, now + 0.005);
     }
 
     /**

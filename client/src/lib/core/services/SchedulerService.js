@@ -154,7 +154,7 @@ export class SchedulerService {
         const noteOffEvent = new ScheduledEvent(
             ScheduledEventType.NOTE_OFF,
             startTime + duration,
-            { instrumentId, noteId: note.id, pitch: note.pitch, noteOnId: noteOnEvent.id }
+            { instrumentId, noteId: note.id, pitch: note.pitch, noteOnId: noteOnEvent.id, releaseVelocity: note.releaseVelocity ?? null }
         );
         noteOnEvent.data.noteOffId = noteOffEvent.id;
 
@@ -636,7 +636,7 @@ export class SchedulerService {
                 if (verbose) {
                     console.log(`✅ [SchedulerService] Triggering note on ${instrumentId}: pitch=${note.pitch}, velocity=${note.velocity}, time=${execTime.toFixed(3)}`);
                 }
-                instrument.triggerNote(note.pitch, note.velocity || 0.8, execTime);
+                instrument.triggerNote(note.pitch, note.velocity || 0.8, execTime, null, note.params ?? null);
 
                 // Track active note independently of scheduledEvents GC so notes > 1s old can always be released on seek/stop
                 if (noteOffId) {
@@ -659,7 +659,7 @@ export class SchedulerService {
             case ScheduledEventType.NOTE_OFF: {
                 const instrument = this.instruments?.get(instrumentId);
                 if (instrument && typeof instrument.releaseNote === 'function') {
-                    instrument.releaseNote(pitch, execTime);
+                    instrument.releaseNote(pitch, execTime, event.data.releaseVelocity);
                 }
                 this.activeNotes.delete(event.id);
                 const instNotes = this.scheduledNotes.get(instrumentId);

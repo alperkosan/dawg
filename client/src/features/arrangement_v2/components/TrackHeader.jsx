@@ -17,7 +17,7 @@ import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
 import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
-import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
+import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
 import { TRACK_COLORS } from '@/store/useArrangementStore';
 import './TrackHeader.css';
 
@@ -36,9 +36,7 @@ export function TrackHeader({
   isTrackFrozen = false,
   isConsolidating = false,
   canDelete = true,
-  isSelected = false,
-  showAutomation = false,
-  onToggleAutomation
+  isSelected = false
 }) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(track.name);
@@ -312,25 +310,6 @@ export function TrackHeader({
             {track.pan === 0 ? 'C' : track.pan > 0 ? `R${Math.round(track.pan * 100)}` : `L${Math.abs(Math.round(track.pan * 100))}`}
           </span>
         </div>
-
-        {/* ✅ NEW: Automation toggle button */}
-        {onToggleAutomation && (
-          <div className="arr-v2-track-control">
-            <Button
-              active={showAutomation}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleAutomation();
-              }}
-              variant="default"
-              size="sm"
-              className="arr-v2-track-btn"
-              title={showAutomation ? "Hide automation lanes" : "Show automation lanes"}
-            >
-              <TrendingUp size={14} />
-            </Button>
-          </div>
-        )}
       </div>
     </div>
   );

@@ -9,6 +9,7 @@
  * - Built-in effects (overdrive, delay)
  */
 
+import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO, tempo } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
@@ -259,6 +260,7 @@ export class VASynth {
                 );
             }
 
+            this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
             this.currentNote = midiNote;
             this.currentVelocity = velocity;
             this.lastPlayedFreq = baseFrequency;
@@ -512,6 +514,10 @@ export class VASynth {
             this.modulationEngine.startUpdates();
         }
 
+        const tones = this.oscillators.flatMap((osc) => osc?.oscillators || osc || []);
+        this._pitch = new VoicePitch(this.context, tones.map((osc) => osc.detune));
+        this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
+
         this.isPlaying = true;
     }
 
@@ -671,7 +677,7 @@ export class VASynth {
     /**
      * Stop playing the current note
      */
-    noteOff(stopTime = null) {
+    noteOff(stopTime = null, releaseVelocity = null) {
         if (!this.isPlaying) return;
 
         const time = stopTime !== null ? stopTime : this.context.currentTime;
@@ -686,7 +692,7 @@ export class VASynth {
             let releaseEnd = time + 0.5; // Default release time
 
             if (this.amplitudeEnvelope && this.amplitudeGain && this.amplitudeGain.gain) {
-                releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time);
+                releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0, releaseStretch(releaseVelocity));
             }
 
             console.log(`🎹 VASynth noteOff:`, {
@@ -855,6 +861,9 @@ export class VASynth {
         if (this.lfo && this.lfo.isRunning) {
             this.lfo.stop();
         }
+
+        this._pitch?.disconnect();
+        this._pitch = null;
 
         // Reset references (except masterGain which is persistent)
         this.oscillators = [null, null, null];

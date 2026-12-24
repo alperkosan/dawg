@@ -58,7 +58,7 @@ export const useMidiRecording = ({
         };
 
         const handleTransportStop = () => {
-            if (recorder && recorder.state.isRecording) {
+            if (recorder?.isActive) {
                 console.log('⏹ Transport stop: Stopping recording');
                 recorder.stopRecording().then(() => {
                     setIsRecording(false);
@@ -145,7 +145,7 @@ export const useMidiRecording = ({
         };
     }, [loopRegion, currentInstrument?.id]); // Re-init on loop region or instrument change
 
-    // Helper to toggle recording - handles all the state management
+    // Start, or stop whatever is under way. True when a take has been started.
     const toggleRecording = useCallback(async () => {
         const recorder = recorderRef.current;
         if (!recorder) {
@@ -153,39 +153,21 @@ export const useMidiRecording = ({
             return;
         }
 
-        if (isRecording) {
-            // Stop recording
+        // Ask the recorder, not the last render: a quick second press comes before React has caught up
+        if (recorder.isActive) {
             await recorder.stopRecording();
             setIsRecording(false);
             setIsCountingIn(false);
-        } else {
-            // Start recording
-
-            // Delegate completely to MIDIRecorder to handle loop logic
-            // This prevents race conditions between Hook and Class
-            if (!loopRegion) {
-                console.log('⏺️ Recording started without loop selection (Linear Mode)');
-            } else {
-                console.log('⏺️ Recording started with loop selection (Loop Mode)');
-            }
-
-            const bars = recorder.state?.countInBars || 1;
-            setCountInBars(bars);
-
-            const success = recorder.startRecording({
-                mode: 'replace',
-                quantizeStrength: 0,
-                countInBars: bars
-            });
-
-            if (success) {
-                setIsCountingIn(bars > 0);
-                if (bars === 0) {
-                    setIsRecording(true);
-                }
-            }
+            return false;
         }
-    }, [isRecording, loopRegion]);
+
+        // The count-in and recording events above keep the state in step
+        return recorder.startRecording({
+            mode: 'replace',
+            quantizeStrength: 0,
+            countInBars: recorder.state.countInBars || 1
+        });
+    }, []);
 
     return {
         isRecording,

@@ -7,7 +7,7 @@
  * - Audio Engine hooks (useAudioEngine, usePlaybackControl, etc.)
  * - Command Manager hooks (useCommandManager, useUndoRedo)
  * - State hooks (useEngineState)
- * - UI hooks (useAutomationEditor, usePianoRoll)
+ * - UI hooks (useAutomationLane, usePianoRoll)
  * 
  * @module hooks
  */
@@ -41,7 +41,7 @@ export { useTransportManager } from './useTransportManager.js';
 
 // =================== UI HOOKS ===================
 
-export { useAutomationEditor } from './useAutomationEditor.js';
+export { useAutomationLane } from './useAutomationLane.js';
 export { usePianoRoll } from './usePianoRoll.js';
 export { useGlobalPlayhead } from './useGlobalPlayhead.js';
 export { useOptimizedPlayhead } from './useOptimizedPlayhead.js';

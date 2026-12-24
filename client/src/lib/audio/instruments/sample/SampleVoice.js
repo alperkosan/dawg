@@ -12,6 +12,7 @@
  */
 
 import { BaseVoice } from '../base/BaseVoice.js';
+import { bendSource } from '../voicePitch.js';
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -177,58 +178,8 @@ export class SampleVoice extends BaseVoice {
 
         const isReverseSlice = Boolean(sliceParams?.reverse);
 
-        // ✅ FL Studio-style slide - handle slide pitch glide
-        if (!isReverseSlice &&
-            extendedParams?.slideEnabled === true &&
-            extendedParams?.slideTargetPitch !== undefined &&
-            extendedParams?.slideTargetPitch !== null &&
-            extendedParams?.slideDuration) {
-
-            // Ensure targetPitch is a number
-            const targetPitch = typeof extendedParams.slideTargetPitch === 'number'
-                ? extendedParams.slideTargetPitch
-                : parseInt(extendedParams.slideTargetPitch);
-
-            if (!isNaN(targetPitch) && targetPitch >= 0 && targetPitch <= 127) {
-                const sourcePitch = midiNote;
-                const slideDuration = extendedParams.slideDuration;
-
-                // ✅ TIME STRETCH: For slide with time stretch, we need to handle differently
-                // For now, slide still uses playbackRate (time stretch doesn't support dynamic pitch changes)
-                if (useTimeStretch) {
-                    console.warn('⚠️ Slide with time stretch not fully supported, using playbackRate for slide');
-                }
-
-                // Calculate playback rates relative to sample's base note
-                const sourcePlaybackRate = useTimeStretch ? 1.0 : Math.pow(2, (sourcePitch - sampleData.baseNote) / 12);
-                const targetPlaybackRate = useTimeStretch ? 1.0 : Math.pow(2, (targetPitch - sampleData.baseNote) / 12);
-
-                // ✅ FL Studio-style: Note starts at its own pitch, then glides to target pitch
-                // Slide starts immediately when note starts, glides over slideDuration
-                this.currentSource.playbackRate.setValueAtTime(sourcePlaybackRate, time);
-                this.currentSource.playbackRate.exponentialRampToValueAtTime(
-                    targetPlaybackRate,
-                    time + slideDuration
-                );
-
-                console.log('🎚️ SampleVoice slide applied:', {
-                    sourcePitch,
-                    targetPitch,
-                    slideDuration: slideDuration.toFixed(3) + 's',
-                    sourceRate: sourcePlaybackRate.toFixed(3),
-                    targetRate: targetPlaybackRate.toFixed(3),
-                    timeStretch: useTimeStretch
-                });
-            } else {
-                console.warn('⚠️ Invalid slideTargetPitch:', extendedParams.slideTargetPitch);
-                // Fallback to normal playback
-                this.currentSource.playbackRate.setValueAtTime(finalPlaybackRate, time);
-            }
-        } else {
-            // Normal playback - no slide
-            const rateSign = isReverseSlice ? -1 : 1;
-            this.currentSource.playbackRate.setValueAtTime(rateSign * finalPlaybackRate, time);
-        }
+        this.currentSource.playbackRate.setValueAtTime((isReverseSlice ? -1 : 1) * finalPlaybackRate, time);
+        bendSource(this.context, this.currentSource, time, extendedParams);
 
         // ✅ PHASE 2: Schedule pitch bend automation if present (non-slide pitch bend)
         if (!isReverseSlice && extendedParams?.pitchBend && Array.isArray(extendedParams.pitchBend) && extendedParams.pitchBend.length > 1) {

@@ -108,7 +108,7 @@ export class ADSREnvelope {
      * @param {number|null} currentValue - Optional explicit start value (null = hold automated curve)
      * @param {number} targetValue - Target value at end of release (0 for gain, baseCutoff for filter)
      */
-    release(param, releaseTime, currentValue = null, targetValue = 0) {
+    release(param, releaseTime, currentValue = null, targetValue = 0, stretch = 1) {
         const now = this.context.currentTime;
         const releaseStart = Math.max(now, releaseTime);
 
@@ -123,7 +123,7 @@ export class ADSREnvelope {
         }
 
         // Release phase
-        const releaseEnd = releaseStart + this.releaseTime;
+        const releaseEnd = releaseStart + this.releaseTime * stretch;
         rampParam(param, targetValue, releaseEnd);
 
         // ✅ ANALYTIC TRACKING

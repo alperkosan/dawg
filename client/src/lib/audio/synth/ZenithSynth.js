@@ -16,6 +16,7 @@ import { noteLevels, VoiceModulation, clampedValue, usable } from './modulation/
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
+import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 // Module-level drive curve cache (prevents allocating a 1024-float Float32Array on every noteOn)
@@ -273,6 +274,7 @@ export class ZenithSynth {
                 );
             }
 
+            this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
             this.isPlaying = true;
             this.currentNote = midiNote;
             this.currentVelocity = velocity;
@@ -546,6 +548,9 @@ export class ZenithSynth {
             velocity
         );
 
+        this._pitch = new VoicePitch(this.context, [...this.oscillators.flatMap(inside), this.fmOsc].map((o) => o?.detune));
+        this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
+
         this.stale = false;
         if (routed.size > 0) {
             this._levelSources = this.oscillatorGains.map((gain, i) => (
@@ -568,7 +573,7 @@ export class ZenithSynth {
     /**
      * Stop playing
      */
-    noteOff(stopTime = null) {
+    noteOff(stopTime = null, releaseVelocity = null) {
         if (!this.isPlaying) return;
 
         const time = stopTime !== null ? stopTime : this.context.currentTime;
@@ -584,7 +589,7 @@ export class ZenithSynth {
 
             let releaseEnd = time + 0.5;
             if (this.amplitudeEnvelope && this.amplitudeGain && this.amplitudeGain.gain) {
-                releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0);
+                releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0, releaseStretch(releaseVelocity));
             }
 
             this._modulation?.release(time);
@@ -775,6 +780,7 @@ export class ZenithSynth {
 
         this.driveInput?.disconnect();
         this._modulation?.disconnect();
+        this._pitch?.disconnect();
         this._levelSources.forEach((source) => {
             source?.stop();
             source?.disconnect();
@@ -792,6 +798,7 @@ export class ZenithSynth {
         this.transientNodes = [];
         this.driveInput = null;
         this._modulation = null;
+        this._pitch = null;
         this._levelSources = [];
     }
 

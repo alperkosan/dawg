@@ -6,6 +6,7 @@ import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useTypedNotes } from '@/hooks/useTypedNotes';
 import { useInstrument } from './useInstrument';
 import { SynthScreen } from './SynthScreen';
 import { Macros } from './Macros';
@@ -19,6 +20,7 @@ function Instrument({ instrument }) {
   const [shared, setShared] = useState(null);
   const p = useInstrument(instrument, { onShare: setShared });
   const { id, mixerTrackId } = instrument;
+  const typed = useTypedNotes(id);
 
   // The preview keys play a copy of the instrument through the same mixer channel
   useEffect(() => {
@@ -29,7 +31,7 @@ function Instrument({ instrument }) {
   }, [id, mixerTrackId]);
 
   const keys = (
-    <Keys onPlay={(note, velocity) => getPreviewManager()?.previewNote(note, velocity, null)} onStop={(note) => getPreviewManager()?.stopNote(note)} />
+    <Keys lit={typed} onPlay={(note, velocity) => getPreviewManager()?.previewNote(note, velocity, null)} onStop={(note) => getPreviewManager()?.stopNote(note)} />
   );
 
   if (!isSynth(instrument.type)) {

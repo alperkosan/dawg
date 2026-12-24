@@ -54,11 +54,6 @@ export class VASynthInstrument extends BaseInstrument {
         this.effects = null; // VASynthEffectChain
 
         // ✅ PHASE 4: Track last automation values to avoid redundant updates
-        this._lastAutomationValues = {
-            volume: null,
-            pan: null,
-            expression: null
-        };
 
         this.modulationMatrix = normalizeModulationMatrix(instrumentData?.modulationMatrix || []);
     }
@@ -291,7 +286,7 @@ export class VASynthInstrument extends BaseInstrument {
 
                 // ✅ PHASE 2: Trigger note on mono voice with extended params
                 console.log(`🎹 VASynth Mono noteOn: midiNote=${midiNote}, velocity=${velocity}, instrumentName=${this.name}`);
-                monoVoice.noteOn(midiNote, velocity, time, extendedParams);
+                monoVoice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
                 this.activeNotes.set(midiNote, { startTime: time, velocity, extendedParams });
 
             } else {
@@ -310,7 +305,7 @@ export class VASynthInstrument extends BaseInstrument {
                     } else {
                         voice.masterGain.connect(this.masterGain);
                     }
-                    voice.noteOn(midiNote, velocity, time, extendedParams);
+                    voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
                     this._offlineVoices.push(voice);
                     let queue = this._offlineNoteQueues.get(midiNote);
                     if (!queue) {
@@ -435,7 +430,7 @@ export class VASynthInstrument extends BaseInstrument {
                 }
 
                 // ✅ PHASE 2: Start note with extended params
-                voice.noteOn(midiNote, velocity, time, extendedParams);
+                voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 
                 // Store voice
                 this.voices.set(midiNote, voice);
@@ -453,7 +448,7 @@ export class VASynthInstrument extends BaseInstrument {
     /**
      * Stop a note
      */
-    noteOff(midiNote = null, stopTime = null) {
+    noteOff(midiNote = null, stopTime = null, releaseVelocity = null) {
         if (!this._isInitialized) {
             return;
         }
@@ -477,7 +472,7 @@ export class VASynthInstrument extends BaseInstrument {
                     if (this.activeNotes.size === 0) {
                         const monoVoice = this.voices.get('mono');
                         if (monoVoice) {
-                            monoVoice.noteOff(time);
+                            monoVoice.noteOff(time, releaseVelocity);
                         }
                     }
                     // Otherwise, keep playing (mono voice handles note transitions)
@@ -488,7 +483,7 @@ export class VASynthInstrument extends BaseInstrument {
                         const queue = this._offlineNoteQueues.get(midiNote);
                         const voice = queue && queue.length > 0 ? queue.shift() : null;
                         if (voice) {
-                            voice.noteOff(time);
+                            voice.noteOff(time, releaseVelocity);
                         }
                         this._trackNoteOff(midiNote);
                         return;
@@ -499,7 +494,7 @@ export class VASynthInstrument extends BaseInstrument {
                     console.log(`🔴 VASynth noteOff: instrumentName=${this.name}, midiNote=${midiNote}, hasVoice=${!!voice}, voices.size=${this.voices.size}, voices.keys=[${Array.from(this.voices.keys()).join(',')}]`);
 
                     if (voice) {
-                        voice.noteOff(time);
+                        voice.noteOff(time, releaseVelocity);
 
                         const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
                         const futureOffset = Math.max(0, time - this.audioContext.currentTime);
@@ -665,19 +660,6 @@ export class VASynthInstrument extends BaseInstrument {
 
         // Immediately flush built-in delay/convolver reverb tails so Stop is dead silent
         this.effects?.flushTails?.();
-    }
-
-    /**
-     * Set master volume
-     */
-    setVolume(volume) {
-        if (!this.masterGain) return;
-
-        const clampedVolume = Math.max(0, Math.min(1, volume));
-        this.masterGain.gain.setValueAtTime(
-            clampedVolume,
-            this.audioContext.currentTime
-        );
     }
 
     /**
@@ -922,130 +904,5 @@ export class VASynthInstrument extends BaseInstrument {
                 amplitudeEnvelope: this.preset.amplitudeEnvelope
             } : null
         };
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument volume (real-time automation)
-     */
-    setVolume(volume, time = null) {
-        if (!this.masterGain) return;
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedVolume = Math.max(0, Math.min(1, volume));
-
-        // ✅ OPTIMIZATION: Skip update if value hasn't changed (within tolerance)
-        const tolerance = 0.001; // 0.1% tolerance to avoid floating point issues
-        const lastVolume = this._lastAutomationValues?.volume;
-        const volumeChanged = lastVolume === null || Math.abs(clampedVolume - lastVolume) >= tolerance;
-
-        if (volumeChanged) {
-            // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-            this.masterGain.gain.cancelScheduledValues(now);
-            // Start from current value and ramp to target
-            this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
-            this.masterGain.gain.linearRampToValueAtTime(clampedVolume, now + 0.005); // 5ms micro-ramp to prevent clicks
-
-            // Update last value
-            if (!this._lastAutomationValues) {
-                this._lastAutomationValues = { volume: null, pan: null, expression: null };
-            }
-            this._lastAutomationValues.volume = clampedVolume;
-        }
-    }
-
-    /**
-     * ✅ PHASE 4: Set instrument pan (real-time automation)
-     * Note: This creates a shared panner for all voices
-     */
-    setPan(pan, time = null) {
-        if (!this.masterGain) return;
-
-        // Create panner node if doesn't exist
-        if (!this.panNode) {
-            this.panNode = this.audioContext.createStereoPanner();
-
-            // Reconnect: effects.output -> panNode -> output destination
-            // (Previously masterGain.connect(panNode))
-            if (this.effects) {
-                this.effects.output.disconnect(); // Disconnect default direct connection if any
-                this.effects.output.connect(this.panNode);
-            } else {
-                // Fallback if effects not ready
-                this.masterGain.disconnect();
-                this.masterGain.connect(this.panNode);
-            }
-
-            // Update output to point to panner
-            const oldOutput = this.output;
-            this.output = this.panNode;
-
-            // ✅ FIX: Disconnect old output from all destinations
-            // Then reconnect new output (panNode) to all destinations
-            if (oldOutput && oldOutput !== this.panNode) {
-                this.connectedDestinations.forEach(dest => {
-                    try {
-                        oldOutput.disconnect(dest);
-                    } catch (e) {
-                        // Already disconnected or error - ignore
-                    }
-                });
-            }
-
-            // Reconnect to all existing destinations
-            this.connectedDestinations.forEach(dest => {
-                try {
-                    this.output.connect(dest);
-                    if (import.meta.env.DEV) {
-                        console.log(`🔗 Reconnected ${this.name} output (panNode) to destination:`, {
-                            instrumentName: this.name,
-                            outputType: this.output.constructor.name,
-                            destinationType: dest.constructor?.name || 'unknown'
-                        });
-                    }
-                } catch (e) {
-                    console.warn(`⚠️ Failed to reconnect ${this.name} to destination:`, e);
-                }
-            });
-        }
-
-        const now = time !== null ? time : this.audioContext.currentTime;
-        const clampedPan = Math.max(-1, Math.min(1, pan));
-
-        // ✅ IMPROVED: Linear ramping for smoother automation (Phase 2)
-        this.panNode.pan.cancelScheduledValues(now);
-        this.panNode.pan.setValueAtTime(this.panNode.pan.value, now);
-        this.panNode.pan.linearRampToValueAtTime(clampedPan, now + 0.005);
-    }
-
-    /**
-     * ✅ PHASE 4: Set filter cutoff (real-time automation)
-     */
-    setFilterCutoff(cutoff, time = null) {
-        // Apply to all active voices
-        this.voices.forEach(voice => {
-            if (voice.filter && voice.filter.frequency) {
-                const now = time !== null ? time : this.audioContext.currentTime;
-                const freqHz = 20 + (cutoff / 127) * 20000;
-
-                // ✅ IMPROVED: Linear ramping for smoother filter automation (Phase 2)
-                voice.filter.frequency.cancelScheduledValues(now);
-                voice.filter.frequency.setValueAtTime(voice.filter.frequency.value, now);
-                voice.filter.frequency.linearRampToValueAtTime(freqHz, now + 0.005);
-            }
-        });
-    }
-
-    /**
-     * ✅ PHASE 4: Set filter resonance (real-time automation)
-     */
-    setFilterResonance(resonance, time = null) {
-        // Apply to all active voices
-        this.voices.forEach(voice => {
-            if (voice.filter && voice.filter.Q) {
-                const now = time !== null ? time : this.audioContext.currentTime;
-                const qValue = 0.1 + (resonance / 127) * 30; // Map 0-127 to 0.1-30
-                voice.filter.Q.setTargetAtTime(qValue, now, 0.01);
-            }
-        });
     }
 }

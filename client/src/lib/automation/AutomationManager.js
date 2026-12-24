@@ -14,9 +14,9 @@
  * - Store integration
  */
 
+import { CCData } from '@/features/piano_roll_v7/types/CCData';
 import { AutomationLane } from '@/features/piano_roll_v7/types/AutomationLane';
 import { getMIDIDeviceManager } from '@/lib/midi/MIDIDeviceManager';
-import { useArrangementStore } from '@/store/useArrangementStore';
 
 // ═══════════════════════════════════════════════════════════
 // LANE PRESETS
@@ -161,15 +161,22 @@ export class AutomationManager {
         const key = this.getLaneKey(patternId, instrumentId);
         this.state.activeLanes.set(key, lanes);
 
-        // ✅ CRITICAL: Also update pattern store for PlaybackManager
-        // PlaybackManager reads from pattern.ccLanes during playback
-        // ✅ FIX: Use queueMicrotask to avoid React render-phase state updates
-        const ccLanesData = lanes.map(lane => lane.toJSON ? lane.toJSON() : lane);
-        queueMicrotask(() => {
-            useArrangementStore.getState().updatePatternCCLanes(patternId, ccLanesData);
-        });
-
         this.notifyListeners({ type: 'lanesSet', key, lanes, patternId, instrumentId });
+    }
+
+    /** Replace the points of one lane; the first ones make the lane. */
+    setPoints(patternId, instrumentId, ccNumber, points) {
+        const lanes = this.getLanes(patternId, instrumentId);
+        const old = lanes.find(lane => lane.ccNumber === ccNumber);
+        const lane = old?.clone() || new AutomationLane(ccNumber, this.getPresetByCC(ccNumber)?.name);
+        lane.ccData = new CCData(ccNumber, points);
+        this.setLanes(patternId, instrumentId, old ? lanes.map(l => (l === old ? lane : l)) : [...lanes, lane]);
+    }
+
+    /** Lanes belong to a pattern, so its copy gets copies. */
+    copyLanes(patternId, instrumentId, toPatternId) {
+        const lanes = this.getLanes(patternId, instrumentId).map(({ ccNumber, name, ccData }) => new AutomationLane(ccNumber, name, ccData.clone()));
+        if (lanes.length) this.setLanes(toPatternId, instrumentId, lanes);
     }
 
     /**
@@ -421,6 +428,7 @@ export class AutomationManager {
     /** Another project is coming: its patterns and channels may have the same names. */
     clearAllLanes() {
         this.state.activeLanes.clear();
+        this.notifyListeners({ type: 'lanesCleared' });
     }
 
     /**

@@ -43,6 +43,7 @@ class TransportController {
         // UI Interaction state
         this.isUserScrubbing = false;
         this.ghostPosition = null;
+        this.ghostTimeline = null; // id of the timeline under the mouse
         this.keyboardPianoModeActive = false;
 
         // Metadata
@@ -206,6 +207,7 @@ class TransportController {
 
         // Auto-sync Musical Typing state
         import('@/store/usePlaybackStore').then(({ usePlaybackStore }) => {
+            this.keyboardPianoModeActive = usePlaybackStore.getState().keyboardPianoMode;
             usePlaybackStore.subscribe((state) => {
                 this.keyboardPianoModeActive = state.keyboardPianoMode;
             });
@@ -394,7 +396,7 @@ class TransportController {
         for (const [id, timeline] of this.timelineElements) {
             const { updateCallback } = timeline;
             if (updateCallback) {
-                updateCallback(visualPosition, this.ghostPosition);
+                updateCallback(visualPosition, id === this.ghostTimeline ? this.ghostPosition : null);
             }
         }
     }
@@ -849,7 +851,7 @@ class TransportController {
                 return;
             }
 
-            this.setGhostPosition(hoverStep);
+            this.setGhostPosition(hoverStep, id);
         };
 
         // Leave handler
@@ -907,14 +909,16 @@ class TransportController {
 
     // =================== GHOST POSITION ===================
 
-    setGhostPosition(position) {
+    /** The marker says where a click would land, so only the timeline under the mouse shows it. */
+    setGhostPosition(position, timelineId) {
         this.ghostPosition = position;
+        this.ghostTimeline = timelineId;
         this._updateAllPlayheadsBatched();
 
         // Notify registered timelines if they have a callback
         for (const [id, timeline] of this.timelineElements) {
             if (timeline.onGhostPositionChange) {
-                timeline.onGhostPositionChange(position);
+                timeline.onGhostPositionChange(id === timelineId ? position : null);
             }
         }
 
@@ -923,6 +927,7 @@ class TransportController {
 
     clearGhostPosition() {
         this.ghostPosition = null;
+        this.ghostTimeline = null;
         this._updateAllPlayheadsBatched();
 
         // Notify registered timelines

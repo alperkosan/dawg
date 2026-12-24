@@ -17,6 +17,11 @@ export const SHORTCUT_PRIORITY = {
     GLOBAL: 10
 };
 
+const NO_TEXT = ['range', 'checkbox', 'radio', 'button', 'color'];
+const isWriting = (target) => target instanceof Element
+    && target.matches('input, textarea, [contenteditable="true"]')
+    && !(target.matches('input') && NO_TEXT.includes(target.type));
+
 class ShortcutManager {
     constructor() {
         this.contexts = new Map(); // id -> { priority, handler, meta }
@@ -71,18 +76,30 @@ class ShortcutManager {
     }
 
 
+    /** Highest priority first. A slider keeps its arrow keys, but notes can still be typed after touching it. */
+    _contextsFor(target) {
+        const contexts = Array.from(this.contexts.values()).sort((a, b) => b.priority - a.priority);
+        return target instanceof Element && target.matches('input, textarea, [contenteditable="true"]')
+            ? contexts.filter((ctx) => ctx.priority === SHORTCUT_PRIORITY.MUSICAL_TYPING)
+            : contexts;
+    }
+
     /**
      * Core Event Loop
      */
     handleKeyDown(e) {
         // 1. Always ignore if typing in input
-        if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
+        if (isWriting(e.target)) {
+            // A key still down from a note goes on repeating in the box that was clicked meanwhile
+            if (e.repeat && this._contextsFor(e.target).some((ctx) => ctx.holds?.(e.code))) {
+                e.preventDefault();
+                e.stopPropagation();
+            }
             return;
         }
 
         // Sort context by priority (highest first)
-        const sortedContexts = Array.from(this.contexts.values())
-            .sort((a, b) => b.priority - a.priority);
+        const sortedContexts = this._contextsFor(e.target);
 
         for (const ctx of sortedContexts) {
             if (ctx.onKeyDown) {
@@ -97,12 +114,8 @@ class ShortcutManager {
     }
 
     handleKeyUp(e) {
-        if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
-            return;
-        }
-
-        const sortedContexts = Array.from(this.contexts.values())
-            .sort((a, b) => b.priority - a.priority);
+        // Also while text is written: the key may belong to a note that started before
+        const sortedContexts = this._contextsFor(e.target);
 
         for (const ctx of sortedContexts) {
             if (ctx.onKeyUp) {

@@ -66,6 +66,7 @@ export class TransportManager {
     this.keyboardPianoModeActive = false;
 
     // ✅ AUTO-SYNC: Musical Typing state
+    this.keyboardPianoModeActive = usePlaybackStore.getState().keyboardPianoMode;
     usePlaybackStore.subscribe((state) => {
       this.keyboardPianoModeActive = state.keyboardPianoMode;
     });

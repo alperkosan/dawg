@@ -170,15 +170,9 @@ export class CCData {
             return this.events[beforeIndex].value;
         }
 
-        // Before all events - return null (no automation yet)
-        if (beforeIndex === -1) {
-            return null;
-        }
-
-        // After all events - return null (automation ended, return to default)
-        if (afterIndex === -1) {
-            return null;
-        }
+        // Outside the points the nearest one holds, so a single point sets the whole lane
+        if (beforeIndex === -1) return this.events[0].value;
+        if (afterIndex === -1) return this.events[beforeIndex].value;
 
         // Get interpolation method from event or use default
         const before = this.events[beforeIndex];

@@ -31,9 +31,9 @@ export const panelDefinitions = {
   },
   'piano-roll': {
     title: 'Piano Roll',
-    initialSize: { width: 900, height: 500 },
+    initialSize: { width: 900, height: 560 },
     initialPos: { x: 60, y: 80 },
-    minSize: { width: 600, height: 300 },
+    minSize: { width: 600, height: 430 },
   },
   'file-browser': {
     title: 'File Browser',

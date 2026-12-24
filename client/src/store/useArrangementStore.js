@@ -2,6 +2,7 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 // ✅ Empty project - no initial data
@@ -267,21 +268,6 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   },
 
   // ✅ PHASE 2: Update CC lanes for a pattern
-  updatePatternCCLanes: (patternId, ccLanesData) => {
-    set(state => {
-      const newPatterns = { ...state.patterns };
-      const targetPattern = newPatterns[patternId];
-
-      if (targetPattern) {
-        newPatterns[patternId] = { ...targetPattern, ccLanes: ccLanesData };
-        return { patterns: newPatterns };
-      }
-
-      console.warn('❌ Pattern not found for CC lanes update:', patternId);
-      return state;
-    });
-  },
-
   renameActivePattern: (newName) => {
     const { activePatternId } = get();
     if (newName && activePatternId) {
@@ -619,13 +605,12 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const newPatternId = `pattern-${nextNum}`;
     const patternName = newName || `${sourcePattern.name} Copy`;
 
-    // FL Studio Style: Deep copy note data, preserving length, ccLanes, and settings
+    // FL Studio Style: Deep copy note data, preserving length and settings
     const newPattern = {
       id: newPatternId,
       name: patternName,
       data: JSON.parse(JSON.stringify(sourcePattern.data || {})),
       length: sourcePattern.length ?? 64,
-      ...(sourcePattern.ccLanes ? { ccLanes: JSON.parse(JSON.stringify(sourcePattern.ccLanes)) } : {}),
       settings: { ...(sourcePattern.settings || {}) }
     };
 
@@ -634,6 +619,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       patternOrder: [...s.patternOrder, newPatternId],
       nextPatternNumber: nextNum + 1
     }));
+    Object.keys(newPattern.data).forEach((id) => getAutomationManager().copyLanes(sourcePatternId, id, newPatternId));
 
     return newPatternId;
   },

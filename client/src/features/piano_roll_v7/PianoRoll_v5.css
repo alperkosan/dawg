@@ -208,7 +208,10 @@
 /* ========================================
    STUDIO STATUS BAR
    ======================================== */
+.prv7-lanes { flex: 0 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; }
+
 .prv7-statusbar {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 18px;

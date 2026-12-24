@@ -27,6 +27,9 @@
  * - Loop restart is natural (just position change)
  */
 import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
+import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
+import { patternPlan, songPlan } from '@/lib/automation/automationValues';
+import { AutomationScheduler } from './AutomationScheduler.js';
 
 export class ContinuousScheduler {
     /**
@@ -44,6 +47,7 @@ export class ContinuousScheduler {
         this.schedulerService = schedulerService;  // ✅ Direct reference - single source of truth
         this.playbackService = null;
         this.audioClipScheduler = new AudioClipScheduler(transport, audioEngine);
+        this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan());
 
         // ===== SCHEDULING PARAMETERS =====
         this.lookaheadTime = 0.150; // 150ms lookahead window
@@ -182,6 +186,7 @@ export class ContinuousScheduler {
         if (!this.isRunning) return;
 
         this.isRunning = false;
+        this.automation.stop();
 
         if (this.tickerHandle) {
             clearTimeout(this.tickerHandle);
@@ -231,6 +236,7 @@ export class ContinuousScheduler {
         this.scheduledEvents.clear();
         this.dirtyPatterns.clear();
         this.lastScheduledTick = -1;
+        this.automation.jump();
 
         // Pin the exact sought tick so any note sitting directly on that step (e.g. Beat 3 / Step 8)
         // is guaranteed to be included in [windowStartTick, windowEndTick) even if audioTime advanced slightly.
@@ -266,6 +272,7 @@ export class ContinuousScheduler {
 
         const tickStartTime = performance.now();
         const audioTime = this.audioContext.currentTime;
+        this.automation.advance();
 
         // Detect live loop length change so continuous tick coordinates stay aligned
         const currentLoopEndTick = this.transport.loopEndTick ?? null;
@@ -525,7 +532,9 @@ export class ContinuousScheduler {
                         pitch: note.pitch,
                         velocity: note.velocity ?? 100,
                         duration: note.length ?? 1, // Oval nota: length includes sample tail (visualLength = gate)
-                        noteId: note.id
+                        noteId: note.id,
+                        note,
+                        lane: { patternId: pattern.id, step: noteStep }
                     });
                 });
             });
@@ -613,7 +622,9 @@ export class ContinuousScheduler {
                                     pitch: note.pitch,
                                     velocity: note.velocity ?? 100,
                                     duration: Math.min(note.length ?? note.duration ?? 1, maxStepsLeft),
-                                    noteId: `${clip.id}_${note.id}`
+                                    noteId: `${clip.id}_${note.id}`,
+                                    note,
+                                    lane: { patternId: clip.patternId, step: noteStep }
                                 };
                                 const eventId = this._generateEventId(noteData);
                                 if (!this.scheduledEvents.has(eventId)) {
@@ -665,6 +676,28 @@ export class ContinuousScheduler {
                 }
             }
         }
+    }
+
+    /** Where each instrument plays which pattern: the clips that can be heard, or the open pattern. */
+    _automationPlan() {
+        const song = this._getPlaybackMode() === 'song' ? this._getArrangementState() : null;
+        if (!song) {
+            const id = this._getActivePatternId();
+            const pattern = this.patternStore.patterns?.[id];
+            if (!this._plan || this._plan.pattern !== pattern) this._plan = { pattern, map: patternPlan(id, pattern) };
+            return this._plan.map;
+        }
+        const { arrangementClips: clips = [], arrangementTracks: tracks = [], patterns = {} } = song;
+        if (this._plan?.clips !== clips || this._plan.tracks !== tracks || this._plan.patterns !== patterns) {
+            const byId = new Map(tracks.map((track) => [track.id, track]));
+            const solo = tracks.some((track) => track.solo);
+            const heard = clips.filter((clip) => {
+                const track = byId.get(clip?.trackId);
+                return clip && !clip.muted && (!track || (solo ? track.solo : !track.muted));
+            });
+            this._plan = { clips, tracks, patterns, map: songPlan(heard, patterns) };
+        }
+        return this._plan.map;
     }
 
     _getPlaybackMode() {
@@ -894,6 +927,8 @@ export class ContinuousScheduler {
             velocity: noteData.velocity,
             duration: noteData.duration,
             noteId: noteData.noteId,
+            note: noteData.note,
+            lane: noteData.lane,
             executed: false,
             cancelled: false,
             scheduledAt: performance.now()
@@ -923,13 +958,20 @@ export class ContinuousScheduler {
 
         // Calculate note duration in seconds
         const noteDurationSteps = event.duration;
-        const noteDurationSeconds = noteDurationSteps * (this.transport.ticksPerStep / this.transport.ppq) * (60 / this.transport.bpm);
+        const secondsPerStep = (this.transport.ticksPerStep / this.transport.ppq) * (60 / this.transport.bpm);
+        const { params, duration: noteDurationSeconds, releaseVelocity } = noteExpression(event.note, {
+            secondsPerStep,
+            duration: noteDurationSteps * secondsPerStep,
+            aftertouch: pressureAt(event.lane.patternId, event.instrumentId, event.lane.step)
+        });
 
         // Create note object for SchedulerService
         const note = {
             id: event.noteId,
             pitch: event.pitch,
-            velocity: event.velocity
+            velocity: event.velocity,
+            params,
+            releaseVelocity
         };
 
         if (this._isVerbose() && this.stats.eventsScheduled < 3) {

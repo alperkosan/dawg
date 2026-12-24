@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { AudioEngineGlobal } from '../../src/lib/core/AudioEngineGlobal';
 import { AudioContextService } from '../../src/lib/services/AudioContextService';
+import { Metronome } from '../../src/lib/audio/Metronome';
 import { MIDIRecorder } from '../../src/lib/midi/MIDIRecorder.js';
 import { useArrangementStore } from '../../src/store/useArrangementStore';
 import { usePlaybackStore } from '../../src/store/usePlaybackStore';
@@ -50,5 +51,52 @@ describe('MIDIRecorder', () => {
     usePlaybackStore.setState({ isPlaying: true });
     await recorder.startRecording();
     expect(toggle).not.toHaveBeenCalled();
+  });
+
+  describe('count-in', () => {
+    beforeEach(() => {
+      vi.spyOn(Metronome.prototype, 'initialize').mockImplementation(() => {});
+      vi.spyOn(Metronome.prototype, 'playClick').mockImplementation(() => {});
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    });
+    afterEach(() => vi.useRealTimers());
+    const BAR = 2000; // one bar at 120 BPM
+
+    it('ignores a second start while it counts', async () => {
+      const heard = vi.fn();
+      window.addEventListener('midi:countInStart', heard);
+      expect(await recorder.startRecording({ countInBars: 1 })).toBe(true);
+      expect(await recorder.startRecording({ countInBars: 1 })).toBe(false);
+      window.removeEventListener('midi:countInStart', heard);
+      expect(heard).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(BAR + 200);
+      expect(toggle).toHaveBeenCalledTimes(1);
+    });
+
+    it('is called off by a stop, and nothing is recorded afterwards', async () => {
+      const ended = vi.fn();
+      window.addEventListener('midi:countInEnd', ended);
+      await recorder.startRecording({ countInBars: 1 });
+      await vi.advanceTimersByTimeAsync(BAR / 2);
+      await recorder.stopRecording();
+      window.removeEventListener('midi:countInEnd', ended);
+      expect(recorder.getState().isCountingIn).toBe(false);
+      expect(ended).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(BAR * 2);
+      expect(recorder.getState().isRecording).toBe(false);
+      expect(toggle).not.toHaveBeenCalled();
+    });
+
+    it('can be stopped in the moment the song starts', async () => {
+      const started = vi.fn();
+      window.addEventListener('midi:recordingStart', started);
+      await recorder.startRecording({ countInBars: 1 });
+      await vi.advanceTimersByTimeAsync(BAR + 10); // the song has just been started
+      await recorder.stopRecording();
+      await vi.advanceTimersByTimeAsync(500);
+      window.removeEventListener('midi:recordingStart', started);
+      expect(started).not.toHaveBeenCalled();
+      expect(recorder.unsubscribeMIDI).toBeNull();
+    });
   });
 });
