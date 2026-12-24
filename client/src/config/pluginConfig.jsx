@@ -378,27 +378,27 @@ export const pluginRegistry = {
     name: 'Modern Reverb',
     description: 'Professional algorithmic reverb with early reflections',
     category: 'The Spacetime Chamber',
-    story: 'Freeverb algoritması ile profesyonel reverb motoru',
+    story: 'Sesi içine alan oda: açık tizler, iki yana ayrı yansımalar',
     toneNode: 'ModernReverb',
     uiComponent: ModernReverbUI_V2, // ✨ v2.0
     plate: true,
     initialSize: { width: 880, height: 510 },
     minSize: { width: 850, height: 440 },
-    defaultSettings: {
-      size: 0.5,         // Medium room - more versatile
-      decay: 1.5,        // Shorter decay for general use
-      damping: 0.5,
-      width: 1.0,
-      preDelay: 0.015,   // 15ms - natural pre-delay
-      wet: 0.25,         // More conservative mix
-      earlyLateMix: 0.5,
-      diffusion: 0.7,
+    defaultSettings: { // the same as in modern-reverb-processor.js
+      size: 0.6,
+      decay: 1.9,
+      damping: 0.4,
+      width: 1,
+      preDelay: 0.018,
+      wet: 0.25,
+      earlyLateMix: 0.65,
+      diffusion: 0.8,
       modDepth: 0.3,
       modRate: 0.5,
-      lowCut: 100,
-      highCut: 20000,    // ✅ NEW: High cut filter
-      shimmer: 0.0,
-      reverbAlgorithm: 0 // ✅ NEW: Room algorithm by default
+      lowCut: 180,
+      highCut: 14000,
+      shimmer: 0,
+      reverbAlgorithm: 4,
     },
     // ✨ v2.0: Factory presets managed by PresetManager
     // See: @/config/presets/reverbPresets.js

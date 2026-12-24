@@ -212,18 +212,20 @@ export class EffectFactory {
       workletName: 'modern-reverb-processor',
       displayName: 'Modern Reverb',
       params: {
-        size: { label: 'Room Size', defaultValue: 0.7, min: 0.0, max: 1.0, unit: '' },
-        decay: { label: 'Decay Time', defaultValue: 2.5, min: 0.1, max: 15.0, unit: 's' },
-        damping: { label: 'High Damping', defaultValue: 0.5, min: 0.0, max: 1.0, unit: '' },
-        width: { label: 'Stereo Width', defaultValue: 1.0, min: 0.0, max: 1.0, unit: '' },
-        preDelay: { label: 'Pre-Delay', defaultValue: 0.02, min: 0.0, max: 0.2, unit: 's' },
-        wet: { label: 'Mix', defaultValue: 0.35, min: 0.0, max: 1.0, unit: '' },
-        earlyLateMix: { label: 'Early/Late', defaultValue: 0.5, min: 0.0, max: 1.0, unit: '' },
-        diffusion: { label: 'Diffusion', defaultValue: 0.7, min: 0.0, max: 1.0, unit: '' },
+        size: { label: 'Room Size', defaultValue: 0.6, min: 0.1, max: 1.0, unit: '' },
+        decay: { label: 'Decay Time', defaultValue: 1.9, min: 0.1, max: 20.0, unit: 's' },
+        damping: { label: 'High Damping', defaultValue: 0.4, min: 0.0, max: 1.0, unit: '' },
+        width: { label: 'Stereo Width', defaultValue: 1.0, min: 0.0, max: 2.0, unit: '' },
+        preDelay: { label: 'Pre-Delay', defaultValue: 0.018, min: 0.0, max: 0.5, unit: 's' },
+        wet: { label: 'Mix', defaultValue: 0.25, min: 0.0, max: 1.0, unit: '' },
+        earlyLateMix: { label: 'Early/Late', defaultValue: 0.65, min: 0.0, max: 1.0, unit: '' },
+        diffusion: { label: 'Diffusion', defaultValue: 0.8, min: 0.0, max: 1.0, unit: '' },
         modDepth: { label: 'Mod Depth', defaultValue: 0.3, min: 0.0, max: 1.0, unit: '' },
-        modRate: { label: 'Mod Rate', defaultValue: 0.5, min: 0.1, max: 2.0, unit: 'Hz' },
-        lowCut: { label: 'Low Cut', defaultValue: 100, min: 20, max: 1000, unit: 'Hz' },
-        shimmer: { label: 'Shimmer', defaultValue: 0.0, min: 0.0, max: 1.0, unit: '' }
+        modRate: { label: 'Mod Rate', defaultValue: 0.5, min: 0.1, max: 5.0, unit: 'Hz' },
+        lowCut: { label: 'Low Cut', defaultValue: 180, min: 20, max: 1000, unit: 'Hz' },
+        shimmer: { label: 'Shimmer', defaultValue: 0, min: 0.0, max: 1.0, unit: '' },
+        highCut: { label: 'High Cut', defaultValue: 14000, min: 2000, max: 20000, unit: 'Hz' },
+        reverbAlgorithm: { label: 'Type', defaultValue: 4, min: 0, max: 4, unit: '' }
       }
     },
     'modern-delay': {
@@ -408,7 +410,7 @@ export class EffectFactory {
       waveshaper: 'Distortion and saturation for aggressive sound design',
       delay: 'Echo effect with feedback and ping-pong',
       reverb: 'Room and hall simulation for spatial depth',
-      'modern-reverb': 'Professional algorithmic reverb with Freeverb engine and early reflections',
+      'modern-reverb': 'Algorithmic reverb: rooms, halls, plates and springs',
       'modern-delay': 'Multi-tap stereo delay with ping-pong, filtering, and modulation'
     };
     return descriptions[type] || '';

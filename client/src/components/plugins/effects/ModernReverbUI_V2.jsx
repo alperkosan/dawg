@@ -8,7 +8,6 @@ const SPACES = [
   { value: 3, label: 'Spring', title: 'Small, twangy' },
   { value: 4, label: 'Chamber', title: 'Between room and hall' },
 ];
-const LOOP = [0.038, 0.0543, 0.0254, 0.0195, 0.0408]; // average tank delay of each space, seconds
 
 const ROWS = 26;
 const ROW_HZ = Array.from({ length: ROWS }, (_, i) => 60 * (12000 / 60) ** (i / (ROWS - 1))); // front row = lowest
@@ -45,14 +44,13 @@ export default function ModernReverbUI(props) {
 
   // How long each row rings, worked out the way the processor does it
   const rows = useMemo(() => {
-    const loop = Math.max(0.006, LOOP[v.reverbAlgorithm] * Math.max(0.15, v.size));
-    const damp = 1000 + (1 - v.damping) * 10000;
+    const high = v.decay * (0.07 + 0.88 * (1 - v.damping) ** 1.2); // decay at 6 kHz
     return ROW_HZ.map((hz) => {
-      const perPass = (-3 * loop) / v.decay - 0.5 * Math.log10(1 + (hz / damp) ** 2);
+      const length = 1 / (1 / v.decay + (1 / high - 1 / v.decay) * Math.min(4, (hz / 6000) ** 1.5));
       const cut = 1 / Math.sqrt(1 + (v.lowCut / hz) ** 2) / Math.sqrt(1 + (v.highCut >= 20000 ? 0 : hz / v.highCut) ** 2);
-      return { length: (-3 * loop) / perPass, gain: cut };
+      return { length, gain: cut };
     });
-  }, [v.reverbAlgorithm, v.size, v.damping, v.decay, v.lowCut, v.highCut]);
+  }, [v.damping, v.decay, v.lowCut, v.highCut]);
 
   const listen = (now) => {
     const h = past.current;
