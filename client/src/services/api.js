@@ -284,9 +284,10 @@ class ApiClient {
     });
   }
 
-  async updateProject(id, projectData) {
+  async updateProject(id, projectData, { suppressToasts = false } = {}) {
     return this.request(ENDPOINTS.PROJECTS.UPDATE(id), {
       method: 'PUT',
+      suppressToasts,
       body: JSON.stringify(projectData),
     });
   }
@@ -590,6 +591,13 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify({ platform }),
     });
+  }
+
+  /**
+   * Somebody pressed play on a published song
+   */
+  async countPlay(projectId) {
+    return this.request(`/interactions/projects/${projectId}/play`, { method: 'POST', suppressToasts: true });
   }
 
   /**

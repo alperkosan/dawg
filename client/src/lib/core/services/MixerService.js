@@ -30,6 +30,7 @@ export class MixerService {
         this.masterBusGain = null;
         this.masterGain = null;
         this.masterAnalyzer = null;
+        this.monitor = null;
     }
 
     /**
@@ -118,7 +119,10 @@ export class MixerService {
         } else {
             this.masterGain.connect(this.masterAnalyzer);
         }
-        this.masterAnalyzer.connect(this.audioContext.destination);
+        // What the speakers get. Listening tools fade this down; meters and exports sit before it
+        this.monitor = this.audioContext.createGain();
+        this.masterAnalyzer.connect(this.monitor);
+        this.monitor.connect(this.audioContext.destination);
 
         // Create master insert
         const masterInsert = new MixerInsert(this.audioContext, 'master', 'Master');

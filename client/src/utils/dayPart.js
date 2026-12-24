@@ -9,7 +9,7 @@ const RED = [217, 70, 47];
 export const DAY_PARTS = {
   // Low sun through mist, coming in from the left
   morning: {
-    from: 5, light: true,
+    from: 5, light: true, k: 1.95,
     base: [205, 215, 223], ink: [22, 27, 34], hot: [168, 44, 24], card: [226, 232, 236],
     sun: { x: 0.76, y: 0.66, rgb: [255, 176, 128], a: 0.8, mid: [250, 208, 184], midA: 0.5 },
     cold: { rgb: [150, 172, 192], a: 0.45 },
@@ -19,7 +19,7 @@ export const DAY_PARTS = {
   },
   // Noon sky: deep overhead, pale at the horizon, the sun high up and its light falling from there
   day: {
-    from: 11, light: true,
+    from: 11, light: true, k: 1.8,
     base: [226, 236, 241], top: [112, 172, 220], ink: [16, 24, 33], hot: [168, 40, 22], card: [240, 246, 249],
     sun: { x: 0.79, y: 0.13, rgb: [255, 255, 250], a: 0.92, mid: [236, 246, 252], midA: 0.34 },
     cold: { rgb: [226, 236, 241], a: 0 },
@@ -29,7 +29,7 @@ export const DAY_PARTS = {
   },
   // Sun on the horizon, the room already dim
   evening: {
-    from: 17, light: false,
+    from: 17, light: false, k: 1.45,
     base: [38, 24, 38], ink: [248, 236, 226], hot: [240, 112, 74], card: [44, 28, 42],
     sun: { x: 0.74, y: 0.92, rgb: [244, 122, 58], a: 0.78, mid: [164, 62, 62], midA: 0.46 },
     cold: { rgb: [52, 50, 96], a: 0.5 },
@@ -38,7 +38,7 @@ export const DAY_PARTS = {
     beam: { rgb: [255, 196, 140], edge: [240, 120, 70], a: 0.16 },
   },
   night: {
-    from: 21, light: false,
+    from: 21, light: false, k: 1.4,
     base: [5, 5, 7], ink: [242, 239, 234], hot: RED, card: [12, 12, 16],
     sun: { x: 0.68, y: 0.44, rgb: [196, 56, 36], a: 0.14, mid: [116, 34, 24], midA: 0.07 },
     cold: { rgb: [38, 46, 72], a: 0.14 },
@@ -87,7 +87,7 @@ export function dayPartStyle(part) {
     '--day-beam': list(p.beam.rgb),
     '--day-beam-edge': list(p.beam.edge),
     // Faint text needs more ink on a bright wall than light text needs in the dark
-    '--day-k': p.light ? 1.75 : part === 'evening' ? 1.45 : 1,
+    '--day-k': p.k,
     // The logo is drawn with this one
     '--zenith-text-primary': `rgb(${list(p.ink)})`,
   };

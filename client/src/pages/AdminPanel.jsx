@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLocale } from '../store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import { apiClient } from '../services/api';
 import DawgLogo from '../components/common/DawgLogo';
 import ConfirmationModal from '../components/common/ConfirmationModal';
@@ -38,6 +39,7 @@ export default function AdminPanel() {
   const { isAuthenticated, user } = useAuthStore();
   const isAdmin = isAuthenticated && Boolean(user?.isAdmin);
   const { locale, t } = useLocale();
+  const openStudio = useOpenStudio();
   const [activeTab, setActiveTab] = useState('assets');
   const [assets, setAssets] = useState([]);
   const [packs, setPacks] = useState([]);
@@ -828,9 +830,7 @@ export default function AdminPanel() {
                             <button
                               type="button"
                               className="admin-panel__action-btn"
-                              onClick={() => {
-                                window.location.href = `/daw?project=${project.id}`;
-                              }}
+                              onClick={() => openStudio(project.id)}
                               title={t('projects.open')}
                             >
                               <ExternalLink size={14} />
@@ -1202,7 +1202,7 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
     onSave({
       title: formData.title.trim(),
       description: formData.description.trim() || undefined,
-      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
+      bpm: formData.bpm ? parseFloat(formData.bpm) : undefined,
       keySignature: formData.keySignature.trim() || undefined,
       isPublic: formData.isPublic,
       isUnlisted: formData.isUnlisted,
@@ -1241,8 +1241,9 @@ function AdminProjectEditModal({ project, onClose, onSave, t }) {
               <label>{t('projects.fieldBpm')}</label>
               <input
                 type="number"
-                min="1"
-                max="300"
+                min="0.1"
+                max="999"
+                step="any"
                 value={formData.bpm}
                 onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
               />

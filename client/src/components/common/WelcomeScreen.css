@@ -63,6 +63,7 @@
 }
 
 .welcome-brand__user {
+  white-space: nowrap;
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   letter-spacing: 0.12em;
@@ -86,7 +87,7 @@
   padding: 2px 4px;
   border: none;
   background: transparent;
-  color: rgba(var(--day-ink, 242, 239, 234), calc(0.34 * var(--day-k, 1)));
+  color: rgba(var(--day-ink, 242, 239, 234), calc(0.36 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
   font-weight: 600;
@@ -100,6 +101,7 @@
 }
 
 .welcome-logout {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -266,5 +268,13 @@
 @media (max-width: 760px) {
   .welcome-options {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The greeting below already says the name */
+@media (max-width: 480px) {
+  .welcome-brand__sep,
+  .welcome-brand__user {
+    display: none;
   }
 }

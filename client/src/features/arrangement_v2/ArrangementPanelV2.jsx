@@ -9,11 +9,12 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { useArrangementCanvas, useClipInteraction } from './hooks';
+import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_X } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
@@ -23,6 +24,7 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 // ✅ PHASE 2: Design Consistency - Using component library
 import { Button } from '@/components/controls/base/Button';
 import { drawGrid, renderAudioClip, renderPatternClip } from './renderers';
+import { firstFreeStart, instrumentsInClip } from './clipPlacement';
 import { TimelineRuler } from './components/TimelineRuler';
 import { TrackHeader } from './components/TrackHeader';
 import { ClipContextMenu } from './components/ClipContextMenu';
@@ -161,6 +163,7 @@ export function ArrangementPanelV2() {
   const splitClip = useArrangementStore(state => state.splitArrangementClip);
   const addPatternClip = useArrangementStore(state => state.addArrangementPatternClip);
   const updateClip = useArrangementStore(state => state.updateArrangementClip);
+  const asOneUndoStep = useArrangementStore(state => state.asOneUndoStep);
   const toggleClipsMute = useArrangementStore(state => state.toggleArrangementClipsMute);
   const makeClipUnique = useArrangementStore(state => state.makeArrangementClipUnique);
   const addMarker = useArrangementStore(state => state.addArrangementMarker);
@@ -205,7 +208,11 @@ export function ArrangementPanelV2() {
       const transportController = AudioContextService.getTransportController();
       // Convert beats to steps (1 beat = 4 steps in 16th notes)
       const positionInSteps = Math.max(0, position) * 4;
-      transportController.jumpToStep(positionInSteps, { updateUI: true });
+      const jump = () => transportController.jumpToStep(positionInSteps, { updateUI: true });
+      // The playhead set here belongs to the song
+      const { isPlaying: playing, matchModeToWindow } = usePlaybackStore.getState();
+      if (playing) jump();
+      else matchModeToWindow().then(jump);
     } catch (e) {
       console.warn('TransportController not initialized:', e);
     }
@@ -329,7 +336,14 @@ export function ArrangementPanelV2() {
     } else if (clip.type === 'pattern' && clip.patternId) {
       // Double-clicking a pattern clip switches to that pattern & opens Piano Roll (FL/Ableton workflow)
       setActivePatternId(clip.patternId);
-      usePanelsStore.getState().openPanel('piano-roll');
+      // on an instrument that plays in this clip; the one already open stays if it does
+      const panels = usePanelsStore.getState();
+      const { instruments } = useInstrumentsStore.getState();
+      const playing = instrumentsInClip(clip, useArrangementStore.getState().patterns[clip.patternId])
+        .filter(id => instruments.some(i => i.id === id));
+      const shown = playing.includes(panels.pianoRollInstrumentId) ? panels.pianoRollInstrumentId : playing[0];
+      if (shown) panels.openPianoRollForInstrument(instruments.find(i => i.id === shown));
+      else panels.openPanel('piano-roll');
     }
   }, [setActivePatternId]);
 
@@ -1041,6 +1055,29 @@ export function ArrangementPanelV2() {
     }
   }, [consolidateModal, isConsolidating, showHud]);
 
+  // Double click in the browser: the clip goes to the playhead, or to the first free place after it
+  const quickInsert = (beats, name, add) => {
+    const track = tracks[selectedTrackIndex ?? 0] || tracks[0];
+    if (!track) return;
+    if (track.locked) {
+      showHud(`${track.name} is locked`);
+      return;
+    }
+    // Outside song mode the playhead is the pattern's and is not shown here
+    const playhead = playbackMode === 'song' ? getLiveBeat() : 0;
+    const wanted = snapEnabled ? Math.round(playhead / snapSize) * snapSize : playhead;
+    const startTime = firstFreeStart(useArrangementStore.getState().arrangementClips, track.id, wanted, beats);
+    const id = add(track.id, startTime);
+    if (id) useArrangementStore.getState().setArrangementSelection([id]);
+    showHud(`${name} → bar ${Math.floor(startTime / 4) + 1}`);
+
+    // Bring it into view when it landed outside
+    const pixelsPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+    const left = startTime * pixelsPerBeat - viewport.scrollX;
+    const visible = canvasContainerRef.current?.clientWidth || viewport.width;
+    if (left < 0 || left > visible - 40) eventHandlers.updateViewport({ scrollX: viewport.scrollX + left - visible * 0.2 });
+  };
+
   // Shared Fit-to-View helper (used by F, 0, middle double-click, and toolbar button)
   const fitToView = useCallback(() => {
     if (clips.length === 0) {
@@ -1060,7 +1097,7 @@ export function ArrangementPanelV2() {
     const totalBeats = Math.max(4, maxTime - minTime);
     const availableWidth = Math.max(240, viewport.width - LEFT_OFFSET - 32);
     const pixelsPerBeat = availableWidth / totalBeats;
-    const newZoomX = Math.max(0.25, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
+    const newZoomX = Math.max(MIN_ZOOM_X, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
 
     eventHandlers.onZoom(newZoomX, viewport.zoomY);
     eventHandlers.updateViewport?.({ scrollX: Math.max(0, minTime * constants.PIXELS_PER_BEAT * newZoomX) });
@@ -1348,7 +1385,7 @@ export function ArrangementPanelV2() {
           notes: convertPatternDataToNotes(pattern)
         } : null;
 
-        renderPatternClip(ctx, patternData, clip, x, y, width, clipHeight, isSelected, lod, track, renderOptions);
+        renderPatternClip(ctx, patternData, clip, x, y, width, clipHeight, isSelected, track, renderOptions);
       }
     });
 
@@ -2400,19 +2437,17 @@ export function ArrangementPanelV2() {
           e.preventDefault();
           const stepBeats = e.shiftKey ? 0.25 : (snapEnabled ? snapSize : 0.25);
           if (key === 'ArrowLeft' || key === 'ArrowRight') {
-            const delta = key === 'ArrowLeft' ? -stepBeats : stepBeats;
-            selectedClipIds.forEach(cid => {
-              const c = clips.find(item => item.id === cid);
-              if (!c || c.locked) return;
-              const tr = tracks.find(t => t.id === c.trackId);
-              if (tr?.locked) return;
-              updateClip(cid, { startTime: Math.max(0, Number((c.startTime + delta).toFixed(4))) });
-            });
+            const moving = clips.filter(c => selectedClipIds.includes(c.id) && !c.locked && !tracks.find(t => t.id === c.trackId)?.locked);
+            // The first clip stops at the start of the song and the others keep their distance to it
+            const delta = Math.max(key === 'ArrowLeft' ? -stepBeats : stepBeats, -Math.min(...moving.map(c => c.startTime)));
+            if (delta !== 0) {
+              asOneUndoStep(() => moving.forEach(c => updateClip(c.id, { startTime: Number((c.startTime + delta).toFixed(4)) })));
+            }
             return true;
           }
           if (key === 'ArrowUp' || key === 'ArrowDown') {
             const dir = key === 'ArrowUp' ? -1 : 1;
-            selectedClipIds.forEach(cid => {
+            asOneUndoStep(() => selectedClipIds.forEach(cid => {
               const c = clips.find(item => item.id === cid);
               if (!c || c.locked) return;
               const curIdx = tracks.findIndex(t => t.id === c.trackId);
@@ -2420,7 +2455,7 @@ export function ArrangementPanelV2() {
               if (nextIdx >= 0 && nextIdx < tracks.length && !tracks[nextIdx]?.locked) {
                 updateClip(cid, { trackId: tracks[nextIdx].id });
               }
-            });
+            }));
             return true;
           }
         }
@@ -2449,7 +2484,7 @@ export function ArrangementPanelV2() {
           eventHandlers.onZoom(viewport.zoomX, nextY);
           showHud(`Track Height: ${Math.round(nextY * 100)}%`);
         } else {
-          const nextX = Math.max(0.25, viewport.zoomX * 0.8);
+          const nextX = Math.max(MIN_ZOOM_X, viewport.zoomX * 0.8);
           eventHandlers.onZoom(nextX, viewport.zoomY);
           showHud(`Zoom: ${Math.round(nextX * 100)}%`);
         }
@@ -2544,7 +2579,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -3917,23 +3952,16 @@ export function ArrangementPanelV2() {
         {browserOpen && (
           <PatternBrowser
             onQuickInsertPattern={(patternId) => {
-              const targetTrack = tracks[selectedTrackIndex ?? 0] || tracks[0];
-              if (!targetTrack || targetTrack.locked) return;
-              const beat = getLiveBeat();
-              const startTime = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
               const p = patterns[patternId];
-              const steps = p?.settings?.length || p?.length || 64;
-              addPatternClip(targetTrack.id, startTime, patternId, steps / 4, 'default-instrument', p?.name || patternId);
+              const beats = (p?.settings?.length || p?.length || 64) / 4;
+              quickInsert(beats, p?.name || patternId, (trackId, startTime) =>
+                addPatternClip(trackId, startTime, patternId, beats, 'default-instrument', p?.name || patternId));
             }}
             onQuickInsertAudio={(sample) => {
               if (!sample?.assetId) return;
-              const targetTrack = tracks[selectedTrackIndex ?? 0] || tracks[0];
-              if (!targetTrack || targetTrack.locked) return;
-              const beat = getLiveBeat();
-              const startTime = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
-              const addAudioClip = useArrangementStore.getState().addArrangementAudioClip;
-              addAudioClip(targetTrack.id, startTime, sample.assetId, sample.durationBeats || 16, sample.name || 'Audio Clip');
-              showHud(`🔊 "${sample.name}" eklendi`);
+              const beats = sample.durationBeats || 16;
+              quickInsert(beats, sample.name || 'Audio Clip', (trackId, startTime) =>
+                useArrangementStore.getState().addArrangementAudioClip(trackId, startTime, sample.assetId, beats, sample.name || 'Audio Clip'));
             }}
             onQuickRenderPattern={handleQuickRenderPattern}
             renderingPatternId={renderingPatternId}
@@ -4118,7 +4146,7 @@ export function ArrangementPanelV2() {
         onUnfreeze={(clipId) => handleUnfreezeClip(clipId)}
         onOpenEditor={(clip) => handleClipDoubleClick(clip)}
         onColorChange={(color) => {
-          selectedClipIds.forEach(clipId => updateClip(clipId, { color }));
+          asOneUndoStep(() => selectedClipIds.forEach(clipId => updateClip(clipId, { color })));
         }}
       />
 
@@ -4166,9 +4194,7 @@ export function ArrangementPanelV2() {
             onOpenEditor={firstClip ? () => handleClipDoubleClick(firstClip) : null}
             onRename={handleRenameClip}
             onColorChange={(color) => {
-              contextMenu.clipIds.forEach(clipId => {
-                updateClip(clipId, { color });
-              });
+              asOneUndoStep(() => contextMenu.clipIds.forEach(clipId => updateClip(clipId, { color })));
             }}
             onClose={() => setContextMenu(null)}
           />

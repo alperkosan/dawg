@@ -1,5 +1,5 @@
 /**
- * What the stage hears: spectra in musical bands, where a channel lives, and who covers whom.
+ * What the stage hears: spectra in musical bands, where a channel lives and how big it is.
  * Pure functions, no audio nodes.
  */
 import { EQCalculations } from '@/lib/audio/EQCalculations';
@@ -52,6 +52,20 @@ export function outline(bands, out = new Float32Array(BANDS), range = 34) {
   return out;
 }
 
+/**
+ * Size of a sound on a scale shared by the whole mix: 1 for a band as strong as `top`, 0 when it is
+ * `range` dB below. Louder than that grows on, so turning something up is always seen.
+ */
+export function sizeOf(bands, top, out = new Float32Array(BANDS), range = 48) {
+  for (let i = 0; i < BANDS; i++) {
+    out[i] = top > 0 ? Math.max(0, Math.min(1.35, 1 + (10 * Math.log10((bands[i] * TILT[i]) / top + 1e-12)) / range)) : 0;
+  }
+  return out;
+}
+
+/** The strongest band of a sound, the way it weighs for the ear. */
+export const peakOf = (bands) => bands.reduce((top, v, i) => Math.max(top, v * TILT[i]), 0);
+
 /** Where a sound sits between the lowest (0) and highest (1) band. Null when there is nothing to hear. */
 export function centre(bands) {
   let sum = 0;
@@ -64,65 +78,36 @@ export function centre(bands) {
   return sum > 0 ? weighted / sum : null;
 }
 
-export const pairKey = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
-
-/**
- * Channels that hide each other: loud in the same band, at the same moment, in the same place.
- * @param sounds [{ id, pan, mean }] average power per band
- * @param shared Map(pairKey -> average of the weaker of the two, band by band)
- * @param time Map(pairKey -> 0..1, how much of the time both sound); a single crash over a hit is no clash
- */
-export function findClashes(sounds, shared, { time, limit = 3, threshold = 0.25 } = {}) {
-  const mix = new Float32Array(BANDS);
-  sounds.forEach((s) => { for (let i = 0; i < BANDS; i++) mix[i] += s.mean[i] * TILT[i]; });
-  const top = Math.max(...mix);
-  if (!(top > 0)) return [];
-
-  const found = [];
-  for (let a = 0; a < sounds.length; a++) {
-    for (let b = a + 1; b < sounds.length; b++) {
-      const both = shared.get(pairKey(sounds[a].id, sounds[b].id));
-      const near = 1 - Math.abs(sounds[a].pan - sounds[b].pan) / 0.7;
-      const often = time ? Math.min(1, (time.get(pairKey(sounds[a].id, sounds[b].id)) || 0) / 0.4) : 1;
-      if (!both || near <= 0 || often <= 0) continue;
-      let best = null;
-      for (let i = 1; i < BANDS - 1; i++) {
-        let together = 0;
-        let louder = 0;
-        let weight = 0;
-        for (let k = i - 1; k <= i + 1; k++) {
-          together += both[k];
-          const stronger = Math.max(sounds[a].mean[k], sounds[b].mean[k]);
-          louder += stronger;
-          weight += (stronger * TILT[k]) / 3;
-        }
-        if (!(louder > 0)) continue;
-        // A quarrel 18 dB under the loudest band of the song bothers nobody
-        const matters = Math.max(0, Math.min(1, 1 + (10 * Math.log10(weight / top + 1e-12)) / 18));
-        const score = Math.sqrt(Math.min(1, together / louder)) * matters * near * often;
-        if (!best || score > best.score) best = { score, band: i };
-      }
-      if (best && best.score >= threshold) {
-        found.push({ key: pairKey(sounds[a].id, sounds[b].id), a: sounds[a].id, b: sounds[b].id, score: best.score, freq: bandFreq(best.band), band: best.band });
-      }
-    }
-  }
-  return found.sort((x, y) => y.score - x.score).slice(0, limit);
+/** What part of a sound each band is, all bands together 1. */
+export function partsOf(bands, out = new Float32Array(BANDS)) {
+  let all = 0;
+  for (let i = 0; i < BANDS; i++) all += bands[i] * TILT[i];
+  for (let i = 0; i < BANDS; i++) out[i] = all > 0 ? (bands[i] * TILT[i]) / all : 0;
+  return out;
 }
 
-/** The one that can spare the band: the smaller part of its own sound sits there. */
-export function whoYields(clash, soundA, soundB) {
-  const share = (s) => {
-    let here = 0;
-    let all = 0;
-    for (let i = 0; i < BANDS; i++) {
-      const w = s.mean[i] * TILT[i];
-      all += w;
-      if (Math.abs(i - clash.band) <= 1) here += w;
+/** Places in a row, at least `gap` apart, in the order wanted and as near as possible to `wanted`. */
+export function sideBySide(wanted, gap, limit) {
+  const n = wanted.length;
+  const room = n > 1 ? Math.min(gap, (2 * limit) / (n - 1)) : gap;
+  const order = wanted.map((x, i) => i).sort((a, b) => wanted[a] - wanted[b] || a - b);
+  const groups = [];
+  order.forEach((index, i) => {
+    let group = { sum: wanted[index] - i * room, count: 1 };
+    // Neighbours that would overlap share the shift between them
+    while (groups.length && groups[groups.length - 1].sum / groups[groups.length - 1].count > group.sum / group.count) {
+      const before = groups.pop();
+      group = { sum: before.sum + group.sum, count: before.count + group.count };
     }
-    return all > 0 ? here / all : 0;
-  };
-  return share(soundA) <= share(soundB) ? soundA.id : soundB.id;
+    groups.push(group);
+  });
+  const out = new Array(n);
+  let i = 0;
+  groups.forEach((g) => {
+    const base = Math.max(-limit, Math.min(limit - (n - 1) * room, g.sum / g.count));
+    for (let k = 0; k < g.count; k++, i++) out[order[i]] = base + i * room;
+  });
+  return out;
 }
 
 /** A gentle dip at a frequency; asking again deepens the same dip instead of stacking filters. */
@@ -143,4 +128,29 @@ export function eqCurve(bands, out, sampleRate = 48000) {
     out[i] = filters.reduce((sum, c) => sum + EQCalculations.getFrequencyResponse(c, f, sampleRate).magnitudeDB, 0);
   }
   return out;
+}
+
+/** What an EQ does to each band of the stage, in dB. */
+export function bandGains(bands, out = new Float32Array(BANDS)) {
+  const fine = eqCurve(bands, new Float32Array(2 * BANDS + 1));
+  for (let i = 0; i < BANDS; i++) out[i] = fine[2 * i + 1];
+  return out;
+}
+
+const octaves = (a, b) => Math.abs(Math.log2(a / b));
+const isBell = (b) => b.type === 'peaking' && b.active !== false;
+
+/**
+ * The filter a hand takes hold of at a frequency: the one already working there, else one that does
+ * nothing yet, else a new one. `bands` is the list with it in place.
+ */
+export function takeHold(bands, freq, most = 20) {
+  const nearest = (list) => list.sort((a, b) => octaves(a.frequency, freq) - octaves(b.frequency, freq))[0];
+  const working = nearest(bands.filter((b) => isBell(b) && b.gain && octaves(b.frequency, freq) < 0.4));
+  if (working) return { id: working.id, bands };
+  const idle = nearest(bands.filter((b) => isBell(b) && !b.gain)) || (bands.length >= most ? nearest(bands.filter(isBell)) : null);
+  if (idle) return { id: idle.id, bands: bands.map((b) => (b.id === idle.id ? { ...b, frequency: Math.round(freq), gain: 0 } : b)) };
+  let n = 1;
+  while (bands.some((b) => b.id === `touch-${n}`)) n++;
+  return { id: `touch-${n}`, bands: [...bands, { id: `touch-${n}`, type: 'peaking', frequency: Math.round(freq), gain: 0, q: 1, active: true }] };
 }

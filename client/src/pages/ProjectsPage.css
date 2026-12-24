@@ -213,7 +213,8 @@
   align-items: center;
   gap: 8px;
   height: 32px;
-  width: min(290px, 100%);
+  width: 290px;
+  max-width: 100%;
   padding: 0 10px;
   background: var(--zenith-bg-primary, #050507);
   border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.12));
@@ -435,6 +436,7 @@
 }
 
 .projects-page__badge--status-rendering,
+.projects-page__badge--status-outdated,
 .projects-page__badge--status-pending {
   background: rgba(var(--zenith-accent-warm-rgb, 217, 155, 67), 0.12);
   color: var(--zenith-accent-warm, #d99b43);
@@ -491,6 +493,11 @@
   font-size: 10px;
   font-weight: 600;
   text-transform: uppercase;
+}
+
+/* G#m is minor, G#M would be major */
+.projects-page__chip--key {
+  text-transform: none;
 }
 
 .projects-page__chip--accent {

@@ -1,3 +1,4 @@
+import { effectRegistry } from '../EffectRegistry';
 import { EffectFactory } from './EffectFactory';
 
 /**
@@ -67,6 +68,11 @@ const EFFECT_WORKLET_PATHS = {
 
 function getProcessorName(effectTypeOrName) {
   if (!effectTypeOrName) return null;
+
+  // The registry the live engine uses. Names cannot be guessed: OTT runs in
+  // multiband-compressor-processor, HalfTime in halftime-processor.
+  const registered = effectRegistry.getEffect(effectTypeOrName)?.processorName;
+  if (registered && EFFECT_WORKLET_PATHS[registered]) return registered;
 
   const normalized = EffectFactory.normalizeType(effectTypeOrName);
   const def = EffectFactory.workletEffects[normalized];

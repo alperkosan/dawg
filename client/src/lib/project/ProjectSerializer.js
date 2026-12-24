@@ -3,7 +3,8 @@
  * Serializes and deserializes project state from Zustand stores
  */
 
-import { useArrangementStore } from '@/store/useArrangementStore';
+import { fetchSound } from '@/lib/audio/fetchSound';
+import { useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { pickPatch } from '@/lib/audio/synth/synthPatch';
@@ -211,8 +212,8 @@ export class ProjectSerializer {
       arrangement: {
         tracks: this.serializeArrangementTracks(arrangementStore),
         clips: this.serializeArrangementClips(arrangementStore),
-        markers: arrangementStore.markers || [],
-        loop_regions: arrangementStore.loopRegions || [],
+        markers: arrangementStore.arrangementMarkers || [],
+        loop_regions: arrangementStore.arrangementLoopRegions || [],
       },
 
       mixer: {
@@ -254,6 +255,8 @@ export class ProjectSerializer {
    */
   static async clearAll() {
     console.log('🧹 Clearing all project data from stores...');
+
+    getAutomationManager().clearAllLanes();
 
     try {
       // ✅ FIX: Get active instrument URLs for buffer cleanup
@@ -333,7 +336,10 @@ export class ProjectSerializer {
       useMixerStore.setState(state => ({
         mixerTracks: (state.mixerTracks || []).map(track =>
           track.id === 'master' ? { ...track, insertEffects: [] } : track
-        )
+        ),
+        mutedChannels: new Set(),
+        soloedChannels: new Set(),
+        monoChannels: new Set()
       }));
 
       // ✅ FIX: Clear ALL patterns completely (don't use deletePattern which keeps at least one)
@@ -620,7 +626,7 @@ export class ProjectSerializer {
         const remoteUrl = sample?.url || (sample?.storageKey ? storageService.getCDNUrl(sample.storageKey, assetId) : null);
         if (remoteUrl && !remoteUrl.startsWith('blob:')) {
           try {
-            const resp = await fetch(remoteUrl);
+            const resp = await fetchSound(remoteUrl);
             if (resp.ok) {
               const arrayBuffer = await resp.arrayBuffer();
               const bufferForCache = arrayBuffer.slice(0);
@@ -913,8 +919,9 @@ export class ProjectSerializer {
         type: track.type,
         volume: track.volume,
         pan: track.pan,
-        muted: track.muted,
-        solo: track.solo,
+        muted: Boolean(store.mutedChannels?.has(track.id)),
+        solo: Boolean(store.soloedChannels?.has(track.id)),
+        mono: Boolean(store.monoChannels?.has(track.id)),
         color: track.color,
         insertEffects: (track.insertEffects || []).map(effect => ({
           ...effect,
@@ -936,7 +943,8 @@ export class ProjectSerializer {
     return {
       volume: master.volume,
       pan: master.pan,
-      muted: master.muted,
+      muted: Boolean(store.mutedChannels?.has('master')),
+      mono: Boolean(store.monoChannels?.has('master')),
       insertEffects: (master.insertEffects || []).map(effect => ({
         ...effect,
         settings: normalizeEffectSettings(effect.type || effect.effectType, effect.settings || {}),
@@ -1363,7 +1371,7 @@ export class ProjectSerializer {
 
       // Restore arrangement tracks
       if (arrangement.tracks && Array.isArray(arrangement.tracks)) {
-        arrangement.tracks.forEach(track => {
+        arrangement.tracks.forEach((track, index) => {
           try {
             // Use addArrangementTrack method to properly create tracks
             const newTrack = {
@@ -1373,6 +1381,7 @@ export class ProjectSerializer {
               pan: track.pan ?? 0,
               muted: track.muted ?? false,
               solo: track.solo ?? false,
+              color: track.color || TRACK_COLORS[index % TRACK_COLORS.length],
               height: track.height ?? 80,
               locked: track.locked ?? false,
               collapsed: track.collapsed ?? false,
@@ -1428,12 +1437,12 @@ export class ProjectSerializer {
 
       // Restore markers
       if (arrangement.markers && Array.isArray(arrangement.markers)) {
-        store.arrangementMarkers = arrangement.markers;
+        useArrangementStore.setState({ arrangementMarkers: arrangement.markers });
       }
 
       // Restore loop regions
       if (arrangement.loop_regions && Array.isArray(arrangement.loop_regions)) {
-        store.arrangementLoopRegions = arrangement.loop_regions;
+        useArrangementStore.setState({ arrangementLoopRegions: arrangement.loop_regions });
       }
     } catch (error) {
       console.error('❌ Failed to restore arrangement:', error);
@@ -1530,7 +1539,17 @@ export class ProjectSerializer {
       // and will be synced to AudioEngine by _syncMixerTracksToAudioEngine() in deserialize()
       // Restoring them here with handleMixerEffectAdd() would create duplicate effects with new IDs
 
-      // Restore track parameters (volume, pan, mute, solo) for each track
+      // Mute, solo and mono: replaced as a whole, so nothing stays from the project before.
+      // The engine gets them in syncMixerTracks(), when its channels exist.
+      const channels = [...(mixer.tracks || []), ...(mixer.send_channels || []), { ...mixer.master, id: 'master' }];
+      const switchedOn = (isOn) => new Set(channels.filter((c) => c && isOn(c)).map((c) => c.id));
+      useMixerStore.setState({
+        mutedChannels: switchedOn((c) => c.muted ?? c.isMuted),
+        soloedChannels: switchedOn((c) => c.solo ?? c.isSolo),
+        monoChannels: switchedOn((c) => c.mono),
+      });
+
+      // Restore track parameters (volume, pan) for each track
       newTracks.forEach(track => {
         try {
           // Restore track parameters
@@ -1539,12 +1558,6 @@ export class ProjectSerializer {
           }
           if (track.pan !== undefined && track.id !== 'master') {
             store.handleMixerParamChange(track.id, 'pan', track.pan);
-          }
-          if (track.isMuted) {
-            store.toggleMute(track.id);
-          }
-          if (track.isSolo) {
-            store.toggleSolo(track.id);
           }
         } catch (error) {
           console.error(`❌ Failed to restore parameters for track ${track.id}:`, error);
@@ -1588,9 +1601,6 @@ export class ProjectSerializer {
           }
           if (mixer.master.pan !== undefined) {
             store.handleMixerParamChange('master', 'pan', mixer.master.pan);
-          }
-          if (mixer.master.muted !== undefined && mixer.master.muted !== store.mutedChannels.has('master')) {
-            store.toggleMute('master');
           }
 
           // ✅ FIX: Don't rebuild master chain here - effects are already in the store (line 1019)

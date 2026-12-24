@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import './NotificationsView.css';
 
 const NOTIFICATION_TYPES = {
@@ -162,6 +163,7 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
 
 export default function NotificationsView() {
   const { locale, t } = useLocale();
+  const openStudio = useOpenStudio();
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -263,7 +265,7 @@ export default function NotificationsView() {
   };
 
   const handleNavigate = (projectId) => {
-    window.location.href = `/daw?project=${projectId}`;
+    openStudio(projectId);
   };
 
   const handleLoadMore = useCallback(() => {

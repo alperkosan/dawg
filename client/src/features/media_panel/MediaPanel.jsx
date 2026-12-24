@@ -3,9 +3,11 @@
  * Hosts Feed, Interactions, and Notifications inside /media or as a DAW panel.
  */
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { getMediaPlayer } from '@/lib/media/MediaPlayer';
 import { LayoutGrid, Heart, Bell, ArrowUpRight } from 'lucide-react';
 import { useLocale } from '@/store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import DawgLogo from '@/components/common/DawgLogo';
 import FeedView from './components/Feed/FeedView';
 import InteractionsView from './components/Interactions/InteractionsView';
@@ -20,13 +22,17 @@ const TABS = {
 
 export default function MediaPanel() {
   const { t } = useLocale();
+  const openStudio = useOpenStudio();
   const [activeTab, setActiveTab] = useState(TABS.FEED);
+
+  // The player belongs to the whole site; its buttons are gone once this page is
+  useEffect(() => () => getMediaPlayer().pause(), []);
 
   const isStandaloneMedia =
     typeof window !== 'undefined' && window.location.pathname.startsWith('/media');
 
   const handleOpenStudio = () => {
-    window.location.href = '/daw';
+    openStudio();
   };
 
   return (

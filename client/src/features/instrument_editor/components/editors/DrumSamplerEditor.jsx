@@ -7,6 +7,7 @@
  * - Theme-native Zenith colors & TR/EN localization
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { useEffect, useCallback, useState, useMemo } from 'react';
 import { Play, Square } from 'lucide-react';
 import { getPreviewManager } from '@/lib/audio/preview';
@@ -76,7 +77,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
       try {
         const audioEngine = AudioEngineGlobal.get();
         if (!audioEngine?.audioContext) return;
-        const response = await fetch(sampleUrl);
+        const response = await fetchSound(sampleUrl);
         const arrayBuffer = await response.arrayBuffer();
         const buffer = await audioEngine.audioContext.decodeAudioData(arrayBuffer);
         if (!cancelled) setAudioBuffer(buffer);

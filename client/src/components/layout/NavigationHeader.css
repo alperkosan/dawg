@@ -43,6 +43,8 @@
 .app-header__project svg { flex: none; }
 span.app-header__project { display: block; padding: 0; line-height: 32px; }
 .app-header__status { flex: none; color: var(--zenith-text-secondary); }
+.app-header__foreign { min-width: 0; height: 26px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--zenith-border-medium); border-radius: 5px; color: var(--zenith-text-secondary); }
+.app-header__foreign:hover { background: var(--zenith-overlay-medium); }
 .app-header__status[data-status=unsaved] { color: var(--zenith-warning); }
 .app-header__status[data-status=error] { color: var(--zenith-error); }
 

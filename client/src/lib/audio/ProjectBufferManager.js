@@ -9,6 +9,7 @@
  * - Bir kere yüklenen buffer tekrar yüklenmez
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { decodeAudioData } from '@/lib/utils/audioUtils';
 
 class ProjectBufferManager {
@@ -72,17 +73,7 @@ class ProjectBufferManager {
    */
   async _loadBuffer(url, audioContext) {
     try {
-      // Authorization header ekle (API endpoints için)
-      const headers = {};
-      if (url.includes('/api/assets/')) {
-        const { useAuthStore } = await import('@/store/useAuthStore.js');
-        const token = useAuthStore.getState().accessToken;
-        if (token) {
-          headers['Authorization'] = `Bearer ${token}`;
-        }
-      }
-
-      const response = await fetch(url, { headers });
+      const response = await fetchSound(url);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }

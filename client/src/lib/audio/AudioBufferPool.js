@@ -19,6 +19,7 @@
  *   // ... use buffer ...
  *   audioBufferPool.releaseBuffer(url);
  */
+import { fetchSound } from '@/lib/audio/fetchSound';
 
 class AudioBufferPool {
     constructor() {
@@ -100,7 +101,7 @@ class AudioBufferPool {
      */
     async loadBuffer(url, audioContext) {
         try {
-            const response = await fetch(url);
+            const response = await fetchSound(url);
             if (!response.ok) {
                 throw new Error(`HTTP ${response.status}: ${response.statusText}`);
             }

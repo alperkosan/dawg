@@ -20,6 +20,7 @@ const MAX_WAVEFORM_BYTES = 8 * 1024 * 1024;
  * @param {string} props.title - Optional title/name for the audio
  * @param {Function} props.onAddToProject - Optional callback when "Add" button is clicked
  * @param {boolean} props.showAddButton - Show "Add to Project" button (default: false)
+ * @param {Function} props.onPlay - Called every time this sound starts to play
  * @param {string} props.className - Additional CSS classes
  * @param {Object} props.style - Additional inline styles
  */
@@ -28,6 +29,7 @@ export function AudioPreview({
   title,
   onAddToProject,
   showAddButton = false,
+  onPlay,
   className = '',
   style = {},
   variant = 'default',
@@ -36,6 +38,8 @@ export function AudioPreview({
   const waveformAbortRef = useRef(null);
   const mediaPlayerRef = useRef(null);
   const unsubscribeRef = useRef(null);
+  const onPlayRef = useRef(onPlay);
+  onPlayRef.current = onPlay;
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState(null);
@@ -57,6 +61,7 @@ export function AudioPreview({
       switch (event) {
         case 'play':
           setIsPlaying(true);
+          onPlayRef.current?.();
           break;
         case 'pause':
           setIsPlaying(false);

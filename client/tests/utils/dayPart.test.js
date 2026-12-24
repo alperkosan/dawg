@@ -24,4 +24,12 @@ describe('dayPart', () => {
       expect(contrast(p.hot, p.base)).toBeGreaterThan(4);
     }
   });
+
+  it('keeps the faintest text readable too', () => {
+    // 0.36 is the weakest ink the entry screens use for text
+    for (const p of Object.values(DAY_PARTS)) {
+      const a = 0.36 * p.k;
+      expect(contrast(p.ink.map((v, i) => v * a + p.base[i] * (1 - a)), p.base)).toBeGreaterThan(4.5);
+    }
+  });
 });

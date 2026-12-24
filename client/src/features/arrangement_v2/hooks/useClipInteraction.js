@@ -73,6 +73,7 @@ export function useClipInteraction(
   const clearSelection = useArrangementStore(state => state.clearArrangementSelection);
   const selectedClipIds = useArrangementStore(state => state.selectedClipIds);
   const updateClip = useArrangementStore(state => state.updateArrangementClip);
+  const asOneUndoStep = useArrangementStore(state => state.asOneUndoStep);
   const addClip = useArrangementStore(state => state.addArrangementClip);
   const snapSize = useArrangementStore(state => state.snapSize);
   const snapEnabled = useArrangementStore(state => state.snapEnabled);
@@ -518,7 +519,7 @@ export function useClipInteraction(
     if (currentGhosts && currentGhosts.length > 0) {
       if (state.isAltClone) {
         const newIds = [];
-        currentGhosts.forEach(ghost => {
+        asOneUndoStep(() => currentGhosts.forEach(ghost => {
           const { id: _oldId, ...rest } = ghost.clip;
           const createdId = addClip({
             ...rest,
@@ -526,17 +527,17 @@ export function useClipInteraction(
             startTime: ghost.newStartTime
           });
           if (createdId) newIds.push(createdId);
-        });
+        }));
         if (newIds.length > 0) {
           setSelection(newIds);
         }
       } else {
-        currentGhosts.forEach(ghost => {
+        asOneUndoStep(() => currentGhosts.forEach(ghost => {
           updateClip(ghost.clipId, {
             trackId: ghost.newTrackId,
             startTime: ghost.newStartTime
           });
-        });
+        }));
       }
     }
 
@@ -549,7 +550,7 @@ export function useClipInteraction(
     dragGhostsRef.current = null;
     setDragGhosts(null);
     setActiveInteractionMode('idle');
-  }, [updateClip, addClip, setSelection]);
+  }, [updateClip, addClip, setSelection, asOneUndoStep]);
 
   /**
    * Cancel drag operation
@@ -758,7 +759,7 @@ export function useClipInteraction(
     // Apply changes to all resized clips
     const currentGhosts = resizeGhostsRef.current;
     if (currentGhosts && currentGhosts.length > 0) {
-      currentGhosts.forEach(ghost => {
+      asOneUndoStep(() => currentGhosts.forEach(ghost => {
         const updates = {
           startTime: ghost.newStartTime,
           duration: ghost.newDuration
@@ -775,7 +776,7 @@ export function useClipInteraction(
         }
 
         updateClip(ghost.clipId, updates);
-      });
+      }));
     }
 
     // Reset state
@@ -787,7 +788,7 @@ export function useClipInteraction(
     resizeGhostsRef.current = null;
     setResizeGhosts(null);
     setActiveInteractionMode('idle');
-  }, [updateClip]);
+  }, [updateClip, asOneUndoStep]);
 
   /**
    * Cancel resize operation
@@ -931,12 +932,12 @@ export function useClipInteraction(
     // Apply changes to all faded clips
     const currentGhosts = fadeGhostsRef.current;
     if (currentGhosts && currentGhosts.length > 0) {
-      currentGhosts.forEach(ghost => {
+      asOneUndoStep(() => currentGhosts.forEach(ghost => {
         updateClip(ghost.clipId, {
           fadeIn: ghost.newFadeIn,
           fadeOut: ghost.newFadeOut
         });
-      });
+      }));
     }
 
     // Reset state
@@ -948,7 +949,7 @@ export function useClipInteraction(
     fadeGhostsRef.current = null;
     setFadeGhosts(null);
     setActiveInteractionMode('idle');
-  }, [updateClip]);
+  }, [updateClip, asOneUndoStep]);
 
   /**
    * Cancel fade operation
@@ -1072,11 +1073,11 @@ export function useClipInteraction(
     // Apply changes
     const currentGhosts = gainGhostsRef.current;
     if (currentGhosts && currentGhosts.length > 0) {
-      currentGhosts.forEach(ghost => {
+      asOneUndoStep(() => currentGhosts.forEach(ghost => {
         updateClip(ghost.clipId, {
           gain: ghost.newGain
         });
-      });
+      }));
     }
 
     // Reset state
@@ -1087,7 +1088,7 @@ export function useClipInteraction(
     gainGhostsRef.current = null;
     setGainGhosts(null);
     setActiveInteractionMode('idle');
-  }, [updateClip]);
+  }, [updateClip, asOneUndoStep]);
 
   /**
    * Cancel gain operation

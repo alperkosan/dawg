@@ -12,6 +12,7 @@ import { useInstrumentsStore } from './store/useInstrumentsStore';
 import { useMixerStore } from './store/useMixerStore';
 import { useAuthStore } from './store/useAuthStore';
 import { usePanelsStore } from './store/usePanelsStore';
+import { useLocale } from './store/useLocaleStore';
 
 // Providers
 import { SystemProvider } from './providers/SystemProvider';
@@ -31,6 +32,7 @@ import AudioExportPanel from './components/AudioExportPanel';
 import { InstrumentPickerWrapper } from './components/InstrumentPickerWrapper';
 import AuthScreen from './components/auth/AuthScreen';
 import LoginPrompt from './components/common/LoginPrompt';
+import ConfirmationModal from './components/common/ConfirmationModal';
 import WelcomeScreen from './components/common/WelcomeScreen';
 import NavigationHeader from './components/layout/NavigationHeader';
 import ProjectLoadingScreen from './components/common/ProjectLoadingScreen';
@@ -69,6 +71,7 @@ function DAWApp() {
 
   // ✅ SYSTEM BOOT HOOK
   const { engineStatus, engineError, initializeAudioSystem, audioEngineRef } = useSystemBoot();
+  const { t } = useLocale();
 
   // ✅ PROJECT MANAGER HOOK
   const {
@@ -79,13 +82,17 @@ function DAWApp() {
     saveStatus,
     showLoginPrompt,
     showProjectTitleModal,
+    foreignProject,
+    showCopyPrompt,
     handleProjectSelect,
     handleNewProject,
     handleSave,
+    handleSaveCopy,
     handleEditTitle,
     handleTitleSave,
     setShowLoginPrompt,
-    setShowProjectTitleModal
+    setShowProjectTitleModal,
+    setShowCopyPrompt
   } = useProjectManager(engineStatus, initializeAudioSystem);
 
   // Export Panel State (Local UI)
@@ -202,7 +209,7 @@ function DAWApp() {
   const renderContent = useCallback(() => {
     switch (engineStatus) {
       case 'initializing':
-        return <LoadingScreen />;
+        return <LoadingScreen seamless />;
       case 'error':
         return (
           <div
@@ -261,8 +268,9 @@ function DAWApp() {
               onNewProject={handleNewProject}
               onEditTitle={handleEditTitle}
               onExport={() => setIsExportPanelOpen(true)}
-              onSave={() => handleSave(false)}
+              onSave={() => handleSave()}
               saveStatus={saveStatus}
+              foreignAuthor={foreignProject ? foreignProject.author : null}
             />
             {/* Modals outside app container */}
             <ProjectTitleModal
@@ -270,6 +278,15 @@ function DAWApp() {
               onClose={() => setShowProjectTitleModal(false)}
               currentTitle={currentProjectTitle}
               onSave={handleTitleSave}
+            />
+            <ConfirmationModal
+              isOpen={showCopyPrompt}
+              title={t('project.copyTitle')}
+              message={t('project.copyMessage').replace('{author}', foreignProject?.author || '')}
+              confirmText={t('project.copySave')}
+              cancelText={t('projects.cancel')}
+              onConfirm={handleSaveCopy}
+              onCancel={() => setShowCopyPrompt(false)}
             />
             <ExportPanel isOpen={isExportPanelOpen} onClose={() => setIsExportPanelOpen(false)} />
             <AudioExportPanel
@@ -343,7 +360,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen]);
+  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
   return <>{renderContent()}</>;
 }
@@ -388,6 +405,7 @@ function AppRouter() {
   const { isAuthenticated, isGuest } = useAuthStore();
   const [authChecked, setAuthChecked] = useState(false);
   const [showWelcome, setShowWelcome] = useState(false);
+  const { pathname, search } = useLocation();
 
   useEffect(() => {
     authService.checkAuth().then((authenticated) => {
@@ -403,7 +421,9 @@ function AppRouter() {
 
   if (!authChecked) return <LoadingScreen />;
 
-  if (showWelcome && isAuthenticated) {
+  // A link to a project has already chosen where to go
+  const opensProject = pathname === '/daw' && new URLSearchParams(search).has('project');
+  if (showWelcome && isAuthenticated && !opensProject) {
     // The router changes the address in a transition. Closing the screen in the same
     // one keeps "/" from rendering first, which would send every choice to the studio.
     return <WelcomeScreen onChoose={() => startTransition(() => setShowWelcome(false))} />;

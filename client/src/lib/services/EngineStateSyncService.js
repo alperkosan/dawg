@@ -8,6 +8,7 @@
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { normalizeEffectParam, normalizeEffectSettings } from '../audio/effects/parameterMappings.js';
 import { effectRegistry } from '../audio/EffectRegistry';
+import { MixerService } from './MixerService';
 
 export class EngineStateSyncService {
     static instance = null;
@@ -174,10 +175,12 @@ export class EngineStateSyncService {
 
         try {
             let mixerTracks = [];
+            let mixerState = null;
             try {
                 const { useMixerStore } = await import('@/store/useMixerStore');
                 const state = useMixerStore.getState();
                 mixerTracks = state.mixerTracks || [];
+                mixerState = useMixerStore.getState;
             } catch (importError) {
                 if (typeof window !== 'undefined' && window.__DAWG_STORES__?.useMixerStore) {
                     const state = window.__DAWG_STORES__.useMixerStore.getState();
@@ -304,6 +307,8 @@ export class EngineStateSyncService {
                     }
                 }
             }
+
+            if (mixerState) MixerService.applySwitches(mixerState());
 
             if (typeof engine.refreshAllMixerConnections === 'function') {
                 engine.refreshAllMixerConnections();

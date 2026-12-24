@@ -97,6 +97,14 @@
   opacity: 1;
 }
 
+/* Until the row is used, the name gets their room */
+.arr-v2-track-header:not(:hover):not(:focus-within) .arr-v2-track-micro-btn:not(.arr-v2-track-micro-btn--unfreeze) {
+  width: 0;
+  margin-right: -2px;
+  border-width: 0;
+  overflow: hidden;
+}
+
 .arr-v2-track-micro-btn:hover {
   background: var(--zenith-bg-primary);
   border-color: var(--zenith-border-medium);

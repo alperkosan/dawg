@@ -964,7 +964,7 @@ export class MixerInsert {
     if (this.panNode) {
       try {
         this.panNode.channelCount = this.isMono ? 1 : 2;
-        this.panNode.channelCountMode = this.isMono ? 'explicit' : 'max';
+        this.panNode.channelCountMode = this.isMono ? 'explicit' : 'clamped-max';
       } catch (e) {
         console.warn(`⚠️ Failed to set mono mode on ${this.insertId}:`, e);
       }

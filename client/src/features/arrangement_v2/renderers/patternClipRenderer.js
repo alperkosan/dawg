@@ -99,8 +99,7 @@ function getPatternClipColors(clip, track) {
     loopIndicator: 'rgba(242, 239, 234, 0.86)',
     loopSeam: `rgba(${r}, ${g}, ${b}, 0.35)`,
     gradientTop: `rgba(${r}, ${g}, ${b}, 0.16)`,
-    gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`,
-    densityBase: `rgba(${r}, ${g}, ${b}, 0.35)`
+    gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`
   };
 }
 
@@ -123,10 +122,9 @@ const MIDI_NOTE_RANGE = MAX_MIDI_NOTE - MIN_MIDI_NOTE;
  * @param {number} width - Clip width
  * @param {number} height - Clip height
  * @param {boolean} isSelected - Is clip selected
- * @param {number} lod - Level of detail (0-4)
  * @param {Object} track - Track data (for color inheritance)
  */
-export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSelected, lod = 2, track = null, options = {}) {
+export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSelected, track = null, options = {}) {
   if (width <= 0.5 || height <= 0.5) return;
   ctx.save();
 
@@ -151,11 +149,9 @@ export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSel
   const headerHeight = 19;
   drawClipHeader(ctx, clip, x, y, width, headerHeight, colors, isSelected);
 
-  // Draw MIDI preview (if pattern has notes and clip is large enough)
-  if (pattern && pattern.notes && pattern.notes.length > 0 && height > 30) {
-    const previewY = y + headerHeight;
+  if (pattern?.notes?.length > 0) {
     const previewHeight = height - headerHeight - 4;
-    drawMIDIPreview(ctx, pattern, clip, x, previewY, width, previewHeight, lod, colors);
+    if (previewHeight >= 6) drawMIDIPreview(ctx, pattern, clip, x, y + headerHeight, width, previewHeight, colors);
   } else {
     drawEmptyPatternPlaceholder(ctx, x, y + headerHeight, width, height - headerHeight - 4, colors);
   }
@@ -256,9 +252,10 @@ function drawClipHeader(ctx, clip, x, y, width, height, colors, isSelected = fal
 }
 
 /**
- * Draw MIDI note preview (simplified piano roll)
+ * Draw MIDI note preview (simplified piano roll).
+ * The notes themselves at every zoom: a stand-in for them reads as music that is not there.
  */
-function drawMIDIPreview(ctx, pattern, clip, x, y, width, height, lod, colors) {
+function drawMIDIPreview(ctx, pattern, clip, x, y, width, height, colors) {
   const notes = pattern.notes || [];
   if (notes.length === 0) return;
 
@@ -273,14 +270,7 @@ function drawMIDIPreview(ctx, pattern, clip, x, y, width, height, lod, colors) {
   const patternDuration = Math.max(0.25, pattern.lengthBeats || (patternSteps / 4));
   const timeScale = width / Math.max(0.001, clip.duration); // Pixels per beat
 
-  // LOD-based rendering
-  const shouldDrawIndividualNotes = lod <= 2;
-
-  if (shouldDrawIndividualNotes) {
-    drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale, patternDuration, x, y, width, height, colors);
-  } else {
-    drawNoteDensity(ctx, notes, clip, timeScale, patternDuration, x, y, width, height, colors);
-  }
+  drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale, patternDuration, x, y, width, height, colors);
 
   // Draw note range indicator (only if clip is wide enough)
   if (width > 80) {
@@ -323,6 +313,11 @@ function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale,
     ctx.restore();
   }
 
+  // Far out, a sixteenth is narrower than 2 px: thinner notes keep the gaps between them
+  const minWidth = Math.max(1, Math.min(2, timeScale / 6));
+  const noteHeight = Math.max(2, height / Math.max(12, noteSpan));
+  ctx.fillStyle = colors.notes;
+
   // Draw notes for each tiled pattern repeat, shifted by -offsetBeats
   for (let rep = 0; rep < repeats; rep++) {
     const loopOffsetBeats = (rep * patternDuration) - offsetBeats;
@@ -333,15 +328,13 @@ function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale,
       if (noteStartBeats + noteDur <= 0 || noteStartBeats >= clip.duration) return;
 
       const noteX = x + (noteStartBeats * timeScale);
-      const noteWidth = Math.max(2, noteDur * timeScale);
+      const noteWidth = Math.max(minWidth, noteDur * timeScale);
 
       if (noteX + noteWidth < x || noteX > x + width) return;
 
       const normalizedPitch = (note.note - minNote) / noteSpan;
       const noteY = y + height - (normalizedPitch * (height - 4)) - 4;
-      const noteHeight = Math.max(2, height / Math.max(12, noteSpan));
 
-      ctx.fillStyle = colors.notes;
       ctx.fillRect(noteX, noteY, noteWidth, noteHeight);
 
       if (noteWidth > 4 && noteHeight > 4) {
@@ -352,58 +345,6 @@ function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale,
     });
   }
 
-  ctx.restore();
-}
-
-/**
- * Draw note density heatmap (for very zoomed out view)
- * Honors clip.patternOffset (16th-note steps) and true patternDuration tiling!
- */
-function drawNoteDensity(ctx, notes, clip, timeScale, patternDuration, x, y, width, height, colors) {
-  const bucketCount = Math.max(1, Math.min(Math.floor(width), 50)); // Max 50 buckets
-  const buckets = new Array(bucketCount).fill(0);
-  const offsetBeats = (clip.patternOffset || 0) / 4;
-  const totalSpanBeats = clip.duration + offsetBeats;
-  const safePatternDuration = Math.max(0.25, patternDuration || clip.duration || 4);
-  const repeats = Math.max(1, Math.ceil(totalSpanBeats / safePatternDuration));
-
-  // Count notes per visible time bucket, shifted by -offsetBeats
-  for (let rep = 0; rep < repeats; rep++) {
-    const loopOffsetBeats = (rep * safePatternDuration) - offsetBeats;
-
-    notes.forEach(note => {
-      const noteStartBeats = note.time + loopOffsetBeats;
-      if (noteStartBeats < 0 || noteStartBeats >= clip.duration) return;
-      const bucketIndex = Math.floor((noteStartBeats / Math.max(0.001, clip.duration)) * bucketCount);
-
-      if (bucketIndex >= 0 && bucketIndex < bucketCount) {
-        buckets[bucketIndex]++;
-      }
-    });
-  }
-
-  // Find max density for normalization
-  const maxDensity = Math.max(...buckets, 1);
-
-  // Draw density bars
-  const bucketWidth = width / bucketCount;
-
-  // Extract RGB from colors.densityBase
-  const rgbaMatch = colors.densityBase.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  const r = rgbaMatch ? rgbaMatch[1] : 255;
-  const g = rgbaMatch ? rgbaMatch[2] : 182;
-  const b = rgbaMatch ? rgbaMatch[3] : 39;
-
-  ctx.save();
-  buckets.forEach((density, i) => {
-    const intensity = density / maxDensity;
-    const barHeight = intensity * height * 0.8;
-    const barX = x + (i * bucketWidth);
-    const barY = y + height - barHeight;
-
-    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.3 + intensity * 0.5})`;
-    ctx.fillRect(barX, barY, Math.max(1, bucketWidth - 1), barHeight);
-  });
   ctx.restore();
 }
 

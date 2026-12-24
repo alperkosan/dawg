@@ -5,6 +5,7 @@
  * ✅ FX CHAIN SUPPORT: Routes preview through MixerInsert to include FX chain
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { InstrumentFactory } from '../instruments/index.js';
 
 export class PreviewManager {
@@ -305,7 +306,7 @@ export class PreviewManager {
       this.stopPreview();
 
       // Fetch and decode audio file
-      const response = await fetch(url);
+      const response = await fetchSound(url);
       const arrayBuffer = await response.arrayBuffer();
       const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
 

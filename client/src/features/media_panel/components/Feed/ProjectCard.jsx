@@ -2,10 +2,11 @@
  * Project Card - Nocturnal Underground Session Card
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Heart, MessageCircle, Share2, GitBranch, Headphones, ExternalLink } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import CommentModal from './CommentModal';
 import QuickActions from './QuickActions';
 import FollowButton from '../User/FollowButton';
@@ -14,9 +15,12 @@ import './ProjectCard.css';
 
 export default function ProjectCard({ project }) {
   const { locale, t } = useLocale();
+  const openStudio = useOpenStudio();
   const [isLiked, setIsLiked] = useState(project.isLiked || false);
   const [likeCount, setLikeCount] = useState(project.stats?.likes || 0);
   const [commentCount, setCommentCount] = useState(project.stats?.comments || 0);
+  const [listens, setListens] = useState(project.stats?.views || 0);
+  const listenCountedRef = useRef(false);
   const [isCommentModalOpen, setIsCommentModalOpen] = useState(false);
   const previewUrlRaw = project.previewAudioUrl || project.preview_audio_url;
 
@@ -37,6 +41,17 @@ export default function ProjectCard({ project }) {
     }
   };
 
+  // Pausing and going on is still the same listen
+  const handlePlay = async () => {
+    if (listenCountedRef.current) return;
+    listenCountedRef.current = true;
+    try {
+      setListens((await apiClient.countPlay(project.id)).plays);
+    } catch {
+      listenCountedRef.current = false;
+    }
+  };
+
   // Absolute CDN address or a path on this site; both work as they are
   const resolvedPreviewUrl = (previewUrlRaw || '').trim();
 
@@ -53,7 +68,7 @@ export default function ProjectCard({ project }) {
 
   const handleOpenStudio = (e) => {
     e.stopPropagation();
-    window.location.href = `/daw?project=${project.id}`;
+    openStudio(project.id);
   };
 
   const hasPreview = Boolean(resolvedPreviewUrl);
@@ -92,7 +107,7 @@ export default function ProjectCard({ project }) {
           <div className="project-card__top-right">
             <div className="project-card__meta-chips">
               {project.bpm && <span className="project-card__chip project-card__chip--accent">{project.bpm} BPM</span>}
-              {project.keySignature && <span className="project-card__chip">{project.keySignature}</span>}
+              {project.keySignature && <span className="project-card__chip project-card__chip--key">{project.keySignature}</span>}
               {project.genre && <span className="project-card__chip">{project.genre}</span>}
             </div>
             {project.author?.id && (
@@ -120,6 +135,7 @@ export default function ProjectCard({ project }) {
               <AudioPreview
                 url={resolvedPreviewUrl}
                 className="project-card__audio-preview"
+                onPlay={handlePlay}
                 variant="compact"
               />
             ) : (
@@ -168,7 +184,7 @@ export default function ProjectCard({ project }) {
             <div className="project-card__stats">
               <span className="project-card__stat">
                 <Headphones size={13} />
-                <span>{project.stats?.views || 0}</span>
+                <span data-testid="listens">{listens}</span>
               </span>
               <span className="project-card__stat">
                 <GitBranch size={13} />

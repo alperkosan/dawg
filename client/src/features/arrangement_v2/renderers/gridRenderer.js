@@ -84,6 +84,13 @@ export function drawGrid(
   drawTrackBorders(ctx, width, height, tracks, offsetY, resolvedTrackHeight, colors);
 }
 
+/** Zoomed out, only every 2nd, 4th, 8th... bar keeps its line or number, so they stay `minPx` apart. */
+export function barStepFor(pixelsPerBeat, minPx) {
+  let step = 1;
+  while (step * 4 * pixelsPerBeat < minPx && step < 1024) step *= 2;
+  return step;
+}
+
 function drawBarBands(ctx, width, height, offsetX, pixelsPerBeat, colors) {
   const beatsPerBar = 4;
   const barWidth = beatsPerBar * pixelsPerBeat;
@@ -170,11 +177,12 @@ function drawVerticalGridLines(ctx, width, height, offsetX, pixelsPerBeat, snapS
   }
 
   // Bar lines (crisp architectural 1.5px rules)
+  const beatsPerLine = beatsPerBar * barStepFor(pixelsPerBeat, 20);
   ctx.beginPath();
   ctx.strokeStyle = colors.gridLineBar;
   ctx.lineWidth = 1.5;
   for (let beat = startBeat; beat < endBeat; beat++) {
-    if (beat % beatsPerBar !== 0) continue;
+    if (beat % beatsPerLine !== 0) continue;
     const x = Math.round(beat * pixelsPerBeat - offsetX) + 0.5;
     if (x >= 0 && x <= width) {
       ctx.moveTo(x, 0);

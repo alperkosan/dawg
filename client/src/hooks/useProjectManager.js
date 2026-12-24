@@ -1,14 +1,53 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { useSearchParams, useLocation, useNavigate } from 'react-router-dom';
+import { useSearchParams, useLocation } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { usePlaybackStore } from '../store/usePlaybackStore';
 import { useToast } from '../providers/ToastProvider';
 import { projectService } from '../services/projectService';
+import { createPreviewUpdater } from '../lib/project/previewUpdater';
+import { createChangeTracker, projectFingerprint } from '../lib/project/changeTracker';
+import { enqueueSave, savesDone, setUnsavedWork } from '../lib/project/pendingSaves';
+import { ProjectSerializer } from '../lib/project/ProjectSerializer';
+import { useLocale } from '../store/useLocaleStore';
+import { NEW_PROJECT } from './useOpenStudio';
+
+const AUTOSAVE_MS = 30000;
+/** After the user's last action, before looking whether it changed the project */
+const SETTLE_MS = 700;
+
+const showInAddress = (projectId) => {
+    const address = new URL(window.location.href);
+    if (address.searchParams.get('project') === projectId) return;
+    address.searchParams.set('project', projectId);
+    window.history.replaceState({}, '', address.toString());
+};
+
+const whenStopped = () =>
+    new Promise((resolve) => {
+        if (!usePlaybackStore.getState().isPlaying) return resolve();
+        const stop = usePlaybackStore.subscribe((state) => {
+            if (state.isPlaying) return;
+            stop();
+            resolve();
+        });
+    });
+
+async function renderSong() {
+    const { exportManager } = await import('../lib/audio/AudioExportManager.js');
+    return exportManager.exportSong();
+}
+
+async function uploadPreview(projectId, { file, duration }) {
+    const { uploadFile, UploadType } = await import('../lib/services/uploadService.js');
+    await uploadFile(file, { type: UploadType.PROJECT_PREVIEW, projectId, duration });
+}
 
 export function useProjectManager(engineStatus, initializeAudioSystem) {
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams] = useSearchParams();
+    const { key: visit } = useLocation();
     const { showToast } = useToast();
     const { isGuest, isAuthenticated, user } = useAuthStore();
+    const { t } = useLocale();
 
     // UI State managed by Project Manager
     const [showLoginPrompt, setShowLoginPrompt] = useState(false);
@@ -17,6 +56,9 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     // Project State
     const [currentProjectId, setCurrentProjectId] = useState(null);
     const [currentProjectTitle, setCurrentProjectTitle] = useState('Untitled Project');
+    // Set while somebody else's project is open that the user may look at but not save
+    const [foreignProject, setForeignProject] = useState(null);
+    const [showCopyPrompt, setShowCopyPrompt] = useState(false);
     const [templateInitialized, setTemplateInitialized] = useState(false);
     const [isLoadingProject, setIsLoadingProject] = useState(false);
     const [loadingProjectTitle, setLoadingProjectTitle] = useState(null);
@@ -24,10 +66,59 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     const [saveStatus, setSaveStatus] = useState('saved');
     const [lastSavedAt, setLastSavedAt] = useState(null);
 
-    const autoSaveTimerRef = useRef(null);
-    const hasUnsavedChangesRef = useRef(false);
+    // The same as the state above, for saves that run outside a render
+    const projectIdRef = useRef(null);
+    const titleRef = useRef('Untitled Project');
+    const isForeignRef = useRef(false);
+    const saveStatusRef = useRef(saveStatus);
+    saveStatusRef.current = saveStatus;
+    const savesUnderWayRef = useRef(0);
+    const trackerRef = useRef(null);
+    trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
+    const tracker = trackerRef.current;
+
     const authSessionRef = useRef(null);
     const loadInFlightRef = useRef(false);
+
+    const toastRef = useRef(null);
+    toastRef.current = (key, type, duration) => showToast(t(key), type, duration);
+    const previewUpdaterRef = useRef(null);
+    previewUpdaterRef.current ||= createPreviewUpdater({
+        whenStopped,
+        render: renderSong,
+        upload: uploadPreview,
+        onState: (state, error) => {
+            if (error) console.error('❌ Published audio could not be updated:', error);
+            if (state === 'updating') toastRef.current('project.previewUpdating', 'info');
+            if (state === 'done') toastRef.current('project.previewUpdated', 'success');
+            if (state === 'failed') toastRef.current('project.previewFailed', 'error', 8000);
+        },
+    });
+
+    const nameProject = useCallback((id, title) => {
+        projectIdRef.current = id;
+        titleRef.current = title || 'Untitled Project';
+        setCurrentProjectId(id);
+        setCurrentProjectTitle(titleRef.current);
+    }, []);
+
+    /** Notes whose project is open now; every way to open one goes through here. */
+    const projectOpened = useCallback((project) => {
+        previewUpdaterRef.current.cancel();
+        setShowCopyPrompt(false);
+        isForeignRef.current = project?.canEdit === false;
+        setForeignProject(
+            project && project.canEdit === false
+                ? {
+                    author: project.author?.displayName || '',
+                    description: project.description || undefined,
+                    keySignature: project.keySignature || undefined,
+                }
+                : null
+        );
+    }, []);
+
+    useEffect(() => () => previewUpdaterRef.current.cancel(), []);
 
     // ---------------------------------------------------------------------------
     // 1. Workspace Actions
@@ -37,36 +128,32 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
         console.log(`🔄 Resetting workspace state due to ${reason}`);
         setProjectLoadAttempted(false);
         setTemplateInitialized(false);
-        setCurrentProjectId(null);
-        setCurrentProjectTitle('Untitled Project');
+        tracker.close();
+        nameProject(null);
+        projectOpened(null);
         setSaveStatus('saved');
         setLastSavedAt(null);
-        hasUnsavedChangesRef.current = false;
         setIsLoadingProject(false);
         setLoadingProjectTitle(null);
 
-        import('../lib/project/ProjectSerializer.js')
-            .then(({ ProjectSerializer }) => ProjectSerializer.clearAll())
+        ProjectSerializer.clearAll()
             .catch((error) => console.warn('⚠️ Failed to clear workspace state:', error));
-    }, []);
+    }, [nameProject, projectOpened, tracker]);
 
     const prepareEmptyWorkspace = useCallback(
-        async ({ loadingTitle = 'Yeni proje hazırlanıyor...', markUnsaved = true } = {}) => {
+        async ({ loadingTitle = 'Yeni proje hazırlanıyor...' } = {}) => {
             try {
                 setIsLoadingProject(true);
                 setLoadingProjectTitle(loadingTitle);
-                const { ProjectSerializer } = await import('../lib/project/ProjectSerializer.js');
+                projectOpened(null);
+                tracker.close();
                 await ProjectSerializer.clearAll();
                 const template = ProjectSerializer.createEmptyProjectTemplate();
                 await ProjectSerializer.deserialize(template);
-                setCurrentProjectId(null);
-                setCurrentProjectTitle(import.meta.env.DEV ? 'WUNNA Drip — Gunna Type (Dev)' : 'Untitled Project');
+                nameProject(null, import.meta.env.DEV ? 'WUNNA Drip — Gunna Type (Dev)' : undefined);
                 setTemplateInitialized(true);
-                setSaveStatus(markUnsaved ? 'unsaved' : 'saved');
-                hasUnsavedChangesRef.current = markUnsaved;
-                if (!markUnsaved) {
-                    setLastSavedAt(new Date());
-                }
+                setSaveStatus('saved');
+                tracker.open();
             } catch (error) {
                 console.error('❌ Failed to prepare empty workspace:', error);
             } finally {
@@ -74,7 +161,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 setLoadingProjectTitle(null);
             }
         },
-        []
+        [nameProject, projectOpened, tracker]
     );
 
     const loadDefaultWorkspace = useCallback(async () => {
@@ -83,28 +170,32 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             setLoadingProjectTitle('Çalışma alanı yükleniyor...');
             const loadedProject = await projectService.loadOrCreateFirstProject();
             if (loadedProject?.id) {
-                setCurrentProjectId(loadedProject.id);
-                setCurrentProjectTitle(loadedProject.title || 'Untitled Project');
+                nameProject(loadedProject.id, loadedProject.title);
+                projectOpened(loadedProject);
+                tracker.open();
                 setTemplateInitialized(true);
                 setSaveStatus('saved');
-                hasUnsavedChangesRef.current = false;
                 setLastSavedAt(loadedProject.updatedAt ? new Date(loadedProject.updatedAt) : new Date());
-
-                // Update URL silently
-                const currentUrl = new URL(window.location.href);
-                currentUrl.searchParams.set('project', loadedProject.id);
-                window.history.replaceState({}, '', currentUrl.toString());
+                showInAddress(loadedProject.id);
                 return;
             }
-            await prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: true });
+            await prepareEmptyWorkspace();
         } catch (error) {
             console.error('❌ Failed to load default workspace:', error);
-            await prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: true });
+            await prepareEmptyWorkspace();
         } finally {
             setIsLoadingProject(false);
             setLoadingProjectTitle(null);
         }
-    }, [prepareEmptyWorkspace]);
+    }, [nameProject, prepareEmptyWorkspace, projectOpened, tracker]);
+
+    /** The open project is about to be replaced; stops that if its changes could not be saved. */
+    const saveBeforeReplacing = useCallback(async () => {
+        await savesDone();
+        if (!isForeignRef.current && !useAuthStore.getState().isGuest && tracker.changed()) {
+            throw new Error('The open project could not be saved');
+        }
+    }, [tracker]);
 
     const handleProjectSelect = useCallback(async (projectId) => {
         try {
@@ -117,55 +208,47 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 return prev;
             });
 
+            await saveBeforeReplacing();
             setTemplateInitialized(false);
-            const project = await projectService.loadProject(projectId);
-            const projectTitle = project.title || 'Untitled Project';
-            setLoadingProjectTitle(projectTitle);
-            setCurrentProjectTitle(projectTitle);
-            setCurrentProjectId(project.id);
+            const project = await projectService.loadProject(projectId, {
+                beforeReplacing: () => {
+                    tracker.close();
+                    previewUpdaterRef.current.cancel();
+                },
+            });
+            projectOpened(project);
+            nameProject(project.id, project.title);
+            setLoadingProjectTitle(titleRef.current);
+            tracker.open();
             setTemplateInitialized(true);
             setSaveStatus('saved');
             setLastSavedAt(project.updatedAt ? new Date(project.updatedAt) : new Date());
-            hasUnsavedChangesRef.current = false;
-
-            const currentUrl = new URL(window.location.href);
-            const currentProjectIdFromUrl = currentUrl.searchParams.get('project');
-            if (currentProjectIdFromUrl !== projectId) {
-                currentUrl.searchParams.set('project', projectId);
-                window.history.replaceState({}, '', currentUrl.toString());
-            }
+            showInAddress(projectId);
 
             console.log('✅ Project loaded:', project.id);
         } catch (error) {
             console.error('❌ Failed to load project:', error);
             // Keep projectLoadAttempted = true to prevent infinite retry loops (which trigger 429 rate limits!)
+            if (tracker.isOpen()) setTemplateInitialized(true); // the project from before is still there, whole
+            else await prepareEmptyWorkspace();
             throw error;
         } finally {
             setIsLoadingProject(false);
             setLoadingProjectTitle(null);
         }
-    }, []);
+    }, [nameProject, prepareEmptyWorkspace, projectOpened, saveBeforeReplacing, tracker]);
 
     const handleEditTitle = useCallback(() => {
         setShowProjectTitleModal(true);
     }, []);
-
-    const handleTitleSave = useCallback(async (newTitle) => {
-        setCurrentProjectTitle(newTitle);
-        hasUnsavedChangesRef.current = true;
-        setSaveStatus('unsaved');
-        if (currentProjectId) await handleSave(false);
-    }, [currentProjectId]); // Will define handleSave shortly, hoisting handles reference
 
     const handleNewProject = useCallback(async () => {
         try {
             console.log('📝 Creating new project...');
             setIsLoadingProject(true);
             setLoadingProjectTitle('Yeni Proje Oluşturuluyor...');
-            setTemplateInitialized(false);
+            await saveBeforeReplacing();
 
-            const { ProjectSerializer } = await import('../lib/project/ProjectSerializer.js');
-            await ProjectSerializer.clearAll();
             const template = ProjectSerializer.createEmptyProjectTemplate({ forceEmpty: true });
 
             const newProject = await projectService.createProject({
@@ -178,83 +261,118 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             }
 
             console.log('✅ New project created:', newProject.id);
-            setLoadingProjectTitle('Untitled Project');
-            setCurrentProjectTitle('Untitled Project');
             await handleProjectSelect(newProject.id);
-
-            setSaveStatus('saved');
-            setLastSavedAt(new Date());
-            hasUnsavedChangesRef.current = false;
         } catch (error) {
             console.error('❌ Failed to create new project:', error);
             setIsLoadingProject(false);
             setLoadingProjectTitle(null);
         }
-    }, [handleProjectSelect]);
+    }, [handleProjectSelect, saveBeforeReplacing]);
 
-    const handleSave = useCallback(async (isAutoSave = false) => {
-        if (isGuest) {
-            if (!isAutoSave) setShowLoginPrompt(true);
-            return;
-        }
-
+    /** Stores what the studio holds at this moment, after the saves that are still under way. */
+    const save = useCallback((isAutoSave, { suppressToasts = false } = {}) => {
+        const session = tracker.session();
+        const stillOpen = () => tracker.session() === session;
+        const contents = `${titleRef.current}\n${projectFingerprint()}`;
+        const playback = usePlaybackStore.getState();
+        const projectData = {
+            title: titleRef.current,
+            bpm: playback.bpm || 120,
+            timeSignature: playback.timeSignature || '4/4',
+            keySignature: playback.keySignature,
+            ...ProjectSerializer.serializeCurrentState(),
+        };
+        let projectId = projectIdRef.current;
         if (!isAutoSave) setSaveStatus('saving');
+        savesUnderWayRef.current++;
 
-        try {
-            console.log(`💾 ${isAutoSave ? 'Auto-' : ''}Saving project...`);
-            const { ProjectSerializer } = await import('../lib/project/ProjectSerializer.js');
-            const serializedData = ProjectSerializer.serializeCurrentState();
-
-            let projectId = currentProjectId;
-            const playbackStore = usePlaybackStore.getState();
-
-            if (!projectId) {
-                console.log('💾 Creating new project on first save...');
-                const projectData = {
-                    title: currentProjectTitle || 'Untitled Project',
-                    bpm: playbackStore.bpm || 120,
-                    timeSignature: playbackStore.timeSignature || '4/4',
-                    keySignature: playbackStore.keySignature,
-                    ...serializedData,
-                };
-
-                const newProject = await projectService.createProject(projectData);
-                projectId = newProject.id;
-                setCurrentProjectId(projectId);
-                setCurrentProjectTitle(newProject.title || 'Untitled Project');
-
-                const currentUrl = new URL(window.location.href);
-                currentUrl.searchParams.set('project', projectId);
-                window.history.replaceState({}, '', currentUrl.toString());
-
-                setSaveStatus('saved');
-                setLastSavedAt(new Date());
-                hasUnsavedChangesRef.current = false;
-
+        return enqueueSave(async () => {
+            try {
+                // The save before this one may have been the project's first
+                if (!projectId && stillOpen()) projectId = projectIdRef.current;
+                let project;
+                if (projectId) {
+                    project = (await projectService.saveProject(projectId, projectData, { suppressToasts }))?.project;
+                } else {
+                    project = await projectService.createProject(projectData);
+                    projectId = project.id;
+                    if (stillOpen()) {
+                        projectIdRef.current = projectId;
+                        setCurrentProjectId(projectId);
+                        showInAddress(projectId);
+                    }
+                }
                 if (!isAutoSave) showToast('Project saved successfully', 'success');
-                return;
+                if (!stillOpen()) return;
+
+                tracker.markSaved(session, contents);
+                setSaveStatus(tracker.changed() ? 'unsaved' : 'saved');
+                setLastSavedAt(new Date());
+                // Listeners hear the published audio. It follows the saves the user makes,
+                // not every half finished idea that is saved on the way.
+                if (!isAutoSave && project?.isPublic && project.userId === useAuthStore.getState().user?.id) {
+                    previewUpdaterRef.current.request(projectId);
+                }
+            } catch (error) {
+                console.error(`❌ Failed to ${isAutoSave ? 'auto-' : ''}save project:`, error);
+                if (stillOpen()) setSaveStatus('error');
+                if (!isAutoSave) showToast(`Failed to save project: ${error.message}`, 'error');
+            } finally {
+                savesUnderWayRef.current--;
             }
+        });
+    }, [showToast, tracker]);
 
-            const projectData = {
-                title: currentProjectTitle,
-                bpm: playbackStore.bpm || 120,
-                timeSignature: playbackStore.timeSignature || '4/4',
-                keySignature: playbackStore.keySignature,
-                ...serializedData,
-            };
+    const handleSave = useCallback(async () => {
+        if (isGuest) return setShowLoginPrompt(true);
+        if (!tracker.isOpen()) return; // still loading: there is no whole project to save
+        if (isForeignRef.current) return setShowCopyPrompt(true);
+        await save(false);
+    }, [isGuest, save, tracker]);
 
-            await projectService.saveProject(projectId, projectData);
-            setSaveStatus('saved');
+    const handleTitleSave = useCallback(async (newTitle) => {
+        titleRef.current = newTitle;
+        setCurrentProjectTitle(newTitle);
+        setSaveStatus('unsaved');
+        if (projectIdRef.current) await handleSave();
+    }, [handleSave]);
+
+    /** Saves what is not saved yet, without the user asking for it. */
+    const saveChanges = useCallback((options) => {
+        const { isGuest: guest, isAuthenticated: signedIn } = useAuthStore.getState();
+        if (guest || !signedIn || isForeignRef.current || !tracker.changed()) return;
+        save(true, options);
+    }, [save, tracker]);
+
+    /** Somebody else's project: keep it, with the changes, as a project of the user. */
+    const handleSaveCopy = useCallback(async () => {
+        setShowCopyPrompt(false);
+        setSaveStatus('saving');
+        const session = tracker.session();
+        const contents = projectFingerprint();
+        const playback = usePlaybackStore.getState();
+        const projectData = {
+            description: foreignProject?.description,
+            keySignature: foreignProject?.keySignature,
+            bpm: playback.bpm || 120,
+            timeSignature: playback.timeSignature || '4/4',
+            ...ProjectSerializer.serializeCurrentState(),
+        };
+        try {
+            const copy = await projectService.saveAsCopy(currentProjectId, projectData);
+            showToast(t('project.copySaved'), 'success');
+            if (tracker.session() !== session) return;
+            projectOpened(null);
+            nameProject(copy.id, copy.title);
+            showInAddress(copy.id);
+            tracker.markSaved(session, `${titleRef.current}\n${contents}`);
+            setSaveStatus(tracker.changed() ? 'unsaved' : 'saved');
             setLastSavedAt(new Date());
-            hasUnsavedChangesRef.current = false;
-
-            if (!isAutoSave) showToast('Project saved successfully', 'success');
         } catch (error) {
-            console.error(`❌ Failed to ${isAutoSave ? 'auto-' : ''}save project:`, error);
-            setSaveStatus('error');
-            if (!isAutoSave) showToast(`Failed to save project: ${error.message}`, 'error');
+            console.error('❌ Failed to save a copy:', error);
+            if (tracker.session() === session) setSaveStatus('error');
         }
-    }, [isGuest, currentProjectId, currentProjectTitle, showToast]);
+    }, [currentProjectId, foreignProject, nameProject, projectOpened, showToast, t, tracker]);
 
     // ---------------------------------------------------------------------------
     // 2. Effects & Listeners
@@ -269,7 +387,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             if (isGuest) {
                 console.log('👤 Guest user detected - initializing empty workspace');
                 setProjectLoadAttempted(true);
-                prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: false })
+                prepareEmptyWorkspace()
                     .finally(() => { loadInFlightRef.current = false; });
                 return;
             }
@@ -281,6 +399,12 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                         setProjectLoadAttempted(true);
                         const projectIdFromUrl = searchParams.get('project');
 
+                        if (projectIdFromUrl === NEW_PROJECT) {
+                            await handleNewProject();
+                            if (!tracker.isOpen()) await prepareEmptyWorkspace();
+                            return;
+                        }
+
                         if (projectIdFromUrl && projectIdFromUrl !== currentProjectId) {
                             console.log('📂 Loading project from URL:', projectIdFromUrl);
                             await handleProjectSelect(projectIdFromUrl);
@@ -291,7 +415,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                     } catch (error) {
                         console.error('❌ Failed to load project:', error);
                         // Fallback cleanly to empty workspace ONCE without resetting projectLoadAttempted!
-                        await prepareEmptyWorkspace({ loadingTitle: 'Yeni proje hazırlanıyor...', markUnsaved: true });
+                        if (!tracker.isOpen()) await prepareEmptyWorkspace();
                     } finally {
                         loadInFlightRef.current = false;
                     }
@@ -301,7 +425,17 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 loadInFlightRef.current = false;
             }
         }
-    }, [engineStatus, isAuthenticated, isGuest, templateInitialized, projectLoadAttempted, isLoadingProject, currentProjectId, searchParams, handleProjectSelect, loadDefaultWorkspace, prepareEmptyWorkspace]);
+    }, [engineStatus, isAuthenticated, isGuest, templateInitialized, projectLoadAttempted, isLoadingProject, currentProjectId, searchParams, handleProjectSelect, handleNewProject, loadDefaultWorkspace, prepareEmptyWorkspace, tracker]);
+
+    // A link followed inside the open studio, such as a song in its media panel
+    const openedVisitRef = useRef(visit);
+    useEffect(() => {
+        if (openedVisitRef.current === visit) return;
+        openedVisitRef.current = visit;
+        const linked = searchParams.get('project');
+        if (!linked || linked === projectIdRef.current || !tracker.isOpen()) return;
+        handleProjectSelect(linked).catch(() => toastRef.current('project.openFailed', 'error'));
+    }, [visit, searchParams, handleProjectSelect, tracker]);
 
     // Auth/Session Management
     useEffect(() => {
@@ -334,56 +468,73 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 handleProjectSelect(urlProjectId).catch(() => {});
                 return;
             }
-            if (!currentProjectId) {
-                setSaveStatus('unsaved');
-                hasUnsavedChangesRef.current = true;
-            }
+            // What the guest made is unsaved work of the new member from here on
+            if (tracker.changed()) setSaveStatus('unsaved');
             return;
         }
-    }, [isGuest, isAuthenticated, user, resetWorkspaceState, currentProjectId, searchParams, engineStatus, handleProjectSelect]);
+    }, [isGuest, isAuthenticated, user, resetWorkspaceState, currentProjectId, searchParams, engineStatus, handleProjectSelect, tracker]);
+
+    // Notice changes: the first look is before the user's action, the next ones after it
+    useEffect(() => {
+        let timer = null;
+        const before = () => tracker.userActs();
+        const after = () => {
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+                if (saveStatusRef.current === 'saved' && tracker.changed()) setSaveStatus('unsaved');
+            }, SETTLE_MS);
+        };
+        const listen = (types, listener) => types.map((type) => {
+            window.addEventListener(type, listener, { capture: true, passive: true });
+            return () => window.removeEventListener(type, listener, { capture: true });
+        });
+        const stop = [
+            ...listen(['pointerdown', 'keydown', 'wheel', 'drop'], before),
+            ...listen(['pointerup', 'keyup', 'wheel', 'drop', 'change'], after),
+        ];
+        return () => {
+            clearTimeout(timer);
+            stop.forEach((off) => off());
+        };
+    }, [tracker]);
 
     // Auto-Save
     useEffect(() => {
-        if (engineStatus === 'ready' && isAuthenticated && !isGuest && currentProjectId && templateInitialized) {
-            if (autoSaveTimerRef.current) clearInterval(autoSaveTimerRef.current);
-            autoSaveTimerRef.current = setInterval(() => {
-                if (hasUnsavedChangesRef.current && saveStatus !== 'saving') {
-                    handleSave(true);
-                }
-            }, 30000);
-            return () => { if (autoSaveTimerRef.current) clearInterval(autoSaveTimerRef.current); };
-        }
-    }, [engineStatus, isAuthenticated, isGuest, currentProjectId, templateInitialized, handleSave, saveStatus]);
+        const timer = setInterval(() => {
+            // The header says when it fails, a message every half minute would only be in the way
+            if (!savesUnderWayRef.current) saveChanges({ suppressToasts: true });
+        }, AUTOSAVE_MS);
+        return () => clearInterval(timer);
+    }, [saveChanges]);
+
+    // Another page of the site, another project, signing out: nothing asks there, so it is saved
+    const saveChangesRef = useRef(saveChanges);
+    saveChangesRef.current = saveChanges;
+    useEffect(() => {
+        const leave = () => saveChangesRef.current();
+        setUnsavedWork(leave);
+        return () => {
+            leave();
+            setUnsavedWork(null);
+            tracker.close();
+            // The other pages have no button to stop it
+            const { isPlaying, handleStop } = usePlaybackStore.getState();
+            if (isPlaying) handleStop();
+        };
+    }, [tracker]);
 
     // Before Unload
     useEffect(() => {
         const handleBeforeUnload = (e) => {
-            if (hasUnsavedChangesRef.current && !isGuest) {
-                e.preventDefault();
-                e.returnValue = 'You have unsaved changes. Are you sure you want to leave?';
-                return e.returnValue;
-            }
+            if (isGuest || !tracker.changed()) return;
+            e.preventDefault();
+            e.returnValue = ''; // the browser shows its own text
         };
         window.addEventListener('beforeunload', handleBeforeUnload);
         return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-    }, [isGuest]);
+    }, [isGuest, tracker]);
 
-    // Keyboard Shortcuts
-    useEffect(() => {
-        if (engineStatus === 'ready') {
-            const handleKeyDown = (e) => {
-                if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
-
-                // Save
-                if ((e.ctrlKey || e.metaKey) && e.key === 's') {
-                    e.preventDefault();
-                    handleSave(false);
-                }
-            };
-            window.addEventListener('keydown', handleKeyDown);
-            return () => window.removeEventListener('keydown', handleKeyDown);
-        }
-    }, [engineStatus, handleSave]);
+    // Ctrl+S is in App.jsx with the other shortcuts
 
     return {
         // State
@@ -395,16 +546,20 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
         lastSavedAt,
         showLoginPrompt,
         showProjectTitleModal,
+        foreignProject,
+        showCopyPrompt,
 
         // Actions
         handleProjectSelect,
         handleNewProject,
         handleSave,
+        handleSaveCopy,
         handleEditTitle,
         handleTitleSave,
 
         // Setters (for UI that needs to toggle modals)
         setShowLoginPrompt,
-        setShowProjectTitleModal
+        setShowProjectTitleModal,
+        setShowCopyPrompt
     };
 }

@@ -2,7 +2,7 @@
  * Quick Actions - Dropdown menu for project actions
  */
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import {
   MoreHorizontal,
@@ -16,11 +16,14 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import PlaylistSelector from '../Playlist/PlaylistSelector';
+import { menuPlace } from './menuPlace';
 import './QuickActions.css';
 
 export default function QuickActions({ project, onFork }) {
   const { locale, t } = useLocale();
+  const openStudio = useOpenStudio();
   const [isOpen, setIsOpen] = useState(false);
   const [isPlaylistSelectorOpen, setIsPlaylistSelectorOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -64,14 +67,14 @@ export default function QuickActions({ project, onFork }) {
     };
   }, [isOpen]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isOpen || !buttonRef.current) return;
 
     const updatePosition = () => {
       if (buttonRef.current) {
         const buttonRect = buttonRef.current.getBoundingClientRect();
         setMenuPosition({
-          top: buttonRect.bottom + 6,
+          top: menuPlace(buttonRect, menuRef.current?.offsetHeight || 0, window.innerHeight),
           right: window.innerWidth - buttonRect.right,
         });
       }
@@ -89,8 +92,8 @@ export default function QuickActions({ project, onFork }) {
 
   const handleOpenInDAW = (e) => {
     e.stopPropagation();
-    window.location.href = `/daw?project=${project.id}`;
     setIsOpen(false);
+    openStudio(project.id);
   };
 
   const handleFork = async (e) => {
@@ -98,10 +101,10 @@ export default function QuickActions({ project, onFork }) {
     setIsLoading(true);
 
     try {
-      const { remixProject } = await apiClient.createRemix(project.id);
-      apiClient.showToast(locale === 'tr' ? 'Proje remix için kopyalandı' : 'Project forked!', 'success');
+      const { remixProject, isNew } = await apiClient.createRemix(project.id);
+      apiClient.showToast(t(isNew ? 'media.remixCreated' : 'media.remixExists'), 'success');
       onFork?.(remixProject);
-      window.location.href = `/daw?project=${remixProject.id}`;
+      openStudio(remixProject.id);
     } catch (error) {
       console.error('Failed to fork project:', error);
       apiClient.showToast(locale === 'tr' ? 'Kopyalanamadı' : 'Failed to fork project', 'error');

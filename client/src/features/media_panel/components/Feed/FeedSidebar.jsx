@@ -3,14 +3,19 @@
  * Every control is functional: Enter Studio CTA, real FollowButton, Refresh, Open in Studio.
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { ArrowUpRight, RefreshCw, Disc3 } from 'lucide-react';
 import { useLocale } from '@/store/useLocaleStore';
+import { useOpenStudio } from '@/hooks/useOpenStudio';
 import FollowButton from '../User/FollowButton';
+import { useRailTop } from '../../hooks/useRailTop';
 import './FeedSidebar.css';
 
 export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }) {
   const { t } = useLocale();
+  const openStudio = useOpenStudio();
+  const railRef = useRef(null);
+  useRailTop(railRef, '.feed-view__scroll');
 
   const derivedArtists = useMemo(() => {
     const map = new Map();
@@ -46,16 +51,8 @@ export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }
     }));
   }, [projects]);
 
-  const handleOpenStudio = () => {
-    window.location.href = '/daw';
-  };
-
-  const handleOpenProject = (projectId) => {
-    window.location.href = `/daw?project=${projectId}`;
-  };
-
   return (
-    <aside className="feed-sidebar">
+    <aside className="feed-sidebar" ref={railRef}>
       {/* Studio Entry Card */}
       <section className="feed-sidebar__card feed-sidebar__card--cta">
         <div className="feed-sidebar__eyebrow">
@@ -67,7 +64,7 @@ export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }
         <button
           type="button"
           className="feed-sidebar__cta-btn"
-          onClick={handleOpenStudio}
+          onClick={() => openStudio()}
         >
           <span>{t('media.sidebarCtaBtn')}</span>
           <ArrowUpRight size={15} />
@@ -154,7 +151,7 @@ export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }
                 type="button"
                 key={item.id}
                 className="feed-sidebar__ledger-row"
-                onClick={() => handleOpenProject(item.id)}
+                onClick={() => openStudio(item.id)}
                 title={t('media.openInDaw')}
               >
                 <span className="feed-sidebar__ledger-idx">{item.index}</span>

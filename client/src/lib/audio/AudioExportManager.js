@@ -732,7 +732,8 @@ export class AudioExportManager {
   async _preparePatternSnapshot(patternData, options = {}) {
     const {
       instrumentIds = null,
-      includeMasterChannel = true
+      includeMasterChannel = true,
+      asHeard = false // leave out what mute and solo silence in the studio
     } = options;
 
     if (!patternData) {
@@ -756,7 +757,7 @@ export class AudioExportManager {
     });
 
     const { useInstrumentsStore } = await import('../../store/useInstrumentsStore');
-    const { useMixerStore } = await import('../../store/useMixerStore');
+    const { silentChannels, useMixerStore } = await import('../../store/useMixerStore');
     const { instruments } = useInstrumentsStore.getState();
     const mixerState = useMixerStore.getState();
     const mixerTracks = mixerState.mixerTracks || [];
@@ -952,6 +953,11 @@ export class AudioExportManager {
       });
       mixerTrackMap[busId] = serializedBus;
       console.log(`✅ [BUS] Added bus channel ${busId} with ${serializedBus.insertEffects?.length || 0} effects`);
+    }
+
+    if (asHeard) {
+      const unheard = silentChannels();
+      Object.values(mixerTrackMap).forEach((track) => { track.mute = unheard.has(track.id); });
     }
 
     snapshot.instruments = instrumentMap;
@@ -1273,13 +1279,18 @@ export class AudioExportManager {
    * @returns {Promise<{ file: Blob, duration: number }>} WAV and its length in seconds
    */
   async exportSong() {
+    const { silentChannels, useMixerStore } = await import('../../store/useMixerStore');
     const { useArrangementStore } = await import('../../store/useArrangementStore');
     const { usePlaybackStore } = await import('../../store/usePlaybackStore');
     const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
 
     const anySolo = arrangementTracks.some((track) => track.solo);
     const silent = new Set(arrangementTracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id));
-    const clips = arrangementClips.filter((clip) => !clip.muted && !silent.has(clip.trackId));
+    // A solo in the mixer also silences recordings that play outside the mixer channels
+    const mixerSolo = useMixerStore.getState().soloedChannels.size > 0;
+    const clips = arrangementClips.filter(
+      (clip) => !clip.muted && !silent.has(clip.trackId) && !(mixerSolo && clip.type === 'audio' && !clip.mixerChannelId)
+    );
 
     if (arrangementClips.length === 0) {
       const { file, audioBuffer } = await this.exportMaster({ normalize: true, fadeOut: true });
@@ -1296,8 +1307,12 @@ export class AudioExportManager {
     }
 
     const { buildLiveConsolidationSnapshot } = await import('./ConsolidationService');
+    const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
+    const unheard = silentChannels();
+    Object.values(mixerTracks).forEach((track) => { track.mute = unheard.has(track.id); });
     const { audioBuffer } = await getRenderEngine().renderClipsToAudio(clips, {
-      ...buildLiveConsolidationSnapshot(),
+      instruments,
+      mixerTracks,
       patterns,
       bpm: usePlaybackStore.getState().bpm || 120,
       sampleRate: 44100,
@@ -1361,7 +1376,7 @@ export class AudioExportManager {
           if (pattern && pattern.data) {
             const { patternData } = await this._preparePatternSnapshot(
               pattern,
-              { includeAutomation: true }
+              { includeAutomation: true, asHeard: true }
             );
 
             const durationBeats = clip.duration || (pattern.settings?.length || 64) / 4;
@@ -1495,7 +1510,8 @@ export class AudioExportManager {
 
     const { patternData: fullPatternData } = await this._preparePatternSnapshot(filteredData, {
       instrumentIds: channelId === 'master' ? Object.keys(filteredData.data) : targetInstrumentIds,
-      includeMasterChannel: channelId === 'master'
+      includeMasterChannel: channelId === 'master',
+      asHeard: channelId === 'master'
     });
 
     if (onProgress) onProgress(40);

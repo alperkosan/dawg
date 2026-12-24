@@ -12,7 +12,11 @@ import React, { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { barStepFor } from '../renderers/gridRenderer';
 import './TimelineRuler.css';
+
+const MARKER_FONT = 'bold 10px Inter, system-ui, sans-serif';
+const markerTagWidth = (ctx, label) => Math.max(36, ctx.measureText(label || 'Marker').width + 14);
 
 const PIXELS_PER_BEAT = 48;
 const BEATS_PER_BAR = 4;
@@ -203,12 +207,25 @@ export function TimelineRuler({
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
+    // Marker tags cover the numbers' row: a number under one would only show as a cut-off digit
+    ctx.save();
+    ctx.font = MARKER_FONT;
+    const tags = markers.map(marker => {
+      const left = marker.time * pixelsPerBeat - viewport.scrollX;
+      return [left, left + markerTagWidth(ctx, marker.label)];
+    });
+    ctx.restore();
+
+    const numberEvery = barStepFor(pixelsPerBeat, 30) * BEATS_PER_BAR;
+    const tickEvery = pixelsPerBeat >= 6 ? 1 : barStepFor(pixelsPerBeat, 10) * BEATS_PER_BAR;
+
     for (let beat = startBeat; beat < endBeat; beat++) {
+      if (beat % tickEvery !== 0) continue;
       const x = beat * pixelsPerBeat - viewport.scrollX;
 
       if (x < -50 || x > rect.width + 50) continue;
 
-      const isBar = beat % BEATS_PER_BAR === 0;
+      const isBar = beat % numberEvery === 0;
 
       // Draw tick
       ctx.beginPath();
@@ -221,8 +238,11 @@ export function TimelineRuler({
       // Draw bar number
       if (isBar) {
         const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
-        ctx.fillStyle = textSecondary;
-        ctx.fillText(barNumber.toString(), x + 4, 6);
+        const right = x + 4 + ctx.measureText(barNumber.toString()).width;
+        if (!tags.some(([from, to]) => x + 4 < to + 2 && right > from - 2)) {
+          ctx.fillStyle = textSecondary;
+          ctx.fillText(barNumber.toString(), x + 4, 6);
+        }
       }
     }
 
@@ -321,9 +341,8 @@ export function TimelineRuler({
 
         // Rounded marker pill tag
         const label = marker.label || 'Marker';
-        ctx.font = 'bold 10px Inter, system-ui, sans-serif';
-        const textWidth = ctx.measureText(label).width;
-        const pillW = Math.max(36, textWidth + 14);
+        ctx.font = MARKER_FONT;
+        const pillW = markerTagWidth(ctx, label);
         const pillH = 16;
         const pillY = 2;
 

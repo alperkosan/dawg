@@ -20,6 +20,7 @@
  * This file will be removed in a future version.
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { tempo } from '../audio/synth/LFO.js';
 import { NativeTransportSystem } from './NativeTransportSystem.js';
 
@@ -789,7 +790,7 @@ cleanUnusedBuffers(activeInstrumentIds = new Set()) {
                     return;
                 }
 
-                const response = await fetch(inst.url);
+                const response = await fetchSound(inst.url);
                 const arrayBuffer = await response.arrayBuffer();
                 const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
 

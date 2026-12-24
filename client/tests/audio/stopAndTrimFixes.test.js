@@ -299,60 +299,49 @@ describe('ModernReverbProcessor Unitary Allpass Stability (No Self-Oscillation)'
   });
 });
 
-describe('Pattern Clip Left-Edge Trim Rendering (LOD zoomed-out density)', () => {
-  it('honors patternOffset in zoomed-out density mode so trimmed leading notes do not shift right', () => {
-    const filledRects = [];
-    const mockCtx = {
-      save: vi.fn(),
-      restore: vi.fn(),
-      beginPath: vi.fn(),
-      rect: vi.fn(),
-      clip: vi.fn(),
-      roundRect: vi.fn(),
-      fillRect: vi.fn((x, y, w, h) => filledRects.push({ x, y, w, h, fill: mockCtx.fillStyle })),
-      strokeRect: vi.fn(),
-      stroke: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      setLineDash: vi.fn(),
-      fillText: vi.fn(),
-      createLinearGradient: vi.fn(() => ({ addColorStop: vi.fn() })),
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 1,
-      font: '',
-      textAlign: '',
-      textBaseline: '',
-      globalAlpha: 1
-    };
+describe('Pattern clip drawing', () => {
+  const RANGE_LABEL = 'rgba(0, 0, 0, 0.3)';
 
-    // Single note ONLY at beat 0..1 of an 8-beat pattern.
-    // When trimmed from the left by 4 beats (patternOffset = 16 steps), beat 0 is cropped out!
-    const pattern = {
-      id: 'pat-1',
-      name: 'Test Pattern',
-      length: 32, // 8 beats
-      notes: [{ time: 0, note: 60, duration: 1 }]
-    };
+  /** The rectangles and texts a clip puts below its header */
+  function draw(notes, { width, height = 80, ...clip }) {
+    const rects = [];
+    const texts = [];
+    const ctx = new Proxy({}, {
+      get: (own, key) => own[key] ?? ({
+        fillRect: (x, y, w, h) => rects.push({ x, y, w, h, fill: own.fillStyle }),
+        fillText: (text) => texts.push(text),
+        createLinearGradient: () => ({ addColorStop() {} })
+      }[key] ?? (() => {}))
+    });
+    renderPatternClip(ctx, { length: 32, notes }, { name: 'Test', startTime: 4, duration: 8, ...clip }, 0, 0, width, height, false);
+    return { texts, notes: rects.filter((r) => r.y > 19 && r.fill !== RANGE_LABEL) };
+  }
 
-    const trimmedClip = {
-      id: 'clip-1',
-      type: 'pattern',
-      patternId: 'pat-1',
-      name: 'Test Pattern',
-      startTime: 4,
-      duration: 4,      // Beats 4..8 of the original 8-beat pattern
-      patternOffset: 16 // 4 beats trimmed off the left (16 steps)
-    };
+  const melody = [
+    { time: 0, note: 60, duration: 1 },
+    { time: 2, note: 72, duration: 1 },
+    { time: 4, note: 67, duration: 2 }
+  ];
 
-    // Render at LOD 4 (zoomed-out drawNoteDensity path)
-    renderPatternClip(mockCtx, pattern, trimmedClip, 0, 0, 100, 80, false, 4, null);
+  it('leaves out notes trimmed off the left edge, also when zoomed far out', () => {
+    // The only note is on beat 0..1; the clip starts at beat 4 of the pattern
+    const trimmed = { duration: 4, patternOffset: 16 };
+    for (const width of [400, 40, 8]) expect(draw(melody.slice(0, 1), { width, ...trimmed }).notes).toEqual([]);
+  });
 
-    // Every density bar drawn for an empty visible region has barHeight === 0
-    const densityBarsWithHeight = filledRects.filter(r =>
-      r.x >= 0 && r.x < 100 && r.y > 19 && r.w <= 3 && r.h > 0.5
-    );
-    expect(densityBarsWithHeight.length).toBe(0);
+  it('shows the same notes at every zoom', () => {
+    const near = draw(melody, { width: 800 }).notes;
+    expect(near).toHaveLength(3);
+    for (const width of [160, 40, 12]) {
+      const far = draw(melody, { width }).notes;
+      expect(far.map((n) => [n.y, n.h])).toEqual(near.map((n) => [n.y, n.h]));
+      far.forEach((n, i) => expect(n.x / width).toBeCloseTo(near[i].x / 800));
+    }
+  });
+
+  it('calls a clip empty only when it has no notes', () => {
+    expect(draw(melody, { width: 200, height: 26 }).texts).not.toContain('Empty Pattern');
+    expect(draw([], { width: 200 }).texts).toContain('Empty Pattern');
   });
 });
 

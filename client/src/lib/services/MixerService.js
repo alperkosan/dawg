@@ -305,7 +305,8 @@ export class MixerService {
 
             // Use MixerInsert's independent muteGain state (preserves fader volume & user mute)
             if (typeof insert.setSoloMute === 'function' && typeof insert.setMute === 'function') {
-                insert.userMuted = isMuted;
+                // Arrangement tracks have their own mute, which is not in the mixer's list
+                if (!trackId.startsWith('arr-')) insert.userMuted = isMuted;
                 insert.soloMuted = hasSoloed && !isSoloed;
                 insert._updateEffectiveMute();
             } else if (insert.muteGain?.gain) {
@@ -313,6 +314,16 @@ export class MixerService {
                 insert.muteGain.gain.setTargetAtTime(targetGain, engine.audioContext?.currentTime || 0, 0.01);
             }
         }
+    }
+
+    /**
+     * Bring mute, solo and mono of every channel in line with the mixer, e.g. after
+     * a project has been opened.
+     */
+    static applySwitches({ mixerTracks, mutedChannels, soloedChannels, monoChannels }) {
+        this.setSoloState(soloedChannels, mutedChannels);
+        this.setMuteState('master', mutedChannels.has('master'));
+        mixerTracks.forEach(({ id }) => this.setMonoState(id, monoChannels.has(id)));
     }
 
     /**

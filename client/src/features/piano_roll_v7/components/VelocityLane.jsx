@@ -169,7 +169,7 @@ function VelocityLane({
                 const top = canvasHeight - (velocity / 127) * canvasHeight * BAR_RANGE;
 
                 ctx.fillStyle = isStrong ? strong : (stemColor || plain);
-                ctx.globalAlpha = isStrong ? 1 : 0.8;
+                ctx.globalAlpha = (isStrong ? 1 : 0.8) * (note.isMuted ? 0.35 : 1);
                 ctx.fillRect(x, top, width, canvasHeight - top);
 
                 // A number only where it can be read: a lone note, or the stem under the pointer

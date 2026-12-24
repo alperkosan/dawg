@@ -1,3 +1,4 @@
+import { fetchSound } from '@/lib/audio/fetchSound';
 import React, { useEffect, useMemo, useState } from 'react';
 import { D, Dial, Group, Pick, Screen, Stack, Switch, U, clamp } from '@/components/plugins/kit';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -19,7 +20,7 @@ function useBuffer(instrument) {
     }
     if (!url || !engine?.audioContext) return undefined;
     let gone = false;
-    fetch(url).then((r) => r.arrayBuffer()).then((b) => engine.audioContext.decodeAudioData(b))
+    fetchSound(url).then((r) => r.arrayBuffer()).then((b) => engine.audioContext.decodeAudioData(b))
       .then((b) => !gone && setBuffer(b)).catch((e) => console.warn('Sample could not be read:', e));
     return () => { gone = true; };
   }, [instrument.id, url]);

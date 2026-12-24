@@ -16,7 +16,7 @@ import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 // HELPERS - Arrangement Tracks & Clips
 // ============================================================================
 
-const TRACK_COLORS = [
+export const TRACK_COLORS = [
   '#4ECDC4', '#8B5CF6', '#F59E0B', '#EC4899',
   '#3B82F6', '#10B981', '#F97316', '#06B6D4'
 ];
@@ -162,6 +162,9 @@ const arrangementStoreOrchestrator = (config) => (set, get, api) => {
   return store;
 };
 
+// Set while asOneUndoStep runs
+let undoStep = null;
+
 export const useArrangementStore = create(arrangementStoreOrchestrator((set, get) => ({
   // ========================================================
   // === PATTERN MANAGEMENT (Existing) ===
@@ -201,7 +204,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   viewportOffset: { x: 0, y: 0 },
   zoom: { x: 1, y: 1 },
   snapEnabled: true,
-  snapSize: 0.25, // 1/16 note in beats
+  snapSize: 4, // one bar, in beats: songs are laid out in bars, Shift moves freely
 
   // History
   history: {
@@ -1464,7 +1467,22 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   // =================== HISTORY ===================
 
+  /** Everything `edit` changes, in however many clips, is undone with a single Ctrl+Z. */
+  asOneUndoStep: (edit) => {
+    if (undoStep) return edit();
+    undoStep = { recorded: false };
+    try {
+      return edit();
+    } finally {
+      undoStep = null;
+    }
+  },
+
   pushHistory: (action) => {
+    // The first entry holds the state from before the whole edit
+    if (undoStep?.recorded) return;
+    if (undoStep) undoStep.recorded = true;
+
     const history = get().history;
     const past = [...history.past, action];
 

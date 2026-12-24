@@ -36,7 +36,7 @@
 .feed-view__body > .feed-sidebar {
   flex-shrink: 0;
   position: sticky;
-  top: 20px;
+  top: 20px; /* useRailTop moves it up when the rail is longer than the view */
 }
 
 @media (max-width: 1060px) {

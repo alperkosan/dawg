@@ -10,6 +10,7 @@
  * @module lib/core/services/InstrumentService
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { tempo } from '../../audio/synth/LFO.js';
 import { InstrumentFactory } from '../../audio/instruments/index.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
@@ -244,7 +245,7 @@ export class InstrumentService {
                         return;
                     }
 
-                    const response = await fetch(inst.url);
+                    const response = await fetchSound(inst.url);
                     const arrayBuffer = await response.arrayBuffer();
                     const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
 

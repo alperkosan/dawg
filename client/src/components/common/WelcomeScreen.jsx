@@ -97,7 +97,7 @@ export default function WelcomeScreen({ onChoose }) {
             onClick={() => handleChoose('/daw')}
           >
             <div className="welcome-option__top">
-              <span className="welcome-option__index">01 · WORKSPACE</span>
+              <span className="welcome-option__index">01 · {t('welcome.dawTag')}</span>
               <span className="welcome-option__icon">
                 <Sliders size={18} />
               </span>
@@ -118,7 +118,7 @@ export default function WelcomeScreen({ onChoose }) {
             onClick={() => handleChoose('/media')}
           >
             <div className="welcome-option__top">
-              <span className="welcome-option__index">02 · COMMUNITY</span>
+              <span className="welcome-option__index">02 · {t('welcome.mediaTag')}</span>
               <span className="welcome-option__icon">
                 <Disc3 size={18} />
               </span>

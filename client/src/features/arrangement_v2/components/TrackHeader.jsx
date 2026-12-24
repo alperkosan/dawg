@@ -18,12 +18,8 @@ import { Toggle } from '@/components/controls/base/Toggle';
 import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
 import { GripVertical, Volume2, VolumeX, Headphones, Lock, TrendingUp, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
+import { TRACK_COLORS } from '@/store/useArrangementStore';
 import './TrackHeader.css';
-
-const TRACK_COLOR_PALETTE = [
-  '#4ECDC4', '#8B5CF6', '#F59E0B', '#EC4899',
-  '#3B82F6', '#10B981', '#F97316', '#06B6D4'
-];
 
 export function TrackHeader({
   track,
@@ -111,13 +107,13 @@ export function TrackHeader({
 
   const cycleTrackColor = (e) => {
     e.stopPropagation();
-    const curIdx = TRACK_COLOR_PALETTE.indexOf(track.color);
-    const nextColor = TRACK_COLOR_PALETTE[(curIdx + 1) % TRACK_COLOR_PALETTE.length];
+    const curIdx = TRACK_COLORS.indexOf(track.color);
+    const nextColor = TRACK_COLORS[(curIdx + 1) % TRACK_COLORS.length];
     onUpdate?.({ color: nextColor });
   };
 
   const trackClassName = index % 2 === 0 ? 'track-even' : 'track-odd';
-  const trackColor = track.color || TRACK_COLOR_PALETTE[index % TRACK_COLOR_PALETTE.length];
+  const trackColor = track.color || TRACK_COLORS[index % TRACK_COLORS.length];
 
   return (
     <div
@@ -173,7 +169,7 @@ export function TrackHeader({
               <div
                 className="arr-v2-track-name"
                 onDoubleClick={handleNameDoubleClick}
-                title="Double-click to rename"
+                title={`${track.name} — Double-click to rename`}
               >
                 {track.name}
               </div>

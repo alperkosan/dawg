@@ -7,6 +7,7 @@
  * - Supports both instrument samples and arrangement audio clips
  * - Extensible for future export/import features
  */
+import { fetchSound } from '@/lib/audio/fetchSound';
 
 class AudioAssetManager {
   constructor() {
@@ -90,7 +91,7 @@ class AudioAssetManager {
     }
 
     try {
-      const response = await fetch(url);
+      const response = await fetchSound(url);
       if (!response.ok) {
         throw new Error(`Failed to fetch audio: ${response.statusText}`);
       }

@@ -2,9 +2,12 @@
  * SPATIAL MIXER 3D: mixing by eye.
  *
  * - Left/right is pan, near/far is volume, height is frequency
- * - Each channel is a body of light with the shape of its own spectrum (stage/SpectrumTaps)
- * - The selected channel carries its EQ as dots on a line and its reverb as a ring on the floor
- * - Channels that hide each other are joined by a red bridge; "make room" dips the one that can spare it
+ * - Each channel is a body with the shape of its spectrum, all on one scale (stage/SpectrumTaps)
+ * - Where other sounds cover it the body is hollow (stage/masking)
+ * - Hold a body to hear only that region of frequencies (stage/BandListen), push it in to cut there,
+ *   pull it out to boost; the dots on its edge are the filters that are at work
+ * - The selected channel carries its reverb as a ring on the floor
+ * - A sound that loses much is joined by a red bridge to the one covering it; "make room" dips the one that covers
  *
  * The scene lives in stage/stageScene, every change to the mix in stage/stageActions.
  */
@@ -12,13 +15,19 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Eye, RotateCcw, Undo2 } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useMixerStore } from '@/store/useMixerStore';
-import { createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
+import { FIRST_VIEW, createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
 import { SpectrumTaps } from '../stage/SpectrumTaps';
-import { findClashes, freqToT, tToFreq, whoYields, withDip } from '../stage/mixAnalysis';
+import { findCovered, lostShare } from '../stage/masking';
+import TimeTrailStrip from './TimeTrailStrip';
+import { BandListen } from '../stage/BandListen';
+import { BANDS, freqToT, partsOf, sizeOf, takeHold, tToFreq, withDip } from '../stage/mixAnalysis';
 import { bandsOf, capture, flatBands, restore, setBands, setSpace, spaceBus, spaceOf } from '../stage/stageActions';
 import { useStageTexts } from '../stage/stageTexts';
 import './SpatialMixer3D.css';
 
+const HOLD_MS = 220;      // still for this long: listen
+const MEANT_PIXELS = 8;   // a smaller move is a trembling hand
+const PULL_PIXELS = 29;   // seen from the front, one step nearer on the floor
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const formatPan = (pan = 0) => {
   const v = Math.round(pan * 100);
@@ -31,18 +40,33 @@ const put = (el, at, shift = 'translate(-50%, -50%)') => {
   el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0) ${shift}`;
   el.style.visibility = at.ahead ? 'visible' : 'hidden';
 };
-/** The nearest and loudest channels get their names first; a name that would cover another one waits. */
+const ROW = 28;
+/**
+ * A name that would cover another one glides a row or two up. The order is that of the channels, not of
+ * loudness, so names keep their places while the music plays.
+ */
 const placeLabels = (labels, els) => {
   const taken = [];
-  [...labels].sort((a, b) => b.near - a.near || b.level - a.level).forEach((l) => {
+  labels.forEach((l) => {
     const el = els.get(l.id);
     if (!el) return;
     el.dataset.width ||= el.offsetWidth;
     const half = el.dataset.width / 2 + 3;
-    const box = { l: l.x - half, r: l.x + half, t: l.y - 22, b: l.y + 2 };
-    const free = l.near || !taken.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
-    if (free) taken.push(box);
-    put(el, { ...l, ahead: l.ahead && free }, 'translate(-50%, -100%)');
+    const was = el.labelRow ?? { row: 0, lift: null };
+    const boxAt = (row) => ({ l: l.x - half, r: l.x + half, t: l.y - 22 - row * ROW, b: l.y + 2 - row * ROW });
+    // Coming back down asks for a little more room than staying, or it would tremble at the limit
+    const isFree = (row) => {
+      const box = boxAt(row);
+      const spare = row < was.row ? 3 : 0;
+      return !taken.some((o) => box.l < o.r + spare && box.r > o.l - spare && box.t < o.b + spare && box.b > o.t - spare);
+    };
+    const found = l.ahead ? [0, 1, 2].find(isFree) : undefined;
+    const row = found ?? 0;
+    const shown = l.ahead && (found !== undefined || l.near);
+    if (shown) taken.push(boxAt(row));
+    const lift = was.lift === null || !was.shown ? row * ROW : was.lift + (row * ROW - was.lift) * 0.2;
+    el.labelRow = { row, lift, shown };
+    put(el, { x: l.x, y: l.y - lift, ahead: shown }, 'translate(-50%, -100%)');
     el.style.opacity = l.near ? 1 : l.silent || !l.known ? 0.4 : 0.8;
   });
 };
@@ -57,18 +81,20 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const zoneEls = useRef(new Map());
   const pointEls = useRef(new Map());
   const ringEl = useRef(null);
+  const tipEl = useRef(null);
   const selectionRef = useRef(null);
   const undoRef = useRef([]);
   const firstRef = useRef(null);
   const heldRef = useRef(null);
 
-  const [viewName, setViewName] = useState('perspective');
-  const [front, setFront] = useState(false);
+  const [viewName, setViewName] = useState(FIRST_VIEW);
   const [error, setError] = useState(null);
   const [hoveredId, setHoveredId] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
   const [heard, setHeard] = useState(false);
-  const [clashes, setClashes] = useState([]);
+  const [covered, setCovered] = useState([]);
+  const [lost, setLost] = useState({});
+  const [touch, setTouch] = useState(null); // { id, freq, mode: 'look' | 'listen' | 'pull', gain, by }
   const [undoCount, setUndoCount] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [note, setNote] = useState(null);
@@ -88,8 +114,8 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const space = useCallback((track) => (track.id === bus?.id ? null : spaceOf(track, bus)), [bus]);
 
   // The scene reads this object every frame, so React updates never restart it
-  const live = useRef({ taps: null, clashes: [] }).current;
-  Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed, bands, space, clashes, visible: isVisible });
+  const live = useRef({ taps: null, covered: [] }).current;
+  Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed, bands, space, covered, touch, visible: isVisible });
   useEffect(() => { stageRef.current?.wake(); });
 
   // --- One gesture is one undo step, stored only if it changed something ---
@@ -135,20 +161,26 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       const { muted: off, soloed: solo } = live;
       const sounds = live.tracks
         .filter((t) => t.type !== 'bus' && taps.get(t.id) && !off.has(t.id) && (solo.size === 0 || solo.has(t.id)))
-        .map((t) => ({ id: t.id, pan: t.pan || 0, mean: taps.get(t.id).mean }));
-      const found = findClashes(sounds, taps.shared, { time: taps.time });
-      setClashes((old) => (old.map((c) => c.key + c.band).join() === found.map((c) => c.key + c.band).join() ? old : found));
+        .map((t) => ({ id: t.id, size: sizeOf(taps.get(t.id).shape, taps.top), parts: partsOf(taps.get(t.id).shape) }));
+      const found = findCovered(sounds, taps.masks, { shown: new Set(live.covered.map((c) => c.key)) });
+      setCovered((old) => (old.map((c) => c.key + c.band).join() === found.map((c) => c.key + c.band).join() ? old : found));
+      const shares = Object.fromEntries(sounds.map((s) => {
+        const [worst] = findCovered(sounds, taps.masks, { only: s.id, threshold: 0.1 });
+        return [s.id, { percent: Math.round(lostShare(s.size, taps.masks.covered(s.id)) * 20) * 5, by: worst?.b }];
+      }));
+      setLost((old) => (JSON.stringify(old) === JSON.stringify(shares) ? old : shares));
     };
 
     let stage;
     try {
-      stage = createStage(mountRef.current, live, ({ labels, selection, zones, front: isFrontView }) => {
+      stage = createStage(mountRef.current, live, ({ labels, selection, marked, zones }) => {
         placeLabels(labels, labelEls.current);
+        live.drawTrail?.();
         zones.forEach((z) => { const el = zoneEls.current.get(z.f); if (el) put(el, { ...z, x: Math.max(z.x, el.offsetWidth + 6) }, 'translate(-100%, -50%)'); });
         selectionRef.current = selection;
         selection?.points.forEach((p) => { const el = pointEls.current.get(p.id); if (el) put(el, p); });
         if (selection?.ring && ringEl.current) put(ringEl.current, selection.ring);
-        setFront(isFrontView);
+        if (tipEl.current) put(tipEl.current, marked || { x: 0, y: 0, ahead: false }, 'translate(12px, -50%)');
       });
     } catch (err) {
       taps.dispose();
@@ -157,14 +189,59 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
     }
     stageRef.current = stage;
     const canvas = stage.canvas;
+    const listen = new BandListen();
     let drag = null;
     let last = null;
+
+    // --- On a body: hold to listen, push or pull to shape ---
+    const point = (at, more) => {
+      const band = Math.round(clamp(freqToT(at.freq) * BANDS - 0.5, 0, BANDS - 1));
+      const worst = taps.masks.worstAt(at.id, band);
+      const next = { id: at.id, freq: at.freq, mode: 'look', by: worst?.amount > 0.35 ? worst.id : null, ...more };
+      setTouch((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+    };
+    const beginListen = () => {
+      if (!drag?.body || drag.mode) return;
+      drag.mode = 'listen';
+      listen.start(drag.body.freq);
+      point(drag.body, { mode: 'listen' });
+    };
+    const beginPull = () => {
+      const { id, freq } = drag.body;
+      clearTimeout(drag.timer);
+      const track = live.tracks.find((t) => t.id === id);
+      const hand = takeHold(bandsOf(track) || flatBands(), freq);
+      const band = hand.bands.find((b) => b.id === hand.id);
+      Object.assign(drag, { mode: 'pull', hand, band, gain: band.gain, from: drag.body.aside, side: drag.body.aside < 0 ? -1 : 1 });
+      canvas.style.cursor = CURSORS.resizeEW;
+    };
+    const pull = (e) => {
+      const at = stage.across(e, drag.body.id);
+      if (!at) return;
+      const pace = e.shiftKey ? 0.25 : 1;
+      drag.gain += stage.pullToDb((at.aside - drag.from) * drag.side) * pace;
+      drag.from = at.aside;
+      // A sideways hand trembles a little: the frequency moves only when it is meant
+      const climb = at.t - drag.body.t;
+      const t = freqToT(drag.band.frequency) + Math.sign(climb) * Math.max(0, Math.abs(climb) - 0.035);
+      const gain = Math.round(clamp(drag.gain, -15, 15) * 10) / 10;
+      const band = { ...drag.band, frequency: Math.round(clamp(tToFreq(t), 20, 18000)), gain: Math.abs(gain) < 0.4 ? 0 : gain };
+      setBands(drag.body.id, drag.hand.bands.map((b) => (b.id === band.id ? band : b)));
+      point({ id: drag.body.id, freq: band.frequency }, { mode: 'pull', gain: band.gain });
+    };
 
     const down = (e) => {
       if (e.button !== 0) return;
       canvas.setPointerCapture?.(e.pointerId);
       canvas.style.cursor = CURSORS.grabbing;
       const id = stage.pick(e);
+      const body = id ? null : stage.touch(e);
+      if (body) {
+        live.onSelect?.(body.id);
+        drag = { body, before: capture(), x: e.clientX, y: e.clientY, timer: setTimeout(beginListen, HOLD_MS) };
+        point(body);
+        return;
+      }
       if (!id) { drag = { x: e.clientX, y: e.clientY }; return; }
       if (last?.id === id && e.timeStamp - last.time < 340) {
         const before = capture();
@@ -178,34 +255,59 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       live.onSelect?.(id);
       const track = live.tracks.find((t) => t.id === id);
       // Hold the orb where it was grabbed: a click alone moves nothing
-      drag = { id, before: capture(), at: stage.ground(e, id), px: panToX(track.pan), pz: volumeToZ(track.volume ?? 0), x: e.clientX, y: e.clientY };
+      drag = { id, before: capture(), at: stage.ground(e, id), px: panToX(track.pan), pz: volumeToZ(track.volume ?? 0), x: e.clientX, y: e.clientY, lastY: e.clientY };
     };
     const move = (e) => {
-      if (drag?.id) {
-        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
-        if (!drag.moved) { drag.moved = true; setDraggingId(drag.id); }
+      if (drag?.body) {
+        const dx = Math.abs(e.clientX - drag.x);
+        const dy = Math.abs(e.clientY - drag.y);
+        if (!drag.mode && Math.max(dx, dy) > 4) { if (dx >= dy) beginPull(); else { clearTimeout(drag.timer); beginListen(); } }
+        if (drag.mode === 'pull') pull(e);
+        else if (drag.mode === 'listen') {
+          const at = stage.across(e, drag.body.id);
+          if (!at) return;
+          listen.move(at.freq);
+          point({ id: drag.body.id, freq: at.freq }, { mode: 'listen' });
+        }
+      } else if (drag?.id) {
         const at = stage.ground(e, drag.id);
         if (!at || !drag.at) return;
         // Step by step, so Shift can slow the hand down in the middle of a drag
         const pace = e.shiftKey ? 0.25 : 1;
-        drag.px += (at.x - drag.at.x) * pace;
-        drag.pz += (at.z - drag.at.z) * pace;
+        // One rule for both views: sideways is pan, towards you is volume. Each waits until the hand
+        // clearly goes that way, so a trembling hand never turns the other one
+        const down = e.clientY - drag.lastY;
+        drag.lastY = e.clientY;
+        drag.wide ||= Math.abs(e.clientX - drag.x) > MEANT_PIXELS;
+        drag.deep ||= Math.abs(e.clientY - drag.y) > MEANT_PIXELS;
+        if (!drag.moved && (drag.wide || drag.deep)) { drag.moved = true; setDraggingId(drag.id); }
+        if (drag.wide) {
+          drag.px += (at.x - drag.at.x) * pace;
+          change(drag.id, 'pan', Math.round(xToPan(drag.px) * 100) / 100);
+        }
+        if (drag.deep) {
+          drag.pz += (stage.front() ? down / PULL_PIXELS : at.z - drag.at.z) * pace;
+          change(drag.id, 'volume', zToVolume(drag.pz));
+        }
         drag.at = at;
-        change(drag.id, 'pan', Math.round(xToPan(drag.px) * 100) / 100);
-        // Seen from the front there is no depth to drag in
-        if (!stage.front()) change(drag.id, 'volume', zToVolume(drag.pz));
+        setTouch({ id: drag.id, mode: 'ball' });
       } else if (drag) {
         stage.orbit(e.clientX - drag.x, e.clientY - drag.y);
         drag = { x: e.clientX, y: e.clientY };
-        setViewName(null);
       } else {
         const id = stage.pick(e);
-        setHoveredId(id);
-        canvas.style.cursor = id ? CURSORS.grab : CURSORS.default;
+        const body = id ? null : stage.touch(e);
+        setHoveredId(id || body?.id || null);
+        if (body) point(body);
+        else setTouch((old) => (id ? (old?.mode === 'ball' && old.id === id ? old : { id, mode: 'ball' }) : null));
+        canvas.style.cursor = id ? CURSORS.grab : body ? CURSORS.resizeEW : CURSORS.default;
       }
     };
     const up = () => {
-      if (drag?.moved) remember(drag.before);
+      clearTimeout(drag?.timer);
+      listen.stop();
+      if (drag?.body) setTouch(null);
+      if (drag?.moved || drag?.mode === 'pull') remember(drag.before);
       drag = null;
       setDraggingId(null);
       canvas.style.cursor = CURSORS.default;
@@ -213,7 +315,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
     let wheel = null;
     const turn = (e) => {
       e.preventDefault();
-      const id = stage.pick(e);
+      const id = stage.pick(e) || stage.touch(e)?.id;
       const track = id && live.tracks.find((t) => t.id === id);
       if (!track) { stage.zoom(e.deltaY); return; }
       wheel ||= { before: capture() };
@@ -221,10 +323,14 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       wheel.timer = setTimeout(() => { remember(wheel.before); wheel = null; }, 400);
       change(id, 'volume', Math.round(clamp((track.volume ?? 0) - Math.sign(e.deltaY) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
     };
-    const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, wheel: turn };
+    const leave = () => { if (!drag) { setTouch(null); setHoveredId(null); } };
+    const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up, pointerleave: leave, wheel: turn };
+    window.addEventListener('blur', up);
     Object.entries(events).forEach(([name, fn]) => canvas.addEventListener(name, fn, { passive: false }));
     return () => {
       clearTimeout(wheel?.timer);
+      window.removeEventListener('blur', up);
+      up();
       stage.dispose();
       taps.dispose();
       stageRef.current = null;
@@ -287,8 +393,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   };
 
   const makeRoom = (clash) => once(() => {
-    const sound = (id) => ({ id, mean: live.taps.get(id).mean });
-    const id = whoYields(clash, sound(clash.a), sound(clash.b));
+    const id = clash.b;
     const track = tracks.find((t) => t.id === id);
     const next = withDip(bandsOf(track) || flatBands(), clash.freq);
     setBands(id, next);
@@ -333,7 +438,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
 
       <div className="spatial-mixer-3d__labels" aria-hidden="true">
         {Object.entries(text.zones).map(([f, label]) => (
-          <div key={f} ref={byRef(zoneEls.current, Number(f))} className={`spatial-mixer-3d__zone ${viewName === 'top' ? 'is-hidden' : ''}`}>
+          <div key={f} ref={byRef(zoneEls.current, Number(f))} className="spatial-mixer-3d__zone">
             {label} <span>{formatHz(Number(f))}</span>
           </div>
         ))}
@@ -348,9 +453,25 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
         })}
       </div>
 
+      <div ref={tipEl} className={`spatial-mixer-3d__tip ${touch ? '' : 'is-hidden'}`} aria-hidden="true">
+        {touch && (
+          <>
+            {touch.mode === 'ball' ? (
+              <>
+                <b>{formatPan(tracks.find((t) => t.id === touch.id)?.pan)}</b>
+                <b>{formatDb(tracks.find((t) => t.id === touch.id)?.volume ?? 0)}</b>
+              </>
+            ) : <b>{formatHz(touch.freq)}</b>}
+            {touch.mode === 'pull' && <span>{formatDb(touch.gain)}</span>}
+            {touch.mode === 'listen' && <span>{text.listening}</span>}
+            {touch.mode === 'look' && touch.by && <span className="is-covered">{text.coveredHere(name(touch.by))}</span>}
+          </>
+        )}
+      </div>
+
       {active && !draggingId && (
         <div className="spatial-mixer-3d__handles">
-          {bands.filter((b) => b.active !== false).map((band) => (
+          {bands.filter((b) => b.active !== false && (b.gain || isPass(b))).map((band) => (
             <button
               key={band.id}
               type="button"
@@ -387,6 +508,8 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
         </div>
       )}
 
+      <TimeTrailStrip live={live} tracks={tracks} activeId={active?.type === 'bus' ? null : active?.id} covered={covered} text={text} />
+
       <div className="spatial-mixer-3d__hud-top">
         <div className="spatial-mixer-3d__tools">
           <div className="spatial-mixer-3d__group" role="tablist" aria-label={text.viewLabel}>
@@ -418,12 +541,12 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
 
         {heard && (
           <div className="spatial-mixer-3d__clashes" aria-live="polite">
-            <div className="spatial-mixer-3d__clashes-title">{clashes.length ? text.clashes : text.clean}</div>
-            {clashes.map((clash) => (
+            <div className="spatial-mixer-3d__clashes-title">{covered.length ? text.clashes : text.clean}</div>
+            {covered.map((clash) => (
               <div key={clash.key} className="spatial-mixer-3d__clash">
-                <span className="spatial-mixer-3d__clash-names">{name(clash.a)} × {name(clash.b)}</span>
+                <span className="spatial-mixer-3d__clash-names">{text.under(name(clash.a), name(clash.b))}</span>
                 <span className="spatial-mixer-3d__clash-freq">{formatHz(clash.freq)}</span>
-                <button type="button" className="spatial-mixer-3d__room" disabled={comparing} onClick={() => makeRoom(clash)}>{text.makeRoom}</button>
+                <button type="button" className="spatial-mixer-3d__room" title={text.roomHint(name(clash.b), formatHz(clash.freq))} disabled={comparing} onClick={() => makeRoom(clash)}>{text.makeRoom}</button>
               </div>
             ))}
             {note && <div className="spatial-mixer-3d__note">{note}</div>}
@@ -438,6 +561,9 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
             <span className="spatial-mixer-3d__inspector-name">{shown.name}</span>
             <span className="spatial-mixer-3d__inspector-val">{formatPan(shown.pan)}</span>
             <span className="spatial-mixer-3d__inspector-val">{formatDb(shown.volume ?? 0)}</span>
+            {lost[shown.id]?.percent > 0 && (
+              <span className="spatial-mixer-3d__inspector-val" title={text.lostHint}>{text.lost(lost[shown.id].percent, name(lost[shown.id].by))}</span>
+            )}
             <div className="spatial-mixer-3d__inspector-actions">
               <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} onClick={() => toggleMute(shown.id)} title={`${text.mute} (M)`}>M</button>
               <button type="button" aria-pressed={soloed.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${soloed.has(shown.id) ? 'is-solo' : ''}`} onClick={() => toggleSolo(shown.id)} title={`${text.solo} (S)`}>S</button>
@@ -445,7 +571,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
             </div>
           </div>
         )}
-        <div className="spatial-mixer-3d__hint">{!heard ? text.play : front ? text.hintFront : text.hint}</div>
+        <div className="spatial-mixer-3d__hint">{!heard && !touch ? text.play : touch ? (touch.mode === 'ball' ? text.hintBall : text.hintBody) : text.hint}</div>
       </div>
     </div>
   );

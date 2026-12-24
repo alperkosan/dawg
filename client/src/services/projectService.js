@@ -5,6 +5,8 @@
 
 import { apiClient } from './api.js';
 import { ProjectSerializer } from '../lib/project/ProjectSerializer.js';
+import { useAuthStore } from '../store/useAuthStore.js';
+import { savesDone } from '../lib/project/pendingSaves.js';
 
 export const projectService = {
   /**
@@ -37,9 +39,12 @@ export const projectService = {
 
   /**
    * Load project by ID
+   * @param {Function} [options.beforeReplacing] Called when the project has arrived and
+   *   the one in the studio is about to be cleared; until then that one is untouched
    */
-  async loadProject(projectId) {
+  async loadProject(projectId, { beforeReplacing } = {}) {
     try {
+      await savesDone();
       const response = await apiClient.getProject(projectId);
       
       // Backend returns { project: { projectData, ... } }
@@ -57,6 +62,7 @@ export const projectService = {
       }
       
       // ✅ FIX: Clear existing state BEFORE loading new project (to avoid stacking)
+      beforeReplacing?.();
       await ProjectSerializer.clearAll();
       
       // If projectData is null or undefined, create empty project template
@@ -82,7 +88,7 @@ export const projectService = {
   /**
    * Save/Update project
    */
-  async saveProject(projectId, projectData) {
+  async saveProject(projectId, projectData, options) {
     try {
       const serialized = ProjectSerializer.serialize(projectData);
       
@@ -93,13 +99,29 @@ export const projectService = {
         keySignature: projectData.keySignature,
         timeSignature: projectData.timeSignature,
         projectData: serialized,
-      });
+      }, options);
 
       return response;
     } catch (error) {
       console.error('Failed to save project:', error);
       throw error;
     }
+  },
+
+  /**
+   * Save somebody else's project, with the changes made to it, as the user's own.
+   * An earlier remix of the user stays as it is; then this becomes one more project.
+   * @returns {Promise<{ id: string, title: string }>}
+   */
+  async saveAsCopy(projectId, projectData) {
+    const { remixProject, isNew } = await apiClient.createRemix(projectId);
+    const { id, title } = remixProject;
+    if (isNew) {
+      await this.saveProject(id, { ...projectData, title });
+      return { id, title };
+    }
+    const copy = await this.createProject({ ...projectData, title });
+    return { id: copy.id, title: copy.title };
   },
 
   /**
@@ -155,7 +177,9 @@ export const projectService = {
   async loadOrCreateFirstProject() {
     try {
       // List user's projects (sorted by updated_at desc)
+      // Without the user's id the server also lists everybody's published projects
       const projectsResponse = await this.listProjects({
+        userId: useAuthStore.getState().user?.id,
         sortBy: 'updated_at',
         sortOrder: 'desc',
         limit: 1,

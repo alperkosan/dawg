@@ -115,6 +115,11 @@
   background: rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.08);
 }
 
+/* G#m is minor, G#M would be major */
+.project-card__chip--key {
+  text-transform: none;
+}
+
 /* Main session body */
 .project-card__body {
   display: flex;

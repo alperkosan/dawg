@@ -954,11 +954,17 @@ class TransportController {
                     e.preventDefault();
                     if (e.repeat) return true;
                     // FL Studio standard: Space = Start/Stop, Ctrl+Space = Pause/Resume
-                    if (e.ctrlKey || e.metaKey) {
-                        this.togglePlayPause();
-                    } else {
-                        this.togglePlayStop();
+                    const pauseKey = e.ctrlKey || e.metaKey;
+                    if (this.isPlaying || (pauseKey && this.isPaused)) {
+                        if (pauseKey) this.togglePlayPause();
+                        else this.togglePlayStop();
+                        return true;
                     }
+                    // Starting: song or pattern, whichever the front window is about
+                    import('@/store/usePlaybackStore')
+                        .then(({ usePlaybackStore }) => usePlaybackStore.getState().matchModeToWindow())
+                        .catch((error) => console.warn('Playback mode kept:', error))
+                        .then(() => this.play());
                     return true;
                 }
 

@@ -6,8 +6,10 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate } from 'react-router-dom';
 import { useAuthStore } from '../store/useAuthStore';
 import { useLocale } from '../store/useLocaleStore';
+import { NEW_PROJECT, useOpenStudio } from '../hooks/useOpenStudio';
 import { projectService } from '../services/projectService';
 import { apiClient } from '../services/api.js';
+import { savesDone } from '../lib/project/pendingSaves';
 import ConfirmationModal from '../components/common/ConfirmationModal';
 import DawgLogo from '../components/common/DawgLogo';
 import {
@@ -29,6 +31,7 @@ import {
   Heart,
   ExternalLink,
   AlertCircle,
+  RefreshCw,
   CheckCircle2,
 } from 'lucide-react';
 import './ProjectsPage.css';
@@ -38,6 +41,7 @@ const MAX_PREVIEW_MB = 100;
 
 export default function ProjectsPage() {
   const navigate = useNavigate();
+  const openStudio = useOpenStudio();
   const { user, isAuthenticated, isGuest } = useAuthStore();
   const { locale, t } = useLocale();
   const [projects, setProjects] = useState([]);
@@ -230,6 +234,18 @@ export default function ProjectsPage() {
     }
   }, [loadProjects, locale]);
 
+  /** Opens the publish window, which renders the song, sends it and publishes the project. */
+  const startPublishing = useCallback((project) => {
+    setShowShareModal(false);
+    setSelectedProject(project);
+    setShowPublishModal(true);
+    setPublishProgress({
+      progress: 0,
+      status: locale === 'tr' ? 'Başlatılıyor…' : 'Starting…',
+      error: null,
+    });
+  }, [locale]);
+
   const handleTogglePublic = useCallback(async (project) => {
     try {
       if (!project.isPublic) {
@@ -238,14 +254,7 @@ export default function ProjectsPage() {
           await handlePublishDirectly(project);
           return;
         }
-        setShowShareModal(false);
-        setSelectedProject(project);
-        setShowPublishModal(true);
-        setPublishProgress({
-          progress: 0,
-          status: locale === 'tr' ? 'Başlatılıyor…' : 'Starting…',
-          error: null,
-        });
+        startPublishing(project);
       } else {
         await apiClient.updateProject(project.id, { isPublic: false });
         await loadProjects();
@@ -263,7 +272,7 @@ export default function ProjectsPage() {
         5000
       );
     }
-  }, [handlePublishDirectly, loadProjects, locale]);
+  }, [handlePublishDirectly, loadProjects, locale, startPublishing]);
 
   const handleCopyShareUrl = async (project) => {
     const shareUrl = `${window.location.origin}/daw?project=${project.id}`;
@@ -277,10 +286,6 @@ export default function ProjectsPage() {
     }
   };
 
-  const handleOpenProject = (projectId) => {
-    navigate(`/daw?project=${projectId}`);
-  };
-
   const handlePublishWithRender = useCallback(async (project) => {
     try {
       setPublishProgress({ progress: 5, status: locale === 'tr' ? 'Proje yükleniyor…' : 'Loading project…', error: null });
@@ -289,6 +294,7 @@ export default function ProjectsPage() {
       const { exportManager } = await import('@/lib/audio/AudioExportManager.js');
 
       setPublishProgress({ progress: 15, status: locale === 'tr' ? 'Proje verileri alınıyor…' : 'Fetching project data…', error: null });
+      await savesDone();
       const projectResponse = await apiClient.getProject(project.id);
       const projectData = projectResponse.project;
 
@@ -400,7 +406,7 @@ export default function ProjectsPage() {
             <button
               type="button"
               className="projects-page__button projects-page__button--primary"
-              onClick={() => navigate('/daw')}
+              onClick={() => openStudio(NEW_PROJECT)}
             >
               <Plus size={15} />
               <span>{t('projects.newProject')}</span>
@@ -515,7 +521,7 @@ export default function ProjectsPage() {
                 <button
                   type="button"
                   className="projects-page__button projects-page__button--primary"
-                  onClick={() => navigate('/daw')}
+                  onClick={() => openStudio()}
                 >
                   <span>{t('projects.goStudio')}</span>
                 </button>
@@ -570,6 +576,7 @@ export default function ProjectsPage() {
                       {project.isPublic && project.previewAudioStatus && (
                         <span className={`projects-page__badge projects-page__badge--status-${project.previewAudioStatus}`}>
                           {project.previewAudioStatus === 'ready' && t('projects.previewReady')}
+                          {project.previewAudioStatus === 'outdated' && t('projects.previewOutdated')}
                           {project.previewAudioStatus === 'rendering' && t('projects.previewRendering')}
                           {project.previewAudioStatus === 'failed' && t('projects.previewFailed')}
                           {project.previewAudioStatus === 'pending' && t('projects.previewPending')}
@@ -594,7 +601,7 @@ export default function ProjectsPage() {
                       </span>
                     )}
                     {project.keySignature && (
-                      <span className="projects-page__chip">{project.keySignature}</span>
+                      <span className="projects-page__chip projects-page__chip--key">{project.keySignature}</span>
                     )}
                     {dateStr && (
                       <span className="projects-page__meta-date">
@@ -619,7 +626,7 @@ export default function ProjectsPage() {
                     <button
                       type="button"
                       className="projects-page__action-btn projects-page__action-btn--primary"
-                      onClick={() => handleOpenProject(project.id)}
+                      onClick={() => openStudio(project.id)}
                     >
                       <ExternalLink size={13} />
                       <span>{t('projects.open')}</span>
@@ -640,6 +647,17 @@ export default function ProjectsPage() {
                     >
                       <Share2 size={13} />
                     </button>
+                    {project.isPublic && project.previewAudioStatus === 'outdated' && (
+                      <button
+                        type="button"
+                        className="projects-page__action-btn"
+                        onClick={() => startPublishing(project)}
+                        title={t('projects.updatePreview')}
+                        aria-label={t('projects.updatePreview')}
+                      >
+                        <RefreshCw size={13} />
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={`projects-page__action-btn ${project.isPublic ? 'projects-page__action-btn--active' : ''}`}
@@ -762,7 +780,7 @@ function EditProjectModal({ project, onClose, onSave, t }) {
     onSave({
       title: formData.title.trim(),
       description: formData.description.trim() || undefined,
-      bpm: formData.bpm ? parseInt(formData.bpm, 10) : undefined,
+      bpm: formData.bpm ? parseFloat(formData.bpm) : undefined,
       keySignature: formData.keySignature.trim() || undefined,
     });
   };
@@ -801,8 +819,9 @@ function EditProjectModal({ project, onClose, onSave, t }) {
               <label>{t('projects.fieldBpm')}</label>
               <input
                 type="number"
-                min="1"
-                max="300"
+                min="0.1"
+                max="999"
+                step="any"
                 value={formData.bpm}
                 onChange={(e) => setFormData({ ...formData, bpm: e.target.value })}
               />

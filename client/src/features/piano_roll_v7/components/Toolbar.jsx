@@ -460,7 +460,7 @@ function Toolbar({
                         }}
                       >
                         <span className="prv7-scale-option__name">{scale.name}</span>
-                        <span className="prv7-scale-option__desc">{scale.description}</span>
+                        <span className="prv7-scale-option__desc">{t(`pr.scaleDesc.${key}`)}</span>
                       </button>
                     );
                   })}

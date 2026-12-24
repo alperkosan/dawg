@@ -34,7 +34,7 @@ export function BPMInput({
   showTapTempo = true,
   showButtons = true,
   min = 0.1,
-  max = null,
+  max = 999, // The server saves up to this
   step = 0.1,
   precision = 1, // Decimal places to show
   disabled = false
@@ -76,7 +76,8 @@ export function BPMInput({
     if (isNaN(num) || num <= 0) return null;
     if (min != null && num < min) return min;
     if (max != null && num > max) return max;
-    return num;
+    // Steps of 0.1 add up to numbers like 116.60000000000001
+    return Math.round(num * 100) / 100;
   }, [min, max]);
 
   // Handle value change with validation

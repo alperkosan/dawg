@@ -22,8 +22,9 @@ const daylight = (part) => {
 /**
  * DAWG Studio Boot Loading Screen
  * Seamless transition from StartUpScreen into the live audio studio, in the same light.
+ * `seamless`: the screen before it was already lit, so do not fade in from the dark page.
  */
-const LoadingScreen = ({ message }) => {
+const LoadingScreen = ({ message, seamless = false }) => {
   const getActiveTheme = useThemeStore((state) => state.getActiveTheme);
   const { t } = useLocale();
   const theme = getActiveTheme();
@@ -44,7 +45,7 @@ const LoadingScreen = ({ message }) => {
   const brandText = 'DAWG';
 
   return (
-    <div style={style} className="studio-boot" role="status" aria-live="polite">
+    <div style={style} className={`studio-boot ${seamless ? 'studio-boot--seamless' : ''}`} role="status" aria-live="polite">
       {/* Nocturnal chiaroscuro atmosphere + architectural grid */}
       <div className="studio-boot__atmosphere" aria-hidden="true" />
       <div className="studio-boot__grid" aria-hidden="true" />

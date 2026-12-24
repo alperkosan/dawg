@@ -46,7 +46,7 @@ function Tempo({ t }) {
     // A pause of two seconds starts a new count
     taps.current = [...(now - taps.current.at(-1) < 2000 ? taps.current : []), now].slice(-5);
     const beats = taps.current.length - 1;
-    if (beats > 0) change(Math.round((600000 * beats) / (now - taps.current[0])) / 10);
+    if (beats > 0) change(Math.min(999, Math.round((600000 * beats) / (now - taps.current[0])) / 10));
   };
   return (
     <div className="deck__tempo">

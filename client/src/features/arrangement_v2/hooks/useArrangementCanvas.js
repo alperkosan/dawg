@@ -19,7 +19,7 @@ import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 const TIMELINE_HEIGHT = 40;
 const TRACK_HEADER_WIDTH = 200;
 const PIXELS_PER_BEAT = 48; // Base pixels per beat at zoom = 1
-const MIN_ZOOM_X = 0.1;
+export const MIN_ZOOM_X = 0.02; // a 200 bar song still fits a laptop
 const MAX_ZOOM_X = 10.0;
 const MIN_ZOOM_Y = 0.5;
 const MAX_ZOOM_Y = 3.0;

@@ -19,6 +19,7 @@ import './NavigationHeader.css';
 
 export default function NavigationHeader({
   currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onEditTitle, onSave, onExport, saveStatus = 'saved',
+  foreignAuthor = null, // name of the owner while somebody else's project is open
 }) {
   const { pathname } = useLocation();
   const { isAuthenticated, user, isGuest } = useAuthStore();
@@ -59,6 +60,11 @@ export default function NavigationHeader({
             ? <ProjectSelector currentProjectId={currentProjectId} title={currentProjectTitle}
                 onProjectSelect={onProjectSelect} onNewProject={onNewProject} onRename={onEditTitle} />
             : <span className="app-header__project">{t('project.untitled')}</span>}
+          {isMember && foreignAuthor !== null && (
+            <button type="button" className="app-header__foreign" onClick={onSave} title={t('project.copyTitle')}>
+              {t('project.foreign').replace('{author}', foreignAuthor)}
+            </button>
+          )}
           {isMember && saveStatus !== 'saved' && (
             <span className="app-header__status" data-status={saveStatus} role="status">{t(`header.${saveStatus}`)}</span>
           )}

@@ -11,6 +11,7 @@
   background: #060609;
   overflow: hidden;
   user-select: none;
+  container: stage / size;
 }
 
 .spatial-mixer-3d--fallback {
@@ -30,9 +31,7 @@
 
 .spatial-mixer-3d__canvas-mount {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0 0 var(--trail-height) 0;
 }
 
 .spatial-mixer-3d__canvas-mount canvas {
@@ -45,7 +44,7 @@
 
 .spatial-mixer-3d__labels {
   position: absolute;
-  inset: 0;
+  inset: 0 0 var(--trail-height) 0;
   pointer-events: none;
   overflow: hidden;
 }
@@ -104,7 +103,104 @@
   font-variant-numeric: tabular-nums;
 }
 
-.spatial-mixer-3d__zone.is-hidden {
+/* =================== THE LAST TWO BARS =================== */
+.spatial-mixer-3d > * {
+  --trail-height: 140px;
+}
+
+/* A low panel belongs to the stage alone */
+@container stage (max-height: 440px) {
+  .spatial-mixer-3d > * {
+    --trail-height: 0px;
+  }
+
+  .spatial-mixer-3d .spatial-mixer-3d__trail {
+    display: none;
+  }
+}
+
+.spatial-mixer-3d__trail {
+  position: absolute;
+  inset: auto 0 0 0;
+  height: var(--trail-height);
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background: #0a0a0e;
+}
+
+.spatial-mixer-3d__trail-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 24px;
+  padding: 0 14px;
+  color: var(--zenith-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.spatial-mixer-3d__trail-title b {
+  color: var(--zenith-text-primary);
+  font-weight: 600;
+}
+
+.spatial-mixer-3d__trail-title .is-covered {
+  color: #ff7a6e;
+}
+
+.spatial-mixer-3d__trail-plot {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.spatial-mixer-3d__trail-plot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.spatial-mixer-3d__trail-pen {
+  position: absolute;
+  top: 0;
+  bottom: 14px;
+  left: 0;
+  width: 1px;
+  background: rgba(242, 239, 234, 0.75);
+  pointer-events: none;
+}
+
+/* What is under the pointer: the frequency, and what happens there */
+.spatial-mixer-3d__tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  gap: 6px;
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: rgba(11, 11, 15, 0.92);
+  color: var(--zenith-text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.spatial-mixer-3d__tip b {
+  color: var(--zenith-text-primary);
+  font-weight: 600;
+}
+
+.spatial-mixer-3d__tip .is-covered {
+  color: #ff7a6e;
+}
+
+.spatial-mixer-3d__tip.is-hidden {
   display: none;
 }
 
@@ -333,7 +429,7 @@
 
 .spatial-mixer-3d__hud-bottom {
   position: absolute;
-  bottom: 10px;
+  bottom: calc(var(--trail-height) + 8px);
   left: 12px;
   right: 12px;
   display: flex;
@@ -348,6 +444,7 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
   height: 28px;
   padding: 0 8px 0 10px;
   background: rgba(11, 11, 15, 0.86);
@@ -375,6 +472,7 @@
 }
 
 .spatial-mixer-3d__inspector-val {
+  white-space: nowrap;
   color: var(--zenith-text-secondary);
   font-variant-numeric: tabular-nums;
   padding-left: 6px;
@@ -424,7 +522,6 @@
   font-size: 11px;
   color: var(--zenith-text-tertiary);
   opacity: 0.8;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
+  text-align: right;
 }

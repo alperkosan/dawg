@@ -16,6 +16,13 @@ const deepCloneSettings = (settings) => {
   return JSON.parse(JSON.stringify(settings));
 };
 
+/** Ids of the channels nobody hears now: muted ones, and with a solo all but the soloed. */
+export function silentChannels() {
+  const { mixerTracks, mutedChannels, soloedChannels } = useMixerStore.getState();
+  const outsideSolo = (id) => soloedChannels.size > 0 && id !== 'master' && !soloedChannels.has(id);
+  return new Set(mixerTracks.map((track) => track.id).filter((id) => mutedChannels.has(id) || outsideSolo(id)));
+}
+
 export const useMixerStore = create((set, get) => ({
   // ========================================================
   // === AUDIO STATE (affects audio engine) ===

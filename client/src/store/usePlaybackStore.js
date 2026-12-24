@@ -2,6 +2,8 @@
 import { create } from 'zustand';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { usePreviewPlayerStore } from './usePreviewPlayerStore.js';
+import { usePanelsStore } from './usePanelsStore';
+import { isPanelVisible } from '@/lib/utils/windowManager';
 import { storeManager } from './StoreManager';
 import { calculatePatternLoopLength, calculateArrangementLoopLength } from '@/lib/utils/patternUtils.js';
 // ✅ PHASE 2: Migrated to TransportController (unified singleton)
@@ -25,6 +27,15 @@ import { AudioContextService } from '@/lib/services/AudioContextService';
  * @see TransportController.js for core implementation
  */
 
+const ARRANGEMENT = 'arrangement-v2';
+
+/** Of the windows that edit something playable, the one in front. The mixer and the rest have no say. */
+const frontEditor = () => {
+  const panels = usePanelsStore.getState();
+  return [...panels.panelStack].reverse()
+    .find((id) => [ARRANGEMENT, 'channel-rack', 'piano-roll'].includes(id) && isPanelVisible(panels, id));
+};
+
 export const usePlaybackStore = create((set, get) => ({
   // =============== STATE ===============
   // ✅ UNIFIED TRANSPORT: These are UI reflection states
@@ -33,6 +44,8 @@ export const usePlaybackStore = create((set, get) => ({
   isPlaying: false,
   playbackState: PLAYBACK_STATES.STOPPED,
   playbackMode: PLAYBACK_MODES.PATTERN,
+  _songByWindow: false, // song mode came from the arrangement being in front, not from the switch
+  _patternByHand: false, // the user chose Pattern while the arrangement was in front
   bpm: 120, // ✅ Empty project - default BPM
   masterVolume: 0.8,
   transportPosition: '1:1:00',
@@ -211,6 +224,7 @@ export const usePlaybackStore = create((set, get) => ({
       console.error('🏪 No controller available for togglePlayPause');
       return;
     }
+    if (get().playbackState === PLAYBACK_STATES.STOPPED) await get().matchModeToWindow();
     console.log('🏪 Calling controller.togglePlayPause()');
     await controller.togglePlayPause();
     console.log('🏪 controller.togglePlayPause() completed');
@@ -295,7 +309,31 @@ export const usePlaybackStore = create((set, get) => ({
     // Silently handled by PlaybackController
   },
 
+  /** The Pattern / Song switch: the user's own choice, kept until they move to another window. */
   setPlaybackMode: async (mode) => {
+    set({ _songByWindow: false, _patternByHand: mode === PLAYBACK_MODES.PATTERN && frontEditor() === ARRANGEMENT });
+    await get()._applyPlaybackMode(mode);
+  },
+
+  /** Before starting: the arrangement plays the song, and the pattern windows get their pattern back. */
+  matchModeToWindow: async () => {
+    const front = frontEditor();
+    const { playbackMode, _songByWindow, _patternByHand } = get();
+    if (front === ARRANGEMENT) {
+      if (playbackMode === PLAYBACK_MODES.PATTERN && !_patternByHand) {
+        set({ _songByWindow: true });
+        await get()._applyPlaybackMode(PLAYBACK_MODES.SONG);
+      }
+    } else if (front) {
+      set({ _patternByHand: false });
+      if (playbackMode === PLAYBACK_MODES.SONG && _songByWindow) {
+        set({ _songByWindow: false });
+        await get()._applyPlaybackMode(PLAYBACK_MODES.PATTERN);
+      }
+    }
+  },
+
+  _applyPlaybackMode: async (mode) => {
     let controller = get()._controller;
     if (!controller) {
       controller = await get()._initController();

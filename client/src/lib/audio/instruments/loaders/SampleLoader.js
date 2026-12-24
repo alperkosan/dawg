@@ -1,4 +1,5 @@
 import { audioAssetManager } from '../../AudioAssetManager';
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { audioBufferPool } from '@/lib/audio/AudioBufferPool.js';
 
 /**
@@ -187,8 +188,7 @@ export class SampleLoader {
      * @private
      */
     static async _fetchAndDecode(url, audioContext, onProgress) {
-        const { resolvedUrl, headers } = await this._prepareRequest(url);
-        const response = await fetch(resolvedUrl, { headers });
+        const response = await fetchSound(url);
 
         if (!response.ok) {
             throw new Error(`HTTP ${response.status}: ${response.statusText}`);
@@ -211,33 +211,6 @@ export class SampleLoader {
         } catch (error) {
             throw new Error(`Failed to decode audio: ${error.message}`);
         }
-    }
-
-    static async _prepareRequest(url) {
-        let resolvedUrl = url;
-        const headers = {};
-
-        if (typeof window !== 'undefined' && resolvedUrl) {
-            if (resolvedUrl.startsWith('//')) {
-                resolvedUrl = `${window.location.protocol}${resolvedUrl}`;
-            } else if (resolvedUrl.startsWith('/')) {
-                resolvedUrl = `${window.location.origin}${resolvedUrl}`;
-            }
-        }
-
-        if (resolvedUrl?.includes('/api/assets/')) {
-            try {
-                const { useAuthStore } = await import('@/store/useAuthStore.js');
-                const token = useAuthStore.getState().accessToken;
-                if (token) {
-                    headers['Authorization'] = `Bearer ${token}`;
-                }
-            } catch (error) {
-                console.warn('⚠️ SampleLoader: Unable to attach auth header', error);
-            }
-        }
-
-        return { resolvedUrl, headers };
     }
 
     /**

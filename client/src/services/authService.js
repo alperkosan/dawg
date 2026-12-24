@@ -3,6 +3,7 @@
  * Handles authentication logic
  */
 
+import { savesDone } from '../lib/project/pendingSaves.js';
 import { apiClient } from './api.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 
@@ -62,6 +63,7 @@ export const authService = {
     const { logout } = useAuthStore.getState();
 
     try {
+      await savesDone();
       await apiClient.logout();
     } catch (error) {
       console.error('Logout error:', error);

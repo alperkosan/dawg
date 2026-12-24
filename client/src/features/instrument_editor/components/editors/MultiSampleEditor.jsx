@@ -4,6 +4,7 @@
  * Features: Sample list, waveform preview, keyboard
  */
 
+import { fetchSound } from '@/lib/audio/fetchSound';
 import { useEffect, useCallback, useState } from 'react';
 import { Play, AlertTriangle, Music2 } from 'lucide-react';
 import { getPreviewManager } from '@/lib/audio/preview';
@@ -167,7 +168,7 @@ const MultiSampleEditor = ({ instrumentData: initialData }) => {
         const audioEngine = AudioEngineGlobal.get();
         if (!audioEngine?.audioContext) return;
 
-        const response = await fetch(selectedSample.url);
+        const response = await fetchSound(selectedSample.url);
         const arrayBuffer = await response.arrayBuffer();
         const buffer = await audioEngine.audioContext.decodeAudioData(arrayBuffer);
 

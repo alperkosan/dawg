@@ -418,6 +418,11 @@ export class AutomationManager {
         this.notifyListeners({ type: 'lanesCleared', key });
     }
 
+    /** Another project is coming: its patterns and channels may have the same names. */
+    clearAllLanes() {
+        this.state.activeLanes.clear();
+    }
+
     /**
      * Get stats
      */

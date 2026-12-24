@@ -126,16 +126,16 @@ export const useSystemBoot = () => {
 
     // Auto-Start Check
     useEffect(() => {
-        if (engineStatus !== 'idle') return;
-
         let shouldAutoStart = false;
         try {
             const stored = sessionStorage.getItem('daw-auto-start');
             shouldAutoStart = stored ? JSON.parse(stored) : false;
         } catch { }
+        // It belongs to the click that opened the studio, not to a later reload
+        sessionStorage.removeItem('daw-auto-start');
+        if (engineStatus !== 'idle') return;
 
         if (shouldAutoStart && !autoStartInProgress) {
-            sessionStorage.removeItem('daw-auto-start');
             setAutoStartInProgress(true);
             initializeAudioSystem();
         }
