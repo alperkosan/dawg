@@ -1,5 +1,5 @@
 /** Second set of DAWG Nova factory sounds. Same shape as ZENITH_PRESETS, written with small helpers to keep it readable. */
-const osc = (waveform, opts = {}) => ({
+export const osc = (waveform, opts = {}) => ({
   enabled: opts.enabled ?? true,
   waveform,
   ...(opts.waveformB ? { waveformB: opts.waveformB, morph: opts.morph ?? 0 } : {}),
@@ -15,7 +15,7 @@ const osc = (waveform, opts = {}) => ({
 
 const offOsc = () => osc('sine', { enabled: false, level: 0 });
 
-const lfo = (frequency = 0, waveform = 'sine', opts = {}) => ({
+export const lfo = (frequency = 0, waveform = 'sine', opts = {}) => ({
   frequency,
   depth: opts.depth ?? 0,
   waveform,
@@ -23,14 +23,14 @@ const lfo = (frequency = 0, waveform = 'sine', opts = {}) => ({
   tempoSyncRate: opts.tempoSyncRate ?? '1/4',
 });
 
-const lfos = (...active) => [
+export const lfos = (...active) => [
   active[0] ?? lfo(),
   active[1] ?? lfo(),
   active[2] ?? lfo(),
   active[3] ?? lfo(),
 ];
 
-const mod = (source, destination, amount, curve = 'linear') => ({
+export const mod = (source, destination, amount, curve = 'linear') => ({
   enabled: true,
   source,
   destination,
@@ -38,7 +38,7 @@ const mod = (source, destination, amount, curve = 'linear') => ({
   curve,
 });
 
-const env = (attack, decay, sustain, release, velocitySensitivity = 0.75) => ({
+export const env = (attack, decay, sustain, release, velocitySensitivity = 0.75) => ({
   delay: 0,
   attack,
   hold: 0,
@@ -49,7 +49,7 @@ const env = (attack, decay, sustain, release, velocitySensitivity = 0.75) => ({
 });
 
 const fmOff = () => ({ enabled: false, depth: 0 });
-const fmOn = (ratio, depth, decay, sustain = 0.01, targetOsc = 0, waveform = 'sine') => ({
+export const fmOn = (ratio, depth, decay, sustain = 0.01, targetOsc = 0, waveform = 'sine') => ({
   enabled: true,
   ratio,
   depth,
@@ -60,7 +60,7 @@ const fmOn = (ratio, depth, decay, sustain = 0.01, targetOsc = 0, waveform = 'si
 });
 
 const trOff = () => ({ enabled: false, level: 0 });
-const trOn = (type, level, decay, freq, q = 1.5) => ({
+export const trOn = (type, level, decay, freq, q = 1.5) => ({
   enabled: true,
   type,
   level,
@@ -69,7 +69,7 @@ const trOn = (type, level, decay, freq, q = 1.5) => ({
   q,
 });
 
-const fx = ({
+export const fx = ({
   drive = 0.05,
   eq = { low: -3, mid: 0.5, high: 0 },
   chorus = { mix: 0 },
@@ -77,7 +77,7 @@ const fx = ({
   reverb = { wet: 0 },
 } = {}) => ({ drive, eq, chorus, delay, reverb });
 
-const makePreset = ({
+export const makePreset = ({
   oscillators,
   fm = fmOff(),
   transient = trOff(),

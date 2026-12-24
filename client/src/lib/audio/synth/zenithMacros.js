@@ -2,7 +2,8 @@
 const up = (path, to) => ({ path, to });
 const macro = (name, ...targets) => ({ name, value: 0, targets: targets.filter(Boolean) });
 
-const bright = (p) => macro('Bright', up('filter.cutoff', Math.min(16000, p.filter.cutoff * 4)), up('effects.eq.high', Math.min(12, (p.effects.eq?.high || 0) + 6)));
+// Raising a highpass takes the body away instead of adding light
+const bright = (p) => macro('Bright', !p.filter.type.startsWith('highpass') && up('filter.cutoff', Math.min(16000, p.filter.cutoff * 4)), up('effects.eq.high', Math.min(12, (p.effects.eq?.high || 0) + 6)));
 const drive = (p) => macro('Drive', up('effects.drive', 0.75), up('filter.drive', Math.max(0.5, p.filter.drive || 0)));
 const bite = (p) => macro('Bite', up('filter.resonance', Math.max(9, p.filter.resonance + 6)), up('filter.envelopeAmount', Math.min(12000, p.filter.envelopeAmount + 2500)));
 const long = (p) => macro('Long', up('amplitudeEnvelope.decay', Math.min(5, p.amplitudeEnvelope.decay * 2.5)), up('amplitudeEnvelope.release', Math.min(6, p.amplitudeEnvelope.release * 3)));

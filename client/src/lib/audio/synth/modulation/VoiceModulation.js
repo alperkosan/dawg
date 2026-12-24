@@ -12,6 +12,14 @@ export function noteLevels(velocity, { aftertouch, modWheel } = {}) {
   return { velocity: part(velocity) * 2 - 1, aftertouch: part(aftertouch), mod_wheel: part(modWheel) };
 }
 
+/** The same for the wheel and the pressure alone, as far as they are given. */
+export function playedLevels({ aftertouch, modWheel }) {
+  return {
+    ...(aftertouch != null && { aftertouch: aftertouch / 127 }),
+    ...(modWheel != null && { mod_wheel: modWheel / 127 })
+  };
+}
+
 const SMOOTH = 0.015;
 const POINTS = 257;
 const curve = (f) => Float32Array.from({ length: POINTS }, (_, i) => f((2 * i) / (POINTS - 1) - 1));
@@ -118,6 +126,13 @@ export class VoiceModulation {
     if (shapeOf(slots) !== this.shape) return false;
     usable(slots).forEach((s, i) => this.amounts[i].gain.setTargetAtTime(s.amount || 0, this.context.currentTime, SMOOTH));
     return true;
+  }
+
+  /** A sounding note follows the hand. */
+  setLevels(levels) {
+    for (const [name, value] of Object.entries(levels)) {
+      this.sources.get(name)?.node.offset.setTargetAtTime(value, this.context.currentTime, SMOOTH);
+    }
   }
 
   setLfo(index, lfo) {

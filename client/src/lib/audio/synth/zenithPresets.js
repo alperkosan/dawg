@@ -11,6 +11,7 @@
  */
 
 import { STUDIO_PRESETS } from './studioPresets.js';
+import { MOTION_PRESETS } from './motionPresets.js';
 import { factoryMacros } from './zenithMacros.js';
 
 const IDLE_LFOS = [
@@ -37,6 +38,7 @@ const osc = (overrides = {}) => ({
 const lfos = (frequency, extra) => [{ ...IDLE_LFOS[0], frequency, ...extra }, ...IDLE_LFOS.slice(1)];
 const route = (source, destination, amount) => ({ enabled: true, source, destination, amount, curve: 'linear' });
 // A slow breath on the filter, closed until the Drift macro opens it
+const WHEEL = route('mod_wheel', 'filter.cutoff', 0.35);
 const DRIFT = [route('lfo_1', 'filter.cutoff', 0)];
 
 const off = () => osc({ enabled: false, waveform: 'sine', level: 0 });
@@ -53,6 +55,7 @@ const env = (attack, decay, sustain, release, velocitySensitivity = 0.65) => ({
 
 export const ZENITH_PRESETS = {
   ...STUDIO_PRESETS,
+  ...MOTION_PRESETS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -69,6 +72,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.55, 0.28, 0.8, 0.7),
     amplitudeEnvelope: env(0.003, 0.95, 0.42, 1.15, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.08,
       eq: { low: 1.5, mid: -1.0, high: 2.8 },
@@ -95,6 +99,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.48, 0.22, 0.65, 0.75),
     amplitudeEnvelope: env(0.004, 1.1, 0.35, 0.95, 0.88),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.22,
       eq: { low: 2.5, mid: 0.8, high: 1.2 },
@@ -124,6 +129,7 @@ export const ZENITH_PRESETS = {
       { frequency: 0.45, depth: 0.08, waveform: 'sine', tempoSync: false, tempoSyncRate: '1/4' },
       ...IDLE_LFOS.slice(1),
     ],
+    modulation: [WHEEL],
     effects: {
       drive: 0.24,
       eq: { low: 2.0, mid: 1.2, high: -3.2 },
@@ -150,6 +156,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.15, 0.9, 0.2, 0.3),
     amplitudeEnvelope: env(0.004, 0.08, 0.96, 0.16, 0.35),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.34,
       eq: { low: 2.2, mid: 1.8, high: 0.8 },
@@ -176,6 +183,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.75, 0.18, 1.35, 0.75),
     amplitudeEnvelope: env(0.003, 1.25, 0.14, 1.9, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0,
       eq: { low: -1.0, mid: 0.4, high: 0.8 },
@@ -202,6 +210,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.22, 0.12, 0.35, 0.75),
     amplitudeEnvelope: env(0.001, 0.42, 0.04, 0.55, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.12,
       eq: { low: 0.5, mid: 2.4, high: 1.6 },
@@ -229,7 +238,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 1.1, 0.08, 0.7, 0.7),
     amplitudeEnvelope: env(0.003, 1.4, 0.5, 0.9, 0.8),
     lfos: IDLE_LFOS,
-    modulation: [route('env_1', 'osc.1.morph', 1), route('env_1', 'osc.2.morph', 1)],
+    modulation: [route('env_1', 'osc.1.morph', 1), route('env_1', 'osc.2.morph', 1), WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.1,
       eq: { low: 1.0, mid: -0.5, high: 1.8 },
@@ -259,6 +268,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.22, 0.06, 0.32, 0.8),
     amplitudeEnvelope: env(0.001, 0.32, 0.05, 0.42, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.14,
       eq: { low: 0.5, mid: 0.8, high: 3.0 },
@@ -285,6 +295,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.42, 0.14, 0.75, 0.75),
     amplitudeEnvelope: env(0.002, 0.72, 0.08, 1.05, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.05,
       eq: { low: -1.0, mid: 1.2, high: 2.8 },
@@ -311,6 +322,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.18, 0.1, 0.28, 0.75),
     amplitudeEnvelope: env(0.001, 0.34, 0.04, 0.38, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.12,
       eq: { low: 1.2, mid: 2.0, high: 1.8 },
@@ -337,6 +349,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.16, 0.08, 0.24, 0.8),
     amplitudeEnvelope: env(0.002, 0.28, 0.06, 0.32, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.18,
       eq: { low: 1.5, mid: 2.2, high: 0.8 },
@@ -366,6 +379,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.015, 0.35, 0.55, 0.45, 0.65),
     amplitudeEnvelope: env(0.008, 0.22, 0.85, 0.48, 0.7),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.24,
       eq: { low: 1.0, mid: 0.5, high: 3.4 },
@@ -392,6 +406,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.01, 0.28, 0.48, 0.32, 0.7),
     amplitudeEnvelope: env(0.005, 0.18, 0.82, 0.35, 0.75),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.26,
       eq: { low: -1.0, mid: 1.5, high: 3.2 },
@@ -418,6 +433,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.02, 0.25, 0.72, 0.25, 0.5),
     amplitudeEnvelope: env(0.012, 0.15, 0.88, 0.28, 0.6),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.16,
       eq: { low: -2.0, mid: 1.8, high: 1.5 },
@@ -444,6 +460,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.055, 0.42, 0.55, 0.38, 0.75),
     amplitudeEnvelope: env(0.035, 0.25, 0.84, 0.42, 0.78),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.28,
       eq: { low: 2.0, mid: 1.6, high: 1.8 },
@@ -470,6 +487,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.02, 0.32, 0.44, 0.32, 0.68),
     amplitudeEnvelope: env(0.008, 0.2, 0.8, 0.36, 0.75),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.28,
       eq: { low: 0.8, mid: 1.8, high: 2.2 },
@@ -496,6 +514,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.19, 0.08, 0.18, 0.85),
     amplitudeEnvelope: env(0.002, 0.24, 0.6, 0.2, 0.8),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.48,
       eq: { low: 2.2, mid: 2.4, high: 1.4 },
@@ -525,7 +544,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.65, 1.2, 0.7, 2.1, 0.35),
     amplitudeEnvelope: env(0.55, 0.9, 0.82, 2.2, 0.45),
     lfos: lfos(0.13),
-    modulation: DRIFT,
+    modulation: [...DRIFT, WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.06,
       eq: { low: 0.5, mid: 1.6, high: 2.4 },
@@ -552,7 +571,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.55, 1.1, 0.62, 1.9, 0.35),
     amplitudeEnvelope: env(0.45, 0.8, 0.82, 2.0, 0.45),
     lfos: lfos(0.17),
-    modulation: DRIFT,
+    modulation: [...DRIFT, WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.16,
       eq: { low: 2.2, mid: -0.8, high: 1.6 },
@@ -579,7 +598,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.48, 0.9, 0.72, 1.6, 0.4),
     amplitudeEnvelope: env(0.42, 0.7, 0.86, 1.8, 0.5),
     lfos: lfos(0.15),
-    modulation: DRIFT,
+    modulation: [...DRIFT, WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.08,
       eq: { low: 1.8, mid: 0.4, high: 2.4 },
@@ -606,7 +625,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.85, 1.4, 0.55, 2.4, 0.35),
     amplitudeEnvelope: env(0.65, 1.0, 0.82, 2.5, 0.4),
     lfos: lfos(0.09),
-    modulation: DRIFT,
+    modulation: [...DRIFT, WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.26,
       eq: { low: 3.0, mid: -1.5, high: -1.2 },
@@ -633,7 +652,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.55, 1.1, 0.65, 2.2, 0.4),
     amplitudeEnvelope: env(0.45, 0.9, 0.78, 2.3, 0.5),
     lfos: lfos(0.12),
-    modulation: DRIFT,
+    modulation: [...DRIFT, WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.04,
       eq: { low: -1.0, mid: 0.2, high: 3.8 },
@@ -665,7 +684,7 @@ export const ZENITH_PRESETS = {
       { ...IDLE_LFOS[0], frequency: 0.13, waveform: 'triangle' },
       ...IDLE_LFOS.slice(2),
     ],
-    modulation: [route('lfo_2', 'filter.cutoff', 0.1), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_2', 'osc.2.morph', 0.5)],
+    modulation: [route('lfo_2', 'filter.cutoff', 0.1), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_2', 'osc.2.morph', 0.5), WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.05,
       eq: { low: 0.8, mid: 0, high: 2.2 },
@@ -695,6 +714,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.12, 0.15, 0.25, 0.5),
     amplitudeEnvelope: env(0.002, 1.35, 0.35, 0.42, 0.75),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.42,
       eq: { low: 4.5, mid: 1.2, high: -3.5 },
@@ -721,6 +741,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.015, 0.32, 0.28, 0.35, 0.6),
     amplitudeEnvelope: env(0.008, 0.25, 0.86, 0.3, 0.7),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.44,
       eq: { low: 3.8, mid: 1.6, high: -1.5 },
@@ -748,7 +769,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.004, 0.3, 0.4, 0.2, 0.5),
     amplitudeEnvelope: env(0.004, 0.25, 0.9, 0.16, 0.4),
     lfos: lfos(4, { tempoSync: true, tempoSyncRate: '1/2' }),
-    modulation: [route('lfo_1', 'filter.cutoff', 0.32), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_1', 'osc.2.morph', 0.5)],
+    modulation: [route('lfo_1', 'filter.cutoff', 0.32), route('lfo_1', 'osc.1.morph', 0.5), route('lfo_1', 'osc.2.morph', 0.5), WHEEL, route('mod_wheel', 'osc.1.morph', 0.5)],
     effects: {
       drive: 0.3,
       eq: { low: 2.0, mid: 1.5, high: 0.5 },
@@ -775,6 +796,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 0.18, 0.08, 0.2, 0.8),
     amplitudeEnvelope: env(0.001, 0.28, 0.12, 0.22, 0.85),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.34,
       eq: { low: 3.2, mid: 2.5, high: 1.2 },
@@ -801,6 +823,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.002, 0.2, 0.16, 0.22, 0.75),
     amplitudeEnvelope: env(0.003, 0.26, 0.7, 0.22, 0.75),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.34,
       eq: { low: 3.5, mid: 1.4, high: -1.0 },
@@ -830,6 +853,7 @@ export const ZENITH_PRESETS = {
     filterEnvelope: env(0.001, 1.3, 0.05, 1.8, 0.85),
     amplitudeEnvelope: env(0.001, 1.6, 0.04, 2.2, 0.9),
     lfos: IDLE_LFOS,
+    modulation: [WHEEL],
     effects: {
       drive: 0.48,
       eq: { low: 4.5, mid: 1.0, high: 1.2 },
@@ -900,23 +924,26 @@ export function getZenithPresetsByCategory() {
     Keys: [
       'Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys',
       'Velvet Reed Keys', 'Neon Poly Keys', 'Dusty Cassette Keys', 'Glitch Candy Keys',
+      'Ping Pulse Keys', 'Telephone Keys',
     ],
     Pluck: [
       'Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck',
-      'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck',
+      'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck', 'Paper Harp',
     ],
     Lead: [
       'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',
       'Outrun Sync Lead', 'Silk Flute Lead', 'Pixel Glitch Lead', 'Amber Bow Lead',
+      'Stutter Lead', 'Vowel Band Lead', 'Pressure Brass', 'Breath Reed Lead',
     ],
     Pad: [
       'Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide',
       'Solar Drift Pad', 'Obsidian Tension Pad', 'Pulse Horizon Pad', 'Prism Vocal Cloud',
+      'Trance Gate Pad', 'Sidechain Pump Pad', 'Airline Pad', 'Phantom Notch Pad', 'Rising Choir',
     ],
     Bass: [
       'Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass',
-      'Amapiano Log Drum', 'Chrome Arp Bass', 'Garage Organ Bass', 'Drill Glide Bass',
+      'Amapiano Log Drum', 'Chrome Arp Bass', 'Garage Organ Bass', 'Drill Glide Bass', 'Half Time Wobble', 'Sixteenth Pulse Bass',
     ],
-    FX: ['Cinematic Impact'],
+    FX: ['Cinematic Impact', 'Noise Riser', 'Downlifter', 'Sub Drop', 'Siren Sweep', 'Laser Zap', 'Reverse Swell'],
   };
 }

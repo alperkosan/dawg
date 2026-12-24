@@ -51,6 +51,7 @@ function createMockAudioContext() {
     createWaveShaper: vi.fn(() => mkNode({ curve: null, oversample: 'none' })),
     createDelay: vi.fn(() => mkNode({ delayTime: createMockAudioParam(0) })),
     createStereoPanner: vi.fn(() => mkNode({ pan: createMockAudioParam(0) })),
+    createConstantSource: vi.fn(() => mkNode({ offset: createMockAudioParam(1), start: vi.fn(), stop: vi.fn() })),
     createOscillator: vi.fn(() => mkNode({
       type: 'sine',
       frequency: createMockAudioParam(440),

@@ -91,4 +91,23 @@ describe('MIDI keyboard', () => {
     await manager.initialize();
     expect(navigator.requestMIDIAccess).toHaveBeenCalledTimes(1);
   });
+
+  describe('wheel and pressure', () => {
+    let express;
+    beforeEach(() => { express = live.express = vi.fn(); });
+
+    it('move the notes that sound', () => {
+      send(keys, 0x90, 60, 127);
+      send(keys, 0xb0, 1, 90);
+      send(keys, 0xd0, 50);
+      expect(express.mock.calls).toEqual([['bass', { modWheel: 90 }], ['bass', { aftertouch: 50 }]]);
+    });
+
+    it('stay where the wheel is for the next note', () => {
+      send(keys, 0xb0, 1, 90);
+      expect(express).not.toHaveBeenCalled();
+      send(keys, 0x90, 60, 127);
+      expect(on.mock.calls).toEqual([['bass', 60, 1, { modWheel: 90 }]]);
+    });
+  });
 });

@@ -65,7 +65,7 @@ describe('macros', () => {
         for (const t of m.targets) expect(macroBase(p, t.path), `${name} ${t.path}`).not.toBe(undefined);
       }
     }
-    expect(getZenithPreset('Glass Tide').modulation).toHaveLength(3);
+    expect(getZenithPreset('Glass Tide').modulation).toHaveLength(5);
     expect(ZENITH_PRESETS['Glass Tide'].macros).toBeUndefined();
   });
 });

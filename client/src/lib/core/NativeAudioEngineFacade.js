@@ -896,10 +896,10 @@ export class NativeAudioEngineFacade {
 
     // =================== AUDITION ===================
 
-    auditionNoteOn(instrumentId, pitch, velocity = 0.8) {
+    auditionNoteOn(instrumentId, pitch, velocity = 0.8, params = null) {
         const instrument = this.instruments.get(instrumentId);
         if (instrument?.triggerNote) {
-            instrument.triggerNote(pitch, velocity);
+            instrument.triggerNote(pitch, velocity, null, null, params);
         }
     }
 

@@ -174,6 +174,8 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-neon-poly-keys', name: 'Neon Poly', presetName: 'Neon Poly Keys', color: '#0ea5e9' },
       { id: 'nova-dusty-cassette-keys', name: 'Cassette Keys', presetName: 'Dusty Cassette Keys', color: '#67e8f9' },
       { id: 'nova-glitch-candy-keys', name: 'Glitch Candy', presetName: 'Glitch Candy Keys', color: '#7dd3fc' },
+      { id: 'nova-ping-pulse-keys', name: 'Ping Pulse', presetName: 'Ping Pulse Keys', color: '#22d3ee' },
+      { id: 'nova-telephone-keys', name: 'Telephone', presetName: 'Telephone Keys', color: '#f59e0b' },
     ],
   },
   pluck: {
@@ -187,6 +189,7 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-midnight-drill-bell', name: 'Drill Bell', presetName: 'Midnight Drill Bell', color: '#14b8a6' },
       { id: 'nova-satin-arp-pluck', name: 'Satin Pluck', presetName: 'Satin Arp Pluck', color: '#34d399' },
       { id: 'nova-hyper-bubble-pluck', name: 'Hyper Pluck', presetName: 'Hyper Bubble Pluck', color: '#2dd4bf' },
+      { id: 'nova-paper-harp', name: 'Paper Harp', presetName: 'Paper Harp', color: '#a7f3d0' },
     ],
   },
   lead: {
@@ -202,6 +205,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-silk-flute-lead', name: 'Silk Flute', presetName: 'Silk Flute Lead', color: '#fb7185' },
       { id: 'nova-pixel-glitch-lead', name: 'Pixel Glitch', presetName: 'Pixel Glitch Lead', color: '#ec4899' },
       { id: 'nova-amber-bow-lead', name: 'Amber Bow', presetName: 'Amber Bow Lead', color: '#f97316' },
+      { id: 'nova-stutter-lead', name: 'Stutter Lead', presetName: 'Stutter Lead', color: '#f472b6' },
+      { id: 'nova-vowel-band-lead', name: 'Vowel Lead', presetName: 'Vowel Band Lead', color: '#e879f9' },
+      { id: 'nova-pressure-brass', name: 'Pressure Brass', presetName: 'Pressure Brass', color: '#fbbf24' },
+      { id: 'nova-breath-reed-lead', name: 'Breath Reed', presetName: 'Breath Reed Lead', color: '#fdba74' },
     ],
   },
   pad: {
@@ -217,6 +224,11 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-obsidian-tension-pad', name: 'Obsidian Pad', presetName: 'Obsidian Tension Pad', color: '#6366f1' },
       { id: 'nova-pulse-horizon-pad', name: 'Pulse Horizon', presetName: 'Pulse Horizon Pad', color: '#818cf8' },
       { id: 'nova-prism-vocal-cloud', name: 'Prism Cloud', presetName: 'Prism Vocal Cloud', color: '#c084fc' },
+      { id: 'nova-trance-gate-pad', name: 'Gate Pad', presetName: 'Trance Gate Pad', color: '#a78bfa' },
+      { id: 'nova-sidechain-pump-pad', name: 'Pump Pad', presetName: 'Sidechain Pump Pad', color: '#60a5fa' },
+      { id: 'nova-airline-pad', name: 'Airline Pad', presetName: 'Airline Pad', color: '#bae6fd' },
+      { id: 'nova-phantom-notch-pad', name: 'Phantom Notch', presetName: 'Phantom Notch Pad', color: '#94a3b8' },
+      { id: 'nova-rising-choir', name: 'Rising Choir', presetName: 'Rising Choir', color: '#d8b4fe' },
     ],
   },
   bass: {
@@ -231,12 +243,20 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-chrome-arp-bass', name: 'Chrome Bass', presetName: 'Chrome Arp Bass', color: '#f97316' },
       { id: 'nova-garage-organ-bass', name: 'Garage Bass', presetName: 'Garage Organ Bass', color: '#e11d48' },
       { id: 'nova-drill-glide-bass', name: 'Drill Glide', presetName: 'Drill Glide Bass', color: '#dc2626' },
+      { id: 'nova-half-time-wobble', name: 'Wobble', presetName: 'Half Time Wobble', color: '#84cc16' },
+      { id: 'nova-sixteenth-pulse-bass', name: 'Pulse Bass', presetName: 'Sixteenth Pulse Bass', color: '#f43f5e' },
     ],
   },
   fx: {
     name: 'FX',
     presets: [
       { id: 'nova-cinematic-impact', name: 'Impact', presetName: 'Cinematic Impact', color: '#4f46e5' },
+      { id: 'nova-noise-riser', name: 'Riser', presetName: 'Noise Riser', color: '#818cf8' },
+      { id: 'nova-downlifter', name: 'Downlifter', presetName: 'Downlifter', color: '#6366f1' },
+      { id: 'nova-sub-drop', name: 'Sub Drop', presetName: 'Sub Drop', color: '#ef4444' },
+      { id: 'nova-siren-sweep', name: 'Siren', presetName: 'Siren Sweep', color: '#facc15' },
+      { id: 'nova-laser-zap', name: 'Laser Zap', presetName: 'Laser Zap', color: '#22d3ee' },
+      { id: 'nova-reverse-swell', name: 'Reverse Swell', presetName: 'Reverse Swell', color: '#c084fc' },
     ],
   },
 };

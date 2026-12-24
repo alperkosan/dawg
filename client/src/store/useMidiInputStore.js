@@ -95,8 +95,9 @@ const connect = () => {
   live = new MidiLiveInput({
     manager,
     getTarget,
-    noteOn: (id, pitch, velocity) => engine()?.auditionNoteOn(id, pitch, velocity),
-    noteOff: (id, pitch) => engine()?.auditionNoteOff(id, pitch)
+    noteOn: (id, pitch, velocity, params) => engine()?.auditionNoteOn(id, pitch, velocity, params),
+    noteOff: (id, pitch) => engine()?.auditionNoteOff(id, pitch),
+    express: (id, values) => engine()?.instruments.get(id)?.setExpression?.(values)
   });
   manager.subscribe((event) => {
     if (event.type === 'deviceStateChange') useMidiInputStore.setState({ inputs: inputNames(manager) });

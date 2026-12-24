@@ -12,7 +12,7 @@
 
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
-import { noteLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
+import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
@@ -873,6 +873,11 @@ export class ZenithSynth {
     }
 
     /** What the routes can move, and how far 100% goes. */
+    /** @param values { modWheel?, aftertouch? }, 0-127 */
+    setExpression(values) {
+        this._modulation?.setLevels(playedLevels(values));
+    }
+
     _modulationTargets() {
         const filters = [this.filter, this.filter2].filter(Boolean);
         const targets = {

@@ -223,6 +223,11 @@ export class ZenithSynthInstrument extends BaseInstrument {
         });
     }
 
+    /** The wheel or the pressure of a keyboard moved while notes sound; 0-127. */
+    setExpression(values) {
+        this.voices.forEach((voice) => voice.setExpression(values));
+    }
+
     /** Where a note sits between left and right. A voice that is never moved costs nothing. */
     _place(voice, pan = 0, time) {
         if (pan && !voice.panner) {
