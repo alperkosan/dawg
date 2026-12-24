@@ -3,6 +3,15 @@ import { ADSREnvelope } from '../ADSREnvelope.js';
 export const usable = (slots) => (Array.isArray(slots) ? slots : []).filter((s) => s?.enabled && s.source && s.destination);
 const shapeOf = (slots) => usable(slots).map((s) => `${s.source}>${s.destination}>${s.curve || 'linear'}`).join();
 
+/**
+ * How far each played source is turned. Velocity has its middle at 64, so soft and hard notes pull in opposite
+ * directions. The mod wheel and the pressure start at 0: at rest they must not change the sound.
+ */
+export function noteLevels(velocity, { aftertouch, modWheel } = {}) {
+  const part = (x) => (x || 0) / 127;
+  return { velocity: part(velocity) * 2 - 1, aftertouch: part(aftertouch), mod_wheel: part(modWheel) };
+}
+
 const SMOOTH = 0.015;
 const POINTS = 257;
 const curve = (f) => Float32Array.from({ length: POINTS }, (_, i) => f((2 * i) / (POINTS - 1) - 1));
@@ -39,7 +48,7 @@ export function clampedValue(context, value, time, outputs) {
 export class VoiceModulation {
   /**
    * @param targets  { 'filter.cutoff': { params: [AudioParam], depth: 4800 } }  depth = what 100% adds
-   * @param levels   { velocity, aftertouch, mod_wheel } in -1..1
+   * @param levels   see noteLevels
    */
   constructor(context, { time, slots, lfos, envelopes, levels, velocity, targets }) {
     this.context = context;

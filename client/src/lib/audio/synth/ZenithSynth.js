@@ -12,7 +12,7 @@
 
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
-import { VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
+import { noteLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
@@ -190,8 +190,7 @@ export class ZenithSynth {
         const time = startTime !== null ? startTime : this.context.currentTime;
         this._cancelCleanupTimer();
 
-        const midi = (x) => ((x || 0) / 127) * 2 - 1;
-        const levels = { velocity: midi(velocity), aftertouch: midi(extendedParams?.aftertouch), mod_wheel: midi(extendedParams?.modWheel) };
+        const levels = noteLevels(velocity, extendedParams || {});
 
         const baseFrequency = this.midiToFrequency(midiNote);
         this.currentBaseFrequency = baseFrequency;
