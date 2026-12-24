@@ -3,7 +3,7 @@
  *
  * Creates (idempotently):
  * - 5 producer accounts (password: DawgTest123!)
- * - 6 synthesized stereo WAV preview tracks in client/public/audio/previews/
+ * - the previews in client/public/audio/previews/, rendered from the projects
  * - 6 public playable DAWG projects + 1 public remix project
  * - Follows, likes, threaded comments + replies, shares, views, and notifications
  *
@@ -18,7 +18,7 @@ import { getDatabase, closeDatabase } from '../src/services/database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const PREVIEW_DIRS = [path.resolve(__dirname, '../../client/public/audio/previews')];
+const PREVIEW_DIR = path.resolve(__dirname, '../../client/public/audio/previews');
 
 const DEMO_PASSWORD = 'DawgTest123!';
 
@@ -260,157 +260,10 @@ function midiToNoteName(midi: number): string {
   return `${names[midi % 12]}${octave}`;
 }
 
-/**
- * Synthesize an authentic 8-second stereo 44.1kHz WAV preview matching the project's BPM, key, and rhythm.
- */
-function synthesizeBeatWav(spec: BeatSpec): { buffer: Buffer; durationSec: number } {
-  const sampleRate = 44100;
-  const numChannels = 2;
-  const stepSec = 60 / spec.bpm / 4; // 16th note
-  const loopSteps = 32; // 2 bars
-  const totalLoops = Math.max(2, Math.round(8 / (loopSteps * stepSec)));
-  const totalSteps = loopSteps * totalLoops;
-  const durationSec = Math.round(totalSteps * stepSec);
-  const totalSamples = Math.floor(totalSteps * stepSec * sampleRate);
-
-  const left = new Float32Array(totalSamples);
-  const right = new Float32Array(totalSamples);
-
-  // Deterministic pseudo-random noise for hats/snare
-  let seed = 1337 + spec.bpm * 17;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return (seed / 0xffffffff) * 2 - 1;
-  };
-
-  for (let loop = 0; loop < totalLoops; loop++) {
-    const loopOffsetSteps = loop * loopSteps;
-
-    // 1. Kicks (pitch-dropping sine + transient punch)
-    for (const step of spec.kickSteps) {
-      const startSample = Math.floor((loopOffsetSteps + step) * stepSec * sampleRate);
-      const len = Math.floor(0.28 * sampleRate);
-      let phase = 0;
-      for (let i = 0; i < len && startSample + i < totalSamples; i++) {
-        const t = i / sampleRate;
-        const freq = 46 + 135 * Math.exp(-t * 34);
-        phase += (2 * Math.PI * freq) / sampleRate;
-        const env = Math.exp(-t * 11) * Math.min(1, t / 0.002);
-        const click = Math.exp(-t * 180) * 0.35;
-        const sample = (Math.sin(phase) * 0.72 + click) * env;
-        left[startSample + i] += sample;
-        right[startSample + i] += sample;
-      }
-    }
-
-    // 2. Snares / Claps
-    for (const step of spec.snareSteps) {
-      const startSample = Math.floor((loopOffsetSteps + step) * stepSec * sampleRate);
-      const len = Math.floor(0.22 * sampleRate);
-      let lp = 0;
-      for (let i = 0; i < len && startSample + i < totalSamples; i++) {
-        const t = i / sampleRate;
-        const noise = rand();
-        lp = lp * 0.65 + noise * 0.35;
-        const hp = noise - lp;
-        const body = Math.sin(2 * Math.PI * 195 * t) * Math.exp(-t * 28) * 0.42;
-        const snap = hp * Math.exp(-t * 19) * 0.55;
-        const s = (body + snap) * 0.78;
-        left[startSample + i] += s * 0.96;
-        right[startSample + i] += s * 1.04;
-      }
-    }
-
-    // 3. Hi-Hats
-    for (const step of spec.hatSteps) {
-      const startSample = Math.floor((loopOffsetSteps + step) * stepSec * sampleRate);
-      const len = Math.floor(0.065 * sampleRate);
-      const pan = step % 2 === 0 ? 0.35 : -0.35;
-      let prev = 0;
-      for (let i = 0; i < len && startSample + i < totalSamples; i++) {
-        const t = i / sampleRate;
-        const n = rand();
-        const hp = n - prev * 0.85;
-        prev = n;
-        const env = Math.exp(-t * 72);
-        const s = hp * env * 0.24;
-        left[startSample + i] += s * (1 - pan * 0.4);
-        right[startSample + i] += s * (1 + pan * 0.4);
-      }
-    }
-
-    // 4. 808 / Sub Bass
-    for (const note of spec.bassNotes) {
-      const startSample = Math.floor((loopOffsetSteps + note.step) * stepSec * sampleRate);
-      const dur = note.durSteps * stepSec;
-      const len = Math.floor(dur * sampleRate);
-      const freq = midiToFreq(note.midi);
-      let phase = 0;
-      for (let i = 0; i < len && startSample + i < totalSamples; i++) {
-        const t = i / sampleRate;
-        const slide = spec.style === 'drill' && t > dur * 0.55 ? 1 + ((t - dur * 0.55) / dur) * 0.35 : 1;
-        phase += (2 * Math.PI * freq * slide) / sampleRate;
-        const attack = Math.min(1, t / 0.008);
-        const release = Math.min(1, (dur - t) / 0.03);
-        const decay = Math.exp(-t * 2.2);
-        const raw = Math.sin(phase) + 0.22 * Math.sin(phase * 2);
-        const saturated = Math.tanh(raw * 1.6) * 0.44 * attack * release * (0.4 + 0.6 * decay);
-        left[startSample + i] += saturated;
-        right[startSample + i] += saturated;
-      }
-    }
-
-    // 5. Darkroom Minor Chords / Synth Pluck
-    for (const chord of spec.chordNotes) {
-      const startSample = Math.floor((loopOffsetSteps + chord.step) * stepSec * sampleRate);
-      const dur = chord.durSteps * stepSec;
-      const len = Math.floor(dur * sampleRate);
-      const chordScale = 0.14 / Math.max(1, chord.midis.length);
-      for (let nIdx = 0; nIdx < chord.midis.length; nIdx++) {
-        const freq = midiToFreq(chord.midis[nIdx]);
-        const detuneL = 1 - 0.0022 * (nIdx - 1);
-        const detuneR = 1 + 0.0022 * (nIdx - 1);
-        for (let i = 0; i < len && startSample + i < totalSamples; i++) {
-          const t = i / sampleRate;
-          const env = Math.min(1, t / 0.025) * Math.exp(-t * 1.7) * Math.min(1, (dur - t) / 0.04);
-          const waveL = Math.sin(2 * Math.PI * freq * detuneL * t) + 0.35 * Math.sin(4 * Math.PI * freq * detuneL * t);
-          const waveR = Math.sin(2 * Math.PI * freq * detuneR * t) + 0.35 * Math.sin(4 * Math.PI * freq * detuneR * t);
-          left[startSample + i] += waveL * env * chordScale;
-          right[startSample + i] += waveR * env * chordScale;
-        }
-      }
-    }
-  }
-
-  // Soft-clip master limiter + 16-bit PCM WAV encoding
-  const dataBytes = totalSamples * numChannels * 2;
-  const wav = Buffer.alloc(44 + dataBytes);
-  wav.write('RIFF', 0);
-  wav.writeUInt32LE(36 + dataBytes, 4);
-  wav.write('WAVE', 8);
-  wav.write('fmt ', 12);
-  wav.writeUInt32LE(16, 16);
-  wav.writeUInt16LE(1, 20); // PCM
-  wav.writeUInt16LE(numChannels, 22);
-  wav.writeUInt32LE(sampleRate, 24);
-  wav.writeUInt32LE(sampleRate * numChannels * 2, 28);
-  wav.writeUInt16LE(numChannels * 2, 32);
-  wav.writeUInt16LE(16, 34);
-  wav.write('data', 36);
-  wav.writeUInt32LE(dataBytes, 40);
-
-  let offset = 44;
-  for (let i = 0; i < totalSamples; i++) {
-    // Gentle fade-out on last 150ms
-    const tail = totalSamples - i < 6600 ? (totalSamples - i) / 6600 : 1;
-    const sL = Math.tanh(left[i] * 0.9) * 0.88 * tail;
-    const sR = Math.tanh(right[i] * 0.9) * 0.88 * tail;
-    wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sL * 32767))), offset);
-    wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sR * 32767))), offset + 2);
-    offset += 4;
-  }
-
-  return { buffer: wav, durationSec };
+/** Length of a PCM WAV file in whole seconds */
+function wavSeconds(wav: Buffer): number {
+  const data = wav.indexOf('data', 12, 'latin1');
+  return Math.round(wav.readUInt32LE(data + 4) / wav.readUInt32LE(28));
 }
 
 /**
@@ -548,23 +401,15 @@ async function seedMediaCommunity() {
   const db = getDatabase();
   console.log('🐺 Seeding DAWG Underground Media Community...');
 
-  // 1. Ensure previews dir(s) and generate WAV files
-  for (const dir of PREVIEW_DIRS) {
-    await fs.mkdir(dir, { recursive: true });
-  }
+  // 1. The preview files are renders of these projects, made by the studio itself. After a
+  //    change to a project here, publish it once and put its new audio in this folder.
   const previewMeta = new Map<string, { url: string; duration: number }>();
 
   for (const spec of SEED_PROJECTS) {
     const filename = `${spec.slug}.wav`;
-    const { buffer, durationSec } = synthesizeBeatWav(spec);
-    for (const dir of PREVIEW_DIRS) {
-      await fs.writeFile(path.join(dir, filename), buffer);
-    }
-    previewMeta.set(spec.slug, {
-      url: `/audio/previews/${filename}`,
-      duration: durationSec,
-    });
-    console.log(`  🎵 Generated preview audio: ${filename} (${durationSec}s, ${(buffer.length / 1024).toFixed(0)} KB)`);
+    const duration = wavSeconds(await fs.readFile(path.join(PREVIEW_DIR, filename)));
+    previewMeta.set(spec.slug, { url: `/audio/previews/${filename}`, duration });
+    console.log(`  🎵 Preview audio: ${filename} (${duration}s)`);
   }
 
   // 2. Upsert 5 sample producer users
@@ -700,10 +545,7 @@ async function seedMediaCommunity() {
     playCount: 94,
     hoursAgo: 1,
   };
-  const remixWav = synthesizeBeatWav(remixSpec);
-  for (const dir of PREVIEW_DIRS) {
-    await fs.writeFile(path.join(dir, 'gece-vardiyasi-mina-flip.wav'), remixWav.buffer);
-  }
+  const remixDuration = wavSeconds(await fs.readFile(path.join(PREVIEW_DIR, `${remixSpec.slug}.wav`)));
 
   let remixProjectId: string;
   const existingRemix = await db.query(
@@ -728,7 +570,7 @@ async function seedMediaCommunity() {
         remixSpec.description,
         JSON.stringify(buildPlayableProjectData(remixSpec)),
         '/audio/previews/gece-vardiyasi-mina-flip.wav',
-        remixWav.durationSec,
+        remixDuration,
       ]
     );
     remixProjectId = insRemix.rows[0].id;
