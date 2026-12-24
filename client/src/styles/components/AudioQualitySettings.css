@@ -60,18 +60,18 @@
 }
 
 /* Loading State */
-.loading {
+.audio-quality-settings.loading {
     display: flex;
     align-items: center;
     justify-content: center;
     min-height: 200px;
 }
 
-.loading-spinner {
+.audio-quality-settings .loading-spinner {
     text-align: center;
 }
 
-.loading-spinner p {
+.audio-quality-settings .loading-spinner p {
     margin-top: 16px;
     color: var(--color-text-secondary);
 }
