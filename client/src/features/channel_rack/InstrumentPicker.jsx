@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, X } from 'lucide-react';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
+import { effectRegistry } from '@/lib/audio/EffectRegistry';
 import { patchToPreset } from '@/lib/audio/synth/synthPatch';
 import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
 import { VASynth } from '@/lib/audio/synth/VASynth';
@@ -25,7 +26,7 @@ const GROUPS = {
 };
 
 const factoryItems = (category, type, groups) => Object.entries(groups).flatMap(([group, { presets }]) => presets.map((preset) => ({
-  key: `${category}:${preset.id}`, group, type, name: preset.name, color: preset.color, presetName: preset.presetName, multiSamples: preset.multiSamples,
+  key: `${category}:${preset.id}`, group, type, name: preset.name, color: preset.color, presetName: preset.presetName, multiSamples: preset.multiSamples, room: preset.room,
   make: (name) => createInstrumentFromPreset(category, preset, { customName: name }),
 })));
 
@@ -193,10 +194,11 @@ function playRealSynthAudition(ctx, item) {
   };
 }
 
-/** A soft minor seventh chord from the recording nearest to middle C. */
+/** A soft minor seventh chord from the recording nearest to middle C, in the room the instrument brings. */
 async function playSampleAudition(ctx, item) {
   const fromMiddle = (s) => Math.abs(s.midiNote - 60) * 128 + Math.abs((s.velocityRange?.max ?? 100) - 100);
   const c4 = item.multiSamples.reduce((best, s) => (fromMiddle(s) < fromMiddle(best) ? s : best));
+  const reverb = item.room && await effectRegistry.createEffectNode('ModernReverb', ctx, item.room).catch(() => null);
   const response = await fetch(c4.url);
   const arrayBuffer = await response.arrayBuffer();
   const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
@@ -206,7 +208,8 @@ async function playSampleAudition(ctx, item) {
   const sources = [];
   const masterGain = ctx.createGain();
   masterGain.gain.setValueAtTime(0.45, now);
-  masterGain.connect(ctx.destination);
+  if (reverb) masterGain.connect(reverb).connect(ctx.destination);
+  else masterGain.connect(ctx.destination);
 
   intervals.forEach((semi, idx) => {
     const src = ctx.createBufferSource();
@@ -226,6 +229,7 @@ async function playSampleAudition(ctx, item) {
     stop: () => {
       sources.forEach((s) => { try { s.stop(); } catch { /* already over */ } });
       masterGain.disconnect();
+      reverb?.disconnect();
     },
   };
 }

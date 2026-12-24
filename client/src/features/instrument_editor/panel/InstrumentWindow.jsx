@@ -21,6 +21,16 @@ function Instrument({ instrument }) {
   const p = useInstrument(instrument, { onShare: setShared });
   const { id, mixerTrackId } = instrument;
   const typed = useTypedNotes(id);
+  // The last key played here, with the moments it went down and up: the sampler draws it
+  const [played, setPlayed] = useState(null);
+  const press = (note, velocity) => setPlayed({ note, velocity, on: performance.now() });
+  const letGo = (note) => setPlayed((x) => (x?.note === note && !x.off ? { ...x, off: performance.now() } : x));
+  const typedNote = typed.at(-1);
+  useEffect(() => {
+    if (typedNote === undefined) return undefined;
+    press(typedNote, 100);
+    return () => letGo(typedNote);
+  }, [typedNote]);
 
   // The preview keys play a copy of the instrument through the same mixer channel
   useEffect(() => {
@@ -31,13 +41,14 @@ function Instrument({ instrument }) {
   }, [id, mixerTrackId]);
 
   const keys = (
-    <Keys lit={typed} onPlay={(note, velocity) => getPreviewManager()?.previewNote(note, velocity, null)} onStop={(note) => getPreviewManager()?.stopNote(note)} />
+    <Keys lit={typed} onPlay={(note, velocity) => { getPreviewManager()?.previewNote(note, velocity, null); press(note, velocity); }}
+      onStop={(note) => { getPreviewManager()?.stopNote(note); letGo(note); }} />
   );
 
   if (!isSynth(instrument.type)) {
     const mapped = instrument.multiSamples?.length > 0;
     return (
-      <Faceplate plugin={p} footer={keys} screen={mapped ? <KeymapScreen p={p} instrument={instrument} /> : <SampleScreen p={p} instrument={instrument} />}>
+      <Faceplate plugin={p} footer={keys} screen={mapped ? <KeymapScreen p={p} instrument={instrument} played={played} /> : <SampleScreen p={p} instrument={instrument} />}>
         {mapped ? <KeymapDeck p={p} /> : <SampleDeck p={p} />}
       </Faceplate>
     );

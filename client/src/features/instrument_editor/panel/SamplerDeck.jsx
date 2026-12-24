@@ -2,18 +2,18 @@ import { fetchSound } from '@/lib/audio/fetchSound';
 import React, { useEffect, useMemo, useState } from 'react';
 import { D, Dial, Group, Pick, Screen, Stack, Switch, U, clamp } from '@/components/plugins/kit';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
-import { useLocale } from '@/store/useLocaleStore';
+import { envelopeAt, recordingFor } from './recording';
 
 const pan = { show: (x) => (Math.abs(x) < 0.01 ? 'C' : `${x < 0 ? 'L' : 'R'}${Math.round(Math.abs(x) * 100)}`), read: (t) => (/l/i.test(t) ? -1 : 1) * Math.abs(U.num.read(t)) / 100 };
 const semitones = { show: (x) => `${x > 0 ? '+' : ''}${x.toFixed(Math.abs(x % 1) > 0.05 ? 1 : 0)} st`, read: U.semi.read };
 
 /** The audio behind the instrument: the one already playing, else read from its file. */
-function useBuffer(instrument) {
+function useBuffer(instrument, url = instrument.url) {
   const [buffer, setBuffer] = useState(null);
-  const url = instrument.url;
   useEffect(() => {
     const engine = AudioEngineGlobal.get();
-    const running = engine?.instruments?.get(instrument.id)?.sampleBuffer;
+    const instance = engine?.instruments?.get(instrument.id);
+    const running = instance?.sampleBuffers?.get(url) || instance?.sampleBuffer;
     if (running?.getChannelData) {
       setBuffer(running);
       return undefined;
@@ -27,18 +27,18 @@ function useBuffer(instrument) {
   return buffer;
 }
 
-function usePeaks(buffer, count = 480) {
+function usePeaks(buffer, count = 480, seconds = Infinity) {
   return useMemo(() => {
     if (!buffer) return null;
     const data = buffer.getChannelData(0);
-    const size = data.length / count;
+    const size = Math.min(data.length, seconds * buffer.sampleRate) / count;
     const peaks = Array.from({ length: count }, (_, i) => {
       let max = 0;
       for (let j = Math.floor(i * size); j < (i + 1) * size; j++) max = Math.max(max, Math.abs(data[j] || 0));
       return max;
     });
     return { peaks, top: Math.max(1e-4, ...peaks) };
-  }, [buffer, count]);
+  }, [buffer, count, seconds]);
 }
 
 export function SampleScreen({ p, instrument }) {
@@ -70,15 +70,15 @@ const read = (x) => (x - EDGE) / (1 - 2 * EDGE);
 
 const FILTERS = [{ value: 'lowpass', label: 'Low pass' }, { value: 'bandpass', label: 'Band pass' }, { value: 'highpass', label: 'High pass' }, { value: 'notch', label: 'Notch' }];
 
-function Envelope({ p }) {
+function Envelope({ p, size = 's' }) {
   // Touching a time is asking for the envelope
   const at = (key) => ({ ...p.bind(key), onChange: (x) => p.set({ [key]: x, envelopeEnabled: true }) });
   return (
     <Group label={<Switch label="Envelope" on={true} off={false} {...p.bind('envelopeEnabled')} />}>
-      <Dial size="s" label="Attack" min={0} max={2000} unit={U.ms} {...at('attack')} />
-      <Dial size="s" label="Decay" min={0} max={3000} unit={U.ms} {...at('decay')} />
-      <Dial size="s" label="Sustain" min={0} max={100} unit={U.pct100} {...at('sustain')} />
-      <Dial size="s" label="Release" min={5} max={4000} curve="log" unit={U.ms} {...at('release')} />
+      <Dial size={size} label="Attack" min={0} max={2000} unit={U.ms} {...at('attack')} />
+      <Dial size={size} label="Decay" min={0} max={3000} unit={U.ms} {...at('decay')} />
+      <Dial size={size} label="Sustain" min={0} max={100} unit={U.pct100} {...at('sustain')} />
+      <Dial size={size} label="Release" min={5} max={4000} curve="log" unit={U.ms} {...at('release')} />
     </Group>
   );
 }
@@ -106,58 +106,64 @@ export function SampleDeck({ p }) {
   );
 }
 
-const CURVES = { linear: (x) => x, exponential: (x) => x ** 2, logarithmic: (x) => Math.log1p(x * 9) / Math.log(10), 's-curve': (x) => x * x * (3 - 2 * x) };
-const LOW = 21;
-const HIGH = 108;
+const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const noteName = (n) => `${NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
 
-/** Which recording plays on which keys, and how the touch is read. */
-export function KeymapScreen({ p, instrument }) {
-  const zones = useMemo(() => {
-    const notes = (instrument.multiSamples || []).map((s) => s.midiNote ?? s.baseNote).filter(Number.isFinite).sort((a, b) => a - b);
-    return notes.map((note, i) => ({
-      note,
-      from: i ? (notes[i - 1] + note) / 2 : LOW,
-      to: i < notes.length - 1 ? (note + notes[i + 1]) / 2 : HIGH + 1,
-    }));
-  }, [instrument.multiSamples]);
-  const draw = (ctx, w, h) => {
-    const wide = w * 0.7;
-    const x = (n) => 16 + ((n - LOW) / (HIGH + 1 - LOW)) * (wide - 32);
-    zones.forEach((z) => {
-      ctx.fillStyle = D.tone(0.16);
-      ctx.fillRect(x(z.from) + 1, h * 0.14, x(z.to) - x(z.from) - 2, h * 0.68);
-      ctx.fillStyle = D.tone();
-      ctx.fillRect(x(z.note), h * 0.14, Math.max(2, x(1) - x(0)), h * 0.68);
+/** The recording behind the last key you played, in the shape the dials give it. */
+export function KeymapScreen({ p, instrument, played }) {
+  const note = played?.note ?? 60;
+  const recording = useMemo(() => recordingFor(instrument.multiSamples, note, played?.velocity), [instrument.multiSamples, note, played?.velocity]);
+  const buffer = useBuffer(instrument, recording?.url);
+  // A piano rings for a quarter of a minute; the part that matters is at the front
+  const length = buffer?.duration || 1;
+  const seconds = Math.min(length, Math.max(4, Math.ceil(p.v.sampleStart * length) + 1));
+  const { peaks, top } = usePeaks(buffer, 480, seconds) || {};
+  const from = (p.v.sampleStart * length) / seconds;
+  const rate = 2 ** ((note + (p.v.pitch || 0) - (recording?.midiNote ?? note)) / 12);
+
+  const draw = (ctx, w, h, now) => {
+    const mid = h * 0.47;
+    D.line(ctx, 0, mid, w, mid);
+    if (!peaks) return;
+    const x = (at) => w * place(at);
+    const off = played?.off ? (played.off - played.on) / 1000 : Infinity;
+    const step = (w * (1 - 2 * EDGE)) / peaks.length;
+    peaks.forEach((peak, i) => {
+      const at = i / peaks.length;
+      const size = Math.sqrt(peak / top) * h * 0.38; // closer to how loud it seems
+      const heard = size * envelopeAt(p.v, ((at - from) * seconds) / rate, off);
+      ctx.fillStyle = D.tone(0.2);
+      ctx.fillRect(x(at), mid - Math.max(0.5, size), Math.max(1, step - 0.8), Math.max(1, size * 2));
+      if (heard < 0.5) return;
+      ctx.fillStyle = D.tone(0.9);
+      ctx.fillRect(x(at), mid - heard, Math.max(1, step - 0.8), heard * 2);
     });
-    for (let n = 24; n <= HIGH; n += 12) D.text(ctx, `C${n / 12 - 1}`, x(n), h - 9, { size: 12, alpha: 0.55 });
-    D.line(ctx, wide, 0, wide, h);
-    const curve = CURVES[p.v.velocityCurveType] || CURVES.linear;
-    ctx.save();
-    ctx.translate(wide + 24, 0);
-    const span = w - wide - 48;
-    D.line(ctx, 0, h * 0.82, span, h * 0.14, D.tone(0.16));
-    D.curve(ctx, span, (at) => h * (0.82 - 0.68 * curve(at / span)), D.tone(), 2.5);
-    D.text(ctx, 'Touch', 0, h - 9, { size: 12, alpha: 0.55 });
-    ctx.restore();
+    for (let s = 1; s < seconds; s++) D.text(ctx, `${s} s`, x(s / seconds), h - 10, { size: 12, align: 'center' });
+    D.text(ctx, noteName(note), x(0) + 8, h - 10, { size: 12, alpha: 0.9 });
+
+    // Where the note is now
+    const gone = played ? (now - played.on) / 1000 : Infinity;
+    if (gone < 0 || envelopeAt(p.v, gone, off) <= 0) return;
+    let at = from + (gone * rate) / seconds;
+    const loop = recording.sustainLoop;
+    if (loop && at > loop.end / seconds) at = (loop.start + ((at * seconds - loop.start) % (loop.end - loop.start))) / seconds;
+    if (at < 1) D.line(ctx, x(at), 0, x(at), h - 28, D.tone(0.7), 1);
   };
-  return <Screen label="Recordings across the keyboard, and the touch curve" draw={draw} />;
+  const handles = [
+    { id: 'from', shape: 'line', axis: 'x', label: 'Start', text: U.ms.show(from * seconds * 1000), x: place(from), y: 0.5, onDrag: ({ x }) => p.set('sampleStart', clamp((read(x) * seconds) / length, 0, 0.5)), onReset: () => p.set('sampleStart', 0) },
+  ];
+  return <Screen label="The recording behind the last note, with the part that plays" draw={draw} handles={handles} />;
 }
 
 export function KeymapDeck({ p }) {
-  const { locale } = useLocale();
   return (
     <>
       <Group>
         <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...p.bind('gain')} />
-        <Dial label="Start" min={0} max={0.5} unit={U.pct} {...p.bind('sampleStart')} />
+        <Dial label="Pitch" min={-24} max={24} step={1} unit={semitones} {...p.bind('pitch')} />
+        <Dial label="Tone" min={200} max={20000} curve="log" unit={U.hz} {...p.bind('filterCutoff')} />
       </Group>
-      <Envelope p={p} />
-      <Group>
-        <Stack>
-          <Pick label="Touch" options={[{ value: 'linear', label: 'Even' }, { value: 'exponential', label: 'Heavy' }, { value: 'logarithmic', label: 'Light' }, { value: 's-curve', label: 'Middle' }]} {...p.bind('velocityCurveType')} />
-          <Switch label="Keep length" on={true} off={false} title={locale === 'tr' ? 'Her nota aynı uzunlukta çalar' : 'Every note lasts equally long'} {...p.bind('timeStretchEnabled')} />
-        </Stack>
-      </Group>
+      <Envelope p={p} size="m" />
     </>
   );
 }

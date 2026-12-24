@@ -174,7 +174,8 @@ export const useMixerStore = create((set, get) => ({
     MixerService.updateMixerParam(trackId, param, value);
   },
 
-  handleMixerEffectAdd: (trackId, effectType) => {
+  /** `settings` replace the effect's own starting values, one by one. */
+  handleMixerEffectAdd: (trackId, effectType, settings = {}) => {
     // ✅ SAFETY: Rate limiting to prevent rapid-fire effect operations
     const now = Date.now();
     const lastOperation = get()._effectOperationTimestamps.get(trackId);
@@ -196,7 +197,7 @@ export const useMixerStore = create((set, get) => ({
       const newEffect = {
         id: `master-fx-${Date.now()}`, // Temporary ID for master
         type: effectType,
-        settings: deepCloneSettings(pluginDef.defaultSettings), // ⚡ Deep clone to prevent shared references
+        settings: deepCloneSettings({ ...pluginDef.defaultSettings, ...settings }), // ⚡ Deep clone to prevent shared references
         bypass: false,
       };
 
@@ -227,7 +228,7 @@ export const useMixerStore = create((set, get) => ({
       const tempId = `${trackId}-fx-${Date.now()}`;
 
       // ⚡ Deep clone settings to prevent shared references between effect instances
-      const clonedSettings = deepCloneSettings(pluginDef.defaultSettings);
+      const clonedSettings = deepCloneSettings({ ...pluginDef.defaultSettings, ...settings });
 
       const newEffect = {
         id: tempId,

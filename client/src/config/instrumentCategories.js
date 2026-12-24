@@ -112,6 +112,20 @@ const SALAMANDER_PIANO_MULTISAMPLES = [
 /** The recording keeps its own shape; only letting go of the key fades it. */
 const ringOut = (release) => ({ envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release });
 
+/**
+ * The recordings are close and dry, most of them mono. Each instrument brings a reverb on its own channel,
+ * in full view: turn it down or take it off there. Settings that are not named here are the reverb's own.
+ */
+const ROOM = 0, HALL = 1, PLATE = 2, CHAMBER = 4;
+const ROOMS = {
+  piano: { reverbAlgorithm: HALL, size: 0.6, decay: 1.7, damping: 0.45, preDelay: 0.02, wet: 0.2, earlyLateMix: 0.6, lowCut: 220, highCut: 11000 },
+  rhodes: { reverbAlgorithm: PLATE, size: 0.6, decay: 1.8, damping: 0.4, preDelay: 0.016, wet: 0.24, earlyLateMix: 0.8, width: 1.1, lowCut: 260, highCut: 11000 },
+  guitar: { reverbAlgorithm: ROOM, size: 0.65, decay: 1.1, damping: 0.35, preDelay: 0.008, wet: 0.26, earlyLateMix: 0.55, lowCut: 200, highCut: 13000 },
+  bass: { reverbAlgorithm: ROOM, size: 0.4, decay: 0.55, damping: 0.5, preDelay: 0, wet: 0.16, earlyLateMix: 0.4, width: 0.9, modDepth: 0.1, lowCut: 320, highCut: 9000 },
+  vibraphone: { reverbAlgorithm: CHAMBER, size: 0.75, decay: 2.2, damping: 0.3, preDelay: 0.018, wet: 0.18, earlyLateMix: 0.75, width: 1.1, lowCut: 280, highCut: 14000 },
+  strings: { reverbAlgorithm: HALL, size: 0.8, decay: 2.4, damping: 0.42, preDelay: 0.024, wet: 0.28, earlyLateMix: 0.7, width: 1.1, lowCut: 200, highCut: 12000 },
+};
+
 export const MULTI_SAMPLER_PRESETS = {
   acoustic: {
     name: 'Acoustic',
@@ -127,30 +141,34 @@ export const MULTI_SAMPLER_PRESETS = {
         decay: 0,
         sustain: 100,
         release: 520,
+        room: ROOMS.piano,
       },
-      { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...ringOut(300) },
-      { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...ringOut(260) },
-      { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180) },
-      { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500) },
-      { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
+      { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...ringOut(300), room: ROOMS.rhodes },
+      { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...ringOut(260), room: ROOMS.guitar },
+      { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180), room: ROOMS.bass },
+      { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500), room: ROOMS.vibraphone },
+      { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650), room: ROOMS.strings },
       // The first generation stays for the ones who like it
       {
         id: 'velvet-rhodes-mk1',
         name: 'Velvet Keys',
         color: '#a855f7',
         multiSamples: makeNineKeyMap('rhodes'),
+        room: ROOMS.rhodes,
       },
       {
         id: 'acoustic-nylon-guitar',
         name: 'Nylon Guitar',
         color: '#10b981',
         multiSamples: makeNineKeyMap('nylon'),
+        room: ROOMS.guitar,
       },
       {
         id: 'cinematic-ensemble-strings',
         name: 'Cinema Strings',
         color: '#3b82f6',
         multiSamples: makeNineKeyMap('strings'),
+        room: ROOMS.strings,
       },
     ],
   },
@@ -332,6 +350,7 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
         ...baseInstrument,
         type: INSTRUMENT_TYPES.SAMPLE,
         multiSamples: preset.multiSamples,
+        ...(preset.room ? { room: preset.room } : {}),
         ...(preset.envelopeEnabled !== undefined ? { envelopeEnabled: preset.envelopeEnabled } : {}),
         ...(preset.attack !== undefined ? { attack: preset.attack } : {}),
         ...(preset.decay !== undefined ? { decay: preset.decay } : {}),

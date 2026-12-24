@@ -88,7 +88,7 @@ export class SampleVoice extends BaseVoice {
 
         // Calculate playback rate for pitch shifting
         // Formula: playbackRate = 2^(semitones/12)
-        const pitchShift = sampleData.pitchShift || 0;
+        const pitchShift = (sampleData.pitchShift || 0) + (instrumentData?.pitch || 0);
 
         const sliceParams = extendedParams?.sampleSlice || null;
         const slicePitchOffset = sliceParams?.pitch ?? 0;
@@ -234,7 +234,7 @@ export class SampleVoice extends BaseVoice {
             filterNode.type = 'lowpass';
 
             // ✅ KEY TRACKING: Get base filter cutoff from instrument data or default
-            let filterCutoff = instrumentData?.filterCutoff || 20000; // Default high cutoff
+            let filterCutoff = 20000; // The instrument's own Tone comes after the voices
 
             // ✅ KEY TRACKING: Apply key tracking if enabled
             if (instrumentData?.filterKeyTracking !== undefined && instrumentData.filterKeyTracking > 0) {

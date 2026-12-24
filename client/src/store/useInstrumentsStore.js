@@ -194,6 +194,14 @@ export const useInstrumentsStore = create((set, get) => ({
     // ✅ PERFORMANCE: Use StoreManager for all side effects
     storeManager.createInstrumentWithSideEffects(newInstrument, mixerTrackId, newName);
 
+    // A sound from the picker brings its room, unless the channel already has effects.
+    // The instrument does not keep it, so opening a project never adds a second one.
+    if (instrumentData.room) {
+      const mixer = useMixerStore.getState();
+      const channel = mixer.mixerTracks.find((t) => t.id === mixerTrackId);
+      if (channel?.type === 'track' && !channel.insertEffects?.length) mixer.handleMixerEffectAdd(mixerTrackId, 'ModernReverb', instrumentData.room);
+    }
+
     // ✅ NEW: Add buffer to ProjectBufferManager if available
     if (newInstrument.audioBuffer && newInstrument.url) {
       // Async import to avoid circular dependencies

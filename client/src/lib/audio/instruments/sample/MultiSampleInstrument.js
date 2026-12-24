@@ -94,7 +94,13 @@ export class MultiSampleInstrument extends BaseInstrument {
             // Create master gain
             this.masterGain = this.audioContext.createGain();
             this.masterGain.gain.setValueAtTime(0.8 * (this.data.gain ?? 1), this.audioContext.currentTime);
-            this.output = this.masterGain;
+            // Tone: darkens everything the instrument plays, notes that already sound included
+            this.toneFilter = this.audioContext.createBiquadFilter();
+            this.toneFilter.type = 'lowpass';
+            this.toneFilter.Q.value = -3; // in dB: flat up to the cutoff, no bump
+            this.toneFilter.frequency.value = this._toneHz();
+            this.masterGain.connect(this.toneFilter);
+            this.output = this.toneFilter;
 
             // ✅ TIME STRETCH: Initialize time stretcher if enabled
             if (this.timeStretchEnabled) {
@@ -151,6 +157,13 @@ export class MultiSampleInstrument extends BaseInstrument {
             console.error(`❌ MultiSample init failed: ${this.name}:`, error);
             throw error;
         }
+    }
+
+    /** Fully open lets everything through, up to the limit of this sample rate. */
+    _toneHz() {
+        const top = this.audioContext.sampleRate / 2;
+        const cutoff = this.data.filterCutoff ?? 20000;
+        return cutoff >= 19900 ? top : Math.min(top, Math.max(20, cutoff));
     }
 
     /**
@@ -677,7 +690,11 @@ export class MultiSampleInstrument extends BaseInstrument {
             );
         }
 
-        // ADSR and filter params will be used in next noteOn via trigger()
+        if (params.filterCutoff !== undefined && this.toneFilter) {
+            this.toneFilter.frequency.setTargetAtTime(this._toneHz(), this.audioContext.currentTime, 0.015);
+        }
+
+        // ADSR and pitch are used by the next noteOn via trigger()
         // No need to update active voices, they keep their envelope
 
         console.log(`✅ Parameters updated for ${this.name}`);
@@ -696,6 +713,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         // Disconnect master gain
         if (this.masterGain) {
             try {
+                this.toneFilter?.disconnect();
                 this.masterGain.disconnect();
             } catch (e) {
                 // Already disconnected
