@@ -24,6 +24,12 @@ const mul = ([a, b], [c, d]) => [a * c - b * d, a * d + b * c];
 const inverse = ([a, b]) => { const m = a * a + b * b || 1e-30; return [a / m, -b / m]; };
 const damping = (model, r) => (model === 2 ? 1.6 - 1.56 * r : model === 3 ? 1.6 - 1.2 * r : 1 - 0.9801 * r);
 
+/** Output level: comes down a little as the resonance grows. */
+const trim = (model, r, type = 0) => {
+  const calm = model === LADDER ? 1 : Math.min(1, Math.cbrt(damping(model, r)));
+  return model === 0 && type >= 0.66 ? calm + (1 - calm) * Math.min(1, (type - 0.66) * 3) : calm;
+};
+
 /** Level in dB at frequency hz: the same filters as tidal-filter-processor.js, for signals below its clipping. */
 function level(hz, cutoff, { filterModel, filterType: t, resonance, wet }, rate) {
   const x = Math.tan((Math.PI * Math.min(hz, rate * 0.499)) / rate) / Math.tan((Math.PI * Math.min(cutoff, rate / 2.2)) / rate);
@@ -43,11 +49,12 @@ function level(hz, cutoff, { filterModel, filterType: t, resonance, wet }, rate)
     }
     h = mul([low - high * x * x, band * x], inverse([1 - x * x, d * x]));
   }
-  return toDb(Math.hypot(1 - wet + wet * 0.5 * h[0], wet * 0.5 * h[1]));
+  const g = wet * trim(filterModel, resonance, t);
+  return toDb(Math.hypot(1 - wet + g * h[0], g * h[1]));
 }
 
 /** Resonance <-> level of the peak, so the handle rides on the curve. The ladder peaks at (1 + k/2) / (4 - k). */
-const peakDb = (model, r) => toDb(0.5 * (model === LADDER ? (1 + 1.95 * r) / (4 - 3.9 * r) : 1 / damping(model, r)));
+const peakDb = (model, r) => toDb(model === LADDER ? (1 + 1.95 * r) / (4 - 3.9 * r) : trim(model, r) / damping(model, r));
 const peakToResonance = (model, db) => {
   let [lo, hi] = [0, 1];
   for (let i = 0; i < 20; i++) { const mid = (lo + hi) / 2; if (peakDb(model, mid) < db) lo = mid; else hi = mid; }

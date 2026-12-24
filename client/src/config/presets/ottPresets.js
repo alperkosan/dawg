@@ -25,13 +25,13 @@ export const ottPresets = [
       time: 0.3,
       lowUpRatio: 4,
       lowDownRatio: 3,
-      lowGain: 2,
+      lowGain: 1,
       midUpRatio: 3,
       midDownRatio: 4,
-      midGain: 1,
+      midGain: 0,
       highUpRatio: 5,
       highDownRatio: 4,
-      highGain: 3,
+      highGain: 1,
       wet: 1.0
     }
   },
@@ -47,13 +47,13 @@ export const ottPresets = [
       time: 0.2,
       lowUpRatio: 8,
       lowDownRatio: 6,
-      lowGain: 6,
+      lowGain: 2,
       midUpRatio: 8,
       midDownRatio: 6,
-      midGain: 4,
+      midGain: 0,
       highUpRatio: 8,
       highDownRatio: 6,
-      highGain: 6,
+      highGain: 2,
       wet: 1.0
     }
   },

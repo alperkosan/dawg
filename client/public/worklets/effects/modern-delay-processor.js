@@ -213,7 +213,10 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const bufL = this.delayBufferLeft;
     const bufR = this.delayBufferRight;
     const bufLen = bufL.length;
-    const dry = 1 - wet;
+    // Mix sets the balance only: the pair keeps the same power, so turning it up does not turn the track down
+    const level = 1 / Math.hypot(1 - wet, wet);
+    const dry = (1 - wet) * level;
+    const echo = wet * level;
     let wIdx = this.writeIndex;
     let fsL = this.filterStateLeft;
     let fsR = this.filterStateRight;
@@ -290,8 +293,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
         wIdx++;
         if (wIdx >= bufLen) wIdx = 0;
 
-        outL[i] = inputLeft * dry + (fsL * own + fsR * across) * wet;
-        if (outR) outR[i] = inputRight * dry + (fsR * own + fsL * across) * wet;
+        outL[i] = inputLeft * dry + (fsL * own + fsR * across) * echo;
+        if (outR) outR[i] = inputRight * dry + (fsR * own + fsL * across) * echo;
       }
 
       this.writeIndex = wIdx;
@@ -424,8 +427,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < blockSize; i++) {
       const l = inL[i];
       const r = inR[i];
-      outL[i] = l * dry + (echoL[i] * own + echoR[i] * across) * wet;
-      if (outR) outR[i] = r * dry + (echoR[i] * own + echoL[i] * across) * wet;
+      outL[i] = l * dry + (echoL[i] * own + echoR[i] * across) * echo;
+      if (outR) outR[i] = r * dry + (echoR[i] * own + echoL[i] * across) * echo;
     }
 
     this.writeIndex = wIdx;

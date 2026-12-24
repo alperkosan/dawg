@@ -2,7 +2,8 @@
  * Multiband compressor (OTT style)
  *
  * Three bands, each pulled towards -18 dB from above (downward ratio) and from
- * below (upward ratio). Bands are split with Linkwitz-Riley 24 dB/oct filters.
+ * below (upward ratio, 12 dB at most). A hit after a quiet moment drops the lift at once, so it does not jump out,
+ * and what is nearly silence is left alone. Bands are split with Linkwitz-Riley 24 dB/oct filters.
  *
  * Posts { type: 'metering', gr, bands: { low, mid, high } } where each band is
  * { level, gain }: the detector level and the gain applied to it right now, in dB.
@@ -13,8 +14,10 @@ const { abs, cos, exp, log, max, min, sin } = Math;
 const DB = 20 / Math.LN10; // natural log of a linear gain -> dB
 const THRESHOLD = -18;
 const MIN_LEVEL = 0.00001; // -100 dB detector floor
-const MAX_GAIN = DB * log(10); // +20 dB
+const MAX_GAIN = 12; // most a quiet band is lifted; the same as LIFT in OTTUI_V2.jsx
+const HUSH = -80; // no lift here, full lift from 20 dB above
 const MIN_GAIN = -40;
+const STEP = 4; // samples per detector update; the gain glides between them
 const Q = 0.707;
 const BANDS = ['low', 'mid', 'high'];
 const SECTIONS = 8; // biquads per channel, 4 state values each
@@ -50,6 +53,8 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     this.bypassed = false;
     this.filters = [new Float64Array(SECTIONS * 4), new Float64Array(SECTIONS * 4)];
     this.envelopes = [new Float64Array(3), new Float64Array(3)]; // dB
+    this.peaks = [new Float64Array(3), new Float64Array(3)]; // dB, quick attack
+    this.applied = [new Float64Array(3).fill(1), new Float64Array(3).fill(1)]; // linear, where the glide stands
     this.gains = [new Float64Array(3), new Float64Array(3)]; // dB, for the meters
     this.lowSplit = { freq: 0 };
     this.highSplit = { freq: 0 };
@@ -119,8 +124,10 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     const time = p('time');
     const wet = p('wet');
     const dry = 1 - wet;
-    const attack = exp(-1 / ((0.001 + time * 0.1) * this.sampleRate)); // 1 ms and up
-    const release = exp(-1 / ((0.01 + time * 0.5) * this.sampleRate)); // 10 ms and up
+    const rate = this.sampleRate / STEP;
+    const attack = exp(-1 / ((0.001 + time * 0.1) * rate)); // 1 ms and up
+    const quick = exp(-1 / (0.0003 * rate));
+    const release = exp(-1 / ((0.01 + time * 0.5) * rate)); // 10 ms and up
 
     const lo = this.lowSplit;
     const hi = this.highSplit;
@@ -150,19 +157,31 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
         const down = (1 - 1 / p(`${name}DownRatio`)) * depth;
         const makeup = exp(p(`${name}Gain`) / DB) * wet;
         let env = this.envelopes[ch][b];
+        let peak = this.peaks[ch][b];
         let gain = 0;
-        for (let i = 0; i < n; i++) {
-          const x = band[i];
-          const level = DB * log(max(abs(x), MIN_LEVEL));
+        let now = this.applied[ch][b];
+        for (let i = 0; i < n; i += STEP) {
+          const top = max(abs(band[i]), abs(band[i + 1]), abs(band[i + 2]), abs(band[i + 3]), MIN_LEVEL);
+          const level = DB * log(top);
           const k = level > env ? attack : release;
           env = k * env + (1 - k) * level;
-          const under = THRESHOLD - env;
-          gain = under * (under > 0 ? up : down);
-          if (gain > MAX_GAIN) gain = MAX_GAIN;
-          else if (gain < MIN_GAIN) gain = MIN_GAIN;
-          out[i] += x * exp(gain / DB) * makeup;
+          const q = level > peak ? quick : release;
+          peak = q * peak + (1 - q) * level;
+          if (env > THRESHOLD) {
+            gain = max((THRESHOLD - env) * down, MIN_GAIN);
+          } else {
+            gain = min(max(THRESHOLD - max(env, peak), 0) * up, MAX_GAIN);
+            if (env < HUSH + 20) gain *= max(0, (env - HUSH) / 20);
+          }
+          const glide = (exp(gain / DB) * makeup - now) / STEP;
+          for (let j = i; j < i + STEP; j++) {
+            now += glide;
+            out[j] += band[j] * now;
+          }
         }
+        this.applied[ch][b] = now;
         this.envelopes[ch][b] = env;
+        this.peaks[ch][b] = peak;
         this.gains[ch][b] = gain;
       }
     }
@@ -190,7 +209,9 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     for (let ch = 0; ch < 2; ch++) {
       this.filters[ch].fill(0);
       this.envelopes[ch].fill(0);
+      this.peaks[ch].fill(0);
       this.gains[ch].fill(0);
+      this.applied[ch].fill(1);
     }
   }
 }

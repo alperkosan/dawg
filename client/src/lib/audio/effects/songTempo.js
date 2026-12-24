@@ -34,6 +34,12 @@ const setTempo = (effect, bpm, synced) => {
   if (param && bpm && synced) param.setValueAtTime(Math.min(param.maxValue, Math.max(param.minValue, bpm)), effect.context.currentTime);
 };
 
+/** The tempo an effect with these settings runs at: the song's, or its own when tempoSync is off */
+export function tempoFor(context, settings) {
+  const own = settings?.bpm;
+  return (settings?.tempoSync ?? 1) > 0.5 ? songTiming(context).bpm ?? own : own;
+}
+
 /** Called for every new effect, after its settings are in place */
 export function joinSong(effect, settings) {
   const parameters = effect.workletNode?.parameters;

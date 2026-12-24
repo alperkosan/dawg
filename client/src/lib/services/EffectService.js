@@ -12,6 +12,7 @@
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { effectRegistry } from '../audio/EffectRegistry';
 import { normalizeEffectParam, normalizeEffectSettings } from '../audio/effects/parameterMappings.js';
+import { tempoFor } from '../audio/effects/songTempo.js';
 
 export class EffectService {
     /**
@@ -119,6 +120,26 @@ export class EffectService {
 
         const node = effect.node;
         if (!node) return;
+
+        // Presets carry a default bpm. An effect that follows the song keeps the song's tempo instead,
+        // and gets its own back when sync is turned off.
+        if (normalizedParam === 'bpm') {
+            effect.ownBpm = value;
+            value = tempoFor(engine.audioContext, { ...effect.settings, bpm: value });
+        }
+        this._writeParam(engine, effect, effectType, normalizedParam, value);
+        if (normalizedParam === 'tempoSync') {
+            const tempo = tempoFor(engine.audioContext, { ...effect.settings, bpm: effect.ownBpm });
+            if (tempo) this._writeParam(engine, effect, effectType, 'bpm', tempo);
+        }
+    }
+
+    /**
+     * Hand one value to the running effect, whatever kind of node it is
+     * @private
+     */
+    static _writeParam(engine, effect, effectType, normalizedParam, value) {
+        const node = effect.node;
 
         // Handle MultiBandEQ bands (RAF throttled)
         if (effectType === 'MultiBandEQ' && normalizedParam === 'bands') {

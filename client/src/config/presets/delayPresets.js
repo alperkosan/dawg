@@ -34,12 +34,14 @@ export const delayPresets = [
     id: 'pingpong',
     name: 'Ping-Pong',
     category: 'Stereo',
-    description: 'Wide stereo bouncing delay with rhythmic motion',
+    description: 'Bounces left and right in dotted eighths of the song',
     tags: ['stereo', 'rhythmic', 'creative'],
     author: 'DAWG',
     settings: {
-      timeLeft: 0.375,        // Dotted 8th at 120 BPM
-      timeRight: 0.5,         // Quarter note at 120 BPM
+      tempoSync: 1,
+      noteDivision: 6,        // Dotted 8th
+      timeLeft: 0.375,        // Used when sync is turned off
+      timeRight: 0.375,
       feedbackLeft: 0.45,     // Multiple repeats
       feedbackRight: 0.45,
       pingPong: 0.85,         // Heavy cross-feedback (bouncing)
@@ -57,12 +59,14 @@ export const delayPresets = [
     id: 'dub',
     name: 'Dub Echo',
     category: 'Creative',
-    description: 'Deep reggae-style delay with heavy feedback and filtering',
+    description: 'Dark, dirty echoes on the beat that keep coming back',
     tags: ['dub', 'reggae', 'creative', 'long'],
     author: 'DAWG',
     settings: {
-      timeLeft: 0.5,          // Half note at 120 BPM
-      timeRight: 0.75,        // Dotted half at 120 BPM
+      tempoSync: 1,
+      noteDivision: 3,        // Quarter note
+      timeLeft: 0.5,          // Used when sync is turned off
+      timeRight: 0.5,
       feedbackLeft: 0.65,     // Heavy feedback (long tail)
       feedbackRight: 0.7,
       pingPong: 0.3,          // Moderate cross-feed

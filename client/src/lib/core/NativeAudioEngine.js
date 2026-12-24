@@ -1941,15 +1941,12 @@ _retryRouting(instrumentId, mixerTrackId, maxRetries = 5, baseDelay = 100) {
     try {
         // ✅ FIX: Use EffectFactory to create effect wrapper (BaseEffect)
         // This ensures we get inputNode/outputNode for stable connections
-        const effect = EffectFactory.createEffect(this.audioContext, effectType);
+        // Settings go in here, before the effect picks up the song tempo: a stored bpm must not replace it
+        const initial = settings && Object.keys(settings).length > 0 ? settings : null;
+        const effect = EffectFactory.createEffect(this.audioContext, effectType, initial);
 
         if (!effect) {
             throw new Error(`Failed to create effect: ${effectType}`);
-        }
-
-        // Apply settings
-        if (settings && Object.keys(settings).length > 0) {
-            effect.setParametersState(settings);
         }
 
         // ✅ Use provided storeEffectId if available, otherwise generate new ID

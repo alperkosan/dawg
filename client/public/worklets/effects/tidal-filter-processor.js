@@ -9,6 +9,8 @@
  *             2 = gritty, 12 dB low pass that clips inside its resonance
  *             3 = smooth, 12 dB low pass with a mild resonance
  *
+ * Resonance: as the peak grows the whole output comes down a little, so it sings instead of jumping out (not for the notch).
+ *
  * Drive runs at twice the sample rate, so it does not fold back. Latency: 31 samples, with drive or without.
  *
  * Posts { type: 'lfo', cutoff } about 90 times a second while the LFO runs.
@@ -109,6 +111,8 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
 
     const damping = model === 2 ? 1.6 - 1.56 * resonance : model === 3 ? 1.6 - 1.2 * resonance : 1 - 0.9801 * resonance;
     const feedback = 3.9 * resonance; // ladder
+    const calm = model === 1 ? 1 : Math.min(1, Math.cbrt(damping));
+    const level = wet * (high === 1 ? calm + (1 - calm) * low : calm); // a notch has no peak to tame
 
     const n = output[0].length;
     const channels = Math.min(output.length, 2);
@@ -175,7 +179,7 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
             if (model === 2) s[0] = fastTanh(s[0]);
             y = low * v2 + band * v1 + high * (v - damping * v1 - v2);
           }
-          to[i] = dry * x + wet * 0.5 * y;
+          to[i] = dry * x + level * y;
         }
       }
     }

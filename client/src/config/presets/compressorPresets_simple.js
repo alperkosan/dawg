@@ -8,19 +8,20 @@ export const compressorPresets = [
     id: 'vocal-control',
     name: 'Vocal Control',
     category: 'Musical',
-    description: 'Smooth, transparent vocal compression',
+    description: 'Slow, soft optical levelling, like an LA-2A',
     tags: ['vocal', 'smooth', 'transparent'],
     author: 'DAWG',
     settings: {
-      threshold: -18,
+      threshold: -24,
       ratio: 3,
-      attack: 0.003,
-      release: 0.06,
+      attack: 0.01,
+      release: 0.12,
       knee: 12,
       wet: 1.0,
       lookahead: 2,
       stereoLink: 100,
-      autoMakeup: 1
+      autoMakeup: 1,
+      compressorModel: 1 // Opto
     }
   },
   {
@@ -31,7 +32,7 @@ export const compressorPresets = [
     tags: ['drums', 'bus', 'glue'],
     author: 'DAWG',
     settings: {
-      threshold: -12,
+      threshold: -20,
       ratio: 4,
       attack: 0.01,
       release: 0.1,
@@ -65,7 +66,7 @@ export const compressorPresets = [
     id: 'aggressive-1176',
     name: 'Aggressive 1176',
     category: 'Aggressive',
-    description: 'Fast, punchy compression',
+    description: 'Very fast FET compression with some bite, like an 1176',
     tags: ['aggressive', 'fast', 'punchy'],
     author: 'DAWG',
     settings: {
@@ -77,7 +78,8 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 0,
       stereoLink: 100,
-      autoMakeup: 1
+      autoMakeup: 1,
+      compressorModel: 2 // FET
     }
   },
   {
@@ -88,7 +90,7 @@ export const compressorPresets = [
     tags: ['master', 'bus', 'gentle'],
     author: 'DAWG',
     settings: {
-      threshold: -6,
+      threshold: -16,
       ratio: 2,
       attack: 0.03,
       release: 0.3,
@@ -96,7 +98,7 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 5,
       stereoLink: 100,
-      autoMakeup: 0
+      autoMakeup: 1
     }
   },
   {

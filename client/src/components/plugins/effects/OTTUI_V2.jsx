@@ -5,7 +5,7 @@ const TOP = 6;
 const FLOOR = -60;
 const STRIP = 44; // names and live figures under the blocks
 const TARGET = -18; // every band is pulled towards this level (fixed in the processor)
-const LIFT = 20; // most the processor will push up
+const LIFT = 12; // most the processor will push up
 
 const BANDS = [
   { id: 'low', name: 'Low' },

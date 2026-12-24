@@ -104,15 +104,17 @@ export const stardustChorusPresets = [
   {
     id: 'dimension-d',
     name: 'Dimension D',
-    description: 'Roland Dimension D-style spatial enhancement',
+    description: 'Width you feel more than hear, like the Roland Dimension D',
     category: 'Wide',
     tags: ['dimension', 'roland', 'width'],
     author: 'DAWG',
     settings: {
-      rate: 0.9,
-      delayTime: 4.0,
-      depth: 0.75,
-      wet: 0.8
+      rate: 0.35,
+      delayTime: 8,
+      depth: 0.15,
+      wet: 0.5,
+      voices: 2,
+      stereoWidth: 1
     }
   },
 
@@ -122,15 +124,17 @@ export const stardustChorusPresets = [
   {
     id: 'juno-chorus',
     name: 'Juno Chorus',
-    description: 'Classic Roland Juno-60 chorus character',
+    description: 'Two slow copies moving against each other, like the Juno-60',
     category: 'Vintage',
     tags: ['juno', 'vintage', 'analog'],
     author: 'DAWG',
     settings: {
-      rate: 1.5,
+      rate: 0.5,
       delayTime: 3.5,
-      depth: 0.7,
-      wet: 1.0
+      depth: 0.6,
+      wet: 0.5,
+      voices: 2,
+      stereoWidth: 1
     }
   },
   {

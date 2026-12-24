@@ -13,7 +13,7 @@ export const tidalFilterPresets = [
   {
     id: 'low-sweep',
     name: 'Low Sweep',
-    description: 'Classic low-pass sweep for smooth filter movement',
+    description: 'Opens and closes once a bar',
     category: 'Classic Sweeps',
     tags: ['lowpass', 'sweep', 'classic'],
     author: 'DAWG',
@@ -22,37 +22,52 @@ export const tidalFilterPresets = [
       resonance: 0.6,
       filterType: 0, // Lowpass
       drive: 1.5,
-      wet: 1.0
+      wet: 1.0,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 5, // one bar
+      lfoShape: 0, // sine
+      lfoDepth: 1
     }
   },
   {
     id: 'high-rise',
     name: 'High Rise',
-    description: 'Soaring high-pass sweep with bright character',
+    description: 'Thins the low end out and brings it back every bar',
     category: 'Classic Sweeps',
     tags: ['highpass', 'sweep', 'bright'],
     author: 'DAWG',
     settings: {
-      cutoff: 2000,
+      cutoff: 500,
       resonance: 0.5,
       filterType: 0.66, // High pass
       drive: 1.2,
-      wet: 1.0
+      wet: 1.0,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 5, // one bar
+      lfoShape: 1, // triangle
+      lfoDepth: 1
     }
   },
   {
     id: 'band-wave',
     name: 'Band Wave',
-    description: 'Focused band-pass sweep for vocal-like movement',
+    description: 'A narrow band that travels every half bar',
     category: 'Classic Sweeps',
     tags: ['bandpass', 'sweep', 'vocal'],
     author: 'DAWG',
     settings: {
-      cutoff: 1500,
+      cutoff: 1000,
       resonance: 0.8,
       filterType: 0.33, // Band pass
       drive: 1.8,
-      wet: 0.9
+      wet: 0.9,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 4, // half a bar
+      lfoShape: 0, // sine
+      lfoDepth: 1
     }
   },
 
@@ -62,16 +77,22 @@ export const tidalFilterPresets = [
   {
     id: 'resonant-acid',
     name: 'Resonant Acid',
-    description: 'High resonance sweep for acid bass lines',
+    description: 'Squelches on every beat, for bass lines',
     category: 'Resonant',
     tags: ['acid', 'resonant', 'bass'],
     author: 'DAWG',
     settings: {
       cutoff: 1200,
-      resonance: 0.95,
-      filterType: 0.2, // LP with high resonance
+      resonance: 0.9,
+      filterType: 0,
+      filterModel: 1, // Ladder
       drive: 2.0,
-      wet: 0.85
+      wet: 1.0,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 3, // 1/4 note
+      lfoShape: 0, // sine
+      lfoDepth: 0.9
     }
   },
   {
@@ -142,16 +163,21 @@ export const tidalFilterPresets = [
   {
     id: 'vowel-morph',
     name: 'Vowel Morph',
-    description: 'Vocal formant-style bandpass sweep',
+    description: 'Wah like a mouth opening on every beat',
     category: 'Creative',
     tags: ['vocal', 'formant', 'bandpass'],
     author: 'DAWG',
     settings: {
-      cutoff: 2000,
+      cutoff: 1000,
       resonance: 0.75,
       filterType: 0.33,
       drive: 1.5,
-      wet: 0.85
+      wet: 0.85,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 3, // 1/4 note
+      lfoShape: 0, // sine
+      lfoDepth: 0.9
     }
   },
 
@@ -161,7 +187,7 @@ export const tidalFilterPresets = [
   {
     id: 'gentle-sweep',
     name: 'Gentle Sweep',
-    description: 'Subtle filter movement for gentle enhancement',
+    description: 'A slow, soft movement on the top end',
     category: 'Subtle',
     tags: ['gentle', 'subtle', 'smooth'],
     author: 'DAWG',
@@ -170,13 +196,18 @@ export const tidalFilterPresets = [
       resonance: 0.2,
       filterType: 0.1,
       drive: 1.0,
-      wet: 0.5
+      wet: 0.5,
+      lfoEnabled: 1,
+      lfoTempoSync: 1,
+      lfoNoteDivision: 5, // one bar
+      lfoShape: 0, // sine
+      lfoDepth: 0.8
     }
   },
   {
     id: 'air-filter',
     name: 'Air Filter',
-    description: 'High-frequency gentle filtering for air control',
+    description: 'Eases everything below the air back a little',
     category: 'Subtle',
     tags: ['air', 'gentle', 'highpass'],
     author: 'DAWG',
@@ -185,7 +216,7 @@ export const tidalFilterPresets = [
       resonance: 0.15,
       filterType: 0.66,
       drive: 1.0,
-      wet: 0.6
+      wet: 0.35
     }
   },
   {

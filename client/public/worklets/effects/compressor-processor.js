@@ -14,7 +14,12 @@
  * ✅ Detection mode parameter (0=Peak, 1=RMS)
  * ✅ RMS window size control (1-50ms)
  */
+import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+
+const FET_REST = fastTanh(0.2);
+const FET_SLOPE = 0.9 * (1 - FET_REST * FET_REST);
+const MAKEUP_SECONDS = 4; // of sound the auto makeup looks back over
 
 class CompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -54,6 +59,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.effectType = options?.processorOptions?.effectType || 'Compressor';
     this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
+
+    this.resetMakeup();
 
     // Per-channel state
     this.channelState = [
@@ -247,8 +254,15 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const invRatio = 1 / ratio;
     const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
-    const makeupGainDb = autoMakeup > 0 ? Math.abs(threshold / ratio) * autoMakeup : 0;
-    const hasMakeupOrUpward = makeupGainDb > 0 || upwardDepth > 0;
+    // Auto makeup gives back the power the compression has been taking, whatever the threshold and ratio are.
+    // An average over the last seconds, so the levelling between words or hits stays.
+    const makeupFrom = this.makeup;
+    const lost = Math.min(24, Math.max(-24, 10 * Math.log10(this.powerIn / this.powerOut)));
+    this.makeup = autoMakeup > 0 ? Math.pow(10, (lost * autoMakeup) / 20) : 1;
+    const makeupStep = (this.makeup - makeupFrom) / blockSize;
+    let powerIn = 0;
+    let powerOut = 0;
+    const hasUpward = upwardDepth > 0;
     const useScBiquad = scFilterType !== 0 && Boolean(this.scBiquadCoeffs);
     const scC = this.scBiquadCoeffs;
     const scB0 = useScBiquad ? scC.b0 : 1, scB1 = useScBiquad ? scC.b1 : 0, scB2 = useScBiquad ? scC.b2 : 0;
@@ -360,12 +374,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
           const linkExtra = otherGr > ownGr ? (otherGr - ownGr) * stereoLink : 0;
           state.gainReduction = ownGr + linkExtra;
 
-          if (makeupGainDb > 0) {
-            gainChange += makeupGainDb;
-          }
-
           const totalDb = gainChange - linkExtra;
-          const targetGainLin = (!hasMakeupOrUpward && totalDb > -0.001 && totalDb < 0.001)
+          const targetGainLin = (!hasUpward && totalDb > -0.001 && totalDb < 0.001)
             ? 1.0
             : Math.pow(10, totalDb * 0.05);
           gainStep = (targetGainLin - curGain) * 0.25;
@@ -383,7 +393,10 @@ class CompressorProcessor extends AudioWorkletProcessor {
         }
 
         curGain += gainStep;
-        let wetSample = delayedSample * curGain;
+        const pressed = delayedSample * curGain;
+        powerIn += delayedSample * delayedSample;
+        powerOut += pressed * pressed;
+        let wetSample = pressed * (makeupFrom + makeupStep * i);
         if (compressorModel !== 0) {
           wetSample = this.applyModelSaturation(wetSample, compressorModel);
         }
@@ -407,6 +420,14 @@ class CompressorProcessor extends AudioWorkletProcessor {
         this.rmsIdx[channel] = rmsIdx;
         this.rmsSumSq[channel] = sumSq;
       }
+    }
+
+    // The average grows to MAKEUP_SECONDS, so the makeup is right soon after the sound starts; silence is not counted
+    if (powerIn > 1e-7 * blockSize) {
+      this.powerTime = Math.min(MAKEUP_SECONDS, this.powerTime + blockSize / this.sampleRate);
+      const keep = 1 - blockSize / this.sampleRate / this.powerTime;
+      this.powerIn = this.powerIn * keep + powerIn;
+      this.powerOut = this.powerOut * keep + powerOut;
     }
 
     // Average band levels (accumulated every 4th sample)
@@ -673,44 +694,25 @@ class CompressorProcessor extends AudioWorkletProcessor {
   // VCA (0): No saturation - clean, transparent
   // Opto (1): Soft photocell saturation (LA-2A style) - smooth, musical
   // FET (2): Aggressive transistor saturation (1176 style) - punchy, colored
+  /**
+   * What the circuit adds: nothing at low level, more as it gets louder. Both curves pass quiet sound
+   * unchanged and bend without a corner at zero, which would be heard as grit on fades.
+   */
   applyModelSaturation(sample, model) {
-    if (model === 0) {
-      // VCA: Clean, no saturation
-      return sample;
-    } else if (model === 1) {
-      // OPTO (LA-2A style): Soft, symmetric photocell saturation
-      // Gentle tanh curve with subtle even harmonics
-      const drive = 1.2; // Subtle drive
-      const saturated = Math.tanh(sample * drive) / Math.tanh(drive);
-      // Add subtle 2nd harmonic (even = warm)
-      const harmonic2 = sample * Math.abs(sample) * 0.03;
-      return saturated + harmonic2;
-    } else if (model === 2) {
-      // FET (1176 style): Aggressive, asymmetric transistor saturation
-      // More coloration, punchy character with odd harmonics
-      const sign = Math.sign(sample);
-      const abs = Math.abs(sample);
+    if (model === 1) return fastTanh(sample * 0.6) / 0.6; // opto: soft, symmetric tubes
+    if (model === 2) return (fastTanh(sample * 0.9 + 0.2) - FET_REST) / FET_SLOPE; // FET: leans to one side
+    return sample; // VCA: clean
+  }
 
-      // Asymmetric saturation (positive clips harder than negative)
-      let saturated;
-      if (sample > 0) {
-        // Positive: harder clipping (transistor forward bias)
-        const drive = 1.8;
-        saturated = Math.tanh(sample * drive) / Math.tanh(drive) * 0.95;
-      } else {
-        // Negative: softer clipping (transistor reverse)
-        const drive = 1.4;
-        saturated = Math.tanh(sample * drive) / Math.tanh(drive);
-      }
-
-      // Add 3rd harmonic (odd = punchy, aggressive)
-      const harmonic3 = sample * sample * sign * abs * 0.04;
-      return saturated + harmonic3;
-    }
-    return sample;
+  resetMakeup() {
+    this.makeup = 1;
+    // Starts as if a little uncompressed sound had passed, so the first hit does not swing it
+    this.powerTime = 0.1;
+    this.powerIn = this.powerOut = 0.01 * 0.1 * this.sampleRate;
   }
 
   resetState() {
+    this.resetMakeup();
     this.channelState.forEach(state => {
       state.envelope = 0;
       state.gainReduction = 0;

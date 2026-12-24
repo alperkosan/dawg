@@ -93,7 +93,15 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     const wetParam = this.getParam(parameters.wet, 0);
     const wet = wetParam !== undefined ? wetParam :
                 (this.settings.wet !== undefined ? this.settings.wet : 0.4);
-    const dry = 1 - wet;
+    // Mix sets the balance only. The copies carry half the power of the dry sound, so a plain crossfade
+    // made the track quieter; `level` puts back what it loses.
+    const level = 1 / Math.sqrt((1 - wet) * (1 - wet) + 0.5 * wet * wet);
+    const dry = (1 - wet) * level;
+    const copies = wet * level;
+    // Deep bass stays put: moving copies of it cancel each other and the note loses its weight.
+    // From 50 % up it joins the copies little by little, so at 100 % everything moves (vibrato).
+    const anchor = Math.min(1, 2 * (1 - wet));
+    const bassCoeff = 1 - Math.exp((-2 * Math.PI * 150) / this.sampleRate);
 
     const rate = this.getParam(parameters.rate, 0) || 0.6;
     const baseDelayMs = this.getParam(parameters.delayTime, 0) ?? 8;
@@ -163,6 +171,7 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
       const channelPhase = phaseEnd + channel * 0.25 * stereoWidth;
       const vGains = channel === 0 ? voiceGainL : voiceGainR;
       let writeIdx = state.writeIndex;
+      let bass = state.bass || 0;
 
       // One LFO value per block; the delay ramps to it from where the last block ended
       for (let v = 0; v < voices; v++) {
@@ -178,7 +187,9 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
       for (let v = voices; v < 5; v++) lastDelay[v] = -1;
 
       for (let i = 0; i < blockSize; i++) {
-        const inputSample = inputChannel[i];
+        bass += (inputChannel[i] - bass) * bassCoeff;
+        const still = bass * anchor;
+        const inputSample = inputChannel[i] - still;
         buffer[writeIdx] = inputSample;
         writeIdx++;
         if (writeIdx >= bufferLength) writeIdx = 0;
@@ -201,10 +212,11 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
           chorusSum += delayedSample * vGains[v];
         }
 
-        outputChannel[i] = dry * inputSample + wet * chorusSum;
+        outputChannel[i] = still + dry * inputSample + copies * chorusSum;
       }
 
       state.writeIndex = writeIdx;
+      state.bass = Math.abs(bass) > 1e-20 ? bass : 0;
     }
 
     return true;
