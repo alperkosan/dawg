@@ -1,836 +1,452 @@
 /**
- * SPATIAL MIXER 3D — Three.js Acoustic Soundstage (Nocturnal Underground)
+ * SPATIAL MIXER 3D: mixing by eye.
  *
- * Interactive 3D spatial representation of the Mixer console:
- * - X Axis (-4.4 .. +4.4)  -> Stereo Pan (-1.0 L .. +1.0 R)
- * - Z Axis (+2.4 .. -3.8)  -> Depth / Volume (+12 dB front .. -60 dB back; 0 dB on Unity Arc)
- * - Y Axis & Floor Ripple  -> Real-time audio energy via meterService
- * - Dragging any orb updates real Pan & Volume in useMixerStore
- * - Double-clicking an orb resets Pan to Center & Volume to 0.0 dB
- * - Dragging empty stage orbits the camera smoothly; camera presets: Perspektif / Üstten / Önden
- * - Full WebGL resource disposal on unmount (zero GPU leaks when switching A/B back to 2D)
+ * - Left/right is pan, near/far is volume, height is frequency
+ * - Each channel is a body of light with the shape of its own spectrum (stage/SpectrumTaps)
+ * - The selected channel carries its EQ as dots on a line and its reverb as a ring on the floor
+ * - Channels that hide each other are joined by a red bridge; "make room" dips the one that can spare it
+ *
+ * The scene lives in stage/stageScene, every change to the mix in stage/stageActions.
  */
-
-import React, { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import * as THREE from 'three';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Eye, RotateCcw, Undo2 } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useMixerStore } from '@/store/useMixerStore';
-import { meterService } from '@/lib/services/MeterService';
-import { RotateCcw } from 'lucide-react';
+import { createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
+import { SpectrumTaps } from '../stage/SpectrumTaps';
+import { findClashes, freqToT, tToFreq, whoYields, withDip } from '../stage/mixAnalysis';
+import { bandsOf, capture, flatBands, restore, setBands, setSpace, spaceBus, spaceOf } from '../stage/stageActions';
+import { useStageTexts } from '../stage/stageTexts';
 import './SpatialMixer3D.css';
 
-// Spatial <-> Audio parameter mapping constants
-const PAN_HALF_WIDTH = 4.5;
-const Z_LOUD = 2.4;   // +12 dB (closest to listener)
-const Z_QUIET = -3.8; // -60 dB (deepest in chamber)
-const VOL_MIN = -60;
-const VOL_MAX = 12;
-
-const panToX = (pan = 0) => Math.max(-1, Math.min(1, pan)) * PAN_HALF_WIDTH;
-const xToPan = (x) => Math.max(-1, Math.min(1, x / PAN_HALF_WIDTH));
-
-// Perceptual mixing depth curve: spreads the critical -24..+6 dB range generously across the chamber
-const volumeToZ = (db = 0) => {
-  const clamped = Math.max(VOL_MIN, Math.min(VOL_MAX, db));
-  const linear = (clamped - VOL_MIN) / (VOL_MAX - VOL_MIN); // 0..1
-  const curved = Math.pow(linear, 2.2); // expands top 24 dB across ~65% of stage depth
-  return Z_QUIET + curved * (Z_LOUD - Z_QUIET);
-};
-
-const zToVolume = (z) => {
-  const clamped = Math.max(Z_QUIET, Math.min(Z_LOUD, z));
-  const curved = (clamped - Z_QUIET) / (Z_LOUD - Z_QUIET);
-  const linear = Math.pow(Math.max(0, curved), 1 / 2.2);
-  let db = VOL_MIN + linear * (VOL_MAX - VOL_MIN);
-  // Subtle magnetic snap near 0 dB unity
-  if (Math.abs(db) < 0.4) db = 0;
-  return Math.round(db * 10) / 10;
-};
-
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const formatPan = (pan = 0) => {
   const v = Math.round(pan * 100);
-  if (Math.abs(v) <= 2) return 'C';
-  return v < 0 ? `L${Math.abs(v)}` : `R${v}`;
+  return Math.abs(v) <= 2 ? 'C' : v < 0 ? `L${-v}` : `R${v}`;
 };
-
-const formatDb = (db = 0) => {
-  if (db <= -59.5) return '-∞ dB';
-  return `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`;
+const formatDb = (db = 0) => (db <= -59.5 ? '-∞ dB' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
+const formatHz = (f) => (f >= 1000 ? `${(f / 1000).toFixed(f >= 10000 ? 0 : 1)} kHz` : `${Math.round(f)} Hz`);
+const isPass = (band) => band.type.endsWith('pass') || band.type === 'notch';
+const put = (el, at, shift = 'translate(-50%, -50%)') => {
+  el.style.transform = `translate3d(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px, 0) ${shift}`;
+  el.style.visibility = at.ahead ? 'visible' : 'hidden';
 };
-
-const CAMERA_PRESETS = {
-  perspective: { theta: 0, phi: 0.88, radius: 10.6, targetY: 0.15 },
-  top: { theta: 0, phi: 0.12, radius: 11.2, targetY: 0 },
-  front: { theta: 0, phi: 1.38, radius: 10.2, targetY: 0.35 },
-};
-
-/**
- * Compute gentle visual-only anti-overlap offsets so channels initialized
- * at identical (C, 0.0 dB) remain distinct & clickable without mutating store values.
- */
-function computeVisualPositions(tracks) {
-  const pts = tracks.map((tr) => ({
-    id: tr.id,
-    x: panToX(tr.pan || 0),
-    z: volumeToZ(typeof tr.volume === 'number' ? tr.volume : 0),
-    vx: 0,
-    vz: 0,
-  }));
-
-  const minDist = 0.82;
-  for (let iter = 0; iter < 5; iter++) {
-    for (let i = 0; i < pts.length; i++) {
-      for (let j = i + 1; j < pts.length; j++) {
-        const dx = pts[j].x - pts[i].x;
-        const dz = pts[j].z - pts[i].z;
-        const dist = Math.hypot(dx, dz);
-        if (dist < minDist) {
-          // Deterministic golden-angle separation when exact overlap
-          const angle = dist > 0.001 ? Math.atan2(dz, dx) : (i * 2.39996 + j * 1.1);
-          const push = (minDist - dist) * 0.5;
-          const ox = Math.cos(angle) * push;
-          const oz = Math.sin(angle) * push;
-          pts[i].x -= ox;
-          pts[i].z -= oz;
-          pts[j].x += ox;
-          pts[j].z += oz;
-        }
-      }
-    }
-  }
-
-  const map = new Map();
-  pts.forEach((p, idx) => {
-    map.set(p.id, {
-      x: Math.max(-PAN_HALF_WIDTH - 0.5, Math.min(PAN_HALF_WIDTH + 0.5, p.x)),
-      z: Math.max(Z_QUIET - 0.4, Math.min(Z_LOUD + 0.4, p.z)),
-      baseY: 0.62 + (idx % 3) * 0.14,
-    });
+/** The nearest and loudest channels get their names first; a name that would cover another one waits. */
+const placeLabels = (labels, els) => {
+  const taken = [];
+  [...labels].sort((a, b) => b.near - a.near || b.level - a.level).forEach((l) => {
+    const el = els.get(l.id);
+    if (!el) return;
+    el.dataset.width ||= el.offsetWidth;
+    const half = el.dataset.width / 2 + 3;
+    const box = { l: l.x - half, r: l.x + half, t: l.y - 22, b: l.y + 2 };
+    const free = l.near || !taken.some((o) => box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t);
+    if (free) taken.push(box);
+    put(el, { ...l, ahead: l.ahead && free }, 'translate(-50%, -100%)');
+    el.style.opacity = l.near ? 1 : l.silent || !l.known ? 0.4 : 0.8;
   });
-  return map;
-}
+};
+const byRef = (map, id) => (el) => { if (el) map.set(id, el); else map.delete(id); };
 
-const SpatialMixer3D = ({
-  tracks = [],
-  trackIndexMap,
-  activeChannelId,
-  onSelectChannel,
-  isVisible = true,
-}) => {
+const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectChannel, isVisible = true }) => {
+  const text = useStageTexts();
+  const rootRef = useRef(null);
   const mountRef = useRef(null);
-  const labelsLayerRef = useRef(null);
-  const labelElsRef = useRef(new Map());
+  const stageRef = useRef(null);
+  const labelEls = useRef(new Map());
+  const zoneEls = useRef(new Map());
+  const pointEls = useRef(new Map());
+  const ringEl = useRef(null);
+  const selectionRef = useRef(null);
+  const undoRef = useRef([]);
+  const firstRef = useRef(null);
+  const heldRef = useRef(null);
 
-  const [cameraPreset, setCameraPreset] = useState('perspective');
-  const [webglError, setWebglError] = useState(null);
+  const [viewName, setViewName] = useState('perspective');
+  const [front, setFront] = useState(false);
+  const [error, setError] = useState(null);
   const [hoveredId, setHoveredId] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
+  const [heard, setHeard] = useState(false);
+  const [clashes, setClashes] = useState([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const [comparing, setComparing] = useState(false);
+  const [note, setNote] = useState(null);
+  const [heldBand, setHeldBand] = useState(null);
 
-  const handleMixerParamChange = useMixerStore(state => state.handleMixerParamChange);
-  const toggleMute = useMixerStore(state => state.toggleMute);
-  const toggleSolo = useMixerStore(state => state.toggleSolo);
+  const change = useMixerStore((s) => s.handleMixerParamChange);
+  const toggleMute = useMixerStore((s) => s.toggleMute);
+  const toggleSolo = useMixerStore((s) => s.toggleSolo);
+  const muted = useMixerStore((s) => s.mutedChannels);
+  const soloed = useMixerStore((s) => s.soloedChannels);
 
-  // Refs synced to RAF loop so WebGL loop never restarts on React state changes
-  const tracksRef = useRef(tracks);
-  const activeIdRef = useRef(activeChannelId);
-  const hoveredIdRef = useRef(null);
-  const draggingIdRef = useRef(null);
-  const isVisibleRef = useRef(isVisible);
-  const levelsRef = useRef(new Map()); // trackId -> { peak, rms }
-  const visualPosRef = useRef(new Map());
-  const cameraTargetRef = useRef({ ...CAMERA_PRESETS.perspective });
-  const cameraCurrentRef = useRef({ ...CAMERA_PRESETS.perspective });
-  const callbacksRef = useRef({
-    onSelectChannel,
-    handleMixerParamChange,
-  });
+  const active = tracks.find((t) => t.id === activeChannelId) || null;
+  const bus = useMemo(() => spaceBus(), [tracks]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flat = useMemo(flatBands, []);
+  const bands = (active && bandsOf(active)) || flat;
+  // The reverb channel itself is not sent into its own reverb
+  const space = useCallback((track) => (track.id === bus?.id ? null : spaceOf(track, bus)), [bus]);
 
-  useEffect(() => {
-    callbacksRef.current = { onSelectChannel, handleMixerParamChange };
-  }, [onSelectChannel, handleMixerParamChange]);
+  // The scene reads this object every frame, so React updates never restart it
+  const live = useRef({ taps: null, clashes: [] }).current;
+  Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed, bands, space, clashes, visible: isVisible });
+  useEffect(() => { stageRef.current?.wake(); });
 
-  useEffect(() => {
-    tracksRef.current = tracks;
-    visualPosRef.current = computeVisualPositions(tracks);
-  }, [tracks]);
-
-  useEffect(() => {
-    activeIdRef.current = activeChannelId;
-  }, [activeChannelId]);
-
-  useEffect(() => {
-    isVisibleRef.current = isVisible;
-  }, [isVisible]);
-
-  // Subscribe to real-time audio meters for visible channels
-  const trackIdsKey = useMemo(() => tracks.map(t => t.id).join('|'), [tracks]);
-  useEffect(() => {
-    if (!isVisible) return;
-    const unsubs = tracks.map((tr) =>
-      meterService.subscribe(tr.id, (levels) => {
-        levelsRef.current.set(tr.id, levels);
-      })
-    );
-    return () => {
-      unsubs.forEach(fn => {
-        try { fn?.(); } catch {}
-      });
-    };
-  }, [trackIdsKey, isVisible]);
-
-  // Apply camera preset smoothly
-  const applyPreset = useCallback((presetKey) => {
-    setCameraPreset(presetKey);
-    const preset = CAMERA_PRESETS[presetKey];
-    if (preset) {
-      cameraTargetRef.current = { ...preset };
-    }
+  // --- One gesture is one undo step, stored only if it changed something ---
+  const remember = useCallback((before) => {
+    if (JSON.stringify(before) === JSON.stringify(capture())) return;
+    undoRef.current = [...undoRef.current.slice(-49), before];
+    setUndoCount(undoRef.current.length);
   }, []);
+  const undo = useCallback(() => {
+    const before = undoRef.current.pop();
+    if (before) restore(before);
+    setUndoCount(undoRef.current.length);
+  }, []);
+  const once = (action) => { const before = capture(); action(); remember(before); };
 
-  // Main Three.js Scene Lifecycle
+  // --- Hold to hear the mix as it was; letting go always brings the current one back ---
+  const compare = useCallback((on) => {
+    if (on && !heldRef.current && firstRef.current) {
+      heldRef.current = capture();
+      restore(firstRef.current);
+    } else if (!on && heldRef.current) {
+      restore(heldRef.current);
+      heldRef.current = null;
+    }
+    setComparing(Boolean(heldRef.current));
+  }, []);
+  // A channel added while the stage is open joins the first state as it arrived
   useEffect(() => {
-    const container = mountRef.current;
-    if (!container) return;
+    const now = capture();
+    const known = new Map((firstRef.current || []).map((t) => [t.id, t]));
+    firstRef.current = now.map((t) => known.get(t.id) || t);
+  }, [tracks.length]);
 
-    let renderer;
+  // --- Scene ---
+  useEffect(() => {
+    const taps = new SpectrumTaps();
+    live.taps = taps;
+    let lastSearch = 0;
+    live.onMeasured = (now) => {
+      if (now - lastSearch < 1000) return;
+      lastSearch = now;
+      setHeard(true);
+      const { muted: off, soloed: solo } = live;
+      const sounds = live.tracks
+        .filter((t) => t.type !== 'bus' && taps.get(t.id) && !off.has(t.id) && (solo.size === 0 || solo.has(t.id)))
+        .map((t) => ({ id: t.id, pan: t.pan || 0, mean: taps.get(t.id).mean }));
+      const found = findClashes(sounds, taps.shared, { time: taps.time });
+      setClashes((old) => (old.map((c) => c.key + c.band).join() === found.map((c) => c.key + c.band).join() ? old : found));
+    };
+
+    let stage;
     try {
-      renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: false,
-        powerPreference: 'high-performance',
+      stage = createStage(mountRef.current, live, ({ labels, selection, zones, front: isFrontView }) => {
+        placeLabels(labels, labelEls.current);
+        zones.forEach((z) => { const el = zoneEls.current.get(z.f); if (el) put(el, { ...z, x: Math.max(z.x, el.offsetWidth + 6) }, 'translate(-100%, -50%)'); });
+        selectionRef.current = selection;
+        selection?.points.forEach((p) => { const el = pointEls.current.get(p.id); if (el) put(el, p); });
+        if (selection?.ring && ringEl.current) put(ringEl.current, selection.ring);
+        setFront(isFrontView);
       });
     } catch (err) {
-      setWebglError(err?.message || 'WebGL başlatılamadı');
-      return;
+      taps.dispose();
+      setError(err?.message || 'WebGL');
+      return undefined;
     }
+    stageRef.current = stage;
+    const canvas = stage.canvas;
+    let drag = null;
+    let last = null;
 
-    const width = Math.max(1, container.clientWidth);
-    const height = Math.max(1, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
-    renderer.setClearColor(0x060609, 1);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
-    container.appendChild(renderer.domElement);
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x060609);
-    scene.fog = new THREE.FogExp2(0x060609, 0.055);
-
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 60);
-
-    // Subtle darkroom lighting (cool overhead key + soft warm rim)
-    const ambientLight = new THREE.AmbientLight(0xd8dde8, 0.55);
-    scene.add(ambientLight);
-
-    const keyLight = new THREE.DirectionalLight(0xf2efea, 1.05);
-    keyLight.position.set(3, 9, 5);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.PointLight(0xd99b43, 0.7, 18);
-    rimLight.position.set(-4, 3, -5);
-    scene.add(rimLight);
-
-    // --- Architectural Acoustic Chamber Floor ---
-    const stageGroup = new THREE.Group();
-    scene.add(stageGroup);
-
-    // Subtle matte acoustic floor disc
-    const floorGeo = new THREE.CircleGeometry(6.8, 64);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x0b0b10,
-      roughness: 0.92,
-      metalness: 0.08,
-    });
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    floorMesh.rotation.x = -Math.PI / 2;
-    floorMesh.position.y = 0;
-    stageGroup.add(floorMesh);
-
-    const disposableGeos = [floorGeo];
-    const disposableMats = [floorMat];
-
-    // Concentric depth/dB arcs around listener at (0, 0, 3.6)
-    const listenerZ = 3.6;
-    const dbArcs = [
-      { db: 0, opacity: 0.24, color: 0xf2efea },
-      { db: -6, opacity: 0.12, color: 0xa1a1aa },
-      { db: -12, opacity: 0.09, color: 0xa1a1aa },
-      { db: -24, opacity: 0.065, color: 0xa1a1aa },
-    ];
-
-    dbArcs.forEach(({ db, opacity, color }) => {
-      const z = volumeToZ(db);
-      const r = Math.abs(listenerZ - z);
-      const pts = [];
-      const segments = 72;
-      for (let i = 0; i <= segments; i++) {
-        const angle = -Math.PI / 2 + ((i / segments) - 0.5) * 2.05;
-        const px = Math.cos(angle) * r;
-        const pz = listenerZ + Math.sin(angle) * r;
-        if (Math.abs(px) <= PAN_HALF_WIDTH + 0.9 && pz >= Z_QUIET - 0.7) {
-          pts.push(new THREE.Vector3(px, 0.012, pz));
-        }
-      }
-      if (pts.length > 2) {
-        const g = new THREE.BufferGeometry().setFromPoints(pts);
-        const m = new THREE.LineBasicMaterial({ color, transparent: true, opacity });
-        stageGroup.add(new THREE.Line(g, m));
-        disposableGeos.push(g);
-        disposableMats.push(m);
-      }
-    });
-
-    // Stereo field guides: Center (C), Left (-45deg), Right (+45deg)
-    const guideAngles = [
-      { xEnd: 0, zEnd: Z_QUIET - 0.5, opacity: 0.18 },
-      { xEnd: -PAN_HALF_WIDTH - 0.4, zEnd: Z_QUIET + 0.3, opacity: 0.11 },
-      { xEnd: PAN_HALF_WIDTH + 0.4, zEnd: Z_QUIET + 0.3, opacity: 0.11 },
-    ];
-    guideAngles.forEach(({ xEnd, zEnd, opacity }) => {
-      const g = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0.012, listenerZ),
-        new THREE.Vector3(xEnd, 0.012, zEnd),
-      ]);
-      const m = new THREE.LineBasicMaterial({ color: 0xf2efea, transparent: true, opacity });
-      stageGroup.add(new THREE.Line(g, m));
-      disposableGeos.push(g);
-      disposableMats.push(m);
-    });
-
-    // Minimal Listener sweet-spot marker at front center
-    const listenerRingGeo = new THREE.RingGeometry(0.2, 0.24, 32);
-    const listenerRingMat = new THREE.MeshBasicMaterial({
-      color: 0xf2efea,
-      transparent: true,
-      opacity: 0.35,
-      side: THREE.DoubleSide,
-    });
-    const listenerRing = new THREE.Mesh(listenerRingGeo, listenerRingMat);
-    listenerRing.rotation.x = -Math.PI / 2;
-    listenerRing.position.set(0, 0.018, listenerZ);
-    stageGroup.add(listenerRing);
-    disposableGeos.push(listenerRingGeo);
-    disposableMats.push(listenerRingMat);
-
-    // Shared architectural geometries for matte obsidian sound emitters
-    const sphereGeo = new THREE.SphereGeometry(0.18, 28, 20);
-    const busGeo = new THREE.OctahedronGeometry(0.22, 0);
-    const haloGeo = new THREE.TorusGeometry(0.24, 0.012, 10, 36);
-    const footRingGeo = new THREE.RingGeometry(0.12, 0.16, 24);
-    const rippleRingGeo = new THREE.RingGeometry(0.2, 0.23, 28);
-    const stemGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(0, 0, 0),
-      new THREE.Vector3(0, 1, 0),
-    ]);
-    disposableGeos.push(sphereGeo, busGeo, haloGeo, footRingGeo, rippleRingGeo, stemGeo);
-
-    // Dynamic map of trackId -> Three.js node bundle
-    const nodeMap = new Map();
-    const nodesGroup = new THREE.Group();
-    scene.add(nodesGroup);
-
-    const syncNodes = () => {
-      const currentTracks = tracksRef.current || [];
-      const currentIds = new Set(currentTracks.map(t => t.id));
-
-      // Remove stale nodes
-      for (const [id, bundle] of nodeMap.entries()) {
-        if (!currentIds.has(id)) {
-          nodesGroup.remove(bundle.group);
-          bundle.orbMat.dispose();
-          bundle.haloMat.dispose();
-          bundle.footMat.dispose();
-          bundle.rippleMat.dispose();
-          bundle.stemMat.dispose();
-          nodeMap.delete(id);
-        }
-      }
-
-      // Create / update matte obsidian nodes with crisp equatorial halo
-      currentTracks.forEach((tr) => {
-        let bundle = nodeMap.get(tr.id);
-        const colorHex = tr.color || '#D99B43';
-        if (!bundle) {
-          const group = new THREE.Group();
-          const orbMat = new THREE.MeshStandardMaterial({
-            color: 0x14151c,
-            emissive: new THREE.Color(colorHex),
-            emissiveIntensity: 0.14,
-            roughness: 0.36,
-            metalness: 0.72,
-          });
-          const orb = new THREE.Mesh(tr.type === 'bus' ? busGeo : sphereGeo, orbMat);
-          orb.userData = { trackId: tr.id };
-
-          const haloMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color(colorHex),
-            transparent: true,
-            opacity: 0.52,
-          });
-          const halo = new THREE.Mesh(haloGeo, haloMat);
-          halo.rotation.x = Math.PI / 2;
-
-          const footMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color(colorHex),
-            transparent: true,
-            opacity: 0.22,
-            side: THREE.DoubleSide,
-          });
-          const foot = new THREE.Mesh(footRingGeo, footMat);
-          foot.rotation.x = -Math.PI / 2;
-          foot.position.y = 0.018;
-
-          const rippleMat = new THREE.MeshBasicMaterial({
-            color: new THREE.Color(colorHex),
-            transparent: true,
-            opacity: 0,
-            side: THREE.DoubleSide,
-          });
-          const ripple = new THREE.Mesh(rippleRingGeo, rippleMat);
-          ripple.rotation.x = -Math.PI / 2;
-          ripple.position.y = 0.016;
-
-          const stemMat = new THREE.LineBasicMaterial({
-            color: 0xf2efea,
-            transparent: true,
-            opacity: 0.14,
-          });
-          const stem = new THREE.Line(stemGeo, stemMat);
-
-          group.add(orb, halo, foot, ripple, stem);
-          nodesGroup.add(group);
-
-          bundle = {
-            group,
-            orb,
-            orbMat,
-            halo,
-            haloMat,
-            foot,
-            footMat,
-            ripple,
-            rippleMat,
-            stem,
-            stemMat,
-            currentX: panToX(tr.pan || 0),
-            currentZ: volumeToZ(typeof tr.volume === 'number' ? tr.volume : 0),
-            currentY: 0.65,
-            smoothEnergy: 0,
-          };
-          nodeMap.set(tr.id, bundle);
-        } else {
-          bundle.orbMat.emissive.set(colorHex);
-          bundle.haloMat.color.set(colorHex);
-          bundle.footMat.color.set(colorHex);
-          bundle.rippleMat.color.set(colorHex);
-        }
-      });
-    };
-
-    // --- Raycasting & Pointer Interactions ---
-    const raycaster = new THREE.Raycaster();
-    const pointer = new THREE.Vector2();
-    const dragPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-    const dragIntersect = new THREE.Vector3();
-
-    let isOrbiting = false;
-    let orbitLastX = 0;
-    let orbitLastY = 0;
-    let lastClickTime = 0;
-    let lastClickTrackId = null;
-
-    const updatePointerNdc = (e) => {
-      const rect = renderer.domElement.getBoundingClientRect();
-      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    };
-
-    const pickOrb = () => {
-      raycaster.setFromCamera(pointer, camera);
-      const meshes = Array.from(nodeMap.values()).map(b => b.orb);
-      const hits = raycaster.intersectObjects(meshes, false);
-      return hits.length > 0 ? hits[0].object.userData.trackId : null;
-    };
-
-    const onPointerDown = (e) => {
+    const down = (e) => {
       if (e.button !== 0) return;
-      updatePointerNdc(e);
-      const hitId = pickOrb();
-
-      if (hitId) {
-        const now = performance.now();
-        // Double-click resets Pan to Center and Volume to 0.0 dB
-        if (lastClickTrackId === hitId && now - lastClickTime < 340) {
-          callbacksRef.current.handleMixerParamChange?.(hitId, 'pan', 0);
-          callbacksRef.current.handleMixerParamChange?.(hitId, 'volume', 0);
-          lastClickTrackId = null;
-          return;
-        }
-        lastClickTrackId = hitId;
-        lastClickTime = now;
-
-        draggingIdRef.current = hitId;
-        setDraggingId(hitId);
-        callbacksRef.current.onSelectChannel?.(hitId);
-        renderer.domElement.style.cursor = CURSORS.grabbing;
-        renderer.domElement.setPointerCapture?.(e.pointerId);
+      canvas.setPointerCapture?.(e.pointerId);
+      canvas.style.cursor = CURSORS.grabbing;
+      const id = stage.pick(e);
+      if (!id) { drag = { x: e.clientX, y: e.clientY }; return; }
+      if (last?.id === id && e.timeStamp - last.time < 340) {
+        const before = capture();
+        change(id, 'pan', 0);
+        change(id, 'volume', 0);
+        remember(before);
+        last = null;
+        return;
+      }
+      last = { id, time: e.timeStamp };
+      live.onSelect?.(id);
+      const track = live.tracks.find((t) => t.id === id);
+      // Hold the orb where it was grabbed: a click alone moves nothing
+      drag = { id, before: capture(), at: stage.ground(e, id), px: panToX(track.pan), pz: volumeToZ(track.volume ?? 0), x: e.clientX, y: e.clientY };
+    };
+    const move = (e) => {
+      if (drag?.id) {
+        if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 3) return;
+        if (!drag.moved) { drag.moved = true; setDraggingId(drag.id); }
+        const at = stage.ground(e, drag.id);
+        if (!at || !drag.at) return;
+        // Step by step, so Shift can slow the hand down in the middle of a drag
+        const pace = e.shiftKey ? 0.25 : 1;
+        drag.px += (at.x - drag.at.x) * pace;
+        drag.pz += (at.z - drag.at.z) * pace;
+        drag.at = at;
+        change(drag.id, 'pan', Math.round(xToPan(drag.px) * 100) / 100);
+        // Seen from the front there is no depth to drag in
+        if (!stage.front()) change(drag.id, 'volume', zToVolume(drag.pz));
+      } else if (drag) {
+        stage.orbit(e.clientX - drag.x, e.clientY - drag.y);
+        drag = { x: e.clientX, y: e.clientY };
+        setViewName(null);
       } else {
-        isOrbiting = true;
-        orbitLastX = e.clientX;
-        orbitLastY = e.clientY;
-        renderer.domElement.style.cursor = CURSORS.grabbing;
-        renderer.domElement.setPointerCapture?.(e.pointerId);
+        const id = stage.pick(e);
+        setHoveredId(id);
+        canvas.style.cursor = id ? CURSORS.grab : CURSORS.default;
       }
     };
-
-    const onPointerMove = (e) => {
-      updatePointerNdc(e);
-
-      if (draggingIdRef.current) {
-        const dragId = draggingIdRef.current;
-        raycaster.setFromCamera(pointer, camera);
-        if (raycaster.ray.intersectPlane(dragPlane, dragIntersect)) {
-          const nextPan = xToPan(dragIntersect.x);
-          const nextVol = zToVolume(dragIntersect.z);
-          callbacksRef.current.handleMixerParamChange?.(dragId, 'pan', Math.round(nextPan * 100) / 100);
-          callbacksRef.current.handleMixerParamChange?.(dragId, 'volume', nextVol);
-          const bundle = nodeMap.get(dragId);
-          if (bundle) {
-            bundle.currentX = panToX(nextPan);
-            bundle.currentZ = volumeToZ(nextVol);
-          }
-        }
-        return;
-      }
-
-      if (isOrbiting) {
-        const dx = e.clientX - orbitLastX;
-        const dy = e.clientY - orbitLastY;
-        orbitLastX = e.clientX;
-        orbitLastY = e.clientY;
-
-        cameraTargetRef.current.theta = Math.max(
-          -1.25,
-          Math.min(1.25, cameraTargetRef.current.theta - dx * 0.006)
-        );
-        cameraTargetRef.current.phi = Math.max(
-          0.12,
-          Math.min(1.42, cameraTargetRef.current.phi - dy * 0.006)
-        );
-        return;
-      }
-
-      // Hover hit-test
-      const hitId = pickOrb();
-      if (hitId !== hoveredIdRef.current) {
-        hoveredIdRef.current = hitId;
-        setHoveredId(hitId);
-        renderer.domElement.style.cursor = hitId ? CURSORS.grab : CURSORS.default;
-      }
+    const up = () => {
+      if (drag?.moved) remember(drag.before);
+      drag = null;
+      setDraggingId(null);
+      canvas.style.cursor = CURSORS.default;
     };
-
-    const onPointerUp = (e) => {
-      if (draggingIdRef.current) {
-        draggingIdRef.current = null;
-        setDraggingId(null);
-      }
-      isOrbiting = false;
-      renderer.domElement.style.cursor = hoveredIdRef.current ? CURSORS.grab : CURSORS.default;
-      try { renderer.domElement.releasePointerCapture?.(e.pointerId); } catch {}
-    };
-
-    const onWheel = (e) => {
+    let wheel = null;
+    const turn = (e) => {
       e.preventDefault();
-      cameraTargetRef.current.radius = Math.max(
-        6.5,
-        Math.min(16.0, cameraTargetRef.current.radius + e.deltaY * 0.006)
-      );
+      const id = stage.pick(e);
+      const track = id && live.tracks.find((t) => t.id === id);
+      if (!track) { stage.zoom(e.deltaY); return; }
+      wheel ||= { before: capture() };
+      clearTimeout(wheel.timer);
+      wheel.timer = setTimeout(() => { remember(wheel.before); wheel = null; }, 400);
+      change(id, 'volume', Math.round(clamp((track.volume ?? 0) - Math.sign(e.deltaY) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
     };
-
-    const domEl = renderer.domElement;
-    domEl.addEventListener('pointerdown', onPointerDown);
-    domEl.addEventListener('pointermove', onPointerMove);
-    domEl.addEventListener('pointerup', onPointerUp);
-    domEl.addEventListener('pointercancel', onPointerUp);
-    domEl.addEventListener('wheel', onWheel, { passive: false });
-
-    // Responsive ResizeObserver
-    const resizeObserver = new ResizeObserver(() => {
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    resizeObserver.observe(container);
-
-    // --- Animation Loop ---
-    const projVec = new THREE.Vector3();
-    let rafId = 0;
-
-    const animate = () => {
-      rafId = requestAnimationFrame(animate);
-      if (!isVisibleRef.current) return;
-
-      syncNodes();
-
-      // Smooth damped camera orbit
-      const cur = cameraCurrentRef.current;
-      const tgt = cameraTargetRef.current;
-      cur.theta += (tgt.theta - cur.theta) * 0.12;
-      cur.phi += (tgt.phi - cur.phi) * 0.12;
-      cur.radius += (tgt.radius - cur.radius) * 0.12;
-      cur.targetY += (tgt.targetY - cur.targetY) * 0.12;
-
-      camera.position.set(
-        Math.sin(cur.theta) * Math.sin(cur.phi) * cur.radius,
-        Math.cos(cur.phi) * cur.radius,
-        Math.cos(cur.theta) * Math.sin(cur.phi) * cur.radius
-      );
-      camera.lookAt(0, cur.targetY, -0.35);
-
-      const cw = container.clientWidth;
-      const ch = container.clientHeight;
-
-      // Update each channel orb & project its 2D retina label
-      (tracksRef.current || []).forEach((tr) => {
-        const bundle = nodeMap.get(tr.id);
-        if (!bundle) return;
-
-        const isActive = tr.id === activeIdRef.current;
-        const isHovered = tr.id === hoveredIdRef.current;
-        const isDragged = tr.id === draggingIdRef.current;
-        const isMuted = Boolean(tr.isMuted);
-
-        const targetPos = isDragged
-          ? { x: bundle.currentX, z: bundle.currentZ, baseY: 0.72 }
-          : (visualPosRef.current.get(tr.id) || {
-              x: panToX(tr.pan || 0),
-              z: volumeToZ(typeof tr.volume === 'number' ? tr.volume : 0),
-              baseY: 0.65,
-            });
-
-        // Smooth interpolation toward target acoustic coordinates
-        const lerpRate = isDragged ? 0.55 : 0.16;
-        bundle.currentX += (targetPos.x - bundle.currentX) * lerpRate;
-        bundle.currentZ += (targetPos.z - bundle.currentZ) * lerpRate;
-
-        // Live meter energy -> smooth Y lift + floor ripple
-        const meter = levelsRef.current.get(tr.id);
-        const peakDb = meter?.peak ?? -60;
-        const rawEnergy = isMuted ? 0 : Math.max(0, Math.min(1, (peakDb + 54) / 54));
-        bundle.smoothEnergy += (rawEnergy - bundle.smoothEnergy) * 0.25;
-
-        const targetY = targetPos.baseY + bundle.smoothEnergy * 0.55 + (isDragged ? 0.14 : 0);
-        bundle.currentY += (targetY - bundle.currentY) * 0.22;
-
-        bundle.group.position.set(bundle.currentX, 0, bundle.currentZ);
-        bundle.orb.position.y = bundle.currentY;
-        bundle.halo.position.y = bundle.currentY;
-
-        const scale = isDragged ? 1.2 : isActive ? 1.12 : isHovered ? 1.07 : 1.0;
-        const audioScale = 1 + bundle.smoothEnergy * 0.16;
-        bundle.orb.scale.setScalar(scale * audioScale);
-        bundle.halo.scale.setScalar(scale * (1 + bundle.smoothEnergy * 0.22));
-        if (tr.type === 'bus') {
-          bundle.orb.rotation.y += 0.008;
-        }
-
-        // Refined matte obsidian emissive — subtle idle, crisp equatorial halo
-        const targetEmissive = isMuted
-          ? 0.03
-          : isDragged
-            ? 0.55
-            : isActive
-              ? 0.36
-              : isHovered
-                ? 0.26
-                : 0.12 + bundle.smoothEnergy * 0.25;
-        bundle.orbMat.emissiveIntensity += (targetEmissive - bundle.orbMat.emissiveIntensity) * 0.2;
-        bundle.haloMat.opacity = isMuted ? 0.12 : isDragged ? 0.95 : isActive ? 0.82 : isHovered ? 0.68 : 0.44;
-
-        // Vertical drop stem from floor (0.02) to orb bottom
-        bundle.stem.scale.set(1, Math.max(0.05, bundle.currentY - 0.16), 1);
-        bundle.stem.position.y = 0.02;
-        bundle.stemMat.opacity = isDragged || isActive ? 0.36 : isMuted ? 0.05 : 0.14;
-
-        // Floor anchor ring + audio ripple
-        bundle.footMat.opacity = isDragged || isActive ? 0.55 : isMuted ? 0.08 : 0.2;
-        bundle.ripple.scale.setScalar(1 + bundle.smoothEnergy * 2.2);
-        bundle.rippleMat.opacity = bundle.smoothEnergy > 0.05 ? bundle.smoothEnergy * 0.35 : 0;
-
-        // Project 3D position -> crisp DOM label
-        const labelEl = labelElsRef.current.get(tr.id);
-        if (labelEl) {
-          projVec.set(bundle.currentX, bundle.currentY + 0.34, bundle.currentZ);
-          projVec.project(camera);
-          const inFront = projVec.z < 1;
-          if (inFront) {
-            const sx = (projVec.x * 0.5 + 0.5) * cw;
-            const sy = (-projVec.y * 0.5 + 0.5) * ch;
-            labelEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -100%)`;
-            labelEl.style.opacity = isMuted ? '0.38' : isActive || isHovered || isDragged ? '1' : '0.72';
-          } else {
-            labelEl.style.opacity = '0';
-          }
-        }
-      });
-
-      renderer.render(scene, camera);
-    };
-
-    animate();
-
+    const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, wheel: turn };
+    Object.entries(events).forEach(([name, fn]) => canvas.addEventListener(name, fn, { passive: false }));
     return () => {
-      cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      domEl.removeEventListener('pointerdown', onPointerDown);
-      domEl.removeEventListener('pointermove', onPointerMove);
-      domEl.removeEventListener('pointerup', onPointerUp);
-      domEl.removeEventListener('pointercancel', onPointerUp);
-      domEl.removeEventListener('wheel', onWheel);
-
-      for (const bundle of nodeMap.values()) {
-        bundle.orbMat.dispose();
-        bundle.haloMat.dispose();
-        bundle.footMat.dispose();
-        bundle.rippleMat.dispose();
-        bundle.stemMat.dispose();
-      }
-      nodeMap.clear();
-      disposableGeos.forEach(g => g.dispose());
-      disposableMats.forEach(m => m.dispose());
-      renderer.dispose();
-      if (domEl.parentNode === container) {
-        container.removeChild(domEl);
-      }
+      clearTimeout(wheel?.timer);
+      stage.dispose();
+      taps.dispose();
+      stageRef.current = null;
+      if (heldRef.current) { restore(heldRef.current); heldRef.current = null; }
     };
-  }, []);
+  }, [live, change, remember]);
+  live.onSelect = onSelectChannel;
 
-  const inspectedTrack = useMemo(() => {
-    const id = draggingId || hoveredId || activeChannelId;
-    return tracks.find(t => t.id === id) || null;
-  }, [tracks, draggingId, hoveredId, activeChannelId]);
+  const look = (name) => { setViewName(name); stageRef.current?.lookFrom(name); };
 
-  if (webglError) {
+  // --- EQ dots and space ring: HTML buttons, so they can be reached by keyboard too ---
+  const hold = (e, onMove, onEnd) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.currentTarget;
+    el.focus();
+    el.setPointerCapture(e.pointerId);
+    const start = { x: e.clientX, y: e.clientY, before: capture(), scale: selectionRef.current };
+    const moved = (m) => start.scale && onMove(m.clientX - start.x, m.clientY - start.y, start.scale, m);
+    const done = () => {
+      ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => el.removeEventListener(n, i ? done : moved));
+      remember(start.before);
+      onEnd?.();
+    };
+    el.addEventListener('pointermove', moved);
+    el.addEventListener('pointerup', done);
+    el.addEventListener('pointercancel', done);
+  };
+  const editBand = (id, part) => {
+    const list = live.bands;
+    setBands(live.activeId, list.map((b) => (b.id === id ? { ...b, active: true, ...part } : b)));
+  };
+  const grabBand = (e, band) => {
+    setHeldBand(band.id);
+    hold(e, (dx, dy, scale, m) => {
+      const fine = m.shiftKey ? 0.25 : 1;
+      editBand(band.id, {
+        frequency: Math.round(clamp(tToFreq(freqToT(band.frequency) - (dy * fine) / scale.pixelsTall), 20, 18000)),
+        ...(isPass(band) ? {} : { gain: Math.round(clamp((band.gain || 0) + (dx * fine) / scale.pixelsPerDb, -15, 15) * 10) / 10 }),
+      });
+    }, () => setHeldBand(null));
+  };
+  const keyBand = (e, band) => {
+    const steps = { ArrowRight: [0.5, 0], ArrowLeft: [-0.5, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
+    if (!steps) return;
+    e.preventDefault();
+    e.stopPropagation();
+    once(() => editBand(band.id, { frequency: Math.round(clamp(band.frequency * 2 ** (steps[1] / 12), 20, 18000)), ...(isPass(band) ? {} : { gain: clamp((band.gain || 0) + steps[0], -15, 15) }) }));
+  };
+  const resetBand = (band) => once(() => {
+    if (band.id.startsWith('room-')) setBands(live.activeId, live.bands.filter((b) => b.id !== band.id));
+    else editBand(band.id, flat.find((b) => b.id === band.id) || { gain: 0 });
+  });
+
+  const spaceLevel = active ? space(active) : null;
+  const grabRing = (e) => {
+    const from = spaceLevel || 0;
+    const id = active.id;
+    hold(e, (dx, dy, scale) => setSpace(id, from - dx / scale.pixelsPerSpace, text.space));
+  };
+
+  const makeRoom = (clash) => once(() => {
+    const sound = (id) => ({ id, mean: live.taps.get(id).mean });
+    const id = whoYields(clash, sound(clash.a), sound(clash.b));
+    const track = tracks.find((t) => t.id === id);
+    const next = withDip(bandsOf(track) || flatBands(), clash.freq);
+    setBands(id, next);
+    onSelectChannel?.(id);
+    const dip = next.find((b) => b.type === 'peaking' && b.gain < 0 && Math.abs(Math.log2(b.frequency / clash.freq)) < 0.3);
+    setNote(text.gaveRoom(track.name, formatHz(dip.frequency), dip.gain));
+  });
+  useEffect(() => {
+    if (!note) return undefined;
+    const timer = setTimeout(() => setNote(null), 5000);
+    return () => clearTimeout(timer);
+  }, [note]);
+
+  // Ctrl+Z belongs to the stage while the pointer or the focus is in it
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z' || !undoRef.current.length) return;
+      if (!rootRef.current?.matches(':hover, :focus-within') || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      undo();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [undo]);
+
+  if (error) {
     return (
       <div className="spatial-mixer-3d spatial-mixer-3d--fallback">
-        <p>3D Sahne başlatılamadı</p>
-        <span>{webglError}</span>
+        <p>{text.failed}</p>
+        <span>{error}</span>
       </div>
     );
   }
 
+  const shown = tracks.find((t) => t.id === (draggingId || hoveredId)) || active;
+  const name = (id) => tracks.find((t) => t.id === id)?.name;
+
   return (
-    <div className="spatial-mixer-3d">
-      {/* Three.js WebGL Mount */}
+    <div className="spatial-mixer-3d" ref={rootRef}>
       <div ref={mountRef} className="spatial-mixer-3d__canvas-mount" />
 
-      {/* Projected 2D Retina Labels Layer */}
-      <div ref={labelsLayerRef} className="spatial-mixer-3d__labels" aria-hidden="true">
-        {tracks.map((tr) => {
-          const idxNum = trackIndexMap?.get(tr.id);
-          const code = tr.type === 'bus'
-            ? (idxNum ? `B${idxNum}` : 'BUS')
-            : (idxNum ? String(idxNum).padStart(2, '0') : '--');
-          const isSelected = tr.id === activeChannelId || tr.id === draggingId;
+      <div className="spatial-mixer-3d__labels" aria-hidden="true">
+        {Object.entries(text.zones).map(([f, label]) => (
+          <div key={f} ref={byRef(zoneEls.current, Number(f))} className={`spatial-mixer-3d__zone ${viewName === 'top' ? 'is-hidden' : ''}`}>
+            {label} <span>{formatHz(Number(f))}</span>
+          </div>
+        ))}
+        {tracks.map((track) => {
+          const number = trackIndexMap?.get(track.id);
           return (
-            <div
-              key={tr.id}
-              ref={(el) => {
-                if (el) labelElsRef.current.set(tr.id, el);
-                else labelElsRef.current.delete(tr.id);
-              }}
-              className={`spatial-mixer-3d__label ${isSelected ? 'is-active' : ''}`}
-            >
-              <span className="spatial-mixer-3d__label-code">{code}</span>
-              <span className="spatial-mixer-3d__label-name">{tr.name}</span>
+            <div key={track.id} ref={byRef(labelEls.current, track.id)} data-width="" className={`spatial-mixer-3d__label ${track.id === active?.id ? 'is-active' : ''}`}>
+              <span className="spatial-mixer-3d__label-code">{track.type === 'bus' ? `B${number || ''}` : String(number || '').padStart(2, '0')}</span>
+              <span className="spatial-mixer-3d__label-name">{track.name}</span>
             </div>
           );
         })}
       </div>
 
-      {/* Top-Left: Camera Presets */}
-      <div className="spatial-mixer-3d__hud-top">
-        <div className="spatial-mixer-3d__cam-group" role="tablist" aria-label="Kamera Açısı">
-          {[
-            { id: 'perspective', label: 'Perspektif' },
-            { id: 'top', label: 'Üstten' },
-            { id: 'front', label: 'Önden' },
-          ].map((preset) => (
+      {active && !draggingId && (
+        <div className="spatial-mixer-3d__handles">
+          {bands.filter((b) => b.active !== false).map((band) => (
             <button
-              key={preset.id}
+              key={band.id}
               type="button"
-              role="tab"
-              aria-selected={cameraPreset === preset.id}
-              className={`spatial-mixer-3d__cam-btn ${cameraPreset === preset.id ? 'is-active' : ''}`}
-              onClick={() => applyPreset(preset.id)}
+              ref={byRef(pointEls.current, band.id)}
+              className={`spatial-mixer-3d__point ${band.gain || (isPass(band) && band.frequency > 40) ? 'is-set' : ''} ${heldBand === band.id ? 'is-held' : ''}`}
+              style={{ '--track': active.color, cursor: isPass(band) ? CURSORS.resizeNS : CURSORS.grab }}
+              aria-label={`${text.band(formatHz(band.frequency))} ${isPass(band) ? '' : formatDb(band.gain)}`}
+              onPointerDown={(e) => grabBand(e, band)}
+              onDoubleClick={() => resetBand(band)}
+              onKeyDown={(e) => keyBand(e, band)}
             >
-              {preset.label}
+              <span>{formatHz(band.frequency)}{!isPass(band) && ` · ${formatDb(band.gain)}`}</span>
             </button>
           ))}
-        </div>
-
-        <div className="spatial-mixer-3d__axis-legend">
-          <span>X: Pan</span>
-          <span>·</span>
-          <span>Z: Ses / Derinlik</span>
-        </div>
-      </div>
-
-      {/* Bottom: Selected / Dragged Channel Micro-Inspector */}
-      {inspectedTrack && (
-        <div className="spatial-mixer-3d__hud-bottom">
-          <div className="spatial-mixer-3d__inspector">
-            <span
-              className="spatial-mixer-3d__inspector-dot"
-              style={{ backgroundColor: inspectedTrack.color || '#D99B43' }}
-            />
-            <span className="spatial-mixer-3d__inspector-name">{inspectedTrack.name}</span>
-            <span className="spatial-mixer-3d__inspector-val">
-              {formatPan(inspectedTrack.pan)}
-            </span>
-            <span className="spatial-mixer-3d__inspector-val">
-              {formatDb(typeof inspectedTrack.volume === 'number' ? inspectedTrack.volume : 0)}
-            </span>
-
-            <div className="spatial-mixer-3d__inspector-actions">
-              <button
-                type="button"
-                className={`spatial-mixer-3d__mini-btn ${inspectedTrack.isMuted ? 'is-mute' : ''}`}
-                onClick={() => toggleMute(inspectedTrack.id)}
-                title="Sustur (M)"
-              >
-                M
-              </button>
-              <button
-                type="button"
-                className={`spatial-mixer-3d__mini-btn ${inspectedTrack.isSolo ? 'is-solo' : ''}`}
-                onClick={() => toggleSolo(inspectedTrack.id)}
-                title="Solo (S)"
-              >
-                S
-              </button>
-              <button
-                type="button"
-                className="spatial-mixer-3d__mini-btn"
-                onClick={() => {
-                  handleMixerParamChange(inspectedTrack.id, 'pan', 0);
-                  handleMixerParamChange(inspectedTrack.id, 'volume', 0);
-                }}
-                title="Pan C & 0.0 dB sıfırla"
-              >
-                <RotateCcw size={10} />
-              </button>
-            </div>
-          </div>
-
-          <div className="spatial-mixer-3d__hint">
-            Düğümü sürükle: Pan &amp; Ses · Boş alanı sürükle: Kamera · Çift tık: Sıfırla
-          </div>
+          {spaceLevel !== null && (
+            <button
+              type="button"
+              ref={ringEl}
+              className="spatial-mixer-3d__ring"
+              style={{ '--track': active.color, cursor: CURSORS.resizeEW }}
+              onPointerDown={grabRing}
+              onDoubleClick={() => once(() => setSpace(active.id, 0, text.space))}
+              onKeyDown={(e) => {
+                const step = { ArrowLeft: 0.05, ArrowUp: 0.05, ArrowRight: -0.05, ArrowDown: -0.05 }[e.key];
+                if (!step) return;
+                e.preventDefault();
+                e.stopPropagation();
+                once(() => setSpace(active.id, spaceLevel + step, text.space));
+              }}
+            >
+              {text.space} {Math.round(spaceLevel * 100)}%
+            </button>
+          )}
         </div>
       )}
+
+      <div className="spatial-mixer-3d__hud-top">
+        <div className="spatial-mixer-3d__tools">
+          <div className="spatial-mixer-3d__group" role="tablist" aria-label={text.viewLabel}>
+            {Object.entries(text.views).map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={viewName === id} className={`spatial-mixer-3d__btn ${viewName === id ? 'is-active' : ''}`} onClick={() => look(id)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="spatial-mixer-3d__group">
+            <button type="button" className="spatial-mixer-3d__btn" disabled={!undoCount || comparing} onClick={undo} title={`${text.undo} (Ctrl+Z)`}>
+              <Undo2 size={12} /> {text.undo}
+            </button>
+            <button
+              type="button"
+              className={`spatial-mixer-3d__btn ${comparing ? 'is-active' : ''}`}
+              title={text.compareHint}
+              onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); compare(true); }}
+              onPointerUp={() => compare(false)}
+              onPointerCancel={() => compare(false)}
+              onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); compare(true); } }}
+              onKeyUp={() => compare(false)}
+              onBlur={() => compare(false)}
+            >
+              <Eye size={12} /> {text.compare}
+            </button>
+          </div>
+        </div>
+
+        {heard && (
+          <div className="spatial-mixer-3d__clashes" aria-live="polite">
+            <div className="spatial-mixer-3d__clashes-title">{clashes.length ? text.clashes : text.clean}</div>
+            {clashes.map((clash) => (
+              <div key={clash.key} className="spatial-mixer-3d__clash">
+                <span className="spatial-mixer-3d__clash-names">{name(clash.a)} × {name(clash.b)}</span>
+                <span className="spatial-mixer-3d__clash-freq">{formatHz(clash.freq)}</span>
+                <button type="button" className="spatial-mixer-3d__room" disabled={comparing} onClick={() => makeRoom(clash)}>{text.makeRoom}</button>
+              </div>
+            ))}
+            {note && <div className="spatial-mixer-3d__note">{note}</div>}
+          </div>
+        )}
+      </div>
+
+      <div className="spatial-mixer-3d__hud-bottom">
+        {shown && (
+          <div className="spatial-mixer-3d__inspector">
+            <span className="spatial-mixer-3d__inspector-dot" style={{ backgroundColor: shown.color }} />
+            <span className="spatial-mixer-3d__inspector-name">{shown.name}</span>
+            <span className="spatial-mixer-3d__inspector-val">{formatPan(shown.pan)}</span>
+            <span className="spatial-mixer-3d__inspector-val">{formatDb(shown.volume ?? 0)}</span>
+            <div className="spatial-mixer-3d__inspector-actions">
+              <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} onClick={() => toggleMute(shown.id)} title={`${text.mute} (M)`}>M</button>
+              <button type="button" aria-pressed={soloed.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${soloed.has(shown.id) ? 'is-solo' : ''}`} onClick={() => toggleSolo(shown.id)} title={`${text.solo} (S)`}>S</button>
+              <button type="button" className="spatial-mixer-3d__mini-btn" onClick={() => once(() => { change(shown.id, 'pan', 0); change(shown.id, 'volume', 0); })} title={text.reset} aria-label={text.reset}><RotateCcw size={10} /></button>
+            </div>
+          </div>
+        )}
+        <div className="spatial-mixer-3d__hint">{!heard ? text.play : front ? text.hintFront : text.hint}</div>
+      </div>
     </div>
   );
 };
