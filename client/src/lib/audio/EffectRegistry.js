@@ -218,6 +218,8 @@ export class EffectRegistry {
       parameters: [
         { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
         { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
+        { name: 'lowCut', defaultValue: 20, minValue: 20, maxValue: 2000 },
+        { name: 'highCut', defaultValue: 20000, minValue: 1000, maxValue: 20000 },
         { name: 'crush', defaultValue: 0.5, minValue: 0, maxValue: 1 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
       ]
@@ -336,6 +338,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/limiter-processor.js',
       processorName: 'limiter-processor',
       parameters: [
+        { name: 'gain', defaultValue: 0, minValue: 0, maxValue: 18 },
         { name: 'ceiling', defaultValue: -1, minValue: -10, maxValue: 0 },
         { name: 'release', defaultValue: 100, minValue: 10, maxValue: 1000 },
         { name: 'attack', defaultValue: 0.1, minValue: 0.01, maxValue: 10 },

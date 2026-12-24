@@ -2,6 +2,9 @@ import { describe, it, expect, beforeAll } from 'vitest';
 import { tidalFilterPresets } from '../../src/config/presets/tidalFilterPresets';
 import { ottPresets } from '../../src/config/presets/ottPresets';
 import { compressorPresets } from '../../src/config/presets/compressorPresets_simple';
+import { maximizerPresets } from '../../src/config/presets/maximizerPresets';
+import { limiterPresets } from '../../src/config/presets/limiterPresets';
+import { arcadeCrusherPresets } from '../../src/config/presets/arcadeCrusherPresets';
 import { stardustChorusPresets } from '../../src/config/presets/stardustChorusPresets';
 
 const RATE = 48000;
@@ -12,7 +15,8 @@ beforeAll(async () => {
   globalThis.currentTime = 0;
   globalThis.AudioWorkletProcessor = class { constructor() { this.port = { postMessage() {} }; } };
   globalThis.registerProcessor = (_name, cls) => { latest = cls; };
-  for (const name of ['modern-delay', 'stardust-chorus', 'multiband-compressor', 'compressor', 'tidal-filter']) {
+  for (const name of ['modern-delay', 'stardust-chorus', 'multiband-compressor', 'compressor', 'tidal-filter',
+    'maximizer', 'limiter', 'saturator', 'arcade-crusher', 'pitch-shifter', 'orbit-panner']) {
     await import(`../../public/worklets/effects/${name}-processor.js`);
     processors[name] = latest;
   }
@@ -101,4 +105,54 @@ it('filter presets that promise movement move with the song', () => {
     expect(settings).toMatchObject({ lfoEnabled: 1, lfoTempoSync: 1 });
     expect(settings.lfoDepth).toBeGreaterThan(0.5);
   }
+});
+
+describe('loudness comes from the gain you set', () => {
+  it.each([0, 0.3, 0.6, 1])('maximizer: saturation of %s leaves quiet sound as loud as it was', (saturation) => {
+    const quiet = noise(1, 0.02);
+    const change = rms(run('maximizer', { inputGain: 0, saturation }, quiet), RATE / 2) - rms([quiet], RATE / 2);
+    expect(Math.abs(change)).toBeLessThan(0.3);
+  });
+
+  it('limiter gain lifts quiet sound by exactly that much', () => {
+    const quiet = noise(1, 0.01);
+    const change = rms(run('limiter', { gain: 6 }, quiet), RATE / 2) - rms([quiet], RATE / 2);
+    expect(change).toBeCloseTo(6, 1);
+  });
+
+  it.each([...maximizerPresets.map((p) => ['maximizer', p.name, p.settings]), ...limiterPresets.map((p) => ['limiter', p.name, p.settings])])(
+    '%s "%s" stays under its ceiling', (effect, _name, settings) => {
+      expect(peak(run(effect, settings, noise(1, 0.4)))).toBeLessThan(settings.ceiling + 0.05);
+    });
+});
+
+it.each([0, 1, 2, 3, 4])('saturator with Match level keeps the level, curve %s', (driveCurve) => {
+  const source = tone(220, 6, 0.3);
+  for (const distortion of [0.1, 0.5, 1.2]) {
+    for (const multiband of [0, 1]) {
+      const change = rms(run('saturator', { driveCurve, distortion, multiband, wet: 1 }, source), 4 * RATE) - rms([source], 4 * RATE);
+      expect(Math.abs(change)).toBeLessThan(1);
+    }
+  }
+});
+
+it('a pitch shifter blended with the dry sound does not get quieter', () => {
+  const source = noise(2);
+  const change = rms(run('pitch-shifter', { pitch: 7, wet: 0.5 }, source), RATE) - rms([source], RATE);
+  expect(Math.abs(change)).toBeLessThan(1.5);
+});
+
+it('auto pan leaves the sound untouched when it does not move, and equally loud when it does', () => {
+  const source = noise(4);
+  const still = run('orbit-panner', { depth: 0 }, source);
+  expect(Math.max(...still.map((c) => c.reduce((m, x, i) => Math.max(m, Math.abs(x - source[i])), 0)))).toBeLessThan(1e-5);
+  expect(Math.abs(rms(run('orbit-panner', { depth: 1, rate: 1 }, source)) - rms([source]))).toBeLessThan(0.3);
+});
+
+it('the telephone crusher has no bass and no air', () => {
+  const { settings } = arcadeCrusherPresets.find((p) => p.id === 'telephone');
+  // Without the held samples: those fold high notes back into the middle, as intended
+  const through = (hz) => rms(run('arcade-crusher', { ...settings, sampleRateReduction: 1 }, tone(hz, 1)), RATE / 2);
+  expect(through(1000) - through(80)).toBeGreaterThan(15);
+  expect(through(1000) - through(9000)).toBeGreaterThan(10);
 });

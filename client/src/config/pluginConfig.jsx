@@ -299,6 +299,8 @@ export const pluginRegistry = {
     defaultSettings: {
       bitDepth: 8,
       sampleRateReduction: 2,
+      lowCut: 20,
+      highCut: 20000,
       crush: 0.5,
       wet: 1.0
     },
@@ -476,6 +478,7 @@ export const pluginRegistry = {
     initialSize: { width: 860, height: 480 },
     minSize: { width: 780, height: 420 },
     defaultSettings: {
+      gain: 0,
       ceiling: -1.0,       // Streaming-era standard (-1dB TP)
       release: 100,
       attack: 0.1,

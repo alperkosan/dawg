@@ -15,6 +15,7 @@
  * `oversampling` changes only that, never level or tone. Latency: oversamplingLatency(oversampling).
  */
 import { gated } from '../idle-gate.js';
+import { LevelMatch } from '../level-match.js';
 import { BlockDelay, Oversampler, oversamplingFactor } from '../oversampler.js';
 
 const SATURATION_CONFIGS = {
@@ -66,6 +67,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     this.effectType = options?.processorOptions?.effectType || 'Saturator';
     this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
+    this.match = new LevelMatch(this.sampleRate);
 
     // Per-channel state
     this.channelState = [
@@ -256,6 +258,11 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     }
 
     this.setup(oversampleFactor, blockSize);
+    // "Match level": the driven sound comes out as loud as it went in (after the input filters)
+    const matchFrom = this.match.gain;
+    const matchStep = this.match.next(autoGain > 0.5 ? 1 : 0) / blockSize;
+    this.powerIn = 0;
+    let powerOut = 0;
     for (let channel = 0; channel < channelCount; channel++) {
       const inputChannel = input[channel];
       const outputChannel = output[channel];
@@ -267,7 +274,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
         ? this.renderMultiband(inputChannel, shaped, state, parameters, distortion, autoGain)
         : this.renderWide(inputChannel, shaped, state);
 
-      const delayed = state.dryDelay.push(inputChannel);
+      const delayed = state.dryDelay.push(multiband ? this.whole : inputChannel);
       const dcState = state.dcBlocker;
       let dcX1 = dcState.x1, dcY1 = dcState.y1;
       const level = multiband ? 1 : autoGainMult;
@@ -276,11 +283,14 @@ class SaturatorProcessor extends AudioWorkletProcessor {
         const dcOut = x - dcX1 + 0.995 * dcY1;
         dcX1 = x;
         dcY1 = dcOut;
-        outputChannel[i] = delayed[i] * dry + (dcOut * level + (clean ? clean[i] : 0)) * wet;
+        const driven = dcOut * level + (clean ? clean[i] : 0);
+        powerOut += driven * driven;
+        outputChannel[i] = delayed[i] * dry + driven * (matchFrom + matchStep * i) * wet;
       }
       dcState.x1 = Number.isFinite(dcX1) ? dcX1 : 0;
       dcState.y1 = Number.isFinite(dcY1) && Math.abs(dcY1) > 1e-20 ? dcY1 : 0;
     }
+    this.match.add(this.powerIn, powerOut, blockSize);
 
     return true;
   }
@@ -293,12 +303,17 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     this.frames = frames;
     this.shaped = new Float32Array(frames);
     this.linear = new Float32Array(frames);
+    this.whole = new Float32Array(frames);
     this.bands = [0, 1, 2].map(() => new Float32Array(frames));
     for (const state of this.channelState) {
       state.oversamplers = [0, 1, 2].map(() => new Oversampler(factor, frames));
       state.dryDelay = new BlockDelay(state.oversamplers[0].latency, frames);
       state.cleanDelay = new BlockDelay(state.oversamplers[0].latency, frames);
     }
+  }
+
+  countIn(x) {
+    for (let i = 0; i < x.length; i++) this.powerIn += x[i] * x[i];
   }
 
   /** Input filters, pre-emphasis and tape at the normal rate, then curve and harmonics at the high rate. */
@@ -313,6 +328,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     if (highCut) this.filterBlock(linear, state.highCutFilter, highCut);
     if (tilt) this.filterBlock(linear, state.tiltFilter, tilt);
 
+    this.countIn(linear);
     let previous = state.history[0];
     for (let i = 0; i < frames; i++) {
       let x = linear[i] + previous * 0.15;
@@ -354,6 +370,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     if (this.cachedLowCutCoeffs) this.filterBlock(linear, state.lowCutFilter, this.cachedLowCutCoeffs);
     if (this.cachedHighCutCoeffs) this.filterBlock(linear, state.highCutFilter, this.cachedHighCutCoeffs);
     if (this.cachedTiltCoeffs) this.filterBlock(linear, state.tiltFilter, this.cachedTiltCoeffs);
+    this.countIn(linear);
     if (tape) for (let i = 0; i < frames; i++) linear[i] = this.tapeTransport(linear[i], state.tape, bp);
 
     // Linkwitz-Riley crossovers: each side is two Butterworth filters in a row
@@ -373,6 +390,8 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     const mixes = [P('lowMix', 1), P('midMix', 1), P('highMix', 1)];
     const drives = [P('lowDrive', 1), P('midDrive', 1), P('highDrive', 1)];
     linear.fill(0);
+    // The crossovers turn the phase, so the clean part of the mix is made of the same bands: the raw input would cancel
+    for (let i = 0; i < frames; i++) this.whole[i] = low[i] + mid[i] + top[i];
     let sum = null;
     for (let b = 0; b < 3; b++) {
       const band = bands[b];
@@ -599,6 +618,7 @@ class SaturatorProcessor extends AudioWorkletProcessor {
   }
 
   resetState() {
+    this.match.reset();
     this.channelState.forEach(state => {
       state.history.fill(0);
       state.dcBlocker.x1 = 0;

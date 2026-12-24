@@ -13,11 +13,11 @@ export const transientDesignerPresets = [
     id: 'punchy-kick',
     name: 'Punchy Kick',
     category: 'Drum Punch',
-    description: 'Enhance kick attack for maximum punch',
+    description: 'More knock, shorter tail',
     tags: ['kick', 'punch', 'attack', 'drums'],
     author: 'DAWG Factory',
     settings: {
-      attack: 6,
+      attack: 5,
       sustain: -3,
       mix: 1.0
     }
@@ -26,12 +26,15 @@ export const transientDesignerPresets = [
     id: 'snap-snare',
     name: 'Snap Snare',
     category: 'Drum Punch',
-    description: 'Sharp snare attack with reduced body',
+    description: 'Sharpens the crack in the mids, leaves kick and hats alone',
     tags: ['snare', 'snap', 'sharp', 'drums'],
     author: 'DAWG Factory',
     settings: {
-      attack: 8,
-      sustain: -6,
+      midSustain: -6,
+      midAttack: 8,
+      frequencyTargeting: 2,
+      attack: 0,
+      sustain: 0,
       mix: 1.0
     }
   },
@@ -39,13 +42,13 @@ export const transientDesignerPresets = [
     id: 'crisp-drums',
     name: 'Crisp Drums',
     category: 'Drum Punch',
-    description: 'Enhanced attack for crispy drum sound',
+    description: 'Every hit a little clearer',
     tags: ['drums', 'crisp', 'attack', 'enhance'],
     author: 'DAWG Factory',
     settings: {
-      attack: 9,
-      sustain: -4,
-      mix: 1.0
+      attack: 5,
+      sustain: -3,
+      mix: 0.7
     }
   },
 
@@ -86,12 +89,15 @@ export const transientDesignerPresets = [
     id: 'sharp-hihats',
     name: 'Sharp Hi-Hats',
     category: 'Percussion',
-    description: 'Enhance hi-hat attack and clarity',
+    description: 'Sharpens the top end only',
     tags: ['hihats', 'sharp', 'attack', 'percussion'],
     author: 'DAWG Factory',
     settings: {
-      attack: 7,
-      sustain: -2,
+      highSustain: -3,
+      highAttack: 7,
+      frequencyTargeting: 3,
+      attack: 0,
+      sustain: 0,
       mix: 1.0
     }
   },
@@ -142,12 +148,15 @@ export const transientDesignerPresets = [
     id: 'body-enhance',
     name: 'Body Enhance',
     category: 'Subtle Enhancement',
-    description: 'Add warmth and body to sustain',
+    description: 'Longer lows, for thin drums',
     tags: ['body', 'warmth', 'sustain', 'enhance'],
     author: 'DAWG Factory',
     settings: {
-      attack: -1,
-      sustain: 4,
+      lowSustain: 5,
+      lowAttack: -1,
+      frequencyTargeting: 1,
+      attack: 0,
+      sustain: 0,
       mix: 0.8
     }
   }

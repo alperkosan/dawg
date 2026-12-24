@@ -39,8 +39,8 @@ function shape(v, drive, mix, band) {
   const curve = CURVE[Math.floor(v.driveCurve)] || CURVE[3];
   const passes = band ? 1 : 2;
   const tape = Math.floor(v.driveCurve) === 4;
-  const gain = v.autoGain > 0.5 ? drive ** -0.4 * 0.85 : 0.7;
   const out = new Float32Array(N);
+  let power = 0;
   for (let i = 0; i < N; i++) {
     const dry = LEVEL * Math.sin((2 * Math.PI * i) / N);
     let x = band ? dry : dry * 1.15;
@@ -51,8 +51,12 @@ function shape(v, drive, mix, band) {
     x /= 2;
     const a = Math.abs(x);
     x += drive * (x * a * 0.104 + x * x * x * a * 0.003 + a * a * a * 0.005);
-    out[i] = dry * (1 - mix) + x * gain * mix;
+    out[i] = x;
+    power += x * x;
   }
+  // Match level: the driven sound is as loud as the clean one
+  const gain = v.autoGain > 0.5 ? LEVEL * Math.sqrt(N / 2 / (power || 1)) : 0.7;
+  for (let i = 0; i < N; i++) out[i] = LEVEL * Math.sin((2 * Math.PI * i) / N) * (1 - mix) + out[i] * gain * mix;
   const part = (k) => {
     let re = 0;
     let im = 0;

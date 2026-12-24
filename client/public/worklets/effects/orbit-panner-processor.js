@@ -141,19 +141,15 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
       const pan = Math.max(last - maxStep, Math.min(last + maxStep, target));
       this.pan = pan;
 
-      // Equal power panning law
-      const panAngle = (pan + 1) * Math.PI / 4; // 0 to PI/2
-      const leftGain = Math.cos(panAngle);
-      const rightGain = Math.sin(panAngle);
-
-      // ✅ Stereo preservation: Process L/R independently, apply auto-pan to combined signal
-      const inputLeft = input[0] ? input[0][i] : 0;
+      // Equal power, full level in the middle. The middle of the sound travels; its stereo width closes
+      // towards the sides and opens again in the centre, so a stereo sound is untouched there.
+      const angle = (pan + 1) * Math.PI / 4; // 0 to PI/2
+      const inputLeft = input[0][i];
       const inputRight = input[1] ? input[1][i] : inputLeft;
-
-      // Create auto-panned stereo image from input
-      const monoSum = (inputLeft + inputRight) * 0.5; // Combine for panning
-      const wetLeft = monoSum * leftGain;
-      const wetRight = monoSum * rightGain;
+      const middle = (inputLeft + inputRight) * Math.SQRT1_2;
+      const sides = (inputLeft - inputRight) * 0.5 * Math.max(0, Math.cos(pan * Math.PI / 2));
+      const wetLeft = middle * Math.cos(angle) + sides;
+      const wetRight = middle * Math.sin(angle) - sides;
 
       // Mix dry (original stereo) with wet (auto-panned)
       if (output.length >= 1) {

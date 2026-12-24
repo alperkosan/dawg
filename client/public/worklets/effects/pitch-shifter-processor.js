@@ -400,10 +400,12 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
       else engine.listen(inL, inR);
     });
 
+    // The shifted voice does not line up with the dry one, so a plain crossfade would lose up to 3 dB
+    const level = shifting ? post / Math.hypot(1 - wet, wet) : post;
     for (let c = 0; c < output.length; c++) {
       const dry = c ? inR : inL;
       const shifted = shifting ? (c ? outR : outL) : dry;
-      for (let i = 0; i < frames; i++) output[c][i] = (dry[i] * (1 - wet) + shifted[i] * wet) * post;
+      for (let i = 0; i < frames; i++) output[c][i] = (dry[i] * (1 - wet) + shifted[i] * wet) * level;
     }
     return true;
   }

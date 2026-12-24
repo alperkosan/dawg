@@ -93,6 +93,10 @@ export default function ArcadeCrusherUI(props) {
           value={sr / v.sampleRateReduction} defaultValue={sr / p.defaults.sampleRateReduction} onChange={setRate} />
       </Group>
       <Group><Dial label="Drive" min={0} max={1} unit={U.pct} {...p.bind('crush')} /></Group>
+      <Group>
+        <Dial label="Low cut" min={20} max={2000} curve="log" unit={U.hz} {...p.bind('lowCut')} />
+        <Dial label="High cut" min={1000} max={20000} curve="log" unit={U.hz} {...p.bind('highCut')} />
+      </Group>
       <Group end><Dial label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>
     </Faceplate>
   );

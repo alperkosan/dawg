@@ -106,6 +106,7 @@ export default function LimiterUI(props) {
       )}
     >
       <Group>
+        <Dial size="l" label="Gain" min={0} max={18} unit={U.db} {...p.bind('gain')} />
         <Dial size="l" label="Ceiling" min={-10} max={0} unit={U.db} {...p.bind('ceiling')} />
         <Dial size="l" label="Release" min={10} max={1000} curve="log" unit={releaseTime} {...p.bind('release')} />
       </Group>

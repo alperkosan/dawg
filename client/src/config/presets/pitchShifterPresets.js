@@ -13,10 +13,11 @@ export const pitchShifterPresets = [
     id: 'octave-up',
     name: 'Octave Up',
     category: 'Intervals',
-    description: 'One octave higher - perfect for adding brightness',
+    description: 'An octave higher, and still the same instrument',
     tags: ['octave', 'bright', 'harmony'],
     author: 'DAWG Factory',
     settings: {
+      formantPreservation: 1,
       pitch: 12,
       wet: 1.0
     }
@@ -25,10 +26,11 @@ export const pitchShifterPresets = [
     id: 'octave-down',
     name: 'Octave Down',
     category: 'Intervals',
-    description: 'One octave lower - adds weight and depth',
+    description: 'An octave lower, and still the same instrument',
     tags: ['octave', 'deep', 'bass'],
     author: 'DAWG Factory',
     settings: {
+      formantPreservation: 1,
       pitch: -12,
       wet: 1.0
     }
@@ -132,7 +134,7 @@ export const pitchShifterPresets = [
     id: 'chipmunk',
     name: 'Chipmunk',
     category: 'Creative Effects',
-    description: 'Extreme octave up - cartoon voice effect',
+    description: 'An octave up with a tiny throat',
     tags: ['chipmunk', 'cartoon', 'extreme', 'fun'],
     author: 'DAWG Factory',
     settings: {
@@ -144,7 +146,7 @@ export const pitchShifterPresets = [
     id: 'deep-voice',
     name: 'Deep Voice',
     category: 'Creative Effects',
-    description: 'Extreme octave down - deep voice effect',
+    description: 'An octave down with a huge throat',
     tags: ['deep', 'voice', 'extreme', 'bass'],
     author: 'DAWG Factory',
     settings: {
@@ -154,14 +156,14 @@ export const pitchShifterPresets = [
   },
   {
     id: 'harmonic-stack',
-    name: 'Harmonic Stack',
+    name: 'Fourth Below',
     category: 'Creative Effects',
-    description: 'Multiple intervals blended together',
+    description: 'Adds a voice five semitones lower, for weight',
     tags: ['harmonic', 'stack', 'complex', 'rich'],
     author: 'DAWG Factory',
     settings: {
-      pitch: 7,
-      wet: 0.7
+      pitch: -5,
+      wet: 0.45
     }
   },
 
@@ -172,24 +174,26 @@ export const pitchShifterPresets = [
     id: 'subtle-bright',
     name: 'Subtle Bright',
     category: 'Subtle Shifts',
-    description: 'Gentle upward shift for subtle brightness',
+    description: 'Same notes, smaller body',
     tags: ['subtle', 'bright', 'gentle'],
     author: 'DAWG Factory',
     settings: {
-      pitch: 2,
-      wet: 0.3
+      formantShift: 2,
+      pitch: 0,
+      wet: 1
     }
   },
   {
     id: 'subtle-warm',
     name: 'Subtle Warm',
     category: 'Subtle Shifts',
-    description: 'Gentle downward shift for subtle warmth',
+    description: 'Same notes, bigger body',
     tags: ['subtle', 'warm', 'gentle'],
     author: 'DAWG Factory',
     settings: {
-      pitch: -2,
-      wet: 0.3
+      formantShift: -2,
+      pitch: 0,
+      wet: 1
     }
   }
 ];

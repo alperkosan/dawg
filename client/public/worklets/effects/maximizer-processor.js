@@ -2,7 +2,7 @@
  * Maximizer Processor
  *
  * Loudness maximizer:
- * - Input gain + soft saturation, at twice the sample rate so its harmonics do not fold back
+ * - Input gain, then saturation that rounds the peaks and leaves quiet sound as loud as it was, at twice the sample rate so its harmonics do not fold back
  * - Stereo-linked brick-wall limiter with true lookahead: the gain is the minimum
  *   needed over the lookahead window, smoothed across that same window, so peaks
  *   are caught without overshoot or gain steps
@@ -152,8 +152,7 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     const channels = Math.min(input.length, output.length, 2);
     const inputGain = Math.pow(10, parameters.inputGain[0] / 20);
     const saturation = parameters.saturation[0];
-    const drive = 1 + saturation * 4;
-    const driveNorm = 1 / Math.tanh(drive);
+    const bend = 1.5 * saturation;
     const ceiling = Math.pow(10, parameters.ceiling[0] / 20);
     const releaseCoeff = Math.exp(-1 / (parameters.release[0] * this.sampleRate));
     const wet = parameters.wet[0];
@@ -167,9 +166,9 @@ class MaximizerProcessor extends AudioWorkletProcessor {
       const { os, dry, out } = this.shapers[ch];
       const delayed = dry.push(input[ch]);
       const high = os.up(input[ch]); // always run, so turning saturation up does not click
-      if (saturation > 0) {
-        const gain = inputGain * drive;
-        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * gain) * driveNorm;
+      if (saturation > 0.001) {
+        const into = inputGain * bend;
+        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * into) / bend;
         os.down(out);
       } else {
         os.down(out);

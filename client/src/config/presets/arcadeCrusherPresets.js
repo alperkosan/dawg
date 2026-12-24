@@ -13,7 +13,7 @@ export const arcadeCrusherPresets = [
     id: '4bit-classic',
     name: '4-Bit Classic',
     category: 'Retro Arcade',
-    description: 'Classic 8-bit console sound with maximum character',
+    description: 'Four bits, like an early game console',
     tags: ['retro', 'arcade', '8-bit', 'gaming'],
     author: 'DAWG Factory',
     settings: {
@@ -41,28 +41,30 @@ export const arcadeCrusherPresets = [
     id: '12bit-warmth',
     name: '12-Bit Warmth',
     category: 'Retro Arcade',
-    description: 'Early digital warmth with subtle crunch',
+    description: 'The round crunch of an early drum sampler',
     tags: ['retro', 'warm', 'digital'],
     author: 'DAWG Factory',
     settings: {
+      highCut: 9000,
       bitDepth: 12,
-      sampleRateReduction: 1, // Full rate
-      crush: 0.1,
-      wet: 0.8
+      sampleRateReduction: 2, // Full rate
+      crush: 0.3,
+      wet: 1
     }
   },
   {
     id: '16bit-crisp',
     name: '16-Bit Crisp',
     category: 'Retro Arcade',
-    description: 'SNES-style crisp digital sound',
+    description: 'A game console with a soft top end',
     tags: ['retro', 'crisp', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      highCut: 8000,
       bitDepth: 16,
       sampleRateReduction: 2, // ~24kHz
-      crush: 0.0,
-      wet: 0.6
+      crush: 0.1,
+      wet: 1
     }
   },
 
@@ -73,13 +75,15 @@ export const arcadeCrusherPresets = [
     id: 'lo-fi-hiphop',
     name: 'Lo-Fi Hip Hop',
     category: 'Lo-Fi Vibes',
-    description: 'Warm vintage degradation perfect for beats',
+    description: 'Dusty, dull and gritty, for beats',
     tags: ['lo-fi', 'hip-hop', 'vintage', 'warm'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 4,
+      lowCut: 60,
+      highCut: 6000,
+      bitDepth: 6,
       sampleRateReduction: 6, // ~8kHz
-      crush: 0.2,
+      crush: 0.3,
       wet: 0.7
     }
   },
@@ -87,13 +91,15 @@ export const arcadeCrusherPresets = [
     id: 'vintage-tape',
     name: 'Vintage Tape',
     category: 'Lo-Fi Vibes',
-    description: 'Tape-style degradation with bit crushing',
+    description: 'A tired tape copy',
     tags: ['lo-fi', 'tape', 'vintage', 'analog'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 6,
-      sampleRateReduction: 4,
-      crush: 0.15,
+      lowCut: 40,
+      highCut: 7000,
+      bitDepth: 8,
+      sampleRateReduction: 2,
+      crush: 0.35,
       wet: 0.75
     }
   },
@@ -101,10 +107,12 @@ export const arcadeCrusherPresets = [
     id: 'cassette-vibe',
     name: 'Cassette Vibe',
     category: 'Lo-Fi Vibes',
-    description: '90s cassette player aesthetic',
+    description: 'A cheap cassette player',
     tags: ['lo-fi', 'cassette', '90s', 'nostalgic'],
     author: 'DAWG Factory',
     settings: {
+      lowCut: 70,
+      highCut: 9000,
       bitDepth: 8,
       sampleRateReduction: 3, // ~16kHz
       crush: 0.25,
@@ -119,10 +127,12 @@ export const arcadeCrusherPresets = [
     id: 'telephone',
     name: 'Telephone',
     category: 'Creative Destruction',
-    description: 'Bandlimited phone quality with maximum character',
+    description: 'The other end of a phone line',
     tags: ['telephone', 'lo-fi', 'creative', 'bandlimited'],
     author: 'DAWG Factory',
     settings: {
+      highCut: 3400,
+      lowCut: 350,
       bitDepth: 8,
       sampleRateReduction: 6, // ~8kHz
       crush: 0.4,
@@ -133,11 +143,13 @@ export const arcadeCrusherPresets = [
     id: 'radio-static',
     name: 'Radio Static',
     category: 'Creative Destruction',
-    description: 'AM radio with heavy bit crushing',
+    description: 'A pocket radio at full volume',
     tags: ['radio', 'static', 'creative', 'extreme'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 4,
+      highCut: 3000,
+      lowCut: 450,
+      bitDepth: 5,
       sampleRateReduction: 8, // ~6kHz
       crush: 0.5,
       wet: 1.0
@@ -165,28 +177,29 @@ export const arcadeCrusherPresets = [
     id: 'subtle-warmth',
     name: 'Subtle Warmth',
     category: 'Subtle Texture',
-    description: 'Gentle bit reduction for subtle character',
+    description: 'Takes the shine off, gently',
     tags: ['subtle', 'warm', 'gentle', 'texture'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 14,
-      sampleRateReduction: 1,
-      crush: 0.05,
-      wet: 0.4
+      highCut: 11000,
+      bitDepth: 12,
+      sampleRateReduction: 2,
+      crush: 0.25,
+      wet: 0.6
     }
   },
   {
     id: 'slight-crunch',
     name: 'Slight Crunch',
     category: 'Subtle Texture',
-    description: 'Light bit crushing for added texture',
+    description: 'A thin layer of grit on top',
     tags: ['subtle', 'texture', 'light', 'crunch'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 10,
-      sampleRateReduction: 2,
+      bitDepth: 7,
+      sampleRateReduction: 3,
       crush: 0.1,
-      wet: 0.5
+      wet: 0.4
     }
   }
 ];

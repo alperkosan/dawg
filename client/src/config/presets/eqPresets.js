@@ -61,14 +61,14 @@ export const EQ_FACTORY_PRESETS = [
   {
     id: 'vocal-radio',
     name: 'Vocal Radio',
-    description: 'Classic radio/telephone vocal effect',
+    description: 'A voice coming out of a small radio',
     category: 'Vocal',
     tags: ['vocal', 'lo-fi', 'radio', 'creative'],
     settings: {
       bands: [
-        { id: 'band-1', type: 'highpass', frequency: 300, gain: 0, q: 1.0, active: true },
-        { id: 'band-2', type: 'lowpass', frequency: 3000, gain: 0, q: 1.0, active: true },
-        { id: 'band-3', type: 'peaking', frequency: 1200, gain: 4, q: 2.0, active: true }
+        { id: 'band-1', type: 'highpass', frequency: 200, gain: 0, q: 1.0, active: true },
+        { id: 'band-2', type: 'lowpass', frequency: 5000, gain: 0, q: 1.0, active: true },
+        { id: 'band-3', type: 'peaking', frequency: 2200, gain: 4, q: 1.2, active: true }
       ],
       wet: 1.0,
       output: 1.0
@@ -329,7 +329,7 @@ export const EQ_FACTORY_PRESETS = [
         { id: 'band-2', type: 'peaking', frequency: 50, gain: 6, q: 1.0, active: true }
       ],
       wet: 1.0,
-      output: 0.7 // Reduced output to prevent clipping
+      output: 0.5 // Reduced output to prevent clipping
     }
   },
   {
@@ -344,7 +344,7 @@ export const EQ_FACTORY_PRESETS = [
         { id: 'band-2', type: 'peaking', frequency: 12000, gain: 6, q: 1.0, active: true }
       ],
       wet: 1.0,
-      output: 0.7 // Reduced output to prevent clipping
+      output: 0.6 // Reduced output to prevent clipping
     }
   },
   {

@@ -16,10 +16,10 @@
  */
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+import { LevelMatch } from '../level-match.js';
 
 const FET_REST = fastTanh(0.2);
 const FET_SLOPE = 0.9 * (1 - FET_REST * FET_REST);
-const MAKEUP_SECONDS = 4; // of sound the auto makeup looks back over
 
 class CompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -60,7 +60,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
 
-    this.resetMakeup();
+    this.match = new LevelMatch(this.sampleRate);
 
     // Per-channel state
     this.channelState = [
@@ -254,12 +254,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const invRatio = 1 / ratio;
     const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
-    // Auto makeup gives back the power the compression has been taking, whatever the threshold and ratio are.
-    // An average over the last seconds, so the levelling between words or hits stays.
-    const makeupFrom = this.makeup;
-    const lost = Math.min(24, Math.max(-24, 10 * Math.log10(this.powerIn / this.powerOut)));
-    this.makeup = autoMakeup > 0 ? Math.pow(10, (lost * autoMakeup) / 20) : 1;
-    const makeupStep = (this.makeup - makeupFrom) / blockSize;
+    // Auto makeup gives back the power the compression takes; the levelling between words or hits stays
+    const makeupFrom = this.match.gain;
+    const makeupStep = this.match.next(autoMakeup) / blockSize;
     let powerIn = 0;
     let powerOut = 0;
     const hasUpward = upwardDepth > 0;
@@ -422,13 +419,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
       }
     }
 
-    // The average grows to MAKEUP_SECONDS, so the makeup is right soon after the sound starts; silence is not counted
-    if (powerIn > 1e-7 * blockSize) {
-      this.powerTime = Math.min(MAKEUP_SECONDS, this.powerTime + blockSize / this.sampleRate);
-      const keep = 1 - blockSize / this.sampleRate / this.powerTime;
-      this.powerIn = this.powerIn * keep + powerIn;
-      this.powerOut = this.powerOut * keep + powerOut;
-    }
+    this.match.add(powerIn, powerOut, blockSize);
 
     // Average band levels (accumulated every 4th sample)
     const sampleCount = (blockSize >> 2) * channelCount;
@@ -704,15 +695,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     return sample; // VCA: clean
   }
 
-  resetMakeup() {
-    this.makeup = 1;
-    // Starts as if a little uncompressed sound had passed, so the first hit does not swing it
-    this.powerTime = 0.1;
-    this.powerIn = this.powerOut = 0.01 * 0.1 * this.sampleRate;
-  }
-
   resetState() {
-    this.resetMakeup();
+    this.match.reset();
     this.channelState.forEach(state => {
       state.envelope = 0;
       state.gainReduction = 0;

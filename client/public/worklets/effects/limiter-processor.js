@@ -28,6 +28,7 @@ const COLUMN = 1024;
 class LimiterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'gain', defaultValue: 0, minValue: 0, maxValue: 18 }, // dB into the ceiling: this is what makes it loud
       { name: 'ceiling', defaultValue: -1, minValue: -10, maxValue: 0 },
       { name: 'release', defaultValue: 100, minValue: 10, maxValue: 1000 },
       { name: 'attack', defaultValue: 0.1, minValue: 0.01, maxValue: 10 },
@@ -387,6 +388,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
   // Process limiter directly into output buffers (zero per-block or per-sample allocations)
   processLimiter(inputLeft, inputRight, outputLeft, outputRight, parameters) {
     const ceiling = this.getParam(parameters.ceiling, 0) ?? -0.1;
+    const gain = this.dbToLinear(this.getParam(parameters.gain, 0) ?? 0);
     const release = this.getParam(parameters.release, 0) ?? 100;
     const attack = this.getParam(parameters.attack, 0) ?? 0.1;
     const lookahead = this.getParam(parameters.lookahead, 0) ?? 5;
@@ -449,8 +451,8 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const blockSize = inputLeft.length;
 
     for (let i = 0; i < blockSize; i++) {
-      const inL = inputLeft[i];
-      const inR = inputRight[i];
+      const inL = inputLeft[i] * gain;
+      const inR = inputRight[i] * gain;
 
       lbLeft[wIdx] = inL;
       lbRight[wIdx] = inR;
@@ -468,9 +470,9 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
       if (truePeak && i < blockSize - 3 && (peakLeft > tpGateLinear || peakRight > tpGateLinear)) {
         const prevIdx = i > 0 ? i - 1 : 0;
-        const tpL = this.detectTruePeakScalar(inputLeft[prevIdx], inL, inputLeft[i + 1], inputLeft[i + 2], oversample);
+        const tpL = this.detectTruePeakScalar(inputLeft[prevIdx] * gain, inL, inputLeft[i + 1] * gain, inputLeft[i + 2] * gain, oversample);
         if (tpL > peakLeft) peakLeft = tpL;
-        const tpR = this.detectTruePeakScalar(inputRight[prevIdx], inR, inputRight[i + 1], inputRight[i + 2], oversample);
+        const tpR = this.detectTruePeakScalar(inputRight[prevIdx] * gain, inR, inputRight[i + 1] * gain, inputRight[i + 2] * gain, oversample);
         if (tpR > peakRight) peakRight = tpR;
       }
 
