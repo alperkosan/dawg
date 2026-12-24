@@ -17,6 +17,13 @@ import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
+/**
+ * How much brighter (or darker) the upper partials of a note are than in its recording, in dB.
+ * At 100, the strength of a drawn note, the recording stays as it is. Measured against the instruments
+ * here that were recorded at several strengths.
+ */
+export const touchBrightness = (velocity) => (velocity - 100) * (velocity < 100 ? 0.2 : 0.15);
+
 export class SampleVoice extends BaseVoice {
     constructor(audioContext) {
         super(audioContext);
@@ -65,6 +72,12 @@ export class SampleVoice extends BaseVoice {
         // ✅ PHASE 2: Don't connect here - connections will be made dynamically in trigger()
         // to support filter/panner chain based on extendedParams
         this.output = this.gainNode;
+
+        // A soft key sounds darker, a hard one brighter (see touchBrightness)
+        this.touchFilter = this.context.createBiquadFilter();
+        this.touchFilter.type = 'highshelf';
+        this.touchFilter.gain.value = 0;
+        this.touchFilter.connect(this.envelopeGain);
     }
 
     /**
@@ -211,7 +224,17 @@ export class SampleVoice extends BaseVoice {
         }
 
         // Connect source to envelope
-        this.currentSource.connect(this.envelopeGain);
+        // Instruments recorded at several strengths already carry the difference in their recordings
+        if (sampleData.velocityRange || sliceParams) {
+            this.currentSource.connect(this.envelopeGain);
+        } else {
+            const corner = clamp(frequency * 2 ** ((instrumentData?.pitch || 0) / 12) * 3, 400, 5000);
+            this.touchFilter.frequency.setValueAtTime(corner, time);
+            this.touchFilter.gain.setValueAtTime(touchBrightness(velocity), time);
+            this.currentSource.connect(this.touchFilter);
+        }
+        // The last note's way out, else its sound would also pass beside this note's filter and pan
+        this.envelopeGain.disconnect();
 
         // ✅ PHASE 2: Create filter if mod wheel, aftertouch, or key tracking present
         let lastNode = this.envelopeGain;
@@ -731,6 +754,9 @@ export class SampleVoice extends BaseVoice {
         }
 
         this.stopCurrentSource();
+
+        this.touchFilter?.disconnect();
+        this.touchFilter = null;
 
         if (this.envelopeGain) {
             this.envelopeGain.disconnect();
