@@ -67,7 +67,7 @@ export interface Project {
   previewAudioDuration?: number; // Alias
   preview_audio_rendered_at?: Date;
   previewAudioRenderedAt?: Date; // Alias
-  preview_audio_status?: 'pending' | 'rendering' | 'ready' | 'failed';
+  preview_audio_status?: 'pending' | 'rendering' | 'ready' | 'outdated' | 'failed';
   previewAudioStatus?: 'pending' | 'rendering' | 'ready' | 'failed'; // Alias
 }
 

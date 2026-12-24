@@ -104,7 +104,7 @@ describe('DAWG Media & Community Live E2E', () => {
   });
 
   it('returns seeded producers and playable preview projects in public feed', async () => {
-    const res = await api('/api/feed?sort=recent&filter=all&limit=20', { token: kurtToken });
+    const res = await api('/api/feed?sort=recent&filter=all&limit=100', { token: kurtToken });
     expect(res.status).toBe(200);
     expect(Array.isArray(res.data.projects)).toBe(true);
     expect(res.data.projects.length).toBeGreaterThanOrEqual(6);

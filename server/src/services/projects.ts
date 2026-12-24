@@ -167,10 +167,15 @@ export async function updateProject(
     updates.push(`project_data = $${paramIndex++}`);
     values.push(JSON.stringify(data.projectData));
     updates.push(`version = version + 1`);
+    // The published audio no longer matches the music
+    if (data.previewAudioStatus === undefined) {
+      updates.push(`preview_audio_status = CASE WHEN preview_audio_status = 'ready' THEN 'outdated' ELSE preview_audio_status END`);
+    }
   }
   if (data.isPublic !== undefined) {
     updates.push(`is_public = $${paramIndex++}`);
     values.push(data.isPublic);
+    if (data.isPublic) updates.push(`published_at = COALESCE(published_at, NOW())`);
   }
   if (data.isUnlisted !== undefined) {
     updates.push(`is_unlisted = $${paramIndex++}`);
@@ -559,15 +564,3 @@ export async function duplicateProject(projectId: string, userId: string, newTit
 
   return newProject;
 }
-
-/**
- * Increment play count
- */
-export async function incrementPlayCount(projectId: string): Promise<void> {
-  const db = getDatabase();
-  await db.query(
-    `UPDATE projects SET play_count = play_count + 1 WHERE id = $1`,
-    [projectId]
-  );
-}
-

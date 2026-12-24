@@ -13,9 +13,8 @@ import {
   canAccessProject,
   canEditProject,
   duplicateProject,
-  incrementPlayCount,
 } from '../services/projects.js';
-import { isAdmin } from '../services/auth.js';
+import { findUserById, isAdmin } from '../services/auth.js';
 import { assembleChunks, MAX_PREVIEW_SIZE, saveChunk } from '../services/chunkedUpload.js';
 import { storageService } from '../services/storage.js';
 import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
@@ -29,7 +28,7 @@ const CreateProjectSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(5000).optional(),
   thumbnailUrl: z.string().url().optional(),
-  bpm: z.number().int().min(1).max(300).optional(),
+  bpm: z.number().min(0.1).max(999).optional(), // Decimals too, over the whole range of the tempo box
   keySignature: z.string().optional(),
   timeSignature: z.string().optional(),
   projectData: z.record(z.any()),
@@ -221,10 +220,7 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Access denied');
       }
 
-      // Increment play count if not owner
-      if (userId && userId !== project.user_id) {
-        await incrementPlayCount(id);
-      }
+      const author = await findUserById(project.user_id);
 
       return {
         project: {
@@ -247,6 +243,9 @@ export async function projectRoutes(server: FastifyInstance) {
           createdAt: project.created_at,
           updatedAt: project.updated_at,
           publishedAt: project.published_at,
+          previewAudioStatus: project.preview_audio_status,
+          author: { id: project.user_id, displayName: author?.display_name || author?.username || null },
+          canEdit: userId !== null && (await canEditProject(userId, id)),
         },
       };
     } catch (error: any) {

@@ -13,7 +13,7 @@ import { currentUserId } from '../middleware/auth.js';
 import { findUserById } from '../services/auth.js';
 import { getDatabase } from '../services/database.js';
 import { ActivityKind, getActivity, getVisibleProject } from '../services/media.js';
-import { createNotification } from '../services/notifications.js';
+import { createNotification, createNotificationOnce } from '../services/notifications.js';
 import { duplicateProject } from '../services/projects.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 
@@ -72,14 +72,26 @@ export async function interactionRoutes(server: FastifyInstance) {
     if (liked) {
       await db.query('INSERT INTO project_likes (project_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [projectId, userId]);
       if (project.user_id !== userId) {
-        await createNotification(db, {
-          userId: project.user_id,
-          type: 'project_liked',
-          data: { projectId, projectTitle: project.title, likedByUserId: userId, likedByUsername: await username(request) },
-        });
+        await createNotificationOnce(
+          db,
+          {
+            userId: project.user_id,
+            type: 'project_liked',
+            data: { projectId, projectTitle: project.title, likedByUserId: userId, likedByUsername: await username(request) },
+          },
+          { projectId, likedByUserId: userId }
+        );
       }
     }
     return { liked, likeCount: await count('project_likes WHERE project_id = $1', [projectId]) };
+  });
+
+  // Somebody pressed play. The same listener counts once per half hour, the owner never.
+  server.post('/projects/:projectId/play', { preHandler: [server.optionalAuth] }, async (request) => {
+    const { projectId } = ProjectParams.parse(request.params);
+    const userId = currentUserId(request);
+    const project = await getVisibleProject(projectId, userId);
+    return { plays: project.user_id === userId ? project.play_count : await countPlay(projectId, userId, visitorMark(request)) };
   });
 
   // Add a comment or a reply
@@ -271,11 +283,15 @@ export async function interactionRoutes(server: FastifyInstance) {
     const following = removed.rowCount === 0;
     if (following) {
       await db.query('INSERT INTO user_follows (follower_id, following_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [userId, targetId]);
-      await createNotification(db, {
-        userId: targetId,
-        type: 'user_followed',
-        data: { followerUserId: userId, followerUsername: await username(request) },
-      });
+      await createNotificationOnce(
+        db,
+        {
+          userId: targetId,
+          type: 'user_followed',
+          data: { followerUserId: userId, followerUsername: await username(request) },
+        },
+        { followerUserId: userId }
+      );
     }
     return {
       following,
@@ -295,6 +311,30 @@ export async function interactionRoutes(server: FastifyInstance) {
       return { projects, pagination: { page, limit, total, hasMore: offset + projects.length < total } };
     });
   }
+}
+
+/** Tells visitors apart for a day without keeping their address. */
+function visitorMark(request: FastifyRequest): string {
+  const day = new Date().toISOString().slice(0, 10);
+  return crypto.createHash('sha256').update(`${day}|${request.ip}|${request.headers['user-agent'] || ''}`).digest('hex');
+}
+
+async function countPlay(projectId: string, userId: string | null, visitor: string): Promise<number> {
+  const db = getDatabase();
+  const counted = await db.query(
+    `INSERT INTO project_views (project_id, user_id, user_agent)
+     SELECT $1, $2::uuid, $3::text WHERE NOT EXISTS (
+       SELECT 1 FROM project_views
+       WHERE project_id = $1 AND created_at > NOW() - INTERVAL '30 minutes'
+         AND (user_id = $2::uuid OR ($2::uuid IS NULL AND user_agent = $3::text))
+     )`,
+    [projectId, userId, userId ? null : visitor]
+  );
+  const result = await db.query(
+    'UPDATE projects SET play_count = play_count + $2::int WHERE id = $1 RETURNING play_count',
+    [projectId, counted.rowCount]
+  );
+  return result.rows[0].play_count;
 }
 
 async function saveInteraction(projectId: string, userId: string, type: string, data: object) {

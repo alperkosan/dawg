@@ -266,3 +266,165 @@ describe('media', () => {
     expect((await call('GET', '/notifications/settings', owner.token)).data).toMatchObject({ emailOnLike: false, emailOnComment: true });
   });
 });
+
+describe('project tempo', () => {
+  const tempoOf = async (id: string) => (await call('GET', `/projects/${id}`, owner.token)).data.project.bpm;
+
+  it('keeps a tempo with decimals on create and on save', async () => {
+    const created = await call('POST', '/projects', owner.token, { title: `Tempo ${run}`, bpm: 116.5, projectData: { x: 1 } });
+    expect(created.status).toBe(201);
+    const { id } = created.data.project;
+    expect(await tempoOf(id)).toBe(116.5);
+
+    expect((await call('PUT', `/projects/${id}`, owner.token, { bpm: 92.7 })).status).toBe(200);
+    expect(await tempoOf(id)).toBe(92.7);
+  });
+
+  it('takes every tempo the studio can play and refuses the rest', async () => {
+    for (const bpm of [0.1, 320, 999]) {
+      expect((await call('PUT', `/projects/${secretId}`, owner.token, { bpm })).status, String(bpm)).toBe(200);
+      expect(await tempoOf(secretId)).toBe(bpm);
+    }
+    for (const bpm of [0, -5, 1000]) {
+      expect((await call('PUT', `/projects/${secretId}`, owner.token, { bpm })).status, String(bpm)).toBe(400);
+    }
+  });
+});
+
+/** A small sound in the owner's library. */
+async function uploadSound(member: Member): Promise<string> {
+  const bytes = new Uint8Array(1000).fill(7);
+  const { assetId } = (
+    await call('POST', '/assets/upload/request', member.token, { filename: 's.wav', size: bytes.length, mimeType: 'audio/wav' })
+  ).data;
+  await call('PUT', `/assets/upload/${assetId}/chunks/0`, member.token, bytes, { 'content-type': 'application/octet-stream' });
+  expect((await call('POST', `/assets/upload/complete/${assetId}`, member.token)).status).toBe(200);
+  return assetId;
+}
+
+const newProject = async (member: Member, body: object = {}) =>
+  (await call('POST', '/projects', member.token, { title: `Song ${run}`, projectData: { x: 1 }, ...body })).data.project.id as string;
+
+describe('uploaded sounds of a project', () => {
+  const statusFor = async (assetId: string, token: string | null) => (await call('GET', `/assets/${assetId}/file`, token)).status;
+
+  it('are open to listeners exactly while the project is published', async () => {
+    const assetId = await uploadSound(owner);
+    const id = await newProject(owner, { projectData: { instruments: [{ url: `/api/assets/${assetId}/file` }] } });
+    const seen = async () => [await statusFor(assetId, stranger.token), await statusFor(assetId, null)];
+
+    expect(await seen()).toEqual([404, 404]);
+    await call('PUT', `/projects/${id}`, owner.token, { isPublic: true });
+    expect(await seen()).toEqual([200, 200]);
+    await call('PUT', `/projects/${id}`, owner.token, { isPublic: false });
+    expect(await seen()).toEqual([404, 404]);
+
+    await call('PUT', `/projects/${id}`, owner.token, { isPublic: true });
+    await call('DELETE', `/projects/${id}`, owner.token);
+    expect(await seen()).toEqual([404, 404]);
+    expect(await statusFor(assetId, owner.token)).toBe(200);
+  });
+
+  it('do not open because someone else names them in a public project', async () => {
+    const assetId = await uploadSound(owner);
+    await newProject(stranger, { isPublic: true, projectData: { url: `/api/assets/${assetId}/file` } });
+    expect(await statusFor(assetId, stranger.token)).toBe(404);
+    expect(await statusFor(assetId, null)).toBe(404);
+  });
+
+  it('are not kept by a listener\'s browser, so unpublishing really closes them', async () => {
+    const assetId = await uploadSound(owner);
+    await newProject(owner, { isPublic: true, projectData: { url: `/api/assets/${assetId}/file` } });
+    const response = await fetch(`${BASE}/assets/${assetId}/file`);
+    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+  });
+});
+
+describe('listens', () => {
+  const plays = async (id: string) =>
+    (await call('GET', `/projects?limit=1000&userId=${owner.id}`, owner.token)).data.projects.find((p: any) => p.id === id).playCount;
+  const play = (id: string, token: string | null) => call('POST', `/interactions/projects/${id}/play`, token);
+
+  it('count playing the song, not opening the project', async () => {
+    const id = await newProject(owner, { isPublic: true });
+    await call('GET', `/projects/${id}`, stranger.token);
+    expect(await plays(id)).toBe(0);
+    expect((await play(id, stranger.token)).data).toEqual({ plays: 1 });
+    expect(await plays(id)).toBe(1);
+  });
+
+  it('count each listener once in a while, and never the owner', async () => {
+    const id = await newProject(owner, { isPublic: true });
+    for (const token of [stranger.token, stranger.token, null, null, owner.token]) expect((await play(id, token)).status).toBe(200);
+    expect(await plays(id)).toBe(2);
+  });
+
+  it('are refused for a private project', async () => {
+    expect((await play(secretId, stranger.token)).status).toBe(404);
+  });
+});
+
+describe('repeated clicks', () => {
+  const received = async (member: Member, type: string) =>
+    (await call('GET', '/notifications?limit=100', member.token)).data.notifications.filter((n: any) => n.type === type).length;
+
+  it('like, unlike, like tells the owner once', async () => {
+    const [author, fan] = [await register('author'), await register('fan')];
+    const id = await newProject(author, { isPublic: true });
+    for (let i = 0; i < 5; i++) await call('POST', `/interactions/projects/${id}/like`, fan.token);
+    expect(await received(author, 'project_liked')).toBe(1);
+
+    const other = await newProject(author, { isPublic: true });
+    await call('POST', `/interactions/projects/${other}/like`, fan.token);
+    expect(await received(author, 'project_liked')).toBe(2);
+  });
+
+  it('follow, unfollow, follow tells the member once', async () => {
+    const [author, fan, second] = [await register('author2'), await register('fan2'), await register('fan3')];
+    for (let i = 0; i < 3; i++) await call('POST', `/interactions/users/${author.id}/follow`, fan.token);
+    expect(await received(author, 'user_followed')).toBe(1);
+    await call('POST', `/interactions/users/${author.id}/follow`, second.token);
+    expect(await received(author, 'user_followed')).toBe(2);
+  });
+});
+
+describe('publishing', () => {
+  const load = async (id: string, token: string | null = owner.token) => (await call('GET', `/projects/${id}`, token)).data.project;
+  const upload = (id: string) => {
+    const form = new FormData();
+    form.append('duration', '2');
+    form.append('file', new Blob([new Uint8Array(4000)], { type: 'audio/wav' }), 'p.wav');
+    return call('POST', `/projects/${id}/upload-preview`, owner.token, form);
+  };
+
+  it('remembers when the project was first published', async () => {
+    const id = await newProject(owner);
+    expect((await load(id)).publishedAt).toBeNull();
+    await call('PUT', `/projects/${id}`, owner.token, { isPublic: true });
+    const { publishedAt } = await load(id);
+    expect(publishedAt).toBeTruthy();
+    await call('PUT', `/projects/${id}`, owner.token, { title: 'Other title', isPublic: true });
+    expect((await load(id)).publishedAt).toBe(publishedAt);
+  });
+
+  it('marks the preview outdated when the music changes, until a new one arrives', async () => {
+    const id = await newProject(owner, { isPublic: true });
+    const status = async () => (await load(id)).previewAudioStatus;
+    await upload(id);
+    expect(await status()).toBe('ready');
+    await call('PUT', `/projects/${id}`, owner.token, { title: 'Only the title' });
+    expect(await status()).toBe('ready');
+    await call('PUT', `/projects/${id}`, owner.token, { projectData: { x: 2 } });
+    expect(await status()).toBe('outdated');
+    await upload(id);
+    expect(await status()).toBe('ready');
+  });
+
+  it('tells the studio whose project it is and whether the viewer may save it', async () => {
+    const id = await newProject(owner, { isPublic: true });
+    const author = { id: owner.id, displayName: `owner_${run}` };
+    expect(await load(id)).toMatchObject({ canEdit: true, author });
+    expect(await load(id, stranger.token)).toMatchObject({ canEdit: false, author });
+    expect(await load(id, null)).toMatchObject({ canEdit: false, author });
+  });
+});

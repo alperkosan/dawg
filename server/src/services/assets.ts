@@ -219,6 +219,31 @@ export const assetsService = {
   },
 
   /**
+   * A sound the viewer may hear: their own, or one its owner uses in a project the
+   * viewer may open (published, or shared with them). Only the owner's projects count,
+   * so nobody can open a sound by naming it in a project of their own.
+   */
+  async getAudibleAsset(viewerId: string | null, assetId: string): Promise<UserAsset> {
+    const result = await getDatabase().query(
+      `SELECT a.user_id FROM user_assets a
+       WHERE a.id = $1 AND (
+         a.user_id = $2::uuid OR EXISTS (
+           SELECT 1 FROM projects p
+           WHERE p.user_id = a.user_id AND p.deleted_at IS NULL
+             AND (p.is_public OR EXISTS (
+               SELECT 1 FROM project_collaborators c
+               WHERE c.project_id = p.id AND c.user_id = $2::uuid AND c.is_active
+             ))
+             AND strpos(p.project_data::text, a.id::text) > 0
+         )
+       )`,
+      [assetId, viewerId]
+    );
+    if (result.rows.length === 0) throw new NotFoundError('Asset not found');
+    return this.getAssetById(result.rows[0].user_id, assetId);
+  },
+
+  /**
    * Get asset by ID
    */
   async getAssetById(userId: string, assetId: string): Promise<UserAsset> {

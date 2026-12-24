@@ -9,6 +9,7 @@ import { assetsService } from '../services/assets.js';
 import { storageService } from '../services/storage.js';
 import { assembleChunks, CHUNK_SIZE, MAX_UPLOAD_SIZE, saveChunk } from '../services/chunkedUpload.js';
 import { BadRequestError } from '../utils/errors.js';
+import { currentUserId } from '../middleware/auth.js';
 import { acceptChunks, audioMimeType, sendAudio } from '../utils/http.js';
 
 // Validation schemas
@@ -121,15 +122,19 @@ export async function assetsRoutes(fastify: FastifyInstance) {
     return assetsService.completeUpload(userId, assetId);
   });
 
-  // The owner's file. Read through the server, so the browser needs no CORS setup.
+  // The owner's file, or a sound of a project the viewer may open. Read through the
+  // server, so the browser needs no CORS setup.
   fastify.get(
     '/:assetId/file',
-    { preHandler: [fastify.authenticate], config: { rateLimit: false } },
+    { preHandler: [fastify.optionalAuth], config: { rateLimit: false } },
     async (request, reply) => {
       const { assetId } = AssetParams.parse(request.params);
-      const asset = await assetsService.getAssetById(request.user.userId, assetId);
+      const viewerId = currentUserId(request);
+      const asset = await assetsService.getAudibleAsset(viewerId, assetId);
       const buffer = await storageService.getFile(asset.storage_key);
-      return sendAudio(request, reply, buffer, audioMimeType(asset.filename, asset.mime_type), 'private, max-age=31536000');
+      // A listener asks again every time: the project may have been unpublished
+      const cache = asset.user_id === viewerId ? 'private, max-age=31536000' : 'private, no-cache';
+      return sendAudio(request, reply, buffer, audioMimeType(asset.filename, asset.mime_type), cache);
     }
   );
 

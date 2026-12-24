@@ -63,6 +63,23 @@ export async function createNotification(
 }
 
 /**
+ * For actions that can be switched on and off (like, follow): only the first time counts,
+ * so clicking again does not notify again.
+ * @param about The part of the data that makes it the same event
+ */
+export async function createNotificationOnce(
+  db: Pool,
+  params: CreateNotificationParams,
+  about: NotificationData
+): Promise<void> {
+  const earlier = await db.query(
+    'SELECT 1 FROM notifications WHERE user_id = $1 AND type = $2 AND data @> $3::jsonb LIMIT 1',
+    [params.userId, params.type, JSON.stringify(about)]
+  );
+  if (earlier.rows.length === 0) await createNotification(db, params);
+}
+
+/**
  * Get notifications for a user
  */
 export async function getNotifications(
