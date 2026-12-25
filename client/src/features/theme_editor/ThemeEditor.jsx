@@ -17,7 +17,7 @@ import { useLocale } from '@/store/useLocaleStore';
 import './ThemeEditor.css';
 
 const EFFECT_OPTIONS = [
-  { value: 'none', tr: 'Sade Darkroom', en: 'Clean Darkroom' },
+  { value: 'none', tr: 'Sade', en: 'Plain' },
   { value: 'stars', tr: 'Yıldızlar', en: 'Starfield' },
   { value: 'sparkles', tr: 'Köz / Parıltı', en: 'Ember Sparks' },
   { value: 'snow', tr: 'Kırağı / Kar', en: 'Frost Drift' },

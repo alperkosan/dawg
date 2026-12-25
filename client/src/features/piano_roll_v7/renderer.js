@@ -604,7 +604,7 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
     const active = globalStyleCache.get('--zenith-accent-hot') || '#D9462F';
 
     // A real keyboard lying on its side: ivory to the edge, shorter black keys on top
-    ctx.fillStyle = IVORY;
+    ctx.fillStyle = (onLight() && globalStyleCache.get('--zenith-bg-tertiary')) || IVORY;
     ctx.fillRect(0, startKey * keyHeight, KEYBOARD_WIDTH, (endKey - startKey + 1) * keyHeight);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
