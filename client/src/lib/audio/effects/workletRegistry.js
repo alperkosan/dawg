@@ -63,6 +63,7 @@ const EFFECT_WORKLET_PATHS = {
   'stardust-chorus-processor': '/worklets/effects/stardust-chorus-processor.js',
   'tidal-filter-processor': '/worklets/effects/tidal-filter-processor.js',
   'transient-designer-processor': '/worklets/effects/transient-designer-processor.js',
+  'vinyl-processor': '/worklets/effects/vinyl-processor.js',
   'vortex-phaser-processor': '/worklets/effects/vortex-phaser-processor.js'
 };
 

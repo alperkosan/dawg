@@ -225,6 +225,22 @@ export class EffectRegistry {
       ]
     });
 
+    // Vinyl: an old record
+    this.register('Vinyl', {
+      workletPath: '/worklets/effects/vinyl-processor.js',
+      processorName: 'vinyl-processor',
+      parameters: [
+        { name: 'wear', defaultValue: 0.35, minValue: 0, maxValue: 1 },
+        { name: 'wow', defaultValue: 0.3, minValue: 0, maxValue: 1 },
+        { name: 'flutter', defaultValue: 0.2, minValue: 0, maxValue: 1 },
+        { name: 'crackle', defaultValue: 0.4, minValue: 0, maxValue: 1 },
+        { name: 'hiss', defaultValue: 0.3, minValue: 0, maxValue: 1 },
+        { name: 'follow', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'rpm', defaultValue: 0, minValue: 0, maxValue: 2 }, // 33, 45, 78
+        { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }
+      ]
+    });
+
     // PitchShifter
     this.register('PitchShifter', {
       workletPath: '/worklets/effects/pitch-shifter-processor.js',
@@ -681,6 +697,13 @@ export class EffectRegistry {
         category: 'texture-lab',
         version: '1.0',
         features: ['Bit Depth Reduction', 'Sample Rate Reduction'],
+        complexity: 'simple',
+        cpuUsage: 'low'
+      },
+      'Vinyl': {
+        category: 'texture-lab',
+        version: '1.0',
+        features: ['Wear', 'Wow and Flutter', 'Crackle', 'Hiss'],
         complexity: 'simple',
         cpuUsage: 'low'
       },

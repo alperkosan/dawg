@@ -510,6 +510,14 @@ export class EffectFactory {
       return factor >= 8 ? 128 : factor >= 4 ? 64 : factor >= 2 ? 32 : 0;
     }
 
+    // The middle of its pitch drift: latencyOf() of public/worklets/effects/vinyl-processor.js
+    if (normalizedType === 'vinyl') {
+      const { wow = 0.3, flutter = 0.2, rpm = 0, wet = 1 } = settings;
+      const turns = [100 / 3 / 60, 45 / 60, 78 / 60][Math.round(rpm)];
+      const swing = (1.3 * 0.012 * wow) / turns + (1.2 * 0.003 * flutter) / 7.3;
+      return Math.round(2 + (swing * wet * sampleRate) / (2 * Math.PI));
+    }
+
     // 3. Sidechain Compressor (lookahead)
     if (normalizedType === 'sidechain-compressor') {
       // Small internal lookahead for RMS detection

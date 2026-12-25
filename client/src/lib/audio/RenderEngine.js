@@ -2216,12 +2216,15 @@ export class RenderEngine {
     const finalFrames = Math.min(availableFrames, Math.max(targetSelectionFrames, lastActiveFrame + cushionFrames));
 
     const out = createBuffer(numChannels, finalFrames, sampleRate);
-    const fadeSamples = Math.min(Math.round(sampleRate * 0.012), finalFrames);
+    // A sound that is still going when the render ends (vinyl noise) is faded over its tail, not chopped off
+    const endless = lastActiveFrame > targetSelectionFrames && lastActiveFrame + cushionFrames >= availableFrames;
+    const tailFade = endless ? Math.min(Math.round(sampleRate * 0.4), finalFrames - targetSelectionFrames) : 0;
+    const fadeSamples = Math.min(Math.max(Math.round(sampleRate * 0.012), tailFade), finalFrames);
     for (let c = 0; c < numChannels; c++) {
       const src = rawBuffer.getChannelData(c);
       const dst = out.getChannelData(c);
       dst.set(src.subarray(startFrame, startFrame + finalFrames));
-      // Smooth 12ms micro fade-out at the very end to guarantee zero end-of-buffer click
+      // At least 12ms of fade-out at the very end to guarantee zero end-of-buffer click
       for (let i = 0; i < fadeSamples; i++) {
         const idx = finalFrames - fadeSamples + i;
         dst[idx] *= 1 - (i / fadeSamples);

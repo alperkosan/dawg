@@ -56,6 +56,7 @@ const FX_ICON_MAP = {
   // Saturation & Tone
   Saturator: '/brand/fx-saturator.jpg',
   ArcadeCrusher: '/brand/fx-saturator.jpg',
+  Vinyl: '/brand/fx-saturator.jpg',
   BassEnhancer808: '/brand/fx-saturator.jpg',
 };
 

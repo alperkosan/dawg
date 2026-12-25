@@ -113,6 +113,15 @@ describe('RenderEngine._finalizeConsolidatedBuffer (1:1 FL Tail & ADC Trim)', ()
     expect(out.length).toBeLessThan(220);
     expect(out.getChannelData(0)[150]).toBeCloseTo(0.05, 4);
   });
+
+  it('leave mode fades a sound that would go on for ever, such as vinyl noise, but never the selection', () => {
+    const rawBuf = makeFakeAudioBuffer([new Float32Array(1000).fill(0.1), new Float32Array(1000).fill(0.1)], sampleRate);
+    const end = (selectionFrames) => engine._finalizeConsolidatedBuffer(rawBuf, { adcTrimFrames: 0, selectionFrames, tailMode: 'leave', sampleRate }).getChannelData(0);
+    expect(end(500)[599]).toBeCloseTo(0.1, 4);
+    expect(end(500)[800]).toBeCloseTo(0.05, 3);
+    expect(end(500)[999]).toBeLessThan(0.001);
+    expect(end(900)[899]).toBeCloseTo(0.1, 4);
+  });
 });
 
 describe('useArrangementStore Consolidation & Unfreeze (Reversible + Undoable)', () => {

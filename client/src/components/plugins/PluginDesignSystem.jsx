@@ -359,6 +359,14 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'Lo-Fi Bit & Sample-Rate Crusher',
     topology: 'QUANTIZE / SRR',
   },
+  Vinyl: {
+    type: 'Vinyl',
+    brandName: 'CRATE',
+    modelCode: 'TXT-04',
+    category: 'texture-lab',
+    tagline: 'Old Record, Dust and Drift',
+    topology: 'WEAR / WOW / CRACKLE',
+  },
 
   // === SPACETIME SERIES ===
   ModernReverb: {

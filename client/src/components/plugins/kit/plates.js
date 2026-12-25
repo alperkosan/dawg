@@ -20,6 +20,7 @@ export const PLATES = {
   Saturator: { name: 'Ember', does: 'Tube and tape saturation', paint: '#CC8250' },
   Clipper: { name: 'Shear', does: 'Peak clipper', paint: '#ABADA8' },
   ArcadeCrusher: { name: 'Bitforge', does: 'Bit and rate crusher', paint: '#B3BE86' },
+  Vinyl: { name: 'Crate', does: 'Old record, dust and drift', paint: '#3D4B5C', dark: true },
   ModernReverb: { name: 'Aether', does: 'Reverb', paint: '#8E92B8' },
   ModernDelay: { name: 'Chrono', does: 'Delay', paint: '#6F5443', dark: true },
   StardustChorus: { name: 'Stardust', does: 'Chorus', paint: '#DBA5A2' },

@@ -27,6 +27,7 @@ import { stardustChorusPresets } from '@/config/presets/stardustChorusPresets.js
 import { vortexPhaserPresets } from '@/config/presets/vortexPhaserPresets.js';
 import { orbitPannerPresets } from '@/config/presets/orbitPannerPresets.js';
 import { arcadeCrusherPresets } from '@/config/presets/arcadeCrusherPresets.js';
+import { vinylPresets } from '@/config/presets/vinylPresets.js';
 import { pitchShifterPresets } from '@/config/presets/pitchShifterPresets.js';
 import { bassEnhancer808Presets } from '@/config/presets/bassEnhancer808Presets.js';
 import { transientDesignerPresets } from '@/config/presets/transientDesignerPresets.js';
@@ -46,6 +47,7 @@ import OrbitPannerUI_V2 from '@/components/plugins/effects/OrbitPannerUI_V2'; //
 
 // Tier 3: Specialized
 import ArcadeCrusherUI_V2 from '@/components/plugins/effects/ArcadeCrusherUI_V2'; // ✨ v2.0
+import VinylUI from '@/components/plugins/effects/VinylUI';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
 import TransientDesignerUI_V2 from '@/components/plugins/effects/TransientDesignerUI_V2'; // ✨ v2.0
@@ -305,6 +307,27 @@ export const pluginRegistry = {
       wet: 1.0
     },
     presets: arcadeCrusherPresets
+  },
+  'Vinyl': {
+    type: 'Vinyl',
+    category: 'The Texture Lab',
+    story: "Makes a sound seem to come off an old record: worn tone, drifting pitch, dust and hiss",
+    toneNode: 'Vinyl',
+    uiComponent: VinylUI,
+    plate: true,
+    initialSize: { width: 880, height: 520 },
+    minSize: { width: 800, height: 440 },
+    defaultSettings: {
+      wear: 0.35,
+      wow: 0.3,
+      flutter: 0.2,
+      crackle: 0.4,
+      hiss: 0.3,
+      follow: 0,
+      rpm: 0, // 0 = 33, 1 = 45, 2 = 78
+      wet: 1
+    },
+    presets: vinylPresets
   },
   'PitchShifter': {
     type: 'PitchShifter',
