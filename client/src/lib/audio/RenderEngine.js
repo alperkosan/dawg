@@ -464,7 +464,11 @@ export class RenderEngine {
       console.log(`🎬 Arrangement Timeline: ${maxArrangementDuration.toFixed(2)}s. Rendering ${renderDurationSeconds.toFixed(2)}s with tails.`);
 
       // 3. CREATE OFFLINE CONTEXT
-      const offlineContext = new OfflineAudioContext(2, renderLength, sampleRate);
+      const tracks = Object.fromEntries(allMixerTracks);
+      const includeEffects = options.includeEffects !== false;
+      const ids = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
+      const adc = delays(tracks, ids, sampleRate, includeEffects, includeEffects);
+      const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
       setRenderPosition(offlineContext, bpm);
 
       // 4. LOAD WORKLETS
@@ -472,25 +476,11 @@ export class RenderEngine {
 
       // 5. SETUP MIXER (GHOSTS)
       const masterBus = offlineContext.createGain();
-      masterBus.connect(offlineContext.destination);
-
-      const ghostMixer = new Map(); // trackId -> MixerInsert
-      for (const [trackId, trackData] of allMixerTracks) {
-        const insert = new MixerInsert(offlineContext, trackId, trackData.name);
-        await insert.loadState(trackData, EffectFactory);
-        insert.output.connect(masterBus);
-        ghostMixer.set(trackId, insert);
-
-        // 🎯 DEBUG: Log effect chain for each mixer insert
-        const effectCount = insert.effects?.size || 0;
-        console.log(`🎛️ [EXPORT] Mixer insert ${trackId}: ${effectCount} effects loaded`, {
-          trackId,
-          trackName: trackData.name,
-          effectCount,
-          effectOrder: insert.effectOrder,
-          inputEffects: trackData.insertEffects?.length || 0
-        });
-      }
+      // The fader of the master stays, also without effects
+      const master = includeEffects ? tracks.master : tracks.master && { ...tracks.master, insertEffects: [] };
+      const output = master ? await this._createOfflineMixerChannel(offlineContext, masterBus, master) : masterBus;
+      output.connect(offlineContext.destination);
+      const ghostMixer = await this._createOfflineBuses(offlineContext, tracks, masterBus, { includeTrackEffects: includeEffects });
 
       // 6. SETUP INSTRUMENTS (GHOSTS)
       const ghostInstruments = new Map(); // instrumentId -> { instrument, outputNode }
@@ -513,6 +503,7 @@ export class RenderEngine {
           const instrumentStore = allInstruments.get(instrumentId);
           const mixerTrackId = instrumentStore?.mixerTrackId || 'master';
           const ghostInsert = ghostMixer.get(mixerTrackId);
+          const adcDelay = (adc.globalMaxLatencySamples - (adc.trackLatencies.get(mixerTrackId) || 0)) / sampleRate;
           const destination = ghostInsert ? ghostInsert.input : masterBus;
 
           // Lazy initialize instrument if not exists
@@ -522,7 +513,7 @@ export class RenderEngine {
             if (instrument) {
               instrument.output.connect(destination);
               ghostInstruments.set(instrumentId, instrument);
-              automateOffline(instrument.instrument, plan.get(instrumentId), instrumentId, (time) => time / secondsPerStep)(renderDurationSeconds);
+              automateOffline(instrument.instrument, plan.get(instrumentId), instrumentId, (time) => Math.max(0, time - adcDelay) / secondsPerStep)(renderDurationSeconds + adcDelay);
             }
           }
 
@@ -533,13 +524,13 @@ export class RenderEngine {
           for (const note of notes) {
             // ✅ FIX: Use unified scheduling that combines pattern offset + note local time
             const noteWithOffset = { ...note, startTimeSecondsOverride: patternStartTimeSeconds };
-            await this._scheduleInstrumentNoteOnTimeline(instrument, noteWithOffset, offlineContext, { ...options, patternId: patternData.id, instrumentId });
+            await this._scheduleInstrumentNoteOnTimeline(instrument, noteWithOffset, offlineContext, { ...options, adcDelay, patternId: patternData.id, instrumentId });
           }
         }
       }
 
       // 8. RENDER
-      const renderedBuffer = await offlineContext.startRendering();
+      const renderedBuffer = await renderAligned(offlineContext, adc.trim);
       this.isRendering = false;
 
       console.log(`🎬 Arrangement rendered successfully: ${renderedBuffer.duration.toFixed(2)}s`);
