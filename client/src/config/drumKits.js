@@ -30,8 +30,13 @@ const eq = (highpass, [bodyHz, bodyDb], [highHz, highDb], lowpass, lowDb = 0) =>
   ],
 }];
 
+/** Holds the drums of a bus together without flattening the kick. */
+const glue = (threshold, ratio) => ['Compressor', { threshold, ratio, attack: 0.03, release: 0.12, knee: 8, lookahead: 0, autoMakeup: 0 }];
+
 const BOOM_BAP = 'boom-bap';
 const LOFI = 'lofi';
+const HOUSE = 'house';
+const TECHNO = 'techno';
 
 export const DRUM_KITS = [
   {
@@ -69,6 +74,42 @@ export const DRUM_KITS = [
       { name: 'Open Hat', color: '#ca8a04', recordings: takes(LOFI, 'Open_Hat', 2, 4), volume: -15, pan: 0.1, hats: true, effects: [eq(350, [3000, 0], [6000, -2], 9000)] },
       { name: 'Shaker', color: '#4ade80', recordings: takes(LOFI, 'Shaker', 1, 4), volume: -16, pan: -0.18, effects: [] },
       { name: 'Ride', color: '#a3e635', recordings: takes(LOFI, 'Ride', 2, 4), volume: -6, pan: -0.15, effects: [] },
+    ],
+  },
+  {
+    id: HOUSE,
+    name: 'Jackin House',
+    color: '#22b8a6',
+    preview: `/audio/samples/drums/kits/${HOUSE}/preview.mp3`,
+    effects: [grit(0.2, 0.4), glue(-14, 2)],
+    drums: [
+      { name: 'Kick', color: '#ef4444', recordings: takes(HOUSE, 'Kick', 2, 3), volume: -2, effects: [eq(28, [148, -3], [6000, 0], 14000, 1)] },
+      { name: 'Clap', color: '#fb7185', recordings: takes(HOUSE, 'Clap', 2, 4), volume: -1, effects: [] },
+      { name: 'Snare', color: '#f97316', recordings: takes(HOUSE, 'Snare', 2, 4), volume: -8.5, pan: -0.05, effects: [eq(140, [364, 2], [6000, 0], 14000)] },
+      { name: 'Rim', color: '#fdba74', recordings: takes(HOUSE, 'Rim', 1, 4), volume: -6.5, pan: 0.12, effects: [] },
+      { name: 'Hat', color: '#facc15', recordings: takes(HOUSE, 'Hat', 2, 4), volume: -4, pan: 0.08, hats: true, effects: [] },
+      { name: 'Open Hat', color: '#ca8a04', recordings: takes(HOUSE, 'Open_Hat', 1, 3), volume: -9, pan: -0.08, hats: true, effects: [] },
+      { name: 'Ride', color: '#a3e635', recordings: takes(HOUSE, 'Ride', 1, 3), volume: -11.5, pan: -0.15, effects: [] },
+      { name: 'Shaker', color: '#4ade80', recordings: takes(HOUSE, 'Shaker', 1, 4), volume: -13, pan: 0.2, effects: [] },
+      { name: 'Conga', color: '#38bdf8', recordings: takes(HOUSE, 'Conga', 2, 3), volume: -10, pan: -0.2, effects: [eq(120, [400, -2], [6000, 0], 12000)] },
+    ],
+  },
+  {
+    id: TECHNO,
+    name: 'Warehouse Techno',
+    color: '#64748b',
+    preview: `/audio/samples/drums/kits/${TECHNO}/preview.mp3`,
+    effects: [grit(0.35, 0.5), glue(-14, 2.5)],
+    drums: [
+      { name: 'Kick', color: '#ef4444', recordings: takes(TECHNO, 'Kick', 2, 3), volume: -3.5, effects: [eq(32, [500, -3], [6000, 0], 9000)] },
+      { name: 'Rumble', color: '#b91c1c', recordings: takes(TECHNO, 'Rumble', 1, 3), volume: -14, effects: [] },
+      { name: 'Clap', color: '#fb7185', recordings: takes(TECHNO, 'Clap', 2, 4), volume: -5.5, effects: [] },
+      { name: 'Rim', color: '#fdba74', recordings: takes(TECHNO, 'Rim', 1, 4), volume: -12.5, pan: 0.15, effects: [] },
+      { name: 'Hat', color: '#facc15', recordings: takes(TECHNO, 'Hat', 2, 4), volume: -7, pan: 0.08, hats: true, effects: [] },
+      { name: 'Open Hat', color: '#ca8a04', recordings: takes(TECHNO, 'Open_Hat', 1, 3), volume: -14, pan: -0.06, hats: true, effects: [] },
+      { name: 'Ride', color: '#a3e635', recordings: takes(TECHNO, 'Ride', 1, 3), volume: -16, pan: -0.1, effects: [] },
+      { name: 'Shaker', color: '#4ade80', recordings: takes(TECHNO, 'Shaker', 1, 4), volume: -20, pan: 0.2, effects: [] },
+      { name: 'Perc', color: '#38bdf8', recordings: takes(TECHNO, 'Perc', 1, 4), volume: -15, pan: -0.2, effects: [] },
     ],
   },
 ];
