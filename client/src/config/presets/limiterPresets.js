@@ -80,7 +80,7 @@ export const limiterPresets = [
     id: 'punchy-drums',
     name: 'Punchy Drums',
     category: 'Mixing',
-    description: 'Lets the hit through, holds what follows',
+    description: 'Keeps the hits in place and brings up what follows them',
     tags: ['mixing', 'drums', 'punch', 'fast'],
     author: 'DAWG Factory',
     settings: {
@@ -106,7 +106,7 @@ export const limiterPresets = [
     author: 'DAWG Factory',
     settings: {
       gain: 5,
-      ceiling: -1.0,
+      ceiling: -7.0,
       release: 200,
       attack: 0.5,
       lookahead: 8,
@@ -151,8 +151,8 @@ export const limiterPresets = [
     tags: ['creative', 'crush', 'heavy'],
     author: 'DAWG Factory',
     settings: {
-      gain: 14,
-      ceiling: -6,
+      gain: 10,
+      ceiling: -10,
       release: 40,
       attack: 0.01,
       lookahead: 0,

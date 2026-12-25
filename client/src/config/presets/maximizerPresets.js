@@ -69,7 +69,7 @@ export const maximizerPresets = [
     author: 'DAWG Factory',
     settings: {
       inputGain: 3,
-      saturation: 0.8,
+      saturation: 0.5,
       ceiling: -0.2,
       release: 0.15,
       wet: 1.0,
@@ -127,7 +127,7 @@ export const maximizerPresets = [
     author: 'DAWG Factory',
     settings: {
       inputGain: 8,
-      saturation: 0.6,
+      saturation: 0.3,
       ceiling: -0.3,
       release: 0.05,
       wet: 1.0,

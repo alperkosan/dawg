@@ -17,8 +17,8 @@ export const transientDesignerPresets = [
     tags: ['kick', 'punch', 'attack', 'drums'],
     author: 'DAWG Factory',
     settings: {
-      attack: 5,
-      sustain: -3,
+      attack: 3,
+      sustain: -4,
       mix: 1.0
     }
   },
@@ -30,6 +30,8 @@ export const transientDesignerPresets = [
     tags: ['snare', 'snap', 'sharp', 'drums'],
     author: 'DAWG Factory',
     settings: {
+      highCrossover: 3000,
+      lowCrossover: 800,
       midSustain: -6,
       midAttack: 8,
       frequencyTargeting: 2,
@@ -63,8 +65,8 @@ export const transientDesignerPresets = [
     tags: ['bass', 'tight', 'control', 'sustain'],
     author: 'DAWG Factory',
     settings: {
-      attack: 2,
-      sustain: -5,
+      attack: 3,
+      sustain: -3,
       mix: 1.0
     }
   },
@@ -94,7 +96,7 @@ export const transientDesignerPresets = [
     author: 'DAWG Factory',
     settings: {
       highSustain: -3,
-      highAttack: 7,
+      highAttack: 3,
       frequencyTargeting: 3,
       attack: 0,
       sustain: 0,
@@ -109,9 +111,9 @@ export const transientDesignerPresets = [
     tags: ['strings', 'smooth', 'gentle', 'reduce'],
     author: 'DAWG Factory',
     settings: {
-      attack: -2,
-      sustain: 3,
-      mix: 0.7
+      attack: -4,
+      sustain: 1,
+      mix: 1.0
     }
   },
 

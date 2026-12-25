@@ -188,6 +188,8 @@ it.each(Object.keys(devices))('%s limits 50 Hz without extra harmonics', name =>
   }
 });
 
+// Presets retuned since then, with the values they were measured at
+const then = { 'bass-limit': { ceiling: -1 }, 'crush-limit': { gain: 14, ceiling: -6 }, 'warm-glue': { saturation: 0.8 }, 'aggressive-loud': { saturation: 0.6 } };
 // RMS in dBFS from once3 with TP enabled, default followed by factory presets.
 const before = {
   limiter: [[-13.743, -11.633], [-14.341, -13.606], [-13.837, -13.166], [-8.778, -7.010], [-9.246, -7.286],
@@ -201,7 +203,7 @@ it.each(Object.keys(devices))('%s keeps the drum loop within 0.7 dB at both driv
     const x = new Float32Array(45184);
     x.set(drums(44100, drive, 44100));
     for (const [i, preset] of [{}, ...devices[name]].entries()) {
-      const [y] = render(name, 44100, { ...preset.settings, truePeak: 1 }, x);
+      const [y] = render(name, 44100, { ...preset.settings, ...then[preset.id], truePeak: 1 }, x);
       let sum = 0;
       for (let k = 0; k < y.length; k++) sum += y[k] * y[k];
       const rms = 10 * Math.log10(sum / y.length);

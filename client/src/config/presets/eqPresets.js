@@ -329,7 +329,7 @@ export const EQ_FACTORY_PRESETS = [
         { id: 'band-2', type: 'peaking', frequency: 50, gain: 6, q: 1.0, active: true }
       ],
       wet: 1.0,
-      output: 0.5 // Reduced output to prevent clipping
+      output: 0.28 // Reduced output to prevent clipping
     }
   },
   {
@@ -344,7 +344,7 @@ export const EQ_FACTORY_PRESETS = [
         { id: 'band-2', type: 'peaking', frequency: 12000, gain: 6, q: 1.0, active: true }
       ],
       wet: 1.0,
-      output: 0.6 // Reduced output to prevent clipping
+      output: 0.8 // Reduced output to prevent clipping
     }
   },
   {
@@ -361,7 +361,7 @@ export const EQ_FACTORY_PRESETS = [
         { id: 'band-4', type: 'highshelf', frequency: 8000, gain: 3, q: 0.71, active: true }
       ],
       wet: 1.0,
-      output: 1.0
+      output: 0.85
     }
   },
 
@@ -390,7 +390,7 @@ export const EQ_FACTORY_PRESETS = [
     tags: ['cleanup', 'rumble', 'highpass'],
     settings: {
       bands: [
-        { id: 'band-1', type: 'highpass', frequency: 80, gain: 0, q: 0.71, active: true }
+        { id: 'band-1', type: 'highpass', frequency: 30, gain: 0, q: 0.71, active: true }
       ],
       wet: 1.0,
       output: 1.0

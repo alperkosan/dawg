@@ -51,10 +51,11 @@ export const compressorPresets = [
     tags: ['bass', 'smooth', 'control'],
     author: 'DAWG',
     settings: {
+      scFilterType: 0, // hear the lows: the default filter hides an 808 from the detector
       threshold: -15,
       ratio: 5,
       attack: 0.005,
-      release: 0.08,
+      release: 0.2,
       knee: 8,
       wet: 1.0,
       lookahead: 3,
@@ -90,7 +91,7 @@ export const compressorPresets = [
     tags: ['master', 'bus', 'gentle'],
     author: 'DAWG',
     settings: {
-      threshold: -16,
+      threshold: -22,
       ratio: 2,
       attack: 0.03,
       release: 0.3,

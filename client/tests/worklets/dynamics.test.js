@@ -76,12 +76,14 @@ it('keeps the fully wet OTT preset levels on noise and a hit after a pause', () 
   const noise = signal(48000, () => 2 * (seed = seed * 16807 % 2147483647) / 2147483647 - 1);
   const hit = noise.map(v => v * 0.002);
   hit.set(tone(48000, 120, 0.5).subarray(0, 9600), 24000);
+  // Presets retuned since then, with the values they were measured at
+  const then = { 'ott-bass': { depth: 0.6, time: 0.5, lowGain: 4, midGain: -2 }, 'ott-vocal': { lowGain: -3, midGain: 3, highGain: 2 } };
   // Measured RMS gain in dB before the crossover change.
   const before = { drums: [-0.13, -2.42], aggressive: [-0.33, -2.29], bass: [3.29, -6.13], vocal: [-2.73, 0.14],
     master: [0.87, -0.74], synth: [-2.32, 0.95], pad: [2.07, -2.98], subtle: [0.02, -0.92] };
   for (const [i, x] of [hit, noise.map(v => v * 0.3)].entries()) {
     for (const { id, settings } of ottPresets) {
-      const change = gain(x, run(ott, 48000, { ...settings, wet: 1 }, x));
+      const change = gain(x, run(ott, 48000, { ...settings, ...then[id], wet: 1 }, x));
       expect(Math.abs(change - before[id.slice(4)][i]), id).toBeLessThan(0.5);
     }
   }
