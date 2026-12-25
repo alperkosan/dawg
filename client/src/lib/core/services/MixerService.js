@@ -221,6 +221,38 @@ export class MixerService {
         }
     }
 
+    /**
+     * Let a compressor listen to another channel. Without that key it falls back to its own signal
+     * and holds its channel down all the time.
+     */
+    connectSidechain(insertId, effectId, sourceId) {
+        const insert = this.mixerInserts.get(insertId);
+        if (!sourceId || !insert?.effects?.has(effectId)) return;
+        const source = this.mixerInserts.get(sourceId);
+        if (source && insert.sidechainConnections?.get(effectId)?.sourceNode === source.output) return;
+        // A channel that is not there (yet) is a silent key: no ducking
+        this.silentKey ||= { output: this.audioContext.createGain() };
+        insert.updateSidechainSource(effectId, sourceId, () => source || this.silentKey);
+    }
+
+    /** Routing a channel somewhere else cuts everything behind it, the compressors that listen to it too. */
+    _restoreKeysOf(sourceId) {
+        for (const [id, insert] of this.mixerInserts) {
+            for (const [effectId, key] of [...(insert.sidechainConnections || [])]) {
+                if (key.sourceInsertId !== sourceId) continue;
+                insert.sidechainConnections.delete(effectId);
+                this.connectSidechain(id, effectId, sourceId);
+            }
+        }
+    }
+
+    /** Once every channel exists: a compressor may sit on a channel that opened before its key did. */
+    connectSidechains(tracks) {
+        for (const track of tracks) {
+            for (const effect of track.insertEffects || []) this.connectSidechain(track.id, effect.id, effect.settings?.scSourceId);
+        }
+    }
+
     removeSend(trackId, busId) {
         const sourceInsert = this.mixerInserts.get(trackId);
         if (!sourceInsert || typeof sourceInsert.removeSend !== 'function') return false;
@@ -243,6 +275,7 @@ export class MixerService {
         const sourceInsert = this.mixerInserts.get(sourceId);
         if (!sourceInsert || !this.masterBusInput) return false;
         sourceInsert.connectToMaster(this.masterBusInput);
+        this._restoreKeysOf(sourceId);
         return true;
     }
 
@@ -252,6 +285,7 @@ export class MixerService {
         if (!sourceInsert || !targetInsert) return false;
         if (typeof sourceInsert.connectToBusExclusive === 'function') {
             sourceInsert.connectToBusExclusive(targetInsert.input, targetBusId);
+            this._restoreKeysOf(sourceId);
             return true;
         }
         try {

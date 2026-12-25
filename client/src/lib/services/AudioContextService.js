@@ -290,6 +290,8 @@ export class AudioContextService {
         }
       }
 
+      this.audioEngine.mixerService?.connectSidechains(normalizedTracks);
+
       for (const track of normalizedTracks) {
         if (!track.sends.length) continue;
         const sourceInsert = ensureInsertForTrack(track);

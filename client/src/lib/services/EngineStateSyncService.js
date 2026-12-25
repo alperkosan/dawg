@@ -274,6 +274,8 @@ export class EngineStateSyncService {
                 }
             }
 
+            engine.mixerService?.connectSidechains(normalizedTracks);
+
             for (const track of normalizedTracks) {
                 if (!track.sends.length) continue;
                 const sourceInsert = ensureInsertForTrack(track);

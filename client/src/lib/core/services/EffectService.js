@@ -86,6 +86,7 @@ export class EffectService {
             // Add to mixer insert chain
             // Signature: addEffect(effectId, effectNode, settings, bypass, type)
             insert.addEffect(audioEffectId, effect, settings, initialBypass, effectType);
+            this.engine?.mixerService?.connectSidechain?.(insertId, audioEffectId, settings.scSourceId);
 
             if (audioEffectId) {
                 // Store mapping
