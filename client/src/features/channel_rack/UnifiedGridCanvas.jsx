@@ -29,6 +29,7 @@
 
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
+import { cellOf } from '@/lib/utils/stepCells';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { renderManager } from '@/services/CanvasRenderManager';
 import { CURSORS } from '@/lib/ui/cursorSystem';
@@ -842,7 +843,7 @@ const UnifiedGridCanvas = React.memo(({
         const noteY = rowY + noteSlotY;
 
         notes.forEach(note => {
-          const step = note.time;
+          const step = cellOf(note);
           if (step < startStep || step > endStep) return;
 
           const slot = Math.floor(step / 4);
@@ -892,7 +893,7 @@ const UnifiedGridCanvas = React.memo(({
         // Only show ghost note in step sequencer mode
         if (isStepSequencerMode(notes) && step >= startStep && step <= endStep) {
           // Check if note already exists at this position
-          const noteExists = notes.some(n => n.time === step);
+          const noteExists = notes.some(n => cellOf(n) === step);
 
           if (!noteExists) {
             // Draw ghost note (semi-transparent)
@@ -1138,7 +1139,7 @@ const UnifiedGridCanvas = React.memo(({
     if (e.button === 2) {
       mode = 'erase';
     } else {
-      const hasNote = notes.some(n => (n.time ?? n.startTime) === step);
+      const hasNote = notes.some(n => cellOf(n) === step);
       mode = hasNote ? 'erase' : 'paint';
     }
 

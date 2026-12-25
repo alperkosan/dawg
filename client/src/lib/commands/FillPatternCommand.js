@@ -3,6 +3,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
+import { notesInCell } from '../utils/stepCells.js';
 
 export class FillPatternCommand extends Command {
     constructor(instrumentId, intervalSteps, clearExisting = false) {
@@ -54,7 +55,7 @@ export class FillPatternCommand extends Command {
         const notesToAdd = [];
         for (let step = 0; step < patternLengthInSteps; step += this.intervalSteps) {
             // Check collision
-            if (!this.clearExisting && currentNotes.some(n => n.time === step)) {
+            if (!this.clearExisting && notesInCell(currentNotes, step).length > 0) {
                 continue;
             }
 

@@ -25,6 +25,7 @@ import AudioExportPanel from '@/components/AudioExportPanel';
 import InstrumentPicker from './InstrumentPicker'; // ✅ NEW: Instrument selection UI
 import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
+import { notesInCell } from '@/lib/utils/stepCells';
 
 // ✅ PERFORMANCE: Lazy-loaded icons to reduce initial bundle size
 const Icon = memo(({ name, size = 20, ...props }) => {
@@ -409,7 +410,7 @@ function ChannelRackComponent() {
       const livePattern = state.patterns[state.activePatternId];
       if (!livePattern) return;
       const currentNotes = livePattern.data[instrumentId] || [];
-      const existingNote = currentNotes.find(note => note.time === step);
+      const existingNote = notesInCell(currentNotes, step)[0];
 
       if (existingNote) {
         commandManager.execute(new DeleteNoteCommand(instrumentId, existingNote));
@@ -437,7 +438,7 @@ function ChannelRackComponent() {
       if (!livePattern) return;
 
       const currentNotes = livePattern.data[instrumentId] || [];
-      const existingNotes = currentNotes.filter(note => (note.time ?? note.startTime) === step);
+      const existingNotes = notesInCell(currentNotes, step);
 
       if (shouldExist) {
         if (existingNotes.length > 0) return;

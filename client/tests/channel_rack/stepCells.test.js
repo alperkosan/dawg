@@ -1,0 +1,42 @@
+import { describe, it, expect } from 'vitest';
+import { cellOf, notesInCell, padParts } from '@/lib/utils/stepCells.js';
+import { FillPatternCommand } from '@/lib/commands/FillPatternCommand.js';
+import { useArrangementStore } from '@/store/useArrangementStore.js';
+
+const at = (startTime) => ({ id: `n${startTime}`, startTime, time: startTime });
+
+describe('notes between the steps of the channel rack', () => {
+  it('a swung, late or slightly early hit belongs to the step it is heard as', () => {
+    expect([7, 7.16, 7.33, 7.5, 3.984, 12.05].map((t) => cellOf(at(t)))).toEqual([7, 7, 7, 7, 4, 12]);
+  });
+
+  it('finds a swung hit by its step, so a click removes it instead of doubling it', () => {
+    expect(notesInCell([at(0), at(7.16), at(10)], 7).map((n) => n.id)).toEqual(['n7.16']);
+    expect(notesInCell([at(7.16)], 8)).toEqual([]);
+    expect(notesInCell(undefined, 0)).toEqual([]);
+  });
+
+  it('lights the pad from where the hit sounds', () => {
+    expect(padParts([at(4)], 4)).toMatchObject([{ from: 0, to: 1 }]);
+    expect(padParts([at(4.02)], 4)[0].from).toBe(0);
+    expect(padParts([at(3.984)], 4)[0].from).toBe(0);
+    expect(padParts([at(7.25)], 7)).toMatchObject([{ from: 0.25, to: 1 }]);
+  });
+
+  it('shares the pad between the hits of a roll', () => {
+    expect(padParts([at(32.5), at(32)], 32)).toMatchObject([{ from: 0, to: 0.5 }, { from: 0.5, to: 1 }]);
+  });
+});
+
+describe('filling a channel that already swings', () => {
+  it('does not put a second hit on a step that has one', () => {
+    useArrangementStore.setState({
+      activePatternId: 'p',
+      patterns: { p: { id: 'p', length: 16, data: { hat: [{ ...at(2.16), pitch: 'C5', length: 1, velocity: 90 }] } } },
+    });
+    new FillPatternCommand('hat', 2, false).execute();
+    const notes = useArrangementStore.getState().patterns.p.data.hat;
+    expect(notesInCell(notes, 2)).toHaveLength(1);
+    expect(notes).toHaveLength(8);
+  });
+});

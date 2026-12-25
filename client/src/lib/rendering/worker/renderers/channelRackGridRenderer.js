@@ -3,6 +3,8 @@
  * Modern Tactile Hardware Step-Pad Aesthetic — Zero shadowBlur overhead, crisp DPR alignment
  */
 
+import { cellOf, padParts } from '../../../utils/stepCells.js';
+
 const STEP_WIDTH = 16;
 const ROW_HEIGHT = 64;
 const BUFFER_STEPS = 32;
@@ -289,24 +291,35 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
     ctx.globalAlpha = 0.42;
   }
 
-  for (let i = 0; i < notes.length; i++) {
-    const note = notes[i];
-    const step = getNoteStart(note);
+  const cells = new Map();
+  for (const note of notes) {
+    const step = cellOf(note);
     if (step < startStep || step > endStep) continue;
+    if (!cells.has(step)) cells.set(step, []);
+    cells.get(step).push(note);
+  }
 
+  for (const [step, cellNotes] of cells) {
     const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
     if (padX + PAD_WIDTH < 0 || padX > viewportWidth) continue;
 
-    const rawVel = typeof note.velocity === 'number' ? note.velocity : 100;
-    const velNorm = rawVel <= 1 ? rawVel : Math.min(1, rawVel / 127);
-    const fillAlpha = 0.65 + velNorm * 0.35;
-
-    // Tactile rounded step pad body
+    // The pad keeps its place on the grid; what lies before a late hit stays dim
     traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
-    ctx.fillStyle = withAlpha(padColor, fillAlpha);
-    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = withAlpha(padColor, 0.28);
+    ctx.fillRect(padX, padY, PAD_WIDTH, PAD_HEIGHT);
+    for (const { note, from, to } of padParts(cellNotes, step)) {
+      const rawVel = typeof note.velocity === 'number' ? note.velocity : 100;
+      const velNorm = rawVel <= 1 ? rawVel : Math.min(1, rawVel / 127);
+      const gap = to < 1 ? 1 : 0;
+      ctx.fillStyle = withAlpha(padColor, 0.65 + velNorm * 0.35);
+      ctx.fillRect(padX + from * PAD_WIDTH, padY, Math.max(1, (to - from) * PAD_WIDTH - gap), PAD_HEIGHT);
+    }
+    ctx.restore();
 
     // Subtle crisp top bevel sheen (gives hardware pad depth without muddy shadowBlur)
+    traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
     ctx.save();
     ctx.clip();
     ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
@@ -393,7 +406,7 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
   if (padX > viewportWidth || padY > viewportHeight) return;
 
-  const noteExists = notes.some(n => getNoteStart(n) === step);
+  const noteExists = notes.some(n => cellOf(n) === step);
   const padColor = instrument.color || styles.accentCool;
 
   ctx.save();
