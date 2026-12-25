@@ -32,7 +32,7 @@ import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { renderManager } from '@/services/CanvasRenderManager';
 import { CURSORS } from '@/lib/ui/cursorSystem';
-import { lift } from '@/lib/rendering/themeInk';
+import { lift, shadeRgb, shadeStrength } from '@/lib/rendering/themeInk';
 
 const STEP_WIDTH = 16;
 const ROW_HEIGHT = 64;
@@ -1184,7 +1184,8 @@ function getPalette() {
     accentCool: globalStyleCache.get('--zenith-accent-cool') || '#F2EFEA',
     accentHot: globalStyleCache.get('--zenith-accent-hot') || '#D9462F',
     lift: globalStyleCache.get('--zenith-lift-rgb') || '255, 255, 255',
-    shade: Number(globalStyleCache.get('--zenith-shade') || 1)
+    shade: shadeStrength(),
+    shadeRgb: shadeRgb()
   };
 }
 

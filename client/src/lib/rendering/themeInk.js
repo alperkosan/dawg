@@ -8,8 +8,14 @@ const read = (name, fallback) => globalStyleCache.get(`--zenith-${name}`) || fal
 
 export const onLight = () => Number(read('shade', '1')) < 1;
 
-/** A recess or a dimmed area: black, much weaker on a light theme */
-export const shade = (alpha) => `rgba(0, 0, 0, ${alpha * Number(read('shade', '1'))})`;
+/** What shading is made of: black in the dark; on light the theme's own ink, as black only greys it */
+export const shadeRgb = () => (onLight() ? read('accent-cool-rgb', '0, 0, 0') : '0, 0, 0');
+
+/** Ink is paler than black, so it takes a little more of it */
+export const shadeStrength = () => Number(read('shade', '1')) * (onLight() ? 1.6 : 1);
+
+/** A recess or a dimmed area */
+export const shade = (alpha) => `rgba(${shadeRgb()}, ${alpha * shadeStrength()})`;
 
 /** A faint wash that lifts something off its background */
 export const lift = (alpha) => `rgba(${read('lift-rgb', '255, 255, 255')}, ${alpha})`;

@@ -24,9 +24,10 @@ const DEFAULT_PALETTE = {
   accentHot: '#D9462F',
   overlayLight: 'rgba(242, 239, 234, 0.04)',
   overlayHeavy: 'rgba(5, 5, 7, 0.58)',
-  // Light themes: a wash that lifts, and how strong black shading is
+  // Light themes: a wash that lifts, and what shading is made of
   lift: '255, 255, 255',
-  shade: 1
+  shade: 1,
+  shadeRgb: '0, 0, 0'
 };
 
 export const channelRackGridRenderer = {
@@ -344,7 +345,7 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
 
   ctx.save();
   // Subtle recessed well for melodic Piano Roll preview
-  ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * styles.shade})`;
+  ctx.fillStyle = `rgba(${styles.shadeRgb}, ${0.28 * styles.shade})`;
   ctx.fillRect(0, previewY - 1, viewportWidth, previewHeight + 2);
 
   if (isMuted) {
