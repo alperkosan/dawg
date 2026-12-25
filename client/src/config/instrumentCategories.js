@@ -130,6 +130,7 @@ export const MULTI_SAMPLER_PRESETS = {
       },
       { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...ringOut(300) },
       { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...ringOut(260) },
+      { id: 'electric-guitar', name: 'Electric Guitar', color: '#f97316', multiSamples: STUDIO_RECORDINGS['electric-guitar'], ...ringOut(220) },
       { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180) },
       { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },

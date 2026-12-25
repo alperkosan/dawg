@@ -21,8 +21,11 @@ describe('studio instruments', () => {
   it('covers every velocity at every recorded note, without overlap', () => {
     Object.values(STUDIO_RECORDINGS).forEach((samples) => {
       [...new Set(samples.map((s) => s.midiNote))].forEach((note) => {
-        const layers = samples.filter((s) => s.midiNote === note).map((s) => s.velocityRange || { min: 0, max: 127 });
-        for (let v = 0; v <= 127; v++) expect(layers.filter((l) => v >= l.min && v <= l.max)).toHaveLength(1);
+        const takes = Object.groupBy(samples.filter((s) => s.midiNote === note), (s) => s.roundRobinIndex ?? 0);
+        Object.values(takes).forEach((take) => {
+          const layers = take.map((s) => s.velocityRange || { min: 0, max: 127 });
+          for (let v = 0; v <= 127; v++) expect(layers.filter((l) => v >= l.min && v <= l.max)).toHaveLength(1);
+        });
       });
     });
   });
@@ -30,13 +33,18 @@ describe('studio instruments', () => {
   it('picks the recording by how hard the key is hit and hands the loop to the voice', () => {
     const map = (id) => {
       const samples = STUDIO_RECORDINGS[id];
-      const fake = { data: {}, multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
+      const fake = { data: {}, roundRobinCounters: new Map(), multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
       Object.setPrototypeOf(fake, MultiSampleInstrument.prototype);
       fake.sampleMap = fake._buildSampleMap();
       return (note, velocity) => fake._getSampleMapping(note, velocity);
     };
     const rhodes = map('rhodes-mk1');
     expect(new Set([30, 80, 120].map((v) => rhodes(62, v).url)).size).toBe(3);
+    const guitar = map('electric-guitar');
+    const plucks = [1, 2, 3].map(() => guitar(64, 110).url);
+    expect(plucks[0]).not.toBe(plucks[1]);
+    expect(plucks[2]).toBe(plucks[0]);
+    expect(guitar(64, 60).url).not.toMatch(/_v2_/);
     const strings = map('strings-studio');
     expect(strings(60, 90).sustainLoop.end).toBeGreaterThan(strings(60, 90).sustainLoop.start);
   });

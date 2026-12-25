@@ -1,14 +1,16 @@
 /**
- * Recordings of the studio instruments: [file, note, MIDI note, velocity range or null, loop in seconds].
- * The loop repeats while a key is held; soft and hard playing pick different recordings.
+ * Recordings of the studio instruments: [file, note, MIDI note, velocity range or null, loop in seconds or null, take].
+ * The loop repeats while a key is held; soft and hard playing pick different recordings, and repeated notes
+ * take turns between the takes.
  * Where each recording comes from, and its licence: public/audio/samples/CREDITS.md
  */
-const recordings = (folder, rows) => rows.map(([file, note, midiNote, velocity, loop]) => ({
+const recordings = (folder, rows) => rows.map(([file, note, midiNote, velocity, loop, take]) => ({
   url: `/audio/samples/instruments/studio/${folder}/${file}`,
   note,
   midiNote,
   ...(velocity ? { velocityRange: { min: velocity[0], max: velocity[1] } } : {}),
   ...(loop ? { sustainLoop: { start: loop[0], end: loop[1] } } : {}),
+  ...(take !== undefined ? { roundRobinIndex: take } : {}),
 }));
 
 export const STUDIO_RECORDINGS = {
@@ -138,6 +140,48 @@ export const STUDIO_RECORDINGS = {
     ['E6_v1.flac', 'E6', 88, [0, 54]],
     ['E6_v2.flac', 'E6', 88, [55, 99]],
     ['E6_v3.flac', 'E6', 88, [100, 127]],
+  ]),
+  'electric-guitar': recordings('electric-guitar', [
+    ['C2_v1_1.flac', 'C2', 36, [0, 92], null, 0],
+    ['C2_v1_2.flac', 'C2', 36, [0, 92], null, 1],
+    ['C2_v2_1.flac', 'C2', 36, [93, 127], null, 0],
+    ['C2_v2_2.flac', 'C2', 36, [93, 127], null, 1],
+    ['E2_v1_1.flac', 'E2', 40, [0, 92], null, 0],
+    ['E2_v1_2.flac', 'E2', 40, [0, 92], null, 1],
+    ['E2_v2_1.flac', 'E2', 40, [93, 127], null, 0],
+    ['E2_v2_2.flac', 'E2', 40, [93, 127], null, 1],
+    ['A2_v1_1.flac', 'A2', 45, [0, 92], null, 0],
+    ['A2_v1_2.flac', 'A2', 45, [0, 92], null, 1],
+    ['A2_v2_1.flac', 'A2', 45, [93, 127], null, 0],
+    ['A2_v2_2.flac', 'A2', 45, [93, 127], null, 1],
+    ['D3_v1_1.flac', 'D3', 50, [0, 92], null, 0],
+    ['D3_v1_2.flac', 'D3', 50, [0, 92], null, 1],
+    ['D3_v2_1.flac', 'D3', 50, [93, 127], null, 0],
+    ['D3_v2_2.flac', 'D3', 50, [93, 127], null, 1],
+    ['G3_v1_1.flac', 'G3', 55, [0, 92], null, 0],
+    ['G3_v1_2.flac', 'G3', 55, [0, 92], null, 1],
+    ['G3_v2_1.flac', 'G3', 55, [93, 127], null, 0],
+    ['G3_v2_2.flac', 'G3', 55, [93, 127], null, 1],
+    ['B3_v1_1.flac', 'B3', 59, [0, 92], null, 0],
+    ['B3_v1_2.flac', 'B3', 59, [0, 92], null, 1],
+    ['B3_v2_1.flac', 'B3', 59, [93, 127], null, 0],
+    ['B3_v2_2.flac', 'B3', 59, [93, 127], null, 1],
+    ['E4_v1_1.flac', 'E4', 64, [0, 92], null, 0],
+    ['E4_v1_2.flac', 'E4', 64, [0, 92], null, 1],
+    ['E4_v2_1.flac', 'E4', 64, [93, 127], null, 0],
+    ['E4_v2_2.flac', 'E4', 64, [93, 127], null, 1],
+    ['G4_v1_1.flac', 'G4', 67, null, null, 0],
+    ['G4_v1_2.flac', 'G4', 67, null, null, 1],
+    ['B4_v1_1.flac', 'B4', 71, null, null, 0],
+    ['B4_v1_2.flac', 'B4', 71, null, null, 1],
+    ['D5_v1_1.flac', 'D5', 74, null, null, 0],
+    ['D5_v1_2.flac', 'D5', 74, null, null, 1],
+    ['F5_v1_1.flac', 'F5', 77, null, null, 0],
+    ['F5_v1_2.flac', 'F5', 77, null, null, 1],
+    ['Gs5_v1_1.flac', 'G#5', 80, null, null, 0],
+    ['Gs5_v1_2.flac', 'G#5', 80, null, null, 1],
+    ['Cs6_v1_1.flac', 'C#6', 85, null, null, 0],
+    ['Cs6_v1_2.flac', 'C#6', 85, null, null, 1],
   ]),
   'upright-bass': recordings('upright-bass', [
     ['C1_v1.flac', 'C1', 24, [0, 59]],
