@@ -54,7 +54,7 @@ function Speed({ value, onChange }) {
 export default function HalfTimeUI(props) {
   const p = useSongPlugin(props);
   const { v } = p;
-  const live = useRef({ phase: 0, source: 0, bins: new Float32Array(BINS), at: -1 });
+  const live = useRef({ phase: 0, source: 0, origin: 0, bins: new Float32Array(BINS), at: -1 });
 
   useNodeMessages(p.effectNode, (m) => {
     if (m.type !== 'time') return;
@@ -70,13 +70,11 @@ export default function HalfTimeUI(props) {
     } else s.bins[bin] = Math.max(s.bins[bin], m.peak);
     s.phase = m.phase;
     s.source = m.source;
+    s.origin = m.origin ?? 0;
   });
 
   const { rate } = v;
   const back = Boolean(v.reverse);
-  // Part of the incoming cycle that is heard, 0..1 (below 0 = from the cycle before)
-  const from = back ? 0 : Math.min(0, 1 - rate);
-  const to = back ? -rate : from + rate;
 
   const draw = (ctx, w, h) => {
     const s = live.current;
@@ -87,18 +85,21 @@ export default function HalfTimeUI(props) {
     const wrap = (u) => u - Math.floor(u);
     const inMid = (t.inTop + t.inEnd) / 2;
     const outMid = (t.outTop + t.outEnd) / 2;
-    const used = (u) => rate >= 1 || (back ? u >= 1 - rate : u < rate);
+    const start = back || rate >= 1 ? 0 : s.origin;
+    const from = back ? 0 : start + Math.min(0, 1 - rate);
+    const to = back ? -rate : from + rate * (1 - start);
+    const used = (u) => rate >= 1 || (back ? u >= 1 - rate : u >= start && u < to);
     const shape = (peak) => Math.max(0.03, Math.min(1, peak) ** 0.7);
 
     // The stretch: the part that is used opens out to the full width underneath
-    const a = back ? Math.max(0, 1 - rate) : 0;
-    const b = back ? 1 : Math.min(1, rate);
+    const a = back ? Math.max(0, 1 - rate) : start;
+    const b = back ? 1 : Math.min(1, to);
     ctx.fillStyle = D.tone(0.07);
     ctx.beginPath();
     ctx.moveTo(X(a), t.inEnd + 4);
     ctx.lineTo(X(b), t.inEnd + 4);
     ctx.lineTo(X(1), t.outTop - 4);
-    ctx.lineTo(X(0), t.outTop - 4);
+    ctx.lineTo(X(start), t.outTop - 4);
     ctx.fill();
 
     // In: one cycle of the beat as it arrives
@@ -109,13 +110,14 @@ export default function HalfTimeUI(props) {
       ctx.fillRect(X(i / BINS), inMid - size / 2, Math.max(1.5, step * 0.62), size);
     }
     // Out: the same bars, as wide as the speed makes them
-    const count = Math.round(BINS * rate);
-    const wide = width / count;
+    const count = Math.max(1, Math.round(BINS * rate * (1 - start)));
+    const wide = width * (1 - start) / count;
+    const position = t => start + t * (1 - start);
     for (let i = 0; i < count; i++) {
       const u = from + ((i + 0.5) / count) * (to - from);
       const size = shape(s.bins[Math.floor(wrap(u) * BINS) % BINS]) * (t.outEnd - t.outTop);
-      ctx.fillStyle = D.tone(i / count < s.phase ? 0.95 : 0.42);
-      ctx.fillRect(X(i / count), outMid - size / 2, Math.max(1.5, wide * 0.62), size);
+      ctx.fillStyle = D.tone(position(i / count) < s.phase ? 0.95 : 0.42);
+      ctx.fillRect(X(position(i / count)), outMid - size / 2, Math.max(1.5, wide * 0.62), size);
     }
 
     // Beat numbers keep their place in the music, so the stretch reads without sound
@@ -124,7 +126,7 @@ export default function HalfTimeUI(props) {
       D.text(ctx, String(n + 1), X(n / beats), t.inTop - 10, { size: 13, weight: 600, alpha: used((n + 0.01) / beats) ? 0.9 : 0.35 });
       for (const lap of [-2, -1, 0]) {
         const at = ((n + (back ? 1 : 0)) / beats + lap - from) / (to - from);
-        if (at >= -0.001 && at < 0.999) D.text(ctx, String(n + 1), X(Math.max(0, at)), h - 10, { size: 13, weight: 600, alpha: 0.9 });
+        if (at >= -0.001 && at < 0.999) D.text(ctx, String(n + 1), X(position(Math.max(0, at))), h - 10, { size: 13, weight: 600, alpha: 0.9 });
       }
     }
     D.text(ctx, 'In', 14, inMid + 5, { size: 13, weight: 600, alpha: 0.6 });
@@ -192,7 +194,7 @@ export default function HalfTimeUI(props) {
               <Group>
                 <Dial label="Warmth" min={0} max={100} unit={U.pct100} {...p.bind('analogWarmth')} />
                 <Dial label="Skips" min={0} max={100} unit={U.pct100} {...p.bind('glitchAmount')} />
-                <Dial label="Overlap" min={0} max={100} unit={U.pct100} {...p.bind('smoothing')} />
+                <Dial label={v.timing ? "Tail fade" : "Overlap"} min={0} max={100} unit={U.pct100} {...p.bind('smoothing')} />
               </Group>
               <Group end>
                 <Dial label="Grain size" min={50} max={500} curve="log" unit={U.ms} disabled={!grains} {...p.bind('grainSize')} />

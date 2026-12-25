@@ -499,6 +499,15 @@ export class EffectFactory {
     // oversamplingLatency() of public/worklets/oversampler.js, which a page module cannot import
     const oversampled = (factor) => (factor >= 8 ? 37 : factor >= 4 ? 35 : factor >= 2 ? 31 : 0);
 
+    // Dry and shifted paths share one delay, even at unison.
+    if (normalizedType === 'pitch-shifter') {
+      if ((settings.timing?.value ?? settings.timing ?? 1) < 0.5) return 0;
+      const mode = Number(settings.pitchAlgorithm?.value ?? settings.pitchAlgorithm ?? 1);
+      if (mode === 0) return Math.round(0.021 * sampleRate);
+      const scale = sampleRate > 150000 ? 4 : sampleRate > 75000 ? 2 : 1;
+      return (mode === 2 ? 2048 : 4096) * scale;
+    }
+
     // 1. Dynamics (lookahead)
     if (normalizedType === 'compressor') return Math.round(lookahead(settings.lookahead, 3));
     if (normalizedType === 'limiter' || normalizedType === 'maximizer') {

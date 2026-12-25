@@ -2,9 +2,9 @@ import React, { useRef } from 'react';
 import { D, Dial, Faceplate, Group, Readout, Screen, Segments, Stack, Switch, U, clamp, usePlugin, useSignal } from '../kit';
 
 const METHODS = [
-  { value: 1, label: 'Smooth', title: 'Cleanest for vocals, chords and bass. 43 ms late' },
-  { value: 2, label: 'Punchy', title: 'Keeps hits sharp. 21 ms late' },
-  { value: 0, label: 'Fast', title: 'Lowest delay, for playing live. Cannot move formants' },
+  { value: 1, label: 'Smooth', title: 'For vocals, chords and bass. 85 ms at 48 kHz' },
+  { value: 2, label: 'Punchy', title: 'Shorter frames for drums. 43 ms at 48 kHz' },
+  { value: 0, label: 'Fast', title: '21 ms for live playing. Not for drums. No formant control' },
 ];
 const CENTS = { show: (v) => `${v > 0.5 ? '+' : ''}${Math.round(v)} ct`, read: U.semi.read };
 
@@ -77,7 +77,7 @@ export default function PitchShifterUI(props) {
     D.curve(ctx, w, (x) => base - hump(x) * h * (0.2 + 0.05 * live), D.tone(canMoveFormants ? 0.6 : 0.25), 1.5);
 
     const atLeft = formant > 6; // keep the word clear of the curve
-    D.text(ctx, 'Formants', atLeft ? 12 : w - 12, base - 7, { align: atLeft ? 'left' : 'right', alpha: canMoveFormants ? 0.55 : 0.3, size: 12 });
+    D.text(ctx, canMoveFormants ? 'Formants' : 'Fast is not for drums', atLeft ? 12 : w - 12, base - 7, { align: atLeft ? 'left' : 'right', alpha: canMoveFormants ? 0.55 : 0.9, size: 12 });
 
     // Red: the sound being carried from its own key to the new one
     const x0 = toX(0) * w;
@@ -146,7 +146,7 @@ export default function PitchShifterUI(props) {
       </Group>
       <Stack>
         <Switch label="Keep formants in place" title="The voice keeps its character when the pitch moves" disabled={!canMoveFormants} {...p.bind('formantPreservation')} />
-        <Segments label="Method" options={METHODS} {...p.bind('pitchAlgorithm')} />
+        <Segments label="Method" options={v.timing ? METHODS : METHODS.map(({ value, label }) => ({ value, label }))} {...p.bind('pitchAlgorithm')} />
       </Stack>
       <Group end>
         <Dial label="Output" min={-24} max={24} unit={U.db} {...p.bind('outputGain')} />

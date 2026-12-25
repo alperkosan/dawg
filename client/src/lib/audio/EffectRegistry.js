@@ -252,11 +252,11 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/pitch-shifter-processor.js',
       processorName: 'pitch-shifter-processor',
       parameters: [
+        { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'pitch', defaultValue: 0, minValue: -24, maxValue: 24 },
         { name: 'fineTune', defaultValue: 0, minValue: -100, maxValue: 100 },
         { name: 'formantShift', defaultValue: 0, minValue: -24, maxValue: 24 },
         { name: 'quality', defaultValue: 1, minValue: 0, maxValue: 2 },
-        // ✅ NEW: Pitch Algorithm (0=PSOLA, 1=Phase Vocoder, 2=Elastique-like)
         { name: 'pitchAlgorithm', defaultValue: 1, minValue: 0, maxValue: 2 },
         // ✅ NEW: Formant Preservation (0=off, 1=on)
         { name: 'formantPreservation', defaultValue: 0, minValue: 0, maxValue: 1 },
@@ -339,6 +339,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/halftime-processor.js',
       processorName: 'halftime-processor',
       parameters: [
+        { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'rate', defaultValue: 0.5, minValue: 0.25, maxValue: 2.0 },
         { name: 'cycle', defaultValue: 4, minValue: 1, maxValue: 8 },
         { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 300 },
@@ -401,6 +402,8 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/rhythm-fx-processor.js',
       processorName: 'rhythm-fx-processor',
       parameters: [
+        { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'sliceBeats', defaultValue: 0, minValue: 0, maxValue: 4 },
         { name: 'division', defaultValue: 16, minValue: 1, maxValue: 64 },
         { name: 'chance', defaultValue: 100, minValue: 0, maxValue: 100 },
         { name: 'intensity', defaultValue: 100, minValue: 0, maxValue: 100 },
@@ -759,7 +762,7 @@ export class EffectRegistry {
       'PitchShifter': {
         category: 'creative-workshop',
         version: '1.0',
-        features: ['Pitch Shifting', 'Window Size Control'],
+        features: ['Pitch Shifting', 'Formant Control'],
         complexity: 'intermediate',
         cpuUsage: 'high'
       },

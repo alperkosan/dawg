@@ -17,6 +17,7 @@ export const pitchShifterPresets = [
     tags: ['octave', 'bright', 'harmony'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       formantPreservation: 1,
       pitch: 12,
       wet: 1.0
@@ -30,6 +31,7 @@ export const pitchShifterPresets = [
     tags: ['octave', 'deep', 'bass'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       formantPreservation: 1,
       pitch: -12,
       wet: 1.0
@@ -43,6 +45,7 @@ export const pitchShifterPresets = [
     tags: ['harmony', 'fifth', 'musical'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 7,
       wet: 0.6
     }
@@ -55,6 +58,7 @@ export const pitchShifterPresets = [
     tags: ['harmony', 'third', 'warm'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 4,
       wet: 0.5
     }
@@ -67,6 +71,7 @@ export const pitchShifterPresets = [
     tags: ['harmony', 'minor', 'dark'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 3,
       wet: 0.5
     }
@@ -83,6 +88,7 @@ export const pitchShifterPresets = [
     tags: ['vocal', 'natural', 'formant'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 3,
       formantPreservation: 1,
       wet: 1.0
@@ -96,8 +102,9 @@ export const pitchShifterPresets = [
     tags: ['vocal', 'deep', 'formant'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 0,
-      formantShift: -4,
+      formantShift: -5,
       wet: 1.0
     }
   },
@@ -113,6 +120,7 @@ export const pitchShifterPresets = [
     tags: ['shimmer', 'ethereal', 'octave', 'ambient'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 12,
       wet: 0.3
     }
@@ -125,6 +133,7 @@ export const pitchShifterPresets = [
     tags: ['detune', 'chorus', 'width'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 0,
       fineTune: 15,
       wet: 0.4
@@ -138,6 +147,7 @@ export const pitchShifterPresets = [
     tags: ['chipmunk', 'cartoon', 'extreme', 'fun'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: 12,
       wet: 1.0
     }
@@ -150,6 +160,7 @@ export const pitchShifterPresets = [
     tags: ['deep', 'voice', 'extreme', 'bass'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: -12,
       wet: 1.0
     }
@@ -162,6 +173,7 @@ export const pitchShifterPresets = [
     tags: ['harmonic', 'stack', 'complex', 'rich'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pitch: -5,
       wet: 0.45
     }
@@ -178,6 +190,7 @@ export const pitchShifterPresets = [
     tags: ['subtle', 'bright', 'gentle'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       formantShift: 2,
       pitch: 0,
       wet: 1
@@ -191,6 +204,7 @@ export const pitchShifterPresets = [
     tags: ['subtle', 'warm', 'gentle'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       formantShift: -2,
       pitch: 0,
       wet: 1

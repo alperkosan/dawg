@@ -9,12 +9,16 @@
  *               generateEuclidean { steps, pulses, rotation }, sync { beats, time }
  * Messages out: currentStep { step }, patternGenerated { pattern }
  */
+import { Selector, finite, glide } from '../motion.js';
+import { beatRandom } from '../beat-random.js';
 import { gated } from '../idle-gate.js';
 const GATE = 0, STUTTER = 1, REPEAT = 2, REVERSE = 3, GLITCH = 4, TAPE = 5;
 
 class RhythmFXProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
+      { name: 'sliceBeats', defaultValue: 0, minValue: 0, maxValue: 4 },
       { name: 'division', defaultValue: 16, minValue: 1, maxValue: 64 }, // steps per bar, own tempo
       { name: 'chance', defaultValue: 100, minValue: 0, maxValue: 100 },
       { name: 'intensity', defaultValue: 100, minValue: 0, maxValue: 100 },
@@ -34,7 +38,7 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super();
     this.sr = globalThis.sampleRate || 48000;
-    this.size = 1 << Math.ceil(Math.log2(this.sr * 8));
+    this.size = 1 << Math.ceil(Math.log2(this.sr * 12 + 4));
     this.mask = this.size - 1;
     this.L = new Float32Array(this.size);
     this.R = new Float32Array(this.size);
@@ -43,6 +47,9 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     this.sync = options?.processorOptions?.sync || null;
     this.bypassed = false;
     this.seed = 1;
+    this.selector = new Selector();
+    this.follow = new Selector();
+    this.timing = new Selector(1);
     this.clear();
     this.port.onmessage = ({ data: m }) => {
       const data = m.data || {};
@@ -67,9 +74,17 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
   }
 
   clear() {
-    this.L.fill(0);
-    this.R.fill(0);
+    if (this.w) {
+      this.L.fill(0);
+      this.R.fill(0);
+    }
     this.w = 0;
+    this.mode = null;
+    this.depth = this.brake = this.duration = null;
+    this.transition = 1;
+    this.index = 0;
+    this.runStart = this.runLength = this.repeatAt = 0;
+    this.next = this.chance = 0;
     this.step = 0;
     this.pos = 0; // samples into the step
     this.entered = false;
@@ -78,6 +93,7 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     this.t = 0; // samples since the slice or brake started
     this.lag = 1;
     this.slope = 0;
+    this.edgeL = this.edgeR = 0;
     this.oldLag = 1;
     this.oldSlope = 0;
     this.fade = 0;
@@ -85,9 +101,16 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     this.waiting = true; // after a stop, step 1 falls on the first sound
   }
 
-  random() {
+  random(index, salt) {
+    if (this.modern) return beatRandom(index, salt);
     this.seed = (this.seed * 16807) % 2147483647;
     return this.seed / 2147483647;
+  }
+
+  level(index) {
+    const n = this.pattern.length;
+    const value = this.pattern[((index % n) + n) % n];
+    return value && this.random(index, 0) < this.chance ? value : 0;
   }
 
   generateEuclidean(steps = 16, pulses = 4, rotation = 0) {
@@ -104,12 +127,31 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
   }
 
   /** Move the read position; the old one fades out so the cut does not click. */
-  jump(lag, slope) {
+  jump(lag, slope, repeat = false) {
     this.oldLag = this.lag;
-    this.oldSlope = this.slope;
+    // Fade from the last sample inside the slice so the following hit cannot leak in.
+    if (repeat && this.modern) this.oldLag++;
+    this.oldSlope = repeat && this.modern ? 1 : this.slope;
     this.lag = lag;
     this.slope = slope;
-    this.fade = 1;
+    const same = lag === this.oldLag && slope === this.oldSlope;
+    this.fade = this.modern && (same || this.env === 0) ? 0 : 1;
+    this.edgeL = this.edgeR = 0;
+    // Preserve a leading impulse when the recorded slice starts out of silence.
+    if (repeat && this.modern) {
+      // Ease the outgoing slope to zero over a fraction of a millisecond.
+      const end = this.w - this.oldLag;
+      const tangent = x => Math.max(-0.01, Math.min(0.01, x[end & this.mask] - x[(end - 1) & this.mask]));
+      this.edgeL = tangent(this.L);
+      this.edgeR = tangent(this.R);
+      const at = this.w - lag;
+      let before = 0;
+      for (let j = 1; j <= 32; j++) {
+        const i = (at - j) & this.mask;
+        before = Math.max(before, Math.abs(this.L[i]), Math.abs(this.R[i]));
+      }
+      if (Math.max(Math.abs(this.L[at & this.mask]), Math.abs(this.R[at & this.mask])) > 4 * before) this.fade = 0;
+    }
     this.t = 0;
   }
 
@@ -126,7 +168,10 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     const output = outputs[0];
     if (!output?.length) return true;
     if (!input?.length || this.bypassed) {
-      output.forEach((ch, i) => { const x = input?.[i] || input?.[0]; if (x) ch.set(x); else ch.fill(0); });
+      output.forEach((ch, i) => {
+        const x = input?.[i] || input?.[0];
+        for (let k = 0; k < ch.length; k++) ch[k] = finite(x?.[k]);
+      });
       return true;
     }
     const P = (name) => parameters[name][0];
@@ -135,49 +180,54 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     const outL = output[0];
     const outR = output[1];
 
-    const synced = P('tempoSync') > 0.5;
+    const synced = this.follow.read(parameters.tempoSync);
     const beat = (60 / P('bpm')) * this.sr;
     const base = beat * (synced ? P('noteDivision') : 4 / P('division'));
     const swing = Math.min(75, Math.max(25, P('swing'))) / 50;
     const lengthOf = (step) => base * (step % 2 ? 2 - swing : swing);
-    const mode = Math.round(P('mode'));
+    const requested = this.selector.read(parameters.mode);
+    this.mode ??= requested;
+    this.modern = this.timing.read(parameters.timing);
     const depth = P('intensity') / 100;
-    const chance = P('chance') / 100;
+    this.depth ??= depth;
+    const delta = (depth - this.depth) / inL.length;
+    this.chance = P('chance') / 100;
     const open = P('gateLength') / 100;
-    const ramp = 1 / Math.max(1, (P('fadeTime') / 1000) * this.sr);
-    const slice = Math.max(32, (P('bufferSize') / 1000) * this.sr);
+    const fadeFrames = P('fadeTime') * this.sr / 1000;
+    const ramp = 1 / (this.modern ? Math.min(fadeFrames, base * Math.min(swing, 2 - swing)) : fadeFrames);
+    const beats = this.modern && P('sliceBeats');
+    const slice = Math.max(32, beats ? beats * beat : P('bufferSize') * this.sr / 1000);
     const glitch = P('glitchAmount') / 100;
     const endSpeed = P('tapeSpeed') / 100;
+    this.brake ??= endSpeed;
+    this.duration ??= open;
+    const slew = glide(1);
     const seam = 1 / Math.min(this.sr * 0.004, slice / 4);
     const count = this.pattern.length;
 
-    if (this.sync) {
-      if (synced) {
-        const beats = this.sync.beats + ((globalThis.currentTime - this.sync.time) * P('bpm')) / 60;
-        // Position inside a pair of steps, so swing stays in place
-        const pair = 2 * base;
-        const total = beats * beat;
-        const pairs = Math.floor(total / pair);
-        const rest = total - pairs * pair;
-        const odd = rest >= lengthOf(0) ? 1 : 0;
-        const step = (((pairs * 2 + odd) % count) + count) % count;
-        const pos = rest - odd * lengthOf(0);
-        const place = (s, x) => (s >> 1) * pair + (s % 2) * lengthOf(0) + x;
-        const off = Math.abs(place(step, pos) - place(this.step, this.pos));
-        if (Math.min(off, (count / 2) * pair - off) > this.sr * 0.004) {
-          if (step !== this.step) this.entered = false;
-          this.step = step;
-          this.pos = pos;
-        }
-        this.waiting = false;
-      }
-      this.sync = null;
+    if (this.sync && synced) {
+      // Locate a pair first, since swing changes the boundary inside it.
+      const time = this.sync.beats * beat + (globalThis.currentTime - this.sync.time) * this.sr;
+      const pair = Math.floor(time / (2 * base));
+      const rest = time - pair * 2 * base;
+      const odd = rest >= lengthOf(0) ? 1 : 0;
+      const index = pair * 2 + odd;
+      if (this.index !== index || this.waiting) this.entered = false;
+      this.index = index;
+      this.step = ((index % count) + count) % count;
+      this.pos = rest - odd * lengthOf(0);
+      this.waiting = false;
     }
+    this.sync = null;
 
-    let length = lengthOf(this.step);
+    let length = lengthOf(this.index);
+    const blend = 1 / (0.009 * this.sr);
     for (let i = 0; i < inL.length; i++) {
-      const xL = inL[i];
-      const xR = inR[i];
+      const xL = finite(inL[i]);
+      const xR = finite(inR[i]);
+      this.depth += delta;
+      this.brake += slew * (endSpeed - this.brake);
+      this.duration += slew * (open - this.duration);
       this.L[this.w & this.mask] = xL;
       this.R[this.w & this.mask] = xR;
       this.w++;
@@ -186,64 +236,109 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
         this.entered = false;
       }
 
-      if (this.pos >= length) {
+      // Switch at dry level, after the selector has stopped moving.
+      if (requested !== this.mode) {
+        this.transition = Math.max(0, this.transition - blend);
+        if (!this.transition) {
+          this.mode = requested;
+          this.entered = this.on = false;
+          this.lag = 1;
+          this.slope = this.fade = 0;
+          this.env = -1;
+        }
+      } else if (this.transition < 1) this.transition = Math.min(1, this.transition + blend);
+      const mode = this.mode;
+      const repeat = mode === STUTTER || mode === REPEAT;
+      const joined = mode === REPEAT || mode === REVERSE || mode === TAPE;
+      while (this.pos >= length - (this.modern ? 0.5 : 0)) {
         this.pos -= length;
-        this.step = (this.step + 1) % count;
+        this.step = (++this.index % count + count) % count;
         this.entered = false;
-        length = lengthOf(this.step);
+        length = lengthOf(this.index);
       }
-      const level = this.pattern[this.step] || 0;
       if (!this.entered) {
         this.entered = true;
-        const wasOn = this.on;
-        this.on = level > 0 && this.random() < chance;
+        const wasOn = this.on && this.step !== 0;
+        this.on = this.level(this.index) > 0;
+        this.next = this.modern ? this.level(this.index + 1) : 0;
         this.chunk = -1;
-        const starts = this.on && (!wasOn || this.step === 0); // neighbouring steps play as one
-        if (this.on && mode === STUTTER) this.jump(slice, 0);
-        else if (starts && mode === REPEAT) this.jump(slice, 0);
-        else if (starts && mode === REVERSE) this.jump(1, 2);
-        else if (starts && mode === TAPE) {
-          this.jump(1, 0);
-          let total = 0;
-          for (let s = this.step; s < count && this.pattern[s] > 0; s++) total += lengthOf(s);
-          this.brake = Math.min(total, this.sr * 4);
+        if (this.on && (!wasOn || !joined)) {
+          this.runStart = this.w;
+          this.runLength = length;
+          if (joined) {
+            for (let j = 1; j + this.step < count; j++) {
+              if (!(this.modern ? this.level(this.index + j) : this.pattern[this.step + j])) break;
+              this.runLength += lengthOf(this.index + j);
+            }
+          }
+          if (repeat) this.jump(this.modern ? 1 : slice, 0);
+          if (mode === REVERSE || mode === TAPE) this.jump(1, mode === REVERSE ? 2 : 0);
+          this.repeatAt = slice;
         }
         if (!this.waiting) this.port.postMessage({ type: 'currentStep', step: this.step });
       }
 
-      const target = this.on && this.pos < length * open ? level : 0;
-      if (this.env < 0) this.env = target;
-      else if (this.env !== target) {
-        const d = target - this.env;
-        this.env += Math.sign(d) * Math.min(Math.abs(d), ramp);
+      const level = this.on ? this.pattern[this.step] || 0 : 0;
+      const elapsed = this.w - this.runStart;
+      const remaining = joined ? this.runLength * open - elapsed : length * open - this.pos;
+      // The brake reaches its end speed at the requested fraction and holds it.
+      let target = mode === TAPE || remaining > 0 ? level : 0;
+      if (this.modern) {
+        const untilNext = length - this.pos;
+        const continues = this.on && joined && this.step + 1 < count && this.next > 0;
+        const reset = this.on && (mode === STUTTER || (joined && !continues));
+        const closed = continues && mode !== TAPE && remaining < untilNext - 1;
+        const next = reset || closed ? 0 : this.next;
+        if (mode !== TAPE && open < 1 && remaining <= level / ramp) target = 0;
+        // Finish the change before the first sample of the new step.
+        if (untilNext <= Math.abs(next - target) / ramp + 0.5) target = next;
       }
+      if (this.env < 0) this.env = target;
+      else if (this.env !== target) this.env += Math.max(-ramp, Math.min(ramp, target - this.env));
 
       let yL = xL;
       let yR = xR;
       if (mode === GATE) {
         yL *= this.env;
         yR *= this.env;
-      } else if (this.env > 0) {
-        if (mode === STUTTER || mode === REPEAT) {
-          if (this.t >= slice) this.jump(this.lag + this.t > this.size - this.sr ? slice : this.lag + this.t, 0);
-        } else if (mode === REVERSE) {
-          if (this.t >= slice) this.jump(1, 2);
-        } else if (mode === GLITCH) {
-          const chunk = Math.floor((this.pos / length) * 4);
+      } else if (this.env > 0 || (this.modern && this.on)) {
+        if (repeat && (this.on || !this.modern)) {
+          if (this.modern && elapsed >= Math.round(this.repeatAt)) {
+            // Round each boundary from the start, so triplets never accumulate error.
+            this.jump(1 + (elapsed <= this.size - slice - 4 ? elapsed : Math.round(slice)), 0, true);
+            this.repeatAt += slice;
+          } else if (!this.modern && this.t >= slice) {
+            this.jump(this.lag + this.t > this.size - this.sr ? slice : this.lag + this.t, 0);
+          }
+        } else if (mode === REVERSE && this.t >= slice) this.jump(1, 2);
+        else if (mode === GLITCH && (this.on || !this.modern)) {
+          const chunk = Math.max(0, Math.floor(this.pos / length * 4));
           if (chunk !== this.chunk) {
             this.chunk = chunk;
-            const lag = this.random() < glitch ? length / 4 + this.random() * slice : 1;
+            const lag = this.random(this.index, 1 + chunk) < glitch
+              ? length / 4 + this.random(this.index, 9 + chunk) * slice : 1;
             if (lag !== this.lag) this.jump(lag, 0);
           }
-        } else if (mode === TAPE) {
-          if (this.t >= this.brake) this.jump(1, 0);
-          this.slope = (1 - endSpeed) * (this.t / this.brake);
+        } else if (mode === TAPE && this.on) {
+          this.slope = (1 - this.brake) * Math.min(1, elapsed / (this.runLength * this.duration));
         }
-        let wL = this.read(this.L, this.lag);
-        let wR = this.read(this.R, this.lag);
+        const at = this.w - Math.min(this.size - 4, this.lag);
+        const j = Math.floor(at);
+        const a = j & this.mask, b = (j + 1) & this.mask;
+        const f = at - j;
+        let wL = this.L[a] + (this.L[b] - this.L[a]) * f;
+        let wR = this.R[a] + (this.R[b] - this.R[a]) * f;
+        if (mode === TAPE) {
+          const speed = Math.min(1, Math.abs(1 - this.slope) * 6);
+          wL *= speed * speed;
+          wR *= speed * speed;
+        }
         if (this.fade > 0) {
-          wL += (this.read(this.L, this.oldLag) - wL) * this.fade;
-          wR += (this.read(this.R, this.oldLag) - wR) * this.fade;
+          const weight = this.modern ? this.fade * this.fade * (3 - 2 * this.fade) : this.fade;
+          const t = this.t + 1;
+          const edge = t * Math.max(0, 1 - t / (this.sr * 0.00025)) ** 2;
+          wL += (this.read(this.L, this.oldLag) + edge * this.edgeL - wL) * weight;
+          wR += (this.read(this.R, this.oldLag) + edge * this.edgeR - wR) * weight;
           this.fade = Math.max(0, this.fade - seam);
           this.oldLag += this.oldSlope;
         }
@@ -251,12 +346,17 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
         this.t++;
         yL += (wL - xL) * this.env;
         yR += (wR - xR) * this.env;
+      } else if (this.modern) {
+        this.lag = 1;
+        this.slope = this.fade = 0;
       }
 
-      outL[i] = xL * (1 - depth) + yL * depth;
-      if (outR) outR[i] = xR * (1 - depth) + yR * depth;
+      const mix = this.depth * this.transition;
+      outL[i] = xL + (yL - xL) * mix;
+      if (outR) outR[i] = xR + (yR - xR) * mix;
       if (!this.waiting) this.pos++;
     }
+    this.depth = depth;
     return true;
   }
 }

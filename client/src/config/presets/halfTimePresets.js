@@ -8,6 +8,7 @@ export const halfTimePresets = [
     tags: ['clean', 'half'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
     }
   },
@@ -19,6 +20,7 @@ export const halfTimePresets = [
     tags: ['slow', 'quarter'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.25,
     }
   },
@@ -30,6 +32,7 @@ export const halfTimePresets = [
     tags: ['half', 'melody'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       cycle: 8,
     }
@@ -42,10 +45,11 @@ export const halfTimePresets = [
     tags: ['half', 'pitch'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       pitchShift: 0,
       pitchLock: 1,
-      grainSize: 120,
+      grainSize: 80,
     }
   },
   {
@@ -56,6 +60,7 @@ export const halfTimePresets = [
     tags: ['fast', 'double'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 2,
     }
   },
@@ -67,6 +72,7 @@ export const halfTimePresets = [
     tags: ['tape', 'warm'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       mode: 1,
       smoothing: 60,
@@ -80,6 +86,7 @@ export const halfTimePresets = [
     tags: ['vinyl', 'wow'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       mode: 3,
       smoothing: 60,
@@ -93,6 +100,7 @@ export const halfTimePresets = [
     tags: ['cassette', 'flutter'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       mode: 4,
       smoothing: 70,
@@ -107,6 +115,7 @@ export const halfTimePresets = [
     tags: ['grains', 'texture'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       mode: 2,
       grainSize: 220,
@@ -121,6 +130,7 @@ export const halfTimePresets = [
     tags: ['grains', 'rough'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       pitchShift: 0,
       pitchLock: 1,
@@ -137,6 +147,7 @@ export const halfTimePresets = [
     tags: ['glitch', 'skips'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       mode: 5,
       smoothing: 20,
@@ -150,6 +161,7 @@ export const halfTimePresets = [
     tags: ['stutter', 'beat'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       cycle: 1,
       smoothing: 10,
@@ -163,6 +175,7 @@ export const halfTimePresets = [
     tags: ['reverse'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       reverse: 1,
     }
@@ -175,6 +188,7 @@ export const halfTimePresets = [
     tags: ['reverse', 'glitch'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       rate: 0.5,
       reverse: 1,
       cycle: 2,

@@ -22,6 +22,22 @@ const LENGTHS = [
   { value: 0.125, label: '1/32' },
 ];
 
+const SLICES = [
+  { value: 0, label: 'ms' },
+  { value: 1 / 16, label: '1/64' },
+  ...LENGTHS.slice().reverse(),
+  { value: 2, label: '1/2' },
+  { value: 4, label: '1 bar' },
+];
+
+const sliceUnit = {
+  show: index => SLICES[index].label,
+  read: text => {
+    const index = SLICES.findIndex(s => s.label.toLowerCase() === text.trim().toLowerCase());
+    return index < 0 ? NaN : index;
+  },
+};
+
 /** Height of a step's bar at `t` 0..1 within it: a picture of what the mode does to the sound. */
 const SHAPES = {
   0: () => 1,
@@ -61,6 +77,7 @@ export default function RhythmFXUI(props) {
 
   const beats = synced ? v.noteDivision : 4 / v.division;
   const stepMs = (60000 / v.bpm) * beats;
+  const sliceMs = v.timing && v.sliceBeats ? 60000 * v.sliceBeats / v.bpm : v.bufferSize;
   const swing = clamp(v.swing, 25, 75) / 50;
 
   const draw = (ctx, w, h, now) => {
@@ -96,15 +113,18 @@ export default function RhythmFXUI(props) {
       if (!pattern[i]) { run = 0; continue; }
       let after = 1;
       while (i + after < STEPS && pattern[i + after]) after++;
-      const n = clamp(stepMs / v.bufferSize, 0.05, 12);
-      const open = wide * (v.gateLength / 100);
+      const n = clamp(stepMs / sliceMs, 0.05, 12);
+      const joined = [2, 3, 5].includes(v.mode);
+      const fraction = v.gateLength / 100;
+      const open = wide * (joined ? clamp((run + after) * fraction - run, 0, 1) : fraction);
+      const duration = (run + after) * (v.mode === 5 ? fraction : 1);
       const shape = SHAPES[v.mode] || SHAPES[0];
       ctx.fillStyle = i === s.step ? D.HIT : D.tone(0.95);
       const columns = v.mode ? Math.max(1, Math.floor(wide / 3)) : 1;
       for (let c = 0; c < columns; c++) {
         const cx = (c / columns) * wide;
         if (cx >= open) break;
-        const tall = Math.max(2, size * pattern[i] * shape((c + 0.5) / columns, n, run, run + after, i, clamp(v.tapeSpeed / 100, 0, 1)));
+        const tall = Math.max(2, size * pattern[i] * shape((c + 0.5) / columns, n, run, duration, i, clamp(v.tapeSpeed / 100, 0, 1)));
         ctx.fillRect(left + cx, floor - tall, Math.min(open - cx, v.mode ? 2 : wide), tall);
       }
       run++;
@@ -122,11 +142,17 @@ export default function RhythmFXUI(props) {
     type: 'generateEuclidean', data: { steps: STEPS, pulses: hits, rotation: Math.ceil(STEPS / hits) - 1 },
   });
 
+  const slice = <Dial label="Slice time" min={10} max={2000} curve="log" unit={U.ms} {...p.bind('bufferSize')} />;
+  const sliceLength = (v.timing ? (
+    <Dial label="Slice" min={0} max={SLICES.length - 1} step={1} defaultValue={0} unit={sliceUnit}
+      value={Math.max(0, SLICES.findIndex(s => Math.abs(s.value - v.sliceBeats) < 0.0001))}
+      onChange={index => p.set('sliceBeats', SLICES[index].value)} />
+  ) : slice);
   const special = {
     0: <Dial label="Fade" min={1} max={50} curve="log" unit={U.ms} {...p.bind('fadeTime')} />,
     4: <Dial label="Amount" min={0} max={100} unit={U.pct100} {...p.bind('glitchAmount')} />,
     5: <Dial label="End speed" min={0} max={100} unit={U.pct100} {...p.bind('tapeSpeed')} />,
-  }[v.mode] || <Dial label="Slice" min={10} max={1000} curve="log" unit={U.ms} {...p.bind('bufferSize')} />;
+  }[v.mode] || sliceLength;
 
   return (
     <Faceplate
@@ -171,6 +197,8 @@ export default function RhythmFXUI(props) {
               <Group>
                 <Dial label="Swing" min={50} max={75} unit={U.pct100} {...p.bind('swing')} />
                 <Dial label="Chance" min={0} max={100} unit={U.pct100} {...p.bind('chance')} />
+                {v.timing === 1 && v.mode === 4 && sliceLength}
+                {v.timing === 1 && v.mode >= 1 && v.mode <= 4 && !v.sliceBeats && slice}
                 {v.mode !== 0 && <Dial label="Fade" min={1} max={50} curve="log" unit={U.ms} {...p.bind('fadeTime')} />}
               </Group>
               <Stack><Switch label="Follow the song tempo" {...p.bind('tempoSync')} /></Stack>

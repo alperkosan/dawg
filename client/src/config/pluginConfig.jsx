@@ -345,6 +345,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 490 },
     minSize: { width: 820, height: 420 },
     defaultSettings: {
+      timing: 1,
       pitch: 0,
       fineTune: 0,
       formantShift: 0,
@@ -480,6 +481,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 500 },
     minSize: { width: 800, height: 440 },
     defaultSettings: {
+      timing: 1,
       rate: 0.5,
       cycle: 4,
       bpm: 120,
@@ -556,6 +558,8 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 520 },
     minSize: { width: 800, height: 460 },
     defaultSettings: {
+      timing: 1,
+      sliceBeats: 0,
       pattern: new Array(16).fill(1),
       division: 16,
       chance: 100,

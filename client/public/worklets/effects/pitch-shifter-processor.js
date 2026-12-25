@@ -1,20 +1,21 @@
 /**
  * Pitch shifter.
  *
- * pitchAlgorithm 0  Fast    two crossfading delay taps, spliced where the waveforms match (about 20 ms late, no formants)
- *                1  Smooth  phase-locked vocoder, 2048-point frames (43 ms late at 48 kHz)
- *                2  Punchy  the same with 1024-point frames and phases restarted on hits (21 ms late)
+ * pitchAlgorithm 0  Fast    two crossfading delay taps, spliced where the waveforms match (about 21 ms late, no formants)
+ *                1  Smooth  phase-locked vocoder, 4096 samples at 48 kHz
+ *                2  Punchy  the same with 2048 samples and phases restarted on hits
  *
  * The vocoder moves each spectral peak together with the bins around it (Laroche and Dolson), so
  * partials stay whole instead of falling apart into grains. Left and right share one set of phase
  * rotations, which keeps the stereo image. Formants are moved by reshaping the smoothed spectrum.
  */
+import { Selector, finite } from '../motion.js';
 import { gated } from '../idle-gate.js';
 const TAU = 2 * Math.PI;
 const wrap = (x) => x - TAU * Math.round(x / TAU);
 
 class Vocoder {
-  constructor(size, sampleRate, restartOnHits) {
+  constructor(size, sampleRate, restartOnHits, input) {
     this.size = size;
     this.hop = size / 4;
     this.bins = size / 2 + 1;
@@ -30,30 +31,24 @@ class Vocoder {
     this.y = [f(), f(), f(), f()];
     this.mag = f();
     this.lastMag = f();
-    this.phase = [f(), f()];
+    this.previous = [f(), f(), f(), f()];
     this.turn = f(); // phase rotation of every bin so far
     this.nextTurn = f();
     this.envelope = f();
     this.sum = new Float64Array(this.bins + 1);
     this.peaks = new Int32Array(this.bins);
-    this.input = [new Float32Array(size * 2), new Float32Array(size * 2)];
+    this.input = input;
     this.output = [new Float32Array(size * 2), new Float32Array(size * 2)];
     this.reset();
   }
 
   reset() {
-    this.input.forEach((b) => b.fill(0));
-    this.stop();
-    this.now = 0; // position in the rings; both are two frames long
-  }
-
-  /** Forget the output; the input ring keeps running so that switching on has material to start from. */
-  stop() {
     this.output.forEach((b) => b.fill(0));
     this.turn.fill(0);
     this.lastMag.fill(0);
-    this.phase.forEach((p) => p.fill(0));
+    this.previous.forEach((p) => p.fill(0));
     this.running = false;
+    this.offset = 0;
   }
 
   /** Decimation-in-time FFT, in place on this.re / this.im. */
@@ -83,49 +78,76 @@ class Vocoder {
     }
   }
 
-  process(inL, inR, outL, outR, ratio, formant) {
-    const ring = this.size * 2;
+  process(start, outL, outR, ratio, formant) {
+    // Rebuild overlap from the shared dry history when switching methods.
     if (!this.running) {
-      // Fill the overlap from what was already heard, so there is no hole when the shift starts
-      for (let back = 3; back > 0; back--) {
-        const end = (this.now - (this.now % this.hop) - (back - 1) * this.hop + ring) % ring;
-        this.frame(end, ratio, formant, this.now);
+      const end = Math.ceil(start / this.hop) * this.hop;
+      for (let back = 3; back > 0; --back) {
+        const at = end - back * this.hop;
+        if (at > 0) this.frame(at, ratio, formant, start);
       }
       this.running = true;
     }
-    for (let i = 0; i < inL.length; i++) {
-      const at = this.now;
-      this.input[0][at] = inL[i];
-      this.input[1][at] = inR[i];
+    const mask = this.size * 2 - 1;
+    for (let i = 0; i < outL.length; i++) {
+      const now = start + i;
+      if (now && now % this.hop === 0) this.frame(now, ratio, formant, now);
+      const at = now & mask;
       outL[i] = this.output[0][at];
       outR[i] = this.output[1][at];
-      this.output[0][at] = 0;
-      this.output[1][at] = 0;
-      this.now = (at + 1) % ring;
-      if (this.now % this.hop === 0) this.frame(this.now, ratio, formant, this.now);
+      this.output[0][at] = this.output[1][at] = 0;
     }
   }
 
-  /** Keep the input ring current while nothing is being shifted. */
-  listen(inL, inR) {
-    if (this.running) this.stop();
-    for (let i = 0; i < inL.length; i++) {
-      this.input[0][this.now] = inL[i];
-      this.input[1][this.now] = inR[i];
-      this.now = (this.now + 1) % (this.size * 2);
+  // Short frames cannot resolve closely spaced bass harmonics. If both channels
+  // repeat accurately, transpose whole cycles together in the same overlap.
+  periodicFrame(end, ratio, skip) {
+    const { size, hop, input, output, window } = this;
+    const mask = input[0].length - 1;
+    const stride = size / 128;
+    const error = lag => {
+      let sum = 0;
+      for (let i = end - size / 2; i < end; i += stride) {
+        const a = i & mask, b = (i - lag) & mask;
+        sum += (input[0][a] - input[0][b]) ** 2 + (input[1][a] - input[1][b]) ** 2;
+      }
+      return sum;
+    };
+    let lag = 0, best = Infinity;
+    for (let step = stride; step >= 1; step >>= 1) {
+      const high = lag ? lag + step : size / 2;
+      for (let i = lag ? lag - step : hop; i <= high; i += step) {
+        const e = error(i);
+        if (e < best) { lag = i; best = e; }
+      }
     }
+    const a = error(lag - 1), b = error(lag + 1);
+    if (best > (a + b) * 0.15 || a + b === 0) return false;
+    const period = lag + (a - b) / (2 * (a + b - 2 * best));
+    this.offset = (this.offset + (ratio - 1) * hop) % period;
+    for (let i = skip; i < size; i++) {
+      const p = this.offset + (i - size / 2) * ratio;
+      const pos = end - size / 2 + p - period * Math.round(p / period);
+      const j = Math.floor(pos);
+      const gain = window[i] ** 2 / 1.5;
+      for (let c = 0; c < 2; c++) {
+        const x = input[c][j & mask];
+        output[c][(end + i) & (size * 2 - 1)] += gain * (x + (pos - j) * (input[c][(j + 1) & mask] - x));
+      }
+    }
+    return true;
   }
 
   /** Shift the frame that ends at ring position `end`; output earlier than `now` is dropped. */
   frame(end, ratio, formant, now) {
-    const { size, hop, bins, re, im, mag, lastMag, phase, turn, nextTurn, peaks, x, y } = this;
+    const { size, hop, bins, re, im, mag, lastMag, previous, turn, nextTurn, peaks, x, y } = this;
     const ring = size * 2;
     const half = size / 2;
     // Both channels go through one complex transform. The frame centre is time zero, which keeps
     // each partial's main lobe smooth enough to interpolate between bins.
     for (let i = 0; i < size; i++) {
-      const at = (end - size + i + ring * 2) % ring;
-      const to = (i + half) % size;
+      const at = (end - size + i) & (this.input[0].length - 1);
+      const to = (i + half) & (size - 1);
       re[to] = this.input[0][at] * this.window[i];
       im[to] = this.input[1][at] * this.window[i];
     }
@@ -133,7 +155,7 @@ class Vocoder {
     let total = 0;
     let rise = 0;
     for (let k = 0; k < bins; k++) {
-      const m = (size - k) % size;
+      const m = (-k) & (size - 1);
       x[0][k] = (re[k] + re[m]) / 2; x[1][k] = (im[k] - im[m]) / 2;
       x[2][k] = (im[k] + im[m]) / 2; x[3][k] = (re[m] - re[k]) / 2;
       mag[k] = Math.sqrt(x[0][k] ** 2 + x[1][k] ** 2 + x[2][k] ** 2 + x[3][k] ** 2);
@@ -142,6 +164,9 @@ class Vocoder {
       lastMag[k] = mag[k];
     }
     const hit = this.restartOnHits && rise > total * 0.45;
+
+    if (this.restartOnHits && size >= 2048 && !hit && ratio === formant && mag[2] + mag[3] > total * 0.1
+      && this.periodicFrame(end, ratio, now - end)) return;
 
     let count = 0;
     for (let k = 1; k < bins - 1; k++) {
@@ -157,8 +182,9 @@ class Vocoder {
       // True frequency of the peak, from how far its phase moved since the last frame
       const c = x[0][p] ** 2 + x[1][p] ** 2 >= x[2][p] ** 2 + x[3][p] ** 2 ? 0 : 1;
       const angle = Math.atan2(x[c * 2 + 1][p], x[c * 2][p]);
-      const omega = (TAU * p) / size + wrap(angle - phase[c][p] - (TAU * p * hop) / size) / hop;
-      const spin = hit ? 0 : wrap(turn[p] + (ratio - 1) * omega * hop);
+      const last = Math.atan2(previous[c * 2 + 1][p], previous[c * 2][p]);
+      const omega = (TAU * p) / size + wrap(angle - last - (TAU * p * hop) / size) / hop;
+      const spin = hit || ratio === 1 ? 0 : wrap(turn[p] + (ratio - 1) * omega * hop);
       const cs = Math.cos(spin);
       const sn = Math.sin(spin);
       const move = ((ratio - 1) * omega * size) / TAU;
@@ -179,10 +205,9 @@ class Vocoder {
       }
       from = to;
     }
-    for (let k = 0; k < bins; k++) {
-      phase[0][k] = Math.atan2(x[1][k], x[0][k]);
-      phase[1][k] = Math.atan2(x[3][k], x[2][k]);
-    }
+    // Only peaks need a phase estimate. Keep the complex bins for the next hop.
+    this.previous = x;
+    this.x = previous;
     this.turn = nextTurn;
     this.nextTurn = turn;
 
@@ -190,16 +215,16 @@ class Vocoder {
 
     // Back to time: left in the real part, right in the imaginary part (conjugate in, conjugate out)
     for (let k = 0; k < bins; k++) {
-      const m = (size - k) % size;
+      const m = (-k) & (size - 1);
       re[k] = y[0][k] - y[3][k]; im[k] = -(y[1][k] + y[2][k]);
       if (m !== k) { re[m] = y[0][k] + y[3][k]; im[m] = -(y[2][k] - y[1][k]); }
     }
     this.fft();
     const gain = 1.06 / (size * 1.5); // squared Hann windows at a quarter-frame hop add up to 1.5; 1.06 makes up for bin interpolation
-    const skip = (now - end + ring) % ring;
+    const skip = now - end;
     for (let i = skip; i < size; i++) {
-      const at = (end + i) % ring;
-      const s = (i + half) % size;
+      const at = (end + i) & (ring - 1);
+      const s = (i + half) & (size - 1);
       this.output[0][at] += re[s] * this.window[i] * gain;
       this.output[1][at] -= im[s] * this.window[i] * gain;
     }
@@ -262,14 +287,10 @@ class Splicer {
     this.write = 0;
     this.phase = [0, 0.5];
     this.offset = [0, 0];
-  }
-
-  listen(inL, inR) {
-    for (let i = 0; i < inL.length; i++) {
-      this.buffer[0][this.write] = inL[i];
-      this.buffer[1][this.write] = inR[i];
-      this.write = (this.write + 1) & (this.size - 1);
-    }
+    this.filter = new Float64Array(8);
+    this.up = null;
+    this.blend = 0;
+    this.speed = null;
   }
 
   delay(tap, up) {
@@ -279,9 +300,11 @@ class Splicer {
   align(tap, up) {
     const [l, r] = this.buffer;
     const mask = this.size - 1;
-    const other = this.write - Math.round(this.delay(1 - tap, up));
+    const current = this.delay(1 - tap, up);
+    const other = this.write - Math.round(current);
     this.offset[tap] = 0;
-    const base = this.write - Math.round(this.delay(tap, up));
+    const next = this.delay(tap, up);
+    const base = this.write - Math.round(next);
     const score = (lag) => {
       let dot = 0;
       let energy = 1e-9;
@@ -298,21 +321,62 @@ class Splicer {
     const tryLag = (lag) => { const s = score(lag); if (s > top) { top = s; best = lag; } };
     for (let lag = 0; lag < this.search; lag += 4) tryLag(lag);
     for (const near of [2, -2, 1, -1]) if (best + near >= 0) tryLag(best + near);
-    this.offset[tap] = best;
+    // Fractional alignment avoids a small systematic tuning error at each splice.
+    const left = score(best - 1), right = score(best + 1);
+    const bend = 2 * top - left - right;
+    const fraction = current - Math.round(current) - next + Math.round(next);
+    this.offset[tap] = best + fraction + (bend > 0 ? Math.max(-0.5, Math.min(0.5, (right - left) / (2 * bend))) : 0);
+  }
+
+  // Two Butterworth sections before upshifting keep treble below the new Nyquist.
+  lowpass(input, output, channel, ratio) {
+    const g = Math.tan(Math.PI * 0.42 / ratio);
+    const state = this.filter;
+    for (let j = 0; j < 2; j++) {
+      const a = 1 / (1 + g * (g + (j ? 0.765367 : 1.847759)));
+      const b = g * a, c = g * b;
+      const index = channel * 4 + j * 2;
+      let s1 = state[index], s2 = state[index + 1];
+      for (let i = 0; i < input.length; i++) {
+        const d = (j ? output[i] : input[i]) - s2;
+        const v = a * s1 + b * d;
+        output[i] = s2 + b * s1 + c * d;
+        s1 = 2 * v - s1;
+        s2 = 2 * output[i] - s2;
+      }
+      state[index] = s1;
+      state[index + 1] = s2;
+    }
   }
 
   process(inL, inR, outL, outR, ratio) {
     const up = ratio > 1;
-    const step = Math.abs(ratio - 1) / this.span;
+    // Reflect the taps in place when the direction changes.
+    if (this.up !== null && this.up !== up) {
+      for (let i = 0; i < 2; i++) this.phase[i] = 1 - this.phase[i];
+    }
+    this.up = up;
+    if (up || this.blend) {
+      this.lowpass(inL, outL, 0, Math.max(1, ratio));
+      this.lowpass(inR, outR, 1, Math.max(1, ratio));
+    }
+    const target = Math.min(1, Math.max(0, (ratio - 1) * 6));
+    const fade = 1 / (sampleRate * 0.006);
+    const speed = Math.abs(ratio - 1) / this.span;
+    this.speed ??= speed;
+    const change = (speed - this.speed) / inL.length;
     const mask = this.size - 1;
     const [bl, br] = this.buffer;
     for (let i = 0; i < inL.length; i++) {
-      bl[this.write] = inL[i];
-      br[this.write] = inR[i];
+      const blend = this.blend += Math.max(-fade, Math.min(fade, target - this.blend));
+      bl[this.write] = inL[i] + blend * (outL[i] - inL[i]);
+      br[this.write] = inR[i] + blend * (outR[i] - inR[i]);
       outL[i] = 0;
       outR[i] = 0;
+      const step = this.speed += change;
+      this.phase[0] += step;
+      this.phase[1] += step;
       for (let tap = 0; tap < 2; tap++) {
-        this.phase[tap] += step;
         if (this.phase[tap] >= 1) {
           this.phase[tap] -= 1;
           this.align(tap, up);
@@ -336,9 +400,12 @@ class Splicer {
   }
 }
 
+const stereo = n => [new Float32Array(n), new Float32Array(n)];
+
 class PitchShifterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'pitch', defaultValue: 0, minValue: -24, maxValue: 24 }, // semitones
       { name: 'fineTune', defaultValue: 0, minValue: -100, maxValue: 100 }, // cents
       { name: 'formantShift', defaultValue: 0, minValue: -24, maxValue: 24 }, // semitones, on top of where formants land
@@ -353,60 +420,187 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
 
   constructor() {
     super();
-    this.bypassed = false;
-    this.engines = [new Splicer(sampleRate), new Vocoder(2048, sampleRate, false), new Vocoder(1024, sampleRate, true)];
-    this.in = [new Float32Array(128), new Float32Array(128)];
-    this.out = [new Float32Array(128), new Float32Array(128)];
+    this.method = new Selector(1);
+    this.preserve = new Selector();
+    this.timing = new Selector(1);
+    const scale = sampleRate > 150000 ? 4 : sampleRate > 75000 ? 2 : 1;
+    this.size = 4096 * scale;
+    this.dry = stereo(this.size * 2);
+    this.peaks = new Float32Array(this.size * 2 / 32);
+    this.fast = new Splicer(sampleRate);
+    this.engines = [2048, this.size].map(size => [
+      null, new Vocoder(size, sampleRate, false, this.dry), new Vocoder(size / 2, sampleRate, true, this.dry)
+    ]);
+    this.start = 0;
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
-      else if (data.type === 'reset' || data.type === 'flush') this.engines.forEach((e) => e.reset());
+      if (data.type === 'reset' || data.type === 'flush') {
+        this.fast.reset();
+        for (const bank of this.engines) for (const engine of bank) engine?.reset();
+        this.dry.forEach(x => x.fill(0));
+        this.peaks.fill(0);
+        this.start = 0;
+        this.active = this.old = null;
+      }
     };
   }
 
+  // A sudden rise in the delayed dry signal marks where vocoder smear may become audible.
+  suppressEcho(voice, left, right) {
+    const { peaks, start } = this;
+    const mask = peaks.length - 1;
+    const reach = voice.delay / 32;
+    for (let i = 0; i < left.length; i += 32) {
+      const at = Math.floor((start + i - voice.delay) / 32);
+      let recent = 0, ahead = 0;
+      for (let j = -10; j <= 0; j++) recent = Math.max(recent, peaks[(at + j) & mask]);
+      for (let j = 1; j < reach; j++) ahead = Math.max(ahead, peaks[(at + j) & mask]);
+      const end = Math.min(i + 32, left.length);
+      let gain = 1;
+      if (voice.mode && ahead > recent * 4) {
+        let peak = 1e-9;
+        for (let k = i; k < end; k++) peak = Math.max(peak, Math.abs(left[k]), Math.abs(right[k]));
+        gain = Math.min(1, 1.6 * recent / peak);
+      }
+      // Fast taps move in time. Keep an isolated attack on the fixed head
+      // until both taps have passed it, instead of replaying it twice.
+      if (!voice.mode) {
+        if (recent < ahead * 0.05) voice.hold = sampleRate * 0.032;
+        gain = voice.hold > 0 ? 0 : Math.min(1, voice.gain + 0.1);
+        voice.hold -= end - i;
+      }
+      const delta = (gain - voice.gain) / (end - i);
+      for (let k = i; k < end; k++) {
+        voice.gain += delta;
+        if (voice.mode) {
+          left[k] *= voice.gain;
+          right[k] *= voice.gain;
+        } else this.fastMix[k] = voice.gain;
+      }
+      voice.gain = gain;
+    }
+  }
+
+  render(voice, out, pitch, formants, wet) {
+    const { mode, delay, engine } = voice;
+    const [l, r] = out;
+    const shifting = Math.abs(pitch) >= 0.01 || (mode && Math.abs(formants) >= 0.01);
+    const target = shifting ? 1 : 0;
+    voice.on ??= target;
+    if (shifting) {
+      voice.ratio = 2 ** (pitch / 12);
+      voice.formant = 2 ** (formants / 12);
+    }
+    if (voice.on || shifting) {
+      if (mode) {
+        engine.process(this.start, l, r, voice.ratio, voice.formant);
+      } else {
+        if (!this.fastRendered) {
+          this.fast.process(this.input[0], this.input[1], this.processed[0], this.processed[1], voice.ratio);
+          this.fastRendered = true;
+        }
+        l.set(this.processed[0]);
+        r.set(this.processed[1]);
+      }
+      if (delay) this.suppressEcho(voice, l, r);
+    } else {
+      if (engine?.running) engine.reset();
+      l.fill(0);
+      r.fill(0);
+    }
+
+    const mask = this.dry[0].length - 1;
+    const step = 1 / (0.015 * sampleRate);
+    const separate = !delay || voice.ratio !== 1 ? 1 : 0;
+    voice.apart ??= separate;
+    const delta = (wet - this.wet) / l.length;
+    for (let i = 0; i < l.length; i++) {
+      voice.on += Math.max(-step, Math.min(step, target - voice.on));
+      voice.apart += Math.max(-step, Math.min(step, separate - voice.apart));
+      const mix = (this.wet + delta * (i + 1)) * voice.on * (delay && !mode ? this.fastMix[i] : 1);
+      // Formant-only moves stay in phase, so use a linear blend.
+      const at = (this.start + i - delay) & mask;
+      if (mix === 0) {
+        l[i] = this.dry[0][at];
+        r[i] = this.dry[1][at];
+        continue;
+      }
+      const level = 1 + voice.apart * (1 / Math.sqrt(mix * mix + (1 - mix) ** 2) - 1);
+      l[i] = (this.dry[0][at] * (1 - mix) + l[i] * mix) * level;
+      r[i] = (this.dry[1][at] * (1 - mix) + r[i] * mix) * level;
+    }
+  }
+
   process(inputs, outputs, parameters) {
-    const input = inputs[0];
+    const [left, right = left] = inputs[0];
     const output = outputs[0];
     if (!output?.length) return true;
-    if (!input?.length || this.bypassed) {
-      output.forEach((channel, c) => (input?.[c] ? channel.set(input[c]) : channel.fill(0)));
-      return true;
+    const n = output[0].length;
+    if (this.input?.[0].length !== n) {
+      this.input = stereo(n);
+      this.processed = stereo(n);
+      this.fastMix = new Float32Array(n);
+      this.current = stereo(n);
+      this.previous = stereo(n);
     }
-
-    const read = (name) => parameters[name][0];
-    const total = read('pitch') + read('fineTune') / 100;
-    const mode = Math.min(2, Math.max(0, Math.floor(read('pitchAlgorithm'))));
-    const kept = read('formantPreservation') > 0.5;
-    const formants = (kept ? 0 : total) + read('formantShift');
-    const pre = Math.pow(10, read('inputGain') / 20);
-    const post = Math.pow(10, read('outputGain') / 20);
+    const read = name => parameters[name][0];
+    const pitch = read('pitch') + read('fineTune') / 100;
+    const formants = (this.preserve.read(parameters.formantPreservation) ? 0 : pitch) + read('formantShift');
+    const mode = this.method.read(parameters.pitchAlgorithm);
+    const timing = this.timing.read(parameters.timing);
+    const pre = 10 ** (read('inputGain') / 20);
+    const post = 10 ** (read('outputGain') / 20);
     const wet = read('wet');
-    const shifting = Math.abs(total) >= 0.01 || (mode > 0 && Math.abs(formants) >= 0.01);
-
-    const frames = output[0].length;
-    if (this.in[0].length !== frames) {
-      this.in = [new Float32Array(frames), new Float32Array(frames)];
-      this.out = [new Float32Array(frames), new Float32Array(frames)];
+    if (!this.active || (!this.old && (mode !== this.active.mode || timing !== this.active.timing))) {
+      const engine = this.engines[timing][mode];
+      const delay = timing ? engine?.size ?? Math.round(sampleRate * 0.021) : 0;
+      this.old = this.active;
+      this.fade = 0;
+      this.active = { mode, timing, delay, engine, gain: 1, hold: 0 };
+      if (!this.old) {
+        this.pre = pre;
+        this.post = post;
+        this.wet = wet;
+      }
     }
-    const [inL, inR] = this.in;
-    const [outL, outR] = this.out;
-    const right = input[1] || input[0];
-    for (let i = 0; i < frames; i++) {
-      inL[i] = input[0][i] * pre;
-      inR[i] = right[i] * pre;
+    const mask = this.dry[0].length - 1;
+    for (let i = 0; i < n; i++) {
+      const g = this.pre + (pre - this.pre) * (i + 1) / n;
+      const at = (this.start + i) & mask;
+      const l = this.dry[0][at] = this.input[0][i] = finite(left[i]) * g;
+      const r = this.dry[1][at] = this.input[1][i] = finite(right[i]) * g;
+      const bin = at >> 5;
+      this.peaks[bin] = Math.max(at % 32 ? this.peaks[bin] : 0, Math.abs(l), Math.abs(r));
     }
-
-    this.engines.forEach((engine, m) => {
-      if (shifting && m === mode) engine.process(inL, inR, outL, outR, Math.pow(2, total / 12), Math.pow(2, formants / 12));
-      else engine.listen(inL, inR);
-    });
-
-    // The shifted voice does not line up with the dry one, so a plain crossfade would lose up to 3 dB
-    const level = shifting ? post / Math.hypot(1 - wet, wet) : post;
-    for (let c = 0; c < output.length; c++) {
-      const dry = c ? inR : inL;
-      const shifted = shifting ? (c ? outR : outL) : dry;
-      for (let i = 0; i < frames; i++) output[c][i] = (dry[i] * (1 - wet) + shifted[i] * wet) * level;
+    this.fastRendered = false;
+    this.render(this.active, this.current, pitch, formants, wet);
+    if (this.old) this.render(this.old, this.previous, pitch, formants, wet);
+    if (!this.fastRendered) {
+      this.fast.blend = 0;
+      this.fast.speed = null;
+      for (let i = 0; i < n; i++) {
+        this.fast.buffer[0][this.fast.write] = this.input[0][i];
+        this.fast.buffer[1][this.fast.write] = this.input[1][i];
+        this.fast.write = (this.fast.write + 1) & (this.fast.size - 1);
+      }
     }
+    for (let i = 0; i < n; i++) {
+      const g = this.post + (post - this.post) * (i + 1) / n;
+      if (this.old) this.fade = Math.min(1, this.fade + 1 / (0.02 * sampleRate));
+      for (let c = 0; c < output.length; c++) {
+        const y = this.current[c][i];
+        output[c][i] = this.bypassed ? finite(inputs[0][c]?.[i] ?? left[i])
+          : g * (this.old ? y * this.fade + this.previous[c][i] * (1 - this.fade) : y);
+      }
+    }
+    if (this.old && this.fade === 1) {
+      this.old.engine?.reset();
+      this.old = null;
+    }
+    this.start += n;
+    this.pre = pre;
+    this.post = post;
+    this.wet = wet;
     return true;
   }
 }

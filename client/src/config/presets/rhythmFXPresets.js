@@ -8,6 +8,7 @@ export const rhythmFXPresets = [
     tags: ['gate', 'trance'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [1, 0, 1, 1, 0, 1, 1, 0, 1, 0, 1, 1, 0, 1, 1, 0],
       noteDivision: 0.25,
       division: 16,
@@ -23,6 +24,7 @@ export const rhythmFXPresets = [
     tags: ['gate', 'even'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 0],
       noteDivision: 0.25,
       division: 16,
@@ -38,6 +40,7 @@ export const rhythmFXPresets = [
     tags: ['gate', 'pump'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1, 0.2, 0.7, 1, 1],
       noteDivision: 0.25,
       division: 16,
@@ -52,6 +55,7 @@ export const rhythmFXPresets = [
     tags: ['gate', 'swing'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [1, 0.4, 1, 0.4, 1, 0.4, 0.8, 0, 1, 0.4, 1, 0.4, 1, 0, 0.8, 0.4],
       noteDivision: 0.25,
       division: 16,
@@ -68,11 +72,13 @@ export const rhythmFXPresets = [
     tags: ['trap', 'roll'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
-      bufferSize: 30,
-      mode: 1,
+      sliceBeats: 0.125,
+      fadeTime: 3,
+      mode: 2,
     }
   },
   {
@@ -83,10 +89,12 @@ export const rhythmFXPresets = [
     tags: ['stutter', 'fast'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
-      bufferSize: 60,
+      sliceBeats: 0.125,
+      fadeTime: 3,
       mode: 1,
     }
   },
@@ -94,14 +102,16 @@ export const rhythmFXPresets = [
     id: 'gross-beat-style',
     name: 'Beat Hold',
     category: 'Stutter',
-    description: 'Holds half a beat, then lets go',
+    description: 'Holds a sixteenth, then lets go',
     tags: ['repeat', 'hold'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1],
       noteDivision: 0.25,
       division: 16,
-      bufferSize: 125,
+      sliceBeats: 0.25,
+      fadeTime: 3,
       mode: 2,
     }
   },
@@ -113,10 +123,12 @@ export const rhythmFXPresets = [
     tags: ['repeat', 'loop'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
-      bufferSize: 500,
+      sliceBeats: 1,
+      fadeTime: 3,
       mode: 2,
     }
   },
@@ -128,6 +140,7 @@ export const rhythmFXPresets = [
     tags: ['glitch', 'subtle'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0.6, 0, 0, 0, 0.6, 0, 0, 0.6, 0, 0, 0, 0, 0.6],
       noteDivision: 0.25,
       division: 16,
@@ -144,6 +157,7 @@ export const rhythmFXPresets = [
     tags: ['glitch', 'intense'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [1, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
@@ -157,14 +171,16 @@ export const rhythmFXPresets = [
     id: 'reverse-build',
     name: 'Reverse Build',
     category: 'Tape',
-    description: 'The last beat plays backwards into the next bar',
+    description: 'Reverses the previous beat into the next bar',
     tags: ['reverse', 'build'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
-      bufferSize: 500,
+      sliceBeats: 1,
+      fadeTime: 3,
       mode: 3,
     }
   },
@@ -176,6 +192,7 @@ export const rhythmFXPresets = [
     tags: ['tape', 'stop'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,
@@ -191,6 +208,7 @@ export const rhythmFXPresets = [
     tags: ['vinyl', 'brake'],
     author: 'DAWG Factory',
     settings: {
+      timing: 1,
       pattern: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1],
       noteDivision: 0.25,
       division: 16,

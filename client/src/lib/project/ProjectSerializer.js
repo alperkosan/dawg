@@ -28,7 +28,8 @@ import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 const insertModes = new Map([
   ['saturator', 'makeup'], ['compressor', 'makeup'], ['moderndelay', 'timing'], ['imager', 'split'],
-  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level']
+  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level'],
+  ['pitchshifter', 'timing'], ['halftime', 'timing'], ['rhythmfx', 'timing']
 ]);
 const insertMode = type => insertModes.get(type?.toLowerCase().replaceAll('-', ''));
 
