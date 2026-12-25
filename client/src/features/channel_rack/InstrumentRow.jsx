@@ -32,8 +32,9 @@ const formatDbValue = (val) => {
   return `${val > 0 ? '+' : ''}${val.toFixed(1)} dB`;
 };
 
-const InstrumentRow = ({
+const Row = ({
   instrument,
+  mixerTrack,
   isSelected = false,
   onPianoRollClick,
   onEditClick,
@@ -48,13 +49,6 @@ const InstrumentRow = ({
   const handleMixerParamChange = useMixerStore(selectHandleMixerParamChange);
   const setActiveChannelId = useMixerStore(selectSetActiveChannelId);
   const toggleSolo = useMixerStore(selectToggleSolo);
-
-  const mixerTrack = useMixerStore(
-    useMemo(
-      () => (state) => state.mixerTracks.find(t => t.id === instrument.mixerTrackId),
-      [instrument.mixerTrackId]
-    )
-  );
 
   const isSoloed = useMixerStore(
     useMemo(
@@ -80,8 +74,6 @@ const InstrumentRow = ({
 
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);
-
-  if (!instrument || !mixerTrack) return null;
 
   const isMuted = Boolean(instrument.isMuted);
   const trackNum = (mixerTrack.id.split('-')[1] || '1').padStart(2, '0');
@@ -351,6 +343,13 @@ const InstrumentRow = ({
       />
     </>
   );
+};
+
+/** The track can be gone for a moment, while another project loads: then there is no row. */
+const InstrumentRow = (props) => {
+  const id = props.instrument?.mixerTrackId;
+  const mixerTrack = useMixerStore((state) => state.mixerTracks.find((t) => t.id === id));
+  return mixerTrack ? <Row {...props} mixerTrack={mixerTrack} /> : null;
 };
 
 export default memo(InstrumentRow);
