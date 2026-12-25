@@ -1,9 +1,12 @@
 // src/store/useFileBrowserStore.js - Dynamic audio manifest loading + Backend integration
 import { create } from 'zustand';
-import { v4 as uuidv4 } from 'uuid';
 import { FILE_SYSTEM_TYPES } from '@/config/constants';
 import { apiClient } from '@/services/api.js';
 import { storageService } from '@/services/storage.js';
+import { uploadFile, UploadType } from '@/lib/services/uploadService.js';
+import { refusal } from '@/lib/audio/soundFile.js';
+import { translate } from '@/store/useLocaleStore';
+import { useAuthStore } from '@/store/useAuthStore.js';
 
 /**
  * ✅ FIX: Normalize asset URL to use API endpoint instead of MinIO/CDN
@@ -76,6 +79,16 @@ function normalizeAssetUrl(storageUrl, assetId, isSystemAsset = false, storageKe
   // Last resort fallback
   return `${apiClient.baseURL}/assets/${assetId}/file`;
 }
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The member's own folder an upload goes into when this node is chosen; null means none. */
+export const uploadTarget = (node) =>
+  (node?.type === FILE_SYSTEM_TYPES.FOLDER && !node.readOnly && UUID.test(node.id) ? node.id : null);
+
+/** How long the outcome of an upload stays on screen */
+const SHOW_DONE_MS = 2000;
+const SHOW_ERROR_MS = 8000;
 
 // Bir düğümü ağaç yapısı içinde ID'sine göre bulan yardımcı fonksiyon.
 const findNode = (node, nodeId) => {
@@ -390,20 +403,8 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
   // ✅ DYNAMIC: Combine root folders and root files
   const userFolderChildren = [...rootFolders, ...rootFiles];
 
-  // ✅ DYNAMIC: Build root children - only add "DAWG Library" if there's content
+  // The member's own sounds first: below the factory library nobody found them
   const rootChildren = [];
-
-  // Only add "DAWG Library" folder if there's actual content (manifest files, packs, or system assets)
-  if (dawgLibraryChildren.length > 0 || (manifest && manifest.directories && manifest.directories.length > 0)) {
-    rootChildren.push({
-      id: 'folder-dawg-library',
-      name: 'DAWG Library',
-      type: FILE_SYSTEM_TYPES.FOLDER,
-      children: dawgLibraryChildren.length > 0
-        ? dawgLibraryChildren
-        : []
-    });
-  }
 
   // ✅ FIX: Add user-created root folders (folders with no parent or parent not in DB)
   // These are folders created at root level
@@ -411,7 +412,6 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
     item.type === FILE_SYSTEM_TYPES.FOLDER && (!item.parentFolderId || item.parentFolderId === null)
   );
 
-  // ✅ FIX: Add root user folders to root level (same level as DAWG Library)
   rootChildren.push(...rootUserFolders);
 
   // ✅ DYNAMIC: Only add "My Samples" folder if there are user files or folders with parent
@@ -429,6 +429,18 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
     });
   }
 
+  // Only add "DAWG Library" folder if there's actual content (manifest files, packs, or system assets)
+  if (dawgLibraryChildren.length > 0 || (manifest && manifest.directories && manifest.directories.length > 0)) {
+    rootChildren.push({
+      id: 'folder-dawg-library',
+      name: 'DAWG Library',
+      type: FILE_SYSTEM_TYPES.FOLDER,
+      children: dawgLibraryChildren.length > 0
+        ? dawgLibraryChildren
+        : []
+    });
+  }
+
   // ✅ DYNAMIC: "Loops" folder will be added when patterns are exported
   // For now, we don't create it unless there are exported loops
 
@@ -443,9 +455,6 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
 // ✅ DYNAMIC: Initialize with empty tree, will be populated after manifest, user assets, and system assets load
 const initialFileTree = buildFileTreeFromManifest(null, [], [], []);
 
-// Sadece ses dosyalarına ve MIDI dosyalarına izin ver.
-const ALLOWED_FILE_TYPES = ['audio/', 'video/midi', 'audio/midi'];
-
 export const useFileBrowserStore = create((set, get) => ({
   fileTree: initialFileTree,
   selectedNode: null,
@@ -453,6 +462,7 @@ export const useFileBrowserStore = create((set, get) => ({
   quota: null,
   userAssetsLoaded: false,
   userAssets: [], // Store user assets for tree building
+  uploads: [], // { key, name, status: 'uploading' | 'success' | 'error', progress }
   isBrowserVisible: true, // Default visible
 
   setSelectedNode: (node) => set({ selectedNode: node }),
@@ -573,81 +583,76 @@ export const useFileBrowserStore = create((set, get) => ({
     }
   },
 
-  // ✅ BACKEND: Upload file to server (using unified upload service)
-  uploadFile: async (file, folderPath = '/', parentFolderId = null, onProgress = null) => {
-    try {
-      // Check if user is authenticated
-      const { useAuthStore } = await import('@/store/useAuthStore.js');
-      const authState = useAuthStore.getState();
+  /**
+   * Uploads sounds into the member's library, however they were picked: button, or dropped on
+   * the library, the channel rack or the arrangement.
+   * @returns the library nodes of the files that made it
+   */
+  uploadFiles: async (files, parentFolderId = null) => {
+    const { isAuthenticated, isGuest } = useAuthStore.getState();
+    if (!isAuthenticated || isGuest) {
+      apiClient.showToast(translate('browser.signIn'), 'info', 5000);
+      return [];
+    }
 
-      if (!authState.isAuthenticated || authState.isGuest) {
-        throw new Error('Please log in to upload files');
+    const jobs = Array.from(files, (file) => ({ file, key: crypto.randomUUID() }));
+    const update = (key, change) =>
+      set((state) => ({ uploads: state.uploads.map((u) => (u.key === key ? { ...u, ...change } : u)) }));
+    const finish = (key, status) => {
+      update(key, { status, progress: 100 });
+      setTimeout(() => set((state) => ({ uploads: state.uploads.filter((u) => u.key !== key) })),
+        status === 'error' ? SHOW_ERROR_MS : SHOW_DONE_MS);
+    };
+    set((state) => ({
+      uploads: [...state.uploads, ...jobs.map(({ file, key }) => ({ key, name: file.name, status: 'uploading', progress: 0 }))]
+    }));
+
+    const ids = [];
+    let sent = 0;
+    for (const { file, key } of jobs) {
+      let reason = await refusal(file);
+      const quota = get().quota;
+      if (!reason && quota && quota.used_bytes + sent + file.size > quota.quota_bytes) reason = 'room';
+      if (!reason) {
+        try {
+          const asset = await uploadFile(file, {
+            type: UploadType.USER_ASSET,
+            parentFolderId,
+            onProgress: (progress) => update(key, { progress }),
+          });
+          ids.push(asset.id);
+          sent += file.size;
+        } catch (error) {
+          reason = /storage/i.test(error.message) ? 'room' : 'failed';
+        }
       }
-
-      // ✅ Use unified upload service
-      const { uploadFile: uploadFileService, UploadType } = await import('@/lib/services/uploadService.js');
-
-      const asset = await uploadFileService(file, {
-        type: UploadType.USER_ASSET,
-        folderPath,
-        parentFolderId,
-        onProgress,
-      });
-
-      // Reload ALL user assets to rebuild tree
-      await get().loadUserAssets();
-
-      // Update quota
-      await get().loadStorageQuota();
-
-      return asset;
-    } catch (error) {
-      if (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED')) {
-        throw new Error('Backend server is not available. Please start the server or check your connection.');
+      finish(key, reason ? 'error' : 'success');
+      if (reason) {
+        apiClient.showToast(translate('browser.refused', { name: file.name, reason: translate(`browser.refused.${reason}`) }), 'error', 8000);
       }
-      console.error('Failed to upload file:', error);
-      throw error;
     }
-  },
+    if (!ids.length) return [];
 
-  // ✅ BACKEND: Delete user asset
-  deleteUserAsset: async (assetId) => {
-    try {
-      await apiClient.deleteAsset(assetId);
-
-      // Reload ALL user assets to rebuild tree
-      await get().loadUserAssets();
-
-      // Update quota
-      await get().loadStorageQuota();
-    } catch (error) {
-      console.error('Failed to delete asset:', error);
-      throw error;
+    await Promise.all([get().loadUserAssets(), get().loadStorageQuota()]);
+    const nodes = ids.map((id) => findNode(get().fileTree, id)).filter(Boolean);
+    if (nodes.length) {
+      set({ selectedNode: nodes.at(-1) });
+      const message = nodes.length === 1
+        ? translate('browser.uploadedOne', { name: nodes[0].name })
+        : translate('browser.uploadedMany', { n: nodes.length });
+      apiClient.showToast(message, 'success', 3000);
     }
-  },
-
-  // ✅ BACKEND: Rename user asset
-  renameUserAsset: async (assetId, newName) => {
-    try {
-      await apiClient.renameAsset(assetId, newName);
-
-      // Reload ALL user assets to rebuild tree
-      await get().loadUserAssets();
-    } catch (error) {
-      console.error('Failed to rename asset:', error);
-      throw error;
-    }
+    return nodes;
   },
 
   // ✅ BACKEND: Create folder in database
   createFolder: async (parentId = 'root') => {
     try {
       // Check if user is authenticated
-      const { useAuthStore } = await import('@/store/useAuthStore.js');
       const authState = useAuthStore.getState();
 
       if (!authState.isAuthenticated || authState.isGuest) {
-        throw new Error('Please log in to create folders');
+        throw new Error(translate('browser.signIn'));
       }
 
       // ✅ FIX: System folders that should not be used as parent (always add to root level)
@@ -663,10 +668,11 @@ export const useFileBrowserStore = create((set, get) => ({
       const state = get();
       const newTree = JSON.parse(JSON.stringify(state.fileTree));
       const rootNode = newTree;
-      let newName = 'Yeni Klasör';
+      const baseName = translate('browser.newFolder');
+      let newName = baseName;
       let counter = 2;
       while (rootNode.children.some(child => child.name === newName)) {
-        newName = `Yeni Klasör (${counter++})`;
+        newName = `${baseName} (${counter++})`;
       }
 
       // ✅ FIX: Create folder in backend
@@ -753,7 +759,7 @@ export const useFileBrowserStore = create((set, get) => ({
           // Check if folder has any non-read-only files
           const hasUserFiles = nodeToDelete.children.some(child => !child.readOnly);
           if (hasUserFiles) {
-            throw new Error('Klasör boş değil. Önce içindeki dosyaları silin.');
+            throw new Error(translate('browser.folderNotEmpty'));
           }
         }
 
@@ -769,37 +775,28 @@ export const useFileBrowserStore = create((set, get) => ({
       await get().loadStorageQuota();
     } catch (error) {
       console.error('Failed to delete node:', error);
-      const { apiClient } = await import('@/services/api.js');
-      apiClient.showToast(`Silme işlemi başarısız: ${error.message}`, 'error', 5000);
-      throw error;
+      // What the server refused is on screen already
+      if (!error.status) apiClient.showToast(translate('browser.failed', { reason: error.message }), 'error', 5000);
     }
   },
 
-  renameNode: (nodeId, newName) => {
-    // ✅ Prevent renaming of root, DAWG Library, and its contents (dynamic check)
-    if (nodeId === 'root' || nodeId === 'folder-dawg-library' || nodeId?.startsWith('folder-dawg-') || !newName?.trim()) {
-      console.warn('⚠️ Cannot rename DAWG Library or its contents');
-      return;
-    }
-    set(state => {
-      const newTree = JSON.parse(JSON.stringify(state.fileTree));
-      const nodeToRename = findNode(newTree, nodeId);
-      if (nodeToRename) {
-        nodeToRename.name = newName.trim();
-      }
-      return { fileTree: newTree };
-    });
+  renameNode: async (nodeId, newName) => {
+    const node = findNode(get().fileTree, nodeId);
+    const name = newName?.trim();
+    // Files of the server carry an assetId; folders of the server have its id
+    if (!node || node.readOnly || !(node.assetId || uploadTarget(node)) || !name || name === node.name) return;
+    await apiClient.renameAsset(nodeId, name);
+    await get().loadUserAssets();
   },
 
   // ✅ NEW: Move file or folder to another folder
   moveNode: async (nodeId, targetFolderId) => {
     try {
       // Check if user is authenticated
-      const { useAuthStore } = await import('@/store/useAuthStore.js');
       const authState = useAuthStore.getState();
 
       if (!authState.isAuthenticated || authState.isGuest) {
-        throw new Error('Please log in to move files');
+        throw new Error(translate('browser.signIn'));
       }
 
       const state = get();
@@ -856,8 +853,7 @@ export const useFileBrowserStore = create((set, get) => ({
         }
         targetFolderPath = targetFolder.folderPath || '/';
         // If target is a user-created folder (has UUID), use its ID as parent
-        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        if (uuidRegex.test(targetFolderId)) {
+        if (UUID.test(targetFolderId)) {
           targetParentFolderId = targetFolderId;
         }
       }
@@ -882,34 +878,6 @@ export const useFileBrowserStore = create((set, get) => ({
       console.error('Failed to move node:', error);
       throw error;
     }
-  },
-
-  uploadFiles: (parentId, files) => {
-    const validFiles = Array.from(files).filter(file =>
-      ALLOWED_FILE_TYPES.some(type => file.type.startsWith(type))
-    );
-    if (validFiles.length === 0) return;
-
-    set(state => {
-      const newTree = JSON.parse(JSON.stringify(state.fileTree));
-      const parentNode = findNode(newTree, parentId);
-
-      if (parentNode && parentNode.type === FILE_SYSTEM_TYPES.FOLDER) {
-        validFiles.forEach(file => {
-          // Aynı isimde bir dosya zaten var mı diye kontrol et.
-          if (!parentNode.children.some(child => child.name === file.name)) {
-            parentNode.children.push({
-              id: uuidv4(),
-              name: file.name,
-              type: FILE_SYSTEM_TYPES.FILE,
-              // Tarayıcının hafızasında geçici bir URL oluştur.
-              url: URL.createObjectURL(file),
-            });
-          }
-        });
-      }
-      return { fileTree: newTree };
-    });
   },
 
   // ✅ NEW: Add frozen/bounced samples to File Browser

@@ -34,6 +34,7 @@ import { ClipInspectorBar } from './components/ClipInspectorBar';
 import { PatternBrowser } from './components/PatternBrowser';
 import { ConsolidateModal } from './components/ConsolidateModal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
+import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
@@ -3440,10 +3441,12 @@ export function ArrangementPanelV2() {
 
       // Handle generic file node drop (e.g., from FileBrowser)
       const fileNodeData = e.dataTransfer.getData('application/x-dawg-file-node');
-      if (fileNodeData) {
-        const fileNode = JSON.parse(fileNodeData);
+      // ...or files from the computer, which go into the library first
+      const files = Array.from(e.dataTransfer.files);
+      if (fileNodeData || files.length) {
+        const draggedNode = fileNodeData ? JSON.parse(fileNodeData) : null;
 
-        if (!fileNode.url && !fileNode.assetId) {
+        if (draggedNode && !draggedNode.url && !draggedNode.assetId) {
           console.warn('❌ Dropped file has no URL or Asset ID');
           return;
         }
@@ -3472,12 +3475,15 @@ export function ArrangementPanelV2() {
         // Quantize to snap size if enabled
         const snapEnabledState = useArrangementStore.getState().snapEnabled;
         const snapSizeState = useArrangementStore.getState().snapSize;
-        const startTime = snapEnabledState
+        let startTime = snapEnabledState
           ? Math.round(positionInBeats / snapSizeState) * snapSizeState
           : positionInBeats;
 
         // Convert Y to Track Index
         const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
+
+        const fileNodes = draggedNode ? [draggedNode] : await useFileBrowserStore.getState().uploadFiles(files);
+        if (!fileNodes.length) return;
 
         // Get target track or create new
         const currentTracks = useArrangementStore.getState().arrangementTracks;
@@ -3495,57 +3501,60 @@ export function ArrangementPanelV2() {
         // Load Asset
         const assetManager = audioAssetManager;
 
-        console.log(`Loading ${fileNode.name}...`);
+        for (const fileNode of fileNodes) {
+          console.log(`Loading ${fileNode.name}...`);
 
-        try {
-          const buffer = await assetManager.loadAsset(fileNode.url, {
-            name: fileNode.name,
-            source: 'drag-drop'
-          });
+          try {
+            const buffer = await assetManager.loadAsset(fileNode.url, {
+              name: fileNode.name,
+              source: 'drag-drop'
+            });
 
-          if (buffer) {
-            // Use centralized duration calculation
-            const assetId = assetManager.generateAssetId(fileNode.url);
-            const asset = assetManager.assets.get(assetId);
-            const currentBPM = usePlaybackStore.getState().bpm || 120;
-            const duration = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM);
+            if (buffer) {
+              // Use centralized duration calculation
+              const assetId = assetManager.generateAssetId(fileNode.url);
+              const asset = assetManager.assets.get(assetId);
+              const currentBPM = usePlaybackStore.getState().bpm || 120;
+              const duration = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM);
 
-            // Add to ProjectAudioStore when first used in project
-            const projectAudioStore = useProjectAudioStore.getState();
-            const existingSample = projectAudioStore.samples.find(s => s.assetId === assetId);
+              // Add to ProjectAudioStore when first used in project
+              const projectAudioStore = useProjectAudioStore.getState();
+              const existingSample = projectAudioStore.samples.find(s => s.assetId === assetId);
 
-            if (!existingSample) {
-              projectAudioStore.addSample({
-                id: assetId,
-                name: fileNode.name,
-                assetId: assetId,
-                url: fileNode.url,
-                durationBeats: duration,
-                durationSeconds: buffer.duration,
-                type: 'used-in-project', // Mark as actively used in project
-                createdAt: Date.now(),
-                metadata: {
+              if (!existingSample) {
+                projectAudioStore.addSample({
+                  id: assetId,
+                  name: fileNode.name,
+                  assetId: assetId,
                   url: fileNode.url,
-                  source: 'drag-drop',
-                  bpm: currentBPM
-                }
-              });
-              console.log(`📦 Added to project audio library: ${fileNode.name}`);
-            }
+                  durationBeats: duration,
+                  durationSeconds: buffer.duration,
+                  type: 'used-in-project', // Mark as actively used in project
+                  createdAt: Date.now(),
+                  metadata: {
+                    url: fileNode.url,
+                    source: 'drag-drop',
+                    bpm: currentBPM
+                  }
+                });
+                console.log(`📦 Added to project audio library: ${fileNode.name}`);
+              }
 
-            // Add Clip
-            useArrangementStore.getState().addArrangementAudioClip(
-              targetTrackId,
-              startTime,
-              assetId, // Ensure ID consistency
-              duration,
-              fileNode.name
-            );
-            console.log(`✅ Imported ${fileNode.name}`);
+              // Add Clip
+              useArrangementStore.getState().addArrangementAudioClip(
+                targetTrackId,
+                startTime,
+                assetId, // Ensure ID consistency
+                duration,
+                fileNode.name
+              );
+              console.log(`✅ Imported ${fileNode.name}`);
+              startTime += duration; // several files line up one after the other
+            }
+          } catch (err) {
+            console.error('Failed to load dropped audio:', err);
+            console.error(`❌ Failed to load audio: ${err.message}`);
           }
-        } catch (err) {
-          console.error('Failed to load dropped audio:', err);
-          console.error(`❌ Failed to load audio: ${err.message}`);
         }
         return;
       }
@@ -3648,7 +3657,7 @@ export function ArrangementPanelV2() {
     const isDraggingPattern = types.includes('application/x-dawg-pattern');
     const isDraggingAudio = types.includes('application/x-dawg-audio');
     const isDraggingFileNode = types.includes('application/x-dawg-file-node');
-    const isDraggingLegacyAudioFile = types.includes('text/plain'); // For legacy FileBrowser drops
+    const isDraggingLegacyAudioFile = types.includes('text/plain') || types.includes('Files'); // legacy FileBrowser drops, or files from the computer
 
     if (!isDraggingPattern && !isDraggingAudio && !isDraggingFileNode && !isDraggingLegacyAudioFile) {
       setPatternDragPreview(null);

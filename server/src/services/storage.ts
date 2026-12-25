@@ -73,6 +73,17 @@ export const storageService = {
     }
   },
 
+  /** Throws when the storage cannot say, so nobody mistakes an outage for a missing file. */
+  async hasFile(storageKey: string): Promise<boolean> {
+    if (usesBunny()) {
+      const response = await bunnyRequest('GET', storageKey);
+      await response.body?.cancel();
+      if (!response.ok && response.status !== 404) throw new Error(`Bunny CDN answered ${response.status}`);
+      return response.ok;
+    }
+    return fs.access(localPath(storageKey)).then(() => true, () => false);
+  },
+
   /** Never throws: a leftover file must not block deleting its record. */
   async deleteFile(storageKey: string): Promise<void> {
     try {
@@ -83,7 +94,9 @@ export const storageService = {
         }
         return;
       }
-      await fs.rm(localPath(storageKey), { force: true });
+      const target = localPath(storageKey);
+      await fs.rm(target, { force: true });
+      await fs.rmdir(path.dirname(target)).catch(() => {}); // stays while other files are in it
     } catch (error) {
       logger.warn({ err: error, storageKey }, 'File could not be deleted');
     }

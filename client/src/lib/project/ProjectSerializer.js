@@ -3,6 +3,7 @@
  * Serializes and deserializes project state from Zustand stores
  */
 
+import { reportMissingSounds } from './missingSounds.js';
 import { fetchSound } from '@/lib/audio/fetchSound';
 import { useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
@@ -674,6 +675,10 @@ export class ProjectSerializer {
       } catch (err) {
         console.warn('⚠️ Background frozen clip rehydration failed:', err);
       }
+
+      reportMissingSounds(stillMissingForRehydrate
+        .filter((assetId) => clipByAssetId.has(assetId) && !audioAssetManager.isLoaded(assetId))
+        .map((assetId) => sampleByAssetId.get(assetId)?.name || clipByAssetId.get(assetId).name || 'Audio'));
     })();
   }
 
@@ -712,6 +717,8 @@ export class ProjectSerializer {
         }
       });
 
+      const missing = new Set();
+
       // ✅ NEW: Preload using ProjectBufferManager (checks cache first)
       const preloadPromises = Array.from(sampleUrls).map(async (url) => {
         try {
@@ -724,11 +731,15 @@ export class ProjectSerializer {
           return buffer;
         } catch (error) {
           console.warn(`⚠️ Failed to preload sample ${url}:`, error);
+          missing.add(url);
           return null;
         }
       });
 
       await Promise.allSettled(preloadPromises);
+      reportMissingSounds(instruments
+        .filter((inst) => missing.has(inst.url) || inst.multiSamples?.some((sample) => missing.has(sample.url)))
+        .map((inst) => inst.name));
 
       // Preload samples in audio engine for instruments
       const sampleInstruments = instruments.filter(inst => inst.type === 'sample' && (inst.url || inst.multiSamples));

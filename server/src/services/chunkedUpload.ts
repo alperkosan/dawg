@@ -37,14 +37,25 @@ export async function saveChunk(uploadId: string, indexParam: string, totalSize:
   await storageService.putFile(partKey(uploadId, index), body);
 }
 
-/** Joins the pieces, checks the size and stores the file under storageKey. */
-export async function assembleChunks(uploadId: string, size: number, storageKey: string): Promise<void> {
+/** Removes the pieces of an upload that will not be finished. */
+export async function discardChunks(uploadId: string, size: number): Promise<void> {
+  await inBatches(chunkCount(size), (index) => storageService.deleteFile(partKey(uploadId, index)));
+}
+
+/** Joins the pieces, checks the size and stores the file under storageKey. `check` may refuse it before that. */
+export async function assembleChunks(
+  uploadId: string,
+  size: number,
+  storageKey: string,
+  check?: (file: Buffer) => void
+): Promise<void> {
   const count = chunkCount(size);
   const parts = await inBatches(count, (index) => storageService.getFile(partKey(uploadId, index)));
   const file = Buffer.concat(parts);
   if (file.length !== size) {
     throw new BadRequestError(`Upload is incomplete: ${file.length} of ${size} bytes`);
   }
+  check?.(file);
   await storageService.putFile(storageKey, file);
-  await inBatches(count, (index) => storageService.deleteFile(partKey(uploadId, index)));
+  await discardChunks(uploadId, size);
 }

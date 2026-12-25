@@ -298,6 +298,17 @@
   display: none;
 }
 
+.file-node__rename {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  font: inherit;
+  color: var(--zenith-text-primary);
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-sm, 2px);
+}
+
 /* Upload Progress Indicator */
 .file-browser__upload-progress {
   position: absolute;

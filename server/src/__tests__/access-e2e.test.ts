@@ -26,7 +26,16 @@ async function call(method: string, path: string, token?: string | null, body?: 
   const type = response.headers.get('content-type') || '';
   const bytes = Buffer.from(await response.arrayBuffer());
   const data: any = type.includes('json') ? JSON.parse(bytes.toString() || '{}') : {};
-  return { status: response.status, type, bytes, data };
+  return { status: response.status, headers: response.headers, type, bytes, data };
+}
+
+/** A file that starts like a WAV recording */
+function wav(size: number): Buffer {
+  const bytes = Buffer.from(Uint8Array.from({ length: size }, (_, i) => (i * 31) % 251));
+  bytes.write('RIFF', 0);
+  bytes.writeUInt32LE(size - 8, 4);
+  bytes.write('WAVEfmt ', 8);
+  return bytes;
 }
 
 const run = Date.now().toString(36);
@@ -172,7 +181,7 @@ describe('uploads', () => {
   });
 
   it('a file above the serverless limit arrives intact, and only for its owner', async () => {
-    const bytes = Buffer.from(Uint8Array.from({ length: 2 * CHUNK + 5 }, (_, i) => (i * 31) % 251));
+    const bytes = wav(2 * CHUNK + 5);
     const { assetId } = (
       await call('POST', '/assets/upload/request', owner.token, { filename: 'big.wav', size: bytes.length, mimeType: 'audio/wav' })
     ).data;
@@ -293,7 +302,7 @@ describe('project tempo', () => {
 
 /** A small sound in the owner's library. */
 async function uploadSound(member: Member): Promise<string> {
-  const bytes = new Uint8Array(1000).fill(7);
+  const bytes = new Uint8Array(wav(1000));
   const { assetId } = (
     await call('POST', '/assets/upload/request', member.token, { filename: 's.wav', size: bytes.length, mimeType: 'audio/wav' })
   ).data;
@@ -426,5 +435,135 @@ describe('publishing', () => {
     expect(await load(id)).toMatchObject({ canEdit: true, author });
     expect(await load(id, stranger.token)).toMatchObject({ canEdit: false, author });
     expect(await load(id, null)).toMatchObject({ canEdit: false, author });
+  });
+});
+
+describe('a member\'s own sounds', () => {
+  const MB = 1024 * 1024;
+  let member: Member;
+  let other: Member;
+  beforeAll(async () => {
+    member = await register('sounds');
+    other = await register('neighbour');
+  });
+
+  const ask = (filename: string, size: number, who = member) =>
+    call('POST', '/assets/upload/request', who.token, { filename, size, mimeType: 'audio/wav' });
+  const send = (id: string, bytes: Buffer) =>
+    call('PUT', `/assets/upload/${id}/chunks/0`, member.token, new Uint8Array(bytes), { 'content-type': 'application/octet-stream' });
+  const finish = (id: string) => call('POST', `/assets/upload/complete/${id}`, member.token);
+  const upload = async (filename: string, bytes: Buffer) => {
+    const { assetId } = (await ask(filename, bytes.length)).data;
+    await send(assetId, bytes);
+    return { assetId, done: await finish(assetId) };
+  };
+  const used = async () => (await call('GET', '/assets/quota', member.token)).data.used_bytes;
+  const listed = async () => (await call('GET', '/assets?limit=1000', member.token)).data.assets.map((a: any) => a.id);
+  const folder = async (name: string, who = member) => (await call('POST', '/assets/folders', who.token, { name })).data.id;
+  const move = (id: string, parentFolderId: string | null) =>
+    call('PATCH', `/assets/${id}/move`, member.token, { folderPath: '/', parentFolderId });
+
+  it('take only sound files, by name and by content', async () => {
+    for (const name of ['page.html', 'picture.png', 'song.mid']) expect((await ask(name, 100)).status, name).toBe(400);
+    const { assetId, done } = await upload('text.wav', Buffer.from('this is not a sound'));
+    expect(done.status).toBe(400);
+    expect(await listed()).not.toContain(assetId);
+    expect(await used()).toBe(0);
+  });
+
+  it('take the formats a browser can play', async () => {
+    const starts: Record<string, Buffer> = {
+      'a.wav': wav(64),
+      'a.ogg': Buffer.from('OggS'.padEnd(64)),
+      'a.flac': Buffer.from('fLaC'.padEnd(64)),
+      'tagged.mp3': Buffer.from('ID3'.padEnd(64)),
+      'plain.MP3': Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0]), Buffer.alloc(60)]),
+      'a.m4a': Buffer.concat([Buffer.from([0, 0, 0, 32]), Buffer.from('ftypM4A '.padEnd(60))]),
+      'a.webm': Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(60)]),
+    };
+    for (const [name, bytes] of Object.entries(starts)) {
+      const { assetId, done } = await upload(name, bytes);
+      expect(done.status, name).toBe(200);
+      await call('DELETE', `/assets/${assetId}`, member.token);
+    }
+  });
+
+  it('have a request limit of their own, wide enough for a whole sample pack', async () => {
+    const limit = (r: { headers: Headers }) => Number(r.headers.get('x-ratelimit-limit'));
+    const asked = await ask('pack.wav', 64);
+    const { assetId } = asked.data;
+    const sent = await send(assetId, wav(64));
+    const done = await finish(assetId);
+    for (const answer of [asked, sent, done]) expect(limit(answer)).toBe(1000);
+    expect(limit(await call('GET', '/assets/quota', member.token))).not.toBe(1000);
+    await call('DELETE', `/assets/${assetId}`, member.token);
+  });
+
+  it('that never arrived are not listed, and give their room back', async () => {
+    const { assetId } = (await ask('half.wav', 50 * MB)).data;
+    await send(assetId, wav(64));
+    expect(await listed()).not.toContain(assetId);
+    expect(await used()).toBe(50 * MB); // reserved while it is on its way
+    await getDatabase().query("UPDATE user_assets SET updated_at = NOW() - INTERVAL '2 hours' WHERE id = $1", [assetId]);
+    expect(await used()).toBe(0);
+    expect((await finish(assetId)).status).toBe(404);
+  });
+
+  it('are kept when only the last step was lost', async () => {
+    const { assetId } = await upload('kept.wav', wav(64));
+    await getDatabase().query("UPDATE user_assets SET processing_status = 'uploading', updated_at = NOW() - INTERVAL '2 hours' WHERE id = $1", [assetId]);
+    expect(await used()).toBe(64);
+    expect(await listed()).toContain(assetId);
+    await call('DELETE', `/assets/${assetId}`, member.token);
+  });
+
+  it('never go over the limit, even when many are asked for at once', async () => {
+    const answers = await Promise.all(Array.from({ length: 7 }, (_, i) => ask(`big${i}.wav`, 200 * MB)));
+    expect(answers.filter((a) => a.status === 200)).toHaveLength(5);
+    expect(await used()).toBe(1000 * MB);
+    for (const a of answers) if (a.data.assetId) await call('DELETE', `/assets/${a.data.assetId}`, member.token);
+    expect(await used()).toBe(0);
+  });
+
+  it('move into a folder of the same member and back out', async () => {
+    const { assetId } = await upload('moved.wav', wav(64));
+    const mine = await folder('Mine');
+    expect((await move(assetId, mine)).data.parent_folder_id).toBe(mine);
+    expect((await move(assetId, null)).data.parent_folder_id).toBe(null);
+    expect((await move(assetId, await folder('Theirs', other))).status).toBe(400);
+    expect((await move(assetId, assetId)).status).toBe(400); // not a folder
+  });
+
+  it('a folder does not go into itself, and one that already did can still be deleted', async () => {
+    const [outer, inner] = [await folder('Outer'), await folder('Inner')];
+    expect((await move(inner, outer)).status).toBe(200);
+    expect((await move(outer, outer)).status).toBe(400);
+    expect((await move(outer, inner)).status).toBe(400);
+    await getDatabase().query('UPDATE user_assets SET parent_folder_id = $1 WHERE id = $2', [inner, outer]);
+    expect((await call('DELETE', `/assets/folders/${outer}`, member.token)).status).toBe(200);
+    const left = await listed();
+    expect(left).not.toContain(outer);
+    expect(left).not.toContain(inner);
+  });
+
+  it('folder names are checked', async () => {
+    for (const name of ['', '   ', 'x'.repeat(300), 5]) {
+      expect((await call('POST', '/assets/folders', member.token, { name })).status, String(name)).toBe(400);
+    }
+    const id = await folder('  Vocals ');
+    expect((await call('PATCH', `/assets/${id}/rename`, member.token, { newName: '   ' })).status).toBe(400);
+    expect((await call('PATCH', `/assets/${id}/rename`, member.token, { newName: ' Choir ' })).data.filename).toBe('Choir');
+  });
+
+  it('tell which of the member\'s projects use them', async () => {
+    const { assetId } = await upload('used.wav', wav(64));
+    const uses = async (who = member) => call('GET', `/assets/${assetId}/usage`, who.token);
+    expect((await uses()).data.projects).toEqual([]);
+    const projectData = { instruments: [{ url: `/api/assets/${assetId}/file` }] };
+    const { id } = (await call('POST', '/projects', member.token, { title: 'With sound', projectData })).data.project;
+    expect((await uses()).data.projects).toEqual([{ id, title: 'With sound' }]);
+    expect((await uses(other)).status).toBe(404);
+    await call('DELETE', `/projects/${id}`, member.token);
+    expect((await uses()).data.projects).toEqual([]);
   });
 });

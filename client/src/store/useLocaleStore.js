@@ -395,7 +395,27 @@ const DICT = {
     'browser.noMatches': 'Eşleşen dosya yok',
     'browser.rename': 'Adını Değiştir',
     'browser.delete': 'Sil',
-    'browser.move': 'Klasöre Taşı…',
+    'browser.move': 'Klasöre Taşı',
+    'browser.mySamples': 'Seslerim',
+    'browser.root': 'Klasör dışı',
+    'browser.signIn': 'Kendi seslerini yüklemek için giriş yap',
+    'browser.uploading': '{n} dosya yükleniyor',
+    'browser.uploadedOne': '{name} yüklendi',
+    'browser.uploadedMany': '{n} ses yüklendi',
+    'browser.refused': '{name} yüklenmedi: {reason}',
+    'browser.refused.type': 'bu tür desteklenmiyor (WAV, MP3, FLAC, OGG, M4A)',
+    'browser.refused.size': '200 MB sınırını aşıyor',
+    'browser.refused.broken': 'dosya ses olarak çalınamıyor',
+    'browser.refused.room': 'depolama alanında yer kalmadı',
+    'browser.refused.failed': 'bağlantı koptu ya da sunucu yanıt vermedi',
+    'browser.failed': 'Olmadı: {reason}',
+    'browser.deleteTitle': 'Silinsin mi?',
+    'browser.deleteText': '“{name}” kalıcı olarak silinecek.',
+    'browser.deleteUsed': 'Şu projelerde kullanılıyor, orada sessiz kalacak: {names}',
+    'browser.openProject': 'açık olan proje',
+    'browser.folderNotEmpty': 'Klasör boş değil. Önce içindekileri taşı ya da sil.',
+    'browser.cancel': 'Vazgeç',
+    'project.missingSounds': 'Bazı sesler yüklenemedi ve sessiz kalacak: {names}. Dosyaları silinmiş ya da bozuk olabilir.',
 
     // Mixer
     'mixer.mute': 'Sessize Al',
@@ -1006,11 +1026,31 @@ const DICT = {
     'browser.search': 'Search samples or folders…',
     'browser.newFolder': 'New Folder',
     'browser.upload': 'Upload Files',
-    'browser.dropHint': 'Drop audio or MIDI files here to upload',
+    'browser.dropHint': 'Drop sound files here to upload',
     'browser.noMatches': 'No matching files',
     'browser.rename': 'Rename',
     'browser.delete': 'Delete',
-    'browser.move': 'Move to Folder…',
+    'browser.move': 'Move to Folder',
+    'browser.mySamples': 'My Sounds',
+    'browser.root': 'No folder',
+    'browser.signIn': 'Sign in to upload your own sounds',
+    'browser.uploading': 'Uploading {n} files',
+    'browser.uploadedOne': '{name} uploaded',
+    'browser.uploadedMany': '{n} sounds uploaded',
+    'browser.refused': '{name} was not uploaded: {reason}',
+    'browser.refused.type': 'this kind of file is not supported (WAV, MP3, FLAC, OGG, M4A)',
+    'browser.refused.size': 'it is larger than 200 MB',
+    'browser.refused.broken': 'it cannot be played as sound',
+    'browser.refused.room': 'your storage is full',
+    'browser.refused.failed': 'the connection broke off or the server did not answer',
+    'browser.failed': 'That did not work: {reason}',
+    'browser.deleteTitle': 'Delete?',
+    'browser.deleteText': '“{name}” will be deleted for good.',
+    'browser.deleteUsed': 'These projects use it and will be silent there: {names}',
+    'browser.openProject': 'the open project',
+    'browser.folderNotEmpty': 'The folder is not empty. Move or delete what is in it first.',
+    'browser.cancel': 'Cancel',
+    'project.missingSounds': 'Some sounds could not be loaded and stay silent: {names}. Their files may be deleted or damaged.',
 
     // Mixer
     'mixer.mute': 'Mute',
@@ -1263,6 +1303,13 @@ export const useLocaleStore = create((set, get) => ({
     get().setLocale(next);
   },
 }));
+
+/** For code outside components. {name} in the text is filled from `values`. */
+export function translate(key, values = {}) {
+  const { locale } = useLocaleStore.getState();
+  const text = DICT[locale]?.[key] ?? DICT.en[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole);
+}
 
 export function useLocale() {
   const locale = useLocaleStore((s) => s.locale);

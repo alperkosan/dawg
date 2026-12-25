@@ -41,8 +41,6 @@ const MenuItem = ({ option, onClose }) => {
         return <div className="my-1" style={{ height: '1px', backgroundColor: 'var(--zenith-border-subtle)' }} />;
     }
 
-    const isDisabled = !option.action && !!option.children;
-
     return (
         <li onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} className="relative">
             <button
@@ -52,16 +50,11 @@ const MenuItem = ({ option, onClose }) => {
                     onClose();
                 }
               }}
-              disabled={isDisabled}
               className="w-full flex items-center justify-between text-left px-3 py-1.5 text-sm transition-colors"
               style={{
                 borderRadius: 'var(--zenith-radius-sm)',
-                backgroundColor: isHovered && !isDisabled ? 'rgba(var(--zenith-accent-cool-rgb), 0.18)' : 'transparent',
-                color: isDisabled
-                  ? 'var(--zenith-text-tertiary)'
-                  : isHovered
-                    ? 'var(--zenith-accent-cool)'
-                    : 'var(--zenith-text-primary)',
+                backgroundColor: isHovered ? 'rgba(var(--zenith-accent-cool-rgb), 0.18)' : 'transparent',
+                color: isHovered ? 'var(--zenith-accent-cool)' : 'var(--zenith-text-primary)',
               }}
             >
               <div className="flex items-center gap-2">

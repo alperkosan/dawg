@@ -1,5 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 
 export const useSampleDrop = () => {
     const [isNativeDragOver, setIsNativeDragOver] = useState(false);
@@ -29,6 +30,13 @@ export const useSampleDrop = () => {
         e.preventDefault();
         e.stopPropagation();
         setIsNativeDragOver(false);
+
+        // Files from the computer go into the library first: the project then finds them again anywhere
+        if (e.dataTransfer.files.length) {
+            const sounds = await useFileBrowserStore.getState().uploadFiles(e.dataTransfer.files);
+            sounds.forEach(({ name, url }) => handleAddNewInstrument({ name, url, type: 'sample' }));
+            return;
+        }
 
         try {
             const data = e.dataTransfer.getData('text/plain');

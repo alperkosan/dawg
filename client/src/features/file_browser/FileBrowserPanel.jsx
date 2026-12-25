@@ -3,9 +3,13 @@ import { FolderPlus, Upload, Loader2, CheckCircle2, XCircle, Search, X } from 'l
 import { FileTreeNode } from './FileTreeNode';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
 import { FileBrowserPreview } from './FileBrowserPreview';
-import { useFileBrowserStore } from '@/store/useFileBrowserStore';
+import ConfirmationModal from '@/components/common/ConfirmationModal';
+import { uploadTarget, useFileBrowserStore } from '@/store/useFileBrowserStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { SOUND_ACCEPT } from '@/lib/audio/soundFile';
 import { useAuthStore } from '@/store/useAuthStore'; // ✅ FIX: Import useAuthStore to react to login changes
-import { useLocale } from '@/store/useLocaleStore';
+import { translate, useLocale } from '@/store/useLocaleStore';
 import { FILE_SYSTEM_TYPES } from '@/config/constants';
 import { apiClient } from '@/services/api';
 
@@ -27,6 +31,15 @@ function filterTreeNodes(nodes, query) {
         }
         return acc;
     }, []);
+}
+
+/** The member's folders with their place: "Vocals / Takes" */
+function ownFolders(node, path = []) {
+    return (node.children || []).flatMap((child) => {
+        if (!uploadTarget(child)) return [];
+        const here = [...path, child.name];
+        return [{ id: child.id, name: here.join(' / ') }, ...ownFolders(child, here)];
+    });
 }
 
 // Helper function to format bytes
@@ -54,7 +67,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
         manifestLoaded,
         loadStorageQuota,
         loadUserAssets,
-        uploadFile,
+        uploads,
         quota,
         userAssetsLoaded
     } = useFileBrowserStore();
@@ -110,7 +123,8 @@ export default function FileBrowserPanel({ onRequestClose }) {
 
     const [contextMenu, setContextMenu] = useState(null);
     const [isDragOver, setIsDragOver] = useState(false); // Sürükleme efekti için state
-    const [uploadingFiles, setUploadingFiles] = useState(new Map()); // Map<filename, { status: 'uploading' | 'success' | 'error', progress?: number }>
+    const [renamingId, setRenamingId] = useState(null);
+    const [deleting, setDeleting] = useState(null); // { node, usedIn: titles of projects }
     const fileInputRef = useRef(null);
 
     const handleContextMenu = (event, node) => {
@@ -120,100 +134,32 @@ export default function FileBrowserPanel({ onRequestClose }) {
         setContextMenu({ x: event.clientX, y: event.clientY, node });
     };
 
-    const handleFileUpload = async (event) => {
-        const files = event.target.files;
-        if (files.length > 0) {
-            // ✅ BACKEND: Upload to server instead of local storage
-            const folderPath = selectedNode?.type === 'folder' ? selectedNode.folderPath || '/' : '/';
-            // ✅ FIX: Only use parentFolderId if it's a valid UUID (user-created folders have UUIDs)
-            let parentFolderId = null;
-            if (selectedNode?.type === 'folder' && selectedNode.id && selectedNode.id !== 'root' &&
-                selectedNode.id !== 'folder-dawg-library' && selectedNode.id !== 'folder-user-samples' &&
-                !selectedNode.id.startsWith('folder-dawg-')) {
-                // Only use parentFolderId for user-created folders (they have UUIDs)
-                // Check if it's a valid UUID format
-                const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-                if (uuidRegex.test(selectedNode.id)) {
-                    parentFolderId = selectedNode.id;
-                }
-            }
+    const upload = (files, folder = selectedNode) => uploadFiles(files, uploadTarget(folder));
 
-            // Initialize upload states
-            const newUploadingFiles = new Map();
-            Array.from(files).forEach(file => {
-                newUploadingFiles.set(file.name, { status: 'uploading', progress: 0 });
-            });
-            setUploadingFiles(newUploadingFiles);
-
-            // Show info toast for multiple files
-            if (files.length > 1) {
-                apiClient.showToast(`Uploading ${files.length} files...`, 'info', 2000);
-            }
-
-            // Upload files sequentially
-            for (const file of Array.from(files)) {
-                try {
-                    // ✅ FIX: Ensure mimeType is set (fallback to 'audio/wav' if not provided)
-                    const mimeType = file.type || 'audio/wav';
-                    if (!mimeType.startsWith('audio/')) {
-                        console.warn(`⚠️ File ${file.name} has non-audio mime type: ${mimeType}, using 'audio/wav'`);
-                    }
-
-                    // Update status to uploading
-                    setUploadingFiles(prev => {
-                        const newMap = new Map(prev);
-                        newMap.set(file.name, { status: 'uploading', progress: 50 });
-                        return newMap;
-                    });
-
-                    await uploadFile(file, folderPath, parentFolderId);
-
-                    // Update status to success
-                    setUploadingFiles(prev => {
-                        const newMap = new Map(prev);
-                        newMap.set(file.name, { status: 'success', progress: 100 });
-                        return newMap;
-                    });
-
-                    // Show success toast
-                    apiClient.showToast(`✅ ${file.name} uploaded successfully`, 'success', 3000);
-
-                    // Remove from uploading list after 2 seconds
-                    setTimeout(() => {
-                        setUploadingFiles(prev => {
-                            const newMap = new Map(prev);
-                            newMap.delete(file.name);
-                            return newMap;
-                        });
-                    }, 2000);
-                } catch (error) {
-                    console.error(`❌ Failed to upload ${file.name}:`, error);
-
-                    // Update status to error
-                    setUploadingFiles(prev => {
-                        const newMap = new Map(prev);
-                        newMap.set(file.name, { status: 'error', progress: 0 });
-                        return newMap;
-                    });
-
-                    // Show error toast
-                    apiClient.showToast(`❌ Failed to upload ${file.name}: ${error.message}`, 'error', 5000);
-
-                    // Remove from uploading list after 5 seconds
-                    setTimeout(() => {
-                        setUploadingFiles(prev => {
-                            const newMap = new Map(prev);
-                            newMap.delete(file.name);
-                            return newMap;
-                        });
-                    }, 5000);
-                }
-            }
-        }
+    const handleFileUpload = (event) => {
+        upload([...event.target.files]);
         event.target.value = null; // Aynı dosyayı tekrar yükleyebilmek için
     };
 
     const triggerFileUpload = () => fileInputRef.current?.click();
+
+    // The server's answer is on screen when one of these fails; the tree then keeps the old state
+    const handleRenamed = (node, name) => {
+        setRenamingId(null);
+        if (name) renameNode(node.id, name).catch(() => {});
+    };
+    const handleMove = (node, folderId) => moveNode(node.id, folderId).catch(() => {});
+
+    const askToDelete = async (node) => {
+        let usedIn = [];
+        if (node.type === FILE_SYSTEM_TYPES.FILE) {
+            const saved = await apiClient.getAssetUsage(node.id).catch(() => null);
+            usedIn = saved?.projects.map((project) => project.title) ?? [];
+            const inStudio = [...useInstrumentsStore.getState().instruments, ...useProjectAudioStore.getState().samples];
+            if (!usedIn.length && inStudio.some((item) => item.url?.includes(node.id))) usedIn = [t('browser.openProject')];
+        }
+        setDeleting({ node, usedIn });
+    };
 
     // --- Sürükle-Bırak Fonksiyonları ---
     const handleDragOver = (e) => {
@@ -242,16 +188,11 @@ export default function FileBrowserPanel({ onRequestClose }) {
 
     const handleDrop = (e) => {
         e.preventDefault();
-        setIsDragOver(false);
 
         // Only handle external file drops (not internal file browser drags)
         const isInternalDrag = e.dataTransfer.types.includes('application/x-dawg-file-node');
         if (!isInternalDrag) {
-            const files = e.dataTransfer.files;
-            if (files.length > 0) {
-                const parentId = selectedNode?.type === 'folder' ? selectedNode.id : 'root';
-                uploadFiles(parentId, files);
-            }
+            if (e.dataTransfer.files.length) upload(e.dataTransfer.files);
         }
     };
 
@@ -265,63 +206,32 @@ export default function FileBrowserPanel({ onRequestClose }) {
             node.id?.startsWith('folder-dawg-') ||
             (node.id?.startsWith('file-') && node.readOnly === true);
 
-        if (node.type === 'folder' && !isDAWGLibrary) {
-            // ✅ FIX: Check if it's a system folder (DAWG Library, My Samples, etc.)
-            const isSystemFolder = node.id === 'folder-dawg-library' ||
-                node.id === 'folder-user-samples' ||
-                node.id?.startsWith('folder-dawg-');
-            // ✅ FIX: Always create folder at root level, not inside system folders
+        const isOwn = !node.readOnly && Boolean(node.assetId || uploadTarget(node));
+
+        if (node.type === 'folder' && !isDAWGLibrary && !node.readOnly) {
             options.push({
                 label: t('browser.newFolder'),
-                action: async () => {
-                    try {
-                        await createFolder(isSystemFolder ? 'root' : node.id);
-                    } catch (error) {
-                        console.error('Failed to create folder:', error);
-                        apiClient.showToast(`Klasör oluşturulamadı: ${error.message}`, 'error', 5000);
-                    }
-                }
+                action: () => createFolder(uploadTarget(node) || 'root').catch(() => {})
             });
             options.push({ label: t('browser.upload'), action: triggerFileUpload });
         }
 
-        if (node.id !== 'root' && !isDAWGLibrary) {
-            options.push({ type: 'separator' });
-
-            // ✅ NEW: Move option (only for files, not folders)
-            if (node.type === FILE_SYSTEM_TYPES.FILE && !node.readOnly) {
-                options.push({
-                    label: t('browser.move'),
-                    action: () => {
-                        // Show folder selection dialog
-                        const targetFolderId = prompt('Enter target folder ID (or "root" for root level):');
-                        if (targetFolderId) {
-                            moveNode(node.id, targetFolderId.trim()).catch(error => {
-                                console.error('Failed to move file:', error);
-                                apiClient.showToast(`Failed to move file: ${error.message}`, 'error', 5000);
-                            });
-                        }
-                    }
-                });
+        if (isOwn) {
+            if (options.length) options.push({ type: 'separator' });
+            if (node.type === FILE_SYSTEM_TYPES.FILE) {
+                const targets = [
+                    ...(node.parentFolderId ? [{ id: 'root', name: t('browser.root') }] : []),
+                    ...ownFolders(fileTree).filter((folder) => folder.id !== node.parentFolderId),
+                ];
+                if (targets.length) {
+                    options.push({
+                        label: t('browser.move'),
+                        children: targets.map(({ id, name }) => ({ label: name, action: () => handleMove(node, id) })),
+                    });
+                }
             }
-
-            options.push({
-                label: t('browser.rename'),
-                action: () => {
-                    const newName = prompt(`'${node.name}' için yeni isim girin:`, node.name);
-                    if (newName && newName.trim()) {
-                        renameNode(node.id, newName.trim());
-                    }
-                }
-            });
-            options.push({
-                label: t('browser.delete'),
-                action: () => {
-                    // ÖNEMLİ: Gerçek bir uygulamada burada özel bir onay penceresi kullanılmalıdır.
-                    // Proje kuralları gereği window.confirm'den kaçınılmıştır.
-                    deleteNode(node.id);
-                }
-            });
+            options.push({ label: t('browser.rename'), action: () => setRenamingId(node.id) });
+            options.push({ label: t('browser.delete'), action: () => askToDelete(node) });
         }
         return options;
     };
@@ -340,6 +250,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
             onDragEnter={handleDragEnter}
             onDragLeave={handleDragLeave}
             onDragOver={handleDragOver}
+            onDropCapture={() => setIsDragOver(false)} // also when a folder in the tree takes the drop
             onDrop={handleDrop}
             style={{ width: '100%', height: '100%' }}
         >
@@ -355,18 +266,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                     <div className="file-browser__actions">
                         <button
                             type="button"
-                            onClick={async () => {
-                                try {
-                                    const isSystemFolder = selectedNode?.id === 'folder-dawg-library' ||
-                                        selectedNode?.id === 'folder-user-samples' ||
-                                        selectedNode?.id?.startsWith('folder-dawg-');
-                                    const parentId = (selectedNode?.type === 'folder' && !isSystemFolder) ? selectedNode.id : 'root';
-                                    await createFolder(parentId);
-                                } catch (error) {
-                                    console.error('Failed to create folder:', error);
-                                    apiClient.showToast(`Klasör oluşturulamadı: ${error.message}`, 'error', 5000);
-                                }
-                            }}
+                            onClick={() => createFolder(uploadTarget(selectedNode) || 'root').catch(() => {})}
                             title={t('browser.newFolder')}
                             className="file-browser__action-btn"
                         >
@@ -386,7 +286,7 @@ export default function FileBrowserPanel({ onRequestClose }) {
                             ref={fileInputRef}
                             className="file-browser__upload-input"
                             onChange={handleFileUpload}
-                            accept="audio/*,.mid,.midi"
+                            accept={SOUND_ACCEPT}
                         />
                     </div>
                 </div>
@@ -448,28 +348,33 @@ export default function FileBrowserPanel({ onRequestClose }) {
                             onContextMenu={handleContextMenu}
                             onNodeClick={setSelectedNode}
                             selectedNode={selectedNode}
+                            renamingId={renamingId}
+                            onRenamed={handleRenamed}
+                            onDropFiles={upload}
                         />
                     ))
                 )}
             </div>
 
             {/* Upload Progress Indicator */}
-            {uploadingFiles.size > 0 && (
+            {uploads.length > 0 && (
                 <div className="file-browser__upload-progress">
-                    <div className="file-browser__upload-progress-header">
-                        <Upload size={16} />
-                        <span>Uploading {uploadingFiles.size} file{uploadingFiles.size > 1 ? 's' : ''}</span>
-                    </div>
+                    {uploads.some((u) => u.status === 'uploading') && (
+                        <div className="file-browser__upload-progress-header">
+                            <Upload size={16} />
+                            <span>{translate('browser.uploading', { n: uploads.filter((u) => u.status === 'uploading').length })}</span>
+                        </div>
+                    )}
                     <div className="file-browser__upload-progress-list">
-                        {Array.from(uploadingFiles.entries()).map(([filename, fileState]) => (
-                            <div key={filename} className={`file-browser__upload-item file-browser__upload-item--${fileState.status}`}>
+                        {uploads.map((fileState) => (
+                            <div key={fileState.key} className={`file-browser__upload-item file-browser__upload-item--${fileState.status}`}>
                                 <div className="file-browser__upload-item-icon">
                                     {fileState.status === 'uploading' && <Loader2 size={14} className="spinning" />}
                                     {fileState.status === 'success' && <CheckCircle2 size={14} />}
                                     {fileState.status === 'error' && <XCircle size={14} />}
                                 </div>
                                 <div className="file-browser__upload-item-content">
-                                    <div className="file-browser__upload-item-name">{filename}</div>
+                                    <div className="file-browser__upload-item-name">{fileState.name}</div>
                                     {fileState.status === 'uploading' && (
                                         <div className="file-browser__upload-item-progress">
                                             <div
@@ -488,6 +393,22 @@ export default function FileBrowserPanel({ onRequestClose }) {
             <div className="file-browser__preview">
                 <FileBrowserPreview fileNode={selectedNode} />
             </div>
+
+            <ConfirmationModal
+                isOpen={Boolean(deleting)}
+                variant="danger"
+                title={t('browser.deleteTitle')}
+                message={deleting && (
+                    <>
+                        <p>{translate('browser.deleteText', { name: deleting.node.name })}</p>
+                        {deleting.usedIn.length > 0 && <p>{translate('browser.deleteUsed', { names: deleting.usedIn.join(', ') })}</p>}
+                    </>
+                )}
+                confirmText={t('browser.delete')}
+                cancelText={t('browser.cancel')}
+                onConfirm={() => { deleteNode(deleting.node.id); setDeleting(null); }}
+                onCancel={() => setDeleting(null)}
+            />
 
             {contextMenu && (
                 <ChannelContextMenu

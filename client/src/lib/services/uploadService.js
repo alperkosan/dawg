@@ -110,8 +110,13 @@ async function uploadUserAsset(file, { folderPath, parentFolderId, onProgress })
     parentFolderId: parentFolderId || null,
   });
 
-  await uploadInChunks(file, `/assets/upload/${assetId}/chunks`, onProgress);
-  return api.completeUpload(assetId);
+  try {
+    await uploadInChunks(file, `/assets/upload/${assetId}/chunks`, onProgress);
+    return await api.completeUpload(assetId);
+  } catch (error) {
+    await api.cancelUpload(assetId).catch(() => {}); // else the server frees its room after an hour
+    throw error;
+  }
 }
 
 /**

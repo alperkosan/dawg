@@ -7,7 +7,7 @@ import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { assetsService } from '../services/assets.js';
 import { storageService } from '../services/storage.js';
-import { assembleChunks, CHUNK_SIZE, MAX_UPLOAD_SIZE, saveChunk } from '../services/chunkedUpload.js';
+import { CHUNK_SIZE, MAX_UPLOAD_SIZE, saveChunk } from '../services/chunkedUpload.js';
 import { BadRequestError } from '../utils/errors.js';
 import { currentUserId } from '../middleware/auth.js';
 import { acceptChunks, audioMimeType, sendAudio } from '../utils/http.js';
@@ -30,13 +30,24 @@ const listAssetsSchema = z.object({
   offset: z.coerce.number().int().nonnegative().default(0),
 });
 
+// One file takes three requests and one more for every 4 MB, so a sample pack would soon
+// run into the general limit. The storage quota is what bounds uploads.
+const uploadLimit = { rateLimit: { max: 1000, timeWindow: 60_000 } };
+
+const nameSchema = z.string().trim().min(1).max(255);
+
 const renameAssetSchema = z.object({
-  newName: z.string().min(1).max(255),
+  newName: nameSchema,
 });
 
 const moveAssetSchema = z.object({
   folderPath: z.string(),
-  parentFolderId: z.string().uuid().optional(),
+  parentFolderId: z.string().uuid().nullish(), // null: out of every folder
+});
+
+const createFolderSchema = z.object({
+  name: nameSchema,
+  parentFolderId: z.string().uuid().nullish(),
 });
 
 const AssetParams = z.object({ assetId: z.string().uuid('Invalid id') });
@@ -80,17 +91,13 @@ export async function assetsRoutes(fastify: FastifyInstance) {
     }
   );
 
-  // Announce an upload: checks the quota and creates the record
+  // Announce an upload: reserves the room and creates the record
   fastify.post<{ Body: z.infer<typeof uploadRequestSchema> }>(
     '/upload/request',
-    { preHandler: [fastify.authenticate] },
+    { preHandler: [fastify.authenticate], config: uploadLimit },
     async (request, reply) => {
       const { userId } = request.user;
       const body = uploadRequestSchema.parse(request.body);
-      const quota = await assetsService.getUserQuota(userId);
-      if (quota.used_bytes + body.size > quota.quota_bytes) {
-        throw new BadRequestError('Storage quota exceeded. Maximum 1GB allowed.');
-      }
       const uploadRequest = await assetsService.createUploadRequest(
         userId,
         body.filename,
@@ -104,22 +111,25 @@ export async function assetsRoutes(fastify: FastifyInstance) {
   );
 
   // Send one piece of a requested upload (see services/chunkedUpload.ts)
-  fastify.put('/upload/:assetId/chunks/:index', { preHandler: [fastify.authenticate] }, async (request) => {
+  fastify.put('/upload/:assetId/chunks/:index', { preHandler: [fastify.authenticate], config: uploadLimit }, async (request) => {
     const { assetId, index } = AssetParams.extend({ index: z.string() }).parse(request.params);
     const asset = await assetsService.getAssetById(request.user.userId, assetId);
     if (asset.processing_status === 'completed') throw new BadRequestError('Upload is already complete');
     await saveChunk(assetId, index, asset.file_size, request.body);
+    await assetsService.touchUpload(assetId);
     return { success: true };
   });
 
   // Join the pieces and mark the asset as uploaded
-  fastify.post('/upload/complete/:assetId', { preHandler: [fastify.authenticate] }, async (request) => {
+  fastify.post('/upload/complete/:assetId', { preHandler: [fastify.authenticate], config: uploadLimit }, async (request) => {
     const { assetId } = AssetParams.parse(request.params);
-    const { userId } = request.user;
-    const asset = await assetsService.getAssetById(userId, assetId);
-    if (asset.processing_status === 'completed') return asset;
-    await assembleChunks(assetId, asset.file_size, asset.storage_key);
-    return assetsService.completeUpload(userId, assetId);
+    return assetsService.finishUpload(request.user.userId, assetId);
+  });
+
+  // Which of the owner's projects would fall silent without this sound
+  fastify.get('/:assetId/usage', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { assetId } = AssetParams.parse(request.params);
+    return { projects: await assetsService.getAssetUsage(request.user.userId, assetId) };
   });
 
   // The owner's file, or a sound of a project the viewer may open. Read through the
@@ -194,7 +204,7 @@ export async function assetsRoutes(fastify: FastifyInstance) {
   );
 
   // Create folder
-  fastify.post<{ Body: { name: string; parentFolderId?: string } }>(
+  fastify.post<{ Body: z.infer<typeof createFolderSchema> }>(
     '/folders',
     { preHandler: [fastify.authenticate] },
     async (
@@ -202,14 +212,10 @@ export async function assetsRoutes(fastify: FastifyInstance) {
       reply
     ) => {
       const userId = request.user.userId;
-      const { name, parentFolderId } = request.body;
-
-      if (!name || name.trim().length === 0) {
-        throw new BadRequestError('Folder name is required');
-      }
+      const { name, parentFolderId } = createFolderSchema.parse(request.body);
 
       // ✅ FIX: Create folder in database
-      const folder = await assetsService.createFolder(userId, name.trim(), parentFolderId);
+      const folder = await assetsService.createFolder(userId, name, parentFolderId || undefined);
       return reply.send(folder);
     }
   );

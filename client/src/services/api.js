@@ -342,9 +342,11 @@ class ApiClient {
     });
   }
 
+  // The library reports on uploads itself, file by file
   async requestUpload(fileData) {
     return this.request('/assets/upload/request', {
       method: 'POST',
+      suppressToasts: true,
       body: JSON.stringify(fileData),
     });
   }
@@ -352,6 +354,22 @@ class ApiClient {
   async completeUpload(assetId) {
     return this.request(`/assets/upload/complete/${assetId}`, {
       method: 'POST',
+      suppressToasts: true,
+    });
+  }
+
+  /** Takes back an upload that broke off. */
+  async cancelUpload(assetId) {
+    return this.request(`/assets/${assetId}`, {
+      method: 'DELETE',
+      suppressToasts: true,
+    });
+  }
+
+  /** The member's projects that use a sound. */
+  async getAssetUsage(assetId) {
+    return this.request(`/assets/${assetId}/usage`, {
+      method: 'GET',
     });
   }
 

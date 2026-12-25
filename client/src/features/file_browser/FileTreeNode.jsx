@@ -1,15 +1,46 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useDrag } from 'react-dnd';
 import { ChevronRight } from 'lucide-react';
 import { BrandIcon } from '@/components/icons/BrandIcons';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { nameFromFile } from '@/config/instrumentNames';
-import { useFileBrowserStore } from '@/store/useFileBrowserStore';
+import { uploadTarget, useFileBrowserStore } from '@/store/useFileBrowserStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { getMediaPlayer } from '@/lib/media/MediaPlayer';
 import { DND_TYPES, FILE_SYSTEM_TYPES } from '@/config/constants'; // GÜNCELLENDİ
 import { CURSORS } from '@/lib/ui/cursorSystem';
 
-const DraggableFileNode = ({ node, onContextMenu, children }) => {
+/** The name as a text field. A file keeps its ending, so only the part before it is edited. */
+function NameField({ node, onDone }) {
+    const ending = node.type === FILE_SYSTEM_TYPES.FILE ? /\.[^.]+$/.exec(node.name)?.[0] ?? '' : '';
+    const [name, setName] = useState(node.name.slice(0, node.name.length - ending.length));
+    const done = useRef(false);
+    const close = (save) => {
+        if (done.current) return; // Enter and Escape also take the focus away
+        done.current = true;
+        onDone(save && name.trim() ? name.trim() + ending : null);
+    };
+    return (
+        <input
+            className="file-node__rename"
+            aria-label={node.name}
+            autoFocus
+            maxLength={255 - ending.length}
+            value={name}
+            onFocus={(e) => e.target.select()}
+            onChange={(e) => setName(e.target.value)}
+            onClick={(e) => e.stopPropagation()}
+            onBlur={() => close(true)}
+            onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') close(true);
+                if (e.key === 'Escape') close(false);
+            }}
+        />
+    );
+}
+
+const DraggableFileNode = ({ node, onContextMenu, locked, children }) => {
     const [isDragging, setIsDragging] = React.useState(false);
 
     // Use native HTML5 drag for compatibility with both React DND and native drop zones
@@ -39,7 +70,7 @@ const DraggableFileNode = ({ node, onContextMenu, children }) => {
 
     // ✅ FIX: Allow dragging all files (including system assets) to channel rack
     // readOnly only prevents moving files within file browser, not dragging to channel rack
-    const isDraggable = node.type === FILE_SYSTEM_TYPES.FILE; // All files can be dragged
+    const isDraggable = node.type === FILE_SYSTEM_TYPES.FILE && !locked; // not while its name is being edited
 
     return (
         <div
@@ -54,7 +85,8 @@ const DraggableFileNode = ({ node, onContextMenu, children }) => {
     );
 };
 
-export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, depth = 0 }) {
+export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, renamingId, onRenamed, onDropFiles, depth = 0 }) {
+    const { t } = useLocale();
     const [isOpen, setIsOpen] = useState(true);
     const [isDragOver, setIsDragOver] = useState(false);
     const isSelected = Boolean(
@@ -120,18 +152,17 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
         }
     };
 
-    // ✅ NEW: Handle drag over for drop zones
+    // A sound that was just uploaded or picked elsewhere comes into view
+    const rowRef = useRef(null);
+    useEffect(() => {
+        if (isSelected) rowRef.current?.scrollIntoView?.({ block: 'nearest' });
+    }, [isSelected]);
+
     const handleDragOver = (e) => {
-        if (node.type === FILE_SYSTEM_TYPES.FOLDER &&
-            !node.readOnly &&
-            node.id !== 'folder-dawg-library' &&
-            !node.id?.startsWith('folder-dawg-') &&
-            node.id !== 'folder-user-samples') {
-            e.preventDefault();
-            e.stopPropagation();
-            e.dataTransfer.dropEffect = 'move';
-            setIsDragOver(true);
-        }
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'copy'; // must match what the drag allows, else the browser never drops
+        setIsDragOver(true);
     };
 
     const handleDragLeave = (e) => {
@@ -148,6 +179,11 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
         e.stopPropagation();
         setIsDragOver(false);
 
+        if (e.dataTransfer.files.length) {
+            onDropFiles(e.dataTransfer.files, node);
+            return;
+        }
+
         try {
             const dragData = e.dataTransfer.getData('application/x-dawg-file-node');
             if (!dragData) return;
@@ -157,30 +193,18 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
             // Don't allow dropping on itself
             if (draggedNode.nodeId === node.id) return;
 
-            // Only allow dropping files into folders
-            if (node.type === FILE_SYSTEM_TYPES.FOLDER &&
-                !node.readOnly &&
-                node.id !== 'folder-dawg-library' &&
-                !node.id?.startsWith('folder-dawg-') &&
-                node.id !== 'folder-user-samples') {
-                await moveNode(draggedNode.nodeId, node.id);
-            }
+            await moveNode(draggedNode.nodeId, uploadTarget(node) || 'root');
         } catch (error) {
             console.error('Failed to move file:', error);
-            const { apiClient } = await import('@/services/api.js');
-            apiClient.showToast(`Failed to move file: ${error.message}`, 'error', 5000);
         }
     };
 
     const isFolder = node.type === FILE_SYSTEM_TYPES.FOLDER; // GÜNCELLENDİ
     const isFile = node.type === FILE_SYSTEM_TYPES.FILE; // GÜNCELLENDİ
 
-    // ✅ Check if folder can accept drops (user-created folders only)
-    const canAcceptDrop = isFolder &&
-        !node.readOnly &&
-        node.id !== 'folder-dawg-library' &&
-        !node.id?.startsWith('folder-dawg-') &&
-        node.id !== 'folder-user-samples';
+    // The member's own folders, and "My Sounds" for what is in none of them
+    const canAcceptDrop = isFolder && (node.id === 'folder-user-samples' || Boolean(uploadTarget(node)));
+    const isRenaming = renamingId === node.id;
 
     const nodeClasses = `file-node ${isSelected ? 'file-node--selected' : ''} ${isDragOver ? 'file-node--drag-over' : ''} ${canAcceptDrop ? 'file-node--drop-zone' : ''}`;
     const togglerClasses = `file-node__toggler ${isOpen ? 'file-node__toggler--open' : ''}`;
@@ -188,6 +212,7 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
 
     const nodeContent = (
         <div
+            ref={rowRef}
             className={nodeClasses}
             onClick={handleNodeClick}
             onContextMenu={(e) => onContextMenu(e, node)}
@@ -205,9 +230,9 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
                         ? <BrandIcon name="pause" size={16} />
                         : <InstrumentIcon of={node.name} size={18} />}
             </div>
-            <span className="file-node__name" data-playing={isPlayingNode || undefined} data-loading={isLoadingNode || undefined} title={node.name}>
-                {isFile ? nameFromFile(node.name) : node.name}
-            </span>
+            {isRenaming ? <NameField node={node} onDone={(name) => onRenamed(node, name)} /> : <span className="file-node__name" data-playing={isPlayingNode || undefined} data-loading={isLoadingNode || undefined} title={node.name}>
+                {node.id === 'folder-user-samples' ? t('browser.mySamples') : isFile ? nameFromFile(node.name) : node.name}
+            </span>}
         </div>
     );
 
@@ -224,6 +249,9 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
                                 onContextMenu={onContextMenu}
                                 onNodeClick={onNodeClick}
                                 selectedNode={selectedNode}
+                                renamingId={renamingId}
+                                onRenamed={onRenamed}
+                                onDropFiles={onDropFiles}
                                 depth={depth + 1}
                             />
                         ))}
@@ -233,5 +261,5 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, d
         );
     }
 
-    return isFile ? <DraggableFileNode node={node} onContextMenu={onContextMenu}>{nodeContent}</DraggableFileNode> : nodeContent;
+    return isFile ? <DraggableFileNode node={node} onContextMenu={onContextMenu} locked={isRenaming}>{nodeContent}</DraggableFileNode> : nodeContent;
 }

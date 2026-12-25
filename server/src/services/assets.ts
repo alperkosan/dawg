@@ -6,6 +6,9 @@
 import { getDatabase } from './database.js';
 import { NotFoundError, BadRequestError } from '../utils/errors.js';
 import { storageService } from './storage.js';
+import { assembleChunks, discardChunks } from './chunkedUpload.js';
+import { looksLikeSound, soundExtension } from '../utils/audioFile.js';
+import { logger } from '../utils/logger.js';
 import crypto from 'crypto';
 import type { UserAsset, UserStorageQuota } from '../types/index.js';
 
@@ -14,6 +17,7 @@ export const assetsService = {
    * Get user storage quota
    */
   async getUserQuota(userId: string): Promise<UserStorageQuota> {
+    await this.releaseAbandonedUploads(userId);
     const db = getDatabase();
     const result = await db.query(
       `SELECT user_id, quota_bytes, used_bytes
@@ -51,6 +55,27 @@ export const assetsService = {
   },
 
   /**
+   * An upload reserves its room when it is announced. One that has received nothing for
+   * an hour gives it back, unless its file did arrive and only the last step was lost.
+   */
+  async releaseAbandonedUploads(userId: string): Promise<void> {
+    const db = getDatabase();
+    const { rows } = await db.query(
+      `SELECT id, storage_key FROM user_assets
+       WHERE user_id = $1 AND processing_status = 'uploading' AND updated_at < NOW() - INTERVAL '1 hour'`,
+      [userId]
+    );
+    for (const { id, storage_key: storageKey } of rows) {
+      try {
+        if (await storageService.hasFile(storageKey)) await this.completeUpload(userId, id);
+        else await this.deleteAsset(userId, id);
+      } catch (error) {
+        logger.warn({ err: error, assetId: id }, 'Abandoned upload could not be released');
+      }
+    }
+  },
+
+  /**
    * List user assets
    */
   async listUserAssets(
@@ -68,7 +93,7 @@ export const assetsService = {
              is_processed, processing_status, processing_error,
              thumbnail_url, waveform_data, created_at, updated_at, processed_at
       FROM user_assets
-      WHERE user_id = $1
+      WHERE user_id = $1 AND processing_status <> 'uploading'
     `;
     const params: any[] = [userId];
     let paramIndex = 2;
@@ -127,17 +152,12 @@ export const assetsService = {
     folderPath: string = '/',
     parentFolderId?: string
   ): Promise<{ assetId: string; uploadId: string; storageKey: string }> {
-    // Check quota
-    const quota = await this.getUserQuota(userId);
-    if (quota.used_bytes + size > quota.quota_bytes) {
-      throw new BadRequestError('Storage quota exceeded. Maximum 1GB allowed.');
-    }
+    const fileExtension = soundExtension(filename);
+    if (!fileExtension) throw new BadRequestError('This is not a sound file');
+    await this.releaseAbandonedUploads(userId);
 
     const assetId = crypto.randomUUID();
     // ✅ FIX: Use assetId as filename in storage (easier access, no special characters)
-    // Extract file extension from original filename
-    const path = await import('path');
-    const fileExtension = path.extname(filename) || '.wav';
     const storageFilename = `${assetId}${fileExtension}`;
     
     // ✅ FIX: Use same format as storageService.uploadFile for consistency
@@ -168,21 +188,61 @@ export const assetsService = {
       }
     }
 
-    // Create asset record in database
-    const db = getDatabase();
-    await db.query(
-      `INSERT INTO user_assets 
-       (id, user_id, filename, original_filename, file_size, mime_type,
-        storage_key, storage_url, folder_path, parent_folder_id, processing_status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'uploading')`,
-      [assetId, userId, filename, filename, size, mimeType, storageKey, storageUrl, folderPath, validParentFolderId]
-    );
+    // The quota row stays locked until the record counts towards it, so uploads that
+    // are announced at the same moment cannot share the same free room
+    const client = await getDatabase().connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('INSERT INTO user_storage_quota (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING', [userId]);
+      const { rows } = await client.query(
+        'SELECT quota_bytes, used_bytes FROM user_storage_quota WHERE user_id = $1 FOR UPDATE',
+        [userId]
+      );
+      if (Number(rows[0].used_bytes) + size > Number(rows[0].quota_bytes)) {
+        throw new BadRequestError('Not enough storage left');
+      }
+      await client.query(
+        `INSERT INTO user_assets
+         (id, user_id, filename, original_filename, file_size, mime_type,
+          storage_key, storage_url, folder_path, parent_folder_id, processing_status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'uploading')`,
+        [assetId, userId, filename, filename, size, mimeType, storageKey, storageUrl, folderPath, validParentFolderId]
+      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
 
     return {
       assetId,
       uploadId: assetId, // Same as assetId for now
       storageKey,
     };
+  },
+
+  /** A piece arrived: the upload is alive. */
+  async touchUpload(assetId: string): Promise<void> {
+    await getDatabase().query('UPDATE user_assets SET updated_at = NOW() WHERE id = $1', [assetId]);
+  },
+
+  /** Joins the pieces. A file that turns out not to be a sound is removed again. */
+  async finishUpload(userId: string, assetId: string): Promise<UserAsset> {
+    const asset = await this.getAssetById(userId, assetId);
+    if (asset.processing_status === 'completed') return asset;
+    let isSound = true;
+    try {
+      await assembleChunks(assetId, asset.file_size, asset.storage_key, (file) => {
+        isSound = looksLikeSound(file);
+        if (!isSound) throw new BadRequestError('This is not a sound file');
+      });
+    } catch (error) {
+      if (!isSound) await this.deleteAsset(userId, assetId);
+      throw error;
+    }
+    return this.completeUpload(userId, assetId);
   },
 
   /**
@@ -243,6 +303,18 @@ export const assetsService = {
     return this.getAssetById(result.rows[0].user_id, assetId);
   },
 
+  /** The owner's projects that name this sound, so nobody deletes one by accident. */
+  async getAssetUsage(userId: string, assetId: string): Promise<{ id: string; title: string }[]> {
+    await this.getAssetById(userId, assetId);
+    const { rows } = await getDatabase().query(
+      `SELECT id, title FROM projects
+       WHERE user_id = $1 AND deleted_at IS NULL AND strpos(project_data::text, $2) > 0
+       ORDER BY updated_at DESC`,
+      [userId, assetId]
+    );
+    return rows;
+  },
+
   /**
    * Get asset by ID
    */
@@ -301,29 +373,22 @@ export const assetsService = {
       throw new BadRequestError('Asset is not a folder');
     }
 
-    // ✅ FIX: Check if folder has children (files or subfolders)
-    const db = getDatabase();
-    const childrenResult = await db.query(
-      `SELECT id, mime_type FROM user_assets 
-       WHERE parent_folder_id = $1 AND user_id = $2`,
+    // UNION drops repeats, so this ends even for folders that contain each other
+    const { rows } = await getDatabase().query(
+      `WITH RECURSIVE inside AS (
+         SELECT id, mime_type FROM user_assets WHERE id = $1 AND user_id = $2
+         UNION
+         SELECT a.id, a.mime_type FROM user_assets a JOIN inside ON a.parent_folder_id = inside.id
+         WHERE a.user_id = $2
+       )
+       SELECT id, mime_type FROM inside`,
       [folderId, userId]
     );
-    
-    if (childrenResult.rows.length > 0) {
-      // Recursively delete all children first
-      for (const child of childrenResult.rows) {
-        if (child.mime_type === 'folder') {
-          await this.deleteFolder(userId, child.id);
-        } else {
-          await this.deleteAsset(userId, child.id);
-        }
-      }
-    }
-
-    // Delete folder from database (trigger will update quota)
-    await db.query(`DELETE FROM user_assets WHERE id = $1 AND user_id = $2`, [folderId, userId]);
-    
-    console.log(`✅ Deleted folder ${folderId} (${folder.filename})`);
+    for (const { id } of rows.filter((row) => row.mime_type !== 'folder')) await this.deleteAsset(userId, id);
+    await getDatabase().query("DELETE FROM user_assets WHERE id = ANY($1::uuid[]) AND user_id = $2 AND mime_type = 'folder'", [
+      rows.map((row) => row.id),
+      userId,
+    ]);
   },
 
   /**
@@ -332,6 +397,8 @@ export const assetsService = {
   async deleteAsset(userId: string, assetId: string): Promise<void> {
     // Verify ownership and get asset info before deletion
     const asset = await this.getAssetById(userId, assetId);
+
+    if (asset.processing_status === 'uploading') await discardChunks(assetId, asset.file_size);
 
     // ✅ FIX: Delete from storage first
     try {
@@ -380,10 +447,26 @@ export const assetsService = {
     userId: string,
     assetId: string,
     folderPath: string,
-    parentFolderId?: string
+    parentFolderId?: string | null
   ): Promise<UserAsset> {
     // Verify ownership
     await this.getAssetById(userId, assetId);
+
+    if (parentFolderId) {
+      // The target and every folder around it
+      const { rows } = await getDatabase().query(
+        `WITH RECURSIVE around AS (
+           SELECT id, parent_folder_id FROM user_assets WHERE id = $1 AND user_id = $2 AND mime_type = 'folder'
+           UNION
+           SELECT a.id, a.parent_folder_id FROM user_assets a JOIN around ON a.id = around.parent_folder_id
+           WHERE a.user_id = $2
+         )
+         SELECT id FROM around`,
+        [parentFolderId, userId]
+      );
+      if (rows.length === 0) throw new BadRequestError('Folder not found');
+      if (rows.some((row) => row.id === assetId)) throw new BadRequestError('A folder cannot go into itself');
+    }
 
     // Update folder
     const db = getDatabase();
