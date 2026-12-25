@@ -118,6 +118,8 @@ function ChannelContextMenu({ x, y, onClose, options }) {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [onClose]);
 
+  if (!options.length) return null; // locked library files have nothing to offer
+
   const menuContent = (
     <div
       ref={menuRef}
