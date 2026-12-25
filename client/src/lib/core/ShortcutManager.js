@@ -88,6 +88,9 @@ class ShortcutManager {
      * Core Event Loop
      */
     handleKeyDown(e) {
+        // A question is on screen: Space or Delete answers that, it must not reach the song behind it
+        if (document.querySelector('[role="alertdialog"]')) return;
+
         // 1. Always ignore if typing in input
         if (isWriting(e.target)) {
             // A key still down from a note goes on repeating in the box that was clicked meanwhile

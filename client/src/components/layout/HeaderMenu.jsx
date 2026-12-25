@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /** Button with a sheet under it. Closes on Escape, on a click elsewhere, or when `children` calls close(). */
-export default function HeaderMenu({ className = '', label, button, align = 'left', width = 290, disabled, children }) {
+export default function HeaderMenu({ className = '', label, button, align = 'left', width = 290, disabled, onOpen, children }) {
   const [isOpen, setIsOpen] = useState(false);
   const root = useRef(null);
   const [place, setPlace] = useState(null);
@@ -34,7 +34,7 @@ export default function HeaderMenu({ className = '', label, button, align = 'lef
   return (
     <div className="header-menu" ref={root}>
       <button type="button" className={className} title={label} aria-label={label} aria-expanded={isOpen}
-        disabled={disabled} onClick={() => setIsOpen(!isOpen)}>
+        disabled={disabled} onClick={() => { if (!isOpen) onOpen?.(); setIsOpen(!isOpen); }}>
         {typeof button === 'function' ? button(isOpen) : button}
       </button>
       {isOpen && <div className="header-menu__sheet" style={place || { visibility: 'hidden' }}>{children(close)}</div>}

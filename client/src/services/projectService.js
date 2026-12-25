@@ -139,9 +139,9 @@ export const projectService = {
   /**
    * Delete project
    */
-  async deleteProject(projectId) {
+  async deleteProject(projectId, options) {
     try {
-      return await apiClient.deleteProject(projectId);
+      return await apiClient.deleteProject(projectId, options);
     } catch (error) {
       console.error('Failed to delete project:', error);
       throw error;

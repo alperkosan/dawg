@@ -47,3 +47,18 @@ describe('a note held while a text box is clicked', () => {
     ShortcutManager.handleKeyUp(event('KeyZ'));
   });
 });
+
+it('leaves the song alone while a question is on screen', () => {
+  const edit = vi.fn(() => true);
+  ShortcutManager.registerContext('EDIT', SHORTCUT_PRIORITY.CONTEXTUAL, { onKeyDown: edit });
+  const question = document.createElement('div');
+  question.setAttribute('role', 'alertdialog');
+  document.body.append(question);
+  const press = () => ShortcutManager.handleKeyDown({ target: document.body, code: 'Delete', stopPropagation() {} });
+  press();
+  expect(edit).not.toHaveBeenCalled();
+  question.remove();
+  press();
+  expect(edit).toHaveBeenCalledOnce();
+  ShortcutManager.unregisterContext('EDIT');
+});

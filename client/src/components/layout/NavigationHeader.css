@@ -84,7 +84,18 @@ button.app-header__project[aria-expanded=true], .app-header__icon[aria-expanded=
 .header-menu__row:hover:not(:disabled), .header-menu__row[aria-current] { background: var(--zenith-overlay-medium); }
 .header-menu__row[aria-current] { font-weight: 700; }
 .header-menu__search { height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: var(--zenith-bg-tertiary); color: var(--zenith-text-primary); }
-.header-menu__list { display: flex; flex-direction: column; max-height: 320px; overflow-y: auto; }
+/* The global thin scrollbar would bring Chromium's arrows and ignore the rules below */
+.header-menu__list { display: flex; flex-direction: column; gap: 2px; max-height: min(360px, 55vh); overflow-y: auto; scrollbar-gutter: stable; scrollbar-width: auto; scrollbar-color: auto; }
+.header-menu__list::-webkit-scrollbar-track { background: transparent; }
+.header-menu__project { display: flex; flex: none; gap: 2px; }
+.header-menu__project > .header-menu__row { position: relative; flex: 1; min-width: 0; }
+.header-menu__project > .header-menu__row > small { white-space: nowrap; }
+.header-menu__project > .header-menu__row[aria-current] { background: none; }
+.header-menu__project > .header-menu__row[aria-current]::before { content: ''; position: absolute; top: 7px; bottom: 7px; left: 0; width: 3px; border-radius: 2px; background: var(--zenith-accent-hot); }
+.header-menu__project > .header-menu__row:hover:not(:disabled) { background: var(--zenith-overlay-medium); }
+.header-menu__delete { display: grid; place-items: center; flex: none; width: 30px; border-radius: 5px; color: var(--zenith-text-secondary); opacity: .35; }
+.header-menu__project:hover > .header-menu__delete, .header-menu__project:focus-within > .header-menu__delete { opacity: 1; }
+.header-menu__delete:hover { color: var(--zenith-error); background: var(--zenith-overlay-medium); }
 .header-menu__note { margin: 0; padding: 4px 8px; color: var(--zenith-text-secondary); }
 
 @media (max-width: 760px) {

@@ -73,6 +73,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     const saveStatusRef = useRef(saveStatus);
     saveStatusRef.current = saveStatus;
     const savesUnderWayRef = useRef(0);
+    const deletedRef = useRef(new Set());
     const trackerRef = useRef(null);
     trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
     const tracker = trackerRef.current;
@@ -238,6 +239,19 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
         }
     }, [nameProject, prepareEmptyWorkspace, projectOpened, saveBeforeReplacing, tracker]);
 
+    const handleDeleteProject = useCallback(async (projectId) => {
+        // In the save queue: a save under way lands first, a later one sees it is gone
+        await enqueueSave(async () => {
+            // The studio says it in the user's language
+            await projectService.deleteProject(projectId, { quietSuccess: true });
+            deletedRef.current.add(projectId);
+        });
+        if (projectIdRef.current !== projectId) return;
+        previewUpdaterRef.current.cancel();
+        tracker.close();
+        await loadDefaultWorkspace();
+    }, [loadDefaultWorkspace, tracker]);
+
     const handleEditTitle = useCallback(() => {
         setShowProjectTitleModal(true);
     }, []);
@@ -290,6 +304,8 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             try {
                 // The save before this one may have been the project's first
                 if (!projectId && stillOpen()) projectId = projectIdRef.current;
+                // Queued while its project was being deleted
+                if (deletedRef.current.has(projectId)) return;
                 let project;
                 if (projectId) {
                     project = (await projectService.saveProject(projectId, projectData, { suppressToasts }))?.project;
@@ -552,6 +568,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
         // Actions
         handleProjectSelect,
         handleNewProject,
+        handleDeleteProject,
         handleSave,
         handleSaveCopy,
         handleEditTitle,

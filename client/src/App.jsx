@@ -86,6 +86,7 @@ function DAWApp() {
     showCopyPrompt,
     handleProjectSelect,
     handleNewProject,
+    handleDeleteProject,
     handleSave,
     handleSaveCopy,
     handleEditTitle,
@@ -266,6 +267,7 @@ function DAWApp() {
               currentProjectTitle={currentProjectTitle}
               onProjectSelect={handleProjectSelect}
               onNewProject={handleNewProject}
+              onDeleteProject={handleDeleteProject}
               onEditTitle={handleEditTitle}
               onExport={() => setIsExportPanelOpen(true)}
               onSave={() => handleSave()}
@@ -360,7 +362,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
+  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
   return <>{renderContent()}</>;
 }

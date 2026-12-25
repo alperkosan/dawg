@@ -19,7 +19,7 @@ import '@fontsource-variable/archivo/wdth.css';
 import './NavigationHeader.css';
 
 export default function NavigationHeader({
-  currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onEditTitle, onSave, onExport, saveStatus = 'saved',
+  currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onDeleteProject, onEditTitle, onSave, onExport, saveStatus = 'saved',
   foreignAuthor = null, // name of the owner while somebody else's project is open
 }) {
   const { pathname } = useLocation();
@@ -60,7 +60,7 @@ export default function NavigationHeader({
         <div className="app-header__work">
           {isMember
             ? <ProjectSelector currentProjectId={currentProjectId} title={currentProjectTitle}
-                onProjectSelect={onProjectSelect} onNewProject={onNewProject} onRename={onEditTitle} />
+                onProjectSelect={onProjectSelect} onNewProject={onNewProject} onRename={onEditTitle} onDeleteProject={onDeleteProject} />
             : <span className="app-header__project">{t('project.untitled')}</span>}
           {isMember && foreignAuthor !== null && (
             <button type="button" className="app-header__foreign" onClick={onSave} title={t('project.copyTitle')}>

@@ -199,7 +199,7 @@ class ApiClient {
 
         // ✅ Show success toast for POST/PUT/DELETE operations (unless suppressed)
         // Only show if backend explicitly returns a message or success field
-        if (!suppressToasts && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
+        if (!suppressToasts && !options.quietSuccess && ['POST', 'PUT', 'DELETE', 'PATCH'].includes(method)) {
           // Check if response has a success message from backend
           if (data.message) {
             this._showToast(data.message, 'success', 3000);
@@ -322,8 +322,9 @@ class ApiClient {
     }
   }
 
-  async deleteProject(id) {
+  async deleteProject(id, options) {
     return this.request(`/projects/${id}`, {
+      ...options,
       method: 'DELETE',
     });
   }

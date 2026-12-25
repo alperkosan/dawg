@@ -3,7 +3,7 @@
  * Reusable confirmation dialog to replace native confirm()
  */
 
-import React from 'react';
+import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import './ConfirmationModal.css';
 
@@ -16,11 +16,40 @@ export default function ConfirmationModal({
   onConfirm,
   onCancel,
   variant = 'default', // 'default', 'danger', 'warning'
+  busy = false,
 }) {
+  const titleId = useId();
+  const cancelRef = useRef(null);
+  const confirmRef = useRef(null);
+
+  // Before the next effect moves the focus
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const before = document.activeElement;
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  }, [isOpen]);
+
+  // Also after a failed try: disabled buttons lose the focus
+  useEffect(() => {
+    if (isOpen && !busy) (variant === 'danger' ? cancelRef : confirmRef).current?.focus();
+  }, [isOpen, busy, variant]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKey = (e) => {
+      e.stopPropagation(); // the studio's shortcuts and the window below stay quiet
+      if (e.key === 'Escape' && !busy) onCancel?.();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [isOpen, busy, onCancel]);
+
   if (!isOpen) return null;
 
   const handleOverlayClick = (e) => {
-    if (e.target === e.currentTarget) {
+    if (e.target === e.currentTarget && !busy) {
       onCancel?.();
     }
   };
@@ -28,9 +57,10 @@ export default function ConfirmationModal({
   // ✅ FIX: Use Portal to render outside stacking context (fixes centering issues)
   return createPortal(
     <div className="confirmation-modal-overlay" onClick={handleOverlayClick}>
-      <div className="confirmation-modal" onClick={(e) => e.stopPropagation()}>
+      <div className="confirmation-modal" role="alertdialog" aria-modal="true" aria-labelledby={titleId}
+        onClick={(e) => e.stopPropagation()}>
         <div className="confirmation-modal__header">
-          <h2 className="confirmation-modal__title">{title}</h2>
+          <h2 id={titleId} className="confirmation-modal__title">{title}</h2>
         </div>
         <div className="confirmation-modal__body">
           {/* ✅ FIX: Use div instead of p to allow block content (nested divs/uls) */}
@@ -38,14 +68,18 @@ export default function ConfirmationModal({
         </div>
         <div className="confirmation-modal__actions">
           <button
+            ref={cancelRef}
             type="button"
+            disabled={busy}
             className="confirmation-modal__button confirmation-modal__button--cancel"
             onClick={onCancel}
           >
             {cancelText}
           </button>
           <button
+            ref={confirmRef}
             type="button"
+            disabled={busy}
             className={`confirmation-modal__button confirmation-modal__button--confirm confirmation-modal__button--${variant}`}
             onClick={onConfirm}
           >
