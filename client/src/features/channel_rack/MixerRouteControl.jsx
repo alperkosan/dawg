@@ -191,8 +191,9 @@ export const MixerRouteControl = ({
     window.addEventListener('mouseup', handleUp);
   }, [currentIndex, routeOptions, routeInstrumentToTrack, instrumentId, openPopover]);
 
+  // Alt only: a plain wheel scrolls the list, and the chips pass under the pointer while it does
   const handleWheel = useCallback((e) => {
-    e.preventDefault();
+    if (!e.altKey) return;
     e.stopPropagation();
     const dir = e.deltaY < 0 ? 1 : -1;
     applyRouteByIndex(currentIndex + dir);
@@ -230,7 +231,7 @@ export const MixerRouteControl = ({
         onWheel={handleWheel}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
-        title={`Mikser: ${currentOption.name} (${currentOption.badge})\nTıkla: Kanal seç • Sürükle/Tekerlek: Değiştir • Çift/Sağ Tık: Mikserde Aç`}
+        title={`Mikser: ${currentOption.name} (${currentOption.badge})\nTıkla: Kanal seç • Sürükle veya Alt+Tekerlek: Değiştir • Çift/Sağ Tık: Mikserde Aç`}
       >
         {currentOption.badge}
       </button>

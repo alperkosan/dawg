@@ -12,7 +12,7 @@ import { AddNoteCommand } from '@/lib/commands/AddNoteCommand';
 import { DeleteNoteCommand } from '@/lib/commands/DeleteNoteCommand';
 import { DND_TYPES, PANEL_IDS } from '@/config/constants';
 import { storeManager } from '@/store/StoreManager';
-import { createScrollSynchronizer, createWheelForwarder } from '@/lib/utils/scrollSync';
+import { linkScroll } from '@/lib/utils/scrollSync';
 import EventBus from '@/lib/core/EventBus';
 
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
@@ -260,80 +260,13 @@ function ChannelRackComponent() {
     return { type: 'instruments', data: orderedChannels };
   }, [instrumentsMap, globalChannelOrder, allChannels]);
 
-  // ✅ PERFORMANCE OPTIMIZED: High-performance scroll synchronization using optimized utilities
   useEffect(() => {
-    if (!isChannelRackVisible) {
-      return;
-    }
-
-    const mainGrid = scrollContainerRef.current;
-    const instrumentsList = instrumentListRef.current;
-    const timeline = timelineContainerRef.current;
-
-    if (!mainGrid || !instrumentsList || !timeline) return;
-
-    console.log('🔄 ChannelRack: Setting up optimized scroll synchronization');
-
-    // ✅ FIX: Bidirectional scroll sync
-    // Grid scroll Y -> Instruments list scroll Y
-    const gridToInstrumentsSync = createScrollSynchronizer(
-      { current: mainGrid },
-      [{ ref: { current: instrumentsList }, axis: 'y', method: 'scroll' }],
-      null,
-      { throttleMs: 8, debugMode: false }
-    );
-
-    // ✅ FIX: Instruments list scroll Y -> Grid scroll Y (reverse sync)
-    // Use a flag to prevent infinite loops
-    let isSyncingFromInstruments = false;
-    const handleInstrumentsScroll = () => {
-      if (isSyncingFromInstruments) return;
-      if (!mainGrid || !instrumentsList) return;
-
-      isSyncingFromInstruments = true;
-      requestAnimationFrame(() => {
-        if (mainGrid && instrumentsList) {
-          mainGrid.scrollTop = instrumentsList.scrollTop;
-        }
-        isSyncingFromInstruments = false;
-      });
-    };
-
-    instrumentsList.addEventListener('scroll', handleInstrumentsScroll, { passive: true });
-
-    // Grid scroll X -> Timeline scroll X
-    const gridToTimelineSync = createScrollSynchronizer(
-      { current: mainGrid },
-      [{ ref: { current: timeline }, axis: 'x', method: 'scroll' }],
-      null,
-      { throttleMs: 8, debugMode: false }
-    );
-
-    // ✅ PERFORMANCE: Use optimized wheel forwarder with momentum
-    // This forwards wheel events from instruments list to grid
-    const wheelForwarderCleanup = createWheelForwarder(
-      { current: instrumentsList },
-      { current: mainGrid },
-      'both', // Allow both x and y wheel forwarding
-      {
-        throttleMs: 8,
-        enableMomentum: true,
-        momentumDecay: 0.92, // Slightly more responsive
-        maxDelta: 120, // Prevent excessive jumps
-        debugMode: false
-      }
-    );
-
-    console.log('🔄 ChannelRack: Optimized scroll sync initialized');
-
-    return () => {
-      gridToInstrumentsSync();
-      gridToTimelineSync();
-      wheelForwarderCleanup();
-      instrumentsList.removeEventListener('scroll', handleInstrumentsScroll);
-      console.log('🔄 ChannelRack: Optimized scroll sync cleaned up');
-    };
-  }, [isChannelRackVisible]); // Re-run when panel visibility changes
+    if (!isChannelRackVisible) return undefined;
+    const grid = scrollContainerRef.current;
+    const list = instrumentListRef.current;
+    if (!grid || !list) return undefined;
+    return linkScroll({ grid, list, ruler: timelineContainerRef.current });
+  }, [isChannelRackVisible]);
 
   // ⚡ PERFORMANCE: Track scroll position and viewport size for rendering
   useEffect(() => {
@@ -453,26 +386,22 @@ function ChannelRackComponent() {
   }, [isPlaying, followPlayheadMode, playbackMode, viewportWidth, isChannelRackVisible]);
 
 
-  // Track user interaction to pause follow mode temporarily
+  // Following the playhead waits until two seconds after the user's last scroll or press
   useEffect(() => {
-    const handleUserScroll = () => {
+    const boxes = [scrollContainerRef.current, instrumentListRef.current].filter(Boolean);
+    let timer = null;
+    const pauseFollowing = () => {
       userInteractionRef.current = true;
-      const timer = setTimeout(() => {
-        userInteractionRef.current = false;
-      }, 2000);
-      return () => clearTimeout(timer);
+      clearTimeout(timer);
+      timer = setTimeout(() => { userInteractionRef.current = false; }, 2000);
     };
-
-    const mainGrid = scrollContainerRef.current;
-    if (mainGrid) {
-      mainGrid.addEventListener('wheel', handleUserScroll);
-      mainGrid.addEventListener('mousedown', handleUserScroll);
-      return () => {
-        mainGrid.removeEventListener('wheel', handleUserScroll);
-        mainGrid.removeEventListener('mousedown', handleUserScroll);
-      };
-    }
-  }, []);
+    for (const box of boxes) for (const type of ['wheel', 'mousedown']) box.addEventListener(type, pauseFollowing, { passive: true });
+    return () => {
+      clearTimeout(timer);
+      userInteractionRef.current = false;
+      for (const box of boxes) for (const type of ['wheel', 'mousedown']) box.removeEventListener(type, pauseFollowing);
+    };
+  }, [isChannelRackVisible]);
 
   const handleNoteToggle = useCallback((instrumentId, step) => {
     try {

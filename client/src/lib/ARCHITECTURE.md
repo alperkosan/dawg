@@ -443,7 +443,7 @@ EffectFactory.deserialize(data, audioContext)
 **Performance**:
 - `objectPool.js` - Object pooling for performance
 - `performanceMonitor.js` - Performance tracking
-- `scrollSync.js` - Synchronized scrolling
+- `scrollSync.js` - Keeps the Channel Rack list, grid and ruler in step
 
 **UI**:
 - `pianoRollUtils.js` - Piano roll calculations

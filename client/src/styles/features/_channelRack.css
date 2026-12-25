@@ -232,8 +232,10 @@
   z-index: 20;
   background-color: var(--zenith-bg-secondary);
   border-right: 1px solid var(--zenith-border-medium);
-  overflow-y: hidden;
+  /* Scrolls natively, in step with the grid (linkScroll); the grid shows the scrollbar for both */
+  overflow-y: auto;
   overflow-x: hidden;
+  scrollbar-width: none;
   display: flex;
   flex-direction: column;
 }
