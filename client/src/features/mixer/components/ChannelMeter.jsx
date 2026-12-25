@@ -19,6 +19,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { meterService } from '@/lib/services/MeterService';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { useThemeStore } from '@/store/useThemeStore';
+import { dbToPosition } from '@/lib/utils/levelScale';
 import './ChannelMeter.css';
 
 const DEFAULT_WIDTH = 60;
@@ -28,12 +29,7 @@ const PEAK_HOLD_DURATION = 2000;
 const SCALE_TICKS = [12, 6, 3, 0, -3, -6, -12, -18, -24, -30, -36, -42, -48, -54, -60];
 const LABELED_SCALE_TICKS = new Set([12, 6, 3, 0, -3, -6, -12, -24, -36, -48, -60]);
 
-const clampDb = (value) => Math.max(-60, Math.min(12, value));
-
-const dbToPercent = (db) => {
-  const clampedDb = clampDb(db);
-  return ((clampedDb + 60) / 72) * 100;
-};
+const dbToPercent = (db) => dbToPosition(db) * 100;
 
 const getColor = (db) => {
   if (db > 0) return '#ef4444';

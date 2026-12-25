@@ -4,6 +4,8 @@
  * Features:
  * - Precision machined fader cap with center hairline (no glowing pill stick)
  * - Zero-lag drag (no CSS transition during drag), Shift+Drag 5x fine control
+ * - Grabbing the cap keeps the value; pressing elsewhere on the rail moves it there
+ * - More travel around 0 dB (see levelScale.js)
  * - Unity (0 dB) reference tick + subtle scale marks
  * - Mouse wheel fine nudge & Double-click to reset to default (0.0 dB)
  * - Portaled live dB HUD while dragging when showValue={false}
@@ -13,6 +15,12 @@ import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useControlTheme } from '../useControlTheme';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { dbToPosition, positionToDb } from '@/lib/utils/levelScale';
+
+const CAP_HEIGHT = 24;
+const FINE_DRAG = 0.2;
+/** Dragging within this many dB of 0 lands on 0. */
+const UNITY_SNAP = 0.35;
 
 export const Fader = ({
   label,
@@ -37,7 +45,8 @@ export const Fader = ({
 
   const trackRef = useRef(null);
   const rafRef = useRef(null);
-  const dragStateRef = useRef({ startY: 0, startValue: 0 });
+  // Travel so far (0..1, may run past the ends) and the pointer height it belongs to
+  const dragStateRef = useRef({ y: 0, position: 0 });
   const latestEventRef = useRef({ clientY: 0, shiftKey: false });
   const onChangeRef = useRef(onChange);
   const onChangeEndRef = useRef(onChangeEnd);
@@ -47,21 +56,19 @@ export const Fader = ({
     onChangeEndRef.current = onChangeEnd;
   }, [onChange, onChangeEnd]);
 
-  const valueToPosition = useCallback((val) => {
-    const safeVal = typeof val === 'number' && !Number.isNaN(val) ? val : defaultValue;
-    const clamped = Math.max(min, Math.min(max, safeVal));
-    const span = max - min;
-    if (span === 0) return 0;
-    return ((clamped - min) / span) * 100;
-  }, [min, max, defaultValue]);
+  const valueToPosition = useCallback((val) => (
+    dbToPosition(typeof val === 'number' && !Number.isNaN(val) ? val : defaultValue, min, max)
+  ), [min, max, defaultValue]);
 
-  const calculateAbsoluteValue = useCallback((clientY) => {
-    if (!trackRef.current) return min;
-    const rect = trackRef.current.getBoundingClientRect();
-    const pctFromTop = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
-    const pct = 100 - pctFromTop;
-    return min + (pct / 100) * (max - min);
+  const valueAt = useCallback((position) => {
+    const val = positionToDb(position, min, max);
+    return min < 0 && max > 0 && Math.abs(val) < UNITY_SNAP ? 0 : val;
   }, [min, max]);
+
+  const placeHud = useCallback((val) => {
+    const rect = trackRef.current.getBoundingClientRect();
+    setHudPos({ x: rect.left + rect.width / 2, y: rect.bottom - valueToPosition(val) * rect.height - 18 });
+  }, [valueToPosition]);
 
   const formatReadout = useCallback((val) => {
     if (typeof val !== 'number' || Number.isNaN(val)) return '0.0';
@@ -69,84 +76,66 @@ export const Fader = ({
     return `${val > 0 ? '+' : ''}${val.toFixed(precision)}${unit ? ` ${unit}` : ''}`;
   }, [min, precision, unit]);
 
+  const applyDrag = useCallback(() => {
+    rafRef.current = null;
+    if (!trackRef.current) return;
+    const { clientY, shiftKey } = latestEventRef.current;
+    const drag = dragStateRef.current;
+    const travel = (drag.y - clientY) / Math.max(1, trackRef.current.getBoundingClientRect().height);
+    if (travel === 0) return;
+    drag.position += travel * (shiftKey ? FINE_DRAG : 1);
+    drag.y = clientY;
+    // Fine dragging must be able to stop just beside 0 dB
+    const next = shiftKey ? positionToDb(drag.position, min, max) : valueAt(drag.position);
+    onChangeRef.current?.(next);
+    placeHud(next);
+  }, [min, max, valueAt, placeHud]);
+
   const handleMouseMove = useCallback((e) => {
     if (disabled) return;
     latestEventRef.current = { clientY: e.clientY, shiftKey: e.shiftKey };
-
-    if (rafRef.current !== null) return;
-
-    rafRef.current = requestAnimationFrame(() => {
-      const { clientY, shiftKey } = latestEventRef.current;
-      let nextVal;
-      if (shiftKey && trackRef.current) {
-        // 5x fine relative control when Shift is held
-        const rect = trackRef.current.getBoundingClientRect();
-        const deltaY = dragStateRef.current.startY - clientY;
-        const deltaPct = (deltaY / Math.max(1, rect.height)) * 0.2;
-        nextVal = dragStateRef.current.startValue + deltaPct * (max - min);
-      } else {
-        nextVal = calculateAbsoluteValue(clientY);
-        // Subtle magnetic snap near 0 dB unity (+/- 0.35 dB)
-        if (min < 0 && max > 0 && Math.abs(nextVal) < 0.35) {
-          nextVal = 0;
-        }
-      }
-
-      const clamped = Math.max(min, Math.min(max, nextVal));
-      onChangeRef.current?.(clamped);
-
-      if (trackRef.current) {
-        const rect = trackRef.current.getBoundingClientRect();
-        const posPct = ((clamped - min) / (max - min)) * 100;
-        const capY = rect.bottom - (posPct / 100) * rect.height;
-        setHudPos({ x: rect.left + rect.width / 2, y: capY - 18 });
-      }
-      rafRef.current = null;
-    });
-  }, [disabled, min, max, calculateAbsoluteValue]);
+    if (rafRef.current === null) rafRef.current = requestAnimationFrame(applyDrag);
+  }, [disabled, applyDrag]);
 
   const handleMouseUp = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      applyDrag();
+    }
+
     setIsDragging(false);
     setHudPos(null);
     clearGlobalCursor();
 
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
-    }
-
     onChangeEndRef.current?.();
     window.removeEventListener('mousemove', handleMouseMove);
     window.removeEventListener('mouseup', handleMouseUp);
-  }, [handleMouseMove]);
+  }, [applyDrag, handleMouseMove]);
 
   const handleMouseDown = useCallback((e) => {
     if (disabled || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
 
-    const clickedVal = e.shiftKey ? value : calculateAbsoluteValue(e.clientY);
-    const snappedVal = (!e.shiftKey && min < 0 && max > 0 && Math.abs(clickedVal) < 0.35) ? 0 : clickedVal;
+    const rect = trackRef.current.getBoundingClientRect();
+    let position = valueToPosition(value);
+    let next = value;
+    const onCap = Math.abs(rect.bottom - position * rect.height - e.clientY) <= CAP_HEIGHT / 2;
+    if (!onCap && !e.shiftKey) {
+      position = (rect.bottom - e.clientY) / Math.max(1, rect.height);
+      next = valueAt(position);
+      onChangeRef.current?.(next);
+    }
 
-    dragStateRef.current = { startY: e.clientY, startValue: snappedVal };
+    dragStateRef.current = { y: e.clientY, position };
     latestEventRef.current = { clientY: e.clientY, shiftKey: e.shiftKey };
-
-    if (!e.shiftKey) {
-      onChangeRef.current?.(snappedVal);
-    }
-
-    if (!showValue && trackRef.current) {
-      const rect = trackRef.current.getBoundingClientRect();
-      const posPct = ((snappedVal - min) / (max - min)) * 100;
-      const capY = rect.bottom - (posPct / 100) * rect.height;
-      setHudPos({ x: rect.left + rect.width / 2, y: capY - 18 });
-    }
+    if (!showValue) placeHud(next);
 
     setIsDragging(true);
     setGlobalCursor('resizeNS');
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
-  }, [disabled, value, min, max, showValue, calculateAbsoluteValue, handleMouseMove, handleMouseUp]);
+  }, [disabled, value, showValue, valueToPosition, valueAt, placeHud, handleMouseMove, handleMouseUp]);
 
   const handleDoubleClick = useCallback((e) => {
     e.stopPropagation();
@@ -166,9 +155,8 @@ export const Fader = ({
     onChangeEnd?.();
   }, [disabled, min, max, value, onChange, onChangeEnd]);
 
-  const position = valueToPosition(value);
-  const unityPos = (min < 0 && max > 0) ? valueToPosition(0) : null;
-  const capHeight = 24;
+  const position = valueToPosition(value) * 100;
+  const unityPos = (min < 0 && max > 0) ? valueToPosition(0) * 100 : null;
   const capWidth = Math.min(24, Math.max(18, width - 6));
 
   return (
@@ -261,9 +249,9 @@ export const Fader = ({
         <div
           className="pointer-events-none absolute left-1/2 -translate-x-1/2 flex flex-col items-center justify-center"
           style={{
-            bottom: `calc(${position}% - ${capHeight / 2}px)`,
+            bottom: `calc(${position}% - ${CAP_HEIGHT / 2}px)`,
             width: `${capWidth}px`,
-            height: `${capHeight}px`,
+            height: `${CAP_HEIGHT}px`,
             borderRadius: '4px',
             background: 'linear-gradient(180deg, #22232B 0%, #15161C 50%, #1C1D24 100%)',
             border: `1px solid ${isDragging ? 'var(--zenith-accent-hot)' : 'rgba(242, 239, 234, 0.13)'}`,

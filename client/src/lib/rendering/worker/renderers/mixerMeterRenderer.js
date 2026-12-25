@@ -1,3 +1,5 @@
+import { dbToPosition } from '../../../utils/levelScale.js';
+
 const DEFAULT_PALETTE = {
   background: '#05080f',
   rail: '#0e141f',
@@ -18,11 +20,6 @@ const LABELED_SCALE_TICKS = new Set([12, 6, 3, 0, -3, -6, -12, -24, -36, -48, -6
 
 const DEFAULT_WIDTH = 24;
 const DEFAULT_HEIGHT = 140;
-
-const dbToPercent = (db) => {
-  const clamped = Math.max(-60, Math.min(12, db));
-  return (clamped + 60) / 72;
-};
 
 const getColor = (palette, db) => {
   if (db > 0) return palette.clip;
@@ -113,7 +110,7 @@ export const mixerMeterRenderer = {
       const scaleEnd = width - 4;
 
       SCALE_TICKS.forEach((db) => {
-        const y = padY + (1 - dbToPercent(db)) * innerH;
+        const y = padY + (1 - dbToPosition(db)) * innerH;
         const isMajor = db % 6 === 0;
         ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
         ctx.lineWidth = isMajor ? 1 : 0.6;
@@ -170,7 +167,7 @@ export const mixerMeterRenderer = {
 
       const drawSegments = () => {
         for (let db = -48; db <= 0; db += 12) {
-          const percent = dbToPercent(db);
+          const percent = dbToPosition(db);
           const y = railY + railHeight - percent * railHeight;
           ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.035)';
           ctx.lineWidth = 1;
@@ -201,10 +198,10 @@ export const mixerMeterRenderer = {
         ctx.globalAlpha = 1;
       };
 
-      const peakPercent = dbToPercent(state.peak);
-      const rmsPercent = dbToPercent(state.rms);
-      const peakHoldPercent = dbToPercent(state.peakHold);
-      const ghostPercent = dbToPercent(state.ghostTrail);
+      const peakPercent = dbToPosition(state.peak);
+      const rmsPercent = dbToPosition(state.rms);
+      const peakHoldPercent = dbToPosition(state.peakHold);
+      const ghostPercent = dbToPosition(state.ghostTrail);
 
       const peakColor = getColor(state.palette, state.peak);
       const rmsColor = getColor(state.palette, state.rms);
