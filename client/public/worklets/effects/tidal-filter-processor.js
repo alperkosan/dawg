@@ -19,12 +19,138 @@
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
-const STEP = 16; // samples between coefficient updates
-const NOTES = [1 / 32, 1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 3 / 16, 3 / 8, 1 / 12, 1 / 6]; // of a whole note
+import { finite, glide, Selector, SweepClock, sweptHz } from '../motion.js';
+
+const STEP = 16;
+
+class Driver {
+  os = new Oversampler(2);
+  line = new BlockDelay(31);
+  source = new Float32Array(128);
+  out = new Float32Array(128);
+
+  process(input, drive, change) {
+    const { source, line, os, out } = this;
+    for (let i = 0; i < input.length; i++) source[i] = finite(input[i]);
+    const clean = this.clean = line.push(source);
+    if (drive === 1 && !change) {
+      for (let i = 0; i < input.length; i++) out[i] = clean[i];
+      return;
+    }
+    const high = os.up(source);
+    if (change) {
+      for (let i = 0; i < high.length; i++) {
+        const d = drive + change * i * 0.5;
+        high[i] = fastTanh(high[i] * d) / Math.sqrt(d);
+      }
+    } else {
+      const makeup = 1 / Math.sqrt(drive);
+      for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * drive) * makeup;
+    }
+    os.down(out);
+    if (drive >= 1.5 && change >= 0) return;
+    for (let i = 0; i < input.length; i++) {
+      const amount = Math.min(1, (drive + change * i - 1) * 2);
+      out[i] = clean[i] + (out[i] - clean[i]) * amount;
+    }
+  }
+}
+
+class Filter {
+  state = [new Float64Array(4), new Float64Array(4)];
+
+  reset(model) {
+    this.model = model;
+    this.g = null;
+    for (const s of this.state) s.fill(0);
+  }
+
+  render(drivers, output, start, g, controls, fading) {
+    const { model } = this;
+    const { resonance, type, wet, fade, sweep } = controls;
+    let low = 1, band = 0, high = 0;
+    if (model === 0) {
+      if (type < 0.33) { band = type * 3; low = 1 - band; }
+      else if (type < 0.66) { high = (type - 0.33) * 3; band = 1 - high; low = 0; }
+      else { low = Math.min(1, (type - 0.66) * 3); high = 1; }
+    }
+    const damping = model === 2 ? 1.6 - 1.56 * resonance : model === 3 ? 1.6 - 1.2 * resonance : 1 - 0.9801 * resonance;
+    const feedback = 3.9 * resonance;
+    const calm = model === 1 ? 1 : Math.min(1, Math.cbrt(damping));
+    // Crossfade the output taps directly, including the notch's different resonance trim.
+    if (this.type !== type) {
+      this.type = type;
+      this.remaining = 0.012 * sampleRate;
+    }
+    const mix = this.remaining > STEP ? STEP / this.remaining : 1;
+    if (this.remaining > 0) this.remaining -= STEP;
+    const notch = high === 1 ? low : 0;
+    if (this.g !== null && mix < 1) {
+      low = this.low + (low - this.low) * mix;
+      band = this.band + (band - this.band) * mix;
+      high = this.high + (high - this.high) * mix;
+      this.notch += (notch - this.notch) * mix;
+    } else this.notch = notch;
+    const level = wet * (calm + (1 - calm) * this.notch);
+    const grit = 48000 / sampleRate;
+    const fadeStep = 1 / (0.012 * sampleRate);
+    if (this.g === null) {
+      this.g = g;
+      this.low = low;
+      this.band = band;
+      this.high = high;
+      this.level = level;
+      this.wet = wet;
+    }
+    const lowPass = low === 1 && high === 0 && this.low === 1 && this.high === 0;
+    for (let i = start; i < start + STEP; i++) {
+      const t = (i - start + 1) / STEP;
+      const dry = 1 - this.wet - (wet - this.wet) * t;
+      const gain = this.level + (level - this.level) * t;
+      const f = sweep ? this.g + (g - this.g) * t : g;
+      const a = f / (1 + f);
+      const solve = 1 / (1 + feedback * a * a * a * a);
+      for (let ch = 0; ch < output.length; ch++) {
+        const { clean, out } = drivers[ch];
+        const to = output[ch];
+        const s = this.state[ch];
+        const v = out[i];
+        let y;
+        if (model === 1) {
+          const held = (((s[0] * a + s[1]) * a + s[2]) * a + s[3]) * (1 - a);
+          y = fastTanh((v * (1 + feedback * 0.5) - feedback * held) * solve);
+          for (let k = 0; k < 4; k++) {
+            const d = (y - s[k]) * a;
+            y = d + s[k];
+            s[k] = y + d;
+          }
+        } else {
+          const v1 = (s[0] + f * (v - s[1])) / (1 + f * (f + damping));
+          const v2 = s[1] + f * v1;
+          s[0] = 2 * v1 - s[0];
+          s[1] = 2 * v2 - s[1];
+          if (model === 2) s[0] += (fastTanh(s[0]) - s[0]) * grit;
+          y = lowPass ? v2 : (this.low + (low - this.low) * t) * v2 + (this.band + (band - this.band) * t) * v1
+            + (this.high + (high - this.high) * t) * (v - damping * v1 - v2);
+        }
+        const value = dry * clean[i] + gain * y;
+        if (fading) to[i] += (value - to[i]) * Math.min(1, fade + (i - start) * fadeStep);
+        else to[i] = value;
+      }
+    }
+    this.g = g;
+    this.low = low;
+    this.band = band;
+    this.high = high;
+    this.level = level;
+    this.wet = wet;
+  }
+}
 
 class TidalFilterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'sweep', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'cutoff', defaultValue: 1000, minValue: 20, maxValue: 20000 },
       { name: 'resonance', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'filterType', defaultValue: 0, minValue: 0, maxValue: 1 },
@@ -36,23 +162,27 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
       { name: 'lfoDepth', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'lfoShape', defaultValue: 0, minValue: 0, maxValue: 3 }, // sine, triangle, square, saw
       { name: 'lfoTempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
-      { name: 'lfoNoteDivision', defaultValue: 3, minValue: 0, maxValue: 9 }, // index into NOTES
+      { name: 'lfoNoteDivision', defaultValue: 3, minValue: 0, maxValue: 9 }, // beat division
       { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
-    this.bypassed = false;
-    this.state = [new Float64Array(4), new Float64Array(4)];
-    this.drivers = [0, 1].map(() => ({ os: new Oversampler(2), dry: new BlockDelay(31), out: new Float32Array(128) }));
-    this.clean = [null, null];
-    this.model = 0;
-    this.cutoff = 0; // smoothed, 0 = not started
-    this.phase = 0; // LFO, 0..1
+    this.clock = new SweepClock(options);
+    this.model = new Selector();
+    this.shape = new Selector();
+    this.enabled = new Selector();
+    this.range = new Selector(1);
+    this.drivers = [new Driver(), new Driver()];
+    this.filter = new Filter();
+    this.previous = new Filter();
+    this.fade = 1;
+    this.phase = 0;
     this.sincePost = 0;
-    this.port.onmessage = (e) => {
-      if (e.data.type === 'bypass') this.bypassed = Boolean(e.data.value);
+    this.port.onmessage = ({ data }) => {
+      if (data.type === 'sync') this.clock.sync = data;
+      if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
     };
   }
 
@@ -64,131 +194,58 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
     return Math.sin(2 * Math.PI * p);
   }
 
-  process(inputs, outputs, parameters) {
-    const input = inputs[0];
-    const output = outputs[0];
-    if (!output || !output.length) return true;
-    if (!input || !input.length || this.bypassed) {
-      for (let ch = 0; ch < output.length; ch++) {
-        const from = input && (input[ch] || input[0]);
-        if (from) output[ch].set(from); else output[ch].fill(0);
-      }
-      return true;
+  process([input], [output], p) {
+    const n = input[0].length;
+    const model = this.model.read(p.filterModel);
+    if (this.filter.model === undefined) this.filter.reset(model);
+    if (model !== this.filter.model && this.fade === 1) {
+      const next = this.previous;
+      this.previous = this.filter;
+      this.filter = next;
+      next.reset(model);
+      this.fade = 0;
     }
-
-    const P = (name) => parameters[name][0];
-    const target = P('cutoff');
-    const resonance = P('resonance');
-    const type = P('filterType');
-    const drive = P('drive');
-    const wet = P('wet');
-    const dry = 1 - wet;
-    const model = Math.min(3, Math.floor(P('filterModel') + 0.001));
-    const lfoOn = P('lfoEnabled') > 0.5;
-    const depth = P('lfoDepth');
-    const shape = Math.floor(P('lfoShape') + 0.001);
-    const rate = P('lfoTempoSync') > 0.5
-      ? P('bpm') / 240 / NOTES[Math.floor(P('lfoNoteDivision') + 0.001)]
-      : P('lfoRate');
-
-    if (model !== this.model) {
-      this.model = model;
-      for (const s of this.state) s.fill(0);
+    const syncRate = this.clock.advance(n, p.bpm[0], p.lfoTempoSync, p.lfoNoteDivision);
+    if (syncRate) this.phase = this.clock.phase;
+    const shape = this.shape.read(p.lfoShape);
+    const enabled = this.enabled.read(p.lfoEnabled);
+    const depth = enabled * p.lfoDepth[0];
+    const wet = this.bypassed ? 0 : p.wet[0];
+    this.sweep = this.range.read(p.sweep);
+    this.cutoff ??= p.cutoff[0];
+    this.resonance ??= p.resonance[0];
+    this.type = p.filterType[0];
+    this.depth ??= depth;
+    this.wet ??= wet;
+    this.rate ??= p.lfoRate[0];
+    this.drive ??= p.drive[0];
+    const change = (p.drive[0] - this.drive) * glide(n);
+    for (let ch = 0; ch < output.length; ch++) {
+      this.drivers[ch].process(input[ch] || input[0], this.drive, change / n);
     }
-    if (!this.cutoff) this.cutoff = target;
+    this.drive += change;
+    if (Math.abs(this.drive - p.drive[0]) < 1e-6) this.drive = p.drive[0];
 
-    // Drive fades in from exactly clean at 1. Level rises half as fast as the drive.
-    const amount = Math.min(1, (drive - 1) * 2);
-    const makeup = 1 / Math.sqrt(drive);
-
-    // Mix of low, band and high outputs for the clean model
-    let low = 1, band = 0, high = 0;
-    if (model === 0) {
-      if (type < 0.33) { band = type * 3; low = 1 - band; }
-      else if (type < 0.66) { high = (type - 0.33) * 3; band = 1 - high; low = 0; }
-      else { low = Math.min(1, (type - 0.66) * 3); high = 1; }
-    }
-
-    const damping = model === 2 ? 1.6 - 1.56 * resonance : model === 3 ? 1.6 - 1.2 * resonance : 1 - 0.9801 * resonance;
-    const feedback = 3.9 * resonance; // ladder
-    const calm = model === 1 ? 1 : Math.min(1, Math.cbrt(damping));
-    const level = wet * (high === 1 ? calm + (1 - calm) * low : calm); // a notch has no peak to tame
-
-    const n = output[0].length;
-    const channels = Math.min(output.length, 2);
-    for (let ch = 0; ch < channels; ch++) {
-      const { os, dry: line, out } = this.drivers[ch];
-      const source = input[ch] || input[0];
-      const clean = line.push(source);
-      this.clean[ch] = clean;
-      if (amount > 0) {
-        const high = os.up(source);
-        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * drive) * makeup;
-        os.down(out);
-        for (let i = 0; i < n; i++) out[i] = clean[i] + (out[i] - clean[i]) * amount;
-      } else {
-        for (let i = 0; i < n; i++) out[i] = clean[i];
-      }
-    }
-    const glide = 1 - Math.exp(-STEP / (0.004 * sampleRate));
-    let swept = target;
-
+    const ease = glide(STEP);
+    const limit = 2 * STEP / (0.006 * sampleRate);
+    let swept;
     for (let start = 0; start < n; start += STEP) {
-      const end = Math.min(n, start + STEP);
-      this.cutoff += (target - this.cutoff) * glide;
-      if (Math.abs(target - this.cutoff) < target * 1e-4) this.cutoff = target;
-      swept = this.cutoff;
-      if (lfoOn) {
-        this.phase = (this.phase + (rate * (end - start)) / sampleRate) % 1;
-        swept = Math.max(20, Math.min(20000, swept * (1 + this.lfo(shape) * depth * 0.5)));
-      }
-
-      const g = Math.tan((Math.PI * Math.min(swept, sampleRate / 2.2)) / sampleRate);
-      const a1 = 1 / (1 + g * (g + damping));
-      const a2 = g * a1;
-      const a3 = g * a2;
-      const G = g / (1 + g);
-      const h = 1 / (1 + g);
-      const solve = 1 / (1 + feedback * G * G * G * G);
-
-      for (let ch = 0; ch < channels; ch++) {
-        const clean = this.clean[ch];
-        const drivenIn = this.drivers[ch].out;
-        const to = output[ch];
-        const s = this.state[ch];
-        for (let i = start; i < end; i++) {
-          const x = clean[i];
-          const v = drivenIn[i];
-
-          let y;
-          if (model === 1) {
-            const held = (((s[0] * G + s[1]) * G + s[2]) * G + s[3]) * h;
-            let u = fastTanh((v * (1 + feedback * 0.5) - feedback * held) * solve);
-            for (let k = 0; k < 4; k++) {
-              const d = (u - s[k]) * G;
-              u = d + s[k];
-              s[k] = u + d;
-            }
-            y = u;
-          } else {
-            const v3 = v - s[1];
-            const v1 = a1 * s[0] + a2 * v3;
-            const v2 = s[1] + a2 * s[0] + a3 * v3;
-            s[0] = 2 * v1 - s[0];
-            s[1] = 2 * v2 - s[1];
-            if (model === 2) s[0] = fastTanh(s[0]);
-            y = low * v2 + band * v1 + high * (v - damping * v1 - v2);
-          }
-          to[i] = dry * x + level * y;
-        }
-      }
+      this.cutoff += (p.cutoff[0] - this.cutoff) * ease;
+      this.resonance += (p.resonance[0] - this.resonance) * ease;
+      this.wet += (wet - this.wet) * ease;
+      this.depth += (depth - this.depth) * ease;
+      this.rate += (p.lfoRate[0] - this.rate) * ease;
+      if (enabled || syncRate) this.phase = (this.phase + (syncRate || this.rate) * STEP / sampleRate) % 1;
+      const goal = enabled || this.depth ? this.lfo(shape) : 0;
+      const last = this.wave ?? goal;
+      this.wave = this.sweep ? Math.max(last - limit, Math.min(last + limit, goal)) : goal;
+      swept = this.depth ? sweptHz(this.cutoff, this.wave * this.depth, this.sweep) : this.cutoff;
+      const g = Math.tan(Math.PI * Math.min(swept, sampleRate / 2.2) / sampleRate);
+      if (this.fade < 1) this.previous.render(this.drivers, output, start, g, this, false);
+      this.filter.render(this.drivers, output, start, g, this, this.fade < 1);
+      this.fade = Math.min(1, this.fade + STEP / (0.012 * sampleRate));
     }
-
-    for (const s of this.state) {
-      for (let k = 0; k < 4; k++) if (!Number.isFinite(s[k]) || Math.abs(s[k]) < 1e-15) s[k] = 0;
-    }
-
-    if (lfoOn && (this.sincePost += n) >= 512) {
+    if (enabled && (this.sincePost += n) >= 512) {
       this.sincePost = 0;
       this.port.postMessage({ type: 'lfo', cutoff: swept });
     }

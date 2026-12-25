@@ -17,6 +17,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'arcade', '8-bit', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       bitDepth: 4,
       sampleRateReduction: 4, // ~12kHz
       crush: 0.3,
@@ -31,6 +32,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'arcade', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       bitDepth: 8,
       sampleRateReduction: 2, // ~24kHz
       crush: 0.2,
@@ -45,10 +47,11 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'warm', 'digital'],
     author: 'DAWG Factory',
     settings: {
-      highCut: 9000,
+      level: 1,
+      highCut: 8000,
       bitDepth: 12,
-      sampleRateReduction: 2, // Full rate
-      crush: 0.3,
+      sampleRateReduction: 2, // ~24kHz
+      crush: 0.45,
       wet: 1
     }
   },
@@ -60,9 +63,10 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'crisp', 'gaming'],
     author: 'DAWG Factory',
     settings: {
-      highCut: 8000,
+      level: 1,
+      highCut: 7000,
       bitDepth: 16,
-      sampleRateReduction: 2, // ~24kHz
+      sampleRateReduction: 3, // ~16kHz
       crush: 0.1,
       wet: 1
     }
@@ -79,9 +83,10 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'hip-hop', 'vintage', 'warm'],
     author: 'DAWG Factory',
     settings: {
-      lowCut: 60,
+      level: 1,
+      lowCut: 23,
       highCut: 6000,
-      bitDepth: 6,
+      bitDepth: 5,
       sampleRateReduction: 6, // ~8kHz
       crush: 0.3,
       wet: 0.7
@@ -95,9 +100,10 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'tape', 'vintage', 'analog'],
     author: 'DAWG Factory',
     settings: {
-      lowCut: 40,
+      level: 1,
+      lowCut: 25,
       highCut: 7000,
-      bitDepth: 8,
+      bitDepth: 7,
       sampleRateReduction: 2,
       crush: 0.35,
       wet: 0.75
@@ -111,9 +117,10 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'cassette', '90s', 'nostalgic'],
     author: 'DAWG Factory',
     settings: {
-      lowCut: 70,
+      level: 1,
+      lowCut: 24,
       highCut: 9000,
-      bitDepth: 8,
+      bitDepth: 7,
       sampleRateReduction: 3, // ~16kHz
       crush: 0.25,
       wet: 0.8
@@ -131,9 +138,10 @@ export const arcadeCrusherPresets = [
     tags: ['telephone', 'lo-fi', 'creative', 'bandlimited'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       highCut: 3400,
       lowCut: 350,
-      bitDepth: 8,
+      bitDepth: 6,
       sampleRateReduction: 6, // ~8kHz
       crush: 0.4,
       wet: 1.0
@@ -147,9 +155,10 @@ export const arcadeCrusherPresets = [
     tags: ['radio', 'static', 'creative', 'extreme'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       highCut: 3000,
       lowCut: 450,
-      bitDepth: 5,
+      bitDepth: 4,
       sampleRateReduction: 8, // ~6kHz
       crush: 0.5,
       wet: 1.0
@@ -163,6 +172,7 @@ export const arcadeCrusherPresets = [
     tags: ['glitch', 'extreme', 'creative', 'destruction'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       bitDepth: 2,
       sampleRateReduction: 10, // ~4.8kHz
       crush: 0.7,
@@ -181,6 +191,7 @@ export const arcadeCrusherPresets = [
     tags: ['subtle', 'warm', 'gentle', 'texture'],
     author: 'DAWG Factory',
     settings: {
+      level: 1,
       highCut: 11000,
       bitDepth: 12,
       sampleRateReduction: 2,
@@ -196,7 +207,8 @@ export const arcadeCrusherPresets = [
     tags: ['subtle', 'texture', 'light', 'crunch'],
     author: 'DAWG Factory',
     settings: {
-      bitDepth: 7,
+      level: 1,
+      bitDepth: 6,
       sampleRateReduction: 3,
       crush: 0.1,
       wet: 0.4

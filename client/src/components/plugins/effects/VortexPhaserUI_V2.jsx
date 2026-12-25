@@ -1,8 +1,9 @@
 import React from 'react';
 import { D, Dial, Faceplate, Group, Screen, Segments, Stack, U, clamp, toDb, usePlugin, useSignal } from '../kit';
 import { useLfoPhase } from './lfoPhase';
+import { bassPole, phaserDry } from '../../../../public/worklets/motion.js';
 
-const [TOP, BOTTOM] = [15, -24]; // dB
+const BOTTOM = -24; // dB
 const [LOW, SPAN] = [200, 1800]; // Hz, the processor's sweep
 const NOTCHES = [1, 2, 3, 4, 5, 6].map((n) => ({ value: n * 2, label: String(n) }));
 
@@ -11,21 +12,36 @@ const OPPOSITE = { show: (v) => `${(v + 90).toFixed(0)}°`, read: (t) => U.deg.r
 
 const sweepHz = (phase, depth) => LOW + SPAN * depth * (Math.sin(phase * 2 * Math.PI) + 1) / 2;
 
-/** Gain in dB at hz while the stages are tuned to `tuned`: dry plus the all-pass chain with its feedback. */
-const response = (hz, tuned, { stages, feedback, wet }, sampleRate) => {
+// Add the unmoved one-pole bass as a complex response, including its phase.
+function gainDb(x, y, w, blend, rate) {
+  if (!blend) return toDb(Math.hypot(x, y));
+  const a = bassPole(rate);
+  const re = 1 - (1 - a) * Math.cos(w);
+  const im = (1 - a) * Math.sin(w);
+  const k = a / (re * re + im * im);
+  return toDb(Math.hypot(x + k * (re * (1 - x) - im * y), y - k * (im * (1 - x) + re * y)));
+}
+
+function response(hz, tuned, { stages, feedback, wet, blend }, sampleRate, peak = false) {
   const w = (2 * Math.PI * hz) / sampleRate;
+  const g = wet * (1 + feedback);
+  const dry = blend ? phaserDry(g, feedback) : 1 - wet;
+  const copies = blend ? dry * g : wet;
+  if (peak) return gainDb(dry + copies / (1 - feedback), 0, w, blend, sampleRate);
+
   const turn = -2 * Math.floor(stages) * Math.atan(Math.tan(w / 2) / Math.tan((Math.PI * tuned) / sampleRate));
   const re = 1 - feedback * Math.cos(turn - w);
   const im = -feedback * Math.sin(turn - w);
-  const k = wet / (re * re + im * im);
-  const x = 1 - wet + k * (Math.cos(turn) * re + Math.sin(turn) * im);
+  const k = copies / (re * re + im * im);
+  const x = dry + k * (Math.cos(turn) * re + Math.sin(turn) * im);
   const y = k * (Math.sin(turn) * re - Math.cos(turn) * im);
-  return toDb(Math.hypot(x, y));
-};
+  return gainDb(x, y, w, blend, sampleRate);
+}
 
 export default function VortexPhaserUI(props) {
   const p = usePlugin(props);
   const { v } = p;
+  const TOP = v.blend ? 18 : 29; // leave room to drag to 95% feedback
   const signal = useSignal(p, { fftSize: 4096 });
   const phaseAt = useLfoPhase(p.effectNode, v.rate);
   const sampleRate = p.effectNode?.context?.sampleRate || 48000;
@@ -57,16 +73,21 @@ export default function VortexPhaserUI(props) {
   };
 
   // The handle sits at the top of the sweep, at the height of the peaks
-  const peak = 1 - v.wet + v.wet / (1 - v.feedback);
+  const top = LOW + SPAN * v.depth;
+  const peak = (hz, feedback) => response(hz, hz, { ...v, feedback }, sampleRate, true);
   const handles = [{
     id: 'sweep', label: 'Depth and feedback', text: `${U.pct.show(v.depth)}, ${U.pct.show(v.feedback)}`,
-    x: D.freqX(LOW + SPAN * v.depth, 1), y: clamp(D.dbY(toDb(peak), 1, TOP, BOTTOM), 0.04, 1),
+    x: D.freqX(top, 1), y: clamp(D.dbY(peak(top, v.feedback), 1, TOP, BOTTOM), 0.04, 1),
     onDrag: ({ x, y }) => {
-      const gain = 10 ** ((TOP - y * (TOP - BOTTOM)) / 20);
-      p.set({
-        depth: clamp((D.xFreq(x, 1) - LOW) / SPAN, 0, 1),
-        ...(v.wet > 0.02 && { feedback: clamp(1 - v.wet / Math.max(v.wet, gain - 1 + v.wet), 0, 0.95) }),
-      });
+      const hz = clamp(D.xFreq(x, 1), LOW, LOW + SPAN);
+      const db = TOP - y * (TOP - BOTTOM);
+      let lo = 0, hi = 0.95;
+      for (let i = 0; i < 16; i++) {
+        const mid = (lo + hi) / 2;
+        if (peak(hz, mid) < db) lo = mid;
+        else hi = mid;
+      }
+      p.set({ depth: (hz - LOW) / SPAN, ...(v.wet > 0.02 && { feedback: Math.round(hi * 10000) / 10000 }) });
     },
     onReset: () => p.set({ depth: p.defaults.depth, feedback: p.defaults.feedback }),
   }];

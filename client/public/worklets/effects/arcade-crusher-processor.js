@@ -2,12 +2,43 @@
  * ArcadeCrusher Processor
  * Bit crusher: holds samples, drives, rounds to few bits, then the small speaker (low and high cut, 12 dB per octave).
  */
-import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+import { crusherDrive, crushSample, finite, glide, holdSamples, Selector } from '../motion.js';
+
+// Butterworth, 12 dB/octave. Fade through bypass independently of cutoff movement.
+class Cut {
+  z1 = 0;
+  z2 = 0;
+
+  filter(x, hz, keepLow) {
+    const on = keepLow ? hz < 19900 : hz > 20.5;
+    this.mix ??= Number(on);
+    if (!on && !this.mix) return;
+    const target = Math.tan(Math.PI * Math.min(hz, sampleRate / 2.2) / sampleRate);
+    this.g ??= target;
+    const step = (target - this.g) * glide(x.length) / x.length;
+    const fade = (on ? 1 : -1) / (0.012 * sampleRate);
+    let { z1, z2, g, mix } = this;
+    for (let i = 0; i < x.length; i++) {
+      g += step;
+      mix = Math.min(1, Math.max(0, mix + fade));
+      const v1 = (z1 + g * (x[i] - z2)) / (1 + g * (g + Math.SQRT2));
+      const v2 = z2 + g * v1;
+      z1 = 2 * v1 - z1;
+      z2 = 2 * v2 - z2;
+      x[i] += mix * (keepLow ? v2 - x[i] : -Math.SQRT2 * v1 - v2);
+    }
+    this.mix = mix;
+    this.g = mix ? g : null;
+    this.z1 = mix ? z1 : 0;
+    this.z2 = mix ? z2 : 0;
+  }
+}
 
 class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'level', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
       { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
       { name: 'lowCut', defaultValue: 20, minValue: 20, maxValue: 2000 },       // Hz, 20 = off
@@ -17,93 +48,82 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor(options) {
+  constructor() {
     super();
-    this.sampleRate = globalThis.sampleRate || 48000;
-    this.effectType = options?.processorOptions?.effectType || 'ArcadeCrusher';
-    this.settings = options?.processorOptions?.settings || {};
-    this.bypassed = false;
-
-    this.channelState = [
-      { held: 0, count: 0, low: new Float64Array(2), high: new Float64Array(2) },
-      { held: 0, count: 0, low: new Float64Array(2), high: new Float64Array(2) }
-    ];
-
-    this.port.onmessage = (e) => {
-      if (e.data.type === 'updateSettings') {
-        Object.assign(this.settings, e.data.data);
-      } else if (e.data.type === 'bypass') {
-        this.bypassed = e.data.value;
-      }
+    this.level = new Selector(1);
+    this.bits = new Selector(8);
+    this.channels = [0, 1].map(() => ({
+      held: 0, count: 0, low: new Cut(), high: new Cut()
+    }));
+    this.port.onmessage = ({ data }) => {
+      if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
     };
   }
 
-  getParam(param, index) {
-    if (!param) return undefined;
-    return param.length > 1 ? param[index] : param[0];
-  }
-
-  /** Butterworth filter over a block, in place; keeps the low or the high side of the cutoff. */
-  filter(x, s, hz, keepLow) {
-    const g = Math.tan((Math.PI * Math.min(hz, this.sampleRate / 2.2)) / this.sampleRate);
-    const a1 = 1 / (1 + g * (g + Math.SQRT2));
-    let [z1, z2] = s;
-    for (let i = 0; i < x.length; i++) {
-      const v3 = x[i] - z2;
-      const v1 = a1 * (z1 + g * v3);
-      const v2 = z2 + g * v1;
-      z1 = 2 * v1 - z1;
-      z2 = 2 * v2 - z2;
-      x[i] = keepLow ? v2 : x[i] - Math.SQRT2 * v1 - v2;
+  process([input], [output], p) {
+    const n = input[0].length;
+    const level = this.level.read(p.level);
+    const scale = 2 ** (this.bits.read(p.bitDepth) - 1);
+    const hold = holdSamples(p.sampleRateReduction[0], sampleRate, level);
+    const drive = crusherDrive(p.crush[0], scale, level);
+    this.scale ??= scale;
+    if (this.scale !== scale) {
+      this.previous = this.scale;
+      this.scale = scale;
+      this.fade = 0;
     }
-    s[0] = Math.abs(z1) > 1e-20 ? z1 : 0;
-    s[1] = Math.abs(z2) > 1e-20 ? z2 : 0;
-  }
+    const fadeStep = 1 / (0.012 * sampleRate);
+    const gain = drive > 1 ? 0.25 / Math.tanh(0.25 * drive) : 1;
+    const wet = this.bypassed ? 0 : p.wet[0];
+    const ease = glide(n);
+    this.fade ??= 1;
+    this.drive ??= drive;
+    this.shaped ??= Number(drive > 1);
+    this.gain ??= gain;
+    this.hold ??= hold;
+    this.wet ??= wet;
 
-  process(inputs, outputs, parameters) {
-    const input = inputs[0];
-    const output = outputs[0];
-
-    if (!input || !input.length || this.bypassed) {
-      if (output && output.length) {
-        for (let channel = 0; channel < output.length; channel++) {
-          output[channel].set(input?.[channel] || new Float32Array(128));
-        }
-      }
-      return true;
-    }
-
-    const wetParam = this.getParam(parameters.wet, 0);
-    const wet = wetParam !== undefined ? wetParam :
-                (this.settings.wet !== undefined ? this.settings.wet : 1.0);
-    const dry = 1 - wet;
-    const step = 2 / Math.pow(2, Math.floor(this.getParam(parameters.bitDepth, 0) || 8));
-    const hold = Math.floor(this.getParam(parameters.sampleRateReduction, 0) || 1);
-    const crush = this.getParam(parameters.crush, 0) ?? 0.5;
-    const lowCut = this.getParam(parameters.lowCut, 0) ?? 20;
-    const highCut = this.getParam(parameters.highCut, 0) ?? 20000;
-    // Driven before rounding, so the noise is not amplified; around -12 dBFS keeps its level at any drive
-    const drive = 1 + crush * 9;
-    const level = 0.25 / Math.tanh(0.25 * drive);
-
-    for (let channel = 0; channel < Math.min(output.length, 2); channel++) {
-      const from = input[channel] || input[0];
-      const to = output[channel];
-      const s = this.channelState[channel];
-
-      for (let i = 0; i < from.length; i++) {
-        if (++s.count >= hold) {
-          s.count = 0;
-          const x = crush > 0 ? fastTanh(from[i] * drive) * level : from[i];
-          s.held = Math.round(x / step) * step; // silence stays silent
+    for (let ch = 0; ch < output.length; ch++) {
+      const from = input[ch] || input[0];
+      const to = output[ch];
+      const s = this.channels[ch];
+      for (let i = 0; i < n; i++) {
+        const t = (i + 1) * ease / n;
+        const period = this.hold + (hold - this.hold) * t;
+        if (++s.count >= period) {
+          s.count -= period;
+          const push = this.drive + (drive - this.drive) * t;
+          const makeup = this.gain + (gain - this.gain) * t;
+          const x = finite(from[i]);
+          const shaped = this.shaped + (Number(drive > 1) - this.shaped) * t;
+          let value = crushSample(x, scale, push, makeup, level);
+          if (shaped < 1) {
+            const clean = crushSample(x, scale, 1, 1, level);
+            value = clean + shaped * (value - clean);
+          }
+          if (this.fade < 1) {
+            const old = crushSample(x, this.previous, push, makeup, level);
+            value += (old - value) * Math.max(0, 1 - this.fade - i * fadeStep);
+          }
+          s.held = value;
         }
         to[i] = s.held;
       }
-      if (lowCut > 20.5) this.filter(to, s.low, lowCut, false);
-      if (highCut < 19900) this.filter(to, s.high, highCut, true);
-      if (dry > 0) for (let i = 0; i < from.length; i++) to[i] = dry * from[i] + wet * to[i];
+      s.low.filter(to, p.lowCut[0], false);
+      s.high.filter(to, p.highCut[0], true);
+      if (wet < 1 || this.wet < 1) {
+        for (let i = 0; i < n; i++) {
+          const x = finite(from[i]);
+          to[i] = x + (to[i] - x) * (this.wet + (wet - this.wet) * (i + 1) * ease / n);
+        }
+      }
     }
-
+    this.fade = Math.min(1, this.fade + n * fadeStep);
+    this.shaped += (Number(drive > 1) - this.shaped) * ease;
+    this.drive += (drive - this.drive) * ease;
+    this.gain += (gain - this.gain) * ease;
+    this.wet += (wet - this.wet) * ease;
+    this.hold += (hold - this.hold) * ease;
     return true;
   }
 }

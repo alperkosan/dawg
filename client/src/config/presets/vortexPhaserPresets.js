@@ -17,6 +17,7 @@ export const vortexPhaserPresets = [
     tags: ['vintage', '70s', 'classic'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.5,
       depth: 0.6,
       stages: 4,
@@ -33,6 +34,7 @@ export const vortexPhaserPresets = [
     tags: ['ehx', 'stone', 'warm'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.4,
       depth: 0.65,
       stages: 4,
@@ -49,6 +51,7 @@ export const vortexPhaserPresets = [
     tags: ['mxr', 'phase90', 'sweep'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.6,
       depth: 0.7,
       stages: 4,
@@ -69,6 +72,7 @@ export const vortexPhaserPresets = [
     tags: ['modern', 'clean', 'precise'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 1.5,
       depth: 0.8,
       stages: 6,
@@ -85,6 +89,7 @@ export const vortexPhaserPresets = [
     tags: ['studio', 'polish', 'subtle'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 1.0,
       depth: 0.5,
       stages: 6,
@@ -101,6 +106,7 @@ export const vortexPhaserPresets = [
     tags: ['stereo', 'wide', 'imaging'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.8,
       depth: 0.7,
       stages: 6,
@@ -121,6 +127,7 @@ export const vortexPhaserPresets = [
     tags: ['deep', 'slow', 'underwater'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.2,
       depth: 0.9,
       stages: 8,
@@ -137,6 +144,7 @@ export const vortexPhaserPresets = [
     tags: ['resonant', 'intense', 'feedback'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 1.0,
       depth: 0.75,
       stages: 8,
@@ -153,6 +161,7 @@ export const vortexPhaserPresets = [
     tags: ['flanger', 'jet', 'fast'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 3.0,
       depth: 0.95,
       stages: 12,
@@ -169,6 +178,7 @@ export const vortexPhaserPresets = [
     tags: ['vortex', 'spin', 'swirl'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 2.5,
       depth: 0.85,
       stages: 10,
@@ -189,6 +199,7 @@ export const vortexPhaserPresets = [
     tags: ['gentle', 'shimmer', 'subtle'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.3,
       depth: 0.3,
       stages: 4,
@@ -205,6 +216,7 @@ export const vortexPhaserPresets = [
     tags: ['soft', 'smooth', 'unobtrusive'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.4,
       depth: 0.4,
       stages: 4,
@@ -221,6 +233,7 @@ export const vortexPhaserPresets = [
     tags: ['analog', 'warm', 'character'],
     author: 'DAWG',
     settings: {
+      blend: 1,
       rate: 0.35,
       depth: 0.45,
       stages: 6,

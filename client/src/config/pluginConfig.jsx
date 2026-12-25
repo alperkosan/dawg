@@ -211,6 +211,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 520 },
     minSize: { width: 840, height: 440 },
     defaultSettings: {
+      sweep: 1,
       cutoff: 1000,
       resonance: 0.5,
       filterType: 0, // 0 low pass, 0.33 band pass, 0.66 high pass, 1 notch
@@ -258,6 +259,7 @@ export const pluginRegistry = {
     initialSize: { width: 860, height: 500 },
     minSize: { width: 740, height: 420 },
     defaultSettings: {
+      blend: 1,
       rate: 0.5,
       depth: 0.6,
       stages: 4,
@@ -279,6 +281,7 @@ export const pluginRegistry = {
     initialSize: { width: 800, height: 520 },
     minSize: { width: 680, height: 430 },
     defaultSettings: {
+      bass: 1,
       rate: 1.0,
       depth: 0.7,
       shape: 0,
@@ -301,6 +304,7 @@ export const pluginRegistry = {
     initialSize: { width: 760, height: 480 },
     minSize: { width: 660, height: 430 },
     defaultSettings: {
+      level: 1,
       bitDepth: 8,
       sampleRateReduction: 2,
       lowCut: 20,

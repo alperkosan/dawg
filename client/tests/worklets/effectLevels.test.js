@@ -22,9 +22,10 @@ beforeAll(async () => {
 });
 
 /** Runs a mono source through an effect; returns both output channels. */
-const run = (name, settings, source) => {
+const run = (name, settings, source, onMessage) => {
   const Effect = processors[name];
   const node = new Effect({ processorOptions: { settings } });
+  if (onMessage) node.port.postMessage = onMessage;
   const params = Object.fromEntries(Effect.parameterDescriptors.map((p) => [p.name, [settings[p.name] ?? p.defaultValue]]));
   const out = [new Float32Array(source.length), new Float32Array(source.length)];
   for (let at = 0; at + 128 <= source.length; at += 128) {
@@ -103,7 +104,10 @@ it('filter presets that promise movement move with the song', () => {
   for (const id of ['low-sweep', 'high-rise', 'band-wave', 'resonant-acid', 'vowel-morph', 'gentle-sweep']) {
     const { settings } = tidalFilterPresets.find((p) => p.id === id);
     expect(settings).toMatchObject({ lfoEnabled: 1, lfoTempoSync: 1 });
-    expect(settings.lfoDepth).toBeGreaterThan(0.5);
+    // Half depth used to span 0.74 octaves. Measure the actual travel across a bar.
+    const cutoffs = [];
+    run('tidal-filter', { ...settings, bpm: 120 }, tone(200, 2), m => cutoffs.push(m.cutoff));
+    expect(Math.log2(Math.max(...cutoffs) / Math.min(...cutoffs))).toBeGreaterThan(2);
   }
 });
 

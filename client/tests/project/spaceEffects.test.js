@@ -18,7 +18,10 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.each([['ModernDelay', 'timing'], ['Imager', 'split']])('%s project mode', (type, key) => {
+describe.each([
+  ['ModernDelay', 'timing'], ['Imager', 'split'], ['TidalFilter', 'sweep'],
+  ['VortexPhaser', 'blend'], ['OrbitPanner', 'bass'], ['ArcadeCrusher', 'level']
+])('%s project mode', (type, key) => {
   const definition = pluginRegistry[type];
   const track = (id, kind, settings = {}) => ({ id, type: kind, insertEffects: [{ id: 'fx', type, settings }] });
   const mode = id => useMixerStore.getState().mixerTracks.find(t => t.id === id).insertEffects[0].settings[key];
@@ -72,7 +75,7 @@ describe.each([['ModernDelay', 'timing'], ['Imager', 'split']])('%s project mode
 
   it('handles sample editor chains and forwards both modes live and offline', async () => {
     const add = vi.spyOn(useInstrumentsStore.getState(), 'handleAddNewInstrument').mockImplementation(() => {});
-    const inst = { id: 's', type: 'sample', effectChain: [{ type: type === 'Imager' ? 'imager' : 'modern-delay', parameters: {} }] };
+    const inst = { id: 's', type: 'sample', effectChain: [{ type: type.replace(/([a-z])([A-Z])/g, '$1-$2').toLowerCase(), parameters: {} }] };
     const saved = ProjectSerializer.serializeInstruments({ instruments: [inst] }, { samples: [] });
     ProjectSerializer.deserializeInstruments([inst]);
     ProjectSerializer.deserializeInstruments(saved);

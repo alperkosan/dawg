@@ -18,7 +18,8 @@ export const tidalFilterPresets = [
     tags: ['lowpass', 'sweep', 'classic'],
     author: 'DAWG',
     settings: {
-      cutoff: 1000,
+      sweep: 1,
+      cutoff: 1400,
       resonance: 0.6,
       filterType: 0, // Lowpass
       drive: 1.5,
@@ -27,7 +28,7 @@ export const tidalFilterPresets = [
       lfoTempoSync: 1,
       lfoNoteDivision: 5, // one bar
       lfoShape: 0, // sine
-      lfoDepth: 1
+      lfoDepth: 0.8
     }
   },
   {
@@ -38,7 +39,8 @@ export const tidalFilterPresets = [
     tags: ['highpass', 'sweep', 'bright'],
     author: 'DAWG',
     settings: {
-      cutoff: 500,
+      sweep: 1,
+      cutoff: 300,
       resonance: 0.5,
       filterType: 0.66, // High pass
       drive: 1.2,
@@ -47,7 +49,7 @@ export const tidalFilterPresets = [
       lfoTempoSync: 1,
       lfoNoteDivision: 5, // one bar
       lfoShape: 1, // triangle
-      lfoDepth: 1
+      lfoDepth: 0.9
     }
   },
   {
@@ -58,8 +60,9 @@ export const tidalFilterPresets = [
     tags: ['bandpass', 'sweep', 'vocal'],
     author: 'DAWG',
     settings: {
-      cutoff: 1000,
-      resonance: 0.8,
+      sweep: 1,
+      cutoff: 900,
+      resonance: 0.6,
       filterType: 0.33, // Band pass
       drive: 1.8,
       wet: 0.9,
@@ -67,7 +70,7 @@ export const tidalFilterPresets = [
       lfoTempoSync: 1,
       lfoNoteDivision: 4, // half a bar
       lfoShape: 0, // sine
-      lfoDepth: 1
+      lfoDepth: 0.7
     }
   },
 
@@ -82,7 +85,8 @@ export const tidalFilterPresets = [
     tags: ['acid', 'resonant', 'bass'],
     author: 'DAWG',
     settings: {
-      cutoff: 1200,
+      sweep: 1,
+      cutoff: 900,
       resonance: 0.9,
       filterType: 0,
       filterModel: 1, // Ladder
@@ -92,7 +96,7 @@ export const tidalFilterPresets = [
       lfoTempoSync: 1,
       lfoNoteDivision: 3, // 1/4 note
       lfoShape: 0, // sine
-      lfoDepth: 0.9
+      lfoDepth: 0.5
     }
   },
   {
@@ -103,11 +107,13 @@ export const tidalFilterPresets = [
     tags: ['extreme', 'resonant', 'scream'],
     author: 'DAWG',
     settings: {
-      cutoff: 800,
-      resonance: 0.98,
-      filterType: 0.15,
-      drive: 3.0,
-      wet: 0.9
+      sweep: 1,
+      filterModel: 1,
+      cutoff: 1200,
+      resonance: 0.95,
+      filterType: 0,
+      drive: 3,
+      wet: 0.85
     }
   },
   {
@@ -118,6 +124,7 @@ export const tidalFilterPresets = [
     tags: ['moog', 'warm', 'analog'],
     author: 'DAWG',
     settings: {
+      sweep: 1,
       cutoff: 1500,
       resonance: 0.7,
       filterType: 0,
@@ -138,11 +145,12 @@ export const tidalFilterPresets = [
     tags: ['notch', 'surgical', 'creative'],
     author: 'DAWG',
     settings: {
+      sweep: 1,
       cutoff: 800,
-      resonance: 0.9,
+      resonance: 0.3,
       filterType: 1, // Notch
       drive: 1.0,
-      wet: 0.8
+      wet: 1
     }
   },
   {
@@ -153,6 +161,7 @@ export const tidalFilterPresets = [
     tags: ['telephone', 'lofi', 'bandpass'],
     author: 'DAWG',
     settings: {
+      sweep: 1,
       cutoff: 1200,
       resonance: 0.85,
       filterType: 0.33,
@@ -168,16 +177,17 @@ export const tidalFilterPresets = [
     tags: ['vocal', 'formant', 'bandpass'],
     author: 'DAWG',
     settings: {
-      cutoff: 1000,
-      resonance: 0.75,
+      sweep: 1,
+      cutoff: 900,
+      resonance: 0.6,
       filterType: 0.33,
       drive: 1.5,
-      wet: 0.85,
+      wet: 0.75,
       lfoEnabled: 1,
       lfoTempoSync: 1,
       lfoNoteDivision: 3, // 1/4 note
       lfoShape: 0, // sine
-      lfoDepth: 0.9
+      lfoDepth: 0.4
     }
   },
 
@@ -192,16 +202,17 @@ export const tidalFilterPresets = [
     tags: ['gentle', 'subtle', 'smooth'],
     author: 'DAWG',
     settings: {
-      cutoff: 3000,
+      sweep: 1,
+      cutoff: 5000,
       resonance: 0.2,
-      filterType: 0.1,
+      filterType: 0,
       drive: 1.0,
       wet: 0.5,
       lfoEnabled: 1,
       lfoTempoSync: 1,
       lfoNoteDivision: 5, // one bar
       lfoShape: 0, // sine
-      lfoDepth: 0.8
+      lfoDepth: 0.35
     }
   },
   {
@@ -212,11 +223,12 @@ export const tidalFilterPresets = [
     tags: ['air', 'gentle', 'highpass'],
     author: 'DAWG',
     settings: {
-      cutoff: 8000,
+      sweep: 1,
+      cutoff: 3000,
       resonance: 0.15,
       filterType: 0.66,
       drive: 1.0,
-      wet: 0.35
+      wet: 0.18
     }
   },
   {
@@ -227,6 +239,7 @@ export const tidalFilterPresets = [
     tags: ['warm', 'lowpass', 'subtle'],
     author: 'DAWG',
     settings: {
+      sweep: 1,
       cutoff: 5000,
       resonance: 0.25,
       filterType: 0.05,

@@ -17,6 +17,7 @@ export const orbitPannerPresets = [
     tags: ['circle', 'slow', 'ambient'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.5,
       depth: 0.8,
       shape: 0,
@@ -32,6 +33,9 @@ export const orbitPannerPresets = [
     tags: ['circle', 'fast', 'rhythmic'],
     author: 'DAWG',
     settings: {
+      bass: 1,
+      noteDivision: 3,
+      tempoSync: 1,
       rate: 2.0,
       depth: 0.8,
       shape: 0,
@@ -47,10 +51,11 @@ export const orbitPannerPresets = [
     tags: ['circle', 'wide', 'stereo'],
     author: 'DAWG',
     settings: {
-      rate: 1.0,
-      depth: 0.9,
+      bass: 1,
+      rate: 0.7,
+      depth: 1,
       shape: 0,
-      stereoWidth: 1.5,
+      stereoWidth: 1,
       wet: 1.0
     }
   },
@@ -66,10 +71,11 @@ export const orbitPannerPresets = [
     tags: ['wide', 'out of phase', 'pattern'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 1.5,
-      depth: 0.9,
+      depth: 1,
       shape: 0.33,
-      stereoWidth: 1.5,
+      stereoWidth: 1.1,
       wet: 1.0
     }
   },
@@ -81,9 +87,12 @@ export const orbitPannerPresets = [
     tags: ['pingpong', 'lr', 'classic'],
     author: 'DAWG',
     settings: {
+      bass: 1,
+      noteDivision: 4,
+      tempoSync: 1,
       rate: 1.0,
       depth: 1.0,
-      shape: 0.5,
+      shape: 1,
       stereoWidth: 1.0,
       wet: 1.0
     }
@@ -96,6 +105,7 @@ export const orbitPannerPresets = [
     tags: ['triangle', 'sweep', 'linear'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.8,
       depth: 0.75,
       shape: 0.5,
@@ -115,11 +125,12 @@ export const orbitPannerPresets = [
     tags: ['gentle', 'subtle', 'drift'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.3,
-      depth: 0.4,
+      depth: 0.5,
       shape: 0,
-      stereoWidth: 0.8,
-      wet: 0.6
+      stereoWidth: 1,
+      wet: 1
     }
   },
   {
@@ -130,11 +141,12 @@ export const orbitPannerPresets = [
     tags: ['slight', 'sway', 'minimal'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.4,
       depth: 0.3,
       shape: 0,
-      stereoWidth: 0.7,
-      wet: 0.5
+      stereoWidth: 1,
+      wet: 1
     }
   },
 
@@ -149,10 +161,11 @@ export const orbitPannerPresets = [
     tags: ['switch', 'jump', 'creative'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.6,
       depth: 0.8,
       shape: 0.8,
-      stereoWidth: 1.2,
+      stereoWidth: 1,
       wet: 0.9
     }
   },
@@ -164,10 +177,11 @@ export const orbitPannerPresets = [
     tags: ['extreme', 'fast', 'chaos'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 4.0,
       depth: 1.0,
       shape: 0.7,
-      stereoWidth: 2.0,
+      stereoWidth: 1.25,
       wet: 1.0
     }
   },
@@ -179,10 +193,11 @@ export const orbitPannerPresets = [
     tags: ['slow', 'hypnotic', 'circle'],
     author: 'DAWG',
     settings: {
+      bass: 1,
       rate: 0.15,
       depth: 0.95,
       shape: 0,
-      stereoWidth: 1.3,
+      stereoWidth: 1,
       wet: 1.0
     }
   }

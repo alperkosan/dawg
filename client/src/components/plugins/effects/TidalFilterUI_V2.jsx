@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { D, Dial, Fader, Faceplate, Group, Pick, Screen, Segments, Stack, Switch, U, clamp, fromPos, toDb, toPos, useNodeMessages, useSignal } from '../kit';
+import { sweptHz } from '../../../../public/worklets/motion.js';
 import { useSongPlugin } from './songSync';
 
 const TOP = 30;
@@ -77,9 +78,9 @@ export default function TidalFilterUI(props) {
     const curveAt = (cutoff) => (x) => y(level(D.xFreq(x, w), cutoff, v, rate));
 
     if (lfoOn && v.lfoDepth > 0) { // how far the sweep reaches
-      const from = D.freqX(v.cutoff * (1 - v.lfoDepth / 2), w);
+      const from = D.freqX(sweptHz(v.cutoff, -v.lfoDepth, v.sweep), w);
       ctx.fillStyle = D.tone(0.08);
-      ctx.fillRect(from, 0, D.freqX(Math.min(20000, v.cutoff * (1 + v.lfoDepth / 2)), w) - from, h);
+      ctx.fillRect(from, 0, D.freqX(sweptHz(v.cutoff, v.lfoDepth, v.sweep), w) - from, h);
     }
     D.spectrum(ctx, w, h, signal.freq(), signal.binHz, { fill: D.tone(0.3) });
     D.freqGrid(ctx, w, h);

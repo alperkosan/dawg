@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import { D, Dial, Faceplate, Group, Screen, U, clamp, fromPos, toPos, usePlugin, useSignal } from '../kit';
 import { ScreenPad } from './ScreenPad';
+import { crusherDrive, crushSample, holdSamples } from '../../../../public/worklets/motion.js';
 
 const MAX_HOLD = 50;
 const SAMPLES = 160; // samples across the screen, at any window size
@@ -16,17 +17,19 @@ export default function ArcadeCrusherUI(props) {
   const live = useRef({ level: 0, offset: 0 });
   const sr = p.effectNode?.context?.sampleRate || 48000;
 
-  const hold = Math.max(1, Math.floor(v.sampleRateReduction));
-  const rate = { show: (hz) => U.hz.show(sr / Math.floor(sr / hz + 1e-4)), read: U.hz.read };
-  const setRate = (hz) => p.set('sampleRateReduction', clamp(sr / hz + 1e-6, 1, MAX_HOLD));
-
-  // Same maths as arcade-crusher-processor.js
-  const step = 2 / 2 ** Math.floor(v.bitDepth);
-  const push = 1 + v.crush * 9;
-  const crush = (x) => {
-    const driven = v.crush > 0 ? Math.tanh(x * push) * (0.25 / Math.tanh(0.25 * push)) : x;
-    return Math.round(driven / step) * step;
+  const reference = v.level ? 48000 : sr;
+  const setting = v.level ? v.sampleRateReduction : Math.floor(v.sampleRateReduction);
+  const hold = holdSamples(setting, sr, v.level);
+  const rate = {
+    show: hz => U.hz.show(sr / holdSamples(reference / hz + (v.level ? 0 : 1e-6), sr, v.level)),
+    read: text => Math.min(reference, U.hz.read(text))
   };
+  const setRate = hz => p.set('sampleRateReduction', clamp(reference / hz, 1, MAX_HOLD));
+
+  const scale = 2 ** (Math.floor(v.bitDepth) - 1);
+  const drive = crusherDrive(v.crush, scale, v.level);
+  const gain = drive > 1 ? 0.25 / Math.tanh(0.25 * drive) : 1;
+  const crush = x => crushSample(x, scale, drive, gain, v.level);
 
   const draw = (ctx, w, h) => {
     const m = live.current;
@@ -40,9 +43,10 @@ export default function ArcadeCrusherUI(props) {
     const clean = (n) => source(n + m.offset) * amp;
 
     D.line(ctx, 0, mid, w, mid, D.tone(0.2));
-    for (let n = 0; n < SAMPLES; n += hold) {
+    for (let i = 0; i * hold < SAMPLES; i++) {
+      const n = Math.ceil(i * hold);
       const x0 = Math.round(n * px);
-      const x1 = Math.round(Math.min(w, (n + hold) * px));
+      const x1 = Math.round(Math.min(w, Math.ceil((i + 1) * hold) * px));
       const out = clean(n) * (1 - v.wet) + crush(clean(n)) * v.wet;
       const top = Math.round(y(out));
       ctx.fillStyle = D.tone();
@@ -63,7 +67,7 @@ export default function ArcadeCrusherUI(props) {
     }
   };
 
-  const x = 1 - toPos(hold, 1, MAX_HOLD, 'log');
+  const x = 1 - toPos(setting, 1, MAX_HOLD, 'log');
   const yPos = (Math.floor(v.bitDepth) - 1) / 15;
 
   return (
@@ -72,14 +76,14 @@ export default function ArcadeCrusherUI(props) {
       screen={(
         <Screen label="The waveform after crushing, as held steps" draw={draw}>
           <ScreenPad
-            dot label={bits.show(v.bitDepth)} text={rate.show(sr / v.sampleRateReduction)} x={x} y={yPos}
+            dot label={bits.show(v.bitDepth)} text={U.hz.show(sr / hold)} x={x} y={yPos}
             tag={{ left: 4 + x * 92, top: 94 - yPos * 88 }}
             onMove={(at) => p.set({
               sampleRateReduction: Math.round(fromPos(1 - at.x, 1, MAX_HOLD, 'log')),
               bitDepth: Math.round(1 + at.y * 15),
             })}
             onNudge={(dx, dy) => p.set({
-              sampleRateReduction: clamp(hold - dx, 1, MAX_HOLD),
+              sampleRateReduction: clamp(setting - dx, 1, MAX_HOLD),
               bitDepth: clamp(Math.floor(v.bitDepth) + dy, 1, 16),
             })}
             onReset={() => p.set({ bitDepth: p.defaults.bitDepth, sampleRateReduction: p.defaults.sampleRateReduction })}
@@ -89,8 +93,8 @@ export default function ArcadeCrusherUI(props) {
     >
       <Group>
         <Dial size="l" label="Bits" min={1} max={16} step={1} unit={bits} {...p.bind('bitDepth')} />
-        <Dial size="l" label="Rate" min={sr / MAX_HOLD} max={sr} curve="log" unit={rate}
-          value={sr / v.sampleRateReduction} defaultValue={sr / p.defaults.sampleRateReduction} onChange={setRate} />
+        <Dial size="l" label="Rate" min={reference / MAX_HOLD} max={reference} curve="log" unit={rate}
+          value={reference / v.sampleRateReduction} defaultValue={reference / p.defaults.sampleRateReduction} onChange={setRate} />
       </Group>
       <Group><Dial label="Drive" min={0} max={1} unit={U.pct} {...p.bind('crush')} /></Group>
       <Group>

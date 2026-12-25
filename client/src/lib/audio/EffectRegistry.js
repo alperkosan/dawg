@@ -152,6 +152,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/tidal-filter-processor.js',
       processorName: 'tidal-filter-processor',
       parameters: [
+        { name: 'sweep', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'cutoff', defaultValue: 1000, minValue: 20, maxValue: 20000 },
         { name: 'resonance', defaultValue: 0.5, minValue: 0, maxValue: 1 },
         { name: 'filterType', defaultValue: 0, minValue: 0, maxValue: 1 },
@@ -188,6 +189,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/vortex-phaser-processor.js',
       processorName: 'vortex-phaser-processor',
       parameters: [
+        { name: 'blend', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'rate', defaultValue: 0.5, minValue: 0.01, maxValue: 10 },
         { name: 'depth', defaultValue: 0.6, minValue: 0, maxValue: 1 },
         { name: 'stages', defaultValue: 4, minValue: 2, maxValue: 12 },
@@ -202,6 +204,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/orbit-panner-processor.js',
       processorName: 'orbit-panner-processor',
       parameters: [
+        { name: 'bass', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'rate', defaultValue: 1.0, minValue: 0.01, maxValue: 20 },
         { name: 'depth', defaultValue: 0.7, minValue: 0, maxValue: 1 },
         { name: 'shape', defaultValue: 0, minValue: 0, maxValue: 1 },
@@ -218,6 +221,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/arcade-crusher-processor.js',
       processorName: 'arcade-crusher-processor',
       parameters: [
+        { name: 'level', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
         { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
         { name: 'lowCut', defaultValue: 20, minValue: 20, maxValue: 2000 },
