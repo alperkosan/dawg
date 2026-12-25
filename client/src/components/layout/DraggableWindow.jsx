@@ -4,6 +4,20 @@ import { BrandIcon } from '@/components/icons/BrandIcons';
 import WindowControls from './WindowControls';
 import { WindowFrameContext } from './WindowFrameContext';
 
+// Mostly outside the window, so that they do not cover the scrollbars at its edges
+const OUT = 6;
+const EDGE = 9;
+const CORNER = 16;
+const across = { height: EDGE, cursor: 'ns-resize' };
+const upright = { width: EDGE, cursor: 'ew-resize' };
+const corner = { width: CORNER, height: CORNER };
+const HANDLES = {
+  top: { ...across, top: -OUT }, bottom: { ...across, bottom: -OUT },
+  left: { ...upright, left: -OUT }, right: { ...upright, right: -OUT },
+  topLeft: { ...corner, top: -OUT, left: -OUT }, topRight: { ...corner, top: -OUT, right: -OUT },
+  bottomLeft: { ...corner, bottom: -OUT, left: -OUT }, bottomRight: { ...corner, bottom: -OUT, right: -OUT }
+};
+
 function DraggableWindow({
   title, icon, children, position, size, onPositionChange, onSizeChange,
   minSize = { width: 200, height: 150 },
@@ -65,6 +79,7 @@ function DraggableWindow({
       cancel=".fp-nodrag, .window-controls"
       disableDragging={isMaximized}
       enableResizing={!isMaximized}
+      resizeHandleStyles={HANDLES}
       enableUserSelectHack={false}
       onDragStart={() => setIsDragging(true)}
       onDragStop={(e, d) => {
@@ -88,7 +103,7 @@ function DraggableWindow({
         </header>
       )}
       {/* İçerik */}
-      <div className="window-content-new" style={contentStyle} onPointerDownCapture={onFocus}>
+      <div className={`window-content-new ${frameless ? 'is-frameless' : ''}`} style={contentStyle} onPointerDownCapture={onFocus}>
         {frameless
           ? <WindowFrameContext.Provider value={{ onMinimize, onMaximize, onClose: handleClose, isMaximized }}>{children}</WindowFrameContext.Provider>
           : children}

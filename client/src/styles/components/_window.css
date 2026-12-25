@@ -5,23 +5,14 @@
   border-radius: var(--zenith-radius-lg);
   background: var(--zenith-bg-secondary);
   border: 1px solid var(--zenith-border-medium);
-  box-shadow:
-    inset 0 1px 0 rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05),
-    var(--zenith-shadow-xl);
-  overflow: hidden;
+  /* The same while it moves: a shadow that changes in the hand catches the eye */
+  box-shadow: 0 6px 20px rgb(0 0 0 / calc(0.4 * var(--zenith-shade, 1)));
   will-change: transform;
-  contain: layout style paint;
+  /* Not clipped here: the handles that resize it reach past its edge */
+  contain: layout style;
 }
 
-/* Disable expensive effects during drag - CRITICAL for audio performance */
-.window-base-new.is-dragging {
-  backdrop-filter: none !important;
-  -webkit-backdrop-filter: none !important;
-  background: var(--zenith-bg-secondary);
-  border-color: var(--zenith-border-strong);
-  box-shadow: 0 10px 28px rgb(0 0 0 / calc(0.65 * var(--zenith-shade, 1)));
-  transition: none !important;
-}
+.window-base-new.is-dragging { transition: none !important; }
 
 .window-base-new.is-dragging *,
 .window-base-new.is-dragging *::before,
@@ -60,6 +51,9 @@
 
 .window-content-new {
   padding: 0;
+  /* Clips, and keeps the layers of the content below the handles */
+  contain: paint;
+  border-radius: 0 0 var(--zenith-radius-lg) var(--zenith-radius-lg);
   scrollbar-width: thin;
   scrollbar-color: var(--zenith-border-strong) var(--zenith-bg-primary);
 }
@@ -101,3 +95,5 @@
 }
 .window-base-new.is-maximized { border-radius: 0; border-color: transparent; }
 .window-base-new.is-maximized .window-header { cursor: default; border-radius: 0; }
+.window-content-new.is-frameless { border-radius: var(--zenith-radius-lg); }
+.window-base-new.is-maximized .window-content-new { border-radius: 0; }
