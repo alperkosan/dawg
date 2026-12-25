@@ -417,6 +417,22 @@ export const useInstrumentsStore = create((set, get) => ({
   }),
 
   /**
+   * Select a channel: on its own ('only'), added or taken out ('toggle'), or up to it from the last selected one ('range').
+   */
+  selectChannel: (instrumentId, how = 'only') => {
+    if (how === 'toggle') return get().toggleChannelSelection(instrumentId);
+    const { selectedChannels, channelOrder } = get();
+    const from = channelOrder.indexOf(selectedChannels.at(-1));
+    const to = channelOrder.indexOf(instrumentId);
+    if (how === 'range' && from >= 0 && to >= 0) {
+      const range = channelOrder.slice(Math.min(from, to), Math.max(from, to) + 1);
+      return set({ selectedChannels: [...new Set([...selectedChannels.slice(0, -1), ...range, selectedChannels.at(-1)])] });
+    }
+    const alone = selectedChannels.length === 1 && selectedChannels[0] === instrumentId;
+    return set({ selectedChannels: alone ? [] : [instrumentId] });
+  },
+
+  /**
    * Clear all channel selections
    */
   clearChannelSelection: () => set({ selectedChannels: [] }),

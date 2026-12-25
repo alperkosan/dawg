@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import ReactDOM from 'react-dom';
 import { Check, ChevronRight } from 'lucide-react';
 
@@ -22,6 +22,36 @@ const menuPanelStyle = {
     boxShadow: 'var(--zenith-shadow-xl)',
     color: 'var(--zenith-text-primary)',
     fontFamily: 'var(--zenith-font-primary)',
+};
+
+const EDGE = 8;
+
+/** Moves a menu that would run out of the window back inside. A submenu with no room on the right opens on the left. */
+const useInsideWindow = (ref, sideOf) => {
+    const [style, setStyle] = useState({});
+    useLayoutEffect(() => {
+        const box = ref.current?.getBoundingClientRect();
+        if (!box) return;
+        const up = Math.min(Math.max(0, box.bottom + EDGE - window.innerHeight), Math.max(0, box.top - EDGE));
+        const out = box.right + EDGE - window.innerWidth;
+        const left = out <= 0 ? 0 : sideOf ? box.width + sideOf(ref.current) : out;
+        if (up || left) setStyle({ transform: `translate(${-left}px, ${-up}px)` });
+    }, [ref, sideOf]);
+    return style;
+};
+
+const parentWidth = (submenu) => submenu.parentElement.getBoundingClientRect().width;
+
+const SubMenu = ({ options, onClose }) => {
+    const ref = useRef(null);
+    const inside = useInsideWindow(ref, parentWidth);
+    return (
+        <ul ref={ref} className="absolute left-full -top-1 w-48 p-1" style={{ ...menuPanelStyle, ...inside }}>
+            {options.map((option, index) => (
+                <MenuItem key={generateUniqueKey(option, index)} option={option} onClose={onClose} />
+            ))}
+        </ul>
+    );
 };
 
 const MenuItem = ({ option, onClose }) => {
@@ -63,15 +93,12 @@ const MenuItem = ({ option, onClose }) => {
                 </div>
                 <span>{option.label}</span>
               </div>
+              {option.shortcut && <span className="ml-6 text-xs" style={{ color: 'var(--zenith-text-tertiary)' }}>{option.shortcut}</span>}
               {option.children && <ChevronRight size={16} style={{ color: 'var(--zenith-text-tertiary)' }} />}
             </button>
 
             {isSubMenuOpen && option.children && (
-                <ul className="absolute left-full -top-1 w-48 p-1" style={menuPanelStyle}>
-                    {option.children.map((childOption, index) => (
-                        <MenuItem key={generateUniqueKey(childOption, index)} option={childOption} onClose={onClose} />
-                    ))}
-                </ul>
+                <SubMenu options={option.children} onClose={onClose} />
             )}
         </li>
     );
@@ -79,6 +106,7 @@ const MenuItem = ({ option, onClose }) => {
 
 function ChannelContextMenu({ x, y, onClose, options }) {
   const menuRef = useRef(null);
+  const inside = useInsideWindow(menuRef);
 
   useEffect(() => {
     const handleClickOutside = (event) => {
@@ -94,7 +122,7 @@ function ChannelContextMenu({ x, y, onClose, options }) {
     <div
       ref={menuRef}
       className="fixed z-[100] p-1 min-w-[180px]"
-      style={{ ...menuPanelStyle, top: y, left: x }}
+      style={{ ...menuPanelStyle, top: y, left: x, ...inside }}
     >
       <ul>
         {options.map((option, index) => (

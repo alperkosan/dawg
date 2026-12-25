@@ -95,6 +95,33 @@ export const keymap = {
       },
     },
   },
+  channelRack: {
+    id: 'channelRack',
+    name: 'Channel Rack',
+    nameEn: 'Channel Rack',
+    bindings: {
+      RACK_SELECT: {
+        name: 'Kanal Ekle / Aralık Seç',
+        nameEn: 'Add Channel / Select Range',
+        default: 'Ctrl / Shift + Click',
+      },
+      RACK_SELECT_ALL: {
+        name: 'Tüm Kanalları Seç',
+        nameEn: 'Select All Channels',
+        default: 'Ctrl + A',
+      },
+      RACK_COPY_PASTE: {
+        name: 'Seçili Kanalların Notalarını Kopyala / Kes / Yapıştır',
+        nameEn: 'Copy / Cut / Paste Notes of Selected Channels',
+        default: 'Ctrl + C / X / V',
+      },
+      RACK_CLEAR: {
+        name: 'Seçili Kanalların Notalarını Temizle',
+        nameEn: 'Clear Notes of Selected Channels',
+        default: 'Delete',
+      },
+    },
+  },
   pianoRoll: {
     id: 'pianoRoll',
     name: 'Piano Roll & Düzenleme',

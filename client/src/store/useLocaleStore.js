@@ -445,6 +445,19 @@ const DICT = {
     'rack.rename': 'Adlandır',
     'rack.delete': 'Sil',
     'rack.exportAudio': 'Export Al',
+    'rack.select': '{name} kanalını seç',
+    'rack.selectHint': 'Kanalı seç (Ctrl/Sağ tık: ekle, Shift: aralık) • Ctrl+C / X / V: notaları kopyala, kes, yapıştır',
+    'rack.copyNotes': 'Notaları kopyala',
+    'rack.cutNotes': 'Notaları kes',
+    'rack.pasteNotes': 'Notaları yapıştır',
+    'rack.clearNotes': 'Notaları temizle',
+    'rack.copied': '{count} kanalın notaları kopyalandı',
+    'rack.cut': '{count} kanalın notaları kesildi',
+    'rack.pasted': '{count} kanala yapıştırıldı',
+    'rack.cleared': '{count} kanalın notaları temizlendi • Ctrl+Z geri alır',
+    'rack.noNotes': 'Bu pattern\'de seçili kanalda nota yok',
+    'rack.sameNotes': 'Bu notalar zaten burada: başka bir kanal ya da pattern seç',
+    'rack.nothingToPaste': 'Yapıştıracak nota yok: önce bir kanalı ya da piano roll\'dan notaları kopyala',
 
     // Instrument Editor
     'instEd.audition': 'Sesi Dinle (C4)',
@@ -1080,6 +1093,19 @@ const DICT = {
     'rack.rename': 'Rename',
     'rack.delete': 'Delete',
     'rack.exportAudio': 'Export Audio',
+    'rack.select': 'Select {name}',
+    'rack.selectHint': 'Select channel (Ctrl/right click: add, Shift: range) • Ctrl+C / X / V: copy, cut, paste its notes',
+    'rack.copyNotes': 'Copy notes',
+    'rack.cutNotes': 'Cut notes',
+    'rack.pasteNotes': 'Paste notes',
+    'rack.clearNotes': 'Clear notes',
+    'rack.copied': 'Notes copied from {count} channel(s)',
+    'rack.cut': 'Notes cut from {count} channel(s)',
+    'rack.pasted': 'Pasted into {count} channel(s)',
+    'rack.cleared': 'Notes cleared from {count} channel(s) • Ctrl+Z brings them back',
+    'rack.noNotes': 'No notes in the selected channel in this pattern',
+    'rack.sameNotes': 'These notes are already here: choose another channel or pattern',
+    'rack.nothingToPaste': 'Nothing to paste: copy a channel, or notes in the piano roll, first',
 
     // Instrument Editor
     'instEd.audition': 'Audition Note (C4)',
@@ -1305,10 +1331,11 @@ export const useLocaleStore = create((set, get) => ({
 }));
 
 /** For code outside components. {name} in the text is filled from `values`. */
-export function translate(key, values = {}) {
-  const { locale } = useLocaleStore.getState();
-  const text = DICT[locale]?.[key] ?? DICT.en[key] ?? key;
-  return text.replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole);
+const textFor = (locale, key, values = {}) =>
+  (DICT[locale]?.[key] ?? DICT.en[key] ?? key).replace(/\{(\w+)\}/g, (whole, name) => values[name] ?? whole);
+
+export function translate(key, values) {
+  return textFor(useLocaleStore.getState().locale, key, values);
 }
 
 export function useLocale() {
@@ -1316,6 +1343,6 @@ export function useLocale() {
   const setLocale = useLocaleStore((s) => s.setLocale);
   const toggleLocale = useLocaleStore((s) => s.toggleLocale);
   // Same function until the language changes: effects list it as a dependency (the media feed reloaded forever)
-  const t = useCallback((key) => DICT[locale]?.[key] ?? DICT.en[key] ?? key, [locale]);
+  const t = useCallback((key, values) => textFor(locale, key, values), [locale]);
   return { locale, setLocale, toggleLocale, t };
 }

@@ -27,6 +27,12 @@ class CommandManager {
     console.log(`Executed: ${command.getDescription()}`);
   }
 
+  /** Forget everything: another project was opened. */
+  clear() {
+    this.history = [];
+    this.redoStack = [];
+  }
+
   /**
    * Son komutu geri alır.
    */

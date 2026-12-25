@@ -1,0 +1,71 @@
+import { useCallback, useEffect, useMemo } from 'react';
+import { PANEL_IDS } from '@/config/constants';
+import commandManager from '@/lib/commands/CommandManager';
+import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { activePanel } from '@/lib/utils/windowManager';
+import { useToast } from '@/providers/ToastProvider';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { translate } from '@/store/useLocaleStore';
+import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
+import { usePanelsStore } from '@/store/usePanelsStore';
+import { clearChannels, copyChannels, cutChannels, pasteChannels } from '../channelClipboard';
+
+const TOAST_MS = 2200;
+
+/**
+ * Copy, cut, paste and clear the notes of whole channels without opening the piano roll.
+ * The keys belong to the rack while it is the window touched last.
+ */
+export const useChannelEditing = () => {
+  const { showToast } = useToast();
+  const say = useCallback((key, values) => showToast(translate(key, values), 'info', TOAST_MS), [showToast]);
+
+  const editing = useMemo(() => {
+    const tell = (key) => (ids) => {
+      const count = { copied: copyChannels, cut: cutChannels, cleared: clearChannels }[key](ids);
+      say(count ? `rack.${key}` : 'rack.noNotes', { count });
+    };
+    return {
+      copy: tell('copied'),
+      cut: tell('cut'),
+      clear: tell('cleared'),
+      paste: (ids) => {
+        const { pasted, same } = pasteChannels(ids);
+        say(pasted ? 'rack.pasted' : same ? 'rack.sameNotes' : 'rack.nothingToPaste', { count: pasted });
+      }
+    };
+  }, [say]);
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      if (activePanel(usePanelsStore.getState()) !== PANEL_IDS.CHANNEL_RACK || e.altKey) return false;
+      const { selectedChannels, channelOrder, clearChannelSelection } = useInstrumentsStore.getState();
+      const key = e.key.toLowerCase();
+      const some = selectedChannels.length > 0;
+      let act = null;
+
+      if (e.ctrlKey || e.metaKey) {
+        const redo = key === 'y' || (key === 'z' && e.shiftKey);
+        if (redo) act = commandManager.redoStack.length && (() => commandManager.redo());
+        else if (e.shiftKey) return false;
+        else if (key === 'z') act = commandManager.history.length && (() => commandManager.undo());
+        else if (key === 'a') act = () => useInstrumentsStore.setState({ selectedChannels: [...channelOrder] });
+        else if (key === 'c') act = some && (() => editing.copy(selectedChannels));
+        else if (key === 'x') act = some && (() => editing.cut(selectedChannels));
+        else if (key === 'v') act = useNoteClipboardStore.getState().channels.length && (() => editing.paste(selectedChannels));
+      } else if (!e.shiftKey && some) {
+        if (key === 'delete' || key === 'backspace') act = () => editing.clear(selectedChannels);
+        else if (key === 'escape') act = clearChannelSelection;
+      }
+
+      if (!act) return false;
+      e.preventDefault();
+      if (!e.repeat || key === 'z' || key === 'y') act();
+      return true;
+    };
+    ShortcutManager.registerContext('CHANNEL_RACK', SHORTCUT_PRIORITY.CONTEXTUAL + 2, { onKeyDown });
+    return () => ShortcutManager.unregisterContext('CHANNEL_RACK');
+  }, [editing]);
+
+  return editing;
+};

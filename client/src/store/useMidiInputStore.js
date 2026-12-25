@@ -39,7 +39,9 @@ export const followTouchedInstrument = () => {
     if (front !== before.panelStack.at(-1) && WINDOWS[front]) touch(state[WINDOWS[front]]);
   });
   useInstrumentsStore.subscribe((state, before) => {
-    if (state.selectedChannels.length > before.selectedChannels.length) touch(state.selectedChannels.at(-1));
+    if (state.selectedChannels === before.selectedChannels) return;
+    const added = state.selectedChannels.filter((id) => !before.selectedChannels.includes(id));
+    if (added.length === 1) touch(added[0]);
   });
   // A take is written to the piano roll's instrument, so that is what should sound
   window.addEventListener('midi:countInStart', () => touch(usePanelsStore.getState().pianoRollInstrumentId));

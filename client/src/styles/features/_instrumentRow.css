@@ -207,6 +207,35 @@
   flex-shrink: 0;
 }
 
+.instrument-row__select {
+  position: relative;
+  flex-shrink: 0;
+  width: 8px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: 4px;
+  background: var(--zenith-bg-primary);
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+/* The light is narrow, the place to click is not */
+.instrument-row__select::after {
+  content: '';
+  position: absolute;
+  inset: -14px -10px -14px -5px;
+}
+
+.instrument-row__select:hover {
+  border-color: var(--zenith-accent-cool);
+}
+
+.instrument-row__select[aria-pressed='true'] {
+  background: var(--zenith-accent-cool);
+  border-color: var(--zenith-accent-cool);
+}
+
 .instrument-row__route-chip {
   height: 26px;
   min-width: 30px;

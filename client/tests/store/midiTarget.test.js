@@ -24,4 +24,12 @@ describe('the instrument that keyboards play', () => {
     useInstrumentsStore.setState({ selectedChannels: ['kick'] });
     expect(touched()).toBe('kick');
   });
+
+  it('follows a selection that moves to another channel, but not one that takes in everything', () => {
+    useInstrumentsStore.setState({ selectedChannels: ['kick'] });
+    useInstrumentsStore.setState({ selectedChannels: ['snare'] });
+    expect(touched()).toBe('snare');
+    useInstrumentsStore.setState({ selectedChannels: ['kick', 'snare', 'hat'] });
+    expect(touched()).toBe('snare');
+  });
 });

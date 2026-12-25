@@ -37,9 +37,11 @@ const InstrumentRow = ({
   isSelected = false,
   onPianoRollClick,
   onEditClick,
-  onToggleSelection,
+  onSelect,
+  editing,
 }) => {
-  const isTr = useLocale().locale === 'tr';
+  const { t, locale } = useLocale();
+  const isTr = locale === 'tr';
   const updateInstrument = useInstrumentsStore(selectUpdateInstrument);
   const removeInstrument = useInstrumentsStore(selectRemoveInstrument);
   const setTrackName = useMixerStore(selectSetTrackName);
@@ -91,12 +93,26 @@ const InstrumentRow = ({
     setContextMenu({ x: e.clientX, y: e.clientY });
   }, []);
 
-  const handleRowClick = useCallback((e) => {
-    if (e.ctrlKey || e.metaKey) {
-      e.preventDefault();
-      onToggleSelection?.();
-    }
-  }, [onToggleSelection]);
+  /** Ctrl+click adds a channel to the selection and Shift+click takes the range, anywhere on the row's name or background. */
+  const selectWithKeys = useCallback((e) => {
+    const how = e.shiftKey ? 'range' : (e.ctrlKey || e.metaKey) ? 'toggle' : null;
+    if (!how) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    onSelect(instrument.id, how);
+    return true;
+  }, [onSelect, instrument.id]);
+
+  const handleLightClick = (e) => {
+    e.stopPropagation();
+    if (!selectWithKeys(e)) onSelect(instrument.id);
+  };
+
+  const handleLightContextMenu = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onSelect(instrument.id, 'toggle');
+  };
 
   const handlePowerLedClick = useCallback((e) => {
     e.stopPropagation();
@@ -166,7 +182,17 @@ const InstrumentRow = ({
       ? instrument.cutItself
       : (instrument.type === 'sample' && !instrument.multiSamples?.length);
 
+    // On a selected channel the menu speaks for the whole selection
+    const { selectedChannels } = useInstrumentsStore.getState();
+    const ids = selectedChannels.includes(instrument.id) ? selectedChannels : [instrument.id];
+    const many = ids.length > 1 ? ` (${ids.length})` : '';
+
     return [
+      { label: t('rack.copyNotes') + many, shortcut: 'Ctrl+C', action: () => editing.copy(ids) },
+      { label: t('rack.cutNotes') + many, shortcut: 'Ctrl+X', action: () => editing.cut(ids) },
+      { label: t('rack.pasteNotes') + many, shortcut: 'Ctrl+V', action: () => editing.paste(ids) },
+      { label: t('rack.clearNotes') + many, shortcut: 'Del', action: () => editing.clear(ids) },
+      { type: 'separator' },
       { label: isTr ? 'Yeniden adlandır' : 'Rename', action: handleRename },
       { label: 'Solo', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
       { label: isTr ? 'Mikserde göster' : 'Show in Mixer', action: openMixerAndFocus },
@@ -185,7 +211,7 @@ const InstrumentRow = ({
       { type: 'separator' },
       { label: isTr ? 'Enstrümanı sil' : 'Delete Instrument', action: handleDeleteRequest, danger: true },
     ];
-  }, [isTr, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type]);
+  }, [isTr, t, editing, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type]);
 
   const rowClasses = [
     'instrument-row',
@@ -201,7 +227,7 @@ const InstrumentRow = ({
         className={rowClasses}
         style={{ '--instrument-color': trackColor }}
         onContextMenu={handleContextMenu}
-        onClick={handleRowClick}
+        onClick={selectWithKeys}
       >
         {/* 1. Stacked Studio Mute (M) & Solo (S) Buttons */}
         <div className="instrument-row__ms-group">
@@ -234,7 +260,7 @@ const InstrumentRow = ({
         {/* 2. Channel Identity Plate (Color bar + Name -> Click opens Editor) */}
         <div
           className="instrument-row__plate"
-          onClick={onEditClick}
+          onClick={(e) => { if (!selectWithKeys(e)) onEditClick(e); }}
           title={`${instrument.name} — Enstrüman editörünü aç (Sağ tık: seçenekler)`}
         >
           <InstrumentIcon of={instrument} color={trackColor} size={24} />
@@ -291,6 +317,17 @@ const InstrumentRow = ({
             <BrandIcon name="piano-roll" size={16} open={isPianoRollActive} />
           </button>
         </div>
+
+        {/* 5. Selection light, like the one beside each channel in FL Studio */}
+        <button
+          type="button"
+          className="instrument-row__select"
+          onClick={handleLightClick}
+          onContextMenu={handleLightContextMenu}
+          title={t('rack.selectHint')}
+          aria-label={t('rack.select', { name: instrument.name })}
+          aria-pressed={isSelected}
+        />
 
         {contextMenu && (
           <ChannelContextMenu

@@ -19,6 +19,8 @@ import {
 import { BatchUpdateNotesCommand } from '@/features/piano_roll_v7/lib/tools/MultiNoteCommand';
 import { TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
+import { notesForRoll, placeNotes } from '@/lib/utils/noteClipboard';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getPreviewManager } from '@/lib/audio/preview';
 import EventBus from '@/lib/core/EventBus';
@@ -85,7 +87,6 @@ const createInitialState = () => ({
     timeRange: null, // { start, end } in steps
     hover: null,
     cursor: 'default',
-    clipboard: null,
     undo: { canUndo: false, canRedo: false }
 });
 
@@ -113,7 +114,6 @@ const Action = {
     SET_HOVER: 'set_hover',
     SET_CURSOR: 'set_cursor',
     SET_MODE: 'set_mode',
-    CLIPBOARD: 'clipboard',
     START_ERASE: 'start_erase',
     END_ERASE: 'end_erase',
     START_PAINT: 'start_paint',
@@ -286,9 +286,6 @@ function reducer(state, action) {
 
         case Action.SET_MODE:
             return { ...state, mode: action.payload.mode };
-
-        case Action.CLIPBOARD:
-            return { ...state, clipboard: action.payload.data };
 
         case Action.START_ERASE:
             return {
@@ -2233,33 +2230,24 @@ export function useNoteInteractionsV3({
 
     const copyNotes = useCallback(() => {
         const selectedNotes = notes.filter(n => state.selection.has(n.id));
-        dispatch({ type: Action.CLIPBOARD, payload: { data: selectedNotes } });
-    }, [notes, state.selection]);
+        useNoteClipboardStore.getState().copy([{ instrumentId: currentInstrument?.id, notes: selectedNotes }]);
+    }, [notes, state.selection, currentInstrument?.id]);
 
     const cutNotes = useCallback(() => {
-        const selectedNotes = notes.filter(n => state.selection.has(n.id));
-        dispatch({ type: Action.CLIPBOARD, payload: { data: selectedNotes } });
+        copyNotes();
         deleteNotesFromPattern(Array.from(state.selection));
         clearSelection();
-    }, [notes, state.selection, deleteNotesFromPattern, clearSelection]);
+    }, [copyNotes, state.selection, deleteNotesFromPattern, clearSelection]);
 
     const pasteNotes = useCallback(() => {
-        if (!state.clipboard || !state.clipboard.length) return;
+        const copied = notesForRoll(useNoteClipboardStore.getState().channels, currentInstrument?.id);
+        if (!copied.length) return;
 
-        const newNotes = state.clipboard.map((n, index) => {
-            const newStart = (n.startTime ?? n.time ?? 0) + 4;
-            return {
-                ...n,
-                id: `note_${Date.now()}_${index}_${Math.random().toString(36).substr(2, 9)}`,
-                startTime: newStart,
-                time: newStart
-            };
-        });
-
+        const newNotes = placeNotes(copied, notes);
         // ✅ COMMAND STACK: addNotesToPattern already uses CommandStack
         addNotesToPattern(newNotes);
         select(newNotes.map(n => n.id), 'replace');
-    }, [state.clipboard, addNotesToPattern, select]);
+    }, [notes, currentInstrument?.id, addNotesToPattern, select]);
 
     // ===================================================================
     // KEYBOARD

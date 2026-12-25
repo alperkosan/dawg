@@ -24,6 +24,7 @@ import UnifiedGridContainer from './UnifiedGridContainer'; // 🚀 REVOLUTIONARY
 import AudioExportPanel from '@/components/AudioExportPanel';
 import InstrumentPicker from './InstrumentPicker'; // ✅ NEW: Instrument selection UI
 import { useSampleDrop } from './hooks/useSampleDrop';
+import { useChannelEditing } from './hooks/useChannelEditing';
 
 // ✅ PERFORMANCE: Lazy-loaded icons to reduce initial bundle size
 const Icon = memo(({ name, size = 20, ...props }) => {
@@ -75,7 +76,7 @@ function ChannelRackComponent() {
     channelOrder,
     selectedChannels,
     initializeChannelOrder,
-    toggleChannelSelection,
+    selectChannel,
     handleAddNewInstrument
   } = instrumentsData;
 
@@ -97,6 +98,7 @@ function ChannelRackComponent() {
   } = panelsData;
 
   const isChannelRackVisible = usePanelsStore(selectChannelRackVisibility);
+  const channelEditing = useChannelEditing();
 
   // ✅ OPTIMIZED: Consolidated PlaybackStore subscription (reduces re-render triggers)
   // Use individual selectors to avoid getSnapshot caching issues
@@ -801,7 +803,8 @@ function ChannelRackComponent() {
               isSelected={selectedChannels.includes(inst.id)}
               onPianoRollClick={() => openPianoRollForInstrument(inst)}
               onEditClick={() => handleEditInstrument(inst)}
-              onToggleSelection={() => toggleChannelSelection(inst.id)}
+              onSelect={selectChannel}
+              editing={channelEditing}
               patternNotes={activePattern?.data[inst.id] || []}
             />
           ))}
