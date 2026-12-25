@@ -6,7 +6,7 @@ import { expect, it } from 'vitest';
 const APART = /RenderEngine|TimeStretcher|AudioCapabilityDetector|testing|debug|dev\/|Demo|directPlaybackTest|core\/NativeAudioEngine\.js|AudioClipScheduler/;
 
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-  const path = join(dir, entry.name);
+  const path = join(dir, entry.name).replaceAll('\\', '/');
   return entry.isDirectory() ? files(path) : /\.jsx?$/.test(path) ? [path] : [];
 });
 

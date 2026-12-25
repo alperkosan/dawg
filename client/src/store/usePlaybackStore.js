@@ -2,6 +2,7 @@
 import { create } from 'zustand';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { usePreviewPlayerStore } from './usePreviewPlayerStore.js';
+import { useSoundPreviewStore } from './useSoundPreviewStore';
 import { usePanelsStore } from './usePanelsStore';
 import { isPanelVisible } from '@/lib/utils/windowManager';
 import { storeManager } from './StoreManager';
@@ -253,6 +254,7 @@ export const usePlaybackStore = create((set, get) => ({
   },
 
   handleStop: async () => {
+    useSoundPreviewStore.getState().stop(); // first: also without a transport controller
     const controller = await get()._initController();
     if (!controller) {
       console.error('🏪 No controller available for handleStop');

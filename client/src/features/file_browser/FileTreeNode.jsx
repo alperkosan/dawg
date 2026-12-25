@@ -1,14 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useDrag } from 'react-dnd';
 import { ChevronRight } from 'lucide-react';
 import { BrandIcon } from '@/components/icons/BrandIcons';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { nameFromFile } from '@/config/instrumentNames';
 import { uploadTarget, useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { useLocale } from '@/store/useLocaleStore';
-import { getMediaPlayer } from '@/lib/media/MediaPlayer';
+import { prepareSound, useSoundPreviewStore } from '@/store/useSoundPreviewStore';
 import { DND_TYPES, FILE_SYSTEM_TYPES } from '@/config/constants'; // GÜNCELLENDİ
 import { CURSORS } from '@/lib/ui/cursorSystem';
+
+const HOVER_MS = 120; // resting on a sound, not passing over it
 
 /** The name as a text field. A file keeps its ending, so only the part before it is edited. */
 function NameField({ node, onDone }) {
@@ -95,61 +96,30 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, r
         (!node.url || selectedNode.url === node.url)
     );
 
-    // ✅ FIX: Use MediaPlayer for consistent playback state
-    const [isPlayingNode, setIsPlayingNode] = React.useState(false);
-    const [isLoadingNode, setIsLoadingNode] = React.useState(false);
+    const isRenaming = renamingId === node.id;
+    const isSound = node.type === FILE_SYSTEM_TYPES.FILE && Boolean(node.url);
+    const listening = useSoundPreviewStore((state) => (isSound && state.url === node.url ? state.status : null));
     const moveNode = useFileBrowserStore(state => state.moveNode);
 
-    // Subscribe to MediaPlayer events for this node's URL
-    React.useEffect(() => {
-      if (node.type !== FILE_SYSTEM_TYPES.FILE || !node.url) {
-        return;
-      }
-
-      const mediaPlayer = getMediaPlayer();
-
-      const unsubscribe = mediaPlayer.subscribe(node.url, (event, data) => {
-        switch (event) {
-          case 'play':
-            setIsPlayingNode(true);
-            setIsLoadingNode(false);
-            break;
-          case 'pause':
-          case 'ended':
-            setIsPlayingNode(false);
-            break;
-          case 'loadstart':
-            setIsLoadingNode(true);
-            break;
-          case 'loadedmetadata':
-          case 'error':
-            setIsLoadingNode(false);
-            break;
-        }
-      });
-
-      // Check initial state
-      const state = mediaPlayer.getState();
-      setIsPlayingNode(state.isPlaying && state.url === node.url);
-      setIsLoadingNode(state.isLoading && state.url === node.url);
-
-      return unsubscribe;
-    }, [node.url, node.type]);
-
-    const handleNodeClick = async (e) => {
-        e.stopPropagation();
+    // On the press, not on the click: it is heard at once, and also when the hand moves a little
+    const handlePress = (e) => {
+        if (!isSound || isRenaming || e.button !== 0) return;
         onNodeClick(node);
-        if (node.type === FILE_SYSTEM_TYPES.FOLDER) { // GÜNCELLENDİ
-            setIsOpen(!isOpen);
-        } else if (node.type === FILE_SYSTEM_TYPES.FILE) { // GÜNCELLENDİ
-            // Use MediaPlayer for consistent playback
-            const mediaPlayer = getMediaPlayer();
-            try {
-                await mediaPlayer.toggle(node.url);
-            } catch (err) {
-                console.error('Failed to play preview:', err);
-            }
-        }
+        useSoundPreviewStore.getState().play(node.url, { whole: e.ctrlKey || e.metaKey || e.altKey });
+    };
+
+    const hover = useRef(null);
+    const handleRest = () => {
+        hover.current = setTimeout(() => prepareSound(node.url).catch(() => {}), HOVER_MS);
+    };
+    const handleLeave = () => clearTimeout(hover.current);
+    useEffect(() => () => clearTimeout(hover.current), []);
+
+    const handleNodeClick = (e) => {
+        e.stopPropagation();
+        if (isSound) return; // see handlePress
+        onNodeClick(node);
+        if (node.type === FILE_SYSTEM_TYPES.FOLDER) setIsOpen(!isOpen);
     };
 
     // A sound that was just uploaded or picked elsewhere comes into view
@@ -204,7 +174,6 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, r
 
     // The member's own folders, and "My Sounds" for what is in none of them
     const canAcceptDrop = isFolder && (node.id === 'folder-user-samples' || Boolean(uploadTarget(node)));
-    const isRenaming = renamingId === node.id;
 
     const nodeClasses = `file-node ${isSelected ? 'file-node--selected' : ''} ${isDragOver ? 'file-node--drag-over' : ''} ${canAcceptDrop ? 'file-node--drop-zone' : ''}`;
     const togglerClasses = `file-node__toggler ${isOpen ? 'file-node__toggler--open' : ''}`;
@@ -214,6 +183,9 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, r
         <div
             ref={rowRef}
             className={nodeClasses}
+            onMouseDown={handlePress}
+            onMouseEnter={isSound ? handleRest : undefined}
+            onMouseLeave={isSound ? handleLeave : undefined}
             onClick={handleNodeClick}
             onContextMenu={(e) => onContextMenu(e, node)}
             onDragOver={canAcceptDrop ? handleDragOver : undefined}
@@ -226,11 +198,11 @@ export function FileTreeNode({ node, onContextMenu, onNodeClick, selectedNode, r
             <div className={`file-node__icon ${iconClass}`}>
                 {isFolder
                     ? <BrandIcon name="crate" size={16} />
-                    : isPlayingNode
-                        ? <BrandIcon name="pause" size={16} />
+                    : listening === 'playing'
+                        ? <BrandIcon name="play" size={16} />
                         : <InstrumentIcon of={node.name} size={18} />}
             </div>
-            {isRenaming ? <NameField node={node} onDone={(name) => onRenamed(node, name)} /> : <span className="file-node__name" data-playing={isPlayingNode || undefined} data-loading={isLoadingNode || undefined} title={node.name}>
+            {isRenaming ? <NameField node={node} onDone={(name) => onRenamed(node, name)} /> : <span className="file-node__name" data-playing={listening === 'playing' || undefined} data-loading={listening === 'loading' || undefined} title={node.name}>
                 {node.id === 'folder-user-samples' ? t('browser.mySamples') : isFile ? nameFromFile(node.name) : node.name}
             </span>}
         </div>
