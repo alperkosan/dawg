@@ -10,8 +10,14 @@
 import { gated } from '../idle-gate.js';
 
 const { abs, exp, floor, max, min, pow, sin, PI } = Math;
-const RISE = 0.02; // level detector: share of the distance covered per sample when rising
-const FALL = 0.9995;
+const FLOOR = 10 ** (-90 / 20); // nothing below it counts as a hit or is lifted
+// A hit is a peak that stands out from where the peaks have been, whatever the level. Noise, chords and
+// bass notes that stand stay within FROM.
+const FROM = 1.25;
+const FULL = 1.7;
+const ATTACK = ['attack', 'lowAttack', 'midAttack', 'highAttack'];
+const SUSTAIN = ['sustain', 'lowSustain', 'midSustain', 'highSustain'];
+const coeff = (hz, rate) => 2 * sin(PI * min(hz, rate / 2.2) / rate);
 const REPORT = 8; // blocks per message
 
 const db = (name) => ({ name, defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' });
@@ -37,13 +43,19 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
-    this.state = [0, 1].map(() => ({ envelope: 0, gain: 1, low: 0, high: 0 }));
-    // One gain for both stages, so moving from attack to sustain never clicks
-    this.toAttack = 1 - exp(-1 / (this.sampleRate * 0.0005));
-    this.toSustain = 1 - exp(-1 / (this.sampleRate * 0.02));
+    this.state = [0, 1].map(() => ({ peak: 0, slow: 0, amount: 0, low: 0, high: 0 }));
+    const follow = seconds => 1 - exp(-1 / (this.sampleRate * seconds));
+    this.decay = 1 - follow(0.1); // longer than a cycle of the lowest bass
+    this.catchUp = follow(0.012); // how long a hit stays a hit
+    this.toAttack = follow(0.0005);
+    this.toSustain = follow(0.005);
+    this.turn = follow(0.02); // a knob that is turned
+    this.attack = 0; // linear gains as they stand; 0 before the first block
+    this.sustain = 0;
     this.level = new Float32Array(REPORT);
     this.gain = new Float32Array(REPORT);
     this.block = 0;
+    this.shape = { type: 'shape', level: this.level, gain: this.gain };
   }
 
   process(inputs, outputs, parameters) {
@@ -51,16 +63,19 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
     const output = outputs[0];
     if (!input || !input[0] || !output || !output[0]) return true;
 
-    const p = (name) => parameters[name][0];
-    const target = floor(p('frequencyTargeting'));
-    const [attackName, sustainName] = [['attack', 'sustain'], ['lowAttack', 'lowSustain'], ['midAttack', 'midSustain'], ['highAttack', 'highSustain']][target];
-    const attackGain = pow(10, p(attackName) / 20);
-    const sustainGain = pow(10, p(sustainName) / 20);
-    const mix = min(1, max(0, p('mix')));
-    const coeff = (hz) => 2 * sin(PI * min(hz, this.sampleRate / 2.2) / this.sampleRate);
-    const lowCoeff = coeff(p('lowCrossover'));
-    const highCoeff = coeff(p('highCrossover'));
-    const { toAttack, toSustain } = this;
+    const target = floor(parameters.frequencyTargeting[0]);
+    const attackGain = pow(10, parameters[ATTACK[target]][0] / 20);
+    const sustainGain = pow(10, parameters[SUSTAIN[target]][0] / 20);
+    const mix = min(1, max(0, parameters.mix[0]));
+    const lowCoeff = coeff(parameters.lowCrossover[0], this.sampleRate);
+    const highCoeff = coeff(parameters.highCrossover[0], this.sampleRate);
+    const { decay, catchUp, toAttack, toSustain, turn } = this;
+    if (!this.attack) {
+      this.attack = attackGain;
+      this.sustain = sustainGain;
+    }
+    const attackFrom = this.attack;
+    const sustainFrom = this.sustain;
 
     let peak = 0;
     let peakGain = 1;
@@ -69,32 +84,37 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
       const from = input[ch];
       const to = output[ch];
       const s = this.state[ch];
-      let { envelope, gain, low, high } = s;
+      let { peak: crest, slow, amount, low, high } = s;
+      let attack = attackFrom;
+      let sustain = sustainFrom;
 
       for (let i = 0; i < from.length; i++) {
-        const x = from[i];
+        const x = Number.isFinite(from[i]) ? from[i] : 0;
         low += lowCoeff * (x - low);
         const top = x - high;
         high += highCoeff * top;
         const part = target === 0 ? x : target === 1 ? low : target === 2 ? x - low - top : top;
 
         const level = abs(part);
-        const before = envelope;
-        if (level > envelope) envelope += (level - envelope) * RISE;
-        else envelope *= FALL;
+        crest = max(level, crest * decay);
+        slow = min(crest, slow + (crest - slow) * catchUp);
+        const hit = crest < FLOOR ? 0 : min(1, max(0, (crest / slow - FROM) / (FULL - FROM)));
+        amount += (hit - amount) * (hit > amount ? toAttack : toSustain);
+        attack += (attackGain - attack) * turn;
+        sustain += (sustainGain - sustain) * turn;
+        const rest = crest < FLOOR ? min(1, sustain) : sustain;
 
-        const rise = envelope - before;
-        const attacking = rise > 0.001 * (1 + envelope * 2) || rise > 0.3 * max(0.001, before);
-        if (attacking) gain += (attackGain - gain) * toAttack;
-        else gain += (sustainGain - gain) * toSustain;
-
+        const gain = rest + (attack - rest) * amount;
         const applied = 1 + (gain - 1) * mix;
-        to[i] = x + part * (applied - 1);
+        to[i] = applied === 1 ? x : x + part * (applied - 1);
         if (level > peak) { peak = level; peakGain = applied; }
       }
 
-      s.envelope = envelope < 1e-20 ? 0 : envelope;
-      s.gain = gain;
+      s.peak = crest < 1e-20 ? 0 : crest;
+      s.slow = slow < 1e-20 ? 0 : slow;
+      s.amount = amount < 1e-9 ? 0 : amount;
+      this.attack = abs(attack - attackGain) < 1e-6 ? attackGain : attack;
+      this.sustain = abs(sustain - sustainGain) < 1e-6 ? sustainGain : sustain;
       s.low = abs(low) < 1e-20 ? 0 : low;
       s.high = abs(high) < 1e-20 ? 0 : high;
     }
@@ -103,7 +123,7 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
     this.gain[this.block] = peakGain;
     if (++this.block === REPORT) {
       this.block = 0;
-      this.port.postMessage({ type: 'shape', level: this.level, gain: this.gain });
+      this.port.postMessage(this.shape);
     }
     return true;
   }
