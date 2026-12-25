@@ -1275,10 +1275,11 @@ export class AudioExportManager {
 
   /**
    * The project as a listener hears it: every audible clip of the arrangement, or
-   * the open pattern when nothing is arranged yet.
-   * @returns {Promise<{ file: Blob, duration: number }>} WAV and its length in seconds
+   * the open pattern when nothing is arranged yet. At its real level, not normalized.
+   * @param {(share: number) => void} [onProgress] 0 to 1
+   * @returns {Promise<AudioBuffer>}
    */
-  async exportSong() {
+  async renderSong(onProgress = null) {
     const { silentChannels, useMixerStore } = await import('../../store/useMixerStore');
     const { useArrangementStore } = await import('../../store/useArrangementStore');
     const { usePlaybackStore } = await import('../../store/usePlaybackStore');
@@ -1293,8 +1294,10 @@ export class AudioExportManager {
     );
 
     if (arrangementClips.length === 0) {
-      const { file, audioBuffer } = await this.exportMaster({ normalize: true, fadeOut: true });
-      return { file, duration: audioBuffer.duration };
+      const { audioBuffer } = await this.exportMaster(
+        { normalize: false, fadeOut: false, download: false }, onProgress && ((percent) => onProgress(percent / 100))
+      );
+      return audioBuffer;
     }
     if (clips.length === 0) throw new Error('Every clip in the arrangement is muted');
 
@@ -1319,7 +1322,14 @@ export class AudioExportManager {
       includeMasterEffects: true,
       tailMode: 'leave',
       rangeStartBeats: 0,
+      onProgress: onProgress && (({ progress }) => onProgress(progress)),
     });
+    return audioBuffer;
+  }
+
+  /** The song as a file to share. Its length is in seconds. */
+  async exportSong() {
+    const audioBuffer = await this.renderSong();
     const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, fadeOut: true });
     return { file: await this.audioProcessor.audioBufferToWav(processed, 16), duration: processed.duration };
   }

@@ -1993,6 +1993,7 @@ export class RenderEngine {
           try {
             noteQueues.forEach(({ instrument }) => instrument.disposeFinishedVoices?.(at));
             scheduleNotesUntil(at + WINDOW + MARGIN);
+            onProgress?.({ stage: 'rendering', progress: 0.45 + 0.4 * (at / (totalRenderFrames / sampleRate)) });
           } finally {
             offlineContext.resume();
           }
