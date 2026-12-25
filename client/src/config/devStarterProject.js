@@ -724,6 +724,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       eq: { enabled: true, lowGain: -5.0, midGain: 0.5, highGain: 2.2 },
       insertEffects: [
         makeEffect('gunna-fx-bell-delay', 'ModernDelay', {
+          timing: 1,
           timeLeft: 0.341, // dotted 8th @ 132 BPM
           timeRight: 0.455, // quarter @ 132 BPM
           feedbackLeft: 0.36,

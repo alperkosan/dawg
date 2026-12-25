@@ -443,6 +443,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 510 },
     minSize: { width: 850, height: 440 },
     defaultSettings: {
+      timing: 1,
       timeLeft: 0.375,     // 3/8 note (dotted eighth @ 120 BPM)
       timeRight: 0.5,      // Quarter note @ 120 BPM
       feedbackLeft: 0.4,   // Moderate feedback
@@ -606,6 +607,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 520 },
     minSize: { width: 780, height: 460 },
     defaultSettings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,

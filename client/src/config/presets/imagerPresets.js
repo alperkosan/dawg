@@ -13,16 +13,17 @@ export const imagerPresets = [
     id: 'wide-stereo',
     name: 'Wide Stereo',
     category: 'Wide Stereo',
-    description: 'Maximum stereo width across all bands',
+    description: 'Widen mids and highs while narrowing the bass',
     tags: ['wide', 'stereo', 'maximum'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
       band4Freq: 6000,
-      band1Width: 80,
-      band2Width: 80,
+      band1Width: -60,
+      band2Width: 50,
       band3Width: 80,
       band4Width: 80,
       globalWidth: 1.0,
@@ -37,6 +38,7 @@ export const imagerPresets = [
     tags: ['wide', 'highs', 'selective'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
@@ -57,6 +59,7 @@ export const imagerPresets = [
     tags: ['wide', 'mids', 'vocals'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
@@ -81,12 +84,13 @@ export const imagerPresets = [
     tags: ['mono', 'bass', 'narrow'],
     author: 'DAWG Factory',
     settings: {
-      band1Freq: 100,
+      split: 1,
+      band1Freq: 120,
       band2Freq: 600,
       band3Freq: 3000,
       band4Freq: 6000,
       band1Width: -100,
-      band2Width: -50,
+      band2Width: -30,
       band3Width: 0,
       band4Width: 0,
       globalWidth: 1.0,
@@ -101,6 +105,7 @@ export const imagerPresets = [
     tags: ['narrow', 'center', 'focused'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
@@ -125,16 +130,17 @@ export const imagerPresets = [
     tags: ['stereoize', 'mono', 'creative'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
       band4Freq: 6000,
       band1Width: 0,
-      band2Width: 50,
-      band3Width: 70,
-      band4Width: 80,
+      band2Width: 0,
+      band3Width: 0,
+      band4Width: 0,
       globalWidth: 1.0,
-      stereoize: 100
+      stereoize: 80
     }
   },
   {
@@ -145,15 +151,16 @@ export const imagerPresets = [
     tags: ['extreme', 'wide', 'creative'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
       band4Freq: 6000,
-      band1Width: 100,
-      band2Width: 100,
+      band1Width: -60,
+      band2Width: 70,
       band3Width: 100,
       band4Width: 100,
-      globalWidth: 1.2,
+      globalWidth: 1.1,
       stereoize: 0
     }
   },
@@ -169,6 +176,7 @@ export const imagerPresets = [
     tags: ['subtle', 'gentle', 'enhancement'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,
@@ -183,12 +191,13 @@ export const imagerPresets = [
   },
   {
     id: 'balanced-image',
-    name: 'Balanced Image',
+    name: 'Start',
     category: 'Subtle Enhancement',
     description: 'Balanced stereo imaging',
     tags: ['balanced', 'neutral', 'imaging'],
     author: 'DAWG Factory',
     settings: {
+      split: 1,
       band1Freq: 100,
       band2Freq: 600,
       band3Freq: 3000,

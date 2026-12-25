@@ -74,8 +74,8 @@ export default function ModernDelayUI(props) {
 
   const note = Math.max(0, NOTES.findIndex((n) => n.id === v.noteDivision));
   const noteTime = (NOTES[note].beats * 60) / bpm;
-  const timeL = Math.min(4, synced ? noteTime : v.timeLeft);
-  const timeR = Math.min(4, synced ? noteTime : v.timeRight);
+  const timeL = Math.min(6, synced ? noteTime : v.timeLeft);
+  const timeR = Math.min(6, synced ? noteTime : v.timeRight);
 
   // Time and Feedback move both sides and keep the ratio between them
   const both = (a, b, min, max) => (x) => {
@@ -148,7 +148,9 @@ export default function ModernDelayUI(props) {
     };
 
     // The sound going in
-    const direct = Math.sqrt(1 - v.wet);
+    const direct = v.timing === 0
+      ? (1 - v.wet) / Math.hypot(1 - v.wet, v.wet)
+      : Math.min(1, 2 * (1 - v.wet));
     const now0 = clamp(levelAt(now - 25) * 1.2, 0, 1);
     column(0, direct, direct, D.tone(0.2));
     column(0, direct * now0, direct * now0, D.tone(0.9));
@@ -159,7 +161,7 @@ export default function ModernDelayUI(props) {
       column(t, l, r, D.tone(0.88));
       // Red: this repeat, sounding now
       const live = clamp(levelAt(now - t * 1000) * 1.2, 0, 1) * Math.min(1, v.wet * 4);
-      const sway = Math.sin(now * 0.00628 * (0.5 + v.wobble * 2.5) + t * 9) * v.wobble * 5 + Math.sin(now * 0.061 + t * 40) * v.flutter * 3;
+      const sway = Math.sin(now * 0.00628 * (0.5 + v.wobble * 2.5) + t * 9) * v.wobble * 4.4 + Math.sin(now * 0.061 + t * 40) * v.flutter * 3;
       column(t, l * live, r * live, D.HIT, sway);
     });
     D.line(ctx, 0, mid, w, mid, D.tone(0.35));
@@ -169,7 +171,7 @@ export default function ModernDelayUI(props) {
   const full = (() => {
     const top = Math.max(v.feedbackLeft, v.feedbackRight, 0.001);
     const k = 1 / top;
-    const list = echoes({ ...shape, feedbackL: v.feedbackLeft * k, feedbackR: v.feedbackRight * k, until: 9 });
+    const list = echoes({ ...shape, feedbackL: v.feedbackLeft * k, feedbackR: v.feedbackRight * k, until: 12 });
     const at = v.pingPong > 0.5 ? timeL + timeR : 2 * timeL;
     const e = list.find((b) => Math.abs(b.t - at) < 2e-5) || { l: 1, r: 1 };
     const below = v.pingPong > 0.5;
@@ -186,7 +188,7 @@ export default function ModernDelayUI(props) {
           set('noteDivision', NOTES[clamp(note + (x > toX(timeL) ? 1 : -1), 0, NOTES.length - 1)].id);
           return;
         }
-        const t = clamp(((x - LEFT) / SPAN) * across, 0.001, 4);
+        const t = clamp(((x - LEFT) / SPAN) * across, 0.001, synced ? 6 : 4);
         if (synced) set('noteDivision', nearestNote(t, bpm).id); else setTime(t);
       },
       onReset: () => (synced ? set('noteDivision', p.defaults.noteDivision) : pairDefault('timeLeft', 'timeRight')()),

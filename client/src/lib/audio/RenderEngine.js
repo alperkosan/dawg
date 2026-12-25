@@ -15,7 +15,6 @@ import {
   getCurrentSampleRate,
   stepsToBeat,
   beatsToSeconds,
-  midiToFrequency,
   STEPS_PER_BEAT,
   BEATS_PER_BAR,
   RENDER_CONFIG,
@@ -48,6 +47,56 @@ function delays(tracks, ids, rate, includeTracks, includeMaster) {
   }
   const master = includeMaster ? routeLatency('master', tracks, rate) : 0;
   return { trackLatencies, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
+}
+
+const DELAY_BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
+
+function insertTail(fx, bpm) {
+  const values = fx.settings || fx.parameters || {};
+  const p = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.value ?? value]));
+  if (fx.bypass || fx.enabled === false || p.wet === 0) return 0;
+  const type = (fx.type || fx.effectType || '').toLowerCase();
+  if (type.includes('reverb') || type.includes('atmos')) {
+    return (p.preDelay ?? 0.018) + (p.decay ?? 2.5) + 0.8;
+  }
+  if (!type.includes('delay')) return 0;
+
+  const sync = p.tempoSync ? (DELAY_BEATS[p.noteDivision] ?? 1) * 60 / bpm : 0;
+  const late = p.timing === 0 && p.diffusion > 0;
+  const l = Math.min(6, sync || p.timeLeft || 0.375) + (late ? 0.0186 : 0);
+  const r = Math.min(6, sync || p.timeRight || 0.5) + (late ? 0.0198 : 0);
+  const a = p.feedbackLeft ?? 0.4, b = p.feedbackRight ?? 0.4;
+  // First repeat plus enough trips around the loop to lose 60 dB.
+  const repeats = f => f <= 0 ? 1 : f >= 1 ? Infinity : 1 + Math.ceil(-3 / Math.log10(f));
+  if (p.pingPong === 1) {
+    const pairs = repeats(0.81 * a * b);
+    return Math.max(2.5, (l + r) * pairs);
+  }
+  if (p.pingPong > 0) return Math.max(2.5, Math.max(l, r) * repeats(Math.max(a, b) * (1 - 0.1 * p.pingPong)));
+  return Math.max(2.5, l * repeats(a), r * repeats(b));
+}
+
+// Inserts in series add time. Parallel paths only need the longest tail.
+function renderTail(tracks, ids, bpm, includeTracks, includeMaster) {
+  const chain = track => (track?.insertEffects || track?.effects || [])
+    .reduce((seconds, fx) => seconds + insertTail(fx, bpm), 0);
+  const seen = new Set();
+  const route = id => {
+    if (!id) return 0;
+    const track = tracks[id];
+    if (!track || id === 'master' || seen.has(id) || track.muted || track.mute) return 0;
+    seen.add(id);
+    let longest = route(track.output || 'master');
+    for (const send of Array.isArray(track.sends) ? track.sends : []) {
+      if (send?.level > 0) longest = Math.max(longest, route(send.busId));
+    }
+    seen.delete(id);
+    return chain(track) + longest;
+  };
+  let seconds = 0;
+  if (includeTracks) for (const id of ids) seconds = Math.max(seconds, route(id));
+  if (includeMaster) seconds += chain(tracks.master);
+  return Math.min(20, seconds);
 }
 
 async function renderAligned(context, trim) {
@@ -84,7 +133,7 @@ export class RenderEngine {
       if (syncedRate && syncedRate > 0) {
         return syncedRate;
       }
-    } catch (error) {
+    } catch {
       // Audio engine not ready yet, use default
     }
     return 44100; // Default fallback
@@ -432,6 +481,7 @@ export class RenderEngine {
       const allEffectTypes = new Set();
       const allMixerTracks = new Map(); // id -> trackData
       const allInstruments = new Map(); // id -> instrumentData
+      const playing = new Set();
 
       for (const { patternData, startTime, duration } of patternSequence) {
         // ✅ TIMING FIX: Convert beats/steps to seconds if they aren't already
@@ -446,10 +496,14 @@ export class RenderEngine {
         if (patternData.mixerTracks) {
           collectEffectTypesFromMixerTracks(patternData.mixerTracks).forEach(t => allEffectTypes.add(t));
           Object.entries(patternData.mixerTracks).forEach(([id, track]) => {
-            if (!allMixerTracks.has(id)) allMixerTracks.set(id, track);
+            const key = track?.id || id;
+            if (!allMixerTracks.has(key)) allMixerTracks.set(key, track);
           });
         }
 
+        for (const [id, notes] of Object.entries(patternData.data || {})) {
+          if (Array.isArray(notes) && notes.some(note => note && !note.isMuted)) playing.add(id);
+        }
         if (patternData.instruments) {
           Object.entries(patternData.instruments).forEach(([id, inst]) => {
             if (!allInstruments.has(id)) allInstruments.set(id, inst);
@@ -457,17 +511,20 @@ export class RenderEngine {
         }
       }
 
-      // Add padding for tails (5 seconds default or based on max release)
-      const renderDurationSeconds = maxArrangementDuration + 5.0;
+      const tracks = Object.fromEntries(allMixerTracks);
+      const includeEffects = options.includeEffects !== false;
+      const ids = Array.from(playing, id => allInstruments.get(id))
+        .filter(inst => !inst?.mute && !inst?.muted && !inst?.isMuted)
+        .map(inst => inst?.mixerTrackId || 'master');
+      const tail = renderTail(tracks, ids, bpm, includeEffects, includeEffects);
+      const renderDurationSeconds = maxArrangementDuration + Math.max(5, tail);
       const renderLength = Math.ceil(renderDurationSeconds * sampleRate);
 
       console.log(`🎬 Arrangement Timeline: ${maxArrangementDuration.toFixed(2)}s. Rendering ${renderDurationSeconds.toFixed(2)}s with tails.`);
 
       // 3. CREATE OFFLINE CONTEXT
-      const tracks = Object.fromEntries(allMixerTracks);
-      const includeEffects = options.includeEffects !== false;
-      const ids = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
-      const adc = delays(tracks, ids, sampleRate, includeEffects, includeEffects);
+      const allIds = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
+      const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects);
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
       setRenderPosition(offlineContext, bpm);
 
@@ -835,8 +892,7 @@ export class RenderEngine {
             instruments,
             offlineContext,
             clipStartSeconds,
-            bpm,
-            includeEffects
+            bpm
           );
         } else if (clip.type === 'pattern') {
           // Render pattern clip
@@ -885,7 +941,6 @@ export class RenderEngine {
    * Render individual instrument notes using Ghost Instruments (Optimized)
    */
   async _renderInstrumentNotes(patternData, offlineContext, audioEngine, options) {
-    const instrumentBuffers = [];
     const masterBusNode = options.masterBus || offlineContext.destination;
     const sampleRate = offlineContext.sampleRate;
     const { mixerTracks, trackLatencies, globalMaxLatencySamples } = options;
@@ -974,7 +1029,7 @@ export class RenderEngine {
     return Array.from(ghostInstruments.values());
   }
 
-  async _renderAudioClipToContext(clip, instruments, offlineContext, startTime, bpm, includeEffects) {
+  async _renderAudioClipToContext(clip, instruments, offlineContext, startTime, bpm) {
     const instrument = instruments.get(clip.sampleId);
     if (!instrument || !instrument.audioBuffer) {
       console.warn(`🎬 Audio clip ${clip.id} has no audio buffer`);
@@ -1043,7 +1098,6 @@ export class RenderEngine {
    */
   _applyFadeOut(audioNode, fadeTime) {
     if (audioNode && audioNode.gain) {
-      const currentTime = audioNode.context.currentTime;
       const duration = audioNode.context.length / audioNode.context.sampleRate;
       const fadeStartTime = duration - fadeTime;
 
@@ -1072,7 +1126,7 @@ export class RenderEngine {
     try {
       const presets = await import('./synth/presets.js');
       getPreset = presets.getPreset;
-    } catch (e) {
+    } catch {
       console.warn('Could not load presets for release time calculation');
     }
 
@@ -1690,7 +1744,7 @@ export class RenderEngine {
       ? Object.fromEntries(mixerTracks.map(t => [t.id, t]))
       : (mixerTracks || {});
 
-    // Estimate tail length cleanly based on active synth releases & reverb/delay FX
+    // Preserve the existing wrap window. Leave also follows the selected mixer routes below.
     let tailSeconds = 0;
     if (tailMode === 'leave' || tailMode === 'wrap') {
       let estimatedTail = 1.2; // Baseline for drum/guitar natural decay
@@ -1708,7 +1762,7 @@ export class RenderEngine {
         }
       });
 
-      if (includeTrackEffects) {
+      if (tailMode === 'wrap' && includeTrackEffects) {
         Object.values(mixerTrackMap).forEach(track => {
           if (!track || track.id === 'master') return;
           const fxs = track.insertEffects || track.effects || [];
@@ -1816,6 +1870,11 @@ export class RenderEngine {
           participatingTrackIds.add(trackId);
         }
       }
+    }
+
+    if (tailMode === 'leave') {
+      const tail = renderTail(mixerTrackMap, participatingTrackIds, bpm, includeTrackEffects, includeMasterEffects);
+      tailSeconds = Math.min(20, options.maxTailSeconds ?? 20, Math.max(tailSeconds, tail));
     }
 
     // Latency of every route in use, then the buses those tracks play through or send to

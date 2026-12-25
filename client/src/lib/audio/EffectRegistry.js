@@ -309,6 +309,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/modern-delay-processor.js',
       processorName: 'modern-delay-processor',
       parameters: [
+        { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'timeLeft', defaultValue: 0.375, minValue: 0.001, maxValue: 4 },
         { name: 'timeRight', defaultValue: 0.5, minValue: 0.001, maxValue: 4 },
         { name: 'feedbackLeft', defaultValue: 0.4, minValue: 0, maxValue: 1 },
@@ -433,6 +434,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/imager-processor.js',
       processorName: 'imager-processor',
       parameters: [
+        { name: 'split', defaultValue: 1, minValue: 0, maxValue: 1 },
         // Band frequencies (crossover points)
         { name: 'band1Freq', defaultValue: 100, minValue: 20, maxValue: 200 },
         { name: 'band2Freq', defaultValue: 600, minValue: 200, maxValue: 1000 },

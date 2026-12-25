@@ -14,6 +14,7 @@ export const delayPresets = [
     tags: ['vintage', 'mono', 'short'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       delayModel: 1,          // Tape
       timeLeft: 0.095,        // 95ms - classic slapback range
       timeRight: 0.105,       // 105ms - slight stereo width
@@ -38,14 +39,15 @@ export const delayPresets = [
     tags: ['stereo', 'rhythmic', 'creative'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       tempoSync: 1,
       noteDivision: 6,        // Dotted 8th
       timeLeft: 0.375,        // Used when sync is turned off
       timeRight: 0.375,
-      feedbackLeft: 0.45,     // Multiple repeats
-      feedbackRight: 0.45,
-      pingPong: 0.85,         // Heavy cross-feedback (bouncing)
-      wet: 0.4,
+      feedbackLeft: 0.5,
+      feedbackRight: 0.5,
+      pingPong: 1,
+      wet: 0.28,
       filterFreq: 8000,       // Bright (clear bounces)
       saturation: 0,          // Clean digital
       diffusion: 0.15,        // Slight diffusion (smoother tail)
@@ -63,14 +65,15 @@ export const delayPresets = [
     tags: ['dub', 'reggae', 'creative', 'long'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       tempoSync: 1,
       noteDivision: 3,        // Quarter note
       timeLeft: 0.5,          // Used when sync is turned off
       timeRight: 0.5,
-      feedbackLeft: 0.65,     // Heavy feedback (long tail)
-      feedbackRight: 0.7,
+      feedbackLeft: 0.8,
+      feedbackRight: 0.8,
       pingPong: 0.3,          // Moderate cross-feed
-      wet: 0.5,               // Heavy effect mix
+      wet: 0.23,
       filterFreq: 3500,       // Dark (muddy dub vibe)
       saturation: 0.4,        // Tape saturation (warmth)
       diffusion: 0.25,        // Moderate diffusion (smeared)
@@ -88,10 +91,11 @@ export const delayPresets = [
     tags: ['ambient', 'atmospheric', 'long', 'diffuse'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       timeLeft: 0.8,          // Long delay time
       timeRight: 1.0,         // Even longer right
-      feedbackLeft: 0.5,      // Sustained feedback
-      feedbackRight: 0.55,
+      feedbackLeft: 0.65,
+      feedbackRight: 0.65,
       pingPong: 0.2,          // Light cross-feed (subtle movement)
       wet: 0.45,
       filterFreq: 6000,       // Slightly rolled off
@@ -111,17 +115,18 @@ export const delayPresets = [
     tags: ['vintage', 'analog', 'warm', 'tape'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       delayModel: 1,          // Tape
       timeLeft: 0.3,          // Medium delay
       timeRight: 0.35,        // Slight stereo offset
       feedbackLeft: 0.55,     // Multiple repeats (degrading)
       feedbackRight: 0.5,
       pingPong: 0.1,          // Minimal cross-feed
-      wet: 0.4,
+      wet: 0.24,
       filterFreq: 4500,       // Dark (vintage tape)
-      saturation: 0.5,        // Heavy tape saturation (warmth + grit)
+      saturation: 0.35,
       diffusion: 0.2,         // Light diffusion (tape smear)
-      wobble: 0.3,            // Heavy wobble (old tape)
+      wobble: 0.2,
       flutter: 0.2,           // Noticeable flutter
       width: 1.0              // Normal stereo width
     }
@@ -135,17 +140,18 @@ export const delayPresets = [
     tags: ['chorus', 'modulation', 'short', 'wide'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       timeLeft: 0.02,         // 20ms (chorus range)
       timeRight: 0.025,       // 25ms
-      feedbackLeft: 0.3,
-      feedbackRight: 0.3,
+      feedbackLeft: 0.15,
+      feedbackRight: 0.15,
       pingPong: 0.1,
-      wet: 0.5,
+      wet: 0.45,
       filterFreq: 12000,
       saturation: 0.1,
       diffusion: 0,
-      wobble: 0.6,            // Heavy modulation
-      flutter: 0.1,
+      wobble: 0.2,
+      flutter: 0.05,
       width: 1.5              // Extra wide
     }
   },
@@ -158,13 +164,14 @@ export const delayPresets = [
     tags: ['lofi', 'cassette', 'degraded', 'noise'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       delayModel: 1,          // Tape
       timeLeft: 0.4,
       timeRight: 0.41,
       feedbackLeft: 0.4,
       feedbackRight: 0.4,
       pingPong: 0,
-      wet: 0.4,
+      wet: 0.23,
       filterFreq: 2500,       // Very dark (cheap tape)
       saturation: 0.7,        // Heavy distortion
       diffusion: 0,
@@ -176,18 +183,19 @@ export const delayPresets = [
 
   {
     id: 'custom',
-    name: 'Custom',
+    name: 'Start',
     category: 'Default',
     description: 'Neutral starting point for custom delay settings',
     tags: ['default', 'init'],
     author: 'DAWG',
     settings: {
+      timing: 1,
       timeLeft: 0.375,        // Default values
       timeRight: 0.5,
       feedbackLeft: 0.4,
       feedbackRight: 0.4,
       pingPong: 0,
-      wet: 0.35,
+      wet: 0.21,
       filterFreq: 8000,
       saturation: 0,
       diffusion: 0,

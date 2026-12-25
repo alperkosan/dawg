@@ -26,16 +26,20 @@ import { getCommandStack } from '@/features/piano_roll_v7/lib/tools/CommandStack
 import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 
-const hasMakeupMode = type => ['saturator', 'compressor'].includes(type?.toLowerCase());
+const insertModes = new Map([
+  ['saturator', 'makeup'], ['compressor', 'makeup'], ['moderndelay', 'timing'], ['imager', 'split']
+]);
+const insertMode = type => insertModes.get(type?.toLowerCase().replaceAll('-', ''));
 
 // Resolve the mode before a window merges its defaults. Only old files can lack it on load.
 function mixerInsert(effect, loading) {
   const type = effect.type || effect.effectType;
-  if (!hasMakeupMode(type)) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
+  const mode = insertMode(type);
+  if (!mode) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
   // Offline renders prefer parameters. Keep just one mixer bag so edits reach both paths.
   const { parameters, ...insert } = effect;
   const settings = normalizeEffectSettings(type, { ...parameters, ...effect.settings });
-  if (settings.makeup === undefined) settings.makeup = loading ? 0 : 1;
+  if (settings[mode] === undefined) settings[mode] = loading ? 0 : 1;
   return { ...insert, type, settings };
 }
 
@@ -46,11 +50,12 @@ const saveInsert = effect => mixerInsert(effect, false);
 function instrumentChain(chain, loading) {
   if (!Array.isArray(chain)) return chain;
   return chain.map(effect => {
-    if (!hasMakeupMode(effect?.type || effect?.effectType)) return effect;
+    const mode = insertMode(effect?.type || effect?.effectType);
+    if (!mode) return effect;
     const key = effect.parameters ? 'parameters' : 'settings';
     const values = effect[key] || {};
-    if (values.makeup !== undefined) return effect;
-    return { ...effect, [key]: { ...values, makeup: loading ? 0 : 1 } };
+    if (values[mode] !== undefined) return effect;
+    return { ...effect, [key]: { ...values, [mode]: loading ? 0 : 1 } };
   });
 }
 

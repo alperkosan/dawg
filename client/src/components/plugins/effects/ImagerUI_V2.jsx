@@ -48,9 +48,10 @@ export default function ImagerUI(props) {
     if (m.type === 'corr') live.current.corr = m.value;
   });
 
+  const high = Math.sqrt(v.band3Freq * Math.max(v.band3Freq, v.band4Freq));
   const ranges = [
-    `${short(v.band4Freq)} and up`,
-    `${short(v.band2Freq)} to ${short(v.band3Freq)}`,
+    `${short(v.split === 0 ? v.band4Freq : high)} and up`,
+    `${short(v.band2Freq)} to ${short(v.split === 0 ? v.band3Freq : high)}`,
     `${short(v.band1Freq)} to ${short(v.band2Freq)}`,
     `up to ${short(v.band1Freq)}`,
   ];

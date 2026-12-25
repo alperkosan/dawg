@@ -2,7 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import RenderEngine from '@/lib/audio/RenderEngine';
 
 const rate = 44100;
-const node = () => ({ connect: vi.fn((to) => to), gain: { value: 1 } });
+const node = () => ({ connect: vi.fn((to) => to), gain: { value: 1, setValueAtTime: vi.fn() } });
 
 beforeEach(() => {
   globalThis.OfflineAudioContext = class {
@@ -21,7 +21,7 @@ beforeEach(() => {
 const limiter = { id: 'fx', type: 'Limiter', settings: { lookahead: 10 } };
 const track = (id, insertEffects = [], output = 'master') => ({ id, name: id, gain: id === 'master' ? 0.5 : 1, insertEffects, output });
 
-async function render(options) {
+async function render(options, tracks) {
   const engine = new RenderEngine();
   const master = vi.spyOn(engine, '_createOfflineMixerChannel').mockImplementation(async () => node());
   const buses = vi.spyOn(engine, '_createOfflineBuses').mockImplementation(async (_, tracks) =>
@@ -33,7 +33,7 @@ async function render(options) {
     id: 'p',
     data: { a: [{ startTime: 0 }], b: [{ startTime: 0 }] },
     instruments: { a: { id: 'a', type: 'sample', mixerTrackId: 'late' }, b: { id: 'b', type: 'sample', mixerTrackId: 'plain' } },
-    mixerTracks: { late: track('late', [limiter], 'bus'), plain: track('plain'), bus: track('bus', [limiter]), master: track('master', [limiter]) },
+    mixerTracks: tracks || { late: track('late', [limiter], 'bus'), plain: track('plain'), bus: track('bus', [limiter]), master: track('master', [limiter]) },
   };
   const result = await engine.renderArrangement([{ patternData, startTime: 0, duration: 4 }], { sampleRate: rate, bpm: 120, ...options });
   const delay = Object.fromEntries(notes.mock.calls.map(([, , , o]) => [o.instrumentId, Math.round(o.adcDelay * rate)]));
@@ -59,4 +59,47 @@ it('keeps the master fader when effects are left out', async () => {
   expect(master).toMatchObject({ gain: 0.5, insertEffects: [] });
   expect(withEffects).toBe(false);
   expect(delay).toEqual({ a: 0, b: 0 });
+});
+
+const echo = { type: 'ModernDelay', settings: { tempoSync: 1, noteDivision: 3, bpm: 60, feedbackLeft: 0.5, feedbackRight: 0.5 } };
+const room = { type: 'ModernReverb', settings: { decay: 6, preDelay: 0.2 } };
+const infinite = { type: 'modern-delay', parameters: { feedbackLeft: 1 } };
+const routing = {
+  late: { ...track('late', [echo]), sends: [{ busId: 'bus', level: 0.4 }, { busId: 'unused', level: 0 }] },
+  plain: track('plain', [{ ...infinite, bypass: true }]),
+  bus: track('bus', [room], 'group'),
+  group: track('group', [{ ...infinite, parameters: { wet: 0 } }]),
+  unused: track('unused', [infinite]),
+  master: track('master', [echo])
+};
+
+it('uses song tempo and the longest active route through sends, groups and master', async () => {
+  // 0.5 s x 11 echoes, a 7 s room and another 5.5 s of echoes.
+  expect((await render({}, routing)).length).toBe((2 + 18) * rate);
+  expect((await render({ includeEffects: false }, routing)).length).toBe((2 + 5) * rate);
+  const tracks = { ...routing, group: track('group', [infinite]) };
+  expect((await render({}, tracks)).length).toBe((2 + 20) * rate);
+});
+
+it.each([
+  ['cut', false, 0], ['wrap', false, 4.5], ['leave', false, 12.5], ['leave', true, 18]
+])('allocates %s with master %s before the silence trim', async (tailMode, includeMasterEffects, seconds) => {
+  const engine = new RenderEngine();
+  const length = vi.fn();
+  const Context = globalThis.OfflineAudioContext;
+  globalThis.OfflineAudioContext = class extends Context {
+    async suspend() {}
+    resume() {}
+    constructor(...args) {
+      super(...args);
+      length(this.length);
+    }
+  };
+  vi.spyOn(engine, '_loadEffectWorklets').mockResolvedValue();
+  vi.spyOn(engine, '_createOfflineBuses').mockResolvedValue(new Map());
+  vi.spyOn(engine, '_createOfflineMixerChannel').mockResolvedValue(node());
+  await engine.renderClipsToAudio([{ type: 'audio', mixerChannelId: 'late', duration: 4 }], {
+    sampleRate: rate, bpm: 120, tailMode, mixerTracks: routing, includeMasterEffects, applyMasterVolume: false
+  });
+  expect(length).toHaveBeenCalledWith((2 + seconds) * rate);
 });
