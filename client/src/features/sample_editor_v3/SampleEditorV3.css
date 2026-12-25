@@ -267,7 +267,8 @@
 
 .waveform-meta-overlay {
   position: absolute;
-  top: 10px;
+  pointer-events: none;
+  top: 28px; /* under the names of the slices */
   right: 10px;
   display: flex;
   gap: 8px;

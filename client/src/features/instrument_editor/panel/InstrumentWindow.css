@@ -53,3 +53,14 @@
 .fp .inst-macros .inst-macro__aim:hover { color: var(--ink); }
 .fp .inst-macros .inst-macro__aim[aria-pressed=true] { padding: 0 8px; border-radius: 3px; background: var(--ink); color: var(--plate); font-weight: 700; }
 .inst-macro[data-empty] .fp-dial__knob { opacity: .35; }
+
+/* Slices: the wave is one surface under the lines that cut it */
+.inst-wave { position: absolute; inset: 0; z-index: 0; cursor: crosshair; }
+.inst .fp-handle { z-index: 1; }
+.inst .fp-handle[aria-label^="Cut"] { opacity: .6; }
+.inst .fp-handle[aria-label^="Cut"]:is(:hover, [data-active], :focus-visible) { opacity: 1; }
+.inst .fp-handle[aria-label^="Cut"] .fp-handle__tag { opacity: 0; }
+.inst-slices { position: absolute; top: 10px; left: 50%; z-index: 2; display: flex; gap: 6px; transform: translateX(-50%); }
+.fp .inst-slices button { height: 26px; padding: 0 11px; border: 0; border-radius: 4px; background: #36322d; color: var(--bone); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.fp .inst-slices button:hover:not(:disabled) { background: var(--bone); color: var(--screen); }
+.fp .inst-slices button:disabled { opacity: .45; cursor: default; }

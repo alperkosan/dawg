@@ -9,12 +9,14 @@
  * - Pan (stereo positioning)
  * - Loop with start/end points
  * - Sample trim (start/end)
+ * - Slices: one piece of the sample per key
  * - ADSR envelope
  * - Filter (lowpass/highpass/bandpass)
  */
 
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
+import { FIRST_SLICE_NOTE, sliceWindows } from './slices.js';
 import { bendSource } from '../voicePitch.js';
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
@@ -111,6 +113,11 @@ export class SingleSampleInstrument extends BaseInstrument {
     _getTrimWindow(durationSeconds) {
         const startNorm = this._clamp(this.data.sampleStart ?? 0, 0, 1, 0);
         const endNorm = this._clamp(this.data.sampleEnd ?? 1, 0, 1, 1);
+        return this._window(startNorm, endNorm, durationSeconds);
+    }
+
+    /** A stretch of the recording (0..1) in seconds of the buffer that plays, which may run backwards. */
+    _window(startNorm, endNorm, durationSeconds) {
         const reverse = this.effectiveReverse;
 
         let start = reverse ? 1 - endNorm : startNorm;
@@ -235,6 +242,10 @@ export class SingleSampleInstrument extends BaseInstrument {
             });
         }
 
+        const slices = sliceWindows(this.data);
+        const slice = slices[midiNote - FIRST_SLICE_NOTE];
+        if (slices.length && !slice) return; // no piece on this key
+
         try {
             let activeFilter = null;
             const playbackBuffer = this._getPlaybackBuffer();
@@ -245,25 +256,10 @@ export class SingleSampleInstrument extends BaseInstrument {
 
             // ✅ CUT ITSELF: Stop existing note at same pitch if enabled (click-free choke)
             const cutItself = this.data.cutItself !== undefined ? this.data.cutItself : true; // Default true for single samples (drums)
-            if (cutItself && this.activeSources.has(midiNote)) {
-                const existingSource = this.activeSources.get(midiNote);
-                this.activeSources.delete(midiNote);
-                this.activeNotes.delete(midiNote);
-                if (existingSource) {
-                    const fadeTime = 0.006; // 6ms smooth choke fade
-                    const chokeAt = Math.max(this.audioContext.currentTime, when);
-                    try {
-                        if (existingSource.gainNode?.gain) {
-                            const g = existingSource.gainNode.gain;
-                            holdParam(g, chokeAt, this.audioContext.currentTime);
-                            rampParam(g, 0, chokeAt + fadeTime);
-                        }
-                        if (existingSource.source) {
-                            existingSource.source.stop(chokeAt + fadeTime + 0.002);
-                        }
-                    } catch (e) {
-                        // Already stopped
-                    }
+            if (cutItself) {
+                // The pieces of one recording cut each other; two that start together stay together
+                for (const [note, voice] of [...this.activeSources]) {
+                    if (note === midiNote || (slice && voice.startTime < when - 0.001)) this._choke(note, voice, when);
                 }
             }
 
@@ -272,7 +268,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             source.buffer = playbackBuffer;
 
             // Apply loop settings
-            if (this.data.loop) {
+            if (this.data.loop && !slice) {
                 source.loop = true;
                 const loopWindow = this._getLoopWindow(playbackBuffer.duration);
                 source.loopStart = loopWindow.start;
@@ -281,7 +277,8 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
 
             // Calculate pitch shift (combine base note shift + pitch parameter)
-            const baseShift = midiNote - this.baseNote; // semitones
+            const key = slice ? this.baseNote : midiNote; // a piece keeps its recorded pitch on every key
+            const baseShift = key - this.baseNote; // semitones
             const pitchParam = this.data.pitch || 0; // additional pitch shift from UI
 
             // ✅ PHASE 2: Apply initial pitch bend if present
@@ -361,7 +358,7 @@ export class SingleSampleInstrument extends BaseInstrument {
                 // ✅ KEY TRACKING: Apply key tracking if enabled
                 if (this.data.filterKeyTracking !== undefined && this.data.filterKeyTracking > 0) {
                     const keyTrackingAmount = this.data.filterKeyTracking; // 0-1
-                    const noteFrequency = 440 * Math.pow(2, (midiNote - 69) / 12);
+                    const noteFrequency = 440 * Math.pow(2, (key - 69) / 12);
                     const baseFrequency = 440 * Math.pow(2, (60 - 69) / 12); // C4 as base
                     const frequencyRatio = noteFrequency / baseFrequency;
 
@@ -397,21 +394,29 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
 
             // Connect: source -> gain (-> envelope) (-> pan) (-> filter) -> master
-            source.connect(gainNode);
             lastNode.connect(this.masterGain);
 
-            const trimWindow = this._getTrimWindow(playbackBuffer.duration);
-
-            if (this.data.loop) {
-                source.start(when, trimWindow.offset); // Loop indefinitely from offset
+            if (slice) {
+                const { offset, length } = this._window(slice.start, slice.end, playbackBuffer.duration);
+                // The cut may fall in the middle of a wave: fade the last few milliseconds
+                const edge = this.audioContext.createGain();
+                const end = when + length / playbackRate;
+                edge.gain.setValueAtTime(1, Math.max(when, end - 0.004));
+                rampParam(edge.gain, 0, end);
+                source.connect(edge);
+                edge.connect(gainNode);
+                source.start(when, offset, length);
             } else {
-                source.start(when, trimWindow.offset); // Let ADSR handle release tail
+                source.connect(gainNode);
+                // The envelope takes care of the release tail; a loop runs from the offset until it is stopped
+                source.start(when, this._getTrimWindow(playbackBuffer.duration).offset);
             }
 
             // Track active source
             this.activeSources.set(midiNote, {
                 source,
                 gainNode,
+                slice: Boolean(slice),
                 startTime: when,
                 panner: lastNode !== gainNode ? lastNode : null,
                 filter: activeFilter
@@ -433,6 +438,23 @@ export class SingleSampleInstrument extends BaseInstrument {
 
         } catch (error) {
             console.error(`❌ SingleSample noteOn failed: ${this.name}:`, error);
+        }
+    }
+
+    /** Fade a sounding note out without a click. */
+    _choke(midiNote, voice, when) {
+        this.activeSources.delete(midiNote);
+        this.activeNotes.delete(midiNote);
+        const fadeTime = 0.006; // 6ms smooth choke fade
+        const chokeAt = Math.max(this.audioContext.currentTime, when);
+        try {
+            if (voice.gainNode?.gain) {
+                holdParam(voice.gainNode.gain, chokeAt, this.audioContext.currentTime);
+                rampParam(voice.gainNode.gain, 0, chokeAt + fadeTime);
+            }
+            voice.source?.stop(chokeAt + fadeTime + 0.002);
+        } catch {
+            // Already stopped
         }
     }
 
@@ -467,8 +489,9 @@ export class SingleSampleInstrument extends BaseInstrument {
                 const hasAdsr = this._hasAdsrEnvelope();
 
                 // If there's no ADSR envelope and sample isn't looping, let the buffer finish naturally.
-                if (!hasAdsr && !this.data.loop) {
-                    this.activeSources.delete(midiNote);
+                if (!hasAdsr && (!this.data.loop || activeSource.slice)) {
+                    // A piece stays on the list until it has ended, so that the next one can still cut it
+                    if (!activeSource.slice) this.activeSources.delete(midiNote);
                     this.activeNotes.delete(midiNote);
                     return;
                 }

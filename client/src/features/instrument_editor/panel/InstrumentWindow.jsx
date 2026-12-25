@@ -40,15 +40,14 @@ function Instrument({ instrument }) {
     return () => getPreviewManager()?.stopPreview();
   }, [id, mixerTrackId]);
 
-  const keys = (
-    <Keys lit={typed} onPlay={(note, velocity) => { getPreviewManager()?.previewNote(note, velocity, null); press(note, velocity); }}
-      onStop={(note) => { getPreviewManager()?.stopNote(note); letGo(note); }} />
-  );
+  const play = (note, velocity = 100) => { getPreviewManager()?.previewNote(note, velocity, null); press(note, velocity); };
+  const stop = (note) => { getPreviewManager()?.stopNote(note); letGo(note); };
+  const keys = <Keys lit={typed} onPlay={play} onStop={stop} />;
 
   if (!isSynth(instrument.type)) {
     const mapped = instrument.multiSamples?.length > 0;
     return (
-      <Faceplate plugin={p} footer={keys} screen={mapped ? <KeymapScreen p={p} instrument={instrument} played={played} /> : <SampleScreen p={p} instrument={instrument} />}>
+      <Faceplate plugin={p} footer={keys} screen={mapped ? <KeymapScreen p={p} instrument={instrument} played={played} /> : <SampleScreen p={p} instrument={instrument} played={played} onPlay={play} onStop={stop} />}>
         {mapped ? <KeymapDeck p={p} /> : <SampleDeck p={p} />}
       </Faceplate>
     );

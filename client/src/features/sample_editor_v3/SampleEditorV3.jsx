@@ -201,6 +201,42 @@ const SampleEditorV3 = ({ instrument }) => {
   // The clip preview goes straight to the speakers, past the master output that is listened to
   useEffect(() => idleDetector.keepAwake(() => clipSourceRef.current !== null), []);
 
+  const playClip = useCallback((from = 0, to = 1) => {
+    const rawBuffer = instrumentBuffer?.get ? instrumentBuffer.get() : instrumentBuffer;
+    const ctx = AudioEngineGlobal.get()?.audioContext;
+    if (!rawBuffer || !ctx) return;
+    stopPreview();
+    try {
+      if (ctx.state === 'suspended') ctx.resume();
+      const source = ctx.createBufferSource();
+      source.buffer = rawBuffer;
+      source.connect(ctx.destination);
+      source.onended = () => {
+        if (clipSourceRef.current !== source) return; // another part has taken over
+        clipSourceRef.current = null;
+        setIsPlaying(false);
+      };
+      source.start(0, from * rawBuffer.duration, (to - from) * rawBuffer.duration);
+      clipSourceRef.current = source;
+      setIsPlaying(true);
+    } catch (err) {
+      console.warn('[SampleEditorV3] Audio clip preview failed:', err);
+      setIsPlaying(false);
+    }
+  }, [instrumentBuffer, stopPreview]);
+
+  const makeChannel = useCallback((slices) => {
+    const asset = audioAssetManager.getAsset(editorClipData.assetId);
+    const store = useInstrumentsStore.getState();
+    const before = new Set(store.instruments.map((i) => i.id));
+    store.handleAddNewInstrument({
+      name: editorClipData.name, type: 'sample', url: asset?.url || editorClipData.assetId, assetId: editorClipData.assetId,
+      audioBuffer: instrumentBuffer?.get ? instrumentBuffer.get() : instrumentBuffer, slices, cutItself: true,
+    });
+    const added = useInstrumentsStore.getState().instruments.find((i) => !before.has(i.id));
+    if (added) usePanelsStore.getState().handleEditInstrument(added);
+  }, [editorClipData, instrumentBuffer]);
+
   const handlePreviewToggle = useCallback(() => {
     if (isPlaying) {
       stopPreview();
@@ -208,25 +244,7 @@ const SampleEditorV3 = ({ instrument }) => {
     }
 
     if (isAudioClipMode) {
-      const rawBuffer = instrumentBuffer?.get ? instrumentBuffer.get() : instrumentBuffer;
-      const ctx = AudioEngineGlobal.get()?.audioContext;
-      if (!rawBuffer || !ctx) return;
-      try {
-        if (ctx.state === 'suspended') ctx.resume();
-        const source = ctx.createBufferSource();
-        source.buffer = rawBuffer;
-        source.connect(ctx.destination);
-        source.onended = () => {
-          clipSourceRef.current = null;
-          setIsPlaying(false);
-        };
-        source.start(0);
-        clipSourceRef.current = source;
-        setIsPlaying(true);
-      } catch (err) {
-        console.warn('[SampleEditorV3] Audio clip preview failed:', err);
-        setIsPlaying(false);
-      }
+      playClip();
       return;
     }
 
@@ -242,7 +260,7 @@ const SampleEditorV3 = ({ instrument }) => {
         setIsPlaying(false);
       }, durMs);
     }
-  }, [isPlaying, stopPreview, isAudioClipMode, instrumentBuffer, instrument?.id, track?.id]);
+  }, [isPlaying, stopPreview, playClip, isAudioClipMode, instrumentBuffer, instrument?.id, track?.id]);
 
   if (!instrument && !isAudioClipMode) {
     return <div className="p-4 text-sm opacity-70">{t('sampleEd.noWave')}</div>;
@@ -269,6 +287,8 @@ const SampleEditorV3 = ({ instrument }) => {
           readOnly
           isPlaying={isPlaying}
           onPreviewToggle={handlePreviewToggle}
+          onPlayPart={playClip}
+          onMakeChannel={makeChannel}
         />
         <AudioClipControls
           editorClipData={editorClipData}

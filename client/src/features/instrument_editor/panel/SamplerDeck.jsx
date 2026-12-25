@@ -1,7 +1,11 @@
 import { fetchSound } from '@/lib/audio/fetchSound';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { D, Dial, Group, Pick, Screen, Stack, Switch, U, clamp } from '@/components/plugins/kit';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { cleanSlices, detectSlices, keyName, noteOfSlice, sliceAt, sliceNotes, sliceWindows } from '@/lib/audio/instruments/sample/slices';
 import { envelopeAt, recordingFor } from './recording';
 
 const pan = { show: (x) => (Math.abs(x) < 0.01 ? 'C' : `${x < 0 ? 'L' : 'R'}${Math.round(Math.abs(x) * 100)}`), read: (t) => (/l/i.test(t) ? -1 : 1) * Math.abs(U.num.read(t)) / 100 };
@@ -41,26 +45,76 @@ function usePeaks(buffer, count = 480, seconds = Infinity) {
   }, [buffer, count, seconds]);
 }
 
-export function SampleScreen({ p, instrument }) {
-  const { peaks, top } = usePeaks(useBuffer(instrument)) || {};
-  const { sampleStart: from, sampleEnd: to, reverse } = p.v;
+export function SampleScreen({ p, instrument, played, onPlay, onStop }) {
+  const buffer = useBuffer(instrument);
+  const { peaks, top } = usePeaks(buffer) || {};
+  const { sampleStart, sampleEnd, reverse, slices } = p.v;
+  const pressed = useRef(null);
+  // Places are kept in the recording's own direction; a reversed sample is drawn, and played, from its end
+  const turn = (x) => (reverse ? 1 - x : x);
+  const from = reverse ? 1 - sampleEnd : sampleStart;
+  const to = reverse ? 1 - sampleStart : sampleEnd;
+  const [startKey, endKey] = reverse ? ['sampleEnd', 'sampleStart'] : ['sampleStart', 'sampleEnd'];
+  const pieces = sliceWindows(p.v);
+
   const draw = (ctx, w, h) => {
     const mid = h / 2;
     D.line(ctx, 0, mid, w, mid);
     if (!peaks) return;
+    const sounding = played && !played.off && pieces[played.note - noteOfSlice(0)];
     const step = (w * (1 - 2 * EDGE)) / peaks.length;
     peaks.forEach((_, i) => {
       const x = i / peaks.length;
-      const size = Math.max(1, (peaks[reverse ? peaks.length - 1 - i : i] / top) * h * 0.42);
-      ctx.fillStyle = D.tone(x >= from && x <= to ? 0.9 : 0.22);
+      const own = turn(x);
+      const size = Math.max(1, (peaks[reverse ? peaks.length - 1 - i : i] / top) * h * 0.38);
+      const heard = x >= from && x <= to;
+      ctx.fillStyle = D.tone(!heard ? 0.22 : sounding && !(own >= sounding.start && own < sounding.end) ? 0.45 : 0.9);
       ctx.fillRect(w * EDGE + i * step, mid - size, Math.max(1, step - 0.8), size * 2);
     });
+    let free = -Infinity;
+    pieces.map((piece, i) => [w * place(Math.min(turn(piece.start), turn(piece.end))), i]).sort((a, b) => a[0] - b[0]).forEach(([x, i]) => {
+      if (x < free) return; // no room for its name
+      const name = `${i + 1}  ${keyName(noteOfSlice(i))}`;
+      D.text(ctx, name, x + 5, h - 10, { size: 12, alpha: 0.9 });
+      free = x + ctx.measureText(name).width + 8;
+    });
+    if (!pieces.length) D.text(ctx, 'Double-click to cut', w - 14, h - 10, { size: 12, align: 'right' });
   };
+
+  const setCuts = (cuts) => p.set({ slices: cleanSlices(cuts, buffer?.duration), ...(!slices.length && cuts.length && { cutItself: true }) });
+  const gap = 0.01 / (buffer?.duration || 1);
   const handles = [
-    { id: 'from', shape: 'line', axis: 'x', label: 'Start', x: place(from), y: 0.5, onDrag: ({ x }) => p.set('sampleStart', clamp(read(x), 0, to - 0.01)), onReset: () => p.set('sampleStart', 0) },
-    { id: 'to', shape: 'line', axis: 'x', label: 'End', x: place(to), y: 0.5, onDrag: ({ x }) => p.set('sampleEnd', clamp(read(x), from + 0.01, 1)), onReset: () => p.set('sampleEnd', 1) },
+    ...slices.map((cut, i) => ({
+      id: `cut${i}`, shape: 'line', axis: 'x', label: `Cut ${i + 1}`, x: place(turn(cut)), y: 0.5,
+      onDrag: ({ x }) => setCuts(slices.map((c, k) => (k === i ? clamp(turn(read(x)), (slices[i - 1] ?? 0) + gap, (slices[i + 1] ?? 1) - gap) : c))),
+      onReset: () => setCuts(slices.filter((_, k) => k !== i)),
+    })),
+    { id: 'from', shape: 'line', axis: 'x', label: 'Start', x: place(from), y: 0.5, onDrag: ({ x }) => p.set(startKey, turn(clamp(read(x), 0, to - 0.01))), onReset: () => p.set(startKey, turn(0)) },
+    { id: 'to', shape: 'line', axis: 'x', label: 'End', x: place(to), y: 0.5, onDrag: ({ x }) => p.set(endKey, turn(clamp(read(x), from + 0.01, 1))), onReset: () => p.set(endKey, turn(1)) },
   ];
-  return <Screen label="Waveform with the part that plays" draw={draw} handles={handles} />;
+  const under = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return turn(clamp(read((e.clientX - r.left) / r.width), 0, 1));
+  };
+  const letGo = () => {
+    if (pressed.current !== null) onStop(pressed.current);
+    pressed.current = null;
+  };
+  return (
+    <Screen label="Waveform with the part that plays and its cuts" draw={draw} handles={handles}>
+      <div className="inst-wave" title={pieces.length ? 'Click a piece to hear it. Double-click to cut; double-click a line to remove it.' : undefined}
+        onPointerDown={(e) => {
+          const piece = e.button === 0 ? sliceAt(p.v, under(e)) : -1;
+          if (piece < 0) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          pressed.current = noteOfSlice(piece);
+          onPlay(pressed.current);
+        }}
+        onPointerUp={letGo} onPointerCancel={letGo}
+        onDoubleClick={(e) => setCuts([...slices, under(e)])} />
+      <SliceTools p={p} instrument={instrument} buffer={buffer} />
+    </Screen>
+  );
 }
 
 // Room at both ends, so the start and end lines can be grabbed without touching the window's edge
@@ -80,6 +134,33 @@ function Envelope({ p, size = 's' }) {
       <Dial size={size} label="Sustain" min={0} max={100} unit={U.pct100} {...at('sustain')} />
       <Dial size={size} label="Release" min={5} max={4000} curve="log" unit={U.ms} {...at('release')} />
     </Group>
+  );
+}
+
+/** Cut the recording into pieces, each on its own key, and write them into the pattern. */
+function SliceTools({ p, instrument, buffer }) {
+  const patternId = useArrangementStore((s) => s.activePatternId);
+  const taken = useArrangementStore((s) => s.patterns[patternId]?.data?.[instrument.id]?.length > 0);
+  const count = sliceWindows(p.v).length;
+  const write = () => {
+    const { notes, steps } = sliceNotes(p.v, buffer.duration, usePlaybackStore.getState().bpm);
+    const { patterns, setPatternLength } = useArrangementStore.getState();
+    const { length = 64, settings } = patterns[patternId];
+    if (steps > (settings?.length || length)) setPatternLength(patternId, steps);
+    useInstrumentsStore.getState().updatePatternNotes(instrument.id, notes);
+  };
+  return (
+    <div className="inst-slices">
+      <button type="button" disabled={!buffer}
+        onClick={() => { const cuts = detectSlices(buffer); p.set({ slices: cuts, ...(cuts.length && { cutItself: true }) }); }}>Cut at hits</button>
+      {count > 0 && (
+        <>
+          <button type="button" disabled={!buffer || !patternId || taken} onClick={write}
+            title={taken ? 'This channel already has notes in this pattern' : 'Put the pieces into the pattern, one after the other'}>Write notes</button>
+          <button type="button" onClick={() => p.set('slices', [])}>Remove cuts</button>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -105,9 +186,6 @@ export function SampleDeck({ p }) {
     </>
   );
 }
-
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const noteName = (n) => `${NAMES[n % 12]}${Math.floor(n / 12) - 1}`;
 
 /** The recording behind the last key you played, in the shape the dials give it. */
 export function KeymapScreen({ p, instrument, played }) {
@@ -139,7 +217,7 @@ export function KeymapScreen({ p, instrument, played }) {
       ctx.fillRect(x(at), mid - heard, Math.max(1, step - 0.8), heard * 2);
     });
     for (let s = 1; s < seconds; s++) D.text(ctx, `${s} s`, x(s / seconds), h - 10, { size: 12, align: 'center' });
-    D.text(ctx, noteName(note), x(0) + 8, h - 10, { size: 12, alpha: 0.9 });
+    D.text(ctx, keyName(note), x(0) + 8, h - 10, { size: 12, alpha: 0.9 });
 
     // Where the note is now
     const gone = played ? (now - played.on) / 1000 : Infinity;

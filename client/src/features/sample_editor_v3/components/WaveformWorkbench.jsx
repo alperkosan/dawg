@@ -1,9 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ImageOff, RefreshCcw, Repeat } from 'lucide-react';
 import { WaveformV3 } from './WaveformV3';
 import { WaveformToolbar } from './WaveformToolbar';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useLocale } from '@/store/useLocaleStore';
+import { cleanSlices, detectSlices, keyName, noteOfSlice, sliceWindows } from '@/lib/audio/instruments/sample/slices';
 
 const clamp01 = (value) => Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
 const MIN_WINDOW = 0.002;
@@ -116,6 +117,8 @@ const displayRegionToInstrument = (region, reverse) => {
   };
 };
 
+const sliceLabel = (i) => ({ short: `${i + 1}`, full: `${i + 1} ${keyName(noteOfSlice(i))}` });
+
 const RegionStat = ({ label, value, detail }) => (
   <div className="region-value">
     <span className="region-value__label">{label}</span>
@@ -131,10 +134,19 @@ export const WaveformWorkbench = ({
   onInstrumentChange,
   isPlaying = false,
   onPreviewToggle,
+  onPlayPart, // (from, to): places in the recording, 0 to 1
+  onMakeChannel, // (cuts): a channel with every piece on its own key
 }) => {
   const { t } = useLocale();
   const [activeTool, setActiveTool] = useState('select');
   const [selection, setSelection] = useState(null);
+  const [cuts, showCuts] = useState([]);
+  const latestCuts = useRef(cuts); // a click cuts and plays at once
+  const setCuts = useCallback((next) => {
+    latestCuts.current = next;
+    showCuts(next);
+  }, []);
+  useEffect(() => setCuts([]), [buffer, setCuts]);
   const waveformReadOnly = readOnly || !instrument;
 
   const precomputed = instrument?.precomputed || {};
@@ -331,6 +343,16 @@ export const WaveformWorkbench = ({
     });
   };
 
+  const pieces = sliceWindows({ slices: cuts });
+  const playPiece = (place) => {
+    const piece = sliceWindows({ slices: latestCuts.current }).find((x) => place >= x.start && place < x.end);
+    if (piece) onPlayPart?.(piece.start, piece.end);
+  };
+  const cutAtHits = () => {
+    const raw = displayBuffer?.get ? displayBuffer.get() : displayBuffer;
+    if (raw) setCuts(detectSlices(raw));
+  };
+
   const handleToolbarAction = (action) => {
     if (action === 'trim') {
       handleApplySelectionToTrim();
@@ -386,6 +408,22 @@ export const WaveformWorkbench = ({
         </div>
       )}
 
+      {/* What the slice tool does, and what it has made */}
+      {activeTool === 'slice' && onMakeChannel && (
+        <div className="selection-hint">
+          <div className="selection-hint__info">
+            <span className="selection-hint__label">{t('sampleEd.slices')}</span>
+            {pieces.length > 0 && <strong className="selection-hint__value">{pieces.length}</strong>}
+            <span className="selection-hint__meta">{t(pieces.length ? 'sampleEd.sliceHint' : 'sampleEd.sliceStart')}</span>
+          </div>
+          <div className="selection-hint__actions">
+            <button type="button" onClick={cutAtHits}>{t('sampleEd.autoSlice')}</button>
+            <button type="button" onClick={() => setCuts([])} disabled={!pieces.length}>{t('sampleEd.clearSlices')}</button>
+            <button type="button" onClick={() => onMakeChannel(cuts)} disabled={!pieces.length}>{t('sampleEd.makeChannel')}</button>
+          </div>
+        </div>
+      )}
+
       {/* HERO WAVEFORM CANVAS (Front & Center) */}
       <div className="waveform-workbench__canvas">
         {displayBuffer ? (
@@ -397,6 +435,10 @@ export const WaveformWorkbench = ({
             regionControls={regionState}
             selectedRegion={selection}
             isReadOnly={waveformReadOnly}
+            slices={cuts}
+            sliceLabel={sliceLabel}
+            onSlicesChange={(points) => setCuts(cleanSlices(points, bufferDuration))}
+            onSliceAudition={playPiece}
           />
         ) : (
           <div className="waveform-workbench__placeholder">

@@ -2,13 +2,19 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 
+const NO_SLICES = [];
+const TAG_HEIGHT = 20;
+
 export const WaveformV3 = ({ 
   buffer, 
-  onSliceCreate, 
   onEnvelopeChange, 
   onSelectionChange,
   onRegionChange,
   regionControls = null,
+  slices = NO_SLICES,
+  sliceLabel = null,
+  onSlicesChange,
+  onSliceAudition,
   playPosition = 0,
   isPlaying = false,
   selectedRegion = null,
@@ -24,7 +30,9 @@ export const WaveformV3 = ({
   const [offset, setOffset] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const [selection, setSelection] = useState(selectedRegion);
-  const [sliceMarkers, setSliceMarkers] = useState([]);
+  const [sliceDrag, setSliceDrag] = useState(null); // { index, position } while a cut is being moved
+  const [hoverCut, setHoverCut] = useState(-1);
+  const cuts = sliceDrag ? slices.map((p, i) => (i === sliceDrag.index ? sliceDrag.position : p)) : slices;
   const [dragMode, setDragMode] = useState(null); // 'selection' | 'start' | 'end' | 'loopStart' | 'loopEnd'
   const [dragValue, setDragValue] = useState(null);
   const [hoverHandle, setHoverHandle] = useState(null);
@@ -240,17 +248,14 @@ export const WaveformV3 = ({
     }
     
     // Slice markers çiz
-    renderSliceMarkers(ctx, sliceMarkers, width, height, offset, zoom, actualSampleRatio);
+    renderSliceMarkers(ctx, cuts, width, height, offset, zoom, actualSampleRatio, primaryColor);
     
     // Playhead çiz
     if (isPlaying && playPosition >= 0) {
       renderPlayhead(ctx, playPosition, width, height, offset, zoom, actualSampleRatio);
     }
 
-    // Tools overlay çiz
-    renderToolsOverlay(ctx, width, height, tools);
-
-  }, [dimensions, zoom, offset, selection, sliceMarkers, playPosition, isPlaying, tools, regionControls, dragMode, hoverHandle]);
+  }, [dimensions, zoom, offset, selection, slices, sliceDrag, hoverCut, sliceLabel, playPosition, isPlaying, tools, regionControls, dragMode, hoverHandle]);
 
   // Waveform path rendering (orantılı genişlik ile)
   const renderWaveformPath = (ctx, data, start, end, renderWidth, height, color, sampleRatio) => {
@@ -453,21 +458,40 @@ export const WaveformV3 = ({
     }
   };
 
-  // Slice markers rendering (orantılı)
-  const renderSliceMarkers = (ctx, markers, width, height, offset, zoom, sampleRatio) => {
-    ctx.strokeStyle = '#FF4444';
-    ctx.lineWidth = 2;
-    
+  // Cuts, and above every piece its number and the key that plays it
+  const renderSliceMarkers = (ctx, points, width, height, offset, zoom, sampleRatio, color) => {
+    if (!points.length) return;
     const actualWidth = width * sampleRatio;
-    
-    markers.forEach(marker => {
-      const x = ((marker.position - offset) * zoom) * actualWidth;
-      if (x >= 0 && x <= actualWidth) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x, height);
-        ctx.stroke();
-      }
+    const toX = (p) => ((p - offset) * zoom) * actualWidth;
+    const from = clamp01(regionControls?.start ?? 0);
+    const to = clamp01(regionControls?.end ?? 1);
+    const edges = [from, ...points.filter((p) => p > from && p < to).sort((a, b) => a - b), to];
+
+    ctx.font = '10px monospace';
+    ctx.textBaseline = 'middle';
+    edges.slice(1).forEach((end, i) => {
+      const x = toX(edges[i]);
+      const w = toX(end) - x;
+      ctx.fillStyle = `rgba(255, 255, 255, ${i % 2 ? 0.05 : 0.12})`;
+      ctx.fillRect(x, 0, w, TAG_HEIGHT);
+      const label = sliceLabel?.(i, edges.length - 1);
+      if (!label) return;
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      const text = [label.full, label.short].find((s) => ctx.measureText(s).width < w - 6);
+      if (text) ctx.fillText(text, x + 4, TAG_HEIGHT / 2);
+    });
+    ctx.textBaseline = 'alphabetic';
+
+    points.forEach((p, i) => {
+      const x = toX(p);
+      if (x < 0 || x > width) return;
+      const active = tools.slice && (i === hoverCut || i === sliceDrag?.index);
+      ctx.strokeStyle = active ? '#ffffff' : color;
+      ctx.lineWidth = active ? 2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+      ctx.stroke();
     });
   };
 
@@ -495,20 +519,16 @@ export const WaveformV3 = ({
     }
   };
 
-  // Tools overlay rendering
-  const renderToolsOverlay = (ctx, width, height, tools) => {
-    if (tools.slice) {
-      ctx.fillStyle = 'rgba(255, 68, 68, 0.1)';
-      ctx.fillRect(0, 0, width, 20);
-      ctx.fillStyle = '#FF4444';
-      ctx.font = '12px monospace';
-      ctx.fillText('SLICE MODE', 8, 15);
-    }
+  /** The cut within reach of the pointer, or -1. */
+  const cutAt = (position) => {
+    const reach = 6 / (dimensions.width * zoom);
+    const near = slices.map((p, i) => [Math.abs(p - position), i]).filter(([d]) => d <= reach).sort((a, b) => a[0] - b[0]);
+    return near.length ? near[0][1] : -1;
   };
 
   // Mouse event handlers (orantılı hesaplama ile)
   const handlePointerDown = (e) => {
-    if (!waveformDataRef.current || isReadOnly) return;
+    if (!waveformDataRef.current || (isReadOnly && !tools.slice)) return; // cuts change nothing in the clip itself
     
     const rect = canvasRef.current.getBoundingClientRect();
     const xNorm = (e.clientX - rect.left) / dimensions.width;
@@ -516,6 +536,21 @@ export const WaveformV3 = ({
     if (xNorm > actualSampleRatio) return;
     const position = (offset + (xNorm / zoom)) / actualSampleRatio;
     canvasRef.current?.setPointerCapture?.(e.pointerId);
+
+    if (tools.slice) {
+      const cut = cutAt(position);
+      if (e.button === 2) {
+        if (cut >= 0) onSlicesChange?.(slices.filter((_, i) => i !== cut));
+      } else if (e.button === 0 && cut >= 0) {
+        setSliceDrag({ index: cut, position: slices[cut] });
+        setIsDragging(true);
+        setDragMode('slice');
+      } else if (e.button === 0) {
+        if (e.clientY - rect.top > TAG_HEIGHT) onSlicesChange?.([...slices, position]);
+        onSliceAudition?.(position);
+      }
+      return;
+    }
 
     const handle = detectHandleAtPosition(position);
     if (handle) {
@@ -528,14 +563,7 @@ export const WaveformV3 = ({
       return;
     }
 
-    if (tools.slice) {
-      setSliceMarkers(prev => [...prev, { 
-        id: Date.now(), 
-        position: position,
-        time: position * waveformDataRef.current.duration 
-      }]);
-      onSliceCreate?.(position);
-    } else if (tools.select) {
+    if (tools.select) {
       const baseSelection = { start: position, end: position, type: 'selection' };
       setSelection(baseSelection);
       onSelectionChange?.(baseSelection);
@@ -564,6 +592,12 @@ export const WaveformV3 = ({
     }
     const position = rawPosition;
 
+    if (tools.slice && !isDragging) {
+      const cut = cutAt(position);
+      if (cut !== hoverCut) setHoverCut(cut);
+      return;
+    }
+
     if (!isDragging) {
       const nextHandle = detectHandleAtPosition(position);
       if (nextHandle !== hoverHandle) {
@@ -572,7 +606,9 @@ export const WaveformV3 = ({
       return;
     }
 
-    if (dragMode === 'selection' || dragMode === 'loopSelection') {
+    if (dragMode === 'slice') {
+      setSliceDrag((drag) => drag && { ...drag, position: clamp01(position) });
+    } else if (dragMode === 'selection' || dragMode === 'loopSelection') {
       setSelection(prev => {
         if (!prev) return prev;
         const next = { ...prev, end: position, type: dragMode === 'loopSelection' ? 'loop' : 'selection' };
@@ -591,6 +627,11 @@ export const WaveformV3 = ({
     if (e?.pointerId !== undefined) {
       canvasRef.current?.releasePointerCapture?.(e.pointerId);
     }
+    if (sliceDrag) {
+      if (sliceDrag.position !== slices[sliceDrag.index]) onSlicesChange?.(cuts);
+      setSliceDrag(null);
+    }
+    setHoverCut(-1);
     setIsDragging(false);
     setDragMode(null);
     setDragValue(null);
@@ -654,7 +695,7 @@ export const WaveformV3 = ({
     : waveformDuration;
   let cursorStyle = CURSORS.text;
   if (isDragging) {
-    if (isHandleDrag) {
+    if (isHandleDrag || dragMode === 'slice') {
       cursorStyle = CURSORS.resizeEW;
     } else if (dragMode === 'selection' || dragMode === 'loopSelection') {
       cursorStyle = CURSORS.grabbing;
@@ -662,7 +703,7 @@ export const WaveformV3 = ({
   } else if (hoverHandle && handleNames.includes(hoverHandle)) {
     cursorStyle = CURSORS.resizeEW;
   } else if (tools.slice) {
-    cursorStyle = CURSORS.slice;
+    cursorStyle = hoverCut >= 0 ? CURSORS.resizeEW : CURSORS.slice;
   } else if (tools.loop) {
     cursorStyle = CURSORS.slide;
   }
@@ -677,6 +718,7 @@ export const WaveformV3 = ({
         onPointerUp={handlePointerUp}
         onPointerLeave={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onContextMenu={(e) => { if (tools.slice) e.preventDefault(); }}
         style={{ 
           cursor: cursorStyle,
           display: 'block',
@@ -696,7 +738,6 @@ export const WaveformV3 = ({
           <span>{waveformDuration.toFixed(2)}s total</span>
           <span>Window {formatTime(playbackWindowSeconds)}</span>
           <span>Zoom {zoom.toFixed(1)}x</span>
-          <span>Slices {sliceMarkers.length}</span>
         </div>
       )}
       
