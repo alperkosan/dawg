@@ -19,7 +19,6 @@ import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 
-import { AudioContextService } from '@/lib/services/AudioContextService'; // ✅ For audio engine sync
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 // ✅ PHASE 2: Design Consistency - Using component library
 import { Button } from '@/components/controls/base/Button';
@@ -203,20 +202,9 @@ export function ArrangementPanelV2() {
 
   const getLiveBeat = useCallback(() => getLiveStep() / 4, [getLiveStep]);
 
-  // Transport control via TransportController
-  const setCursorPosition = useCallback((position) => {
-    try {
-      const transportController = AudioContextService.getTransportController();
-      // Convert beats to steps (1 beat = 4 steps in 16th notes)
-      const positionInSteps = Math.max(0, position) * 4;
-      const jump = () => transportController.jumpToStep(positionInSteps, { updateUI: true });
-      // The playhead set here belongs to the song
-      const { isPlaying: playing, matchModeToWindow } = usePlaybackStore.getState();
-      if (playing) jump();
-      else matchModeToWindow().then(jump);
-    } catch (e) {
-      console.warn('TransportController not initialized:', e);
-    }
+  // 1 beat = 4 steps
+  const setCursorPosition = useCallback((beat) => {
+    usePlaybackStore.getState().seekSong(Math.max(0, beat) * 4);
   }, []);
 
   // Collapsible pattern/audio browser sidebar & inline rename trigger

@@ -355,6 +355,17 @@ export const usePlaybackStore = create((set, get) => ({
     }
   },
 
+  /**
+   * The arrangement's timeline: moves the song to a step. Pattern and song share one clock, so a pattern
+   * that is playing, or was chosen by hand, is left alone.
+   */
+  seekSong: async (step) => {
+    if (!get().isPlaying) await get().matchModeToWindow();
+    if (get().playbackMode !== PLAYBACK_MODES.SONG) return;
+    const controller = get()._controller || await get()._initController();
+    controller?.jumpToStep(step, { updateUI: true });
+  },
+
   _applyPlaybackMode: async (mode) => {
     let controller = get()._controller;
     if (!controller) {

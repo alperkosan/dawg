@@ -1,4 +1,4 @@
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
@@ -73,6 +73,33 @@ describe('what the Space bar plays', () => {
     await usePlaybackStore.getState().setPlaybackMode('song');
     front('arrangement-v2', 'piano-roll');
     expect(await press()).toBe('song');
+  });
+});
+
+describe('a click on the arrangement timeline', () => {
+  const click = async (state) => {
+    const _controller = { jumpToStep: vi.fn() };
+    usePanelsStore.setState((s) => ({ panelStack: ['arrangement-v2'], panels: { ...s.panels, 'arrangement-v2': { ...s.panels['arrangement-v2'], isOpen: true, isMinimized: false } } }));
+    usePlaybackStore.setState({ isPlaying: false, _songByWindow: false, _patternByHand: false, _controller, _applyPlaybackMode: async (playbackMode) => usePlaybackStore.setState({ playbackMode }), ...state });
+    await usePlaybackStore.getState().seekSong(32);
+    return _controller.jumpToStep.mock.calls.map(([step]) => step);
+  };
+  const { _applyPlaybackMode } = usePlaybackStore.getState();
+  afterEach(() => usePlaybackStore.setState({ _controller: null, _applyPlaybackMode, isPlaying: false, playbackMode: 'pattern' }));
+
+  it('leaves a playing pattern where it is', async () => {
+    expect(await click({ playbackMode: 'pattern', isPlaying: true })).toEqual([]);
+    expect(usePlaybackStore.getState().playbackMode).toBe('pattern');
+  });
+
+  it('does not move the start of a pattern chosen by hand', async () => {
+    expect(await click({ playbackMode: 'pattern', _patternByHand: true })).toEqual([]);
+  });
+
+  it('moves the song, playing or not', async () => {
+    expect(await click({ playbackMode: 'song', isPlaying: true })).toEqual([32]);
+    expect(await click({ playbackMode: 'song' })).toEqual([32]);
+    expect(await click({ playbackMode: 'pattern' })).toEqual([32]); // stopped: the arrangement brings its song
   });
 });
 
