@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useCallback, useState, memo, useMemo } from 'react';
 import { useDrop } from 'react-dnd';
+import { openDrumKit } from '@/services/drumKits';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -62,6 +63,8 @@ const selectChannelRackVisibility = (state) => {
   }
   return true;
 };
+
+const ROW_HEIGHT = 64; // Each instrument row height (includes border-bottom in box-sizing)
 
 function ChannelRackComponent() {
   const { t } = useLocale();
@@ -147,6 +150,7 @@ function ChannelRackComponent() {
   const scrollContainerRef = useRef(null);
   const instrumentListRef = useRef(null);
   const timelineContainerRef = useRef(null);
+  const channelsBeforeAdd = useRef(null);
 
   // ✅ Initialize StoreManager and channel order on mount
   useEffect(() => {
@@ -490,7 +494,6 @@ function ChannelRackComponent() {
   // Total add button visual space: 64px + 4px = 68px
   const totalContentHeight = useMemo(() => {
     const instrumentCount = organizedContent.data.length;
-    const ROW_HEIGHT = 64; // Each instrument row height (includes border-bottom in box-sizing)
     const ADD_BUTTON_HEIGHT = 64; // Add button height (includes borders in box-sizing: border-box)
     const ADD_BUTTON_MARGIN_TOP = 4; // Margin-top creates spacing above add button (shows dashed line separator)
 
@@ -534,7 +537,9 @@ function ChannelRackComponent() {
   useEffect(() => {
     const handleInstrumentPickerSelect = (instrumentData) => {
       console.log('🎹 InstrumentPicker: Instrument selected via EventBus', instrumentData);
-      handleAddNewInstrument(instrumentData);
+      channelsBeforeAdd.current = useInstrumentsStore.getState().instruments.length;
+      if (instrumentData.kit) openDrumKit(instrumentData.kit, instrumentData.name);
+      else handleAddNewInstrument(instrumentData);
     };
 
     EventBus.on('instrument-picker:select', handleInstrumentPickerSelect);
@@ -543,6 +548,19 @@ function ChannelRackComponent() {
       EventBus.off('instrument-picker:select', handleInstrumentPickerSelect);
     };
   }, [handleAddNewInstrument]);
+
+  // New channels go to the end of the list: bring them into view, the first one on top when they do not all fit
+  const channelCount = organizedContent.data.length;
+  useEffect(() => {
+    const before = channelsBeforeAdd.current;
+    const area = scrollContainerRef.current;
+    if (before === null || channelCount <= before || !area) return;
+    channelsBeforeAdd.current = null;
+    const bottom = channelCount * ROW_HEIGHT;
+    if (bottom > area.scrollTop + area.clientHeight) {
+      area.scrollTo({ top: Math.min(before * ROW_HEIGHT, bottom - area.clientHeight), behavior: 'smooth' });
+    }
+  }, [channelCount]);
 
   // ✅ Pattern management handlers
   const handlePatternChange = useCallback((patternId) => {

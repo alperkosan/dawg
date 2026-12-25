@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Plus, Search, X } from 'lucide-react';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
+import { DRUM_KITS } from '@/config/drumKits';
 import { patchToPreset } from '@/lib/audio/synth/synthPatch';
 import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
 import { VASynth } from '@/lib/audio/synth/VASynth';
@@ -16,6 +17,7 @@ import { speakers } from '@/lib/audio/speakers';
 const GROUPS = {
   all: { icon: 'sampler', en: 'All', tr: 'Tümü' },
   own: { icon: 'synth', en: 'Yours', tr: 'Senin seslerin' },
+  kits: { icon: 'drum', en: 'Drum Kits', tr: 'Davul Kitleri' },
   acoustic: { icon: 'guitar', en: 'Acoustic', tr: 'Akustik' },
   keys: { icon: 'keys', en: 'Keys', tr: 'Tuşlu' },
   pluck: { icon: 'pluck', en: 'Pluck', tr: 'Pluck' },
@@ -30,7 +32,13 @@ const factoryItems = (category, type, groups) => Object.entries(groups).flatMap(
   make: (name) => createInstrumentFromPreset(category, preset, { customName: name }),
 })));
 
+const kitItems = DRUM_KITS.map((kit) => ({
+  key: `kit:${kit.id}`, group: 'kits', icon: 'drum', name: kit.name, color: kit.color, preview: kit.preview,
+  make: (name) => ({ kit, name }),
+}));
+
 const FACTORY = [
+  ...kitItems,
   ...factoryItems(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, 'sample', MULTI_SAMPLER_PRESETS),
   ...factoryItems(INSTRUMENT_CATEGORIES.ZENITH_SYNTH, 'zenith', ZENITH_SYNTH_PRESETS),
 ];
@@ -195,6 +203,23 @@ function playRealSynthAudition(ctx, item) {
 }
 
 /** A soft minor seventh chord from the recording nearest to middle C. */
+/** A kit is heard as a short beat, played through its own effects. */
+async function playRecordedAudition(ctx, { preview }) {
+  const audio = await ctx.decodeAudioData(await (await fetch(preview)).arrayBuffer());
+  const source = ctx.createBufferSource();
+  const gain = ctx.createGain();
+  source.buffer = audio;
+  source.connect(gain).connect(speakers(ctx));
+  source.start();
+  return {
+    durationMs: Math.round(audio.duration * 1000),
+    stop: () => {
+      gain.gain.setTargetAtTime(0, ctx.currentTime, 0.01);
+      try { source.stop(ctx.currentTime + 0.06); } catch { /* already over */ }
+    },
+  };
+}
+
 async function playSampleAudition(ctx, item) {
   const fromMiddle = (s) => Math.abs(s.midiNote - 60) * 128 + Math.abs((s.velocityRange?.max ?? 100) - 100);
   const c4 = item.multiSamples.reduce((best, s) => (fromMiddle(s) < fromMiddle(best) ? s : best));
@@ -278,7 +303,8 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
       context.current ||= new AudioContext();
       const ctx = context.current;
       if (ctx.state === 'suspended') await ctx.resume();
-      const handle = item.multiSamples ? await playSampleAudition(ctx, item) : playRealSynthAudition(ctx, item);
+      const handle = item.preview ? await playRecordedAudition(ctx, item)
+        : item.multiSamples ? await playSampleAudition(ctx, item) : playRealSynthAudition(ctx, item);
       if (run !== sound.current.run) return handle.stop(); // another sound was chosen meanwhile
       sound.current.stop = handle.stop;
       sound.current.timer = setTimeout(() => setPlaying(null), handle.durationMs);
@@ -347,7 +373,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
               {visible.map((item) => (
                 <div key={item.key} className="instrument-picker__item" role="option" aria-selected={selected === item} data-playing={playing === item.key || undefined}>
                   <button type="button" data-role="sound" onClick={() => { setSelectedKey(item.key); listen(item); }} onDoubleClick={() => add(item)}>
-                    <InstrumentIcon of={item} color={item.color} size={28} />
+                    <InstrumentIcon kind={item.icon} of={item} color={item.color} size={28} />
                     <span>{item.name}</span>
                   </button>
                   <button type="button" className="instrument-picker__plus" tabIndex={-1} title={isTr ? 'Ekle' : 'Add'} onClick={() => add(item)}><Plus size={15} /></button>
@@ -360,7 +386,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
         <footer className="instrument-picker__footer">
           {selected && (
             <>
-              <InstrumentIcon of={selected} color={selected.color} size={28} />
+              <InstrumentIcon kind={selected.icon} of={selected} color={selected.color} size={28} />
               <input data-role="name" type="text" value={name} aria-label={isTr ? 'Kanal adı' : 'Channel name'} title={isTr ? 'Kanal adı' : 'Channel name'} onChange={(e) => setName(e.target.value)} />
               <button type="button" className="instrument-picker__add" onClick={() => add(selected, name)}>{isTr ? 'Ekle' : 'Add'}</button>
             </>
