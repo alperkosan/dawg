@@ -68,6 +68,7 @@ export class EffectRegistry {
         { name: 'upwardRatio', defaultValue: 2, minValue: 1, maxValue: 20 },
         { name: 'upwardDepth', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'autoMakeup', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'makeup', defaultValue: 1, minValue: 0, maxValue: 1 },
         // Advanced parameters
         { name: 'lookahead', defaultValue: 3, minValue: 0, maxValue: 10 },
         { name: 'stereoLink', defaultValue: 100, minValue: 0, maxValue: 100 },

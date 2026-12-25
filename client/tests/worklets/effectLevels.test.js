@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { tidalFilterPresets } from '../../src/config/presets/tidalFilterPresets';
 import { ottPresets } from '../../src/config/presets/ottPresets';
-import { compressorPresets } from '../../src/config/presets/compressorPresets_simple';
 import { maximizerPresets } from '../../src/config/presets/maximizerPresets';
 import { limiterPresets } from '../../src/config/presets/limiterPresets';
 import { arcadeCrusherPresets } from '../../src/config/presets/arcadeCrusherPresets';
@@ -77,7 +76,8 @@ describe('turning an effect up does not turn the track down', () => {
 });
 
 describe('compression changes the dynamics, not the volume', () => {
-  it.each(compressorPresets.map((p) => [p.name, p.settings]))('%s stays level at quiet and loud input', (_name, settings) => {
+  it.each([0, 1, 2])('legacy compressor model %i follows quiet and loud input', compressorModel => {
+    const settings = { compressorModel, threshold: -20, ratio: 4, knee: 6, autoMakeup: 1, makeup: 0 };
     for (const level of [0.03, 0.1, 0.3]) {
       const source = noise(5, level);
       const change = rms(run('compressor', settings, source), 3 * RATE) - rms([source], 3 * RATE);

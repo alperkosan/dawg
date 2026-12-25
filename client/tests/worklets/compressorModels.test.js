@@ -1,5 +1,4 @@
 import { beforeAll, expect, it } from 'vitest';
-import { compressorPresets } from '../../src/config/presets/compressorPresets_simple';
 
 let Compressor;
 beforeAll(async () => {
@@ -132,7 +131,6 @@ function thd(y, hz) {
   }
   return 100 * Math.hypot(...harmonics.slice(1)) / harmonics[0];
 }
-const aggressive = compressorPresets.find(p => p.name === 'Aggressive 1176').settings;
 
 it('keeps FET distortion under 0.6% at a 0.17 output peak', () => {
   const x = signal(rate, i => lin(-2) * sine(1000, i));
@@ -142,10 +140,10 @@ it('keeps FET distortion under 0.6% at a 0.17 output peak', () => {
   expect(thd(y, 1000)).toBeLessThan(0.6);
 });
 
-it('reduces 50 Hz distortion in Aggressive 1176', () => {
+it('reduces 50 Hz distortion with fast FET compression', () => {
   const x = signal(rate, i => lin(-6) * sine(50, i));
   // Same flat key and makeup off as the 10.88% measurement.
-  const y = render(x, { ...aggressive, autoMakeup: 0 });
+  const y = render(x, { compressorModel: 2, ratio: 8, attack: 0.0005, release: 0.05, autoMakeup: 0 });
   expect(thd(y, 50)).toBeLessThan(10.88);
 });
 

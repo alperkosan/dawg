@@ -20,6 +20,7 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 2,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1,
       compressorModel: 1 // Opto
     }
@@ -32,14 +33,15 @@ export const compressorPresets = [
     tags: ['drums', 'bus', 'glue'],
     author: 'DAWG',
     settings: {
-      threshold: -20,
+      threshold: -19,
       ratio: 4,
-      attack: 0.01,
+      attack: 0.025,
       release: 0.1,
       knee: 6,
       wet: 1.0,
       lookahead: 0,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1
     }
   },
@@ -60,6 +62,7 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 3,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1
     }
   },
@@ -79,6 +82,7 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 0,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1,
       compressorModel: 2 // FET
     }
@@ -99,6 +103,7 @@ export const compressorPresets = [
       wet: 1.0,
       lookahead: 5,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1
     }
   },
@@ -116,8 +121,9 @@ export const compressorPresets = [
       release: 0.04,
       knee: 0,
       wet: 0.3,
-      lookahead: 0,
+      lookahead: 2,
       stereoLink: 100,
+      makeup: 1,
       autoMakeup: 1
     }
   }

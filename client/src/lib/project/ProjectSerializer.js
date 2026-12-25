@@ -26,14 +26,17 @@ import { getCommandStack } from '@/features/piano_roll_v7/lib/tools/CommandStack
 import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 
+const hasMakeupMode = type => ['saturator', 'compressor'].includes(type?.toLowerCase());
+
 // Resolve the mode before a window merges its defaults. Only old files can lack it on load.
 function mixerInsert(effect, loading) {
   const type = effect.type || effect.effectType;
-  const sat = type?.toLowerCase() === 'saturator';
-  const settings = normalizeEffectSettings(type, effect.settings || (sat && effect.parameters) || {});
-  if (sat && settings.makeup === undefined) settings.makeup = loading ? 0 : 1;
-  if (sat && !effect.type) return { ...effect, type, settings };
-  return { ...effect, settings };
+  if (!hasMakeupMode(type)) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
+  // Offline renders prefer parameters. Keep just one mixer bag so edits reach both paths.
+  const { parameters, ...insert } = effect;
+  const settings = normalizeEffectSettings(type, { ...parameters, ...effect.settings });
+  if (settings.makeup === undefined) settings.makeup = loading ? 0 : 1;
+  return { ...insert, type, settings };
 }
 
 const restoreInsert = effect => mixerInsert(effect, true);
@@ -43,7 +46,7 @@ const saveInsert = effect => mixerInsert(effect, false);
 function instrumentChain(chain, loading) {
   if (!Array.isArray(chain)) return chain;
   return chain.map(effect => {
-    if (effect?.type?.toLowerCase() !== 'saturator') return effect;
+    if (!hasMakeupMode(effect?.type || effect?.effectType)) return effect;
     const key = effect.parameters ? 'parameters' : 'settings';
     const values = effect[key] || {};
     if (values.makeup !== undefined) return effect;

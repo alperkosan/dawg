@@ -23,6 +23,20 @@ const FET_BIAS = 0.06;
 const FET_REST = fastTanh(FET_BIAS);
 const FET_SLOPE = 0.9 * (1 - FET_REST * FET_REST);
 
+// At -18 LUFS, unfiltered bass and the fast FET catch higher peaks. Return a share of
+// static reduction minus upward lift on the wet path, so the dry blend scales it too.
+function fixedMakeup(over, knee, invRatio, model, lift) {
+  const half = knee * 0.5;
+  const excess = over <= -half ? 0 : over >= half ? over : (over + half) ** 2 / (2 * knee);
+  const share = model === 2 ? 0.75 : model === 1 ? 0.68 : 2 / 3;
+  const db = excess * (1 - invRatio) * share - Math.max(0, -over) * lift;
+  return Math.max(-12, Math.min(12, db));
+}
+
+function glide(from, target, amount) {
+  return Math.abs(target - from) < 1e-7 ? target : from + (target - from) * amount;
+}
+
 class CompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -35,6 +49,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
       { name: 'upwardRatio', defaultValue: 2, minValue: 1, maxValue: 20 },
       { name: 'upwardDepth', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'autoMakeup', defaultValue: 0, minValue: 0, maxValue: 1 },
+      { name: 'makeup', defaultValue: 1, minValue: 0, maxValue: 1 },
       // Lookahead and stereo link
       { name: 'lookahead', defaultValue: 3, minValue: 0, maxValue: 10 },
       { name: 'stereoLink', defaultValue: 100, minValue: 0, maxValue: 100 },
@@ -63,6 +78,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.bypassed = false;
 
     this.match = new LevelMatch(this.sampleRate);
+    this.makeupGain = this.lastMix = null;
 
     // Per-channel state
     this.peakDecay = Math.exp(-1 / (0.0007 * this.sampleRate));
@@ -191,7 +207,6 @@ class CompressorProcessor extends AudioWorkletProcessor {
     // Hoist block-constant compressor parameters & Math.exp coefficients ONCE per 128-sample block
     const mixParam = this.getParam(parameters.mix, 0) ?? (this.settings.mix ?? 100);
     const mix = Math.max(0, Math.min(100, mixParam)) / 100 * wet; // rack mix (wet) scales the plugin mix
-    const dryMix = 1 - mix;
 
     const threshold = this.getParam(parameters.threshold, 0) ?? this.settings.threshold ?? -24;
     const ratio = this.getParam(parameters.ratio, 0) || this.settings.ratio || 4;
@@ -225,6 +240,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       }
     }
 
+    const legacy = (parameters.makeup?.[0] ?? this.settings.makeup ?? 1) < 0.5;
+
     // Silence-block fast path (skips log10/pow/biquad on idle tracks like Kick between hits)
     let blockPeak = 0;
     for (let ch = 0; ch < channelCount; ch++) {
@@ -241,6 +258,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
         (channelCount === 1 || this.channelState[1].gain === 1);
       // Drain the full history before sleeping, even if the selected window is short.
       if (this._silentBlocks > 24 && (this._silentBlocks - 1) * blockSize >= capacity && settled) {
+        if (!legacy) this.makeupGain = this.lastMix = null;
         lookahead.advance(blockSize);
         for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
         return true;
@@ -280,9 +298,25 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const invRatio = 1 / ratio;
     const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
-    // Auto makeup gives back the power the compression takes; the levelling between words or hits stays
-    const makeupFrom = this.match.gain;
-    const makeupStep = this.match.next(autoMakeup) / blockSize;
+    let makeupFrom = this.makeupGain, mixFrom = mix;
+    if (legacy) {
+      makeupFrom ??= this.match.gain;
+      this.match.next(autoMakeup);
+      this.makeupGain = this.match.gain;
+      this.lastMix = mix;
+    } else {
+      const reference = detectionMode === 1 ? -20 : fet || scFilterType === 0 ? -9 : -15;
+      const lift = (1 - invUpwardRatio) * upwardDepth;
+      const target = autoMakeup > 0
+        ? this.dbToGain(autoMakeup * fixedMakeup(reference - threshold, knee, invRatio, compressorModel, lift)) : 1;
+      makeupFrom ??= target;
+      if (autoMakeup > 0) mixFrom = this.lastMix ?? mix;
+      const amount = 1 - Math.exp(-blockSize / (0.01 * this.sampleRate));
+      this.makeupGain = glide(makeupFrom, target, amount);
+      this.lastMix = glide(mixFrom, mix, amount);
+    }
+    const makeupStep = (this.makeupGain - makeupFrom) / blockSize;
+    const mixStep = (this.lastMix - mixFrom) / blockSize;
     let powerIn = 0;
     let powerOut = 0;
     const kneeStart = threshold - halfKnee;
@@ -473,15 +507,18 @@ class CompressorProcessor extends AudioWorkletProcessor {
         if ((i & 3) === 0) gainStep = (outputChannel[i] - curGain) * 0.25;
         curGain += gainStep;
         const pressed = delayedSample * curGain;
-        powerIn += delayedSample * delayedSample;
-        powerOut += pressed * pressed;
+        if (legacy) {
+          powerIn += delayedSample * delayedSample;
+          powerOut += pressed * pressed;
+        }
         const sample = pressed * (makeupFrom + makeupStep * i);
         let wetSample = compressorModel === 0 ? sample : this.applyModelSaturation(sample, compressorModel);
         // Fade the change in colour too, even when the gain is unity.
         if (fade) {
           wetSample += (this.applyModelSaturation(sample, previous) - wetSample) * (1 - i / blockSize);
         }
-        outputChannel[i] = delayedSample * dryMix + wetSample * mix;
+        const blend = mixFrom + mixStep * i;
+        outputChannel[i] = delayedSample * (1 - blend) + wetSample * blend;
       }
       this.delayIdx[channel] = di;
       state.lastGainLin = Number.isFinite(curGain) ? curGain : 1;
@@ -489,7 +526,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
     }
 
     lookahead.advance(blockSize);
-    this.match.add(powerIn, powerOut, blockSize);
+    if (legacy) this.match.add(powerIn, powerOut, blockSize);
 
     // Average band levels (accumulated every 4th sample)
     const sampleCount = (blockSize >> 2) * channelCount;
@@ -603,6 +640,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
   resetState() {
     this.match.reset();
+    this.makeupGain = this.lastMix = null;
     this.lookahead.reset();
     this._silentBlocks = 0;
     this.channelState.forEach((state, ch) => {

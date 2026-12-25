@@ -124,6 +124,7 @@ export const pluginRegistry = {
       lookahead: 3,        // Professional default
       stereoLink: 100,     // Full stereo link
       autoMakeup: 0,       // Disabled by default
+      makeup: 1,
       upwardRatio: 2,
       upwardDepth: 0,      // Disabled by default
       // 🎯 NEW v2.0: Detection mode defaults
