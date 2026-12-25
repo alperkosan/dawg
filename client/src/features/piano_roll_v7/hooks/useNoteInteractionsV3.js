@@ -21,6 +21,7 @@ import { TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
 import { notesForRoll, placeNotes } from '@/lib/utils/noteClipboard';
+import { shownLength } from '@/features/piano_roll_v7/utils/noteShape';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getPreviewManager } from '@/lib/audio/preview';
 import EventBus from '@/lib/core/EventBus';
@@ -658,7 +659,7 @@ export function useNoteInteractionsV3({
     // ===================================================================
 
     const findNoteAtPosition = useCallback((coords) => {
-        const { keyHeight } = engine.dimensions || { keyHeight: 20 };
+        const { keyHeight, stepWidth } = engine.dimensions || { keyHeight: 20, stepWidth: 40 };
 
         // ✅ FIX: Calculate exact note boundaries matching renderer
         // Renderer: y = (127 - pitch) * keyHeight, height = keyHeight - 1
@@ -673,12 +674,8 @@ export function useNoteInteractionsV3({
         // Formula: bottomPitch = pitch - (keyHeight - 1) / keyHeight
         const pitchRange = 0.999; // Full row coverage matching Math.ceil(coords.pitch) with zero 1px dead seam between rows
 
-        // ✅ WYSIWYG PRINCIPLE: Match noteRenderer's minimum rendered width (1 step)
-        // so short/oval notes are clickable across their entire visible body
         const candidates = notes.filter(n => {
-            const rawDisplayLength = n.visualLength !== undefined ? n.visualLength : n.length;
-            const effectiveLength = Math.max(1, rawDisplayLength);
-            const noteEndTime = n.startTime + effectiveLength;
+            const noteEndTime = n.startTime + shownLength(n, stepWidth);
 
             const timeMatch = coords.time >= n.startTime && coords.time <= noteEndTime;
 
@@ -716,11 +713,9 @@ export function useNoteInteractionsV3({
     const getResizeHandle = useCallback((coords, note) => {
         if (!note) return null;
 
-        // ✅ OVAL & SHORT NOTES: Match rendered visual width (minimum 1 step)
-        const rawDisplayLength = note.visualLength !== undefined ? note.visualLength : note.length;
-        const effectiveLength = Math.max(1, rawDisplayLength);
-        const noteEnd = note.startTime + effectiveLength;
         const stepWidth = engine?.dimensions?.stepWidth || 40;
+        const effectiveLength = shownLength(note, stepWidth);
+        const noteEnd = note.startTime + effectiveLength;
 
         // Convert pixel tolerance into steps, but cap at 25% of note length on each side
         // so at least the middle 50% of even narrow drum notes is always grabbable!

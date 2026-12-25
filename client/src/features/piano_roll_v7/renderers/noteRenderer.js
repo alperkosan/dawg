@@ -1,5 +1,6 @@
 import { globalStyleCache } from '../../../lib/rendering/StyleCache.js';
 import { parseHex, mix, css, inkOn, velocityFill } from '../utils/noteColors.js';
+import { shownLength } from '../utils/noteShape.js';
 
 const KEYBOARD_WIDTH = 80;
 const RULER_HEIGHT = 30;
@@ -8,7 +9,6 @@ const RADIUS = 3;
 const WHITE = [255, 255, 255];
 
 const themeRgb = (name, fallback) => parseHex(globalStyleCache.get(name)) || fallback;
-const lengthOf = (note) => note.visualLength ?? note.length;
 
 /** The note where the running drag or resize would drop it. */
 function dragged(note, dragState, snap) {
@@ -85,7 +85,7 @@ export class PremiumNoteRenderer {
         const x = Math.round(note.startTime * stepWidth);
         const y = Math.round((127 - note.pitch) * keyHeight);
         // One pixel short, so neighbours and grid lines stay readable
-        const width = Math.max(Math.round(stepWidth) - 1, Math.round(lengthOf(note) * stepWidth) - 1, 1);
+        const width = Math.max(Math.round(shownLength(note, stepWidth) * stepWidth) - 1, 1);
         const height = Math.round(keyHeight) - 1;
         if (!Number.isFinite(x + y + width) || !(height > 0)) return;
         if (x + width < viewport.scrollX || x > viewport.scrollX + viewport.width ||

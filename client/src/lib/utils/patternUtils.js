@@ -3,6 +3,16 @@
 
 import { NativeTimeUtils } from './NativeTimeUtils.js';
 
+/** A note may hang over the bar line by this much (in steps) without opening a new bar: too short to hear, easy to leave behind when cutting by hand. */
+const BAR_OVERHANG = 0.125;
+
+/** Where a note stops counting towards the length of its pattern, in steps. */
+const countedEnd = (start, length) => {
+  const end = start + length;
+  const bar = Math.floor(end / 16) * 16;
+  return start < bar && end - bar <= BAR_OVERHANG ? bar : end;
+};
+
 /**
  * Bir pattern'ın loop uzunluğunu hesaplar (step cinsinden)
  * @param {Object} pattern - Pattern objesi
@@ -54,9 +64,7 @@ export const calculatePatternLoopLength = (pattern, defaultBPM = 120) => {
       notes.forEach(note => {
         const startStep = getNoteStart(note);
         const lengthInSteps = getNoteLength(note);
-        const noteEndStep = startStep + lengthInSteps;
-      
-        maxStep = Math.max(maxStep, noteEndStep);
+        maxStep = Math.max(maxStep, countedEnd(startStep, lengthInSteps));
       });
     }
   });
