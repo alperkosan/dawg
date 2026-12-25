@@ -23,6 +23,7 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
+import { busesFedBy, routeLatency } from './mixerRoutes.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -145,13 +146,7 @@ export class RenderEngine {
           const mixerTrack = mixerTracks[mixerTrackId];
 
           if (mixerTrack) {
-            let totalLatency = 0;
-            const effects = mixerTrack.insertEffects || mixerTrack.effects || [];
-            for (const fx of effects) {
-              if (!fx.bypass) {
-                totalLatency += EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, sampleRateToUse);
-              }
-            }
+            const totalLatency = routeLatency(mixerTrackId, mixerTracks, sampleRateToUse);
             globalMaxLatencySamples = Math.max(globalMaxLatencySamples, totalLatency);
           }
         }
@@ -912,13 +907,7 @@ export class RenderEngine {
       const mixerTrack = mixerTracks[mixerTrackId];
 
       if (mixerTrack) {
-        let totalLatency = 0;
-        const effects = mixerTrack.insertEffects || mixerTrack.effects || [];
-        for (const fx of effects) {
-          if (!fx.bypass) {
-            totalLatency += EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, sampleRate);
-          }
-        }
+        const totalLatency = routeLatency(mixerTrackId, mixerTracks, sampleRate);
         trackLatencies.set(mixerTrackId, totalLatency);
         globalMaxLatencySamples = Math.max(globalMaxLatencySamples, totalLatency);
       }
@@ -1861,30 +1850,21 @@ export class RenderEngine {
       }
     }
 
-    // Add bus targets of sends from participating tracks & calculate ADC latency
+    // Latency of every route in use, then the buses those tracks play through or send to
     const trackLatencies = new Map();
     let globalMaxLatencySamples = 0;
     if (includeTrackEffects) {
       for (const trackId of Array.from(participatingTrackIds)) {
-        const track = mixerTrackMap[trackId];
-        if (!track) continue;
-        let lat = 0;
-        for (const fx of (track.insertEffects || track.effects || [])) {
-          if (!fx.bypass) {
-            lat += EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, sampleRate);
-          }
-        }
+        if (!mixerTrackMap[trackId]) continue;
+        const lat = routeLatency(trackId, mixerTrackMap, sampleRate);
         trackLatencies.set(trackId, lat);
         globalMaxLatencySamples = Math.max(globalMaxLatencySamples, lat);
-
-        if (Array.isArray(track.sends)) {
-          track.sends.forEach(s => {
-            if (s?.busId && mixerTrackMap[s.busId]) {
-              participatingTrackIds.add(s.busId);
-            }
-          });
-        }
       }
+    }
+    for (const trackId of participatingTrackIds) { // grows while it is read: a bus can feed another bus
+      busesFedBy(mixerTrackMap[trackId]).forEach((busId) => {
+        if (mixerTrackMap[busId]) participatingTrackIds.add(busId);
+      });
     }
 
     const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));

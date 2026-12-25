@@ -5,6 +5,7 @@
  * Supports pattern-to-audio, batch processing, and file management
  */
 
+import { busesFedBy } from './mixerRoutes.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { AudioProcessor } from './AudioProcessor';
@@ -867,9 +868,7 @@ export class AudioExportManager {
           const serialized = this._serializeInsert(insert, mixerTrackId, { trackMeta });
           mixerTrackMap[mixerTrackId] = serialized;
 
-          if (Array.isArray(serialized.sends)) {
-            serialized.sends.forEach(send => send?.busId && requiredBusIds.add(send.busId));
-          }
+          busesFedBy(serialized).forEach(busId => requiredBusIds.add(busId));
         }
       }
     });
@@ -884,8 +883,8 @@ export class AudioExportManager {
       }
     }
 
-    // ✅ FIX: Ensure bus inserts referenced by sends are included
-    // Bus channel'ların efektleri de dahil edilmeli
+    // The buses the tracks play through or send to, with their effects. A bus can feed another
+    // bus: a Set also visits what is added to it on the way.
     for (const busId of requiredBusIds) {
       if (mixerTrackMap[busId]) {
         // Bus channel zaten eklenmiş, efektlerinin doğru şekilde serialize edildiğinden emin ol
@@ -952,6 +951,7 @@ export class AudioExportManager {
         forceType: trackMeta?.type || (busId?.startsWith('bus-') ? 'bus' : undefined)
       });
       mixerTrackMap[busId] = serializedBus;
+      busesFedBy(serializedBus).forEach(id => requiredBusIds.add(id));
       console.log(`✅ [BUS] Added bus channel ${busId} with ${serializedBus.insertEffects?.length || 0} effects`);
     }
 
@@ -1024,6 +1024,7 @@ export class AudioExportManager {
       midGain: trackMeta?.eq?.mid ?? 0,
       highGain: trackMeta?.eq?.high ?? 0,
       type: forceType || trackMeta?.type || (isBusChannel ? 'bus' : 'track'),
+      output: trackMeta?.output || 'master',
       insertEffects
     };
 
