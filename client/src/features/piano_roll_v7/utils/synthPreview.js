@@ -3,6 +3,7 @@
 
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { getPreset } from '@/lib/audio/synth/presets';
+import { speakers } from '@/lib/audio/speakers';
 
 class SynthPreview {
     constructor() {
@@ -153,7 +154,7 @@ class SynthPreview {
 
             // Connect nodes
             source.connect(gainNode);
-            gainNode.connect(context.destination);
+            gainNode.connect(speakers(context));
 
             // Start playing
             source.start(startTime);
@@ -293,7 +294,7 @@ class SynthPreview {
 
             // Connect nodes
             source.connect(gainNode);
-            gainNode.connect(context.destination);
+            gainNode.connect(speakers(context));
 
             // Start playing (no auto-stop)
             source.start(startTime);

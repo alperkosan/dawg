@@ -16,7 +16,7 @@ export interface PlaybackStoreState {
     playbackState: PlaybackState;
     playbackMode: PlaybackMode;
     bpm: number;
-    masterVolume: number;
+    listeningVolume: number;
     transportPosition: string;
     transportStep: number;
     loopEnabled: boolean;
@@ -41,7 +41,7 @@ export interface PlaybackStoreActions {
     setLoopRange: (startStep: number, endStep: number) => Promise<void>;
     setPlaybackMode: (mode: PlaybackMode) => Promise<void>;
     updateLoopLength: () => void;
-    handleMasterVolumeChange: (volume: number) => Promise<void>;
+    setListeningVolume: (percent: number) => void;
     setFollowPlayheadMode: (mode: FollowPlayheadMode) => void;
     cycleFollowPlayheadMode: () => void;
     setKeyboardPianoMode: (active: boolean) => void;

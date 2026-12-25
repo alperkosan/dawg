@@ -16,6 +16,7 @@ import {
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useLocale } from '@/store/useLocaleStore';
 import { useToast } from '@/providers/ToastProvider';
+import { speakers } from '@/lib/audio/speakers';
 
 const PRESETS = [
   {
@@ -224,7 +225,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(speakers(ctx));
       osc.start(now);
       osc.stop(now + 0.68);
 

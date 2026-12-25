@@ -4,6 +4,8 @@
  * Ensures only one audio plays at a time across the entire application
  */
 
+import { onListeningLevel } from '@/lib/audio/speakers';
+
 class MediaPlayer {
   constructor() {
     this.audioElement = null;
@@ -17,10 +19,20 @@ class MediaPlayer {
     this.duration = 0;
     this.currentTime = 0;
     this.volume = 1;
+    this.level = 1;
     this.isMuted = false;
     
     // Create audio element
     this._createAudioElement();
+    this._stopFollowingLevel = onListeningLevel((level) => {
+      this.level = level;
+      this._applyVolume();
+    });
+  }
+
+  /** The player's own volume, at the studio's listening level */
+  _applyVolume() {
+    if (this.audioElement) this.audioElement.volume = this.volume * this.level;
   }
 
   _createAudioElement() {
@@ -110,7 +122,7 @@ class MediaPlayer {
     this.audioElement.addEventListener('loadstart', this._handleLoadStart);
     
     // Set initial volume
-    this.audioElement.volume = this.volume;
+    this._applyVolume();
   }
 
   /**
@@ -306,9 +318,7 @@ class MediaPlayer {
    */
   setVolume(volume) {
     this.volume = Math.max(0, Math.min(1, volume));
-    if (this.audioElement) {
-      this.audioElement.volume = this.volume;
-    }
+    this._applyVolume();
     this._notifyListeners('volumechange', { volume: this.volume });
   }
 
@@ -344,6 +354,7 @@ class MediaPlayer {
    * Cleanup
    */
   destroy() {
+    this._stopFollowingLevel();
     this.stop();
     if (this.audioElement) {
       this.audioElement.removeEventListener('play', this._handlePlay);

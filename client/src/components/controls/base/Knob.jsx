@@ -43,6 +43,7 @@ export const Knob = ({
   disabled = false,
   showValue = true,
   className = '',
+  'aria-label': ariaLabel = label,
 }) => {
   const [isDragging, setIsDragging] = useState(false);
   const [dragTooltipPos, setDragTooltipPos] = useState(null);
@@ -203,12 +204,12 @@ export const Knob = ({
     <div
       className={`relative flex flex-col items-center gap-1 select-none ${className}`}
       role="slider"
-      aria-label={label}
+      aria-label={ariaLabel}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-disabled={disabled}
-      title={`${label ? `${label}: ` : ''}${formatValue(value)}\nShift+Drag: Hassas ayar • Çift tık: Sıfırla`}
+      title={`${ariaLabel ? `${ariaLabel}: ` : ''}${formatValue(value)}\nShift+Drag: Hassas ayar • Çift tık: Sıfırla`}
     >
       {/* Portaled live readout while dragging compact knobs (never clipped by overflow:hidden) */}
       {isDragging && !showValue && dragTooltipPos && typeof document !== 'undefined' && createPortal(

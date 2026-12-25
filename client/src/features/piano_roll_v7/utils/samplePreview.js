@@ -1,3 +1,5 @@
+import { speakers } from '@/lib/audio/speakers';
+
 // Piano Roll v7 Sample-based Preview System
 // Uses actual instrument samples for preview instead of synth
 
@@ -85,7 +87,7 @@ class SamplePreview {
 
             // Connect nodes
             source.connect(gainNode);
-            gainNode.connect(context.destination);
+            gainNode.connect(speakers(context));
 
             // Start playing
             source.start(startTime);
@@ -171,7 +173,7 @@ class SamplePreview {
 
             // Connect nodes
             source.connect(gainNode);
-            gainNode.connect(context.destination);
+            gainNode.connect(speakers(context));
 
             // Start playing (no auto-stop for keyboard - will be stopped on key release)
             source.start(startTime);

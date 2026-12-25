@@ -11,6 +11,7 @@ import { listPresets, presetPatch } from '@/services/instrumentPresets';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import './InstrumentPicker.css';
+import { speakers } from '@/lib/audio/speakers';
 
 const GROUPS = {
   all: { icon: 'sampler', en: 'All', tr: 'Tümü' },
@@ -59,7 +60,7 @@ function playRealSynthAudition(ctx, item) {
   const outGain = ctx.createGain();
   outGain.gain.setValueAtTime(0.62, now);
   fx.output.connect(outGain);
-  outGain.connect(ctx.destination);
+  outGain.connect(speakers(ctx));
   fx.update(preset);
 
   // Musical audition phrases (MIDI note, start offset sec, hold sec, velocity)
@@ -206,7 +207,7 @@ async function playSampleAudition(ctx, item) {
   const sources = [];
   const masterGain = ctx.createGain();
   masterGain.gain.setValueAtTime(0.45, now);
-  masterGain.connect(ctx.destination);
+  masterGain.connect(speakers(ctx));
 
   intervals.forEach((semi, idx) => {
     const src = ctx.createBufferSource();

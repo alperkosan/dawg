@@ -2,6 +2,8 @@
  * The last stop before the user's speakers, where the mix can be heard as other speakers would play
  * it. Meters, measurements and exports sit before it and never change.
  */
+import { speakers } from '@/lib/audio/speakers';
+
 const FADE_S = 0.012;
 
 // Butterworth of the fourth order; Q of these two types is in dB
@@ -35,7 +37,7 @@ export class ListeningOutput {
     this.input = context.createGain();
     this.direct = context.createGain();
     this.input.connect(this.direct);
-    this.direct.connect(context.destination);
+    this.direct.connect(speakers(context));
     this.path = null;
   }
 
@@ -55,7 +57,7 @@ export class ListeningOutput {
     const out = context.createGain();
     out.gain.value = 0;
     const nodes = [mono, ...createSpeaker(context, name), out];
-    [this.input, ...nodes, context.destination].reduce((a, b) => { a.connect(b); return b; });
+    [this.input, ...nodes, speakers(context)].reduce((a, b) => { a.connect(b); return b; });
     this.path = nodes;
     this._fade(out, 1);
   }

@@ -4,6 +4,8 @@
  * Generates metronome click sounds for count-in and recording
  */
 
+import { speakers } from '@/lib/audio/speakers';
+
 export class Metronome {
     constructor(audioContext) {
         this.audioContext = audioContext;
@@ -20,7 +22,7 @@ export class Metronome {
 
         this.gainNode = this.audioContext.createGain();
         this.gainNode.gain.value = 0;
-        this.gainNode.connect(this.audioContext.destination);
+        this.gainNode.connect(speakers(this.audioContext));
 
         this.isInitialized = true;
     }
@@ -48,7 +50,7 @@ export class Metronome {
         gainNode.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
         oscillator.connect(gainNode);
-        gainNode.connect(this.audioContext.destination);
+        gainNode.connect(speakers(this.audioContext));
 
         oscillator.start(now);
         oscillator.stop(now + duration);

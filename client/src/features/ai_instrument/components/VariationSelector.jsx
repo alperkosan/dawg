@@ -6,6 +6,7 @@
 
 import React, { useState, useRef } from 'react';
 import './VariationSelector.css';
+import { speakers } from '@/lib/audio/speakers';
 
 export function VariationSelector({ variations, selectedIndex, onSelect }) {
   const [previewingIndex, setPreviewingIndex] = useState(null);
@@ -42,7 +43,7 @@ export function VariationSelector({ variations, selectedIndex, onSelect }) {
     try {
       const source = audioContextRef.current.createBufferSource();
       source.buffer = variation.audioBuffer;
-      source.connect(audioContextRef.current.destination);
+      source.connect(speakers(audioContextRef.current));
 
       source.onended = () => {
         setPreviewingIndex(null);

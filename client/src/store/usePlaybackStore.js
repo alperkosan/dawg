@@ -8,6 +8,7 @@ import { storeManager } from './StoreManager';
 import { calculatePatternLoopLength, calculateArrangementLoopLength } from '@/lib/utils/patternUtils.js';
 // ✅ PHASE 2: Migrated to TransportController (unified singleton)
 import { AudioContextService } from '@/lib/services/AudioContextService';
+import { setListeningVolume } from '@/lib/audio/speakers';
 
 /**
  * UNIFIED PLAYBACK STORE
@@ -44,6 +45,9 @@ const saveSettings = (changes) => {
   } catch { /* storage is full or forbidden: the setting holds until the page closes */ }
 };
 const saved = savedSettings();
+// Silence is not remembered: the next visit would seem broken
+const savedVolume = saved.listeningVolume || 100;
+setListeningVolume(savedVolume);
 
 const ARRANGEMENT = 'arrangement-v2';
 
@@ -65,7 +69,7 @@ export const usePlaybackStore = create((set, get) => ({
   _songByWindow: false, // song mode came from the arrangement being in front, not from the switch
   _patternByHand: false, // the user chose Pattern while the arrangement was in front
   bpm: 120, // ✅ Empty project - default BPM
-  masterVolume: 0.8,
+  listeningVolume: savedVolume, // percent
   transportPosition: '1:1:00',
   transportStep: 0,
   loopEnabled: true,
@@ -447,8 +451,11 @@ export const usePlaybackStore = create((set, get) => ({
     }
   },
 
-  handleMasterVolumeChange: async (volume) => {
-    set({ masterVolume: volume });
+  /** How loud the studio plays in the room, in percent. The mix and its exports have the Master fader. */
+  setListeningVolume: (percent) => {
+    set({ listeningVolume: percent });
+    setListeningVolume(percent);
+    saveSettings({ listeningVolume: percent });
   },
 
   // ✅ PHASE 1: Follow Playhead Mode Actions

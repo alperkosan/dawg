@@ -1,3 +1,5 @@
+import { speakers } from '@/lib/audio/speakers';
+
 // Piano Roll v7 Pitch Preview Utility
 // Simple Web Audio API based pitch previewing for pencil mode
 
@@ -68,7 +70,7 @@ class PitchPreview {
 
             // Connect nodes: oscillator -> gain -> destination
             this.oscillatorNode.connect(this.gainNode);
-            this.gainNode.connect(context.destination);
+            this.gainNode.connect(speakers(context));
 
             // Start playing
             this.oscillatorNode.start(context.currentTime);

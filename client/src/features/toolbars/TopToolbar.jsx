@@ -9,7 +9,6 @@ import { keymap } from '@/config/keymapConfig';
 import { isPanelVisible } from '@/lib/utils/windowManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
-import { useMixerStore } from '@/store/useMixerStore';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { useLocale } from '@/store/useLocaleStore';
 import './TopToolbar.css';
@@ -23,8 +22,6 @@ const formatPosition = (position) => {
   const step = Math.floor(position || 0);
   return `${Math.floor(step / 16) + 1}:${Math.floor((step % 16) / 4) + 1}:${(step % 4) + 1}`;
 };
-
-const formatDb = (db) => (db <= -59.5 ? '-∞ dB' : `${db > 0 ? '+' : ''}${db.toFixed(1)} dB`);
 
 const Button = ({ icon, label, keys, open, className = '', ...rest }) => (
   <button type="button" className={`deck__button ${className}`} title={keys ? `${label} (${keys})` : label} aria-label={label} {...rest}>
@@ -67,13 +64,13 @@ function Tempo({ t }) {
   );
 }
 
-function MainVolume({ label }) {
-  // The same value as the Master fader in the mixer; the knob's own tooltip gives it in dB
-  const volume = useMixerStore((s) => s.mixerTracks.find((track) => track.id === 'master')?.volume ?? 0);
-  const change = useMixerStore((s) => s.handleMixerParamChange);
+/** Only what the user hears; the Master fader in the mixer is the level of the song itself. */
+function ListeningVolume({ label }) {
+  const volume = usePlaybackStore((s) => s.listeningVolume);
+  const change = usePlaybackStore((s) => s.setListeningVolume);
   return (
-    <Knob size={30} value={volume} min={-60} max={12} defaultValue={0} precision={1} showValue={false}
-      valueFormatter={formatDb} onChange={(value) => change('master', 'volume', value)} aria-label={label} />
+    <Knob size={30} value={volume} min={0} max={100} step={1} defaultValue={100} unit="%" showValue={false}
+      onChange={change} aria-label={label} />
   );
 }
 
@@ -125,7 +122,7 @@ function TopToolbar() {
 
       <div className="deck__group deck__output">
         <CPUMonitor />
-        <MainVolume label={t('dock.volume')} />
+        <ListeningVolume label={t('dock.volume')} />
       </div>
     </div>
   );

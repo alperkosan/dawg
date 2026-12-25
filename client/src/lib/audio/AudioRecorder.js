@@ -17,6 +17,7 @@
 import { audioAssetManager } from './AudioAssetManager';
 import { AudioContextService } from '../services/AudioContextService';
 import { idleDetector } from '../utils/IdleDetector.js';
+import { speakers } from '@/lib/audio/speakers';
 
 // ═══════════════════════════════════════════════════════════
 // RECORDING STATES
@@ -440,7 +441,7 @@ export class AudioRecorder {
             // Connect: source -> analyser -> gain -> destination
             this.state.sourceNode.connect(this.state.analyserNode);
             this.state.analyserNode.connect(this.state.monitorGainNode);
-            this.state.monitorGainNode.connect(this.state.audioContext.destination);
+            this.state.monitorGainNode.connect(speakers(this.state.audioContext));
 
             console.log('🎙️ Audio monitoring setup complete');
         } catch (error) {

@@ -7,6 +7,7 @@
 
 import { fetchSound } from '@/lib/audio/fetchSound';
 import { InstrumentFactory } from '../instruments/index.js';
+import { speakers } from '@/lib/audio/speakers';
 
 export class PreviewManager {
   constructor(audioContext, audioEngine = null) {
@@ -30,7 +31,7 @@ export class PreviewManager {
     this.previewGainDestination = null;
     this.fallbackOutput = this.audioContext.createGain(); // Fallback output (direct to destination)
     this.fallbackOutput.gain.value = 0.7; // Preview volume
-    this.fallbackOutput.connect(this.audioContext.destination);
+    this.fallbackOutput.connect(speakers(this.audioContext));
 
     // Default routing: preview gain → fallback output
     this._setPreviewGainDestination(this.fallbackOutput);

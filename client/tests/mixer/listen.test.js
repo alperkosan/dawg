@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { findLost, momentOf } from '@/features/mixer/listen/LossMeter';
 import { kWeight } from '@/features/mixer/reference/mixMeasure';
 import { ListeningOutput } from '@/lib/audio/ListeningOutput';
+import { onListeningLevel, setListeningVolume, speakers } from '@/lib/audio/speakers';
 
 describe('K weighting of a frequency', () => {
   it('follows the standard: nothing at 1 kHz but its 0.7 dB, more on top, less at the bottom', () => {
@@ -76,5 +77,25 @@ describe('the listening output', () => {
     const output = new ListeningOutput(context());
     output.setSpeaker('fridge');
     expect(output.speaker).toBe('normal');
+  });
+
+  it('plays every speaker, and every other sound, at the listening volume', () => {
+    const studio = context();
+    const preview = context();
+    const output = new ListeningOutput(studio);
+    output.setSpeaker('phone');
+    expect(output.direct.out).toEqual(new Set([speakers(studio)]));
+    expect(output.path.at(-1).out).toEqual(new Set([speakers(studio)]));
+
+    let player;
+    const stop = onListeningLevel((level) => { player = level; });
+    expect(player).toBe(1);
+    speakers(preview);
+    setListeningVolume(50);
+    expect([speakers(studio).gain.value, speakers(preview).gain.value, player]).toEqual([0.25, 0.25, 0.25]);
+    expect(speakers(context()).gain.value).toBe(0.25); // one that opens later
+    stop();
+    setListeningVolume(100);
+    expect(player).toBe(0.25);
   });
 });

@@ -14,6 +14,7 @@ import { WaveformWorkbench } from './components/WaveformWorkbench';
 import { ControlDeck } from './components/ControlDeck';
 
 import './SampleEditorV3.css';
+import { speakers } from '@/lib/audio/speakers';
 
 // AudioClipControls: Mixer routing & preview for arrangement audio clips (shared/unique)
 const AudioClipControls = ({ editorClipData, isPlaying, onPreviewToggle }) => {
@@ -210,7 +211,7 @@ const SampleEditorV3 = ({ instrument }) => {
       if (ctx.state === 'suspended') ctx.resume();
       const source = ctx.createBufferSource();
       source.buffer = rawBuffer;
-      source.connect(ctx.destination);
+      source.connect(speakers(ctx));
       source.onended = () => {
         if (clipSourceRef.current !== source) return; // another part has taken over
         clipSourceRef.current = null;
