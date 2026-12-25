@@ -72,7 +72,7 @@
     gap: 8px;
     margin-bottom: 16px;
     padding-bottom: 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
 }
 
 .zenith-synth-editor__section-icon {
@@ -82,7 +82,7 @@
 .zenith-synth-editor__section-title {
     font-size: 13px;
     font-weight: 700;
-    color: rgba(255, 255, 255, 0.9);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.9);
 }
 
 /* Oscillators */
@@ -141,7 +141,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     transition: 0.3s;
     border-radius: 20px;
 }
@@ -182,10 +182,10 @@
 
 .zenith-synth-editor__waveform-btn {
     padding: 8px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 6px;
-    color: rgba(255, 255, 255, 0.7);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
     font-size: 13px;
     cursor: pointer;
     transition: all 0.2s ease;
@@ -208,7 +208,7 @@
 .zenith-synth-editor__unison {
     margin-top: 12px;
     padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
 }
 
 .zenith-synth-editor__unison {
@@ -233,14 +233,14 @@
 .zenith-synth-editor__filter-type label {
     font-size: 13px;
     font-weight: 500;
-    color: rgba(255, 255, 255, 0.8);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.8);
 }
 
 .zenith-synth-editor__select {
     flex: 1;
     padding: 8px 12px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 6px;
     color: white;
     font-size: 13px;
@@ -249,7 +249,7 @@
 }
 
 .zenith-synth-editor__select:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
     border-color: rgba(0, 217, 255, 0.3);
 }
 
@@ -279,7 +279,7 @@
     gap: 2px;
     height: 80px;
     padding: 12px;
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     border-radius: 8px;
     justify-content: center;
 }
@@ -335,7 +335,7 @@
 }
 
 .zenith-synth-editor::-webkit-scrollbar-track {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
 }
 
 .zenith-synth-editor::-webkit-scrollbar-thumb {

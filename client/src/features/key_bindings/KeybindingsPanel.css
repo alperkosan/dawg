@@ -258,7 +258,7 @@
   border-radius: 4px;
   background: var(--zenith-bg-tertiary, #131319);
   border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.16));
-  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  box-shadow: inset 0 -1px 0 rgb(0 0 0 / calc(0.45 * var(--zenith-shade, 1)));
   color: var(--zenith-text-primary, #f2efea);
   font-family: var(--zenith-font-mono, monospace);
   font-size: 10.5px;

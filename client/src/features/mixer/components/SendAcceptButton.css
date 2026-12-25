@@ -31,10 +31,10 @@
   justify-content: center;
   width: 100%;
   height: 22px;
-  background: rgba(255, 255, 255, 0.025);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.025);
   border: 1px solid transparent;
   border-radius: 4px;
-  color: rgba(242, 239, 234, 0.25);
+  color: rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.25);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
   padding: 0;
@@ -42,7 +42,7 @@
 }
 
 .send-accept__arrow:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   color: var(--zenith-text-primary);
 }
 
@@ -143,7 +143,7 @@
   flex-direction: column;
   align-items: center;
   gap: 0;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
   border-radius: 3px;
   padding: 2px;
 }
@@ -174,7 +174,7 @@
   text-align: center;
   min-width: 22px;
   padding: 1px 2px;
-  background: rgba(0, 0, 0, 0.5);
+  background: rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
   border-radius: 2px;
   margin-top: 1px;
   line-height: 1;
@@ -195,7 +195,7 @@
 .send-accept__pre-post.pre {
   background: rgba(234, 179, 8, 0.2);
   border-color: #eab308;
-  color: #fbbf24;
+  color: light-dark(#846002, #fbbf24);
 }
 
 .send-accept__pre-post.pre:hover {
@@ -206,7 +206,7 @@
 .send-accept__pre-post.post {
   background: rgba(59, 130, 246, 0.2);
   border-color: #3b82f6;
-  color: #60a5fa;
+  color: light-dark(#0765d9, #60a5fa);
 }
 
 .send-accept__pre-post.post:hover {

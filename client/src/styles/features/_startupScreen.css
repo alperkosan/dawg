@@ -265,7 +265,7 @@
 
 .startup-door-btn:hover .startup-door-btn__rec {
   background: #f2efea;
-  box-shadow: 0 0 8px rgba(255, 255, 255, 0.8);
+  box-shadow: 0 0 8px rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.8);
 }
 
 .startup-door-btn:hover .startup-door-btn__arrow {

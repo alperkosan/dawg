@@ -3,7 +3,7 @@
     padding: 16px;
     background: var(--zenith-bg-tertiary, #1E242F);
     border-radius: var(--border-radius-md, 6px);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     margin-bottom: 16px;
 }
 
@@ -46,7 +46,7 @@
 }
 
 .time-range-selector__format-btn:hover:not(:disabled) {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
     color: var(--zenith-text-primary, #FFFFFF);
 }
 
@@ -82,7 +82,7 @@
 .time-range-selector__input {
     padding: 8px 12px;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-md, 6px);
     color: var(--zenith-text-primary, #FFFFFF);
     font-size: var(--font-size-md, 14px);
@@ -108,7 +108,7 @@
 .time-range-selector__quick-btn {
     padding: 4px 8px;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-sm, 4px);
     color: var(--zenith-text-secondary, #A1A8B5);
     font-size: var(--font-size-xs, 10px);
@@ -117,7 +117,7 @@
 }
 
 .time-range-selector__quick-btn:hover:not(:disabled) {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
     border-color: var(--zenith-accent-cool, #4ECDC4);
     color: var(--zenith-text-primary, #FFFFFF);
 }
@@ -144,7 +144,7 @@
 }
 
 .time-range-selector__checkbox:hover:not(:has(input:disabled)) {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
 }
 
 .time-range-selector__checkbox input[type="checkbox"] {

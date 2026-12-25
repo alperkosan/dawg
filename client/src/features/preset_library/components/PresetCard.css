@@ -7,9 +7,9 @@
     display: flex;
     flex-direction: column;
     padding: 16px;
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
     backdrop-filter: blur(10px);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 12px;
     cursor: pointer;
     transition: all 0.3s ease;
@@ -29,7 +29,7 @@
 }
 
 .preset-card:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
     border-color: rgba(0, 255, 255, 0.3);
     box-shadow: 0 8px 24px rgba(0, 255, 255, 0.15);
     transform: translateY(-2px);
@@ -60,7 +60,7 @@
     border-radius: 4px;
     font-size: 10px;
     font-weight: 600;
-    color: #00ffff;
+    color: light-dark(#007070, #00ffff);
     text-transform: uppercase;
     letter-spacing: 0.5px;
 }
@@ -76,22 +76,22 @@
 
 .preset-card-engine-badge.instrument {
     background: rgba(138, 43, 226, 0.15);
-    color: #a855f7;
+    color: light-dark(#8f24f5, #a855f7);
     border-color: rgba(138, 43, 226, 0.3);
 }
 
 .preset-card-engine-badge.effect {
     background: rgba(255, 127, 80, 0.15);
-    color: #ff7f50;
+    color: light-dark(#c03400, #ff7f50);
     border-color: rgba(255, 127, 80, 0.3);
 }
 
 .preset-card-download-btn {
     padding: 6px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 6px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
     cursor: pointer;
     transition: all 0.2s;
 }
@@ -99,7 +99,7 @@
 .preset-card-download-btn:hover {
     background: rgba(0, 255, 255, 0.15);
     border-color: rgba(0, 255, 255, 0.3);
-    color: #00ffff;
+    color: light-dark(#007070, #00ffff);
     transform: scale(1.1);
 }
 
@@ -113,14 +113,14 @@
     margin: 0 0 6px 0;
     font-size: 15px;
     font-weight: 600;
-    color: #e0e0e0;
+    color: light-dark(var(--zenith-text-primary), #e0e0e0);
     line-height: 1.3;
 }
 
 .preset-card-description {
     margin: 0;
     font-size: 12px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
     line-height: 1.4;
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -142,7 +142,7 @@
     border: 1px solid rgba(138, 43, 226, 0.2);
     border-radius: 4px;
     font-size: 10px;
-    color: #a855f7;
+    color: light-dark(#8f24f5, #a855f7);
 }
 
 /* Footer */
@@ -151,7 +151,7 @@
     flex-direction: column;
     gap: 8px;
     padding-top: 12px;
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    border-top: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
 }
 
 .preset-card-stats {
@@ -164,7 +164,7 @@
     align-items: center;
     gap: 4px;
     font-size: 12px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
 }
 
 .preset-card-stat svg {
@@ -214,7 +214,7 @@
 
 .preset-card-star:hover,
 .preset-card-star.filled {
-    color: #fbbf24;
+    color: light-dark(#846002, #fbbf24);
 }
 
 .preset-card-star:hover {

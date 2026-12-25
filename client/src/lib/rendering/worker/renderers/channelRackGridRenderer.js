@@ -23,7 +23,10 @@ const DEFAULT_PALETTE = {
   accentCool: '#F2EFEA',
   accentHot: '#D9462F',
   overlayLight: 'rgba(242, 239, 234, 0.04)',
-  overlayHeavy: 'rgba(5, 5, 7, 0.58)'
+  overlayHeavy: 'rgba(5, 5, 7, 0.58)',
+  // Light themes: a wash that lifts, and how strong black shading is
+  lift: '255, 255, 255',
+  shade: 1
 };
 
 export const channelRackGridRenderer = {
@@ -150,7 +153,7 @@ function drawRowAndBarBands(ctx, bounds, styles, width, height) {
   // Subtle alternating bar-band phrasing wash
   const startBar = Math.floor(startStep / 16);
   const endBar = Math.ceil(endStep / 16);
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.016)';
+  ctx.fillStyle = `rgba(${styles.lift}, 0.016)`;
   for (let bar = startBar; bar <= endBar; bar++) {
     if (bar % 2 === 1) {
       const bx = bar * 16 * STEP_WIDTH - scrollX;
@@ -226,10 +229,10 @@ function drawHardwareStepPads(ctx, state, bounds, styles) {
   const { instruments, notesData } = state;
   const { startRow, endRow, startStep, endStep, scrollX, scrollY, viewportWidth } = bounds;
 
-  const beatEvenFill = 'rgba(255, 255, 255, 0.048)';
-  const beatOddFill = 'rgba(255, 255, 255, 0.022)';
-  const beatEvenBorder = 'rgba(255, 255, 255, 0.08)';
-  const beatOddBorder = 'rgba(255, 255, 255, 0.045)';
+  const beatEvenFill = `rgba(${styles.lift}, 0.048)`;
+  const beatOddFill = `rgba(${styles.lift}, 0.022)`;
+  const beatEvenBorder = `rgba(${styles.lift}, 0.08)`;
+  const beatOddBorder = `rgba(${styles.lift}, 0.045)`;
 
   for (let row = startRow; row < endRow; row++) {
     const instrument = instruments[row];
@@ -341,7 +344,7 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
 
   ctx.save();
   // Subtle recessed well for melodic Piano Roll preview
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+  ctx.fillStyle = `rgba(0, 0, 0, ${0.28 * styles.shade})`;
   ctx.fillRect(0, previewY - 1, viewportWidth, previewHeight + 2);
 
   if (isMuted) {

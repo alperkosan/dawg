@@ -4,7 +4,7 @@
   gap: 18px;
   background: rgba(8, 10, 18, 0.9);
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
   padding: 16px;
 }
 
@@ -20,14 +20,14 @@
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
 }
 
 .sample-chop-editor__field select,
 .sample-chop-editor__field input[type="number"] {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
   color: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   border-radius: 10px;
   padding: 6px 12px;
   font-size: 13px;
@@ -40,8 +40,8 @@
   gap: 8px;
   padding: 6px 12px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.05);
-  color: rgba(255, 255, 255, 0.75);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.75);
   cursor: pointer;
 }
 
@@ -53,15 +53,15 @@
   display: flex;
   gap: 12px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.6);
 }
 
 .sample-chop-editor__timeline {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: rgba(255, 255, 255, 0.02);
-  border: 1px solid rgba(255, 255, 255, 0.04);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.02);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
   border-radius: 14px;
   padding: 12px;
 }
@@ -72,11 +72,11 @@
   grid-auto-columns: minmax(80px, 1fr);
   gap: 4px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.5);
 }
 
 .sample-chop-editor__bar-label {
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
   border-radius: 8px;
   padding: 4px 8px;
   text-align: center;
@@ -87,7 +87,7 @@
   height: 72px;
   border-radius: 10px;
   background: rgba(8, 11, 19, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
   overflow: hidden;
 }
 
@@ -101,7 +101,7 @@
 }
 
 .sample-chop-editor__grid-step {
-  border-right: 1px solid rgba(255, 255, 255, 0.04);
+  border-right: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
   position: relative;
   z-index: 2;
 }
@@ -138,7 +138,7 @@
 }
 
 .sample-chop-editor__slice.is-selected {
-  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline: 2px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.85);
   box-shadow: 0 0 0 2px rgba(63, 167, 243, 0.6), 0 8px 20px rgba(63, 167, 243, 0.32);
 }
 
@@ -146,7 +146,7 @@
   width: 8px;
   height: 100%;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.25);
   opacity: 0;
   transition: opacity 0.15s ease;
   cursor: ew-resize;
@@ -170,7 +170,7 @@
 
 .sample-chop-editor__slice-label {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.9);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.9);
 }
 
 .sample-chop-editor__playhead {
@@ -178,7 +178,7 @@
   top: 0;
   bottom: 0;
   width: 2px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6) 0%, rgba(63, 167, 243, 0.9) 50%, rgba(255, 255, 255, 0.3) 100%);
+  background: linear-gradient(180deg, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.6) 0%, rgba(63, 167, 243, 0.9) 50%, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.3) 100%);
   transform: translateX(-1px);
   pointer-events: none;
   z-index: 4;
@@ -200,7 +200,7 @@
   justify-content: space-between;
   align-items: center;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.85);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.85);
 }
 
 .sample-chop-editor__inspector-header button {
@@ -228,13 +228,13 @@
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.75);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.75);
 }
 
 .sample-chop-editor__inspector-field input[type="number"],
 .sample-chop-editor__inspector-field input[type="range"] {
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.06);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   border-radius: 8px;
   color: #ffffff;
   padding: 6px 10px;
@@ -248,7 +248,7 @@
 
 .sample-chop-editor__inspector-value {
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.6);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.6);
 }
 
 .sample-chop-editor__toggle {
@@ -256,7 +256,7 @@
   align-items: center;
   gap: 6px;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.7);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
 }
 
 .sample-chop-editor__toggle input {

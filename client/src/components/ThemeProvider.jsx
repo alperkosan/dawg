@@ -1,5 +1,5 @@
 import React, { useLayoutEffect } from 'react';
-import { useThemeStore, hexToRGB } from '@/store/useThemeStore';
+import { useThemeStore, hexToRGB, isLightTheme } from '@/store/useThemeStore';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { applyThemeCursors } from '@/lib/ui/cursorSystem';
 
@@ -151,6 +151,14 @@ export const ThemeProvider = ({ children }) => {
     root.style.setProperty('--color-accent-primary-rgb', hexToRGB(accentCool, '78, 205, 196'));
     root.style.setProperty('--color-accent-secondary', accentWarm);
     root.style.setProperty('--color-accent-danger', errorColor);
+
+    // Fixed blacks and whites follow these: --zenith-shade scales a black shadow or recess,
+    // --zenith-lift-rgb is what a surface is washed with to stand out
+    const light = isLightTheme(activeTheme);
+    root.style.colorScheme = light ? 'light' : 'dark';
+    root.style.setProperty('--zenith-shade', light ? '0.3' : '1');
+    root.style.setProperty('--zenith-lift-rgb', light ? hexToRGB(textPrimary) : '255, 255, 255');
+    root.setAttribute('data-theme-mode', light ? 'light' : 'dark');
 
     // 5. Apply theme ID as data attribute for theme-specific CSS patterns
     const themeSlug = activeTheme.slug || activeTheme.name

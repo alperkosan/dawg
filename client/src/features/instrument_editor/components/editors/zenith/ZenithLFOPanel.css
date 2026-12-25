@@ -12,7 +12,7 @@
     gap: 8px;
     margin-bottom: 16px;
     padding-bottom: 12px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    border-bottom: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
 }
 
 .zenith-lfo-panel__icon {
@@ -22,7 +22,7 @@
 .zenith-lfo-panel__title {
     font-size: 13px;
     font-weight: 700;
-    color: rgba(255, 255, 255, 0.9);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.9);
 }
 
 .zenith-lfo-panel__lfos {
@@ -64,7 +64,7 @@
     align-items: center;
     gap: 6px;
     font-size: 13px;
-    color: rgba(255, 255, 255, 0.7);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
     cursor: pointer;
     user-select: none;
 }
@@ -84,7 +84,7 @@
 .zenith-lfo__waveform-display {
     margin-bottom: 12px;
     padding: 8px;
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     border-radius: 6px;
     display: flex;
     justify-content: center;
@@ -106,17 +106,17 @@
 
 .zenith-lfo__waveform-btn {
     padding: 8px;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 6px;
-    color: rgba(255, 255, 255, 0.7);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
     font-size: 13px;
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
 .zenith-lfo__waveform-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-color: rgba(0, 217, 255, 0.3);
     color: #00d9ff;
 }

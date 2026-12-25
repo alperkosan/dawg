@@ -2,7 +2,7 @@
 
 .feed-header {
   flex-shrink: 0;
-  background: rgba(11, 11, 15, 0.86);
+  background: rgba(var(--zenith-bg-secondary-rgb, 11, 11, 15), 0.86);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--zenith-border-subtle, rgba(242, 239, 234, 0.06));
 }

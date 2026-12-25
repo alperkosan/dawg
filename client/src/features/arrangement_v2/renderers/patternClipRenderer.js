@@ -9,6 +9,7 @@
  */
 
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
+import { ink, lift, shade, vivid } from '@/lib/rendering/themeInk';
 
 // ============================================================================
 // CONSTANTS
@@ -78,25 +79,23 @@ function getPatternClipColors(clip, track) {
   const bgPrimary = globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F';
   const [br, bg, bb] = parseHexToRgb(bgPrimary) || [11, 11, 15];
 
-  const lighten = (val) => Math.min(255, val + 42);
-
   return {
     baseDark: `rgba(${br}, ${bg}, ${bb}, 0.86)`,
     background: `rgba(${r}, ${g}, ${b}, 0.14)`,
     topAccent: `rgba(${r}, ${g}, ${b}, 0.94)`,
-    topAccentSelected: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 1)`,
+    topAccentSelected: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 1)`,
     border: `rgba(${r}, ${g}, ${b}, 0.44)`,
-    borderHover: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.82)`,
-    borderSelected: 'rgba(242, 239, 234, 0.96)',
+    borderHover: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.82)`,
+    borderSelected: ink(0.96),
     borderSelectedHalo: `rgba(${r}, ${g}, ${b}, 0.32)`,
-    borderSelectedInner: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.55)`,
-    text: 'rgba(242, 239, 234, 0.94)',
-    notes: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.92)`,
+    borderSelectedInner: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.55)`,
+    text: ink(0.94),
+    notes: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.92)`,
     notesBorder: `rgba(${r}, ${g}, ${b}, 0.5)`,
     header: `rgba(${r}, ${g}, ${b}, 0.22)`,
     headerSelected: `rgba(${r}, ${g}, ${b}, 0.34)`,
-    sheen: 'rgba(255, 255, 255, 0.12)',
-    loopIndicator: 'rgba(242, 239, 234, 0.86)',
+    sheen: lift(0.12),
+    loopIndicator: ink(0.86),
     loopSeam: `rgba(${r}, ${g}, ${b}, 0.35)`,
     gradientTop: `rgba(${r}, ${g}, ${b}, 0.16)`,
     gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`
@@ -158,7 +157,7 @@ export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSel
 
   // Muted diagonal hatch overlay
   if (clip?.muted) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.strokeStyle = lift(0.16);
     ctx.lineWidth = 1;
     for (let sx = x - height; sx < x + width; sx += 10) {
       ctx.beginPath();
@@ -195,10 +194,10 @@ function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, col
   ctx.fillRect(x, y, width, height);
 
   if (isSelected) {
-    ctx.fillStyle = 'rgba(242, 239, 234, 0.065)';
+    ctx.fillStyle = ink(0.065);
     ctx.fillRect(x, y, width, height);
   } else if (isHovered) {
-    ctx.fillStyle = 'rgba(242, 239, 234, 0.04)';
+    ctx.fillStyle = ink(0.04);
     ctx.fillRect(x, y, width, height);
   }
 }
@@ -243,7 +242,7 @@ function drawClipHeader(ctx, clip, x, y, width, height, colors, isSelected = fal
     ctx.restore();
   }
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.strokeStyle = lift(0.08);
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x, Math.round(y + height) - 0.5);
@@ -296,7 +295,7 @@ function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale,
   // Draw subtle loop-repeat vertical seams
   if (repeats > 1) {
     ctx.save();
-    ctx.strokeStyle = colors.loopSeam || 'rgba(255, 255, 255, 0.2)';
+    ctx.strokeStyle = colors.loopSeam || lift(0.2);
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
     for (let rep = 1; rep < repeats; rep++) {
@@ -359,11 +358,11 @@ function drawNoteRangeIndicator(ctx, noteRange, x, y, width, height) {
   const maxNoteName = getMIDINoteName(noteRange.max);
 
   // Background for text
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+  ctx.fillStyle = shade(0.3);
   ctx.fillRect(x + 2, y + 2, 24, height - 4);
 
   // High note label
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
+  ctx.fillStyle = lift(0.6);
   ctx.font = '9px monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
@@ -382,7 +381,7 @@ function drawNoteRangeIndicator(ctx, noteRange, x, y, width, height) {
 function drawEmptyPatternPlaceholder(ctx, x, y, width, height, colors) {
   ctx.save();
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+  ctx.fillStyle = lift(0.2);
   ctx.font = '10px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';

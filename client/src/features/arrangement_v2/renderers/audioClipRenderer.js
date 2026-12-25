@@ -11,6 +11,7 @@
 
 import { getWaveformCache } from './WaveformCache';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
+import { ink, lift, shade, vivid } from '@/lib/rendering/themeInk';
 
 // ============================================================================
 // CONSTANTS
@@ -77,22 +78,20 @@ function getAudioClipColors(clip, track) {
   const bgPrimary = globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F';
   const [br, bg, bb] = parseHexToRgb(bgPrimary) || [11, 11, 15];
 
-  const lighten = (val) => Math.min(255, val + 42);
-
   return {
     baseDark: `rgba(${br}, ${bg}, ${bb}, 0.86)`,
     background: `rgba(${r}, ${g}, ${b}, 0.14)`,
     topAccent: `rgba(${r}, ${g}, ${b}, 0.94)`,
-    topAccentSelected: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 1)`,
+    topAccentSelected: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 1)`,
     header: `rgba(${r}, ${g}, ${b}, 0.2)`,
     border: `rgba(${r}, ${g}, ${b}, 0.44)`,
-    borderHover: `rgba(${lighten(r)}, ${lighten(g)}, ${lighten(b)}, 0.82)`,
-    borderSelected: 'rgba(242, 239, 234, 0.96)',
+    borderHover: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.82)`,
+    borderSelected: ink(0.96),
     borderSelectedHalo: `rgba(${r}, ${g}, ${b}, 0.34)`,
-    text: 'rgba(242, 239, 234, 0.94)',
-    waveform: `rgba(${Math.min(255, r + 35)}, ${Math.min(255, g + 35)}, ${Math.min(255, b + 35)}, 0.9)`,
+    text: ink(0.94),
+    waveform: `rgba(${vivid(r, 35)}, ${vivid(g, 35)}, ${vivid(b, 35)}, 0.9)`,
     fadeOverlay: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    sheen: 'rgba(255, 255, 255, 0.12)',
+    sheen: lift(0.12),
     gradientTop: `rgba(${r}, ${g}, ${b}, 0.15)`,
     gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`
   };
@@ -147,7 +146,7 @@ export function renderAudioClip(ctx, audioBuffer, clip, x, y, width, height, isS
   drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPerBeat, zoomX);
 
   if (clip?.muted) {
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.strokeStyle = lift(0.16);
     ctx.lineWidth = 1;
     for (let sx = x - height; sx < x + width; sx += 10) {
       ctx.beginPath();
@@ -185,10 +184,10 @@ function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, col
   ctx.fillRect(x, y, width, height);
 
   if (isSelected) {
-    ctx.fillStyle = 'rgba(242, 239, 234, 0.065)';
+    ctx.fillStyle = ink(0.065);
     ctx.fillRect(x, y, width, height);
   } else if (isHovered) {
-    ctx.fillStyle = 'rgba(242, 239, 234, 0.04)';
+    ctx.fillStyle = ink(0.04);
     ctx.fillRect(x, y, width, height);
   }
 
@@ -198,7 +197,7 @@ function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, col
 
   if (height > 34) {
     const midY = Math.round(y + height / 2) + 0.5;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = lift(0.06);
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, midY);
@@ -294,7 +293,7 @@ function drawLoadingPlaceholder(ctx, x, y, width, height, colors) {
   ctx.save();
 
   // Loading text
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+  ctx.fillStyle = lift(0.3);
   ctx.font = '11px Inter, system-ui, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -304,7 +303,7 @@ function drawLoadingPlaceholder(ctx, x, y, width, height, colors) {
   const time = Date.now() / 1000;
   for (let i = 0; i < 3; i++) {
     const alpha = 0.2 + 0.3 * Math.sin(time * 3 + i * Math.PI / 3);
-    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.fillStyle = lift(alpha);
     ctx.beginPath();
     ctx.arc(x + width / 2 - 12 + i * 12, y + height / 2 + 16, 2, 0, Math.PI * 2);
     ctx.fill();
@@ -325,8 +324,8 @@ function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPer
 
     // Fade in gradient
     const fadeInGradient = ctx.createLinearGradient(x, y, x + fadeInWidth, y);
-    fadeInGradient.addColorStop(0, 'rgba(0, 0, 0, 0.4)');
-    fadeInGradient.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    fadeInGradient.addColorStop(0, shade(0.4));
+    fadeInGradient.addColorStop(1, shade(0));
 
     ctx.fillStyle = fadeInGradient;
     ctx.fillRect(x, y, fadeInWidth, height);
@@ -348,8 +347,8 @@ function drawFadeOverlays(ctx, clip, x, y, width, height, bpm, colors, pixelsPer
 
     // Fade out gradient
     const fadeOutGradient = ctx.createLinearGradient(x + width - fadeOutWidth, y, x + width, y);
-    fadeOutGradient.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    fadeOutGradient.addColorStop(1, 'rgba(0, 0, 0, 0.4)');
+    fadeOutGradient.addColorStop(0, shade(0));
+    fadeOutGradient.addColorStop(1, shade(0.4));
 
     ctx.fillStyle = fadeOutGradient;
     ctx.fillRect(x + width - fadeOutWidth, y, fadeOutWidth, height);
@@ -416,7 +415,7 @@ function drawClipName(ctx, clip, x, y, width, height, colors) {
   ctx.font = '11px Inter, system-ui, sans-serif';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.5)';
+  ctx.shadowColor = shade(0.5);
   ctx.shadowBlur = 2;
   ctx.fillText(clip.name || 'Audio Clip', x + 8, y + 6);
 

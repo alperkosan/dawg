@@ -57,7 +57,10 @@ const readPaletteFromTheme = () => {
     warn: read('--zenith-warning', '#eab308'),
     hot: read('--zenith-accent-warm', '#f59e0b'),
     clip: read('--zenith-error', '#ef4444'),
-    text: read('--zenith-text-secondary', 'rgba(255,255,255,0.65)')
+    text: read('--zenith-text-secondary', 'rgba(255,255,255,0.65)'),
+    ink: read('--zenith-text-primary-rgb', '242, 239, 234'),
+    lift: read('--zenith-lift-rgb', '255, 255, 255'),
+    shade: Number(read('--zenith-shade', '1'))
   };
 };
 

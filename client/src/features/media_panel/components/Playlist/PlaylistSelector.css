@@ -3,7 +3,7 @@
 .playlist-selector-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(5, 5, 7, 0.78);
+  background: rgb(5 5 7 / max(0.4, calc(0.78 * var(--zenith-shade, 1))));
   backdrop-filter: blur(8px);
   display: flex;
   align-items: center;
@@ -19,7 +19,7 @@
   background: var(--zenith-bg-secondary, #0b0b0f);
   border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.16));
   border-radius: var(--zenith-radius-md, 8px);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 24px 64px rgb(0 0 0 / calc(0.85 * var(--zenith-shade, 1)));
   display: flex;
   flex-direction: column;
   overflow: hidden;

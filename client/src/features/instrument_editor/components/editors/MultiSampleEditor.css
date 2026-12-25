@@ -198,14 +198,14 @@
 }
 
 .multisample-editor__key--white {
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.85));
-  border: 1px solid rgba(0, 0, 0, 0.3);
+  background: linear-gradient(to bottom, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.95), rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.85));
+  border: 1px solid rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
   border-radius: 0 0 var(--border-radius-sm, 4px) var(--border-radius-sm, 4px);
   z-index: 1;
 }
 
 .multisample-editor__key--white:hover {
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0.95));
+  background: linear-gradient(to bottom, rgba(var(--zenith-lift-rgb, 255, 255, 255), 1), rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.95));
   box-shadow: var(--zenith-shadow-sm);
 }
 
@@ -220,7 +220,7 @@
   width: 24px;
   height: 50px;
   background: linear-gradient(to bottom, var(--zenith-bg-secondary), var(--zenith-bg-primary));
-  border: 1px solid rgba(0, 0, 0, 0.8);
+  border: 1px solid rgb(0 0 0 / calc(0.8 * var(--zenith-shade, 1)));
   border-radius: 0 0 3px 3px;
   z-index: 2;
 }

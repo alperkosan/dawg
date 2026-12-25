@@ -7,7 +7,7 @@
     background: var(--zenith-bg-secondary, #202229);
     border: 1px solid var(--zenith-border-primary, #2a2d37);
     border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     z-index: 1000;
     font-family: 'Inter', sans-serif;
 }

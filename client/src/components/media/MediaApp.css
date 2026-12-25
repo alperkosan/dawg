@@ -28,7 +28,7 @@
     ),
     linear-gradient(
       to right,
-      rgba(242, 239, 234, 0.018) 1px,
+      rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.018) 1px,
       transparent 1px
     );
   background-size: 100% 100%, 100% 100%, calc(100% / 6) 100%;

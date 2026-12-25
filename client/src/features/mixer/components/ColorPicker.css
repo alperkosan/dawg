@@ -5,7 +5,7 @@
     border: 1px solid var(--zenith-border-strong);
     border-radius: 6px;
     padding: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+    box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.4 * var(--zenith-shade, 1)));
     animation: colorPickerFadeIn 0.15s ease-out;
     pointer-events: all;
 }

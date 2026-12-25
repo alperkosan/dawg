@@ -92,7 +92,7 @@
   padding: 9px 14px;
   background: var(--zenith-accent-hot, #d9462f);
   color: #f2efea;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
   border-radius: var(--zenith-radius-sm, 6px);
   font-size: 12.5px;
   font-weight: 700;

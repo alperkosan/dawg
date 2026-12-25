@@ -86,10 +86,10 @@
     justify-content: center;
     gap: 8px;
     padding: 10px 16px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.03);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
     border-radius: 8px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
@@ -97,9 +97,9 @@
 }
 
 .preset-library-tab:hover {
-    background: rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
     border-color: rgba(0, 255, 255, 0.2);
-    color: #e0e0e0;
+    color: light-dark(var(--zenith-text-primary), #e0e0e0);
 }
 
 .preset-library-tab.active {
@@ -121,17 +121,17 @@
     display: flex;
     padding: 12px 20px;
     gap: 8px;
-    background: rgba(0, 0, 0, 0.1);
+    background: rgb(0 0 0 / calc(0.1 * var(--zenith-shade, 1)));
     border-bottom: 1px solid var(--zenith-border-subtle);
 }
 
 .category-tab {
     flex: 1;
     padding: 6px 12px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.03);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
     border-radius: 6px;
-    color: #888;
+    color: light-dark(var(--zenith-text-tertiary), #888);
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -141,8 +141,8 @@
 }
 
 .category-tab:hover {
-    background: rgba(255, 255, 255, 0.08);
-    color: #e0e0e0;
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
+    color: light-dark(var(--zenith-text-primary), #e0e0e0);
 }
 
 .category-tab.active {
@@ -158,7 +158,7 @@
     align-items: center;
     gap: 12px;
     padding: 16px 20px;
-    background: rgba(0, 0, 0, 0.2);
+    background: rgb(0 0 0 / calc(0.2 * var(--zenith-shade, 1)));
     border-bottom: 1px solid var(--zenith-border-subtle);
 }
 
@@ -169,11 +169,11 @@
 
 .preset-library-search input {
     flex: 1;
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 8px;
     padding: 10px 14px;
-    color: #e0e0e0;
+    color: light-dark(var(--zenith-text-primary), #e0e0e0);
     font-size: 14px;
     outline: none;
     transition: all 0.2s;
@@ -190,19 +190,19 @@
 }
 
 .preset-library-filter-btn {
-    background: rgba(255, 255, 255, 0.05);
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-radius: 8px;
     padding: 10px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
     cursor: pointer;
     transition: all 0.2s;
 }
 
 .preset-library-filter-btn:hover {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     border-color: rgba(0, 255, 255, 0.3);
-    color: #00ffff;
+    color: light-dark(#007070, #00ffff);
 }
 
 /* Quick Actions */
@@ -218,10 +218,10 @@
     align-items: center;
     gap: 6px;
     padding: 8px 14px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.03);
+    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
     border-radius: 6px;
-    color: #999;
+    color: light-dark(var(--zenith-text-secondary), #999);
     font-size: 12px;
     font-weight: 500;
     cursor: pointer;
@@ -229,9 +229,9 @@
 }
 
 .quick-action-btn:hover {
-    background: rgba(255, 255, 255, 0.08);
+    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
     border-color: rgba(0, 255, 255, 0.2);
-    color: #00ffff;
+    color: light-dark(#007070, #00ffff);
 }
 
 .quick-action-btn svg {
@@ -284,7 +284,7 @@
 }
 
 .preset-library-content::-webkit-scrollbar-track {
-    background: rgba(0, 0, 0, 0.2);
+    background: rgb(0 0 0 / calc(0.2 * var(--zenith-shade, 1)));
 }
 
 .preset-library-content::-webkit-scrollbar-thumb {

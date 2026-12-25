@@ -6,7 +6,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: var(--zenith-overlay-modal, rgba(0, 0, 0, 0.55));
+  background: var(--zenith-overlay-modal, rgb(0 0 0 / calc(0.55 * var(--zenith-shade, 1))));
   backdrop-filter: blur(4px);
   opacity: 0;
   pointer-events: none;
@@ -23,7 +23,7 @@
   position: fixed;
   background: var(--zenith-bg-primary);
   border: 1px solid var(--zenith-border-medium);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 24px 64px rgb(0 0 0 / calc(0.65 * var(--zenith-shade, 1)));
   z-index: 999;
   display: flex;
   flex-direction: column;
@@ -152,7 +152,7 @@
   object-fit: cover;
   flex-shrink: 0;
   border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.45);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.45 * var(--zenith-shade, 1)));
 }
 
 .instrument-editor-panel__name {
@@ -378,7 +378,7 @@
 
 .instrument-editor-panel__tab:hover {
   color: var(--zenith-text-primary);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
 }
 
 .instrument-editor-panel__tab--active {

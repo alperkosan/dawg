@@ -31,7 +31,7 @@
   background: var(--zenith-bg-secondary, #0b0b0f);
   border: 1px solid var(--zenith-border-medium, rgba(242, 239, 234, 0.16));
   border-radius: var(--zenith-radius-md, 8px);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.78);
+  box-shadow: 0 18px 44px rgb(0 0 0 / calc(0.78 * var(--zenith-shade, 1)));
   overflow: hidden auto;
   animation: quickActionsSlideIn 0.14s ease-out;
 }

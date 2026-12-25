@@ -28,6 +28,12 @@ export const hexToRGB = (color, fallback = '217, 70, 47') => {
   return `${r}, ${g}, ${b}`;
 };
 
+/** Told by its own background, so a light theme someone makes themselves counts too. */
+export const isLightTheme = (theme) => {
+  const [r, g, b] = hexToRGB(theme?.zenith?.['bg-primary'], '5, 5, 7').split(', ').map(Number);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 140;
+};
+
 /**
  * Deterministic slug ID so persisted theme selection survives reloads cleanly
  */
@@ -39,6 +45,7 @@ export const slugId = (name = '') =>
 
 export const THEME_CATEGORIES = [
   { id: 'all', labelTr: 'Tümü', labelEn: 'All' },
+  { id: 'light', labelTr: 'Açık', labelEn: 'Light' },
   { id: 'underground', labelTr: 'Underground', labelEn: 'Underground' },
   { id: 'studio', labelTr: 'Stüdyo', labelEn: 'Studio' },
   { id: 'atmospheric', labelTr: 'Atmosferik', labelEn: 'Atmospheric' },
@@ -190,7 +197,7 @@ const createTheme = (name, colors = {}, zenithOverrides = {}, meta = {}) => {
   };
 };
 
-// =================== UNIFIED NOCTURNAL UNDERGROUND THEME COLLECTION (16) ===================
+// =================== UNIFIED NOCTURNAL UNDERGROUND THEME COLLECTION ===================
 export const defaultThemes = [
   // ── UNDERGROUND FLAGSHIPS ────────────────────────────────────────
   createTheme(
@@ -310,6 +317,54 @@ export const defaultThemes = [
       category: 'underground',
       descriptionTr: 'Klasik DAWG sokak konsolu — derin lacivert zemin, stüdyo altını ve çelik mavi.',
       descriptionEn: 'Classic DAWG street console — deep midnight obsidian, gold and steel.',
+      effect: { type: 'none', opacity: 0.08, speed: 0.25 },
+    }
+  ),
+
+  // ── LIGHT ────────────────────────────────────────────────────────
+  createTheme(
+    'Paper Daylight',
+    {
+      primary: '#1D1B18',
+      accent: '#B93822',
+      backgroundDeep: '#DDD9D1',
+      background: '#EBE8E2',
+      surface: '#F7F5F1',
+      surfaceRaised: '#FFFFFF',
+      text: '#1D1B18',
+      textMuted: '#56514A',
+    },
+    {
+      'bg-primary': '#DDD9D1',
+      'bg-secondary': '#EBE8E2',
+      'bg-tertiary': '#F7F5F1',
+      'accent-hot': '#B93822',
+      'accent-warm': '#8A5A10',
+      'accent-cool': '#1D1B18',
+      'accent-cold': '#4A5672',
+      'success': '#1F7A45',
+      'warning': '#8F5A0C',
+      'error': '#B93822',
+      'info': '#35639B',
+      'text-primary': '#1D1B18',
+      'text-secondary': '#56514A',
+      'text-tertiary': '#6B655C',
+      'text-disabled': '#A39D92',
+      'shadow-sm': '0 1px 3px rgba(60, 50, 36, 0.16)',
+      'shadow-md': '0 6px 18px rgba(60, 50, 36, 0.18)',
+      'shadow-lg': '0 14px 36px rgba(60, 50, 36, 0.22)',
+      'shadow-xl': '0 22px 56px rgba(60, 50, 36, 0.26)',
+      'workspace-texture-accent': 'rgba(255, 252, 244, 0.7)',
+      'workspace-grid-color': 'rgba(29, 27, 24, 0.045)',
+      'workspace-grid-size': '56px',
+      'workspace-gradient-opacity': '0.45',
+    },
+    {
+      builtIn: true,
+      code: '018',
+      category: 'light',
+      descriptionTr: 'Gündüz stüdyosu — sıcak kâğıt, mürekkep siyahı ve REC kırmızısı.',
+      descriptionEn: 'The studio by day — warm paper, black ink, REC red.',
       effect: { type: 'none', opacity: 0.08, speed: 0.25 },
     }
   ),

@@ -78,7 +78,7 @@
 .arr-v2-context-menu-item--danger:hover:not(:disabled) {
   background: rgba(var(--zenith-error-rgb), 0.16);
   border-color: rgba(var(--zenith-error-rgb), 0.45);
-  color: #fca5a5;
+  color: light-dark(#d80707, #fca5a5);
 }
 
 .arr-v2-context-menu-item:disabled {

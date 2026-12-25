@@ -78,8 +78,8 @@
   position: absolute;
   top: 38px;
   right: 26px;
-  background-color: rgba(10, 12, 16, 0.84);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(var(--zenith-bg-secondary-rgb, 10, 12, 16), 0.84);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
   padding: 8px 10px;
   border-radius: 6px;
   font-family: var(--font-mono);
@@ -99,7 +99,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(8, 10, 14, 0.62);
+  background: rgba(var(--zenith-bg-primary-rgb, 8, 10, 14), 0.62);
   backdrop-filter: blur(4px);
   z-index: 30;
 }
@@ -115,7 +115,7 @@
   border-radius: 12px;
   background: var(--zenith-bg-primary);
   border: 1px solid var(--zenith-border-strong);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 18px 44px rgb(0 0 0 / calc(0.45 * var(--zenith-shade, 1)));
 }
 
 .prv7-empty-card h3 {

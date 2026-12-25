@@ -2,9 +2,9 @@
 
 .audio-recording-panel {
     background: var(--zenith-bg-secondary, #141922);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     font-family: var(--zenith-font-primary, 'Inter', sans-serif);
     color: var(--zenith-text-primary, #FFFFFF);
 }
@@ -49,7 +49,7 @@
 /* Expand Button (Collapsed State) */
 .expand-button {
     background: var(--zenith-bg-tertiary, #1E242F);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     color: var(--zenith-text-primary, #FFFFFF);
     padding: 8px 16px;
     border-radius: 6px;
@@ -61,13 +61,13 @@
 
 .expand-button:hover {
     background: var(--zenith-bg-quaternary, #252C3A);
-    border-color: var(--zenith-border-light, rgba(255, 255, 255, 0.2));
+    border-color: var(--zenith-border-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2));
 }
 
 .expand-button.recording {
     background: rgba(239, 68, 68, 0.1);
     border-color: rgba(239, 68, 68, 0.3);
-    color: #ef4444;
+    color: light-dark(#d01212, #ef4444);
 }
 
 /* Device Section */
@@ -91,7 +91,7 @@
 .device-section select {
     flex: 1;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     color: var(--zenith-text-primary, #FFFFFF);
     padding: 8px;
     border-radius: 4px;
@@ -105,7 +105,7 @@
 
 .refresh-button {
     background: var(--zenith-bg-tertiary, #1E242F);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     color: var(--zenith-text-primary, #FFFFFF);
     padding: 8px 12px;
     border-radius: 4px;
@@ -146,7 +146,7 @@
 .level-meter {
     height: 24px;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: 4px;
     overflow: hidden;
     position: relative;
@@ -215,7 +215,7 @@
     margin-top: 4px;
     margin-left: 24px;
     font-size: 11px;
-    color: #f59e0b;
+    color: light-dark(#945f06, #f59e0b);
 }
 
 /* Recording Status */
@@ -239,11 +239,11 @@
 }
 
 .status-indicator.recording {
-    color: #ef4444;
+    color: light-dark(#d01212, #ef4444);
 }
 
 .status-indicator.paused {
-    color: #f59e0b;
+    color: light-dark(#945f06, #f59e0b);
 }
 
 .status-indicator .pulse {
@@ -281,7 +281,7 @@
     border-radius: 6px;
     margin-bottom: 16px;
     font-size: 13px;
-    color: #ef4444;
+    color: light-dark(#d01212, #ef4444);
 }
 
 /* Control Buttons */
@@ -330,7 +330,7 @@
 
 .stop-button {
     background: var(--zenith-bg-tertiary, #1E242F);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     color: var(--zenith-text-primary, #FFFFFF);
 }
 
@@ -347,7 +347,7 @@
 
 .shortcuts-hint kbd {
     background: var(--zenith-bg-tertiary, #1E242F);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     padding: 2px 6px;
     border-radius: 3px;
     font-family: monospace;

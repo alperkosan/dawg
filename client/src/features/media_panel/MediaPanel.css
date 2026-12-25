@@ -68,8 +68,8 @@
   justify-content: center;
   flex-shrink: 0;
   box-shadow:
-    inset 0 1px 0 rgba(242, 239, 234, 0.05),
-    0 6px 20px rgba(0, 0, 0, 0.5);
+    inset 0 1px 0 rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.05),
+    0 6px 20px rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
 }
 
 .media-panel__brand-copy {
@@ -179,7 +179,7 @@
   padding: 8px 14px;
   background: var(--zenith-accent-hot, #d9462f);
   color: #f2efea;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
   border-radius: var(--zenith-radius-sm, 6px);
   font-size: 12.5px;
   font-weight: 700;

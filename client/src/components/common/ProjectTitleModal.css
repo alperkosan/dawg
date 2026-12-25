@@ -5,7 +5,7 @@
 .project-title-modal-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(3, 3, 5, 0.82);
+  background: rgb(3 3 5 / max(0.4, calc(0.82 * var(--zenith-shade, 1))));
   display: flex;
   align-items: center;
   justify-content: center;

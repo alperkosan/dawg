@@ -135,5 +135,5 @@
 
 .arr-v2-marker-btn--danger:hover {
   border-color: #ef4444;
-  color: #ef4444;
+  color: light-dark(#d01212, #ef4444);
 }

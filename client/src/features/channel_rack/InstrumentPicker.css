@@ -1,5 +1,5 @@
 /* Add an instrument: kinds on the left, sounds on the right, the name and Add below */
-.instrument-picker__backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 20px; background: rgba(3, 3, 5, .72); }
+.instrument-picker__backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 20px; background: rgb(3 3 5 / max(0.4, calc(0.72 * var(--zenith-shade, 1)))); }
 .instrument-picker {
   display: grid; grid-template: 52px 1fr 60px / 188px 1fr; width: min(860px, 94vw); height: min(580px, 88vh); overflow: hidden;
   background: var(--zenith-bg-primary); border: 1px solid var(--zenith-border-strong); border-radius: 8px; box-shadow: var(--zenith-shadow-xl);

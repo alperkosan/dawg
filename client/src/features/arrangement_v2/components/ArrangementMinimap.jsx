@@ -9,6 +9,7 @@
 
 import React, { useRef, useEffect, useCallback } from 'react';
 import './ArrangementMinimap.css';
+import { lift } from '@/lib/rendering/themeInk';
 
 export function ArrangementMinimap({
   tracks = [],
@@ -59,7 +60,7 @@ export function ArrangementMinimap({
     const beatToX = (beat) => (beat / totalBeats) * w;
 
     // Subtle bar grid ticks every 4 bars (16 beats)
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+    ctx.strokeStyle = lift(0.06);
     ctx.lineWidth = 1;
     for (let beat = 16; beat < totalBeats; beat += 16) {
       const x = Math.round(beatToX(beat)) + 0.5;

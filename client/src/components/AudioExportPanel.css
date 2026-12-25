@@ -8,12 +8,12 @@
   max-width: 90vw;
   max-height: 90vh;
   background: var(--zenith-bg-primary, #0A0E1A);
-  border: 2px solid var(--zenith-border-strong, rgba(255, 255, 255, 0.2));
+  border: 2px solid var(--zenith-border-strong, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2));
   border-radius: var(--border-radius-lg, 12px);
   overflow: hidden;
   z-index: 10000;
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.9),
-              0 0 0 1px rgba(255, 255, 255, 0.05);
+  box-shadow: 0 20px 60px rgb(0 0 0 / calc(0.9 * var(--zenith-shade, 1))),
+              0 0 0 1px rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
 }
 
 .audio-export-panel__header {
@@ -22,7 +22,7 @@
   align-items: center;
   padding: 20px 24px;
   background: var(--zenith-bg-secondary, #15191E);
-  border-bottom: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.12));
+  border-bottom: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12));
 }
 
 .audio-export-panel__title {
@@ -34,10 +34,10 @@
 }
 
 .audio-export-panel__close {
-  background: var(--zenith-bg-tertiary, rgba(255, 255, 255, 0.05));
-  border: 1px solid var(--zenith-border-subtle, rgba(255, 255, 255, 0.08));
+  background: var(--zenith-bg-tertiary, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
+  border: 1px solid var(--zenith-border-subtle, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08));
   border-radius: var(--border-radius-md, 6px);
-  color: var(--zenith-text-secondary, rgba(255, 255, 255, 0.7));
+  color: var(--zenith-text-secondary, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7));
   font-size: 24px;
   cursor: pointer;
   padding: 4px 8px;
@@ -50,16 +50,16 @@
 }
 
 .audio-export-panel__close:hover {
-  background: var(--zenith-bg-hover, rgba(255, 255, 255, 0.1));
+  background: var(--zenith-bg-hover, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
   color: var(--zenith-text-primary, #FFFFFF);
-  border-color: var(--zenith-border-medium, rgba(255, 255, 255, 0.15));
+  border-color: var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.15));
 }
 
 .audio-export-panel__content {
   padding: 24px;
   max-height: calc(90vh - 80px);
   overflow-y: auto;
-  color: var(--zenith-text-secondary, rgba(255, 255, 255, 0.8));
+  color: var(--zenith-text-secondary, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.8));
 }
 
 /* Custom scrollbar for Zenith theme */
@@ -72,12 +72,12 @@
 }
 
 .audio-export-panel__content::-webkit-scrollbar-thumb {
-  background: var(--zenith-border-strong, rgba(255, 255, 255, 0.2));
+  background: var(--zenith-border-strong, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2));
   border-radius: 5px;
 }
 
 .audio-export-panel__content::-webkit-scrollbar-thumb:hover {
-  background: var(--zenith-border-strong, rgba(255, 255, 255, 0.3));
+  background: var(--zenith-border-strong, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.3));
 }
 
 .audio-export-panel__section {

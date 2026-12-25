@@ -620,10 +620,36 @@ select:focus-visible {
 }
 
 /* ============================================
-   DARK MODE (Future-proofing)
+   LIGHT THEMES
+   ThemeProvider marks them with data-theme-mode; --zenith-shade and --zenith-lift-rgb do the rest.
    ============================================ */
 
-@media (prefers-color-scheme: light) {
-  /* DAWG is dark-mode only by design, but keeping for future */
-  /* :root { ... light theme tokens ... } */
+/* Screens: like a plugin's display they stay dark, so what is on them needs its dark lettering back */
+[data-theme-mode="light"] :is(.spatial-mixer-3d, .co-producer-panel) {
+  color-scheme: dark;
+  --zenith-shade: 1;
+  --zenith-lift-rgb: 255, 255, 255;
+  --zenith-bg-primary: #050507;
+  --zenith-bg-primary-rgb: 5, 5, 7;
+  --zenith-bg-secondary: #0B0B0F;
+  --zenith-bg-secondary-rgb: 11, 11, 15;
+  --zenith-bg-tertiary: #131319;
+  --zenith-bg-tertiary-rgb: 19, 19, 25;
+  --zenith-text-primary: #F2EFEA;
+  --zenith-text-primary-rgb: 242, 239, 234;
+  --zenith-text-secondary: #A8A39B;
+  --zenith-text-tertiary: #827D76;
+  --zenith-text-disabled: #55524E;
+  --zenith-accent-cool: #F2EFEA;
+  --zenith-accent-cool-rgb: 242, 239, 234;
+  --zenith-on-accent-cool: #050507;
+  --zenith-text-on-accent: #050507;
+  --zenith-accent-warm: #D99B43;
+  --zenith-accent-warm-rgb: 217, 155, 67;
+  --zenith-on-accent-warm: #050507;
+  --zenith-border-strong: rgba(242, 239, 234, 0.24);
+  --zenith-border-medium: rgba(242, 239, 234, 0.12);
+  --zenith-border-subtle: rgba(242, 239, 234, 0.06);
+  --zenith-overlay-light: rgba(242, 239, 234, 0.04);
+  --zenith-overlay-medium: rgba(242, 239, 234, 0.09);
 }

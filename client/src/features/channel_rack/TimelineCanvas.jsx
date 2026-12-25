@@ -21,6 +21,7 @@ import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/co
 import { renderManager } from '@/services/CanvasRenderManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { shade } from '@/lib/rendering/themeInk';
 
 
 const TimelineCanvas = React.memo(({
@@ -184,7 +185,7 @@ const TimelineCanvas = React.memo(({
       const label = `${bar + 1}`;
       const textMetrics = ctx.measureText(label);
       ctx.globalAlpha = bar < totalBars ? 1.0 : 0.4;
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+      ctx.fillStyle = shade(0.3);
       ctx.fillRect(barX + 2, 2, textMetrics.width + 4, 14);
       ctx.fillStyle = textColor;
       ctx.fillText(label, barX + 4, 4);

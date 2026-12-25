@@ -100,7 +100,7 @@
 
 .workbench-tool:hover {
   color: var(--zenith-text-primary);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.06);
 }
 
 .workbench-tool.active {
@@ -274,8 +274,8 @@
   gap: 8px;
   padding: 4px 10px;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.6);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgb(0 0 0 / calc(0.6 * var(--zenith-shade, 1)));
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
   font-size: 11px;
   font-family: var(--font-mono, monospace);
   color: var(--zenith-text-primary);
@@ -286,8 +286,8 @@
   position: absolute;
   bottom: 12px;
   right: 12px;
-  background: rgba(0, 0, 0, 0.72);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgb(0 0 0 / calc(0.72 * var(--zenith-shade, 1)));
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
   border-radius: 6px;
   padding: 6px 10px;
   display: flex;
@@ -561,7 +561,7 @@
   cursor: crosshair;
   border-radius: 7px;
   border: 1px solid var(--zenith-border-subtle);
-  background: rgba(0, 0, 0, 0.25);
+  background: rgb(0 0 0 / calc(0.25 * var(--zenith-shade, 1)));
 }
 
 .filter-type-pills {
@@ -639,11 +639,11 @@
 }
 
 .audio-clip-deck__banner.is-unique .audio-clip-deck__status-title {
-  color: #fb923c;
+  color: light-dark(#a54c03, #fb923c);
 }
 
 .audio-clip-deck__banner.is-shared .audio-clip-deck__status-title {
-  color: #22c55e;
+  color: light-dark(#147739, #22c55e);
 }
 
 .audio-clip-deck__status-desc {

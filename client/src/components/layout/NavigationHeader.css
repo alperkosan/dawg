@@ -70,7 +70,7 @@ button.app-header__project[aria-expanded=true], .app-header__icon[aria-expanded=
   position: fixed; z-index: 10;
   display: flex; flex-direction: column; gap: 10px; padding: 10px;
   background: var(--zenith-bg-secondary); border: 1px solid var(--zenith-border-medium); border-radius: 8px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+  box-shadow: 0 12px 32px rgb(0 0 0 / calc(.45 * var(--zenith-shade, 1)));
 }
 .header-menu__field { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-left: 8px; color: var(--zenith-text-secondary); }
 .header-menu__select { position: relative; display: flex; align-items: center; width: 180px; }

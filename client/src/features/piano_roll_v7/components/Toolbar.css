@@ -92,7 +92,7 @@
   border-radius: 4px;
   object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
 }
 
 .prv7-inst-dot {
@@ -151,7 +151,7 @@
 
 .prv7-seg-btn:hover {
   color: var(--zenith-text-primary);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
 }
 
 .prv7-seg-btn.is-active {
@@ -249,7 +249,7 @@
 }
 
 .prv7-pill-btn.is-active .prv7-badge {
-  background: rgba(0, 0, 0, 0.25);
+  background: rgb(0 0 0 / calc(0.25 * var(--zenith-shade, 1)));
   color: inherit;
 }
 
@@ -456,7 +456,7 @@
   border-radius: 10px;
   padding: 10px;
   z-index: 1000;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 14px 36px rgb(0 0 0 / calc(0.55 * var(--zenith-shade, 1)));
   animation: prv7PopIn 130ms ease-out;
 }
 

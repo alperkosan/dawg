@@ -8,7 +8,7 @@
   --audio-preview-accent: var(--zenith-accent-hot, #d9462f);
   --audio-preview-accent-hover: #e4553d;
   --audio-preview-progress: var(--zenith-accent-hot, #d9462f);
-  --audio-preview-progress-bg: rgba(242, 239, 234, 0.1);
+  --audio-preview-progress-bg: rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.1);
 
   position: relative;
   background: var(--audio-preview-bg);
@@ -103,7 +103,7 @@
 .audio-preview__play-btn {
   background: var(--audio-preview-accent);
   color: #f2efea;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.14);
   border-radius: var(--zenith-radius-sm, 6px);
   width: 42px;
   height: 42px;
@@ -219,7 +219,7 @@
   position: absolute;
   bottom: 0;
   width: 2px;
-  background: rgba(242, 239, 234, 0.22);
+  background: rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.22);
   border-radius: 1px;
   transform: translateX(-50%);
 }

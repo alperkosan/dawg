@@ -7,6 +7,8 @@
  * - Theme-aware via StyleCache
  */
 
+import { ink, shade } from '@/lib/rendering/themeInk';
+
 const FALLBACK_COLORS = {
   background: '#050507',
   trackLaneEven: 'rgba(242, 239, 234, 0.018)',
@@ -32,14 +34,14 @@ export function getZenithColors(styleCache) {
 
     return {
       background: bgPrimary,
-      trackLaneEven: FALLBACK_COLORS.trackLaneEven,
-      trackLaneOdd: FALLBACK_COLORS.trackLaneOdd,
-      barBandAlt: FALLBACK_COLORS.barBandAlt,
+      trackLaneEven: ink(0.018),
+      trackLaneOdd: shade(0.14),
+      barBandAlt: ink(0.018),
       gridLine: borderSubtle,
       gridLineBeat: borderMedium,
       gridLineBar: borderStrong,
       trackBorder: borderMedium,
-      lockedWash: FALLBACK_COLORS.lockedWash
+      lockedWash: shade(0.24)
     };
   } catch {
     return FALLBACK_COLORS;

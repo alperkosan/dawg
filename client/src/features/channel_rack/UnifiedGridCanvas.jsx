@@ -32,6 +32,7 @@ import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { renderManager } from '@/services/CanvasRenderManager';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { lift } from '@/lib/rendering/themeInk';
 
 const STEP_WIDTH = 16;
 const ROW_HEIGHT = 64;
@@ -735,7 +736,7 @@ const UnifiedGridCanvas = React.memo(({
 
     // === LAYER 4: NOTE SLOTS (STEP SEQUENCER ONLY) ===
     // ✅ FIX: Only draw note slots for rows using step sequencer mode (C5-only)
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.02)';
+    ctx.fillStyle = lift(0.02);
     for (let row = startRow; row < endRow; row++) {
       const instrument = instruments[row];
       if (!instrument) continue;
@@ -1181,7 +1182,9 @@ function getPalette() {
     overlayLight: globalStyleCache.get('--zenith-overlay-light') || 'rgba(242, 239, 234, 0.04)',
     overlayHeavy: globalStyleCache.get('--zenith-overlay-heavy') || 'rgba(5, 5, 7, 0.58)',
     accentCool: globalStyleCache.get('--zenith-accent-cool') || '#F2EFEA',
-    accentHot: globalStyleCache.get('--zenith-accent-hot') || '#D9462F'
+    accentHot: globalStyleCache.get('--zenith-accent-hot') || '#D9462F',
+    lift: globalStyleCache.get('--zenith-lift-rgb') || '255, 255, 255',
+    shade: Number(globalStyleCache.get('--zenith-shade') || 1)
   };
 }
 

@@ -4,7 +4,7 @@
   right: 10px;
   width: 40px;
   height: 40px;
-  background: rgba(0, 0, 0, 0.8);
+  background: rgb(0 0 0 / calc(0.8 * var(--zenith-shade, 1)));
   border: 1px solid #333;
   border-radius: 8px;
   color: #fff;
@@ -18,7 +18,7 @@
 }
 
 .viz-debug-toggle:hover {
-  background: rgba(0, 0, 0, 0.9);
+  background: rgb(0 0 0 / calc(0.9 * var(--zenith-shade, 1)));
   transform: scale(1.1);
 }
 
@@ -27,7 +27,7 @@
   top: 10px;
   right: 10px;
   width: 280px;
-  background: rgba(0, 0, 0, 0.95);
+  background: rgb(0 0 0 / calc(0.95 * var(--zenith-shade, 1)));
   border: 1px solid #333;
   border-radius: 8px;
   color: #fff;

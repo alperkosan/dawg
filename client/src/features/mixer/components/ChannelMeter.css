@@ -34,7 +34,7 @@
   flex: 1 1 auto;
   min-height: 0;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.28);
+  background: rgb(0 0 0 / calc(0.28 * var(--zenith-shade, 1)));
   border: none;
   box-shadow: none;
   overflow: hidden;
@@ -68,9 +68,9 @@
   border-radius: var(--zenith-radius-sm, 2px);
   font-size: 11px;
   font-weight: 500;
-  color: rgba(255,255,255,0.7);
-  background: rgba(255,255,255,0.08);
-  border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.7);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
   opacity: 0;
   transform: scale(0.9);
   transition: opacity 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
@@ -81,7 +81,7 @@
   transform: scale(1);
   color: #fff;
   background: linear-gradient(90deg, var(--zenith-error, #f87171), var(--zenith-error-strong, #ef4444));
-  border-color: rgba(255,255,255,0.4);
+  border-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.4);
   box-shadow: 0 0 12px rgba(239,68,68,0.55);
   animation: meterClipPulse 0.65s ease forwards;
 }
@@ -102,7 +102,7 @@
   position: relative;
   width: 100%;
   height: 100%;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgb(0 0 0 / calc(0.4 * var(--zenith-shade, 1)));
   border: 1px solid var(--zenith-border-subtle);
   border-radius: 2px;
   overflow: hidden;
@@ -150,7 +150,7 @@
   left: 0;
   width: 80%;
   height: 1px;
-  background: rgba(255,255,255,0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
 }
 
 .channel-meter__scale-mark span {
@@ -164,7 +164,7 @@
 
 .channel-meter__scale-mark--label {
   width: 100%;
-  background: rgba(255,255,255,0.15);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.15);
 }
 
 .channel-meter--worker .channel-meter__bar,
@@ -190,7 +190,7 @@
   flex-direction: column;
   gap: 2px;
   padding: 6px 6px 4px;
-  background: rgba(255, 255, 255, 0.02);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.02);
   border-radius: 6px;
   flex: none;
   width: 100%;
@@ -241,7 +241,7 @@
   height: 100%;
   min-height: 144px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.045);
   border: none;
   box-shadow: none;
   overflow: hidden;
@@ -252,7 +252,7 @@
   position: absolute;
   inset: 0;
   border-radius: 999px;
-  background: rgba(0, 0, 0, 0.35);
+  background: rgb(0 0 0 / calc(0.35 * var(--zenith-shade, 1)));
 }
 
 .channel-mini-meter__grid {
@@ -273,7 +273,7 @@
 }
 
 .channel-mini-meter__rms {
-  background: rgba(242, 239, 234, 0.16);
+  background: rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.16);
   opacity: 0.45;
 }
 

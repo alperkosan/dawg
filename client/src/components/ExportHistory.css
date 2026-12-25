@@ -5,7 +5,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.5);
+    background: rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
     backdrop-filter: blur(4px);
     z-index: 10001;
     display: flex;
@@ -18,9 +18,9 @@
     max-width: 600px;
     max-height: 80vh;
     background: var(--zenith-bg-secondary, #151922);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-lg, 8px);
-    box-shadow: var(--zenith-shadow-lg, 0 8px 16px rgba(0, 0, 0, 0.5));
+    box-shadow: var(--zenith-shadow-lg, 0 8px 16px rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1))));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -31,7 +31,7 @@
     justify-content: space-between;
     align-items: center;
     padding: var(--spacing-4, 16px) var(--spacing-5, 20px);
-    border-bottom: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border-bottom: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     background: var(--zenith-bg-tertiary, #1E242F);
 }
 
@@ -54,7 +54,7 @@
 .export-history-clear-btn {
     padding: 6px 12px;
     background: transparent;
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-sm, 4px);
     color: var(--zenith-text-secondary, #A1A8B5);
     font-size: var(--font-size-sm, 12px);
@@ -63,7 +63,7 @@
 }
 
 .export-history-clear-btn:hover {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
     color: var(--zenith-text-primary, #FFFFFF);
 }
 
@@ -81,7 +81,7 @@
 }
 
 .export-history-close-btn:hover {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
     color: var(--zenith-text-primary, #FFFFFF);
 }
 
@@ -128,15 +128,15 @@
 .export-history-item {
     padding: var(--spacing-3, 12px);
     background: var(--zenith-bg-tertiary, #1E242F);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-md, 6px);
     cursor: pointer;
     transition: all 0.2s;
 }
 
 .export-history-item:hover {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
-    border-color: var(--zenith-border-strong, rgba(255, 255, 255, 0.2));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
+    border-color: var(--zenith-border-strong, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2));
 }
 
 .export-history-item.selected {
@@ -213,7 +213,7 @@
 .metadata-badge {
     padding: 2px 6px;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-subtle, rgba(255, 255, 255, 0.05));
+    border: 1px solid var(--zenith-border-subtle, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
     border-radius: var(--border-radius-sm, 4px);
     font-size: var(--font-size-xs, 10px);
     color: var(--zenith-text-secondary, #A1A8B5);
@@ -225,7 +225,7 @@
     gap: 8px;
     margin-top: var(--spacing-2, 8px);
     padding-top: var(--spacing-2, 8px);
-    border-top: 1px solid var(--zenith-border-subtle, rgba(255, 255, 255, 0.05));
+    border-top: 1px solid var(--zenith-border-subtle, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
 }
 
 .export-history-action-btn {
@@ -236,7 +236,7 @@
     gap: 6px;
     padding: 6px 12px;
     background: var(--zenith-bg-primary, #0A0E1A);
-    border: 1px solid var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
     border-radius: var(--border-radius-sm, 4px);
     color: var(--zenith-text-secondary, #A1A8B5);
     font-size: var(--font-size-sm, 12px);
@@ -245,8 +245,8 @@
 }
 
 .export-history-action-btn:hover {
-    background: var(--zenith-overlay-light, rgba(255, 255, 255, 0.05));
-    border-color: var(--zenith-border-strong, rgba(255, 255, 255, 0.2));
+    background: var(--zenith-overlay-light, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05));
+    border-color: var(--zenith-border-strong, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2));
     color: var(--zenith-text-primary, #FFFFFF);
 }
 
@@ -277,7 +277,7 @@
 }
 
 .export-history-content::-webkit-scrollbar-thumb:hover {
-    background: var(--zenith-border-medium, rgba(255, 255, 255, 0.1));
+    background: var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
 }
 
 

@@ -6,7 +6,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.7);
+    background: rgb(0 0 0 / calc(0.7 * var(--zenith-shade, 1)));
     backdrop-filter: blur(4px);
     display: flex;
     align-items: center;
@@ -24,7 +24,7 @@
     background: var(--zenith-bg-primary);
     border: 1px solid var(--zenith-border-strong);
     border-radius: 12px;
-    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+    box-shadow: 0 20px 60px rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
     width: 90%;
     max-width: 900px;
     max-height: 80vh;

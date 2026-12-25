@@ -1,6 +1,7 @@
 // src/features/piano_roll_v7/renderer.js
 import { premiumNoteRenderer } from './renderers/noteRenderer.js';
 import { globalStyleCache } from '../../lib/rendering/StyleCache.js';
+import { lift, onLight, shade } from '@/lib/rendering/themeInk';
 
 const RULER_HEIGHT = 30;
 const KEYBOARD_WIDTH = 80;
@@ -83,10 +84,10 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
             const y = i * keyHeight;
 
             if (isInScale) {
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.045)';
+                ctx.fillStyle = lift(0.045);
                 ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
             } else {
-                ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
+                ctx.fillStyle = shade(0.22);
                 ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
             }
         }
@@ -598,7 +599,8 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
 
     const { startKey, endKey } = viewport.visibleKeys;
     const keyHeight = dimensions.keyHeight;
-    const ink = globalStyleCache.get('--zenith-bg-primary') || '#050507';
+    // Black keys stay black on a light theme too
+    const ink = globalStyleCache.get(onLight() ? '--zenith-text-primary' : '--zenith-bg-primary') || '#050507';
     const active = globalStyleCache.get('--zenith-accent-hot') || '#D9462F';
 
     // A real keyboard lying on its side: ivory to the edge, shorter black keys on top

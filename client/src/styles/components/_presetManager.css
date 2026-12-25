@@ -83,7 +83,7 @@
 .ab-toggle {
   display: flex;
   align-items: center;
-  background-color: rgba(0,0,0,0.3);
+  background-color: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
   border-radius: var(--border-radius-md);
   padding: 2px;
   border: 1px solid var(--color-border);
@@ -100,7 +100,7 @@
 .ab-button--active {
   background-color: #f59e0b; /* Amber 500 */
   color: var(--color-background-deep);
-  text-shadow: 0 0 2px rgba(0,0,0,0.5);
+  text-shadow: 0 0 2px rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
 }
 

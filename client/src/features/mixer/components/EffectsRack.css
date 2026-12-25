@@ -54,7 +54,7 @@
   width: 100%;
   padding: 10px 14px;
   background: transparent;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+  border-bottom: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.055);
   flex-shrink: 0;
 }
 
@@ -102,7 +102,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.045);
   border: none;
   border-radius: 6px;
   color: var(--zenith-text-secondary);
@@ -113,7 +113,7 @@
 
 .effects-rack__add-btn:hover,
 .effects-rack__add-btn--open {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.11);
   color: var(--zenith-text-primary);
 }
 
@@ -135,16 +135,16 @@
   gap: 7px;
   height: 30px;
   padding: 0 9px;
-  background: rgba(0, 0, 0, 0.28);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgb(0 0 0 / calc(0.28 * var(--zenith-shade, 1)));
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.06);
   border-radius: 6px;
   flex-shrink: 0;
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .effects-rack__add-search:focus-within {
-  border-color: rgba(255, 255, 255, 0.2);
-  background: rgba(0, 0, 0, 0.42);
+  border-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2);
+  background: rgb(0 0 0 / calc(0.42 * var(--zenith-shade, 1)));
 }
 
 .effects-rack__add-search-icon {
@@ -219,12 +219,12 @@
 }
 
 .effects-rack__add-cat:hover {
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.045);
   color: var(--zenith-text-primary);
 }
 
 .effects-rack__add-cat.active {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
   color: var(--zenith-text-primary);
   font-weight: 700;
 }
@@ -263,7 +263,7 @@
 }
 
 .effects-rack__add-item:hover {
-  background: rgba(255, 255, 255, 0.055);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.055);
 }
 
 .effects-rack__add-badge {
@@ -348,7 +348,7 @@
   gap: 6px;
   height: 30px;
   padding: 0 13px;
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
   border: none;
   border-radius: 6px;
   color: var(--zenith-text-secondary);
@@ -359,15 +359,15 @@
 }
 
 .effects-rack__empty-cta:hover {
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.11);
   color: var(--zenith-text-primary);
 }
 
 /* =================== EFFECT CARD (Matte, Compact, Zero Clutter) =================== */
 
 .effects-rack__item {
-  background: rgba(255, 255, 255, 0.028);
-  border: 1px solid rgba(255, 255, 255, 0.045);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.028);
+  border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.045);
   border-radius: 6px;
   padding: 8px 9px;
   display: flex;
@@ -377,8 +377,8 @@
 }
 
 .effects-rack__item:hover {
-  background: rgba(255, 255, 255, 0.042);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.042);
+  border-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
 }
 
 .effects-rack__item--disabled {
@@ -387,7 +387,7 @@
 
 .effects-rack__item--dragging {
   opacity: 0.45;
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.2);
 }
 
 .effects-rack__item-header {
@@ -477,7 +477,7 @@
 }
 
 .effects-rack__power-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   color: var(--zenith-text-primary);
 }
 
@@ -524,10 +524,10 @@
   border-radius: 999px;
   background: linear-gradient(
     90deg,
-    rgba(242, 239, 234, 0.45) 0%,
-    rgba(242, 239, 234, 0.45) var(--mix-pct, 100%),
-    rgba(255, 255, 255, 0.09) var(--mix-pct, 100%),
-    rgba(255, 255, 255, 0.09) 100%
+    rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.45) 0%,
+    rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.45) var(--mix-pct, 100%),
+    rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.09) var(--mix-pct, 100%),
+    rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.09) 100%
   );
   outline: none !important;
   cursor: pointer;
@@ -542,7 +542,7 @@
   border-radius: 999px;
   background: var(--zenith-text-primary);
   border: none;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 1px 4px rgb(0 0 0 / calc(0.65 * var(--zenith-shade, 1)));
   cursor: pointer;
   transition: transform 100ms ease;
 }
@@ -567,7 +567,7 @@
   width: 100%;
   padding: 9px 14px;
   background: transparent;
-  border-top: 1px solid rgba(255, 255, 255, 0.055);
+  border-top: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.055);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -586,7 +586,7 @@
   padding: 3px 8px;
   border-radius: 5px;
   border: none;
-  background: rgba(255, 255, 255, 0.045);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.045);
   font-size: 11px;
   font-weight: 500;
   color: var(--zenith-text-secondary);
@@ -596,7 +596,7 @@
   max-width: 165px;
   height: 26px;
   padding: 0 8px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
   border: 1px solid transparent;
   border-radius: 6px;
   color: var(--zenith-text-primary);
@@ -608,7 +608,7 @@
 }
 
 .effects-rack__routing-select:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
 }
 
 .effects-rack__routing-select:focus {
@@ -634,13 +634,13 @@
 
 .effects-rack__list::-webkit-scrollbar-thumb,
 .effects-rack__add-list::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   border-radius: 3px;
 }
 
 .effects-rack__list::-webkit-scrollbar-thumb:hover,
 .effects-rack__add-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.16);
 }
 
 /* The plugin's own plate colour, so a slot and its window are recognisably the same thing */

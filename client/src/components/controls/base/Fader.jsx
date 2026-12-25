@@ -216,8 +216,8 @@ export const Fader = ({
             className="pointer-events-none absolute left-0 right-0 flex items-center justify-between"
             style={{ bottom: `${unityPos}%` }}
           >
-            <span style={{ width: '4px', height: '1px', background: 'rgba(242, 239, 234, 0.22)' }} />
-            <span style={{ width: '4px', height: '1px', background: 'rgba(242, 239, 234, 0.22)' }} />
+            <span style={{ width: '4px', height: '1px', background: 'rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.22)' }} />
+            <span style={{ width: '4px', height: '1px', background: 'rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.22)' }} />
           </div>
         )}
 
@@ -227,7 +227,7 @@ export const Fader = ({
           style={{
             width: '3px',
             height: '100%',
-            backgroundColor: 'rgba(255, 255, 255, 0.06)',
+            backgroundColor: 'rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.06)',
           }}
         >
           {/* Calm smoked level fill — only illuminates crimson while actively dragging */}
@@ -239,7 +239,7 @@ export const Fader = ({
                 ? 'var(--zenith-accent-hot)'
                 : value > 0.1
                   ? 'rgba(217, 155, 67, 0.55)'
-                  : 'rgba(242, 239, 234, 0.22)',
+                  : 'rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.22)',
               transition: isDragging ? 'none' : 'height 60ms ease-out, background-color 140ms ease',
             }}
           />
@@ -256,8 +256,8 @@ export const Fader = ({
             background: 'linear-gradient(180deg, #22232B 0%, #15161C 50%, #1C1D24 100%)',
             border: `1px solid ${isDragging ? 'var(--zenith-accent-hot)' : 'rgba(242, 239, 234, 0.13)'}`,
             boxShadow: isDragging
-              ? '0 4px 12px rgba(0, 0, 0, 0.7)'
-              : '0 2px 6px rgba(0, 0, 0, 0.5)',
+              ? '0 4px 12px rgb(0 0 0 / calc(0.7 * var(--zenith-shade, 1)))'
+              : '0 2px 6px rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)))',
             transition: isDragging ? 'none' : 'bottom 60ms ease-out, border-color 120ms ease',
           }}
         >

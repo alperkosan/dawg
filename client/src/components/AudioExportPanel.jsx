@@ -390,7 +390,7 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
             <h4 className="audio-export-panel__section-title">📋 Export Presets</h4>
             <button
               onClick={() => setShowSavePresetDialog(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px', background: '#333', border: '1px solid #555', borderRadius: '4px', color: '#ccc', cursor: 'pointer', fontSize: '11px' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '4px 8px', background: 'var(--zenith-bg-tertiary)', border: '1px solid var(--zenith-border-strong)', borderRadius: '4px', color: 'var(--zenith-text-primary)', cursor: 'pointer', fontSize: '11px' }}
             >
               <Save size={12} />
               Save
@@ -401,7 +401,7 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
             <select
               value={selectedPreset || ''}
               onChange={(e) => handleLoadPreset(e.target.value || null)}
-              style={{ width: '100%', padding: '6px 8px', background: '#2a2a2a', border: '1px solid #444', borderRadius: '4px', color: '#ccc', fontSize: '12px' }}
+              style={{ width: '100%', padding: '6px 8px', background: 'var(--zenith-bg-tertiary)', border: '1px solid var(--zenith-border-medium)', borderRadius: '4px', color: 'var(--zenith-text-primary)', fontSize: '12px' }}
             >
               <option value="">-- Select Preset --</option>
               {Object.keys(presets).map(presetName => (
@@ -413,32 +413,32 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
             {selectedPreset && presets[selectedPreset] && !(selectedPreset in DEFAULT_AUDIO_PRESETS) && (
               <button
                 onClick={() => handleDeletePreset(selectedPreset)}
-                style={{ marginTop: '4px', fontSize: '11px', color: '#ff4444', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}
+                style={{ marginTop: '4px', fontSize: '11px', color: 'var(--zenith-error)', background: 'none', border: 'none', cursor: 'pointer', textDecoration: 'underline' }}
               >
                 Delete Preset
               </button>
             )}
           </div>
           {showSavePresetDialog && (
-            <div style={{ marginTop: '12px', padding: '12px', background: '#2a2a2a', borderRadius: '4px', border: '1px solid #444' }}>
-              <label style={{ display: 'block', marginBottom: '8px', fontSize: '12px', color: '#aaa' }}>Preset Name</label>
+            <div style={{ marginTop: '12px', padding: '12px', background: 'var(--zenith-bg-tertiary)', borderRadius: '4px', border: '1px solid var(--zenith-border-medium)' }}>
+              <label style={{ display: 'block', marginBottom: '8px', fontSize: '12px', color: 'var(--zenith-text-secondary)' }}>Preset Name</label>
               <input
                 type="text"
                 value={presetName}
                 onChange={(e) => setPresetName(e.target.value)}
                 placeholder="Enter preset name..."
-                style={{ width: '100%', padding: '6px 8px', background: '#1a1a1a', border: '1px solid #444', borderRadius: '4px', color: '#ccc', fontSize: '12px', marginBottom: '8px' }}
+                style={{ width: '100%', padding: '6px 8px', background: 'var(--zenith-bg-primary)', border: '1px solid var(--zenith-border-medium)', borderRadius: '4px', color: 'var(--zenith-text-primary)', fontSize: '12px', marginBottom: '8px' }}
               />
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button
                   onClick={handleSavePreset}
-                  style={{ padding: '6px 12px', background: '#00ff88', color: '#000', borderRadius: '4px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                  style={{ padding: '6px 12px', background: 'var(--zenith-success)', color: 'var(--zenith-on-success)', borderRadius: '4px', border: 'none', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
                 >
                   Save
                 </button>
                 <button
                   onClick={() => { setShowSavePresetDialog(false); setPresetName(''); }}
-                  style={{ padding: '6px 12px', background: '#333', color: '#ccc', borderRadius: '4px', border: '1px solid #555', cursor: 'pointer', fontSize: '12px' }}
+                  style={{ padding: '6px 12px', background: 'var(--zenith-bg-tertiary)', color: 'var(--zenith-text-primary)', borderRadius: '4px', border: '1px solid var(--zenith-border-strong)', cursor: 'pointer', fontSize: '12px' }}
                 >
                   Cancel
                 </button>
@@ -505,8 +505,8 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
 
           {/* ✅ NEW: MP3 Compression Options */}
           {exportSettings.format === EXPORT_FORMATS.MP3 && (
-            <div style={{ marginTop: '16px', padding: '12px', background: '#2a2a2a', borderRadius: '4px', border: '1px solid #444' }}>
-              <h5 style={{ margin: '0 0 8px 0', fontSize: '12px', fontWeight: 600, color: '#fff' }}>MP3 Compression</h5>
+            <div style={{ marginTop: '16px', padding: '12px', background: 'var(--zenith-bg-tertiary)', borderRadius: '4px', border: '1px solid var(--zenith-border-medium)' }}>
+              <h5 style={{ margin: '0 0 8px 0', fontSize: '12px', fontWeight: 600, color: 'var(--zenith-text-primary)' }}>MP3 Compression</h5>
               <div className="audio-export-panel__settings-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
                 <div className="audio-export-panel__setting-group">
                   <label>Bitrate</label>
@@ -542,10 +542,10 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
                     onChange={(e) => setExportSettings(prev => ({ ...prev, mp3Quality: parseInt(e.target.value) }))}
                     style={{ width: '100%' }}
                   />
-                  <small style={{ fontSize: '10px', color: '#aaa' }}>Quality: {exportSettings.mp3Quality}</small>
+                  <small style={{ fontSize: '10px', color: 'var(--zenith-text-secondary)' }}>Quality: {exportSettings.mp3Quality}</small>
                 </div>
               )}
-              <small style={{ display: 'block', marginTop: '8px', fontSize: '10px', color: '#888' }}>
+              <small style={{ display: 'block', marginTop: '8px', fontSize: '10px', color: 'var(--zenith-text-tertiary)' }}>
                 ⚠️ MP3 encoding requires encoder library. Currently exports as WAV.
               </small>
             </div>
@@ -559,17 +559,17 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
               value={exportSettings.fileNameTemplate}
               onChange={(e) => setExportSettings(prev => ({ ...prev, fileNameTemplate: e.target.value }))}
               placeholder="{patternName}_{timestamp}"
-              style={{ width: '100%', padding: '6px 8px', background: '#2a2a2a', border: '1px solid #444', borderRadius: '4px', color: '#ccc', fontSize: '12px' }}
+              style={{ width: '100%', padding: '6px 8px', background: 'var(--zenith-bg-tertiary)', border: '1px solid var(--zenith-border-medium)', borderRadius: '4px', color: 'var(--zenith-text-primary)', fontSize: '12px' }}
             />
-            <small style={{ fontSize: '10px', color: '#aaa', display: 'block', marginTop: '4px' }}>
+            <small style={{ fontSize: '10px', color: 'var(--zenith-text-secondary)', display: 'block', marginTop: '4px' }}>
               Variables: {'{patternName}'}, {'{timestamp}'}, {'{format}'}, {'{quality}'}
             </small>
           </div>
 
           {/* ✅ NEW: Stems Export Options */}
           {exportSettings.exportStems && (
-            <div style={{ marginTop: '12px', padding: '12px', background: '#2a2a2a', borderRadius: '4px', border: '1px solid #444' }}>
-              <h5 style={{ margin: '0 0 8px 0', fontSize: '12px', fontWeight: 600, color: '#fff' }}>Stem Naming</h5>
+            <div style={{ marginTop: '12px', padding: '12px', background: 'var(--zenith-bg-tertiary)', borderRadius: '4px', border: '1px solid var(--zenith-border-medium)' }}>
+              <h5 style={{ margin: '0 0 8px 0', fontSize: '12px', fontWeight: 600, color: 'var(--zenith-text-primary)' }}>Stem Naming</h5>
               <div className="audio-export-panel__setting-group">
                 <label>Stem Template</label>
                 <input
@@ -577,9 +577,9 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
                   value={exportSettings.stemNamingTemplate}
                   onChange={(e) => setExportSettings(prev => ({ ...prev, stemNamingTemplate: e.target.value }))}
                   placeholder="{patternName}_{stemName}"
-                  style={{ width: '100%', padding: '6px 8px', background: '#1a1a1a', border: '1px solid #444', borderRadius: '4px', color: '#ccc', fontSize: '12px' }}
+                  style={{ width: '100%', padding: '6px 8px', background: 'var(--zenith-bg-primary)', border: '1px solid var(--zenith-border-medium)', borderRadius: '4px', color: 'var(--zenith-text-primary)', fontSize: '12px' }}
                 />
-                <small style={{ fontSize: '10px', color: '#aaa', display: 'block', marginTop: '4px' }}>
+                <small style={{ fontSize: '10px', color: 'var(--zenith-text-secondary)', display: 'block', marginTop: '4px' }}>
                   Variables: {'{patternName}'}, {'{stemName}'}, {'{timestamp}'}
                 </small>
               </div>

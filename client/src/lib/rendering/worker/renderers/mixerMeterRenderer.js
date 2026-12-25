@@ -1,6 +1,10 @@
 import { dbToPosition } from '../../../utils/levelScale.js';
 
 const DEFAULT_PALETTE = {
+  // Light themes: lettering, a wash that lifts, and how strong black shading is
+  ink: '242, 239, 234',
+  lift: '255, 255, 255',
+  shade: 1,
   background: '#05080f',
   rail: '#0e141f',
   grid: '#1e2633',
@@ -105,14 +109,14 @@ export const mixerMeterRenderer = {
       ctx.font = '8.5px Inter, sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillStyle = 'rgba(242, 239, 234, 0.36)';
+      ctx.fillStyle = `rgba(${palette.ink}, ${palette.shade < 1 ? 0.7 : 0.36})`;
       const scaleStart = railX + railWidth + 6;
       const scaleEnd = width - 4;
 
       SCALE_TICKS.forEach((db) => {
         const y = padY + (1 - dbToPosition(db)) * innerH;
         const isMajor = db % 6 === 0;
-        ctx.strokeStyle = isMajor ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.03)';
+        ctx.strokeStyle = `rgba(${palette.lift}, ${isMajor ? 0.08 : 0.03})`;
         ctx.lineWidth = isMajor ? 1 : 0.6;
         ctx.beginPath();
         ctx.moveTo(scaleStart, y);
@@ -156,7 +160,7 @@ export const mixerMeterRenderer = {
       const railY = 12;
       const railHeight = Math.max(1, height - 24);
 
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.32)';
+      ctx.fillStyle = `rgba(0, 0, 0, ${0.32 * state.palette.shade})`;
       ctx.fillRect(railX, railY, railWidth, railHeight);
 
       const levelGradient = ctx.createLinearGradient(0, railY + railHeight, 0, railY);
@@ -169,7 +173,7 @@ export const mixerMeterRenderer = {
         for (let db = -48; db <= 0; db += 12) {
           const percent = dbToPosition(db);
           const y = railY + railHeight - percent * railHeight;
-          ctx.strokeStyle = db === 0 ? 'rgba(255,255,255,0.12)' : 'rgba(255,255,255,0.035)';
+          ctx.strokeStyle = `rgba(${state.palette.lift}, ${db === 0 ? 0.12 : 0.035})`;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(railX, y);

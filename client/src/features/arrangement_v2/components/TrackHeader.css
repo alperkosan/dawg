@@ -30,7 +30,7 @@
 .arr-v2-track-header.selected {
   background: var(--zenith-bg-elevated) !important;
   border-bottom-color: rgba(var(--zenith-accent-hot-rgb), 0.75);
-  box-shadow: inset 3px 0 0 var(--zenith-accent-hot), inset 0 1px 0 rgba(242, 239, 234, 0.08);
+  box-shadow: inset 3px 0 0 var(--zenith-accent-hot), inset 0 1px 0 rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.08);
 }
 
 .arr-v2-track-header.selected:hover {
@@ -118,7 +118,7 @@
 }
 
 .arr-v2-track-micro-btn--freeze {
-  color: #67e8f9;
+  color: light-dark(#057685, #67e8f9);
 }
 
 .arr-v2-track-micro-btn--freeze:hover:not(:disabled) {
@@ -129,7 +129,7 @@
 
 .arr-v2-track-micro-btn--unfreeze {
   opacity: 0.92;
-  color: #fb923c;
+  color: light-dark(#a54c03, #fb923c);
   background: rgba(249, 115, 22, 0.14);
   border-color: rgba(251, 146, 60, 0.4);
 }

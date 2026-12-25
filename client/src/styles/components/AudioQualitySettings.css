@@ -158,13 +158,13 @@
 .validation-message.error {
     background: rgba(239, 68, 68, 0.1);
     border: 1px solid rgba(239, 68, 68, 0.3);
-    color: #fca5a5;
+    color: light-dark(#d80707, #fca5a5);
 }
 
 .validation-message.warning {
     background: rgba(245, 158, 11, 0.1);
     border: 1px solid rgba(245, 158, 11, 0.3);
-    color: #fcd34d;
+    color: light-dark(#856602, #fcd34d);
 }
 
 /* Preset Section */
@@ -230,7 +230,7 @@
 }
 
 .warning-icon {
-    color: #f59e0b;
+    color: light-dark(#945f06, #f59e0b);
 }
 
 .preset-description {

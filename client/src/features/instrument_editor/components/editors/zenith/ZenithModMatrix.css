@@ -93,7 +93,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
     transition: 0.3s;
     border-radius: 18px;
 }
@@ -134,7 +134,7 @@
 .zenith-mod-slot__select {
     width: 100%;
     padding: 6px 8px;
-    background: rgba(0, 0, 0, 0.3);
+    background: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     border: 1px solid var(--zenith-border-subtle);
     border-radius: var(--zenith-radius-sm);
     color: var(--zenith-text-primary);
@@ -144,7 +144,7 @@
 }
 
 .zenith-mod-slot__select:hover {
-    background: rgba(0, 0, 0, 0.4);
+    background: rgb(0 0 0 / calc(0.4 * var(--zenith-shade, 1)));
     border-color: rgba(var(--zenith-accent-hot-rgb), 0.3);
 }
 
@@ -204,7 +204,7 @@
     justify-content: center;
     gap: 8px;
     padding: 8px;
-    background: rgba(0, 0, 0, 0.2);
+    background: rgb(0 0 0 / calc(0.2 * var(--zenith-shade, 1)));
     border-radius: 4px;
     margin-top: 8px;
     font-size: 13px;
@@ -215,7 +215,7 @@
 }
 
 .zenith-mod-slot__routing-arrow {
-    color: rgba(255, 255, 255, 0.5);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.5);
 }
 
 .zenith-mod-slot__routing-dest {
@@ -229,6 +229,6 @@
     align-items: center;
     justify-content: center;
     height: 80px;
-    color: rgba(255, 255, 255, 0.3);
+    color: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.3);
     font-size: 13px;
 }

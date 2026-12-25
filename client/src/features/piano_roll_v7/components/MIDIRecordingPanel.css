@@ -7,7 +7,7 @@
     background: var(--zenith-bg-secondary, #202229);
     border: 1px solid var(--zenith-border-primary, #2a2d37);
     border-radius: 8px;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+    box-shadow: 0 4px 12px rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
     z-index: 999;
     font-family: 'Inter', sans-serif;
 }
@@ -300,7 +300,7 @@
 }
 
 .recording-indicator .pulse {
-    color: #ef4444;
+    color: light-dark(#d01212, #ef4444);
     font-size: 16px;
     animation: pulse 1s infinite;
 }

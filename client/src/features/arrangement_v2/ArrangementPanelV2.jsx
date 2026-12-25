@@ -41,6 +41,7 @@ import { getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
 import { StyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import './ArrangementPanelV2.css';
+import { ink } from '@/lib/rendering/themeInk';
 
 /**
  * Convert pitch string (e.g., "C4", "F#5") or MIDI number to MIDI note number
@@ -534,7 +535,7 @@ export function ArrangementPanelV2() {
 
         // Clip title
         if (rawW > 42) {
-          ctx.fillStyle = 'rgba(242, 239, 234, 0.92)';
+          ctx.fillStyle = ink(0.92);
           ctx.font = '600 10.5px "Inter", system-ui, sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
