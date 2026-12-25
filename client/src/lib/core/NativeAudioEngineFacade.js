@@ -280,7 +280,7 @@ export class NativeAudioEngineFacade {
             setGlobalAudioContext(this.audioContext);
 
             // Initialize latency compensator
-            this.latencyCompensator = new LatencyCompensator(this.audioContext);
+            this.latencyCompensator = new LatencyCompensator(this.audioContext, this.mixerInserts);
 
             // Initialize Wasm Engine
             await wasmAudioEngine.initialize(this.audioContext);

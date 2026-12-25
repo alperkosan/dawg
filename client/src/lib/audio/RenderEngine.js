@@ -35,6 +35,29 @@ import { SampleLoader } from './instruments/loaders/SampleLoader';
 import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
 
+// Only the paths before the master need relative scheduling offsets.
+function delays(tracks, ids, rate, includeTracks, includeMaster) {
+  const trackLatencies = new Map();
+  let globalMaxLatencySamples = 0;
+  if (includeTracks) {
+    for (const id of ids) {
+      const latency = routeLatency(id, tracks, rate, false);
+      trackLatencies.set(id, latency);
+      globalMaxLatencySamples = Math.max(globalMaxLatencySamples, latency);
+    }
+  }
+  const master = includeMaster ? routeLatency('master', tracks, rate) : 0;
+  return { trackLatencies, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
+}
+
+async function renderAligned(context, trim) {
+  const raw = await context.startRendering();
+  if (!trim) return raw;
+  const out = context.createBuffer(raw.numberOfChannels, raw.length - trim, raw.sampleRate);
+  for (let ch = 0; ch < raw.numberOfChannels; ch++) out.getChannelData(ch).set(raw.getChannelData(ch).subarray(trim));
+  return out;
+}
+
 export class RenderEngine {
   constructor() {
     this.isRendering = false;
@@ -135,31 +158,11 @@ export class RenderEngine {
       this.isRendering = true;
 
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
-      const sampleRateToUse = sampleRate;
-      let globalMaxLatencySamples = 0;
-      const mixerTracks = patternData.mixerTracks || {};
-
-      if (patternData.data) {
-        for (const [instrumentId] of Object.entries(patternData.data)) {
-          const instrumentStore = patternData.instruments?.[instrumentId];
-          const mixerTrackId = instrumentStore?.mixerTrackId || 'master';
-          const mixerTrack = mixerTracks[mixerTrackId];
-
-          if (mixerTrack) {
-            const totalLatency = routeLatency(mixerTrackId, mixerTracks, sampleRateToUse);
-            globalMaxLatencySamples = Math.max(globalMaxLatencySamples, totalLatency);
-          }
-        }
-      }
-
-      const adcOffsetSeconds = globalMaxLatencySamples / sampleRateToUse;
-
-      // Calculate render length with safety checks (passing target sampleRate so 96kHz exports aren't truncated!)
-      let renderLength = length || await this._calculatePatternLength(patternData, {
-        globalMaxLatency: adcOffsetSeconds,
-        globalMaxLatencySamples: globalMaxLatencySamples,
-        sampleRate: sampleRateToUse
-      });
+      const tracks = patternData.mixerTracks || {};
+      const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
+      const ids = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]?.mixerTrackId || 'master');
+      const adc = delays(mixerTracks, ids, sampleRate, includeTrackEffects, includeMasterEffects);
+      let renderLength = length || await this._calculatePatternLength(patternData, { sampleRate });
 
       console.log(`🎬 DEBUG: Calculated pattern length (with ADC): ${renderLength} frames`);
       console.log(`🎬 DEBUG: Pattern data:`, patternData);
@@ -204,7 +207,7 @@ export class RenderEngine {
         renderLength = sampleRate * RENDER_CONFIG.DEFAULT_PATTERN_LENGTH_BARS; // Default pattern length emergency fallback
       }
 
-      const offlineContext = new OfflineAudioContext(2, renderLength, sampleRate);
+      const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
 
       // ✅ LOAD WORKLETS: Ensure all effect processors are loaded
       await this._loadEffectWorklets(
@@ -255,6 +258,7 @@ export class RenderEngine {
         audioEngine,
         {
           includeEffects: includeTrackEffects,
+          mixerTracks, ...adc,
           automationData: options.automationData, // Pass automation data
           patternId: patternData.id,
           startTime,
@@ -269,9 +273,7 @@ export class RenderEngine {
       );
 
       // Apply master channel effects (OPTIONAL: disabled for 1:1 freeze/consolidation so Master FX aren't doubled!)
-      const masterChannel = Array.isArray(patternData.mixerTracks)
-        ? patternData.mixerTracks.find(track => track.id === 'master')
-        : patternData.mixerTracks?.['master'];
+      const masterChannel = mixerTracks.master;
 
       let finalOutput = masterBus;
 
@@ -304,7 +306,7 @@ export class RenderEngine {
       await new Promise(resolve => setTimeout(resolve, 20));
 
       // Render offline context
-      const renderedBuffer = await offlineContext.startRendering();
+      const renderedBuffer = await renderAligned(offlineContext, adc.trim);
 
       // Cleanup offline ghost instances
       ghostInstruments.forEach(g => {
@@ -893,26 +895,9 @@ export class RenderEngine {
    */
   async _renderInstrumentNotes(patternData, offlineContext, audioEngine, options) {
     const instrumentBuffers = [];
-    const mixerTracks = options.patternData?.mixerTracks || {};
     const masterBusNode = options.masterBus || offlineContext.destination;
-
-    // 🕒 ADC: Calculate track latencies and global max latency
     const sampleRate = offlineContext.sampleRate;
-    const trackLatencies = new Map(); // trackId -> latencySamples
-    let globalMaxLatencySamples = 0;
-
-    for (const [instrumentId] of Object.entries(patternData)) {
-      const instrumentStore = options.patternData.instruments?.[instrumentId];
-      const mixerTrackId = instrumentStore?.mixerTrackId || 'master';
-      const mixerTrack = mixerTracks[mixerTrackId];
-
-      if (mixerTrack) {
-        const totalLatency = routeLatency(mixerTrackId, mixerTracks, sampleRate);
-        trackLatencies.set(mixerTrackId, totalLatency);
-        globalMaxLatencySamples = Math.max(globalMaxLatencySamples, totalLatency);
-      }
-    }
-
+    const { mixerTracks, trackLatencies, globalMaxLatencySamples } = options;
     const adcOffsetSeconds = globalMaxLatencySamples / sampleRate;
     console.log(`🕒 ADC: Global Max Latency is ${globalMaxLatencySamples} samples (${(adcOffsetSeconds * 1000).toFixed(2)}ms)`);
 
@@ -1100,10 +1085,6 @@ export class RenderEngine {
       console.warn('Could not load presets for release time calculation');
     }
 
-    // Get global max latency and ADC offset from options
-    const globalMaxLatencySamples = options.globalMaxLatencySamples || 0;
-    const adcOffsetSeconds = options.globalMaxLatency || 0; // This is globalMaxLatencySamples / sampleRate
-
     for (const [instrumentId, notes] of Object.entries(patternDataObj)) {
       if (!Array.isArray(notes)) continue;
 
@@ -1161,15 +1142,11 @@ export class RenderEngine {
     // Convert seconds to beats: seconds * (BPM / 60) = beats
     const releaseTimeBeats = maxReleaseTimeSeconds * (bpm / 60);
 
-    // 🕒 ADC PADDING: Add latency offset to padding (convert seconds to beats)
-    const adcPaddingBeats = adcOffsetSeconds * (bpm / 60);
-
-    const totalPadding = RENDER_CONFIG.PATTERN_LENGTH_PADDING + releaseTimeBeats + adcPaddingBeats;
+    const totalPadding = RENDER_CONFIG.PATTERN_LENGTH_PADDING + releaseTimeBeats;
 
     console.log(`🎹 Pattern length calculation:`, {
       maxReleaseTime: maxReleaseTimeSeconds.toFixed(3) + 's',
       releaseTimeBeats: releaseTimeBeats.toFixed(2) + ' beats',
-      adcPaddingBeats: adcPaddingBeats.toFixed(2) + ' beats',
       totalPadding: totalPadding.toFixed(2) + ' beats'
     });
 
@@ -1351,7 +1328,7 @@ export class RenderEngine {
           ...effectData,
           type: normalizedType,
           // ✅ CRITICAL: Map 'settings' to 'parameters' for EffectFactory compatibility
-          parameters: effectData.parameters || effectData.settings || {}
+          parameters: effectData.settings || effectData.parameters || {}
         };
 
         // Create effect instance from serialized data
@@ -1851,16 +1828,8 @@ export class RenderEngine {
     }
 
     // Latency of every route in use, then the buses those tracks play through or send to
-    const trackLatencies = new Map();
-    let globalMaxLatencySamples = 0;
-    if (includeTrackEffects) {
-      for (const trackId of Array.from(participatingTrackIds)) {
-        if (!mixerTrackMap[trackId]) continue;
-        const lat = routeLatency(trackId, mixerTrackMap, sampleRate);
-        trackLatencies.set(trackId, lat);
-        globalMaxLatencySamples = Math.max(globalMaxLatencySamples, lat);
-      }
-    }
+    const { trackLatencies, globalMaxLatencySamples, trim } =
+      delays(mixerTrackMap, participatingTrackIds, sampleRate, includeTrackEffects, includeMasterEffects);
     for (const trackId of participatingTrackIds) { // grows while it is read: a bus can feed another bus
       busesFedBy(mixerTrackMap[trackId]).forEach((busId) => {
         if (mixerTrackMap[busId]) participatingTrackIds.add(busId);
@@ -1869,7 +1838,7 @@ export class RenderEngine {
 
     const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
     const tailFrames = Math.ceil(tailSeconds * sampleRate);
-    const totalRenderFrames = selectionFrames + tailFrames + globalMaxLatencySamples;
+    const totalRenderFrames = selectionFrames + tailFrames + trim;
 
     if (totalRenderFrames / sampleRate > this.maxRenderTime) {
       throw new Error(`Consolidation duration ${(totalRenderFrames / sampleRate).toFixed(1)}s exceeds max ${this.maxRenderTime}s`);
@@ -2078,7 +2047,7 @@ export class RenderEngine {
 
       // Post-process: trim leading ADC latency + apply FL tailMode ('cut' | 'wrap' | 'leave')
       const finalBuffer = this._finalizeConsolidatedBuffer(rawBuffer, {
-        adcTrimFrames: globalMaxLatencySamples,
+        adcTrimFrames: trim,
         selectionFrames,
         tailMode,
         sampleRate

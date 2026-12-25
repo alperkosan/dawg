@@ -1,3 +1,5 @@
+import { routeLatency } from '../../audio/mixerRoutes.js';
+
 /**
  * Latency Compensator - Automatic Delay Compensation (ADC)
  * 
@@ -17,7 +19,8 @@
  */
 
 export class LatencyCompensator {
-    constructor(audioContext) {
+    constructor(audioContext, inserts) {
+        this.inserts = inserts;
         this.audioContext = audioContext;
         
         // Track latency for each insert/effect
@@ -111,8 +114,11 @@ export class LatencyCompensator {
      * @returns {number} Compensation delay in samples
      */
     getCompensationDelay(insertId) {
-        const insertLatency = this.insertLatencies.get(insertId) || 0;
-        return Math.max(0, this.maxLatency - insertLatency);
+        return Math.max(0, this.getMaxLatency() - this.routeDelay(insertId));
+    }
+
+    routeDelay(id) {
+        return this.inserts ? routeLatency(id, this.inserts, this.audioContext.sampleRate) : this.insertLatencies.get(id) || 0;
     }
 
     /**
@@ -135,15 +141,7 @@ export class LatencyCompensator {
      * @returns {number} Compensated time in seconds
      */
     compensateTime(scheduledTime, insertId = null) {
-        if (this.maxLatency === 0) {
-            return scheduledTime; // No latency, no compensation needed
-        }
-
-        // If insertId is provided, use insert-specific latency
-        // Otherwise, use maximum latency (worst case)
-        const latencyToCompensate = insertId
-            ? (this.insertLatencies.get(insertId) || 0)
-            : this.maxLatency;
+        const latencyToCompensate = insertId ? this.routeDelay(insertId) : this.getMaxLatency();
 
         if (latencyToCompensate === 0) {
             return scheduledTime; // No latency for this insert
@@ -181,6 +179,16 @@ export class LatencyCompensator {
      * @returns {number} Maximum latency in samples
      */
     getMaxLatency() {
+        // Refresh at transport start/resume. Edits also reach routeDelay on each scheduled note.
+        if (this.inserts) {
+            this.insertLatencies.clear();
+            this.maxLatency = 0;
+            for (const id of this.inserts.keys()) {
+                const latency = this.routeDelay(id);
+                this.insertLatencies.set(id, latency);
+                this.maxLatency = Math.max(this.maxLatency, latency);
+            }
+        }
         return this.maxLatency;
     }
 
@@ -190,7 +198,7 @@ export class LatencyCompensator {
      * @returns {number} Maximum latency in seconds
      */
     getMaxLatencySeconds() {
-        return this.maxLatency / this.audioContext.sampleRate;
+        return this.getMaxLatency() / this.audioContext.sampleRate;
     }
 
     /**
@@ -199,7 +207,7 @@ export class LatencyCompensator {
      * @returns {number} Maximum latency in milliseconds
      */
     getMaxLatencyMs() {
-        return (this.maxLatency / this.audioContext.sampleRate) * 1000;
+        return this.getMaxLatencySeconds() * 1000;
     }
 
     /**
@@ -209,8 +217,8 @@ export class LatencyCompensator {
      */
     getStats() {
         return {
-            maxLatency: this.maxLatency,
-            maxLatencyMs: this.getMaxLatencyMs(),
+            maxLatency: this.getMaxLatency(),
+            maxLatencyMs: this.maxLatency * 1000 / this.audioContext.sampleRate,
             insertCount: this.insertLatencies.size,
             effectCount: this.effectLatencies.size,
             insertLatencies: Array.from(this.insertLatencies.entries()).map(([id, latency]) => ({

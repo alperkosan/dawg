@@ -7,7 +7,6 @@
  * Features:
  * - True Peak detection (inter-sample peak limiting)
  * - Lookahead buffer (artifact-free limiting)
- * - Multiple oversampling modes (2x/4x/8x)
  * - Brick wall / Soft knee
  * - Stereo linking (0-100%)
  * - Auto-gain compensation
@@ -16,13 +15,102 @@
  * - Ultra-low distortion
  *
  * NEW IN v2.0:
- * ✅ Enhanced ISP (Inter-Sample Peak) detection with 4x oversampling
+ * Polyphase true peak detection across render blocks
  * ✅ TPDF Dither for mastering (16/24-bit)
  * ✅ Output trim control (-12 to +12dB)
  * ✅ Improved transient preservation algorithm
  */
 import { Lookahead } from '../lookahead.js';
 import { gated } from '../idle-gate.js';
+import { TruePeak, PEAK_DELAY, PeakHold, peakLookahead } from '../true-peak.js';
+
+class Average {
+  constructor(size) {
+    this.values = new Float64Array(size);
+    this.reset();
+  }
+
+  reset() {
+    this.values.fill(1);
+    this.sum = this.total = this.index = 0;
+  }
+
+  push(gain) {
+    const n = this.values.length;
+    this.sum += gain - this.values[this.index];
+    this.values[this.index] = gain;
+    this.total += gain;
+    if (++this.index === n) {
+      this.index = 0;
+      this.sum = this.total - n; // rebase each turn to bound drift
+      this.total = 0;
+    }
+    return 1 + this.sum / n;
+  }
+}
+
+class Ceiling {
+  constructor(rate, capacity) {
+    this.detector = new TruePeak();
+    this.span = peakLookahead(rate) - PEAK_DELAY;
+    this.width = Math.ceil(rate * 0.00105);
+    this.step = 1 / this.span;
+    this.pending = new Float64Array(this.span);
+    this.hold = new PeakHold(capacity);
+    this.slope = new PeakHold(this.span + 1);
+    this.ramp = new Average(this.width);
+    this.shape = new Average(this.width);
+    this.caps = new Float64Array(capacity);
+    this.reset();
+  }
+
+  reset() {
+    this.detector.reset();
+    this.hold.reset();
+    this.slope.reset();
+    this.ramp.reset();
+    this.shape.reset();
+    this.last = this.gainNow = this.previous = 1;
+    this.caps.fill(1);
+    this.pending.fill(1);
+  }
+
+  gain(needed, shaped, delay, pos, frame) {
+    // Hold through the peak, leaving four samples either side for reconstruction.
+    // Small changes use a shorter average to avoid dulling drum attacks.
+    const lead = 4;
+    const now = this.slope.time;
+    this.pending[now % this.span] = needed;
+    const target = this.pending[(now + this.width + lead) % this.span];
+    const smooth = this.ramp.push(this.hold.push(target, this.width + 2 * lead + 1));
+
+    // Large changes need the full 1.5 ms. At distance d the gain must already
+    // be <= needed + d / span. Store the intercepts of those parallel ramps.
+    const next = this.slope.push(Math.max(lead, needed * this.span) + now, this.span - lead + 1);
+    const limit = (next - now + this.span - lead) / this.span;
+    this.last = Math.min(this.last + this.step, limit, Math.max(this.last - this.step, smooth));
+
+    // Store each cap alongside its audio. Both taps must be safe during a fade.
+    let at = pos - PEAK_DELAY - this.span;
+    if (at < 0) at += this.caps.length;
+    this.caps[at] = this.last;
+    at = pos - delay.delay;
+    if (at < 0) at += this.caps.length;
+    const musical = this.shape.push(shaped);
+    if (frame < delay.remaining) {
+      if (delay.remaining === delay.fade && frame === 0) this.previous = this.gainNow;
+      let old = pos - delay.previous;
+      if (old < 0) old += this.caps.length;
+      this.previous = this.follow(this.previous, musical, this.caps[old]);
+    }
+    this.gainNow = this.follow(this.gainNow, musical, this.caps[at]);
+    return this.gainNow;
+  }
+
+  follow(gain, target, cap) {
+    return Math.min(cap, gain + this.step, Math.max(gain - this.step, target));
+  }
+}
 
 const COLUMN = 1024;
 
@@ -53,9 +141,12 @@ class LimiterProcessor extends AudioWorkletProcessor {
     this.effectType = options?.processorOptions?.effectType || 'Limiter';
     this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
+    this.truePeak = false;
 
     // Lookahead buffer (max 10ms)
     this.lookahead = new Lookahead(this.sampleRate);
+    this.left = new Ceiling(this.sampleRate, this.lookahead.size);
+    this.right = new Ceiling(this.sampleRate, this.lookahead.size);
     this.lookaheadBuffer = {
       left: new Float32Array(this.lookahead.size),
       right: new Float32Array(this.lookahead.size),
@@ -208,6 +299,12 @@ class LimiterProcessor extends AudioWorkletProcessor {
       } else if (e.data.type === 'flush' || e.data.type === 'reset') {
         // Reset all buffers
         this.lookahead.reset();
+        this.left.reset();
+        this.right.reset();
+        if (this.truePeak) {
+          this.transientDetector.prevSample.fill(0);
+          this.transientDetector.transientGain.fill(1);
+        }
         this.lookaheadBuffer.left.fill(0);
         this.lookaheadBuffer.right.fill(0);
         this.envelope.left = 1.0;
@@ -299,7 +396,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
   // 🎯 NEW v2.0: Transient Preservation
   // Detects transients and temporarily reduces limiting to preserve punch
-  detectTransient(sample, channel, preserveAmount) {
+  detectTransient(sample, channel, preserveAmount, releaseCoeff) {
     if (preserveAmount <= 0) return 1.0; // Disabled
 
     const prev = this.transientDetector.prevSample[channel];
@@ -312,7 +409,6 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
     // Smooth transient gain (fast attack, slow decay)
     const attackCoeff = 0.01; // Very fast attack for transients
-    const releaseCoeff = 0.995; // Slow decay
 
     if (isTransient) {
       // Boost gain during transient (reduce limiting)
@@ -326,25 +422,6 @@ class LimiterProcessor extends AudioWorkletProcessor {
     }
 
     return this.transientDetector.transientGain[channel];
-  }
-
-  // Scalar 4-point Catmull-Rom inter-sample true peak check (zero allocation)
-  // oversample: 2 checks the midpoint only, 4+ checks quarter points
-  detectTruePeakScalar(y0, y1, y2, y3, oversample = 4) {
-    const c0 = y1;
-    const c1 = 0.5 * (y2 - y0);
-    const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
-    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-
-    if (oversample < 4) return Math.abs(c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125);
-
-    const p25 = Math.abs(c0 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625);
-    const p50 = Math.abs(c0 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125);
-    const p75 = Math.abs(c0 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875);
-
-    let tp = p25 > p50 ? p25 : p50;
-    if (p75 > tp) tp = p75;
-    return tp;
   }
 
   // Soft knee calculation
@@ -402,8 +479,12 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const stereoLink = this.getParam(parameters.stereoLink, 0) ?? 100;
     const autoGain = this.getParam(parameters.autoGain, 0) >= 0.5;
     const mode = Math.floor(this.getParam(parameters.mode, 0) || 0);
-    const oversample = this.getParam(parameters.oversample, 0) ?? 4;
-    const truePeak = this.getParam(parameters.truePeak, 0) >= 0.5 && oversample >= 2;
+    const truePeak = this.getParam(parameters.truePeak, 0) >= 0.5;
+    if (truePeak && !this.truePeak) {
+      this.left.reset();
+      this.right.reset();
+    }
+    this.truePeak = truePeak;
     const dither = Math.floor(this.getParam(parameters.dither, 0) || 0);
     const outputTrim = this.getParam(parameters.outputTrim, 0) || 0;
     const modeProfile = this.modeProfiles[mode] || this.modeProfiles[0];
@@ -418,10 +499,13 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const attackCoeff = Math.exp(-1 / (this.sampleRate * attackMs / 1000));
     const releaseCoeff = Math.exp(-1 / (this.sampleRate * releaseMs / 1000));
 
+    const preserveRelease = truePeak ? releaseCoeff : 0.995;
     const kneeStartDb = kneeAmount > 0 ? ceiling - (3.0 * kneeAmount) : ceiling;
     const kneeStartLinear = this.dbToLinear(kneeStartDb);
     const linkAmount = stereoLink / 100;
     const ceilingLinear = this.dbToLinear(ceiling);
+    // Allow 0.044 dB for gain modulation during limiting. Unity below the knee.
+    const safe = truePeak ? 0.995 : 1;
 
     // Precompute constant block output gain multipliers once per block
     let outGainMult = 1.0;
@@ -431,7 +515,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const lb = this.lookaheadBuffer;
     const delay = this.lookahead;
     const lbSize = delay.size;
-    delay.set(Math.max(0, Math.floor((lookaheadMs / 1000) * this.sampleRate)));
+    delay.set(Math.max(truePeak ? peakLookahead(this.sampleRate) : 0, Math.floor((lookaheadMs / 1000) * this.sampleRate)));
     const lbLeft = lb.left;
     const lbRight = lb.right;
     let wIdx = lb.writeIndex;
@@ -446,9 +530,6 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const kLeft = this.kState[0], kRight = this.kState[1];
     const col = this.column;
 
-    // Bandlimited ISP cannot cross kneeStartLinear when sample peak < 0.55 * kneeStartLinear
-    const tpGateLinear = kneeStartLinear * 0.55;
-
     let envL = this.envelope.left;
     let envR = this.envelope.right;
     let minGrLinear = 1.0;
@@ -456,25 +537,16 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const blockSize = inputLeft.length;
 
     for (let i = 0; i < blockSize; i++) {
-      const inL = inputLeft[i] * gain;
-      const inR = inputRight[i] * gain;
+      const inL = Number.isFinite(inputLeft[i]) ? inputLeft[i] * gain : 0;
+      const inR = Number.isFinite(inputRight[i]) ? inputRight[i] * gain : 0;
 
       lbLeft[wIdx] = inL;
       lbRight[wIdx] = inR;
       const delayedLeft = delay.read(lbLeft, wIdx, i);
       const delayedRight = delay.read(lbRight, wIdx, i);
-      if (++wIdx >= lbSize) wIdx = 0;
 
-      let peakLeft = inL < 0 ? -inL : inL;
-      let peakRight = inR < 0 ? -inR : inR;
-
-      if (truePeak && i < blockSize - 3 && (peakLeft > tpGateLinear || peakRight > tpGateLinear)) {
-        const prevIdx = i > 0 ? i - 1 : 0;
-        const tpL = this.detectTruePeakScalar(inputLeft[prevIdx] * gain, inL, inputLeft[i + 1] * gain, inputLeft[i + 2] * gain, oversample);
-        if (tpL > peakLeft) peakLeft = tpL;
-        const tpR = this.detectTruePeakScalar(inputRight[prevIdx] * gain, inR, inputRight[i + 1] * gain, inputRight[i + 2] * gain, oversample);
-        if (tpR > peakRight) peakRight = tpR;
-      }
+      const peakLeft = Math.abs(inL);
+      const peakRight = Math.abs(inR);
 
       // Stereo link: blend each channel's detector towards the louder channel
       const maxPeak = peakLeft > peakRight ? peakLeft : peakRight;
@@ -482,15 +554,15 @@ class LimiterProcessor extends AudioWorkletProcessor {
       const detRight = peakRight + (maxPeak - peakRight) * linkAmount;
       const targetGainLeft = detLeft <= kneeStartLinear
         ? 1.0
-        : this.computeGain(detLeft, ceiling, kneeStartLinear, kneeAmount);
+        : safe * this.computeGain(detLeft, ceiling, kneeStartLinear, kneeAmount);
       const targetGainRight = detRight === detLeft
         ? targetGainLeft
         : (detRight <= kneeStartLinear
           ? 1.0
-          : this.computeGain(detRight, ceiling, kneeStartLinear, kneeAmount));
+          : safe * this.computeGain(detRight, ceiling, kneeStartLinear, kneeAmount));
 
-      const transientGainL = transientPreserve > 0 ? this.detectTransient(delayedLeft, 0, transientPreserve) : 1.0;
-      const transientGainR = transientPreserve > 0 ? this.detectTransient(delayedRight, 1, transientPreserve) : 1.0;
+      const transientGainL = transientPreserve > 0 ? this.detectTransient(delayedLeft, 0, transientPreserve, preserveRelease) : 1.0;
+      const transientGainR = transientPreserve > 0 ? this.detectTransient(delayedRight, 1, transientPreserve, preserveRelease) : 1.0;
 
       envL = targetGainLeft < envL
         ? targetGainLeft + (envL - targetGainLeft) * attackCoeff
@@ -499,8 +571,23 @@ class LimiterProcessor extends AudioWorkletProcessor {
         ? targetGainRight + (envR - targetGainRight) * attackCoeff
         : targetGainRight + (envR - targetGainRight) * releaseCoeff;
 
-      let limitedLeft = delayedLeft * envL * transientGainL;
-      let limitedRight = delayedRight * envR * transientGainR;
+      let appliedL = envL, appliedR = envR;
+      if (truePeak) {
+        const l = this.left.detector.push(inL, ceilingLinear);
+        const r = this.right.detector.push(inR, ceilingLinear);
+        const peak = Math.max(l, r);
+        const linkedL = l + (peak - l) * linkAmount;
+        const linkedR = r + (peak - r) * linkAmount;
+        // Restore up to the requested fraction of gain on transients, never boost
+        // above unity. Decay with the envelope so the tail keeps its punch.
+        const shapedL = Math.min(1, envL + 2 * (transientGainL - 1));
+        const shapedR = Math.min(1, envR + 2 * (transientGainR - 1));
+        appliedL = this.left.gain(linkedL > ceilingLinear ? safe * ceilingLinear / linkedL : 1, shapedL, delay, wIdx, i);
+        appliedR = this.right.gain(linkedR > ceilingLinear ? safe * ceilingLinear / linkedR : 1, shapedR, delay, wIdx, i);
+      }
+      let limitedLeft = truePeak ? delay.read(lbLeft, wIdx, i, appliedL, this.left.previous) : delayedLeft * envL * transientGainL;
+      let limitedRight = truePeak ? delay.read(lbRight, wIdx, i, appliedR, this.right.previous) : delayedRight * envR * transientGainR;
+      if (++wIdx >= lbSize) wIdx = 0;
 
       // Brick wall: catch whatever slips past the attack stage
       if (limitedLeft > ceilingLinear) limitedLeft = ceilingLinear;
@@ -508,7 +595,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
       if (limitedRight > ceilingLinear) limitedRight = ceilingLinear;
       else if (limitedRight < -ceilingLinear) limitedRight = -ceilingLinear;
 
-      const grLinear = envL < envR ? envL : envR;
+      const grLinear = Math.min(appliedL, appliedR);
       if (grLinear < minGrLinear) minGrLinear = grLinear;
 
       // One picture column: loudest sample before and after limiting

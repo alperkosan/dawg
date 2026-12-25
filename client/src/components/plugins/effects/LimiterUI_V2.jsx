@@ -88,8 +88,6 @@ export default function LimiterUI(props) {
     onWheel: (dir) => p.set('ceiling', clamp(v.ceiling + dir * 0.1, -10, 0)),
   }];
 
-  const truePeak = v.truePeak && v.oversample >= 2;
-
   return (
     <Faceplate
       plugin={p}
@@ -119,8 +117,7 @@ export default function LimiterUI(props) {
       <Group end>
         <Stack>
           <Pick label="Style" options={STYLES} {...p.bind('mode')} />
-          <Switch label="True peak" title="Also catch peaks between samples" value={truePeak ? 1 : 0}
-            onChange={(on) => p.set(on ? { truePeak: 1, oversample: Math.max(4, v.oversample) } : { truePeak: 0 })} />
+          <Switch label="True peak" title="Also catch peaks between samples" {...p.bind('truePeak')} />
           <Switch label="Lift to 0 dB" title="Turn the result up by as much as the ceiling was lowered" {...p.bind('autoGain')} />
         </Stack>
       </Group>

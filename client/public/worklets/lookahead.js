@@ -23,14 +23,14 @@ export class Lookahead {
     this.delay = samples;
   }
 
-  read(line, pos, frame) {
+  read(line, pos, frame, gain = 1, previousGain = gain) {
     let at = pos - this.delay;
     if (at < 0) at += this.size;
-    const next = line[at];
+    const next = line[at] * gain;
     if (frame >= this.remaining) return next;
     let old = pos - this.previous;
     if (old < 0) old += this.size;
-    return next + (line[old] - next) * ((this.remaining - frame) / this.fade);
+    return next + (line[old] * previousGain - next) * ((this.remaining - frame) / this.fade);
   }
 
   advance(frames) {

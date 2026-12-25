@@ -90,10 +90,14 @@ it('keeps the fully wet OTT preset levels on noise and a hit after a pause', () 
 it.each(delayed)('%s delays by the reported number of samples at a fixed setting', name => {
   for (const rate of rates) for (const lookahead of [0, 1, 3, 5, 10]) {
     const x = signal(4096, i => 0.01 * Math.cos(i * 0.31));
-    const y = run(name, rate, { lookahead, inputGain: 0, saturation: 0, ratio: 1 }, x);
     const n = rate * lookahead / 1000;
-    const delay = name === 'limiter' ? Math.floor(n) : name === 'maximizer' ? 31 + Math.max(1, Math.round(n)) : Math.round(n);
-    expect(y.every((v, i) => v === (x[i - delay] ?? 0)), `${rate} Hz, ${lookahead} ms`).toBe(true);
+    for (const truePeak of name === 'compressor' ? [0] : [0, 1]) {
+      const y = run(name, rate, { lookahead, truePeak, inputGain: 0, saturation: 0, ratio: 1 }, x);
+      const minimum = truePeak ? 64 + Math.ceil(rate * 0.0015) : 0;
+      const delay = name === 'limiter' ? Math.max(minimum, Math.floor(n))
+        : name === 'maximizer' ? 31 + Math.max(1, minimum, Math.round(n)) : Math.round(n);
+      expect(y.every((v, i) => v === (x[i - delay] ?? 0)), `${rate} Hz, ${lookahead} ms, TP ${truePeak}`).toBe(true);
+    }
   }
 });
 

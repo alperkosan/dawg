@@ -498,9 +498,17 @@ export class EffectFactory {
     const oversampled = (factor) => (factor >= 8 ? 37 : factor >= 4 ? 35 : factor >= 2 ? 31 : 0);
 
     // 1. Dynamics (lookahead)
-    if (normalizedType === 'limiter') return Math.floor(lookahead(settings.lookahead, 5));
     if (normalizedType === 'compressor') return Math.round(lookahead(settings.lookahead, 3));
-    if (normalizedType === 'maximizer') return Math.max(1, Math.round(lookahead(settings.lookahead, 3))) + oversampled(2);
+    if (normalizedType === 'limiter' || normalizedType === 'maximizer') {
+      // AudioParams are single precision. Mirror peakLookahead() in public/worklets/true-peak.js.
+      const limiter = normalizedType === 'limiter';
+      const tp = settings.truePeak?.value ?? settings.truePeak ?? 1;
+      const ms = settings.lookahead?.value ?? settings.lookahead ?? (limiter ? 5 : 3);
+      const samples = Math.min(10, Math.fround(ms)) / 1000 * sampleRate;
+      const minimum = tp >= 0.5 ? 64 + Math.ceil(sampleRate * 0.0015) : 0;
+      return limiter ? Math.max(minimum, Math.floor(samples))
+        : Math.max(1, minimum, Math.round(samples)) + oversampled(2);
+    }
 
     // 2. Saturation (linear-phase oversampling)
     if (normalizedType === 'saturator') return oversampled(Number(settings.oversampling ?? 2));

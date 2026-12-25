@@ -172,7 +172,7 @@ export class NativeAudioEngine {
             await wasmAudioEngine.initialize(this.audioContext);
 
             // ✅ NEW: Initialize latency compensator after audioContext is created
-            this.latencyCompensator = new LatencyCompensator(this.audioContext);
+            this.latencyCompensator = new LatencyCompensator(this.audioContext, this.mixerInserts);
 
             // ✅ NOTE: AudioContext will be suspended until user interaction
             // We'll resume it when user clicks "Stüdyoya Gir" or starts playback
@@ -199,7 +199,7 @@ export class NativeAudioEngine {
         });
 
         // ✅ NEW: Initialize latency compensator after audioContext is created
-        this.latencyCompensator = new LatencyCompensator(this.audioContext);
+        this.latencyCompensator = new LatencyCompensator(this.audioContext, this.mixerInserts);
 
         // ✅ NOTE: AudioContext will be suspended until user interaction
         // We'll resume it when user clicks "Stüdyoya Gir" or starts playback

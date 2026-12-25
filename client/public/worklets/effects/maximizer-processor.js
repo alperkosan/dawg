@@ -14,6 +14,7 @@ import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { Lookahead } from '../lookahead.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
+import { TruePeak, PEAK_DELAY, PeakHold, peakLookahead } from '../true-peak.js';
 
 const METER_FPS = 15;
 
@@ -38,20 +39,18 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     this.lookahead = new Lookahead(this.sampleRate);
     const size = this.lookahead.size;
     this.pos = 0;
-    this.time = 0;
+    this.hold = new PeakHold(size);
     this.dryBuf = [new Float32Array(size), new Float32Array(size)];
     this.wetBuf = [new Float32Array(size), new Float32Array(size)];
-    this.queueGain = new Float64Array(size + 1);
-    this.queueTime = new Float64Array(size + 1);
-    this.queueHead = 0;
-    this.queueEnd = 0;
-    this.active = 0;
+    this.size = 0;
+    this.previousSize = 0;
+    this.truePeak = false;
     this.smoothBuf = new Float64Array(size).fill(1);
     this.smoothSum = 0;
     this.previousSum = 0;
     this.releaseGain = 1;
-    // Last three driven samples per channel, for inter-sample peak estimation
-    this.history = [new Float64Array(3), new Float64Array(3)];
+    this.detectors = [new TruePeak(), new TruePeak()];
+    this.clean = [new Float32Array(128), new Float32Array(128)];
 
     // Metering
     this.meterInterval = Math.max(1, Math.round(this.sampleRate / (128 * METER_FPS)));
@@ -149,18 +148,6 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     }
   }
 
-  // Largest value of the cubic through four samples, between the middle two
-  interSamplePeak(y0, y1, y2, y3) {
-    const c1 = 0.5 * (y2 - y0);
-    const c2 = y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3;
-    const c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2);
-    return Math.max(
-      Math.abs(y1 + c1 * 0.25 + c2 * 0.0625 + c3 * 0.015625),
-      Math.abs(y1 + c1 * 0.5 + c2 * 0.25 + c3 * 0.125),
-      Math.abs(y1 + c1 * 0.75 + c2 * 0.5625 + c3 * 0.421875)
-    );
-  }
-
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
@@ -175,21 +162,29 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     const wet = parameters.wet[0];
     const dryMix = 1 - wet;
     const truePeak = parameters.truePeak[0] >= 0.5;
+    if (truePeak && !this.truePeak) {
+      this.detectors[0].reset();
+      this.detectors[1].reset();
+    }
+    this.truePeak = truePeak;
     const delay = this.lookahead;
-    const before = delay.delay;
-    delay.set(Math.max(1, Math.round((parameters.lookahead[0] / 1000) * this.sampleRate)));
-    const size = delay.delay + 1;
-    if (before !== delay.delay) {
+    const minimum = truePeak ? peakLookahead(this.sampleRate) : 1;
+    delay.set(Math.max(minimum, Math.round((parameters.lookahead[0] / 1000) * this.sampleRate)));
+    const size = Math.max(1, delay.delay + 1 - (truePeak ? PEAK_DELAY : 0));
+    if (this.size !== size) {
+      this.previousSize = this.size;
       this.previousSum = this.smoothSum;
       this.smoothSum = this.gainSum(this.pos, size);
-      this.active = this.queueHead;
+      this.size = size;
     }
 
     const frames = input[0].length;
     for (let ch = 0; ch < channels; ch++) {
       const { os, dry, out } = this.shapers[ch];
-      const delayed = dry.push(input[ch]);
-      const high = os.up(input[ch]); // always run, so turning saturation up does not click
+      const clean = this.clean[ch];
+      for (let i = 0; i < frames; i++) clean[i] = Number.isFinite(input[ch][i]) ? input[ch][i] : 0;
+      const delayed = dry.push(clean);
+      const high = os.up(clean); // always run, so turning saturation up does not click
       if (saturation > 0.001) {
         const into = inputGain * bend;
         for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * into) / bend;
@@ -201,8 +196,11 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     }
 
     const capacity = delay.size;
-    const queueSize = this.queueGain.length;
-    const { queueGain, queueTime, smoothBuf } = this;
+    const smoothBuf = this.smoothBuf;
+    // Shorten only the attack window by the FIR delay. Keep both taps covered
+    // during fades, with an extra filter half-length to avoid bass ripple.
+    const longest = delay.remaining ? Math.max(delay.previous, delay.delay) : delay.delay;
+    const holdSize = truePeak ? Math.min(capacity, longest + PEAK_DELAY + 1) : size;
 
     for (let i = 0; i < frames; i++) {
       const pos = this.pos;
@@ -214,29 +212,11 @@ class MaximizerProcessor extends AudioWorkletProcessor {
         this.dryBuf[ch][pos] = this.shapers[ch].dry.line[i];
         this.wetBuf[ch][pos] = x;
 
-        const abs = x < 0 ? -x : x;
-        if (abs > peak) peak = abs;
-        const h = this.history[ch];
-        if (truePeak && (abs > ceiling * 0.5 || h[2] > ceiling * 0.5 || h[2] < -ceiling * 0.5)) {
-          const isp = this.interSamplePeak(h[0], h[1], h[2], x);
-          if (isp > peak) peak = isp;
-        }
-        h[0] = h[1]; h[1] = h[2]; h[2] = x;
+        const detected = truePeak ? this.detectors[ch].push(x, ceiling) : Math.abs(x);
+        if (detected > peak) peak = detected;
       }
       const needed = peak > ceiling ? ceiling / peak : 1;
-
-      // Keep minima for the full 10 ms so a longer tap can still see earlier peaks.
-      const now = this.time++;
-      let end = this.queueEnd;
-      while (end > this.queueHead && queueGain[(end - 1) % queueSize] >= needed) end--;
-      queueGain[end % queueSize] = needed;
-      queueTime[end % queueSize] = now;
-      this.queueEnd = end + 1;
-      if (queueTime[this.queueHead % queueSize] <= now - capacity) this.queueHead++;
-      let active = Math.min(this.active, end);
-      while (queueTime[active % queueSize] <= now - size) active++;
-      this.active = active;
-      const held = queueGain[active % queueSize];
+      const held = this.hold.push(needed, holdSize);
 
       // Release, then average across the window (reaches the minimum exactly on the peak)
       this.releaseGain = held < this.releaseGain
@@ -246,19 +226,22 @@ class MaximizerProcessor extends AudioWorkletProcessor {
       if (oldest < 0) oldest += capacity;
       this.smoothSum += this.releaseGain - smoothBuf[oldest];
       let gain = this.smoothSum / size;
+      let oldGain = gain;
       if (i < delay.remaining) {
-        const previousSize = delay.previous + 1;
+        const previousSize = this.previousSize;
         let old = pos - previousSize;
         if (old < 0) old += capacity;
         this.previousSum += this.releaseGain - smoothBuf[old];
-        gain += (this.previousSum / previousSize - gain) * ((delay.remaining - i) / delay.fade);
+        oldGain = this.previousSum / previousSize;
+        if (!truePeak) gain += (oldGain - gain) * ((delay.remaining - i) / delay.fade);
       }
       smoothBuf[pos] = this.releaseGain;
       if (pos === 0) this.smoothSum = this.gainSum(pos + 1, size); // bound rounding drift
       if (gain < this.minGain) this.minGain = gain;
 
       for (let ch = 0; ch < channels; ch++) {
-        let limited = delay.read(this.wetBuf[ch], pos, i) * gain;
+        let limited = truePeak ? delay.read(this.wetBuf[ch], pos, i, gain, oldGain)
+          : delay.read(this.wetBuf[ch], pos, i) * gain;
         if (limited > ceiling) limited = ceiling;
         else if (limited < -ceiling) limited = -ceiling;
         const out = delay.read(this.dryBuf[ch], pos, i) * dryMix + limited * wet;

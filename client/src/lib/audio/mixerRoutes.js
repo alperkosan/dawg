@@ -9,15 +9,21 @@ export function busesFedBy(track) {
   return [outputBusOf(track), ...sends].filter(Boolean);
 }
 
-/** Delay in samples from the input of a track to the master, the buses on its way included. */
-export function routeLatency(trackId, tracks, sampleRate) {
+/** Live inserts use Maps, offline snapshots use plain objects. Master is common to all routes. */
+export function routeLatency(trackId, tracks, sampleRate, includeMaster = true) {
   let samples = 0;
   const seen = new Set();
-  for (let id = trackId; id && tracks[id] && !seen.has(id); id = outputBusOf(tracks[id])) {
+  const live = tracks instanceof Map;
+  for (let id = trackId; id && !seen.has(id);) {
+    if (id === 'master' && !includeMaster) break;
     seen.add(id);
-    for (const fx of tracks[id].insertEffects || tracks[id].effects || []) {
+    const track = live ? tracks.get(id) : tracks[id];
+    const effects = track?.insertEffects || track?.effects || [];
+    for (const fx of effects instanceof Map ? effects.values() : effects) {
       if (!fx.bypass) samples += EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, sampleRate);
     }
+    if (id === 'master') break;
+    id = (live ? track?.routedBusId : outputBusOf(track)) || 'master';
   }
   return samples;
 }
