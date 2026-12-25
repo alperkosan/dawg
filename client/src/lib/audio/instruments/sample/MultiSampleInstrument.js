@@ -14,6 +14,7 @@
  * - Playing G4 (67) -> Uses C5 sample, pitch shifted -5 semitones
  */
 
+import { recordingCorrection } from '@/config/recordingCorrections.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { VoicePool } from '../base/VoicePool.js';
 import { SampleVoice } from './SampleVoice.js';
@@ -199,15 +200,8 @@ export class MultiSampleInstrument extends BaseInstrument {
                         const buffer = this.sampleBuffers.get(sample.url);
 
                         if (buffer) {
-                            const pitchShift = midiNote - sample.midiNote;
-
                             velocityMap.set(velocity, {
-                                buffer,
-                                baseNote: sample.midiNote,
-                                baseName: sample.note,
-                                pitchShift, // semitones
-                                url: sample.url,
-                                sustainLoop: sample.sustainLoop,
+                                ...this._mapSample(sample, buffer, midiNote),
                                 velocityRange: sample.velocityRange,
                                 roundRobinIndex: sample.roundRobinIndex // Store for round-robin
                             });
@@ -231,16 +225,7 @@ export class MultiSampleInstrument extends BaseInstrument {
                     const buffer = this.sampleBuffers.get(nearestSample.url);
 
                     if (buffer) {
-                        const pitchShift = midiNote - nearestSample.midiNote;
-
-                        map.set(midiNote, {
-                            buffer,
-                            baseNote: nearestSample.midiNote,
-                            baseName: nearestSample.note,
-                            pitchShift, // semitones
-                            sustainLoop: nearestSample.sustainLoop,
-                            url: nearestSample.url
-                        });
+                        map.set(midiNote, this._mapSample(nearestSample, buffer, midiNote));
                     }
                 }
             }
@@ -249,6 +234,21 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
 
         return map;
+    }
+
+    /** How a key plays a recording, with the measured faults of the recording put right. */
+    _mapSample(sample, buffer, midiNote) {
+        const { pitch, gain, startAt } = recordingCorrection(sample.url) || { pitch: 0, gain: 1, startAt: 0 };
+        return {
+            buffer,
+            baseNote: sample.midiNote,
+            baseName: sample.note,
+            pitchShift: midiNote - sample.midiNote + pitch, // semitones
+            gain,
+            startAt, // seconds
+            url: sample.url,
+            sustainLoop: sample.sustainLoop
+        };
     }
 
     /**
@@ -550,13 +550,8 @@ export class MultiSampleInstrument extends BaseInstrument {
                         const selectedSample = selectedGroup[0];
                         const buffer = this.sampleBuffers.get(selectedSample.url);
                         if (buffer) {
-                            const pitchShift = midiNote - selectedSample.midiNote;
                             return {
-                                buffer,
-                                baseNote: selectedSample.midiNote,
-                                baseName: selectedSample.note,
-                                pitchShift,
-                                url: selectedSample.url,
+                                ...this._mapSample(selectedSample, buffer, midiNote),
                                 roundRobinIndex: selectedSample.roundRobinIndex
                             };
                         }

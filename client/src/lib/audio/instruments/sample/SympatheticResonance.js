@@ -143,8 +143,8 @@ export class SympatheticResonance {
             // Configure gain envelope (ADSR)
             const attackTime = startTime + this.attack;
             const decayTime = attackTime + this.decay;
-            const peakGain = gain;
-            const sustainGain = gain * this.sustain;
+            const peakGain = gain * (mapping.gain ?? 1);
+            const sustainGain = peakGain * this.sustain;
 
             gainNode.gain.setValueAtTime(0, startTime);
             gainNode.gain.linearRampToValueAtTime(peakGain, attackTime);
@@ -156,7 +156,7 @@ export class SympatheticResonance {
             gainNode.connect(this.instrument.masterGain);
 
             // Start playback
-            source.start(startTime);
+            source.start(startTime, mapping.startAt || 0);
 
             // Schedule stop after a reasonable time (don't let it play forever)
             const stopTime = decayTime + 5.0; // 5 seconds after decay

@@ -87,7 +87,7 @@ export class SampleVoice extends BaseVoice {
      * @param {number} velocity - Note velocity (0-127)
      * @param {number} frequency - Target frequency (for pitch calculation)
      * @param {number} time - AudioContext time
-     * @param {Object} sampleData - { buffer, baseNote, pitchShift }
+     * @param {Object} sampleData - { buffer, baseNote, pitchShift, gain, startAt }
      * @param {Object} instrumentData - Instrument parameters (ADSR, etc.)
      */
     trigger(midiNote, velocity, frequency, time, sampleData = null, instrumentData = null, extendedParams = null) {
@@ -324,7 +324,7 @@ export class SampleVoice extends BaseVoice {
         // Sample analysis showed some samples have clipped peaks
         const sampleHeadroom = 0.85;  // -1.4dB safety headroom
         const sliceGainMultiplier = sliceParams ? clamp(sliceParams.gain ?? 1, 0, 2) : 1;
-        const finalGain = velocityGain * sampleHeadroom * sliceGainMultiplier;
+        const finalGain = velocityGain * sampleHeadroom * sliceGainMultiplier * (sampleData.gain ?? 1);
 
         this.gainNode.gain.setValueAtTime(finalGain, time);
 
@@ -439,6 +439,9 @@ export class SampleVoice extends BaseVoice {
             }
             // TODO: LFO modulation will be added later
         }
+
+        // The silence before the sound is never wanted, wherever the instrument starts
+        sampleStartOffset = Math.max(sampleStartOffset, sampleData.startAt || 0);
 
         // Clamp offset to valid range
         const bufferDuration = sampleData.buffer.duration || 1;
