@@ -44,7 +44,8 @@ export class BandListen {
     const from = engine?.masterAnalyzer;
     const monitor = engine?.mixerService?.monitor;
     const ctx = engine?.audioContext;
-    if (!from || !monitor || !ctx) return null;
+    const speakers = engine?.mixerService?.listening?.input;
+    if (!from || !monitor || !ctx || !speakers) return null;
     const filters = ['highpass', 'highpass', 'lowpass', 'lowpass'].map((type) => {
       const f = ctx.createBiquadFilter();
       f.type = type;
@@ -55,7 +56,7 @@ export class BandListen {
     band.gain.value = 0;
     this.path = { ctx, from, filters, band, monitor, closing: 0 };
     filters.forEach((f) => { f.frequency.value = this._edge(f, freq); });
-    [from, ...filters, band, ctx.destination].reduce((a, b) => { a.connect(b); return b; });
+    [from, ...filters, band, speakers].reduce((a, b) => { a.connect(b); return b; });
     return this.path;
   }
 

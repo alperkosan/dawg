@@ -44,6 +44,13 @@ function kFilters(rate) {
   return [shelf(), pass()];
 }
 
+/** How much power K weighting leaves of a frequency. */
+export function kWeight(hz, rate) {
+  const w = (2 * Math.PI * hz) / rate;
+  const power = (c0, c1, c2) => (c0 + c1 * Math.cos(w) + c2 * Math.cos(2 * w)) ** 2 + (c1 * Math.sin(w) + c2 * Math.sin(2 * w)) ** 2;
+  return kFilters(rate).reduce((all, [b0, b1, b2, a1, a2]) => (all * power(b0, b1, b2)) / power(1, a1, a2), 1);
+}
+
 /** K-weighted power of every slice, added to `out`. */
 function addLoudness(x, rate, size, out) {
   const [[b0, b1, b2, a1, a2], [, , , c1, c2]] = kFilters(rate);

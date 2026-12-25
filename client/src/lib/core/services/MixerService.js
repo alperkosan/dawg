@@ -13,6 +13,7 @@
 import { MixerInsert } from '../MixerInsert.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 import AudioEngineConfig from '../AudioEngineConfig.js';
+import { ListeningOutput } from '../../audio/ListeningOutput.js';
 
 export class MixerService {
     /**
@@ -31,6 +32,7 @@ export class MixerService {
         this.masterGain = null;
         this.masterAnalyzer = null;
         this.monitor = null;
+        this.listening = null;
     }
 
     /**
@@ -122,7 +124,8 @@ export class MixerService {
         // What the speakers get. Listening tools fade this down; meters and exports sit before it
         this.monitor = this.audioContext.createGain();
         this.masterAnalyzer.connect(this.monitor);
-        this.monitor.connect(this.audioContext.destination);
+        this.listening = new ListeningOutput(this.audioContext);
+        this.monitor.connect(this.listening.input);
 
         // Create master insert
         const masterInsert = new MixerInsert(this.audioContext, 'master', 'Master');

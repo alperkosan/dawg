@@ -1,7 +1,7 @@
 /** Plays a part of either song in a loop, switching between them without losing the place. */
 const FADE = 0.02;
 
-export function createReferencePlayer(context) {
+export function createReferencePlayer(context, output = context.destination) {
   let playing = null; // { source, gain, from, length, startedAt }
 
   const place = () => (playing ? (context.currentTime - playing.startedAt) % playing.length : 0);
@@ -38,7 +38,7 @@ export function createReferencePlayer(context) {
       filter.frequency.value = hz;
       return filter;
     }) : [];
-    [source, ...filters, gain, context.destination].reduce((a, b) => { a.connect(b); return b; });
+    [source, ...filters, gain, output].reduce((a, b) => { a.connect(b); return b; });
     source.start(now, from + at);
     playing = { source, gain, startedAt: now - at, length };
   };

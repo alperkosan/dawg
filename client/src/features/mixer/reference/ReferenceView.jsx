@@ -4,6 +4,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Music, Play, RefreshCw, SlidersHorizontal, Square } from 'lucide-react';
+import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -47,7 +48,7 @@ function useListening(songs, parts) {
     if (usePlaybackStore.getState().isPlaying) await usePlaybackStore.getState().togglePlayPause();
     const context = AudioContextService.getAudioContext();
     if (context.state !== 'running') await context.resume();
-    playerRef.current ||= createReferencePlayer(context);
+    playerRef.current ||= createReferencePlayer(context, AudioEngineGlobal.get()?.mixerService?.listening?.input);
     const song = songs[side];
     // Louder always seems better, so both play as loud as the quieter one, unless loudness is the question
     const level = finding?.id === 'loud' ? 0 : Math.min(songs.mine ? parts.mine.lufs : 0, songs.reference ? parts.reference.lufs : 0) - parts[side].lufs;

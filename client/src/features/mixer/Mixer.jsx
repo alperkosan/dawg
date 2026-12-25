@@ -31,6 +31,8 @@ import { EffectsRack } from './components/EffectsRack';
 import { MixerPrimaryMeter } from './components/MixerPrimaryMeter';
 import { ColorPicker } from './components/ColorPicker';
 import { useReferenceTexts } from './reference/referenceTexts';
+import { ListenAsBar, ListenAsButtons } from './listen/ListenAs';
+import { useListenAs } from './listen/useListenAs';
 import './Mixer.css';
 
 const SpatialMixer3D = lazy(() => import('./components/SpatialMixer3D'));
@@ -39,6 +41,7 @@ const ReferenceView = lazy(() => import('./reference/ReferenceView'));
 const Mixer = ({ isVisible = true }) => {
   const { t } = useLocale();
   const referenceText = useReferenceTexts();
+  const [speaker, setSpeaker] = useListenAs(isVisible);
   const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' | 'reference'
   const [showEffectsRack, setShowEffectsRack] = useState(true);
   const [showAddMenu, setShowAddMenu] = useState(false);
@@ -198,10 +201,14 @@ const Mixer = ({ isVisible = true }) => {
     setShowEffectsRack(true);
   }, []);
 
-  const openMasterEffects = useCallback(() => {
-    if (masterTrack) setActiveChannelId(masterTrack.id);
+  const openEffectsOf = useCallback((trackId) => {
+    setActiveChannelId(trackId);
     setShowEffectsRack(true);
-  }, [masterTrack, setActiveChannelId]);
+  }, [setActiveChannelId]);
+
+  const openMasterEffects = useCallback(() => {
+    if (masterTrack) openEffectsOf(masterTrack.id);
+  }, [masterTrack, openEffectsOf]);
 
   const handleColorSelect = useCallback((color) => {
     if (colorPickerState.trackId) {
@@ -415,6 +422,8 @@ const Mixer = ({ isVisible = true }) => {
         </div>
 
         <div className="mixer-2__header-right">
+          {!isMobile && <ListenAsButtons speaker={speaker} onChoose={setSpeaker} />}
+
           {/* Active Channel Indicator Chip */}
           {activeTrack && !isMobile && (
             <div className="mixer-2__active-chip" title={`Seçili kanal: ${activeTrack.name}`}>
@@ -442,6 +451,10 @@ const Mixer = ({ isVisible = true }) => {
           </button>
         </div>
       </div>
+
+      {speaker !== 'normal' && (
+        <ListenAsBar speaker={speaker} tracks={regularTracks} onClose={() => setSpeaker('normal')} onOpenChannel={openEffectsOf} />
+      )}
 
       {/* Main Console Body */}
       <div className="mixer-2__content">
