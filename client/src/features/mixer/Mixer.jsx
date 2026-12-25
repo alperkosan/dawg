@@ -22,6 +22,7 @@ import {
   ChevronDown,
   SlidersHorizontal,
   Box,
+  Ear,
 } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
@@ -29,13 +30,16 @@ import { MixerChannel } from './components/MixerChannel';
 import { EffectsRack } from './components/EffectsRack';
 import { MixerPrimaryMeter } from './components/MixerPrimaryMeter';
 import { ColorPicker } from './components/ColorPicker';
+import { useReferenceTexts } from './reference/referenceTexts';
 import './Mixer.css';
 
 const SpatialMixer3D = lazy(() => import('./components/SpatialMixer3D'));
+const ReferenceView = lazy(() => import('./reference/ReferenceView'));
 
 const Mixer = ({ isVisible = true }) => {
   const { t } = useLocale();
-  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' A/B switch
+  const referenceText = useReferenceTexts();
+  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' | 'reference'
   const [showEffectsRack, setShowEffectsRack] = useState(true);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showActiveOnly, setShowActiveOnly] = useState(false);
@@ -194,6 +198,11 @@ const Mixer = ({ isVisible = true }) => {
     setShowEffectsRack(true);
   }, []);
 
+  const openMasterEffects = useCallback(() => {
+    if (masterTrack) setActiveChannelId(masterTrack.id);
+    setShowEffectsRack(true);
+  }, [masterTrack, setActiveChannelId]);
+
   const handleColorSelect = useCallback((color) => {
     if (colorPickerState.trackId) {
       setTrackColor(colorPickerState.trackId, color);
@@ -324,6 +333,17 @@ const Mixer = ({ isVisible = true }) => {
                 <Box size={11} />
                 <span>3D</span>
               </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={viewMode === 'reference'}
+                className={`mixer-2__seg-btn ${viewMode === 'reference' ? 'is-active' : ''}`}
+                onClick={() => setViewMode('reference')}
+                title={referenceText.tabHint}
+              >
+                <Ear size={11} />
+                <span>{referenceText.tab}</span>
+              </button>
             </div>
           )}
 
@@ -450,7 +470,11 @@ const Mixer = ({ isVisible = true }) => {
         )}
 
         {/* Center Bay: A (2D Console Strips) <-> B (3D Spatial Soundstage) */}
-        {viewMode === '3d' && !isMobile ? (
+        {viewMode === 'reference' && !isMobile ? (
+          <Suspense fallback={<div className="mixer-2__3d-loading" />}>
+            <ReferenceView onOpenMaster={openMasterEffects} />
+          </Suspense>
+        ) : viewMode === '3d' && !isMobile ? (
           <Suspense
             fallback={
               <div className="mixer-2__3d-loading">
