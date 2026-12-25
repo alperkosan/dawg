@@ -14,6 +14,7 @@ const SAMPLE_KEYS = [
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
   'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
+  'pads', // a drum kit: what each key plays (see instruments/sample/pads.js)
 ];
 const KEYS = {
   zenith: [...SYNTH_KEYS, 'fm', 'transient', 'lfos', 'modSlots', 'macros'],

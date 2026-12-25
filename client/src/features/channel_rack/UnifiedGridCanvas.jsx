@@ -520,7 +520,8 @@ const UnifiedGridCanvas = React.memo(({
   // ✅ UTILITY: Detect if instrument should use step sequencer mode
   // Step sequencer: all notes are C4 or C5 (standard drum programming)
   // Mini preview: notes with other pitches (melodic instruments)
-  const isStepSequencerMode = useCallback((notes) => {
+  const isStepSequencerMode = useCallback((notes, instrument) => {
+    if (instrument?.pads) return false; // a kit has a drum per key: it is written in the piano roll
     if (notes.length === 0) return true; // Default to step sequencer for empty
 
     const C4_MIDI = 60;
@@ -716,7 +717,7 @@ const UnifiedGridCanvas = React.memo(({
       const notes = notesData[instrument.id] || [];
 
       // Skip mini-step dividers for mini preview mode
-      if (!isStepSequencerMode(notes)) continue;
+      if (!isStepSequencerMode(notes, instrument)) continue;
 
       const y = row * ROW_HEIGHT - scrollY;
 
@@ -745,7 +746,7 @@ const UnifiedGridCanvas = React.memo(({
       const notes = notesData[instrument.id] || [];
 
       // Skip note slots for mini preview mode
-      if (!isStepSequencerMode(notes)) continue;
+      if (!isStepSequencerMode(notes, instrument)) continue;
 
       const rowY = row * ROW_HEIGHT - scrollY;
       const slotY = rowY + noteSlotY;
@@ -789,7 +790,7 @@ const UnifiedGridCanvas = React.memo(({
       const rowY = row * ROW_HEIGHT - scrollY;
 
       // ✅ ADAPTIVE: Detect mode based on pitch range
-      const isMiniPreview = !isStepSequencerMode(notes);
+      const isMiniPreview = !isStepSequencerMode(notes, instrument);
 
       if (isMiniPreview) {
         // === MINI PREVIEW MODE: Show all pitches ===
@@ -891,7 +892,7 @@ const UnifiedGridCanvas = React.memo(({
         const notes = notesData[instrumentId] || [];
 
         // Only show ghost note in step sequencer mode
-        if (isStepSequencerMode(notes) && step >= startStep && step <= endStep) {
+        if (isStepSequencerMode(notes, instrument) && step >= startStep && step <= endStep) {
           // Check if note already exists at this position
           const noteExists = notes.some(n => cellOf(n) === step);
 
@@ -1049,7 +1050,7 @@ const UnifiedGridCanvas = React.memo(({
     if (!instrument) return;
 
     const notes = notesData[instrumentId] || [];
-    if (!isStepSequencerMode(notes)) return;
+    if (!isStepSequencerMode(notes, instrument)) return;
 
     const key = `${instrumentId}:${step}`;
     if (dragStrokeRef.current.visited.has(key)) return;
@@ -1124,7 +1125,7 @@ const UnifiedGridCanvas = React.memo(({
     if (!instrument) return;
 
     const notes = notesData[instrumentId] || [];
-    const isMiniPreview = !isStepSequencerMode(notes);
+    const isMiniPreview = !isStepSequencerMode(notes, instrument);
 
     if (isMiniPreview) {
       if (e.button === 0 && onInstrumentClick) {
@@ -1197,7 +1198,8 @@ function serializeInstrument(instrument) {
     name: instrument.name,
     color: instrument.color || null,
     isActive: Boolean(instrument.isActive),
-    isMuted: Boolean(instrument.isMuted)
+    isMuted: Boolean(instrument.isMuted),
+    kit: Boolean(instrument.pads)
   };
 }
 
@@ -1233,7 +1235,8 @@ function buildInstrumentSignature(instruments = []) {
         instrument.name ?? '',
         instrument.color ?? '',
         instrument.isActive ? '1' : '0',
-        instrument.isMuted ? '1' : '0'
+        instrument.isMuted ? '1' : '0',
+        instrument.pads ? '1' : '0'
       ].join(':');
     })
     .join('|');

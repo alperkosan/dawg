@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { same, useHistory } from '@/components/plugins/kit';
 import { engineName } from '@/config/instrumentNames';
+import { padRecordings } from '@/config/drumKits';
 import { apiClient } from '@/services/api';
 import { deletePreset, downloadPack, importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
 import { patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
@@ -17,7 +18,10 @@ const PLATES = {
   Nova: { paint: '#2F3A5C', dark: true },
   Volt: { paint: '#8A3A2B', dark: true },
   Sampler: { paint: '#CFC7B6' },
+  'Drum Kit': { paint: '#93A074' },
 };
+
+const soundsOf = (pads) => pads?.map((pad) => `${pad.note}:${pad.sound}`).join();
 
 const get = (source, path) => path.split('.').reduce((x, key) => x?.[key], source);
 
@@ -51,6 +55,12 @@ export function useInstrument(instrument, { onShare }) {
   const apply = useCallback((patch, keys, extra) => {
     // A macro is heard through the dials it moves
     const touched = keys.includes('macros') ? [...new Set([...keys, ...macroSections(latest.current.macros), ...macroSections(patch.macros)])] : keys;
+    // Another drum on a pad brings its recordings along
+    if (soundsOf(patch.pads) !== soundsOf(latest.current.pads)) {
+      const multiSamples = padRecordings(patch.pads);
+      hearPatch(id, type, { ...patch, multiSamples }, ['pads', 'multiSamples']);
+      extra = { ...extra, multiSamples };
+    }
     latest.current = patch;
     setV(patch);
     hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), touched);
@@ -92,8 +102,11 @@ export function useInstrument(instrument, { onShare }) {
 
   // Presets
   const [version, setVersion] = useState(0);
-  const presets = useMemo(() => listPresets(type), [type, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const presetId = instrument.presetId || `factory:${instrument.presetName}`;
+  const kit = Boolean(instrument.pads);
+  const presets = useMemo(() => listPresets(type, kit), [type, kit, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = instrument.presetId || `factory:${instrument.presetName}`;
+  // Undo brings the drums of the kit before back, so its name goes by what is on the pads
+  const presetId = (kit && chosen.startsWith('factory:') && presets.factory.find((x) => soundsOf(x.patch.pads) === soundsOf(v.pads))?.id) || chosen;
   const all = [...presets.factory, ...presets.user];
   const current = all.find((x) => x.id === presetId);
   const defaults = useMemo(
@@ -133,6 +146,20 @@ export function useInstrument(instrument, { onShare }) {
     },
   };
 
+  const rename = (name) => {
+    useInstrumentsStore.getState().updateInstrument(id, { name });
+    // The channel carries the instrument's name until someone names it differently
+    const track = useMixerStore.getState().mixerTracks.find((x) => x.id === instrument.mixerTrackId);
+    if (track?.name === instrument.name) useMixerStore.getState().setTrackName(track.id, name);
+  };
+  // A kit nobody has named is called what it is
+  const kitName = kit ? current?.name : undefined;
+  const lastKitName = useRef(kitName);
+  useEffect(() => {
+    if (kitName && kitName !== lastKitName.current && instrument.name === lastKitName.current) rename(kitName);
+    lastKitName.current = kitName || lastKitName.current;
+  }, [kitName]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const shown = useMemo(() => (aiming === null ? v : macroOpen(v, aiming)), [v, aiming]);
   const heard = useMemo(() => (aiming === null ? applyMacros(v) : shown), [v, aiming, shown]);
   const bind = (path) => {
@@ -160,12 +187,7 @@ export function useInstrument(instrument, { onShare }) {
     plate: { ...PLATES[engine], name: instrument.name },
     engine,
     icon: <InstrumentIcon of={instrument} color={instrument.color} size={26} />,
-    rename: (name) => {
-      useInstrumentsStore.getState().updateInstrument(id, { name });
-      // The channel carries the instrument's name until someone names it differently
-      const track = useMixerStore.getState().mixerTracks.find((x) => x.id === instrument.mixerTrackId);
-      if (track?.name === instrument.name) useMixerStore.getState().setTrackName(track.id, name);
-    },
+    rename,
     bypass: Boolean(instrument.isMuted),
     toggleBypass: () => useInstrumentsStore.getState().handleToggleInstrumentMute(id),
     reset: () => replace(defaults),

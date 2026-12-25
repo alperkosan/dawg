@@ -12,6 +12,7 @@ import { SynthScreen } from './SynthScreen';
 import { Macros } from './Macros';
 import { Amp, Effects, Filter, Movement, Oscillators } from './synthPages';
 import { KeymapDeck, KeymapScreen, SampleDeck, SampleScreen } from './SamplerDeck';
+import { DrumKit } from './DrumKit';
 import './InstrumentWindow.css';
 
 const PresetUploadModal = lazy(() => import('@/features/preset_library/components/PresetUploadModal'));
@@ -44,6 +45,7 @@ function Instrument({ instrument }) {
   const stop = (note) => { getPreviewManager()?.stopNote(note); letGo(note); };
   const keys = <Keys lit={typed} onPlay={play} onStop={stop} />;
 
+  if (p.v.pads) return <DrumKit p={p} played={played} onPlay={play} onStop={stop} />;
   if (!isSynth(instrument.type)) {
     const mapped = instrument.multiSamples?.length > 0;
     return (

@@ -10,6 +10,7 @@ import Toolbar from './components/Toolbar';
 import VelocityLane, { VELOCITY_TOOL_TYPES } from './components/VelocityLane';
 import { noteControls } from '@/lib/audio/noteExpression';
 import CCLanes from './components/CCLanes';
+import { FIRST_PAD, PAD_COUNT } from '@/lib/audio/instruments/sample/pads';
 import NotePropertiesPanel from './components/NotePropertiesPanel';
 import LoopRegionOverlay from './components/LoopRegionOverlay';
 import ShortcutsPanel from './components/ShortcutsPanel';
@@ -338,6 +339,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }
         return instruments[0] || null;
     }, [instruments, pianoRollInstrumentId, initialPrefs.lastInstrumentId]);
+
+    const pads = currentInstrument?.pads; // a drum kit names its keys
+    const homePitch = pads ? FIRST_PAD + PAD_COUNT / 2 : 60;
 
     // Same colour as the channel rack: the mixer channel's, else the instrument's own
     const noteColor = useMixerStore(state =>
@@ -981,6 +985,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             snapValue,
             qualityLevel,
             scaleHighlight: scaleHighlightEnabled ? getScaleSystem() : null,
+            pads,
             activeKeyboardNote,  // ✅ Add for keyboard preview highlight
             isSelectingTimeRange: noteInteractions.isSelectingTimeRange,
             timeRangeSelection: noteInteractions.timeRangeSelection
@@ -990,7 +995,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         if (timelineRenderer) {
             timelineRenderer.render(ctx, payload);
         }
-    }, [activeKeyboardNote, qualityLevel, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer, noteInteractions.isSelectingTimeRange, noteInteractions.timeRangeSelection]);
+    }, [pads, activeKeyboardNote, qualityLevel, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer, noteInteractions.isSelectingTimeRange, noteInteractions.timeRangeSelection]);
 
     const paintNotesLayer = useCallback((clipRect) => {
         const canvas = notesCanvasRef.current;
@@ -1021,6 +1026,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             loopRegion,
             dragState: rendererDragState,
             scaleHighlight: scaleHighlightEnabled ? scaleSystem : null,
+            pads,
             activeKeyboardNote
         };
 
@@ -1037,6 +1043,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             drawPianoRollForeground(ctx, payload);
         }
     }, [
+        pads,
         activeKeyboardNote,
         activeTool,
         ghostPosition,
@@ -1384,7 +1391,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         const currentNotes = noteInteractions.notes || [];
 
         if (currentNotes.length === 0) {
-            const c4Y = (127 - 60) * baseKeyH - gridH / 2;
+            const c4Y = (127 - homePitch) * baseKeyH - gridH / 2;
             requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0, scrollX: 0, scrollY: Math.max(0, c4Y), smooth: true });
             savePianoRollPrefs({ zoomX: 1.0, zoomY: 1.0 });
             return;
@@ -1429,7 +1436,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             smooth: true
         });
         savePianoRollPrefs({ zoomX: nextZoomX, zoomY: nextZoomY });
-    }, [noteInteractions.notes, requestViewportUpdate]);
+    }, [noteInteractions.notes, homePitch, requestViewportUpdate]);
 
     // Auto-center vertical view on notes (or C4) when switching instrument
     const lastCenteredInstRef = useRef(null);
@@ -1458,8 +1465,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         const gridH = Math.max(160, currentEngine.viewport.height - RULER_HEIGHT);
         const keyH = currentEngine.dimensions.keyHeight || 20;
 
-        let targetPitch = 60; // C4 default
-        if (Array.isArray(rawList) && rawList.length > 0) {
+        let targetPitch = homePitch;
+        if (!pads && Array.isArray(rawList) && rawList.length > 0) {
             const pitches = rawList
                 .map((n) => (typeof n?.pitch === 'number' ? n.pitch : null))
                 .filter((p) => p !== null);

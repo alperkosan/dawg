@@ -62,6 +62,7 @@ export const startTypingKeyboard = () => {
   typing = new TypingKeyboard({
     getTarget,
     getSettings: () => loadPianoRollPrefs().keyboardPianoSettings,
+    hasPads: (id) => Boolean(useInstrumentsStore.getState().instruments.find((inst) => inst.id === id)?.pads),
     noteOn: (id, pitch) => {
       engine()?.auditionNoteOn(id, pitch, TYPED_VELOCITY / 127);
       tell('midi:keyboardNoteOn', id, pitch);

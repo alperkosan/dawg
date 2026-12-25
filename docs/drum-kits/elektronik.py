@@ -1,4 +1,4 @@
-"""Jackin House ve Warehouse Techno: python3 elektronik.py house|techno HEDEF
+"""Jackin House, Warehouse Techno ve Night Drive Trap: python3 elektronik.py house|techno|trap HEDEF
 Davul makinesi sesleri burada sentezlenir; ziller CC0 kayitlarla karisir. Her vurus, analog makinedeki gibi ufak kaymalarla yeniden uretilir."""
 import sys
 from ortak import *
@@ -66,4 +66,24 @@ def techno():
         t=zaman(.35); k=kay(i,.004); m=np.sin(2*np.pi*331*k*t)*don(t,.05)*2.4; return oda(bir(cift(np.tanh(np.sin(2*np.pi*233*k*t+m)*don(t,.07)*1.6))),.4,db(-10),4000,i)
     S['Perc']=(.4,[[vurma(i) for i in(1,2,3,4)]])
     return S
-if __name__=='__main__': yaz({'house':house,'techno':techno}[sys.argv[1]](),sys.argv[2],('Kick','Rumble'))
+def sekizsekiz(i,l): # 808 bas: C1 (32.7 Hz) temel, basta kisa perde dususu, ust harmonikler kucuk hoparlorde de duyulsun
+    t=zaman(1.9); f=32.703*(1+3.2*np.exp(-t/.012)+.35*np.exp(-t/.05)); y=np.sin(2*np.pi*np.cumsum(f)/R+i*.02)
+    a=np.minimum(1,np.exp(-(t-.25)/.62)); s=[1.8,3.4][l]; y=np.tanh(y*a*s)/np.tanh(s)+.12*np.tanh(3*np.sin(4*np.pi*np.cumsum(f)/R)*a)*a
+    return cift(suz(y,[1400,2600][l]))
+def catlak(tohum,l): # sert, kuru trap trampeti: govde + clap + tiz catlak
+    n=int(.4*R); t=zaman(.4); g=trampet(tohum,212,[.7,.95][l],[.06,.085][l],[1.5,2.2][l]); c=clap(tohum+40,1400,.05,-18); tz=cift(suz(gurultu(n,tohum+9),6000,'high')*don(t,.03)); return bir(np.tanh(bir(topla([(g,1),(bir(c),db(-5)),(bir(tz),db(-9))]))*1.6))
+def trap():
+    S={}
+    S['Kick']=(.3,[[kick(210+10*l+i,52,[.07,.085][l],[1.,1.5][l],[.2,.45][l],[2.,3.][l],.022,300) for i in range(3)] for l in(0,1)])
+    S['808']=(1.9,[[sekizsekiz(i,l) for i in(0,1)] for l in(0,1)])
+    S['Snare']=(.4,[[catlak(220+10*l+i,l) for i in range(4)] for l in(0,1)])
+    S['Clap']=(.4,[[clap(260+20*l+i,[1250,1450][l],.07,-10) for i in range(4)] for l in(0,1)])
+    S['Rim']=(.16,[[rim(40+i,1850) for i in range(4)]])
+    S['Hat']=(.09,[[zil(f'oh_hh_closed_vl{l}_rr{i}',20+i,.09,[.009,.013,.018][l-2],7000,0,9,4) for i in(1,2,3,4)] for l in(2,3,4)])
+    S['Open_Hat']=(.4,[[zil(f'oh_hh_open_vl4_rr{i}',20+i,.5,.15,6000,-1,9) for i in(1,2,3)]])
+    def zilli(i): # iki tepeli metalik vurmali, drill'in karsi vuruslari
+        t=zaman(.3); k=kay(i,.004); return oda(bir(cift(suz(np.sin(2*np.pi*845*k*t)*don(t,.05)+.7*np.sin(2*np.pi*1262*k*t)*don(t,.035),500,'high'))),.3,db(-12),5000,i)
+    S['Perc']=(.3,[[zilli(60+i) for i in range(4)]])
+    S['Crash']=(2.6,[[np.tanh(bir(suz(al(f'oh_crash_crash_vl3_rr{i}'),900,'high'))[:int(2.7*R)]*2.5) for i in(1,2)]])
+    return S
+if __name__=='__main__': yaz({'house':house,'techno':techno,'trap':trap}[sys.argv[1]](),sys.argv[2],('Kick','Rumble','808'))

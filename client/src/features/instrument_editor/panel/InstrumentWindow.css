@@ -64,3 +64,19 @@
 .fp .inst-slices button { height: 26px; padding: 0 11px; border: 0; border-radius: 4px; background: #36322d; color: var(--bone); font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .fp .inst-slices button:hover:not(:disabled) { background: var(--bone); color: var(--screen); }
 .fp .inst-slices button:disabled { opacity: .45; cursor: default; }
+
+/* Drum kit: rubber pads on the plate, lit in red by what sounds */
+.inst-kit { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; flex: 1 1 0; min-height: 0; padding: 2px 20px 0; }
+.inst:has(.inst-kit) .fp-deck__row { min-height: 150px; }
+.inst-kit .fp-screen { height: 100%; border-radius: 6px; }
+.inst-pads { display: grid; grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr)); gap: 8px; min-height: 0; }
+.fp .inst-pads button { position: relative; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 10px 11px 9px; border-radius: 6px; overflow: hidden; background: var(--screen); color: var(--bone); text-align: left; touch-action: none; }
+.inst-pads button::before { content: ""; position: absolute; inset: 0; background: var(--hit); opacity: var(--lit, 0); }
+.inst-pads b, .inst-pads span { position: relative; }
+.inst-pads b { font-size: 14px; font-weight: 700; line-height: 1.15; }
+.inst-pads span { font-size: 12px; opacity: .6; }
+.fp .inst-pads button[aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--bone); }
+.fp .inst-pads button[data-empty] { background: var(--soft); color: var(--ink); }
+.fp .inst-pads button[data-empty][aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--ink); }
+.inst-pads button[data-muted] :is(b, span) { opacity: .35; }
+.fp[data-bypass] .inst-kit { opacity: .45; filter: grayscale(1); }

@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid';
+import { padRecordings } from '@/config/drumKits';
 import { storeManager } from '@/store/StoreManager';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -13,34 +14,18 @@ function freeTrack() {
   return unused && !unused.insertEffects?.length ? unused.id : useMixerStore.getState().addTrack('track');
 }
 
-/** Opens a kit: a channel and a mixer track for each drum, all of them through one bus. */
+/** Opens a kit: one channel whose keys are the drums, on a mixer track with the kit's effects. */
 export async function openDrumKit(kit, name = kit.name) {
-  const mixer = useMixerStore.getState();
-  const bus = mixer.addTrack('bus');
-  mixer.setTrackName(bus, name);
-  mixer.setTrackColor(bus, kit.color);
-  const chokeGroup = `hats-${uuidv4()}`; // two kits in one project keep their own hats
-
-  const tracks = kit.drums.map(({ name: drum, color, recordings, volume, pan = 0, hats }) => {
-    const track = freeTrack();
-    useInstrumentsStore.getState().handleAddNewInstrument({
-      type: 'sample', name: drum, color, mixerTrackId: track, multiSamples: recordings,
-      baseNote: 60, pianoRoll: true, oneShot: true, ...(hats && { chokeGroup }),
-    });
-    mixer.setTrackColor(track, color);
-    mixer.handleMixerParamChange(track, 'volume', volume);
-    mixer.handleMixerParamChange(track, 'pan', pan);
-    mixer.setTrackOutput(track, bus);
-    return track;
+  const id = `inst-${uuidv4()}`;
+  const track = freeTrack();
+  useInstrumentsStore.getState().handleAddNewInstrument({
+    id, type: 'sample', name, color: kit.color, mixerTrackId: track, presetId: `factory:${kit.id}`,
+    pads: kit.pads, multiSamples: padRecordings(kit.pads), oneShot: true, cutItself: false, pianoRoll: true,
   });
-
-  const chains = [...kit.drums.map((drum, i) => [tracks[i], drum.effects]), [bus, kit.effects || []]];
-  const rounds = Math.max(...chains.map(([, effects]) => effects.length));
-  for (let round = 0; round < rounds; round++) {
-    if (round) await wait(BETWEEN_EFFECTS_MS);
-    chains.forEach(([track, effects]) => {
-      if (effects[round]) useMixerStore.getState().handleMixerEffectAdd(track, ...effects[round]);
-    });
+  useMixerStore.getState().setTrackColor(track, kit.color);
+  for (const [i, effect] of kit.effects.entries()) {
+    if (i) await wait(BETWEEN_EFFECTS_MS);
+    useMixerStore.getState().handleMixerEffectAdd(track, ...effect);
   }
-  return { bus, tracks };
+  return useInstrumentsStore.getState().instruments.find((inst) => inst.id === id);
 }

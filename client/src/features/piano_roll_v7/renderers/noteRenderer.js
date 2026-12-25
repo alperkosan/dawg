@@ -1,3 +1,4 @@
+import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { globalStyleCache } from '../../../lib/rendering/StyleCache.js';
 import { parseHex, mix, css, inkOn, velocityFill } from '../utils/noteColors.js';
 import { shownLength } from '../utils/noteShape.js';
@@ -43,7 +44,7 @@ function dragged(note, dragState, snap) {
 }
 
 export class PremiumNoteRenderer {
-    renderNotes(ctx, notes, dimensions, viewport, selectedNoteIds, hoveredNoteId, activeTool = 'select', dragState = null, snapValue = 1, lod = 0, noteColor = null) {
+    renderNotes(ctx, notes, dimensions, viewport, selectedNoteIds, hoveredNoteId, activeTool = 'select', dragState = null, snapValue = 1, lod = 0, noteColor = null, pads = null) {
         const palette = this.palette(noteColor);
         const draggedIds = dragState?.currentDelta
             ? new Set(dragState.noteIds || [dragState.noteId])
@@ -60,7 +61,8 @@ export class PremiumNoteRenderer {
             isSelected: selectedNoteIds.has(note.id),
             isHovered: hoveredNoteId === note.id,
             isEraserTarget: activeTool === 'eraser' && hoveredNoteId === note.id,
-            lod
+            lod,
+            pads
         });
         // The selection lies on top
         for (const note of notes) if (!selectedNoteIds.has(note.id)) draw(note);
@@ -81,7 +83,7 @@ export class PremiumNoteRenderer {
         };
     }
 
-    renderNote(ctx, note, { stepWidth, keyHeight }, viewport, palette, { isSelected, isHovered, isEraserTarget, lod }) {
+    renderNote(ctx, note, { stepWidth, keyHeight }, viewport, palette, { isSelected, isHovered, isEraserTarget, lod, pads }) {
         const x = Math.round(note.startTime * stepWidth);
         const y = Math.round((127 - note.pitch) * keyHeight);
         // One pixel short, so neighbours and grid lines stay readable
@@ -129,7 +131,8 @@ export class PremiumNoteRenderer {
             // Follow the left edge, so a long note keeps its name while scrolling
             const textX = Math.min(Math.max(x + 6, viewport.scrollX + 6), x + width - 28);
             ctx.fillStyle = css(ink, 0.8);
-            ctx.fillText(this.pitchToNoteName(note.pitch), textX, y + height / 2 + 1);
+            const drum = padAt(pads, note.pitch);
+            ctx.fillText(drum?.note === note.pitch ? drum.name : this.pitchToNoteName(note.pitch), textX, y + height / 2 + 1, x + width - textX - 4);
         }
 
         // Grips where the note can be stretched

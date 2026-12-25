@@ -538,7 +538,7 @@ function ChannelRackComponent() {
     const handleInstrumentPickerSelect = (instrumentData) => {
       console.log('🎹 InstrumentPicker: Instrument selected via EventBus', instrumentData);
       channelsBeforeAdd.current = useInstrumentsStore.getState().instruments.length;
-      if (instrumentData.kit) openDrumKit(instrumentData.kit, instrumentData.name);
+      if (instrumentData.kit) openDrumKit(instrumentData.kit, instrumentData.name).then(usePanelsStore.getState().handleEditInstrument);
       else handleAddNewInstrument(instrumentData);
     };
 

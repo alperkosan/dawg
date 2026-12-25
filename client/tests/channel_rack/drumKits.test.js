@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EffectService } from '@/lib/services/EffectService';
-import { DRUM_KITS } from '@/config/drumKits';
+import { DRUM_KITS, padRecordings } from '@/config/drumKits';
+import { FIRST_PAD, PAD_COUNT } from '@/lib/audio/instruments/sample/pads';
+import { TypingKeyboard } from '@/lib/midi/typingKeyboard';
 import { openDrumKit } from '@/services/drumKits';
+import { listPresets, presetPatch } from '@/services/instrumentPresets';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 
@@ -15,41 +18,61 @@ beforeEach(() => {
 
 describe.each(DRUM_KITS)('$name', (kit) => {
   it('ships every recording and its preview', () => {
-    const urls = [kit.preview, ...kit.drums.flatMap((d) => d.recordings.map((r) => r.url))];
-    expect(urls.filter((url) => !fs.existsSync(path.join(path.resolve('public'), url)))).toEqual([]);
+    const files = [kit.preview, ...padRecordings(kit.pads).map((r) => r.url)].map((url) => path.join(path.resolve('public'), url));
+    expect(files.filter((file) => !fs.existsSync(file) || !fs.statSync(file).size)).toEqual([]);
   });
 
-  it('has takes for every velocity, all layers without a gap or overlap', () => {
-    kit.drums.forEach(({ name, recordings }) => {
+  it('has a drum on each pad, with takes for every velocity and no gap or overlap', () => {
+    expect(new Set(kit.pads.map((p) => p.note)).size).toBe(kit.pads.length);
+    kit.pads.forEach((pad) => {
+      expect(pad.note).toBeGreaterThanOrEqual(FIRST_PAD);
+      expect(pad.note).toBeLessThan(FIRST_PAD + PAD_COUNT);
       for (let v = 0; v <= 127; v++) {
-        const hit = recordings.filter(({ velocityRange: r }) => v >= r.min && v <= r.max);
-        expect(new Set(hit.map((r) => r.velocityRange.min)).size, `${name} ${v}`).toBe(1);
-        expect(hit.length, `${name} ${v}`).toBeGreaterThan(1);
+        const hit = padRecordings([pad]).filter(({ velocityRange: r }) => v >= r.min && v <= r.max);
+        expect(new Set(hit.map((r) => r.velocityRange.min)).size, `${pad.name} ${v}`).toBe(1);
+        expect(hit.length, `${pad.name} ${v}`).toBeGreaterThan(1);
       }
     });
   });
 
-  it('opens as ready mixed channels on one bus, and two kits keep their own hats', async () => {
+  it('opens as one channel with its effects, unedited', async () => {
     const before = useInstrumentsStore.getState().instruments.length;
-    const first = await openDrumKit(kit);
-    const second = await openDrumKit(kit);
-    const added = useInstrumentsStore.getState().instruments.slice(before);
-    expect(added).toHaveLength(kit.drums.length * 2);
-    expect(new Set([...first.tracks, ...second.tracks]).size).toBe(added.length);
+    const inst = await openDrumKit(kit);
+    expect(useInstrumentsStore.getState().instruments).toHaveLength(before + 1);
+    expect(inst).toMatchObject({ name: kit.name, oneShot: true, cutItself: false, pads: kit.pads });
+    const track = useMixerStore.getState().mixerTracks.find((t) => t.id === inst.mixerTrackId);
+    expect(track.insertEffects.map((e) => e.type)).toEqual(kit.effects.map(([type]) => type));
+    const preset = listPresets('sample', true).factory.find((p) => p.id === inst.presetId);
+    expect(presetPatch('sample', preset).pads).toEqual(inst.pads);
+  });
+});
 
-    const { mixerTracks } = useMixerStore.getState();
-    kit.drums.forEach((drum, i) => {
-      const inst = added[i];
-      const track = mixerTracks.find((t) => t.id === inst.mixerTrackId);
-      expect(inst).toMatchObject({ oneShot: true, cutItself: false });
-      expect(inst.multiSamples).toHaveLength(drum.recordings.length);
-      expect(track).toMatchObject({ output: first.bus, volume: drum.volume, pan: drum.pan ?? 0 });
-      expect(track.insertEffects.map((e) => e.type)).toEqual(drum.effects.map(([type]) => type));
-      expect(Boolean(inst.chokeGroup)).toBe(Boolean(drum.hats));
-    });
-    const bus = mixerTracks.find((t) => t.id === first.bus);
-    expect(bus.insertEffects.map((e) => e.type)).toEqual((kit.effects || []).map(([type]) => type));
-    const groups = added.map((i) => i.chokeGroup).filter(Boolean);
-    expect(new Set(groups).size).toBe(2);
+it('keeps the main drums on the same pads, so a beat fits every kit', () => {
+  for (const [note, name] of [[36, 'Kick'], [42, 'Hat'], [46, 'Open Hat']]) DRUM_KITS.forEach((kit) => expect(kit.pads.find((p) => p.note === note)?.name).toBe(name));
+});
+
+it('shows kits only to kits', () => {
+  expect(listPresets('sample').factory).toEqual([]);
+  expect(listPresets('sample', true).factory).toHaveLength(DRUM_KITS.length);
+});
+
+describe('typing on a kit', () => {
+  const keyboard = (kit) => {
+    const played = [];
+    const keys = new TypingKeyboard({ getTarget: () => 'x', getSettings: () => ({}), hasPads: () => kit, noteOn: (_, pitch) => played.push(pitch), noteOff() {} });
+    return { played, press: (code) => keys.keyDown({ code, preventDefault() {} }) };
+  };
+  it('plays the pads, four keys to a row', () => {
+    const { played, press } = keyboard(true);
+    ['KeyZ', 'KeyV', 'KeyA', 'Digit4'].forEach(press);
+    expect(played).toEqual([36, 39, 40, 51]);
+    expect(press('KeyP')).toBe(true); // a piano key without a pad: silent, but not a shortcut either
+    expect(played).toHaveLength(4);
+  });
+  it('is a piano on everything else', () => {
+    const { played, press } = keyboard(false);
+    press('KeyZ');
+    expect(played).toEqual([60]);
+    expect(press('KeyA')).toBe(false);
   });
 });

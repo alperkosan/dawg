@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MultiSampleInstrument } from '@/lib/audio/instruments/sample/MultiSampleInstrument';
+import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader';
+import { DRUM_KITS, padRecordings } from '@/config/drumKits';
+import { readPatch } from '@/lib/audio/synth/synthPatch';
+
+const param = () => ({ value: 0, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, setTargetAtTime() {}, cancelScheduledValues() {}, cancelAndHoldAtTime() {} });
+let sources;
+const node = () => ({ gain: param(), frequency: param(), Q: param(), pan: param(), playbackRate: param(), detune: param(), offset: param(), connect: (to) => to, disconnect() {}, start() {}, stop() {} });
+const makeContext = () => ({
+  currentTime: 0, sampleRate: 48000, createGain: node, createBiquadFilter: node, createStereoPanner: node, createConstantSource: node,
+  createBufferSource: () => { const s = { ...node(), start(t) { this.from = t; }, stop(t) { this.until = t; } }; sources.push(s); return s; },
+});
+const buffersOf = (samples) => new Map(samples.map((s) => [s.url, { name: s.url, duration: 2, sampleRate: 48000, numberOfChannels: 2 }]));
+async function open(id, change = (pads) => pads) {
+  const pads = change(DRUM_KITS.find((k) => k.id === id).pads.map((p) => ({ ...p })));
+  const multiSamples = padRecordings(pads);
+  const kit = new MultiSampleInstrument({ id: Math.random(), name: id, type: 'sample', multiSamples, pads, oneShot: true, cutItself: false }, makeContext(), buffersOf(multiSamples));
+  await kit.initialize();
+  return kit;
+}
+const drums = () => sources.map((s) => s.buffer.name.match(/kits\/[^/]+\/(.+)_v/)[1].replace('_mix', ''));
+const only = (note, change) => (pads) => pads.map((p) => (p.note === note ? { ...p, ...change } : p));
+
+beforeEach(() => { sources = []; vi.useFakeTimers(); vi.spyOn(console, 'log').mockImplementation(() => {}); });
+
+describe('a drum kit in one instrument', () => {
+  it('plays another drum on every pad, at its own pitch, and nothing between the pads', async () => {
+    const kit = await open('boom-bap');
+    [36, 38, 42, 43, 60, 49].forEach((note, t) => kit.noteOn(note, 100, t));
+    expect(drums()).toEqual(['Kick', 'Snare', 'Hat', 'Crash']);
+    sources.forEach((s) => expect(s.playbackRate.value).toBe(1));
+  });
+
+  it('lets the closed hat end the open one, also when an export writes it first, and leaves the other drums alone', async () => {
+    const kit = await open('boom-bap');
+    kit.noteOn(46, 100, 0); kit.noteOn(38, 100, 0); kit.noteOn(42, 100, 0.5);
+    expect(sources[0].until).toBeCloseTo(0.53, 1);
+    expect(sources[1].until).toBeGreaterThanOrEqual(2);
+    sources = [];
+    const other = await open('boom-bap');
+    [0.9, 0.5].forEach((t) => other.noteOn(42, 100, t));
+    other.noteOn(46, 100, 0);
+    expect(sources[2].until).toBeCloseTo(0.53, 1);
+  });
+
+  it('plays the 808 in tune on the keys below the pads, one note at a time', async () => {
+    const kit = await open('trap');
+    [[41, 0], [24, 0.5], [27, 1]].forEach(([note, t]) => kit.noteOn(note, 100, t));
+    expect(drums()).toEqual(['808', '808', '808']);
+    [1, 1, 2 ** (3 / 12)].forEach((rate, i) => expect(sources[i].playbackRate.value).toBeCloseTo(rate, 5));
+    expect(sources[0].until).toBeCloseTo(0.53, 1);
+    expect(sources[1].until).toBeCloseTo(1.03, 1);
+  });
+
+  it('follows the settings of the pad: mute, tune and decay', async () => {
+    const kit = await open('house', (pads) => only(38, { muted: true })(only(39, { pitch: 12, decay: 100 })(pads)));
+    kit.noteOn(38, 100, 0); kit.noteOn(39, 100, 0); kit.noteOn(36, 100, 0);
+    expect(drums()).toEqual(['Clap', 'Kick']);
+    expect(sources[0].playbackRate.value).toBe(2);
+    expect(sources[0].until).toBeLessThan(0.7);
+    kit.updateParameters({ pads: only(38, { muted: false })(kit.data.pads) });
+    kit.noteOn(38, 100, 1);
+    expect(drums().at(-1)).toBe('Snare');
+  });
+
+  it('takes a drum from another kit, and is silent on stop', async () => {
+    const kit = await open('house');
+    const clap = DRUM_KITS.find((k) => k.id === 'trap').pads.find((p) => p.name === 'Clap');
+    const pads = [...kit.data.pads, { ...clap, note: 50 }];
+    vi.spyOn(SampleLoader, 'preloadInstrument').mockImplementation(async ({ multiSamples }) => buffersOf(multiSamples));
+    kit.updateParameters({ pads, multiSamples: padRecordings(pads) });
+    await vi.waitFor(() => { kit.noteOn(50, 100, 0); expect(sources).toHaveLength(1); });
+    expect(sources[0].buffer.name).toContain('kits/trap/Clap');
+    kit.noteOff(null, 0.5);
+    expect(sources[0].until).toBeLessThan(0.6);
+    expect(kit.hits).toEqual([]);
+  });
+
+  it('is kept whole in a project', () => {
+    const { pads } = DRUM_KITS[0];
+    expect(readPatch('sample', { pads, multiSamples: [1] }).pads).toEqual(pads);
+  });
+});

@@ -15,6 +15,7 @@ export const engineName = (inst) => {
   if (inst?.type === 'zenith') return 'Nova';
   if (inst?.type === 'vasynth') return 'Volt';
   if (inst?.type === 'synth') return 'Forge';
+  if (inst?.pads) return 'Drum Kit';
   return 'Sampler';
 };
 
@@ -58,7 +59,8 @@ const KINDS = [
 /** Which drawing fits: the name first, then the preset, the sample file, and last the engine. */
 export function instrumentKind(of) {
   if (!of) return 'synth';
-  const { name, presetName, url, type, multiSamples } = typeof of === 'string' ? { name: of } : of;
+  const { name, presetName, url, type, multiSamples, pads } = typeof of === 'string' ? { name: of } : of;
+  if (pads) return 'drum';
   const file = url && !/^(data|blob):/.test(url) ? url.split('/').pop() : '';
   for (const text of [name, presetName, file]) {
     // "_" counts as a letter for \b, so split on it

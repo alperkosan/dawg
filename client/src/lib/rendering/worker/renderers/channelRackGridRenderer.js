@@ -241,7 +241,7 @@ function drawHardwareStepPads(ctx, state, bounds, styles) {
     const instrument = instruments[row];
     if (!instrument) continue;
     const notes = notesData[instrument.id] || [];
-    if (!isStepSequencerRow(notes)) continue;
+    if (!isStepSequencerRow(notes, instrument)) continue;
 
     const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
 
@@ -276,10 +276,10 @@ function drawNotesLayer(ctx, state, bounds, styles) {
     const padColor = instrument.color || styles.accentCool;
     const isMuted = Boolean(instrument.isMuted);
 
-    if (isStepSequencerRow(notes)) {
+    if (isStepSequencerRow(notes, instrument)) {
       drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewportWidth, padColor, isMuted);
     } else {
-      drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles);
+      drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles, instrument.kit);
     }
   }
 }
@@ -338,18 +338,21 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
   ctx.restore();
 }
 
-function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles) {
+function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles, kit) {
+  // A kit has no melody to draw: its drums lie on lines of their own, one below the other
+  const lanes = kit ? [...new Set(notes.map(getNotePitch))].sort((a, b) => a - b) : null;
+  const heightOf = (note) => (lanes ? lanes.indexOf(getNotePitch(note)) : getNotePitch(note));
   let minPitch = 127;
   let maxPitch = 0;
 
   notes.forEach(note => {
-    const midi = getNotePitch(note);
+    const midi = heightOf(note);
     if (midi < minPitch) minPitch = midi;
     if (midi > maxPitch) maxPitch = midi;
   });
 
-  const pitchPadding = 4;
-  minPitch = Math.max(0, minPitch - pitchPadding);
+  const pitchPadding = lanes ? 1 : 4;
+  minPitch = Math.max(lanes ? -1 : 0, minPitch - pitchPadding);
   maxPitch = Math.min(127, maxPitch + pitchPadding);
   const pitchRange = Math.max(1, maxPitch - minPitch);
 
@@ -373,7 +376,7 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
 
     if (step + actualDuration < startStep || step > endStep) continue;
 
-    const midi = getNotePitch(note);
+    const midi = heightOf(note);
     const normalizedPitch = (midi - minPitch) / pitchRange;
     const noteY = previewY + previewHeight * (1 - normalizedPitch);
     const noteHeight = Math.max(3, Math.min(6, previewHeight / pitchRange));
@@ -400,7 +403,7 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   if (!instrument) return;
 
   const notes = state.notesData[instrumentId] || [];
-  if (!isStepSequencerRow(notes)) return;
+  if (!isStepSequencerRow(notes, instrument)) return;
 
   const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
   const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
@@ -457,7 +460,8 @@ function drawPatternOverlay(ctx, patternLength, totalSteps, scrollX, width, heig
   }
 }
 
-function isStepSequencerRow(notes) {
+function isStepSequencerRow(notes, instrument) {
+  if (instrument?.kit) return false;
   if (!notes || !notes.length) return true;
   for (let i = 0; i < notes.length; i++) {
     const midi = getNotePitch(notes[i]);

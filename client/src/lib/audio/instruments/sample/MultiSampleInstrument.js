@@ -23,6 +23,8 @@ import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js
 import { VelocityCurve, VelocityCurveType } from './VelocityCurve.js';
 import { SympatheticResonance } from './SympatheticResonance.js';
 import { chokeOthers, forgetHits } from '../base/chokeGroups.js';
+import { SampleLoader } from '../loaders/SampleLoader.js';
+import { FULL_DECAY, padAt, padPitch } from './pads.js';
 
 const CHOKE_FADE = 0.03; // a closing hi-hat is quick, but not a click
 const STOP_FADE = 0.05;
@@ -42,7 +44,10 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         // Playback settings
         // ⚡ OPTIMIZED: Reduced from 32 to 16 voices (AudioNode optimization)
-        this.maxPolyphony = 16;
+        this.maxPolyphony = instrumentData.pads ? 32 : 16; // a whole kit rings at once
+
+        // What the pads played, and will play: [{ note, time, velocity }]
+        this.hits = [];
 
         // ✅ NEW: Voice pooling for CPU efficiency and voice stealing
         this.voicePool = null;
@@ -174,10 +179,13 @@ export class MultiSampleInstrument extends BaseInstrument {
      */
     _buildSampleMap() {
         const map = new Map();
-        const samples = [...this.multiSamples].sort((a, b) => a.midiNote - b.midiNote);
-        const layered = samples.some(s => s.velocityRange);
+        const all = [...this.multiSamples].sort((a, b) => a.midiNote - b.midiNote);
+        const layered = all.some(s => s.velocityRange);
 
         for (let midiNote = 0; midiNote <= 127; midiNote++) {
+            // On a kit a key plays its own drum or nothing, never the drum next to it
+            const pad = padAt(this.data.pads, midiNote);
+            const samples = this.data.pads ? all.filter(s => s.midiNote === pad?.note) : all;
             if (!layered) {
                 const entry = this._mapTakes(samples, midiNote);
                 if (entry) map.set(midiNote, entry);
@@ -281,6 +289,9 @@ export class MultiSampleInstrument extends BaseInstrument {
             return;
         }
 
+        const pad = padAt(this.data.pads, midiNote);
+        if (this.data.pads && (!pad || pad.muted)) return;
+
         // ✅ VELOCITY LAYERS: Get sample mapping for this note and velocity
         const mapping = this._getSampleMapping(midiNote, mappedVelocity);
 
@@ -290,6 +301,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
 
         try {
+            if (pad) return this._hitPad(pad, midiNote, mappedVelocity, time, mapping, extendedParams);
+
             // ✅ CUT ITSELF: Check if same note should cut itself
             const cutItself = this.data.cutItself !== undefined ? this.data.cutItself : false;
             const allowPolyphony = !cutItself; // If cutItself=true, don't allow polyphony for same note
@@ -323,6 +336,47 @@ export class MultiSampleInstrument extends BaseInstrument {
         } catch (error) {
             console.error(`❌ MultiSample noteOn failed:`, error);
         }
+    }
+
+    /** One drum of a kit: it rings out by itself, and pads that choke each other end where the next one sounds. */
+    _hitPad(pad, midiNote, velocity, time, mapping, extendedParams) {
+        const live = !this.voicePool.isOffline;
+        if (live) this.hits = this.hits.filter((hit) => hit.time > this.audioContext.currentTime - 1);
+        const together = (note) => {
+            const other = padAt(this.data.pads, note);
+            return other === pad ? Boolean(pad.keys) : other?.choke === pad.choke;
+        };
+        if (pad.choke) this.voicePool.choke(time, CHOKE_FADE, false, (voice) => together(voice.currentNote));
+
+        const voice = this.voicePool.allocate(midiNote, true);
+        if (!voice) return;
+        const pan = Math.max(-1, Math.min(1, pad.pan + (extendedParams?.pan ?? 0)));
+        const sound = {
+            ...mapping,
+            pitchShift: mapping.pitchShift - (midiNote - mapping.baseNote) + padPitch(pad, midiNote),
+            // A panner takes 3 dB from a mono recording, even one that is hardly moved
+            gain: mapping.gain * pad.gain * (pan && mapping.buffer.numberOfChannels === 1 ? Math.SQRT2 : 1),
+        };
+        const short = pad.decay < FULL_DECAY;
+        const shape = short ? { ...this.data, envelopeEnabled: true, attack: 0, decay: pad.decay, sustain: 0 } : this.data;
+        voice.trigger(midiNote, velocity, this.midiToFrequency(midiNote), time, sound, shape, this._voiceParams({ ...extendedParams, pan }));
+
+        // An export may write the hats out of order: this hit also ends where a later one is already waiting
+        const next = pad.choke ? Math.min(...this.hits.filter((hit) => hit.time > time && together(hit.note)).map((hit) => hit.time)) : Infinity;
+        if (next < Infinity) voice.stop(next, CHOKE_FADE);
+        this.hits.push({ note: midiNote, time, velocity });
+        this.voicePool.release(midiNote, time + Math.min(this._ringTime(sound), short ? pad.decay / 1000 + 0.01 : Infinity));
+        this._trackNoteOn(midiNote, velocity, time);
+    }
+
+    /** Other recordings on the pads. The old ones play until the new ones have arrived. */
+    async _loadRecordings(samples) {
+        this.multiSamples = samples;
+        const loaded = await SampleLoader.preloadInstrument({ name: this.name, multiSamples: samples }, this.audioContext);
+        if (this.multiSamples !== samples || !this.voicePool) return; // changed again, or gone
+        loaded.forEach((buffer, url) => this.sampleBuffers.set(url, buffer));
+        this.roundRobinCounters.clear();
+        this.sampleMap = this._buildSampleMap();
     }
 
     /** The recording a key plays at this velocity; repeated hits take turns between its takes. */
@@ -369,6 +423,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         if (this.data.oneShot) {
             if (midiNote !== null) return this._trackNoteOff(midiNote);
             forgetHits(this);
+            this.hits = [];
             this.voicePool.choke(time, STOP_FADE, true);
         }
 
@@ -415,6 +470,7 @@ export class MultiSampleInstrument extends BaseInstrument {
     stopAll() {
         if (!this._isInitialized) return;
         forgetHits(this);
+        this.hits = [];
 
         console.log(`🛑 MultiSample stopAll: ${this.name} (${this.voicePool.activeVoices.size} active)`);
 
@@ -440,6 +496,8 @@ export class MultiSampleInstrument extends BaseInstrument {
                 this.data[key] = params[key];
             }
         });
+
+        if (params.pads && params.multiSamples) this._loadRecordings(params.multiSamples);
 
         // ✅ SAMPLE START MODULATION: Update sampleStart and sampleStartModulation
         if (params.sampleStart !== undefined) {

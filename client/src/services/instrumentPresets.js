@@ -3,6 +3,7 @@
  * and packs (one file with several sounds in it). Own waves live inside the patch, so nothing goes missing.
  */
 import { cleanPatch, isSynth, readPatch } from '@/lib/audio/synth/synthPatch';
+import { DRUM_KITS } from '@/config/drumKits';
 import { VA_SYNTH_PRESETS, ZENITH_SYNTH_PRESETS } from '@/config/instrumentCategories';
 import { useAuthStore } from '@/store/useAuthStore';
 
@@ -26,8 +27,12 @@ const FACTORY = Object.fromEntries(Object.entries({ zenith: ZENITH_SYNTH_PRESETS
   Object.values(groups).flatMap((g) => g.presets.map((p) => ({ id: `factory:${p.presetName}`, name: p.name, category: g.name, presetName: p.presetName }))),
 ]));
 
-export function listPresets(type) {
-  const user = load(key(type)).map((p) => ({ id: p.id, name: p.name, patch: p.data }));
+const KITS = DRUM_KITS.map(({ id, name, pads }) => ({ id: `factory:${id}`, name, category: 'Drum kits', patch: { pads, oneShot: true, cutItself: false } }));
+
+/** `kit`: drum kits and other samplers share an engine, but the sound of one means nothing to the other. */
+export function listPresets(type, kit = false) {
+  const user = load(key(type)).map((p) => ({ id: p.id, name: p.name, patch: p.data })).filter((p) => Boolean(p.patch?.pads) === kit);
+  if (kit) return { factory: KITS, user };
   const community = load('downloaded_presets')
     .filter((p) => p.engineType?.toLowerCase() === type && (p.presetType || 'instrument') === 'instrument')
     .map((p) => ({ id: p.id, name: p.name, category: 'Community', patch: p.presetData }));

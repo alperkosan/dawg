@@ -1,3 +1,5 @@
+import { FIRST_PAD } from '@/lib/audio/instruments/sample/pads';
+
 /**
  * The computer keyboard as a piano: two rows, laid out like the keys of a real one.
  * By position (`event.code`), so it is the same on a Turkish keyboard.
@@ -8,6 +10,10 @@ const ROWS = [
   'KeyQ Digit2 KeyW Digit3 KeyE KeyR Digit5 KeyT Digit6 KeyY Digit7 KeyU KeyI Digit9 KeyO Digit0 KeyP'
 ];
 const SEMITONES = Object.fromEntries(ROWS.flatMap((row, octave) => row.split(' ').map((code, i) => [code, octave * 12 + i])));
+
+/** On a drum kit the left of the keyboard is the pads: four rows of four, laid out as on screen. */
+const PADS = Object.fromEntries(['KeyZ KeyX KeyC KeyV', 'KeyA KeyS KeyD KeyF', 'KeyQ KeyW KeyE KeyR', 'Digit1 Digit2 Digit3 Digit4']
+  .flatMap((row, y) => row.split(' ').map((code, x) => [code, FIRST_PAD + y * 4 + x])));
 
 const SCALES = {
   major: [0, 2, 4, 5, 7, 9, 11],
@@ -20,11 +26,12 @@ export class TypingKeyboard {
    * @param {object} deps
    * @param {() => string|null} deps.getTarget instrument for the next note
    * @param {() => {baseOctave: number, scale: string}} deps.getSettings
+   * @param {(instrumentId: string) => boolean} [deps.hasPads] is it a drum kit?
    * @param {(instrumentId: string, pitch: number) => void} deps.noteOn
    * @param {(instrumentId: string, pitch: number) => void} deps.noteOff
    */
-  constructor({ getTarget, getSettings, noteOn, noteOff }) {
-    Object.assign(this, { getTarget, getSettings, noteOn, noteOff });
+  constructor({ getTarget, getSettings, hasPads = () => false, noteOn, noteOff }) {
+    Object.assign(this, { getTarget, getSettings, hasPads, noteOn, noteOff });
     this.held = new Map(); // key -> { instrumentId, pitch }
   }
 
@@ -38,12 +45,13 @@ export class TypingKeyboard {
 
   /** @returns {boolean} whether the key was a piano key */
   keyDown(e) {
-    if (!(e.code in SEMITONES) || e.ctrlKey || e.metaKey || e.altKey) return false;
-    e.preventDefault();
-    if (e.repeat || this.held.has(e.code)) return true;
+    if (e.ctrlKey || e.metaKey || e.altKey) return false;
     const instrumentId = this.getTarget();
-    if (!instrumentId) return true;
-    const note = { instrumentId, pitch: this._pitch(e.code) };
+    const pads = instrumentId && this.hasPads(instrumentId);
+    if (!(e.code in SEMITONES) && !(pads && e.code in PADS)) return false;
+    e.preventDefault();
+    if (e.repeat || this.held.has(e.code) || !instrumentId || (pads && !(e.code in PADS))) return true;
+    const note = { instrumentId, pitch: pads ? PADS[e.code] : this._pitch(e.code) };
     this.held.set(e.code, note);
     this.noteOn(note.instrumentId, note.pitch);
     return true;

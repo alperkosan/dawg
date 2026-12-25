@@ -202,13 +202,18 @@ export function Switch({ label, value, onChange, on = 1, off = 0, title, disable
 /** Dropdown for longer lists. options: [{ value, label }] */
 export function Pick({ label, value, onChange, options, disabled }) {
   const id = useId();
+  const Option = (o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>;
+  const groups = [...new Set(options.map((o) => o.group))];
   return (
     <div className="fp-field">
       {label && <label className="fp-label" htmlFor={id}>{label}</label>}
       <div className="fp-pick">
         <select id={id} aria-label={label} value={String(value ?? '')} disabled={disabled}
           onChange={(e) => onChange?.(options.find((o) => String(o.value) === e.target.value)?.value)}>
-          {options.map((o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>)}
+          {groups.map((group) => {
+            const own = options.filter((o) => o.group === group).map(Option);
+            return group ? <optgroup key={group} label={group}>{own}</optgroup> : own;
+          })}
         </select>
         <ChevronDown size={14} aria-hidden="true" />
       </div>

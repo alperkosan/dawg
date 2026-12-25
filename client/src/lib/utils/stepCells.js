@@ -28,13 +28,14 @@ const shifts = (channels, fits) => channels.flatMap((notes) => {
  * Where a hit put on a step should sound. A groove lives in the notes, so a new one follows its neighbours:
  * its own channel at the same place in the beat, then the other channels there, then every off-beat 16th.
  * On the beat only the channel itself counts: a late snare must not drag the kick along.
+ * With `pitch` only the notes of that pitch are its own, for on a drum kit every key is another drum.
  */
-export function timeInGroove(data, instrumentId, step) {
+export function timeInGroove(data, instrumentId, step, pitch) {
   if (!Number.isInteger(step)) return step;
   const samePlace = (cell) => (cell - step) % 4 === 0;
   const all = Object.values(data || {});
   const found = [
-    () => shifts([data?.[instrumentId]], samePlace),
+    () => shifts([(data?.[instrumentId] || []).filter((note) => pitch === undefined || note.pitch === pitch)], samePlace),
     () => (step % 4 ? shifts(all, samePlace) : []),
     () => (step % 2 ? shifts(all, (cell) => cell % 2 === 1) : []),
   ];

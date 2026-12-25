@@ -1,5 +1,6 @@
 import { Command } from './Command';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
@@ -34,7 +35,8 @@ export class FillPatternCommand extends Command {
                 : (calculatePatternLoopLength(activePattern) || 64);
 
         // Determine default pitch and velocity from existing notes or defaults
-        let defaultPitch = 'C4';
+        const pads = useInstrumentsStore.getState().instruments.find((inst) => inst.id === this.instrumentId)?.pads;
+        let defaultPitch = pads?.[0]?.note ?? 'C4';
         let defaultVelocity = 100;
 
         if (currentNotes.length > 0) {
@@ -61,7 +63,7 @@ export class FillPatternCommand extends Command {
 
             const note = {
                 id: `note_${step}_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-                time: timeInGroove(activePattern.data, this.instrumentId, step),
+                time: timeInGroove(activePattern.data, this.instrumentId, step, defaultPitch),
                 pitch: defaultPitch,
                 velocity: defaultVelocity,
                 duration: null,

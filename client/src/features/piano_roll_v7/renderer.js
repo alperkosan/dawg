@@ -2,6 +2,7 @@
 import { premiumNoteRenderer } from './renderers/noteRenderer.js';
 import { globalStyleCache } from '../../lib/rendering/StyleCache.js';
 import { lift, onLight, shade } from '@/lib/rendering/themeInk';
+import { padAt } from '@/lib/audio/instruments/sample/pads';
 
 const RULER_HEIGHT = 30;
 const KEYBOARD_WIDTH = 80;
@@ -59,7 +60,9 @@ export function drawPianoRollForeground(ctx, engine) {
     drawSelectionArea(ctx, engine); // Selection area overlay
 }
 
-function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'high', scaleHighlight = null, activeKeyboardNote = null }) {
+function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'high', scaleHighlight = null, activeKeyboardNote = null, pads = null }) {
+    // On a drum kit the rows that stand out are the ones with a drum
+    if (pads) scaleHighlight = { getScale: () => pads, isNoteInScale: (note) => Boolean(padAt(pads, note)) };
 
     // ✅ OPTIMIZED: No getComputedStyle() call - using StyleCache
     ctx.save();
@@ -588,7 +591,7 @@ const KEY_GAP = 'rgba(5, 5, 7, 0.28)';
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const BLACK_KEY_LENGTH = 48;
 
-function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
+function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote, pads }) {
     // ✅ Keyboard rendering & labels depend ONLY on vertical keyHeight — NEVER on horizontal zoom/LOD!
     ctx.save();
     ctx.translate(0, RULER_HEIGHT);
@@ -614,6 +617,25 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote }) {
         const midiNote = 127 - key;
         const pitchClass = midiNote % 12;
         const isActive = midiNote === activeKeyboardNote;
+
+        // A drum kit: a named key for each drum, nothing where no drum is. Keys that play an 808 in tune stay a piano
+        const pad = padAt(pads, midiNote);
+        if (pads && (!pad || pad.note === midiNote)) {
+            ctx.fillStyle = isActive ? active : ink;
+            ctx.globalAlpha = isActive ? 1 : pad ? 0 : 0.5;
+            ctx.fillRect(0, y, KEYBOARD_WIDTH, keyHeight);
+            ctx.globalAlpha = 1;
+            if (!pad) continue;
+            ctx.fillStyle = KEY_GAP;
+            ctx.fillRect(0, Math.round(y + keyHeight) - 1, KEYBOARD_WIDTH, 1);
+            if (keyHeight < 9) continue;
+            ctx.font = `600 ${keyHeight >= 15 ? 11 : 9}px Archivo, sans-serif`;
+            ctx.fillStyle = ink;
+            ctx.globalAlpha = pad.muted ? 0.4 : 1;
+            ctx.fillText(pad.name, KEYBOARD_WIDTH - 6, y + keyHeight / 2 + 1, KEYBOARD_WIDTH - 12);
+            ctx.globalAlpha = 1;
+            continue;
+        }
 
         if (BLACK_KEYS.has(pitchClass)) {
             // The gap between two white keys runs under the middle of the black one
@@ -677,7 +699,8 @@ function drawNotes(ctx, engine) {
         dragState,
         engine.snapValue,
         engine.lod || 0,
-        engine.noteColor
+        engine.noteColor,
+        engine.pads
     );
 
     // Render preview note if exists

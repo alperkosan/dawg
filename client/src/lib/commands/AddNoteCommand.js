@@ -142,7 +142,7 @@ export class AddNoteCommand extends Command {
     // Geri alma (undo) işlemi için notayı burada oluşturup sınıf içinde saklıyoruz.
     this.note = {
       id: `note_${this.step}_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      time: timeInGroove(activePattern.data, this.instrumentId, this.step),
+      time: timeInGroove(activePattern.data, this.instrumentId, this.step, currentNotes.length ? defaultPitch : undefined),
       pitch: defaultPitch,
       velocity: defaultVelocity,
       duration: audioDuration,

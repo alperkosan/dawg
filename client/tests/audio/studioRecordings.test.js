@@ -30,7 +30,7 @@ describe('studio instruments', () => {
   it('picks the recording by how hard the key is hit and hands the loop to the voice', () => {
     const map = (id) => {
       const samples = STUDIO_RECORDINGS[id];
-      const fake = { multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
+      const fake = { data: {}, multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
       Object.setPrototypeOf(fake, MultiSampleInstrument.prototype);
       fake.sampleMap = fake._buildSampleMap();
       return (note, velocity) => fake._getSampleMapping(note, velocity);
@@ -53,7 +53,7 @@ describe('studio instruments', () => {
 
   it('shows the recording the instrument really plays', () => {
     const samples = STUDIO_RECORDINGS['rhodes-mk1'];
-    const fake = { multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
+    const fake = { data: {}, multiSamples: samples, sampleBuffers: new Map(samples.map((s) => [s.url, { url: s.url }])) };
     Object.setPrototypeOf(fake, MultiSampleInstrument.prototype);
     fake.sampleMap = fake._buildSampleMap();
     for (const note of [21, 48, 57, 60, 63, 88, 108]) for (const velocity of [20, 80, 120]) expect(recordingFor(samples, note, velocity).url).toBe(fake._getSampleMapping(note, velocity).url);

@@ -310,11 +310,11 @@ export class VoicePool {
     }
 
     /** Fade out everything that started before `time`, ringing voices included; `all` takes what is still to come too. */
-    choke(time, fadeTime, all = false) {
+    choke(time, fadeTime, all = false, picks = () => true) {
         const sounding = new Set(this.releaseQueue.map(({ voice }) => voice));
         this.activeVoices.forEach(voices => voices.forEach(voice => sounding.add(voice)));
         sounding.forEach(voice => {
-            if (all || voice.startTime < time) voice.stop(time, fadeTime);
+            if ((all || voice.startTime < time) && picks(voice)) voice.stop(time, fadeTime);
         });
     }
 

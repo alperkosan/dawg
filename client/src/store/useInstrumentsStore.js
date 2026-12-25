@@ -181,7 +181,7 @@ export const useInstrumentsStore = create((set, get) => ({
       return 'melodic';
     };
 
-    const targetGroupId = detectInstrumentGroup(newName);
+    const targetGroupId = newInstrument.pads ? 'drums' : detectInstrumentGroup(newName);
 
     set(state => ({
       instruments: [...state.instruments, newInstrument],

@@ -189,8 +189,10 @@ const Row = ({
       { label: 'Solo', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
       { label: isTr ? 'Mikserde göster' : 'Show in Mixer', action: openMixerAndFocus },
       { type: 'separator' },
-      { label: isTr ? 'Kendini kes' : 'Cut Itself', action: handleToggleCutItself, isActive: cutItselfActive },
-      { type: 'separator' },
+      ...(instrument.pads ? [] : [
+        { label: isTr ? 'Kendini kes' : 'Cut Itself', action: handleToggleCutItself, isActive: cutItselfActive },
+        { type: 'separator' },
+      ]),
       {
         label: isTr ? 'Patterni doldur' : 'Fill Pattern',
         children: [
@@ -203,7 +205,7 @@ const Row = ({
       { type: 'separator' },
       { label: isTr ? 'Enstrümanı sil' : 'Delete Instrument', action: handleDeleteRequest, danger: true },
     ];
-  }, [isTr, t, editing, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type]);
+  }, [isTr, t, editing, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type, instrument.pads]);
 
   const rowClasses = [
     'instrument-row',
