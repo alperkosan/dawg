@@ -126,13 +126,25 @@ describe('loudness comes from the gain you set', () => {
     });
 });
 
-it.each([0, 1, 2, 3, 4])('saturator with Match level keeps the level, curve %s', (driveCurve) => {
+it.each([0, 1, 2, 3, 4])('legacy saturator with Match level keeps the level, curve %s', (driveCurve) => {
   const source = tone(220, 6, 0.3);
   for (const distortion of [0.1, 0.5, 1.2]) {
     for (const multiband of [0, 1]) {
-      const change = rms(run('saturator', { driveCurve, distortion, multiband, wet: 1 }, source), 4 * RATE) - rms([source], 4 * RATE);
+      const change = rms(run('saturator', { driveCurve, distortion, multiband, wet: 1, makeup: 0 }, source), 4 * RATE) - rms([source], 4 * RATE);
       expect(Math.abs(change)).toBeLessThan(1);
     }
+  }
+});
+
+it.each([0, 1, 2, 3, 4])('fixed saturator leaves quiet keys at the same level after an 808, curve %s', driveCurve => {
+  const keys = tone(440, 2, 0.02).map((v, i) => v + 0.012 * Math.sin(2 * Math.PI * 660 * i / RATE));
+  const song = keys.slice();
+  tone(50, 0.8, 0.6).forEach((v, i) => { song[i] += v; });
+  for (const multiband of [0, 1]) {
+    const settings = { driveCurve, distortion: 0.6, wet: 1, multiband, autoGain: 1 };
+    const fromStart = run('saturator', settings, song);
+    const fromKeys = run('saturator', { ...settings, makeup: 1 }, keys);
+    expect(rms(fromStart, RATE)).toBeCloseTo(rms(fromKeys, RATE), 3);
   }
 });
 

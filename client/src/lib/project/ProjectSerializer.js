@@ -26,6 +26,31 @@ import { getCommandStack } from '@/features/piano_roll_v7/lib/tools/CommandStack
 import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 
+// Resolve the mode before a window merges its defaults. Only old files can lack it on load.
+function mixerInsert(effect, loading) {
+  const type = effect.type || effect.effectType;
+  const sat = type?.toLowerCase() === 'saturator';
+  const settings = normalizeEffectSettings(type, effect.settings || (sat && effect.parameters) || {});
+  if (sat && settings.makeup === undefined) settings.makeup = loading ? 0 : 1;
+  if (sat && !effect.type) return { ...effect, type, settings };
+  return { ...effect, settings };
+}
+
+const restoreInsert = effect => mixerInsert(effect, true);
+const saveInsert = effect => mixerInsert(effect, false);
+
+// The sample editor stores a parameter bag. Plain numbers stay hidden in its control list.
+function instrumentChain(chain, loading) {
+  if (!Array.isArray(chain)) return chain;
+  return chain.map(effect => {
+    if (effect?.type?.toLowerCase() !== 'saturator') return effect;
+    const key = effect.parameters ? 'parameters' : 'settings';
+    const values = effect[key] || {};
+    if (values.makeup !== undefined) return effect;
+    return { ...effect, [key]: { ...values, makeup: loading ? 0 : 1 } };
+  });
+}
+
 export class ProjectSerializer {
   static CURRENT_VERSION = '1.0.0';
 
@@ -192,7 +217,6 @@ export class ProjectSerializer {
     const instrumentsStore = useInstrumentsStore.getState();
     const mixerStore = useMixerStore.getState();
     const playbackStore = usePlaybackStore.getState();
-    const timelineStore = useTimelineStore.getState();
     const projectAudioStore = useProjectAudioStore.getState();
     const workspaceStore = useArrangementWorkspaceStore.getState();
 
@@ -221,7 +245,8 @@ export class ProjectSerializer {
 
       mixer: {
         tracks: this.serializeMixerTracks(mixerStore),
-        send_channels: mixerStore.sendChannels || [],
+        send_channels: (mixerStore.sendChannels || []).map(send => send.insertEffects
+          ? { ...send, insertEffects: send.insertEffects.map(saveInsert) } : send),
         master: this.serializeMasterChannel(mixerStore),
       },
 
@@ -812,7 +837,7 @@ export class ProjectSerializer {
         url: resolvedUrl || inst.url,
         baseNote: inst.baseNote,
         envelope: inst.envelope,
-        effectChain: inst.effectChain,
+        effectChain: instrumentChain(inst.effectChain, false),
         isMuted: inst.isMuted,
         cutItself: inst.cutItself,
         pianoRoll: inst.pianoRoll,
@@ -940,13 +965,7 @@ export class ProjectSerializer {
         solo: Boolean(store.soloedChannels?.has(track.id)),
         mono: Boolean(store.monoChannels?.has(track.id)),
         color: track.color,
-        insertEffects: (track.insertEffects || []).map(effect => ({
-          ...effect,
-          settings: normalizeEffectSettings(effect.type || effect.effectType, effect.settings || {}),
-          // ✅ FIX: Preserve preset information
-          presetId: effect.presetId,
-          presetName: effect.presetName
-        })),
+        insertEffects: (track.insertEffects || []).map(saveInsert),
         sends: track.sends || [],
         output: track.output,
         eq: track.eq,
@@ -962,13 +981,7 @@ export class ProjectSerializer {
       pan: master.pan,
       muted: Boolean(store.mutedChannels?.has('master')),
       mono: Boolean(store.monoChannels?.has('master')),
-      insertEffects: (master.insertEffects || []).map(effect => ({
-        ...effect,
-        settings: normalizeEffectSettings(effect.type || effect.effectType, effect.settings || {}),
-        // ✅ FIX: Preserve preset information
-        presetId: effect.presetId,
-        presetName: effect.presetName
-      })),
+      insertEffects: (master.insertEffects || []).map(saveInsert),
       eq: master.eq,
     };
   }
@@ -1130,7 +1143,7 @@ export class ProjectSerializer {
             console.log(`🔍 No match found for "${instData.name}" in mixer tracks`);
             // ✅ FIX: Try partial matching (e.g., "Piano" matches "Piano" track)
             // This handles cases where names might have slight variations
-            const partialMatch = Array.from(mixerTrackNameMap.entries()).find(([trackName, trackId]) =>
+            const partialMatch = Array.from(mixerTrackNameMap.entries()).find(([trackName]) =>
               trackName.includes(instrumentName) || instrumentName.includes(trackName)
             );
             if (partialMatch) {
@@ -1145,6 +1158,7 @@ export class ProjectSerializer {
         // Ensure required fields
         const instrumentData = {
           ...instData,
+          effectChain: instrumentChain(instData.effectChain, true),
           id: instrumentId, // Use validated unique ID
           type: instrumentType,
           mixerTrackId: mixerTrackId || instData.mixerTrackId || 'master', // Fallback to master if no match
@@ -1488,20 +1502,16 @@ export class ProjectSerializer {
       };
 
       // Build all tracks array
-      const newTracks = [masterTrack];
+      const newTracks = [{
+        ...masterTrack,
+        insertEffects: Array.isArray(mixer.master?.insertEffects) ? mixer.master.insertEffects.map(restoreInsert) : [],
+      }];
 
       // Restore mixer tracks
       if (mixer.tracks && Array.isArray(mixer.tracks)) {
         mixer.tracks.forEach(track => {
           try {
-            const normalizedInsertEffects = (track.insertEffects || []).map(effect => ({
-              ...effect,
-              settings: normalizeEffectSettings(effect.type || effect.effectType, effect.settings || {}),
-              // ✅ FIX: Restore preset information
-              presetId: effect.presetId,
-              presetName: effect.presetName
-            }));
-            // ✅ FIX: Normalize legacy send format (object) to array before using it elsewhere
+            const normalizedInsertEffects = (track.insertEffects || []).map(restoreInsert);
             const normalizedSends = Array.isArray(track.sends)
               ? track.sends
               : Object.entries(track.sends || {})
@@ -1585,28 +1595,12 @@ export class ProjectSerializer {
       if (mixer.master) {
         const masterTrackInArray = newTracks.find(t => t.id === 'master');
         if (masterTrackInArray) {
-          // ✅ FIX: Restore master effects FIRST (before Object.assign)
-          // This ensures effects are restored with their original IDs and settings
-          // We'll set insertEffects directly and then rebuild the chain
-          const masterInsertEffects = mixer.master.insertEffects && Array.isArray(mixer.master.insertEffects)
-            ? mixer.master.insertEffects.map(effect => ({
-              ...effect,
-              settings: normalizeEffectSettings(effect.type || effect.effectType, effect.settings || {}),
-              // ✅ FIX: Restore preset information
-              presetId: effect.presetId,
-              presetName: effect.presetName
-            }))
-            : [];
-
-          // Update master track with mixer.master data
           Object.assign(masterTrackInArray, {
             volume: mixer.master.volume ?? masterTrackInArray.volume,
             pan: mixer.master.pan ?? masterTrackInArray.pan,
             // ✅ FIX: Map DB properties (muted/solo) to store properties (isMuted/isSolo)
             isMuted: mixer.master.muted !== undefined ? mixer.master.muted : (mixer.master.isMuted ?? masterTrackInArray.isMuted),
             isSolo: mixer.master.solo !== undefined ? mixer.master.solo : (mixer.master.isSolo ?? masterTrackInArray.isSolo),
-            // ✅ FIX: Set insertEffects directly (don't use handleMixerEffectAdd which adds new effects)
-            insertEffects: masterInsertEffects,
           });
 
           // Update store again with updated master
@@ -1623,7 +1617,7 @@ export class ProjectSerializer {
           // ✅ FIX: Don't rebuild master chain here - effects are already in the store (line 1019)
           // and will be synced to AudioEngine by _syncMixerTracksToAudioEngine() in deserialize()
 
-          console.log(`✅ Restored master channel with ${masterInsertEffects.length} effects`);
+          console.log(`✅ Restored master channel with ${masterTrackInArray.insertEffects.length} effects`);
         }
       }
 
@@ -1642,13 +1636,13 @@ export class ProjectSerializer {
             color: '#f59e0b', // Bus color
             output: 'master',
             sends: [],
-            insertEffects: [],
+            insertEffects: (safeChannel.insertEffects || []).map(restoreInsert),
             eq: { enabled: false, lowGain: 0, midGain: 0, highGain: 0 }
           };
         });
 
-        // Add bus tracks to mixerTracks
-        newTracks.push(...sendChannelsAsBusTracks);
+        // A saved bus may also have a legacy send entry. The mixer track owns its inserts.
+        const buses = sendChannelsAsBusTracks.filter(bus => !newTracks.some(track => track.id === bus.id));
 
         // Also keep sendChannels for backward compatibility
         const normalizedSendChannels = mixer.send_channels.map((sendChannel, index) => {
@@ -1659,12 +1653,14 @@ export class ProjectSerializer {
             type: safeChannel.type || 'send',
             masterLevel: safeChannel.masterLevel ?? safeChannel.master_level ?? 0,
             pan: safeChannel.pan ?? 0,
-            ...safeChannel
+            ...safeChannel,
+            ...(safeChannel.insertEffects && { insertEffects: sendChannelsAsBusTracks[index].insertEffects })
           };
         });
 
         useMixerStore.setState(state => ({
           ...state,
+          mixerTracks: [...state.mixerTracks, ...buses],
           sendChannels: normalizedSendChannels
         }));
 
@@ -1682,7 +1678,6 @@ export class ProjectSerializer {
   }
 
   static deserializeTimeline(timeline) {
-    const store = useTimelineStore.getState();
     console.log(`📦 Restoring timeline settings...`);
 
     try {

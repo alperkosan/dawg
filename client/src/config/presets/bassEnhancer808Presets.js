@@ -17,11 +17,11 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'kick', 'deep', 'low-end'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 0.8,
+      subBoost: 0.5,
       saturation: 0.2,
       punch: 0.5,
       taste: 0.1,
-      texture: 0.3,
+      texture: 0.15,
       wet: 1.0
     }
   },
@@ -49,7 +49,7 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'warm', 'smooth', 'gentle'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 0.9,
+      subBoost: 0.5,
       saturation: 0.3,
       punch: 0.3,
       taste: 0.4,
@@ -65,11 +65,11 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'deep', '808', 'extension'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 1.0,
+      subBoost: 0.7,
       saturation: 0.2,
-      punch: 0.4,
+      punch: 0.2,
       taste: 0.2,
-      texture: 0.4,
+      texture: 0.15,
       wet: 1.0
     }
   },
@@ -85,9 +85,9 @@ export const bassEnhancer808Presets = [
     tags: ['trap', 'modern', 'bass', 'contemporary'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 0.85,
+      subBoost: 0.45,
       saturation: 0.6,
-      punch: 0.8,
+      punch: 0.5,
       taste: 0.5,
       texture: 0.8,
       wet: 1.0
@@ -117,11 +117,11 @@ export const bassEnhancer808Presets = [
     tags: ['harmonics', 'rich', 'taste', 'texture'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 0.7,
+      subBoost: 0.4,
       saturation: 0.5,
       punch: 0.5,
       taste: 0.6,
-      texture: 0.7,
+      texture: 0.9,
       wet: 0.9
     }
   },
@@ -169,10 +169,10 @@ export const bassEnhancer808Presets = [
     tags: ['dark', 'heavy', 'deep', 'aggressive'],
     author: 'DAWG Factory',
     settings: {
-      subBoost: 0.9,
+      subBoost: 0.5,
       saturation: 0.7,
       punch: 0.6,
-      taste: 0.3,
+      taste: 0.1,
       texture: 0.8,
       wet: 1.0
     }
@@ -209,8 +209,8 @@ export const bassEnhancer808Presets = [
       saturation: 0.3,
       punch: 0.4,
       taste: 0.3,
-      texture: 0.5,
-      wet: 0.6
+      texture: 0.8,
+      wet: 0.8
     }
   }
 ];

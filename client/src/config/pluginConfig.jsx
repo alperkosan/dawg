@@ -79,6 +79,7 @@ export const pluginRegistry = {
       distortion: 0.25,  // More conservative starting point
       wet: 0.7,          // Blend for musicality instead of 100% wet
       autoGain: 1,
+      makeup: 1,
       lowCutFreq: 20,    // Full range
       highCutFreq: 20000,
       tone: 0,

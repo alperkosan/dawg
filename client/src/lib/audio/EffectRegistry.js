@@ -29,6 +29,7 @@ export class EffectRegistry {
         { name: 'wet', defaultValue: 0.7, minValue: 0, maxValue: 1 },
         // v2.0 parameters
         { name: 'autoGain', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'makeup', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'lowCutFreq', defaultValue: 20, minValue: 0, maxValue: 500 },
         { name: 'highCutFreq', defaultValue: 20000, minValue: 2000, maxValue: 20000 },
         { name: 'tone', defaultValue: 0, minValue: -12, maxValue: 12 },

@@ -12,7 +12,8 @@ export const saturatorPresets = [
     tags: ['vocal', 'warm', 'subtle'],
     author: 'DAWG',
     settings: {
-      distortion: 0.25,
+      makeup: 1,
+      distortion: 0.12,
       wet: 0.7,
       tone: 1,
       autoGain: 1,
@@ -30,7 +31,8 @@ export const saturatorPresets = [
     tags: ['tape', 'vintage', 'warm'],
     author: 'DAWG',
     settings: {
-      distortion: 0.4,
+      makeup: 1,
+      distortion: 0.2,
       wet: 0.85,
       tone: -1,
       autoGain: 1,
@@ -52,6 +54,7 @@ export const saturatorPresets = [
     tags: ['tube', 'warm', 'drive'],
     author: 'DAWG',
     settings: {
+      makeup: 1,
       distortion: 0.6,
       wet: 1.0,
       tone: 2,
@@ -70,6 +73,7 @@ export const saturatorPresets = [
     tags: ['aggressive', 'drums', 'bass'],
     author: 'DAWG',
     settings: {
+      makeup: 1,
       distortion: 1.2,
       wet: 1.0,
       tone: 3,
@@ -88,6 +92,7 @@ export const saturatorPresets = [
     tags: ['bass', 'low-end', 'power'],
     author: 'DAWG',
     settings: {
+      makeup: 1,
       distortion: 0.5,
       wet: 0.8,
       tone: -2,
@@ -106,13 +111,14 @@ export const saturatorPresets = [
     tags: ['vocal', 'presence', 'clarity'],
     author: 'DAWG',
     settings: {
-      distortion: 0.3,
+      makeup: 1,
+      distortion: 0.12,
       wet: 0.6,
       tone: 3,
       autoGain: 1,
       lowCutFreq: 80,
       highCutFreq: 20000,
-      headroom: 2,
+      headroom: 0,
       multiband: 0
     }
   },
@@ -125,12 +131,14 @@ export const saturatorPresets = [
     tags: ['mastering', 'multiband', 'balanced'],
     author: 'DAWG',
     settings: {
+      distortion: 0.5,
+      makeup: 1,
       multiband: 1,
       lowMidCrossover: 200,
       midHighCrossover: 4000,
-      lowDrive: 0.3,
-      midDrive: 0.4,
-      highDrive: 0.5,
+      lowDrive: 0.6,
+      midDrive: 0.8,
+      highDrive: 0.8,
       lowMix: 1.0,
       midMix: 1.0,
       highMix: 0.8,
@@ -145,6 +153,8 @@ export const saturatorPresets = [
     tags: ['drums', 'multiband', 'heavy'],
     author: 'DAWG',
     settings: {
+      distortion: 0.6,
+      makeup: 1,
       multiband: 1,
       lowMidCrossover: 150,
       midHighCrossover: 2500,
@@ -165,6 +175,8 @@ export const saturatorPresets = [
     tags: ['bass', 'multiband', 'growl'],
     author: 'DAWG',
     settings: {
+      distortion: 0.5,
+      makeup: 1,
       multiband: 1,
       lowMidCrossover: 100,
       midHighCrossover: 1000,
@@ -185,12 +197,15 @@ export const saturatorPresets = [
     tags: ['vocal', 'multiband', 'air'],
     author: 'DAWG',
     settings: {
+      tone: 1,
+      distortion: 0.6,
+      makeup: 1,
       multiband: 1,
       lowMidCrossover: 300,
       midHighCrossover: 5000,
       lowDrive: 0.1,
       midDrive: 0.3,
-      highDrive: 1.2, // Saturation on air band
+      highDrive: 1.8, // Saturation on air band
       lowMix: 0.5,
       midMix: 0.8,
       highMix: 1.0,

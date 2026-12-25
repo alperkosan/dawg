@@ -42,18 +42,25 @@ function partial(fn, k) {
 /** How much the punch stage is adding right now, measured on the last 40 ms of the low band. */
 function punchNow(wave, sr) {
   const c = (hz) => 1 - Math.exp((-2 * Math.PI * hz) / sr);
-  const [aLow, aFast, aSlow] = [c(180), c(120), c(8)];
+  const [aLow, aFast, aSlow, attack, fall] = [c(180), c(60), c(9), c(150), c(12)];
+  const release = Math.exp(-1 / (0.08 * sr));
+  let peak = 0; let hold = 0; let hit = 0;
   let l0 = 0; let l1 = 0; let fast = 0; let slow = 0; let added = 0; let total = 1e-6;
   const from = wave.length - Math.round(sr * 0.04);
   for (let i = 0; i < wave.length; i++) {
     l0 += aLow * (wave[i] - l0);
     l1 += aLow * (l0 - l1);
     const level = Math.abs(l1);
-    fast += aFast * (level - fast);
+    if (level >= peak) { peak = level; hold = 0.012 * sr; }
+    else if (hold > 0) hold--;
+    else peak *= release;
+    fast += aFast * (peak - fast);
     slow += aSlow * (level - slow);
+    const target = clamp((fast / Math.max(0.0001, slow) - 1.25) / 0.45, 0, 1);
+    hit += (target > hit ? attack : fall) * (target - hit);
     if (i < from) continue;
     total += level;
-    if (fast > slow) added += level * Math.min(1, (fast - slow) / (fast + 1e-4));
+    added += level * hit;
   }
   return added / total;
 }
@@ -81,19 +88,19 @@ export default function BassEnhancer808UI(props) {
       for (let i = Math.ceil(25 / hz); i * hz < 150; i++) if (bins[i] > peak) { peak = bins[i]; f0 = i * hz; }
 
       // Undo the plugin on the loudest low note, then run that note through its stages again
-      const trim = 1 / (1 + v.subBoost * 0.35 + v.saturation * 0.15 + v.punch * 0.1);
-      const dry = 10 ** ((peak + WINDOW_DB) / 20) / (1 - v.wet + v.wet * trim * sub(f0));
+      const trim = 1 / (1 + v.subBoost * 0.35 + v.saturation * 0.15);
+      const dry = 10 ** ((peak + WINDOW_DB) / 20) / (1 - v.wet + v.wet * sub(f0) * (1 + low(f0) * (trim - 1)));
       const bass = Math.max(1e-5, dry * sub(f0) * low(f0));
-      const warmDrive = 1 + v.saturation * 5;
-      const edgeDrive = 2 + v.texture * 8;
+      const warmDrive = 1 + v.saturation * (1 + v.saturation * 4);
       const warm = (s) => ((Math.tanh(bass * s * warmDrive) / warmDrive - bass * s) + Math.tanh(bass * s * warmDrive) * 0.15) * v.saturation;
-      const edge = (s) => Math.tanh(bass * s * edgeDrive + 0.25) * v.texture * 0.3;
-      const punch = punchNow(wave, sr) * v.punch * 1.2;
-      const body = punch + partial(warm, 1) / bass;
+      // Magnitudes of T2 through T5 for a sustained note.
+      const edge = [0, 0, 0.12, 0.27, 0.12, 0.27 * 0.55];
+      const punch = punchNow(wave, sr) * v.punch * 0.7;
+      const body = trim * (1 + punch + partial(warm, 1) / bass) - 1;
       const gain = (f) => 1 - v.wet + v.wet * sub(f) * Math.max(0.05, 1 + low(f) * body);
       const extra = [2, 3, 4, 5, 6, 7, 8, 9].map((k) => ({
         hz: k * f0,
-        size: v.wet * trim * (partial(warm, k) + partial(edge, k) * harmonicPass(k * f0)) * 10 ** (-WINDOW_DB / 20),
+        size: v.wet * trim * (partial(warm, k) + (edge[k] || 0) * bass * v.texture * harmonicPass(k * f0)) * 10 ** (-WINDOW_DB / 20),
       }));
 
       const slot = w / BARS;

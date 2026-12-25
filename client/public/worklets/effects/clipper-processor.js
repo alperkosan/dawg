@@ -14,6 +14,7 @@
  */
 import { gated } from '../idle-gate.js';
 
+const RING = 256;        // power of two, longer than the largest filter and latency
 const HALF = 12;         // filter reach, in input samples to each side
 const GUARD = 8;         // samples the gain takes to dip, within the latency the filters leave free
 const SCOPE = 2048;      // samples per picture sent to an open window
@@ -37,6 +38,9 @@ class ClipperProcessor extends AudioWorkletProcessor {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
     this.bypassed = false;
+    this.start = new Float64Array(6);
+    this.delta = new Float64Array(6);
+    this.end = new Float64Array(6);
     this.factor = 0;
     this.setFactor(2);
 
@@ -70,18 +74,16 @@ class ClipperProcessor extends AudioWorkletProcessor {
     }
     for (let i = 0; i < this.taps; i++) this.fir[i] /= sum;
 
-    const size = 256; // power of two, longer than the largest latency
-    this.mask = size - 1;
+    this.mask = RING - 1;
     this.pos = 0;
-    this.deltaMask = 255;
     this.deltaPos = 0;
     this.ch = [0, 1].map(() => ({
-      clean: new Float32Array(size),     // driven input
-      dry: new Float32Array(size),       // untouched input, for mix
-      delta: new Float64Array(256),      // high-rate difference
-      late: new Float64Array(size),      // filtered difference, waiting for the clean signal
+      clean: new Float32Array(RING),     // driven input
+      dry: new Float32Array(RING),       // untouched input, for mix
+      delta: new Float64Array(2 * RING),      // high-rate difference
+      late: new Float64Array(RING),      // filtered difference, waiting for the clean signal
       hot: 0, tail: 0, dcX: 0, dcY: 0,
-      guard: { out: new Float64Array(GUARD), need: new Float64Array(GUARD).fill(1), held: new Float64Array(GUARD).fill(1), at: 0, busy: 0 }
+      guard: { out: new Float64Array(GUARD), need: new Float64Array(GUARD).fill(1), held: new Float64Array(GUARD).fill(1), at: 0, busy: 0, sum: GUARD }
     }));
   }
 
@@ -100,7 +102,13 @@ class ClipperProcessor extends AudioWorkletProcessor {
       }
       case 3: { const t = c * 0.5 * h; if (a > t) y = t + (c - t) * (1 - Math.exp(-(a - t) / (c - t))); break; }
       case 4: if (a > c) { const p = (a - c) % (2 * c); y = p < c ? c - p : p - c; } break;
-      case 5: y = Math.min(c, Math.round(a / this.step) * this.step); break;
+      case 5: {
+        // Blend adjacent bit depths while the bits knob moves.
+        const lo = Math.round(a / this.step) * this.step;
+        const hi = Math.round(2 * a / this.step) * this.step * 0.5;
+        y = Math.min(c, lo + this.fraction * (hi - lo));
+        break;
+      }
       default: if (a > c) y = c;
     }
     if (this.dent > 0 && a > y) y -= (this.dent * c * (a - y)) / (a - y + c);
@@ -110,26 +118,52 @@ class ClipperProcessor extends AudioWorkletProcessor {
   /** Difference between shaped and clean signal for the newest sample, at the input rate. */
   difference(ch, x, c) {
     if (this.factor === 1) return this.shape(x, c) - x;
-    const { fir, factor, taps, mask, deltaMask } = this;
+    const { fir, factor, taps, mask } = this;
     const { clean, delta } = ch;
 
     if ((x < 0 ? -x : x) > this.gate) ch.hot = 2 * HALF + 1;
     const run = ch.hot > 0;
     if (run) { ch.hot--; ch.tail = 2 * HALF + 2; }
-    for (let k = 0; k < factor; k++) {
-      let d = 0;
-      if (run) {
-        let up = 0;
-        for (let i = k, n = this.pos; i < taps; i += factor, n--) up += fir[i] * clean[n & mask];
-        up *= factor;
-        d = this.shape(up, c) - up;
+    if (run && factor === 2) {
+      // Even and odd phases share the first half of the same symmetric input window.
+      const pos = this.pos;
+      let even = fir[2 * HALF] * clean[(pos - HALF) & mask], odd = 0;
+      for (let i = 0; i < HALF; i++) {
+        const first = clean[(pos - i) & mask];
+        const last = pos - 2 * HALF + i;
+        even += fir[2 * i] * (first + clean[last & mask]);
+        odd += fir[2 * i + 1] * (first + clean[(last + 1) & mask]);
       }
-      delta[(this.deltaPos + k) & deltaMask] = d;
+      even *= 2;
+      odd *= 2;
+      const hard = this.mode === 0 && !this.dent;
+      const e = hard ? Math.max(-c, Math.min(c, even)) : this.shape(even, c);
+      const o = hard ? Math.max(-c, Math.min(c, odd)) : this.shape(odd, c);
+      delta[this.deltaPos] = delta[this.deltaPos + RING] = e - even;
+      delta[this.deltaPos + 1] = delta[this.deltaPos + RING + 1] = o - odd;
+    } else {
+      for (let k = 0; k < factor; k++) {
+        let d = 0;
+        if (run) {
+          let up = 0;
+          for (let i = k, n = this.pos; i < taps; i += factor, n--) up += fir[i] * clean[n & mask];
+          up *= factor;
+          d = this.shape(up, c) - up;
+        }
+        const at = (this.deltaPos + k) & mask;
+        delta[at] = delta[at + RING] = d;
+      }
     }
     if (ch.tail <= 0) return 0;
     ch.tail--;
-    let out = 0;
-    for (let i = 0; i < taps; i++) out += fir[i] * delta[(this.deltaPos - i) & deltaMask];
+    // Mirror the ring so the symmetric down-filter reads a contiguous window.
+    const mid = taps >> 1;
+    const last = this.deltaPos + RING, first = last - 2 * mid;
+    let out = fir[mid] * delta[last - mid];
+    for (let i = 0; i < mid; i += 2) {
+      out += fir[i] * (delta[last - i] + delta[first + i])
+        + fir[i + 1] * (delta[last - i - 1] + delta[first + i + 1]);
+    }
     return out;
   }
 
@@ -142,14 +176,14 @@ class ClipperProcessor extends AudioWorkletProcessor {
     if (a > ceiling) g.busy = 2 * GUARD;
     g.at = at + 1 < GUARD ? at + 1 : 0;
     const late = g.out[g.at];
-    if (g.busy <= 0) { g.held[at] = 1; return late; }
+    if (g.busy <= 0) return late;
     g.busy--;
     let low = 1;
-    for (let k = 0; k < GUARD; k++) if (g.need[k] < low) low = g.need[k];
+    for (let k = 0; k < GUARD; k++) low = Math.min(g.need[k], low);
+    g.sum += low - g.held[at];
     g.held[at] = low;
-    let sum = 0;
-    for (let k = 0; k < GUARD; k++) sum += g.held[k];
-    return (late * sum) / GUARD;
+    if (!g.busy) g.sum = GUARD;
+    return (late * g.sum) / GUARD;
   }
 
   process(inputs, outputs, parameters) {
@@ -159,37 +193,56 @@ class ClipperProcessor extends AudioWorkletProcessor {
     if (!input || !input.length || this.bypassed) {
       for (let c = 0; c < output.length; c++) {
         const source = input && (input[c] || input[0]);
-        if (source) output[c].set(source); else output[c].fill(0);
+        if (!source) output[c].fill(0);
+        else for (let i = 0; i < source.length; i++) output[c][i] = Number.isFinite(source[i]) ? source[i] : 0;
       }
       return true;
     }
 
     const db = (x) => Math.pow(10, x / 20);
     this.setFactor(parameters.oversample[0]);
-    const ceiling = db(parameters.ceiling[0]);
-    const pre = db(parameters.preGain[0]);
-    const post = db(parameters.postGain[0]);
-    const wet = parameters.mix[0] / 100;
+    const frames = output[0].length;
     const useDc = parameters.dcFilter[0] >= 0.5;
-    const dcCoeff = Math.exp((-2 * Math.PI * 2) / this.sampleRate); // 2 Hz
-    this.mode = Math.round(parameters.mode[0]);
-    this.hard = parameters.hardness[0] / 100;
-    this.dent = (parameters.harmonics[0] / 100) * 0.5;
-    this.step = 2 / Math.pow(2, Math.floor(4 + this.hard * 12)); // crush: 4 to 16 bits
-    const knee = [1, 0.85 * this.hard, 0.68 * this.hard, 0.5 * this.hard, 1, 0][this.mode] ?? 1;
-    this.gate = ceiling * knee * 0.6; // peaks between samples can stand above the samples
+    const dcCoeff = Math.exp((-2 * Math.PI * 2) / this.sampleRate);
+    const mode = Math.round(parameters.mode[0]);
+    const hardness = parameters.hardness[0] / 100;
+    const target = [db(parameters.preGain[0]), db(parameters.postGain[0]), parameters.mix[0] / 100,
+      db(parameters.ceiling[0]), mode === 5 ? Math.floor(4 + hardness * 12) : hardness, parameters.harmonics[0] / 200];
+    const { start, end, delta } = this;
+    const amount = 1 - Math.exp(-frames / (0.01 * this.sampleRate));
+    for (let k = 0; k < target.length; k++) {
+      const reset = this.mode === undefined || (k === 4 && (mode === 5) !== (this.mode === 5));
+      start[k] = reset ? target[k] : end[k];
+      const diff = target[k] - start[k];
+      end[k] = Math.abs(diff) < 1e-7 ? target[k] : start[k] + amount * diff;
+      delta[k] = (end[k] - start[k]) / frames;
+    }
+    this.mode = mode;
+    // Use the lowest knee of the block so the fast path cannot skip a moving threshold.
+    const h = Math.min(start[4], end[4]);
+    this.gate = Math.min(start[3], end[3]) * [1, 0.85 * h, 0.68 * h, 0.5 * h, 1, 0][mode] * 0.6;
 
     const { mask, latency, factor } = this;
     const early = factor === 1 ? 0 : GUARD - 1;            // the guard's own delay
     const hold = latency - early - (factor === 1 ? 0 : 2 * HALF); // what the filters do not already delay
     const channels = Math.min(input.length, output.length, 2);
-    const frames = output[0].length;
 
     for (let i = 0; i < frames; i++) {
+      const pre = start[0] + delta[0] * i;
+      const post = start[1] + delta[1] * i;
+      const wet = start[2] + delta[2] * i;
+      const ceiling = start[3] + delta[3] * i;
+      this.hard = start[4] + delta[4] * i;
+      this.dent = start[5] + delta[5] * i;
+      if (mode === 5) {
+        const bits = Math.floor(this.hard);
+        this.step = 2 / (1 << bits);
+        this.fraction = this.hard - bits;
+      }
       const pos = this.pos;
       for (let c = 0; c < channels; c++) {
         const ch = this.ch[c];
-        const dry = input[c][i];
+        const dry = Number.isFinite(input[c][i]) ? input[c][i] : 0;
         ch.clean[pos] = dry * pre;
         ch.dry[pos] = dry;
         ch.late[pos] = this.difference(ch, dry * pre, ceiling);
@@ -217,7 +270,7 @@ class ClipperProcessor extends AudioWorkletProcessor {
         }
       }
       this.pos = (pos + 1) & mask;
-      this.deltaPos = (this.deltaPos + factor) & this.deltaMask;
+      this.deltaPos = (this.deltaPos + factor) & mask;
       if (this.scopeOn && ++this.scopePos >= SCOPE) {
         const s = channels > 1 && this.scope[1].peak > this.scope[0].peak ? this.scope[1] : this.scope[0];
         this.port.postMessage({ type: 'scope', before: s.before, after: s.after });

@@ -11,6 +11,8 @@
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 
+const CONTROLS = ['subBoost', 'saturation', 'punch', 'taste', 'texture', 'wet'];
+
 class BassEnhancer808Processor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -28,12 +30,16 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
     this.sampleRate = globalThis.sampleRate || 48000;
     this.bypassed = false;
     this.lfoPhase = 0;
+    this.start = new Float64Array(CONTROLS.length);
+    this.end = new Float64Array(CONTROLS.length);
+    this.delta = new Float64Array(CONTROLS.length);
     this.channels = [0, 1].map(() => ({
       shelf: new Float64Array(2),
       low: new Float64Array(2),
       harmonicHp: new Float64Array(2),
       harmonicLp: 0,
       tasteLow: 0,
+      peak: 0, hold: 0, hit: 0, density: 0, average: 0,
       fast: 0,
       slow: 0,
       delay: new Float32Array(Math.ceil(this.sampleRate * 0.06)),
@@ -70,33 +76,34 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
     if (!output || !output.length) return true;
     if (!input || !input.length || this.bypassed) {
       for (let ch = 0; ch < output.length; ch++) {
-        if (input && input[ch]) output[ch].set(input[ch]);
-        else output[ch].fill(0);
+        const src = input?.[ch];
+        if (!src) output[ch].fill(0);
+        else for (let i = 0; i < src.length; i++) output[ch][i] = Number.isFinite(src[i]) ? src[i] : 0;
       }
       return true;
     }
 
     const sr = this.sampleRate;
-    const subBoost = parameters.subBoost[0];
-    const saturation = parameters.saturation[0];
-    const punch = parameters.punch[0];
-    const taste = parameters.taste[0];
-    const texture = parameters.texture[0];
-    const wet = parameters.wet[0];
-
-    const [b0, b1, b2, a1, a2] = this.lowShelf(70, subBoost * 9);
+    const frames = input[0].length;
+    const { start, delta, end } = this;
+    const amount = 1 - Math.exp(-frames / (0.01 * sr));
+    for (let k = 0; k < CONTROLS.length; k++) {
+      const target = parameters[CONTROLS[k]][0];
+      start[k] = this.ready ? end[k] : target;
+      const diff = target - start[k];
+      end[k] = Math.abs(diff) < 1e-7 ? target : start[k] + amount * diff;
+      delta[k] = (end[k] - start[k]) / frames;
+    }
+    this.ready = true;
+    const shelfStart = this.shelf || this.lowShelf(70, start[0] * 9);
+    const shelfEnd = this.shelf = delta[0] ? this.lowShelf(70, end[0] * 9) : shelfStart;
     const aLow = this.onePole(180);
     const aHarmHp = this.onePole(160);
     const aHarmLp = this.onePole(3500);
     const aTaste = this.onePole(300);
-    const aFast = this.onePole(120);
-    const aSlow = this.onePole(8);
-    const satDrive = 1 + saturation * 5;
-    const texDrive = 2 + texture * 8;
-    // Trim so the default setting stays close to the input level
-    const trim = 1 / (1 + subBoost * 0.35 + saturation * 0.15 + punch * 0.1);
-
-    const frames = input[0].length;
+    const release = Math.exp(-1 / (0.08 * sr));
+    const smooth = this.onePole(60), lag = this.onePole(9);
+    const attack = this.onePole(150), fall = this.onePole(12);
     const channels = Math.min(output.length, 2);
     const lfoInc = 2 * Math.PI * 0.6 / sr;
 
@@ -106,38 +113,62 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
       const st = this.channels[ch];
       const { shelf, low, harmonicHp, delay } = st;
       let phase = this.lfoPhase + ch * Math.PI * 0.5;
-
+      let [b0, b1, b2, a1, a2] = shelfStart;
       for (let i = 0; i < frames; i++) {
-        const dry = x[i];
-
-        // Sub shelf
+        const dry = Number.isFinite(x[i]) ? x[i] : 0;
+        const sub = start[0] + delta[0] * i;
+        const saturation = start[1] + delta[1] * i;
+        const punch = start[2] + delta[2] * i;
+        const taste = start[3] + delta[3] * i;
+        const texture = start[4] + delta[4] * i;
+        const wet = start[5] + delta[5] * i;
+        const trim = 1 / (1 + sub * 0.35 + saturation * 0.15);
+        if (delta[0]) {
+          const t = i / frames;
+          b0 = shelfStart[0] + t * (shelfEnd[0] - shelfStart[0]);
+          b1 = shelfStart[1] + t * (shelfEnd[1] - shelfStart[1]);
+          b2 = shelfStart[2] + t * (shelfEnd[2] - shelfStart[2]);
+          a1 = shelfStart[3] + t * (shelfEnd[3] - shelfStart[3]);
+          a2 = shelfStart[4] + t * (shelfEnd[4] - shelfStart[4]);
+        }
         const boosted = b0 * dry + shelf[0];
         shelf[0] = b1 * dry - a1 * boosted + shelf[1];
         shelf[1] = b2 * dry - a2 * boosted;
-
         low[0] += aLow * (boosted - low[0]);
         low[1] += aLow * (low[0] - low[1]);
         const bass = low[1];
 
-        // Transient emphasis: how far the fast envelope runs ahead of the slow one
-        const level = bass < 0 ? -bass : bass;
-        st.fast += aFast * (level - st.fast);
-        st.slow += aSlow * (level - st.slow);
-        let hit = st.fast > st.slow ? (st.fast - st.slow) / (st.fast + 1e-4) : 0;
-        if (hit > 1) hit = 1;
-        const punched = bass * hit * punch * 1.2;
+        // A peak holds across zero crossings. Compare its rise with a slower copy.
+        if (Math.abs(bass) >= st.peak) {
+          st.peak = Math.abs(bass);
+          st.hold = 0.012 * sr;
+        } else if (st.hold > 0) st.hold--;
+        else st.peak *= release;
+        st.fast += smooth * (st.peak - st.fast);
+        st.slow += lag * (st.fast - st.slow);
+        const ratio = st.fast / Math.max(0.0001, st.slow);
+        const hit = Math.min(1, Math.max(0, (ratio - 1.25) / 0.45));
+        st.hit += (hit > st.hit ? attack : fall) * (hit - st.hit);
+        const punched = bass * st.hit * punch * 0.7;
 
-        // Warmth: difference between driven and clean bass
-        const warm = (fastTanh(bass * satDrive) / satDrive - bass) * saturation
-          + fastTanh(bass * satDrive) * saturation * 0.15;
+        const drive = 1 + saturation * (1 + saturation * 4);
+        const warm = (fastTanh(bass * drive) * (1 / drive + 0.15) - bass) * saturation;
 
-        // Harmonics from an asymmetric shaper, with the original bass filtered out
-        const shaped = fastTanh(bass * texDrive + 0.25) - 0.244919;
+        // Equal weights on T2 and T4 cancel their constants, so a stopped note leaves no envelope tail.
+        const u = bass / Math.max(st.peak, 1e-12);
+        const q = u * u;
+        const even = u * (8 * q - 6);
+        const odd = (3 - 4 * q) + 0.55 * (16 * q * q - 20 * q + 5);
+        // Beating notes have less sustained energy per peak. Back off before adding sum and difference tones.
+        st.density += lag * (q - st.density);
+        st.average += lag * (st.density - st.average);
+        const tone = Math.min(1, Math.max(0, (st.average - 0.32) * 10), st.peak * 3000);
+        const shaped = bass * tone * (-0.12 * even + 0.27 * odd);
         harmonicHp[0] += aHarmHp * (shaped - harmonicHp[0]);
         const hp1 = shaped - harmonicHp[0];
         harmonicHp[1] += aHarmHp * (hp1 - harmonicHp[1]);
         st.harmonicLp += aHarmLp * (hp1 - harmonicHp[1] - st.harmonicLp);
-        const harmonics = st.harmonicLp * texture * 0.3;
+        const harmonics = st.harmonicLp * texture;
 
         // Modulated ambience, low end excluded
         st.tasteLow += aTaste * (dry - st.tasteLow);
@@ -150,14 +181,14 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
         if (++st.pos >= delay.length) st.pos = 0;
         const space = (d1 * 0.6 + d2 * 0.4) * taste * 0.6;
 
-        const processed = (boosted + punched + warm + harmonics + space) * trim;
+        const processed = boosted + space + (warm + harmonics + punched) * trim + bass * (trim - 1);
         y[i] = dry * (1 - wet) + processed * wet;
       }
 
       for (const state of [shelf, low, harmonicHp]) {
         for (let k = 0; k < 2; k++) if (Math.abs(state[k]) < 1e-20) state[k] = 0;
       }
-      for (const key of ['harmonicLp', 'tasteLow', 'fast', 'slow']) {
+      for (const key of ['harmonicLp', 'tasteLow', 'peak', 'hit', 'density', 'average', 'fast', 'slow']) {
         if (Math.abs(st[key]) < 1e-20) st[key] = 0;
       }
     }

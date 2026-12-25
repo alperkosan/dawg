@@ -2,6 +2,29 @@ import React, { useMemo, useRef } from 'react';
 import { D, Dial, Faceplate, Group, Screen, Segments, Stack, Switch, U, clamp, toDb, usePlugin, useSignal } from '../kit';
 import { ScreenPad } from './ScreenPad';
 
+// The worklet lives in public and is loaded separately.
+const DRIVE_DB = [0, 5.6, 10.2, 14.8, 18.3, 20.7, 23.2];
+const MAKEUP_DB = [
+  [7.8, 2.3, -1.5, -4.4, -6.3, -7.6, -8.9],
+  [7.9, 2.9, -0.2, -2.7, -4.7, -6.2, -8.1],
+  [11.7, 6, 1.2, -2.8, -5.3, -7, -8.6],
+  [7.8, 2.4, -1.5, -4.7, -6.9, -8.4, -9.9],
+  [7.9, 3, -0.4, -3.2, -5.2, -6.6, -8],
+];
+
+function fixedGain(type, drive) {
+  const row = MAKEUP_DB[type];
+  const db = 20 * Math.log10(Math.max(0.001, drive));
+  let gain = row[0] - db;
+  if (db > 0) {
+    let i = 1;
+    while (i < row.length - 1 && db > DRIVE_DB[i]) i++;
+    const t = Math.min(1, (db - DRIVE_DB[i - 1]) / (DRIVE_DB[i] - DRIVE_DB[i - 1]));
+    gain = row[i - 1] + t * (row[i] - row[i - 1]);
+  }
+  return 0.7 * 10 ** (gain / 20);
+}
+
 const MAX_DRIVE = 1.5;
 const LEVEL = 0.3; // the drawn note comes in around -10 dBFS
 const N = 256;
@@ -40,9 +63,7 @@ function shape(v, drive, mix, band) {
   const passes = band ? 1 : 2;
   const tape = Math.floor(v.driveCurve) === 4;
   const out = new Float32Array(N);
-  let power = 0;
-  for (let i = 0; i < N; i++) {
-    const dry = LEVEL * Math.sin((2 * Math.PI * i) / N);
+  const shapeSample = (dry) => {
     let x = band ? dry : dry * 1.15;
     if (tape) x = x * v.tapeSpeed + (v.tapeBias - 0.5) * 0.1;
     x *= drive * (1 + v.headroom / 12);
@@ -51,11 +72,19 @@ function shape(v, drive, mix, band) {
     x /= 2;
     const a = Math.abs(x);
     x += drive * (x * a * 0.104 + x * x * x * a * 0.003 + a * a * a * 0.005);
-    out[i] = x;
-    power += x * x;
+    return x;
+  };
+  const bias = shapeSample(0);
+  let power = 0;
+  for (let i = 0; i < N; i++) {
+    out[i] = shapeSample(LEVEL * Math.sin((2 * Math.PI * i) / N)) - bias;
+    power += out[i] * out[i];
   }
-  // Match level: the driven sound is as loud as the clean one
-  const gain = v.autoGain > 0.5 ? LEVEL * Math.sqrt(N / 2 / (power || 1)) : 0.7;
+  let gain = 0.7;
+  if (v.autoGain > 0.5) {
+    gain = v.makeup < 0.5 ? LEVEL * Math.sqrt(N / 2 / (power || 1))
+      : fixedGain(Math.floor(v.driveCurve), drive * (1 + v.headroom / 12)) * (band ? 1.15 : 1);
+  }
   for (let i = 0; i < N; i++) out[i] = LEVEL * Math.sin((2 * Math.PI * i) / N) * (1 - mix) + out[i] * gain * mix;
   const part = (k) => {
     let re = 0;
