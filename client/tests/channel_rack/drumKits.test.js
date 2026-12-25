@@ -47,6 +47,8 @@ describe.each(DRUM_KITS)('$name', (kit) => {
       expect(track.insertEffects.map((e) => e.type)).toEqual(drum.effects.map(([type]) => type));
       expect(Boolean(inst.chokeGroup)).toBe(Boolean(drum.hats));
     });
+    const bus = mixerTracks.find((t) => t.id === first.bus);
+    expect(bus.insertEffects.map((e) => e.type)).toEqual((kit.effects || []).map(([type]) => type));
     const groups = added.map((i) => i.chokeGroup).filter(Boolean);
     expect(new Set(groups).size).toBe(2);
   });

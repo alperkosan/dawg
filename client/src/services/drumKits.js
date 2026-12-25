@@ -34,11 +34,12 @@ export async function openDrumKit(kit, name = kit.name) {
     return track;
   });
 
-  const rounds = Math.max(...kit.drums.map((d) => d.effects.length));
+  const chains = [...kit.drums.map((drum, i) => [tracks[i], drum.effects]), [bus, kit.effects || []]];
+  const rounds = Math.max(...chains.map(([, effects]) => effects.length));
   for (let round = 0; round < rounds; round++) {
     if (round) await wait(BETWEEN_EFFECTS_MS);
-    kit.drums.forEach(({ effects }, i) => {
-      if (effects[round]) useMixerStore.getState().handleMixerEffectAdd(tracks[i], ...effects[round]);
+    chains.forEach(([track, effects]) => {
+      if (effects[round]) useMixerStore.getState().handleMixerEffectAdd(track, ...effects[round]);
     });
   }
   return { bus, tracks };

@@ -3,7 +3,7 @@
  * are written in the rack and every drum keeps its own effects.
  *
  * Each drum has recordings of soft and hard hits and several takes of each, so repeated hits
- * are never the same recording. Licences: public/audio/samples/CREDITS.md
+ * are never the same recording. "effects" of the kit itself sit on the bus. Licences: public/audio/samples/CREDITS.md
  */
 const LAYERS = {
   1: [[0, 127]],
@@ -31,6 +31,7 @@ const eq = (highpass, [bodyHz, bodyDb], [highHz, highDb], lowpass, lowDb = 0) =>
 }];
 
 const BOOM_BAP = 'boom-bap';
+const LOFI = 'lofi';
 
 export const DRUM_KITS = [
   {
@@ -49,6 +50,25 @@ export const DRUM_KITS = [
       { name: 'Open Hat', color: '#ca8a04', recordings: takes(BOOM_BAP, 'Open_Hat', 3, 3), volume: -6, pan: 0.08, hats: true, effects: [] },
       { name: 'Ride', color: '#a3e635', recordings: takes(BOOM_BAP, 'Ride', 2, 3), volume: 0, pan: -0.12, effects: [] },
       { name: 'Crash', color: '#38bdf8', recordings: takes(BOOM_BAP, 'Crash', 2, 2), volume: -8, pan: -0.15, effects: [] },
+    ],
+  },
+  {
+    id: LOFI,
+    name: 'Worn Tape Lo-Fi',
+    color: '#8b7bd8',
+    preview: `/audio/samples/drums/kits/${LOFI}/preview.mp3`,
+    // The whole kit plays off one worn record: dust, hiss and a slow drift in pitch
+    effects: [grit(0.35, 0.5), ['Vinyl', { wear: 0.25, wow: 0.25, flutter: 0.15, crackle: 0.45, hiss: 0.25 }]],
+    drums: [
+      { name: 'Kick', color: '#ef4444', recordings: takes(LOFI, 'Kick', 3, 4), volume: -2, effects: [eq(28, [150, -4], [6000, 0], 5000, 2)] },
+      { name: 'Snare', color: '#f97316', recordings: takes(LOFI, 'Snare', 3, 4), volume: -6, effects: [eq(120, [900, 1], [6000, -1], 8000)] },
+      { name: 'Clap', color: '#fb7185', recordings: takes(LOFI, 'Clap', 2, 4), volume: -13, pan: 0.06, effects: [] },
+      { name: 'Ghost Snare', color: '#fb923c', recordings: takes(LOFI, 'Ghost_Snare', 1, 4), volume: -6, pan: -0.05, effects: [] },
+      { name: 'Rim', color: '#fdba74', recordings: takes(LOFI, 'Rim', 2, 3), volume: -7, pan: -0.1, effects: [] },
+      { name: 'Hat', color: '#facc15', recordings: takes(LOFI, 'Hat', 4, 4), volume: -8, pan: 0.1, hats: true, effects: [eq(350, [3000, 0], [6000, -2], 9000)] },
+      { name: 'Open Hat', color: '#ca8a04', recordings: takes(LOFI, 'Open_Hat', 2, 4), volume: -15, pan: 0.1, hats: true, effects: [eq(350, [3000, 0], [6000, -2], 9000)] },
+      { name: 'Shaker', color: '#4ade80', recordings: takes(LOFI, 'Shaker', 1, 4), volume: -16, pan: -0.18, effects: [] },
+      { name: 'Ride', color: '#a3e635', recordings: takes(LOFI, 'Ride', 2, 4), volume: -6, pan: -0.15, effects: [] },
     ],
   },
 ];
