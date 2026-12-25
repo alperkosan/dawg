@@ -5,7 +5,6 @@ import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, createInstrumentFromPrese
 import { STUDIO_RECORDINGS } from '../../src/config/studioRecordings';
 import { instrumentKind, nameFromFile } from '../../src/config/instrumentNames';
 import { envelopeAt, recordingFor } from '../../src/features/instrument_editor/panel/recording';
-import { effectRegistry } from '../../src/lib/audio/EffectRegistry';
 import { useInstrumentsStore } from '../../src/store/useInstrumentsStore';
 import { useMixerStore } from '../../src/store/useMixerStore';
 import { MultiSampleInstrument } from '../../src/lib/audio/instruments/sample/MultiSampleInstrument';
@@ -42,23 +41,14 @@ describe('studio instruments', () => {
     expect(strings(60, 90).sustainLoop.end).toBeGreaterThan(strings(60, 90).sustainLoop.start);
   });
 
-  it('brings a room the reverb understands', () => {
-    const knobs = Object.fromEntries(effectRegistry.effects.get('ModernReverb').parameters.map((p) => [p.name, p]));
-    presets.forEach((p) => Object.entries(p.room).forEach(([name, value]) => {
-      expect(value, `${p.name} ${name}`).toBeGreaterThanOrEqual(knobs[name].minValue);
-      expect(value, `${p.name} ${name}`).toBeLessThanOrEqual(knobs[name].maxValue);
-    }));
-  });
-
-  it('puts the room on an empty channel only, and not on the saved instrument', () => {
-    const track = (id, insertEffects) => ({ id, name: id, type: 'track', insertEffects, sends: [] });
-    useMixerStore.setState({ mixerTracks: [track('empty', []), track('busy', [{ id: 'x', type: 'OTT', settings: {} }])], handleMixerEffectAdd: (...added) => { calls.push(added); } });
+  it('adds no effect to the channel: what goes on it is up to the user', () => {
     const calls = [];
-    const add = (mixerTrackId) => useInstrumentsStore.getState().handleAddNewInstrument(createInstrumentFromPreset(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, presets[1], { mixerTrackId }));
-    add('empty');
-    add('busy');
-    expect(calls).toEqual([['empty', 'ModernReverb', presets[1].room]]);
-    expect(useInstrumentsStore.getState().instruments.some((i) => 'room' in i)).toBe(false);
+    useMixerStore.setState({
+      mixerTracks: [{ id: 'empty', name: 'empty', type: 'track', insertEffects: [], sends: [] }],
+      handleMixerEffectAdd: (...added) => { calls.push(added); }
+    });
+    presets.forEach((preset) => useInstrumentsStore.getState().handleAddNewInstrument(createInstrumentFromPreset(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, preset, { mixerTrackId: 'empty' })));
+    expect(calls).toEqual([]);
   });
 
   it('shows the recording the instrument really plays', () => {
