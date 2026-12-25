@@ -13,6 +13,7 @@ const SAMPLE_KEYS = [
   'filterType', 'filterCutoff', 'filterResonance', 'filterKeyTracking',
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
+  'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
 ];
 const KEYS = {
   zenith: [...SYNTH_KEYS, 'fm', 'transient', 'lfos', 'modSlots', 'macros'],

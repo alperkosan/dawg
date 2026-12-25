@@ -22,7 +22,10 @@ import { TimeStretcher } from '../../dsp/TimeStretcher.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
 import { VelocityCurve, VelocityCurveType } from './VelocityCurve.js';
 import { SympatheticResonance } from './SympatheticResonance.js';
-import { IntelligentRoundRobin } from './IntelligentRoundRobin.js';
+import { chokeOthers, forgetHits } from '../base/chokeGroups.js';
+
+const CHOKE_FADE = 0.03; // a closing hi-hat is quick, but not a click
+const STOP_FADE = 0.05;
 
 export class MultiSampleInstrument extends BaseInstrument {
     constructor(instrumentData, audioContext, sampleBuffers) {
@@ -35,9 +38,6 @@ export class MultiSampleInstrument extends BaseInstrument {
         // Sample mapping
         this.sampleMap = null; // midiNote -> { buffer, baseNote, pitchShift }
 
-        // ✅ ROUND ROBIN: Intelligent round-robin system
-        this.intelligentRoundRobin = new IntelligentRoundRobin();
-        // Legacy counter for backward compatibility
         this.roundRobinCounters = new Map();
 
         // Playback settings
@@ -168,72 +168,43 @@ export class MultiSampleInstrument extends BaseInstrument {
     }
 
     /**
-     * Build MIDI note -> sample mapping
-     * ✅ VELOCITY LAYERS: Now supports velocity-aware sample selection
+     * What every key plays: one entry per key, or one per key and velocity when soft and
+     * hard playing have recordings of their own. An entry carries every take of its layer.
      * @private
      */
     _buildSampleMap() {
         const map = new Map();
+        const samples = [...this.multiSamples].sort((a, b) => a.midiNote - b.midiNote);
+        const layered = samples.some(s => s.velocityRange);
 
-        // Sort samples by MIDI note
-        const sortedSamples = [...this.multiSamples].sort((a, b) => a.midiNote - b.midiNote);
-
-        // ✅ VELOCITY LAYERS: Check if any sample has velocityRange
-        const hasVelocityLayers = sortedSamples.some(s => s.velocityRange);
-        // ✅ ROUND ROBIN: Check if any sample has roundRobinIndex
-        const hasRoundRobin = sortedSamples.some(s => s.roundRobinIndex !== undefined);
-
-        if (hasVelocityLayers) {
-            // ✅ VELOCITY LAYERS: Build map with velocity layers
-            // Map structure: midiNote -> Map<velocity, sampleMapping>
-            // This allows multiple samples per MIDI note based on velocity
-            // Note: Round-robin is handled dynamically in noteOn(), not pre-built in map
-            for (let midiNote = 0; midiNote <= 127; midiNote++) {
-                const velocityMap = new Map();
-
-                // Find all samples for this MIDI note (considering velocity layers)
-                // Round-robin will be applied at playback time, not during map building
-                for (let velocity = 0; velocity <= 127; velocity++) {
-                    const sample = this._findSampleForNoteAndVelocity(midiNote, velocity, sortedSamples, false);
-
-                    if (sample) {
-                        const buffer = this.sampleBuffers.get(sample.url);
-
-                        if (buffer) {
-                            velocityMap.set(velocity, {
-                                ...this._mapSample(sample, buffer, midiNote),
-                                velocityRange: sample.velocityRange,
-                                roundRobinIndex: sample.roundRobinIndex // Store for round-robin
-                            });
-                        }
-                    }
-                }
-
-                if (velocityMap.size > 0) {
-                    map.set(midiNote, velocityMap);
-                }
+        for (let midiNote = 0; midiNote <= 127; midiNote++) {
+            if (!layered) {
+                const entry = this._mapTakes(samples, midiNote);
+                if (entry) map.set(midiNote, entry);
+                continue;
             }
-
-            console.log(`  ✅ Sample map built with velocity layers${hasRoundRobin ? ' and round-robin support' : ''}: ${map.size} MIDI notes mapped`);
-        } else {
-            // ✅ BACKWARD COMPATIBLE: No velocity layers - use old method
-            // For each MIDI note (0-127), find nearest sample
-            for (let midiNote = 0; midiNote <= 127; midiNote++) {
-                const nearestSample = this._findNearestSample(midiNote, sortedSamples);
-
-                if (nearestSample) {
-                    const buffer = this.sampleBuffers.get(nearestSample.url);
-
-                    if (buffer) {
-                        map.set(midiNote, this._mapSample(nearestSample, buffer, midiNote));
-                    }
-                }
+            const byVelocity = new Map();
+            for (let velocity = 0; velocity <= 127; velocity++) {
+                const layer = samples.filter(({ velocityRange: r }) => !r || (velocity >= (r.min ?? 0) && velocity <= (r.max ?? 127)));
+                const entry = this._mapTakes(layer.length ? layer : samples, midiNote);
+                if (entry) byVelocity.set(velocity, entry);
             }
-
-            console.log(`  Sample map built: ${map.size} MIDI notes mapped`);
+            if (byVelocity.size) map.set(midiNote, byVelocity);
         }
 
         return map;
+    }
+
+    /** The recordings of the nearest recorded key; its numbered takes follow each other. */
+    _mapTakes(samples, midiNote) {
+        const nearest = this._findNearestSample(midiNote, samples);
+        if (!nearest) return null;
+        const same = samples.filter(s => s.midiNote === nearest.midiNote);
+        const numbered = same.filter(s => s.roundRobinIndex !== undefined).sort((a, b) => a.roundRobinIndex - b.roundRobinIndex);
+        const takes = (numbered.length ? numbered : [nearest])
+            .filter(s => this.sampleBuffers.get(s.url))
+            .map(s => ({ ...this._mapSample(s, this.sampleBuffers.get(s.url), midiNote), velocityRange: s.velocityRange }));
+        return takes.length ? { ...takes[0], takes } : null;
     }
 
     /** How a key plays a recording, with the measured faults of the recording put right. */
@@ -272,93 +243,6 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
 
         return nearestSample;
-    }
-
-    /**
-     * ✅ VELOCITY LAYERS: Find sample for a MIDI note and velocity
-     * ✅ ROUND ROBIN: Also considers round-robin index for variation selection
-     * First filters by velocity range, then finds nearest by MIDI note, then applies round-robin
-     * @private
-     */
-    _findSampleForNoteAndVelocity(midiNote, velocity, sortedSamples, useRoundRobin = true) {
-        if (sortedSamples.length === 0) return null;
-
-        // Step 1: Filter samples that match this velocity
-        const velocityMatchedSamples = sortedSamples.filter(sample => {
-            if (!sample.velocityRange) {
-                // No velocity range = matches all velocities (fallback)
-                return true;
-            }
-
-            const { min = 0, max = 127 } = sample.velocityRange;
-            return velocity >= min && velocity <= max;
-        });
-
-        // Step 2: If no velocity-matched samples, use all samples (fallback)
-        let candidates = velocityMatchedSamples.length > 0
-            ? velocityMatchedSamples
-            : sortedSamples;
-
-        // Step 3: Filter by MIDI note (find samples for this exact note or nearest)
-        const noteMatchedSamples = candidates.filter(sample => {
-            return sample.midiNote === midiNote;
-        });
-
-        // If we have exact note matches, use them; otherwise use nearest
-        if (noteMatchedSamples.length > 0) {
-            candidates = noteMatchedSamples;
-        } else {
-            // Find nearest by MIDI note
-            let nearestDistance = Infinity;
-            let nearestMidiNote = null;
-
-            for (const sample of candidates) {
-                const distance = Math.abs(midiNote - sample.midiNote);
-                if (distance < nearestDistance) {
-                    nearestDistance = distance;
-                    nearestMidiNote = sample.midiNote;
-                }
-            }
-
-            if (nearestMidiNote !== null) {
-                candidates = candidates.filter(s => s.midiNote === nearestMidiNote);
-            }
-        }
-
-        // Step 4: ✅ ROUND ROBIN: If multiple candidates with same note, apply round-robin
-        if (useRoundRobin && candidates.length > 1) {
-            // Check if any candidate has roundRobinIndex
-            const hasRoundRobin = candidates.some(s => s.roundRobinIndex !== undefined);
-
-            if (hasRoundRobin) {
-                // Group by roundRobinIndex
-                const roundRobinGroups = new Map();
-                candidates.forEach(sample => {
-                    const index = sample.roundRobinIndex !== undefined ? sample.roundRobinIndex : 0;
-                    if (!roundRobinGroups.has(index)) {
-                        roundRobinGroups.set(index, []);
-                    }
-                    roundRobinGroups.get(index).push(sample);
-                });
-
-                // Get current round-robin counter for this note
-                const currentIndex = this.roundRobinCounters.get(midiNote) || 0;
-                const roundRobinIndices = Array.from(roundRobinGroups.keys()).sort((a, b) => a - b);
-                const nextIndex = roundRobinIndices[currentIndex % roundRobinIndices.length];
-
-                // Update counter for next time
-                this.roundRobinCounters.set(midiNote, (currentIndex + 1) % roundRobinIndices.length);
-
-                // Return first sample from selected round-robin group
-                const selectedGroup = roundRobinGroups.get(nextIndex);
-                if (selectedGroup && selectedGroup.length > 0) {
-                    return selectedGroup[0];
-                }
-            }
-        }
-
-        // Step 5: If no round-robin or single candidate, return first
-        return candidates.length > 0 ? candidates[0] : null;
     }
 
     /**
@@ -424,6 +308,10 @@ export class MultiSampleInstrument extends BaseInstrument {
             // ✅ PHASE 2: Trigger voice with sample data and extended params
             voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, this._voiceParams(extendedParams));
 
+            const cutAt = chokeOthers(this, time);
+            if (cutAt !== null) voice.stop(cutAt, CHOKE_FADE);
+            if (this.data.oneShot) this.voicePool.release(midiNote, time + this._ringTime(mapping));
+
             // ✅ SYMPATHETIC RESONANCE: Trigger harmonic resonances
             if (this.sympatheticResonance && this.sympatheticResonanceEnabled) {
                 this.sympatheticResonance.trigger(midiNote, mappedVelocity, time);
@@ -437,130 +325,17 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
     }
 
-    /**
-     * ✅ VELOCITY LAYERS: Get sample mapping for a MIDI note and velocity
-     * ✅ ROUND ROBIN: Also applies round-robin selection for variations
-     * Handles both velocity-layered and non-layered sample maps
-     * @private
-     */
+    /** The recording a key plays at this velocity; repeated hits take turns between its takes. */
     _getSampleMapping(midiNote, velocity) {
-        const mapEntry = this.sampleMap.get(midiNote);
-
-        if (!mapEntry) {
-            return null;
+        let entry = this.sampleMap.get(midiNote);
+        if (entry instanceof Map) {
+            entry = entry.get(Math.max(0, Math.min(127, Math.round(velocity)))) || entry.values().next().value;
         }
+        if (!entry || entry.takes.length < 2) return entry || null;
 
-        // Check if this is a velocity-layered map (Map<velocity, mapping>)
-        if (mapEntry instanceof Map) {
-            // ✅ VELOCITY LAYERS: Get sample for this velocity
-            // Try exact velocity first, then find closest
-            let selectedMapping = null;
-
-            if (mapEntry.has(velocity)) {
-                selectedMapping = mapEntry.get(velocity);
-            } else {
-                // Find closest velocity
-                let closestVelocity = null;
-                let minDistance = Infinity;
-
-                for (const [mapVelocity, mapping] of mapEntry.entries()) {
-                    const distance = Math.abs(velocity - mapVelocity);
-                    if (distance < minDistance) {
-                        minDistance = distance;
-                        closestVelocity = mapVelocity;
-                    }
-                }
-
-                if (closestVelocity !== null) {
-                    selectedMapping = mapEntry.get(closestVelocity);
-                }
-            }
-
-            // ✅ ROUND ROBIN: If multiple samples with same velocity/note, apply round-robin
-            if (selectedMapping && selectedMapping.roundRobinIndex !== undefined) {
-                // Check if there are other samples with same note and velocity range
-                const sameNoteSamples = [];
-                for (const [mapVelocity, mapping] of mapEntry.entries()) {
-                    if (mapping.roundRobinIndex !== undefined &&
-                        mapping.baseNote === selectedMapping.baseNote) {
-                        sameNoteSamples.push({ velocity: mapVelocity, mapping });
-                    }
-                }
-
-                if (sameNoteSamples.length > 1) {
-                    // Group by roundRobinIndex
-                    const roundRobinGroups = new Map();
-                    sameNoteSamples.forEach(({ mapping }) => {
-                        const index = mapping.roundRobinIndex || 0;
-                        if (!roundRobinGroups.has(index)) {
-                            roundRobinGroups.set(index, []);
-                        }
-                        roundRobinGroups.get(index).push(mapping);
-                    });
-
-                    // Get current round-robin counter for this note
-                    const currentIndex = this.roundRobinCounters.get(midiNote) || 0;
-                    const roundRobinIndices = Array.from(roundRobinGroups.keys()).sort((a, b) => a - b);
-                    const nextIndex = roundRobinIndices[currentIndex % roundRobinIndices.length];
-
-                    // Update counter for next time
-                    this.roundRobinCounters.set(midiNote, (currentIndex + 1) % roundRobinIndices.length);
-
-                    // Return first sample from selected round-robin group
-                    const selectedGroup = roundRobinGroups.get(nextIndex);
-                    if (selectedGroup && selectedGroup.length > 0) {
-                        return selectedGroup[0];
-                    }
-                }
-            }
-
-            return selectedMapping;
-        } else {
-            // ✅ BACKWARD COMPATIBLE: Non-layered map (direct mapping)
-            // ✅ ROUND ROBIN: Still check for round-robin in non-layered maps
-            if (mapEntry.roundRobinIndex !== undefined) {
-                // Check if there are other samples with same note in multiSamples
-                const sameNoteSamples = this.multiSamples.filter(s =>
-                    s.midiNote === mapEntry.baseNote &&
-                    s.roundRobinIndex !== undefined
-                );
-
-                if (sameNoteSamples.length > 1) {
-                    // Group by roundRobinIndex
-                    const roundRobinGroups = new Map();
-                    sameNoteSamples.forEach(sample => {
-                        const index = sample.roundRobinIndex || 0;
-                        if (!roundRobinGroups.has(index)) {
-                            roundRobinGroups.set(index, []);
-                        }
-                        roundRobinGroups.get(index).push(sample);
-                    });
-
-                    // Get current round-robin counter for this note
-                    const currentIndex = this.roundRobinCounters.get(midiNote) || 0;
-                    const roundRobinIndices = Array.from(roundRobinGroups.keys()).sort((a, b) => a - b);
-                    const nextIndex = roundRobinIndices[currentIndex % roundRobinIndices.length];
-
-                    // Update counter for next time
-                    this.roundRobinCounters.set(midiNote, (currentIndex + 1) % roundRobinIndices.length);
-
-                    // Get sample from selected round-robin group
-                    const selectedGroup = roundRobinGroups.get(nextIndex);
-                    if (selectedGroup && selectedGroup.length > 0) {
-                        const selectedSample = selectedGroup[0];
-                        const buffer = this.sampleBuffers.get(selectedSample.url);
-                        if (buffer) {
-                            return {
-                                ...this._mapSample(selectedSample, buffer, midiNote),
-                                roundRobinIndex: selectedSample.roundRobinIndex
-                            };
-                        }
-                    }
-                }
-            }
-
-            return mapEntry;
-        }
+        const turn = this.roundRobinCounters.get(midiNote) || 0;
+        this.roundRobinCounters.set(midiNote, turn + 1);
+        return entry.takes[turn % entry.takes.length];
     }
 
     /**
@@ -590,6 +365,13 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         const time = stopTime !== null ? stopTime : this.audioContext.currentTime;
 
+        // A struck drum rings on after the note ends; only a stop or a choke silences it
+        if (this.data.oneShot) {
+            if (midiNote !== null) return this._trackNoteOff(midiNote);
+            forgetHits(this);
+            this.voicePool.choke(time, STOP_FADE, true);
+        }
+
         try {
             if (midiNote !== null) {
                 // ✅ RELEASE VELOCITY: Release specific note via voice pool with release velocity
@@ -617,11 +399,22 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
     }
 
+    /** Another channel of the same choke group sounds at `time`. */
+    choke(time) {
+        this.voicePool?.choke(time, CHOKE_FADE);
+    }
+
+    /** How long a recording lasts at the speed this key plays it. */
+    _ringTime({ buffer, startAt = 0, pitchShift = 0 }) {
+        return Math.max(0.01, (buffer.duration - startAt) / 2 ** ((pitchShift + (this.data.pitch || 0)) / 12));
+    }
+
     /**
      * ✅ PANIC: Immediately stop all notes (for emergency stop)
      */
     stopAll() {
         if (!this._isInitialized) return;
+        forgetHits(this);
 
         console.log(`🛑 MultiSample stopAll: ${this.name} (${this.voicePool.activeVoices.size} active)`);
 
@@ -699,6 +492,7 @@ export class MultiSampleInstrument extends BaseInstrument {
      * Cleanup
      */
     dispose() {
+        forgetHits(this);
         // ✅ NEW: Dispose voice pool
         if (this.voicePool) {
             this.voicePool.dispose();

@@ -177,6 +177,7 @@ export class SampleVoice extends BaseVoice {
 
         // Create new buffer source (one-shot)
         this.currentSource = this.context.createBufferSource();
+        this.ending = null;
         this.currentSource.buffer = bufferToUse;
         this.currentBuffer = bufferToUse;
 
@@ -652,14 +653,12 @@ export class SampleVoice extends BaseVoice {
      * 
      * @param {number} time - AudioContext time (optional, defaults to now)
      */
-    stop(time = null) {
-        if (!this.isActive || !this.currentSource) {
-            return;
-        }
-
+    stop(time = null, fadeTime = 0.008) {
         const now = Math.max(this.context.currentTime, time || this.context.currentTime);
-        const fadeTime = 0.008; // 8ms smooth fade to prevent zero-crossing clicks
-        const src = this.currentSource;
+        // A voice already set to end later can still be cut earlier
+        const src = this.currentSource || (this.ending && now < this.ending.at ? this.ending.source : null);
+        if (!src) return;
+        this.ending = { source: src, at: now };
 
         try {
             // Smooth fade-out on envelope gain before stopping source

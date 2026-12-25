@@ -309,6 +309,15 @@ export class VoicePool {
         this.voiceReturnTimeouts.set(voice, fallbackTimeout);
     }
 
+    /** Fade out everything that started before `time`, ringing voices included; `all` takes what is still to come too. */
+    choke(time, fadeTime, all = false) {
+        const sounding = new Set(this.releaseQueue.map(({ voice }) => voice));
+        this.activeVoices.forEach(voices => voices.forEach(voice => sounding.add(voice)));
+        sounding.forEach(voice => {
+            if (all || voice.startTime < time) voice.stop(time, fadeTime);
+        });
+    }
+
     /**
      * Release all active voices
      *
