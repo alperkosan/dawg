@@ -6,7 +6,7 @@
  * - Lookahead for transient-perfect compression
  * - Sidechain filter with HPF/LPF
  * - Upward compression (OTT/Multiband style)
- * - Program-dependent release
+ * - Linear gain smoothing with 90% attack and release times
  * - Stereo link with independent or linked processing
  *
  * NEW IN v2.0:
@@ -63,16 +63,16 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.match = new LevelMatch(this.sampleRate);
 
     // Per-channel state
-    this.channelState = [
-      {
-        envelope: 0,  // Current envelope follower value
-        gainReduction: 0  // Current gain reduction in dB
-      },
-      {
-        envelope: 0,
-        gainReduction: 0
-      }
-    ];
+    this.peakDecay = Math.exp(-1 / (0.0007 * this.sampleRate));
+    this.channelState = Array.from({ length: 2 }, () => ({
+      envelope: 0, // Legacy level follower for upward compression
+      heldPeak: 0,
+      ctrlPeak: 0,
+      gain: 1, // Independent downward gain, before linking
+      lastGainLin: 1, // Interpolated output gain
+      gainReduction: 0
+    }));
+    this.meter = { type: 'metering', gr: 0, scLevel: null, bands: { low: 0, mid: 0, high: 0 } };
 
     // Metering (~15Hz instead of ~94Hz to minimize AudioWorklet -> Main Thread IPC pressure)
     this.meteringCounter = 0;
@@ -88,7 +88,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     };
 
     // Lookahead delay per channel
-    this.delayBuf = [new Float32Array(1), new Float32Array(1)];
+    const capacity = Math.ceil(this.sampleRate * 0.01) + 8;
+    this.delayBuf = [new Float32Array(capacity), new Float32Array(capacity)];
     this.delayIdx = [0, 0];
     this.delaySamples = 0;
 
@@ -97,7 +98,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
       { x1: 0, x2: 0, y1: 0, y2: 0 },
       { x1: 0, x2: 0, y1: 0, y2: 0 }
     ];
-    this.scBiquadCoeffs = null; // Cached coefficients
+    this.scBiquadCoeffs = { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 }; // Cached coefficients
     this.lastScFreq = -1;
     this.lastScFilterType = -1;
 
@@ -157,11 +158,11 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const scFilterType = Math.round(this.getParam(parameters.scFilterType, 0) ?? (this.settings.scFilterType ?? 1));
     const scFreq = this.getParam(parameters.scFreq, 0) ?? (this.settings.scFreq ?? 150);
     const scListen = (this.getParam(parameters.scListen, 0) ?? this.settings.scListen ?? 0) >= 0.5;
-    const scGain = this.dbToGain(scGainDb);
+    const scGain = scEnable && scGainDb !== 0 ? this.dbToGain(scGainDb) : 1;
 
     // 🎯 COMP-3: Update biquad coefficients if frequency or type changed
     if (scFreq !== this.lastScFreq || scFilterType !== this.lastScFilterType) {
-      this.scBiquadCoeffs = this.calculateScBiquadCoeffs(scFreq, scFilterType);
+      this.calculateScBiquadCoeffs(scFreq, scFilterType);
       this.lastScFreq = scFreq;
       this.lastScFilterType = scFilterType;
     }
@@ -181,9 +182,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const targetDelay = Math.max(0, Math.round((lookaheadMs / 1000) * this.sampleRate));
     if (targetDelay !== this.delaySamples) {
       this.delaySamples = targetDelay;
-      const size = Math.max(1, targetDelay + 8);
-      this.delayBuf = [new Float32Array(size), new Float32Array(size)];
-      this.delayIdx = [0, 0];
+      this.delayBuf[0].fill(0);
+      this.delayBuf[1].fill(0);
+      this.delayIdx[0] = this.delayIdx[1] = 0;
     }
 
     const stereoLink = (this.getParam(parameters.stereoLink, 0) ?? (this.settings.stereoLink ?? 100)) / 100;
@@ -234,7 +235,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     if (blockPeak < 1e-6 && !scEnable) {
       this._silentBlocks = (this._silentBlocks || 0) + 1;
       // Only once the gain has recovered: sleeping earlier froze the reduction and squashed the next hit
-      const settled = this.channelState.every((state) => !(state.gainReduction > 0.01));
+      const settled = this.channelState[0].gain === 1 &&
+        (channelCount === 1 || this.channelState[1].gain === 1);
       if (this._silentBlocks > 24 && settled) {
         for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
         return true;
@@ -243,14 +245,15 @@ class CompressorProcessor extends AudioWorkletProcessor {
       this._silentBlocks = 0;
     }
 
-    // 4-sample control-rate envelope coefficients (12kHz detector rate = 0.083ms resolution,
-    // >100x faster than compressor attack times, cuts Math.log10/Math.pow calls by 4x!)
+    // One control step per four samples. Knob times leave 10% of the gain difference.
     const ctrlRate = this.sampleRate * 0.25;
-    const attackCoeff = Math.exp(-1 / (attack * ctrlRate));
-    const fastRel = Math.max(0.02, release * 0.25);
-    const slowRel = Math.max(0.05, release * 1.5);
-    const fastCoeff = Math.exp(-1 / (fastRel * ctrlRate));
-    const slowCoeff = Math.exp(-1 / (slowRel * ctrlRate));
+    const attackCoeff = Math.exp(-Math.LN10 / (attack * ctrlRate));
+    const releaseCoeff = Math.exp(-Math.LN10 / (release * ctrlRate));
+    const peakDecay = this.peakDecay;
+    const hasUpward = upwardDepth > 0;
+    const envAttack = hasUpward ? Math.exp(-1 / (attack * ctrlRate)) : 0;
+    const fastCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.02, release * 0.25) * ctrlRate)) : 0;
+    const slowCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.05, release * 1.5) * ctrlRate)) : 0;
     const invRatio = 1 / ratio;
     const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
@@ -259,8 +262,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const makeupStep = this.match.next(autoMakeup) / blockSize;
     let powerIn = 0;
     let powerOut = 0;
-    const hasUpward = upwardDepth > 0;
-    const useScBiquad = scFilterType !== 0 && Boolean(this.scBiquadCoeffs);
+    const kneeStart = threshold - halfKnee;
+    const onset = Math.exp(kneeStart * Math.LN10 / 20);
+    const useScBiquad = scFilterType === 1 || scFilterType === 2;
     const scC = this.scBiquadCoeffs;
     const scB0 = useScBiquad ? scC.b0 : 1, scB1 = useScBiquad ? scC.b1 : 0, scB2 = useScBiquad ? scC.b2 : 0;
     const scA1 = useScBiquad ? scC.a1 : 0, scA2 = useScBiquad ? scC.a2 : 0;
@@ -274,47 +278,33 @@ class CompressorProcessor extends AudioWorkletProcessor {
       const outputChannel = output[channel];
       const filterState = this.filterStates[channel] || this.filterStates[0];
       const state = this.channelState[channel] || this.channelState[0];
-      const otherState = this.channelState[channel ^ 1];
+      const link = channel === 1 && stereoLink > 0;
       const scState = this.scBiquadState[channel] || this.scBiquadState[0];
       let scX1 = scState.x1, scX2 = scState.x2, scY1 = scState.y1, scY2 = scState.y2;
       let env = state.envelope;
-      let lastGainLin = state.lastGainLin !== undefined ? state.lastGainLin : 1.0;
+      let gain = state.gain;
+      let heldPeak = detectionMode === 1 ? 0 : state.heldPeak;
+      let ctrlPeak = detectionMode === 1 ? 0 : state.ctrlPeak;
+      let rawPeak = 0;
       let lowSt = filterState.lowState;
       let highSt = filterState.highState;
-      const dBuf = this.delayBuf[channel];
-      const dSize = dBuf.length;
-      const delaySamps = this.delaySamples;
-      let di = this.delayIdx[channel] | 0;
       const scCh = (scEnable && scInput && scInput[channel]) ? scInput[channel] : null;
-      // Unlinked reduction of the other channel (linked values would feed back and latch)
-      const otherGr = otherState ? (otherState.ownGainReduction || 0) : 0;
       const rmsBuf = detectionMode === 1 ? this.rmsBuf[channel] : null;
       let rmsIdx = detectionMode === 1 ? this.rmsIdx[channel] : 0;
       let sumSq = detectionMode === 1 ? this.rmsSumSq[channel] : 0;
       const rmsSize = this.rmsSize;
 
-      let ctrlPeak = 0;
-      let curGain = lastGainLin;
-      let gainStep = 0;
-
       for (let i = 0; i < blockSize; i++) {
-        const drySample = inputChannel[i];
+        const drySample = Number.isFinite(inputChannel[i]) ? inputChannel[i] : 0;
 
         // Sidechain detection sample (inlined Direct Form I biquad)
         let detect = (scCh && scCh.length > i) ? scCh[i] * scGain : drySample;
+        if (!Number.isFinite(detect)) detect = 0;
         if (useScBiquad) {
           const y = scB0 * detect + scB1 * scX1 + scB2 * scX2 - scA1 * scY1 - scA2 * scY2;
           scX2 = scX1; scX1 = detect; scY2 = scY1; scY1 = y;
           detect = y;
         }
-
-        // Write to lookahead buffer and read delayed sample
-        dBuf[di] = drySample;
-        let readIndex = di - delaySamps;
-        if (readIndex < 0) readIndex += dSize;
-        const delayedSample = dBuf[readIndex];
-        di++;
-        if (di >= dSize) di = 0;
 
         if (scListen) {
           outputChannel[i] = detect;
@@ -330,52 +320,52 @@ class CompressorProcessor extends AudioWorkletProcessor {
           if (rmsIdx >= rmsSize) rmsIdx = 0;
         } else {
           const absDet = detect < 0 ? -detect : detect;
-          if (absDet > ctrlPeak) ctrlPeak = absDet;
+          heldPeak = Math.max(absDet, heldPeak * peakDecay);
+          if (heldPeak > ctrlPeak) ctrlPeak = heldPeak;
+          if (hasUpward && absDet > rawPeak) rawPeak = absDet;
         }
 
-        // Compute envelope & gain reduction once every 4 samples (12kHz control rate)
         if ((i & 3) === 0) {
-          let inputLevel;
-          if (detectionMode === 1) {
-            const rmsValue = Math.sqrt(sumSq / rmsSize);
-            inputLevel = rmsValue > 0.00001 ? 20 * Math.log10(rmsValue) : -100;
-          } else {
-            inputLevel = ctrlPeak > 0.00001 ? 20 * Math.log10(ctrlPeak) : -100;
-            ctrlPeak = 0;
+          const level = rmsBuf ? Math.sqrt(sumSq / rmsSize) : ctrlPeak;
+          ctrlPeak = 0;
+          let target = 1;
+          if (level > onset) {
+            const db = 20 * Math.log10(level);
+            const over = db - kneeStart;
+            const excess = over < knee ? over * over / (2 * knee) : db - threshold;
+            target = Math.pow(10, excess * (invRatio - 1) * 0.05);
+          }
+          if (target !== gain) {
+            gain = target + (gain - target) * (target < gain ? attackCoeff : releaseCoeff);
+            if (target === 1 && gain > 0.999999) gain = 1;
           }
 
-          if (inputLevel > env) {
-            env = attackCoeff * env + (1 - attackCoeff) * inputLevel;
-          } else {
+          let applied = gain;
+          if (hasUpward) {
+            // Preserve the original unheld detector and adaptive level follower for boosts.
+            const inputLevel = this.gainToDb(rmsBuf ? level : rawPeak);
+            rawPeak = 0;
             const delta = env - inputLevel;
-            const weight = delta > 20 ? 1 : (delta < 0 ? 0 : delta * 0.05);
-            const relCoeff = slowCoeff * (1 - weight) + fastCoeff * weight;
-            env = relCoeff * env + (1 - relCoeff) * inputLevel;
+            const weight = Math.min(1, delta * 0.05);
+            const coeff = delta < 0 ? envAttack : slowCoeff * (1 - weight) + fastCoeff * weight;
+            env = coeff * env + (1 - coeff) * inputLevel;
+            if (env < threshold) {
+              applied *= this.dbToGain((threshold - env) * (1 - invUpwardRatio) * upwardDepth);
+            }
           }
 
-          let gainChange = 0;
-          if (knee > 0 && env > (threshold - halfKnee) && env < (threshold + halfKnee)) {
-            const kneeRange = env - threshold + halfKnee;
-            gainChange = (kneeRange * kneeRange) / (2 * knee) * (invRatio - 1);
-          } else if (env > threshold) {
-            gainChange = (threshold - env) * (1 - invRatio);
+          // Stage control points in the output until both channels are ready. Interpolating
+          // reduction in dB is a geometric blend in linear gain. Never feed it back into gain.
+          outputChannel[i] = applied;
+          if (link) {
+            const left = Math.min(1, output[0][i]);
+            const right = Math.min(1, outputChannel[i]);
+            if (left !== right) {
+              const quieter = left > right ? 0 : 1;
+              const factor = Math.min(left, right) / Math.max(left, right);
+              output[quieter][i] *= stereoLink === 1 ? factor : Math.pow(factor, stereoLink);
+            }
           }
-
-          if (upwardDepth > 0 && env < threshold) {
-            gainChange += (threshold - env) * (1 - invUpwardRatio) * upwardDepth;
-          }
-
-          // Stereo link: pull this channel towards the louder channel's reduction
-          const ownGr = gainChange < 0 ? -gainChange : 0;
-          state.ownGainReduction = ownGr;
-          const linkExtra = otherGr > ownGr ? (otherGr - ownGr) * stereoLink : 0;
-          state.gainReduction = ownGr + linkExtra;
-
-          const totalDb = gainChange - linkExtra;
-          const targetGainLin = (!hasUpward && totalDb > -0.001 && totalDb < 0.001)
-            ? 1.0
-            : Math.pow(10, totalDb * 0.05);
-          gainStep = (targetGainLin - curGain) * 0.25;
 
           // Subsample 3-band visual meter (every 4th sample is plenty for 15Hz UI bars)
           const absSample = drySample < 0 ? -drySample : drySample;
@@ -388,23 +378,12 @@ class CompressorProcessor extends AudioWorkletProcessor {
           const midVal = absSample - lowSt * 0.5 - absHp * 0.5;
           if (midVal > 0) midLevel += midVal;
         }
-
-        curGain += gainStep;
-        const pressed = delayedSample * curGain;
-        powerIn += delayedSample * delayedSample;
-        powerOut += pressed * pressed;
-        let wetSample = pressed * (makeupFrom + makeupStep * i);
-        if (compressorModel !== 0) {
-          wetSample = this.applyModelSaturation(wetSample, compressorModel);
-        }
-
-        // Dry path uses the lookahead-delayed sample so parallel mix stays phase aligned
-        outputChannel[i] = delayedSample * dryMix + wetSample * mix;
       }
 
-      this.delayIdx[channel] = di;
       state.envelope = Number.isFinite(env) ? env : -100;
-      state.lastGainLin = Number.isFinite(curGain) ? curGain : 1.0;
+      state.gain = Number.isFinite(gain) ? gain : 1;
+      state.heldPeak = heldPeak;
+      state.ctrlPeak = ctrlPeak;
       filterState.lowState = lowSt;
       filterState.highState = highSt;
       if (useScBiquad) {
@@ -417,6 +396,36 @@ class CompressorProcessor extends AudioWorkletProcessor {
         this.rmsIdx[channel] = rmsIdx;
         this.rmsSumSq[channel] = sumSq;
       }
+    }
+
+    for (let channel = 0; channel < channelCount; channel++) {
+      const state = this.channelState[channel];
+      const inputChannel = input[channel];
+      const outputChannel = output[channel];
+      const dBuf = this.delayBuf[channel];
+      let di = this.delayIdx[channel];
+      let curGain = state.lastGainLin;
+      let gainStep = 0;
+      for (let i = 0; i < blockSize; i++) {
+        dBuf[di] = Number.isFinite(inputChannel[i]) ? inputChannel[i] : 0;
+        let readIndex = di - this.delaySamples;
+        if (readIndex < 0) readIndex += dBuf.length;
+        const delayedSample = dBuf[readIndex];
+        if (++di >= dBuf.length) di = 0;
+        if (scListen) continue;
+
+        if ((i & 3) === 0) gainStep = (outputChannel[i] - curGain) * 0.25;
+        curGain += gainStep;
+        const pressed = delayedSample * curGain;
+        powerIn += delayedSample * delayedSample;
+        powerOut += pressed * pressed;
+        let wetSample = pressed * (makeupFrom + makeupStep * i);
+        if (compressorModel !== 0) wetSample = this.applyModelSaturation(wetSample, compressorModel);
+        outputChannel[i] = delayedSample * dryMix + wetSample * mix;
+      }
+      this.delayIdx[channel] = di;
+      state.lastGainLin = Number.isFinite(curGain) ? curGain : 1;
+      state.gainReduction = curGain < 1 ? -this.gainToDb(curGain) : 0;
     }
 
     this.match.add(powerIn, powerOut, blockSize);
@@ -449,156 +458,19 @@ class CompressorProcessor extends AudioWorkletProcessor {
           scSumSq += scChannel[i] * scChannel[i];
         }
         const scRms = Math.sqrt(scSumSq / blockSize);
-        scLevelDb = scRms > 0 ? 20 * Math.log10(scRms * Math.pow(10, scGainDb / 20)) : -Infinity;
+        scLevelDb = scRms > 0 ? 20 * Math.log10(scRms * scGain) : -Infinity;
       }
 
-      this.port.postMessage({
-        type: 'metering',
-        gr: Math.abs(avgGR), // Overall GR (positive value)
-        scLevel: isFinite(scLevelDb) ? scLevelDb : null, // Sidechain signal level in dB
-        bands: {
-          low: Math.max(0, lowDb + 60), // Normalize to 0-60 range
-          mid: Math.max(0, midDb + 60),
-          high: Math.max(0, highDb + 60)
-        }
-      });
+      const meter = this.meter;
+      meter.gr = Math.abs(avgGR);
+      meter.scLevel = Number.isFinite(scLevelDb) ? scLevelDb : null;
+      meter.bands.low = Math.max(0, lowDb + 60);
+      meter.bands.mid = Math.max(0, midDb + 60);
+      meter.bands.high = Math.max(0, highDb + 60);
+      this.port.postMessage(meter);
     }
 
     return true;
-  }
-
-  processEffect(sample, channel, parameters, stereoLink = 1, detectorSample = undefined) {
-    const threshold = this.getParam(parameters.threshold, 0) || this.settings.threshold || -24;
-    const ratio = this.getParam(parameters.ratio, 0) || this.settings.ratio || 4;
-    let attack = this.getParam(parameters.attack, 0) || this.settings.attack || 0.003;
-    let release = this.getParam(parameters.release, 0) || this.settings.release || 0.25;
-    let knee = this.getParam(parameters.knee, 0) || this.settings.knee || 30;
-    const upwardRatio = this.getParam(parameters.upwardRatio, 0) || this.settings.upwardRatio || 2;
-    const upwardDepth = this.getParam(parameters.upwardDepth, 0) || this.settings.upwardDepth || 0;
-    const autoMakeup = this.getParam(parameters.autoMakeup, 0) || this.settings.autoMakeup || 0;
-
-    // 🎯 NEW v2.0: Detection mode (Peak vs RMS)
-    const detectionMode = Math.round(this.getParam(parameters.detectionMode, 0) ?? this.settings.detectionMode ?? 0);
-    const rmsWindowMs = this.getParam(parameters.rmsWindow, 0) ?? this.settings.rmsWindow ?? 10;
-
-    // 🎯 NEW: Compressor model (0=Clean/VCA, 1=Opto, 2=FET)
-    const compressorModel = Math.round(this.getParam(parameters.compressorModel, 0) ?? this.settings.compressorModel ?? 0);
-
-    // Apply model characteristics (modify attack/release/knee based on model)
-    if (compressorModel === 1) {
-      // OPTO (LA-2A style): Smooth, musical, slower attack/release
-      attack = attack * 1.5; // Slower attack (photocell response)
-      release = release * 1.8; // Slower, more musical release
-      knee = knee * 1.2; // Softer knee for transparency
-    } else if (compressorModel === 2) {
-      // FET (1176 style): Aggressive, fast, punchy
-      attack = attack * 0.3; // Much faster attack (FET transistors)
-      release = release * 0.6; // Faster release
-      knee = knee * 0.5; // Harder knee (more aggressive)
-    }
-    // Model 0 (Clean/VCA): Use parameters as-is (transparent, precise)
-
-    const state = this.channelState[channel] || this.channelState[0];
-
-    // Update RMS window size if changed
-    const targetRmsSize = Math.max(1, Math.ceil((rmsWindowMs / 1000) * this.sampleRate));
-    if (targetRmsSize !== this.rmsSize) {
-      this.rmsSize = Math.min(targetRmsSize, this.rmsBuf[0].length); // Clamp to max buffer
-      // Reset RMS calculation when window size changes
-      this.rmsSumSq[0] = 0;
-      this.rmsSumSq[1] = 0;
-    }
-
-    // 🎯 NEW v2.0: Calculate detection level (Peak or RMS)
-    const levelSample = (detectorSample !== undefined) ? detectorSample : sample;
-    let inputLevel;
-
-    if (detectionMode === 1) {
-      // RMS DETECTION (SSL G-Comp / API style)
-      // Use circular buffer to maintain running RMS window
-      const rmsBuf = this.rmsBuf[channel];
-      const rmsIdx = this.rmsIdx[channel];
-      const oldSample = rmsBuf[rmsIdx];
-      const newSample = levelSample;
-
-      // Update running sum: remove old sample, add new sample
-      this.rmsSumSq[channel] += (newSample * newSample) - (oldSample * oldSample);
-      this.rmsSumSq[channel] = Math.max(0, this.rmsSumSq[channel]); // Prevent negative drift
-
-      // Store new sample
-      rmsBuf[rmsIdx] = newSample;
-      this.rmsIdx[channel] = (rmsIdx + 1) % this.rmsSize;
-
-      // Calculate RMS and convert to dB
-      const rmsValue = Math.sqrt(this.rmsSumSq[channel] / this.rmsSize);
-      inputLevel = this.gainToDb(Math.max(rmsValue, 0.00001));
-    } else {
-      // PEAK DETECTION (1176 / FET style)
-      inputLevel = this.gainToDb(Math.abs(levelSample));
-    }
-
-    // Envelope follower with program-dependent release
-    const attackCoeff = Math.exp(-1 / (attack * this.sampleRate));
-    // Two-release model: fast for transients, slow for sustained
-    const fastRel = Math.max(0.02, release * 0.25);
-    const slowRel = Math.max(0.05, release * 1.5);
-    const fastCoeff = Math.exp(-1 / (fastRel * this.sampleRate));
-    const slowCoeff = Math.exp(-1 / (slowRel * this.sampleRate));
-
-    if (inputLevel > state.envelope) {
-      state.envelope = attackCoeff * state.envelope + (1 - attackCoeff) * inputLevel;
-    } else {
-      // Blend fast/slow based on how far below envelope we are
-      const delta = (state.envelope - inputLevel);
-      const weight = Math.max(0, Math.min(1, delta / 20)); // 0..1 over ~20dB
-      const relCoeff = slowCoeff * (1 - weight) + fastCoeff * weight;
-      state.envelope = relCoeff * state.envelope + (1 - relCoeff) * inputLevel;
-    }
-
-    // Calculate gain changes (both up and down)
-    let gainChange = 0;
-
-    // DOWNWARD COMPRESSION (normal) - reduces signals ABOVE threshold
-    if (knee > 0 && state.envelope > (threshold - knee / 2) && state.envelope < (threshold + knee / 2)) {
-      // Soft knee
-      const kneeRange = state.envelope - threshold + knee / 2;
-      gainChange = (kneeRange * kneeRange) / (2 * knee) * (1 / ratio - 1);
-    } else if (state.envelope > threshold) {
-      // Above threshold - reduce
-      gainChange = (threshold - state.envelope) * (1 - 1 / ratio);
-    }
-
-    // UPWARD COMPRESSION (OTT style) - boosts signals BELOW threshold
-    if (upwardDepth > 0 && state.envelope < threshold) {
-      const belowThreshold = threshold - state.envelope;
-      const upwardGain = belowThreshold * (1 - 1 / upwardRatio) * upwardDepth;
-      gainChange += upwardGain; // Add upward gain
-    }
-
-    // Stereo link (average GR across channels if enabled)
-    let grDb = Math.abs(gainChange);
-    if (stereoLink > 0 && this.channelState.length >= 2) {
-      const other = this.channelState[(channel ^ 1)]?.gainReduction || grDb;
-      grDb = grDb * stereoLink + other * (1 - stereoLink);
-    }
-    state.gainReduction = grDb; // For metering
-
-    // Auto-makeup gain: compensate for average gain reduction
-    // Simple formula: makeup = threshold / ratio (approximate)
-    let makeupGain = 0;
-    if (autoMakeup > 0) {
-      makeupGain = Math.abs(threshold / ratio) * autoMakeup;
-      gainChange += makeupGain;
-    }
-
-    // Apply total gain change
-    const gain = this.dbToGain(gainChange - (grDb - Math.abs(gainChange))); // apply linked GR if any
-    let output = sample * gain;
-
-    // 🎯 COMP-1: Apply model-specific saturation for analog character
-    output = this.applyModelSaturation(output, compressorModel);
-
-    return output;
   }
 
   // Utility functions
@@ -643,42 +515,15 @@ class CompressorProcessor extends AudioWorkletProcessor {
       a1 = -2 * cosOmega;
       a2 = 1 - alpha;
     } else {
-      // Passthrough
-      return { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 };
+      return; // Filter bypassed
     }
 
-    // Pre-normalize by a0
-    return {
-      b0: b0 / a0,
-      b1: b1 / a0,
-      b2: b2 / a0,
-      a1: a1 / a0,
-      a2: a2 / a0
-    };
-  }
-
-  // 🎯 COMP-3: Apply biquad filter to sidechain signal
-  applyScBiquad(sample, channel) {
     const c = this.scBiquadCoeffs;
-    const s = this.scBiquadState[channel];
-
-    // Direct Form I
-    const y = c.b0 * sample + c.b1 * s.x1 + c.b2 * s.x2
-      - c.a1 * s.y1 - c.a2 * s.y2;
-
-    // Update state
-    s.x2 = s.x1;
-    s.x1 = sample;
-    s.y2 = s.y1;
-    s.y1 = y;
-
-    // Safety clamp
-    if (!isFinite(y)) {
-      s.x1 = s.x2 = s.y1 = s.y2 = 0;
-      return sample;
-    }
-
-    return y;
+    c.b0 = b0 / a0;
+    c.b1 = b1 / a0;
+    c.b2 = b2 / a0;
+    c.a1 = a1 / a0;
+    c.a2 = a2 / a0;
   }
 
   // 🎯 NEW COMP-1: Model-specific saturation for authentic analog character
@@ -697,11 +542,20 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
   resetState() {
     this.match.reset();
-    this.channelState.forEach(state => {
+    this._silentBlocks = 0;
+    this.channelState.forEach((state, ch) => {
+      state.heldPeak = state.ctrlPeak = 0;
+      state.gain = state.lastGainLin = 1;
+      this.rmsBuf[ch].fill(0);
+      this.delayBuf[ch].fill(0);
+      this.rmsIdx[ch] = this.rmsSumSq[ch] = this.delayIdx[ch] = 0;
+      const sc = this.scBiquadState[ch];
+      sc.x1 = sc.x2 = sc.y1 = sc.y2 = 0;
       state.envelope = 0;
       state.gainReduction = 0;
     });
   }
 }
 
-registerProcessor('compressor-processor', gated(CompressorProcessor, { hold: 4 }));
+// Allow six 90% intervals even at the longest opto release (3 s × 1.8).
+registerProcessor('compressor-processor', gated(CompressorProcessor, { hold: 33 }));
