@@ -1,0 +1,1206 @@
+{
+ "kick_punch": {
+  "grup": "drums",
+  "puan": 46,
+  "tur": {
+   "afrobeats": 3,
+   "amapiano": 3,
+   "ambient-film": 1,
+   "boom-bap": 2,
+   "dnb": 3,
+   "drill": 3,
+   "garage-dubstep": 3,
+   "house": 3,
+   "neo-soul": 2,
+   "pop": 3,
+   "reggaeton": 3,
+   "rnb": 2,
+   "synthpop": 3,
+   "techno": 3,
+   "trance-hardstyle": 3,
+   "turkce-pop": 3,
+   "turkce-rap": 3
+  },
+  "var": 1,
+  "ne": "Trap_Punch_Kick"
+ },
+ "african_perc": {
+  "grup": "drums",
+  "puan": 5,
+  "tur": {
+   "afrobeats": 3,
+   "amapiano": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "conga_bongo": {
+  "grup": "drums",
+  "puan": 14,
+  "tur": {
+   "afrobeats": 3,
+   "amapiano": 2,
+   "anadolu-rock": 1,
+   "lofi": 1,
+   "neo-soul": 2,
+   "reggaeton": 2,
+   "rnb": 2,
+   "synthpop": 1
+  },
+  "var": 1,
+  "ne": "Conga, Tumba, Bongo"
+ },
+ "snare_dirty": {
+  "grup": "drums",
+  "puan": 15,
+  "tur": {
+   "afrobeats": 2,
+   "garage-dubstep": 3,
+   "house": 2,
+   "indie-rock": 2,
+   "lofi": 3,
+   "synthpop": 2,
+   "techno": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "snare_gated": {
+  "grup": "drums",
+  "puan": 7,
+  "tur": {
+   "afrobeats": 2,
+   "reggaeton": 3,
+   "synthpop": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "hat_acoustic": {
+  "grup": "drums",
+  "puan": 27,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 2,
+   "boom-bap": 3,
+   "dancehall-reggae": 3,
+   "dnb": 2,
+   "folk-country": 2,
+   "garage-dubstep": 2,
+   "jazz": 3,
+   "metal": 3,
+   "neo-soul": 3,
+   "synthpop": 2
+  },
+  "var": 1,
+  "ne": "Live_Hat, Soft, Half, Pedal"
+ },
+ "tambourine": {
+  "grup": "drums",
+  "puan": 10,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 2,
+   "folk-country": 1,
+   "garage-dubstep": 2,
+   "rnb": 1,
+   "turkce-pop": 2
+  },
+  "var": 1,
+  "ne": "Tambourine"
+ },
+ "shaker": {
+  "grup": "drums",
+  "puan": 22,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 2,
+   "boom-bap": 1,
+   "dnb": 2,
+   "folk-country": 1,
+   "garage-dubstep": 2,
+   "house": 1,
+   "neo-soul": 2,
+   "reggaeton": 2,
+   "rnb": 1,
+   "synthpop": 2,
+   "techno": 2,
+   "turkce-pop": 2
+  },
+  "var": 1,
+  "ne": "Shaker_Up/Down, Cabasa"
+ },
+ "snap": {
+  "grup": "drums",
+  "puan": 4,
+  "tur": {
+   "afrobeats": 2,
+   "pop": 1,
+   "trap": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "fill_roll": {
+  "grup": "drums",
+  "puan": 16,
+  "tur": {
+   "afrobeats": 2,
+   "dancehall-reggae": 1,
+   "dnb": 1,
+   "drill": 2,
+   "garage-dubstep": 1,
+   "house": 1,
+   "metal": 2,
+   "reggaeton": 2,
+   "trap": 2,
+   "turkce-rap": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "foley_perc": {
+  "grup": "drums",
+  "puan": 15,
+  "tur": {
+   "afrobeats": 1,
+   "amapiano": 2,
+   "ambient-film": 2,
+   "anadolu-rock": 2,
+   "drill": 2,
+   "folk-country": 2,
+   "lofi": 2,
+   "pop": 2
+  },
+  "var": 1,
+  "ne": "Trap_Perc"
+ },
+ "electric_bass": {
+  "grup": "instruments",
+  "puan": 36,
+  "tur": {
+   "afrobeats": 2,
+   "anadolu-rock": 3,
+   "boom-bap": 2,
+   "dancehall-reggae": 3,
+   "folk-country": 3,
+   "indie-rock": 3,
+   "jazz": 3,
+   "lofi": 2,
+   "metal": 3,
+   "neo-soul": 3,
+   "pop": 3,
+   "rnb": 3,
+   "synthpop": 3
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "synth_bass": {
+  "grup": "instruments",
+  "puan": 40,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 3,
+   "ambient-film": 1,
+   "dnb": 2,
+   "folk-country": 2,
+   "garage-dubstep": 3,
+   "house": 3,
+   "jazz": 2,
+   "neo-soul": 2,
+   "pop": 3,
+   "rnb": 1,
+   "synthpop": 3,
+   "techno": 3,
+   "trance-hardstyle": 3,
+   "trap": 2,
+   "turkce-pop": 3,
+   "turkce-rap": 2
+  },
+  "var": 2,
+  "ne": "Punch, Pulse, Chrome Bass"
+ },
+ "warm_poly_synth": {
+  "grup": "instruments",
+  "puan": 33,
+  "tur": {
+   "afrobeats": 2,
+   "anadolu-rock": 3,
+   "dancehall-reggae": 2,
+   "folk-country": 2,
+   "house": 2,
+   "indie-rock": 3,
+   "jazz": 2,
+   "neo-soul": 3,
+   "pop": 3,
+   "rnb": 3,
+   "synthpop": 3,
+   "techno": 2,
+   "trap": 3
+  },
+  "var": 2,
+  "ne": "Neon Poly"
+ },
+ "sampled_loop": {
+  "grup": "instruments",
+  "puan": 35,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 2,
+   "boom-bap": 3,
+   "dancehall-reggae": 2,
+   "dnb": 2,
+   "drill": 2,
+   "garage-dubstep": 3,
+   "house": 2,
+   "indie-rock": 1,
+   "lofi": 3,
+   "metal": 2,
+   "neo-soul": 2,
+   "pop": 2,
+   "reggaeton": 2,
+   "trap": 3,
+   "turkce-rap": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "clean_electric_guitar": {
+  "grup": "instruments",
+  "puan": 38,
+  "tur": {
+   "afrobeats": 2,
+   "amapiano": 1,
+   "ambient-film": 1,
+   "anadolu-rock": 3,
+   "boom-bap": 2,
+   "dancehall-reggae": 3,
+   "folk-country": 3,
+   "garage-dubstep": 1,
+   "house": 1,
+   "indie-rock": 3,
+   "lofi": 1,
+   "metal": 2,
+   "neo-soul": 3,
+   "pop": 2,
+   "rnb": 3,
+   "synthpop": 3,
+   "trap": 1,
+   "turkce-pop": 3
+  },
+  "var": 1,
+  "ne": "Muted Guitar (synth)"
+ },
+ "brass_section": {
+  "grup": "instruments",
+  "puan": 12,
+  "tur": {
+   "afrobeats": 2,
+   "ambient-film": 2,
+   "boom-bap": 1,
+   "jazz": 3,
+   "neo-soul": 2,
+   "trap": 2
+  },
+  "var": 1,
+  "ne": "Gold Brass (synth)"
+ },
+ "analog_pad": {
+  "grup": "instruments",
+  "puan": 23,
+  "tur": {
+   "afrobeats": 1,
+   "ambient-film": 2,
+   "boom-bap": 1,
+   "dnb": 2,
+   "drill": 2,
+   "garage-dubstep": 3,
+   "house": 2,
+   "lofi": 1,
+   "reggaeton": 2,
+   "synthpop": 3,
+   "trap": 2,
+   "turkce-pop": 2
+  },
+  "var": 2,
+  "ne": "Warm Pad, Noir Pad"
+ },
+ "log_drum": {
+  "grup": "drums",
+  "puan": 3,
+  "tur": {
+   "amapiano": 3
+  },
+  "var": 1,
+  "ne": "Amapiano Log (synth)"
+ },
+ "sub_sine": {
+  "grup": "instruments",
+  "puan": 26,
+  "tur": {
+   "amapiano": 3,
+   "boom-bap": 1,
+   "dnb": 3,
+   "garage-dubstep": 3,
+   "lofi": 2,
+   "pop": 3,
+   "reggaeton": 3,
+   "rnb": 2,
+   "techno": 2,
+   "turkce-pop": 2,
+   "turkce-rap": 2
+  },
+  "var": 2,
+  "ne": "Sub Bass"
+ },
+ "grand_piano": {
+  "grup": "instruments",
+  "puan": 43,
+  "tur": {
+   "amapiano": 3,
+   "ambient-film": 3,
+   "boom-bap": 1,
+   "dancehall-reggae": 2,
+   "dnb": 1,
+   "drill": 3,
+   "folk-country": 2,
+   "garage-dubstep": 1,
+   "house": 3,
+   "indie-rock": 3,
+   "jazz": 2,
+   "metal": 2,
+   "neo-soul": 2,
+   "pop": 2,
+   "reggaeton": 2,
+   "rnb": 3,
+   "synthpop": 2,
+   "techno": 1,
+   "trance-hardstyle": 2,
+   "trap": 2,
+   "turkce-pop": 1
+  },
+  "var": 2,
+  "ne": "Grand Piano"
+ },
+ "trumpet": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "amapiano": 2,
+   "jazz": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "vocal_chop": {
+  "grup": "instruments",
+  "puan": 28,
+  "tur": {
+   "amapiano": 2,
+   "ambient-film": 1,
+   "boom-bap": 3,
+   "drill": 3,
+   "garage-dubstep": 3,
+   "house": 2,
+   "lofi": 1,
+   "pop": 2,
+   "reggaeton": 2,
+   "rnb": 2,
+   "synthpop": 2,
+   "trance-hardstyle": 3,
+   "trap": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "kick_808": {
+  "grup": "drums",
+  "puan": 14,
+  "tur": {
+   "ambient-film": 2,
+   "boom-bap": 2,
+   "house": 1,
+   "rnb": 1,
+   "synthpop": 2,
+   "trap": 3,
+   "turkce-rap": 3
+  },
+  "var": 1,
+  "ne": "Trap_808_Kick, 808.wav"
+ },
+ "toms": {
+  "grup": "drums",
+  "puan": 12,
+  "tur": {
+   "ambient-film": 1,
+   "drill": 1,
+   "folk-country": 2,
+   "indie-rock": 1,
+   "jazz": 1,
+   "lofi": 1,
+   "metal": 2,
+   "neo-soul": 1,
+   "synthpop": 2
+  },
+  "var": 1,
+  "ne": "Live_High_Tom, Low_Tom"
+ },
+ "crash": {
+  "grup": "drums",
+  "puan": 12,
+  "tur": {
+   "ambient-film": 1,
+   "dancehall-reggae": 1,
+   "dnb": 1,
+   "folk-country": 1,
+   "garage-dubstep": 1,
+   "metal": 3,
+   "pop": 2,
+   "reggaeton": 2
+  },
+  "var": 1,
+  "ne": "Live_Crash"
+ },
+ "kick_hard": {
+  "grup": "drums",
+  "puan": 4,
+  "tur": {
+   "ambient-film": 1,
+   "trance-hardstyle": 3
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "strings_section": {
+  "grup": "instruments",
+  "puan": 28,
+  "tur": {
+   "ambient-film": 3,
+   "boom-bap": 2,
+   "folk-country": 2,
+   "garage-dubstep": 1,
+   "house": 2,
+   "indie-rock": 2,
+   "neo-soul": 2,
+   "pop": 2,
+   "reggaeton": 2,
+   "rnb": 3,
+   "synthpop": 3,
+   "trap": 1,
+   "turkce-pop": 3
+  },
+  "var": 1,
+  "ne": "Studio Strings (sentez, tek katman)"
+ },
+ "solo_violin_cello": {
+  "grup": "instruments",
+  "puan": 7,
+  "tur": {
+   "ambient-film": 2,
+   "boom-bap": 1,
+   "dnb": 1,
+   "drill": 1,
+   "folk-country": 2
+  },
+  "var": 1,
+  "ne": "Amber Bow (synth)"
+ },
+ "choir": {
+  "grup": "instruments",
+  "puan": 16,
+  "tur": {
+   "ambient-film": 2,
+   "boom-bap": 2,
+   "dnb": 1,
+   "folk-country": 2,
+   "metal": 1,
+   "reggaeton": 1,
+   "rnb": 3,
+   "synthpop": 2,
+   "techno": 1,
+   "trance-hardstyle": 1
+  },
+  "var": 1,
+  "ne": "Choir (synth)"
+ },
+ "dark_ambient_texture": {
+  "grup": "instruments",
+  "puan": 5,
+  "tur": {
+   "ambient-film": 2,
+   "metal": 1,
+   "techno": 2
+  },
+  "var": 2,
+  "ne": "Obsidian Pad"
+ },
+ "organ": {
+  "grup": "instruments",
+  "puan": 17,
+  "tur": {
+   "ambient-film": 2,
+   "anadolu-rock": 3,
+   "dancehall-reggae": 3,
+   "drill": 1,
+   "folk-country": 2,
+   "house": 2,
+   "metal": 2,
+   "neo-soul": 1,
+   "trance-hardstyle": 1
+  },
+  "var": 1,
+  "ne": "Gospel Organ (synth)"
+ },
+ "mono_lead": {
+  "grup": "instruments",
+  "puan": 20,
+  "tur": {
+   "ambient-film": 1,
+   "dnb": 2,
+   "garage-dubstep": 2,
+   "house": 2,
+   "jazz": 1,
+   "lofi": 2,
+   "metal": 1,
+   "pop": 2,
+   "reggaeton": 1,
+   "techno": 2,
+   "trance-hardstyle": 3,
+   "trap": 1
+  },
+  "var": 2,
+  "ne": "West Coast Lead"
+ },
+ "riser_impact_fx": {
+  "grup": "instruments",
+  "puan": 8,
+  "tur": {
+   "ambient-film": 1,
+   "drill": 2,
+   "garage-dubstep": 1,
+   "techno": 1,
+   "trance-hardstyle": 1,
+   "turkce-pop": 2
+  },
+  "var": 2,
+  "ne": "Riser, Impact"
+ },
+ "darbuka": {
+  "grup": "drums",
+  "puan": 6,
+  "tur": {
+   "anadolu-rock": 3,
+   "turkce-pop": 3
+  },
+  "var": 1,
+  "ne": "Darbuka Dum/Tek/Hit"
+ },
+ "kick_acoustic": {
+  "grup": "drums",
+  "puan": 32,
+  "tur": {
+   "anadolu-rock": 3,
+   "boom-bap": 3,
+   "dancehall-reggae": 3,
+   "folk-country": 3,
+   "indie-rock": 3,
+   "jazz": 3,
+   "metal": 3,
+   "neo-soul": 3,
+   "pop": 2,
+   "rnb": 3,
+   "synthpop": 3
+  },
+  "var": 1,
+  "ne": "Live_Kick, Live_Kick_Soft"
+ },
+ "snare_acoustic": {
+  "grup": "drums",
+  "puan": 34,
+  "tur": {
+   "anadolu-rock": 3,
+   "boom-bap": 3,
+   "dancehall-reggae": 3,
+   "dnb": 3,
+   "folk-country": 3,
+   "garage-dubstep": 1,
+   "indie-rock": 3,
+   "jazz": 3,
+   "metal": 3,
+   "neo-soul": 3,
+   "pop": 2,
+   "rnb": 2,
+   "synthpop": 2
+  },
+  "var": 1,
+  "ne": "Live_Snare, Ghost"
+ },
+ "zil_finger_cymbal": {
+  "grup": "drums",
+  "puan": 1,
+  "tur": {
+   "anadolu-rock": 1
+  },
+  "var": 1,
+  "ne": "Zil"
+ },
+ "baglama": {
+  "grup": "instruments",
+  "puan": 5,
+  "tur": {
+   "anadolu-rock": 3,
+   "turkce-pop": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "electro_baglama": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "anadolu-rock": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "wah_funk_guitar": {
+  "grup": "instruments",
+  "puan": 6,
+  "tur": {
+   "anadolu-rock": 2,
+   "neo-soul": 1,
+   "rnb": 2,
+   "synthpop": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "nylon_guitar": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "anadolu-rock": 2,
+   "jazz": 1
+  },
+  "var": 2,
+  "ne": "Spanish Guitar"
+ },
+ "oud": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "anadolu-rock": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "upright_felt_piano": {
+  "grup": "instruments",
+  "puan": 4,
+  "tur": {
+   "anadolu-rock": 1,
+   "lofi": 3
+  },
+  "var": 1,
+  "ne": "Felt Piano (synth)"
+ },
+ "kanun": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "anadolu-rock": 1,
+   "turkce-pop": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "break_loop": {
+  "grup": "drums",
+  "puan": 19,
+  "tur": {
+   "boom-bap": 3,
+   "dnb": 3,
+   "garage-dubstep": 1,
+   "house": 1,
+   "indie-rock": 2,
+   "lofi": 2,
+   "metal": 1,
+   "rnb": 2,
+   "synthpop": 1,
+   "trap": 1,
+   "turkce-rap": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "clap": {
+  "grup": "drums",
+  "puan": 35,
+  "tur": {
+   "boom-bap": 2,
+   "drill": 2,
+   "folk-country": 3,
+   "garage-dubstep": 3,
+   "house": 3,
+   "lofi": 2,
+   "neo-soul": 2,
+   "pop": 2,
+   "reggaeton": 2,
+   "rnb": 2,
+   "synthpop": 3,
+   "techno": 2,
+   "trance-hardstyle": 2,
+   "trap": 2,
+   "turkce-rap": 3
+  },
+  "var": 1,
+  "ne": "Trap_Clap, Hand_Clap"
+ },
+ "hat_lofi": {
+  "grup": "drums",
+  "puan": 5,
+  "tur": {
+   "boom-bap": 1,
+   "lofi": 3,
+   "techno": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "open_hat": {
+  "grup": "drums",
+  "puan": 18,
+  "tur": {
+   "boom-bap": 1,
+   "dancehall-reggae": 2,
+   "drill": 2,
+   "garage-dubstep": 2,
+   "house": 1,
+   "lofi": 2,
+   "neo-soul": 2,
+   "pop": 1,
+   "synthpop": 2,
+   "techno": 2,
+   "trance-hardstyle": 1
+  },
+  "var": 1,
+  "ne": "Live_Open_Hat, Trap_Open_Hat"
+ },
+ "cowbell": {
+  "grup": "drums",
+  "puan": 11,
+  "tur": {
+   "boom-bap": 1,
+   "lofi": 1,
+   "neo-soul": 1,
+   "pop": 2,
+   "reggaeton": 2,
+   "techno": 1,
+   "trance-hardstyle": 3
+  },
+  "var": 1,
+  "ne": "Cowbell"
+ },
+ "vinyl_noise": {
+  "grup": "drums",
+  "puan": 9,
+  "tur": {
+   "boom-bap": 1,
+   "lofi": 3,
+   "neo-soul": 1,
+   "rnb": 2,
+   "trap": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "turntable_scratch": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "boom-bap": 2,
+   "metal": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "rhodes": {
+  "grup": "instruments",
+  "puan": 12,
+  "tur": {
+   "boom-bap": 1,
+   "garage-dubstep": 1,
+   "jazz": 2,
+   "metal": 1,
+   "neo-soul": 2,
+   "pop": 1,
+   "rnb": 3,
+   "synthpop": 1
+  },
+  "var": 2,
+  "ne": "Rhodes Mk I"
+ },
+ "vibraphone": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "boom-bap": 1,
+   "indie-rock": 1
+  },
+  "var": 2,
+  "ne": "Vibraphone"
+ },
+ "cross_stick": {
+  "grup": "drums",
+  "puan": 2,
+  "tur": {
+   "dancehall-reggae": 2
+  },
+  "var": 1,
+  "ne": "Live_Cross_Stick"
+ },
+ "rimshot": {
+  "grup": "drums",
+  "puan": 7,
+  "tur": {
+   "dancehall-reggae": 1,
+   "garage-dubstep": 2,
+   "neo-soul": 1,
+   "rnb": 1,
+   "techno": 2
+  },
+  "var": 1,
+  "ne": "Live_Snare_Rimshot, rim.wav"
+ },
+ "ride": {
+  "grup": "drums",
+  "puan": 13,
+  "tur": {
+   "dnb": 1,
+   "house": 1,
+   "indie-rock": 2,
+   "jazz": 3,
+   "metal": 2,
+   "techno": 2,
+   "trance-hardstyle": 2
+  },
+  "var": 1,
+  "ne": "Live_Ride, Bell"
+ },
+ "reese_bass": {
+  "grup": "instruments",
+  "puan": 5,
+  "tur": {
+   "dnb": 3,
+   "trance-hardstyle": 2
+  },
+  "var": 2,
+  "ne": "Reese Bass"
+ },
+ "bells_glockenspiel": {
+  "grup": "instruments",
+  "puan": 12,
+  "tur": {
+   "dnb": 1,
+   "garage-dubstep": 1,
+   "indie-rock": 1,
+   "neo-soul": 2,
+   "pop": 1,
+   "reggaeton": 2,
+   "rnb": 2,
+   "techno": 1,
+   "trance-hardstyle": 1
+  },
+  "var": 1,
+  "ne": "Glass Bell (synth)"
+ },
+ "hat_808": {
+  "grup": "drums",
+  "puan": 16,
+  "tur": {
+   "drill": 3,
+   "pop": 2,
+   "reggaeton": 2,
+   "rnb": 2,
+   "techno": 1,
+   "trap": 3,
+   "turkce-rap": 3
+  },
+  "var": 1,
+  "ne": "Trap_Hat_Tight, Accent"
+ },
+ "snare_808": {
+  "grup": "drums",
+  "puan": 13,
+  "tur": {
+   "drill": 3,
+   "folk-country": 1,
+   "pop": 1,
+   "rnb": 2,
+   "trap": 3,
+   "turkce-rap": 3
+  },
+  "var": 1,
+  "ne": "Trap_Snare"
+ },
+ "bass_808_glide": {
+  "grup": "instruments",
+  "puan": 12,
+  "tur": {
+   "drill": 3,
+   "reggaeton": 1,
+   "trance-hardstyle": 2,
+   "trap": 3,
+   "turkce-rap": 3
+  },
+  "var": 2,
+  "ne": "Sub 808, Drill Glide"
+ },
+ "steel_acoustic_guitar": {
+  "grup": "instruments",
+  "puan": 10,
+  "tur": {
+   "drill": 1,
+   "folk-country": 3,
+   "indie-rock": 2,
+   "metal": 2,
+   "reggaeton": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "snare_brush": {
+  "grup": "drums",
+  "puan": 5,
+  "tur": {
+   "folk-country": 2,
+   "jazz": 1,
+   "neo-soul": 1,
+   "trap": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "banjo_mandolin": {
+  "grup": "instruments",
+  "puan": 4,
+  "tur": {
+   "folk-country": 3,
+   "trap": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "distorted_guitar": {
+  "grup": "instruments",
+  "puan": 8,
+  "tur": {
+   "folk-country": 2,
+   "metal": 3,
+   "neo-soul": 1,
+   "rnb": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "pedal_steel": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "folk-country": 2,
+   "indie-rock": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "upright_bass": {
+  "grup": "instruments",
+  "puan": 5,
+  "tur": {
+   "folk-country": 1,
+   "indie-rock": 1,
+   "jazz": 2,
+   "turkce-pop": 1
+  },
+  "var": 2,
+  "ne": "Upright Bass"
+ },
+ "pluck": {
+  "grup": "instruments",
+  "puan": 9,
+  "tur": {
+   "garage-dubstep": 2,
+   "reggaeton": 3,
+   "synthpop": 2,
+   "trance-hardstyle": 2
+  },
+  "var": 2,
+  "ne": "Skyline Pluck"
+ },
+ "kick_909": {
+  "grup": "drums",
+  "puan": 7,
+  "tur": {
+   "house": 1,
+   "techno": 3,
+   "trance-hardstyle": 3
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "hat_909": {
+  "grup": "drums",
+  "puan": 6,
+  "tur": {
+   "house": 3,
+   "trance-hardstyle": 3
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "arpeggio": {
+  "grup": "instruments",
+  "puan": 8,
+  "tur": {
+   "house": 1,
+   "synthpop": 2,
+   "techno": 3,
+   "turkce-pop": 2
+  },
+  "var": 2,
+  "ne": "Pulse Horizon"
+ },
+ "marimba_kalimba": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "indie-rock": 1,
+   "pop": 1
+  },
+  "var": 1,
+  "ne": "Neon Marimba, Kalimba (synth)"
+ },
+ "flute": {
+  "grup": "instruments",
+  "puan": 1,
+  "tur": {
+   "indie-rock": 1
+  },
+  "var": 1,
+  "ne": "Silk Flute (synth)"
+ },
+ "sax": {
+  "grup": "instruments",
+  "puan": 4,
+  "tur": {
+   "jazz": 2,
+   "metal": 2
+  },
+  "var": 1,
+  "ne": "Breath Reed (synth)"
+ },
+ "kick_lofi": {
+  "grup": "drums",
+  "puan": 3,
+  "tur": {
+   "lofi": 3
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "wurlitzer": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "metal": 1,
+   "pop": 1
+  },
+  "var": 1,
+  "ne": "Velvet Reed (synth)"
+ },
+ "woodblock_perc": {
+  "grup": "drums",
+  "puan": 4,
+  "tur": {
+   "neo-soul": 1,
+   "pop": 1,
+   "synthpop": 2
+  },
+  "var": 1,
+  "ne": "Woodblock, Claves, Guiro"
+ },
+ "clavinet": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "neo-soul": 1,
+   "rnb": 1
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "timbale_dembow": {
+  "grup": "drums",
+  "puan": 2,
+  "tur": {
+   "reggaeton": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "fm_keys": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "synthpop": 2
+  },
+  "var": 2,
+  "ne": "Crystal Keys"
+ },
+ "toms_electronic": {
+  "grup": "drums",
+  "puan": 2,
+  "tur": {
+   "trance-hardstyle": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "supersaw": {
+  "grup": "instruments",
+  "puan": 3,
+  "tur": {
+   "trance-hardstyle": 3
+  },
+  "var": 2,
+  "ne": "Stadium Saw"
+ },
+ "bendir_def": {
+  "grup": "drums",
+  "puan": 2,
+  "tur": {
+   "turkce-pop": 2
+  },
+  "var": 1,
+  "ne": "Bendir, Def"
+ },
+ "ney": {
+  "grup": "instruments",
+  "puan": 2,
+  "tur": {
+   "turkce-pop": 2
+  },
+  "var": 0,
+  "ne": ""
+ },
+ "zurna": {
+  "grup": "instruments",
+  "puan": 1,
+  "tur": {
+   "turkce-pop": 1
+  },
+  "var": 0,
+  "ne": ""
+ }
+}
