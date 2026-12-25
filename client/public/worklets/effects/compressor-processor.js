@@ -6,7 +6,7 @@
  * - Lookahead for transient-perfect compression
  * - Sidechain filter with HPF/LPF
  * - Upward compression (OTT/Multiband style)
- * - Linear gain smoothing with 90% attack and release times
+ * - Linear VCA gain, optical cell or two-stage FET reduction
  * - Stereo link with independent or linked processing
  *
  * NEW IN v2.0:
@@ -19,7 +19,8 @@ import { gated } from '../idle-gate.js';
 import { Lookahead } from '../lookahead.js';
 import { LevelMatch } from '../level-match.js';
 
-const FET_REST = fastTanh(0.2);
+const FET_BIAS = 0.06;
+const FET_REST = fastTanh(FET_BIAS);
 const FET_SLOPE = 0.9 * (1 - FET_REST * FET_REST);
 
 class CompressorProcessor extends AudioWorkletProcessor {
@@ -70,6 +71,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       heldPeak: 0,
       ctrlPeak: 0,
       gain: 1, // Independent downward gain, before linking
+      model: -1,
+      fast: 0, slow: 0, // Opto cell conductance or FET reduction in dB
       lastGainLin: 1, // Interpolated output gain
       gainReduction: 0
     }));
@@ -192,8 +195,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
     const threshold = this.getParam(parameters.threshold, 0) ?? this.settings.threshold ?? -24;
     const ratio = this.getParam(parameters.ratio, 0) || this.settings.ratio || 4;
-    let attack = this.getParam(parameters.attack, 0) || this.settings.attack || 0.003;
-    let release = this.getParam(parameters.release, 0) || this.settings.release || 0.25;
+    const attack = this.getParam(parameters.attack, 0) || this.settings.attack || 0.003;
+    const release = this.getParam(parameters.release, 0) || this.settings.release || 0.25;
     let knee = this.getParam(parameters.knee, 0) ?? this.settings.knee ?? 30;
     const upwardRatio = this.getParam(parameters.upwardRatio, 0) || this.settings.upwardRatio || 2;
     const upwardDepth = this.getParam(parameters.upwardDepth, 0) ?? this.settings.upwardDepth ?? 0;
@@ -202,15 +205,10 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const rmsWindowMs = this.getParam(parameters.rmsWindow, 0) ?? this.settings.rmsWindow ?? 10;
     const compressorModel = Math.round(this.getParam(parameters.compressorModel, 0) ?? this.settings.compressorModel ?? 0);
 
-    if (compressorModel === 1) {
-      attack *= 1.5;
-      release *= 1.8;
-      knee *= 1.2;
-    } else if (compressorModel === 2) {
-      attack *= 0.3;
-      release *= 0.6;
-      knee *= 0.5;
-    }
+    const opto = compressorModel === 1;
+    const fet = compressorModel === 2;
+    if (opto) knee *= 1.2;
+    if (fet) knee *= 0.5;
 
     const capacity = this.rmsBuf[0].length;
     const targetRmsSize = Math.min(capacity, Math.max(1, Math.ceil((rmsWindowMs / 1000) * this.sampleRate)));
@@ -251,15 +249,34 @@ class CompressorProcessor extends AudioWorkletProcessor {
       this._silentBlocks = 0;
     }
 
-    // One control step per four samples. Knob times leave 10% of the gain difference.
+    // One control step per four samples. VCA and FET attack cover 90% of the step.
     const ctrlRate = this.sampleRate * 0.25;
-    const attackCoeff = Math.exp(-Math.LN10 / (attack * ctrlRate));
-    const releaseCoeff = Math.exp(-Math.LN10 / (release * ctrlRate));
+    let attackCoeff, releaseCoeff, quadratic = 0, tailCoeff = 0, fill = 0;
+    if (opto) {
+      const scale = release / 0.12;
+      attackCoeff = Math.exp(-1 / (2.8 * attack * ctrlRate));
+      releaseCoeff = Math.exp(-1 / (0.322 * scale * ctrlRate));
+      // Exact decay for dc/dt = -c/T1 - c^2/T2, even at large c and short releases.
+      quadratic = (1 - releaseCoeff) * (0.322 / 0.296);
+      tailCoeff = Math.exp(-1 / (2.86 * scale * ctrlRate));
+      fill = 1 - Math.exp(-1 / (0.218 * scale * ctrlRate));
+    } else if (fet) {
+      attackCoeff = Math.exp(-Math.LN10 / (0.3 * attack * ctrlRate));
+      releaseCoeff = Math.exp(-1 / (0.327 * release * ctrlRate));
+      tailCoeff = Math.exp(-1 / (1.384 * release * ctrlRate));
+      fill = 1 - Math.exp(-1 / (0.175 * release * ctrlRate));
+    } else {
+      attackCoeff = Math.exp(-Math.LN10 / (attack * ctrlRate));
+      releaseCoeff = Math.exp(-Math.LN10 / (release * ctrlRate));
+    }
     const peakDecay = this.peakDecay;
     const hasUpward = upwardDepth > 0;
-    const envAttack = hasUpward ? Math.exp(-1 / (attack * ctrlRate)) : 0;
-    const fastCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.02, release * 0.25) * ctrlRate)) : 0;
-    const slowCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.05, release * 1.5) * ctrlRate)) : 0;
+    // Keep the original upward follower's timing independent of the new downward envelopes.
+    const upAttack = opto ? attack * 1.5 : fet ? attack * 0.3 : attack;
+    const upRelease = opto ? release * 1.8 : fet ? release * 0.6 : release;
+    const envAttack = hasUpward ? Math.exp(-1 / (upAttack * ctrlRate)) : 0;
+    const fastCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.02, upRelease * 0.25) * ctrlRate)) : 0;
+    const slowCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.05, upRelease * 1.5) * ctrlRate)) : 0;
     const invRatio = 1 / ratio;
     const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
@@ -289,6 +306,11 @@ class CompressorProcessor extends AudioWorkletProcessor {
       let scX1 = scState.x1, scX2 = scState.x2, scY1 = scState.y1, scY2 = scState.y2;
       let env = state.envelope;
       let gain = state.gain;
+      let fast = state.fast, slow = state.slow;
+      if (state.model !== compressorModel) {
+        fast = opto ? 1 / gain - 1 : fet ? -20 * Math.log10(gain) : 0;
+        slow = 0;
+      }
       let heldPeak = detectionMode === 1 ? 0 : state.heldPeak;
       let ctrlPeak = detectionMode === 1 ? 0 : state.ctrlPeak;
       let rawPeak = 0;
@@ -336,14 +358,37 @@ class CompressorProcessor extends AudioWorkletProcessor {
         if ((i & 3) === 0) {
           const level = rmsBuf ? Math.sqrt(sumSq / rmsSize) : ctrlPeak;
           ctrlPeak = 0;
-          let target = 1;
+          let target = 1, reduction = 0;
           if (level > onset) {
             const db = 20 * Math.log10(level);
             const over = db - kneeStart;
             const excess = over < knee ? over * over / (2 * knee) : db - threshold;
-            target = Math.pow(10, excess * (invRatio - 1) * 0.05);
+            if (fet) reduction = excess * (1 - invRatio);
+            else target = Math.pow(10, excess * (invRatio - 1) * 0.05);
           }
-          if (target !== gain) {
+          if (opto || fet) {
+            if (opto) reduction = 1 / target - 1;
+            if (reduction >= fast + slow) {
+              fast += (reduction - (fast + slow)) * (1 - attackCoeff);
+            } else {
+              slow *= tailCoeff;
+              fast *= opto ? releaseCoeff / (1 + fast * quadratic) : releaseCoeff;
+              fast = Math.max(fast, reduction - slow);
+            }
+            const total = fast + slow;
+            // Only charge while the target still drives the fast part. Transfer, never pull back.
+            if (reduction > slow) {
+              const limit = opto ? 0.21 * total / (1 + total) : 0.75 * total;
+              const transfer = Math.max(0, limit - slow) * fill;
+              slow += transfer;
+              fast -= transfer;
+            }
+            gain = opto ? 1 / (1 + total) : Math.exp(-total * (Math.LN10 / 20));
+            if (reduction === 0 && gain > 0.999999) {
+              fast = slow = 0;
+              gain = 1;
+            }
+          } else if (target !== gain) {
             gain = target + (gain - target) * (target < gain ? attackCoeff : releaseCoeff);
             if (target === 1 && gain > 0.999999) gain = 1;
           }
@@ -390,6 +435,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
       state.envelope = Number.isFinite(env) ? env : -100;
       state.gain = Number.isFinite(gain) ? gain : 1;
+      state.fast = fast;
+      state.slow = slow;
       state.heldPeak = heldPeak;
       state.ctrlPeak = ctrlPeak;
       filterState.lowState = lowSt;
@@ -412,6 +459,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
       const outputChannel = output[channel];
       const dBuf = this.delayBuf[channel];
       let di = this.delayIdx[channel];
+      const previous = state.model;
+      const fade = previous !== compressorModel && previous >= 0;
+      state.model = compressorModel;
       let curGain = state.lastGainLin;
       let gainStep = 0;
       for (let i = 0; i < blockSize; i++) {
@@ -425,8 +475,12 @@ class CompressorProcessor extends AudioWorkletProcessor {
         const pressed = delayedSample * curGain;
         powerIn += delayedSample * delayedSample;
         powerOut += pressed * pressed;
-        let wetSample = pressed * (makeupFrom + makeupStep * i);
-        if (compressorModel !== 0) wetSample = this.applyModelSaturation(wetSample, compressorModel);
+        const sample = pressed * (makeupFrom + makeupStep * i);
+        let wetSample = compressorModel === 0 ? sample : this.applyModelSaturation(sample, compressorModel);
+        // Fade the change in colour too, even when the gain is unity.
+        if (fade) {
+          wetSample += (this.applyModelSaturation(sample, previous) - wetSample) * (1 - i / blockSize);
+        }
         outputChannel[i] = delayedSample * dryMix + wetSample * mix;
       }
       this.delayIdx[channel] = di;
@@ -543,7 +597,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
    */
   applyModelSaturation(sample, model) {
     if (model === 1) return fastTanh(sample * 0.6) / 0.6; // opto: soft, symmetric tubes
-    if (model === 2) return (fastTanh(sample * 0.9 + 0.2) - FET_REST) / FET_SLOPE; // FET: leans to one side
+    if (model === 2) return (fastTanh(sample * 0.9 + FET_BIAS) - FET_REST) / FET_SLOPE; // FET: leans to one side
     return sample; // VCA: clean
   }
 
@@ -554,6 +608,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.channelState.forEach((state, ch) => {
       state.heldPeak = state.ctrlPeak = 0;
       state.gain = state.lastGainLin = 1;
+      state.model = -1;
+      state.fast = state.slow = 0;
       this.rmsBuf[ch].fill(0);
       this.delayBuf[ch].fill(0);
       this.rmsIdx[ch] = this.rmsSumSq[ch] = this.delayIdx[ch] = 0;
@@ -565,5 +621,6 @@ class CompressorProcessor extends AudioWorkletProcessor {
   }
 }
 
-// Allow six 90% intervals even at the longest opto release (3 s × 1.8).
-registerProcessor('compressor-processor', gated(CompressorProcessor, { hold: 33 }));
+// At 3 s release the slow cell needs up to 71.5 * ln(0.21 / 1e-6) = 876 s.
+// The inner silence path skips processing as soon as both gains reach unity.
+registerProcessor('compressor-processor', gated(CompressorProcessor, { hold: 900 }));

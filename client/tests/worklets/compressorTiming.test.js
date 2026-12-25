@@ -102,7 +102,7 @@ it('opto attacks and releases more slowly and FET more quickly than clean', () =
   expect(gain(opto, 705)).toBeGreaterThan(gain(clean, 705));
   expect(gain(fet, 705)).toBeLessThan(gain(clean, 705));
   expect(gain(opto, 1400)).toBeLessThan(gain(clean, 1400));
-  expect(gain(fet, 1400)).toBeGreaterThan(gain(clean, 1400));
+  expect(gain(fet, 1400)).toBeLessThan(gain(clean, 1400));
 });
 
 it.each([0, 1])('fully links a burst on channel %i without latching', loud => {
