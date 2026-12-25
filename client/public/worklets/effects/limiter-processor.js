@@ -21,6 +21,7 @@
  * ✅ Output trim control (-12 to +12dB)
  * ✅ Improved transient preservation algorithm
  */
+import { Lookahead } from '../lookahead.js';
 import { gated } from '../idle-gate.js';
 
 const COLUMN = 1024;
@@ -54,13 +55,11 @@ class LimiterProcessor extends AudioWorkletProcessor {
     this.bypassed = false;
 
     // Lookahead buffer (max 10ms)
-    const maxLookaheadSamples = Math.ceil((10 / 1000) * this.sampleRate);
+    this.lookahead = new Lookahead(this.sampleRate);
     this.lookaheadBuffer = {
-      left: new Float32Array(maxLookaheadSamples),
-      right: new Float32Array(maxLookaheadSamples),
-      writeIndex: 0,
-      readIndex: 0,
-      size: maxLookaheadSamples
+      left: new Float32Array(this.lookahead.size),
+      right: new Float32Array(this.lookahead.size),
+      writeIndex: 0
     };
 
     // Envelope follower state (per channel)
@@ -118,7 +117,13 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
     // Level history for the window
     this.column = { before: 0, after: 0, count: 0 };
-    this.columns = [];
+    this.columns = new Float64Array(64);
+    this.columnCount = 0;
+    this.columnBatches = Array.from({ length: 33 }, (_, n) => new Array(2 * n).fill(0));
+    this.meter = { type: 'metering', data: {
+      grPeak: 0, grAverage: 0, envelopeLeft: 0, envelopeRight: 0, inputDb: 0, outputDb: 0,
+      truePeakInDb: 0, truePeakOutDb: 0, lufs: 0, lra: 0, peak: 0, outPeakDb: 0, columns: this.columnBatches[0]
+    } };
     this.outPeak = 0;
 
     // Pre-allocated scratch buffers for mono-output fallback (zero per-block allocation)
@@ -202,6 +207,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
         this.bypassed = e.data.value;
       } else if (e.data.type === 'flush' || e.data.type === 'reset') {
         // Reset all buffers
+        this.lookahead.reset();
         this.lookaheadBuffer.left.fill(0);
         this.lookaheadBuffer.right.fill(0);
         this.envelope.left = 1.0;
@@ -258,10 +264,10 @@ class LimiterProcessor extends AudioWorkletProcessor {
     for (let i = 0; i < count; i++) {
       scratch[i] = ring[i];
     }
-    const view = scratch.subarray(0, count);
-    view.sort();
-    const p10 = view[Math.floor(count * 0.1)];
-    const p95 = view[Math.floor(count * 0.95)];
+    scratch.fill(Infinity, count);
+    scratch.sort();
+    const p10 = scratch[Math.floor(count * 0.1)];
+    const p95 = scratch[Math.floor(count * 0.95)];
 
     return Math.max(0, p95 - p10);
   }
@@ -423,10 +429,9 @@ class LimiterProcessor extends AudioWorkletProcessor {
     if (outputTrim !== 0) outGainMult *= this.dbToLinear(outputTrim);
 
     const lb = this.lookaheadBuffer;
-    const lbSize = lb.size;
-    let lookaheadSamples = Math.floor((lookaheadMs / 1000) * this.sampleRate);
-    if (lookaheadSamples < 0) lookaheadSamples = 0;
-    else if (lookaheadSamples >= lbSize) lookaheadSamples = lbSize - 1;
+    const delay = this.lookahead;
+    const lbSize = delay.size;
+    delay.set(Math.max(0, Math.floor((lookaheadMs / 1000) * this.sampleRate)));
     const lbLeft = lb.left;
     const lbRight = lb.right;
     let wIdx = lb.writeIndex;
@@ -438,7 +443,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
     let rmsCount = ls.rmsCount;
     let rmsSum = ls.rmsSum;
 
-    const [kLeft, kRight] = this.kState;
+    const kLeft = this.kState[0], kRight = this.kState[1];
     const col = this.column;
 
     // Bandlimited ISP cannot cross kneeStartLinear when sample peak < 0.55 * kneeStartLinear
@@ -456,14 +461,9 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
       lbLeft[wIdx] = inL;
       lbRight[wIdx] = inR;
-      wIdx++;
-      if (wIdx >= lbSize) wIdx = 0;
-
-      let readIndex = wIdx - 1 - lookaheadSamples; // wIdx already points past the newest sample
-      if (readIndex < 0) readIndex += lbSize;
-
-      const delayedLeft = lbLeft[readIndex];
-      const delayedRight = lbRight[readIndex];
+      const delayedLeft = delay.read(lbLeft, wIdx, i);
+      const delayedRight = delay.read(lbRight, wIdx, i);
+      if (++wIdx >= lbSize) wIdx = 0;
 
       let peakLeft = inL < 0 ? -inL : inL;
       let peakRight = inR < 0 ? -inR : inR;
@@ -521,7 +521,10 @@ class LimiterProcessor extends AudioWorkletProcessor {
       if (before > col.before) col.before = before;
       if (after > col.after) col.after = after;
       if (++col.count >= COLUMN) {
-        if (this.columns.length < 64) this.columns.push(col.before, col.after);
+        if (this.columnCount < this.columns.length) {
+          this.columns[this.columnCount++] = col.before;
+          this.columns[this.columnCount++] = col.after;
+        }
         col.before = col.after = col.count = 0;
       }
 
@@ -556,10 +559,12 @@ class LimiterProcessor extends AudioWorkletProcessor {
       }
     }
 
+    delay.advance(blockSize);
     lb.writeIndex = wIdx;
     this.envelope.left = envL;
     this.envelope.right = envR;
-    for (const z of this.kState) {
+    for (let ch = 0; ch < 2; ch++) {
+      const z = this.kState[ch];
       for (let k = 0; k < 4; k++) if (z[k] > -1e-20 && z[k] < 1e-20) z[k] = 0;
     }
     ls.rmsIndex = rmsIdx;
@@ -593,9 +598,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const inputLeft = input[0];
     const inputRight = input[1] || input[0]; // Mono fallback
     const outLeft = output[0];
-    const outRight = output[1] || (this._scratchRight.length === inputLeft.length
-      ? this._scratchRight
-      : (this._scratchRight = new Float32Array(inputLeft.length)));
+    const outRight = output[1] || this._scratchRight;
 
     // Process limiter directly into output buffers
     this.processLimiter(inputLeft, inputRight, outLeft, outRight, parameters);
@@ -651,28 +654,26 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
       const lra = this.calculateLRA();
 
-      this.port.postMessage({
-        type: 'metering',
-        data: {
-          grPeak: this.grHistory.peak,
-          grAverage: avgGr,
-          envelopeLeft: this.linearToDb(this.envelope.left),
-          envelopeRight: this.linearToDb(this.envelope.right),
-          inputDb: isFinite(inputDb) ? inputDb : -144,
-          outputDb: isFinite(outputDb) ? outputDb : -144,
-          truePeakInDb: isFinite(truePeakInDb) ? truePeakInDb : -144,
-          truePeakOutDb: isFinite(truePeakOutDb) ? truePeakOutDb : -144,
-          lufs: isFinite(lufs) ? lufs : -144,
-          lra: isFinite(lra) ? lra : 0,
-          peak: ls.peak,
-          outPeakDb: this.linearToDb(this.outPeak),
-          columns: this.columns // [before, after, ...] linear peaks, COLUMN samples each
-        }
-      });
+      const data = this.meter.data;
+      data.grPeak = this.grHistory.peak;
+      data.grAverage = avgGr;
+      data.envelopeLeft = this.linearToDb(this.envelope.left);
+      data.envelopeRight = this.linearToDb(this.envelope.right);
+      data.inputDb = isFinite(inputDb) ? inputDb : -144;
+      data.outputDb = isFinite(outputDb) ? outputDb : -144;
+      data.truePeakInDb = isFinite(truePeakInDb) ? truePeakInDb : -144;
+      data.truePeakOutDb = isFinite(truePeakOutDb) ? truePeakOutDb : -144;
+      data.lufs = isFinite(lufs) ? lufs : -144;
+      data.lra = isFinite(lra) ? lra : 0;
+      data.peak = ls.peak;
+      data.outPeakDb = this.linearToDb(this.outPeak);
+      data.columns = this.columnBatches[this.columnCount / 2];
+      for (let i = 0; i < this.columnCount; i++) data.columns[i] = this.columns[i];
+      this.port.postMessage(this.meter);
 
       this.grHistory.peak = 0.0;
       this.outPeak = 0;
-      this.columns = [];
+      this.columnCount = 0;
     }
 
     return true;

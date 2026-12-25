@@ -3,11 +3,12 @@ import { ottPresets } from '../../src/config/presets/ottPresets';
 
 const rates = [44100, 48000, 96000];
 const ott = 'multiband-compressor';
+const delayed = ['compressor', 'limiter', 'maximizer'];
 const processors = {};
 beforeAll(async () => {
   globalThis.AudioWorkletProcessor = class { constructor() { this.port = { postMessage() {} }; } };
   globalThis.registerProcessor = (name, cls) => { processors[name] = cls; };
-  for (const name of [ott]) await import(`../../public/worklets/effects/${name}-processor.js`);
+  for (const name of [ott, ...delayed]) await import(`../../public/worklets/effects/${name}-processor.js`);
 });
 
 const block = n => 128 * Math.ceil(n / 128);
@@ -83,5 +84,70 @@ it('keeps the fully wet OTT preset levels on noise and a hit after a pause', () 
       const change = gain(x, run(ott, 48000, { ...settings, wet: 1 }, x));
       expect(Math.abs(change - before[id.slice(4)][i]), id).toBeLessThan(0.5);
     }
+  }
+});
+
+it.each(delayed)('%s delays by the reported number of samples at a fixed setting', name => {
+  for (const rate of rates) for (const lookahead of [0, 1, 3, 5, 10]) {
+    const x = signal(4096, i => 0.01 * Math.cos(i * 0.31));
+    const y = run(name, rate, { lookahead, inputGain: 0, saturation: 0, ratio: 1 }, x);
+    const n = rate * lookahead / 1000;
+    const delay = name === 'limiter' ? Math.floor(n) : name === 'maximizer' ? 31 + Math.max(1, Math.round(n)) : Math.round(n);
+    expect(y.every((v, i) => v === (x[i - delay] ?? 0)), `${rate} Hz, ${lookahead} ms`).toBe(true);
+  }
+});
+
+it.each(delayed)('%s finishes one linear fade before taking the latest delay', name => {
+  const start = 1024;
+  const x = signal(4096, i => 0.02 * Math.sin(i * 0.031));
+  const render = (lookahead, move) => run(name, 48000, { lookahead, ratio: 1, wet: 0.5 }, x, move);
+  const a = render(0), b = render(10), c = render(3);
+  const y = render(0, (i, p) => {
+    if (i >= start) p.lookahead[0] = i === start ? 10 : 3;
+  });
+  for (const offset of [0, 120, 240, 360, 480]) {
+    const i = start + offset;
+    expect(y[i]).toBeCloseTo(a[i] + (b[i] - a[i]) * offset / 480, 6);
+  }
+  expect(y.subarray(start + 1024)).toEqual(c.subarray(start + 1024));
+});
+
+it.each(delayed)('%s moves lookahead both ways without gaps or clicks', name => {
+  for (const rate of rates) {
+    const start = block(rate * 0.34);
+    const back = start + block(rate * 0.24);
+    const x = signal(back + rate * 0.24, i => 0.45 * Math.cos(200 * Math.PI * (i - start) / rate));
+    const render = (lookahead, move) => run(name, rate, { lookahead, threshold: -20, gain: 6, inputGain: 6 }, x, move);
+    const step = y => {
+      let jump = 0;
+      for (let i = start; i < y.length; i++) jump = Math.max(jump, Math.abs(y[i] - y[i - 1]));
+      return jump;
+    };
+    const limit = 1.5 * Math.max(step(render(0)), step(render(10)));
+    for (const tau of [0, 0.02]) {
+      const y = render(0, (i, p) => {
+        if (i < start) return;
+        const up = i < back;
+        const rest = tau ? Math.exp(-(i - (up ? start : back)) / (tau * rate)) : 0;
+        p.lookahead[0] = 10 * (up ? 1 - rest : rest);
+      });
+      expect(step(y), `${rate} Hz, tau ${tau}`).toBeLessThan(limit);
+      expect(y.some((v, i) => i >= start && v === 0 && y[i - 1] === 0)).toBe(false);
+    }
+  }
+});
+
+it.each(rates)('RMS edits use the last window of the running signal at %i Hz', rate => {
+  const x = tone(rate, 1000, 0.5);
+  const start = block(rate * 0.1);
+  const render = (rmsWindow, move) => run('compressor', rate, {
+    detectionMode: 1, rmsWindow, threshold: -20, ratio: 4, knee: 0, scFilterType: 0, lookahead: 0, attack: 0.0001, release: 0.01
+  }, x, move);
+  for (const [from, to] of [[20, 10], [10, 20], [1, 50], [50, 1], [7, 23], [49, 3]]) {
+    const y = render(from, (i, p) => { if (i === start) p.rmsWindow[0] = to; });
+    const ref = render(to);
+    const at = start + Math.ceil(to * rate / 1000);
+    expect(Math.abs(gain(ref, y, at, at + Math.round(rate / 1000))), `${from} to ${to}`).toBeLessThan(0.05);
+    expect(Math.abs(gain(ref, y, at))).toBeLessThan(0.05);
   }
 });

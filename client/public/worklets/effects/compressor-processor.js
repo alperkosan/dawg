@@ -16,6 +16,7 @@
  */
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+import { Lookahead } from '../lookahead.js';
 import { LevelMatch } from '../level-match.js';
 
 const FET_REST = fastTanh(0.2);
@@ -88,10 +89,11 @@ class CompressorProcessor extends AudioWorkletProcessor {
     };
 
     // Lookahead delay per channel
-    const capacity = Math.ceil(this.sampleRate * 0.01) + 8;
+    this.lookahead = new Lookahead(this.sampleRate);
+    const capacity = this.lookahead.size;
     this.delayBuf = [new Float32Array(capacity), new Float32Array(capacity)];
     this.delayIdx = [0, 0];
-    this.delaySamples = 0;
+    this._silentBlocks = 0;
 
     // 🎯 COMP-3: Upgraded sidechain filter state (biquad 12dB/oct)
     this.scBiquadState = [
@@ -105,7 +107,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
     // 🎯 NEW v2.0: RMS detection buffers (circular buffer per channel)
     // Max window = 50ms at 48kHz = 2400 samples
     const maxRmsSize = Math.ceil(0.05 * this.sampleRate); // 50ms
-    this.rmsBuf = [new Float32Array(maxRmsSize), new Float32Array(maxRmsSize)];
+    this.rmsBuf = [new Float64Array(maxRmsSize), new Float64Array(maxRmsSize)];
     this.rmsIdx = [0, 0];
     this.rmsSumSq = [0, 0]; // Running sum of squares
     this.rmsSize = Math.ceil(0.01 * this.sampleRate); // Default 10ms
@@ -177,15 +179,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
     // Accumulate band levels for metering
     let lowLevel = 0, midLevel = 0, highLevel = 0;
 
-    // Update lookahead buffer size once per block
     const lookaheadMs = this.getParam(parameters.lookahead, 0) ?? (this.settings.lookahead ?? 3);
-    const targetDelay = Math.max(0, Math.round((lookaheadMs / 1000) * this.sampleRate));
-    if (targetDelay !== this.delaySamples) {
-      this.delaySamples = targetDelay;
-      this.delayBuf[0].fill(0);
-      this.delayBuf[1].fill(0);
-      this.delayIdx[0] = this.delayIdx[1] = 0;
-    }
+    const lookahead = this.lookahead;
+    lookahead.set(Math.max(0, Math.round((lookaheadMs / 1000) * this.sampleRate)));
 
     const stereoLink = (this.getParam(parameters.stereoLink, 0) ?? (this.settings.stereoLink ?? 100)) / 100;
 
@@ -216,11 +212,19 @@ class CompressorProcessor extends AudioWorkletProcessor {
       knee *= 0.5;
     }
 
-    const targetRmsSize = Math.max(1, Math.ceil((rmsWindowMs / 1000) * this.sampleRate));
-    if (targetRmsSize !== this.rmsSize) {
-      this.rmsSize = Math.min(targetRmsSize, this.rmsBuf[0].length);
-      this.rmsSumSq[0] = 0;
-      this.rmsSumSq[1] = 0;
+    const capacity = this.rmsBuf[0].length;
+    const targetRmsSize = Math.min(capacity, Math.max(1, Math.ceil((rmsWindowMs / 1000) * this.sampleRate)));
+    if (detectionMode === 1 && targetRmsSize !== this.rmsSize) {
+      this.rmsSize = targetRmsSize;
+      for (let ch = 0; ch < 2; ch++) {
+        const buf = this.rmsBuf[ch];
+        let pos = this.rmsIdx[ch], sum = 0;
+        for (let i = 0; i < targetRmsSize; i++) {
+          if (--pos < 0) pos = capacity - 1;
+          sum += buf[pos];
+        }
+        this.rmsSumSq[ch] = sum;
+      }
     }
 
     // Silence-block fast path (skips log10/pow/biquad on idle tracks like Kick between hits)
@@ -233,11 +237,13 @@ class CompressorProcessor extends AudioWorkletProcessor {
       }
     }
     if (blockPeak < 1e-6 && !scEnable) {
-      this._silentBlocks = (this._silentBlocks || 0) + 1;
+      this._silentBlocks++;
       // Only once the gain has recovered: sleeping earlier froze the reduction and squashed the next hit
       const settled = this.channelState[0].gain === 1 &&
         (channelCount === 1 || this.channelState[1].gain === 1);
-      if (this._silentBlocks > 24 && settled) {
+      // Drain the full history before sleeping, even if the selected window is short.
+      if (this._silentBlocks > 24 && (this._silentBlocks - 1) * blockSize >= capacity && settled) {
+        lookahead.advance(blockSize);
         for (let ch = 0; ch < channelCount; ch++) output[ch].fill(0);
         return true;
       }
@@ -293,6 +299,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       let rmsIdx = detectionMode === 1 ? this.rmsIdx[channel] : 0;
       let sumSq = detectionMode === 1 ? this.rmsSumSq[channel] : 0;
       const rmsSize = this.rmsSize;
+      let oldest = rmsIdx - rmsSize;
+      if (oldest < 0) oldest += capacity;
 
       for (let i = 0; i < blockSize; i++) {
         const drySample = Number.isFinite(inputChannel[i]) ? inputChannel[i] : 0;
@@ -306,19 +314,19 @@ class CompressorProcessor extends AudioWorkletProcessor {
           detect = y;
         }
 
+        if (rmsBuf) {
+          const power = detect * detect;
+          sumSq = Math.max(0, sumSq + (power - rmsBuf[oldest]));
+          rmsBuf[rmsIdx] = power;
+          if (++rmsIdx === capacity) rmsIdx = 0;
+          if (++oldest === capacity) oldest = 0;
+        }
         if (scListen) {
           outputChannel[i] = detect;
           continue;
         }
 
-        if (detectionMode === 1) {
-          const oldSample = rmsBuf[rmsIdx];
-          sumSq += (detect * detect) - (oldSample * oldSample);
-          if (sumSq < 0) sumSq = 0;
-          rmsBuf[rmsIdx] = detect;
-          rmsIdx++;
-          if (rmsIdx >= rmsSize) rmsIdx = 0;
-        } else {
+        if (!rmsBuf) {
           const absDet = detect < 0 ? -detect : detect;
           heldPeak = Math.max(absDet, heldPeak * peakDecay);
           if (heldPeak > ctrlPeak) ctrlPeak = heldPeak;
@@ -408,9 +416,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
       let gainStep = 0;
       for (let i = 0; i < blockSize; i++) {
         dBuf[di] = Number.isFinite(inputChannel[i]) ? inputChannel[i] : 0;
-        let readIndex = di - this.delaySamples;
-        if (readIndex < 0) readIndex += dBuf.length;
-        const delayedSample = dBuf[readIndex];
+        const delayedSample = lookahead.read(dBuf, di, i);
         if (++di >= dBuf.length) di = 0;
         if (scListen) continue;
 
@@ -428,6 +434,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
       state.gainReduction = curGain < 1 ? -this.gainToDb(curGain) : 0;
     }
 
+    lookahead.advance(blockSize);
     this.match.add(powerIn, powerOut, blockSize);
 
     // Average band levels (accumulated every 4th sample)
@@ -542,6 +549,7 @@ class CompressorProcessor extends AudioWorkletProcessor {
 
   resetState() {
     this.match.reset();
+    this.lookahead.reset();
     this._silentBlocks = 0;
     this.channelState.forEach((state, ch) => {
       state.heldPeak = state.ctrlPeak = 0;

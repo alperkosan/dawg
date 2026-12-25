@@ -12,6 +12,7 @@
  */
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+import { Lookahead } from '../lookahead.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
 
 const METER_FPS = 15;
@@ -34,8 +35,20 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     this.sampleRate = globalThis.sampleRate || 48000;
 
     this.shapers = [0, 1].map(() => ({ os: new Oversampler(2), dry: new BlockDelay(31), out: new Float32Array(128) }));
-    this.lookaheadSamples = -1;
-    this.setLookahead(3);
+    this.lookahead = new Lookahead(this.sampleRate);
+    const size = this.lookahead.size;
+    this.pos = 0;
+    this.time = 0;
+    this.dryBuf = [new Float32Array(size), new Float32Array(size)];
+    this.wetBuf = [new Float32Array(size), new Float32Array(size)];
+    this.queueGain = new Float64Array(size + 1);
+    this.queueTime = new Float64Array(size + 1);
+    this.queueHead = 0;
+    this.queueEnd = 0;
+    this.active = 0;
+    this.smoothBuf = new Float64Array(size).fill(1);
+    this.smoothSum = 0;
+    this.previousSum = 0;
     this.releaseGain = 1;
     // Last three driven samples per channel, for inter-sample peak estimation
     this.history = [new Float64Array(3), new Float64Array(3)];
@@ -46,26 +59,16 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     this.minGain = 1;
     this.outPeak = 0;
     this.initLoudness();
+    this.meter = { type: 'meters', gr: 0, out: 0, lufs: 0, lra: 0, peak: 0 };
   }
 
-  setLookahead(ms) {
-    const samples = Math.max(1, Math.round((ms / 1000) * this.sampleRate));
-    if (samples === this.lookaheadSamples) return;
-    this.lookaheadSamples = samples;
-    const size = samples + 1;
-    this.size = size;
-    this.pos = 0;
-    this.time = 0;
-    this.dryBuf = [new Float32Array(size), new Float32Array(size)];
-    this.wetBuf = [new Float32Array(size), new Float32Array(size)];
-    // Monotonic queue for the sliding minimum
-    this.queueGain = new Float64Array(size + 1);
-    this.queueTime = new Float64Array(size + 1);
-    this.queueHead = 0;
-    this.queueLength = 0;
-    // Moving average of the held gain
-    this.smoothBuf = new Float64Array(size).fill(1);
-    this.smoothSum = size;
+  gainSum(end, size) {
+    let sum = 0;
+    for (let i = 0; i < size; i++) {
+      if (--end < 0) end = this.smoothBuf.length - 1;
+      sum += this.smoothBuf[end];
+    }
+    return sum;
   }
 
   // ITU-R BS.1770 K-weighting (shelf + high-pass), 400ms window, 100ms steps
@@ -91,10 +94,15 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     this.stepSize = Math.round(sr * 0.1);
     this.stepCount = 0;
     this.stepSum = 0;
-    this.steps = [];
+    this.steps = new Float64Array(4);
+    this.stepIndex = 0;
+    this.stepLength = 0;
     this.loudness = -144;
     this.loudnessPeak = -144;
-    this.loudnessHistory = []; // last 60s at 10 values/s
+    this.loudnessHistory = new Float64Array(600); // last 60s at 10 values/s
+    this.sorted = new Float64Array(600);
+    this.historyIndex = 0;
+    this.historyLength = 0;
     this.lra = 0;
   }
 
@@ -111,24 +119,33 @@ class MaximizerProcessor extends AudioWorkletProcessor {
   }
 
   finishLoudnessStep() {
-    this.steps.push(this.stepSum / this.stepSize);
-    if (this.steps.length > 4) this.steps.shift();
+    this.steps[this.stepIndex] = this.stepSum / this.stepSize;
+    this.stepIndex = (this.stepIndex + 1) % 4;
+    if (this.stepLength < 4) this.stepLength++;
     this.stepSum = 0;
     this.stepCount = 0;
-    for (const z of this.kState) {
+    for (let ch = 0; ch < 2; ch++) {
+      const z = this.kState[ch];
       for (let i = 0; i < 4; i++) if (Math.abs(z[i]) < 1e-20) z[i] = 0;
     }
 
-    const mean = this.steps.reduce((a, b) => a + b, 0) / this.steps.length;
+    let sum = 0;
+    for (let i = 0; i < this.stepLength; i++) sum += this.steps[i];
+    const mean = sum / this.stepLength;
     this.loudness = mean > 1e-14 ? 10 * Math.log10(mean) - 0.691 : -144;
     if (this.loudness > this.loudnessPeak) this.loudnessPeak = this.loudness;
     if (this.loudness > -70) {
-      this.loudnessHistory.push(this.loudness);
-      if (this.loudnessHistory.length > 600) this.loudnessHistory.shift();
+      this.loudnessHistory[this.historyIndex] = this.loudness;
+      this.historyIndex = (this.historyIndex + 1) % this.loudnessHistory.length;
+      if (this.historyLength < this.loudnessHistory.length) this.historyLength++;
     }
-    if (this.loudnessHistory.length >= 20) {
-      const sorted = this.loudnessHistory.slice().sort((a, b) => a - b);
-      this.lra = sorted[Math.floor(sorted.length * 0.95)] - sorted[Math.floor(sorted.length * 0.1)];
+    const count = this.historyLength;
+    if (count >= 20) {
+      const sorted = this.sorted;
+      sorted.set(this.loudnessHistory);
+      sorted.fill(Infinity, count);
+      sorted.sort();
+      this.lra = sorted[Math.floor(count * 0.95)] - sorted[Math.floor(count * 0.1)];
     }
   }
 
@@ -158,10 +175,17 @@ class MaximizerProcessor extends AudioWorkletProcessor {
     const wet = parameters.wet[0];
     const dryMix = 1 - wet;
     const truePeak = parameters.truePeak[0] >= 0.5;
-    this.setLookahead(parameters.lookahead[0]);
+    const delay = this.lookahead;
+    const before = delay.delay;
+    delay.set(Math.max(1, Math.round((parameters.lookahead[0] / 1000) * this.sampleRate)));
+    const size = delay.delay + 1;
+    if (before !== delay.delay) {
+      this.previousSum = this.smoothSum;
+      this.smoothSum = this.gainSum(this.pos, size);
+      this.active = this.queueHead;
+    }
 
     const frames = input[0].length;
-    const drySignal = [];
     for (let ch = 0; ch < channels; ch++) {
       const { os, dry, out } = this.shapers[ch];
       const delayed = dry.push(input[ch]);
@@ -174,22 +198,20 @@ class MaximizerProcessor extends AudioWorkletProcessor {
         os.down(out);
         for (let i = 0; i < frames; i++) out[i] = delayed[i] * inputGain;
       }
-      drySignal[ch] = delayed;
     }
 
-    const size = this.size;
+    const capacity = delay.size;
     const queueSize = this.queueGain.length;
     const { queueGain, queueTime, smoothBuf } = this;
 
     for (let i = 0; i < frames; i++) {
       const pos = this.pos;
-      const readPos = pos + 1 < size ? pos + 1 : 0; // oldest sample = full lookahead delay
 
       // Stereo-linked peak detection
       let peak = 0;
       for (let ch = 0; ch < channels; ch++) {
         const x = this.shapers[ch].out[i];
-        this.dryBuf[ch][pos] = drySignal[ch][i];
+        this.dryBuf[ch][pos] = this.shapers[ch].dry.line[i];
         this.wetBuf[ch][pos] = x;
 
         const abs = x < 0 ? -x : x;
@@ -203,42 +225,43 @@ class MaximizerProcessor extends AudioWorkletProcessor {
       }
       const needed = peak > ceiling ? ceiling / peak : 1;
 
-      // Sliding minimum over the lookahead window
+      // Keep minima for the full 10 ms so a longer tap can still see earlier peaks.
       const now = this.time++;
-      while (this.queueLength > 0) {
-        const last = (this.queueHead + this.queueLength - 1) % queueSize;
-        if (queueGain[last] < needed) break;
-        this.queueLength--;
-      }
-      const tail = (this.queueHead + this.queueLength) % queueSize;
-      queueGain[tail] = needed;
-      queueTime[tail] = now;
-      this.queueLength++;
-      if (queueTime[this.queueHead] <= now - size) {
-        this.queueHead = (this.queueHead + 1) % queueSize;
-        this.queueLength--;
-      }
-      const held = queueGain[this.queueHead];
+      let end = this.queueEnd;
+      while (end > this.queueHead && queueGain[(end - 1) % queueSize] >= needed) end--;
+      queueGain[end % queueSize] = needed;
+      queueTime[end % queueSize] = now;
+      this.queueEnd = end + 1;
+      if (queueTime[this.queueHead % queueSize] <= now - capacity) this.queueHead++;
+      let active = Math.min(this.active, end);
+      while (queueTime[active % queueSize] <= now - size) active++;
+      this.active = active;
+      const held = queueGain[active % queueSize];
 
       // Release, then average across the window (reaches the minimum exactly on the peak)
       this.releaseGain = held < this.releaseGain
         ? held
         : held + (this.releaseGain - held) * releaseCoeff;
-      this.smoothSum += this.releaseGain - smoothBuf[pos];
-      smoothBuf[pos] = this.releaseGain;
-      if (pos === 0) { // clear accumulated rounding error once per window
-        let sum = 0;
-        for (let k = 0; k < size; k++) sum += smoothBuf[k];
-        this.smoothSum = sum;
+      let oldest = pos - size;
+      if (oldest < 0) oldest += capacity;
+      this.smoothSum += this.releaseGain - smoothBuf[oldest];
+      let gain = this.smoothSum / size;
+      if (i < delay.remaining) {
+        const previousSize = delay.previous + 1;
+        let old = pos - previousSize;
+        if (old < 0) old += capacity;
+        this.previousSum += this.releaseGain - smoothBuf[old];
+        gain += (this.previousSum / previousSize - gain) * ((delay.remaining - i) / delay.fade);
       }
-      const gain = this.smoothSum / size;
+      smoothBuf[pos] = this.releaseGain;
+      if (pos === 0) this.smoothSum = this.gainSum(pos + 1, size); // bound rounding drift
       if (gain < this.minGain) this.minGain = gain;
 
       for (let ch = 0; ch < channels; ch++) {
-        let limited = this.wetBuf[ch][readPos] * gain;
+        let limited = delay.read(this.wetBuf[ch], pos, i) * gain;
         if (limited > ceiling) limited = ceiling;
         else if (limited < -ceiling) limited = -ceiling;
-        const out = this.dryBuf[ch][readPos] * dryMix + limited * wet;
+        const out = delay.read(this.dryBuf[ch], pos, i) * dryMix + limited * wet;
         output[ch][i] = out;
 
         const abs = out < 0 ? -out : out;
@@ -248,20 +271,20 @@ class MaximizerProcessor extends AudioWorkletProcessor {
       }
       if (++this.stepCount >= this.stepSize) this.finishLoudnessStep();
 
-      this.pos = readPos;
+      this.pos = pos + 1 < capacity ? pos + 1 : 0;
     }
+    delay.advance(frames);
 
     if (channels === 1 && output[1]) output[1].set(output[0]);
 
     if (++this.blockCounter >= this.meterInterval) {
-      this.port.postMessage({
-        type: 'meters',
-        gr: 1 - this.minGain,
-        out: this.outPeak,
-        lufs: this.loudness,
-        lra: this.lra,
-        peak: this.loudnessPeak
-      });
+      const meter = this.meter;
+      meter.gr = 1 - this.minGain;
+      meter.out = this.outPeak;
+      meter.lufs = this.loudness;
+      meter.lra = this.lra;
+      meter.peak = this.loudnessPeak;
+      this.port.postMessage(meter);
       this.blockCounter = 0;
       this.minGain = 1;
       this.outPeak = 0;

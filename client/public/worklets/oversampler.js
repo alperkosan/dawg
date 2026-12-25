@@ -105,7 +105,7 @@ export class Oversampler {
   up(input) {
     if (!this.stages.length) { this.plain.set(input); return this.plain; }
     let signal = input;
-    this.stages.forEach((stage, i) => { signal = stage.up(signal, this.frames << i); });
+    for (let i = 0; i < this.stages.length; i++) signal = this.stages[i].up(signal, this.frames << i);
     return signal;
   }
 

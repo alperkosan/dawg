@@ -26,6 +26,9 @@ function silent(ports) {
 
 export function gated(Base, { hold = 2, sleeps = true } = {}) {
   return class extends Base {
+    _quietFrames = 0;
+    _silence = [[new Float32Array(128), new Float32Array(128)], null];
+
     process(inputs, outputs, parameters) {
       const empty = !inputs[0] || inputs[0].length === 0;
       const quiet = empty && inputs.length < 2 ? true : silent(inputs);
@@ -34,7 +37,7 @@ export function gated(Base, { hold = 2, sleeps = true } = {}) {
         const frames = outputs[0]?.[0]?.length || 128;
         if (this._quietFrames >= hold * sampleRate) return true; // outputs arrive zeroed
         super.process(empty ? this._padded(inputs, frames) : inputs, outputs, parameters);
-        this._quietFrames = silent(outputs) ? (this._quietFrames || 0) + frames : 0;
+        this._quietFrames = silent(outputs) ? this._quietFrames + frames : 0;
         return true;
       }
 
@@ -45,7 +48,7 @@ export function gated(Base, { hold = 2, sleeps = true } = {}) {
 
     /** The same inputs with two silent channels on the main one */
     _padded(inputs, frames) {
-      if (this._silence?.[0][0].length !== frames) this._silence = [[new Float32Array(frames), new Float32Array(frames)]];
+      if (this._silence[0][0].length !== frames) this._silence = [[new Float32Array(frames), new Float32Array(frames)]];
       this._silence.length = Math.max(1, inputs.length);
       for (let i = 1; i < inputs.length; i++) this._silence[i] = inputs[i];
       return this._silence;
