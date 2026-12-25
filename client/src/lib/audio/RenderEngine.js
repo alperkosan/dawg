@@ -1279,7 +1279,7 @@ export class RenderEngine {
    * @param {AudioContext} context - Audio context (offline or realtime)
    * @returns {AudioNode} Final output node of effect chain
    */
-  async _applyEffectChain(effectChainData, inputNode, context) {
+  async _applyEffectChain(effectChainData, inputNode, context, trackId) {
     if (!effectChainData || effectChainData.length === 0) {
       return inputNode;
     }
@@ -1323,7 +1323,7 @@ export class RenderEngine {
         };
 
         // Create effect instance from serialized data
-        const effect = EffectFactory.deserialize(normalizedEffectData, context);
+        const effect = EffectFactory.deserialize(normalizedEffectData, context, trackId);
 
         if (!effect) {
           console.warn(`🎬 Failed to create effect: ${effectData.type} (normalized: ${normalizedType})`);
@@ -1381,7 +1381,7 @@ export class RenderEngine {
       console.log(`  🎛️ Effects:`, effects.map(e => `${e.type} (bypass: ${e.bypass})`));
 
       try {
-        const effectOutput = await this._applyEffectChain(effects, currentNode, offlineContext);
+        const effectOutput = await this._applyEffectChain(effects, currentNode, offlineContext, mixerTrack.id);
         currentNode = effectOutput;
         console.log(`  ✅ Mixer effects applied`);
       } catch (error) {

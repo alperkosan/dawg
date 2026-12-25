@@ -261,6 +261,7 @@ export class MixerInsert {
     const port = effectNode?.port || effectNode?.workletNode?.port;
     if (port && typeof port.postMessage === 'function') {
       try {
+        if (effectType?.toLowerCase() === 'vinyl') port.postMessage({ type: 'record', record: [this.insertId, effectId] });
         port.postMessage({ type: 'bypass', value: Boolean(bypass), data: { bypassed: Boolean(bypass) } });
       } catch (e) { /* ignore worklet port errors */ }
     }
@@ -727,7 +728,8 @@ export class MixerInsert {
           const effectNode = effectFactory.createEffect(
             this.audioContext,
             effectData.type,
-            effectData.settings || effectData.parameters
+            effectData.settings || effectData.parameters,
+            [this.insertId, effectData.id ?? this.effectOrder.length]
           );
 
           if (effectNode) {

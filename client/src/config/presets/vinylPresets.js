@@ -11,7 +11,7 @@ export const vinylPresets = [
   // Only the air around the sound
   preset('just-dust', 'Just Dust', 'Atmosphere', 'Crackle and hiss; the sound itself stays as it is', { wear: 0, wow: 0, flutter: 0, crackle: 0.5, hiss: 0.35 }),
   preset('breathing-dust', 'Breathing Dust', 'Atmosphere', 'Dust that rises and falls with the music', { wear: 0, wow: 0, flutter: 0, crackle: 0.65, hiss: 0.55, follow: 0.8 }),
-  preset('quiet-room', 'Quiet Room', 'Atmosphere', 'A soft bed of surface noise, hardly a click', { wear: 0.15, wow: 0.1, flutter: 0, crackle: 0.08, hiss: 0.5 }),
+  preset('quiet-room', 'Quiet Room', 'Atmosphere', 'A soft bed of surface noise, hardly a click', { wear: 0.15, wow: 0.1, flutter: 0, crackle: 0.08, hiss: 0.3 }),
   // Far gone
   preset('single-45', 'Jukebox 45', 'Old', 'A worn single, turning faster', { wear: 0.6, wow: 0.3, flutter: 0.35, crackle: 0.55, hiss: 0.4, rpm: 1 }),
   preset('shellac-78', 'Shellac 78', 'Old', 'A record from before the war: narrow, noisy, quick', { wear: 0.95, wow: 0.45, flutter: 0.5, crackle: 0.8, hiss: 0.75, rpm: 2 }),

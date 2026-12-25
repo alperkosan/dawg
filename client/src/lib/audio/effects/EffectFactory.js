@@ -315,7 +315,7 @@ export class EffectFactory {
   /**
    * Create effect instance by type
    */
-  static createEffect(context, type, preset = null) {
+  static createEffect(context, type, preset = null, record = null) {
     const normalizedType = this.normalizeType(type);
 
     // Prefer canonical EffectRegistry definitions so ALL 20 plugins (including OTT,
@@ -341,7 +341,7 @@ export class EffectFactory {
         def.processorName,
         key,
         paramsObj,
-        preset
+        normalizedType === 'vinyl' && record ? { ...preset, record } : preset
       );
       if (preset) {
         effect.setParametersState(preset);
@@ -470,13 +470,13 @@ export class EffectFactory {
   /**
    * Deserialize effect from saved state
    */
-  static deserialize(data, context) {
+  static deserialize(data, context, trackId = 'master') {
     // Mixer store uses 'settings', but some serialized data may use 'parameters'
     const parameters = data.parameters || data.settings;
     const valid = parameters && typeof parameters === 'object' && Object.keys(parameters).length > 0;
     if (!valid) console.warn(`⚠️ [EffectFactory] Effect ${data.type} has no valid parameters, using defaults`);
 
-    const effect = this.createEffect(context, data.type, valid ? parameters : null);
+    const effect = this.createEffect(context, data.type, valid ? parameters : null, [trackId, data.id]);
     if (!effect) return null;
 
     effect.id = data.id;
@@ -520,10 +520,9 @@ export class EffectFactory {
 
     // The middle of its pitch drift: latencyOf() of public/worklets/effects/vinyl-processor.js
     if (normalizedType === 'vinyl') {
-      const { wow = 0.3, flutter = 0.2, rpm = 0, wet = 1 } = settings;
-      const turns = [100 / 3 / 60, 45 / 60, 78 / 60][Math.round(rpm)];
-      const swing = (1.3 * 0.012 * wow) / turns + (1.2 * 0.003 * flutter) / 7.3;
-      return Math.round(2 + (swing * wet * sampleRate) / (2 * Math.PI));
+      const { wow = 0.3, flutter = 0.2, wet = 1 } = settings;
+      const swing = 0.0036 * wow + 0.0003 * flutter + 0.005 * Math.max(0, 4 * flutter - 3);
+      return 8 + Math.round(wet * swing * sampleRate) + oversampled(2) + 2;
     }
 
     // 3. Sidechain Compressor (lookahead)
