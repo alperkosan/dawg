@@ -7,3 +7,20 @@ const MIN_NOTE_PX = 8;
  */
 export const shownLength = (note, stepWidth) =>
     Math.max(note.visualLength ?? note.length, Math.min(1, MIN_NOTE_PX / stepWidth));
+
+/**
+ * Joins notes of the same pitch into one note each, from where the first begins to where the last ends.
+ * Notes that are alone on their pitch are left out.
+ * @returns {{before: object[], after: object[]}} the notes that go, and the ones that take their place
+ */
+export function gluedNotes(notes) {
+    const byPitch = new Map();
+    for (const note of notes) byPitch.set(note.pitch, [...(byPitch.get(note.pitch) || []), note]);
+    const groups = [...byPitch.values()].filter((group) => group.length > 1);
+    const after = groups.map((group) => {
+        const first = group.reduce((a, b) => (b.startTime < a.startTime ? b : a));
+        const length = Math.max(...group.map((n) => n.startTime + (n.visualLength ?? n.length))) - first.startTime;
+        return { ...first, id: `${first.id}_glued_${Math.random().toString(36).slice(2, 8)}`, length, visualLength: length };
+    });
+    return { before: groups.flat(), after };
+}

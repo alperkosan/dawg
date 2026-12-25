@@ -3,6 +3,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
+import { timeInGroove } from '../utils/stepCells.js';
 
 /**
  * Bir enstrümana yeni bir nota ekleyen ve bu işlemi geri alabilen komut.
@@ -141,7 +142,7 @@ export class AddNoteCommand extends Command {
     // Geri alma (undo) işlemi için notayı burada oluşturup sınıf içinde saklıyoruz.
     this.note = {
       id: `note_${this.step}_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-      time: this.step,
+      time: timeInGroove(activePattern.data, this.instrumentId, this.step),
       pitch: defaultPitch,
       velocity: defaultVelocity,
       duration: audioDuration,

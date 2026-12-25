@@ -76,12 +76,12 @@ describe('what the Space bar plays', () => {
   });
 });
 
-describe('a click on the arrangement timeline', () => {
-  const click = async (state) => {
+describe('a click on a timeline', () => {
+  const click = async (state, panel = 'arrangement-v2', seek = 'seekSong') => {
     const _controller = { jumpToStep: vi.fn() };
-    usePanelsStore.setState((s) => ({ panelStack: ['arrangement-v2'], panels: { ...s.panels, 'arrangement-v2': { ...s.panels['arrangement-v2'], isOpen: true, isMinimized: false } } }));
+    usePanelsStore.setState((s) => ({ panelStack: [panel], panels: { ...s.panels, [panel]: { ...s.panels[panel], isOpen: true, isMinimized: false } } }));
     usePlaybackStore.setState({ isPlaying: false, _songByWindow: false, _patternByHand: false, _controller, _applyPlaybackMode: async (playbackMode) => usePlaybackStore.setState({ playbackMode }), ...state });
-    await usePlaybackStore.getState().seekSong(32);
+    await usePlaybackStore.getState()[seek](32);
     return _controller.jumpToStep.mock.calls.map(([step]) => step);
   };
   const { _applyPlaybackMode } = usePlaybackStore.getState();
@@ -100,6 +100,14 @@ describe('a click on the arrangement timeline', () => {
     expect(await click({ playbackMode: 'song', isPlaying: true })).toEqual([32]);
     expect(await click({ playbackMode: 'song' })).toEqual([32]);
     expect(await click({ playbackMode: 'pattern' })).toEqual([32]); // stopped: the arrangement brings its song
+  });
+
+  it('of the piano roll moves the pattern and leaves a playing song alone', async () => {
+    const roll = (state) => click(state, 'piano-roll', 'seekPattern');
+    expect(await roll({ playbackMode: 'song', isPlaying: true })).toEqual([]);
+    expect(await roll({ playbackMode: 'pattern', isPlaying: true })).toEqual([32]);
+    expect(await roll({ playbackMode: 'pattern' })).toEqual([32]);
+    expect(await roll({ playbackMode: 'song', _songByWindow: true })).toEqual([32]); // stopped: the roll brings its pattern
   });
 });
 

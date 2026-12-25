@@ -19,9 +19,10 @@ import {
 import { BatchUpdateNotesCommand } from '@/features/piano_roll_v7/lib/tools/MultiNoteCommand';
 import { TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
 import { notesForRoll, placeNotes } from '@/lib/utils/noteClipboard';
-import { shownLength } from '@/features/piano_roll_v7/utils/noteShape';
+import { gluedNotes, shownLength } from '@/features/piano_roll_v7/utils/noteShape';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getPreviewManager } from '@/lib/audio/preview';
 import EventBus from '@/lib/core/EventBus';
@@ -1226,6 +1227,29 @@ export function useNoteInteractionsV3({
         dispatch({ type: Action.START_ERASE });
     }, [deleteNotesFromPattern, dispatch]);
 
+    /** Puts notes in the place of others, as one step for undo. */
+    const replaceNotes = useCallback((before, after, description) => {
+        const swap = (from, to) => {
+            _deleteNotesFromPattern(from.map(n => n.id));
+            _addNotesToPattern(to);
+        };
+        getCommandStack().execute({
+            execute: () => swap(before, after),
+            undo: () => swap(after, before),
+            getDescription: () => description
+        });
+    }, [_deleteNotesFromPattern, _addNotesToPattern]);
+
+    /** Selected notes of the same pitch become one long note. */
+    const glueSelection = useCallback(() => {
+        const { before, after } = gluedNotes(notes.filter(n => state.selection.has(n.id)));
+        if (after.length === 0) return;
+        const gone = new Set(before.map(n => n.id));
+        const rest = [...state.selection].filter(id => !gone.has(id));
+        replaceNotes(before, after, `Glue ${before.length} note(s)`);
+        select([...rest, ...after.map(n => n.id)], 'replace');
+    }, [notes, state.selection, replaceNotes, select]);
+
     const handleChopperTool = useCallback((e, coords, note) => {
         // Find notes to slice
         // If clicking a specific note, slice it
@@ -1277,27 +1301,9 @@ export function useNoteInteractionsV3({
         if (newNotesToAdd.length > 0) {
             // Only restore notes that were actually removed (intersected sliceTime)
             const actuallySlicedNotes = notesToSlice.filter(n => notesToRemove.includes(n.id));
-            const stack = commandStackRef.current;
-            if (stack && activePatternId && currentInstrument) {
-                const batchCommand = new BatchCommand([
-                    {
-                        execute: () => _deleteNotesFromPattern(notesToRemove),
-                        undo: () => _addNotesToPattern(actuallySlicedNotes),
-                        getDescription: () => `Slice ${actuallySlicedNotes.length} note(s)`
-                    },
-                    {
-                        execute: () => _addNotesToPattern(newNotesToAdd),
-                        undo: () => _deleteNotesFromPattern(newNotesToAdd.map(n => n.id)),
-                        getDescription: () => `Add ${newNotesToAdd.length} sliced note(s)`
-                    }
-                ], `Slice ${actuallySlicedNotes.length} note(s)`);
-                stack.execute(batchCommand);
-            } else {
-                deleteNotesFromPattern(notesToRemove);
-                addNotesToPattern(newNotesToAdd);
-            }
+            replaceNotes(actuallySlicedNotes, newNotesToAdd, `Slice ${actuallySlicedNotes.length} note(s)`);
         }
-    }, [state.selection, notes, snapToGrid, activePatternId, currentInstrument, deleteNotesFromPattern, addNotesToPattern, commandStackRef, _deleteNotesFromPattern, _addNotesToPattern]);
+    }, [state.selection, notes, snapToGrid, replaceNotes]);
 
     // ===================================================================
     // MOUSE DOWN - Main entry point for mouse interactions
@@ -1317,10 +1323,7 @@ export function useNoteInteractionsV3({
 
         if (isRulerClick) {
             const snappedTime = Math.max(0, snapToGrid(coords.time));
-            // Seek playhead when clicking Piano Roll ruler
-            import('@/store/usePlaybackStore').then(({ usePlaybackStore }) => {
-                usePlaybackStore.getState().jumpToStep?.(snappedTime);
-            }).catch(() => {});
+            usePlaybackStore.getState().seekPattern(snappedTime);
             dispatch({ type: Action.START_TIME_SELECT, payload: { start: snappedTime } });
             return;
         }
@@ -2846,6 +2849,13 @@ export function useNoteInteractionsV3({
             return true;
         }
 
+        // Glue: Ctrl/Cmd + G
+        if ((e.ctrlKey || e.metaKey) && lowerKey === 'g') {
+            e.preventDefault();
+            glueSelection();
+            return true;
+        }
+
         // ✅ FL STUDIO FEATURE: Link Notes - Ctrl/Cmd + L
         // Extends each note's duration to the next note of the same pitch
         // If no next note exists, extends to pattern end
@@ -3219,7 +3229,7 @@ export function useNoteInteractionsV3({
             return true;
         }
         return false; // Event not handled
-    }, [isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
+    }, [glueSelection, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
 
     // Clear stale selection/timeRange when switching active pattern or instrument
     useEffect(() => {
@@ -3273,7 +3283,6 @@ export function useNoteInteractionsV3({
         previewNote: null,
         slicePreview: null,
         sliceRange: null,
-        contextMenuState: null,
 
         // Handlers
         handleMouseDown,
@@ -3354,6 +3363,7 @@ export function useNoteInteractionsV3({
         updateNotesVelocity, // ✅ BATCH: Update multiple notes velocity at once
         setNotesVelocityBatch, // ✅ BATCH: Live drag preview + single undo commit
         quantizeNotes,
+        glueSelection,
         duplicateSelection,
         undo: () => (commandStackRef.current || getCommandStack()).undo(),
         redo: () => (commandStackRef.current || getCommandStack()).redo(),

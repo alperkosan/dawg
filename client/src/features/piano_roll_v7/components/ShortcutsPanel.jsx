@@ -19,7 +19,8 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Kenardan Sürükle'], description: 'Nota süresini uzat veya kısalt' },
             { keys: ['Shift', 'Tekerlek'], description: 'Üzerindeki veya seçili notanın süresini ayarla' },
             { keys: ['Alt', 'Tekerlek'], description: 'Seçili notaların hızını (velocity) değiştir' },
-            { keys: ['Ctrl', 'L'], description: 'Notaları birleştir (sonraki notaya kadar uzat)' },
+            { keys: ['Ctrl', 'L'], description: 'Notaları sonraki notaya kadar uzat' },
+            { keys: ['Ctrl', 'G'], description: 'Seçili aynı perdeli notaları tek nota yap' },
         ],
         'Seçim & Kopyala': [
             { keys: ['Ctrl', 'A'], description: 'Tüm notaları (veya döngü bölgesindekileri) seç' },
@@ -68,6 +69,7 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Shift', 'Wheel'], description: 'Adjust duration of hovered or selected notes' },
             { keys: ['Alt', 'Wheel'], description: 'Adjust velocity of selected notes' },
             { keys: ['Ctrl', 'L'], description: 'Link / Legato notes to next note of same pitch' },
+            { keys: ['Ctrl', 'G'], description: 'Glue selected notes of the same pitch into one' },
         ],
         'Selection & Copy': [
             { keys: ['Ctrl', 'A'], description: 'Select all notes (or notes inside loop region)' },

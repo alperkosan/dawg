@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { cellOf, notesInCell, padParts } from '@/lib/utils/stepCells.js';
+import { cellOf, notesInCell, padParts, timeInGroove } from '@/lib/utils/stepCells.js';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand.js';
+import { AddNoteCommand } from '@/lib/commands/AddNoteCommand.js';
 import { useArrangementStore } from '@/store/useArrangementStore.js';
 
 const at = (startTime) => ({ id: `n${startTime}`, startTime, time: startTime });
@@ -38,5 +39,44 @@ describe('filling a channel that already swings', () => {
     const notes = useArrangementStore.getState().patterns.p.data.hat;
     expect(notesInCell(notes, 2)).toHaveLength(1);
     expect(notes).toHaveLength(8);
+  });
+});
+
+describe('a hit added on a step of a pattern with a groove', () => {
+  const hats = [0, 1.16, 2, 3.16, 4, 5.16, 6, 7.16].map(at);
+
+  it('swings like its own channel, also where no hit was yet', () => {
+    expect(timeInGroove({ hat: hats }, 'hat', 9)).toBe(9.16);
+    expect(timeInGroove({ hat: hats }, 'hat', 10)).toBe(10);
+  });
+
+  it('swings with the others when its channel is empty', () => {
+    expect(timeInGroove({ hat: hats, kick: [] }, 'kick', 11)).toBe(11.16);
+    expect(timeInGroove({ hat: [at(3.2)] }, 'kick', 9)).toBe(9.2);
+  });
+
+  it('is not dragged behind the beat by a late snare', () => {
+    const data = { snare: [at(4.12), at(12.12)], kick: [at(0)] };
+    expect(timeInGroove(data, 'kick', 8)).toBe(8);
+    expect(timeInGroove(data, 'snare', 20)).toBe(20.12);
+  });
+
+  it('stays on the grid in a straight pattern, and in one only played by hand', () => {
+    expect(timeInGroove({ hat: [0, 1, 2, 3].map(at) }, 'hat', 5)).toBe(5);
+    expect(timeInGroove({ hat: [at(1.02), at(3.03)] }, 'hat', 5)).toBe(5);
+    expect(timeInGroove(undefined, 'hat', 5)).toBe(5);
+    expect(timeInGroove({ hat: [at(3.9)] }, 'hat', 0)).toBe(0);
+  });
+
+  it('takes the first hit of a roll, not the ones inside it', () => {
+    expect(timeInGroove({ hat: [1, 1.33, 1.66, 5, 5.5].map(at) }, 'hat', 9)).toBe(9);
+  });
+
+  it('is what the rack and the fill command write', () => {
+    useArrangementStore.setState({ activePatternId: 'p', patterns: { p: { id: 'p', length: 16, data: { hat: hats, kick: [] } } } });
+    new AddNoteCommand('kick', 11).execute();
+    expect(useArrangementStore.getState().patterns.p.data.kick.map((n) => n.time)).toEqual([11.16]);
+    new FillPatternCommand('hat', 1).execute();
+    expect(useArrangementStore.getState().patterns.p.data.hat.map((n) => n.time).slice(8)).toEqual([8, 9.16, 10, 11.16, 12, 13.16, 14, 15.16]);
   });
 });

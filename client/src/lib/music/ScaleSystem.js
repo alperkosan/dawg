@@ -103,6 +103,13 @@ export class ScaleSystem {
     constructor() {
         this.currentScale = null; // { root: 0-11, scaleType: 'major' }
         this.lockToScale = false;
+        this.listeners = new Set();
+    }
+
+    /** @returns {() => void} stops listening */
+    onChange(listener) {
+        this.listeners.add(listener);
+        return () => this.listeners.delete(listener);
     }
 
     /**
@@ -117,6 +124,7 @@ export class ScaleSystem {
         }
 
         this.currentScale = { root, scaleType };
+        this.listeners.forEach((listener) => listener());
         return true;
     }
 
@@ -133,6 +141,7 @@ export class ScaleSystem {
      */
     clearScale() {
         this.currentScale = null;
+        this.listeners.forEach((listener) => listener());
     }
 
     /**

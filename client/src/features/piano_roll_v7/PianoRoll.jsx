@@ -13,7 +13,6 @@ import CCLanes from './components/CCLanes';
 import NotePropertiesPanel from './components/NotePropertiesPanel';
 import LoopRegionOverlay from './components/LoopRegionOverlay';
 import ShortcutsPanel from './components/ShortcutsPanel';
-import ContextMenu from './components/ContextMenu';
 // Removed: ScaleSelectorPanel - scale highlighting is now always enabled with default C Major
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -446,11 +445,20 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     // Get singleton instance
     const scaleSystem = getScaleSystem();
 
-    // ✅ Initialize/Sync scale from persisted user preference
+    // The scale belongs to the project; one that has none starts with the last scale the user picked
     useEffect(() => {
-        scaleSystem.setScale(initialPrefs.scaleRoot, initialPrefs.scaleType);
-        setScaleVersion(v => v + 1);
-    }, [scaleSystem, initialPrefs.scaleRoot, initialPrefs.scaleType]);
+        const follow = () => {
+            if (scaleSystem.getScale()) {
+                setScaleVersion(v => v + 1);
+                return;
+            }
+            const { scaleRoot, scaleType } = loadPianoRollPrefs();
+            scaleSystem.setScale(scaleRoot, scaleType); // calls back with the scale in place
+        };
+        const stop = scaleSystem.onChange(follow);
+        follow();
+        return stop;
+    }, [scaleSystem]);
 
     // ✅ MIDI RECORDING STATE
     // ✅ MIDI RECORDING HOOK
@@ -723,10 +731,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ LOOP REGION HOOK - Timeline selection
     // Pass playhead setter callback for single click behavior
-    const jumpToStep = usePlaybackStore(state => state.jumpToStep);
-    const handleSetPlayhead = useCallback((step) => {
-        jumpToStep(step);
-    }, [jumpToStep]);
+    const handleSetPlayhead = usePlaybackStore(state => state.seekPattern);
 
     const loopRegionHook = useLoopRegionSelection(engine, snapValue, loopRegion, setLoopRegion, handleSetPlayhead);
 
@@ -1538,42 +1543,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     // ✅ REMOVED: Cursor manager cleanup - using simple CSS cursors now
     // ✅ NOTE: selectedNoteIdsArray is now defined earlier (after noteInteractions destructuring)
 
-    // ✅ CONTEXT MENU OPERATIONS
-    const contextMenuOperations = useMemo(() => ({
-        onCut: () => {
-            noteInteractions.cutNotes();
-        },
-        onCopy: () => {
-            noteInteractions.copyNotes();
-        },
-        onPaste: () => {
-            noteInteractions.pasteNotes();
-        },
-        onDelete: () => {
-            if (selectedNoteIds.size > 0) {
-                noteInteractions.deleteNotes(Array.from(selectedNoteIds));
-            } else if (noteInteractions.contextMenuState?.noteId) {
-                noteInteractions.deleteNotes([noteInteractions.contextMenuState.noteId]);
-            }
-        },
-        onDuplicate: () => {
-            // Trigger Ctrl+D behavior
-            const event = new KeyboardEvent('keydown', {
-                key: 'd',
-                code: 'KeyD',
-                ctrlKey: true,
-                bubbles: true
-            });
-            document.dispatchEvent(event);
-        },
-        onGlue: () => {
-            // TODO: Implement glue/merge notes
-            console.log('Glue notes - not yet implemented');
-        },
-        onSplit: () => {
-            // TODO: Implement split note at center
-            console.log('Split note - not yet implemented');
-        },
+    const noteActions = useMemo(() => ({
         onQuantize: () => {
             // Quantize selected notes to grid
             if (selectedNoteIds.size === 0) return;
@@ -1593,29 +1563,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             });
 
             console.log(`✨ Quantized ${notesToQuantize.length} notes to grid: ${snapValue}`);
-        },
-        // ✅ PHASE 1: Velocity quantization
-        onVelocityQuantize: (quantizeValue = null) => {
-            if (selectedNoteIds.size === 0) return;
-
-            // Default quantization values: 0, 32, 64, 96, 127 (piano, mezzo-piano, mezzo-forte, forte, fortissimo)
-            const defaultQuantizeValues = [1, 32, 64, 96, 127];
-            const quantizeTo = quantizeValue !== null ? quantizeValue : defaultQuantizeValues;
-
-            const notesToQuantize = noteInteractions.notes.filter(n =>
-                selectedNoteIds.has(n.id)
-            );
-
-            notesToQuantize.forEach(note => {
-                const currentVelocity = note.velocity || 100;
-                // Find closest quantization value
-                const closest = quantizeTo.reduce((prev, curr) => {
-                    return Math.abs(curr - currentVelocity) < Math.abs(prev - currentVelocity) ? curr : prev;
-                });
-                handleNoteVelocityChange(note.id, closest);
-            });
-
-            console.log(`✨ Velocity quantized ${notesToQuantize.length} notes to: ${quantizeTo.join(', ')}`);
         },
         onHumanize: () => {
             // Add subtle randomization to timing and velocity
@@ -1712,13 +1659,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         const wheelHandler = (e) => {
             // ✅ UX FIX 3: Don't handle wheel during drag/resize
             if (rawDragState || rawResizeState) {
-                e.preventDefault();
-                e.stopPropagation();
-                return;
-            }
-
-            // ✅ UX FIX 4: Don't handle wheel when context menu is open
-            if (noteInteractions.contextMenuState) {
                 e.preventDefault();
                 e.stopPropagation();
                 return;
@@ -1852,7 +1792,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onScaleChange={(root, scaleType) => {
                     scaleSystem.setScale(root, scaleType);
                     savePianoRollPrefs({ scaleRoot: root, scaleType });
-                    setScaleVersion(v => v + 1);
                 }}
                 onScaleHighlightToggle={() => setScaleHighlightEnabled(prev => !prev)}
                 isRecording={isRecording || isCountingIn}
@@ -1862,8 +1801,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     usePlaybackStore.setState({ keyboardPianoMode: true });
                     handleToolChange('select');
                 }}
-                onQuantizeSelected={contextMenuOperations.onQuantize}
-                onHumanizeSelected={contextMenuOperations.onHumanize}
+                onQuantizeSelected={noteActions.onQuantize}
+                onHumanizeSelected={noteActions.onHumanize}
+                onGlueSelected={noteInteractions.glueSelection}
                 onToggleShortcuts={() => setShowShortcuts(prev => !prev)}
             />
             <div
@@ -2161,22 +2101,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 isOpen={showShortcuts}
                 onClose={() => setShowShortcuts(false)}
             />
-
-            {/* ✅ CONTEXT MENU */}
-            {
-                noteInteractions.contextMenuState && (
-                    <ContextMenu
-                        x={noteInteractions.contextMenuState.x}
-                        y={noteInteractions.contextMenuState.y}
-                        noteId={noteInteractions.contextMenuState.noteId}
-                        hasSelection={selectedNoteIds.size > 0}
-                        canUndo={historyInfo.canUndo}
-                        canRedo={historyInfo.canRedo}
-                        onClose={noteInteractions.clearContextMenu}
-                        {...contextMenuOperations}
-                    />
-                )
-            }
         </div>
     );
 }

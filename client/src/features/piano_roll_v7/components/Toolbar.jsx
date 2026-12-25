@@ -12,6 +12,7 @@ import {
   Piano,
   Sliders,
   SlidersHorizontal,
+  Combine,
   Link2,
   ChevronDown,
   Circle,
@@ -108,6 +109,7 @@ function Toolbar({
   onRecordToggle = null,
   onQuantizeSelected = null,
   onHumanizeSelected = null,
+  onGlueSelected = null,
   onToggleShortcuts = null,
 }) {
   const { t } = useLocale();
@@ -331,6 +333,21 @@ function Toolbar({
                       >
                         <Sparkles size={13} />
                         <span>{t('pr.humanize')}</span>
+                      </button>
+                    )}
+                    {onGlueSelected && (
+                      <button
+                        type="button"
+                        className="prv7-quick-btn"
+                        disabled={selectedCount < 2}
+                        title="Ctrl+G"
+                        onClick={() => {
+                          onGlueSelected();
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <Combine size={13} />
+                        <span>{t('pr.glue')}</span>
                       </button>
                     )}
                   </div>

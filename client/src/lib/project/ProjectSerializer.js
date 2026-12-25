@@ -253,6 +253,12 @@ export class ProjectSerializer {
     return this.serializeCurrentState();
   }
 
+  /** A project without a scale must not keep the one of the project before it. */
+  static deserializeScale(scale) {
+    const type = scale?.scaleType ?? scale?.type;
+    if (!type || !getScaleSystem().setScale(scale.root ?? 0, type)) getScaleSystem().clearScale();
+  }
+
   /**
    * Clear all project data from stores (before loading new project)
    */
@@ -263,6 +269,7 @@ export class ProjectSerializer {
     // Undo must not write the notes of this project into the next one
     commandManager.clear();
     getCommandStack().clear();
+    getScaleSystem().clearScale();
 
     try {
       // ✅ FIX: Get active instrument URLs for buffer cleanup
@@ -488,13 +495,7 @@ export class ProjectSerializer {
           console.log(`✅ Restored BPM: ${projectData.metadata.bpm}, Time Signature: ${projectData.metadata.time_signature}`);
         }
 
-        if (projectData.metadata.scale) {
-          const { root, type } = projectData.metadata.scale;
-          if (root !== undefined && type) {
-            getScaleSystem().setScale(root, type);
-            console.log(`✅ Restored Scale: ${type} (Root: ${root})`);
-          }
-        }
+        this.deserializeScale(projectData.metadata.scale);
       }
 
       console.log('✅ Project deserialization complete');

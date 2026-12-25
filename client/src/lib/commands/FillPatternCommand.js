@@ -3,7 +3,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
-import { notesInCell } from '../utils/stepCells.js';
+import { notesInCell, timeInGroove } from '../utils/stepCells.js';
 
 export class FillPatternCommand extends Command {
     constructor(instrumentId, intervalSteps, clearExisting = false) {
@@ -61,7 +61,7 @@ export class FillPatternCommand extends Command {
 
             const note = {
                 id: `note_${step}_${Date.now()}_${Math.random().toString(36).substring(7)}`,
-                time: step,
+                time: timeInGroove(activePattern.data, this.instrumentId, step),
                 pitch: defaultPitch,
                 velocity: defaultVelocity,
                 duration: null,
