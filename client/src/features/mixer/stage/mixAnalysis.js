@@ -131,8 +131,8 @@ export function eqCurve(bands, out, sampleRate = 48000) {
 }
 
 /** What an EQ does to each band of the stage, in dB. */
-export function bandGains(bands, out = new Float32Array(BANDS)) {
-  const fine = eqCurve(bands, new Float32Array(2 * BANDS + 1));
+export function bandGains(bands, out = new Float32Array(BANDS), sampleRate) {
+  const fine = eqCurve(bands, new Float32Array(2 * BANDS + 1), sampleRate);
   for (let i = 0; i < BANDS; i++) out[i] = fine[2 * i + 1];
   return out;
 }

@@ -65,15 +65,17 @@ export class SpectrumTaps {
 
   /** The mix as it is set now. A turned fader or EQ reshapes what is remembered at once, not after the next bars. */
   place(tracks, now = 0) {
+    const sampleRate = AudioEngineGlobal.get()?.audioContext?.sampleRate;
     this.pans = new Map(tracks.map((t) => [t.id, t.pan || 0]));
     let changed = false;
     tracks.forEach((t) => {
       const bands = bandsOf(t);
       const before = this.gains.get(t.id);
       const volume = t.volume ?? 0;
-      if (before && before.bands === bands && before.volume === volume) return;
-      const eq = bands ? bandGains(bands) : new Float32Array(BANDS);
-      this.gains.set(t.id, { bands, volume, eq });
+      if (before && before.bands === bands && before.volume === volume && before.sampleRate === sampleRate) return;
+      const eq = new Float32Array(BANDS);
+      if (bands) bandGains(bands, eq, sampleRate);
+      this.gains.set(t.id, { bands, volume, eq, sampleRate });
       const tap = this.taps.get(t.id);
       if (!before || !tap) return;
       changed = true;

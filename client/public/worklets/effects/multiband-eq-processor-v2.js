@@ -10,6 +10,7 @@
  * - Dynamic bands (bell and shelves): when the input around the band rises above its threshold, the
  *   band's gain is turned down by ratio. Posts { type: 'dynamics', reduction: { [bandId]: dB } }.
  */
+import { matchedEQ } from '../matched-eq.js';
 import { gated } from '../idle-gate.js';
 
 class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
@@ -101,88 +102,7 @@ class MultiBandEQProcessorV2 extends AudioWorkletProcessor {
    * Calculate biquad coefficients for different filter types
    */
   calculateCoefficients(band, reduction = 0) {
-    const freq = Math.max(20, Math.min(20000, band.frequency));
-    const gain = Math.max(-24, Math.min(24, band.gain)) - reduction;
-    const q = Math.max(0.1, Math.min(18, band.q));
-
-    const w0 = 2 * Math.PI * freq / this.sampleRate;
-    const cosw0 = Math.cos(w0);
-    const sinw0 = Math.sin(w0);
-    const alpha = sinw0 / (2 * q);
-    const A = Math.pow(10, gain / 40); // dB to linear
-
-    const sqrtA = Math.sqrt(A);
-
-    let b0, b1, b2, a0, a1, a2;
-
-    switch (band.type) {
-      case 'peaking':
-        b0 = 1 + alpha * A;
-        b1 = -2 * cosw0;
-        b2 = 1 - alpha * A;
-        a0 = 1 + alpha / A;
-        a1 = -2 * cosw0;
-        a2 = 1 - alpha / A;
-        break;
-
-      case 'lowshelf':
-        b0 = A * ((A + 1) - (A - 1) * cosw0 + 2 * sqrtA * alpha);
-        b1 = 2 * A * ((A - 1) - (A + 1) * cosw0);
-        b2 = A * ((A + 1) - (A - 1) * cosw0 - 2 * sqrtA * alpha);
-        a0 = (A + 1) + (A - 1) * cosw0 + 2 * sqrtA * alpha;
-        a1 = -2 * ((A - 1) + (A + 1) * cosw0);
-        a2 = (A + 1) + (A - 1) * cosw0 - 2 * sqrtA * alpha;
-        break;
-
-      case 'highshelf':
-        b0 = A * ((A + 1) + (A - 1) * cosw0 + 2 * sqrtA * alpha);
-        b1 = -2 * A * ((A - 1) + (A + 1) * cosw0);
-        b2 = A * ((A + 1) + (A - 1) * cosw0 - 2 * sqrtA * alpha);
-        a0 = (A + 1) - (A - 1) * cosw0 + 2 * sqrtA * alpha;
-        a1 = 2 * ((A - 1) - (A + 1) * cosw0);
-        a2 = (A + 1) - (A - 1) * cosw0 - 2 * sqrtA * alpha;
-        break;
-
-      case 'notch':
-        b0 = 1;
-        b1 = -2 * cosw0;
-        b2 = 1;
-        a0 = 1 + alpha;
-        a1 = -2 * cosw0;
-        a2 = 1 - alpha;
-        break;
-
-      case 'lowpass':
-        b0 = (1 - cosw0) / 2;
-        b1 = 1 - cosw0;
-        b2 = (1 - cosw0) / 2;
-        a0 = 1 + alpha;
-        a1 = -2 * cosw0;
-        a2 = 1 - alpha;
-        break;
-
-      case 'highpass':
-        b0 = (1 + cosw0) / 2;
-        b1 = -(1 + cosw0);
-        b2 = (1 + cosw0) / 2;
-        a0 = 1 + alpha;
-        a1 = -2 * cosw0;
-        a2 = 1 - alpha;
-        break;
-
-      default:
-        // Passthrough
-        return { b0: 1, b1: 0, b2: 0, a1: 0, a2: 0 };
-    }
-
-    // Pre-normalize (divide by a0)
-    return {
-      b0: b0 / a0,
-      b1: b1 / a0,
-      b2: b2 / a0,
-      a1: a1 / a0,
-      a2: a2 / a0
-    };
+    return matchedEQ(band.type, band.frequency, band.gain, band.q, this.sampleRate, reduction);
   }
 
   /**

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { EQCalculations } from '@/lib/audio/EQCalculations';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { D, Dial, Faceplate, Group, Pick, Readout, Screen, Stack, Switch, U, clamp, fromPos, toDb, toPos, useNodeMessages, usePlugin, useSignal } from '../kit';
@@ -26,11 +27,11 @@ const dbToY = (db) => 0.5 - Math.asinh(db / 8) / EDGE / 2;
 const yToDb = (y) => Math.sinh((0.5 - y) * 2 * EDGE) * 8;
 
 /** Decibels at each frequency for the whole EQ, dry signal included. `reduction` is dB taken off per band id. */
-function response(bands, points, sampleRate, wet, reduction = {}) {
+export function response(bands, points, sampleRate, wet, reduction = {}) {
   const filters = bands
     .filter((b) => b.active && (!hasGain(b) || Math.abs(b.gain) >= 0.005 || reduction[b.id]))
-    .map((b) => EQCalculations.calculateBiquadCoefficients(b.type, clamp(b.frequency, 20, 20000),
-      clamp(b.gain, -24, 24) - (reduction[b.id] || 0), clamp(b.q, Q.min, Q.max), sampleRate));
+    .map((b) => EQCalculations.calculateBiquadCoefficients(b.type, b.frequency, b.gain, b.q, sampleRate,
+      b.dynamicEnabled ? reduction[b.id] : 0));
   return points.map(({ c1, s1, c2, s2 }) => {
     let re = 1;
     let im = 0;
@@ -149,7 +150,7 @@ export default function MultiBandEQUI(props) {
       D.text(ctx, db > 0 ? `+${db}` : String(db), 8, y(db) + (db === 24 ? 13 : -4), { alpha: 0.4 });
     }
 
-    const rate = signal.binHz * FFT;
+    const rate = effectNode?.context?.sampleRate ?? AudioEngineGlobal.get()?.audioContext?.sampleRate ?? signal.binHz * FFT;
     let c = cache.current;
     if (c.w !== w || c.rate !== rate || c.bands !== bands || c.wet !== v.wet || c.band !== band) {
       const points = c.w === w && c.rate === rate ? c.points : Array.from({ length: Math.ceil(w / 2) + 1 }, (_, i) => {
