@@ -18,9 +18,12 @@ const MAX_GAIN = 12; // most a quiet band is lifted; the same as LIFT in OTTUI_V
 const HUSH = -80; // no lift here, full lift from 20 dB above
 const MIN_GAIN = -40;
 const STEP = 4; // samples per detector update; the gain glides between them
-const Q = 0.707;
+const Q = Math.SQRT1_2;
 const BANDS = ['low', 'mid', 'high'];
-const SECTIONS = 8; // biquads per channel, 4 state values each
+const UP = BANDS.map(name => `${name}UpRatio`);
+const DOWN = BANDS.map(name => `${name}DownRatio`);
+const TRIM = BANDS.map(name => `${name}Gain`);
+const SECTIONS = 9; // biquads per channel, 4 state values each
 
 class MultibandCompressorProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
@@ -51,10 +54,13 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
     this.bypassed = false;
+    this.bands = BANDS.map(() => new Float64Array(128));
+    this.meter = { type: 'metering', gr: 0, bands: {} };
+    for (const name of BANDS) this.meter.bands[name] = { level: 0, gain: 0 };
     this.filters = [new Float64Array(SECTIONS * 4), new Float64Array(SECTIONS * 4)];
     this.envelopes = [new Float64Array(3), new Float64Array(3)]; // dB
     this.peaks = [new Float64Array(3), new Float64Array(3)]; // dB, quick attack
-    this.applied = [new Float64Array(3).fill(1), new Float64Array(3).fill(1)]; // linear, where the glide stands
+    this.applied = [new Float64Array(3), new Float64Array(3)]; // linear, where the glide stands
     this.gains = [new Float64Array(3), new Float64Array(3)]; // dB, for the meters
     this.lowSplit = { freq: 0 };
     this.highSplit = { freq: 0 };
@@ -81,8 +87,7 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     split.a2 = (1 - alpha) / a0;
   }
 
-  /** One biquad over a block. b1 is 2 * b0 for a lowpass and -2 * b0 for a highpass. */
-  filter(from, to, n, state, section, b0, b1, a1, a2) {
+  filter(from, to, n, state, section, b0, b1, a1, a2, b2 = b0) {
     const k = section * 4;
     let x1 = state[k];
     let x2 = state[k + 1];
@@ -90,7 +95,7 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
     let y2 = state[k + 3];
     for (let i = 0; i < n; i++) {
       const x = from[i];
-      const y = b0 * (x + x2) + b1 * x1 - a1 * y1 - a2 * y2;
+      const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
       x2 = x1; x1 = x;
       y2 = y1; y1 = y;
       to[i] = y;
@@ -115,14 +120,9 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
       for (let ch = 0; ch < channels; ch++) output[ch].set(input[ch]);
       return true;
     }
-    if (!this.bands || this.bands[0].length < n) {
-      this.bands = [new Float64Array(n), new Float64Array(n), new Float64Array(n)];
-    }
-
-    const p = (name) => parameters[name][0];
-    const depth = p('depth');
-    const time = p('time');
-    const wet = p('wet');
+    const depth = parameters.depth[0];
+    const time = parameters.time[0];
+    const wet = parameters.wet[0];
     const dry = 1 - wet;
     const rate = this.sampleRate / STEP;
     const attack = exp(-1 / ((0.001 + time * 0.1) * rate)); // 1 ms and up
@@ -131,31 +131,33 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
 
     const lo = this.lowSplit;
     const hi = this.highSplit;
-    this.tune(lo, p('lowCrossover'));
-    this.tune(hi, p('highCrossover'));
+    this.tune(lo, parameters.lowCrossover[0]);
+    this.tune(hi, parameters.highCrossover[0]);
 
     for (let ch = 0; ch < channels; ch++) {
       const dryIn = input[ch];
       const out = output[ch];
       const f = this.filters[ch];
-      const [low, mid, high] = this.bands;
-      this.filter(dryIn, low, n, f, 0, lo.lp, 2 * lo.lp, lo.a1, lo.a2);
+      const low = this.bands[0], mid = this.bands[1], high = this.bands[2];
+      for (let i = 0; i < n; i++) mid[i] = Number.isFinite(dryIn[i]) ? dryIn[i] : 0;
+      this.filter(mid, low, n, f, 0, lo.lp, 2 * lo.lp, lo.a1, lo.a2);
       this.filter(low, low, n, f, 1, lo.lp, 2 * lo.lp, lo.a1, lo.a2);
-      this.filter(dryIn, high, n, f, 2, hi.hp, -2 * hi.hp, hi.a1, hi.a2);
-      this.filter(high, high, n, f, 3, hi.hp, -2 * hi.hp, hi.a1, hi.a2);
-      this.filter(dryIn, mid, n, f, 4, lo.hp, -2 * lo.hp, lo.a1, lo.a2);
-      this.filter(mid, mid, n, f, 5, lo.hp, -2 * lo.hp, lo.a1, lo.a2);
-      this.filter(mid, mid, n, f, 6, hi.lp, 2 * hi.lp, hi.a1, hi.a2);
+      this.filter(mid, mid, n, f, 2, lo.hp, -2 * lo.hp, lo.a1, lo.a2);
+      this.filter(mid, mid, n, f, 3, lo.hp, -2 * lo.hp, lo.a1, lo.a2);
+
+      // The high split sums to this allpass. Give the low band the same phase.
+      this.filter(low, low, n, f, 4, hi.a2, hi.a1, hi.a1, hi.a2, 1);
+      this.filter(mid, high, n, f, 5, hi.hp, -2 * hi.hp, hi.a1, hi.a2);
+      this.filter(high, high, n, f, 6, hi.hp, -2 * hi.hp, hi.a1, hi.a2);
       this.filter(mid, mid, n, f, 7, hi.lp, 2 * hi.lp, hi.a1, hi.a2);
+      this.filter(mid, mid, n, f, 8, hi.lp, 2 * hi.lp, hi.a1, hi.a2);
 
-      for (let i = 0; i < n; i++) out[i] = dryIn[i] * dry;
-
+      out.fill(0);
       for (let b = 0; b < 3; b++) {
         const band = this.bands[b];
-        const name = BANDS[b];
-        const up = (1 - 1 / p(`${name}UpRatio`)) * depth;
-        const down = (1 - 1 / p(`${name}DownRatio`)) * depth;
-        const makeup = exp(p(`${name}Gain`) / DB) * wet;
+        const up = (1 - 1 / parameters[UP[b]][0]) * depth;
+        const down = (1 - 1 / parameters[DOWN[b]][0]) * depth;
+        const makeup = exp(parameters[TRIM[b]][0] / DB) * wet;
         let env = this.envelopes[ch][b];
         let peak = this.peaks[ch][b];
         let gain = 0;
@@ -173,7 +175,9 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
             gain = min(max(THRESHOLD - max(env, peak), 0) * up, MAX_GAIN);
             if (env < HUSH + 20) gain *= max(0, (env - HUSH) / 20);
           }
-          const glide = (exp(gain / DB) * makeup - now) / STEP;
+          const target = dry + exp(gain / DB) * makeup;
+          if (now === 0) now = target;
+          const glide = (target - now) / STEP;
           for (let j = i; j < i + STEP; j++) {
             now += glide;
             out[j] += band[j] * now;
@@ -195,14 +199,17 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
   }
 
   postMeters(channels) {
-    const bands = {};
+    const bands = this.meter.bands;
     let sum = 0;
     for (let b = 0; b < 3; b++) {
       const ch = channels > 1 && this.envelopes[1][b] > this.envelopes[0][b] ? 1 : 0;
-      bands[BANDS[b]] = { level: this.envelopes[ch][b], gain: this.gains[ch][b] };
+      const band = bands[BANDS[b]];
+      band.level = this.envelopes[ch][b];
+      band.gain = this.gains[ch][b];
       sum += this.gains[ch][b];
     }
-    this.port.postMessage({ type: 'metering', gr: abs(sum / 3), bands });
+    this.meter.gr = abs(sum / 3);
+    this.port.postMessage(this.meter);
   }
 
   resetState() {
@@ -211,7 +218,7 @@ class MultibandCompressorProcessor extends AudioWorkletProcessor {
       this.envelopes[ch].fill(0);
       this.peaks[ch].fill(0);
       this.gains[ch].fill(0);
-      this.applied[ch].fill(1);
+      this.applied[ch].fill(0);
     }
   }
 }
