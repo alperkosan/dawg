@@ -583,13 +583,12 @@ export class NativeTransportSystem {
             // Without this, tick calculation continues using old BPM reference
             if (this._playbackStartTime !== undefined) {
                 // Calculate current tick position using OLD BPM
-                const elapsedSeconds = currentTime - this._playbackStartTime;
+                const elapsedSeconds = Math.max(0, currentTime - this._playbackStartTime);
                 const oldTicksPerSecond = oldBpm / 60 * this.ppq;
                 const currentCalculatedTick = this._playbackStartTick + (elapsedSeconds * oldTicksPerSecond);
 
-                // Reset anchor to NOW with current tick position
-                // From this point, _startSyncLoop will use NEW BPM for calculations
-                this._playbackStartTime = currentTime;
+                // A tempo edit during pre-roll must leave the first audible beat in place.
+                this._playbackStartTime = Math.max(currentTime, this._playbackStartTime);
                 this._playbackStartTick = currentCalculatedTick;
                 this.currentTick = currentCalculatedTick;
 
@@ -708,27 +707,6 @@ export class NativeTransportSystem {
                 bar: this.currentBar,
                 tick: this.currentTick
             });
-        }
-    }
-
-    /**
-     * ✅ IMPROVED: Selective event clearing
-     * Allows keeping certain events (like noteOff) during loop wraps or seeks.
-     * 
-     * @param {Function} filter - Optional filter function. If it returns true, the event is CLEARED.
-     *                            If not provided, all events are cleared.
-     */
-    clearScheduledEvents(filter = null) {
-        if (!filter) {
-            this.scheduledEvents.clear();
-            return;
-        }
-
-        // Apply filter: Delete only events that match the filter
-        for (const [id, event] of this.scheduledEvents.entries()) {
-            if (filter(event)) {
-                this.scheduledEvents.delete(id);
-            }
         }
     }
 

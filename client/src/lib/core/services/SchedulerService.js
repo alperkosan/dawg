@@ -194,6 +194,27 @@ export class SchedulerService {
         return noteOnEvent.id;
     }
 
+    // Once handed to a voice, the attack and its release must stay paired.
+    retimeNote(id, time) {
+        const on = this.scheduledEvents.get(id);
+        if (!on || on.executed || on.cancelled) return false;
+        const off = this.scheduledEvents.get(on.data.noteOffId);
+        if (off) off.time += time - on.time;
+        on.time = time;
+        return true;
+    }
+
+    cancelPending(id) {
+        const on = this.scheduledEvents.get(id);
+        if (!on || on.executed) return false;
+        this.scheduledEvents.delete(id);
+        this.scheduledEvents.delete(on.data.noteOffId);
+        const notes = this.scheduledNotes.get(on.data.instrumentId);
+        if (notes?.get(on.data.noteId)?.noteOnId === id) notes.delete(on.data.noteId);
+        this.stats.eventsCancelled += 2;
+        return true;
+    }
+
     /**
      * Schedule a pattern for playback
      * @param {string} patternId - Pattern ID
@@ -454,7 +475,7 @@ export class SchedulerService {
      * @param {Function} callback - Callback to execute
      * @param {string} reason - Reason for rescheduling
      */
-    requestReschedule(callback, reason = 'unknown') {
+    requestReschedule(callback) {
         if (this._scheduleTimeout) {
             clearTimeout(this._scheduleTimeout);
         }
@@ -598,7 +619,7 @@ export class SchedulerService {
         this.stats.eventsExecuted++;
 
         const { instrumentId, note, noteId, pitch, noteOffId } = event.data;
-        const execTime = overrideTime !== null ? overrideTime : event.time;
+        const execTime = Math.max(this.audioContext.currentTime, overrideTime ?? event.time);
 
         switch (event.type) {
             case ScheduledEventType.NOTE_ON: {

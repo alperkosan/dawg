@@ -15,7 +15,6 @@
  * - Reduced layer count (6 → 2)
  */
 
-import { wasmAudioEngine } from './WasmAudioEngine';
 import EventBus from './EventBus';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from './UIUpdateManager';
 import ShortcutManager, { SHORTCUT_PRIORITY } from './ShortcutManager';
@@ -233,7 +232,7 @@ class TransportController {
      * - SAB sync: Low frequency (~20fps) for ground truth position
      * - Interpolation: High frequency (60fps) for smooth visual movement
      */
-    _handleUnifiedUpdate(currentTime, frameTime) {
+    _handleUnifiedUpdate() {
         // Skip if not playing and no refresh needed
         const needsUpdate = this.isPlaying || this._needsUIRefresh;
         if (!needsUpdate) {
@@ -309,6 +308,11 @@ class TransportController {
      */
     _interpolateVisualPosition(audioTime) {
         const interp = this._interpolation;
+        // The transport already interpolates from the audio clock, including pre-roll and wrap.
+        if (this.transport?.getCurrentStep) {
+            interp.visualPosition = this.transport.getCurrentStep();
+            return interp.visualPosition;
+        }
 
         // Calculate elapsed time since last sync
         const elapsedSeconds = audioTime - interp.lastSyncTime;
@@ -366,7 +370,7 @@ class TransportController {
     _updatePlayheadsWithPosition(position) {
         const displayPosition = this.ghostPosition ?? position;
 
-        for (const [id, playhead] of this.playheadElements) {
+        for (const playhead of this.playheadElements.values()) {
             const { element, stepWidth } = playhead;
             const pixelPosition = displayPosition * stepWidth;
 
@@ -745,7 +749,7 @@ class TransportController {
         }
 
         // Notify registered timelines onSeek (e.g. for note preview)
-        for (const [id, timeline] of this.timelineElements) {
+        for (const timeline of this.timelineElements.values()) {
             if (timeline.onSeek) {
                 timeline.onSeek(newStep);
             }
@@ -869,7 +873,7 @@ class TransportController {
 
     // =================== UI UPDATES ===================
 
-    _updateAllTransportUI(action) {
+    _updateAllTransportUI() {
         // Update buttons
         for (const [id] of this.transportButtons) {
             this._updateTransportButton(id);
@@ -902,7 +906,7 @@ class TransportController {
         }
     }
 
-    _updatePlayhead(id) {
+    _updatePlayhead() {
         // Trigger generic batch update for simplicity, could be optimized to single
         this._updateAllPlayheadsBatched();
     }
@@ -931,7 +935,7 @@ class TransportController {
         this._updateAllPlayheadsBatched();
 
         // Notify registered timelines
-        for (const [id, timeline] of this.timelineElements) {
+        for (const timeline of this.timelineElements.values()) {
             if (timeline.onGhostPositionChange) {
                 timeline.onGhostPositionChange(null);
             }

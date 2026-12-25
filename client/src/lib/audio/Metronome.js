@@ -5,6 +5,7 @@
  */
 
 import { speakers } from '@/lib/audio/speakers';
+import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
 
 export class Metronome {
     constructor(audioContext) {
@@ -38,7 +39,7 @@ export class Metronome {
             this.initialize();
         }
 
-        const now = this.audioContext.currentTime;
+        const now = Math.max(this.audioContext.currentTime, this.nextClick || 0);
         const oscillator = this.audioContext.createOscillator();
         const gainNode = this.audioContext.createGain();
 
@@ -54,6 +55,7 @@ export class Metronome {
 
         oscillator.start(now);
         oscillator.stop(now + duration);
+        this.pending = { oscillator, time: now };
     }
 
     /**
@@ -80,9 +82,19 @@ export class Metronome {
         this.stop();
 
         const msPerBeat = (60000 / bpm);
+        const engine = AudioEngineGlobal.get();
+        const transport = engine?.transport;
+        const service = engine?.playbackFacade?.getPlaybackService?.();
+        // The count-in ends when play is requested. Its clicks need the same lead as beat one.
+        const step = transport?.isPlaying ? transport.getCurrentStep() : 0;
+        const lead = transport?.isPlaying
+            ? (Math.ceil(step / 4) - step / 4) * msPerBeat / 1000
+            : service?.getStartDelay?.() || 0;
+        const first = this.audioContext.currentTime + lead;
         let beatCount = 0;
 
         const triggerBeat = () => {
+            this.nextClick = first + beatCount * msPerBeat / 1000;
             beatCount++;
             const isDownbeat = ((beatCount - 1) % beatsPerBar === 0);
 
@@ -93,7 +105,10 @@ export class Metronome {
             }
 
             if (onBeat) {
-                onBeat(beatCount, isDownbeat);
+                const count = beatCount;
+                const wait = (this.nextClick - this.audioContext.currentTime) * 1000;
+                if (wait > 0) this.beatTimer = setTimeout(() => onBeat(count, isDownbeat), wait);
+                else onBeat(count, isDownbeat);
             }
         };
 
@@ -106,6 +121,10 @@ export class Metronome {
      * Stop metronome
      */
     stop() {
+        clearTimeout(this.beatTimer);
+        if (this.pending?.time > this.audioContext.currentTime) this.pending.oscillator.stop();
+        this.pending = null;
+        this.nextClick = null;
         if (this.intervalId) {
             clearInterval(this.intervalId);
             this.intervalId = null;

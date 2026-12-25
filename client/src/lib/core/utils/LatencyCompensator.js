@@ -1,4 +1,9 @@
-import { routeLatency } from '../../audio/mixerRoutes.js';
+import { mixerTiming, routeLatency } from '../../audio/mixerRoutes.js';
+
+const channel = (engine, id) => engine.instrumentToInsert?.get(id) ?? engine.instruments?.get(id)?.mixerTrackId
+    ?? engine.instruments?.get(id)?.data?.mixerTrackId ?? 'master';
+const same = (a, b) => a?.length === b.length && b.every((value, i) => Object.is(value, a[i]));
+const controls = ['lookahead', 'truePeak', 'oversample', 'oversampling', 'wow', 'flutter', 'wet', 'pitchAlgorithm'];
 
 /**
  * Latency Compensator - Automatic Delay Compensation (ADC)
@@ -32,6 +37,59 @@ export class LatencyCompensator {
         
         // Compensation delays (for tracks with less latency)
         this.compensationDelays = new Map(); // insertId → delay node
+    }
+
+    // Mixer edits also come directly from the UI, bypassing the engine's effect service.
+    // Compare inputs once per window. Only traverse routes on a change.
+    refresh(engine, project, force = false) {
+        const graph = [project.clips, project.tracks, project.audio.length], knobs = [];
+        for (const [id, track] of this.inserts) {
+            graph.push(id, track.routedBusId);
+            const chain = track.effects || track.insertEffects;
+            if (!chain) continue;
+            for (const key of track.effectOrder || chain.keys()) {
+                const fx = chain instanceof Map ? chain.get(key) : chain[key];
+                if (!fx) continue;
+                graph.push(key, fx.type, fx.node, fx.bypass);
+                if (!fx.bypass) for (const name of controls) {
+                    const value = (fx.settings || fx.parameters)?.[name];
+                    knobs.push(value?.value ?? value);
+                }
+            }
+        }
+        const routes = new Set();
+        for (const id of project.instruments) {
+            const track = channel(engine, id);
+            graph.push(id, track);
+            routes.add(track);
+        }
+        const now = this.audioContext.currentTime;
+        if (!force && same(this.graph, graph)) {
+            if (!same(this.knobs, knobs)) {
+                this.knobs = knobs;
+                this.settleAt = now + 0.2;
+            }
+            if (!this.settleAt || now + 1e-9 < this.settleAt) return false;
+        }
+        this.graph = graph;
+        this.knobs = knobs;
+        this.settleAt = null;
+        const rate = this.audioContext.sampleRate || 48000;
+        this.timing = mixerTiming(this.inserts, rate);
+        // Muted channels count, and while playing the wait only grows: M and S must never shift the song.
+        if (force) this.longest = 0;
+        for (const clip of project.audio) routes.add(project.routeOf(clip));
+        for (const id of routes) this.longest = Math.max(this.longest || 0, this.routeSeconds(id));
+        return true;
+    }
+
+    routeSeconds(id) {
+        const routes = this.timing?.routes;
+        return Math.min(0.2, (routes?.get(id) ?? routes?.get('master') ?? 0) / (this.audioContext.sampleRate || 48000));
+    }
+
+    instrumentSeconds(engine, id) {
+        return this.routeSeconds(channel(engine, id));
     }
 
     /**

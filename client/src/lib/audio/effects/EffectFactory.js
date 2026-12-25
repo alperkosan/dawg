@@ -341,7 +341,8 @@ export class EffectFactory {
         def.processorName,
         key,
         paramsObj,
-        normalizedType === 'vinyl' && record ? { ...preset, record } : preset
+        normalizedType === 'vinyl' && record ? { ...preset, record } : preset,
+        record
       );
       if (preset) {
         effect.setParametersState(preset);
@@ -360,7 +361,8 @@ export class EffectFactory {
         workletDef.workletName,
         workletDef.displayName,
         workletDef.params,
-        preset
+        preset,
+        record
       );
 
       // Apply preset if provided

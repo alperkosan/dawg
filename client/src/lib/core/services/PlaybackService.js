@@ -245,13 +245,10 @@ export class PlaybackService {
             idleDetector.setPlaying(true);
 
             // ✅ PHASE 1.2: Calculate ADC pre-delay for plugin latency compensation
-            const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
-            const safetyBuffer = this._calculateAdaptiveSafetyBuffer(); // ✅ OPT #1: Adaptive buffer
-            const startDelay = Math.max(0.010, maxLatency + safetyBuffer); // Min 10ms
+            const startDelay = this.getStartDelay();
             const adjustedStartTime = this.audioContext.currentTime + startDelay;
 
             logger.debug(NAMESPACES.AUDIO, 'ADC pre-delay:', {
-                latency: maxLatency.toFixed(3),
                 preDelay: startDelay.toFixed(3),
                 startTime: adjustedStartTime.toFixed(3)
             });
@@ -518,9 +515,7 @@ export class PlaybackService {
             const resumePosition = this.currentPosition;
 
             // ✅ Calculate ADC pre-delay for latency compensation
-            const maxLatency = this.engine.latencyCompensator?.getMaxLatencySeconds() || 0;
-            const safetyBuffer = this._calculateAdaptiveSafetyBuffer(); // ✅ OPT #1: Adaptive buffer
-            const startDelay = Math.max(0.010, maxLatency + safetyBuffer);
+            const startDelay = this.getStartDelay();
             const adjustedStartTime = this.audioContext.currentTime + startDelay;
 
             // Resume transport (set position BEFORE start so pre-roll anchor is preserved)
@@ -736,7 +731,7 @@ export class PlaybackService {
         if (this.isPlaying) {
             const now = this.audioContext?.currentTime || 0;
             // 15ms pre-roll places the new beat 1ms AFTER the 14ms anti-click masterGain dip restores to unity
-            const seekStartAnchor = now + 0.015;
+            const seekStartAnchor = now + this.getStartDelay(0.015);
 
             // 1. Click-free 14ms masterGain dip-and-restore (preserves pre-scrub gain across rapid scrubs)
             this._dipMasterGainForSeek();
@@ -924,7 +919,7 @@ export class PlaybackService {
                         customEnd = Math.max(customStart + 4, activeRegion.endTime * 4);
                     }
                 }
-            } catch (e) { /* fallback */ }
+            } catch { /* fallback */ }
 
             if (customStart !== null && customEnd !== null) {
                 this.loopSettings.start = customStart;
@@ -956,7 +951,7 @@ export class PlaybackService {
                     return calculatePatternLoopLength(activePattern);
                 }
             }
-        } catch (e) { /* fallback */ }
+        } catch { /* fallback */ }
 
         // Preserve existing transport loop length if already configured
         if (this.transport?.loopEndTick && this.transport?.ticksPerStep) {
@@ -976,8 +971,14 @@ export class PlaybackService {
             if (arrState) {
                 return calculateArrangementLoopLength(arrState.arrangementClips || [], 'beats');
             }
-        } catch (e) { /* fallback */ }
+        } catch { /* fallback */ }
         return 256;
+    }
+
+    getStartDelay(safety = this._calculateAdaptiveSafetyBuffer()) {
+        const latency = this.schedulerAdapter?.continuousScheduler?.prepareTiming?.()
+            ?? this.engine.latencyCompensator?.getMaxLatencySeconds?.() ?? 0;
+        return Math.max(0.010, safety + latency);
     }
 
     /**

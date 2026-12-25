@@ -196,7 +196,7 @@ export class AudioClipScheduler {
 
                     // Auto-cleanup when finished
                     source.onended = () => {
-                        try { clipGainNode.disconnect(); } catch {}
+                        try { clipGainNode.disconnect(); } catch { /* disconnected */ }
                         this.activeAudioSources = this.activeAudioSources.filter(s => s !== source);
                     };
 
@@ -216,17 +216,7 @@ export class AudioClipScheduler {
     scheduleAudioClipAtTime(clip, scheduledTime, offsetSeconds = 0, durationSeconds = null) {
         if (!clip || clip.muted || !this.transport?.audioContext) return false;
 
-        let audioBuffer = null;
-        if (clip.assetId) {
-            audioBuffer = audioAssetManager.getAsset(clip.assetId)?.buffer || null;
-        }
-        if (!audioBuffer && clip.audioBuffer) {
-            audioBuffer = clip.audioBuffer;
-        }
-        if (!audioBuffer && clip.sampleId) {
-            const instrument = this.audioEngine?.instruments?.get(clip.sampleId);
-            audioBuffer = instrument?.audioBuffer || instrument?.buffer || null;
-        }
+        const audioBuffer = this.bufferOf(clip);
         if (!audioBuffer) return false;
 
         const bpm = this.transport?.bpm || 120;
@@ -234,7 +224,8 @@ export class AudioClipScheduler {
         const startOffset = Math.max(0, offsetSeconds);
         if (startOffset >= audioBuffer.duration) return false;
 
-        const maxAvailable = audioBuffer.duration - startOffset;
+        const rate = clip.playbackRate || 1;
+        const maxAvailable = (audioBuffer.duration - startOffset) / rate;
         const duration = durationSeconds != null
             ? Math.min(durationSeconds, maxAvailable)
             : maxAvailable;
@@ -277,77 +268,69 @@ export class AudioClipScheduler {
 
             source.connect(clipGainNode);
             clipGainNode.connect(destination);
-            source.start(safeTime, startOffset, duration);
+            source.start(safeTime, startOffset, duration * rate);
 
             source.clipId = clip.id;
+            source.clip = clip;
+            source.startTime = safeTime;
+            source.destinationNode = destination;
             source._clipGainNode = clipGainNode;
             this.activeAudioSources.push(source);
 
             source.onended = () => {
-                try { clipGainNode.disconnect(); } catch {}
+                try { clipGainNode.disconnect(); } catch { /* disconnected */ }
                 this.activeAudioSources = this.activeAudioSources.filter(s => s !== source);
             };
-            return true;
+            return source;
         } catch (error) {
             console.error(`AudioClipScheduler: Error scheduling audio clip ${clip.id}:`, error);
             return false;
         }
     }
 
-    /**
-     * Get destination node for audio clip
-     * @private
-     */
-    _getClipDestination(clip) {
-        // ✅ FIX: Support both clip.mixerChannelId (arrangement clips) and clip.channelId (legacy)
-        const mixerChannelId = clip.mixerChannelId || clip.channelId;
-        
-        // 🎛️ DYNAMIC MIXER: Check if clip has assigned mixer insert first
-        if (mixerChannelId) {
-            // Try mixer insert first (new system)
-            const insert = this.audioEngine.mixerInserts?.get(mixerChannelId);
-            if (insert && insert.input) {
-                console.log(`🎵 Audio clip "${clip.name || clip.id}" routed to mixer insert: ${mixerChannelId}`);
-                return insert.input;
-            }
+    bufferOf(clip) {
+        const asset = clip.assetId && audioAssetManager.getAsset(clip.assetId);
+        const instrument = clip.sampleId && this.audioEngine.instruments?.get(clip.sampleId);
+        return asset?.buffer || clip.audioBuffer || instrument?.audioBuffer || instrument?.buffer;
+    }
 
-            // ⚠️ REMOVED: mixerChannels fallback - Replaced by MixerInsert system
+    reconcile(clips) {
+        const byId = new Map(clips.map(clip => [clip.id, clip]));
+        const playing = new Set();
+        for (const source of this.activeAudioSources) {
+            if (!source.clip || source.startTime > this.transport.audioContext.currentTime) continue;
+            const clip = byId.get(source.clipId);
+            if (!clip || clip.startTime !== source.clip.startTime || this.bufferOf(clip) !== source.buffer) {
+                this._fadeAndStopSource(source);
+                continue;
+            }
+            const destination = this._getClipDestination(clip);
+            if (destination !== source.destinationNode) {
+                source._clipGainNode.disconnect();
+                source._clipGainNode.connect(destination);
+                source.destinationNode = destination;
+            }
+            playing.add(clip.id);
         }
-        
-        // ✅ FIX: If clip doesn't have mixerChannelId, try to route through track's mixer channel
-        // This is for arrangement clips where mixerChannelId is null (inherit from track)
+        return playing;
+    }
+
+    routeOf(clip) {
+        const inserts = this.audioEngine.mixerInserts;
+        const explicit = clip.mixerChannelId || clip.channelId;
+        if (inserts?.get(explicit)?.input) return explicit;
         if (clip.trackId) {
-            try {
-                const arrangementStore = useArrangementStore.getState();
-                const track = arrangementStore.arrangementTracks?.find(t => t.id === clip.trackId);
-                
-                if (track) {
-                    // Get track's mixer insert ID from _trackChannelMap
-                    const trackChannelMap = arrangementStore._trackChannelMap;
-                    const trackMixerInsertId = trackChannelMap?.get(track.id);
-                    
-                    if (trackMixerInsertId) {
-                        const trackInsert = this.audioEngine.mixerInserts?.get(trackMixerInsertId);
-                        if (trackInsert && trackInsert.input) {
-                            console.log(`🎵 Audio clip "${clip.name || clip.id}" routed to track's mixer insert: ${trackMixerInsertId} (inherited from track "${track.name}")`);
-                            return trackInsert.input;
-                        }
-                    }
-                }
-                
-                // Fallback: try to construct mixer insert ID from track ID (standard naming convention)
-                const trackMixerInsertId = `arr-${clip.trackId}`;
-                const trackInsert = this.audioEngine.mixerInserts?.get(trackMixerInsertId);
-                if (trackInsert && trackInsert.input) {
-                    console.log(`🎵 Audio clip "${clip.name || clip.id}" routed to track's mixer insert: ${trackMixerInsertId} (fallback from track ID)`);
-                    return trackInsert.input;
-                }
-            } catch (error) {
-                console.warn(`⚠️ Could not get track mixer channel for clip ${clip.id}:`, error);
-            }
+            const inherited = useArrangementStore.getState()._trackChannelMap?.get(clip.trackId);
+            if (inserts?.get(inherited)?.input) return inherited;
+            const fallback = `arr-${clip.trackId}`;
+            if (inserts?.get(fallback)?.input) return fallback;
         }
+        return 'master';
+    }
 
-        // Try master mixer insert
+    _getClipDestination(clip) {
+        const input = this.audioEngine.mixerInserts?.get(this.routeOf(clip))?.input;
+        if (input) return input;
         if (this.audioEngine.masterInsert?.input) {
             console.log(`🎵 Audio clip routed to master mixer insert`);
             return this.audioEngine.masterInsert.input;

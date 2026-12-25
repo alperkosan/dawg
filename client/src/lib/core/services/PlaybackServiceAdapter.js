@@ -129,15 +129,6 @@ export class PlaybackServiceAdapter {
 
         console.log('▶️ [PlaybackServiceAdapter] Starting ContinuousScheduler');
 
-        // ✅ KEEP SchedulerService ticker running!
-        // ContinuousScheduler schedules via SchedulerService, which needs its ticker to execute events
-        // We DON'T stop it, but ContinuousScheduler controls WHAT gets scheduled
-        if (this.playbackService?.schedulerService) {
-            // Make sure SchedulerService ticker is running
-            this.playbackService.schedulerService.start();
-            console.log('▶️ [PlaybackServiceAdapter] SchedulerService ticker running (for event execution)');
-        }
-
         this.continuousScheduler.start();
     }
 
@@ -172,9 +163,6 @@ export class PlaybackServiceAdapter {
         if (!this.useContinuousScheduler) return;
 
         console.log('▶️ [PlaybackServiceAdapter] Resuming ContinuousScheduler');
-        if (this.playbackService?.schedulerService) {
-            this.playbackService.schedulerService.start();
-        }
         this.continuousScheduler.clearAll();
         this.continuousScheduler.start();
     }
@@ -190,15 +178,15 @@ export class PlaybackServiceAdapter {
     /**
      * Hook: Called when BPM changes during playback
      */
-    onBpmChange(bpm) {
+    onBpmChange() {
         if (!this.useContinuousScheduler) return;
-        this.continuousScheduler.handleSeek(null, `bpm:${bpm}`);
+        this.continuousScheduler.tick();
     }
 
     /**
      * Hook: Called when playback mode switches (pattern <-> song)
      */
-    onModeChange(mode) {
+    onModeChange() {
         if (!this.useContinuousScheduler) return;
         this.continuousScheduler.clearAll();
     }
@@ -255,7 +243,7 @@ export class PlaybackServiceAdapter {
      * With ContinuousScheduler, loop restart is NATURAL - no special handling needed!
      * Scheduler detects position jump automatically and adapts
      */
-    onLoopRestart(event) {
+    onLoopRestart() {
         if (!this.useContinuousScheduler) return;
         // ContinuousScheduler schedules seamlessly across loop boundaries via monotonic tick epoch
     }

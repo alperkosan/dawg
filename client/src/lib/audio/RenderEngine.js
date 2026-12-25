@@ -22,7 +22,7 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
-import { busesFedBy, routeLatency } from './mixerRoutes.js';
+import { busesFedBy, renderOffsets, routeLatency } from './mixerRoutes.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -48,6 +48,9 @@ function delays(tracks, ids, rate, includeTracks, includeMaster) {
   const master = includeMaster ? routeLatency('master', tracks, rate) : 0;
   return { trackLatencies, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
 }
+
+// How late the song reaches each insert, for effects that follow the beat. A stem has no master behind it.
+const arrival = (tracks, rate, trim, master) => renderOffsets(master ? tracks : { ...tracks, master: undefined }, rate, trim);
 
 const DELAY_BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
 
@@ -257,6 +260,7 @@ export class RenderEngine {
       }
 
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
+      setRenderPosition(offlineContext, getCurrentBPM(), 0, arrival(mixerTracks, sampleRate, adc.trim, includeMasterEffects));
 
       // ✅ LOAD WORKLETS: Ensure all effect processors are loaded
       await this._loadEffectWorklets(
@@ -526,7 +530,7 @@ export class RenderEngine {
       const allIds = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
       const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects);
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
-      setRenderPosition(offlineContext, bpm);
+      setRenderPosition(offlineContext, bpm, 0, arrival(tracks, sampleRate, adc.trim, includeEffects));
 
       // 4. LOAD WORKLETS
       await this._loadEffectWorklets(offlineContext, Array.from(allEffectTypes));
@@ -1904,7 +1908,7 @@ export class RenderEngine {
       onProgress?.({ stage: 'preparing', progress: 0.1 });
 
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
-      setRenderPosition(offlineContext, bpm, startBeats);
+      setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects));
 
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};

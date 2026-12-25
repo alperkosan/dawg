@@ -13,7 +13,7 @@ const listsOf = (settings) => Object.fromEntries(
 );
 
 export class WorkletEffect extends BaseEffect {
-  constructor(context, effectType, workletName, displayName, parameterDefinitions = {}, settings = null) {
+  constructor(context, effectType, workletName, displayName, parameterDefinitions = {}, settings = null, insert = null) {
     super(context, effectType, displayName);
 
     this.workletName = workletName;
@@ -33,7 +33,7 @@ export class WorkletEffect extends BaseEffect {
         channelCountMode: 'explicit',
       };
       // Given at creation because a message can arrive after an offline render has started
-      nodeOptions.processorOptions = { settings: listsOf(settings), sync: songTiming(this.context).sync };
+      nodeOptions.processorOptions = { settings: listsOf(settings), sync: songTiming(this.context, insert).sync };
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
       this.workletNode.__dawgEffectType = effectType;
 

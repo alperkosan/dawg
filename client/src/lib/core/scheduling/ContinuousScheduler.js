@@ -30,6 +30,10 @@ import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
 import { AutomationScheduler } from './AutomationScheduler.js';
+import { LatencyCompensator } from '../utils/LatencyCompensator.js';
+import { setLiveTiming, syncEffects } from '../../audio/effects/songTempo.js';
+
+const EMPTY = [];
 
 export class ContinuousScheduler {
     /**
@@ -47,7 +51,8 @@ export class ContinuousScheduler {
         this.schedulerService = schedulerService;  // ✅ Direct reference - single source of truth
         this.playbackService = null;
         this.audioClipScheduler = new AudioClipScheduler(transport, audioEngine);
-        this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan());
+        this.adc = audioEngine.latencyCompensator ?? new LatencyCompensator(audioContext, audioEngine.mixerInserts || new Map());
+        this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan(), this.adc);
 
         // ===== SCHEDULING PARAMETERS =====
         this.lookaheadTime = 0.150; // 150ms lookahead window
@@ -145,6 +150,97 @@ export class ContinuousScheduler {
         return this.audioContext.currentTime + (continuousTick - currentTick) * secondsPerTick;
     }
 
+    // Use the entire playable pattern/arrangement, including rests and future clips.
+    _project() {
+        const plan = this._automationPlan();
+        if (this._projectPlan === plan) return this._participants;
+        const instruments = new Set();
+        const patterns = this._plan.patterns || this.patternStore.patterns;
+        for (const [id, segments] of plan) {
+            const used = segments.some(({ patternId, start, end, offset, length }) =>
+                patterns?.[patternId]?.data?.[id]?.some(n => {
+                    if (!n || n.isMuted) return false;
+                    const t = (n.time ?? n.step ?? 0) - offset;
+                    const first = t < 0 ? t + Math.ceil(-t / length) * length : t;
+                    return first < end - start;
+                }));
+            if (used) instruments.add(id);
+        }
+        const { clips, tracks, heard = EMPTY } = this._plan;
+        const audio = heard.filter(c => c.type === 'audio' && this.audioClipScheduler.bufferOf(c));
+        if (clips && this.lastScheduledTick >= 0 &&
+            (this._participants?.clips !== clips || this._participants?.tracks !== tracks)) {
+            this.dirtyPatterns.add('__song__');
+        }
+        this._projectPlan = plan;
+        this.automation.jump();
+        this.automation.planPoints(this._plan);
+        this._participants = { instruments, clips, tracks, audio, routeOf: clip => this.audioClipScheduler.routeOf(clip) };
+        return this._participants;
+    }
+
+    prepareTiming() {
+        this._projectPlan = null;
+        this.adc.refresh(this.audioEngine, this._project(), true);
+        setLiveTiming(this.adc.timing.inserts);
+        return this.adc.longest;
+    }
+
+    _updateTiming(now) {
+        const previous = this.adc.longest;
+        const changed = this.adc.refresh(this.audioEngine, this._project());
+        const tempo = this._bpm && this._bpm !== this.transport.bpm;
+        this._bpm = this.transport.bpm;
+        if (!changed && !tempo) return false;
+        if (changed) {
+            // Move the audible anchor once. Keep the continuous fill cursor across edits.
+            if (previous != null && this.lastScheduledTick >= 0 && Number.isFinite(this.transport._playbackStartTime)) {
+                this.transport._playbackStartTime += this.adc.longest - previous;
+            }
+            setLiveTiming(this.adc.timing.inserts);
+            syncEffects();
+        }
+        this.automation.jump();
+        for (const event of this.scheduledEvents.values()) {
+            const heard = this._continuousTickToAudioTime(event.tick);
+            if (event.clip) {
+                if (event.time <= now || this.dirtyPatterns.size) continue;
+                const time = this._clipTime(event.clip, heard);
+                if (Math.abs(time - event.time) < 1e-7 && !tempo) continue;
+                event.source.stop();
+                if (!this._startClip(event, time)) this.scheduledEvents.delete(event.id);
+            } else {
+                const id = event.schedulerEventId;
+                const time = this._noteTime(event.instrumentId, heard);
+                if (tempo && this.schedulerService.cancelPending(id)) {
+                    event.time = time;
+                    this._scheduleAudioEvent(event);
+                } else if (!tempo && this.schedulerService.retimeNote(id, time)) {
+                    event.time = time;
+                }
+            }
+        }
+        return true;
+    }
+
+    _noteTime(id, heard) {
+        return Math.max(this.audioContext.currentTime, heard - this.adc.instrumentSeconds(this.audioEngine, id));
+    }
+
+    _clipTime(clip, heard) {
+        return heard - this.adc.routeSeconds(this.audioClipScheduler.routeOf(clip));
+    }
+
+    _startClip(event, time) {
+        const { clip, elapsed, remaining } = event;
+        const beat = 60 / this.transport.bpm;
+        const late = Math.max(0, this.audioContext.currentTime - time);
+        const offset = (clip.sampleOffset || clip.offset || 0) + (elapsed * beat + late) * (clip.playbackRate || 1);
+        event.time = time + late;
+        event.source = this.audioClipScheduler.scheduleAudioClipAtTime(clip, event.time, offset, remaining * beat - late);
+        return event.source;
+    }
+
     // =================== PUBLIC API ===================
 
     /**
@@ -205,6 +301,7 @@ export class ContinuousScheduler {
      * @param {string} patternId - Pattern ID to mark dirty
      */
     markDirty(patternId) {
+        this._projectPlan = null;
         this.dirtyPatterns.add(patternId);
         if (this._isVerbose()) {
             console.log(`🏷️ [ContinuousScheduler] Marked pattern ${patternId} dirty`);
@@ -254,9 +351,6 @@ export class ContinuousScheduler {
         // Reschedule & trigger immediately on live seek instead of waiting up to 25ms for next timer tick
         if (this.isRunning && this.transport?.isPlaying) {
             this.tick();
-            if (typeof this.schedulerService?._tick === 'function') {
-                this.schedulerService._tick();
-            }
         }
     }
 
@@ -272,6 +366,7 @@ export class ContinuousScheduler {
 
         const tickStartTime = performance.now();
         const audioTime = this.audioContext.currentTime;
+        const retimed = this._updateTiming(audioTime);
         this.automation.advance();
 
         // Detect live loop length change so continuous tick coordinates stay aligned
@@ -303,7 +398,7 @@ export class ContinuousScheduler {
         const bpm = this.transport.bpm || 120;
         const ppq = this.transport.ppq || 96;
         const ticksPerSecond = (bpm / 60) * ppq;
-        const lookaheadTicks = this.lookaheadTime * ticksPerSecond;
+        const lookaheadTicks = (this.lookaheadTime + this.adc.longest) * ticksPerSecond;
 
         let windowEndTick = windowStartTick + lookaheadTicks;
 
@@ -326,7 +421,7 @@ export class ContinuousScheduler {
         this._garbageCollectPastEvents(audioTime);
 
         // 3. Check for manual position jump (or legacy mock transport wrap without loopEpoch)
-        const jumpType = this._detectPositionJump(windowStartTick, lookaheadTicks);
+        const jumpType = !retimed && this._detectPositionJump(windowStartTick, lookaheadTicks);
         if (jumpType) {
             if (this._isVerbose()) {
                 console.log(`🔄 [ContinuousScheduler] Position jump (${jumpType}): ${this.lastScheduledTick.toFixed(1)} → ${windowStartTick.toFixed(1)}`);
@@ -350,6 +445,9 @@ export class ContinuousScheduler {
         if (mode === 'song') {
             if (this.dirtyPatterns.size > 0) {
                 this._removeFutureEvents(null, audioTime);
+                if (this.dirtyPatterns.has('__song__')) {
+                    this._playingClips = this.audioClipScheduler.reconcile(this._participants.audio);
+                }
                 this.dirtyPatterns.clear();
                 this.lastScheduledTick = windowStartTick - 1;
             }
@@ -365,7 +463,24 @@ export class ContinuousScheduler {
         }
 
         // 5. Incremental scheduling - fill gaps in window (seamlessly crosses loop boundaries!)
+        const from = this.automation.pointEnd ?? windowStartTick;
+        if (this.automation.pointEnd == null && from > 0 && this.automation.points.length) {
+            const step = this.transport.getCurrentStep?.() ?? from / this.transport.ticksPerStep;
+            this.automation.chase(step, this._continuousTickToAudioTime(from));
+        }
+        for (const { target, step, value } of this.automation.points) {
+            const tick = step * this.transport.ticksPerStep;
+            const start = this.transport.loopStartTick || 0;
+            const times = this.transport.loop
+                ? this._computeNoteOccurrencesLooping(tick, from, windowEndTick, start, this.transport.loopEndTick - start)
+                : this._computeNoteOccurrencesLinear(tick, from, windowEndTick);
+            for (const t of times) this.automation.point(target, value, this._continuousTickToAudioTime(t));
+        }
+        this.automation.pointEnd = windowEndTick;
         this._fillScheduleWindow(windowStartTick, windowEndTick);
+        this._playingClips = null;
+        // One clock: apply edits before handing the next batch to Web Audio.
+        this.schedulerService?._tick?.();
 
         // 6. Update last scheduled position
         this.lastScheduledTick = windowEndTick;
@@ -557,11 +672,6 @@ export class ContinuousScheduler {
 
         const ticksPerStep = this.transport.ticksPerStep || 24;
         const ticksPerBeat = ticksPerStep * 4;
-        const currentTick = this.transport.currentTick;
-        const bpm = this.transport.bpm || 120;
-        const ppq = this.transport.ppq || 96;
-        const secondsPerTick = 60 / (bpm * ppq);
-        const secondsPerBeat = 60 / bpm;
 
         const hasSoloTrack = tracks.some(t => t.solo);
         const trackMap = new Map(tracks.map(t => [t.id, t]));
@@ -584,7 +694,7 @@ export class ContinuousScheduler {
             const clipDurationTicks = clipDurationBeats * ticksPerBeat;
             const clipEndTick = clipStartTick + clipDurationTicks;
 
-            if (clip.type === 'pattern' || clip.patternId) {
+            if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
                 const pattern = patterns[clip.patternId];
                 if (!pattern?.data) continue;
 
@@ -635,17 +745,19 @@ export class ContinuousScheduler {
                     });
                 });
             } else if (clip.type === 'audio') {
-                // Schedule audio clip occurrences (supports looping in song mode!)
+                const first = loopEnabled ? Math.max(clipStartTick, loopStartTick) : clipStartTick;
+                if (first >= clipEndTick) continue;
                 const occurrences = loopEnabled
-                    ? this._computeNoteOccurrencesLooping(clipStartTick, fillStart, fillEnd, loopStartTick, loopLength)
-                    : this._computeNoteOccurrencesLinear(clipStartTick, fillStart, fillEnd);
+                    ? this._computeNoteOccurrencesLooping(first, fillStart, fillEnd, loopStartTick, loopLength)
+                    : this._computeNoteOccurrencesLinear(first, fillStart, fillEnd);
 
                 // Also handle playback starting/seeking inside an audio clip
                 const localStart = loopEnabled && loopLength > 0
                     ? loopStartTick + ((((fillStart - loopStartTick) % loopLength) + loopLength) % loopLength)
                     : fillStart;
-                const startedMidClip = isInitialWindow && localStart > clipStartTick && localStart < clipEndTick;
-                const triggerTicks = occurrences.length > 0 ? occurrences : (startedMidClip ? [fillStart] : []);
+                const enter = this._playingClips ? !this._playingClips.has(clip.id) : isInitialWindow;
+                const startedMidClip = enter && localStart > first && localStart < clipEndTick;
+                const triggerTicks = startedMidClip ? [fillStart, ...occurrences] : occurrences;
 
                 for (const triggerTick of triggerTicks) {
                     const eventId = `audio_${clip.id}_${triggerTick.toFixed(1)}`;
@@ -657,22 +769,13 @@ export class ContinuousScheduler {
                     const effectiveEndTick = (loopEnabled && loopEndTick > localTrigger)
                         ? Math.min(clipEndTick, loopEndTick)
                         : clipEndTick;
-                    const elapsedBeats = Math.max(0, (localTrigger - clipStartTick) / ticksPerBeat);
-                    const offsetSec = (clip.sampleOffset || clip.offset || 0) + elapsedBeats * secondsPerBeat;
-                    const remainingSec = Math.max(0, (effectiveEndTick - localTrigger) / ticksPerBeat * secondsPerBeat);
-                    const scheduledTime = this._continuousTickToAudioTime(triggerTick);
-
-                    const ok = this.audioClipScheduler.scheduleAudioClipAtTime(clip, scheduledTime, offsetSec, remainingSec);
-                    if (ok) {
-                        this.scheduledEvents.set(eventId, {
-                            id: eventId,
-                            patternId: '__song__',
-                            time: scheduledTime,
-                            tick: triggerTick,
-                            executed: false,
-                            cancelled: false
-                        });
-                    }
+                    const event = {
+                        id: eventId, patternId: '__song__', clip, tick: triggerTick,
+                        elapsed: Math.max(0, (localTrigger - clipStartTick) / ticksPerBeat),
+                        remaining: (effectiveEndTick - localTrigger) / ticksPerBeat
+                    };
+                    const time = this._clipTime(clip, this._continuousTickToAudioTime(triggerTick));
+                    if (this._startClip(event, time)) this.scheduledEvents.set(eventId, event);
                 }
             }
         }
@@ -687,15 +790,15 @@ export class ContinuousScheduler {
             if (!this._plan || this._plan.pattern !== pattern) this._plan = { pattern, map: patternPlan(id, pattern) };
             return this._plan.map;
         }
-        const { arrangementClips: clips = [], arrangementTracks: tracks = [], patterns = {} } = song;
-        if (this._plan?.clips !== clips || this._plan.tracks !== tracks || this._plan.patterns !== patterns) {
+        const { arrangementClips: clips = EMPTY, arrangementTracks: tracks = EMPTY, patterns = this.patternStore.patterns } = song;
+        if (this._plan?.clips !== clips || this._plan.tracks !== tracks || this._plan.patterns !== patterns || this._plan.automation !== song.automation) {
             const byId = new Map(tracks.map((track) => [track.id, track]));
             const solo = tracks.some((track) => track.solo);
             const heard = clips.filter((clip) => {
                 const track = byId.get(clip?.trackId);
                 return clip && !clip.muted && (!track || (solo ? track.solo : !track.muted));
             });
-            this._plan = { clips, tracks, patterns, map: songPlan(heard, patterns) };
+            this._plan = { clips, tracks, patterns, heard, automation: song.automation, map: songPlan(heard, patterns) };
         }
         return this._plan.map;
     }
@@ -771,137 +874,14 @@ export class ContinuousScheduler {
         }
     }
 
-    /**
-     * Remove FUTURE events for pattern (not past/executing)
-     * Used when pattern becomes dirty
-     *
-     * ✅ CRITICAL FIX: Preserves NOTE_OFF events whose NOTE_ON already executed so live edits
-     * never leave sustained notes hanging forever!
-     */
+    // Cancel by occurrence, never by pitch or pattern note ID shared by another loop.
     _removeFutureEvents(patternId, audioTime) {
-        const safeThreshold = audioTime + this.safetyWindow;
-        const lookAheadThreshold = audioTime + Math.max(
-            this.safetyWindow,
-            this.schedulerService?.lookAheadTime || 0
-        );
-        let removedCount = 0;
-
-        // 1. Remove ONLY truly unexecuted future events from local tracking Map.
-        // CRITICAL: SchedulerService executes NOTE_ON events up to lookAheadTime (100ms) ahead.
-        // If SchedulerService has ALREADY executed an event, keep it in this.scheduledEvents
-        // (and mark event.executed = true) so _refreshPatternSchedule NEVER re-schedules a
-        // duplicate stacked voice on top of the upcoming note!
-        const removedSchedulerEventIds = new Set();
-        this.scheduledEvents.forEach((event, eventId) => {
-            if (patternId !== null && event.patternId !== patternId) return;
-            if (event.executed) return;
-
-            const ssEvent = event.schedulerEventId
-                ? this.schedulerService?.scheduledEvents?.get(event.schedulerEventId)
-                : null;
-
-            if (ssEvent?.executed) {
-                event.executed = true;
-                return; // Already triggered in Web Audio — never re-schedule!
-            }
-
-            // If we cannot verify unexecuted status via ssEvent, respect SchedulerService lookahead
-            const threshold = ssEvent ? safeThreshold : lookAheadThreshold;
-            if (event.time > threshold) {
-                if (event.schedulerEventId) {
-                    removedSchedulerEventIds.add(event.schedulerEventId);
-                }
-                this.scheduledEvents.delete(eventId);
-                removedCount++;
-            }
-        });
-
-        // 2. Build set of active NOTE_OFF event IDs whose NOTE_ON has already executed
-        // Check activeNotes first so sustained notes > 1s old (whose NOTE_ON was GC'd) remain protected!
-        const protectedNoteOffIds = new Set();
-        if (this.schedulerService?.activeNotes) {
-            this.schedulerService.activeNotes.forEach((_entry, noteOffId) => {
-                protectedNoteOffIds.add(noteOffId);
-            });
-        }
-        if (this.schedulerService?.scheduledNotes) {
-            this.schedulerService.scheduledNotes.forEach((instrumentNotes) => {
-                instrumentNotes.forEach((tracking) => {
-                    if (tracking?.noteOffId) {
-                        const noteOnEvent = tracking.noteOnId
-                            ? this.schedulerService.scheduledEvents.get(tracking.noteOnId)
-                            : null;
-                        if (tracking.noteOnExecuted || noteOnEvent?.executed) {
-                            protectedNoteOffIds.add(tracking.noteOffId);
-                        }
-                    }
-                });
-            });
-        }
-
-        // Cancel future unexecuted events in SchedulerService EXCEPT protected active NOTE_OFFs
-        const ssEventsToDelete = [];
-        this.schedulerService.scheduledEvents.forEach((event, eventId) => {
-            if (event.executed || event.cancelled) return;
-            if (event.type === 'noteOff' && protectedNoteOffIds.has(eventId)) {
-                return; // Keep NOTE_OFF so currently sounding voice releases cleanly
-            }
-            if (removedSchedulerEventIds.has(eventId) || event.time > safeThreshold) {
-                event.cancelled = true;
-                this.schedulerService.stats.eventsCancelled++;
-                ssEventsToDelete.push(eventId);
-            }
-        });
-
-        ssEventsToDelete.forEach(id => this.schedulerService.scheduledEvents.delete(id));
-
-        if (this._isVerbose() && (removedCount > 0 || ssEventsToDelete.length > 0)) {
-            console.log(`🗑️ [ContinuousScheduler] Removed ${removedCount} local + ${ssEventsToDelete.length} SchedulerService events for pattern ${patternId}`);
-        }
-    }
-
-    /**
-     * Clear all future events (used on position jump)
-     * OLD METHOD: Uses safetyWindow to avoid cutting off imminent events
-     */
-    _clearFutureEvents(audioTime) {
-        const safeThreshold = audioTime + this.safetyWindow;
-        let clearedCount = 0;
-
-        this.scheduledEvents.forEach((event, eventId) => {
-            if (event.time > safeThreshold && !event.executed) {
-                this.scheduledEvents.delete(eventId);
-                clearedCount++;
-            }
-        });
-
-        if (clearedCount > 0) {
-            console.log(`🗑️ [ContinuousScheduler] Cleared ${clearedCount} future events (safe threshold)`);
-        }
-    }
-
-    /**
-     * Clear ALL future events without safety window check
-     * Used on position jump (loop restart) where we need a clean slate
-     *
-     * CRITICAL: On loop restart, lookahead window may have already scheduled
-     * notes for tick 0-150. Without clearing ALL future events, those events
-     * remain in the Map with same eventId, preventing re-scheduling.
-     */
-    _clearAllFutureEvents(audioTime) {
-        let clearedCount = 0;
-
-        this.scheduledEvents.forEach((event, eventId) => {
-            // Clear ALL future events (even within safety window)
-            // Only keep events that are currently executing or already past
-            if (event.time >= audioTime && !event.executed) {
-                this.scheduledEvents.delete(eventId);
-                clearedCount++;
-            }
-        });
-
-        if (clearedCount > 0) {
-            console.log(`🗑️ [ContinuousScheduler] Cleared ${clearedCount} future events (position jump - all)`);
+        for (const [key, event] of this.scheduledEvents) {
+            if (patternId !== null && event.patternId !== patternId) continue;
+            if (event.time <= audioTime + (event.source ? 0 : this.safetyWindow)) continue;
+            if (event.source) event.source.stop();
+            else if (!this.schedulerService.cancelPending(event.schedulerEventId)) continue;
+            this.scheduledEvents.delete(key);
         }
     }
 
@@ -912,9 +892,7 @@ export class ContinuousScheduler {
         const eventId = this._generateEventId(noteData);
 
         // Clamp to >= audioContext.currentTime so notes on an exact seek boundary trigger immediately
-        const safeTime = this.audioContext
-            ? Math.max(this.audioContext.currentTime, noteData.time)
-            : noteData.time;
+        const safeTime = this._noteTime(noteData.instrumentId, noteData.time);
 
         // Create scheduled event record
         const scheduledEvent = {
