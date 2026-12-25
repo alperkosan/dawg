@@ -37,7 +37,7 @@
 .pattern-browser-tab {
   position: relative;
   flex: 1;
-  padding: 6px 8px;
+  padding: 10px 8px;
   background: transparent;
   border: 1px solid transparent;
   border-radius: var(--zenith-radius-sm, 6px);
@@ -47,8 +47,11 @@
   font-family: var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.12em;
+  text-indent: 0.12em;
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .pattern-browser-tab:hover {

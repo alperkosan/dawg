@@ -288,9 +288,9 @@
 }
 
 .startup-enter-hint kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   min-width: 24px;
   height: 22px;
   padding: 0 6px;
@@ -300,6 +300,9 @@
   color: rgba(var(--day-ink, 242, 239, 234), calc(0.62 * var(--day-k, 1)));
   font-family: var(--font-mono, monospace);
   font-size: 11px;
+  letter-spacing: 0;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 /* Perimeter Tape-Master Footer */
@@ -326,13 +329,16 @@
 }
 
 .startup-rec-tag {
-  padding: 2px 5px;
+  padding: 6px 5px;
   border-radius: 2px;
   border: 1px solid rgba(var(--day-hot, 217, 70, 47), 0.45);
   color: rgb(var(--day-hot, 217, 70, 47));
   font-weight: 700;
   font-size: 9px;
   letter-spacing: 0.16em;
+  text-indent: 0.16em;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 @media (max-width: 720px) {

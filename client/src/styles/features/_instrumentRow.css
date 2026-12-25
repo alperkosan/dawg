@@ -240,9 +240,9 @@
   height: 26px;
   min-width: 30px;
   padding: 0 6px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   border-radius: var(--zenith-radius-sm, 6px);
   border: 1px solid var(--zenith-border-subtle);
   background: var(--zenith-bg-primary);
@@ -252,6 +252,8 @@
   font-variant-numeric: tabular-nums;
   cursor: ns-resize;
   transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .instrument-row__route-chip:hover {

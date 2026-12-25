@@ -481,10 +481,8 @@
 }
 
 .mixer-2__footer-shortcuts kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 1px 4px;
+  display: inline-block;
+  padding: 4px;
   font-size: 11px;
   font-weight: 500;
   line-height: 1.2;
@@ -492,6 +490,8 @@
   background: rgba(255, 255, 255, 0.045);
   border: none;
   border-radius: 3px;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .mixer-2__footer-divider {

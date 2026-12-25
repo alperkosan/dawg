@@ -50,11 +50,14 @@
   font-family: var(--zenith-font-mono, monospace);
   font-size: 10px;
   font-weight: 700;
-  padding: 1px 6px;
+  display: inline-block;
+  padding: 5px 6px;
   border-radius: 4px;
   background: var(--zenith-bg-tertiary, #131319);
   border: 1px solid var(--zenith-border-subtle, rgba(242, 239, 234, 0.08));
   color: var(--zenith-text-secondary, #9a958d);
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .kb-hint {
@@ -246,9 +249,9 @@
 }
 
 .kb-key {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  align-content: center;
+  text-align: center;
   min-width: 24px;
   height: 22px;
   padding: 0 7px;
@@ -261,6 +264,8 @@
   font-size: 10.5px;
   font-weight: 600;
   white-space: nowrap;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .kb-plus,

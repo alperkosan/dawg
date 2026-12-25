@@ -69,11 +69,14 @@
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
-  padding: 1px 5px;
+  display: inline-block;
+  padding: 5px;
   border-radius: 4px;
   background: var(--zenith-bg-tertiary);
   color: var(--zenith-text-primary);
   border: 1px solid var(--zenith-border-subtle);
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .arr-v2-corner-add-btn {

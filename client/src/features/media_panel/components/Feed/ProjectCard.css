@@ -52,12 +52,14 @@
   background: var(--zenith-bg-primary, #050507);
   border: 1px solid rgba(var(--zenith-accent-hot-rgb, 217, 70, 47), 0.42);
   color: var(--zenith-text-primary, #f2efea);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
+  align-content: center;
+  text-align: center;
   font-family: var(--zenith-font-mono, 'JetBrains Mono', monospace);
   font-size: 13px;
   font-weight: 700;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .project-card__author-meta {
@@ -96,7 +98,7 @@
 }
 
 .project-card__chip {
-  padding: 3px 8px;
+  padding: 7px 8px;
   border-radius: 4px;
   background: var(--zenith-bg-primary, #050507);
   border: 1px solid var(--zenith-border-subtle, rgba(242, 239, 234, 0.08));
@@ -106,7 +108,10 @@
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  text-indent: 0.06em;
   font-variant-numeric: tabular-nums;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .project-card__chip--accent {

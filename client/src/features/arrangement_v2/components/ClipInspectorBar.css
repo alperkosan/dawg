@@ -65,7 +65,7 @@
 
 .arr-v2-inspector-hints kbd {
   display: inline-block;
-  padding: 1px 5px;
+  padding: 5px;
   margin-right: 3px;
   border-radius: var(--zenith-radius-sm, 2px);
   background: var(--zenith-bg-primary);
@@ -73,6 +73,9 @@
   color: var(--zenith-text-primary);
   font-family: var(--font-mono);
   font-size: 9.5px;
+  letter-spacing: 0;
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
 }
 
 .arr-v2-inspector-badge {

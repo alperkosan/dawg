@@ -157,6 +157,11 @@
   overflow: hidden;
 }
 
+.feed-sidebar__avatar span {
+  /* centre on the capitals themselves, whatever the font */
+  text-box: trim-both cap alphabetic;
+}
+
 .feed-sidebar__avatar img {
   width: 100%;
   height: 100%;
