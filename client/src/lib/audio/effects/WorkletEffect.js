@@ -153,7 +153,11 @@ export class WorkletEffect extends BaseEffect {
     }
   }
 
-  disconnect() {
+  disconnect(destination) {
+    if (destination) {
+      super.disconnect(destination);
+      return;
+    }
     leaveSong(this);
     if (this.workletNode) {
       this.workletNode.disconnect();

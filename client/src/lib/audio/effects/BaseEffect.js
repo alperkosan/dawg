@@ -105,12 +105,13 @@ export class BaseEffect {
   }
 
   /**
-   * Disconnect effect from audio graph
+   * Like an AudioNode: with a destination only that connection ends, without one the effect
+   * leaves the audio graph
    */
-  disconnect() {
-    if (this.outputNode) {
-      this.outputNode.disconnect();
-    }
+  disconnect(destination) {
+    if (!this.outputNode) return;
+    if (destination) this.outputNode.disconnect(destination);
+    else this.outputNode.disconnect();
   }
 
   /**
