@@ -274,6 +274,7 @@ export class EngineStateSyncService {
                 }
             }
 
+            engine.mixerService?.connectOutputs(normalizedTracks);
             engine.mixerService?.connectSidechains(normalizedTracks);
 
             for (const track of normalizedTracks) {

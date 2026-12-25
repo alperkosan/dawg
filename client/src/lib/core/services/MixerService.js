@@ -14,6 +14,7 @@ import { MixerInsert } from '../MixerInsert.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 import AudioEngineConfig from '../AudioEngineConfig.js';
 import { ListeningOutput } from '../../audio/ListeningOutput.js';
+import { outputBusOf } from '../../audio/mixerRoutes.js';
 
 export class MixerService {
     /**
@@ -246,6 +247,18 @@ export class MixerService {
                 insert.sidechainConnections.delete(effectId);
                 this.connectSidechain(id, effectId, sourceId);
             }
+        }
+    }
+
+    /**
+     * Once every channel exists: each one plays through its group. Channels outlive a project,
+     * so one without a group also has to leave the group of the project before.
+     */
+    connectOutputs(tracks) {
+        for (const track of tracks) {
+            const bus = outputBusOf(track);
+            if (bus && bus !== track.id && this.mixerInserts.has(bus)) this.routeInsertToBusExclusive(track.id, bus);
+            else if (this.mixerInserts.get(track.id)?.routedBusId) this.routeInsertToMaster(track.id);
         }
     }
 
