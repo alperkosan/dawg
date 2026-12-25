@@ -202,22 +202,19 @@ export class EngineStateSyncService {
 
             const ensureInsertForTrack = (track) => {
                 if (!track) return null;
-                let insert = engine.mixerInserts?.get(track.id);
-                if (insert) return insert;
                 try {
-                    insert = engine.createMixerInsert(track.id, track.name || track.id);
+                    // Loading an instrument may already have opened its insert, still at the default level
+                    const insert = engine.mixerInserts?.get(track.id)
+                        || engine.createMixerInsert(track.id, track.name || track.id);
                     if (insert) {
-                        if (typeof track.volume === 'number') {
-                            const linearGain = Math.pow(10, track.volume / 20);
-                            insert.setGain(linearGain);
-                        }
+                        if (typeof track.volume === 'number') insert.setGain(Math.pow(10, track.volume / 20));
                         if (typeof track.pan === 'number') insert.setPan(track.pan);
                     }
+                    return insert || null;
                 } catch (error) {
                     console.error(`❌ Failed to create mixer insert for track ${track.id}:`, error);
                     return null;
                 }
-                return insert;
             };
 
             const rtEffectsDisabled = engine.settings?.enableRealTimeEffects === false;
