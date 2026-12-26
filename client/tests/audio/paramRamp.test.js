@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ADSREnvelope } from '../../src/lib/audio/synth/ADSREnvelope.js';
+import { holdParam, rampParam, resetParam } from '../../src/lib/audio/utils/paramRamp.js';
 
 /** An AudioParam as browsers behave: a ramp starts at the previous event, and
  *  cancelAndHoldAtTime leaves an event behind only while a ramp is running. */
@@ -69,5 +70,63 @@ describe('releasing a held note', () => {
     envelope.trigger(param, 0, 1, 127);
     envelope.release(param, 0.11);
     expect(param.at(0.11)).toBeCloseTo(0.9, 5);
+  });
+});
+
+describe('cutting a note whose release is already planned', () => {
+  const ringing = () => {
+    const context = { currentTime: 0 };
+    const param = new Param();
+    param.now = () => context.currentTime;
+    const fade = (at, seconds) => { holdParam(param, at, context.currentTime); rampParam(param, 0, at + seconds); };
+    param.setValueAtTime(0, 0);
+    rampParam(param, 1, 0.001);
+    fade(2.6, 0.2); // a struck drum plans its own end
+    return { context, param, fade };
+  };
+
+  it('keeps it at full level up to the cut, planned at once or while it sounds', () => {
+    for (const now of [0, 0.46]) {
+      const { context, param, fade } = ringing();
+      context.currentTime = now;
+      fade(0.62, 0.03);
+      expect([0.1, 0.3, 0.46, 0.61, 0.62].map((t) => param.at(t))).toEqual([1, 1, 1, 1, 1]);
+      expect(param.at(0.635)).toBeCloseTo(0.5, 5);
+      expect(param.at(0.65)).toBeCloseTo(0, 5);
+    }
+  });
+
+  it('does so again when an even earlier cut follows', () => {
+    const { param, fade } = ringing();
+    fade(1.2, 0.03);
+    fade(0.62, 0.03);
+    expect(param.at(0.61)).toBeCloseTo(1, 5);
+    expect(param.at(0.65)).toBeCloseTo(0, 5);
+  });
+
+  it('carries on from the running fade when the cut comes later than the release', () => {
+    const { param, fade } = ringing();
+    fade(2.7, 0.03);
+    expect(param.at(2.6)).toBeCloseTo(1, 5);
+    expect(param.at(2.7)).toBeCloseTo(0.5, 5);
+    expect(param.at(2.73)).toBeCloseTo(0, 5);
+  });
+
+  it('forgets the old note when the voice starts a new one', () => {
+    const { param, fade } = ringing();
+    resetParam(param, 0, 1);
+    rampParam(param, 1, 2); // a slow attack
+    fade(1.5, 0.1);
+    expect(param.at(1.5)).toBeCloseTo(0.5, 5);
+  });
+
+  it('holds the sustain of a synth voice that is stopped before its release', () => {
+    const { param, envelope } = voice();
+    envelope.trigger(param, 0, 1, 127);
+    envelope.release(param, 4);
+    holdParam(param, 1, 0);
+    rampParam(param, 0, 1.035);
+    expect(param.at(0.9)).toBeCloseTo(0.8, 5);
+    expect(param.at(1.035)).toBeCloseTo(0, 5);
   });
 });

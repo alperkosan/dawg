@@ -13,7 +13,7 @@
 
 import { BaseVoice } from '../base/BaseVoice.js';
 import { bendSource } from '../voicePitch.js';
-import { holdParam, rampParam } from '../../utils/paramRamp.js';
+import { holdParam, rampParam, resetParam } from '../../utils/paramRamp.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
@@ -637,9 +637,7 @@ export class SampleVoice extends BaseVoice {
         this.stopCurrentSource();
 
         // Reset envelope
-        const now = this.context.currentTime;
-        this.envelopeGain.gain.cancelScheduledValues(now);
-        this.envelopeGain.gain.setValueAtTime(0, now);
+        resetParam(this.envelopeGain.gain, 0, this.context.currentTime);
 
         // Reset state
         this.currentBuffer = null;
