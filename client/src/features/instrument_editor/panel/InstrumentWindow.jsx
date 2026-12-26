@@ -21,15 +21,17 @@ import './InstrumentWindow.css';
 
 const PresetUploadModal = lazy(() => import('@/features/preset_library/components/PresetUploadModal'));
 
-/** Recordings played over the keys, by themselves or with a synth behind them. */
+/** Recordings played over the keys, by themselves or with another sound behind them. */
 function Recorded({ p, instrument, played, keys }) {
   const { t } = useLocale();
   const layer = useLayer(p, instrument);
-  const screen = <KeymapScreen p={p} instrument={instrument} played={played} />;
-  if (!p.v.back) return <Faceplate plugin={p} footer={keys} screen={screen}><KeymapDeck p={p}><AddBack layer={layer} /></KeymapDeck></Faceplate>;
+  const [side, setSide] = useState('back');
+  const [open, setOpen] = useState(false); // the shelf, while there is nothing behind the recording
+  const screen = <KeymapScreen p={p} instrument={{ ...instrument, multiSamples: p.v.multiSamples }} played={played} />;
+  if (!p.v.back && !open) return <Faceplate plugin={p} footer={keys} screen={screen}><KeymapDeck p={p}><AddBack onOpen={() => { setSide('back'); setOpen(true); }} /></KeymapDeck></Faceplate>;
   return (
     <Faceplate plugin={p} footer={keys} pages={[
-      { id: 'layer', label: t('layer.page'), screen: <LayerScreen p={p} layer={layer} />, content: <LayerDeck p={p} layer={layer} /> },
+      { id: 'layer', label: t('layer.page'), screen: p.v.back ? <LayerScreen layer={layer} instrument={instrument} /> : screen, content: <LayerDeck p={p} layer={layer} instrument={instrument} side={side} onSide={setSide} focus={open} onRemove={() => setOpen(true)} /> },
       { id: 'recording', label: t('layer.recording'), screen, content: <KeymapDeck p={p} /> },
     ]} />
   );

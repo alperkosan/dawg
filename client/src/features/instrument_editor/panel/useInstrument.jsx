@@ -3,9 +3,11 @@ import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { same, useHistory } from '@/components/plugins/kit';
 import { engineName } from '@/config/instrumentNames';
 import { padRecordings } from '@/config/drumKits';
+import { recordingById, recordingOf } from '@/config/layers';
+import { canHaveBack } from '@/lib/audio/instruments/layer/back';
 import { apiClient } from '@/services/api';
-import { deletePreset, downloadPack, importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
-import { patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
+import { completeSounds, deletePreset, downloadPack, importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
+import { isSynth, patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
 import { aimMacro, applyMacros, macroBase, macroOpen, macroSections, put, removeSlot } from '@/lib/audio/synth/macros';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -22,6 +24,14 @@ const PLATES = {
   Layered: { paint: '#2F6470', dark: true },
 };
 
+/**
+ * The patch as this window holds it. A recording that melodies are played on can be exchanged, so for those the
+ * recording belongs to it as well, and the preset it began from: undo and A/B bring all of it back together.
+ */
+const read = (type, instrument) => ({
+  ...readPatch(type, instrument),
+  ...(canHaveBack(instrument) && { multiSamples: instrument.multiSamples, presetId: instrument.presetId }),
+});
 const soundsOf = (pads) => pads?.map((pad) => `${pad.note}:${pad.sound}`).join();
 
 const get = (source, path) => path.split('.').reduce((x, key) => x?.[key], source);
@@ -37,7 +47,7 @@ export function useInstrument(instrument, { onShare }) {
   const { id, type } = instrument;
   const { t } = useLocale();
   const engine = engineName(instrument);
-  const [v, setV] = useState(() => readPatch(type, instrument));
+  const [v, setV] = useState(() => read(type, instrument));
   const latest = useRef(v);
   // The macro that is choosing its dials. Meanwhile every dial shows, sets and plays that macro's far end.
   const [aiming, setAiming] = useState(null);
@@ -62,17 +72,19 @@ export function useInstrument(instrument, { onShare }) {
       hearPatch(id, type, { ...patch, multiSamples }, ['pads', 'multiSamples']);
       extra = { ...extra, multiSamples };
     }
+    const { multiSamples: recordings, ...values } = patch;
+    const exchanged = recordings && !same(recordings, latest.current.multiSamples);
     latest.current = patch;
     setV(patch);
-    hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), touched);
+    hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), exchanged ? [...new Set(['multiSamples', ...touched])] : touched.filter((key) => key !== 'multiSamples'));
     clearTimeout(pending.current?.timer);
-    pending.current = { values: { ...pending.current?.values, ...patch, ...extra }, timer: setTimeout(flush, 180) };
+    pending.current = { values: { ...pending.current?.values, ...values, ...(exchanged && { multiSamples: recordings }), ...extra }, timer: setTimeout(flush, 180) };
   }, [id, type, flush]);
 
   // Changed from outside (channel rack, community preset, project load)
   useEffect(() => {
     if (pending.current) return;
-    const next = readPatch(type, instrument);
+    const next = read(type, instrument);
     if (same(next, latest.current)) return;
     latest.current = next;
     setV(next);
@@ -104,18 +116,25 @@ export function useInstrument(instrument, { onShare }) {
   // Presets
   const [version, setVersion] = useState(0);
   const kit = Boolean(instrument.pads);
-  const presets = useMemo(() => listPresets(type, kit, instrument.multiSamples), [type, kit, version]); // eslint-disable-line react-hooks/exhaustive-deps
-  const chosen = instrument.presetId || `factory:${instrument.presetName}`;
+  const recording = recordingOf(v);
+  const layered = Boolean(v.back);
+  const presets = useMemo(() => listPresets(type, kit, v.multiSamples, layered), [type, kit, version, recording, layered]); // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = (v.multiSamples ? v.presetId : instrument.presetId) || `factory:${instrument.presetName}`;
   // Undo brings the drums of the kit before back, so its name goes by what is on the pads
   const presetId = (kit && chosen.startsWith('factory:') && presets.factory.find((x) => soundsOf(x.patch.pads) === soundsOf(v.pads))?.id) || chosen;
   const all = [...presets.factory, ...presets.user];
   const current = all.find((x) => x.id === presetId);
-  const defaults = useMemo(
-    () => (current ? presetPatch(type, current, v.voicing) : readPatch(type, { presetName: instrument.presetName, voicing: v.voicing })),
-    [type, current?.id, version, instrument.presetName, v.voicing] // eslint-disable-line react-hooks/exhaustive-deps
-  );
+  const whole = (preset) => ({
+    ...presetPatch(type, preset),
+    ...(v.multiSamples && { recording: preset.multiSamples ? recordingOf(preset) : v.recording, multiSamples: preset.multiSamples || v.multiSamples, presetId: preset.id }),
+  });
+  const defaults = useMemo(() => {
+    if (current) return v.multiSamples ? whole(current) : presetPatch(type, current, v.voicing);
+    // A recording of ours starts out with the envelope it was given
+    return v.multiSamples ? read(type, { ...(recordingById(recording) || { multiSamples: v.multiSamples }), presetId: v.presetId }) : readPatch(type, { presetName: instrument.presetName, voicing: v.voicing });
+  }, [type, current?.id, version, instrument.presetName, v.voicing, recording]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadPreset = (preset) => replace(presetPatch(type, preset), {
+  const loadPreset = (preset) => replace(whole(preset), {
     presetId: preset.id,
     ...(preset.presetName && { presetName: preset.presetName }),
   });
@@ -125,12 +144,15 @@ export function useInstrument(instrument, { onShare }) {
     loadPreset(all[i < 0 ? (dir > 0 ? 0 : all.length - 1) : (i + dir + all.length) % all.length]);
   };
   const keep = async (name) => {
-    const saved = savePreset(type, name, latest.current);
+    const { multiSamples, presetId: before, ...patch } = latest.current; // eslint-disable-line no-unused-vars
+    const saved = savePreset(type, name, type === 'sample' && !kit ? { ...patch, recording } : patch);
     setVersion((n) => n + 1);
-    replace(latest.current, { presetId: saved.id });
+    replace({ ...latest.current, ...(multiSamples && { presetId: saved.id }) }, { presetId: saved.id });
   };
 
+  const complete = useMemo(() => completeSounds(type).length, [type, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const packs = {
+    count: complete,
     open: async (file) => {
       try {
         const added = Object.values(importPack(await file.text())).reduce((a, b) => a + b, 0);
@@ -140,11 +162,11 @@ export function useInstrument(instrument, { onShare }) {
         apiClient.showToast(t('plate.packBad'), 'warning', 3500);
       }
     },
-    save: () => downloadPack(`DAWG ${engine}`, type, presets.user),
-    share: () => {
+    save: () => downloadPack(`DAWG ${engine}`, type, completeSounds(type)),
+    share: type !== 'sample' && (() => {
       if (useAuthStore.getState().accessToken) onShare(latest.current);
       else apiClient.showToast(t('plate.login'), 'warning', 3000);
-    },
+    }),
   };
 
   const rename = (name) => {
@@ -153,13 +175,18 @@ export function useInstrument(instrument, { onShare }) {
     const track = useMixerStore.getState().mixerTracks.find((x) => x.id === instrument.mixerTrackId);
     if (track?.name === instrument.name) useMixerStore.getState().setTrackName(track.id, name);
   };
-  // A kit nobody has named is called what it is
-  const kitName = kit ? current?.name : undefined;
-  const lastKitName = useRef(kitName);
+  // A kit or a recording nobody has named is called what it is; a second one on the channels carries a number
+  const soundName = kit || (current && recordingOf(current) === recording) ? current?.name : recordingById(recording)?.name;
+  const lastName = useRef(soundName);
   useEffect(() => {
-    if (kitName && kitName !== lastKitName.current && instrument.name === lastKitName.current) rename(kitName);
-    lastKitName.current = kitName || lastKitName.current;
-  }, [kitName]); // eslint-disable-line react-hooks/exhaustive-deps
+    const [name, before] = [soundName, lastName.current];
+    lastName.current = name || before;
+    if (!name || name === before || (instrument.name !== before && !(instrument.name.startsWith(`${before} `) && /^\d+$/.test(instrument.name.slice(before.length + 1))))) return;
+    const taken = useInstrumentsStore.getState().instruments.filter((x) => x.id !== id).map((x) => x.name);
+    let free = name;
+    for (let n = 2; taken.includes(free); n++) free = `${name} ${n}`;
+    rename(free);
+  }, [soundName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const shown = useMemo(() => (aiming === null ? v : macroOpen(v, aiming)), [v, aiming]);
   const heard = useMemo(() => (aiming === null ? applyMacros(v) : shown), [v, aiming, shown]);
@@ -196,6 +223,6 @@ export function useInstrument(instrument, { onShare }) {
     presets, presetId, presetName: current?.name || t('plate.presets'), edited: Boolean(current) && !same(defaults, v),
     loadPreset, stepPreset, savePreset: keep,
     deletePreset: (which) => { deletePreset(type, which); setVersion((n) => n + 1); },
-    packs: type === 'sample' ? null : packs,
+    packs: isSynth(type) || recording ? packs : null,
   };
 }

@@ -5,13 +5,14 @@ import { NewMark } from '@/components/common/NewMark';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
 import { DRUM_KITS } from '@/config/drumKits';
 import { instrumentKind } from '@/config/instrumentNames';
+import { recordingById, recordingOf } from '@/config/layers';
 import { LAYERED_PRESETS, layeredInstrument } from '@/config/layeredPresets';
 import { patchToPreset } from '@/lib/audio/synth/synthPatch';
 import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
-import { listPresets, presetPatch } from '@/services/instrumentPresets';
+import { completeSounds, layerNames, listPresets, presetPatch } from '@/services/instrumentPresets';
 import { useNewItems } from '@/hooks/useNewItems';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -44,7 +45,8 @@ const kitItems = DRUM_KITS.map((kit) => ({
 }));
 
 const layeredItems = LAYERED_PRESETS.map((preset) => ({
-  key: `layered:${preset.id}`, group: 'layered', name: preset.name, color: preset.color, added: preset.added, layered: preset,
+  key: `layered:${preset.id}`, group: 'layered', name: preset.name, color: preset.color, added: preset.added,
+  made: layerNames(recordingOf(preset), preset.patch.back), played: { data: layeredInstrument(preset), phrase: preset.phrase },
   icon: instrumentKind({ name: preset.name, multiSamples: preset.multiSamples, back: preset.patch.back }),
   make: (name) => layeredInstrument(preset, name),
 }));
@@ -57,7 +59,11 @@ const FACTORY = [
 ];
 
 /** Sounds the user saved, opened from a pack or downloaded. */
-const ownItems = () => ['zenith', 'vasynth'].flatMap((type) => {
+const ownItems = () => [...completeSounds('sample').map((preset) => {
+  const { name: recording, color, kind } = recordingById(preset.recording);
+  const make = (name) => ({ id: `sample_${Date.now()}`, type: 'sample', name, color, presetId: preset.id, multiSamples: preset.multiSamples, ...presetPatch('sample', preset) });
+  return { key: `own:sample:${preset.id}`, group: 'own', icon: kind, name: preset.name, color, made: layerNames(preset.recording, preset.patch.back) || recording, played: { data: make(preset.name) }, make };
+}), ...['zenith', 'vasynth'].flatMap((type) => {
   const { user, factory } = listPresets(type);
   return [...user, ...factory.filter((p) => p.patch)].map((preset) => {
     const patch = presetPatch(type, preset);
@@ -66,7 +72,7 @@ const ownItems = () => ['zenith', 'vasynth'].flatMap((type) => {
       make: (name) => ({ id: `${type}_${Date.now()}`, type, name, color: '#888888', presetId: preset.id, ...patch }),
     };
   });
-});
+})];
 
 /** Plays a short phrase that suits the kind of sound, through the same synth and effects the project uses. */
 function playRealSynthAudition(ctx, item) {
@@ -285,7 +291,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
   const visible = useMemo(() => {
     const q = query.trim().toLocaleLowerCase();
     // A search looks everywhere, whichever kind is open
-    if (q) return items.filter((i) => [i.name, GROUPS[i.group].en, GROUPS[i.group].tr].some((x) => x.toLocaleLowerCase().includes(q)));
+    if (q) return items.filter((i) => [i.name, i.made || '', GROUPS[i.group].en, GROUPS[i.group].tr].some((x) => x.toLocaleLowerCase().includes(q)));
     return items.filter((i) => group === 'all' || i.group === group);
   }, [items, group, query]);
   const selected = visible.find((i) => i.key === selectedKey) || visible[0] || null;
@@ -318,7 +324,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
       context.current ||= new AudioContext();
       const ctx = context.current;
       if (ctx.state === 'suspended') await ctx.resume();
-      const handle = item.layered ? await playLayered(ctx, item.layered) : item.preview ? await playRecordedAudition(ctx, item)
+      const handle = item.played ? await playLayered(ctx, item.played) : item.preview ? await playRecordedAudition(ctx, item)
         : item.multiSamples ? await playSampleAudition(ctx, item) : playRealSynthAudition(ctx, item);
       if (run !== sound.current.run) return handle.stop(); // another sound was chosen meanwhile
       sound.current.stop = handle.stop;
@@ -388,10 +394,10 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
           {visible.length ? (
             <div ref={list} className="instrument-picker__grid" role="listbox" aria-label={t('picker.title')}>
               {visible.map((item) => (
-                <div key={item.key} className="instrument-picker__item" role="option" aria-selected={selected === item} data-playing={playing === item.key || undefined}>
+                <div key={item.key} className="instrument-picker__item" role="option" aria-selected={selected === item} data-playing={playing === item.key || undefined} title={item.made && `${item.name}: ${item.made}`}>
                   <button type="button" data-role="sound" onClick={() => { setSelectedKey(item.key); listen(item); }} onDoubleClick={() => add(item)}>
                     <InstrumentIcon kind={item.icon} of={item} color={item.color} size={28} />
-                    <span>{item.name}</span>
+                    <span><span>{item.name}</span>{item.made && <small>{item.made}</small>}</span>
                   </button>
                   {isNew(item.key, item.added) && <NewMark />}
                   <button type="button" className="instrument-picker__plus" tabIndex={-1} title={isTr ? 'Ekle' : 'Add'} onClick={() => add(item)}><Plus size={15} /></button>

@@ -1,5 +1,5 @@
 /**
- * What a recording and a Nova sound do over the life of a note, taken from offline renders of the real instruments.
+ * What a recording and the sound behind it do over the life of a note, taken from offline renders of the real instruments.
  * Runs only while a back is being chosen or drawn; see back.js.
  */
 import { kFilters } from '../../dsp/kWeighting.js';
@@ -7,6 +7,7 @@ import { getZenithPreset } from '../../synth/zenithPresets.js';
 import { MultiSampleInstrument } from '../sample/MultiSampleInstrument.js';
 import { ZenithSynthInstrument } from '../synth/ZenithSynthInstrument.js';
 import { backLead, backPatch } from './back.js';
+import { loadBack, rangeOf, SampledBack } from './SampledBack.js';
 
 export const FRAME = 0.005; // seconds between two points of a curve
 export const LIFE = 4; // seconds of a note that are looked at
@@ -20,6 +21,7 @@ const BRIGHT_HZ = 2200;
 const BRIGHTER = 10; // dB the back may be brighter than the recording before it is darkened
 const DARKEST = -18;
 
+const REACH = 9; // semitones to both sides of home that are measured
 const LOWEST_MELODY = 48; // an instrument that lives below plays bass
 const hz = (note) => 440 * 2 ** ((note - 69) / 12);
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
@@ -117,11 +119,23 @@ export function homeOf(multiSamples) {
   return Math.round((Math.min(...notes) + Math.max(...notes)) / 2);
 }
 
-/** The octave and the low cut of a back: under a melody it fills the middle, under a bass it plays the same notes. */
-export function placeOf({ presetName, voicing }, home) {
-  const bass = home < LOWEST_MELODY;
+/** How far a back that is played around `home` sounds from where it should, for an octave. */
+function awayFrom({ presetName, voicing, recording }, wanted, home) {
+  if (recording) {
+    const [low, high] = rangeOf(recording);
+    // Under a bass it plays the same notes. Else halfway to where it has its body, a cello lower than a flute,
+    // and where all that is played around it was recorded
+    const best = wanted === home ? clamp(home, low, high) : clamp((wanted + (low + high) / 2) / 2, low + REACH, high - REACH);
+    return (octave) => Math.abs(home + 12 * octave - best);
+  }
   const loudest = getZenithPreset(presetName, voicing).oscillators.filter((o) => o.enabled).reduce((a, o) => (o.level > a.level ? o : a));
-  const away = (octave) => Math.abs(home + 12 * ((loudest.octave || 0) + octave) - (bass ? home : 60));
+  return (octave) => Math.abs(home + 12 * ((loudest.octave || 0) + octave) - wanted);
+}
+
+/** The octave and the low cut of a back: under a melody it fills the middle, under a bass it plays the same notes. */
+export function placeOf(back, home) {
+  const bass = home < LOWEST_MELODY;
+  const away = awayFrom(back, bass ? home : 60, home);
   return {
     home,
     octave: [0, -1, 1, 2].reduce((best, octave) => (away(octave) < away(best) ? octave : best)),
@@ -153,14 +167,18 @@ export async function measurePair(front, back, place = placeOf(back, homeOf(fron
   const { rate } = front;
   const { home, octave, cut } = place;
   const lead = backLead(back, rate) / rate;
-  const notes = [home - 9, home, home + 9];
+  const notes = [home - REACH, home, home + REACH];
   const recording = measureFront(front);
   const behind = (note) => note + 12 * octave + Math.round(front.data.pitch || 0);
-  const make = (attack, dark) => (context) => player(ZenithSynthInstrument, {
-    id: 'back', name: back.presetName, type: 'zenith', presetName: back.presetName, voicing: back.voicing,
-    ...backPatch({ ...back, fit: { cut, dark, attack } }),
-  }, context);
-  const id = [rate, back.presetName, back.voicing, behind(home), cut].join(' ');
+  const { presetName, voicing, recording: recordings } = back;
+  // Held only until it has been measured
+  const buffers = await loadBack(back, new OfflineAudioContext(1, 1, rate));
+  const make = (attack, dark) => (context) => {
+    const patch = backPatch({ ...back, fit: { cut, dark, attack } });
+    if (recordings) return player(SampledBack, { id: 'back', recording: recordings, ...patch }, context, buffers);
+    return player(ZenithSynthInstrument, { id: 'back', name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
+  };
+  const id = [rate, recordings || `${presetName} ${voicing}`, behind(home), cut].join(' ');
 
   let { dark } = place;
   if (dark === undefined) {

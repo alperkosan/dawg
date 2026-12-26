@@ -1,5 +1,5 @@
-import { layeredInstrument } from '@/config/layeredPresets';
 import { InstrumentFactory } from '@/lib/audio/instruments/InstrumentFactory';
+import { homeOf } from '@/lib/audio/instruments/layer/measure';
 import { PHRASES, placed } from '@/lib/audio/instruments/layer/phrases';
 import { speakers } from '@/lib/audio/speakers';
 
@@ -14,10 +14,10 @@ export function recordingsFor(multiSamples, notes) {
 }
 
 /** Plays the start of the sound's own phrase on the real instrument, note by note as the studio would. */
-export async function playLayered(ctx, preset) {
-  const notes = placed(PHRASES[preset.phrase], preset.patch.back.fit.home).notes.filter(({ t }) => t < SECONDS - 0.8);
-  const data = layeredInstrument(preset);
-  const instrument = await InstrumentFactory.createPreviewInstrument({ ...data, multiSamples: recordingsFor(data.multiSamples, notes) }, ctx);
+export async function playLayered(ctx, { data, phrase }) {
+  const home = data.back?.fit.home ?? homeOf(data.multiSamples);
+  const notes = placed(PHRASES[phrase || (home < 48 ? 'bass' : 'slow')], home).notes.filter(({ t }) => t < SECONDS - 0.8);
+  const instrument = await InstrumentFactory.createPreviewInstrument({ ...data, multiSamples: recordingsFor(data.multiSamples, notes) }, ctx, { notes: notes.map(({ n }) => n) });
   const out = ctx.createGain();
   out.gain.value = 0.9;
   instrument.connect(out);

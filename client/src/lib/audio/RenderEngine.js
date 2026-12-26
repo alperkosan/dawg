@@ -683,7 +683,8 @@ export class RenderEngine {
 
         // Multi-sampled instrument: reuse already-decoded live sampleBuffers Map when available!
         const isMultiSampled = Array.isArray(config.multiSamples) && config.multiSamples.length > 0;
-        if (isMultiSampled && liveInst?.sampleBuffers instanceof Map && liveInst.sampleBuffers.size > 0) {
+        // (not while the channel is changing to other recordings: those it has are the old ones)
+        if (isMultiSampled && liveInst?.sampleBuffers instanceof Map && liveInst.sampleBuffers.size > 0 && !liveInst.arriving) {
           const instrument = await InstrumentFactory.createPlaybackInstrument({ ...config, type: 'sample' }, context, { sampleBuffers: liveInst.sampleBuffers });
           return { instrument, type: 'sample', output: instrument.output };
         }

@@ -30,7 +30,7 @@ export function Screen({ draw, handles = [], label, children, onPointerDown, sty
 
   useRenderer((now) => {
     const { w, h } = size.current;
-    if (!w || !h || !draw) return;
+    if (!w || !h || !draw || !canvas.current) return;
     const ctx = canvas.current.getContext('2d');
     const dpr = canvas.current.width / w;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

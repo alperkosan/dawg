@@ -1,7 +1,7 @@
 /* Add an instrument: kinds on the left, sounds on the right, the name and Add below */
 .instrument-picker__backdrop { position: fixed; inset: 0; z-index: 10000; display: grid; place-items: center; padding: 20px; background: rgb(3 3 5 / max(0.4, calc(0.72 * var(--zenith-shade, 1)))); }
 .instrument-picker {
-  display: grid; grid-template: 52px 1fr 60px / 188px 1fr; width: min(860px, 94vw); height: min(580px, 88vh); overflow: hidden;
+  display: grid; grid-template: 52px 1fr 60px / 188px 1fr; width: min(900px, 94vw); height: min(580px, 88vh); overflow: hidden;
   background: var(--zenith-bg-primary); border: 1px solid var(--zenith-border-strong); border-radius: 8px; box-shadow: var(--zenith-shadow-xl);
   color: var(--zenith-text-primary); font-family: var(--brand-font); font-size: 13px; font-weight: 500;
 }
@@ -28,12 +28,20 @@
 .instrument-picker__item:hover { background: var(--zenith-bg-tertiary); }
 .instrument-picker__item[aria-selected="true"] { box-shadow: inset 0 0 0 1.5px var(--zenith-text-primary); }
 .instrument-picker__item > [data-role="sound"] { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 36px 0 14px; border-radius: 6px; text-align: left; }
-.instrument-picker__item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.instrument-picker__item span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What a layered sound is made of, under its name; it has the whole width, so the mark and the plus keep to the name */
+.instrument-picker__item small { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; color: var(--zenith-text-secondary); font-size: 12px; font-weight: 500; }
+.instrument-picker__item span > span { display: block; }
+.instrument-picker__item:has(small) > [data-role="sound"], .instrument-picker__item:has(small):has(.new-mark) > [data-role="sound"] { padding-right: 10px; }
+.instrument-picker__item:has(small) > [data-role="sound"] > span { flex: 1; }
+.instrument-picker__item:has(small) span > span { padding-right: 38px; }
 .instrument-picker__item .instrument-picker__plus { position: absolute; top: 10px; right: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 5px; opacity: 0; }
 .instrument-picker__item:hover .instrument-picker__plus, .instrument-picker__item[aria-selected="true"] .instrument-picker__plus { opacity: .8; }
 /* It waits where the plus appears */
 .instrument-picker__item .new-mark { position: absolute; top: 15px; right: 10px; pointer-events: none; }
 .instrument-picker__item:has(.new-mark) > [data-role="sound"] { padding-right: 50px; }
+.instrument-picker__item:has(small) .new-mark { top: 6px; }
+.instrument-picker__item:has(small) .instrument-picker__plus { top: 1px; right: 5px; }
 .instrument-picker__item:hover .new-mark, .instrument-picker__item:not(:hover):has(.new-mark) .instrument-picker__plus { opacity: 0; }
 .instrument-picker__plus:hover { background: var(--zenith-border-strong); }
 .instrument-picker__item[data-playing] .inst-icon { animation: picker-play .5s ease-in-out infinite alternate; }
@@ -43,3 +51,15 @@
 .instrument-picker__footer { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 0 14px 0 20px; background: var(--zenith-bg-secondary); }
 .instrument-picker__footer input { flex: 1; min-width: 0; height: 34px; padding: 0 10px; border: 0; border-radius: 5px; background: var(--zenith-bg-tertiary); outline: none; }
 .instrument-picker__footer .instrument-picker__add { height: 34px; padding: 0 26px; border-radius: 5px; background: var(--zenith-text-primary); color: var(--zenith-bg-primary); font-weight: 700; }
+
+/* On a phone the kinds are a strip above the sounds */
+@media (max-width: 640px) {
+  .instrument-picker__backdrop { padding: 8px; }
+  .instrument-picker { grid-template: 52px auto 1fr 60px / minmax(0, 1fr); width: 100%; height: min(720px, 94vh); }
+  .instrument-picker__header { gap: 10px; padding-left: 14px; }
+  .instrument-picker__header h2 { width: auto; }
+  .instrument-picker__rail { flex-direction: row; padding: 4px 10px 8px; overflow: auto hidden; scrollbar-width: none; }
+  .instrument-picker__rail button { gap: 8px; }
+  .instrument-picker__rail .instrument-picker__ai { margin: 0; }
+  .instrument-picker__sounds { padding: 4px 10px 10px; }
+}

@@ -8,6 +8,8 @@ import { FRAME, TOUCHED } from './measure.js';
 export const EARLIEST = 0.02;
 export const LATEST = 1.5;
 
+const MOST = 0.8; // found by itself: past that little is left of the recording, and it is still the instrument
+
 const clamp = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 const dB = (gain) => 20 * Math.log10(Math.max(1e-9, gain));
 
@@ -175,7 +177,7 @@ export function backUnder(phrase) {
 
 /** The amount that leaves the back `under` dB below the recording in this phrase. */
 export function amountFor(pair, curves, phrase, at, under = backUnder(phrase)) {
-  let [low, high] = [0.02, 1];
+  let [low, high] = [0.02, MOST];
   for (let i = 0; i < 9; i++) {
     const amount = (low + high) / 2;
     const { alone, behind } = phraseLoudness(pair, curves, phrase, crossing(pair, at, amount));

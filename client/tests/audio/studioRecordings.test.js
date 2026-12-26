@@ -99,6 +99,7 @@ describe('studio instruments', () => {
 
   it('draws a choir as voices, whatever it sings', () => {
     expect(['Choir Ah', 'Choir Oh', 'Choir', 'TR_OH_01'].map((name) => instrumentKind(name))).toEqual(['voice', 'voice', 'voice', 'open-hat']);
+    expect(instrumentKind('Cello')).toBe('strings');
     expect(['Flute', 'Alto Flute', 'Silk Flute'].map((name) => instrumentKind(name))).toEqual(['flute', 'flute', 'flute']);
   });
 
