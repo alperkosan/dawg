@@ -12,6 +12,7 @@ import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { patternLoop } from '@/lib/core/loopRange';
+import { savedMarkers } from '@/lib/utils/markers';
 import { useTimelineStore } from '@/store/TimelineStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
@@ -915,7 +916,8 @@ export class ProjectSerializer {
         settings: {
           length: patternLength,
           quantization: pattern.settings?.quantization || '16n',
-          loop: patternLoop(pattern) || undefined // what is repeated of it, in steps
+          loop: patternLoop(pattern) || undefined, // what is repeated of it, in steps
+          markers: savedMarkers(pattern)
         },
         automation: Object.keys(automation).length > 0 ? automation : undefined // Only include if there's automation
       };
@@ -1280,7 +1282,8 @@ export class ProjectSerializer {
             settings: {
               length: pattern.length || pattern.settings?.length || 64,
               quantization: pattern.settings?.quantization || '16n',
-              ...(patternLoop(pattern) && { loop: patternLoop(pattern) })
+              loop: patternLoop(pattern) || undefined,
+              markers: savedMarkers(pattern)
             }
           };
 
@@ -1311,7 +1314,8 @@ export class ProjectSerializer {
                   ...currentPattern.settings,
                   length: patternLength,
                   quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n',
-                  loop: patternLoop(pattern) || undefined
+                  loop: patternLoop(pattern) || undefined,
+                  markers: savedMarkers(pattern)
                 }
               }
             }

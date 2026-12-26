@@ -4,6 +4,9 @@ import { usePianoRollEngine } from './usePianoRollEngine';
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
 import { snapSteps } from './utils/gridLines';
+import { MarkerEditor } from '@/components/timeline/MarkerEditor';
+import { neighbourMarker, newMarker, patternMarkers } from '@/lib/utils/markers';
+import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
 import { drawPianoRollBackground, drawPianoRollForeground, drawPlayhead } from './renderer';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { performanceMonitor } from '@/utils/PerformanceMonitor';
@@ -22,7 +25,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
-import { getCommandStack, SetLoopCommand } from './lib/tools/CommandStack';
+import { getCommandStack, ReplaceCommand, SetLoopCommand } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
 import { ghostChannels } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
@@ -430,6 +433,34 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     }, [activePatternId, rememberLoop]);
     const loopEnabled = usePlaybackStore((state) => state.loopEnabled);
 
+    // Names for places in this pattern
+    const timelineTexts = useArrangementTexts();
+    const markers = useArrangementStore((state) => patternMarkers(state.patterns[activePatternId]));
+    const [editedMarker, setEditedMarker] = useState(null); // { id, x, y }
+    const changeMarkers = useCallback((change, description) => {
+        const before = patternMarkers(useArrangementStore.getState().patterns[activePatternId]);
+        const put = (list) => useArrangementStore.getState().setPatternMarkers(activePatternId, list);
+        getCommandStack().execute(new ReplaceCommand(before, change(before), put, description));
+    }, [activePatternId]);
+    const addMarker = useCallback((time) => {
+        const marker = newMarker(time, timelineTexts.marker.numbered(markers.length + 1));
+        changeMarkers((list) => [...list, marker], 'Add marker');
+        return marker.id;
+    }, [changeMarkers, markers.length, timelineTexts]);
+    const updateMarker = useCallback((id, changes) => {
+        changeMarkers((list) => list.map((m) => (m.id === id ? { ...m, ...changes } : m)), 'Change marker');
+    }, [changeMarkers]);
+    const patternPlace = () => (usePlaybackStore.getState().playbackMode === 'pattern' ? AudioContextService.getTransportController()?.currentStep ?? 0 : 0);
+    const markPlayhead = () => {
+        const grid = snapSteps(snapValue);
+        const at = patternPlace();
+        addMarker(grid > 0 ? Math.round(at / grid) * grid : at);
+    };
+    const goToMarker = (forward) => {
+        const target = neighbourMarker(markers, patternPlace(), forward);
+        if (target) usePlaybackStore.getState().seekPattern(target.time);
+    };
+
     // ✅ SHORTCUTS PANEL STATE
     const [showShortcuts, setShowShortcuts] = useState(false);
 
@@ -770,7 +801,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const keyDownTimeRef = useRef(0);
 
     const seekPattern = usePlaybackStore(state => state.seekPattern);
-    const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onLoopEnd: endLoopDrag, onSeek: seekPattern });
+    const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onLoopEnd: endLoopDrag,
+        markers, unnamed: timelineTexts.marker.unnamed, onMarker: (id, time) => updateMarker(id, { time }),
+        onMarkerMenu: (e, id, time) => setEditedMarker({ id: id ?? addMarker(time), x: e.clientX, y: e.clientY }),
+        onSeek: seekPattern });
+    const rulerMarks = ruler.marks;
 
     // ✅ V3 Hook - Evolutionary design, zero race conditions
     const noteInteractions = useNoteInteractionsV3({
@@ -781,6 +816,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         loopRegion,
         setLoopRegion,
         rememberLoop,
+        markPlayhead,
+        goToMarker,
         // ✅ MIDI Recording
         isRecording: isRecording || isCountingIn,
         onRecordToggle: toggleRecording
@@ -1007,6 +1044,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             ghosts,
             loopRegion,
             loopEnabled,
+            markers: rulerMarks,
             activeKeyboardNote,  // ✅ Add for keyboard preview highlight
         };
 
@@ -1014,7 +1052,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         if (timelineRenderer) {
             timelineRenderer.render(ctx, payload);
         }
-    }, [pads, ghosts, loopRegion, loopEnabled, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer]);
+    }, [pads, ghosts, loopRegion, loopEnabled, rulerMarks, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer]);
 
     const paintNotesLayer = useCallback((clipRect) => {
         const canvas = notesCanvasRef.current;
@@ -1134,7 +1172,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     useEffect(() => {
         markBackgroundDirty();
-    }, [loopRegion, loopEnabled, markBackgroundDirty]);
+    }, [loopRegion, loopEnabled, rulerMarks, timelineTexts, markBackgroundDirty]);
 
     // ✅ THEME SYNC: Repaint Piano Roll canvas layers immediately when theme changes
     useEffect(() => {
@@ -2005,6 +2043,20 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         right: 12
                     }}
                 />
+
+                {markers.filter((m) => m.id === editedMarker?.id).map((marker) => (
+                    <MarkerEditor
+                        key={marker.id}
+                        marker={marker}
+                        at={editedMarker}
+                        place={`${Math.floor(marker.time / 16) + 1}:${Math.floor((marker.time % 16) / 4) + 1}`}
+                        texts={timelineTexts}
+                        onChange={(changes) => updateMarker(marker.id, changes)}
+                        onJump={() => seekPattern(marker.time)}
+                        onRemove={() => changeMarkers((list) => list.filter((m) => m.id !== marker.id), 'Remove marker')}
+                        onClose={() => setEditedMarker(null)}
+                    />
+                ))}
 
                 {/* ✅ Empty project overlay when no instrument exists */}
                 {!currentInstrument && (

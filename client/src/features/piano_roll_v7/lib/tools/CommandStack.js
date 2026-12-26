@@ -240,26 +240,36 @@ export class BatchCommand extends ICommand {
 }
 
 /**
- * The loop on the ruler: set, moved, resized or removed (null)
+ * One value put in the place of another, such as the markers of a pattern
  */
-export class SetLoopCommand extends ICommand {
-    constructor(before, after, setLoop) {
+export class ReplaceCommand extends ICommand {
+    constructor(before, after, put, description) {
         super();
         this.before = before;
         this.after = after;
-        this.setLoop = setLoop;
+        this.put = put;
+        this.description = description;
     }
 
     execute() {
-        this.setLoop(this.after);
+        this.put(this.after);
     }
 
     undo() {
-        this.setLoop(this.before);
+        this.put(this.before);
     }
 
     getDescription() {
-        return this.after ? 'Set loop' : 'Remove loop';
+        return this.description;
+    }
+}
+
+/**
+ * The loop on the ruler: set, moved, resized or removed (null)
+ */
+export class SetLoopCommand extends ReplaceCommand {
+    constructor(before, after, setLoop) {
+        super(before, after, setLoop, after ? 'Set loop' : 'Remove loop');
     }
 }
 

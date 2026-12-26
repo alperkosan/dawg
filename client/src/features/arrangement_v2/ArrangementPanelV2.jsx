@@ -15,6 +15,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { activeLoopRegion } from '@/lib/core/loopRange';
+import { neighbourMarker } from '@/lib/utils/markers';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -2247,19 +2248,10 @@ export function ArrangementPanelV2() {
 
       // Alt + Left/Right: Jump playhead to Previous / Next Marker
       if ((key === 'ArrowLeft' || key === 'ArrowRight') && e.altKey && !hasCtrl) {
-        if (markers.length > 0) {
-          e.preventDefault();
-          const curBeat = getSongBeat();
-          const sorted = [...markers].sort((a, b) => a.time - b.time);
-          const target = key === 'ArrowRight'
-            ? sorted.find(m => m.time > curBeat + 0.05) || sorted[0]
-            : [...sorted].reverse().find(m => m.time < curBeat - 0.05) || sorted[sorted.length - 1];
-          if (target) {
-            setCursorPosition(target.time).then((went) => showHud((hud) => (went ? hud.marker(target.label) : hud.patternMode)));
-          }
-          return true;
-        }
-        return false;
+        e.preventDefault(); // the browser would leave the page
+        const target = neighbourMarker(markers, getSongBeat(), key === 'ArrowRight');
+        if (target) setCursorPosition(target.time).then((went) => showHud((hud) => (went ? hud.marker(target.label) : hud.patternMode)));
+        return true;
       }
 
       // Arrow keys: Nudge selected clip(s) horizontally (Left/Right) or across tracks (Up/Down)
@@ -3752,9 +3744,7 @@ export function ArrangementPanelV2() {
           height={constants.TIMELINE_HEIGHT}
           markers={markers}
           loopRegions={loopRegions}
-          onAddMarker={(time) => {
-            addMarker(time, t.marker.numbered(markers.length + 1));
-          }}
+          onAddMarker={(time) => addMarker(time, t.marker.numbered(markers.length + 1))}
           onUpdateMarker={updateMarker}
           onRemoveMarker={removeMarker}
           onAddLoopRegion={(startTime, endTime) => {

@@ -8,6 +8,8 @@ import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { isInView } from './utils/ghostNotes.js';
 import { crispScroll, gridLines, rowLines, snapSteps } from './utils/gridLines.js';
 import { css, mix, parseHex } from './utils/noteColors.js';
+import { drawMarker, tagWidth } from '@/lib/rendering/markerTag';
+import { arrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
 import { noteBox } from './utils/noteShape.js';
 
 const RULER_HEIGHT = 30;
@@ -49,6 +51,7 @@ export function drawPianoRollBackground(ctx, engine) {
     drawGhostNotes(ctx, engine);
     drawTimeline(ctx, engine);
     drawLoopRegionOnTimeline(ctx, engine);
+    drawMarkers(ctx, engine);
     drawKeyboard(ctx, engine);
     drawCornerAndBorders(ctx, engine);
 }
@@ -182,7 +185,7 @@ function drawGhostNotes(ctx, { viewport, dimensions, ghosts }) {
     ctx.restore();
 }
 
-function drawTimeline(ctx, { viewport, dimensions }) {
+function drawTimeline(ctx, { viewport, dimensions, markers = [] }) {
     // ✅ SINGLE CLEAN PIXEL-ADAPTIVE RULER (zero overlapping numbers at any zoom level!)
     ctx.save();
     ctx.translate(KEYBOARD_WIDTH, 0);
@@ -233,6 +236,11 @@ function drawTimeline(ctx, { viewport, dimensions }) {
         }
     }
 
+    // A tag covers the row of the numbers: one under it would only show as a cut-off digit
+    const unnamed = arrangementTexts().marker.unnamed;
+    const tags = markers.map((m) => [m.time * stepWidth, m.time * stepWidth + tagWidth(m.label || unnamed)]);
+    const isFree = (from, to) => !tags.some(([left, right]) => from < right + 2 && to > left - 2);
+
     // Ticks stand on the grid lines below them
     verticals(ctx, beatTicks, RULER_HEIGHT - 6, 6, ink(0.3));
     verticals(ctx, barTicks, RULER_HEIGHT - 12, 12, ink(0.5));
@@ -244,7 +252,7 @@ function drawTimeline(ctx, { viewport, dimensions }) {
         for (const { x, text, firm } of barLabels) {
             ctx.font = `${firm ? 600 : 400} 11px Archivo, sans-serif`;
             ctx.fillStyle = globalStyleCache.get(firm ? '--zenith-text-primary' : '--zenith-text-secondary') || '#e2e8f0';
-            ctx.fillText(text, x + 5, 11);
+            if (isFree(x + 5, x + 5 + ctx.measureText(text).width)) ctx.fillText(text, x + 5, 11);
         }
     }
 
@@ -256,10 +264,27 @@ function drawTimeline(ctx, { viewport, dimensions }) {
         const textTertiary = globalStyleCache.get('--zenith-text-tertiary');
         ctx.fillStyle = textTertiary || 'rgba(148, 163, 184, 0.65)';
         for (const { x, text } of beatLabels) {
-            ctx.fillText(text, x + 4, 13);
+            if (isFree(x + 4, x + 4 + ctx.measureText(text).width)) ctx.fillText(text, x + 4, 13);
         }
     }
 
+    ctx.restore();
+}
+
+/** Over the loop, so that a name can be read and taken there too */
+function drawMarkers(ctx, { viewport, dimensions, markers = [] }) {
+    if (!markers.length) return;
+    const unnamed = arrangementTexts().marker.unnamed;
+    const width = viewport.width - KEYBOARD_WIDTH;
+    ctx.save();
+    ctx.translate(KEYBOARD_WIDTH, 0);
+    ctx.beginPath();
+    ctx.rect(0, 0, width, RULER_HEIGHT);
+    ctx.clip();
+    for (const { time, label, color, lit } of markers) {
+        const x = time * dimensions.stepWidth - viewport.scrollX;
+        if (x > -160 && x < width + 4) drawMarker(ctx, { x, height: RULER_HEIGHT, label: label || unnamed, color, lit });
+    }
     ctx.restore();
 }
 

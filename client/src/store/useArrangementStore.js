@@ -5,6 +5,7 @@
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
+import { inOrder } from '@/lib/utils/markers';
 // ✅ Empty project - no initial data
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -1423,6 +1424,15 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     if (loop) settings.loop = { start: loop.start, end: loop.end };
     set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
     syncLoop({ switchOn: Boolean(loop) && !before });
+  },
+
+  /** Names for places in a pattern (lib/utils/markers), with their times in steps. */
+  setPatternMarkers: (patternId, markers) => {
+    const pattern = get().patterns[patternId];
+    if (!pattern) return;
+    const { markers: _before, ...settings } = pattern.settings || {};
+    if (markers.length) settings.markers = inOrder(markers);
+    set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
   },
 
   // =================== VIEWPORT ===================

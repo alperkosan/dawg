@@ -299,6 +299,8 @@ export function useNoteInteractionsV3({
     currentInstrument,
     loopRegion,
     setLoopRegion,
+    markPlayhead,
+    goToMarker, // (forward)
     rememberLoop, // (before, after): changes the loop as a step to undo
     // ✅ MIDI Recording
     isRecording = false,
@@ -3007,6 +3009,18 @@ export function useNoteInteractionsV3({
         }
 
         // M - mute the selected notes, or bring them back
+        // Markers, with the keys of the arrangement
+        if (lowerKey === 'm' && e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            e.preventDefault();
+            markPlayhead?.();
+            return true;
+        }
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+            e.preventDefault(); // the browser would leave the page
+            goToMarker?.(e.key === 'ArrowRight');
+            return true;
+        }
+
         if (lowerKey === 'm' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
             if (state.selection.size === 0) return false;
             e.preventDefault();
@@ -3142,7 +3156,7 @@ export function useNoteInteractionsV3({
             return true;
         }
         return false; // Event not handled
-    }, [glueSelection, isRecording, notes, state.selection, state.timeRange, dispatch, rememberLoop, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
+    }, [glueSelection, isRecording, notes, state.selection, state.timeRange, dispatch, rememberLoop, markPlayhead, goToMarker, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
 
     // Clear stale selection/timeRange when switching active pattern or instrument
     useEffect(() => {

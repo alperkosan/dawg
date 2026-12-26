@@ -1,0 +1,113 @@
+/* Name and colour of a marker, over the ruler it stands on */
+.marker-editor {
+  position: fixed;
+  z-index: 10050;
+  width: 224px;
+  padding: 10px;
+  border-radius: var(--zenith-radius-md);
+  background: var(--zenith-bg-secondary);
+  border: 1px solid var(--zenith-border-strong);
+  box-shadow: var(--zenith-shadow-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.marker-editor__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.marker-editor__head span {
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--zenith-text-secondary);
+}
+
+.marker-editor__head button {
+  background: transparent;
+  border: none;
+  color: var(--zenith-text-secondary);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.marker-editor__head button:hover {
+  color: var(--zenith-text-primary);
+  background: var(--zenith-bg-secondary);
+}
+
+.marker-editor input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--zenith-border-medium);
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  font-family: var(--font-body);
+  outline: none;
+}
+
+.marker-editor input:focus {
+  border-color: var(--zenith-accent-cool);
+}
+
+.marker-editor__colors {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.marker-editor__colors button {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.marker-editor__colors button:hover {
+  transform: scale(1.12);
+}
+
+.marker-editor__colors .is-on {
+  border-color: var(--zenith-text-primary);
+  transform: scale(1.1);
+}
+
+.marker-editor__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.marker-editor__actions button {
+  flex: 1;
+  padding: 5px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--zenith-border-medium);
+  background: var(--zenith-bg-secondary);
+  color: var(--zenith-text-primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.marker-editor__actions button:hover {
+  border-color: var(--zenith-accent-cool);
+  color: var(--zenith-accent-cool);
+}
+
+.marker-editor__actions .is-danger:hover {
+  border-color: #ef4444;
+  color: light-dark(#d01212, #ef4444);
+}
