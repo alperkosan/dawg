@@ -69,6 +69,7 @@ export class MixerInsert {
     // 🎛️ SIDECHAIN: Track sidechain connections for effects (e.g., Compressor)
     // effectId → { sourceInsertId, sourceNode }
     this.sidechainConnections = new Map();
+    this.keys = new Map(); // effectId → the channels a Yer aç listens to: [{ id, output, delay }]
 
     // Connected instruments
     this.instruments = new Set(); // Bağlı instrument ID'leri
@@ -291,7 +292,7 @@ export class MixerInsert {
       try {
         const scTarget = effect.node.workletNode || effect.node;
         if (sidechainConnection.sourceNode && sidechainConnection.sourceNode.disconnect) {
-          sidechainConnection.sourceNode.disconnect(scTarget, 1);
+          sidechainConnection.sourceNode.disconnect(scTarget, 0, 1);
           console.log(`🔌 Cleaned up sidechain connection for ${effectId}`);
         }
       } catch (error) {
@@ -299,6 +300,8 @@ export class MixerInsert {
       }
       this.sidechainConnections.delete(effectId);
     }
+
+    this.setKeys(effectId, []);
 
     // Dispose effect node
     try {
@@ -1045,14 +1048,60 @@ export class MixerInsert {
     }
   }
 
+  /** Everything this channel plays goes to one place, and leaves the one before. Those who listen to it stay. */
+  _playInto(target) {
+    if (!this.goesTo) this.output.disconnect();
+    else if (this.wait) this.wait.disconnect();
+    else try { this.output.disconnect(this.goesTo); } catch { this.output.disconnect(); }
+    this.goesTo = target;
+    if (this.wait) this.wait.connect(target);
+    else this.output.connect(target);
+  }
+
+  /** Holds the channel back behind its fader, so that who listens to it hears it as early as needed (see mixerRoutes.js). */
+  setWait(seconds) {
+    if (!this.wait) {
+      if (!(seconds > 0) || !this.goesTo) return;
+      try { this.output.disconnect(this.goesTo); } catch { /* not connected */ }
+      this.wait = this.audioContext.createDelay(0.25);
+      this.output.connect(this.wait);
+      this.wait.connect(this.goesTo);
+    }
+    if (this.waiting === seconds) return;
+    this.waiting = seconds;
+    this.wait.delayTime.setValueAtTime(seconds, this.audioContext.currentTime);
+  }
+
+  /** The channels an effect listens to, summed at its `keyNode`, each `seconds` late. */
+  setKeys(effectId, sources) {
+    const target = this.effects.get(effectId)?.node?.keyNode, old = this.keys?.get(effectId) || [], now = this.audioContext?.currentTime ?? 0;
+    const next = !target ? [] : sources.map(({ id, insert, seconds }) => {
+      const held = old.find((key) => key.output === insert.output && key.target === target);
+      if (held) {
+        if (held.seconds !== seconds) held.delay.delayTime.setValueAtTime(seconds, now);
+        return Object.assign(held, { id, seconds });
+      }
+      const delay = this.audioContext.createDelay(0.25);
+      delay.delayTime.setValueAtTime(seconds, now);
+      insert.output.connect(delay);
+      delay.connect(target);
+      return { id, output: insert.output, delay, target, seconds };
+    });
+    for (const key of old) {
+      if (next.includes(key)) continue;
+      try { key.output.disconnect(key.delay); } catch { /* that channel is gone */ }
+      key.delay.disconnect();
+    }
+    if (next.length) this.keys.set(effectId, next);
+    else this.keys?.delete(effectId);
+  }
+
   /**
    * Master bus'a bağla
    */
   connectToMaster(masterInput) {
     try {
-      // ✅ FIX: Disconnect from any previous connection first
-      this.output.disconnect();
-      this.output.connect(masterInput);
+      this._playInto(masterInput);
       this.routedBusId = null; // Reset exclusive route tracking
 
       if (import.meta.env.DEV) {
@@ -1178,8 +1227,7 @@ export class MixerInsert {
     if (!busInput) return;
 
     try {
-      this.output.disconnect(); // Disconnect from all (Master or other buses)
-      this.output.connect(busInput);
+      this._playInto(busInput); // and no longer into the master or another bus
       this.routedBusId = busId;
       console.log(`🔀 Routed ${this.insertId} exclusively to ${busId}`);
     } catch (error) {
@@ -1460,6 +1508,7 @@ export class MixerInsert {
         this._analyzer.disconnect();
       }
       this.output.disconnect();
+      this.wait?.disconnect();
     } catch (error) {
       // Already disconnected
     }

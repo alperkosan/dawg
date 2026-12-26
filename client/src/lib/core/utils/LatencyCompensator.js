@@ -1,4 +1,5 @@
-import { mixerTiming, routeLatency } from '../../audio/mixerRoutes.js';
+import { keysOf } from '../../audio/effects/make-room/settings.js';
+import { connectKeys, mixerTiming, routeLatency } from '../../audio/mixerRoutes.js';
 import { synthLatency } from '../../audio/synth/synthLatency.js';
 
 const channel = (engine, id) => engine.instrumentToInsert?.get(id) ?? engine.instruments?.get(id)?.mixerTrackId
@@ -51,7 +52,7 @@ export class LatencyCompensator {
             for (const key of track.effectOrder || chain.keys()) {
                 const fx = chain instanceof Map ? chain.get(key) : chain[key];
                 if (!fx) continue;
-                graph.push(key, fx.type, fx.node, fx.bypass);
+                graph.push(key, fx.type, fx.node, fx.bypass, keysOf(fx).join());
                 if (!fx.bypass) for (const name of controls) {
                     const value = (fx.settings || fx.parameters)?.[name];
                     knobs.push(value?.value ?? value);
@@ -79,6 +80,7 @@ export class LatencyCompensator {
         this.settleAt = null;
         const rate = this.audioContext.sampleRate || 48000;
         this.timing = mixerTiming(this.inserts, rate);
+        connectKeys(this.inserts, this.timing, rate);
         // Muted channels count, and while playing the wait only grows: M and S must never shift the song.
         if (force) this.longest = 0;
         for (const clip of project.audio) routes.add(project.routeOf(clip));

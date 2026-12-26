@@ -154,7 +154,7 @@ export class MixerService {
         }
 
         const insert = new MixerInsert(this.audioContext, insertId, label);
-        insert.output.connect(this.masterBusInput);
+        insert._playInto(this.masterBusInput);
         this.mixerInserts.set(insertId, insert);
 
         // Allocate WASM channel if enabled
