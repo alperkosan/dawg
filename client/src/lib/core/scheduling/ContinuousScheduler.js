@@ -253,6 +253,7 @@ export class ContinuousScheduler {
         }
 
         this.isRunning = true;
+        this.held = false;
         this.lastScheduledTick = -1; // Reset on start
         this._lastLoopEndTick = this.transport?.loopEndTick ?? null;
 
@@ -325,7 +326,13 @@ export class ContinuousScheduler {
     /**
      * Handle manual seek, BPM change, or pattern/mode switch without triggering loop-start forcing
      */
+    /** Plan nothing until the next seek or start: the place that plays next is known, but not yet cleared. */
+    hold() {
+        this.held = true;
+    }
+
     handleSeek(step = null, reason = 'seek') {
+        this.held = false;
         if (this.schedulerService) {
             this.schedulerService.cancelAll(true, true);
         }
@@ -361,7 +368,7 @@ export class ContinuousScheduler {
      * This is the ONLY place scheduling happens
      */
     tick() {
-        if (!this.isRunning) return;
+        if (!this.isRunning || this.held) return;
         if (!this.transport?.isPlaying) return;
 
         const tickStartTime = performance.now();

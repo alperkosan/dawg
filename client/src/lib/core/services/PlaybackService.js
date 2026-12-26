@@ -23,9 +23,13 @@ import { holdParam, rampParam, resetParam } from '../../audio/utils/paramRamp.js
 // Stopping: the master fades, what sounds is taken apart in the silence, and the master comes back
 const FADE_STEPS = Array.from({ length: 16 }, (_, i) => 0.5 + 0.5 * Math.cos((Math.PI * (i + 1)) / 16));
 const FADE = 0.02; // seconds
+const JUMP_FADE = 0.012; // what comes next is waited for
+const HELD = 1; // the new place waits this long for the silence, which is there far sooner
 const FADES_AFTER = 0.002; // the fade is planned a little ahead of the audio thread, or it would begin with a step
 const VOICES_END = 0.012; // the last fades of voices, before the tails are emptied for good
 const ON_ITS_WAY = 0.025; // what the mixer still had inside when the tails were emptied
+const JUMP_REST = 0.013; // the same for a jump, where the new notes cover what is left of it
+const JUMP_RISE = 0.005;
 const SILENT = 0.0001;
 
 export class PlaybackService {
@@ -80,10 +84,10 @@ export class PlaybackService {
         // Re-entrancy & anti-click master gain restoration state
         this._isStartingPlayback = false;
         this._savedMasterGain = null;
-        this._seekRestoreEndTime = 0;
         this._stopRestoreTimer = null;
         this._pendingSilence = false; // the master is fading, and what sounds will be stopped after it
-        this._seekGainCleanupTimer = null;
+        this._jumping = null; // a promise while the sound fades for a jump
+        this._jumped = null;
 
         // ✅ LIVE NOTE SCHEDULING: Bind global events for immediate note scheduling
         this._bindGlobalEvents();
@@ -739,26 +743,73 @@ export class PlaybackService {
         this._currentPosition = clampedStep;
 
         if (this.isPlaying) {
-            const now = this.audioContext?.currentTime || 0;
-            // 15ms pre-roll places the new beat 1ms AFTER the 14ms anti-click masterGain dip restores to unity
-            const seekStartAnchor = now + this.getStartDelay(0.015);
+            // The playhead is there at once; what plays follows in the silence. While a jump is on its way, as when the
+            // ruler is dragged, the next one only changes where it leads.
+            this._jumpTo = clampedStep;
+            const landed = this._jumping || this._fadeForJump();
+            if (landed) {
+                this.transport?.setPosition(clampedStep, this.audioContext.currentTime + HELD);
+                this._emitPosition(clampedStep);
+                await landed;
+                return this;
+            }
+            await this._land(clampedStep);
+        } else if (this.transport) {
+            this.transport.setPosition(clampedStep);
+        }
 
-            // 1. Click-free 14ms masterGain dip-and-restore (preserves pre-scrub gain across rapid scrubs)
-            this._dipMasterGainForSeek();
+        this._emitPosition(clampedStep);
+        return this;
+    }
 
-            // 2. Immediately cancel old scheduled notes, stop active audio clips, silence ringing voices,
-            //    and flush reverb/delay/convolver tails from the previous section
+    _emitPosition(step) {
+        const formatted = this.transport?.formatPosition?.(this.transport.currentTick) || '1:1:1';
+        this._emit('positionUpdate', { step, formatted });
+    }
+
+    /** Resolves when the new place plays; null when nothing sounds that would have to fade. */
+    _fadeForJump() {
+        const ctx = this.audioContext;
+        const gain = (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain;
+        if (!gain || ctx?.state !== 'running') return null;
+
+        this.schedulerAdapter?.continuousScheduler?.hold?.();
+        this._jumping = new Promise((landed) => {
+            this._jumped = landed;
+            this._fadeMaster(gain, JUMP_FADE, async () => {
+                this._jumping = null; // from here on another jump starts anew
+                await this._land(this._jumpTo, gain);
+                landed();
+            });
+        });
+        return this._jumping;
+    }
+
+    _endJump() {
+        const landed = this._jumped;
+        this._jumping = null;
+        this._jumped = null;
+        landed?.();
+    }
+
+    /** Clear what was playing, and go on from `clampedStep`. With `gain` the master has been faded for it. */
+    async _land(clampedStep, gain = null) {
+        this._pendingSilence = false;
+        if (!this.isPlaying) {
+            if (gain) this._restoreMaster(JUMP_RISE);
+        } else {
             this.schedulerService?.cancelAll?.(true, true);
             this.schedulerAdapter?.continuousScheduler?.audioClipScheduler?.stopAll?.();
             this._stopAllSounds();
             this._flushAllEffectTails();
 
-            // 3. Anchor transport ONCE at the exact seek pre-roll timestamp
-            if (this.transport) {
-                this.transport.setPosition(clampedStep, seekStartAnchor);
-            }
+            // Only now, since clearing takes its time. The mixer still holds the last of what was playing
+            const now = this.audioContext?.currentTime || 0;
+            const seekStartAnchor = now + this.getStartDelay(gain ? JUMP_REST + JUMP_RISE : 0.015);
+            if (gain) this._restoreMaster(JUMP_RISE, JUMP_REST);
+            this.transport?.setPosition(clampedStep, seekStartAnchor);
 
-            // 4. Reschedule from the new position
+            // Reschedule from the new position
             if (this.schedulerAdapter?.useContinuousScheduler) {
                 this.schedulerAdapter.onSeek(clampedStep, 'jumpToStep');
             } else if (this.schedulerService) {
@@ -808,14 +859,7 @@ export class PlaybackService {
                     }
                 }
             }
-        } else if (this.transport) {
-            this.transport.setPosition(clampedStep);
         }
-
-        const formatted = this.transport?.formatPosition?.(this.transport.currentTick) || '1:1:1';
-        this._emit('positionUpdate', { step: clampedStep, formatted });
-
-        return this;
     }
 
     /**
@@ -1037,12 +1081,17 @@ export class PlaybackService {
         if (instruments) {
             instruments.forEach(instrument => {
                 if (!instrument) return;
-                if (typeof instrument.stopAll === 'function') {
-                    instrument.stopAll();
-                } else if (typeof instrument.stopAllVoices === 'function') {
-                    instrument.stopAllVoices();
-                } else if (typeof instrument.allNotesOff === 'function') {
-                    instrument.allNotesOff();
+                try {
+                    if (typeof instrument.stopAll === 'function') {
+                        instrument.stopAll();
+                    } else if (typeof instrument.stopAllVoices === 'function') {
+                        instrument.stopAllVoices();
+                    } else if (typeof instrument.allNotesOff === 'function') {
+                        instrument.allNotesOff();
+                    }
+                } catch (error) {
+                    // The others have to stop all the same, and the master has to come back
+                    logger.error(NAMESPACES.AUDIO, 'An instrument could not be stopped:', error);
                 }
             });
         }
@@ -1075,65 +1124,13 @@ export class PlaybackService {
     }
 
     /**
-     * Click-free 14ms masterGain dip-and-restore for live seeks during playback.
-     * Pure Web Audio AudioParam automation guarantees restoration to pre-seek unity even under
-     * rapid timeline scrubbing without ever latching masterGain muted.
-     * @private
-     */
-    _dipMasterGainForSeek() {
-        const ctx = this.audioContext;
-        const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
-        if (!ctx || !masterGainNode?.gain) {
-            return;
-        }
-
-        if (this._stopRestoreTimer) {
-            clearTimeout(this._stopRestoreTimer);
-            this._stopRestoreTimer = null;
-        }
-        if (this._seekGainCleanupTimer) {
-            clearTimeout(this._seekGainCleanupTimer);
-            this._seekGainCleanupTimer = null;
-        }
-
-        const now = ctx.currentTime;
-        const gainParam = masterGainNode.gain;
-        if (this._savedMasterGain === null || this._savedMasterGain === undefined) {
-            const currentVal = typeof gainParam.value === 'number' && gainParam.value > 0.01 ? gainParam.value : 1.0;
-            this._savedMasterGain = currentVal;
-        }
-        const restoreVal = this._savedMasterGain;
-
-        try {
-            if (typeof gainParam.cancelAndHoldAtTime === 'function') {
-                gainParam.cancelAndHoldAtTime(now);
-            } else {
-                gainParam.cancelScheduledValues(now);
-                gainParam.setValueAtTime(typeof gainParam.value === 'number' ? gainParam.value : restoreVal, now);
-            }
-            gainParam.linearRampToValueAtTime(0.0001, now + 0.004);
-            gainParam.setValueAtTime(0.0001, now + 0.009);
-            gainParam.linearRampToValueAtTime(restoreVal, now + 0.014);
-        } catch {
-            try { gainParam.value = restoreVal; } catch { /* ignore */ }
-        }
-
-        this._seekRestoreEndTime = now + 0.015;
-        this._seekGainCleanupTimer = setTimeout(() => {
-            this._seekGainCleanupTimer = null;
-            if (this.audioContext && this.audioContext.currentTime >= this._seekRestoreEndTime) {
-                this._savedMasterGain = null;
-            }
-        }, 30);
-    }
-
-    /**
      * Fade the master, and only then stop the voices and empty the effects. Taking a voice or a reverb apart
      * ends it within one sample, which is a click unless nothing of it is heard any more.
      * @private
      */
     _goQuiet() {
-        if (this._pendingSilence) return; // on its way already
+        if (this._pendingSilence && !this._jumping) return; // on its way already
+        this._endJump(); // there is nowhere to go on from
         const ctx = this.audioContext;
         const gain = (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain;
         if (!gain || ctx?.state !== 'running') {
@@ -1142,24 +1139,28 @@ export class PlaybackService {
             return;
         }
 
-        clearTimeout(this._stopRestoreTimer);
-        clearTimeout(this._seekGainCleanupTimer);
-        this._seekGainCleanupTimer = null;
-        this._savedMasterGain ??= gain.value > 0.01 ? gain.value : 1;
-
-        const from = gain.value;
-        const start = ctx.currentTime + FADES_AFTER;
-        holdParam(gain, start, ctx.currentTime);
-        FADE_STEPS.forEach((step, i) => rampParam(gain, Math.max(SILENT, from * step), start + (FADE * (i + 1)) / FADE_STEPS.length));
-
-        this._pendingSilence = true;
-        this._afterAudio(start + FADE, () => {
+        this._fadeMaster(gain, FADE, () => {
             this._silence();
             this._afterAudio(ctx.currentTime + VOICES_END, () => {
                 this._flushAllEffectTails();
                 this._afterAudio(ctx.currentTime + ON_ITS_WAY, () => this._restoreMaster(0.006));
             });
         });
+    }
+
+    /** `next` runs when nothing is heard any more. The level comes back with _restoreMaster. */
+    _fadeMaster(gain, seconds, next) {
+        const { currentTime: now } = this.audioContext;
+        clearTimeout(this._stopRestoreTimer);
+        this._savedMasterGain ??= gain.value > 0.01 ? gain.value : 1;
+
+        const from = gain.value;
+        const start = now + FADES_AFTER;
+        holdParam(gain, start, now);
+        FADE_STEPS.forEach((step, i) => rampParam(gain, Math.max(SILENT, from * step), start + (seconds * (i + 1)) / FADE_STEPS.length));
+
+        this._pendingSilence = true;
+        this._afterAudio(start + seconds, next);
     }
 
     /** Runs `next` once the audio clock has passed `time`; it can lag behind the timers of a busy page. */
@@ -1177,8 +1178,8 @@ export class PlaybackService {
         this._stopAllSounds();
     }
 
-    /** The level from before the fade or the seek. */
-    _restoreMaster(seconds) {
+    /** The level from before the fade, reached `seconds` after `rest` is over. */
+    _restoreMaster(seconds, rest = 0) {
         const level = this._savedMasterGain;
         this._savedMasterGain = null;
         this._stopRestoreTimer = null;
@@ -1187,20 +1188,20 @@ export class PlaybackService {
         const now = this.audioContext.currentTime;
         try {
             resetParam(gain, gain.value, now);
-            rampParam(gain, level, now + seconds);
+            if (rest) rampParam(gain, SILENT, now + rest);
+            rampParam(gain, level, now + rest + seconds);
         } catch {
             gain.value = level;
         }
     }
 
     /**
-     * Cancel any pending post-Stop/Seek master fade restoration (called when Play/Resume starts immediately)
+     * Finish any pending post-Stop fade (called when Play/Resume starts immediately)
      * @private
      */
     _cancelPendingStopRestore() {
         clearTimeout(this._stopRestoreTimer);
-        clearTimeout(this._seekGainCleanupTimer);
-        this._seekGainCleanupTimer = null;
+        this._endJump();
         if (this._stopRestoreTimer && this._savedMasterGain !== null) {
             // Play came before the silence was over: what it was waiting for happens now
             if (this._pendingSilence) this._silence();

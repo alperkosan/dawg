@@ -563,7 +563,7 @@ describe('Phase 6: Live Seek, Stuck Notes, Mid-Clip Audio & Transport Guards', (
     expect(remainingSec).toBeCloseTo(8.0, 2); // 16 beats left @ 120 BPM = 8.0s
   });
 
-  it('PlaybackService.jumpToStep() during playback stops voices, flushes FX, dips masterGain safely across rapid scrubs, and anchors pre-roll once', async () => {
+  it('PlaybackService.jumpToStep() during playback stops voices, flushes FX, fades masterGain once for rapid scrubs, and anchors where the last one leads', async () => {
     const ctx = createMockAudioContext();
     const masterGain = ctx.createGain();
     masterGain.gain.value = 0.8;
@@ -602,24 +602,28 @@ describe('Phase 6: Live Seek, Stuck Notes, Mid-Clip Audio & Transport Guards', (
     };
 
     // Rapid double scrub: simulates dragging ruler while playing
-    await service.jumpToStep(256);
-    // Simulate masterGain currently dipped near 0.0001 on second rapid seek
+    vi.useFakeTimers();
+    service.jumpToStep(256);
+    expect(instStopAll).not.toHaveBeenCalled();
+    // The master is on its way down when the second one comes
     masterGain.gain.value = 0.0001;
     ctx.currentTime = 1.005;
-    await service.jumpToStep(128);
+    const landed = service.jumpToStep(128);
+    ctx.currentTime = 1.05;
+    vi.advanceTimersByTime(50);
+    await landed;
+    vi.useRealTimers();
 
     expect(cancelAll).toHaveBeenCalledWith(true, true);
-    expect(audioStopAll).toHaveBeenCalledTimes(2);
-    expect(instStopAll).toHaveBeenCalledTimes(2);
+    expect(audioStopAll).toHaveBeenCalledTimes(1);
+    expect(instStopAll).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({ type: 'reset' });
-    expect(setPosition).toHaveBeenCalledTimes(2);
-    expect(setPosition.mock.calls[0][0]).toBe(256);
-    expect(setPosition.mock.calls[0][1]).toBeCloseTo(1.015, 4);
-    expect(setPosition.mock.calls[1][0]).toBe(128);
-    expect(setPosition.mock.calls[1][1]).toBeCloseTo(1.020, 4);
+    // The playhead follows at once; the time it goes on is known when everything is cleared
+    expect(setPosition.mock.calls.map(([step]) => step)).toEqual([256, 128, 128]);
+    expect(setPosition.mock.lastCall[1]).toBeCloseTo(1.068, 4);
+    expect(onSeek).toHaveBeenCalledTimes(1);
     expect(onSeek).toHaveBeenCalledWith(128, 'jumpToStep');
     // Saved masterGain MUST remain original 0.8 (never latched to dipped 0.0001!)
-    expect(service._savedMasterGain).toBeCloseTo(0.8, 4);
     const rampCalls = masterGain.gain.linearRampToValueAtTime.mock.calls;
     expect(rampCalls[rampCalls.length - 1][0]).toBeCloseTo(0.8, 4);
   });

@@ -3,6 +3,7 @@ import { PlaybackService } from '@/lib/core/services/PlaybackService.js';
 
 let clock;
 let emptied;
+let broken;
 let happened;
 let gain;
 let service;
@@ -20,14 +21,20 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(console, 'log').mockImplementation(() => {});
   happened = [];
+  broken = false;
   gain = param(0.8);
   clock = { currentTime: 10, state: 'running' };
   service = new PlaybackService({
     audioContext: clock,
     masterGain: { gain },
-    transport: { isPlaying: true, isPaused: false, stop: vi.fn(), pause: vi.fn(), off: vi.fn(), getCurrentStep: () => 4 },
-    instruments: new Map([['pad', { stopAll: () => happened.push(['voices']), effects: { flushTails: () => { emptied = clock.currentTime; happened.push(['tails']); } } }]]),
+    transport: { isPlaying: true, isPaused: false, stop: vi.fn(), pause: vi.fn(), off: vi.fn(), getCurrentStep: () => 4, setPosition: (step, at) => at && happened.push(['place', step, at]) },
+    instruments: new Map([['pad', { stopAll: () => { happened.push(['voices']); if (broken) throw new Error('broken'); }, effects: { flushTails: () => { emptied = clock.currentTime; happened.push(['tails']); } } }]]),
   });
+  service.schedulerAdapter = {
+    useContinuousScheduler: true, onPlayStop: vi.fn(), onPlayPause: vi.fn(),
+    onSeek: (step) => happened.push(['notes', step]),
+    continuousScheduler: { hold: () => happened.push(['hold']) },
+  };
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -82,4 +89,57 @@ it('stops at once when no audio is running', () => {
   clock.state = 'suspended';
   service.stop();
   expect(kinds()).toEqual(['voices', 'tails']);
+});
+
+it('jumps with the playhead at once, and with the sound after a fade', async () => {
+  const landed = service.jumpToStep(32);
+  expect(kinds()).toEqual(['hold', 'master', 'place']);
+  expect(happened.at(-1)[1]).toBe(32);
+
+  pass(60);
+  await landed;
+  expect(kinds()).toEqual(['hold', 'master', 'place', 'voices', 'tails', 'master', 'place', 'notes']);
+  const [, step, starts] = happened.at(-2);
+  expect(step).toBe(32);
+  expect(starts).toBeLessThan(10.05);
+  expect(starts).toBeGreaterThanOrEqual(happened.at(-3)[2]); // the master is back by then
+  expect(gain.value).toBe(0.8);
+});
+
+it('clears once for a ruler that is dragged, and plays where it was left', async () => {
+  let landed;
+  for (let i = 1; i <= 5; i++) {
+    landed = service.jumpToStep(i * 4);
+    pass(2);
+  }
+  pass(60);
+  await landed;
+  expect(happened.filter(([kind]) => kind === 'voices')).toHaveLength(1);
+  expect(happened.filter(([kind]) => kind === 'notes')).toEqual([['notes', 20]]);
+});
+
+it('stays silent when Stop comes during a jump, and does not leave the jump waiting', async () => {
+  const landed = service.jumpToStep(32);
+  pass(5);
+  service.stop();
+  pass(120);
+  await landed;
+  expect(happened.some(([kind]) => kind === 'notes')).toBe(false);
+  expect(happened.filter(([kind]) => kind === 'voices')).toHaveLength(1);
+  expect(gain.value).toBe(0.8);
+});
+
+it('comes back when playing ended by itself during a jump', async () => {
+  const landed = service.jumpToStep(32);
+  service.engine.transport.isPlaying = false;
+  pass(60);
+  await landed;
+  expect(gain.value).toBe(0.8);
+});
+
+it.each(['stop', 'jumpToStep'])('is not left silent by an instrument that fails to stop: %s', async (how) => {
+  broken = true;
+  service[how](8);
+  pass(120);
+  expect(gain.value).toBe(0.8);
 });
