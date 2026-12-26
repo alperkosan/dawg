@@ -1,10 +1,10 @@
 /** Canvas helpers. Only these tones exist on a screen: bone at a few strengths, and HIT. */
-import { BONE, HIT } from './plates';
+import { BONE, HIT, SCREEN, SCREEN_SIDE } from './plates';
 import { toPos, fromPos } from './units';
 
 export const tone = (alpha = 1) => `rgba(242, 239, 234, ${alpha})`;
 export const hit = (alpha = 1) => `rgba(229, 73, 46, ${alpha})`;
-export { BONE, HIT };
+export { BONE, HIT, SCREEN, SCREEN_SIDE };
 
 export const FMIN = 20;
 export const FMAX = 20000;

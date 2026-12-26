@@ -8,7 +8,8 @@
 export const INK = '#16130F';
 export const BONE = '#F2EFEA';
 export const HIT = '#E5492E'; // the dog's eye: only ever shows what the plugin is doing to the sound
-export const SCREEN = '#110F0D';
+export const SCREEN = '#171512'; // --screen in kit.css; as light as the ground of the dark themes, not black
+export const SCREEN_SIDE = '#24201C'; // a second picture beside the main one
 
 /** The order of a chain that is built from nothing, and of the picker. */
 export const JOBS = ['level', 'tone', 'texture', 'space', 'motion'];

@@ -628,8 +628,8 @@ select:focus-visible {
    ThemeProvider marks them with data-theme-mode; --zenith-shade and --zenith-lift-rgb do the rest.
    ============================================ */
 
-/* Screens: like a plugin's display they stay dark, so what is on them needs its dark lettering back */
-[data-theme-mode="light"] :is(.spatial-mixer-3d, .co-producer-panel) {
+/* Still drawn for the dark only, so it keeps its dark ground and the lettering that goes with it */
+[data-theme-mode="light"] .co-producer-panel {
   color-scheme: dark;
   --zenith-shade: 1;
   --zenith-lift-rgb: 255, 255, 255;

@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import { BANDS, freqToT, outline, sideBySide, sizeOf, centre, tToFreq } from './mixAnalysis';
+import { stagePaint } from './stagePaint';
 
 const PAN_WIDTH = 4.5;
 const Z_LOUD = 2.4;
@@ -137,13 +138,12 @@ function placeChannels(tracks, front, halfWidth) {
 export function createStage(container, state, onFrame) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-  renderer.setClearColor(0x060609, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   container.appendChild(renderer.domElement);
 
   const stem = new THREE.Vector3();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0x060609, 0.04);
+  scene.fog = new THREE.FogExp2(0x000000, 0.04);
   const camera = new THREE.PerspectiveCamera(LENS, 1, 0.1, 60);
   scene.add(new THREE.AmbientLight(0xd8dde8, 0.6));
   const key = new THREE.DirectionalLight(0xf2efea, 1.1);
@@ -152,19 +152,22 @@ export function createStage(container, state, onFrame) {
 
   const trash = [];
   const own = (x) => { trash.push(x); return x; };
-  const line = (points, color, opacity, parent = scene) => {
-    const l = new THREE.Line(own(new THREE.BufferGeometry().setFromPoints(points)), own(new THREE.LineBasicMaterial({ color, transparent: true, opacity })));
+  // What follows the theme, by the name of its paint
+  const painted = [];
+  const paintedAs = (name, material) => { painted.push([name, material]); return material; };
+  const line = (points, name, opacity, parent = scene) => {
+    const l = new THREE.Line(own(new THREE.BufferGeometry().setFromPoints(points)), paintedAs(name, own(new THREE.LineBasicMaterial({ transparent: true, opacity, toneMapped: false }))));
     parent.add(l);
     return l;
   };
   const v = (x, y, z) => new THREE.Vector3(x, y, z);
 
   // --- Room: floor with volume arcs, back wall with frequency lines ---
-  const floor = new THREE.Mesh(own(new THREE.CircleGeometry(7, 64)), own(new THREE.MeshStandardMaterial({ color: 0x0b0b10, roughness: 0.92, metalness: 0.08 })));
+  const floor = new THREE.Mesh(own(new THREE.CircleGeometry(7, 64)), paintedAs('floor', own(new THREE.MeshBasicMaterial({ toneMapped: false }))));
   floor.rotation.x = -Math.PI / 2;
   scene.add(floor);
   const listener = 3.6;
-  [[0, 0.26, 0xf2efea], [-6, 0.13, 0xa1a1aa], [-12, 0.1, 0xa1a1aa], [-24, 0.07, 0xa1a1aa]].forEach(([db, opacity, color]) => {
+  [[0, 0.3, 'ink'], [-6, 0.22, 'quiet'], [-12, 0.17, 'quiet'], [-24, 0.13, 'quiet']].forEach(([db, opacity, name]) => {
     const r = listener - volumeToZ(db);
     const arc = [];
     for (let i = 0; i <= 72; i++) {
@@ -172,12 +175,12 @@ export function createStage(container, state, onFrame) {
       const p = v(Math.cos(a) * r, 0.012, listener + Math.sin(a) * r);
       if (Math.abs(p.x) <= PAN_WIDTH + 0.9 && p.z >= Z_QUIET - 0.7) arc.push(p);
     }
-    if (arc.length > 2) line(arc, color, opacity);
+    if (arc.length > 2) line(arc, name, opacity);
   });
-  [[0, 0.18], [-PAN_WIDTH - 0.4, 0.1], [PAN_WIDTH + 0.4, 0.1]].forEach(([x, opacity]) => line([v(0, 0.012, listener), v(x, 0.012, Z_QUIET)], 0xf2efea, opacity));
+  [[0, 0.18], [-PAN_WIDTH - 0.4, 0.1], [PAN_WIDTH + 0.4, 0.1]].forEach(([x, opacity]) => line([v(0, 0.012, listener), v(x, 0.012, Z_QUIET)], 'ink', opacity));
   // They stand at the depth of the sound that is looked at: only there does perspective leave them right
   const zones = new THREE.Group();
-  ZONES.forEach((f) => line([v(-PAN_WIDTH - 1.1, yOf(f), 0), v(PAN_WIDTH + 1.1, yOf(f), 0)], 0xf2efea, 0.13, zones));
+  ZONES.forEach((f) => line([v(-PAN_WIDTH - 1.1, yOf(f), 0), v(PAN_WIDTH + 1.1, yOf(f), 0)], 'ink', 0.13, zones));
   zones.position.z = ZONES_REST_Z;
   scene.add(zones);
 
@@ -199,12 +202,12 @@ export function createStage(container, state, onFrame) {
   const grabMaterial = own(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
 
   // --- Only the selected channel carries these ---
-  const spaceRing = new THREE.Mesh(own(new THREE.TorusGeometry(1, 0.012, 8, 72)), own(new THREE.MeshBasicMaterial({ color: 0xf2efea, transparent: true, opacity: 0.7 })));
+  const spaceRing = new THREE.Mesh(own(new THREE.TorusGeometry(1, 0.012, 8, 72)), paintedAs('ink', own(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.7, toneMapped: false }))));
   spaceRing.rotation.x = Math.PI / 2;
   scene.add(spaceRing);
 
   // --- A glowing bridge at the height where one sound covers another ---
-  const clashMaterial = own(new THREE.MeshBasicMaterial({ color: 0xff5a4d, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }));
+  const clashMaterial = paintedAs('covered', own(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false })));
   const bridgeGeometry = own(new THREE.CylinderGeometry(0.022, 0.022, 1, 8));
   const collarGeometry = own(new THREE.TorusGeometry(0.26, 0.02, 8, 32));
   const clashNodes = [0, 1, 2].map(() => {
@@ -219,6 +222,12 @@ export function createStage(container, state, onFrame) {
 
   // --- Channels ---
   const nodes = new Map();
+  let paint = stagePaint();
+  const blend = (material) => { material.blending = paint.light ? THREE.NormalBlending : THREE.AdditiveBlending; };
+  const paintNode = (node) => {
+    [node.body, node.haze].forEach((mesh) => blend(mesh.material));
+    node.stem.material.color.set(paint.ink);
+  };
   const makeNode = (track) => {
     const group = new THREE.Group();
     const basic = (opacity, extra) => new THREE.MeshBasicMaterial({ transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, ...extra });
@@ -232,11 +241,12 @@ export function createStage(container, state, onFrame) {
     foot.rotation.x = haze.rotation.x = -Math.PI / 2;
     foot.position.y = 0.02;
     haze.position.y = 0.015;
-    const stem = new THREE.Line(stemGeometry, new THREE.LineBasicMaterial({ color: 0xf2efea, transparent: true, opacity: 0.12 }));
+    const stem = new THREE.Line(stemGeometry, new THREE.LineBasicMaterial({ transparent: true, opacity: 0.12, toneMapped: false }));
     group.add(body, orb, grab, foot, haze, stem);
     scene.add(group);
     const node = { group, body, orb, grab, foot, haze, stem, x: panToX(track.pan), z: volumeToZ(track.volume ?? 0), y: 0.55, level: 0, live: new Float32Array(BANDS), known: new Float32Array(BANDS), covered: new Float32Array(BANDS) };
     nodes.set(track.id, node);
+    paintNode(node);
     return node;
   };
   const dropNode = (id) => {
@@ -247,7 +257,7 @@ export function createStage(container, state, onFrame) {
   };
 
   // The height that is pointed at, listened to or pulled
-  const mark = new THREE.Mesh(own(new THREE.TorusGeometry(1, 0.018, 8, 48)), own(new THREE.MeshBasicMaterial({ color: 0xf2efea, transparent: true, opacity: 0.9, depthTest: false })));
+  const mark = new THREE.Mesh(own(new THREE.TorusGeometry(1, 0.018, 8, 48)), paintedAs('ink', own(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.9, depthTest: false, toneMapped: false }))));
   mark.rotation.x = Math.PI / 2;
   mark.visible = false;
   scene.add(mark);
@@ -259,6 +269,18 @@ export function createStage(container, state, onFrame) {
     const size = uBands.value[low] + (uBands.value[Math.min(low + 1, BANDS - 1)] - uBands.value[low]) * (at - low);
     return 0.012 + uWidth.value * size * size;
   };
+
+  const repaint = () => {
+    paint = stagePaint();
+    renderer.setClearColor(paint.ground, 1);
+    scene.fog.color.set(paint.ground);
+    painted.forEach(([name, material]) => material.color.set(paint[name]));
+    wall.material.uniforms.uColor.value.set(paint.quiet);
+    blend(wall.material);
+    blend(clashMaterial);
+    nodes.forEach(paintNode);
+  };
+  repaint();
 
   // --- Camera ---
   const view = { ...VIEWS[FIRST_VIEW] };
@@ -511,6 +533,8 @@ export function createStage(container, state, onFrame) {
     pullToDb: (distance) => distance / PULL_PER_DB,
     canvas: renderer.domElement,
     wake,
+    /** The theme changed. */
+    repaint: () => { repaint(); wake(); },
     view: goal,
     front: () => isFront(goal),
     lookFrom: (name) => { Object.assign(goal, VIEWS[name]); wake(); },

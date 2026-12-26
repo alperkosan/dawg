@@ -108,7 +108,7 @@ export default function ModernReverbUI(props) {
         ctx.lineTo(x, base - tall * rise * fall * early * gain * shape * (0.28 + 0.95 * live));
       }
       ctx.lineTo(x1, base);
-      ctx.fillStyle = '#110F0D';
+      ctx.fillStyle = D.SCREEN;
       ctx.fill();
       ctx.strokeStyle = D.tone(0.25 + 0.7 * gain);
       ctx.lineWidth = 1.25;

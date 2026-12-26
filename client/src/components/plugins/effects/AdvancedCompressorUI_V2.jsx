@@ -68,7 +68,7 @@ function Details({ p, picture, error }) {
 
     // Transfer curve
     const size = w - split;
-    ctx.fillStyle = '#1C1916';
+    ctx.fillStyle = D.SCREEN_SIDE;
     ctx.fillRect(split, 0, size, h);
     D.dbGrid(ctx, w, h, [-12, -24, -36], 0, FLOOR, split + 8);
     ctx.save();

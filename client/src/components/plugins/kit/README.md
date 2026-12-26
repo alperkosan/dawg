@@ -4,7 +4,7 @@ How every effect window is built. Reference: `effects/AdvancedCompressorUI_V2.js
 
 ## The look
 
-Each plugin is a flat painted metal plate in its own colour (`plates.js`) with one black screen.
+Each plugin is a flat painted metal plate in its own colour (`plates.js`) with one dark screen (`D.SCREEN`; soft, not black). Plate and screen are the same in every theme.
 Lettering is ink (or bone on dark plates). On the screen everything is bone.
 **Red (`D.HIT`) has one meaning: what the plugin is doing to the sound right now** (gain removed,
 harmonics added, the peak being clipped). Never use red for decoration, selection or a static curve.

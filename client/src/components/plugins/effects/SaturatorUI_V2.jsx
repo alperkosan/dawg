@@ -185,7 +185,7 @@ export default function SaturatorUI(props) {
     ctx.restore();
 
     // Harmonics added, relative to the note itself
-    ctx.fillStyle = '#1C1916';
+    ctx.fillStyle = D.SCREEN_SIDE;
     ctx.fillRect(main, 0, w - main, h);
     D.text(ctx, 'Harmonics', main + 14, 24, { size: 12, alpha: 0.65 });
     const step = (w - main - 28) / HARMONICS.length;

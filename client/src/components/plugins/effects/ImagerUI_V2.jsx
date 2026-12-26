@@ -125,7 +125,7 @@ export default function ImagerUI(props) {
 
     // Band widths
     const left = w * SPLIT;
-    ctx.fillStyle = '#1C1916';
+    ctx.fillStyle = D.SCREEN_SIDE;
     ctx.fillRect(left, 0, w - left, h);
     const mid = ((BAR.from + BAR.to) / 2) * w;
     const full = ((BAR.to - BAR.from) / 2) * w;

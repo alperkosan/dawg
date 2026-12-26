@@ -127,7 +127,7 @@ export default function BassEnhancer808UI(props) {
     }
 
     // The sub shelf, cut out of the bars so it stays readable
-    D.curve(ctx, w, (x) => curveY(at(x / w)), '#110F0D', 9);
+    D.curve(ctx, w, (x) => curveY(at(x / w)), D.SCREEN, 9);
     D.curve(ctx, w, (x) => curveY(at(x / w)), D.tone(), 3);
 
     for (const f of [30, 50, 100, 200, 400]) {

@@ -58,7 +58,7 @@ export default function ArcadeCrusherUI(props) {
       for (let x = x0; x < x1; x += 2) ctx.lineTo(x, y(clean(x / px)));
       ctx.lineTo(x1, y(clean(x1 / px)));
       ctx.lineTo(x1, top);
-      for (const paint of ['#110F0D', D.hit(0.4 + 0.6 * clamp(m.level * 2.2, 0, 1))]) {
+      for (const paint of [D.SCREEN, D.hit(0.4 + 0.6 * clamp(m.level * 2.2, 0, 1))]) {
         ctx.fillStyle = paint;
         ctx.fill();
       }

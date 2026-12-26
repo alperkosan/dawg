@@ -1,12 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BANDS, freqToT, sizeOf } from '../stage/mixAnalysis';
 import { COVERED, mainCover } from '../stage/TimeTrail';
+import { coveredColor } from '../stage/stagePaint';
+import { ink } from '@/lib/rendering/themeInk';
 
 const LEFT = 84;    // room for the names of the frequency zones
 const RIGHT = 14;
 const MARKS = 16;   // the row of hits on top
 const RULER = 14;
-const LOST = '#ff7a6e';
 const ZONES = [60, 1000, 12000];
 const SUM_UP_MS = 400;
 
@@ -59,7 +60,7 @@ const TimeTrailStrip = ({ live, tracks, activeId, covered, text }) => {
         setUnder((old) => (JSON.stringify(old) === JSON.stringify(near) ? old : near));
       }
 
-      const key = [trail.version, summedAt, w, h, track?.color].join();
+      const key = [trail.version, summedAt, w, h, track?.color, ink(1)].join();
       if (key === drawn) return;
       drawn = key;
       const ratio = window.devicePixelRatio || 1;
@@ -80,20 +81,20 @@ const TimeTrailStrip = ({ live, tracks, activeId, covered, text }) => {
       const perBeat = 8;
       for (let i = 0; i <= trail.slots; i += perBeat) {
         const isBar = i % trail.perBar === 0;
-        g.fillStyle = `rgba(255, 255, 255, ${isBar ? 0.22 : 0.08})`;
+        g.fillStyle = ink(isBar ? 0.24 : 0.1);
         g.fillRect(Math.round(xOf(i)), MARKS, 1, low - MARKS);
         const bar = i < trail.slots && trail.barAt(i);
         if (!bar) continue;
-        g.fillStyle = `rgba(255, 255, 255, ${isBar ? 0.75 : 0.4})`;
+        g.fillStyle = ink(isBar ? 0.75 : 0.5);
         g.textAlign = 'left';
         g.fillText(isBar ? String(bar) : `${bar}.${(i % trail.perBar) / perBeat + 1}`, xOf(i) + 3, low + RULER / 2);
       }
       g.textAlign = 'right';
       ZONES.forEach((f) => {
         const y = low - freqToT(f) * (low - MARKS);
-        g.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        g.fillStyle = ink(0.09);
         g.fillRect(LEFT, Math.round(y), w - LEFT - RIGHT, 1);
-        g.fillStyle = 'rgba(255, 255, 255, 0.5)';
+        g.fillStyle = ink(0.6);
         g.fillText(text.zones[f], LEFT - 10, Math.max(MARKS + 2, y));
       });
       if (!track || !(top > 0)) return;
@@ -104,7 +105,7 @@ const TimeTrailStrip = ({ live, tracks, activeId, covered, text }) => {
         for (let b = 0; b < BANDS; b++) if (size[b] > 0.12) cell(xOf(i), low - (b + 1) * row, Math.min(1, size[b]), s.covered[b]);
       });
       paint(by && trail.sounds.get(by), (x, y, much) => {
-        g.fillStyle = `rgba(214, 208, 200, ${(0.42 * much ** 2).toFixed(3)})`;
+        g.fillStyle = ink((0.38 * much ** 2).toFixed(3));
         g.fillRect(x, y, wide + 0.3, row + 0.3);
       });
       g.fillStyle = track.color;
@@ -120,7 +121,7 @@ const TimeTrailStrip = ({ live, tracks, activeId, covered, text }) => {
         g.beginPath();
         g.arc(xOf(hit.slot + 1), MARKS / 2, 4, 0, Math.PI * 2);
         g.lineWidth = 1.5;
-        if (hit.lost >= COVERED) { g.strokeStyle = LOST; g.stroke(); } else { g.fillStyle = track.color; g.fill(); }
+        if (hit.lost >= COVERED) { g.strokeStyle = coveredColor(); g.stroke(); } else { g.fillStyle = track.color; g.fill(); }
       });
     };
     live.drawTrail();

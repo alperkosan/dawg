@@ -116,7 +116,7 @@ export default function OrbitPannerUI(props) {
     const reach = side / 2 - 26;
     const top = 34;
     const tall = h - top - 18;
-    ctx.fillStyle = '#1C1916';
+    ctx.fillStyle = D.SCREEN_SIDE;
     ctx.fillRect(split, 0, side, h);
     D.line(ctx, middle, top, middle, top + tall, D.tone(0.14));
     D.text(ctx, 'L', middle - reach, 22, { align: 'center', alpha: 0.6, size: 12 });

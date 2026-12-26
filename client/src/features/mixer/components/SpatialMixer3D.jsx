@@ -188,6 +188,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       return undefined;
     }
     stageRef.current = stage;
+    window.addEventListener('themeChanged', stage.repaint);
     const canvas = stage.canvas;
     const listen = new BandListen();
     let drag = null;
@@ -331,6 +332,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       clearTimeout(wheel?.timer);
       window.removeEventListener('blur', up);
       up();
+      window.removeEventListener('themeChanged', stage.repaint);
       stage.dispose();
       taps.dispose();
       stageRef.current = null;

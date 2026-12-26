@@ -1,6 +1,6 @@
-/* Faceplate kit: flat enamel plate, one black screen, bone and ink lettering, one red. */
+/* Faceplate kit: flat enamel plate, one dark screen, bone and ink lettering, one red. */
 .fp {
-  --screen: #110F0D;
+  --screen: #171512;
   --bone: #F2EFEA;
   --hit: #E5492E;
   --soft: color-mix(in srgb, var(--ink) 16%, var(--plate));

@@ -98,11 +98,11 @@ export default function VinylUI(props) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(angle * TAU);
-    D.text(ctx, SPEEDS[Math.round(v.rpm)].label, 0, R * 0.22, { align: 'center', size: Math.max(12, R * 0.11), weight: 700, color: '#110F0D' });
+    D.text(ctx, SPEEDS[Math.round(v.rpm)].label, 0, R * 0.22, { align: 'center', size: Math.max(12, R * 0.11), weight: 700, color: D.SCREEN });
     ctx.restore();
     ctx.beginPath();
     ctx.arc(w * 0.4, h * 0.5, 4, 0, TAU);
-    ctx.fillStyle = '#110F0D';
+    ctx.fillStyle = D.SCREEN;
     ctx.fill();
 
     // The arm: further in is a more worn part of the record
