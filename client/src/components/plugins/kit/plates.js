@@ -2,6 +2,7 @@
  * Faceplate paints. One flat enamel colour per plugin; related plugins sit close together.
  * `job` groups the effects by what they are for, `find` holds other words people search with;
  * what an effect is and does in words is in the locale store (`fxkind.*`, `fxdoes.*`).
+ * `added` is the day a new one came, see useNewItems.
  * `dark: true` plates carry bone lettering, all others carry ink.
  */
 export const INK = '#16130F';
@@ -25,7 +26,7 @@ export const PLATES = {
   Saturator: { name: 'Ember', job: 'texture', find: 'satürasyon distortion tüp tube bant tape', paint: '#CC8250' },
   Clipper: { name: 'Shear', job: 'level', find: 'kırpma soft hard', paint: '#ABADA8' },
   ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
-  Vinyl: { name: 'Crate', job: 'texture', find: 'vinyl lofi lo-fi', paint: '#3D4B5C', dark: true },
+  Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl lofi lo-fi', paint: '#3D4B5C', dark: true },
   ModernReverb: { name: 'Aether', job: 'space', find: 'oda salon hall room', paint: '#8E92B8' },
   ModernDelay: { name: 'Chrono', job: 'space', find: 'eko echo yankı tekrar', paint: '#6F5443', dark: true },
   StardustChorus: { name: 'Stardust', job: 'motion', find: 'koro', paint: '#DBA5A2' },

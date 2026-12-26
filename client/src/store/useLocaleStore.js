@@ -344,6 +344,7 @@ const DICT = {
     'fx.output': 'Çıkış',
 
     // Instrument Picker
+    'common.new': 'Yeni',
     'picker.title': 'Enstrüman Ekle',
     'picker.search': 'Enstrüman ara',
     'picker.noMatch': 'Bulunamadı:',
@@ -1159,6 +1160,7 @@ const DICT = {
     'fx.output': 'Output',
 
     // Instrument Picker
+    'common.new': 'New',
     'picker.title': 'Add Instrument',
     'picker.search': 'Search instruments',
     'picker.noMatch': 'Nothing found for',

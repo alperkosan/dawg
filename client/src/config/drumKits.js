@@ -37,6 +37,7 @@ export const DRUM_KITS = [
     id: 'boom-bap',
     name: 'Dusty Boom Bap',
     color: '#d97706',
+    added: '2026-12-25',
     effects: [],
     pads: [
       ['kick', 'Kick_mix', 'Kick', 4, 4, 5, 0],
@@ -54,6 +55,7 @@ export const DRUM_KITS = [
     id: 'lofi',
     name: 'Worn Tape Lo-Fi',
     color: '#8b7bd8',
+    added: '2026-12-25',
     // The tone and slow drift of worn tape. No dust or hiss: that lies under a whole song, not under its drums
     effects: [grit(0.35, 0.5), ['Vinyl', { wear: 0.25, wow: 0.25, flutter: 0.15, crackle: 0, hiss: 0 }]],
     pads: [
@@ -72,6 +74,7 @@ export const DRUM_KITS = [
     id: 'house',
     name: 'Jackin House',
     color: '#22b8a6',
+    added: '2026-12-25',
     effects: [grit(0.2, 0.4), glue(-14, 2)],
     pads: [
       ['kick', 'Kick_mix', 'Kick', 2, 3, -1.7, 0],
@@ -89,6 +92,7 @@ export const DRUM_KITS = [
     id: 'techno',
     name: 'Warehouse Techno',
     color: '#64748b',
+    added: '2026-12-25',
     effects: [grit(0.35, 0.5), glue(-14, 2.5)],
     pads: [
       ['kick', 'Kick_mix', 'Kick', 2, 3, -3, 0],
@@ -106,6 +110,7 @@ export const DRUM_KITS = [
     id: 'trap',
     name: 'Night Drive Trap',
     color: '#7c3aed',
+    added: '2026-12-25',
     effects: [grit(0.25, 0.4), glue(-12, 1.8)],
     pads: [
       ['kick', 'Kick_mix', 'Kick', 2, 3, 1.7, 0],

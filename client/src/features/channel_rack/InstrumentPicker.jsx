@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Search, X } from 'lucide-react';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
+import { NewMark } from '@/components/common/NewMark';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
 import { DRUM_KITS } from '@/config/drumKits';
 import { instrumentKind } from '@/config/instrumentNames';
@@ -11,6 +12,7 @@ import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
 import { listPresets, presetPatch } from '@/services/instrumentPresets';
+import { useNewItems } from '@/hooks/useNewItems';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { playLayered } from './layeredAudition';
@@ -32,12 +34,12 @@ const GROUPS = {
 };
 
 const factoryItems = (category, type, groups) => Object.entries(groups).flatMap(([group, { presets }]) => presets.map((preset) => ({
-  key: `${category}:${preset.id}`, group, type, name: preset.name, color: preset.color, presetName: preset.presetName, multiSamples: preset.multiSamples,
+  key: `${category}:${preset.id}`, group, type, name: preset.name, color: preset.color, presetName: preset.presetName, multiSamples: preset.multiSamples, added: preset.added,
   make: (name) => createInstrumentFromPreset(category, preset, { customName: name }),
 })));
 
 const kitItems = DRUM_KITS.map((kit) => ({
-  key: `kit:${kit.id}`, group: 'kits', icon: 'drum', name: kit.name, color: kit.color, preview: kit.preview,
+  key: `kit:${kit.id}`, group: 'kits', icon: 'drum', name: kit.name, color: kit.color, preview: kit.preview, added: kit.added,
   make: (name) => ({ kit, name }),
 }));
 
@@ -276,6 +278,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
   const [selectedKey, setSelectedKey] = useState(null);
   const [name, setName] = useState('');
   const [playing, setPlaying] = useState(null);
+  const { isNew, markTried } = useNewItems();
 
   const items = useMemo(() => [...ownItems(), ...FACTORY], []);
   const groups = useMemo(() => Object.keys(GROUPS).filter((g) => g === 'all' || items.some((i) => i.group === g)), [items]);
@@ -310,6 +313,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
     if (again) return;
     const { run } = sound.current;
     setPlaying(item.key);
+    markTried(item.key);
     try {
       context.current ||= new AudioContext();
       const ctx = context.current;
@@ -323,12 +327,13 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
       console.warn('[InstrumentPicker] Preview failed:', error);
       if (run === sound.current.run) setPlaying(null);
     }
-  }, [playing, stop]);
+  }, [playing, stop, markTried]);
 
   const add = useCallback((item, as) => {
     stop();
+    markTried(item.key);
     onSelectInstrument(item.make(as?.trim() || item.name));
-  }, [stop, onSelectInstrument]);
+  }, [stop, onSelectInstrument, markTried]);
 
   const list = useRef(null);
   useEffect(() => {
@@ -371,6 +376,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
           {groups.map((g) => (
             <button key={g} type="button" aria-pressed={!query && group === g} onClick={() => { setGroup(g); setQuery(''); }}>
               <InstrumentIcon kind={GROUPS[g].icon} />{isTr ? GROUPS[g].tr : GROUPS[g].en}
+              {g !== 'all' && items.some((i) => i.group === g && isNew(i.key, i.added)) && <NewMark dot />}
             </button>
           ))}
           <button type="button" className="instrument-picker__ai" onClick={() => { onClose(); usePanelsStore.getState().togglePanel('ai-instrument'); }}>
@@ -387,6 +393,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
                     <InstrumentIcon kind={item.icon} of={item} color={item.color} size={28} />
                     <span>{item.name}</span>
                   </button>
+                  {isNew(item.key, item.added) && <NewMark />}
                   <button type="button" className="instrument-picker__plus" tabIndex={-1} title={isTr ? 'Ekle' : 'Add'} onClick={() => add(item)}><Plus size={15} /></button>
                 </div>
               ))}

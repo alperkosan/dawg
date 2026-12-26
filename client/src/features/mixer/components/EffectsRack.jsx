@@ -15,6 +15,8 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
 import { JOBS, getPlate } from '@/components/plugins/kit/plates';
+import { NewMark } from '@/components/common/NewMark';
+import { useNewItems } from '@/hooks/useNewItems';
 import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 import { BRAND_ASSETS } from '@/config/brandAssets';
 import { useDrag, useDrop } from 'react-dnd';
@@ -192,6 +194,8 @@ export const EffectsRack = ({ track }) => {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showAddMenu]);
 
+  const { isNew, markTried } = useNewItems();
+
   const outputTargets = useMemo(() => {
     if (!track || track.type === 'master') return [];
     const master = mixerTracks.filter(tr => tr.type === 'master');
@@ -203,8 +207,8 @@ export const EffectsRack = ({ track }) => {
   const effectGroups = useMemo(() => {
     const words = plain(searchQuery.trim()).split(/\s+/);
     const all = Object.keys(pluginRegistry).map((type) => {
-      const { name, job, find } = getPlate(type);
-      return { type, name, job, find, kind: t(`fxkind.${type}`), does: t(`fxdoes.${type}`) };
+      const { name, job, find, added } = getPlate(type);
+      return { type, name, job, find, added, kind: t(`fxkind.${type}`), does: t(`fxdoes.${type}`) };
     });
     const has = (text) => {
       const parts = plain(text).split(/[^a-z0-9]+/);
@@ -239,6 +243,7 @@ export const EffectsRack = ({ track }) => {
 
   const handleAddEffect = (effectType) => {
     handleMixerEffectAdd(track.id, effectType);
+    markTried(`effect:${effectType}`);
     setShowAddMenu(false);
     setSearchQuery('');
     setSelectedJob('ALL');
@@ -331,12 +336,13 @@ export const EffectsRack = ({ track }) => {
             {effectGroups.map(({ job, effects: list }) => (
               <section key={job} className="effects-rack__add-group" aria-label={t(`fxjob.${job}`)}>
                 {effectGroups.length > 1 && <h4>{t(`fxjob.${job}`)}</h4>}
-                {list.map(({ type, name, kind, does }) => (
+                {list.map(({ type, name, kind, does, added }) => (
                   <button key={type} type="button" className="effects-rack__add-item" onClick={() => handleAddEffect(type)} title={does}>
                     <EffectIcon type={type} />
                     <span className="effects-rack__add-item-text">
                       <span className="effects-rack__add-item-top">
                         <span className="effects-rack__add-item-name">{kind}</span>
+                        {isNew(`effect:${type}`, added) && <NewMark />}
                         {name !== kind && <span className="effects-rack__add-item-brand">{name}</span>}
                       </span>
                       <span className="effects-rack__add-item-does">{does}</span>

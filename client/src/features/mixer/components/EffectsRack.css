@@ -303,6 +303,8 @@
   text-overflow: ellipsis;
 }
 
+.effects-rack__add-item-top .new-mark { align-self: center; margin-right: auto; }
+
 .effects-rack__add-item-brand {
   font-size: 12px;
   color: var(--zenith-text-tertiary);
