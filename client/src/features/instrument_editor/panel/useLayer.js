@@ -29,7 +29,7 @@ const preview = (id) => {
 };
 /** The engine's own copy and the one behind the preview keys. */
 const players = (id) => [AudioEngineGlobal.get()?.instruments?.get(id), preview(id)].filter(Boolean);
-const settling = (x) => !x || (x.settling ?? Boolean(x.next));
+const settling = (x) => !x || Boolean(x.next || x.arriving);
 
 /** The notes this channel plays: in the open pattern, else in the first one that has any. */
 function notesOf(id) {

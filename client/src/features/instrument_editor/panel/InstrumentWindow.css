@@ -149,3 +149,8 @@
   .inst-shelf__group { grid-template-columns: minmax(0, 1fr); }
   .inst-shelf h4 { line-height: 24px; }
 }
+@container instrument (min-width: 520px) and (max-width: 760px) {
+  .inst-sides { flex-direction: row; }
+  .inst-sides > [role=tablist] { flex: 1; }
+  .fp .inst-layer__front { height: 52px; padding: 0 20px; }
+}
