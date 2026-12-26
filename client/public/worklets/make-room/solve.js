@@ -18,9 +18,9 @@ export const middle = (l) => { const s = sorted(l); return s.length ? (s[(s.leng
 const mono = (x) => (x[1] ? x[0].map((v, i) => (v + x[1][i]) / 2) : x[0]);
 
 /** The part of a sound where kicks and basses meet: 28-160 Hz, steep above. */
-export function lows(x, rate) {
+export function lows(x, rate, from = 28) {
   const y = Float64Array.from(x);
-  for (const [f, low] of [[28, 0], [160, 1], [160, 1]]) {
+  for (const [f, low] of [[from, 0], [Math.max(160, 1.5 * from), 1], [Math.max(160, 1.5 * from), 1]]) {
     const o = (2 * Math.PI * f) / rate, c = Math.cos(o), al = Math.sin(o) / Math.SQRT2, a = 1 + al, k = (low ? 1 - c : 1 + c) / 2 / a;
     const b1 = (low ? 2 : -2) * k, a1 = (-2 * c) / a, a2 = (1 - al) / a;
     let u = 0, v = 0;
@@ -74,15 +74,23 @@ function spectrum(x, list, rate) {
 }
 
 /** The curve of loudness of the low part, wave by wave, without the ripple of the wave itself. One value per ms, dB. */
-export function curve(x, from, seconds, rate) {
-  const pad = 0.15, m = Math.ceil((seconds + 2 * pad) * rate), n = 2 ** Math.ceil(Math.log2(m)), re = new Float64Array(n), im = new Float64Array(n), start = Math.round(from - pad * rate);
-  for (let i = 0; i < m; i++) { const e = Math.min(1, i / (0.02 * rate), (m - i) / (0.02 * rate)); re[i] = (x[start + i] || 0) * e; }
+export function curve(x, from, seconds, rate, low = 28) {
+  const thin = Math.max(1, Math.floor(rate / 2700)), hz = rate / thin, pad = 0.15, m = Math.ceil((seconds + 2 * pad) * hz), n = 2 ** Math.ceil(Math.log2(m));
+  const re = new Float64Array(n), im = new Float64Array(n), start = Math.round(from - pad * rate);
+  for (let i = 0; i < m; i++) {
+    let t = 0;
+    for (let j = 0, k = start + i * thin; j < thin; j++, k++) t += x[k] || 0;
+    re[i] = (t / thin) * Math.min(1, i / (0.02 * hz), (m - i) / (0.02 * hz));
+  }
   fft(re, im);
-  const edge = (f) => { if (f < 14 || f > 230) return 0; if (f < 28) return Math.sin((Math.PI / 2) * ((f - 14) / 14)) ** 2; return f <= 150 ? 1 : Math.cos((Math.PI / 2) * ((f - 150) / 80)) ** 2; };
-  for (let k = 0; k < n; k++) { const q = k < n / 2 ? 2 * edge((k * rate) / n) : 0; re[k] *= q; im[k] *= -q; } // conjugate: a forward transform then runs backwards
+  const edge = (f) => { if (f < low / 2 || f > 230) return 0; if (f < low) return Math.sin((Math.PI / 2) * ((2 * f) / low - 1)) ** 2; return f <= 150 ? 1 : Math.cos((Math.PI / 2) * ((f - 150) / 80)) ** 2; };
+  for (let k = 0; k < n; k++) { const q = k < n / 2 ? 2 * edge((k * hz) / n) : 0; re[k] *= q; im[k] *= -q; } // conjugate: a forward transform then runs backwards
   fft(re, im);
-  const out = new Float32Array(Math.round(seconds * 1000));
-  for (let t = 0; t < out.length; t++) { const i = Math.round((pad + t / 1000) * rate); out[t] = db((re[i] * re[i] + im[i] * im[i]) / (2 * n * n)); }
+  const out = new Float32Array(Math.round(seconds * 1000)), middleOf = (thin - 1) / 2 / rate;
+  for (let t = 0; t < out.length; t++) {
+    const p = (pad + t / 1000 - middleOf) * hz, i = Math.floor(p), f = p - i, e = (j) => re[j] * re[j] + im[j] * im[j];
+    out[t] = db((e(i) + (e(i + 1) - e(i)) * f) / (2 * n * n));
+  }
   return out;
 }
 
@@ -101,7 +109,10 @@ export function shorten(key, list, length, rate) {
 /** Everything the answer is made of. `bass` and `key` are lists of channels. */
 export function listen(bass, key, rate) {
   const b = mono(bass), k = mono(key || [new Float32Array(b.length)]), { list, level } = findHits(k, rate);
-  const B = lows(b, rate), K = lows(k, rate), a = { rate, bass, key, b, k, B, K, hits: list, level };
+  const a = { rate, bass, key, b, k, hits: list, level };
+  Object.assign(a, region(a));
+  // A bass that lives under the kick stays where it is, so it is not measured against the kick either.
+  const B = (a.B = lows(b, rate, a.bottom || 28)), K = (a.K = lows(k, rate, a.bottom || 28));
   a.kick = moments(K, list, rate);
   a.low = moments(B, list, rate);
   const loudest = Math.max(-200, ...a.low.flatMap((q) => [q.head, q.tail, q.after]).filter(Number.isFinite));
@@ -109,9 +120,11 @@ export function listen(bass, key, rate) {
   return a;
 }
 const over = (a, x, y, part) => middle(a.both.map((i) => x[i][part] - y[i][part]));
+/** Kicks often come in two sorts, with a new bass note and between two. The crowded sort decides, not the average of both. */
+const stands = (a, x, y) => { const s = sorted(a.both.map((i) => x[i].head - y[i].head)); return s[Math.floor(s.length * 0.25)]; };
 
 /** What the engine makes of the bass with these settings, in the same moments. */
-export const heard = (a, settings) => moments(lows(render([a.b], [a.k], settings, a.rate).out[0], a.rate), a.hits, a.rate);
+export const heard = (a, settings) => moments(lows(render([a.b], [a.k], settings, a.rate).out[0], a.rate, a.bottom || 28), a.hits, a.rate);
 
 /** Adding up or eating each other? dB the sum has over two strangers of the same loudness. */
 function phase(a) {
@@ -121,7 +134,7 @@ function phase(a) {
 
 /** The part of the spectrum both of them use at the hit. */
 function region(a) {
-  const list = a.both.map((i) => a.hits[i]), K = spectrum(a.k, list, a.rate), B = spectrum(a.b, list, a.rate), hi = Math.floor(400 / K.hz), lo = Math.max(1, Math.round(25 / K.hz));
+  const list = a.hits, K = spectrum(a.k, list, a.rate), B = spectrum(a.b, list, a.rate), hi = Math.floor(400 / K.hz), lo = Math.max(1, Math.round(25 / K.hz));
   let sum = 0, deep = 0, all = 0;
   const both = []; for (let i = lo; i <= hi; i++) { const v = Math.min(K.g[i], B.g[i]); both.push(v); sum += v; }
   const at = (share) => { let t = 0; for (let i = 0; i < both.length; i++) { t += both[i]; if (t >= share * sum) return (i + lo) * K.hz; } return hi * K.hz; };
@@ -134,7 +147,7 @@ function region(a) {
 /** Seconds until the kick is over: it has sunk under the bass, or, under a louder bass, lost most of itself. */
 function sinks(a) {
   return middle(a.both.filter((_, i) => i < 40).map((i) => {
-    const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(a.k, at, s, a.rate), b = curve(a.b, at, s, a.rate), body = Math.max(...k) - GOAL.head - 3;
+    const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(a.k, at, s, a.rate, a.bottom || 28), b = curve(a.b, at, s, a.rate, a.bottom || 28), body = Math.max(...k) - GOAL.head - 3;
     for (let t = k.length - 1; t > 20; t--) if (k[t] > Math.min(b[t], body)) return t / 1000;
     return 0.02;
   }));
@@ -142,22 +155,22 @@ function sinks(a) {
 
 /** Finds depth and return for a bass as it is. */
 function fit(a, want = GOAL.head) {
-  const { top, bottom } = region(a), gaps = sorted(a.hits.map((q) => q.gap)), often = gaps[Math.floor(gaps.length * 0.1)] ?? 1, until = sinks(a);
+  const { top, bottom } = a, gaps = sorted(a.hits.map((q) => q.gap)), often = gaps[Math.floor(gaps.length * 0.1)] ?? 1, until = sinks(a);
   // Back in place when the kick has sunk under the bass, and in any case before the next hit.
   const back = clamp(Math.min(Math.max(1.1 * until, 0.12), 0.85 * often), 0.07, 0.22);
   const s = { ...DEFAULTS, back: Math.round(back * 1000) / 1000, top, bottom, hit: Math.round(a.level * 10) / 10, depth: 0 };
-  const need = want - over(a, a.kick, a.low, 'head');
+  const need = want - stands(a, a.kick, a.low);
   if (need <= 1) return { settings: s, need, until, reached: want - need };
   let lo = 0, hi = GOAL.far * 1.5, reached = 0;
-  for (let i = 0; i < 9; i++) { s.depth = (lo + hi) / 2; reached = over(a, a.kick, heard(a, s), 'head'); if (reached < want) lo = s.depth; else hi = s.depth; }
+  for (let i = 0; i < 9; i++) { s.depth = (lo + hi) / 2; reached = stands(a, a.kick, heard(a, s)); if (reached < want) lo = s.depth; else hi = s.depth; }
   s.depth = Math.round(Math.min(GOAL.far, s.depth) * 2) / 2;
-  return { settings: s, need, until, reached: over(a, a.kick, heard(a, s), 'head') };
+  return { settings: s, need, until, reached: stands(a, a.kick, heard(a, s)) };
 }
 
 /** The longest kick whose ring lets the bass through, or null if none does. */
 function length(a, bass, raise) {
   for (let l = 0.6; l >= 0.119; l -= 0.02) {
-    const k = moments(lows(shorten([a.k], a.hits, l, a.rate)[0], a.rate), a.hits, a.rate);
+    const k = moments(lows(shorten([a.k], a.hits, l, a.rate)[0], a.rate, a.bottom || 28), a.hits, a.rate);
     if (over(a, k, bass, 'tail') - raise <= GOAL.tail) return { length: Math.round(l * 100) / 100, tail: over(a, k, bass, 'tail') - raise };
   }
   return { length: 0.12, tail: NaN };
@@ -177,15 +190,16 @@ export function solve(a) {
   if (a.both.length < Math.max(1, 0.1 * a.hits.length)) return say('apart', { hits: a.hits.length });
   const ph = phase(a);
   if (ph.alike > 0.97) return say('same', { alike: ph.alike });
-  const head = over(a, a.kick, a.low, 'head'), ring = over(a, a.kick, a.low, 'tail'), level = middle(a.both.map((i) => a.kick[i].head - Math.max(a.low[i].head, a.low[i].tail || -200, a.low[i].after || -200)));
+  const head = stands(a, a.kick, a.low), ring = over(a, a.kick, a.low, 'tail'), level = middle(a.both.map((i) => a.kick[i].head - Math.max(a.low[i].head, a.low[i].tail || -200, a.low[i].after || -200)));
   const f = fit(a), facts = { hits: a.hits.length, both: a.both.length, head, ring, level, phase: ph.sum, until: f.until, reached: f.reached, need: f.need }, advice = {};
   if (ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
-  if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 6)) / 2 };
+  if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 12)) / 2 };
   if (f.settings.depth >= GOAL.far && f.reached < GOAL.head - 1) advice.lower = { by: Math.round(2 * Math.min(6, GOAL.head - f.reached)) / 2 };
   const bass = f.settings.depth > 0 ? heard(a, f.settings) : a.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
   if (rings - raise > GOAL.tail + 0.75) advice.shorten = length(a, bass, raise);
-  const state = advice.flip ? 'against' : advice.shorten && (ring > GOAL.tail + 0.75 || f.settings.depth === 0) ? 'ring' : f.settings.depth > 0 ? 'room' : advice.raise ? 'quiet' : 'fine';
+  const quiet = advice.raise && level - GOAL.head > rings - GOAL.tail;
+  const state = advice.flip ? 'against' : quiet ? 'quiet' : advice.shorten && (ring > GOAL.tail + 0.75 || f.settings.depth === 0) ? 'ring' : f.settings.depth > 0 ? 'room' : advice.raise ? 'quiet' : 'fine';
   // The hit to look at: the one closest to what is typical, in the first half if it can be.
   const off = (i) => Math.abs(a.kick[i].head - a.low[i].head - head) + Math.abs((a.kick[i].tail - a.low[i].tail || 0) - (ring || 0)) + (a.hits[i].gap < 0.42 ? 3 : 0);
   const show = a.both.reduce((m, i) => (off(i) < off(m) - 0.05 ? i : m), a.both[0]);

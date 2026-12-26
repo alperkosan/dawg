@@ -16,6 +16,7 @@ export const RANGES = { depth: [0, 24], back: [0.05, 0.6], top: [40, 4000], bott
 export const LATENCY = 0;
 export const ATTACK = 0.006;
 export const STEP = 4; // samples per control step
+const GLIDE = 16; // samples between two updates of moving settings
 const FULL = 6, NONE = 20; // dB below an ordinary hit: still the whole way, not at all
 const REST = 0.035; // seconds in which one hit cannot be two
 
@@ -83,7 +84,7 @@ export class Room {
     this.hi = new Float64Array(5);
     this.lo = new Float64Array(5);
     this.state = [new Float64Array(4), new Float64Array(4)];
-    this.p = null;
+    this.p = null; // the settings as they are right now
     this.reset();
   }
 
@@ -93,7 +94,8 @@ export class Room {
     this.how.fill(0);
     this.voice = 0;
     this.frame = 0;
-    this.u = this.du = 0;
+    this.w = new Float64Array(5); // how much of each filter output is taken now: u, and the two of each shelf
+    this.dw = new Float64Array(5);
     this.cut = 0; // dB the low part is back right now
     this.count = 0; // hits so far
     for (const s of this.state) s.fill(0);
@@ -113,7 +115,7 @@ export class Room {
     if (!moved) return;
     this.made = true;
     shelf(p.top, p.depth, this.rate, this.hi);
-    if (p.bottom >= 10) shelf(p.bottom, -p.depth, this.rate, this.lo);
+    shelf(Math.max(5, p.bottom), p.bottom < 10 ? 0 : -p.depth, this.rate, this.lo);
     this.least = 10 ** ((p.hit - NONE) / 20);
     this.full = p.depth > 0 ? 1 / (1 - 10 ** (-p.depth / 20)) : 0;
   }
@@ -134,11 +136,11 @@ export class Room {
    * `trace` receives the reduction in dB, one value per STEP samples.
    */
   process(bass, key, out, settings, frames = bass[0].length, trace = null) {
-    this.settle(settings, frames);
+    if (!this.p) this.settle(settings, GLIDE);
     const { hits, state, hi, lo, how, at } = this;
-    const wide = this.p.bottom < 10, k0 = key?.[0], k1 = key?.[1] || k0;
+    const k0 = key?.[0], k1 = key?.[1] || k0;
     const x0 = bass[0], x1 = bass[1], y0 = out[0], y1 = x1 && out[1], s0 = state[0], s1 = state[1];
-    let { u, du } = this;
+    const { w, dw } = this;
     for (let i = 0; i < frames; i++) {
       const k = k0 ? (k0[i] + k1[i]) * 0.5 : 0;
       if (hits.next(Number.isFinite(k) ? k : 0, this.least)) {
@@ -148,6 +150,7 @@ export class Room {
         this.count++;
       }
       if ((this.frame & (STEP - 1)) === 0) {
+        if ((this.frame & (GLIDE - 1)) === 0) this.settle(settings, GLIDE);
         // A hit is as strong as its peak, which arrives a few samples after its start.
         if (hits.since < hits.wait) {
           const s = strength(20 * Math.log10(hits.level + 1e-9) - this.p.hit);
@@ -155,34 +158,30 @@ export class Room {
         }
         this.cut = this.line(this.frame);
         const to = this.cut > 0 ? (1 - 10 ** (-this.cut / 20)) * this.full : 0;
-        du = (to - u) / STEP;
-        if (to === 0 && u < 1e-7) u = du = 0;
+        if (to === 0 && w[0] < 1e-7) w[0] = dw[0] = 0; else dw[0] = (to - w[0]) / STEP;
+        dw[1] = (hi[3] - w[1]) / STEP; dw[2] = (hi[4] - w[2]) / STEP; dw[3] = (lo[3] - w[3]) / STEP; dw[4] = (lo[4] - w[4]) / STEP;
         if (trace) trace[(this.frame / STEP) | 0] = this.cut;
       }
-      u += du;
+      for (let j = 0; j < 5; j++) w[j] += dw[j];
       this.frame++;
-      y0[i] = pass(x0[i], s0, hi, lo, wide, u);
-      if (y1) y1[i] = pass(x1[i], s1, hi, lo, wide, u);
+      y0[i] = pass(x0[i], s0, hi, lo, w);
+      if (y1) y1[i] = pass(x1[i], s1, hi, lo, w);
     }
-    this.u = u;
-    this.du = du;
     for (const s of state) for (let i = 0; i < 4; i++) if (!(Math.abs(s[i]) > 1e-18)) s[i] = 0;
   }
 }
 
-function pass(x, s, hi, lo, wide, u) {
+function pass(x, s, hi, lo, w) {
   if (!(x > -1e6 && x < 1e6)) x = 0;
   let v3 = x - s[1], v1 = hi[0] * s[0] + hi[1] * v3, v2 = s[1] + hi[1] * s[0] + hi[2] * v3;
   s[0] = 2 * v1 - s[0];
   s[1] = 2 * v2 - s[1];
-  let y = x + hi[3] * v1 + hi[4] * v2;
-  if (!wide) {
-    v3 = y - s[3]; v1 = lo[0] * s[2] + lo[1] * v3; v2 = s[3] + lo[1] * s[2] + lo[2] * v3;
-    s[2] = 2 * v1 - s[2];
-    s[3] = 2 * v2 - s[3];
-    y += lo[3] * v1 + lo[4] * v2;
-  }
-  return u === 0 ? x : x + u * (y - x);
+  let y = x + w[1] * v1 + w[2] * v2;
+  v3 = y - s[3]; v1 = lo[0] * s[2] + lo[1] * v3; v2 = s[3] + lo[1] * s[2] + lo[2] * v3;
+  s[2] = 2 * v1 - s[2];
+  s[3] = 2 * v2 - s[3];
+  y += w[3] * v1 + w[4] * v2;
+  return w[0] === 0 ? x : x + w[0] * (y - x);
 }
 
 /** A whole recording at once: { out, trace, hits }. The live effect fed the same sound gives the same samples. */
