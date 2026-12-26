@@ -29,7 +29,7 @@
 
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
-import { cellOf } from '@/lib/utils/stepCells';
+import { cellOf, holdsNotes, showsAsPads } from '@/lib/utils/stepCells';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { channelRackGridRenderer } from '@/lib/rendering/worker/renderers/channelRackGridRenderer';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
@@ -42,17 +42,6 @@ const readDevicePixelRatio = () => {
     return 1;
   }
   return window.devicePixelRatio || 1;
-};
-
-// ✅ UTILITY: Convert pitch to MIDI number
-const pitchToMidi = (pitch) => {
-  if (typeof pitch === 'number') return pitch;
-  if (typeof pitch !== 'string') return 72; // ✅ FIX: Default C5 (not C4)
-
-  const noteNames = { C: 0, 'C#': 1, D: 2, 'D#': 3, E: 4, F: 5, 'F#': 6, G: 7, 'G#': 8, A: 9, 'A#': 10, B: 11 };
-  const noteName = pitch.replace(/[0-9-]/g, '');
-  const octave = parseInt(pitch.replace(/[^0-9-]/g, '')) || 4;
-  return (octave + 1) * 12 + (noteNames[noteName] || 0);
 };
 
 const UnifiedGridCanvas = React.memo(({
@@ -488,23 +477,9 @@ const UnifiedGridCanvas = React.memo(({
     };
   }, [scrollXRef, scrollYRef, supportsOffscreenCanvas]);
 
-  // ✅ UTILITY: Detect if instrument should use step sequencer mode
-  // Step sequencer: all notes are C4 or C5 (standard drum programming)
-  // Mini preview: notes with other pitches (melodic instruments)
-  const isStepSequencerMode = useCallback((notes, instrument) => {
-    if (instrument?.pads) return false; // a kit has a drum per key: it is written in the piano roll
-    if (notes.length === 0) return true; // Default to step sequencer for empty
-
-    const C4_MIDI = 60;
-    const C5_MIDI = 72;
-
-    // Check if all notes are C4 or C5
-    return notes.every(note => {
-      const pitch = note.pitch !== undefined && note.pitch !== null ? note.pitch : C5_MIDI;
-      const midi = pitchToMidi(pitch);
-      return midi === C4_MIDI || midi === C5_MIDI;
-    });
-  }, []);
+  const isStepSequencerMode = useCallback((notes, instrument) => (
+    showsAsPads(notes, { kit: Boolean(instrument?.pads), holds: holdsNotes(instrument) })
+  ), []);
 
   // Without OffscreenCanvas the worker's own renderer draws here, so there is one look and not two
   const drawHereRef = useRef(null);
@@ -763,7 +738,8 @@ function serializeInstrument(instrument) {
     color: instrument.color || null,
     isActive: Boolean(instrument.isActive),
     isMuted: Boolean(instrument.isMuted),
-    kit: Boolean(instrument.pads)
+    kit: Boolean(instrument.pads),
+    holds: holdsNotes(instrument)
   };
 }
 
@@ -800,7 +776,8 @@ function buildInstrumentSignature(instruments = []) {
         instrument.color ?? '',
         instrument.isActive ? '1' : '0',
         instrument.isMuted ? '1' : '0',
-        instrument.pads ? '1' : '0'
+        instrument.pads ? '1' : '0',
+        holdsNotes(instrument) ? '1' : '0'
       ].join(':');
     })
     .join('|');

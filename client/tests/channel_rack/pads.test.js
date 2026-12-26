@@ -39,3 +39,12 @@ describe('pads of the channel rack', () => {
     expect(strokes).toContain('#ff0000');
   });
 });
+
+describe('hits beside the steps', () => {
+  it('stand where they sound, each until the next', () => {
+    const { fills } = draw({ notesData: { a: [hit(0, 100), hit(2, 100), hit(2.5, 50), hit(6.2, 100)] } });
+    const hits = fills.map(([, x, , width]) => [x / STEP_WIDTH, width]);
+    expect(hits).toEqual([[0, STEP_WIDTH - 2], [2, STEP_WIDTH / 2 - 2], [2.5, STEP_WIDTH - 2], [99 / 16, STEP_WIDTH - 2]]);
+    expect(fills[2][4]).toBe(fills[0][4] / 2);
+  });
+});

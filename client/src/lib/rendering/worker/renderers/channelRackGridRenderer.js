@@ -3,7 +3,7 @@
  * Modern Tactile Hardware Step-Pad Aesthetic — Zero shadowBlur overhead, crisp DPR alignment
  */
 
-import { cellOf, padParts } from '../../../utils/stepCells.js';
+import { cellOf, showsAsPads } from '../../../utils/stepCells.js';
 import { hair, horizontals, scaleOf, snap, verticals } from '../../crisp.js';
 import { ROW_HEIGHT, STEP_WIDTH } from '../../channelRackMetrics.js';
 
@@ -193,7 +193,7 @@ function drawHardwareStepPads(ctx, state, bounds, styles) {
     const instrument = instruments[row];
     if (!instrument) continue;
     const notes = notesData[instrument.id] || [];
-    if (!isStepSequencerRow(notes, instrument)) continue;
+    if (!showsAsPads(notes, instrument)) continue;
 
     const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
 
@@ -225,7 +225,7 @@ function drawNotesLayer(ctx, state, bounds, styles) {
     const padColor = instrument.color || styles.accentCool;
     const isMuted = Boolean(instrument.isMuted);
 
-    if (isStepSequencerRow(notes, instrument)) {
+    if (showsAsPads(notes, instrument)) {
       drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewportWidth, padColor, isMuted);
     } else {
       drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles, instrument.kit);
@@ -241,39 +241,23 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
     ctx.globalAlpha = 0.42;
   }
 
-  const cells = new Map();
   for (const note of notes) {
     const step = cellOf(note);
     if (step < startStep || step > endStep) continue;
-    if (!cells.has(step)) cells.set(step, []);
-    cells.get(step).push(note);
-  }
-
-  for (const [step, cellNotes] of cells) {
     const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
     if (padX + PAD_WIDTH < 0 || padX > viewportWidth) continue;
 
-    // The pad keeps its place on the grid; what lies before a late hit, or above a quiet one, stays dim
+    // What a quiet hit leaves of its pad stays dim
     traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
     ctx.save();
     ctx.clip();
     ctx.fillStyle = withAlpha(padColor, 0.3);
     ctx.fillRect(padX, padY, PAD_WIDTH, PAD_HEIGHT);
-    for (const { note, from, to } of padParts(cellNotes, step)) {
-      if (note.isMuted) continue;
-      const level = padLevel(note.velocity);
-      const x = padX + from * PAD_WIDTH;
-      const width = Math.max(1, (to - from) * PAD_WIDTH - (to < 1 ? 1 : 0));
-      const top = snap(padY + PAD_HEIGHT * (1 - level), scale);
-      ctx.fillStyle = padColor;
-      ctx.fillRect(x, top, width, padY + PAD_HEIGHT - top);
-      ctx.fillStyle = `rgba(255, 255, 255, ${velocityOf(note) > FULL_VELOCITY ? 0.85 : 0.3})`;
-      ctx.fillRect(x, top, width, 2);
-    }
+    if (!note.isMuted) drawHit(ctx, padX, padY, PAD_WIDTH, note, padColor, scale);
     ctx.restore();
 
     // A hit that is muted in the piano roll is hollow here too
-    if (cellNotes.every((note) => note.isMuted)) {
+    if (note.isMuted) {
       traceRoundedRect(ctx, padX + 0.75, padY + 0.75, PAD_WIDTH - 1.5, PAD_HEIGHT - 1.5, PAD_RADIUS);
       ctx.strokeStyle = padColor;
       ctx.lineWidth = 1.5;
@@ -282,6 +266,37 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
   }
 
   ctx.restore();
+}
+
+/** Stands as high as the hit is loud, with a bright edge where it starts to be quieter than full */
+function drawHit(ctx, x, padY, width, note, color, scale) {
+  const top = snap(padY + PAD_HEIGHT * (1 - padLevel(note.velocity)), scale);
+  ctx.fillStyle = color;
+  ctx.fillRect(x, top, width, padY + PAD_HEIGHT - top);
+  ctx.fillStyle = `rgba(255, 255, 255, ${velocityOf(note) > FULL_VELOCITY ? 0.85 : 0.3})`;
+  ctx.fillRect(x, top, width, 2);
+}
+
+/**
+ * Hits on one pitch that do not sit on the steps: at the moment they sound, each until the next one or its end.
+ * As high as on the pads, so a roll or a loose hat is read like the rows around it.
+ */
+function drawFreeHits(ctx, notes, padY, scrollX, viewportWidth, color, scale) {
+  const sorted = [...notes].sort((a, b) => getNoteStart(a) - getNoteStart(b));
+  sorted.forEach((note, i) => {
+    const start = getNoteStart(note);
+    const next = i + 1 < sorted.length ? getNoteStart(sorted[i + 1]) : Infinity;
+    const x = snap(start * STEP_WIDTH - scrollX, scale);
+    const end = snap(Math.min(start + getNoteLength(note, true), next) * STEP_WIDTH - scrollX, scale);
+    if (end < 0 || x > viewportWidth) return;
+    const width = Math.max(2, end - x - 2);
+    if (note.isMuted) {
+      ctx.fillStyle = withAlpha(color, 0.3);
+      ctx.fillRect(x, padY + PAD_HEIGHT / 2, width, PAD_HEIGHT / 2);
+    } else {
+      drawHit(ctx, x, padY, width, note, color, scale);
+    }
+  });
 }
 
 /** 0 to 127 however the note stores it */
@@ -325,6 +340,12 @@ function drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startSte
     ctx.globalAlpha = 0.42;
   }
 
+  if (!lanes && notes.every((note) => getNotePitch(note) === getNotePitch(notes[0]))) {
+    drawFreeHits(ctx, notes, rowY + PAD_Y_OFFSET, scrollX, viewportWidth, padColor || styles.accentCool, scaleOf(ctx));
+    ctx.restore();
+    return;
+  }
+
   for (let i = 0; i < notes.length; i++) {
     const note = notes[i];
     const step = getNoteStart(note);
@@ -360,7 +381,7 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   if (!instrument) return;
 
   const notes = state.notesData[instrumentId] || [];
-  if (!isStepSequencerRow(notes, instrument)) return;
+  if (!showsAsPads(notes, instrument)) return;
 
   const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
   const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
@@ -409,18 +430,6 @@ function drawPatternOverlay(ctx, patternLength, totalSteps, scrollX, width, heig
       }
     }
   }
-}
-
-function isStepSequencerRow(notes, instrument) {
-  if (instrument?.kit) return false;
-  if (!notes || !notes.length) return true;
-  for (let i = 0; i < notes.length; i++) {
-    const midi = getNotePitch(notes[i]);
-    if (midi !== 60 && midi !== 72) {
-      return false;
-    }
-  }
-  return true;
 }
 
 function getNoteStart(note) {

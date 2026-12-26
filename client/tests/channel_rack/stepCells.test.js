@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { cellOf, notesInCell, padParts, timeInGroove } from '@/lib/utils/stepCells.js';
+import { cellOf, holdsNotes, notesInCell, showsAsPads, timeInGroove } from '@/lib/utils/stepCells.js';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand.js';
 import { AddNoteCommand } from '@/lib/commands/AddNoteCommand.js';
 import { useArrangementStore } from '@/store/useArrangementStore.js';
@@ -17,15 +17,32 @@ describe('notes between the steps of the channel rack', () => {
     expect(notesInCell(undefined, 0)).toEqual([]);
   });
 
-  it('lights the pad from where the hit sounds', () => {
-    expect(padParts([at(4)], 4)).toMatchObject([{ from: 0, to: 1 }]);
-    expect(padParts([at(4.02)], 4)[0].from).toBe(0);
-    expect(padParts([at(3.984)], 4)[0].from).toBe(0);
-    expect(padParts([at(7.25)], 7)).toMatchObject([{ from: 0.25, to: 1 }]);
+  it('shows pads for what pads can write: hits on the steps, straight or in one groove', () => {
+    expect(showsAsPads([])).toBe(true);
+    expect(showsAsPads([0, 4, 8, 12.02].map(at))).toBe(true);
+    expect(showsAsPads([0, 1.3, 4, 5.33, 9.3, 13.35].map(at))).toBe(true); // every second 16th equally late
   });
 
-  it('shares the pad between the hits of a roll', () => {
-    expect(padParts([at(32.5), at(32)], 32)).toMatchObject([{ from: 0, to: 0.5 }, { from: 0.5, to: 1 }]);
+  it('shows the piano roll for a roll, loose timing or another pitch', () => {
+    expect(showsAsPads([at(0), at(32), at(32.5)])).toBe(false);
+    expect(showsAsPads([at(0), at(4.02), at(8.2)])).toBe(false);
+    expect(showsAsPads([{ ...at(0), pitch: 62 }])).toBe(false);
+    expect(showsAsPads([{ ...at(0), pitch: 'C5' }])).toBe(true);
+    expect(showsAsPads([at(0)], { kit: true })).toBe(false);
+  });
+
+  it('minds the length only where it is heard', () => {
+    const held = [{ ...at(0), length: 4, visualLength: 4 }];
+    expect(showsAsPads(held, { holds: holdsNotes({ type: 'sample' }) })).toBe(true);
+    expect(showsAsPads(held, { holds: holdsNotes({ type: 'zenith' }) })).toBe(false);
+    expect(showsAsPads(held, { holds: holdsNotes({ type: 'sample', multiSamples: [{}, {}] }) })).toBe(false);
+    expect(showsAsPads([{ ...at(0), length: 64, visualLength: 1 }], { holds: true })).toBe(true); // written on the rack
+  });
+
+  it('keeps a row on pads while hits are added to its groove', () => {
+    const notes = [at(1.3), at(5.3)];
+    for (const step of [0, 9, 13, 3]) notes.push(at(timeInGroove({ hat: notes }, 'hat', step)));
+    expect(showsAsPads(notes)).toBe(true);
   });
 });
 

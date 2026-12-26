@@ -48,15 +48,29 @@ export function timeInGroove(data, instrumentId, step, pitch) {
   return step;
 }
 
+/** A one-shot plays to its end however short its note is; everything else stops with the note */
+export const holdsNotes = (instrument) => instrument?.type !== 'sample' || Boolean(instrument.multiSamples?.length);
+
+const isStepPitch = (pitch) => pitch == null || pitch === 60 || pitch === 72 || pitch === 'C4' || pitch === 'C5';
+const lengthOf = (note) => note.visualLength ?? note.length ?? 1;
+
 /**
- * How the notes of one step share its pad: each lights it from where it sounds to where the next begins.
- * @returns {Array<{note: object, from: number, to: number}>} parts of the pad, 0 to 1
+ * Whether a channel shows as pads. Pads say "a hit on this step" and nothing else, so they are only for notes
+ * they could have written themselves: one per step, straight or all in the same groove, and one step long where
+ * the length is heard. Everything else (rolls, loose timing, held notes, melodies, drum kits) is shown as it
+ * lies in the piano roll.
+ * @param {{kit?: boolean, holds?: boolean}} [channel] `holds`: its notes sound as long as they are held
  */
-export function padParts(notesOfCell, step) {
-  const from = (note) => {
-    const late = startOf(note) - step;
-    return late < STRAIGHT ? 0 : late;
-  };
-  const sorted = [...notesOfCell].sort((a, b) => startOf(a) - startOf(b));
-  return sorted.map((note, i) => ({ note, from: from(note), to: sorted[i + 1] ? from(sorted[i + 1]) : 1 }));
+export function showsAsPads(notes, { kit = false, holds = false } = {}) {
+  if (kit) return false;
+  const taken = new Set();
+  const groove = new Map();
+  for (const note of notes || []) {
+    const cell = cellOf(note);
+    if (!isStepPitch(note.pitch) || (holds && Math.abs(lengthOf(note) - 1) > 0.25) || taken.has(cell)) return false;
+    taken.add(cell);
+    const place = cell % 4;
+    groove.set(place, [...(groove.get(place) || []), startOf(note) - cell]);
+  }
+  return [...groove.values()].every((late) => Math.max(...late) - Math.min(...late) <= STRAIGHT * 2);
 }
