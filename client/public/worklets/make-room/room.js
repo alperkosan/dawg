@@ -1,16 +1,20 @@
 /**
  * Make room: on every hit of the key, the low part of the bass steps back and returns. Nothing else moves.
- * No imports, no globals: the same file runs in the worklet, in a worker and in tests.
+ * No globals: the same files run in the worklet, in a worker and in tests.
  *
+ * Before that, where it helps, the low waves are turned to push with the kick (align.js). Then
  * out = in + u * (shelf(in) - in). At rest u is 0, so the output is the input, sample for sample, and there is no
  * crossover whose phase could be heard. No look-ahead: the detector answers inside the first wave of the hit.
  */
+import { Align, DECIDE } from './align.js';
+
 export const DEFAULTS = {
   depth: 0, // dB the low part steps back at a full hit
   back: 0.16, // seconds from the hit until it has fully returned
   top: 120, // Hz: below this it moves, above it stays
   bottom: 0, // Hz: below this it stays too. 0 = moves all the way down
   hit: -12, // dB: how loud an ordinary hit of the key is, as the detector reads it
+  align: 0, // 1 = the low waves of the bass are turned to push with the kick
 };
 export const RANGES = { depth: [0, 24], back: [0.05, 0.6], top: [40, 4000], bottom: [0, 2000], hit: [-60, 12] };
 export const LATENCY = 0;
@@ -79,6 +83,7 @@ export class Room {
   constructor(rate) {
     this.rate = rate;
     this.hits = new Hits(rate);
+    this.align = new Align(rate);
     this.at = new Float64Array(VOICES);
     this.how = new Float64Array(VOICES);
     this.hi = new Float64Array(5);
@@ -88,8 +93,13 @@ export class Room {
     this.reset();
   }
 
+  /** The hits the solver has heard: { b, k } low waves of bass and kick around each. */
+  know(hits) { this.align.past = hits.slice(); }
+
   reset() {
     this.hits.reset();
+    this.align.reset();
+    this.late = -1; // samples since a hit whose turn is not chosen yet
     this.at.fill(-1e9);
     this.how.fill(0);
     this.voice = 0;
@@ -137,18 +147,28 @@ export class Room {
    */
   process(bass, key, out, settings, frames = bass[0].length, trace = null) {
     if (!this.p) this.settle(settings, GLIDE);
-    const { hits, state, hi, lo, how, at } = this;
+    const { hits, state, hi, lo, how, at, align } = this, turning = settings.align >= 0.5;
+    const leaves = (t) => 10 ** ((-this.p.depth * dip(t, this.p.back)) / 20), decide = Math.round(DECIDE * this.rate);
+    if (!turning) align.go(0);
     const k0 = key?.[0], k1 = key?.[1] || k0;
     const x0 = bass[0], x1 = bass[1], y0 = out[0], y1 = x1 && out[1], s0 = state[0], s1 = state[1];
     const { w, dw } = this;
     for (let i = 0; i < frames; i++) {
       const k = k0 ? (k0[i] + k1[i]) * 0.5 : 0;
-      if (hits.next(Number.isFinite(k) ? k : 0, this.least)) {
+      let l = clean(x0[i]), r = x1 ? clean(x1[i]) : l;
+      const hit = hits.next(Number.isFinite(k) ? k : 0, this.least);
+      if (turning) align.listen(Number.isFinite(k) ? k : 0, (l + r) * 0.5);
+      if (hit) {
+        if (turning) { align.hit(); this.late = 0; }
         this.voice = (this.voice + 1) % VOICES;
         at[this.voice] = this.frame;
         how[this.voice] = 0;
         this.count++;
       }
+      if (this.late >= 0 && this.late++ === decide) { this.late = -1; if (turning) align.decide(leaves); }
+      l = align.turnOver(l, 0);
+      if (y1) r = align.turnOver(r, 1);
+      align.tick();
       if ((this.frame & (STEP - 1)) === 0) {
         if ((this.frame & (GLIDE - 1)) === 0) this.settle(settings, GLIDE);
         // A hit is as strong as its peak, which arrives a few samples after its start.
@@ -164,15 +184,16 @@ export class Room {
       }
       for (let j = 0; j < 5; j++) w[j] += dw[j];
       this.frame++;
-      y0[i] = pass(x0[i], s0, hi, lo, w);
-      if (y1) y1[i] = pass(x1[i], s1, hi, lo, w);
+      y0[i] = pass(l, s0, hi, lo, w);
+      if (y1) y1[i] = pass(r, s1, hi, lo, w);
     }
     for (const s of state) for (let i = 0; i < 4; i++) if (!(Math.abs(s[i]) > 1e-18)) s[i] = 0;
   }
 }
 
+const clean = (x) => (x > -1e6 && x < 1e6 ? x : 0);
+
 function pass(x, s, hi, lo, w) {
-  if (!(x > -1e6 && x < 1e6)) x = 0;
   let v3 = x - s[1], v1 = hi[0] * s[0] + hi[1] * v3, v2 = s[1] + hi[1] * s[0] + hi[2] * v3;
   s[0] = 2 * v1 - s[0];
   s[1] = 2 * v2 - s[1];
@@ -185,13 +206,14 @@ function pass(x, s, hi, lo, w) {
 }
 
 /** A whole recording at once: { out, trace, hits }. The live effect fed the same sound gives the same samples. */
-export function render(bass, key, settings, rate, { warm = 0 } = {}) {
-  const room = new Room(rate), n = bass[0].length, out = bass.map(() => new Float32Array(n)), trace = new Float32Array(Math.ceil(n / STEP)), found = [];
+export function render(bass, key, settings, rate, { warm = 0, known = null } = {}) {
+  const room = new Room(rate); if (known) room.know(known);
+  const n = bass[0].length, out = bass.map(() => new Float32Array(n)), trace = new Float32Array(Math.ceil(n / STEP)), found = [];
   const B = 128;
   if (warm) { // run the end of a loop first, so that its start is already in motion
     const from = n - Math.min(n, Math.ceil(warm / B) * B), dump = bass.map(() => new Float32Array(B));
     for (let i = from; i + B <= n; i += B) room.process(bass.map((x) => x.subarray(i, i + B)), key.map((x) => x.subarray(i, i + B)), dump, settings, B);
-    for (let v = 0; v < VOICES; v++) room.at[v] -= room.frame;
+    room.at.forEach((v, i) => { room.at[i] = v - room.frame; });
     room.frame = 0;
   }
   for (let i = 0; i < n; i += B) {

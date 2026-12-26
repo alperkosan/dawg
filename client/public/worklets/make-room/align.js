@@ -1,0 +1,167 @@
+/**
+ * Turns the low waves of a bass so that they push with the kick and not against it, hit by hit.
+ *
+ * The turn is an all-pass: every frequency keeps its loudness, lows are shifted, highs stay. It changes only in the first
+ * waves of a hit, under the kick, and then stays: an all-pass that does not move cannot be heard.
+ *
+ * Which turn is right depends on waves that have not been played yet. Music repeats, so they are remembered: the solver
+ * hands over the hits it has heard, and the effect keeps the hits it plays. A hit that is not recognised is left alone.
+ */
+const CORNERS = [14, 21, 31, 46, 68, 100, 148, 220]; // Hz. For any bass note some corner gives any turn, 45 degrees apart
+export const TURNS = CORNERS.length + 1; // 0 = as it is
+const BEFORE = 0.06, AFTER = 0.1; // seconds around a hit that are remembered
+const COUNTS = 0.085; // seconds of a kick that must not be eaten
+const READ = 0.045; // seconds of bass that recognise a hit
+const SLIP = 0.008; // seconds a note may come earlier or later against its kick than last time
+const ALIKE = 0.985, SAME = 0.998, KEEP = 96;
+export const DECIDE = 0.022, FADE = 0.012; // seconds after the hit: the turn is chosen, seconds it takes to fade in
+export const WORTH = 0.7; // dB. Less than this is not worth a change
+
+/** Second order all-pass, both poles real: a wide and gentle turn. */
+function turn(hz, rate) {
+  const w = (2 * Math.PI * hz) / rate, c = Math.cos(w), s = Math.sin(w), a = 1 + s;
+  return [(1 - s) / a, (-2 * c) / a, 1, (-2 * c) / a, (1 - s) / a];
+}
+function pass(hz, rate, low) {
+  const w = (2 * Math.PI * hz) / rate, c = Math.cos(w), s = Math.sin(w) / Math.SQRT2, a = 1 + s, k = (low ? 1 - c : 1 + c) / 2 / a;
+  return [k, (low ? 2 : -2) * k, k, (-2 * c) / a, (1 - s) / a];
+}
+const step = (f, s, x) => { const y = f[0] * x + s[0]; s[0] = f[1] * x - f[3] * y + s[1]; s[1] = f[2] * x - f[4] * y; return y; };
+const like = (x, y) => { let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += x[i] * x[i]; b += y[i] * y[i]; c += x[i] * y[i]; } return c / Math.sqrt(a * b + 1e-30); };
+const pairs = (n) => Array.from({ length: n }, () => new Float64Array(2));
+
+export class Align {
+  constructor(rate) {
+    this.rate = rate;
+    this.thin = Math.max(1, Math.round(rate / 1400));
+    this.hz = rate / this.thin;
+    this.lows = [pass(28, rate, false), pass(160, rate, true), pass(160, rate, true)];
+    this.turns = CORNERS.map((f) => turn(f, rate));
+    this.slow = CORNERS.map((f) => turn(f, this.hz));
+    this.at = Math.round(BEFORE * this.hz);
+    this.span = this.at + Math.round(AFTER * this.hz);
+    this.ring = 2 ** Math.ceil(Math.log2(this.span + 8));
+    this.size = Math.ceil(0.08 * rate); // of input kept, to bring a new turn up to date
+    this.old = [new Float32Array(this.size), new Float32Array(this.size)];
+    this.past = []; // hits: { b, k }, low waves of bass and kick, `at` is the hit
+    this.reset();
+  }
+
+  reset() {
+    this.sk = pairs(3); this.sb = pairs(3);
+    this.b = new Float64Array(this.ring); this.k = new Float64Array(this.ring);
+    this.w = this.count = this.pos = 0;
+    this.now = this.next = 0;
+    this.mix = 1;
+    this.st = [pairs(2), pairs(2)]; // per channel: the turn in use, the one coming
+    this.from = -1; // thin sample of the last hit
+    this.stored = true;
+    for (const o of this.old) o.fill(0);
+  }
+
+  /** Once per input sample, before `turnOver`. `key` and `bass` are mono. */
+  listen(key, bass) {
+    let k = key, b = bass;
+    for (let i = 0; i < 3; i++) { k = step(this.lows[i], this.sk[i], k); b = step(this.lows[i], this.sb[i], b); }
+    if (++this.count < this.thin) return;
+    this.count = 0;
+    const i = this.w++ & (this.ring - 1);
+    this.b[i] = b; this.k[i] = k;
+    if (!this.stored && this.w - this.from >= this.span - this.at) this.store();
+  }
+
+  hit() { this.from = this.w; this.stored = false; }
+
+  store() {
+    this.stored = true;
+    const n = this.span, s = this.from - this.at, b = new Float32Array(n), k = new Float32Array(n);
+    for (let i = 0; i < n; i++) { const j = (s + i) & (this.ring - 1); b[i] = s + i < 0 ? 0 : this.b[j]; k[i] = s + i < 0 ? 0 : this.k[j]; }
+    const twin = this.past.findIndex((p) => like(p.b, b) > SAME && like(p.k, k) > SAME);
+    if (twin >= 0) this.past.splice(twin, 1); // once is enough, and the latest is the best guess
+    this.past.push({ b, k });
+    if (this.past.length > KEEP) this.past.shift();
+  }
+
+  /** Earlier hits that sounded like this one up to now, each with how far it lies beside it. */
+  known() {
+    const n = Math.round(READ * this.hz), slip = Math.round(SLIP * this.hz), since = this.w - this.from, x = new Float64Array(n), y = new Float64Array(since), found = [];
+    let xx = 0, yy = 0;
+    for (let i = 0; i < n; i++) { const v = this.b[(this.w - n + i) & (this.ring - 1)]; x[i] = v; xx += v * v; }
+    for (let i = 0; i < since; i++) { const v = this.k[(this.from + i) & (this.ring - 1)]; y[i] = v; yy += v * v; }
+    if (xx < 1e-9 * n || yy < 1e-9) return found;
+    for (let m = this.past.length - 1; m >= 0 && found.length < 6; m--) {
+      const p = this.past[m];
+      let best = 0, g = 0, slipped = 0, kk = 0, ky = 0, kc = 0;
+      for (let l = -1; l <= 1; l++) { let t = 0, e = 0; for (let i = 0; i < since; i++) { const v = p.k[this.at + i + l]; t += y[i] * v; e += v * v; } const c = t / Math.sqrt(yy * e + 1e-30); if (c > kc) { kc = c; ky = t / (e + 1e-30); kk = l; } }
+      if (kc < 0.95) continue;
+      const lay = (l) => {
+        const s = this.at + since + l - n;
+        let t = 0, e = 0;
+        for (let i = 0; i < n; i++) { const v = p.b[s + i]; t += x[i] * v; e += v * v; }
+        const c = t / Math.sqrt(xx * e + 1e-30);
+        if (c > best) { best = c; g = t / (e + 1e-30); slipped = l; }
+      };
+      for (let l = -slip; l <= slip; l += 3) lay(l);
+      if (best < 0.8) continue;
+      const near = slipped;
+      for (let l = near - 2; l <= near + 2; l++) if (l !== near) lay(l);
+      if (best >= ALIKE) found.push({ p, g, l: slipped, kg: ky, kl: kk });
+    }
+    return found;
+  }
+
+  /** dB the kick gains (or loses, below 0) with each turn. null for a hit that is not known. `line(t)`: what the room leaves of the bass, as a factor. */
+  weigh(line) {
+    const list = this.known();
+    if (!list.length) return null;
+    const since = this.w - this.from, end = Math.round(COUNTS * this.hz), out = new Float64Array(TURNS).fill(99);
+    for (const { p, g, l, kg, kl } of list) {
+      for (let t = 0; t < TURNS; t++) {
+        const s = [0, 0], f = this.slow[t - 1];
+        let kk = 0, bb = 0, kb = 0;
+        for (let i = 0; i < this.at + end; i++) {
+          let y = p.b[i + l] ?? 0;
+          if (t) y = step(f, s, y);
+          if (i < this.at + since) continue;
+          const j = i - this.at, k = kg * (p.k[i + kl] ?? 0);
+          y *= g * line(j / this.hz);
+          kk += k * k; bb += y * y; kb += k * y;
+        }
+        // Two hits that began alike and went on differently: a turn has to be right for both.
+        out[t] = Math.min(out[t], 10 * Math.log10(Math.max(1e-3, (kk + bb + 2 * kb) / (kk + bb + 1e-20))));
+      }
+    }
+    return out;
+  }
+
+  /** Chooses for the hit that began DECIDE seconds ago. */
+  decide(line) {
+    const g = this.weigh(line);
+    if (!g) return;
+    let best = this.next;
+    for (let t = 0; t < TURNS; t++) if (g[t] > g[best]) best = t;
+    if (g[best] - g[this.next] >= WORTH) this.go(best);
+  }
+
+  go(t) {
+    if (t === this.next) return;
+    if (this.mix > 0.5) { this.now = this.next; for (const s of this.st) s[0].set(s[1]); }
+    this.next = t;
+    this.mix = 0;
+    if (t) for (let c = 0; c < 2; c++) { const s = this.st[c][1], o = this.old[c]; s.fill(0); for (let i = 0; i < this.size; i++) step(this.turns[t - 1], s, o[(this.pos + i) % this.size]); }
+  }
+
+  /** One sample of channel `c`. Call `tick` after the last channel. */
+  turnOver(x, c) {
+    this.old[c][this.pos] = x;
+    const b = this.next ? step(this.turns[this.next - 1], this.st[c][1], x) : x;
+    if (this.mix >= 1) return b;
+    const a = this.now ? step(this.turns[this.now - 1], this.st[c][0], x) : x;
+    return a + (b - a) * this.mix * this.mix * (3 - 2 * this.mix);
+  }
+
+  tick() {
+    if (++this.pos === this.size) this.pos = 0;
+    if (this.mix < 1 && (this.mix += 1 / (FADE * this.rate)) > 1) this.mix = 1;
+  }
+}

@@ -2,7 +2,7 @@
  * Listens to a bass and its kick and finds how much room the kick needs, and why.
  * Every number comes from the sound itself or from the engine in room.js; nothing is looked up by genre.
  */
-import { DEFAULTS, Hits, render, strength } from './room.js';
+import { DEFAULTS, Hits, Room, render, strength } from './room.js';
 
 /** What a kick and a bass that sit well measured like. A starting point, not a rule. */
 export const GOAL = {
@@ -126,7 +126,30 @@ const over = (a, x, y, part) => middle(a.both.map((i) => x[i][part] - y[i][part]
 const stands = (a, x, y) => { const s = sorted(a.both.map((i) => x[i].head - y[i].head)); return s[Math.floor(s.length * 0.25)]; };
 
 /** What the engine makes of the bass with these settings, in the same moments. */
-export const heard = (a, settings) => moments(lows(render([a.b], [a.k], settings, a.rate).out[0], a.rate, a.bottom || 28), a.hits, a.rate);
+export const heard = (a, settings) => moments(played(a, settings), a.hits, a.rate);
+const played = (a, settings) => lows(render([a.b], [a.k], settings, a.rate, { known: a.known }).out[0], a.rate, a.bottom || 28);
+
+/** The hits as the effect remembers them, so that it knows them from the first one on. */
+function remember(a, hit) {
+  const room = new Room(a.rate), dump = [new Float32Array(128)], s = { ...DEFAULTS, hit, align: 1 };
+  for (let i = 0; i + 128 <= a.b.length; i += 128) room.process([a.b.subarray(i, i + 128)], [a.k.subarray(i, i + 128)], dump, s, 128);
+  return room.align.past;
+}
+/** Does the bass push with each kick? `gain`: dB of the sum over two strangers. eaten: share of hits that lose more than 1 dB. wobble: dB between a strong and a weak hit. */
+export function pushes(a, B) {
+  const n = Math.round(HEAD[1] * a.rate), l = a.both.filter((i) => a.hits[i].gap > 0.1).map((i) => { const at = a.hits[i].at; let kk = 0, bb = 0, kb = 0; for (let j = at; j < at + n; j++) { const k = a.K[j] || 0, b = B[j] || 0; kk += k * k; bb += b * b; kb += k * b; } return { i, gain: db((kk + bb + 2 * kb) / (kk + bb + 1e-14)), sum: db((kk + bb + 2 * kb) / n) }; });
+  const at = (x, q) => { const y = sorted(x); return y.length ? y[Math.floor(q * (y.length - 1))] : 0; }, g = l.map((q) => q.gain), t = l.map((q) => q.sum);
+  return { list: l, eaten: g.filter((v) => v < -1).length / Math.max(1, g.length), low: at(g, 0.1), wobble: at(t, 0.9) - at(t, 0.1) };
+}
+/** Turns the waves only where the effect itself, run over the same sound, makes the hits clearly steadier and spoils none. */
+function turning(a, settings) {
+  const before = pushes(a, settings.depth > 0 ? played(a, settings) : a.B), worth = before.eaten >= 0.1 || before.wobble >= 2;
+  if (!worth) return { on: false, before, after: before };
+  a.known = remember(a, settings.hit);
+  const after = pushes(a, played(a, { ...settings, align: 1 })), spoiled = after.list.filter((q, i) => q.gain < -0.5 && q.gain < before.list[i].gain - 1).length / after.list.length;
+  const on = (before.eaten - after.eaten >= 0.1 || before.wobble - after.wobble >= 1) && after.eaten <= before.eaten && after.low >= before.low && after.wobble <= before.wobble + 0.5 && spoiled <= 0.02;
+  return { on, before, after: on ? after : before };
+}
 
 /** Adding up or eating each other? dB the sum has over two strangers of the same loudness. */
 function phase(a) {
@@ -159,14 +182,26 @@ function sinks(a) {
 function fit(a, want = GOAL.head) {
   const { top, bottom } = a, gaps = sorted(a.hits.map((q) => q.gap)), often = gaps[Math.floor(gaps.length * 0.1)] ?? 1, until = sinks(a);
   // Back in place when the kick has sunk under the bass, and in any case before the next hit.
-  const back = clamp(Math.min(Math.max(1.1 * until, 0.12), 0.85 * often), 0.07, 0.22);
-  const s = { ...DEFAULTS, back: Math.round(back * 1000) / 1000, top, bottom, hit: Math.round(a.level * 10) / 10, depth: 0 };
-  const need = want - stands(a, a.kick, a.low);
-  if (need <= 1) return { settings: s, need, until, reached: want - need };
-  let lo = 0, hi = GOAL.far * 1.5, reached = 0;
-  for (let i = 0; i < 9; i++) { s.depth = (lo + hi) / 2; reached = stands(a, a.kick, heard(a, s)); if (reached < want) lo = s.depth; else hi = s.depth; }
-  s.depth = Math.round(Math.min(GOAL.far, s.depth) * 2) / 2;
-  return { settings: s, need, until, reached: stands(a, a.kick, heard(a, s)) };
+  let back = clamp(Math.min(Math.max(1.1 * until, 0.12), 0.85 * often), 0.07, 0.22);
+  const s = { ...DEFAULTS, top, bottom, hit: Math.round(a.level * 10) / 10 }, ring = over(a, a.kick, a.low, 'tail');
+  const need = want - stands(a, a.kick, a.low), tidy = (v) => Math.round(v * 1000) / 1000;
+  if (need <= 1) return { settings: { ...s, back: tidy(back) }, need, until, reached: want - need, low: a.low };
+  // A kick that rings on would cover a bass that is still coming back: then come back sooner and step back further.
+  for (let best = null; ; back -= 0.03) {
+    const t = { ...s, back: tidy(back) };
+    let lo = 0, hi = GOAL.far * 1.5, low;
+    for (let i = 0; i < 8; i++) { t.depth = (lo + hi) / 2; if (stands(a, a.kick, heard(a, t)) < want) lo = t.depth; else hi = t.depth; }
+    t.depth = Math.round(Math.min(GOAL.far, t.depth) * 2) / 2;
+    const reached = stands(a, a.kick, (low = heard(a, t))), rings = over(a, a.kick, low, 'tail') || -99, off = Math.max(0, want - reached) + Math.max(0, rings - Math.max(GOAL.tail, (ring || -99) + 0.5));
+    if (!best || off < best.off - 0.2) best = { off, settings: t, need, until, reached, low };
+    if (off < 0.3 || back <= 0.1) return best;
+  }
+}
+
+/** Share of the hits that are as they should be: kick above the bass, its ring not over it, nothing eaten. */
+export function clean(a, low, gains, kick = a.kick) {
+  const eaten = new Map(gains.list.map((q) => [q.i, q.gain])), l = a.both.filter((i) => eaten.has(i));
+  return l.filter((i) => kick[i].head - low[i].head >= GOAL.head - 1 && !(kick[i].tail - low[i].tail > GOAL.tail + 0.75) && eaten.get(i) >= -1).length / Math.max(1, l.length);
 }
 
 /** The longest kick whose ring lets the bass through, or null if none does. */
@@ -181,7 +216,9 @@ function length(a, bass, raise) {
 /**
  * { settings, state, facts, advice, show }
  * state   what is wrong, the one thing to say first:
- *         silent | alone | same | apart | fine | room | against | ring | quiet
+ *         silent | alone | same | apart | fine | room | fades | against | ring | quiet
+ *         fades: the bass eats some hits and lifts others. against: it eats nearly all, and turning it did not help.
+ * known   hits for Room.know, when settings.align is on
  * advice  what this effect cannot do by itself, each with its size: flip (kick), shorten (kick), raise (bass), lower (bass)
  * show    the hit that stands for the others
  */
@@ -194,16 +231,19 @@ export function solve(a) {
   if (ph.alike > 0.97) return say('same', { alike: ph.alike });
   const head = stands(a, a.kick, a.low), ring = over(a, a.kick, a.low, 'tail'), level = middle(a.both.map((i) => a.kick[i].head - Math.max(a.low[i].head, a.low[i].tail || -200, a.low[i].after || -200)));
   const f = fit(a), facts = { hits: a.hits.length, both: a.both.length, head, ring, level, phase: ph.sum, until: f.until, reached: f.reached, need: f.need }, advice = {};
-  if (ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
+  const turn = turning(a, f.settings);
+  f.settings.align = turn.on ? 1 : 0;
+  Object.assign(facts, { eaten: turn.before.eaten, wobble: turn.before.wobble, eatenNow: turn.after.eaten, wobbleNow: turn.after.wobble, clean: clean(a, a.low, pushes(a, a.B)), cleanNow: clean(a, f.low, turn.after) });
+  if (!turn.on && ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
+  if (f.settings.depth >= GOAL.far && facts.cleanNow < 0.8 && GOAL.head - f.reached >= 0.5) advice.lower = { by: Math.round(2 * clamp(GOAL.head - f.reached, 1, 6)) / 2 };
   if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 12)) / 2 };
-  if (f.settings.depth >= GOAL.far && f.reached < GOAL.head - 1.5) advice.lower = { by: Math.round(2 * Math.min(6, GOAL.head - f.reached)) / 2 };
-  const bass = f.settings.depth > 0 ? heard(a, f.settings) : a.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
+  const bass = f.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
   if (rings - raise > GOAL.tail + 0.75) advice.shorten = length(a, bass, raise);
   const quiet = advice.raise && level - GOAL.head > rings - GOAL.tail;
-  const state = advice.flip ? 'against' : quiet ? 'quiet' : advice.shorten && (ring > GOAL.tail + 0.75 || f.settings.depth === 0) ? 'ring' : f.settings.depth > 0 ? 'room' : advice.raise ? 'quiet' : 'fine';
+  const state = advice.flip ? 'against' : quiet ? 'quiet' : advice.shorten && (ring > GOAL.tail + 0.75 || f.settings.depth === 0) ? 'ring' : f.settings.depth > 0 ? 'room' : advice.raise ? 'quiet' : turn.on ? 'fades' : 'fine';
   // The hit to look at: the one closest to what is typical, in the first half if it can be.
   const off = (i) => Math.abs(a.kick[i].head - a.low[i].head - head) + Math.abs((a.kick[i].tail - a.low[i].tail || 0) - (ring || 0)) + (a.hits[i].gap < 0.42 ? 3 : 0);
   const show = a.both.reduce((m, i) => (off(i) < off(m) - 0.05 ? i : m), a.both[0]);
-  return { state, settings: f.settings, facts, advice, show };
+  return { state, settings: f.settings, facts, advice, show, known: turn.on ? a.known : null };
 }
