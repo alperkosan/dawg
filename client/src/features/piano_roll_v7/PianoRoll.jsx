@@ -1392,12 +1392,12 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     const handleZoomChange = useCallback((newZoom) => {
         const clamped = Math.max(0.15, Math.min(6.0, Number(newZoom) || 1.0));
-        requestViewportUpdate({ zoomX: clamped, smooth: false });
+        requestViewportUpdate({ zoomX: clamped });
         savePianoRollPrefs({ zoomX: clamped });
     }, [requestViewportUpdate]);
 
     const handleResetZoom = useCallback(() => {
-        requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0, smooth: false });
+        requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0 });
         savePianoRollPrefs({ zoomX: 1.0, zoomY: 1.0 });
     }, [requestViewportUpdate]);
 

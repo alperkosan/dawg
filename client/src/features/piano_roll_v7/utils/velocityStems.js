@@ -5,6 +5,8 @@
  */
 export const STEM_PITCH = 8;
 const MIN_STEM_PITCH = 2;
+/** Zoomed out, chords keep some air between them, or their stems merge into one block */
+const FILLED = 0.7;
 
 /** @returns {{groups: Array<{x:number, end:number, stems:Array<{note:object,x:number,width:number}>}>}} */
 export function layoutVelocityStems(notes, stepWidth) {
@@ -26,7 +28,7 @@ export function layoutVelocityStems(notes, stepWidth) {
 
     return groups.map((group, i) => {
         const room = (groups[i + 1]?.x ?? Infinity) - group.x;
-        const pitch = Math.max(MIN_STEM_PITCH, Math.min(STEM_PITCH, room / group.notes.length));
+        const pitch = Math.max(MIN_STEM_PITCH, Math.min(STEM_PITCH, (room * FILLED) / group.notes.length));
         const width = pitch >= 5 ? pitch - 2 : Math.max(1, pitch - 1);
         return {
             x: group.x,

@@ -5,6 +5,7 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager.js';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { isTrackpad, moveView, settleZoom, wheelAxis, wheelZoom, zoomTo } from '@/lib/ui/viewMotion';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -19,7 +20,6 @@ const MIN_ZOOM_X = 0.15;    // ~20 bars visible without collapsing notes to dust
 const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
 const MIN_ZOOM_Y = 0.6;     // 12px/key compact overview
 const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
-const SMOOTHNESS = 0.4; // Share of the remaining distance covered per frame
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const {
@@ -88,29 +88,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         // Subscribe to UIUpdateManager for smooth viewport animations
         const unsubscribe = uiUpdateManager.subscribe(
             'piano-roll-viewport-animation',
-            (currentTime, frameTime) => {
-                const vp = viewportRef.current;
-                let needsRender = false;
-                const dx = vp.targetScrollX - vp.scrollX;
-                const dy = vp.targetScrollY - vp.scrollY;
-                const dZoomX = vp.targetZoomX - vp.zoomX;
-                const dZoomY = vp.targetZoomY - vp.zoomY;
-
-                if (Math.abs(dx) > 0.5) { vp.scrollX += dx * SMOOTHNESS; needsRender = true; }
-                else if (dx) { vp.scrollX = vp.targetScrollX; needsRender = true; }
-
-                if (Math.abs(dy) > 0.5) { vp.scrollY += dy * SMOOTHNESS; needsRender = true; }
-                else if (dy) { vp.scrollY = vp.targetScrollY; needsRender = true; }
-
-                if (Math.abs(dZoomX) > 0.001) { vp.zoomX += dZoomX * SMOOTHNESS; needsRender = true; }
-                else { vp.zoomX = vp.targetZoomX; }
-
-                if (Math.abs(dZoomY) > 0.001) { vp.zoomY += dZoomY * SMOOTHNESS; needsRender = true; }
-                else { vp.zoomY = vp.targetZoomY; }
-
-                if (needsRender) {
-                    setRenderTrigger(Date.now()); // Use timestamp to guarantee re-render
-                }
+            () => {
+                if (moveView(viewportRef.current)) setRenderTrigger(Date.now());
             },
             UPDATE_PRIORITIES.LOW, // Can defer if frame budget exceeded
             UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget protects
@@ -122,48 +101,21 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         };
     }, []);
 
+    const zoomLimits = useCallback((axis) => (axis === 'x'
+        ? { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) }
+        : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: TOTAL_KEYS * BASE_KEY_HEIGHT, visible: Math.max(1, viewportSize.height - RULER_HEIGHT) }
+    ), [viewportSize.width, viewportSize.height]);
+
     const handleWheel = useCallback((e) => {
-        // ✅ PRO DAW ZOOM:
-        // - Ctrl/Cmd + Wheel = HORIZONTAL zoom ONLY (time axis, anchored at cursor)
-        // - Ctrl/Cmd + Alt + Wheel = VERTICAL zoom ONLY (pitch row height, anchored at cursor)
+        // Ctrl + wheel zooms the time, with Shift or Alt the key height: as in the arrangement (viewMotion)
         if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
-            const { deltaY, offsetX, offsetY } = e;
             const vp = viewportRef.current;
-
-            // Smooth exponential zoom factor (consistent across mouse wheel & trackpad)
-            const clampedDelta = Math.max(-180, Math.min(180, deltaY));
-            const zoomFactor = Math.exp(-clampedDelta * 0.0022);
-            const mouseX = Math.max(0, offsetX - KEYBOARD_WIDTH);
-            const mouseY = Math.max(0, offsetY - RULER_HEIGHT);
-
-            if (e.altKey) {
-                // Vertical zoom ONLY (piano key row height)
-                const oldZoomY = vp.zoomY;
-                const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, oldZoomY * zoomFactor));
-                const worldY = (vp.scrollY + mouseY) / oldZoomY;
-                const maxScrollY = Math.max(0, (TOTAL_KEYS * BASE_KEY_HEIGHT * newZoomY) - Math.max(1, viewportSize.height - RULER_HEIGHT));
-                const newScrollY = Math.max(0, Math.min(maxScrollY, (worldY * newZoomY) - mouseY));
-
-                vp.scrollY = newScrollY;
-                vp.zoomY = newZoomY;
-                vp.targetScrollY = newScrollY;
-                vp.targetZoomY = newZoomY;
-            } else {
-                // Horizontal zoom ONLY (time axis) — never blows up piano key height!
-                const oldZoomX = vp.zoomX;
-                const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, oldZoomX * zoomFactor));
-                const worldX = (vp.scrollX + mouseX) / oldZoomX;
-                const maxScrollX = Math.max(0, (TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH * newZoomX) - Math.max(1, viewportSize.width - KEYBOARD_WIDTH));
-                const newScrollX = Math.max(0, Math.min(maxScrollX, (worldX * newZoomX) - mouseX));
-
-                vp.scrollX = newScrollX;
-                vp.zoomX = newZoomX;
-                vp.targetScrollX = newScrollX;
-                vp.targetZoomX = newZoomX;
-            }
-
-            setRenderTrigger(Date.now());
+            const axis = wheelAxis(e);
+            const rect = containerRef.current.getBoundingClientRect();
+            const at = axis === 'x' ? e.clientX - rect.left - KEYBOARD_WIDTH : e.clientY - rect.top - RULER_HEIGHT;
+            const zoom = (axis === 'x' ? vp.targetZoomX : vp.targetZoomY) * wheelZoom(e);
+            zoomTo(vp, axis, zoom, Math.max(0, at), zoomLimits(axis));
             return;
         }
 
@@ -178,6 +130,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         e.preventDefault();
         const { deltaX, deltaY } = e;
         const vp = viewportRef.current;
+        delete vp.held;
 
         // ✅ UX FIX: Shift + Mouse Wheel scrolls horizontally on Windows/Linux mice where deltaX is 0
         if (e.shiftKey && Math.abs(deltaX) < 1) {
@@ -194,16 +147,12 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
         vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
 
-        // A trackpad already sends a smooth stream: follow the fingers exactly.
-        // Only the coarse notches of a mouse wheel are eased.
-        const isTrackpad = e.deltaMode === 0
-            && e.wheelDeltaX === -3 * deltaX && e.wheelDeltaY === -3 * deltaY;
-        if (isTrackpad) {
+        if (isTrackpad(e)) {
             vp.scrollX = vp.targetScrollX;
             vp.scrollY = vp.targetScrollY;
             setRenderTrigger(n => n + 1);
         }
-    }, [viewportSize.width, viewportSize.height]);
+    }, [containerRef, zoomLimits, viewportSize.width, viewportSize.height]);
 
     const handleMouseDown = useCallback((e) => {
         const { offsetY, offsetX, button } = e;
@@ -389,8 +338,9 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             const dy = cy - lastTouchRef.current.y;
 
             // Apply pan
-            vp.targetScrollX -= dx;
-            vp.targetScrollY -= dy;
+            settleZoom(vp);
+            vp.scrollX = vp.targetScrollX = Math.max(0, vp.targetScrollX - dx);
+            vp.scrollY = vp.targetScrollY = Math.max(0, vp.targetScrollY - dy);
 
             // Zoom
             if (lastTouchRef.current.dist > 0) {
@@ -399,18 +349,16 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
                 // Limit zoom speed
                 const smoothedScale = 1 + (scale - 1) * 0.8;
 
-                const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, vp.targetZoomX * smoothedScale));
-                const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, vp.targetZoomY * smoothedScale));
-
-                // TODO: Center zoom on touch midpoint (complex math, simplified here)
-                vp.targetZoomX = newZoomX;
-                vp.targetZoomY = newZoomY;
+                // What lies between the fingers stays between them
+                const rect = containerRef.current.getBoundingClientRect();
+                zoomTo(vp, 'x', vp.targetZoomX * smoothedScale, Math.max(0, cx - rect.left - KEYBOARD_WIDTH), zoomLimits('x'));
+                zoomTo(vp, 'y', vp.targetZoomY * smoothedScale, Math.max(0, cy - rect.top - RULER_HEIGHT), zoomLimits('y'));
             }
 
             lastTouchRef.current = { dist, x: cx, y: cy };
             setRenderTrigger(Date.now());
         }
-    }, []);
+    }, [containerRef, zoomLimits]);
 
     const handleTouchEnd = useCallback((e) => {
         // Cleanup if needed
@@ -420,6 +368,14 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const updateViewport = useCallback(({ scrollX, scrollY, zoomX, zoomY, smooth = true }) => {
         const vp = viewportRef.current;
         let instantChanged = false;
+
+        // Only the zoom is given: towards the middle of what is on screen
+        if (scrollX === undefined && scrollY === undefined && smooth) {
+            if (Number.isFinite(zoomX)) zoomTo(vp, 'x', zoomX, zoomLimits('x').visible / 2, zoomLimits('x'));
+            if (Number.isFinite(zoomY)) zoomTo(vp, 'y', zoomY, zoomLimits('y').visible / 2, zoomLimits('y'));
+            return;
+        }
+        delete vp.held;
 
         let nextZoomX = vp.targetZoomX;
         let nextZoomY = vp.targetZoomY;
@@ -476,7 +432,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         if (instantChanged || smooth) {
             setRenderTrigger(Date.now());
         }
-    }, [viewportSize]);
+    }, [viewportSize, zoomLimits]);
 
     // Attach non-passive listeners for touch
     useEffect(() => {

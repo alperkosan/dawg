@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
-import { barStepFor } from '@/features/arrangement_v2/renderers/gridRenderer';
+import { barStepFor } from '@/lib/rendering/timeGrid';
 import { uiUpdateManager } from '@/lib/core/UIUpdateManager';
 
 // Its frame loop would outlive the test page

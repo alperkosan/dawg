@@ -2,7 +2,8 @@
 
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { snap, verticals } from '@/lib/rendering/crisp';
-import { ink, lift, vivid } from '@/lib/rendering/themeInk';
+import { timeLines } from '@/lib/rendering/timeGrid';
+import { groove, ink, lift, vivid } from '@/lib/rendering/themeInk';
 import { CLIP_HEADER as HEADER } from './fades';
 
 const RADIUS = 5;
@@ -113,18 +114,11 @@ export function drawClipFrame(ctx, { clip, kind, colors, isSelected, isHovered, 
 
   // The song's bars run on through the clip, so its notes can be counted
   const area = { x, y: y + HEADER, width, height: height - HEADER };
-  const bar = pixelsPerBeat * 4;
-  if (bar >= 24) {
-    const beatStep = pixelsPerBeat >= 24 ? 1 : 4;
-    const bars = [];
-    const beats = [];
-    const firstBeat = Math.ceil((clip.startTime + Math.max(0, -x) / pixelsPerBeat) / beatStep) * beatStep;
-    const lastBeat = clip.startTime + Math.min(width, visibleWidth - x) / pixelsPerBeat;
-    for (let beat = firstBeat; beat < lastBeat; beat += beatStep) {
-      if (beat > clip.startTime) (beat % 4 ? beats : bars).push(box.x + (beat - clip.startTime) * pixelsPerBeat);
-    }
-    verticals(ctx, beats, area.y, area.height, ink(0.05));
-    verticals(ctx, bars, area.y, area.height, ink(0.13));
+  const firstBeat = clip.startTime + Math.max(0, -x) / pixelsPerBeat;
+  const lastBeat = clip.startTime + Math.min(width, visibleWidth - x) / pixelsPerBeat;
+  for (const { ink: strength, at } of timeLines(firstBeat, lastBeat, pixelsPerBeat)) {
+    const inside = at.filter((beat) => beat > clip.startTime && beat < clip.startTime + clip.duration);
+    verticals(ctx, inside.map((beat) => box.x + (beat - clip.startTime) * pixelsPerBeat), area.y, area.height, groove(strength * 0.7));
   }
   if (area.height > 6) content(area);
   drawHeader(ctx, { clip, x, y, width, colors, isSelected, kind, visibleLeft: 0 });

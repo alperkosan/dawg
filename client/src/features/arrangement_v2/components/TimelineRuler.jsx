@@ -13,7 +13,7 @@ import { createPortal } from 'react-dom';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { snap, verticals } from '@/lib/rendering/crisp';
-import { BARS_PER_PHRASE, barStepFor } from '../renderers/gridRenderer';
+import { BARS_PER_PHRASE, barStepFor } from '@/lib/rendering/timeGrid';
 import { arrangementTexts, useArrangementTexts } from '../arrangementTexts';
 import './TimelineRuler.css';
 

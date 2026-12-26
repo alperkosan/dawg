@@ -11,6 +11,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { isTrackpad, moveView, settleZoom, wheelAxis, wheelZoom, zoomTo } from '@/lib/ui/viewMotion';
 import { isKnownSong, recallView, rememberView } from '../viewMemory';
 
 // ============================================================================
@@ -24,7 +25,7 @@ export const MIN_ZOOM_X = 0.02; // a 200 bar song still fits a laptop
 const MAX_ZOOM_X = 10.0;
 const MIN_ZOOM_Y = 0.5;
 const MAX_ZOOM_Y = 3.0;
-const SMOOTHNESS = 0.15; // Viewport smoothing factor
+const SONG_BEATS = 3996; // 999 bars
 const DEFAULT_TRACK_HEIGHT = 80;
 
 // ============================================================================
@@ -70,7 +71,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const pixelsPerBeat = PIXELS_PER_BEAT * vp.zoomX;
 
     // Calculate total dimensions
-    const totalBeats = 3996; // 999 bars * 4 beats
+    const totalBeats = SONG_BEATS;
     const totalWidth = totalBeats * pixelsPerBeat;
 
     const trackCount = Math.max(tracks.length + 2, 8); // Real tracks + 2 comfortable padding rows
@@ -148,48 +149,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const unsubscribe = uiUpdateManager.subscribe(
       'arrangement-v2-viewport-animation',
       () => {
-        const vp = viewportRef.current;
-        let needsRender = false;
-
-        // Smooth scrolling
-        const dx = vp.targetScrollX - vp.scrollX;
-        const dy = vp.targetScrollY - vp.scrollY;
-
-        if (Math.abs(dx) > 0.1) {
-          vp.scrollX += dx * SMOOTHNESS;
-          needsRender = true;
-        } else {
-          vp.scrollX = vp.targetScrollX;
-        }
-
-        if (Math.abs(dy) > 0.1) {
-          vp.scrollY += dy * SMOOTHNESS;
-          needsRender = true;
-        } else {
-          vp.scrollY = vp.targetScrollY;
-        }
-
-        // Smooth zooming
-        const dZoomX = vp.targetZoomX - vp.zoomX;
-        const dZoomY = vp.targetZoomY - vp.zoomY;
-
-        if (Math.abs(dZoomX) > 0.001) {
-          vp.zoomX += dZoomX * SMOOTHNESS;
-          needsRender = true;
-        } else {
-          vp.zoomX = vp.targetZoomX;
-        }
-
-        if (Math.abs(dZoomY) > 0.001) {
-          vp.zoomY += dZoomY * SMOOTHNESS;
-          needsRender = true;
-        } else {
-          vp.zoomY = vp.targetZoomY;
-        }
-
-        if (needsRender) {
-          setRenderTrigger(Date.now());
-        }
+        if (moveView(viewportRef.current)) setRenderTrigger(Date.now());
       },
       UPDATE_PRIORITIES.LOW, // Can be skipped if frame budget exceeded
       UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget decides
@@ -202,51 +162,38 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   // EVENT HANDLERS
   // ============================================================================
 
-  // Wheel handler (Ctrl+Wheel = X zoom, Ctrl+Shift+Wheel = Y zoom, Shift+Wheel = horizontal scroll, Wheel = vertical/horizontal scroll)
-  const handleWheel = useCallback((e) => {
+  const zoomLimits = useCallback((axis) => (axis === 'x'
+    ? { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) }
+    : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: dimensions.trackCount * DEFAULT_TRACK_HEIGHT, visible: Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84) }
+  ), [dimensions.trackCount, viewportSize]);
+
+  // Ctrl + wheel zooms (viewMotion), Shift + wheel scrolls sideways, the bare wheel up and down
+  const handleWheel = useCallback((e, canvas) => {
     e.preventDefault();
-    const { deltaX, deltaY, ctrlKey, metaKey, shiftKey, offsetX, offsetY } = e;
     const vp = viewportRef.current;
-    const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
 
-    if (ctrlKey || metaKey) {
-      const zoomFactor = 1 - deltaY * 0.003;
-      if (shiftKey) {
-        // Vertical track height zoom
-        const newZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, vp.zoomY * zoomFactor));
-        vp.zoomY = newZoomY;
-        vp.targetZoomY = newZoomY;
-      } else {
-        // Horizontal timeline zoom anchored at mouse X
-        const newZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, vp.zoomX * zoomFactor));
-        const mouseX = Math.max(0, offsetX - leftOffsetRef.current);
-        const safeZoomX = Math.max(MIN_ZOOM_X, vp.zoomX || 1);
-        const worldX = (vp.scrollX + mouseX) / safeZoomX;
-        let newScrollX = (worldX * newZoomX) - mouseX;
-        if (!isFinite(newScrollX)) newScrollX = vp.scrollX || 0;
-        newScrollX = Math.max(0, newScrollX);
-
-        vp.scrollX = newScrollX;
-        vp.targetScrollX = newScrollX;
-        vp.zoomX = newZoomX;
-        vp.targetZoomX = newZoomX;
-      }
-
-      setRenderTrigger(Date.now());
-    } else {
-      // Shift+Wheel scrolls horizontally on mouse wheels without horizontal tilt
-      const effectiveDeltaX = shiftKey && Math.abs(deltaX) < 1 ? deltaY : deltaX;
-      const effectiveDeltaY = shiftKey && Math.abs(deltaX) < 1 ? 0 : deltaY;
-
-      vp.targetScrollX += effectiveDeltaX;
-      vp.targetScrollY += effectiveDeltaY;
-
-      const maxScrollX = Math.max(0, dimensions.totalWidth - canvasWidth);
-      const maxScrollY = Math.max(0, dimensions.totalHeight - Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84));
-      vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
-      vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
+    if (e.ctrlKey || e.metaKey) {
+      const axis = wheelAxis(e);
+      const rect = canvas.getBoundingClientRect();
+      const at = axis === 'x' ? e.clientX - rect.left : e.clientY - rect.top;
+      const zoom = (axis === 'x' ? vp.targetZoomX : vp.targetZoomY) * wheelZoom(e);
+      zoomTo(vp, axis, zoom, Math.max(0, at), zoomLimits(axis));
+      return;
     }
-  }, [dimensions, viewportSize]);
+
+    // Wheels without a sideways tilt report Shift + wheel as an ordinary turn
+    const sideways = e.shiftKey && Math.abs(e.deltaX) < 1;
+    const x = zoomLimits('x');
+    const y = zoomLimits('y');
+    delete vp.held;
+    vp.targetScrollX = Math.max(0, Math.min(x.size * vp.targetZoomX - x.visible, vp.targetScrollX + (sideways ? e.deltaY : e.deltaX)));
+    vp.targetScrollY = Math.max(0, Math.min(Math.max(0, y.size * vp.targetZoomY - y.visible), vp.targetScrollY + (sideways ? 0 : e.deltaY)));
+    if (isTrackpad(e)) {
+      vp.scrollX = vp.targetScrollX;
+      vp.scrollY = vp.targetScrollY;
+      setRenderTrigger(n => n + 1);
+    }
+  }, [zoomLimits]);
 
   // Mouse down handler (middle-click pan or forcePan via H hand gesture)
   const handleMouseDown = useCallback((e, options = {}) => {
@@ -295,22 +242,14 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     }
   }, []);
 
-  // Zoom handler (for toolbar and keyboard shortcuts)
+  // Toolbar and shortcuts: towards the middle of what is on screen
   const handleZoom = useCallback((newZoomX, newZoomY) => {
     const vp = viewportRef.current;
-
-    // Clamp zoom values
-    const clampedZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, newZoomX));
-    const clampedZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, newZoomY));
-
-    // Apply zoom
-    vp.zoomX = clampedZoomX;
-    vp.zoomY = clampedZoomY;
-    vp.targetZoomX = clampedZoomX;
-    vp.targetZoomY = clampedZoomY;
-
-    setRenderTrigger(Date.now());
-  }, []);
+    const x = zoomLimits('x');
+    const y = zoomLimits('y');
+    if (newZoomX !== vp.targetZoomX) zoomTo(vp, 'x', newZoomX, x.visible / 2, x);
+    if (newZoomY !== vp.targetZoomY) zoomTo(vp, 'y', newZoomY, y.visible / 2, y);
+  }, [zoomLimits]);
 
   // ============================================================================
   // CANVAS SETUP HELPER
@@ -386,8 +325,9 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
       // ✅ PHASE 1: Follow Playhead Mode - Programmatic viewport control
       updateViewport: useCallback(({ scrollX, scrollY }) => {
         const vp = viewportRef.current;
+        settleZoom(vp);
         if (scrollX !== undefined) {
-          const maxScrollX = Math.max(0, dimensions.totalWidth - (viewportSize.width - TRACK_HEADER_WIDTH));
+          const maxScrollX = Math.max(0, SONG_BEATS * PIXELS_PER_BEAT * vp.zoomX - (viewportSize.width - TRACK_HEADER_WIDTH));
           vp.targetScrollX = Math.max(0, Math.min(maxScrollX, scrollX));
           vp.scrollX = vp.targetScrollX; // Immediate update for follow mode
         }

@@ -1,8 +1,9 @@
 // src/features/piano_roll_v7/renderer.js
 import { premiumNoteRenderer } from './renderers/noteRenderer.js';
 import { globalStyleCache } from '../../lib/rendering/StyleCache.js';
-import { ink, lift, onLight, shade } from '@/lib/rendering/themeInk';
+import { groove, ink, lift, onLight, shade } from '@/lib/rendering/themeInk';
 import { horizontals, scaleOf, snap, verticals } from '@/lib/rendering/crisp';
+import { BARS_PER_PHRASE, barStepFor } from '@/lib/rendering/timeGrid';
 import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { isInView } from './utils/ghostNotes.js';
 import { crispScroll, gridLines, rowLines } from './utils/gridLines.js';
@@ -14,7 +15,7 @@ const KEYBOARD_WIDTH = 80;
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
 // Rank is told by strength alone: every line is one crisp pixel
-const GRID_INK = { bar: 0.32, beat: 0.15, step: 0.07, octave: 0.2, row: 0.07 };
+const GRID_INK = { octave: 0.2, row: 0.07 };
 
 // Export drawPlayhead for separate playhead layer rendering
 export { drawPlayhead };
@@ -112,15 +113,13 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     if (keyHeight >= 8) {
         const { rows, octaves } = rowLines(viewport.visibleKeys);
         const toY = (key) => key * keyHeight;
-        horizontals(ctx, rows.map(toY), 0, dimensions.totalWidth, ink(GRID_INK.row));
-        horizontals(ctx, octaves.map(toY), 0, dimensions.totalWidth, ink(GRID_INK.octave));
+        horizontals(ctx, rows.map(toY), 0, dimensions.totalWidth, groove(GRID_INK.row));
+        horizontals(ctx, octaves.map(toY), 0, dimensions.totalWidth, groove(GRID_INK.octave));
     }
 
-    const { bars, beats, steps } = gridLines(viewport.visibleSteps, snapValue, stepWidth);
-    const toX = (step) => step * stepWidth;
-    verticals(ctx, steps.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.step));
-    verticals(ctx, beats.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.beat));
-    verticals(ctx, bars.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.bar));
+    for (const { ink: strength, at } of gridLines(viewport.visibleSteps, snapValue, stepWidth)) {
+        verticals(ctx, at.map((step) => step * stepWidth), 0, dimensions.totalHeight, groove(strength));
+    }
 
     // ✅ KEYBOARD PREVIEW HIGHLIGHT: Show which note is being previewed
     if (activeKeyboardNote !== null && activeKeyboardNote !== undefined) {
@@ -191,15 +190,11 @@ function drawTimeline(ctx, { viewport, dimensions }) {
 
     const { startStep, endStep } = viewport.visibleSteps;
     const stepWidth = dimensions.stepWidth;
-    const barPixelWidth = stepWidth * 16;
     const beatPixelWidth = stepWidth * 4;
 
-    // Choose clean bar label interval purely from pixel width so numbers never collide
-    let barLabelInterval = 1;
-    if (barPixelWidth < 14) barLabelInterval = 16;
-    else if (barPixelWidth < 26) barLabelInterval = 8;
-    else if (barPixelWidth < 46) barLabelInterval = 4;
-    else if (barPixelWidth < 80) barLabelInterval = 2;
+    // Numbers never collide, and those of a phrase are the firm ones, as in the arrangement
+    const barLabelInterval = barStepFor(beatPixelWidth, 30);
+    const phrase = Math.max(BARS_PER_PHRASE, barLabelInterval);
 
     const firstBar = Math.max(0, Math.floor(startStep / 16));
     const lastBar = Math.ceil(endStep / 16);
@@ -209,16 +204,15 @@ function drawTimeline(ctx, { viewport, dimensions }) {
     const barLabels = [];
     const beatLabels = [];
 
-    const showBeatTicks = beatPixelWidth >= 14;
+    const showBeatTicks = beatPixelWidth >= 20;
     const showBeatLabels = beatPixelWidth >= 48;
 
     for (let bar = firstBar; bar <= lastBar; bar++) {
         const barStep = bar * 16;
         const barX = barStep * stepWidth;
-        barTicks.push(barX);
-
         if (bar % barLabelInterval === 0) {
-            barLabels.push({ x: barX, text: String(bar + 1) });
+            barTicks.push(barX);
+            barLabels.push({ x: barX, text: String(bar + 1), firm: bar % phrase === 0 });
         }
 
         if (showBeatTicks) {
@@ -238,12 +232,11 @@ function drawTimeline(ctx, { viewport, dimensions }) {
 
     // Draw bar numbers (always crisp, left-aligned just past the bar line)
     if (barLabels.length > 0) {
-        ctx.font = '600 11px Archivo, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
-        const textPrimary = globalStyleCache.get('--zenith-text-primary');
-        ctx.fillStyle = textPrimary || '#e2e8f0';
-        for (const { x, text } of barLabels) {
+        for (const { x, text, firm } of barLabels) {
+            ctx.font = `${firm ? 600 : 400} 11px Archivo, sans-serif`;
+            ctx.fillStyle = globalStyleCache.get(firm ? '--zenith-text-primary' : '--zenith-text-secondary') || '#e2e8f0';
             ctx.fillText(text, x + 5, 11);
         }
     }

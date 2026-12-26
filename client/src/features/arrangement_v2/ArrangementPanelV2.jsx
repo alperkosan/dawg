@@ -3567,7 +3567,7 @@ export function ArrangementPanelV2() {
       if (e.target?.closest?.('.pattern-browser-list')) {
         return;
       }
-      eventHandlers.onWheel(e);
+      eventHandlers.onWheel(e, canvasContainerRef.current);
     };
 
     container.addEventListener('wheel', wheelHandler, { passive: false });

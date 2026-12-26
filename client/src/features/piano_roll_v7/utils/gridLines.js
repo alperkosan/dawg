@@ -1,9 +1,7 @@
 import { snap } from '@/lib/rendering/crisp';
+import { timeLines } from '@/lib/rendering/timeGrid';
 
-const BAR = 16;
-const BEAT = 4;
-/** Closer together than this, the lines between the beats turn into a haze */
-const MIN_STEP_PX = 8;
+const STEPS_PER_BEAT = 4;
 
 /** Steps between two snap points. Triplets are named by rounded thirds ('2.67T') but sit on exact ones. */
 export function snapSteps(snapValue) {
@@ -12,28 +10,13 @@ export function snapSteps(snapValue) {
     return typeof snapValue === 'string' && snapValue.endsWith('T') ? Math.round(value * 3) / 3 : value;
 }
 
-const isOn = (step, unit) => Math.abs(step - Math.round(step / unit) * unit) < 1e-6;
-
-function multiples(unit, from, to, skip) {
-    const steps = [];
-    for (let i = Math.ceil(from / unit); i * unit < to; i++) {
-        if (!skip || !isOn(i * unit, skip)) steps.push(i * unit);
-    }
-    return steps;
-}
-
 /**
- * The vertical lines on screen by rank, each in one list only.
- * @returns {{bars: number[], beats: number[], steps: number[]}} their places in steps
+ * The vertical lines on screen, faintest rank first; `at` holds their places in steps.
+ * A grid coarser than a beat shows only its own lines.
  */
 export function gridLines({ startStep, endStep }, snapValue, stepWidth) {
-    const unit = snapSteps(snapValue);
-    const beat = Math.max(BEAT, unit); // on a coarse grid only its own lines
-    return {
-        bars: multiples(BAR, startStep, endStep),
-        beats: beat < BAR ? multiples(beat, startStep, endStep, BAR) : [],
-        steps: unit < BEAT && unit * stepWidth >= MIN_STEP_PX ? multiples(unit, startStep, endStep, BEAT) : []
-    };
+    return timeLines(startStep / STEPS_PER_BEAT, endStep / STEPS_PER_BEAT, stepWidth * STEPS_PER_BEAT, snapSteps(snapValue) / STEPS_PER_BEAT)
+        .map(({ ink, at }) => ({ ink, at: at.map((beat) => beat * STEPS_PER_BEAT) }));
 }
 
 /** Horizontal lines on screen, in keys from the top. The line between B and C divides the octaves. */

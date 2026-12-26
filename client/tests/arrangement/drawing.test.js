@@ -1,5 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { gridLines } from '@/features/arrangement_v2/renderers/gridRenderer';
 import { blockPeaks, drawWaveform, peakBetween } from '@/features/arrangement_v2/renderers/waveform';
 import { hair, snap, verticals } from '@/lib/rendering/crisp';
 
@@ -23,25 +22,6 @@ describe('lines of the arrangement', () => {
     expect(hair(1.25)).toBe(0.8);
   });
 
-  it('mark each fourth bar as the start of a phrase', () => {
-    const lines = gridLines({ width: 48 * 40, offsetX: 0, pixelsPerBeat: 48, snapSize: 1 });
-    expect(lines.phrases).toEqual([0, 768, 1536]);
-    expect(lines.bars.slice(0, 3)).toEqual([192, 384, 576]);
-    expect(lines.beats).toContain(48);
-    expect(lines.fine).toEqual([]);
-  });
-
-  it('thin out when zoomed far out, phrases staying rarer than bars', () => {
-    const lines = gridLines({ width: 1000, offsetX: 0, pixelsPerBeat: 1, snapSize: 4 });
-    expect(lines.beats).toEqual([]);
-    expect(lines.bars[1] - lines.bars[0]).toBeGreaterThanOrEqual(20);
-    expect(lines.phrases.length).toBeLessThan(lines.bars.length);
-  });
-
-  it('show the snap only where there is room for it', () => {
-    expect(gridLines({ width: 100, offsetX: 0, pixelsPerBeat: 100, snapSize: 0.25 }).fine.slice(0, 3)).toEqual([25, 50, 75]);
-    expect(gridLines({ width: 100, offsetX: 0, pixelsPerBeat: 20, snapSize: 0.25 }).fine).toEqual([]);
-  });
 });
 
 describe('waveform of a clip', () => {

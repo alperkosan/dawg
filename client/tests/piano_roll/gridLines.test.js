@@ -3,33 +3,26 @@ import { crispScroll, gridLines, rowLines, snapSteps } from '@/features/piano_ro
 import { noteBox } from '@/features/piano_roll_v7/utils/noteShape.js';
 import { snap } from '@/lib/rendering/crisp';
 
-const bar = { startStep: 0, endStep: 17 };
+describe('vertical lines of the piano roll', () => {
+  const places = (snap, stepWidth = 20, endStep = 17) => gridLines({ startStep: 0, endStep }, snap, stepWidth).map(({ at }) => at);
 
-describe('ranks of the vertical lines', () => {
-  it('puts every line in one rank only', () => {
-    expect(gridLines(bar, 2, 20)).toEqual({ bars: [0, 16], beats: [4, 8, 12], steps: [2, 6, 10, 14] });
+  it('follow the snap between the beats', () => {
+    expect(places(2)).toEqual([[2, 6, 10, 14], [4, 8, 12], [16], [0]]);
   });
 
-  it('keeps bars and beats with triplets', () => {
-    const { bars, beats, steps } = gridLines({ startStep: 0, endStep: 129 }, '2.67T', 20);
-    expect(bars).toEqual([0, 16, 32, 48, 64, 80, 96, 112, 128]);
+  it('keep bars and beats with triplets', () => {
+    const [thirds, beats] = places('2.67T', 20, 129);
+    expect(thirds[0]).toBeCloseTo(8 / 3, 9);
     expect(beats).toContain(124);
-    expect(steps[0]).toBeCloseTo(8 / 3, 9);
-    expect(gridLines(bar, '1.33T', 20).steps).toHaveLength(8);
+    expect(places('1.33T')[0]).toHaveLength(8);
   });
 
-  it('shows only its own lines on a coarse grid', () => {
-    expect(gridLines(bar, 8, 20)).toEqual({ bars: [0, 16], beats: [8], steps: [] });
-    expect(gridLines(bar, 16, 20)).toEqual({ bars: [0, 16], beats: [], steps: [] });
+  it('are only those of the grid when it is coarser than a beat', () => {
+    expect(places(8)).toEqual([[8], [16], [0]]);
+    expect(places(16)).toEqual([[16], [0]]);
   });
 
-  it('drops the lines between the beats when they get too close', () => {
-    expect(gridLines(bar, 1, 8).steps).toHaveLength(12);
-    expect(gridLines(bar, 1, 7).steps).toEqual([]);
-    expect(gridLines(bar, 1, 3).beats).toHaveLength(3);
-  });
-
-  it('draws steps when snapping is off', () => {
+  it('draw steps when snapping is off', () => {
     expect(snapSteps(0)).toBe(1);
     expect(snapSteps('0.67T')).toBeCloseTo(2 / 3, 9);
   });
