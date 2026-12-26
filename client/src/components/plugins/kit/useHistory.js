@@ -10,18 +10,22 @@ export function useHistory(v, set) {
   // Undo: every settled change (knob, handle or preset) becomes one step
   const history = useRef({ undo: [], redo: [], settled: v });
   const [, bump] = useState(0);
+  // A worker can finish two distinct gestures inside the normal knob debounce.
+  const checkpoint = useCallback((next) => {
+    const h = history.current;
+    if (same(h.settled, next)) return;
+    h.undo.push(h.settled);
+    if (h.undo.length > 60) h.undo.shift();
+    h.redo = [];
+    h.settled = next;
+    bump((n) => n + 1);
+  }, []);
   useEffect(() => {
     const h = history.current;
     if (same(h.settled, v)) return undefined;
-    const timer = setTimeout(() => {
-      h.undo.push(h.settled);
-      if (h.undo.length > 60) h.undo.shift();
-      h.redo = [];
-      h.settled = v;
-      bump((n) => n + 1);
-    }, 350);
+    const timer = setTimeout(() => checkpoint(v), 350);
     return () => clearTimeout(timer);
-  }, [v]);
+  }, [v, checkpoint]);
   const step = useCallback((from, to) => {
     const h = history.current;
     // A change that has not settled yet counts as the newest step
@@ -50,6 +54,7 @@ export function useHistory(v, set) {
   }, [slot]);
 
   return {
+    checkpoint,
     undo: () => step('undo', 'redo'),
     redo: () => step('redo', 'undo'),
     canUndo: history.current.undo.length > 0,

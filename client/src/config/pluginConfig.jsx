@@ -112,7 +112,7 @@ export const pluginRegistry = {
     toneNode: 'Compressor',
     uiComponent: AdvancedCompressorUI_V2,
     plate: true,
-    initialSize: { width: 880, height: 500 },
+    initialSize: { width: 920, height: 572 },
     minSize: { width: 850, height: 440 },
     defaultSettings: {
       threshold: -20,      // Less aggressive starting point

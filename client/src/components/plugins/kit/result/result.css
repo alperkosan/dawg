@@ -1,0 +1,59 @@
+.pressure { width: 100%; height: 100%; container-type: size; }
+.pressure .fp { --soft: color-mix(in srgb, var(--ink) 9%, var(--plate)); --quiet: var(--ink); }
+.pressure .fp-head { height: 52px; gap: 6px; }
+.pressure .fp-head button { min-width: 32px; min-height: 32px; }
+.pressure .fp .fp-deck :is(button,select) { min-height: 32px; }
+.pressure .fp-deck .fp-group__row { gap: 8px; }
+.pressure .fp-deck .fp-deck__row { column-gap: 20px; }
+.pressure .fp-deck .fp-segments button { padding-inline: 8px; }
+.pressure .fp-deck .fp-pages .fp-pages { margin-bottom: 0; }
+.pressure .fp-preset { gap: 0; }
+.pressure .fp-preset__name { width: clamp(70px, 100cqw - 748px, 168px); }
+.pressure .fp-track { color: var(--ink); }
+.pressure .fp .pull-action { padding: 0 10px; margin-right: 5px; border-radius: 5px; font-weight: 650; background: var(--soft); white-space: nowrap; min-height: 34px; }
+.pressure .fp .pull-before { border: 2px solid var(--ink); background: transparent; touch-action: none; }
+.pressure .fp .pull-action:is(:hover,[aria-pressed=true]) { background: var(--ink); color: var(--plate); }
+.pressure .fp-deck:has(.pull-deck) { padding: 12px 14px 14px; }
+.pressure .fp-deck__row:has(.pull-deck) { min-height: 0; }
+.pressure .pull-deck { width: 100%; }
+.pressure .pull-empty { display: grid; place-items: center; font-size: 20px; font-weight: 650; }
+.pressure .pull-picture { cursor: ns-resize; }
+.pressure .pull-key { position: absolute; left: 12px; top: 9px; display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; background: var(--screen); }
+.pressure .pull-key i { width: 10px; height: 10px; background: var(--hit); }
+.pressure .pull-key i + i { background: var(--bone); height: 2px; margin-left: 17px; box-shadow: 0 4px var(--bone), 0 -4px var(--bone); }
+.pressure .fp .pull-handle { position: absolute; width: 40px; height: 40px; transform: translate(-50%,-50%); display: grid; place-items: center; border-radius: 50%; background: var(--bone); color: var(--screen); box-shadow: 0 0 0 4px var(--screen); cursor: grab; touch-action: none; }
+.pressure .pull-handle svg { stroke-width: 2.6; }
+.pressure .fp .pull-handle[data-id=lift] { width: 32px; height: 32px; background: var(--screen); color: var(--bone); box-shadow: inset 0 0 0 2.5px var(--bone), 0 0 0 3px var(--screen); }
+.pressure .pull-handle span { position: absolute; left: calc(100% + 9px); top: 50%; transform: translateY(-50%); background: inherit; padding: 6px 10px; font-weight: 650; white-space: nowrap; border-radius: 4px; pointer-events: none; }
+.pressure .pull-handle[data-left] span { right: calc(100% + 9px); left: auto; }
+.pressure .pull-handle[data-id=lift] span { box-shadow: inset 0 0 0 1.5px #f2efea99; }
+.pressure .pull-handle:focus-visible { z-index: 2; outline-offset: 5px; }
+.pressure .pull-sentence { min-height: 48px; margin-bottom: 10px; font-weight: 500; }
+.pressure .pull-sentence strong { display: block; font-size: 18px; line-height: 1.25; margin-bottom: 3px; }
+.pressure .pull-sentence button { float: right; margin-left: 12px; }
+.pressure .pull-choices { display: flex; gap: 8px; touch-action: none; }
+.pressure .pull-choices button { flex: 1 1 0; padding-bottom: 7px; border-radius: 5px; background: var(--soft); text-align: left; overflow: hidden; }
+.pressure .pull-choices canvas { display: block; width: 100%; height: 40px; background: var(--screen); margin-bottom: 7px; image-rendering: auto; }
+.pressure .pull-choices :is(b,small) { display: block; padding: 0 9px; }
+.pressure .pull-choices b { font-size: 14px; font-weight: 750; }
+.pressure .pull-choices small { font-size: 12px; font-weight: 500; line-height: 1.25; min-height: 30px; }
+.pressure .pull-choices [aria-checked=true] { background: var(--ink); color: var(--plate); box-shadow: 0 0 0 2px var(--ink); }
+.pressure .pull-choices button:hover { box-shadow: 0 0 0 3px var(--ink); }
+.pressure .pull-hint { margin-top: 9px; font-weight: 500; }
+@container (max-height: 500px) {
+  .pressure .pull-choices canvas { height: 30px; margin-bottom: 4px; }
+  .pressure .pull-sentence { min-height: 40px; margin-bottom: 7px; }
+  .pressure .pull-sentence strong { font-size: 16px; }
+  .pressure .fp-deck:has(.pull-deck) { padding-top: 8px; padding-bottom: 8px; }
+}
+@container (max-width: 890px) {
+  .pressure .fp-track { display: none; }
+  .pressure .fp-head { gap: 4px; padding: 0 7px; }
+  .pressure .fp-head h2 { font-size: 20px; }
+}
+@container (max-width: 800px) {
+  .pressure .pull-before span { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pressure .fp > * { transition: none; }
+}

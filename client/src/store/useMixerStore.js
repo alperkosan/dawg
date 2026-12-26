@@ -10,6 +10,7 @@ import { normalizeEffectParam, normalizeEffectSettings } from '@/lib/audio/effec
 // ✅ Empty project - no initial data
 import { pluginRegistry } from '@/config/pluginConfig';
 import { storeManager } from './StoreManager';
+import { connect as listenCompressor, fresh } from '@/components/plugins/kit/result/session';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
 const deepCloneSettings = (settings) => {
@@ -191,6 +192,11 @@ export const useMixerStore = create((set, get) => ({
       return null;
     }
 
+    const listen = effectType === 'Compressor' && !Object.keys(settings || {}).length;
+    const startListening = (id) => {
+      if (listen) listenCompressor(useMixerStore, trackId, id, EffectService.getEffectNode(trackId, id));
+    };
+
     // 🎛️ DYNAMIC MIXER: Add effect to insert FIRST (to get AudioEngine ID)
     if (trackId === 'master') {
       // Master effects handled differently
@@ -201,6 +207,7 @@ export const useMixerStore = create((set, get) => ({
         bypass: false,
       };
 
+      if (listen) fresh.add(newEffect.settings);
       let newTrackState;
       set(state => {
         const newTracks = state.mixerTracks.map(track => {
@@ -217,7 +224,7 @@ export const useMixerStore = create((set, get) => ({
       });
 
       if (AudioContextService.rebuildSignalChain) {
-        AudioContextService.rebuildSignalChain(trackId, newTrackState).catch(error => {
+        AudioContextService.rebuildSignalChain(trackId, newTrackState).then(() => startListening(newEffect.id)).catch(error => {
           console.error('❌ Failed to rebuild master chain:', error);
         });
       }
@@ -229,6 +236,7 @@ export const useMixerStore = create((set, get) => ({
 
       // ⚡ Deep clone settings to prevent shared references between effect instances
       const clonedSettings = deepCloneSettings({ ...pluginDef.defaultSettings, ...settings });
+      if (listen) fresh.add(clonedSettings);
 
       const newEffect = {
         id: tempId,
@@ -295,6 +303,7 @@ export const useMixerStore = create((set, get) => ({
               return { mixerTracks: updatedTracks };
             });
           }
+          startListening(effectId);
         })
         .catch(error => {
           console.error('❌ Failed to add effect:', error);

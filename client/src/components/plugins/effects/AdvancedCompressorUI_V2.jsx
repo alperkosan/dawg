@@ -1,6 +1,9 @@
-import React, { useMemo, useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { D, Dial, Faceplate, Group, Pick, Readout, Screen, Segments, Stack, Switch, U, clamp, toDb, useNodeMessages, usePlugin, useSignal } from '../kit';
+
+import { Result } from '../kit/result/Result';
+import { useLocale } from '@/store/useLocaleStore';
 
 const FLOOR = -48;
 const SIDE = 0.27; // share of the screen used by the transfer curve
@@ -20,6 +23,17 @@ const transfer = (db, { threshold, ratio, knee }) => {
 
 export default function CompressorUI(props) {
   const p = usePlugin(props);
+  return (
+    <Result plugin={p}>
+      {(plugin, picture, deck, error) => deck
+        ? <Faceplate plugin={plugin} screen={picture}>{deck}</Faceplate>
+        : <Details p={plugin} picture={picture} error={error} />}
+    </Result>
+  );
+}
+
+function Details({ p, picture, error }) {
+  const { t } = useLocale();
   const { v } = p;
   const signal = useSignal(p);
   const meter = useRef({ gr: 0, shown: 0, history: [] });
@@ -67,12 +81,12 @@ export default function CompressorUI(props) {
   const toY = (db) => clamp(db / FLOOR, 0, 1);
   const handles = [
     {
-      id: 'threshold', label: 'Threshold', text: U.db.show(v.threshold), shape: 'line', axis: 'y', x: 0, y: toY(v.threshold),
+      id: 'threshold', label: t('pressure.Threshold'), text: U.db.show(v.threshold), shape: 'line', axis: 'y', x: 0, y: toY(v.threshold),
       onDrag: ({ y }) => p.set('threshold', y * FLOOR),
       onReset: () => p.set('threshold', p.defaults.threshold),
     },
     {
-      id: 'ratio', label: 'Ratio', text: U.ratio.show(v.ratio), axis: 'y',
+      id: 'ratio', label: t('pressure.Ratio'), text: U.ratio.show(v.ratio), axis: 'y',
       x: 1 - SIDE * 0.06, y: toY(transfer(FLOOR * 0.06, v)),
       onDrag: ({ y }) => {
         const over = FLOOR * 0.06 - v.threshold;
@@ -85,76 +99,77 @@ export default function CompressorUI(props) {
 
   const tracks = useMixerStore((s) => s.mixerTracks);
   const sources = useMemo(() => [
-    { value: '', label: 'This track' },
+    { value: '', label: t('pressure.This track') },
     ...tracks.filter((t) => t.id !== p.trackId && t.type !== 'master').map((t) => ({ value: t.id, label: t.name })),
-  ], [tracks, p.trackId]);
+  ], [tracks, p.trackId, t]);
   const external = Boolean(v.scEnable);
 
   return (
     <Faceplate
       plugin={p}
-      screen={(
-        <Screen label="Level and gain reduction over time, with the compression curve" draw={draw} handles={handles}>
-          <Readout at="bottom" hot label="reduction" read={() => `${meter.current.shown < 0.05 ? '0.0' : `-${meter.current.shown.toFixed(1)}`}`} />
+      screen={picture || (
+        <Screen label={t('pressure.Level and gain reduction over time, with the compression curve')} draw={draw} handles={handles}>
+          <Readout at="bottom" hot label={t('pressure.reduction')} read={() => `${meter.current.shown < 0.05 ? '0.0' : `-${meter.current.shown.toFixed(1)}`}`} />
         </Screen>
       )}
+      tools={error && <span role="status">{error}</span>}
       pages={[
         {
-          id: 'main', label: 'Compress',
+          id: 'main', label: t('pressure.Compress'),
           content: (
             <>
               <Group>
-                <Dial size="l" label="Threshold" min={-60} max={0} unit={U.db} bipolar={false} {...p.bind('threshold')} />
-                <Dial size="l" label="Ratio" min={1} max={20} curve="log" unit={U.ratio} {...p.bind('ratio')} />
+                <Dial size="l" label={t('pressure.Threshold')} min={-60} max={0} unit={U.db} bipolar={false} {...p.bind('threshold')} />
+                <Dial size="l" label={t('pressure.Ratio')} min={1} max={20} curve="log" unit={U.ratio} {...p.bind('ratio')} />
               </Group>
               <Group>
-                <Dial label="Attack" min={0.0001} max={0.3} curve="log" unit={U.sec} {...p.bind('attack')} />
-                <Dial label="Release" min={0.01} max={2} curve="log" unit={U.sec} {...p.bind('release')} />
-                <Dial label="Knee" min={0} max={30} unit={U.db} {...p.bind('knee')} />
+                <Dial label={t('pressure.Attack')} min={0.0001} max={0.3} curve="log" unit={U.sec} {...p.bind('attack')} />
+                <Dial label={t('pressure.Release')} min={0.01} max={2} curve="log" unit={U.sec} {...p.bind('release')} />
+                <Dial label={t('pressure.Knee')} min={0} max={30} unit={U.db} {...p.bind('knee')} />
               </Group>
-              <Stack><Segments label="Character" options={MODELS} {...p.bind('compressorModel')} /></Stack>
+              <Stack><Segments label={t('pressure.Character')} options={MODELS.map(m => ({ ...m, title: t('pressure.' + m.title) }))} {...p.bind('compressorModel')} /></Stack>
               <Group end>
-                <Dial label="Makeup" min={0} max={1} unit={U.pct} {...p.bind('autoMakeup')} />
-                <Dial label="Mix" min={0} max={100} unit={U.pct100} {...p.bind('mix')} />
+                <Dial label={t('pressure.Makeup')} min={0} max={1} unit={U.pct} {...p.bind('autoMakeup')} />
+                <Dial label={t('pressure.Mix')} min={0} max={100} unit={U.pct100} {...p.bind('mix')} />
               </Group>
             </>
           ),
         },
         {
-          id: 'side', label: 'Sidechain', on: external,
+          id: 'side', label: t('pressure.Sidechain'), on: external,
           content: (
             <>
               <Stack>
-                <Pick label="Listens to" value={external ? v.scSourceId || '' : ''} options={sources}
+                <Pick label={t('pressure.Listens to')} value={external ? v.scSourceId || '' : ''} options={sources}
                   onChange={(id) => { p.set('scSourceId', id); p.set('scEnable', id ? 1 : 0); }} />
-                <Switch label="Hear the key signal" {...p.bind('scListen')} />
+                <Switch label={t('pressure.Hear the key signal')} {...p.bind('scListen')} />
               </Stack>
               <Stack>
-                <Segments label="Key filter" {...p.bind('scFilterType')}
-                  options={[{ value: 0, label: 'Off' }, { value: 1, label: 'Low cut' }, { value: 2, label: 'High cut' }]} />
+                <Segments label={t('pressure.Key filter')} {...p.bind('scFilterType')}
+                  options={[{ value: 0, label: t('pressure.Off') }, { value: 1, label: t('pressure.Low cut') }, { value: 2, label: t('pressure.High cut') }]} />
               </Stack>
               <Group>
-                <Dial label="Filter" min={20} max={2000} curve="log" unit={U.hz} disabled={!v.scFilterType} {...p.bind('scFreq')} />
-                <Dial label="Key gain" min={-24} max={24} unit={U.db} disabled={!external} {...p.bind('scGain')} />
+                <Dial label={t('pressure.Filter')} min={20} max={2000} curve="log" unit={U.hz} disabled={!v.scFilterType} {...p.bind('scFreq')} />
+                <Dial label={t('pressure.Key gain')} min={-24} max={24} unit={U.db} disabled={!external} {...p.bind('scGain')} />
               </Group>
             </>
           ),
         },
         {
-          id: 'detector', label: 'Detector', on: v.upwardDepth > 0,
+          id: 'detector', label: t('pressure.Detector'), on: v.upwardDepth > 0,
           content: (
             <>
               <Stack>
-                <Segments label="Reacts to" {...p.bind('detectionMode')} options={[{ value: 0, label: 'Peaks' }, { value: 1, label: 'Average' }]} />
+                <Segments label={t('pressure.Reacts to')} {...p.bind('detectionMode')} options={[{ value: 0, label: t('pressure.Peaks') }, { value: 1, label: t('pressure.Average') }]} />
               </Stack>
               <Group>
-                <Dial label="Window" min={1} max={50} unit={U.ms} disabled={v.detectionMode !== 1} {...p.bind('rmsWindow')} />
-                <Dial label="Lookahead" min={0} max={10} unit={U.ms} {...p.bind('lookahead')} />
-                <Dial label="Stereo link" min={0} max={100} unit={U.pct100} {...p.bind('stereoLink')} />
+                <Dial label={t('pressure.Window')} min={1} max={50} unit={U.ms} disabled={v.detectionMode !== 1} {...p.bind('rmsWindow')} />
+                <Dial label={t('pressure.Lookahead')} min={0} max={10} unit={U.ms} {...p.bind('lookahead')} />
+                <Dial label={t('pressure.Stereo link')} min={0} max={100} unit={U.pct100} {...p.bind('stereoLink')} />
               </Group>
-              <Group label="Lift quiet parts">
-                <Dial label="Amount" min={0} max={1} unit={U.pct} {...p.bind('upwardDepth')} />
-                <Dial label="Ratio" min={1} max={10} unit={U.ratio} disabled={!(v.upwardDepth > 0)} {...p.bind('upwardRatio')} />
+              <Group label={t('pressure.Lift quiet parts')}>
+                <Dial label={t('pressure.Amount')} min={0} max={1} unit={U.pct} {...p.bind('upwardDepth')} />
+                <Dial label={t('pressure.Ratio')} min={1} max={10} unit={U.ratio} disabled={!(v.upwardDepth > 0)} {...p.bind('upwardRatio')} />
               </Group>
             </>
           ),

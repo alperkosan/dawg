@@ -11,6 +11,23 @@ const live = new Set(); // WeakRefs to WorkletEffects with a tempo
 const renders = new WeakMap(); // offline context -> { bpm, beats }
 const downstream = new WeakMap();
 const wraps = new WeakMap();
+const listeners = new Set();
+
+/** The same clock and route offset as beat-synced effects, with both loop locators. */
+export function followInsert(node, callback) {
+  const update = () => {
+    const { bpm, sync } = songTiming(node.context, node);
+    const { loop, loopStartTick, loopEndTick, ppq, timeSignature } = transport || {};
+    callback(sync && bpm ? {
+      ...sync, bpm, bar: timeSignature?.[0] || 4,
+      start: loop && loopEndTick > loopStartTick ? loopStartTick / ppq : 0,
+      end: loop && loopEndTick > loopStartTick ? loopEndTick / ppq : null,
+    } : null);
+  };
+  listeners.add(update);
+  update();
+  return () => listeners.delete(update);
+}
 
 export function setLiveTiming(inserts) {
   for (const chain of inserts.values()) {
@@ -18,6 +35,7 @@ export function setLiveTiming(inserts) {
       if (node) downstream.set(node, seconds);
     }
   }
+  listeners.forEach(update => update());
 }
 
 const isOffline = (context) => typeof OfflineAudioContext !== 'undefined' && context instanceof OfflineAudioContext;
@@ -92,6 +110,7 @@ function sendPosition(effect, sync) {
 
 /** Tell every running effect where the song is */
 export function syncEffects() {
+  listeners.forEach(update => update());
   for (const ref of live) {
     const effect = ref.deref();
     if (!effect?.workletNode) {
@@ -108,6 +127,7 @@ export function followTransport(next) {
   transport = next;
   for (const event of ['start', 'position', 'loop', 'loopchange']) next.on(event, syncEffects);
   for (const event of ['pause', 'stop']) next.on(event, () => {
+    listeners.forEach(update => update());
     for (const ref of live) clearTimeout(wraps.get(ref.deref()));
   });
   next.on('bpm', () => {

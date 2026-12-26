@@ -200,6 +200,7 @@ export function Faceplate({ plugin: p, screen, children, pages, footer, tools })
         {menu && presetButton.current && <PresetMenu p={p} anchor={presetButton.current} onClose={() => setMenu(false)} />}
 
         <div className="fp-tools fp-nodrag">
+          {p.actions}
           <button type="button" className="fp-icon" title={t('plate.undo')} disabled={!p.canUndo} onClick={p.undo}><Undo2 size={15} /></button>
           <button type="button" className="fp-icon" title={t('plate.redo')} disabled={!p.canRedo} onClick={p.redo}><Redo2 size={15} /></button>
           <button type="button" className="fp-icon" title={t('plate.reset')} onClick={p.reset}><RotateCcw size={14} /></button>

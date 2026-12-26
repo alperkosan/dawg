@@ -18,6 +18,7 @@ import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { Lookahead } from '../lookahead.js';
 import { LevelMatch } from '../level-match.js';
+import { InputTap } from '../result/tap.js';
 
 const FET_BIAS = 0.06;
 const FET_REST = fastTanh(FET_BIAS);
@@ -25,7 +26,7 @@ const FET_SLOPE = 0.9 * (1 - FET_REST * FET_REST);
 
 // At -18 LUFS, unfiltered bass and the fast FET catch higher peaks. Return a share of
 // static reduction minus upward lift on the wet path, so the dry blend scales it too.
-function fixedMakeup(over, knee, invRatio, model, lift) {
+export function fixedMakeup(over, knee, invRatio, model, lift) {
   const half = knee * 0.5;
   const excess = over <= -half ? 0 : over >= half ? over : (over + half) ** 2 / (2 * knee);
   const share = model === 2 ? 0.75 : model === 1 ? 0.68 : 2 / 3;
@@ -76,6 +77,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
     this.effectType = options?.processorOptions?.effectType || 'Compressor';
     this.settings = options?.processorOptions?.settings || {};
     this.bypassed = false;
+    this.monitorDry = this.dryTarget = 0;
+    this.monitorGain = this.gainTarget = 1;
 
     this.match = new LevelMatch(this.sampleRate);
     this.makeupGain = this.lastMix = null;
@@ -149,6 +152,16 @@ class CompressorProcessor extends AudioWorkletProcessor {
   handleMessage(message) {
     const { type, data } = message;
     switch (type) {
+      case 'listenInput':
+        this.tap?.flush();
+        this.tap = message.on ? new InputTap(this.port) : null;
+        if (message.drain) this.port.postMessage({ type: 'insertEnd' });
+        break;
+      case 'audition':
+        this.preview = message.params && Object.fromEntries(Object.entries(message.params).map(([k, v]) => [k, [v]]));
+        this.dryTarget = message.before ? 1 : 0;
+        this.gainTarget = message.gain ?? 1;
+        break;
       case 'updateSettings':
         this.settings = { ...this.settings, ...data };
         break;
@@ -167,9 +180,21 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const scInput = inputs[1]; // optional sidechain
 
     if (!input || !input[0] || !output || !output[0]) return true;
+    if (this.tap) this.tap.push(input, scInput, globalThis.currentFrame);
+    if (this.preview) parameters = this.preview;
 
     const blockSize = input[0].length;
     const channelCount = Math.min(input.length, output.length);
+    // Monitor only. Fade against the already delayed dry signal to avoid a time jump.
+    const monitor = this.monitorDry || this.dryTarget || this.monitorGain !== 1 || this.gainTarget !== 1;
+    const dry = this.monitorDry, gainFrom = this.monitorGain;
+    if (monitor) {
+      const fade = 1 - Math.exp(-blockSize / (0.005 * this.sampleRate));
+      this.monitorDry = glide(dry, this.dryTarget, fade);
+      this.monitorGain = glide(gainFrom, this.gainTarget, fade);
+    }
+    const dryStep = (this.monitorDry - dry) / blockSize;
+    const monitorStep = (this.monitorGain - gainFrom) / blockSize;
 
     const wetParam = this.getParam(parameters.wet, 0);
     const wet = wetParam !== undefined ? wetParam : (this.settings.wet !== undefined ? this.settings.wet : 1.0);
@@ -288,7 +313,10 @@ class CompressorProcessor extends AudioWorkletProcessor {
       releaseCoeff = Math.exp(-Math.LN10 / (release * ctrlRate));
     }
     const peakDecay = this.peakDecay;
-    const hasUpward = upwardDepth > 0;
+    const upSlope = (1 - 1 / upwardRatio) * upwardDepth;
+    // A boost that is being switched off still has to fade.
+    const hasUpward = upwardDepth > 0 || this.channelState.some(s => s.upSlope > 0);
+    const upGlide = 1 - Math.exp(-1 / (0.01 * ctrlRate));
     // Keep the original upward follower's timing independent of the new downward envelopes.
     const upAttack = opto ? attack * 1.5 : fet ? attack * 0.3 : attack;
     const upRelease = opto ? release * 1.8 : fet ? release * 0.6 : release;
@@ -296,7 +324,6 @@ class CompressorProcessor extends AudioWorkletProcessor {
     const fastCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.02, upRelease * 0.25) * ctrlRate)) : 0;
     const slowCoeff = hasUpward ? Math.exp(-1 / (Math.max(0.05, upRelease * 1.5) * ctrlRate)) : 0;
     const invRatio = 1 / ratio;
-    const invUpwardRatio = 1 / upwardRatio;
     const halfKnee = knee * 0.5;
     let makeupFrom = this.makeupGain, mixFrom = mix;
     if (legacy) {
@@ -306,9 +333,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       this.lastMix = mix;
     } else {
       const reference = detectionMode === 1 ? -20 : fet || scFilterType === 0 ? -9 : -15;
-      const lift = (1 - invUpwardRatio) * upwardDepth;
       const target = autoMakeup > 0
-        ? this.dbToGain(autoMakeup * fixedMakeup(reference - threshold, knee, invRatio, compressorModel, lift)) : 1;
+        ? this.dbToGain(autoMakeup * fixedMakeup(reference - threshold, knee, invRatio, compressorModel, upSlope)) : 1;
       makeupFrom ??= target;
       if (autoMakeup > 0) mixFrom = this.lastMix ?? mix;
       const amount = 1 - Math.exp(-blockSize / (0.01 * this.sampleRate));
@@ -339,6 +365,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
       const scState = this.scBiquadState[channel] || this.scBiquadState[0];
       let scX1 = scState.x1, scX2 = scState.x2, scY1 = scState.y1, scY2 = scState.y2;
       let env = state.envelope;
+      // The boost has no attack of its own, so a moved threshold or amount glides. The first block starts settled.
+      let slope = state.upSlope ?? upSlope, upThreshold = slope > 0 ? state.upThreshold ?? threshold : threshold;
+      if (slope === 0 && upSlope > 0) env = Math.max(env, threshold);
       let gain = state.gain;
       let fast = state.fast, slow = state.slow;
       if (state.model !== compressorModel) {
@@ -436,9 +465,15 @@ class CompressorProcessor extends AudioWorkletProcessor {
             const weight = Math.min(1, delta * 0.05);
             const coeff = delta < 0 ? envAttack : slowCoeff * (1 - weight) + fastCoeff * weight;
             env = coeff * env + (1 - coeff) * inputLevel;
-            if (env < threshold) {
-              applied *= this.dbToGain((threshold - env) * (1 - invUpwardRatio) * upwardDepth);
+            if (slope !== upSlope || upThreshold !== threshold) {
+              slope += (upSlope - slope) * upGlide;
+              upThreshold += (threshold - upThreshold) * upGlide;
+              if (Math.abs(upSlope - slope) < 1e-4 && Math.abs(threshold - upThreshold) < 1e-3) {
+                slope = upSlope;
+                upThreshold = threshold;
+              }
             }
+            if (env < upThreshold) applied *= this.dbToGain((upThreshold - env) * slope);
           }
 
           // Stage control points in the output until both channels are ready. Interpolating
@@ -468,6 +503,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       }
 
       state.envelope = Number.isFinite(env) ? env : -100;
+      state.upSlope = hasUpward ? slope : upSlope;
+      state.upThreshold = upThreshold;
       state.gain = Number.isFinite(gain) ? gain : 1;
       state.fast = fast;
       state.slow = slow;
@@ -518,7 +555,10 @@ class CompressorProcessor extends AudioWorkletProcessor {
           wetSample += (this.applyModelSaturation(sample, previous) - wetSample) * (1 - i / blockSize);
         }
         const blend = mixFrom + mixStep * i;
-        outputChannel[i] = delayedSample * (1 - blend) + wetSample * blend;
+        const processed = delayedSample * (1 - blend) + wetSample * blend;
+        outputChannel[i] = monitor
+          ? (processed + (delayedSample - processed) * (dry + dryStep * i)) * (gainFrom + monitorStep * i)
+          : processed;
       }
       this.delayIdx[channel] = di;
       state.lastGainLin = Number.isFinite(curGain) ? curGain : 1;
