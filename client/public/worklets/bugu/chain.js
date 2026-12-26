@@ -332,9 +332,12 @@ export class Chain {
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) out[ch][i] = ring[ch][(start + i) & mask];
       return;
     }
+    const { strokes } = this, [left, right] = ring, [outL, outR] = out;
+    let coming = 0;
+    while (coming < strokes.length && strokes[coming].bent) coming++;
     for (let i = 0; i < BLOCK; i++) {
-      for (const s of this.strokes) {
-        if (s.bent || s.frame + room > i) continue;
+      while (coming < strokes.length && strokes[coming].frame + room <= i) {
+        const s = strokes[coming++];
         s.bent = true;
         const gap = s.gap || rate, seconds = gap / rate;
         this.stroke = {
@@ -352,10 +355,11 @@ export class Chain {
       // A note that nobody announced may cut a slide short: never faster than a quarter tone or so
       this.wobble += Math.max(-0.12, Math.min(0.12, goal - this.wobble));
       const at = start + i + this.wobble, n = Math.floor(at), u = at - n;
-      for (let ch = 0; ch < 2; ch++) {
-        const z = ring[ch], a = z[(n - 1) & mask], b = z[n & mask], c = z[(n + 1) & mask], d = z[(n + 2) & mask];
-        out[ch][i] = u ? b + 0.5 * u * (c - a + u * (2 * a - 5 * b + 4 * c - d + u * (3 * (b - c) + d - a))) : b;
-      }
+      // The four weights of the curve through a, b, c and d serve both sides
+      const wa = 0.5 * u * (u * (2 - u) - 1), wb = 1 + 0.5 * u * u * (3 * u - 5), wc = 0.5 * u * (1 + u * (4 - 3 * u)), wd = 0.5 * u * u * (u - 1);
+      const i0 = (n - 1) & mask, i1 = n & mask, i2 = (n + 1) & mask, i3 = (n + 2) & mask;
+      outL[i] = left[i0] * wa + left[i1] * wb + left[i2] * wc + left[i3] * wd;
+      outR[i] = right[i0] * wa + right[i1] * wb + right[i2] * wc + right[i3] * wd;
     }
   }
 

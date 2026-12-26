@@ -23,7 +23,7 @@ export const PARTS = [
     ['echo', 0, 2.4, (r) => r.trace.echoGain ?? 0.5, (v) => ({ trace: { echoGain: v } }), (v) => some(v / 2.4)],
     ['room', 0, 2.6, (r) => r.trace.roomGain ?? 0.6, (v) => ({ trace: { roomGain: v } }), (v) => some(v / 2.6)],
     ['air', 0, 2, (r) => r.trace.air ?? 1, (v) => ({ trace: { air: v } }), (v) => (v < 0.05 ? 'none' : v < 0.7 ? 'little' : v < 1.4 ? 'right' : 'much')],
-    ['stay', 0, 1, (r) => Math.log((r.trace.room?.decay ?? 1) / 0.4) / Math.log(22), (v) => ({ trace: { room: { decay: +(0.4 * 22 ** v).toFixed(2) } } }), (v, t) => t('bugu.seconds', { n: (0.4 * 22 ** v).toFixed(1) })],
+    ['stay', 0, 1, (r) => Math.log((r.trace.room?.decay ?? 1) / 0.4) / Math.log(22), (v) => ({ trace: { room: { decay: +(0.4 * 22 ** v).toFixed(2) } } }), (v, t) => t('bugu.seconds', { n: new Intl.NumberFormat(document.documentElement.lang || 'tr', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(0.4 * 22 ** v) })],
   ]],
 ];
 /** `null` for an engine has to survive in the settings: it says "none of this". */

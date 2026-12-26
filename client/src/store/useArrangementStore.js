@@ -621,6 +621,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     }));
     Object.keys(newPattern.data).forEach((id) => getAutomationManager().copyLanes(sourcePatternId, id, newPatternId));
 
+    import('@/lib/audio/effects/bugu/live').then(({ wipeLike }) => wipeLike(sourcePatternId, newPatternId)).catch(() => {});
     return newPatternId;
   },
 

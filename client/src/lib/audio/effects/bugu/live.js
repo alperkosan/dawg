@@ -44,3 +44,12 @@ export function follow(effect) {
   look();
   return () => { clearTimeout(timer); stops.forEach((stop) => stop()); effect.onFit = null; };
 }
+
+/** A pattern was copied: the bars that were wiped on it are wiped on the copy too, or the song would change by being copied. */
+export function wipeLike(from, to) {
+  const { mixerTracks, handleMixerEffectChange } = useMixerStore.getState();
+  for (const track of mixerTracks) for (const fx of track.insertEffects || []) {
+    const bars = fx.type === 'Bugu' && fx.settings?.wiped?.[from];
+    if (bars?.length) handleMixerEffectChange(track.id, fx.id, 'wiped', { ...fx.settings.wiped, [to]: [...bars] });
+  }
+}

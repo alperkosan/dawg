@@ -30,7 +30,7 @@ export function fit({ x, rate, bpm, recipe, mix, strokes = [], chords = [] }) {
   const lead = Math.min(x[0].length, Math.round(Math.min(5, (recipe.trace.room?.decay ?? 0) * 0.8) * rate)), from = x[0].length - lead;
   const led = x.map((ch) => { const y = new Float32Array(lead + ch.length); y.set(ch.subarray(from)); y.set(ch, lead); return y; });
   const round = (list) => { const all = frames(list); return [...all.filter((f) => f >= from).map((f) => f - from), ...all.map((f) => f + lead)]; };
-  for (const _ of c.prepare(recipe, bpm)); // eslint-disable-line no-unused-vars
+  for (const _ of c.prepare(recipe, bpm));  
   rewind(c, -lead / perBeat, bpm);
   const layers = render(c, scaled(led, 10 ** ((-20 - loudness) / 20)), { strokes: round(strokes), chords: round(chords), beat: -lead / perBeat, perBeat }, latencyOf(rate)).map((l) => l.map((ch) => ch.subarray(lead)));
   const side = sideFor(layers, mix), none = new Float32Array(x[0].length);

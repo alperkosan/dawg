@@ -141,7 +141,7 @@ export class Glass {
     // As large as it fits
     const room = this._box(name.parentElement).w, most = Math.min(132, H * (W < 500 ? 0.24 : 0.17));
     name.style.fontSize = `${most}px`;
-    const size = Math.min(most, (most * room) / Math.max(1, name.scrollWidth));
+    let size = Math.min(most, (most * room) / Math.max(1, name.scrollWidth));
     name.style.fontSize = `${size}px`;
     if (!scene) return;
     const g = paper.getContext('2d', { willReadFrequently: true }), scale = Math.min(2, window.devicePixelRatio || 1);
@@ -151,11 +151,13 @@ export class Glass {
     g.fillStyle = '#000';
     g.fillRect(0, 0, W, H);
     if (this.state.page !== 'all') {
-      const { x, y: top } = this._box(name), y = top + size * 0.86, text = name.textContent;
+      const text = name.textContent, set = (px) => { g.font = `660 ${px}px "Archivo Variable"`; g.fontStretch = 'expanded'; g.letterSpacing = `${-0.035 * px}px`; };
       g.fillStyle = '#fff';
-      g.font = `660 ${size}px "Archivo Variable"`;
-      g.fontStretch = 'expanded';
-      g.letterSpacing = `${-0.035 * size}px`;
+      set(size);
+      // The canvas knows only steps of width and takes the wider one
+      size *= Math.min(1, room / g.measureText(text).width);
+      set(size);
+      const { x, y: top, h } = this._box(name), y = top + h * 0.86;
       g.filter = `blur(${size * 0.011}px)`;
       g.fillText(text, x, y);
       g.filter = 'none';

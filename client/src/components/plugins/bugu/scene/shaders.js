@@ -2,7 +2,7 @@
  * The window in GLSL: a place out of focus, one lamp for every note, mist on the glass and the glass itself.
  * Uniform names are the keys Scene.js hands over.
  */
-/* eslint-disable */
+ 
 const SHARED = `#version 300 es
 precision highp float;
 float dice(float n){return fract(sin(n*127.1)*43758.5453);}

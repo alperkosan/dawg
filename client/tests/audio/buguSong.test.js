@@ -225,14 +225,14 @@ describe('Buğu in an insert', () => {
     const saved = { key: 'snow|0|', loudness: -30, side: 1, pairs: Array(15).fill(0.002) }, other = Object.assign(fakeContext(), { sampleRate: 44100 });
     setRenderPosition(other, 120, 0, null, { clips: open(), patterns, instruments, tracks });
     run.mockClear();
-    new BuguEffect(other, { sound: 'snow', fit: saved }, ['t1', 'b1']); // eslint-disable-line no-new
+    new BuguEffect(other, { sound: 'snow', fit: saved }, ['t1', 'b1']);  
     await readyForRender(other);
     expect(run.mock.calls.some(([task]) => task === 'fit')).toBe(false);
     expect(nodes[1].options.processorOptions.bugu.levels.input).toBeCloseTo(10 ** (10 / 20), 5);
     // Without a song, as when one sample is rendered, it still colours the sound
     const alone = Object.assign(fakeContext(), { sampleRate: 44100 });
     setRenderPosition(alone, 120);
-    new BuguEffect(alone, {}); // eslint-disable-line no-new
+    new BuguEffect(alone, {});  
     await readyForRender(alone);
     expect(nodes[2].options.processorOptions.bugu.sound.key).toBe('street|0|');
     fx.disconnect();

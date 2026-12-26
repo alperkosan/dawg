@@ -8,7 +8,7 @@ import { render, rewind } from './measure.js';
 
 export const breathFrames = (breath, perBeat) => Math.round((breath.beats ?? 0.5) * perBeat);
 
-function finish(chain, recipe, bpm) { for (const _ of chain.prepare(recipe, bpm)); return chain; } // eslint-disable-line no-unused-vars
+function finish(chain, recipe, bpm) { for (const _ of chain.prepare(recipe, bpm)); return chain; }  
 
 /**
  * `raw`: the channel as it reaches Buğu, from the first note of the phrase on, at the level the chain works at.
