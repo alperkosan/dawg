@@ -17,6 +17,7 @@ export function Screen({ draw, handles = [], label, children, onPointerDown, sty
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
+      if (!canvas.current) return; // another page took its place
       const { width, height } = entry.contentRect;
       const dpr = window.devicePixelRatio || 1;
       size.current = { w: width, h: height };

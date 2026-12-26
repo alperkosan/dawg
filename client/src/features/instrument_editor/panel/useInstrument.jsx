@@ -19,6 +19,7 @@ const PLATES = {
   Volt: { paint: '#8A3A2B', dark: true },
   Sampler: { paint: '#CFC7B6' },
   'Drum Kit': { paint: '#93A074' },
+  Layered: { paint: '#2F6470', dark: true },
 };
 
 const soundsOf = (pads) => pads?.map((pad) => `${pad.note}:${pad.sound}`).join();
@@ -103,7 +104,7 @@ export function useInstrument(instrument, { onShare }) {
   // Presets
   const [version, setVersion] = useState(0);
   const kit = Boolean(instrument.pads);
-  const presets = useMemo(() => listPresets(type, kit), [type, kit, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  const presets = useMemo(() => listPresets(type, kit, instrument.multiSamples), [type, kit, version]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = instrument.presetId || `factory:${instrument.presetName}`;
   // Undo brings the drums of the kit before back, so its name goes by what is on the pads
   const presetId = (kit && chosen.startsWith('factory:') && presets.factory.find((x) => soundsOf(x.patch.pads) === soundsOf(v.pads))?.id) || chosen;

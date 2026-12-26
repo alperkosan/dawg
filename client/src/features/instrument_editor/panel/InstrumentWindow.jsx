@@ -1,11 +1,13 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Faceplate, Keys } from '@/components/plugins/kit';
+import { canHaveBack } from '@/lib/audio/instruments/layer/back';
 import { isSynth } from '@/lib/audio/synth/synthPatch';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useLocale } from '@/store/useLocaleStore';
 import { useTypedNotes } from '@/hooks/useTypedNotes';
 import { useInstrument } from './useInstrument';
 import { SynthScreen } from './SynthScreen';
@@ -13,9 +15,25 @@ import { Macros } from './Macros';
 import { Amp, Effects, Filter, Movement, Oscillators } from './synthPages';
 import { KeymapDeck, KeymapScreen, SampleDeck, SampleScreen } from './SamplerDeck';
 import { DrumKit } from './DrumKit';
+import { AddBack, LayerDeck, LayerScreen } from './Layer';
+import { useLayer } from './useLayer';
 import './InstrumentWindow.css';
 
 const PresetUploadModal = lazy(() => import('@/features/preset_library/components/PresetUploadModal'));
+
+/** Recordings played over the keys, by themselves or with a synth behind them. */
+function Recorded({ p, instrument, played, keys }) {
+  const { t } = useLocale();
+  const layer = useLayer(p, instrument);
+  const screen = <KeymapScreen p={p} instrument={instrument} played={played} />;
+  if (!p.v.back) return <Faceplate plugin={p} footer={keys} screen={screen}><KeymapDeck p={p}><AddBack layer={layer} /></KeymapDeck></Faceplate>;
+  return (
+    <Faceplate plugin={p} footer={keys} pages={[
+      { id: 'layer', label: t('layer.page'), screen: <LayerScreen p={p} layer={layer} />, content: <LayerDeck p={p} layer={layer} /> },
+      { id: 'recording', label: t('layer.recording'), screen, content: <KeymapDeck p={p} /> },
+    ]} />
+  );
+}
 
 function Instrument({ instrument }) {
   const [shared, setShared] = useState(null);
@@ -45,6 +63,7 @@ function Instrument({ instrument }) {
   const stop = (note) => { getPreviewManager()?.stopNote(note); letGo(note); };
   const keys = <Keys lit={typed} onPlay={play} onStop={stop} />;
 
+  if (canHaveBack(instrument)) return <Recorded p={p} instrument={instrument} played={played} keys={keys} />;
   if (p.v.pads) return <DrumKit p={p} played={played} onPlay={play} onStop={stop} />;
   if (!isSynth(instrument.type)) {
     const mapped = instrument.multiSamples?.length > 0;

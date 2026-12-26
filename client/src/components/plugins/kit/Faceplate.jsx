@@ -128,7 +128,8 @@ function PresetMenu({ p, anchor, onClose }) {
  * The plugin window: painted plate, header, screen, deck.
  *
  *   <Faceplate plugin={p} screen={<Screen .../>}> ...Groups of controls... </Faceplate>
- *   pages: [{ id, label, content }] instead of children when secondary controls need their own page.
+ *   pages: [{ id, label, content }] instead of children when secondary controls need their own page;
+ *     a page with a `screen` shows that instead of the common one.
  *   footer: a strip under the deck, such as a keyboard.
  */
 export function Faceplate({ plugin: p, screen, children, pages, footer, tools }) {
@@ -138,6 +139,7 @@ export function Faceplate({ plugin: p, screen, children, pages, footer, tools })
   const track = useMixerStore((s) => s.mixerTracks.find((t) => t.id === p.trackId)?.name);
   const [menu, setMenu] = useState(false);
   const [page, setPage] = useState(pages?.[0]?.id);
+  const current = pages?.find((x) => x.id === page) || pages?.[0];
   const ink = p.plate.dark ? BONE : INK;
 
   // The arrangement takes undo and Delete before any window sees them, so claim them for keys pressed in here.
@@ -223,14 +225,14 @@ export function Faceplate({ plugin: p, screen, children, pages, footer, tools })
         )}
       </header>
 
-      {screen}
+      {current?.screen || screen}
 
       <div className="fp-deck">
         {pages && (
           <div className="fp-pages">
             <nav className="fp-pages" role="tablist">
               {pages.map((x) => (
-                <button key={x.id} type="button" role="tab" aria-selected={x.id === page} onClick={() => setPage(x.id)}>
+                <button key={x.id} type="button" role="tab" aria-selected={x === current} onClick={() => setPage(x.id)}>
                   {x.label}{x.on && <i aria-label="on" />}
                 </button>
               ))}
@@ -238,7 +240,7 @@ export function Faceplate({ plugin: p, screen, children, pages, footer, tools })
             {tools}
           </div>
         )}
-        <div className="fp-deck__row">{pages ? pages.find((x) => x.id === page)?.content : children}</div>
+        <div className="fp-deck__row">{pages ? current?.content : children}</div>
       </div>
       {footer}
     </div>

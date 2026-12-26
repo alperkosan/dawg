@@ -195,7 +195,7 @@ export function KeymapScreen({ p, instrument, played }) {
   return <Screen label="The recording behind the last note, with the part that plays" draw={draw} handles={handles} />;
 }
 
-export function KeymapDeck({ p }) {
+export function KeymapDeck({ p, children }) {
   return (
     <>
       <Group>
@@ -204,6 +204,7 @@ export function KeymapDeck({ p }) {
         <Dial label="Tone" min={200} max={20000} curve="log" unit={U.hz} {...p.bind('filterCutoff')} />
       </Group>
       <Envelope p={p} size="m" />
+      {children}
     </>
   );
 }
