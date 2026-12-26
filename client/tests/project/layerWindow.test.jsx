@@ -99,7 +99,7 @@ describe('a phrase on the instrument that is there', () => {
 });
 
 describe('sounds of the user', () => {
-  const keep = (name, data, recording) => savePreset('sample', name, readPatch('sample', data), recording);
+  const keep = (name, data, recording) => savePreset('sample', name, { ...readPatch('sample', data), recording });
   const names = (list) => list.map((p) => p.name);
   const of = (id) => recordingById(id).multiSamples;
 
@@ -129,7 +129,7 @@ describe('sounds of the user', () => {
     expect(completeSounds('sample')[0]).toMatchObject({ name: 'Mine', recording: 'concert-grand-piano', patch: { back: grand.patch.back } });
     const file = JSON.parse(text);
     const [sound] = file.presets;
-    file.presets = [{ ...sound, name: 'a', recording: 'nobody' }, { ...sound, name: 'b', patch: { ...sound.patch, back: { presetName: 'Juno Dream Pad' } } }];
+    file.presets = [{ ...sound, name: 'a', patch: { ...sound.patch, recording: 'nobody' } }, { ...sound, name: 'b', patch: { ...sound.patch, back: { presetName: 'Juno Dream Pad' } } }];
     expect(importPack(JSON.stringify(file))).toEqual({});
   });
 

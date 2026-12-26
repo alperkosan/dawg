@@ -126,7 +126,7 @@ export function useInstrument(instrument, { onShare }) {
   const current = all.find((x) => x.id === presetId);
   const whole = (preset) => ({
     ...presetPatch(type, preset),
-    ...(v.multiSamples && { multiSamples: preset.multiSamples || v.multiSamples, presetId: preset.id }),
+    ...(v.multiSamples && { recording: preset.multiSamples ? recordingOf(preset) : v.recording, multiSamples: preset.multiSamples || v.multiSamples, presetId: preset.id }),
   });
   const defaults = useMemo(() => {
     if (current) return v.multiSamples ? whole(current) : presetPatch(type, current, v.voicing);
@@ -145,7 +145,7 @@ export function useInstrument(instrument, { onShare }) {
   };
   const keep = async (name) => {
     const { multiSamples, presetId: before, ...patch } = latest.current; // eslint-disable-line no-unused-vars
-    const saved = savePreset(type, name, patch, type === 'sample' && !kit ? recording : undefined);
+    const saved = savePreset(type, name, type === 'sample' && !kit ? { ...patch, recording } : patch);
     setVersion((n) => n + 1);
     replace({ ...latest.current, ...(multiSamples && { presetId: saved.id }) }, { presetId: saved.id });
   };

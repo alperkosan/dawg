@@ -67,7 +67,7 @@ it('is found among the sounds of its own recordings, and can be kept as a sound 
   expect(listPresets('sample').factory).toEqual([]);
   expect(listPresets('sample', false, multiSamples).factory.map((p) => p.name)).toEqual(LAYERED_PRESETS.filter((p) => p.front === grand.front).map((p) => p.name));
   savePreset('sample', 'Mine', readPatch('sample', layeredInstrument(chapel)));
-  expect(presetPatch('sample', listPresets('sample').user[0]).back).toEqual(chapel.patch.back);
+  expect(presetPatch('sample', listPresets('sample', false, multiSamples).user[0]).back).toEqual(chapel.patch.back);
 });
 
 const DRAWN = {

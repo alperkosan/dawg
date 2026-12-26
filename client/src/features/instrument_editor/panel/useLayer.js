@@ -29,7 +29,7 @@ const preview = (id) => {
 };
 /** The engine's own copy and the one behind the preview keys. */
 const players = (id) => [AudioEngineGlobal.get()?.instruments?.get(id), preview(id)].filter(Boolean);
-const settling = (x) => !x || Boolean(x.next || x.arriving);
+const settling = (x) => !x || Boolean(x.settling);
 
 /** The notes this channel plays: in the open pattern, else in the first one that has any. */
 function notesOf(id) {
@@ -94,7 +94,7 @@ export function useLayer(p, instrument) {
     const own = recording && untouched(recording);
     const front = own ? envelopeOf(own) : v.back?.front || envelopeOf(v);
     set({
-      ...(recording && { multiSamples: recording.multiSamples, ...own }),
+      ...(recording && { recording: recording.id, multiSamples: recording.multiSamples, ...own }),
       ...envelope, envelopeEnabled: true,
       ...((recording || !v.back) && !front.envelopeEnabled && { attack: 0, release: 200 }), // what a sampler does without an envelope
       back: { ...(sound ? { ...sound, ...rest } : v.back), at, amount, front, fit: found, ...more },
@@ -111,7 +111,7 @@ export function useLayer(p, instrument) {
     if (!sound) {
       await SampleLoader.preloadInstrument({ name: recording.name, multiSamples: recording.multiSamples }, AudioEngineGlobal.get()?.audioContext);
       if (gone.current || wanted.current !== target || pairOf(latest.current.v) !== before) return;
-      latest.current.set({ ...untouched(recording), multiSamples: recording.multiSamples });
+      latest.current.set({ ...untouched(recording), recording: recording.id, multiSamples: recording.multiSamples });
       return;
     }
     const next = await measure(values, sound, !recording && v.back ? { home: v.back.fit.home } : undefined);

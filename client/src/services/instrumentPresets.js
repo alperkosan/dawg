@@ -39,10 +39,10 @@ const LAYERED = LAYERED_PRESETS.map(({ id, name, patch, multiSamples }) => {
   return { id: `factory:${id}`, name, category: recordingById(recording)?.name, description: layerNames(recording, patch.back), recording, multiSamples, patch };
 });
 
-/** Sounds of the user, as they were kept. Those made of a recording say which one, so they can be played anywhere. */
+/** Sounds of the user, as they were kept. Those made of a recording of ours say which one, so they can be played anywhere; null is a file of the user's own. */
 const ownSounds = (type) => load(key(type)).filter((p) => p.data).map((p) => ({
   id: p.id, name: p.name, patch: p.data,
-  ...(p.recording !== undefined && { recording: p.recording, multiSamples: recordingById(p.recording)?.multiSamples }),
+  recording: p.data.recording, multiSamples: recordingById(p.data.recording)?.multiSamples,
 }));
 
 /** The user's sounds that bring everything they need: the picker and the packs work with these. */
@@ -67,11 +67,10 @@ export function listPresets(type, kit = false, multiSamples = null, layered = fa
 /** The complete patch of a listed preset. A factory sound can be asked for as an old project has it. */
 export const presetPatch = (type, preset, voicing) => (preset.patch ? savedPatch(type, preset.patch) : readPatch(type, { presetName: preset.presetName, voicing }));
 
-/** `recording`: which one a sampler sound belongs to, null when it is a file of the user's own. */
-export function savePreset(type, name, patch, recording) {
+export function savePreset(type, name, patch) {
   const list = load(key(type));
   const same = list.find((p) => p.name === name);
-  const preset = { id: same?.id || newId(), name, presetType: 'instrument', engineType: type, createdAt: Date.now(), data: patch, ...(recording !== undefined && { recording }) };
+  const preset = { id: same?.id || newId(), name, presetType: 'instrument', engineType: type, createdAt: Date.now(), data: patch };
   store(type, same ? list.map((p) => (p === same ? preset : p)) : [...list, preset]);
   return { id: preset.id, name, patch };
 }
@@ -83,7 +82,7 @@ export const packText = (name, type, presets) => JSON.stringify({
   format: PACK_FORMAT,
   version: 1,
   name,
-  presets: presets.map((p) => ({ name: p.name, engine: type, ...(p.recording && { recording: p.recording }), patch: presetPatch(type, p) })),
+  presets: presets.map((p) => ({ name: p.name, engine: type, patch: presetPatch(type, p) })),
 }, null, 1);
 
 export function downloadPack(name, type, presets) {
@@ -97,7 +96,7 @@ export function downloadPack(name, type, presets) {
 
 const FIT = ['home', 'octave', 'cut', 'dark', 'attack', 'level', 'gain'];
 /** A sampler sound from a file: played by a recording of ours, with nothing behind it that we do not have. */
-const playable = ({ recording, patch: { pads, back } }) => Boolean(recordingById(recording)) && !pads
+const playable = ({ recording, pads, back }) => Boolean(recordingById(recording)) && !pads
   && (!back || Boolean(backOf(backId(back)) && FIT.every((x) => Number.isFinite(back.fit?.[x]))));
 
 /**
@@ -115,16 +114,15 @@ export function importPack(text) {
   const added = {};
   for (const entry of (Array.isArray(entries) ? entries : []).slice(0, 500)) {
     if (!entry?.patch || typeof entry.patch !== 'object') continue;
-    if (!isSynth(entry.engine) && !(entry.engine === 'sample' && playable(entry))) continue;
-    const recording = isSynth(entry.engine) ? undefined : entry.recording;
+    if (!isSynth(entry.engine) && !(entry.engine === 'sample' && playable(entry.patch))) continue;
     const patch = savedPatch(entry.engine, cleanPatch(entry.engine, entry.patch));
     const name = String(entry.name || 'Untitled').slice(0, 60);
     const own = load(key(entry.engine));
-    if (own.some((p) => p.name === name && p.recording === recording && JSON.stringify(savedPatch(entry.engine, p.data)) === JSON.stringify(patch))) continue;
+    if (own.some((p) => p.name === name && JSON.stringify(savedPatch(entry.engine, p.data)) === JSON.stringify(patch))) continue;
     // Never overwrite a sound of the user's that happens to have the same name
     let free = name;
     for (let n = 2; own.some((p) => p.name === free); n++) free = `${name} ${n}`;
-    savePreset(entry.engine, free, patch, recording);
+    savePreset(entry.engine, free, patch);
     added[entry.engine] = (added[entry.engine] || 0) + 1;
   }
   if (!entries?.length) throw new Error('No presets in this file');
