@@ -191,7 +191,8 @@ export function useInstrument(instrument, { onShare }) {
 
   const shown = useMemo(() => (aiming === null ? v : macroOpen(v, aiming)), [v, aiming]);
   const heard = useMemo(() => (aiming === null ? applyMacros(v) : shown), [v, aiming, shown]);
-  const place = (path) => (aiming === null && movesInInstrument(path) ? { kind: 'instrument', instrumentId: id, key: path, owner: instrument.name } : undefined);
+  // `of`: whose dial it is, when that is not the whole instrument (a drum of a kit)
+  const place = (path, of = instrument.name) => (aiming === null && movesInInstrument(path) ? { kind: 'instrument', instrumentId: id, key: path, owner: of } : undefined);
   const bind = (path) => {
     const base = aiming === null ? undefined : macroBase(v, path);
     const target = v.macros?.flatMap((m, i) => (aiming === null || aiming === i ? m.targets : [])).find((x) => x.path === path);

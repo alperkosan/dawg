@@ -45,6 +45,9 @@ export const U = {
   signedPct: { show: (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`, read: (t) => num(t) / 100 },
   times: { show: (v) => `${v.toFixed(2)}x`, read: num },
 };
+// How long a drum rings, in ms. At the end of the dial the recording stays as it is (FULL_DECAY in sample/pads.js)
+const WHOLE = 4000;
+U.ring = { show: (v) => (v >= WHOLE ? 'Full' : U.ms.show(v)), read: (t) => (/full/i.test(t) ? WHOLE : U.ms.read(t)) };
 U.signedHz = { show: (v) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${U.hz.show(Math.abs(v))}`, read: U.hz.read };
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));

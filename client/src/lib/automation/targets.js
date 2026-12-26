@@ -25,7 +25,7 @@ export const textAt = (target, position) => textOf(target, valueOf(target, posit
 // These change how late an effect is, its wiring or its clock. The song would shift under them while it plays
 const FIXED = new Set(['bypass', 'scSourceId', 'sidechainSource', 'lookahead', 'truePeak', 'oversample', 'oversampling', 'pitchAlgorithm', 'timing', 'tempoSync', 'bpm']);
 // What an instrument is built from, not how it is played
-const BUILT = /^(back|pads|slices|sampleStart|sampleEnd|loop|loopStart|loopEnd|reverse|timeStretchEnabled|voiceMode|legato)(\.|$)|roomType|unisonVoices|tempoSync|^modSlots\.\d+\.(source|destination|enabled)$/;
+const BUILT = /^(pads$|back|slices|sampleStart|sampleEnd|loop|loopStart|loopEnd|reverse|timeStretchEnabled|voiceMode|legato)(\.|$)|roomType|unisonVoices|tempoSync|^modSlots\.\d+\.(source|destination|enabled)$/;
 
 /** Can the song move this setting of an effect? `node` is the running effect, when there is one. */
 export function movesInEffect(key, node) {

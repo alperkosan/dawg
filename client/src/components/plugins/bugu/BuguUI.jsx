@@ -12,6 +12,11 @@ import { PresetMenu } from '../kit/Faceplate';
 import { usePlateKeys } from '../kit/usePlateKeys';
 import { Glass } from './Glass';
 import { PARTS, wordOf } from './parts';
+import { openAutomationMenu } from '@/components/automation/openMenu';
+import { useHeard } from '@/lib/automation/heard';
+import { targetOf } from '@/lib/automation/targets';
+import { turnsWithSong } from '@/lib/audio/effects/bugu/turning';
+import { U } from '../kit/units';
 
 const ORDER = SOUNDS.map((s) => s.id);
 const FULL = { width: 720, height: 440 };
@@ -29,19 +34,39 @@ function noticeOf(status, names, heard, playing) {
   return null;
 }
 
-function Distance({ value, onChange }) {
+/** What the song may do with a dial: a right-click offers a clip, and while it is turned it shows where it stands. */
+function useTurning(p, id, control, value) {
+  const target = turnsWithSong(id) ? targetOf(p.place(`mine.${id}`), control) : null, heard = useHeard(target, value);
+  return [heard, target ? (e) => openAutomationMenu(e, target, value) : undefined];
+}
+
+function Distance({ p, value: own, onChange }) {
   const { t } = useLocale(), line = useRef(null), held = useRef(false);
+  const [value, onContextMenu] = useTurning(p, 'distance', { label: t('bugu.distance'), min: 0, max: 1, unit: U.pct }, own);
   const move = (e) => { const r = line.current.getBoundingClientRect(); onChange(clamp(1 - (e.clientY - r.top) / r.height)); };
   const word = value < 0.2 ? 'nearest' : value < 0.45 ? 'near' : value < 0.7 ? 'far' : 'farthest';
   return (
     <div
       className="bugu-distance fp-nodrag" role="slider" tabIndex={0} aria-label={t('bugu.distance')} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)} aria-valuetext={t(`bugu.w.${word}`)}
-      onPointerDown={(e) => { e.currentTarget.setPointerCapture?.(e.pointerId); held.current = true; move(e); }} onPointerMove={(e) => held.current && move(e)}
+      onContextMenu={onContextMenu}
+      onPointerDown={(e) => { if (e.button !== 0) return; e.currentTarget.setPointerCapture?.(e.pointerId); held.current = true; move(e); }} onPointerMove={(e) => held.current && move(e)}
       onPointerUp={() => { held.current = false; }} onPointerCancel={() => { held.current = false; }}
     >
       <span>{t('bugu.far')}</span><i ref={line}><b style={{ top: `${(1 - value) * 100}%` }} /></i><span>{t('bugu.near')}</span>
     </div>
+  );
+}
+
+function Turn({ p, sound, part, off, dial: [key, min, max, read, write, word] }) {
+  const { t } = useLocale(), own = read(sound.recipe), name = t(`bugu.${part}.${key}`);
+  const [value, onContextMenu] = useTurning(p, `${part}.${key}`, { label: name, min, max, unit: max > 1 ? U.num : U.pct }, own), text = wordOf(word, value, t);
+  return (
+    <label className="bugu-dial" onContextMenu={onContextMenu}>
+      <span>{name}<output>{text}</output></span>
+      <input type="range" min={min} max={max} step={(max - min) / 200} value={value} disabled={off} aria-label={`${t(`bugu.${part}`)}: ${name}`} aria-valuetext={text}
+        onChange={(e) => p.set(addEdit(p.v, write(Number(e.target.value))))} onDoubleClick={() => { const first = read(resolve({ sound: sound.id, mine: { [sound.id]: { take: sound.take } } }).recipe); p.set(addEdit(p.v, write(first))); }} />
+    </label>
   );
 }
 
@@ -57,16 +82,7 @@ function Inside({ p, sound, onDraw }) {
           return (
             <section key={part} className={off ? 'is-off' : undefined}>
               <h3><button type="button" role="switch" aria-checked={!off} onClick={() => switchPart(part)}><i />{t(`bugu.${part}`)}</button></h3>
-              {dials.map(([key, min, max, read, write, word]) => {
-                const value = read(sound.recipe), text = wordOf(word, value, t);
-                return (
-                  <label key={key} className="bugu-dial">
-                    <span>{t(`bugu.${part}.${key}`)}<output>{text}</output></span>
-                    <input type="range" min={min} max={max} step={(max - min) / 200} value={value} disabled={off} aria-label={`${t(`bugu.${part}`)}: ${t(`bugu.${part}.${key}`)}`} aria-valuetext={text}
-                      onChange={(e) => p.set(addEdit(p.v, write(Number(e.target.value))))} onDoubleClick={() => { const first = read(resolve({ sound: sound.id, mine: { [sound.id]: { take: sound.take } } }).recipe); p.set(addEdit(p.v, write(first))); }} />
-                  </label>
-                );
-              })}
+              {dials.map((dial) => <Turn key={dial[0]} {...{ p, sound, part, off, dial }} />)}
             </section>
           );
         })}
@@ -225,7 +241,7 @@ export default function BuguUI(props) {
           {page === 'front' && <p className="bugu-line">{t(`bugu.line.${named.id}`)}</p>}
         </div>
       )}
-      {page === 'front' && <Distance value={sound.distance} onChange={(v) => p.set(withMine(p.v, { distance: +v.toFixed(3) }))} />}
+      {page === 'front' && <Distance p={p} value={sound.distance} onChange={(v) => p.set(withMine(p.v, { distance: +v.toFixed(3) }))} />}
       {page === 'front' && notice && <p className="bugu-notice" role="status">{t(notice)}</p>}
       {page === 'front' && part?.pages > 1 && !playing && (
         <div className="bugu-pager fp-nodrag" role="group" aria-label={t('bugu.bars')}>

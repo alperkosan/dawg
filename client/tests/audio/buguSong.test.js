@@ -210,6 +210,28 @@ describe('Buğu in an insert', () => {
     fx.disconnect();
   });
 
+  it('lets the song turn its dials without a new breath or a new measurement', async () => {
+    const fx = live();
+    fx.hear(song());
+    await settled();
+    const [node] = nodes, tasks = run.mock.calls.length;
+    for (const heat of [0, 0.4, 0.8]) fx.move({ distance: 0.9, 'colour.heat': heat });
+    fx.move({ distance: 0.9, 'colour.heat': 0.8 });
+    await settled();
+    const moves = sent(node, 'sound');
+    expect(moves).toHaveLength(3);
+    expect(new Set(moves.map((m) => m.sound.key))).toEqual(new Set(['street|0|']));
+    expect(moves.map((m) => m.sound.recipe.colour.heat)).toEqual([0.011, 0.4, 0.8]); // the engine stays in
+    expect(run.mock.calls.length).toBe(tasks);
+    // A setting that changes meanwhile does not push the song aside
+    fx.updateParameter('mine', { street: { distance: 0.1 } });
+    await settled();
+    expect(sent(node, 'sound').at(-1).sound.recipe.colour.heat).toBe(0.8);
+    fx.move(null);
+    expect(sent(node, 'sound').at(-1).sound.recipe).toEqual(resolve(fx.values).recipe);
+    fx.disconnect();
+  });
+
   it('gives a render its notes, breaths, levels and place at the start', async () => {
     const file = Object.assign(fakeContext(), { sampleRate: 44100 });
     setRenderPosition(file, 120, 8, () => 0.02, { clips: open(), patterns, instruments, tracks });

@@ -17,13 +17,29 @@ const GRID = 0.01; // seconds between two written values
 const BACK = 0.03; // seconds to go back to the value that was set
 
 const linear = (db) => (db < -59.95 ? 0 : 10 ** (db / 20));
+/** A patch with dials moved. Drums and bands are found by their own name, since their order can change. */
+function moved(patch, values) {
+  let next = patch;
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined) continue;
+    const path = key.split('.');
+    if (path[0] === 'pads') {
+      const at = next.pads?.findIndex((pad) => String(pad.note) === path[1]) ?? -1;
+      if (at < 0) continue;
+      path[1] = at;
+    }
+    next = put(next, path, value);
+  }
+  return next;
+}
+
 const same = (a, b) => a === b || (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 1e-9);
 
 export class SongMover {
   /**
    * @param studio.insert(id) running mixer channel { gainNode, panNode, effects }
    * @param studio.instrument(id) running instrument
-   * @param studio.channelSet(id) the channel as the project has it: { gain (linear), pan, insertEffects }
+   * @param studio.channelSet(id) the channel as the project has it: { gain (linear), pan, sends, insertEffects }
    * @param studio.instrumentSet(id) the instrument as the project has it
    * @param studio.delay(target) seconds between the control and the ear
    */
@@ -58,7 +74,9 @@ export class SongMover {
       const set = this.studio.channelSet(target.channelId);
       if (target.key === 'volume') return insert?.gainNode && { param: insert.gainNode.gain, scale: linear, base: set?.gain ?? 1 };
       if (target.key === 'pan') return insert?.panNode && { param: insert.panNode.pan, scale: Number, base: set?.pan ?? 0 };
-      return null;
+      const bus = target.key.startsWith('send.') && target.key.slice(5);
+      const param = bus && insert?.sends?.get(bus)?.gain?.gain;
+      return param ? { param, scale: Number, base: set?.sends?.find((send) => send.busId === bus)?.level ?? 0 } : null;
     }
     if (target.kind !== 'effect') return null;
     const { node, settings } = this._effect(target);
@@ -126,10 +144,11 @@ export class SongMover {
 
   // ---- what is told to a running part
 
-  /** Who has to be told about a target: an instrument, or an effect that takes a list. */
+  /** Who has to be told about a target: an instrument, the bands of an equaliser, or an effect that moves by itself (Buğu). */
   _receiver(target) {
     if (target.kind === 'instrument') return `instrument:${target.instrumentId}`;
-    return target.kind === 'effect' && target.key.startsWith('bands.') ? `bands:${target.channelId}:${target.effectId}` : null;
+    const list = target.kind === 'effect' && /^(bands|mine)\./.exec(target.key)?.[1];
+    return list ? `${list}:${target.channelId}:${target.effectId}` : null;
   }
 
   /** Tell the running parts where their dials stand at this moment. */
@@ -167,7 +186,7 @@ export class SongMover {
       const value = laneValueAt(lane, beat);
       if (value !== undefined) own[lane.target.key] = value;
     }
-    return Object.keys(own).length ? { ...set, ...own } : set;
+    return Object.keys(own).length ? moved(set, own) : set;
   }
 
   _part(target) {
@@ -178,11 +197,15 @@ export class SongMover {
     const part = this._part(target);
     if (!part || !set) return;
     if (target.kind === 'instrument') {
-      let patch = this._patch(set);
-      for (const [key, value] of Object.entries(values)) if (value !== undefined) patch = put(patch, key.split('.'), value);
+      const patch = moved(this._patch(set), values);
       const sections = new Set(keys.map((key) => key.split('.')[0]));
       if (sections.has('macros')) macroSections(patch.macros).forEach((section) => sections.add(section));
       part.updateParameters?.(patchToEngine(set.type, patch, [...sections]));
+      return;
+    }
+    if (keys[0].startsWith('mine.')) {
+      const own = Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => [key.slice(5), value]);
+      part.move?.(own.length ? Object.fromEntries(own) : null);
       return;
     }
     // bands.<id>.<key>
@@ -206,6 +229,10 @@ export class SongMover {
     this.jumped = false;
   }
 }
+
+/** The sends the song opens, as `channel>bus`: a render leaves out those that stand at zero. */
+export const movedSends = (plan) => new Set([...plan.values()].filter(({ target }) => target.kind === 'channel' && target.key.startsWith('send.'))
+  .map(({ target }) => `${target.channelId}>${target.key.slice(5)}`));
 
 /** The settings of a mixer with every mix at the highest place it is taken to: how long a tail can get. */
 export function atTheirMost(tracks, plan) {

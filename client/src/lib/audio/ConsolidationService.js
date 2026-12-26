@@ -158,7 +158,8 @@ export function buildLiveConsolidationSnapshot() {
       liveInsert.sends.forEach((sendData, busId) => {
         sends.push({
           busId,
-          level: sendData?.gain?.gain?.value ?? storeSendMap.get(busId)?.level ?? 0,
+          // What was set, like the fader above: while the studio is idle the running node does not move
+          level: storeSendMap.get(busId)?.level ?? sendData?.gain?.gain?.value ?? 0,
           preFader: Boolean(sendData?.preFader ?? storeSendMap.get(busId)?.preFader)
         });
       });

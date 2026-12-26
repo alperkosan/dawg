@@ -16,6 +16,7 @@ import { material, phraseId, rawPhrases, trackOf, voiceOf } from './raw.js';
 import { slowed } from './reading.js';
 import { layOut, listOf, playersOf, scoreFor } from './song.js';
 import { DEFAULTS, resolve } from './sounds.js';
+import { turned } from './turning.js';
 import { airOf, workshop } from './workshop.js';
 
 const NAME = 'bugu-processor';
@@ -114,7 +115,24 @@ export class BuguEffect extends BaseEffect {
       this._sendScore(S);
     }
     this.sent.levels = text;
+    this.sent.moved = null;
+    if (this.dials) this.move(this.dials);
   }
+
+  /**
+   * The song turns dials: { distance, 'colour.heat', … } (see turning.js), or null once it has stopped. They are heard, but they
+   * are no settings: nothing is measured again, and the breaths stay as they were made.
+   */
+  move(dials) {
+    this.dials = dials;
+    const base = this._now(), S = this._heard(base), message = { type: 'sound', sound: soundFor(S), levels: levelsFor(S, this._fit(base)) }, text = JSON.stringify(message);
+    if (text === this.sent.moved) return;
+    this.sent.moved = text;
+    this._post(message);
+  }
+
+  /** The sound as it is heard: with the dials where the song has them. */
+  _heard(S) { return this.dials ? turned(this.trying ? { ...this.values, sound: this.trying } : this.values, this.dials) : S; }
 
   // ---- level
 
@@ -302,7 +320,8 @@ export class BuguEffect extends BaseEffect {
     }
     if (S.air) try { airs = { [S.id]: await airOf(S.id, this.context.sampleRate) }; } catch { /* a render without it is still the song */ }
     const { bpm, sync } = songTiming(this.context, this.at);
-    this._make({ ready: true, sound: soundFor(S), levels: this._levels(S), score, swells, airs, clock: song && bpm ? { ...sync, bpm, bar: 4, start: 0, end: null } : null });
+    const first = this._heard(S);
+    this._make({ ready: true, sound: soundFor(first), levels: levelsFor(first, this._fit(S)), score, swells, airs, clock: song && bpm ? { ...sync, bpm, bar: 4, start: 0, end: null } : null });
   }
 
   reset() { this._post({ type: 'reset' }); }

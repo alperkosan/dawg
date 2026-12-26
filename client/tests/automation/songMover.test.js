@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { SongMover, STEP, atTheirMost } from '@/lib/automation/SongMover';
+import { SongMover, STEP, atTheirMost, movedSends } from '@/lib/automation/SongMover';
 import { automationPlan } from '@/lib/automation/songAutomation';
 
 /** An AudioParam that can say its value at a time, for setValue and linear ramps. */
@@ -26,18 +26,21 @@ function studio({ tail = 0 } = {}) {
   clock = { currentTime: 0 };
   const wet = fakeParam(0.3);
   const gain = fakeParam(1);
+  const send = fakeParam(0.4);
   const synth = { updateParameters: vi.fn() };
+  const bugu = { move: vi.fn() };
   const eq = { workletNode: { parameters: new Map() }, port: { postMessage: vi.fn() } };
   const set = {
-    gain: 1, pan: 0,
+    gain: 1, pan: 0, sends: [{ busId: 'hall', level: 0.4 }],
     insertEffects: [{ id: 'verb', settings: { wet: 0.3 } }, { id: 'eq', settings: { bands: [{ id: 'b1', gain: 0, frequency: 100 }, { id: 'b2', gain: 3, frequency: 900 }] } }],
   };
   const nova = { id: 'nova', type: 'zenith', masterVolume: 0.5 };
+  const kit = { id: 'kit', type: 'sample', pads: [{ note: 38, gain: 1, pitch: 0 }, { note: 36, gain: 1, pitch: 2 }] };
   const mover = new SongMover(clock, {
-    insert: () => ({ gainNode: { gain }, effects: new Map([['verb', { node: { workletNode: { parameters: new Map([['wet', wet]]) } } }], ['eq', { node: eq }]]) }),
-    instrument: () => synth, channelSet: () => set, instrumentSet: () => nova, delay: () => tail,
+    insert: () => ({ gainNode: { gain }, sends: new Map([['hall', { gain: { gain: send } }]]), effects: new Map([['bugu', { node: bugu }], ['verb', { node: { workletNode: { parameters: new Map([['wet', wet]]) } } }], ['eq', { node: eq }]]) }),
+    instrument: () => synth, channelSet: () => set, instrumentSet: (id) => (id === 'kit' ? kit : nova), delay: () => tail,
   });
-  return { mover, wet, gain, synth, eq, set };
+  return { mover, wet, gain, send, synth, bugu, kit, eq, set };
 }
 const clip = (target, points, more) => ({ id: target.key, type: 'automation', startTime: 0, duration: 8, offset: 0, target, points, ...more });
 const ramp = [{ time: 0, value: 0 }, { time: 8, value: 1 }];
@@ -118,6 +121,40 @@ describe('the song moves the studio', () => {
     const target = { kind: 'effect', channelId: 'a', effectId: 'eq', key: 'bands.b2.gain', min: -24, max: 24 };
     mover.turn(automationPlan([clip(target, [{ time: 0, value: 1 }])]), beatAt);
     expect(eq.port.postMessage).toHaveBeenLastCalledWith({ type: 'updateBands', bands: [set.insertEffects[1].settings.bands[0], { id: 'b2', gain: 24, frequency: 900 }] });
+  });
+
+  it('opens a send, also one that stands at zero in a render', () => {
+    const { mover, send } = studio();
+    const target = { kind: 'channel', channelId: 'a', key: 'send.hall', min: 0, max: 1 };
+    const plan = automationPlan([clip(target, ramp)]);
+    mover.write(plan, beatAt, 3);
+    expect(send.at(2)).toBeCloseTo(0.5, 1);
+    clock.currentTime = 2.9;
+    mover.stop();
+    expect(send.at(3)).toBeCloseTo(0.4);
+    expect([...movedSends(plan)]).toEqual(['a>hall']);
+  });
+
+  it('turns one drum of a kit, wherever it stands in the list', () => {
+    const { mover, synth, kit } = studio();
+    const target = { kind: 'instrument', instrumentId: 'kit', key: 'pads.36.pitch', min: -24, max: 24 };
+    const plan = automationPlan([clip(target, [{ time: 0, value: 1 }])]);
+    mover.turn(plan, beatAt);
+    expect(synth.updateParameters).toHaveBeenLastCalledWith({ pads: [kit.pads[0], { note: 36, gain: 1, pitch: 24 }] });
+    expect(SongMover.beginning(kit, plan, 0).pads[1].pitch).toBe(24);
+    kit.pads.pop(); // the drum is gone
+    expect(SongMover.beginning(kit, plan, 0)).toEqual(kit);
+  });
+
+  it('hands Buğu its dials, and nothing once the song has stopped', () => {
+    const { mover, bugu } = studio();
+    const target = { kind: 'effect', channelId: 'a', effectId: 'bugu', key: 'mine.colour.heat', min: 0, max: 1 };
+    const plan = automationPlan([clip(target, [{ time: 0, value: 0.6 }])]);
+    expect(mover.stepOf(plan)).toBe(STEP);
+    mover.turn(plan, beatAt);
+    expect(bugu.move).toHaveBeenLastCalledWith({ 'colour.heat': 0.6 });
+    mover.stop();
+    expect(bugu.move).toHaveBeenLastCalledWith(null);
   });
 
   it('knows how wet an effect gets', () => {

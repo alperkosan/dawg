@@ -11,7 +11,7 @@ import { pan, semitones, useBuffer, usePeaks } from './sampleParts';
 
 const NOTES = Array.from({ length: PAD_COUNT }, (_, i) => FIRST_PAD + 12 - 4 * Math.floor(i / 4) + (i % 4)); // lowest row at the bottom
 const FLASH = 0.13; // seconds until a lit pad has faded to a third
-const decay = { show: (x) => (x >= FULL_DECAY ? 'Full' : U.ms.show(x)), read: (t) => (/full/i.test(t) ? FULL_DECAY : U.ms.read(t)) };
+const decay = U.ring;
 const SOUNDS = [{ value: '', label: 'Empty' }, ...DRUM_SOUNDS.map(({ sound, name, kit }) => ({ value: sound, label: name, group: kit }))];
 
 /** Everything this kit is playing now, from the pattern and from the pads: [{ note, velocity, ago }] */
@@ -128,7 +128,7 @@ export function DrumKit({ p, played, onPlay, onStop }) {
   const pad = p.v.pads.find((x) => x.note === selected);
   const change = (values) => p.set('pads', p.v.pads.map((x) => (x.note === selected ? { ...x, ...values } : x)));
   const made = DRUM_SOUNDS.find((x) => x.sound === pad?.sound);
-  const bind = (key, rest) => ({ value: pad?.[key] ?? rest, defaultValue: made?.[key] ?? rest, disabled: !pad, onChange: (x) => change({ [key]: x }) });
+  const bind = (key, rest) => ({ value: pad?.[key] ?? rest, defaultValue: made?.[key] ?? rest, disabled: !pad, onChange: (x) => change({ [key]: x }), automate: pad && p.place(`pads.${pad.note}.${key}`, pad.name) });
   const choose = (sound) => {
     const { kit, ...drum } = DRUM_SOUNDS.find((x) => x.sound === sound) || {}; // eslint-disable-line no-unused-vars
     const others = p.v.pads.filter((x) => x.note !== selected);

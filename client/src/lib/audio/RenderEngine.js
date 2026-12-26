@@ -7,7 +7,7 @@
 
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
-import { SongMover, atTheirMost } from '@/lib/automation/SongMover';
+import { SongMover, atTheirMost, movedSends } from '@/lib/automation/SongMover';
 import { isAutomation } from '@/lib/automation/songAutomation';
 import { noteExpression, pressureAt } from './noteExpression.js';
 import { AudioContextService } from '../services/AudioContextService';
@@ -1711,7 +1711,7 @@ export class RenderEngine {
       if (includeTrackEffects && Array.isArray(track.sends) && track.sends.length > 0) {
         ghost.sends.clear();
         for (const send of track.sends) {
-          if (!send?.busId || !(send.level > 0)) continue;
+          if (!send?.busId || !(send.level > 0 || options.movedSends?.has(`${track.id}>${send.busId}`))) continue;
           const targetBus = offlineBuses.get(send.busId);
           if (targetBus) {
             ghost.addSend(send.busId, targetBus.input, send.level, Boolean(send.preFader));
@@ -1985,7 +1985,7 @@ export class RenderEngine {
       masterBus.gain.setValueAtTime(1.0, 0);
 
       offlineBuses = await this._createOfflineBuses(offlineContext, neededTracks, masterBus, {
-        includeTrackEffects
+        includeTrackEffects, movedSends: movedSends(automation)
       });
 
       // Instantiate ghost instruments & queue sorted chronological ON/OFF events

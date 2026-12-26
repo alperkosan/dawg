@@ -1034,7 +1034,7 @@ export class AudioExportManager {
       insert.sends.forEach((sendData, busId) => {
         sends.push({
           busId,
-          level: sendData?.gain?.gain?.value ?? 0,
+          level: storeSendMap.get(busId)?.level ?? sendData?.gain?.gain?.value ?? 0,
           preFader: !!storeSendMap.get(busId)?.preFader
         });
       });

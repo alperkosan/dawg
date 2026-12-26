@@ -13,6 +13,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { ArrowUp } from 'lucide-react';
 import { Knob } from '@/components/controls/base/Knob';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { SendKnob } from './SendKnob';
 import './SendAcceptButton.css';
 
 export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
@@ -128,9 +129,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     removeSend(sourceTrack.id, targetTrack.id);
   };
 
-  const handleLevelChange = (level) => {
-    updateSendLevel(sourceTrack.id, targetTrack.id, level / 100);
-  };
+  const handleLevelChange = (level) => updateSendLevel(sourceTrack.id, targetTrack.id, level);
 
   const handlePreFaderToggle = (e) => {
     e.stopPropagation();
@@ -189,27 +188,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
               style={{ borderBottomColor: sourceTrack.color || '#60a5fa' }}
             />
 
-            {/* Knob container with cable indicator */}
-            <div className="send-accept__knob-container">
-              <div
-                className="send-accept__cable"
-                style={{ backgroundColor: sourceTrack.color || '#60a5fa' }}
-              />
-              <Knob
-                value={existingSend.level * 100}
-                min={0}
-                max={100}
-                onChange={handleLevelChange}
-                size={24}
-                showValue={false}
-                variant="mixer"
-              />
-            </div>
-
-            {/* Level percentage */}
-            <div className="send-accept__level">
-              {Math.round(existingSend.level * 100)}
-            </div>
+            <SendKnob from={sourceTrack} to={targetTrack} level={existingSend.level} onChange={handleLevelChange} />
 
             {/* Pre/Post fader toggle */}
             <button

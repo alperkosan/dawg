@@ -21,7 +21,7 @@ function liveStudio(engine, adc) {
         instrument: (id) => engine.instruments?.get(id),
         channelSet: (id) => {
             const set = storeManager.stores.mixer?.getState().mixerTracks.find((x) => x.id === id);
-            return set && { gain: 10 ** ((set.volume ?? 0) / 20), pan: set.pan ?? 0, insertEffects: set.insertEffects };
+            return set && { gain: 10 ** ((set.volume ?? 0) / 20), pan: set.pan ?? 0, sends: set.sends, insertEffects: set.insertEffects };
         },
         instrumentSet: (id) => storeManager.stores.instruments?.getState().instruments.find((x) => x.id === id),
         delay: ({ kind, channelId, effectId, instrumentId }) => {

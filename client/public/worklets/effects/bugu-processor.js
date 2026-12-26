@@ -230,7 +230,8 @@ class BuguProcessor extends AudioWorkletProcessor {
     if (job.steps) {
       if (!job.steps.next().done) return;
       job.steps = null;
-      if (this.wanted) { this.building = null; return; } // already something else: do not bring this one in
+      // Already something else: do not bring this one in. The same sound with a dial moved meanwhile glides there afterwards
+      if (this.wanted && this.wanted.key !== job.sound.key) { this.building = null; return; }
       this.enter(job);
       return;
     }
