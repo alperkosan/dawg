@@ -80,6 +80,16 @@ describe('a mono voice', () => {
 describe('a Nova mono voice, note after note', () => {
   const detuned = (param) => param.events.filter(([kind]) => kind === 'target').at(-1)[1];
 
+  it('strikes together with the rest of the note, which the drive holds back', () => {
+    for (const [drive, wait] of [[0, 0], [0.3, 128 / 44100]]) {
+      const context = fakeContext();
+      const voice = new ZenithSynth(context);
+      voice.loadPreset({ oscillators: [{ enabled: true, waveform: 'sine', level: 1 }], filter: { cutoff: 900, drive }, transient: { enabled: true, level: 0.5 } });
+      voice.noteOn(36, 100, 1);
+      expect(madeOf(context, 'BufferSource')[0].started).toBeCloseTo(1 + wait, 9);
+    }
+  });
+
   it('strikes every note, not only the first one', () => {
     const context = fakeContext();
     const synth = voice(ZenithSynth, context, { transient: { enabled: true, type: 'hammer', level: 0.5, decay: 0.02 } });

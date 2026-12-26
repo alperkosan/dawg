@@ -17,7 +17,7 @@ import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
 import { noteRandom } from './noteRandom.js';
-import { driveCurve, drivenBy, oversampled } from './novaDrive.js';
+import { DRIVE_DELAY, driveCurve, drivenBy, oversampled } from './novaDrive.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
@@ -799,9 +799,11 @@ export class ZenithSynth {
     }
 
     /** Attack layer (hammer thump, mallet wood strike, acoustic pick, choir breath), heard on every struck note. */
-    _strike(time, baseFrequency, velocity) {
+    _strike(noteTime, baseFrequency, velocity) {
         const tCfg = this.transientSettings;
         if (!tCfg?.enabled || !(tCfg.level > 0.005)) return;
+        // It goes around the drive, so it waits as long as the drive holds the rest of the note back
+        const time = noteTime + (this.filterDrive?.oversample === '2x' ? DRIVE_DELAY / this.context.sampleRate : 0);
         const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
         const src = this.context.createBufferSource();
         src.buffer = noiseBuf;

@@ -10,6 +10,9 @@ export const drivenBy = (drive = 0, routed = false) => (routed ? Math.max(0.15, 
 /** Folding of the overtones is audible at any drive; old projects only avoided it above 0.35. */
 export const oversampled = (drive, voicing) => drive > (voicing === 0 ? 0.35 : 0);
 
+/** Samples the filters of that oversampling (2x) hold the sound back. */
+export const DRIVE_DELAY = 128;
+
 export function driveCurve(drive, voicing) {
   const k = steps(drive);
   const key = voicing === 0 ? `old${k}` : k;

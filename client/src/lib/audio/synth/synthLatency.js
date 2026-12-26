@@ -1,4 +1,4 @@
-import { drivenBy, oversampled } from './novaDrive.js';
+import { DRIVE_DELAY, drivenBy, oversampled } from './novaDrive.js';
 
 /**
  * Samples between a note and its sound. The limiter at the end of a synth looks 6 ms ahead, as every
@@ -10,5 +10,5 @@ export function synthLatency(type, preset, rate) {
   const { voicing, filter, modulation, modSlots } = preset || {}; // a running synth, or its patch
   if (type !== 'zenith') return limiter + (filter?.drive > 0.001 ? 192 : 0);
   const routed = (modulation || modSlots || []).some((slot) => slot?.enabled && slot.source && slot.destination === 'filter.drive');
-  return limiter + (oversampled(drivenBy(filter?.drive, routed), voicing) ? 128 : 0);
+  return limiter + (oversampled(drivenBy(filter?.drive, routed), voicing) ? DRIVE_DELAY : 0);
 }
