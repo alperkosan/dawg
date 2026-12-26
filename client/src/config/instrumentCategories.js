@@ -230,7 +230,7 @@ export const ZENITH_SYNTH_PRESETS = {
   pad: {
     name: 'Pads & Choirs',
     presets: [
-      { id: 'nova-angelic-choir-pad', name: 'Choir', presetName: 'Angelic Choir Pad', color: '#8b5cf6' },
+      { id: 'nova-angelic-choir-pad', name: 'Angelic Choir', presetName: 'Angelic Choir Pad', color: '#8b5cf6' },
       { id: 'nova-juno-dream-pad', name: 'Dream Pad', presetName: 'Juno Dream Pad', color: '#6366f1' },
       { id: 'nova-lush-horizon-strings', name: 'Horizon Strings', presetName: 'Lush Horizon Strings', color: '#3b82f6' },
       { id: 'nova-dark-noir-atmos', name: 'Noir Pad', presetName: 'Dark Noir Atmos', color: '#64748b' },

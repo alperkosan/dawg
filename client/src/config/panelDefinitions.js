@@ -58,6 +58,7 @@ export const panelDefinitions = {
     initialSize: { width: 980, height: 690 },
     initialPos: { x: 90, y: 40 },
     minSize: { width: 940, height: 620 },
+    fitsPhone: true, // rearranges itself instead of running off a small screen
     frameless: true, // draws its own header, like the plugins
   },
   'instrument-editor-forgesynth': {

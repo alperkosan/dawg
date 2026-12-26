@@ -377,7 +377,7 @@ function WorkspacePanel() {
               onMaximize={() => handleMaximize(panel.id)}
               isMaximized={isMaximized}
               size={isMaximized ? { width: '100%', height: '100%' } : shown.size}
-              minSize={panelDef?.minSize}
+              minSize={isMobile && panelDef?.fitsPhone ? { width: 0, height: 0 } : panelDef?.minSize}
               frameless={panelDef?.frameless}
               onContextMenu={(e) => e.preventDefault()}
               // ✅ MOBILE: Disable dragging on mobile

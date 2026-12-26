@@ -115,8 +115,8 @@ function PresetMenu({ p, anchor, onClose }) {
             await p.packs.open(file);
             onClose();
           }} /></label>
-          <button type="button" disabled={!p.presets.user.length} title={t('plate.packHint')} onClick={() => { p.packs.save(); onClose(); }}>{t('plate.savePack')}</button>
-          <button type="button" onClick={() => { p.packs.share(); onClose(); }}>{t('plate.share')}</button>
+          <button type="button" disabled={!(p.packs.count ?? p.presets.user.length)} title={t('plate.packHint')} onClick={() => { p.packs.save(); onClose(); }}>{t('plate.savePack')}</button>
+          {p.packs.share && <button type="button" onClick={() => { p.packs.share(); onClose(); }}>{t('plate.share')}</button>}
         </div>
       )}
     </div>,

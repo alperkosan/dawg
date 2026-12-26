@@ -1,5 +1,5 @@
 /* On top of the plugin kit (kit.css): only what an instrument has and an effect does not */
-.inst { height: 100%; }
+.inst { height: 100%; container: instrument / size; }
 .inst .fp-deck__row { min-height: 226px; align-items: center; justify-content: space-between; }
 .inst .fp-group__row { gap: 6px; }
 .inst .fp-group h3 .fp-switch { height: 20px; font-weight: 700; }
@@ -81,12 +81,71 @@
 .inst-pads button[data-muted] :is(b, span) { opacity: .35; }
 .fp[data-bypass] .inst-kit { opacity: .45; filter: grayscale(1); }
 
-/* A synth behind a recording: the picture is the control, the plate only names it */
-.inst:has(.inst-layer) .fp-deck__row { min-height: 74px; }
-.inst-layer { display: flex; align-items: flex-end; gap: 28px; width: 100%; }
-.inst-layer .fp-pick select { width: 200px; max-width: none; height: 34px; font-size: 15px; }
-.inst-layer .fp-icon { width: 34px; height: 34px; background: var(--soft); }
-.fp .inst-layer__front { height: 34px; padding: 0 16px; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--ink); font-weight: 700; touch-action: none; }
+/* One sound behind another: what stands where on the left, everything that could stand there on the right */
+.inst:has(.inst-layer) .fp-deck__row { min-height: 0; }
+.inst:has(.inst-layer) .fp-deck { padding-right: 8px; padding-bottom: 10px; }
+.inst-layer { position: relative; display: grid; grid-template-columns: 226px minmax(0, 1fr); gap: 24px; width: 100%; height: clamp(196px, 31cqh, 380px); }
+.inst-layer__note { position: absolute; left: 18px; top: 11px; margin: 0; font-size: 14px; font-weight: 500; color: rgba(242, 239, 234, .78); pointer-events: none; }
+.inst-layer__tag { position: absolute; z-index: 0; display: flex; align-items: center; gap: 7px; height: 24px; font-size: 14px; font-weight: 650; white-space: nowrap; pointer-events: none; }
+.inst-layer__tag[data-side=back] { transform: translateX(-50%); }
+.inst-layer__status { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.inst-sides, .inst-sides > [role=tablist] { display: flex; flex-direction: column; gap: 6px; }
+.inst-side { position: relative; border-radius: 6px; background: var(--soft); }
+.fp .inst-side > [role=tab] { display: flex; align-items: center; gap: 12px; width: 100%; height: 52px; padding: 0 12px 0 10px; border-radius: 6px; text-align: left; }
+.inst-side:has(.fp-icon) > [role=tab] { padding-right: 44px; }
+.inst-side > [role=tab] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; line-height: 1.25; }
+:is(.inst-side[data-selected], .inst-shelf [aria-selected=true]) .inst-icon { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--plate) 45%, var(--ink)); } /* white keys on a white row */
+.inst-side small { display: block; font-size: 12px; font-weight: 600; opacity: .74; }
+.inst-side i { flex: none; width: 32px; height: 32px; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--quiet); }
+.inst-side[data-selected] { background: var(--ink); color: var(--plate); }
+.fp .inst-side > .fp-icon { position: absolute; top: 10px; right: 8px; width: 32px; height: 32px; }
+.fp .inst-side[data-selected] > .fp-icon:hover { background: color-mix(in srgb, var(--plate) 18%, transparent); }
+.fp .inst-side[data-selected] > .fp-icon:focus-visible { outline-color: var(--plate); outline-offset: -2px; }
+.fp .inst-layer__front { height: 34px; margin-top: 4px; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--ink); font-weight: 700; touch-action: none; }
 .fp .inst-layer__front[aria-pressed=true] { background: var(--ink); color: var(--plate); }
-.fp .inst-layer__remove { height: 34px; margin: 0 0 0 auto; }
-.inst-layer__note { position: absolute; left: 18px; top: 13px; margin: 0; font-size: 14px; font-weight: 500; color: rgba(242, 239, 234, .78); pointer-events: none; }
+
+.inst-layer__shelf { min-width: 0; min-height: 0; }
+.inst-shelf { height: 100%; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--quiet) transparent; }
+.inst-shelf__group { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
+.inst-shelf__group:not(:has(h4)) { grid-template-columns: minmax(0, 1fr); }
+.inst-shelf__group + .inst-shelf__group { margin-top: 10px; }
+.inst-shelf h4 { margin: 0; font-size: 13px; font-weight: 700; line-height: 38px; }
+.inst-shelf__group > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px; }
+.fp .inst-shelf [role=option] { display: flex; align-items: center; gap: 9px; min-width: 0; height: 38px; padding: 0 8px 0 7px; border-radius: 5px; font-weight: 600; text-align: left; }
+.inst-shelf [role=option] span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp .inst-shelf [role=option]:hover { background: var(--soft); }
+.fp .inst-shelf [role=option][aria-selected=true] { background: var(--ink); color: var(--plate); }
+.fp .inst-shelf [role=option]:focus-visible { outline-offset: -2px; }
+.fp .inst-shelf [role=option][aria-selected=true]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--plate); }
+.fp .inst-shelf [aria-busy=true] { background: var(--soft); }
+.inst-shelf [aria-busy=true] .inst-icon { animation: inst-wait .45s ease-in-out infinite alternate; }
+.inst-shelf [data-playing] .inst-icon { animation: inst-play .5s ease-in-out infinite alternate; }
+@keyframes inst-wait { from { opacity: 1; } to { opacity: .25; } }
+@keyframes inst-play { to { transform: scale(1.16); } }
+@media (prefers-reduced-motion: reduce) { .inst-shelf .inst-icon { animation: none !important; } .inst-shelf [aria-busy=true] .inst-icon { opacity: .4; } }
+
+/* On a phone, where every window fills the screen: names first, tools in a row of their own, the sides above the shelf */
+@container instrument (max-width: 760px) {
+  .inst .fp-head { flex-wrap: wrap; height: auto; padding: 8px 10px; }
+  .inst .fp-head::after { content: ""; order: 1; flex-basis: 100%; }
+  .inst .fp-head h2 { flex: 1; min-width: 0; }
+  .inst .fp-head .fp-name { max-width: 100%; }
+  .inst .fp-track { display: none; }
+  .inst .fp-window { margin-left: auto; border: 0; }
+  .inst .fp-preset { order: 2; flex: 1; margin: 0; }
+  .inst .fp-preset__name { flex: 1; }
+  .inst .fp-tools { order: 3; }
+  .inst .fp-deck { padding: 12px 12px 10px; }
+  .inst .fp-deck__row { flex-wrap: wrap; justify-content: flex-start; }
+  .inst .fp:has(.inst-layer) > .fp-screen { flex: none; height: max(150px, 32cqh); }
+  .inst:has(.inst-layer) .fp-deck { display: flex; flex-direction: column; flex: 1; min-height: 0; padding-right: 4px; }
+  .inst:has(.inst-layer) .fp-deck__row { flex: 1; flex-wrap: nowrap; align-items: stretch; }
+  .inst-layer { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; height: auto; }
+  .inst-sides { padding-right: 8px; }
+  .inst-sides > [role=tablist] { flex-direction: row; }
+  .inst-side { flex: 1; min-width: 0; }
+  .fp .inst-layer__front { margin-top: 0; }
+  .inst-shelf__group { grid-template-columns: minmax(0, 1fr); }
+  .inst-shelf h4 { line-height: 24px; }
+}
