@@ -123,9 +123,10 @@ export function homeOf(multiSamples) {
 function awayFrom({ presetName, voicing, recording }, wanted, home) {
   if (recording) {
     const [low, high] = rangeOf(recording);
-    // Where all that is played around it was recorded; under a bass it may begin right there
-    const reach = wanted === home ? 0 : REACH;
-    return (octave) => Math.abs(home + 12 * octave - clamp(wanted, low + reach, high - reach));
+    // Under a bass it plays the same notes. Else halfway to where it has its body, a cello lower than a flute,
+    // and where all that is played around it was recorded
+    const best = wanted === home ? clamp(home, low, high) : clamp((wanted + (low + high) / 2) / 2, low + REACH, high - REACH);
+    return (octave) => Math.abs(home + 12 * octave - best);
   }
   const loudest = getZenithPreset(presetName, voicing).oscillators.filter((o) => o.enabled).reduce((a, o) => (o.level > a.level ? o : a));
   return (octave) => Math.abs(home + 12 * ((loudest.octave || 0) + octave) - wanted);

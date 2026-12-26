@@ -72,7 +72,7 @@ it('is found among the sounds of its own recordings, and can be kept as a sound 
 
 const DRAWN = {
   'concert-grand-piano': 'piano', 'rhodes-mk1': 'keys', wurlitzer: 'keys', 'spanish-guitar': 'guitar', 'electric-guitar': 'guitar', 'distorted-guitar': 'guitar',
-  vibraphone: 'mallet', 'upright-bass': 'sub', 'finger-bass': 'sub', 'choir-ah': 'voice', 'choir-oh': 'voice', flute: 'flute', 'alto-flute': 'flute', 'studio-strings': 'strings',
+  vibraphone: 'mallet', 'upright-bass': 'sub', 'finger-bass': 'sub', 'choir-ah': 'voice', 'choir-oh': 'voice', flute: 'flute', 'alto-flute': 'flute', cello: 'strings', 'studio-strings': 'strings',
 };
 it('is drawn as the instrument in front, and says that it is layered', () => {
   for (const preset of LAYERED_PRESETS) expect([preset.name, instrumentKind(layeredInstrument(preset))]).toEqual([preset.name, preset === chapel ? 'keys' : DRAWN[preset.front]]); // its own name comes first

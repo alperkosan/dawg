@@ -102,6 +102,7 @@ describe('a recording behind a recording', () => {
     expect(placeOf({ recording: 'choir-oh' }, 75)).toMatchObject({ octave: -1, cut: 220 });
     expect(placeOf({ recording: 'choir-oh' }, 41)).toMatchObject({ octave: 0, cut: 0 });
     expect(placeOf({ recording: 'flute' }, 58).octave).toBe(1);
+    expect(['choir-oh', 'studio-strings', 'cello'].map((recording) => placeOf({ recording }, 65).octave)).toEqual([0, 0, -1]); // a cello has its body below
   });
 
   it('is left out when nobody knows it, and the recording in front plays as ever', async () => {
