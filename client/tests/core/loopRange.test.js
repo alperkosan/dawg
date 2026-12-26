@@ -10,13 +10,13 @@ const chorus = { id: 'b', startTime: 32, endTime: 48 };
 
 describe('the part that is repeated', () => {
   it('is the loop of the pattern that is open, in steps', () => {
-    const state = { activePatternId: 'p1', patternLoops: { p1: { start: 4, end: 12 } }, arrangementLoopRegions: [chorus] };
+    const state = { activePatternId: 'p1', patterns: { p1: { settings: { loop: { start: 4, end: 12 } } } }, arrangementLoopRegions: [chorus] };
     expect(userLoop('pattern', state)).toEqual({ start: 4, end: 12 });
     expect(userLoop('pattern', { ...state, activePatternId: 'p2' })).toBeNull();
   });
 
   it('is the loop of the song in song mode, whatever the pattern repeats', () => {
-    const state = { activePatternId: 'p1', patternLoops: { p1: { start: 4, end: 12 } }, arrangementLoopRegions: [verse, chorus] };
+    const state = { activePatternId: 'p1', patterns: { p1: { settings: { loop: { start: 4, end: 12 } } } }, arrangementLoopRegions: [verse, chorus] };
     expect(userLoop('song', state)).toEqual({ start: 0, end: 64 });
     expect(userLoop('song', { ...state, activeLoopRegionId: 'b' })).toEqual({ start: 128, end: 192 });
   });
@@ -33,7 +33,7 @@ describe('the store and the engine', () => {
   beforeEach(() => {
     controller = { setLoopRange: vi.fn(), setLoopEnabled: vi.fn() };
     usePlaybackStore.setState({ _controller: controller, _isInitialized: true, playbackMode: 'pattern', loopEnabled: false });
-    useArrangementStore.setState({ activePatternId: 'p1', patterns: { p1: { id: 'p1', data: {}, length: 64, settings: { length: 64 } } }, patternLoops: {}, arrangementLoopRegions: [], activeLoopRegionId: null });
+    useArrangementStore.setState({ activePatternId: 'p1', patterns: { p1: { id: 'p1', data: {}, length: 64, settings: { length: 64 } } }, arrangementLoopRegions: [], activeLoopRegionId: null });
     window.__stores = { useArrangementStore };
     storeManager.stores = { ...storeManager.stores, arrangement: useArrangementStore, playback: usePlaybackStore };
   });

@@ -22,7 +22,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useShallow } from 'zustand/react/shallow';
 import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
-import { getCommandStack } from './lib/tools/CommandStack';
+import { getCommandStack, SetLoopCommand } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
 import { ghostChannels } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
@@ -418,8 +418,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     }, [activePatternId, patterns]);
 
     // The part of this pattern that is repeated, { start, end } in steps
-    const loopRegion = useArrangementStore((state) => state.patternLoops[activePatternId]) || null;
+    const loopRegion = useArrangementStore((state) => state.patterns[activePatternId]?.settings?.loop) || null;
     const setLoopRegion = useCallback((loop) => useArrangementStore.getState().setPatternLoop(activePatternId, loop), [activePatternId]);
+    // One step to undo; a drag shows the loop on its way and becomes a step when it ends
+    const rememberLoop = useCallback((before, after) => {
+        if (before?.start === after?.start && before?.end === after?.end) return;
+        getCommandStack().execute(new SetLoopCommand(before, after, setLoopRegion));
+    }, [setLoopRegion]);
+    const endLoopDrag = useCallback((before) => {
+        rememberLoop(before, useArrangementStore.getState().patterns[activePatternId]?.settings?.loop || null);
+    }, [activePatternId, rememberLoop]);
     const loopEnabled = usePlaybackStore((state) => state.loopEnabled);
 
     // ✅ SHORTCUTS PANEL STATE
@@ -762,7 +770,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const keyDownTimeRef = useRef(0);
 
     const seekPattern = usePlaybackStore(state => state.seekPattern);
-    const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onSeek: seekPattern });
+    const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onLoopEnd: endLoopDrag, onSeek: seekPattern });
 
     // ✅ V3 Hook - Evolutionary design, zero race conditions
     const noteInteractions = useNoteInteractionsV3({
@@ -771,7 +779,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         snapValue,
         currentInstrument,
         loopRegion,
-        setLoopRegion, // ✅ FL STUDIO FEATURE: Ctrl+L support
+        setLoopRegion,
+        rememberLoop,
         // ✅ MIDI Recording
         isRecording: isRecording || isCountingIn,
         onRecordToggle: toggleRecording

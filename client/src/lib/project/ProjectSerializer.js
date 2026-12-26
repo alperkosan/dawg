@@ -11,6 +11,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { patternLoop } from '@/lib/core/loopRange';
 import { useTimelineStore } from '@/store/TimelineStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
@@ -429,8 +430,7 @@ export class ProjectSerializer {
         arrangementClips: [],
         arrangementMarkers: [],
         arrangementLoopRegions: [],
-        activeLoopRegionId: null,
-        patternLoops: {}
+        activeLoopRegionId: null
       });
 
       // Clear timeline
@@ -913,7 +913,8 @@ export class ProjectSerializer {
         length: patternLength, // Pattern length in steps (for backward compatibility)
         settings: {
           length: patternLength,
-          quantization: pattern.settings?.quantization || '16n'
+          quantization: pattern.settings?.quantization || '16n',
+          loop: patternLoop(pattern) || undefined // what is repeated of it, in steps
         },
         automation: Object.keys(automation).length > 0 ? automation : undefined // Only include if there's automation
       };
@@ -1277,7 +1278,8 @@ export class ProjectSerializer {
             data: {}, // Will be populated below
             settings: {
               length: pattern.length || pattern.settings?.length || 64,
-              quantization: pattern.settings?.quantization || '16n'
+              quantization: pattern.settings?.quantization || '16n',
+              ...(patternLoop(pattern) && { loop: patternLoop(pattern) })
             }
           };
 
@@ -1307,7 +1309,8 @@ export class ProjectSerializer {
                 settings: {
                   ...currentPattern.settings,
                   length: patternLength,
-                  quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n'
+                  quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n',
+                  loop: patternLoop(pattern) || undefined
                 }
               }
             }

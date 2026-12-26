@@ -13,8 +13,9 @@ const GRIP = 7; // px around the edge of the loop
  * the loop removes it. The arrangement's ruler works the same.
  *
  * @param snap grid in steps, 0 for none
+ * @param onLoop while it changes; @param onLoopEnd when a change is complete, with the loop as it was before
  */
-export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onSeek }) {
+export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onLoopEnd, onSeek }) {
   const [drag, setDrag] = useState(null); // { hold } for a loop, {} for the playhead
   const [cursor, setCursor] = useState(null); // while the pointer is on the ruler
   const lastRef = useRef(null);
@@ -45,7 +46,7 @@ export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onSe
     lastRef.current = null;
     const hold = takeLoop(e, partAt(e), stepAt(e), loop);
     if (!hold) seek(e);
-    setDrag(hold ? { hold } : {});
+    setDrag(hold ? { hold, before: loop } : {});
   };
 
   const follow = (e) => {
@@ -72,11 +73,17 @@ export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onSe
 
   /** Double or right click */
   const act = (e) => {
-    if (!isOnCorner(e) && partAt(e)) onLoop(null);
+    if (isOnCorner(e) || !partAt(e)) return;
+    onLoop(null);
+    onLoopEnd(loop);
   };
 
   const handlers = useRef({});
-  useLayoutEffect(() => { handlers.current = { follow, engine }; });
+  const finish = () => {
+    if (drag?.hold) onLoopEnd(drag.before);
+    setDrag(null);
+  };
+  useLayoutEffect(() => { handlers.current = { follow, finish, engine }; });
   const isDragging = Boolean(drag);
   useEffect(() => {
     if (!isDragging) return;
@@ -94,7 +101,7 @@ export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onSe
     );
     // Captured: the canvas keeps the events of the ruler to itself
     const move = (e) => { last = e; handlers.current.follow(e); scroller.follow(e.clientX); };
-    const end = () => setDrag(null);
+    const end = () => handlers.current.finish();
     window.addEventListener('mousemove', move, true);
     window.addEventListener('mouseup', end, true);
     window.addEventListener('touchend', end);
