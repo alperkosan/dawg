@@ -19,6 +19,19 @@ class Cut {
     const step = (target - this.g) * glide(x.length) / x.length;
     const fade = (on ? 1 : -1) / (0.012 * sampleRate);
     let { z1, z2, g, mix } = this;
+    if (on && keepLow && mix === 1 && !step) {
+      const under = 1 + g * (g + Math.SQRT2);
+      for (let i = 0; i < x.length; i++) {
+        const v1 = (z1 + g * (x[i] - z2)) / under;
+        const v2 = z2 + g * v1;
+        z1 = 2 * v1 - z1;
+        z2 = 2 * v2 - z2;
+        x[i] += v2 - x[i];
+      }
+      this.z1 = z1;
+      this.z2 = z2;
+      return;
+    }
     for (let i = 0; i < x.length; i++) {
       g += step;
       mix = Math.min(1, Math.max(0, mix + fade));
@@ -87,7 +100,19 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
       const from = input[ch] || input[0];
       const to = output[ch];
       const s = this.channels[ch];
-      for (let i = 0; i < n; i++) {
+      const still = level && drive > 1 && this.shaped === 1 && this.fade === 1 && this.hold === hold && this.drive === drive && this.gain === gain;
+      if (still) {
+        let { count, held } = s;
+        for (let i = 0; i < n; i++) {
+          if (++count >= hold) {
+            count -= hold;
+            held = crushSample(finite(from[i]), scale, drive, gain, level);
+          }
+          to[i] = held;
+        }
+        s.count = count;
+        s.held = held;
+      } else for (let i = 0; i < n; i++) {
         const t = (i + 1) * ease / n;
         const period = this.hold + (hold - this.hold) * t;
         if (++s.count >= period) {
