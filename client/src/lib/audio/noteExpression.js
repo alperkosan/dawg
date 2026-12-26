@@ -1,7 +1,7 @@
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { noteNameToMidi } from '@/utils/noteUtils';
 
-const toMidi = (pitch) => (typeof pitch === 'string' ? noteNameToMidi(pitch) : pitch);
+export const toMidi = (pitch) => (typeof pitch === 'string' ? noteNameToMidi(pitch) : pitch);
 
 /** Pressure is taken once per note; the other lanes move on the automation stage. `step` is inside the pattern. */
 export const pressureAt = (patternId, instrumentId, step) => getAutomationManager()
