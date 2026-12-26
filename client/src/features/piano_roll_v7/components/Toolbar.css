@@ -155,9 +155,9 @@
 }
 
 .prv7-seg-btn.is-active {
-  background: var(--zenith-accent-cool);
-  color: var(--zenith-on-accent-cool);
-  border-color: var(--zenith-accent-cool);
+  background: var(--zenith-lit);
+  color: var(--zenith-lit-text);
+  border-color: var(--zenith-lit-border);
   font-weight: 500;
 }
 
@@ -193,9 +193,9 @@
 }
 
 .prv7-icon-btn.is-active {
-  color: var(--zenith-on-accent-cool);
-  background: var(--zenith-accent-cool);
-  border-color: var(--zenith-accent-cool);
+  background: var(--zenith-lit);
+  color: var(--zenith-lit-text);
+  border-color: var(--zenith-lit-border);
 }
 
 .prv7-icon-btn:disabled {
@@ -228,9 +228,9 @@
 }
 
 .prv7-pill-btn.is-active {
-  color: var(--zenith-on-accent-cool);
-  background: var(--zenith-accent-cool);
-  border-color: var(--zenith-accent-cool);
+  background: var(--zenith-lit);
+  color: var(--zenith-lit-text);
+  border-color: var(--zenith-lit-border);
 }
 
 .prv7-badge {

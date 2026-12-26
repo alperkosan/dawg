@@ -80,7 +80,9 @@
 }
 
 .arr-v2-toolbar .zenith-ctrl-btn[data-active="true"] {
-  box-shadow: inset 0 -2px 0 var(--zenith-accent-hot) !important;
+  background-color: var(--zenith-lit) !important;
+  border-color: var(--zenith-lit-border) !important;
+  color: var(--zenith-lit-text) !important;
 }
 
 .arr-v2-toolbar .zenith-ctrl-btn[data-active="true"]:hover:not(:disabled) {

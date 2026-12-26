@@ -254,6 +254,17 @@
   transform: scale(0.95) !important; /* Override Button component transform */
 }
 
+/* The same colours as M and S on the channel rack: red is silent, amber is heard alone */
+.arr-v2-track-btn[data-active="true"] {
+  background-color: rgba(var(--arr-track-lit), 0.2) !important;
+  border-color: rgba(var(--arr-track-lit), 0.6) !important;
+  color: rgb(var(--arr-track-lit)) !important;
+  --arr-track-lit: var(--zenith-accent-cool-rgb);
+}
+
+.arr-v2-track-btn--mute[data-active="true"] { --arr-track-lit: var(--zenith-error-rgb); }
+.arr-v2-track-btn--solo[data-active="true"] { --arr-track-lit: var(--zenith-accent-warm-rgb); }
+
 /* Volume/Pan controls - ✅ PHASE 2: Using component library */
 .arr-v2-track-control {
   display: flex;

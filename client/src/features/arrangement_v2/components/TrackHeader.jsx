@@ -236,7 +236,7 @@ export function TrackHeader({
             onClick={toggleMute}
             variant="default"
             size="sm"
-            className="arr-v2-track-btn"
+            className="arr-v2-track-btn arr-v2-track-btn--mute"
             title={track.muted ? t.unmute : t.mute}
           >
             {track.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
@@ -246,7 +246,7 @@ export function TrackHeader({
             onClick={toggleSolo}
             variant="default"
             size="sm"
-            className="arr-v2-track-btn"
+            className="arr-v2-track-btn arr-v2-track-btn--solo"
             title={track.solo ? t.unsolo : t.solo}
           >
             <Headphones size={14} />

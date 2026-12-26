@@ -46,6 +46,10 @@
 
   /* Reactive Surface, Accent & Semantic Aliases (auto-track active theme) */
   --zenith-bg-hover: color-mix(in srgb, var(--zenith-bg-tertiary) 86%, var(--zenith-accent-cool) 14%);
+  /* Something switched on: lit from within, not painted white. A full fill is kept for the one thing to press */
+  --zenith-lit: color-mix(in srgb, var(--zenith-accent-cool) 17%, var(--zenith-bg-secondary));
+  --zenith-lit-text: var(--zenith-accent-cool);
+  --zenith-lit-border: color-mix(in srgb, var(--zenith-accent-cool) 30%, var(--zenith-bg-secondary));
   --zenith-bg-elevated: color-mix(in srgb, var(--zenith-bg-tertiary) 92%, var(--zenith-text-primary) 8%);
   --zenith-bg-quaternary: var(--zenith-bg-elevated);
   --zenith-bg-surface: var(--zenith-bg-secondary);

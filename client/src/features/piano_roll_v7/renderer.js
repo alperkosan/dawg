@@ -396,7 +396,8 @@ function drawLoopRegionOnTimeline(ctx, engine) {
     ctx.restore();
 }
 
-const IVORY = '#D8D3CA';
+/** From the back of the key to its edge: in shade, so the keys frame the notes instead of outshining them */
+const IVORY = ['#8F8A81', '#C2BCB1'];
 const KEY_GAP = 'rgba(5, 5, 7, 0.28)';
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const BLACK_KEY_LENGTH = 48;
@@ -417,7 +418,9 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote, pads }) {
     const active = globalStyleCache.get('--zenith-accent-hot') || '#D9462F';
 
     // A real keyboard lying on its side: ivory to the edge, shorter black keys on top
-    ctx.fillStyle = (onLight() && globalStyleCache.get('--zenith-bg-tertiary')) || IVORY;
+    const ivory = ctx.createLinearGradient(0, 0, KEYBOARD_WIDTH, 0);
+    IVORY.forEach((color, i) => ivory.addColorStop(i, color));
+    ctx.fillStyle = (onLight() && globalStyleCache.get('--zenith-bg-tertiary')) || ivory;
     ctx.fillRect(0, startKey * keyHeight, KEYBOARD_WIDTH, (endKey - startKey + 1) * keyHeight);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';

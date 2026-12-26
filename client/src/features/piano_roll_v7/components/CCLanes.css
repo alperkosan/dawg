@@ -3,7 +3,7 @@
 .cc-lanes-label { flex: none; width: 80px; padding-left: 10px; font-size: 12px; font-weight: 500; color: var(--zenith-text-secondary); }
 .cc-lane-tab { flex: none; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; background: transparent; color: var(--zenith-text-secondary); font: 500 12px var(--font-body); cursor: pointer; }
 .cc-lane-tab:hover { color: var(--zenith-text-primary); background: var(--zenith-overlay-medium); }
-.cc-lane-tab[aria-pressed=true] { background: var(--zenith-accent-cool); color: var(--zenith-on-accent-cool); }
+.cc-lane-tab[aria-pressed=true] { background: var(--zenith-lit); color: var(--zenith-lit-text); }
 /* Something is drawn here */
 .cc-lane-tab[data-drawn]::after { content: ''; display: inline-block; width: 5px; height: 5px; margin-left: 5px; border-radius: 50%; background: currentColor; vertical-align: middle; }
 .cc-lane-clear { margin-left: auto; }
