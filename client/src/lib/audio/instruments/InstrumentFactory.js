@@ -17,6 +17,7 @@ import { SingleSampleInstrument } from './sample/SingleSampleInstrument.js';
 import { WasmSingleSampleInstrument } from './sample/WasmSingleSampleInstrument.js'; // ✅ WASM
 import { VASynthInstrument } from './synth/VASynthInstrument.js';
 import { ZenithSynthInstrument } from './synth/ZenithSynthInstrument.js';
+import { withBack } from './layer/LayeredInstrument.js';
 import { attachAutomation } from '../../automation/AutomationStage.js';
 import { INSTRUMENT_TYPES } from '../../../config/constants.js';
 
@@ -37,7 +38,8 @@ export class InstrumentFactory {
         const {
             preloadSamples = true,
             onProgress = null,
-            existingBuffer = null  // ✅ NEW: Use pre-loaded buffer if available
+            existingBuffer = null,  // ✅ NEW: Use pre-loaded buffer if available
+            sampleBuffers = null // the same for an instrument with many recordings: Map<url, AudioBuffer>
         } = options;
 
         console.log(`🏭 Creating playback instrument: ${instrumentData.name} (${instrumentData.type})`);
@@ -48,7 +50,7 @@ export class InstrumentFactory {
                     return await this._createSampleInstrument(
                         instrumentData,
                         audioContext,
-                        { preloadSamples, onProgress, existingBuffer }
+                        { preloadSamples, onProgress, existingBuffer, sampleBuffers }
                     );
 
                 case INSTRUMENT_TYPES.VASYNTH:
@@ -102,7 +104,7 @@ export class InstrumentFactory {
     }
 
     static async _createSampleInstrument(instrumentData, audioContext, options) {
-        const { preloadSamples, onProgress, existingBuffer } = options;
+        const { preloadSamples, existingBuffer, sampleBuffers: decoded } = options;
 
         // Check if multi-sampled
         const isMultiSampled = instrumentData.multiSamples && instrumentData.multiSamples.length > 0;
@@ -112,9 +114,9 @@ export class InstrumentFactory {
             console.log(`  Multi-sampled instrument: ${instrumentData.multiSamples.length} samples`);
 
             // Load all samples
-            const sampleBuffers = preloadSamples
+            const sampleBuffers = decoded || (preloadSamples
                 ? await SampleLoader.preloadInstrument(instrumentData, audioContext)
-                : new Map();
+                : new Map());
 
             // Create instrument
             const instrument = new MultiSampleInstrument(
@@ -125,7 +127,7 @@ export class InstrumentFactory {
 
             await instrument.initialize();
 
-            return instrument;
+            return withBack(instrument, instrumentData.back);
 
         } else {
             // Single sample instrument (e.g., Kick, Snare)

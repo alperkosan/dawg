@@ -24,6 +24,7 @@ import {
 import { EffectFactory } from './effects';
 import { busesFedBy, renderOffsets, routeLatency } from './mixerRoutes.js';
 import { synthLatency } from './synth/synthLatency.js';
+import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import {
@@ -51,7 +52,8 @@ function delays(tracks, ids, rate, includeTracks, includeMaster, instruments) {
       globalMaxLatencySamples = Math.max(globalMaxLatencySamples, latency);
     }
   }
-  for (const instrument of instruments) globalMaxLatencySamples = Math.max(globalMaxLatencySamples, delayOf(instrument));
+  // A sound behind a recording is asked for before the beat, also on the first one
+  for (const instrument of instruments) globalMaxLatencySamples = Math.max(globalMaxLatencySamples, delayOf(instrument) + backLead(instrument?.back, rate));
   const master = includeMaster ? routeLatency('master', tracks, rate) : 0;
   return { trackLatencies, delayOf, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
 }
@@ -666,10 +668,8 @@ export class RenderEngine {
         // Multi-sampled instrument: reuse already-decoded live sampleBuffers Map when available!
         const isMultiSampled = Array.isArray(config.multiSamples) && config.multiSamples.length > 0;
         if (isMultiSampled && liveInst?.sampleBuffers instanceof Map && liveInst.sampleBuffers.size > 0) {
-          const { MultiSampleInstrument } = await import('./instruments/sample/MultiSampleInstrument.js');
-          const instrument = new MultiSampleInstrument(config, context, liveInst.sampleBuffers);
-          await instrument.initialize();
-          return { instrument, type: 'sample', output: attachAutomation(instrument).output };
+          const instrument = await InstrumentFactory.createPlaybackInstrument({ ...config, type: 'sample' }, context, { sampleBuffers: liveInst.sampleBuffers });
+          return { instrument, type: 'sample', output: instrument.output };
         }
 
         // ✅ ROBUST BUFFER LOOKUP: Reuse live engine buffer first (zero HTTP latency!), then caches
@@ -1780,7 +1780,7 @@ export class RenderEngine {
     let tailSeconds = 0;
     if (tailMode === 'leave' || tailMode === 'wrap') {
       let estimatedTail = 1.2; // Baseline for drum/guitar natural decay
-      Object.values(instrumentMap).forEach(inst => {
+      Object.values(instrumentMap).flatMap(inst => (usable(inst?.back) ? [inst, { preset: backPatch(inst.back) }] : [inst])).forEach(inst => {
         const rel = inst?.preset?.amplitudeEnvelope?.release
           ?? inst?.settings?.amplitudeEnvelope?.release
           ?? 0;

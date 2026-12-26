@@ -35,6 +35,7 @@ import { PlaybackFacade } from './PlaybackFacade.js';
 
 // Services (extracted from this class)
 import { InstrumentService } from './services/InstrumentService.js';
+import { withBack } from '../audio/instruments/layer/LayeredInstrument.js';
 import { MixerService } from './services/MixerService.js';
 import { TransportService } from './services/TransportService.js';
 import { WorkletService } from './services/WorkletService.js';
@@ -555,7 +556,7 @@ export class NativeAudioEngineFacade {
 
     updateInstrumentParameters(instrumentId, params = {}) {
         if (!instrumentId || !params) return false;
-        const instrument = this.instruments.get(instrumentId);
+        let instrument = this.instruments.get(instrumentId);
         let updated = false;
 
         if (params.mixerTrackId !== undefined) {
@@ -571,6 +572,10 @@ export class NativeAudioEngineFacade {
         if (instrument) {
             if (typeof instrument.updateParameters === 'function') {
                 instrument.updateParameters(params);
+                if (params.back !== undefined) {
+                    instrument = withBack(instrument, params.back);
+                    this.instruments.set(instrumentId, instrument);
+                }
                 updated = true;
             } else if (instrument.data) {
                 Object.assign(instrument.data, params);

@@ -17,6 +17,7 @@ const SAMPLE_KEYS = [
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
   'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
   'pads', // a drum kit: what each key plays (see instruments/sample/pads.js)
+  'back', // the synth that sounds behind the recording (see instruments/layer/back.js)
 ];
 const KEYS = {
   zenith: [...SYNTH_KEYS, 'fm', 'transient', 'lfos', 'modSlots', 'macros'],
@@ -48,6 +49,7 @@ const SAMPLE = {
   filterType: 'lowpass', filterCutoff: 20000, filterResonance: 1, filterKeyTracking: 0,
   sampleStart: 0, sampleEnd: 1, loop: false, slices: [],
   sampleStartModulation: { enabled: false, source: 'envelope', depth: 0.5 }, timeStretchEnabled: false, velocityCurveType: 'linear',
+  back: null,
 };
 
 // An LFO nobody uses is stored at 0 Hz; give it a usable speed so it moves once it is routed
@@ -67,7 +69,8 @@ const full = (x) => Boolean(x) && typeof x === 'object' && Object.keys(x).length
 /** Only the sound keys that are set on `source`: what goes into a saved project. */
 export function pickPatch(type, source) {
   const patch = {};
-  for (const key of patchKeys(type)) if (source?.[key] !== undefined) patch[key] = copy(source[key]);
+  // No back is null in the studio, so that it can be taken away; a project then says nothing
+  for (const key of patchKeys(type)) if (source?.[key] !== undefined && !(key === 'back' && !source.back)) patch[key] = copy(source[key]);
   return patch;
 }
 

@@ -62,7 +62,8 @@ export class LatencyCompensator {
         for (const id of project.instruments) {
             const track = channel(engine, id);
             graph.push(id, track);
-            knobs.push(engine.instruments?.get(id)?.preset?.filter?.drive);
+            const instrument = engine.instruments?.get(id);
+            knobs.push(instrument?.preset?.filter?.drive, instrument?.lead);
             routes.add(track);
         }
         const now = this.audioContext.currentTime;
@@ -82,7 +83,8 @@ export class LatencyCompensator {
         if (force) this.longest = 0;
         for (const clip of project.audio) routes.add(project.routeOf(clip));
         for (const id of routes) this.longest = Math.max(this.longest || 0, this.routeSeconds(id));
-        for (const id of project.instruments) this.longest = Math.max(this.longest, this.instrumentSeconds(engine, id));
+        // `lead`: a sound behind a recording is asked for that much before the beat
+        for (const id of project.instruments) this.longest = Math.max(this.longest, this.instrumentSeconds(engine, id) + (engine.instruments?.get(id)?.lead || 0));
         return true;
     }
 
