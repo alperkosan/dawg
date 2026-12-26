@@ -533,7 +533,9 @@ export class SampleVoice extends BaseVoice {
      */
     release(time, releaseVelocity = null, fadeTime = null) {
         if (!this.currentSource || !this.isActive) {
-            return 0;
+            // It is to be cut: by a note that comes after its own end, or before it, and then only the fade is left
+            if (this.ending && time < this.ending.at) this.stop(time, clamp(this.ending.at - time, 0.008, this.releaseTime));
+            return this.ending ? Math.max(0, this.ending.until - time) : 0;
         }
 
         // ✅ NEW: Use fadeTime if provided (for loop restart), otherwise calculate from release velocity
@@ -656,7 +658,7 @@ export class SampleVoice extends BaseVoice {
         // A voice already set to end later can still be cut earlier
         const src = this.currentSource || (this.ending && now < this.ending.at ? this.ending.source : null);
         if (!src) return;
-        this.ending = { source: src, at: now };
+        this.ending = { source: src, at: now, until: now + fadeTime + 0.002 };
 
         try {
             // Smooth fade-out on envelope gain before stopping source

@@ -20,6 +20,8 @@ import { FIRST_SLICE_NOTE, sliceWindows } from './slices.js';
 import { bendSource } from '../voicePitch.js';
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 
+const TOGETHER = 0.001; // notes this close start as one chord
+
 export class SingleSampleInstrument extends BaseInstrument {
     hasReleaseSustain() {
         return this._hasAdsrEnvelope() || !!this.data.loop;
@@ -36,7 +38,8 @@ export class SingleSampleInstrument extends BaseInstrument {
 
         // Playback settings
         this.maxPolyphony = 32;
-        this.activeSources = new Map(); // midiNote -> { source, gainNode, startTime }
+        // Every note until it has ended, in the order they were asked for: { note, source, gainNode, slice, startTime, released, cutAt }
+        this.activeSources = new Set();
 
         // Master output
         this.masterGain = null;
@@ -247,19 +250,22 @@ export class SingleSampleInstrument extends BaseInstrument {
         if (slices.length && !slice) return; // no piece on this key
 
         try {
-            let activeFilter = null;
             const playbackBuffer = this._getPlaybackBuffer();
             if (!playbackBuffer) {
                 console.warn(`❌ No sample buffer available for ${this.name}`);
                 return;
             }
 
-            // ✅ CUT ITSELF: Stop existing note at same pitch if enabled (click-free choke)
-            const cutItself = this.data.cutItself !== undefined ? this.data.cutItself : true; // Default true for single samples (drums)
-            if (cutItself) {
-                // The pieces of one recording cut each other; two that start together stay together
-                for (const [note, voice] of [...this.activeSources]) {
-                    if (note === midiNote || (slice && voice.startTime < when - 0.001)) this._choke(note, voice, when);
+            // Cut itself: one note at a time, whatever its key, like the pieces of one recording. Notes that
+            // start together stay together. Without the setting only the same key is struck again.
+            const { cutItself } = this.data;
+            const mono = cutItself === true || (slice && cutItself === undefined);
+            let next = Infinity; // an export may write the notes out of order
+            if (cutItself !== false) {
+                for (const voice of this.activeSources) {
+                    if (voice.startTime > when + TOGETHER) {
+                        if (mono || voice.note === midiNote) next = Math.min(next, voice.startTime);
+                    } else if (voice.note === midiNote || (mono && voice.startTime < when - TOGETHER)) this._choke(voice, when);
                 }
             }
 
@@ -390,7 +396,6 @@ export class SingleSampleInstrument extends BaseInstrument {
 
                 lastNode.connect(filter);
                 lastNode = filter;
-                activeFilter = filter; // Store for activeSources
             }
 
             // Connect: source -> gain (-> envelope) (-> pan) (-> filter) -> master
@@ -419,28 +424,19 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
 
             // Track active source
-            this.activeSources.set(midiNote, {
-                source,
-                gainNode,
-                slice: Boolean(slice),
-                startTime: when,
-                panner: lastNode !== gainNode ? lastNode : null,
-                filter: activeFilter
-            });
+            const voice = { note: midiNote, source, gainNode, slice: Boolean(slice), startTime: when, released: false };
+            this.activeSources.add(voice);
 
             // Auto-cleanup when finished
             source.onended = () => {
-                if (this.activeSources.get(midiNote)?.source === source) {
-                    this.activeSources.delete(midiNote);
-                    gainNode.disconnect();
-                    if (lastNode !== gainNode) {
-                        lastNode.disconnect();
-                    }
-                }
+                this.activeSources.delete(voice);
+                gainNode.disconnect();
+                if (lastNode !== gainNode) lastNode.disconnect();
             };
 
             this._isPlaying = true;
             this.activeNotes.set(midiNote, { startTime: when, velocity });
+            if (next < Infinity) this._choke(voice, next);
 
         } catch (error) {
             console.error(`❌ SingleSample noteOn failed: ${this.name}:`, error);
@@ -448,11 +444,12 @@ export class SingleSampleInstrument extends BaseInstrument {
     }
 
     /** Fade a sounding note out without a click. */
-    _choke(midiNote, voice, when) {
-        this.activeSources.delete(midiNote);
-        this.activeNotes.delete(midiNote);
+    _choke(voice, when) {
         const fadeTime = 0.006; // 6ms smooth choke fade
         const chokeAt = Math.max(this.audioContext.currentTime, when);
+        if (voice.cutAt <= chokeAt) return; // already gone by then
+        voice.cutAt = chokeAt;
+        this.activeNotes.delete(voice.note);
         try {
             if (voice.gainNode?.gain) {
                 holdParam(voice.gainNode.gain, chokeAt, this.audioContext.currentTime);
@@ -488,19 +485,19 @@ export class SingleSampleInstrument extends BaseInstrument {
         }
 
         try {
-            const activeSource = this.activeSources.get(midiNote);
-            if (activeSource) {
-                const { source, gainNode } = activeSource;
+            // Of two notes on one key the first one ends first
+            const voice = [...this.activeSources].find((v) => v.note === midiNote && !v.released);
+            if (voice) {
+                const { source, gainNode, cutAt } = voice;
+                // It stays on the list until it has ended, so that the next note can still cut it
+                voice.released = true;
+                this.activeNotes.delete(midiNote);
+                if (cutAt <= when) return;
 
                 const hasAdsr = this._hasAdsrEnvelope();
 
                 // If there's no ADSR envelope and sample isn't looping, let the buffer finish naturally.
-                if (!hasAdsr && (!this.data.loop || activeSource.slice)) {
-                    // A piece stays on the list until it has ended, so that the next one can still cut it
-                    if (!activeSource.slice) this.activeSources.delete(midiNote);
-                    this.activeNotes.delete(midiNote);
-                    return;
-                }
+                if (!hasAdsr && (!this.data.loop || voice.slice)) return;
 
                 // ✅ RELEASE VELOCITY: Calculate effective release time based on release velocity
                 // Without an envelope a loop still needs a short way out
@@ -526,11 +523,12 @@ export class SingleSampleInstrument extends BaseInstrument {
                 // Stop source after release
                 source.stop(relAt + effectiveRelease + 0.002);
 
-                // Cleanup
-                this.activeSources.delete(midiNote);
-                this.activeNotes.delete(midiNote);
+                if (cutAt !== undefined) {
+                    voice.cutAt = undefined;
+                    this._choke(voice, cutAt);
+                }
 
-                if (this.activeSources.size === 0) {
+                if (![...this.activeSources].some((v) => !v.released)) {
                     this._isPlaying = false;
                 }
             }
@@ -547,7 +545,11 @@ export class SingleSampleInstrument extends BaseInstrument {
         const now = this.audioContext.currentTime;
         const fadeTime = 0.008; // 8ms click-free stop fade (don't linger for full ADSR release on Stop)
 
-        for (const [midiNote, { source, gainNode }] of this.activeSources) {
+        for (const voice of this.activeSources) {
+            const { source, gainNode } = voice;
+            // A hit whose note is over rings out, and can still be cut by the next one
+            if (voice.released && !voice.slice) continue;
+            this.activeSources.delete(voice);
             try {
                 if (gainNode?.gain) {
                     const g = gainNode.gain;
@@ -560,7 +562,6 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
         }
 
-        this.activeSources.clear();
         this.activeNotes.clear();
         this._isPlaying = false;
         this._stopSampleChopPlayback();

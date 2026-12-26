@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MultiSampleInstrument } from '@/lib/audio/instruments/sample/MultiSampleInstrument';
 import { SingleSampleInstrument } from '@/lib/audio/instruments/sample/SingleSampleInstrument';
 import { readPatch } from '@/lib/audio/synth/synthPatch';
 
@@ -14,6 +15,19 @@ const sampler = async (data) => {
     createBuffer: (channels, length, sampleRate) => ({ numberOfChannels: channels, length, sampleRate, duration: length / sampleRate, getChannelData: () => new Float32Array(length) }),
   };
   const instrument = new SingleSampleInstrument({ id: 's', name: 'Kick', type: 'sample', ...data }, context, context.createBuffer(1, 2000, 1000));
+  await instrument.initialize();
+  return { instrument, sources, context };
+};
+/** The same for an instrument with a recording on every octave. */
+const keyboard = async (data, notes = [48, 60, 72]) => {
+  const sources = [];
+  const context = {
+    currentTime: 0, sampleRate: 1000, createGain: node, createStereoPanner: node, createBiquadFilter: node, createConstantSource: node,
+    createBufferSource: () => { sources.push(node()); return sources.at(-1); },
+  };
+  const multiSamples = notes.map((midiNote) => ({ url: `${midiNote}.wav`, midiNote }));
+  const buffers = new Map(multiSamples.map(({ url }) => [url, { url, duration: 2, sampleRate: 1000, numberOfChannels: 1 }]));
+  const instrument = new MultiSampleInstrument({ id: 'm', name: 'Keys', type: 'sample', multiSamples, ...data }, context, buffers);
   await instrument.initialize();
   return { instrument, sources, context };
 };
@@ -65,5 +79,61 @@ describe('the settings of a one-shot sample', () => {
     instrument.noteOn(60, 100, 0);
     instrument.noteOff(60, 0.5);
     expect(end(sources[0])).toBeCloseTo(0.552);
+  });
+});
+
+describe('Cut itself', () => {
+  for (const [name, open, fade] of [['a one-shot sample', sampler, 0.008], ['a keyboard instrument', keyboard, 0.032]]) {
+    it(`ends the note before on any key, also after its note off: ${name}`, async () => {
+      const { instrument, sources } = await open({ cutItself: true });
+      instrument.noteOn(60, 100, 0);
+      if (open === sampler) instrument.noteOff(60, 0.1); // a struck sample rings on after its note
+      instrument.noteOn(63, 100, 0.5);
+      expect(end(sources[0])).toBeCloseTo(0.5 + fade);
+      expect(end(sources[1])).toBeNull();
+    });
+
+    it(`keeps notes that start together: ${name}`, async () => {
+      const { instrument, sources } = await open({ cutItself: true });
+      [60, 64, 67].forEach((note) => instrument.noteOn(note, 100, 0.5));
+      expect(sources.map(end)).toEqual([null, null, null]);
+      instrument.noteOn(59, 100, 1);
+      sources.slice(0, 3).forEach((source) => expect(end(source)).toBeCloseTo(1 + fade));
+    });
+
+    it(`gives the same when an export writes the notes out of order: ${name}`, async () => {
+      const { instrument, sources } = await open({ cutItself: true });
+      instrument.noteOn(63, 100, 0.5);
+      instrument.noteOff(63, 0.9);
+      instrument.noteOn(60, 100, 0);
+      expect(end(sources[1])).toBeCloseTo(0.5 + fade);
+      expect(end(sources[0]) ?? Infinity).toBeGreaterThan(0.9);
+    });
+
+    it(`leaves chords and long notes alone when it is off: ${name}`, async () => {
+      const { instrument, sources } = await open({ cutItself: false });
+      [60, 60, 64].forEach((note, i) => instrument.noteOn(note, 100, i * 0.5));
+      expect(sources.map(end)).toEqual([null, null, null]);
+    });
+  }
+
+  it('lets both notes of a loop go when they overlap on one key', async () => {
+    const { instrument, sources } = await sampler({ loop: true, cutItself: false });
+    instrument.noteOn(60, 100, 0);
+    instrument.noteOn(60, 100, 0.4);
+    instrument.noteOff(60, 0.5);
+    instrument.noteOff(60, 0.7);
+    expect(sources.map(end)).toEqual([expect.closeTo(0.552), expect.closeTo(0.752)]);
+    expect(instrument.isPlaying).toBe(false);
+  });
+
+  it('silences what is held on stop, and lets a finished hit ring out', async () => {
+    const { instrument, sources, context } = await sampler({ cutItself: false });
+    instrument.noteOn(60, 100, 0);
+    instrument.noteOff(60, 0.1);
+    instrument.noteOn(62, 100, 0.2);
+    context.currentTime = 0.5;
+    instrument.stopAll();
+    expect(sources.map(end)).toEqual([null, expect.closeTo(0.51)]);
   });
 });

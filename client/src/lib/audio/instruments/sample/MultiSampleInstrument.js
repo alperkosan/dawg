@@ -303,12 +303,15 @@ export class MultiSampleInstrument extends BaseInstrument {
         try {
             if (pad) return this._hitPad(pad, midiNote, mappedVelocity, time, mapping, extendedParams);
 
-            // ✅ CUT ITSELF: Check if same note should cut itself
-            const cutItself = this.data.cutItself !== undefined ? this.data.cutItself : false;
-            const allowPolyphony = !cutItself; // If cutItself=true, don't allow polyphony for same note
+            // Cut itself: one note at a time; notes that start together stay together
+            let next = Infinity; // an export may write the notes out of order
+            if (this.data.cutItself === true) {
+                this.voicePool.choke(time, CHOKE_FADE, false, (sounding) => sounding.startTime < time - 0.001);
+                next = this.voicePool.nextStart(time + 0.001);
+            }
 
             // ✅ NEW: Allocate voice from pool (with voice stealing if needed)
-            const voice = this.voicePool.allocate(midiNote, allowPolyphony);
+            const voice = this.voicePool.allocate(midiNote, true);
 
             if (!voice) {
                 console.warn(`${this.name}: No voice available for note ${midiNote}`);
@@ -321,8 +324,8 @@ export class MultiSampleInstrument extends BaseInstrument {
             // ✅ PHASE 2: Trigger voice with sample data and extended params
             voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, this._voiceParams(extendedParams));
 
-            const cutAt = chokeOthers(this, time);
-            if (cutAt !== null) voice.stop(cutAt, CHOKE_FADE);
+            const cutAt = Math.min(next, chokeOthers(this, time) ?? Infinity);
+            if (cutAt < Infinity) voice.stop(cutAt, CHOKE_FADE);
             if (this.data.oneShot) this.voicePool.release(midiNote, time + this._ringTime(mapping));
 
             // ✅ SYMPATHETIC RESONANCE: Trigger harmonic resonances
