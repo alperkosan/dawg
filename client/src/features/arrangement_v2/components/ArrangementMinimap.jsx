@@ -8,6 +8,7 @@
  */
 
 import React, { useRef, useEffect, useCallback } from 'react';
+import { useArrangementTexts } from '../arrangementTexts';
 import './ArrangementMinimap.css';
 import { lift } from '@/lib/rendering/themeInk';
 
@@ -21,6 +22,7 @@ export function ArrangementMinimap({
   pixelsPerBeat = 48,
   onScrollX
 }) {
+  const t = useArrangementTexts();
   const containerRef = useRef(null);
   const canvasRef = useRef(null);
   const dragRef = useRef(null);
@@ -171,7 +173,7 @@ export function ArrangementMinimap({
       ref={containerRef}
       className="arr-v2-minimap"
       onMouseDown={handleMouseDown}
-      title="Song Overview Minimap — Click or drag to navigate"
+      title={t.minimap}
     >
       <canvas ref={canvasRef} className="arr-v2-minimap-canvas" />
       <div

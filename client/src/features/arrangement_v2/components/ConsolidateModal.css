@@ -93,10 +93,8 @@
 
 .consolidate-label {
   font-family: var(--font-mono, monospace);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
   color: var(--zenith-text-tertiary, #94a3b8);
 }
 

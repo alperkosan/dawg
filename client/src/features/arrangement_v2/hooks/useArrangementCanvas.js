@@ -11,6 +11,7 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { isKnownSong, recallView, rememberView } from '../viewMemory';
 
 // ============================================================================
 // CONSTANTS
@@ -40,16 +41,21 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   leftOffsetRef.current = leftOffset;
 
   // Viewport state with smooth animation targets
-  const viewportRef = useRef({
-    scrollX: 0,
-    scrollY: 0,
-    zoomX: 1.0,
-    zoomY: 1.0,
-    targetScrollX: 0,
-    targetScrollY: 0,
-    targetZoomX: 1.0,
-    targetZoomY: 1.0
+  const [initialView] = useState(() => {
+    const { scrollX = 0, scrollY = 0, zoomX = 1, zoomY = 1 } = recallView(tracks) || {};
+    return { scrollX, scrollY, zoomX, zoomY, targetScrollX: scrollX, targetScrollY: scrollY, targetZoomX: zoomX, targetZoomY: zoomY };
   });
+  const viewportRef = useRef(initialView);
+
+  const tracksRef = useRef(tracks);
+  tracksRef.current = tracks;
+  useEffect(() => {
+    const vp = viewportRef.current;
+    return () => {
+      if (!isKnownSong(tracksRef.current)) return;
+      rememberView(tracksRef.current, { scrollX: vp.targetScrollX, scrollY: vp.targetScrollY, zoomX: vp.targetZoomX, zoomY: vp.targetZoomY });
+    };
+  }, []);
 
   // Interaction state
   const isPanningRef = useRef(false);
@@ -121,7 +127,6 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
 
     const resizeObserver = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect;
-      console.log('🔄 Arrangement canvas resized:', { width, height });
       setViewportSize({ width, height });
       setRenderTrigger(Date.now());
     });
@@ -318,26 +323,14 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const dpr = window.devicePixelRatio || 1;
     const rect = canvas.getBoundingClientRect();
 
-    // Only resize if dimensions changed
-    if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-      console.log('🎨 Canvas resizing:', {
-        canvasId: canvas.id || canvas.className,
-        from: { w: canvas.width / dpr, h: canvas.height / dpr },
-        to: { w: rect.width, h: rect.height },
-        dpr
-      });
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      // ✅ FIX: Reset transform before scaling to avoid double-scaling
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.scale(dpr, dpr);
-    } else {
-      // ✅ FIX: Ensure scale is applied even if dimensions didn't change
-      // This handles cases where context was reset
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.scale(dpr, dpr);
+    // Whole pixels: against a fractional size the canvas never matched, and was reallocated on every draw
+    const width = Math.round(rect.width * dpr);
+    const height = Math.round(rect.height * dpr);
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
     }
-
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     return ctx;
   }, []);
 

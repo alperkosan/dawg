@@ -12,6 +12,7 @@ import React, { useState } from 'react';
 import { Plus, Search, Snowflake, Loader2 } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { useArrangementTexts } from '../arrangementTexts';
 import './PatternBrowser.css';
 
 export function PatternBrowser({
@@ -21,6 +22,7 @@ export function PatternBrowser({
   renderingPatternId = null,
   isConsolidating = false
 }) {
+  const { browser: t, span } = useArrangementTexts();
   const [activeTab, setActiveTab] = useState('patterns');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -94,13 +96,13 @@ export function PatternBrowser({
             className={`pattern-browser-tab ${activeTab === 'patterns' ? 'active' : ''}`}
             onClick={() => setActiveTab('patterns')}
           >
-            Patterns
+            {t.patterns}
           </button>
           <button
             className={`pattern-browser-tab ${activeTab === 'audio' ? 'active' : ''}`}
             onClick={() => setActiveTab('audio')}
           >
-            Audio{audioSamples.length > 0 ? ` (${audioSamples.length})` : ''}
+            {t.audio}{audioSamples.length > 0 ? ` (${audioSamples.length})` : ''}
           </button>
         </div>
 
@@ -109,7 +111,7 @@ export function PatternBrowser({
             <Search size={12} />
             <input
               type="text"
-              placeholder={activeTab === 'patterns' ? 'Filter patterns...' : 'Filter audio...'}
+              placeholder={activeTab === 'patterns' ? t.findPattern : t.findAudio}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
@@ -119,7 +121,7 @@ export function PatternBrowser({
               type="button"
               className="pattern-browser-add-btn"
               onClick={() => createPattern?.()}
-              title="Create New Pattern"
+              title={t.create}
             >
               <Plus size={14} />
             </button>
@@ -147,13 +149,13 @@ export function PatternBrowser({
                 onDoubleClick={() => onQuickInsertPattern?.(patternId)}
                 onDragStart={(e) => handleDragStart(e, patternId)}
                 onDragEnd={handleDragEnd}
-                title="Drag to timeline · Double-click to place at playhead"
+                title={t.insertHint}
               >
                 <div className="pattern-icon">🎹</div>
                 <div className="pattern-info">
                   <div className="pattern-name">{pattern.name}</div>
                   <div className="pattern-details">
-                    {noteCount} notes • {Math.round(steps / 16)} bar{steps > 16 ? 's' : ''}
+                    {t.patternInfo(noteCount, steps / 4)}
                   </div>
                 </div>
                 {onQuickRenderPattern && noteCount > 0 && (
@@ -166,7 +168,7 @@ export function PatternBrowser({
                       onQuickRenderPattern(patternId, { openOptions: e.shiftKey, onDone: () => setActiveTab('audio') });
                     }}
                     onDoubleClick={(e) => e.stopPropagation()}
-                    title="Pattern'i 1:1 Audio Clip olarak render al · Shift+Tık: Ayarlar"
+                    title={t.renderHint}
                   >
                     {renderingPatternId === patternId
                       ? <Loader2 size={12} className="pattern-browser-spin" />
@@ -186,7 +188,7 @@ export function PatternBrowser({
                 onDoubleClick={() => onQuickInsertAudio?.(sample)}
                 onDragStart={(e) => handleAudioDragStart(e, sample)}
                 onDragEnd={handleDragEnd}
-                title="Drag to timeline · Double-click to place at playhead"
+                title={t.insertHint}
               >
                 <div className="pattern-icon">
                   {sample.type === 'frozen' ? '❄️' : sample.type === 'stem' ? '🎚️' : '🔊'}
@@ -194,17 +196,15 @@ export function PatternBrowser({
                 <div className="pattern-info">
                   <div className="pattern-name">{sample.name}</div>
                   <div className="pattern-details">
-                    {sample.durationBeats?.toFixed(1) || '?'} beats • {sample.type}
+                    {[sample.durationBeats > 0 && span(sample.durationBeats), t.kinds[sample.type]].filter(Boolean).join(', ')}
                   </div>
                 </div>
               </div>
             ))
           ) : (
             <div className="pattern-browser-empty">
-              <p>No audio samples yet</p>
-              <p className="pattern-browser-empty-hint">
-                Drag audio from Library or freeze a pattern
-              </p>
+              <p>{audioSamples.length > 0 ? t.noMatch : t.empty}</p>
+              {audioSamples.length === 0 && <p className="pattern-browser-empty-hint">{t.emptyHint}</p>}
             </div>
           )
         )}

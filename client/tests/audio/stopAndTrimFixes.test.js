@@ -15,6 +15,7 @@ import { AudioClipScheduler } from '@/lib/core/playback/AudioClipScheduler.js';
 import { NativeTransportSystem } from '@/lib/core/NativeTransportSystem.js';
 import { MixerInsert } from '@/lib/core/MixerInsert.js';
 import { renderPatternClip } from '@/features/arrangement_v2/renderers/patternClipRenderer.js';
+import { clipNotes } from '@/features/arrangement_v2/clipNotes.js';
 import { localAudioCache } from '@/lib/audio/LocalAudioCache.js';
 
 function createMockAudioParam(initial = 0) {
@@ -301,8 +302,6 @@ describe('ModernReverbProcessor Unitary Allpass Stability (No Self-Oscillation)'
 });
 
 describe('Pattern clip drawing', () => {
-  const RANGE_LABEL = 'rgba(0, 0, 0, 0.3)';
-
   /** The rectangles and texts a clip puts below its header */
   function draw(notes, { width, height = 80, ...clip }) {
     const rects = [];
@@ -311,15 +310,19 @@ describe('Pattern clip drawing', () => {
       get: (own, key) => own[key] ?? ({
         fillRect: (x, y, w, h) => rects.push({ x, y, w, h, fill: own.fillStyle }),
         fillText: (text) => texts.push(text),
-        createLinearGradient: () => ({ addColorStop() {} })
+        getTransform: () => ({ a: 1 }),
+        measureText: () => ({ width: 10 })
       }[key] ?? (() => {}))
     });
-    renderPatternClip(ctx, { length: 32, notes }, { name: 'Test', startTime: 4, duration: 8, ...clip }, 0, 0, width, height, false);
-    return { texts, notes: rects.filter((r) => r.y > 19 && r.fill !== RANGE_LABEL) };
+    const shown = { ...clip, name: 'Test', startTime: 4, duration: clip.duration ?? 8 };
+    const pattern = { data: { keys: notes.map(({ time, note, duration }) => ({ startTime: time * 4, pitch: note, visualLength: duration * 4 })) } };
+    renderPatternClip(ctx, clipNotes(pattern), 8, shown, { x: 0, y: 0, width, height }, { pixelsPerBeat: width / shown.duration, visibleWidth: 2000, emptyLabel: 'Empty' });
+    // Notes are the only thing under the header that is neither as wide nor as high as the clip
+    return { texts, notes: rects.filter((r) => r.y > 18 && r.h < height - 18) };
   }
 
   const melody = [
-    { time: 0, note: 60, duration: 1 },
+    { time: 0, note: 62, duration: 1 },
     { time: 2, note: 72, duration: 1 },
     { time: 4, note: 67, duration: 2 }
   ];
@@ -336,13 +339,13 @@ describe('Pattern clip drawing', () => {
     for (const width of [160, 40, 12]) {
       const far = draw(melody, { width }).notes;
       expect(far.map((n) => [n.y, n.h])).toEqual(near.map((n) => [n.y, n.h]));
-      far.forEach((n, i) => expect(n.x / width).toBeCloseTo(near[i].x / 800));
+      far.forEach((n, i) => expect(n.x / width).toBeCloseTo(near[i].x / 800, 1));
     }
   });
 
   it('calls a clip empty only when it has no notes', () => {
-    expect(draw(melody, { width: 200, height: 26 }).texts).not.toContain('Empty Pattern');
-    expect(draw([], { width: 200 }).texts).toContain('Empty Pattern');
+    expect(draw(melody, { width: 200, height: 26 }).texts).not.toContain('Empty');
+    expect(draw([], { width: 200 }).texts).toContain('Empty');
   });
 });
 

@@ -1,7 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import RenderEngine from '@/lib/audio/RenderEngine';
 import { buildLiveConsolidationSnapshot } from '@/lib/audio/ConsolidationService';
-import { getWaveformCache, clearWaveformCache } from '@/features/arrangement_v2/renderers/WaveformCache';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -290,36 +289,5 @@ describe('buildLiveConsolidationSnapshot (Low Load FX Preservation)', () => {
     } finally {
       AudioEngineGlobal.get = prevGet;
     }
-  });
-});
-
-describe('WaveformCache (1:1 Crop on Resize — Never Stretches Waveform)', () => {
-  beforeEach(() => {
-    clearWaveformCache();
-  });
-
-  it('returns unstretched cached canvas when clip is shortened and invalidates when expanded wider', () => {
-    const cache = getWaveformCache();
-    const clip = { id: 'clip-wf-1', sampleOffset: 0, playbackRate: 1 };
-    const fullCanvas = { width: 1000, height: 64 };
-
-    cache.set(clip.id, clip, 1000, 64, 140, 2, fullCanvas, 48, 1.0, '#22d3ee');
-
-    // Shortening clip from 1000px -> 400px must return the exact 1000px canvas for 1:1 source-rect crop
-    const shortenedHit = cache.get(clip.id, clip, 400, 64, 140, 2, 48, 1.0, '#22d3ee');
-    expect(shortenedHit).toBe(fullCanvas);
-    expect(shortenedHit.width).toBe(1000);
-
-    // Expanding beyond cached width (1000px -> 1400px) must miss so caller renders full 1400px 1:1
-    const expandedMiss = cache.get(clip.id, clip, 1400, 64, 140, 2, 48, 1.0, '#22d3ee');
-    expect(expandedMiss).toBeNull();
-
-    // Fine zoom change (1.0 -> 1.1) must not collide on 0.25 zoom bucket
-    const zoomMiss = cache.get(clip.id, clip, 400, 64, 140, 2, 48, 1.1, '#22d3ee');
-    expect(zoomMiss).toBeNull();
-
-    // Color change must invalidate cleanly
-    const colorMiss = cache.get(clip.id, clip, 400, 64, 140, 2, 48, 1.0, '#f59e0b');
-    expect(colorMiss).toBeNull();
   });
 });

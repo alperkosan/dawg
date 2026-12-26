@@ -1,480 +1,84 @@
-/**
- * 🎹 PATTERN CLIP RENDERER - ARRANGEMENT V2
- *
- * Renders pattern/MIDI clips with mini piano roll preview
- * - MIDI note preview (simplified blocks)
- * - Note range indicator
- * - Pattern name and loop count
- * - Zenith theme styling
- */
+/** A pattern on the arrangement: its melody by pitch, its drums on lines of their own. */
 
-import { globalStyleCache } from '@/lib/rendering/StyleCache';
-import { ink, lift, shade, vivid } from '@/lib/rendering/themeInk';
+import { hair, scaleOf, snap, verticals } from '@/lib/rendering/crisp';
+import { ink, lift } from '@/lib/rendering/themeInk';
+import { clipColors, drawClipFrame } from './clipFrame';
 
-// ============================================================================
-// CONSTANTS
-// ============================================================================
-
-const PIXELS_PER_BEAT = 48;
-const CLIP_CORNER_RADIUS = 7;
+/** Below this span a melody of two neighbouring notes would jump from edge to edge */
+const MIN_SPAN = 7;
 
 /**
- * Trace a smooth anti-aliased rounded rectangle path
+ * Where the notes lie, top to bottom, as fractions of the height: melody above, drums below when both play.
+ * @returns {{drumsFrom: number, low: number, span: number}}
  */
-function traceRoundedRect(ctx, x, y, width, height, radius) {
-  const r = Math.max(0, Math.min(radius, width * 0.45, height * 0.45));
-  ctx.beginPath();
-  if (typeof ctx.roundRect === 'function') {
-    ctx.roundRect(x, y, width, height, r);
-  } else {
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + width - r, y);
-    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
-    ctx.lineTo(x + width, y + height - r);
-    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
-    ctx.lineTo(x + r, y + height);
-    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-    ctx.closePath();
+export function clipLayout({ melody, drums, lanes }) {
+  const drumsFrom = !drums.length ? 1 : !melody.length ? 0 : Math.max(0.5, 1 - lanes * 0.12);
+  if (!melody.length) return { drumsFrom, low: 0, span: 1 };
+  let low = Infinity;
+  let high = -Infinity;
+  for (const { note } of melody) {
+    if (note < low) low = note;
+    if (note > high) high = note;
   }
+  const extra = Math.max(0, MIN_SPAN - (high - low));
+  return { drumsFrom, low: low - extra / 2, span: high - low + extra };
 }
 
-function parseRgbTriplet(triplet, fallback = [255, 182, 39]) {
-  if (!triplet || typeof triplet !== 'string') return fallback;
-  const parts = triplet.split(',').map(v => parseInt(v.trim(), 10));
-  if (parts.length >= 3 && parts.every(n => !Number.isNaN(n))) {
-    return [parts[0], parts[1], parts[2]];
-  }
-  return fallback;
-}
+function drawNotes(ctx, shown, clip, lengthBeats, area, { pixelsPerBeat, colors, visibleWidth, scale }) {
+  const { melody, drums, lanes } = shown;
+  const { drumsFrom, low, span } = clipLayout(shown);
+  const padded = { y: area.y + 3, height: area.height - 6 };
+  const offset = (clip.patternOffset || 0) / 4; // steps to beats
+  const firstRound = Math.floor((offset + Math.max(0, -area.x) / pixelsPerBeat) / lengthBeats);
+  const lastRound = Math.ceil((offset + clip.duration) / lengthBeats);
 
-function parseHexToRgb(hex) {
-  if (!hex || typeof hex !== 'string') return null;
-  const clean = hex.trim().replace('#', '');
-  if (clean.length === 3) {
-    return [
-      parseInt(clean[0] + clean[0], 16),
-      parseInt(clean[1] + clean[1], 16),
-      parseInt(clean[2] + clean[2], 16)
-    ];
+  const seams = [];
+  for (let round = Math.max(1, firstRound); round < lastRound; round++) {
+    const beat = round * lengthBeats - offset;
+    if (beat > 0 && beat < clip.duration) seams.push(area.x + beat * pixelsPerBeat);
   }
-  if (clean.length === 6) {
-    const r = parseInt(clean.slice(0, 2), 16);
-    const g = parseInt(clean.slice(2, 4), 16);
-    const b = parseInt(clean.slice(4, 6), 16);
-    if (!Number.isNaN(r) && !Number.isNaN(g) && !Number.isNaN(b)) {
-      return [r, g, b];
-    }
-  }
-  return null;
-}
+  verticals(ctx, seams, area.y, area.height, ink(0.35));
 
-/**
- * ✅ Generate pattern clip colors dynamically from custom clip/track color or active Zenith theme
- */
-function getPatternClipColors(clip, track) {
-  const customRgb = parseHexToRgb(clip?.color) || parseHexToRgb(track?.color);
-  const [r, g, b] = customRgb || parseRgbTriplet(globalStyleCache.get('--zenith-accent-warm-rgb'), [217, 155, 67]);
-  const bgPrimary = globalStyleCache.get('--zenith-bg-secondary') || '#0B0B0F';
-  const [br, bg, bb] = parseHexToRgb(bgPrimary) || [11, 11, 15];
-
-  return {
-    baseDark: `rgba(${br}, ${bg}, ${bb}, 0.86)`,
-    background: `rgba(${r}, ${g}, ${b}, 0.14)`,
-    topAccent: `rgba(${r}, ${g}, ${b}, 0.94)`,
-    topAccentSelected: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 1)`,
-    border: `rgba(${r}, ${g}, ${b}, 0.44)`,
-    borderHover: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.82)`,
-    borderSelected: ink(0.96),
-    borderSelectedHalo: `rgba(${r}, ${g}, ${b}, 0.32)`,
-    borderSelectedInner: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.55)`,
-    text: ink(0.94),
-    notes: `rgba(${vivid(r)}, ${vivid(g)}, ${vivid(b)}, 0.92)`,
-    notesBorder: `rgba(${r}, ${g}, ${b}, 0.5)`,
-    header: `rgba(${r}, ${g}, ${b}, 0.22)`,
-    headerSelected: `rgba(${r}, ${g}, ${b}, 0.34)`,
-    sheen: lift(0.12),
-    loopIndicator: ink(0.86),
-    loopSeam: `rgba(${r}, ${g}, ${b}, 0.35)`,
-    gradientTop: `rgba(${r}, ${g}, ${b}, 0.16)`,
-    gradientBottom: `rgba(${r}, ${g}, ${b}, 0.04)`
+  // One device pixel is kept free between two notes in a row, as long as there is room for it
+  const gap = hair(scale);
+  // Setting a colour is what costs here, so notes of about the same loudness share one
+  const shades = Array.from({ length: 5 }, (_, i) => colors.content(0.55 + 0.45 * (i / 4)));
+  let shade = -1;
+  const place = (note, round, top, height) => {
+    const start = round * lengthBeats - offset + note.time;
+    if (note.time >= lengthBeats || start >= clip.duration || start + note.duration <= 0) return;
+    const x = snap(area.x + start * pixelsPerBeat, scale);
+    const end = snap(area.x + Math.min(clip.duration, start + note.duration) * pixelsPerBeat, scale);
+    if (end < 0 || x > visibleWidth) return;
+    const loud = Math.round(Math.min(1, note.velocity) * 4);
+    if (loud !== shade) ctx.fillStyle = shades[shade = loud];
+    ctx.fillRect(x, snap(top, scale), Math.max(gap, end - x > gap * 3 ? end - x - gap : end - x), Math.max(gap, snap(height, scale)));
   };
+
+  const melodyHeight = padded.height * drumsFrom - (drums.length ? 3 : 0);
+  const noteHeight = Math.max(2, Math.min(6, melodyHeight / (span + 1)));
+  const laneHeight = (padded.height * (1 - drumsFrom)) / Math.max(1, lanes);
+  const hitHeight = Math.max(1, Math.min(10, laneHeight * 0.7));
+  for (let round = firstRound; round < lastRound; round++) {
+    for (const note of melody) place(note, round, padded.y + (1 - (note.note - low) / span) * (melodyHeight - noteHeight), noteHeight);
+    for (const note of drums) place(note, round, padded.y + padded.height * drumsFrom + note.lane * laneHeight + (laneHeight - hitHeight) / 2, hitHeight);
+  }
 }
 
-// MIDI note range (C1 to C7)
-const MIN_MIDI_NOTE = 24;  // C1
-const MAX_MIDI_NOTE = 96;  // C7
-const MIDI_NOTE_RANGE = MAX_MIDI_NOTE - MIN_MIDI_NOTE;
-
-// ============================================================================
-// PATTERN CLIP RENDERER
-// ============================================================================
-
-/**
- * Render pattern/MIDI clip with note preview
- * @param {CanvasRenderingContext2D} ctx - Canvas context
- * @param {Object} pattern - Pattern data with notes
- * @param {Object} clip - Clip data
- * @param {number} x - X position
- * @param {number} y - Y position
- * @param {number} width - Clip width
- * @param {number} height - Clip height
- * @param {boolean} isSelected - Is clip selected
- * @param {Object} track - Track data (for color inheritance)
- */
-export function renderPatternClip(ctx, pattern, clip, x, y, width, height, isSelected, track = null, options = {}) {
-  if (width <= 0.5 || height <= 0.5) return;
-  ctx.save();
-
-  const { isHovered = false, isDraggingOrigin = false } = options;
-  const colors = getPatternClipColors(clip, track);
-  const radius = Math.min(CLIP_CORNER_RADIUS, width * 0.28, height * 0.24);
-  if (isDraggingOrigin) {
-    ctx.globalAlpha = 0.26;
-  } else if (clip?.muted) {
-    ctx.globalAlpha = 0.42;
-  }
-
-  // Clip all interior layers to smooth rounded corners
-  ctx.save();
-  traceRoundedRect(ctx, x, y, width, height, radius);
-  ctx.clip();
-
-  // Draw clip background
-  drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors);
-
-  // Draw header with pattern name, loop count & mute badge
-  const headerHeight = 19;
-  drawClipHeader(ctx, clip, x, y, width, headerHeight, colors, isSelected);
-
-  if (pattern?.notes?.length > 0) {
-    const previewHeight = height - headerHeight - 4;
-    if (previewHeight >= 6) drawMIDIPreview(ctx, pattern, clip, x, y + headerHeight, width, previewHeight, colors);
-  } else {
-    drawEmptyPatternPlaceholder(ctx, x, y + headerHeight, width, height - headerHeight - 4, colors);
-  }
-
-  // Muted diagonal hatch overlay
-  if (clip?.muted) {
-    ctx.strokeStyle = lift(0.16);
-    ctx.lineWidth = 1;
-    for (let sx = x - height; sx < x + width; sx += 10) {
-      ctx.beginPath();
-      ctx.moveTo(sx, y + height);
-      ctx.lineTo(sx + height, y);
-      ctx.stroke();
+/** @param {object} shown from clipNotes, or null when the pattern is gone */
+export function renderPatternClip(ctx, shown, lengthBeats, clip, box, options) {
+  const scale = scaleOf(ctx);
+  const colors = clipColors(clip, options.track, 'accent-warm');
+  const empty = !shown?.melody.length && !shown?.drums.length;
+  drawClipFrame(ctx, { ...options, clip, kind: 'pattern', colors, scale }, box, (area) => {
+    if (!empty) {
+      drawNotes(ctx, shown, clip, Math.max(0.25, lengthBeats), area, { ...options, colors, scale });
+    } else if (options.emptyLabel && area.width > 70) {
+      ctx.fillStyle = lift(0.45);
+      ctx.font = '11px Archivo, Inter, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(options.emptyLabel, area.x + area.width / 2, area.y + area.height / 2);
     }
-  }
-
-  // Subtle top specular highlight along rounded top edge
-  ctx.fillStyle = colors.sheen;
-  ctx.fillRect(x, y, width, 1);
-
-  ctx.restore();
-
-  // Draw smooth rounded clip border + selection halo / hover lift
-  drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius);
-
-  ctx.restore();
-}
-
-/**
- * Draw clip background with gradient
- */
-function drawClipBackground(ctx, x, y, width, height, isSelected, isHovered, colors) {
-  // Matte obsidian base keeps clip readable over any grid/bar band
-  ctx.fillStyle = colors.baseDark;
-  ctx.fillRect(x, y, width, height);
-
-  const gradient = ctx.createLinearGradient(x, y, x, y + height);
-  gradient.addColorStop(0, colors.gradientTop);
-  gradient.addColorStop(1, colors.gradientBottom);
-  ctx.fillStyle = gradient;
-  ctx.fillRect(x, y, width, height);
-
-  if (isSelected) {
-    ctx.fillStyle = ink(0.065);
-    ctx.fillRect(x, y, width, height);
-  } else if (isHovered) {
-    ctx.fillStyle = ink(0.04);
-    ctx.fillRect(x, y, width, height);
-  }
-}
-
-function drawClipHeader(ctx, clip, x, y, width, height, colors, isSelected = false) {
-  ctx.fillStyle = isSelected ? colors.headerSelected : colors.header;
-  ctx.fillRect(x, y, width, height);
-
-  // Crisp top identity stripe (brighter & taller when selected)
-  ctx.fillStyle = isSelected ? colors.topAccentSelected : colors.topAccent;
-  ctx.fillRect(x, y, width, isSelected ? 2.5 : 2);
-
-  if (width > 40) {
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(x + 6, y + 3, Math.max(0, width - 42), height - 4);
-    ctx.clip();
-
-    ctx.fillStyle = colors.text;
-    ctx.font = '600 10.5px "JetBrains Mono", Inter, system-ui, sans-serif';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(clip.name || 'Pattern', x + 8, y + height / 2 + 1);
-    ctx.restore();
-  }
-
-  if (clip.muted && width > 65) {
-    ctx.save();
-    ctx.fillStyle = 'rgba(217, 70, 47, 0.95)';
-    ctx.font = '700 9px "JetBrains Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('MUTE', x + width - 7, y + height / 2 + 1);
-    ctx.restore();
-  } else if (clip.loopCount && clip.loopCount > 1 && width > 60) {
-    ctx.save();
-    ctx.fillStyle = colors.loopIndicator;
-    ctx.font = '700 9.5px "JetBrains Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(`×${clip.loopCount}`, x + width - 7, y + height / 2 + 1);
-    ctx.restore();
-  }
-
-  ctx.strokeStyle = lift(0.08);
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(x, Math.round(y + height) - 0.5);
-  ctx.lineTo(x + width, Math.round(y + height) - 0.5);
-  ctx.stroke();
-}
-
-/**
- * Draw MIDI note preview (simplified piano roll).
- * The notes themselves at every zoom: a stand-in for them reads as music that is not there.
- */
-function drawMIDIPreview(ctx, pattern, clip, x, y, width, height, colors) {
-  const notes = pattern.notes || [];
-  if (notes.length === 0) return;
-
-  // Calculate note range from pattern
-  const noteRange = calculateNoteRange(notes);
-  const minNote = noteRange.min;
-  const maxNote = noteRange.max;
-  const noteSpan = Math.max(1, maxNote - minNote);
-
-  // Calculate true pattern duration in beats (tiling when clip is resized longer instead of stretching!)
-  const patternSteps = pattern.settings?.length || pattern.length || 64;
-  const patternDuration = Math.max(0.25, pattern.lengthBeats || (patternSteps / 4));
-  const timeScale = width / Math.max(0.001, clip.duration); // Pixels per beat
-
-  drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale, patternDuration, x, y, width, height, colors);
-
-  // Draw note range indicator (only if clip is wide enough)
-  if (width > 80) {
-    drawNoteRangeIndicator(ctx, noteRange, x, y, width, height);
-  }
-}
-
-/**
- * Draw individual note blocks (supports split patternOffset + loop tiling seams!)
- */
-function drawNoteBlocks(ctx, notes, clip, minNote, maxNote, noteSpan, timeScale, patternDuration, x, y, width, height, colors) {
-  ctx.save();
-
-  ctx.beginPath();
-  ctx.rect(x + 2, y, width - 4, height);
-  ctx.clip();
-
-  // patternOffset is stored in 16th-note steps (4 steps = 1 beat)
-  const offsetBeats = (clip.patternOffset || 0) / 4;
-  const totalSpanBeats = clip.duration + offsetBeats;
-  const repeats = Math.max(1, Math.ceil(totalSpanBeats / patternDuration));
-
-  // Draw subtle loop-repeat vertical seams
-  if (repeats > 1) {
-    ctx.save();
-    ctx.strokeStyle = colors.loopSeam || lift(0.2);
-    ctx.lineWidth = 1;
-    ctx.setLineDash([3, 3]);
-    for (let rep = 1; rep < repeats; rep++) {
-      const seamBeat = (rep * patternDuration) - offsetBeats;
-      if (seamBeat > 0 && seamBeat < clip.duration) {
-        const seamX = x + (seamBeat * timeScale);
-        ctx.beginPath();
-        ctx.moveTo(seamX, y);
-        ctx.lineTo(seamX, y + height);
-        ctx.stroke();
-      }
-    }
-    ctx.setLineDash([]);
-    ctx.restore();
-  }
-
-  // Far out, a sixteenth is narrower than 2 px: thinner notes keep the gaps between them
-  const minWidth = Math.max(1, Math.min(2, timeScale / 6));
-  const noteHeight = Math.max(2, height / Math.max(12, noteSpan));
-  ctx.fillStyle = colors.notes;
-
-  // Draw notes for each tiled pattern repeat, shifted by -offsetBeats
-  for (let rep = 0; rep < repeats; rep++) {
-    const loopOffsetBeats = (rep * patternDuration) - offsetBeats;
-
-    notes.forEach(note => {
-      const noteStartBeats = note.time + loopOffsetBeats;
-      const noteDur = note.duration || 0.25;
-      if (noteStartBeats + noteDur <= 0 || noteStartBeats >= clip.duration) return;
-
-      const noteX = x + (noteStartBeats * timeScale);
-      const noteWidth = Math.max(minWidth, noteDur * timeScale);
-
-      if (noteX + noteWidth < x || noteX > x + width) return;
-
-      const normalizedPitch = (note.note - minNote) / noteSpan;
-      const noteY = y + height - (normalizedPitch * (height - 4)) - 4;
-
-      ctx.fillRect(noteX, noteY, noteWidth, noteHeight);
-
-      if (noteWidth > 4 && noteHeight > 4) {
-        ctx.strokeStyle = colors.notesBorder;
-        ctx.lineWidth = 0.5;
-        ctx.strokeRect(noteX, noteY, noteWidth, noteHeight);
-      }
-    });
-  }
-
-  ctx.restore();
-}
-
-/**
- * Draw note range indicator (left side)
- */
-function drawNoteRangeIndicator(ctx, noteRange, x, y, width, height) {
-  ctx.save();
-
-  // Note names
-  const minNoteName = getMIDINoteName(noteRange.min);
-  const maxNoteName = getMIDINoteName(noteRange.max);
-
-  // Background for text
-  ctx.fillStyle = shade(0.3);
-  ctx.fillRect(x + 2, y + 2, 24, height - 4);
-
-  // High note label
-  ctx.fillStyle = lift(0.6);
-  ctx.font = '9px monospace';
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'top';
-  ctx.fillText(maxNoteName, x + 4, y + 4);
-
-  // Low note label
-  ctx.textBaseline = 'bottom';
-  ctx.fillText(minNoteName, x + 4, y + height - 4);
-
-  ctx.restore();
-}
-
-/**
- * Draw placeholder for empty pattern
- */
-function drawEmptyPatternPlaceholder(ctx, x, y, width, height, colors) {
-  ctx.save();
-
-  ctx.fillStyle = lift(0.2);
-  ctx.font = '10px Inter, system-ui, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('Empty Pattern', x + width / 2, y + height / 2);
-
-  ctx.restore();
-}
-
-/**
- * Draw smooth rounded clip border with crisp selection halo & hover state
- */
-function drawClipBorder(ctx, x, y, width, height, isSelected, isHovered, colors, radius = CLIP_CORNER_RADIUS) {
-  ctx.save();
-  ctx.lineJoin = 'round';
-  if (isSelected) {
-    // Subtle outer accent halo (crisp studio ring, zero muddy blur)
-    ctx.strokeStyle = colors.borderSelectedHalo;
-    ctx.lineWidth = 3.5;
-    traceRoundedRect(ctx, x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1), radius);
-    ctx.stroke();
-
-    // Primary high-contrast ivory frame
-    ctx.strokeStyle = colors.borderSelected;
-    ctx.lineWidth = 1.75;
-    traceRoundedRect(ctx, x + 0.85, y + 0.85, Math.max(0, width - 1.7), Math.max(0, height - 1.7), radius);
-    ctx.stroke();
-  } else if (isHovered) {
-    ctx.strokeStyle = colors.borderHover;
-    ctx.lineWidth = 1.35;
-    traceRoundedRect(ctx, x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), radius);
-    ctx.stroke();
-  } else {
-    ctx.strokeStyle = colors.border;
-    ctx.lineWidth = 1;
-    traceRoundedRect(ctx, x + 0.5, y + 0.5, Math.max(0, width - 1), Math.max(0, height - 1), radius);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-// ============================================================================
-// UTILITIES
-// ============================================================================
-
-/**
- * Calculate note range (min/max MIDI note numbers)
- */
-function calculateNoteRange(notes) {
-  if (!notes || notes.length === 0) {
-    return { min: 60, max: 72 }; // Default C4-C5
-  }
-
-  let min = 127;
-  let max = 0;
-
-  notes.forEach(note => {
-    if (note.note < min) min = note.note;
-    if (note.note > max) max = note.note;
   });
-
-  // Expand range slightly for better visualization
-  min = Math.max(0, min - 2);
-  max = Math.min(127, max + 2);
-
-  return { min, max };
-}
-
-/**
- * Get MIDI note name (e.g., "C4", "F#5")
- */
-function getMIDINoteName(midiNote) {
-  const noteNames = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-  const octave = Math.floor(midiNote / 12) - 1;
-  const noteName = noteNames[midiNote % 12];
-  return `${noteName}${octave}`;
-}
-
-/**
- * Calculate if clip is in viewport (for culling)
- */
-export function isClipInViewport(clip, visibleBeats) {
-  const clipEndBeat = clip.startTime + clip.duration;
-  return !(clipEndBeat < visibleBeats.start || clip.startTime > visibleBeats.end);
-}
-
-/**
- * Get clip bounds in pixels
- */
-export function getClipBounds(clip, trackIndex, constants, viewport) {
-  const x = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
-  const y = trackIndex * 80 * viewport.zoomY + 4; // 80 is default track height
-  const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-  const height = 80 * viewport.zoomY - 8; // Leave padding
-
-  return { x, y, width, height };
 }

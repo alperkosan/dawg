@@ -13,9 +13,11 @@ import React, { useState, useEffect, useRef } from 'react';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
+import { useArrangementTexts } from '../arrangementTexts';
 import './SampleEditor.css';
 
 export function SampleEditor({ clip, onClose, onUpdate }) {
+  const t = useArrangementTexts().sample;
   const [localClip, setLocalClip] = useState(clip);
   const [audioBuffer, setAudioBuffer] = useState(null);
   const [mixerChannels, setMixerChannels] = useState([]);
@@ -120,8 +122,8 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
       <div className="sample-editor-modal" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="sample-editor-header">
-          <h2>Sample Editor</h2>
-          <button className="sample-editor-close" onClick={handleCancel}>×</button>
+          <h2>{t.title}</h2>
+          <button className="sample-editor-close" onClick={handleCancel} title={t.close}>×</button>
         </div>
 
         {/* Waveform */}
@@ -133,7 +135,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
         <div className="sample-editor-controls">
           {/* Clip Name */}
           <div className="sample-editor-control">
-            <label>Name</label>
+            <label>{t.name}</label>
             <input
               type="text"
               value={localClip.name}
@@ -143,12 +145,12 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Mixer Channel Assignment */}
           <div className="sample-editor-control">
-            <label>Mixer Channel</label>
+            <label>{t.channel}</label>
             <select
               value={localClip.mixerChannelId || ''}
               onChange={(e) => handleChange('mixerChannelId', e.target.value || null)}
             >
-              <option value="">Use Track Channel</option>
+              <option value="">{t.inherit}</option>
               {mixerChannels.map((channel) => (
                 <option key={channel.id} value={channel.id}>
                   {channel.name}
@@ -159,7 +161,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Volume */}
           <div className="sample-editor-control">
-            <label>Volume</label>
+            <label>{t.volume}</label>
             <input
               type="range"
               min="0"
@@ -173,7 +175,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Pan */}
           <div className="sample-editor-control">
-            <label>Pan</label>
+            <label>{t.pan}</label>
             <input
               type="range"
               min="-1"
@@ -189,7 +191,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Playback Rate */}
           <div className="sample-editor-control">
-            <label>Playback Rate</label>
+            <label>{t.rate}</label>
             <input
               type="range"
               min="0.25"
@@ -203,7 +205,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Fade In */}
           <div className="sample-editor-control">
-            <label>Fade In</label>
+            <label>{t.fadeIn}</label>
             <input
               type="range"
               min="0"
@@ -217,7 +219,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Fade Out */}
           <div className="sample-editor-control">
-            <label>Fade Out</label>
+            <label>{t.fadeOut}</label>
             <input
               type="range"
               min="0"
@@ -231,7 +233,7 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
 
           {/* Gain */}
           <div className="sample-editor-control">
-            <label>Gain</label>
+            <label>{t.gain}</label>
             <input
               type="range"
               min="-24"
@@ -247,10 +249,10 @@ export function SampleEditor({ clip, onClose, onUpdate }) {
         {/* Actions */}
         <div className="sample-editor-actions">
           <button className="sample-editor-btn sample-editor-btn-cancel" onClick={handleCancel}>
-            Cancel
+            {t.cancel}
           </button>
           <button className="sample-editor-btn sample-editor-btn-save" onClick={handleSave}>
-            Save
+            {t.save}
           </button>
         </div>
       </div>

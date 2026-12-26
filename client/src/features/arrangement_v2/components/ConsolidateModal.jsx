@@ -10,18 +10,15 @@ import { createPortal } from 'react-dom';
 import { Snowflake, X, Loader2 } from 'lucide-react';
 import { DEFAULT_CONSOLIDATION_OPTIONS } from '@/lib/audio/ConsolidationService';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { useArrangementTexts } from '../arrangementTexts';
 import './ConsolidateModal.css';
 
-const TAIL_OPTIONS = [
-  { id: 'leave', label: 'Kuyruğu Koru', sub: 'Leave remainder (Reverb/Delay)' },
-  { id: 'cut', label: 'Tam Kes', sub: 'Cut remainder (Grid boyutu)' },
-  { id: 'wrap', label: "Loop'a Sar", sub: 'Wrap remainder (Kesintisiz loop)' }
-];
+const TAIL_MODES = ['leave', 'cut', 'wrap'];
 
 export function ConsolidateModal({
   isOpen,
   targetType = 'clips', // 'clips' | 'track' | 'pattern'
-  title = 'Audio Clip\'e Çevir',
+  title: givenTitle,
   subtitle = '',
   defaultPlacement = 'replace',
   isRendering = false,
@@ -30,6 +27,9 @@ export function ConsolidateModal({
   onConfirm,
   onClose
 }) {
+  const texts = useArrangementTexts();
+  const t = texts.render;
+  const title = givenTitle || t.title;
   const [tailMode, setTailMode] = useState(DEFAULT_CONSOLIDATION_OPTIONS.tailMode);
   const [includeTrackEffects, setIncludeTrackEffects] = useState(true);
   const [includeMasterEffects, setIncludeMasterEffects] = useState(false);
@@ -113,7 +113,7 @@ export function ConsolidateModal({
             className="consolidate-modal-close"
             onClick={() => !isRendering && onClose?.()}
             disabled={isRendering}
-            title="Kapat (Esc)"
+            title={t.close}
           >
             <X size={14} />
           </button>
@@ -122,18 +122,18 @@ export function ConsolidateModal({
         <div className="consolidate-modal-body">
           {/* Tail Mode */}
           <div className="consolidate-field">
-            <label className="consolidate-label">Kuyruk Modu (Tail)</label>
+            <label className="consolidate-label">{t.tail}</label>
             <div className="consolidate-tail-grid">
-              {TAIL_OPTIONS.map(opt => (
+              {TAIL_MODES.map(id => (
                 <button
-                  key={opt.id}
+                  key={id}
                   type="button"
-                  className={`consolidate-tail-btn ${tailMode === opt.id ? 'active' : ''}`}
-                  onClick={() => setTailMode(opt.id)}
+                  className={`consolidate-tail-btn ${tailMode === id ? 'active' : ''}`}
+                  onClick={() => setTailMode(id)}
                   disabled={isRendering}
                 >
-                  <span className="consolidate-tail-name">{opt.label}</span>
-                  <span className="consolidate-tail-sub">{opt.sub}</span>
+                  <span className="consolidate-tail-name">{t.tails[id][0]}</span>
+                  <span className="consolidate-tail-sub">{t.tails[id][1]}</span>
                 </button>
               ))}
             </div>
@@ -142,7 +142,7 @@ export function ConsolidateModal({
           {/* Placement (for clips / track) */}
           {targetType !== 'pattern' && (
             <div className="consolidate-field">
-              <label className="consolidate-label">Yerleşim</label>
+              <label className="consolidate-label">{t.placement}</label>
               <div className="consolidate-seg-row">
                 <button
                   type="button"
@@ -150,7 +150,7 @@ export function ConsolidateModal({
                   onClick={() => setPlacement('replace')}
                   disabled={isRendering}
                 >
-                  Yerine Koy (1-Tık Unfreeze)
+                  {t.replace}
                 </button>
                 <button
                   type="button"
@@ -158,7 +158,7 @@ export function ConsolidateModal({
                   onClick={() => setPlacement('mute_and_new_track')}
                   disabled={isRendering}
                 >
-                  Orijinalleri Sustur + Yeni Track
+                  {t.newTrack}
                 </button>
               </div>
             </div>
@@ -167,7 +167,7 @@ export function ConsolidateModal({
           {/* Track Start Range (for track consolidation) */}
           {targetType === 'track' && (
             <div className="consolidate-field">
-              <label className="consolidate-label">Başlangıç Aralığı</label>
+              <label className="consolidate-label">{t.range}</label>
               <div className="consolidate-seg-row">
                 <button
                   type="button"
@@ -175,7 +175,7 @@ export function ConsolidateModal({
                   onClick={() => setRangeMode('clips')}
                   disabled={isRendering}
                 >
-                  Track Başından (İlk Clip)
+                  {t.fromClip}
                 </button>
                 <button
                   type="button"
@@ -183,7 +183,7 @@ export function ConsolidateModal({
                   onClick={() => setRangeMode('song_start')}
                   disabled={isRendering}
                 >
-                  Şarkı Başından (Bar 1)
+                  {t.fromSong}
                 </button>
               </div>
             </div>
@@ -191,7 +191,7 @@ export function ConsolidateModal({
 
           {/* FX & Fidelity Checkboxes */}
           <div className="consolidate-field">
-            <label className="consolidate-label">Ses & Efektler (1:1 Headroom)</label>
+            <label className="consolidate-label">{t.sound}</label>
             <div className="consolidate-checks">
               <label className="consolidate-check">
                 <input
@@ -201,8 +201,8 @@ export function ConsolidateModal({
                   disabled={isRendering}
                 />
                 <span>
-                  <strong>Kanal Efektlerini Dahil Et (Insert FX)</strong>
-                  <small>Synth + Mixer efektlerini audio'ya işler, CPU yükünü düşürür</small>
+                  <strong>{t.trackFx}</strong>
+                  <small>{t.trackFxHint}</small>
                 </span>
               </label>
 
@@ -214,8 +214,8 @@ export function ConsolidateModal({
                   disabled={isRendering}
                 />
                 <span>
-                  <strong>Master Efektlerini Dahil Et</strong>
-                  <small>1:1 çalma için kapalı önerilir (Master Limiter iki kez uygulanmaz)</small>
+                  <strong>{t.masterFx}</strong>
+                  <small>{t.masterFxHint}</small>
                 </span>
               </label>
 
@@ -228,8 +228,8 @@ export function ConsolidateModal({
                     disabled={isRendering}
                   />
                   <span>
-                    <strong>Timeline'daki tüm kopyaları değiştir</strong>
-                    <small>Bu pattern'in tüm kopyalarını tek ortak audio clip ile değiştirir (Unfreeze destekli)</small>
+                    <strong>{t.everywhere}</strong>
+                    <small>{t.everywhereHint}</small>
                   </span>
                 </label>
               )}
@@ -249,7 +249,7 @@ export function ConsolidateModal({
                 />
               </div>
               <span className="consolidate-progress-label">
-                1:1 offline render alınıyor... {Math.round(progress * 100)}%
+                {t.progress(Math.round(progress * 100))}
               </span>
             </div>
           )}
@@ -262,7 +262,7 @@ export function ConsolidateModal({
             onClick={() => !isRendering && onClose?.()}
             disabled={isRendering}
           >
-            İptal
+            {t.cancel}
           </button>
           <button
             type="button"
@@ -273,12 +273,12 @@ export function ConsolidateModal({
             {isRendering ? (
               <>
                 <Loader2 size={13} className="consolidate-spin" />
-                <span>Render Alınıyor...</span>
+                <span>{texts.rendering}</span>
               </>
             ) : (
               <>
                 <Snowflake size={13} />
-                <span>Audio'ya Çevir</span>
+                <span>{texts.toAudio}</span>
               </>
             )}
           </button>

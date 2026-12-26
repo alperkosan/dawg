@@ -12,11 +12,13 @@ import React, { useRef, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
-import { barStepFor } from '../renderers/gridRenderer';
+import { snap, verticals } from '@/lib/rendering/crisp';
+import { BARS_PER_PHRASE, barStepFor } from '../renderers/gridRenderer';
+import { arrangementTexts, useArrangementTexts } from '../arrangementTexts';
 import './TimelineRuler.css';
 
 const MARKER_FONT = 'bold 10px Inter, system-ui, sans-serif';
-const markerTagWidth = (ctx, label) => Math.max(36, ctx.measureText(label || 'Marker').width + 14);
+const markerTagWidth = (ctx, label) => Math.max(36, ctx.measureText(label || arrangementTexts().marker.unnamed).width + 14);
 
 const PIXELS_PER_BEAT = 48;
 const BEATS_PER_BAR = 4;
@@ -63,6 +65,7 @@ export function TimelineRuler({
   snapEnabled = false,
   snapSize = 1
 }) {
+  const t = useArrangementTexts();
   const canvasRef = useRef(null);
   const [dragState, setDragState] = useState(null); // { type, regionId|markerId, startX, ... }
   const [hoveredRegion, setHoveredRegion] = useState(null); // { regionId, handle: 'start'|'end'|'body' }
@@ -158,7 +161,7 @@ export function TimelineRuler({
     for (let i = markers.length - 1; i >= 0; i--) {
       const m = markers[i];
       const mx = m.time * pixelsPerBeat - viewport.scrollX;
-      const estLabelWidth = Math.max(44, (m.label || 'Marker').length * 6.2 + 20);
+      const estLabelWidth = Math.max(44, (m.label || t.marker.unnamed).length * 6.2 + 20);
       const inTag = x >= mx - 6 && x <= mx + estLabelWidth && y >= 0 && y <= 22;
       const onLine = Math.abs(x - mx) <= 6;
       if (inTag || onLine) {
@@ -178,11 +181,13 @@ export function TimelineRuler({
     const rect = canvas.getBoundingClientRect();
 
     // Setup canvas
-    if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-      canvas.width = rect.width * dpr;
-      canvas.height = rect.height * dpr;
-      ctx.scale(dpr, dpr);
+    const pixelWidth = Math.round(rect.width * dpr);
+    const pixelHeight = Math.round(rect.height * dpr);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const bgSecondary = globalStyleCache.get('--zenith-bg-secondary') || '#151922';
     const borderStrong = globalStyleCache.get('--zenith-border-strong') || 'rgba(255, 255, 255, 0.3)';
@@ -203,7 +208,6 @@ export function TimelineRuler({
     const endBeat = Math.ceil((viewport.scrollX + rect.width) / pixelsPerBeat) + 1;
 
     // Draw markers
-    ctx.font = '11px Inter, system-ui, sans-serif';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'top';
 
@@ -219,32 +223,32 @@ export function TimelineRuler({
     const numberEvery = barStepFor(pixelsPerBeat, 30) * BEATS_PER_BAR;
     const tickEvery = pixelsPerBeat >= 6 ? 1 : barStepFor(pixelsPerBeat, 10) * BEATS_PER_BAR;
 
-    for (let beat = startBeat; beat < endBeat; beat++) {
+    // Every fourth bar starts a phrase: its number is the firm one, as its line is in the grid below
+    const phraseEvery = Math.max(BARS_PER_PHRASE * BEATS_PER_BAR, numberEvery);
+    const ticks = [];
+    const bars = [];
+    const phrases = [];
+    for (let beat = Math.max(0, startBeat); beat < endBeat; beat++) {
       if (beat % tickEvery !== 0) continue;
       const x = beat * pixelsPerBeat - viewport.scrollX;
-
       if (x < -50 || x > rect.width + 50) continue;
-
-      const isBar = beat % numberEvery === 0;
-
-      // Draw tick
-      ctx.beginPath();
-      ctx.moveTo(x, isBar ? 0 : height - 12);
-      ctx.lineTo(x, height);
-      ctx.strokeStyle = isBar ? borderStrong : borderMedium;
-      ctx.lineWidth = isBar ? 2 : 1;
-      ctx.stroke();
-
-      // Draw bar number
-      if (isBar) {
-        const barNumber = Math.floor(beat / BEATS_PER_BAR) + 1;
-        const right = x + 4 + ctx.measureText(barNumber.toString()).width;
-        if (!tags.some(([from, to]) => x + 4 < to + 2 && right > from - 2)) {
-          ctx.fillStyle = textSecondary;
-          ctx.fillText(barNumber.toString(), x + 4, 6);
-        }
+      if (beat % numberEvery !== 0) {
+        ticks.push(x);
+        continue;
       }
+      const isPhrase = beat % phraseEvery === 0;
+      (isPhrase ? phrases : bars).push(x);
+      const number = String(beat / BEATS_PER_BAR + 1);
+      ctx.font = `${isPhrase ? 600 : 400} 11px Archivo, Inter, system-ui, sans-serif`;
+      const textX = snap(x, dpr) + 5;
+      const right = textX + ctx.measureText(number).width;
+      if (tags.some(([from, to]) => textX < to + 2 && right > from - 2)) continue;
+      ctx.fillStyle = isPhrase ? textPrimary : textSecondary;
+      ctx.fillText(number, textX, 6);
     }
+    verticals(ctx, ticks, height - 8, 8, borderMedium);
+    verticals(ctx, bars, height - 16, 16, borderStrong);
+    verticals(ctx, phrases, 0, height, borderStrong);
 
     // Draw loop regions
     loopRegions.forEach(region => {
@@ -309,11 +313,10 @@ export function TimelineRuler({
         // Duration display when hovered
         if (isHovered) {
           const duration = region.endTime - region.startTime;
-          const durationText = `${duration.toFixed(2)} beats`;
           ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
           ctx.font = '9px Inter, system-ui, sans-serif';
           ctx.textAlign = 'center';
-          ctx.fillText(durationText, (startX + endX) / 2, height - 6);
+          ctx.fillText(t.span(duration), (startX + endX) / 2, height - 6);
         }
       }
     });
@@ -340,7 +343,7 @@ export function TimelineRuler({
         ctx.setLineDash([]);
 
         // Rounded marker pill tag
-        const label = marker.label || 'Marker';
+        const label = marker.label || t.marker.unnamed;
         ctx.font = MARKER_FONT;
         const pillW = markerTagWidth(ctx, label);
         const pillH = 16;
@@ -440,7 +443,7 @@ export function TimelineRuler({
         ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
         ctx.font = 'bold 10px Inter, system-ui, sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(`${duration.toFixed(2)} beats`, (ghostStartX + ghostEndX) / 2, height / 2);
+        ctx.fillText(t.span(duration), (ghostStartX + ghostEndX) / 2, height / 2);
       }
     }
 
@@ -451,7 +454,7 @@ export function TimelineRuler({
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(rect.width, height - 0.5);
     ctx.stroke();
-  }, [viewport, height, markers, loopRegions, hoveredRegion, hoveredMarkerId, editingMarker, dragState, themeVersion]);
+  }, [viewport, height, markers, loopRegions, hoveredRegion, hoveredMarkerId, editingMarker, dragState, themeVersion, t]);
 
   const openMarkerEditor = (marker, clientX, clientY) => {
     const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
@@ -609,7 +612,7 @@ export function TimelineRuler({
       onHoverBeat?.({
         beat: hitMarker.time,
         screenX: markerScreenX,
-        label: `${hitMarker.label || 'Marker'} · ${formatBarBeat(hitMarker.time)}`,
+        label: `${hitMarker.label || t.marker.unnamed}, ${formatBarBeat(hitMarker.time)}`,
         isScrubbing: false
       });
       return;
@@ -806,11 +809,11 @@ export function TimelineRuler({
       onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
     >
       <div className="arr-v2-marker-popover-header">
-        <span className="arr-v2-marker-popover-badge">MARKER · {formatBarBeat(activeEditMarker.time)}</span>
+        <span className="arr-v2-marker-popover-badge">{t.marker.title(formatBarBeat(activeEditMarker.time))}</span>
         <button
           className="arr-v2-marker-popover-close"
           onClick={() => setEditingMarker(null)}
-          title="Close"
+          title={t.marker.close}
         >
           ×
         </button>
@@ -831,7 +834,7 @@ export function TimelineRuler({
             setEditingMarker(null);
           }
         }}
-        placeholder="Marker name..."
+        placeholder={t.marker.name}
       />
       <div className="arr-v2-marker-popover-colors">
         {MARKER_COLORS.map(c => (
@@ -840,7 +843,7 @@ export function TimelineRuler({
             className={`arr-v2-marker-color-dot ${activeEditMarker.color === c ? 'active' : ''}`}
             style={{ backgroundColor: c }}
             onClick={() => onUpdateMarker?.(activeEditMarker.id, { color: c })}
-            title={`Color ${c}`}
+            title={t.colors[c]}
           />
         ))}
       </div>
@@ -852,7 +855,7 @@ export function TimelineRuler({
             setEditingMarker(null);
           }}
         >
-          Jump Here
+          {t.marker.jump}
         </button>
         <button
           className="arr-v2-marker-btn arr-v2-marker-btn--danger"
@@ -861,7 +864,7 @@ export function TimelineRuler({
             setEditingMarker(null);
           }}
         >
-          Delete
+          {t.marker.remove}
         </button>
       </div>
     </div>

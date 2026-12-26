@@ -23,6 +23,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { fadeHandleAt, longestFade } from '../renderers/fades';
 import { snapToGrid } from '../renderers/gridRenderer';
 
 // ============================================================================
@@ -32,8 +33,9 @@ import { snapToGrid } from '../renderers/gridRenderer';
 const MARQUEE_MIN_SIZE = 5; // Minimum pixels to trigger marquee selection
 const DRAG_THRESHOLD = 3; // Pixels moved before starting drag
 const RESIZE_HANDLE_WIDTH = 9; // Pixels for resize handle hit area (clamped on narrow clips)
+/** Narrower clips have no fade handles, as there would be nothing left to grab */
+export const FADE_MIN_WIDTH = 44;
 const MIN_CLIP_DURATION = 0.25; // Minimum clip duration in beats (1/16 note)
-const FADE_HANDLE_SIZE = 16; // Crisp top-corner fade handle hit region (keeps clip body easy to grab!)
 const GAIN_HANDLE_BASE_RADIUS = 9; // Base radius for gain handle at 1x zoom
 const GAIN_HANDLE_MIN_RADIUS = 6; // Minimum radius when zoomed out
 const MIN_GAIN_DB = -12; // Minimum gain in dB
@@ -184,19 +186,16 @@ export function useClipInteraction(
       // Clamp handle width on narrow clips so body remains grabbable!
       const handleW = Math.min(RESIZE_HANDLE_WIDTH, Math.max(4, clipWidth * 0.25));
 
-      // Check left handle (avoid top corner fade zone on audio clips)
+      // A fade handle in the corner goes before the edge it lies on
+      if (clip.type === 'audio' && clipWidth >= FADE_MIN_WIDTH && fadeHandleAt(clip, { x: clipStartX, y: clipAreaY, width: clipWidth }, constants.PIXELS_PER_BEAT * zoomX, canvasX, canvasY)) continue;
+
+      // Check left handle
       if (canvasX >= clipStartX - 2 && canvasX <= clipStartX + handleW) {
-        if (clip.type === 'audio' && clipWidth >= 40 && canvasY <= clipAreaY + FADE_HANDLE_SIZE) {
-          continue; // Yield top-left corner to Fade In handle
-        }
         return { clip, handle: 'left' };
       }
 
-      // Check right handle (avoid top corner fade zone on audio clips)
+      // Check right handle
       if (canvasX >= clipEndX - handleW && canvasX <= clipEndX + 2) {
-        if (clip.type === 'audio' && clipWidth >= 40 && canvasY <= clipAreaY + FADE_HANDLE_SIZE) {
-          continue; // Yield top-right corner to Fade Out handle
-        }
         return { clip, handle: 'right' };
       }
     }
@@ -206,7 +205,6 @@ export function useClipInteraction(
 
   /**
    * Find fade handle at position (for audio clips only)
-   * Crisp top-corner studio diamond handles (positioned at current fade offset or corner!)
    * Returns { clip, handle } or null
    */
   const findFadeHandleAtPosition = useCallback((canvasX, canvasY) => {
@@ -218,11 +216,6 @@ export function useClipInteraction(
 
     const trackY = trackIndex * dimensions.trackHeight;
     const clipAreaY = trackY + 4;
-    const clipAreaHeight = dimensions.trackHeight - 8;
-
-    // Fade handles live cleanly in the top 18px strip so the clip body stays effortless to drag
-    const fadeZoneH = Math.min(20, clipAreaHeight * 0.36);
-    if (canvasY < clipAreaY - 2 || canvasY > clipAreaY + fadeZoneH) return null;
 
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
     const pxPerBeat = constants.PIXELS_PER_BEAT * zoomX;
@@ -234,24 +227,9 @@ export function useClipInteraction(
 
       const clipStartX = clip.startTime * pxPerBeat;
       const clipWidth = clip.duration * pxPerBeat;
-      const clipEndX = clipStartX + clipWidth;
-      if (clipWidth < 36) continue;
-      if (canvasX < clipStartX - 2 || canvasX > clipEndX + 2) continue;
-
-      const fadeInPx = Math.min((clip.fadeIn || 0) * pxPerBeat, clipWidth / 2);
-      const fadeOutPx = Math.min((clip.fadeOut || 0) * pxPerBeat, clipWidth / 2);
-
-      // Hit either the current fade-in diamond anchor OR the top-left corner when fadeIn === 0
-      const fadeInAnchorX = clipStartX + Math.max(6, fadeInPx);
-      if (Math.abs(canvasX - fadeInAnchorX) <= 10 || (fadeInPx < 4 && canvasX <= clipStartX + FADE_HANDLE_SIZE)) {
-        return { clip, handle: 'fadeIn' };
-      }
-
-      // Hit either the current fade-out diamond anchor OR the top-right corner when fadeOut === 0
-      const fadeOutAnchorX = clipEndX - Math.max(6, fadeOutPx);
-      if (Math.abs(canvasX - fadeOutAnchorX) <= 10 || (fadeOutPx < 4 && canvasX >= clipEndX - FADE_HANDLE_SIZE)) {
-        return { clip, handle: 'fadeOut' };
-      }
+      if (clipWidth < FADE_MIN_WIDTH) continue;
+      const handle = fadeHandleAt(clip, { x: clipStartX, y: clipAreaY, width: clipWidth }, pxPerBeat, canvasX, canvasY);
+      if (handle) return { clip, handle };
     }
 
     return null;
@@ -835,8 +813,8 @@ export function useClipInteraction(
     state.originalFadeStates.clear();
     clipsToFade.forEach(c => {
       state.originalFadeStates.set(c.id, {
-        fadeIn: c.fadeIn || 0,
-        fadeOut: c.fadeOut || 0
+        fadeIn: Math.min(c.fadeIn || 0, longestFade(c)),
+        fadeOut: Math.min(c.fadeOut || 0, longestFade(c))
       });
     });
 
@@ -884,14 +862,12 @@ export function useClipInteraction(
         // Adjust fade in duration
         newFadeIn = original.fadeIn + deltaBeats;
 
-        // Clamp: can't be negative, can't exceed clip duration
-        newFadeIn = Math.max(0, Math.min(newFadeIn, clip.duration));
+        newFadeIn = Math.max(0, Math.min(newFadeIn, longestFade(clip)));
       } else {
         // Dragging right-corner fade-out handle LEFT (negative deltaBeats) INCREASES fade-out duration!
         newFadeOut = original.fadeOut - deltaBeats;
 
-        // Clamp: can't be negative, can't exceed clip duration
-        newFadeOut = Math.max(0, Math.min(newFadeOut, clip.duration));
+        newFadeOut = Math.max(0, Math.min(newFadeOut, longestFade(clip)));
       }
 
       // Build ghost for this clip
@@ -903,6 +879,7 @@ export function useClipInteraction(
       ghosts.push({
         clipId: clip.id,
         clip,
+        handle: state.fadeHandle,
         newFadeIn,
         newFadeOut,
         x: worldX,

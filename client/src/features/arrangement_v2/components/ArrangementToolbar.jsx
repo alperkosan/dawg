@@ -19,6 +19,7 @@ import {
   ZoomIn, ZoomOut, RotateCcw, Maximize2,
   Undo2, Redo2, PanelLeft, Flag, Repeat, MoveVertical
 } from 'lucide-react';
+import { useArrangementTexts } from '../arrangementTexts';
 import './ArrangementToolbar.css';
 
 export function ArrangementToolbar({
@@ -41,23 +42,18 @@ export function ArrangementToolbar({
   onQuickAddMarker,
   onQuickAddLoop
 }) {
+  const texts = useArrangementTexts();
+  const t = texts.toolbar;
+
   const tools = [
-    { id: 'select', label: 'Select', icon: MousePointer, shortcut: '1 / V / Esc' },
-    { id: 'draw', label: 'Draw', icon: Pencil, shortcut: '2 / P', tooltip: 'Click to stamp · Drag for custom length · Hold key for temp tool' },
-    { id: 'split', label: 'Split', icon: Scissors, shortcut: '3 / S / C', tooltip: 'Click to cut · Shift+Click range cut · Hold key for temp cut' },
-    { id: 'delete', label: 'Delete', icon: Trash2, shortcut: '4 / X / D', tooltip: 'Click to delete · Or Right-Drag anywhere to sweep erase' }
+    { id: 'select', icon: MousePointer, shortcut: '1 / V / Esc' },
+    { id: 'draw', icon: Pencil, shortcut: '2 / P' },
+    { id: 'split', icon: Scissors, shortcut: '3 / S / C' },
+    { id: 'delete', icon: Trash2, shortcut: '4 / X / D' }
   ];
 
   // Musical snap grid options (values in beats)
-  const snapSizeOptions = [
-    { value: 0.125, label: '1/32' },
-    { value: 0.25, label: '1/16' },
-    { value: 0.5, label: '1/8' },
-    { value: 1, label: '1/4 (Beat)' },
-    { value: 2, label: '1/2' },
-    { value: 4, label: '1 Bar' },
-    { value: 8, label: '2 Bars' }
-  ];
+  const snapSizeOptions = texts.snapSizes.map(([value, label]) => ({ value, label }));
 
   return (
     <div className="arr-v2-toolbar">
@@ -70,7 +66,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title={browserOpen ? 'Hide Pattern/Audio Browser (B)' : 'Show Pattern/Audio Browser (B)'}
+            title={browserOpen ? t.hideBrowser : t.showBrowser}
           >
             <PanelLeft size={16} />
           </Button>
@@ -79,6 +75,7 @@ export function ArrangementToolbar({
         <div className="arr-v2-toolbar-group">
           {tools.map(tool => {
             const Icon = tool.icon;
+            const hint = t.hints[tool.id];
             return (
               <Button
                 key={tool.id}
@@ -87,10 +84,10 @@ export function ArrangementToolbar({
                 variant="default"
                 size="sm"
                 className="arr-v2-toolbar-btn"
-                title={`${tool.label} (${tool.shortcut})${tool.tooltip ? ` - ${tool.tooltip}` : ''}`}
+                title={`${texts.tools[tool.id]} (${tool.shortcut})${hint ? `: ${hint}` : ''}`}
               >
                 <Icon size={15} />
-                <span className="arr-v2-toolbar-btn-label">{tool.label}</span>
+                <span className="arr-v2-toolbar-btn-label">{texts.tools[tool.id]}</span>
               </Button>
             );
           })}
@@ -104,7 +101,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Undo (Ctrl+Z)"
+            title={t.undo}
           >
             <Undo2 size={15} />
           </Button>
@@ -114,7 +111,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Redo (Ctrl+Shift+Z)"
+            title={t.redo}
           >
             <Redo2 size={15} />
           </Button>
@@ -128,7 +125,7 @@ export function ArrangementToolbar({
               variant="default"
               size="sm"
               className="arr-v2-toolbar-btn-icon-only"
-              title="Add Marker at Playhead (Shift+M)"
+              title={t.marker}
             >
               <Flag size={14} />
             </Button>
@@ -139,7 +136,7 @@ export function ArrangementToolbar({
               variant="default"
               size="sm"
               className="arr-v2-toolbar-btn-icon-only"
-              title="Add 4-Bar Loop Region at Playhead (L)"
+              title={t.loop}
             >
               <Repeat size={14} />
             </Button>
@@ -149,8 +146,8 @@ export function ArrangementToolbar({
 
       {/* Right: Snap + Horizontal & Vertical Zoom */}
       <div className="arr-v2-toolbar-section arr-v2-toolbar-section-right">
-        <div className="arr-v2-setting-item">
-          <label htmlFor="snap-toggle" className="arr-v2-setting-label">Snap:</label>
+        <div className="arr-v2-setting-item" title={t.snapHint}>
+          <label htmlFor="snap-toggle" className="arr-v2-setting-label">{t.snap}</label>
           <Toggle
             value={snapEnabled}
             onChange={onSnapToggle}
@@ -164,6 +161,7 @@ export function ArrangementToolbar({
               value={snapSize.toString()}
               onChange={(value) => onSnapSizeChange(parseFloat(value))}
               options={snapSizeOptions}
+              placeholder=""
               className="arr-v2-snap-select"
               category="dynamics-forge"
             />
@@ -171,17 +169,17 @@ export function ArrangementToolbar({
         </div>
 
         {/* Vertical Track Height Zoom */}
-        <div className="arr-v2-toolbar-group" title="Track Height Zoom (Ctrl+Shift+Wheel)">
+        <div className="arr-v2-toolbar-group" title={t.heightHint}>
           <Button
             onClick={() => onZoomChange(zoomX, Math.max(0.5, zoomY * 0.85))}
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Decrease Track Height"
+            title={t.shorter}
           >
             <MoveVertical size={13} />
           </Button>
-          <div className="arr-v2-toolbar-zoom-display" title="Track Height Scale">
+          <div className="arr-v2-toolbar-zoom-display" title={t.height}>
             {Math.round((zoomY || 1) * 100)}%
           </div>
           <Button
@@ -189,7 +187,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Increase Track Height"
+            title={t.taller}
           >
             <ZoomIn size={13} />
           </Button>
@@ -202,12 +200,12 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Zoom Out (Ctrl+-)"
+            title={t.zoomOut}
           >
             <ZoomOut size={15} />
           </Button>
 
-          <div className="arr-v2-toolbar-zoom-display" title="Horizontal Zoom">
+          <div className="arr-v2-toolbar-zoom-display" title={t.zoom}>
             {(zoomX * 100).toFixed(0)}%
           </div>
 
@@ -216,7 +214,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Zoom In (Ctrl++)"
+            title={t.zoomIn}
           >
             <ZoomIn size={15} />
           </Button>
@@ -226,7 +224,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Reset Zoom (Ctrl+0)"
+            title={t.zoomReset}
           >
             <RotateCcw size={14} />
           </Button>
@@ -236,7 +234,7 @@ export function ArrangementToolbar({
             variant="default"
             size="sm"
             className="arr-v2-toolbar-btn-icon-only"
-            title="Fit Song to View (F)"
+            title={t.fit}
           >
             <Maximize2 size={14} />
           </Button>

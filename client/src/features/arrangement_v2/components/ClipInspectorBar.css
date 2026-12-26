@@ -26,6 +26,7 @@
 }
 
 .arr-v2-inspector-stat {
+  margin-right: 6px;
   color: var(--zenith-text-secondary);
   white-space: nowrap;
 }
@@ -35,10 +36,6 @@
   font-weight: 600;
 }
 
-.arr-v2-inspector-sep {
-  opacity: 0.35;
-}
-
 .arr-v2-inspector-tool-pill {
   padding: 2px 7px;
   border-radius: var(--zenith-radius-sm, 2px);
@@ -46,10 +43,8 @@
   border: 1px solid rgba(var(--zenith-accent-hot-rgb), 0.45);
   color: var(--zenith-text-primary);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
 }
 
 .arr-v2-inspector-hints {
@@ -82,10 +77,9 @@
   padding: 2px 6px;
   border-radius: var(--zenith-radius-sm, 2px);
   font-family: var(--font-mono);
-  font-size: 9.5px;
+  font-size: 10.5px;
   font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.1em;
+  white-space: nowrap;
   background: rgba(var(--zenith-accent-cool-rgb), 0.12);
   color: var(--zenith-accent-cool);
   border: 1px solid rgba(var(--zenith-accent-cool-rgb), 0.35);
@@ -191,10 +185,8 @@
   background: var(--zenith-bg-primary);
   color: var(--zenith-text-primary);
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 115ms ease, border-color 115ms ease, color 115ms ease, transform 90ms ease;

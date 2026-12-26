@@ -19,6 +19,7 @@ import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
 import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
 import { TRACK_COLORS } from '@/store/useArrangementStore';
+import { useArrangementTexts } from '../arrangementTexts';
 import './TrackHeader.css';
 
 export function TrackHeader({
@@ -38,6 +39,7 @@ export function TrackHeader({
   canDelete = true,
   isSelected = false
 }) {
+  const t = useArrangementTexts().track;
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(track.name);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -92,15 +94,6 @@ export function TrackHeader({
     onUpdate?.({ locked: !track.locked });
   };
 
-  // Volume/Pan handlers
-  const handleVolumeChange = (e) => {
-    onUpdate?.({ volume: parseFloat(e.target.value) });
-  };
-
-  const handlePanChange = (e) => {
-    onUpdate?.({ pan: parseFloat(e.target.value) });
-  };
-
   // ✅ PHASE 2: Color picker handlers removed - tracks use alternating dark-light backgrounds
 
   const cycleTrackColor = (e) => {
@@ -143,7 +136,7 @@ export function TrackHeader({
         className="arr-v2-track-color-stripe"
         style={{ backgroundColor: trackColor }}
         onClick={cycleTrackColor}
-        title="Click to change track color"
+        title={t.color}
       />
 
       {/* Main content */}
@@ -167,7 +160,7 @@ export function TrackHeader({
               <div
                 className="arr-v2-track-name"
                 onDoubleClick={handleNameDoubleClick}
-                title={`${track.name} — Double-click to rename`}
+                title={t.rename(track.name)}
               >
                 {track.name}
               </div>
@@ -181,7 +174,7 @@ export function TrackHeader({
                     className="arr-v2-track-micro-btn arr-v2-track-micro-btn--unfreeze"
                     disabled={isConsolidating}
                     onClick={(e) => { e.stopPropagation(); onUnfreezeTrack(); }}
-                    title="Frozen track'i orijinal pattern'lere geri döndür (Unfreeze)"
+                    title={t.toPatterns}
                   >
                     <Flame size={11} />
                   </button>
@@ -194,7 +187,7 @@ export function TrackHeader({
                       e.stopPropagation();
                       onConsolidateTrack(e.shiftKey);
                     }}
-                    title="Track'i 1:1 Audio Clip'e çevir (Consolidate · Shift+Tık: Ayarlar)"
+                    title={t.toAudio}
                   >
                     {isConsolidating ? <Loader2 size={11} className="arr-v2-spin" /> : <Snowflake size={11} />}
                   </button>
@@ -204,7 +197,7 @@ export function TrackHeader({
                     type="button"
                     className="arr-v2-track-micro-btn"
                     onClick={(e) => { e.stopPropagation(); onDuplicate(); }}
-                    title="Duplicate track & clips"
+                    title={t.duplicate}
                   >
                     <Copy size={11} />
                   </button>
@@ -214,7 +207,7 @@ export function TrackHeader({
                     type="button"
                     className="arr-v2-track-micro-btn arr-v2-track-micro-btn--danger"
                     onClick={(e) => { e.stopPropagation(); onDelete(); }}
-                    title="Delete track"
+                    title={t.remove}
                   >
                     <Trash2 size={11} />
                   </button>
@@ -227,7 +220,7 @@ export function TrackHeader({
                     e.dataTransfer.effectAllowed = 'move';
                     e.dataTransfer.setData('application/x-dawg-track-index', String(index));
                   }}
-                  title="Drag to reorder track"
+                  title={t.reorder}
                 >
                   <GripVertical size={13} />
                 </div>
@@ -244,7 +237,7 @@ export function TrackHeader({
             variant="default"
             size="sm"
             className="arr-v2-track-btn"
-            title="Mute track"
+            title={track.muted ? t.unmute : t.mute}
           >
             {track.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </Button>
@@ -254,7 +247,7 @@ export function TrackHeader({
             variant="default"
             size="sm"
             className="arr-v2-track-btn"
-            title="Solo track"
+            title={track.solo ? t.unsolo : t.solo}
           >
             <Headphones size={14} />
           </Button>
@@ -264,7 +257,7 @@ export function TrackHeader({
             variant="default"
             size="sm"
             className="arr-v2-track-btn"
-            title="Lock track"
+            title={track.locked ? t.unlock : t.lock}
           >
             <Lock size={14} />
           </Button>
@@ -272,7 +265,7 @@ export function TrackHeader({
 
         {/* Volume control - ✅ PHASE 2: Using component library Slider */}
         <div className="arr-v2-track-control">
-          <label className="arr-v2-track-control-label">Vol</label>
+          <label className="arr-v2-track-control-label">{t.volume}</label>
           <Slider
             value={track.volume}
             min={0}
@@ -292,7 +285,7 @@ export function TrackHeader({
 
         {/* Pan control - ✅ PHASE 2: Using component library Slider (bipolar) */}
         <div className="arr-v2-track-control">
-          <label className="arr-v2-track-control-label">Pan</label>
+          <label className="arr-v2-track-control-label">{t.pan}</label>
           <Slider
             value={track.pan}
             min={-1}

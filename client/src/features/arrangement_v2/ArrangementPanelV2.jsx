@@ -24,6 +24,11 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { Button } from '@/components/controls/base/Button';
 import { drawGrid, renderAudioClip, renderPatternClip } from './renderers';
 import { firstFreeStart, instrumentsInClip } from './clipPlacement';
+import { arrangementTexts, useArrangementTexts } from './arrangementTexts';
+import { clipNotes } from './clipNotes';
+import { isKnownSong, rememberView } from './viewMemory';
+import { drawFadeHandle, drawFades, fadeHandles, fadeWidths, CLIP_HEADER } from './renderers/fades';
+import { FADE_MIN_WIDTH } from './hooks/useClipInteraction';
 import { TimelineRuler } from './components/TimelineRuler';
 import { TrackHeader } from './components/TrackHeader';
 import { ClipContextMenu } from './components/ClipContextMenu';
@@ -42,78 +47,18 @@ import { CURSORS } from '@/lib/ui/cursorSystem';
 import './ArrangementPanelV2.css';
 import { ink } from '@/lib/rendering/themeInk';
 
-/**
- * Convert pitch string (e.g., "C4", "F#5") or MIDI number to MIDI note number
- */
-function pitchToMIDI(pitch) {
-  // If pitch is already a number (MIDI note), return it directly
-  if (typeof pitch === 'number') {
-    return Math.round(pitch);
-  }
-
-  // If pitch is not a string, return default
-  if (typeof pitch !== 'string') {
-    return 60; // Default to C4
-  }
-
-  const noteMap = { 'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5, 'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11 };
-  const match = pitch.match(/^([A-G]#?)(-?\d+)$/);
-  if (!match) return 60; // Default to C4
-
-  const [, noteName, octave] = match;
-  const midiNote = (parseInt(octave) + 1) * 12 + noteMap[noteName];
-  return midiNote;
-}
-
-/**
- * Convert Tone.js duration (e.g., "4n", "8n", "16n") to beats
- */
-function durationToBeats(duration) {
-  if (typeof duration === 'number') return duration;
-
-  const durationMap = {
-    '1n': 4,    // Whole note = 4 beats
-    '2n': 2,    // Half note = 2 beats
-    '4n': 1,    // Quarter note = 1 beat
-    '8n': 0.5,  // Eighth note = 0.5 beats
-    '16n': 0.25 // Sixteenth note = 0.25 beats
+const clipsDialogTexts = (clips) => {
+  const { render, canvas } = arrangementTexts();
+  return {
+    title: clips.length === 1 ? render.clipTitle(clips[0].name || canvas.clip) : render.clipsTitle(clips.length),
+    subtitle: render.clipSub
   };
+};
 
-  return durationMap[duration] || 0.25;
-}
-
-/**
- * Convert pattern data format to notes array for rendering
- * Pattern data is stored as { channel: [notes] }, we need flat array
- * Pattern notes use: { time: stepNumber, pitch: "C4", velocity, duration: "4n" }
- * Renderer expects: { note: midiNumber, time: beats, duration: beats, velocity }
- */
-function convertPatternDataToNotes(pattern) {
-  if (!pattern || !pattern.data) {
-    return [];
-  }
-
-  const notes = [];
-  Object.values(pattern.data).forEach((channelNotes) => {
-    if (Array.isArray(channelNotes)) {
-      channelNotes.forEach(noteData => {
-        const midiNote = pitchToMIDI(noteData.pitch);
-        // noteData.time is in steps (16th note index: 0-63 for 4 bars)
-        // 1 beat = 4 steps (quarter note = 4 sixteenth notes)
-        const timeInBeats = noteData.time / 4; // Convert steps to beats
-        const durationInBeats = durationToBeats(noteData.duration);
-
-        notes.push({
-          note: midiNote,
-          time: timeInBeats,
-          duration: durationInBeats,
-          velocity: (noteData.velocity || 1.0) * 127 // Convert 0-1 to 0-127
-        });
-      });
-    }
-  });
-
-  return notes;
+/** As the scheduler does it: with a solo anywhere only solo tracks play, whatever is muted */
+function silentTracks(tracks) {
+  const solo = tracks.some((track) => track.solo);
+  return new Set(tracks.filter((track) => (solo ? !track.solo : track.muted)).map((track) => track.id));
 }
 
 /**
@@ -220,7 +165,9 @@ export function ArrangementPanelV2() {
 
   // Canvas engine
   const engine = useArrangementCanvas(containerRef, tracks, LEFT_OFFSET);
-  const { viewport, dimensions, lod, eventHandlers, setupCanvas, constants } = engine;
+  const { viewport, dimensions, eventHandlers, setupCanvas, constants } = engine;
+  const instruments = useInstrumentsStore((state) => state.instruments);
+  const t = useArrangementTexts();
 
   // Sample editor state
   const [sampleEditorOpen, setSampleEditorOpen] = useState(false);
@@ -389,8 +336,9 @@ export function ArrangementPanelV2() {
   const [drawStart, setDrawStart] = useState(null); // { x, y, trackId, startTime } - where drawing started
   const drawStartRef = useRef(null);
 
-  const showHud = useCallback((label, durationMs = 1150) => {
-    setGestureHud(label);
+  /** @param {(hud: object) => string} say picks the message from the texts */
+  const showHud = useCallback((say, durationMs = 1150) => {
+    setGestureHud(say(arrangementTexts().hud));
     if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
     hudTimerRef.current = setTimeout(() => {
       setGestureHud(null);
@@ -527,7 +475,7 @@ export function ArrangementPanelV2() {
           ctx.font = '600 10.5px "Inter", system-ui, sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'top';
-          ctx.fillText(item.name || 'Clip', 8, 6);
+          ctx.fillText(item.name || arrangementTexts().canvas.clip, 8, 6);
         }
 
         // Subtle liquid sheen sweep dissolving horizontally across the clip
@@ -706,9 +654,10 @@ export function ArrangementPanelV2() {
       let miniNotes = null;
       if (clip.type === 'pattern' && clip.patternId && livePatterns[clip.patternId]) {
         const pat = livePatterns[clip.patternId];
-        const rawNotes = convertPatternDataToNotes(pat);
+        const { melody, drums } = clipNotes(pat, useInstrumentsStore.getState().instruments);
+        const rawNotes = [...melody, ...drums];
         if (rawNotes.length > 0) {
-          const offset = clip.patternOffset || 0;
+          const offset = (clip.patternOffset || 0) / 4; // steps to beats
           const dur = Math.max(0.25, clip.duration || 4);
           let minPitch = 127;
           let maxPitch = 0;
@@ -750,7 +699,7 @@ export function ArrangementPanelV2() {
 
       vanishingClipsRef.current.push({
         id: clip.id,
-        name: clip.name || 'Clip',
+        name: clip.name || arrangementTexts().canvas.clip,
         type: clip.type,
         startTime: clip.startTime,
         duration: clip.duration,
@@ -900,19 +849,16 @@ export function ArrangementPanelV2() {
     if (ids.length === 0 || isConsolidating) return;
     setIsConsolidating(true);
     setConsolidateProgress(0.1);
-    showHud('❄️ 1:1 Audio render alınıyor...', 10000);
+    showHud((hud) => hud.rendering, 10000);
     try {
       const result = await consolidationService.consolidateClips(ids, {
         ...options,
         onProgress: ({ progress }) => setConsolidateProgress(progress)
       });
-      showHud(
-        `❄️ "${result.name}" audio'ya çevrildi (${result.durationBeats.toFixed(1)}b) · Unfreeze ile geri alınabilir`,
-        2600
-      );
+      showHud((hud) => hud.rendered(result.name, result.durationBeats), 2600);
     } catch (err) {
       console.error('❌ Consolidation failed:', err);
-      showHud(`⚠️ Render hatası: ${err.message}`, 2800);
+      showHud((hud) => hud.renderFailed(err.message), 2800);
     } finally {
       setIsConsolidating(false);
       setConsolidateProgress(0);
@@ -923,7 +869,7 @@ export function ArrangementPanelV2() {
     const track = useArrangementStore.getState().arrangementTracks.find(t => t.id === trackId);
     const trackClips = useArrangementStore.getState().arrangementClips.filter(c => c.trackId === trackId && !c.muted);
     if (!track || trackClips.length === 0) {
-      showHud('⚠️ Track üzerinde aktif clip yok');
+      showHud((hud) => hud.noActiveClips);
       return;
     }
 
@@ -931,8 +877,8 @@ export function ArrangementPanelV2() {
       handleOpenConsolidateModal({
         targetType: 'track',
         trackId,
-        title: `Track Consolidate: ${track.name}`,
-        subtitle: `${trackClips.length} aktif clip tek 1:1 Audio Clip olarak birleştirilecek`,
+        title: arrangementTexts().render.trackTitle(track.name),
+        subtitle: arrangementTexts().render.trackSub(trackClips.length),
         defaultPlacement: 'replace'
       });
       return;
@@ -941,18 +887,15 @@ export function ArrangementPanelV2() {
     if (isConsolidating) return;
     setIsConsolidating(true);
     setConsolidateProgress(0.1);
-    showHud(`❄️ "${track.name}" audio'ya çevriliyor...`, 10000);
+    showHud((hud) => hud.renderingOne(track.name), 10000);
     try {
       const result = await consolidationService.consolidateTrack(trackId, {
         onProgress: ({ progress }) => setConsolidateProgress(progress)
       });
-      showHud(
-        `❄️ "${track.name}" freeze edildi (${result.durationBeats.toFixed(1)}b) · Unfreeze ile geri alınabilir`,
-        2600
-      );
+      showHud((hud) => hud.rendered(track.name, result.durationBeats), 2600);
     } catch (err) {
       console.error('❌ Track consolidation failed:', err);
-      showHud(`⚠️ Track render hatası: ${err.message}`, 2800);
+      showHud((hud) => hud.renderFailed(err.message), 2800);
     } finally {
       setIsConsolidating(false);
       setConsolidateProgress(0);
@@ -962,9 +905,9 @@ export function ArrangementPanelV2() {
   const handleUnfreezeClip = useCallback((clipId) => {
     const restored = consolidationService.unfreezeClip(clipId);
     if (restored && restored.length > 0) {
-      showHud(`🔥 Unfreeze tamamlandı (${restored.length} clip geri yüklendi)`, 2200);
+      showHud((hud) => hud.restored(restored.length), 2200);
     } else {
-      showHud('⚠️ Geri yüklenecek orijinal pattern bulunamadı', 2000);
+      showHud((hud) => hud.nothingToRestore, 2000);
     }
   }, [showHud]);
 
@@ -976,8 +919,8 @@ export function ArrangementPanelV2() {
       handleOpenConsolidateModal({
         targetType: 'pattern',
         patternId,
-        title: `Pattern Render: ${pat.name || patternId}`,
-        subtitle: '1:1 Audio Clip olarak Audio sekmesine eklenecek',
+        title: arrangementTexts().render.patternTitle(pat.name || patternId),
+        subtitle: arrangementTexts().render.patternSub,
         defaultPlacement: 'replace',
         onDone
       });
@@ -987,14 +930,14 @@ export function ArrangementPanelV2() {
     if (isConsolidating) return;
     setIsConsolidating(true);
     setRenderingPatternId(patternId);
-    showHud(`❄️ "${pat.name || patternId}" render alınıyor...`, 10000);
+    showHud((hud) => hud.renderingOne(pat.name || patternId), 10000);
     try {
       const result = await consolidationService.quickRenderPattern(patternId);
       onDone?.(result);
-      showHud(`❄️ "${result.name}" Audio sekmesine eklendi (${result.durationBeats.toFixed(1)}b)`, 2500);
+      showHud((hud) => hud.renderedPattern(result.name, result.durationBeats), 2500);
     } catch (err) {
       console.error('❌ Quick pattern render failed:', err);
-      showHud(`⚠️ Pattern render hatası: ${err.message}`, 2800);
+      showHud((hud) => hud.renderFailed(err.message), 2800);
     } finally {
       setIsConsolidating(false);
       setRenderingPatternId(null);
@@ -1027,13 +970,10 @@ export function ArrangementPanelV2() {
         });
       }
       setConsolidateModal(null);
-      showHud(
-        `❄️ "${result.name}" hazır (${result.durationBeats.toFixed(1)}b · ${(result.sampleRate / 1000).toFixed(1)}kHz)`,
-        2600
-      );
+      showHud((hud) => (consolidateModal.targetType === 'pattern' ? hud.renderedPattern : hud.rendered)(result.name, result.durationBeats), 2600);
     } catch (err) {
       console.error('❌ Consolidation modal failed:', err);
-      setConsolidateError(err.message || 'Render sırasında bir hata oluştu');
+      setConsolidateError(err.message || arrangementTexts().render.failed);
     } finally {
       setIsConsolidating(false);
       setRenderingPatternId(null);
@@ -1046,7 +986,7 @@ export function ArrangementPanelV2() {
     const track = tracks[selectedTrackIndex ?? 0] || tracks[0];
     if (!track) return;
     if (track.locked) {
-      showHud(`${track.name} is locked`);
+      showHud((hud) => hud.locked(track.name));
       return;
     }
     // Outside song mode the playhead is the pattern's and is not shown here
@@ -1055,7 +995,7 @@ export function ArrangementPanelV2() {
     const startTime = firstFreeStart(useArrangementStore.getState().arrangementClips, track.id, wanted, beats);
     const id = add(track.id, startTime);
     if (id) useArrangementStore.getState().setArrangementSelection([id]);
-    showHud(`${name} → bar ${Math.floor(startTime / 4) + 1}`);
+    showHud((hud) => hud.placed(name, Math.floor(startTime / 4) + 1));
 
     // Bring it into view when it landed outside
     const pixelsPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
@@ -1065,11 +1005,11 @@ export function ArrangementPanelV2() {
   };
 
   // Shared Fit-to-View helper (used by F, 0, middle double-click, and toolbar button)
-  const fitToView = useCallback(() => {
+  const fitToView = useCallback(({ quiet = false } = {}) => {
     if (clips.length === 0) {
       eventHandlers.onZoom(1.0, 1.0);
       eventHandlers.updateViewport?.({ scrollX: 0, scrollY: 0 });
-      showHud('Fit to View');
+      showHud((hud) => hud.fit);
       return;
     }
 
@@ -1087,8 +1027,15 @@ export function ArrangementPanelV2() {
 
     eventHandlers.onZoom(newZoomX, viewport.zoomY);
     eventHandlers.updateViewport?.({ scrollX: Math.max(0, minTime * constants.PIXELS_PER_BEAT * newZoomX) });
-    showHud('Fit to View');
+    if (!quiet) showHud((hud) => hud.fit);
   }, [clips, eventHandlers, viewport.width, viewport.zoomY, LEFT_OFFSET, constants.PIXELS_PER_BEAT, showHud]);
+
+  // A song opened for the first time shows as a whole; an empty one stays as it is, also once clips come in
+  useEffect(() => {
+    if (!tracks.length || !viewport.width || isKnownSong(tracks)) return;
+    rememberView(tracks, viewport);
+    if (clips.length) fitToView({ quiet: true });
+  }, [tracks, clips.length, viewport, fitToView]);
 
   // Pattern drag state
   const [patternDragPreview, setPatternDragPreview] = useState(null); // { patternId, trackId, startTime, x, y, width, height } - pattern being dragged
@@ -1275,31 +1222,20 @@ export function ArrangementPanelV2() {
     const ctx = setupCanvas(canvas);
     if (!ctx) return;
 
-    // Clear canvas
-    const canvasRect = canvas.getBoundingClientRect();
-    const logicalWidth = canvasRect.width || Math.max(200, viewport.width - LEFT_OFFSET);
-    const logicalHeight = canvasRect.height || Math.max(100, viewport.height - constants.TIMELINE_HEIGHT);
-    ctx.clearRect(0, 0, logicalWidth, logicalHeight);
-
-    // ✅ THEME-AWARE: Draw grid locked to the exact same trackHeight used by TrackHeader & Clips
-    drawGrid(
-      ctx,
-      logicalWidth,
-      logicalHeight,
-      {
-        offsetX: viewport.scrollX,
-        offsetY: viewport.scrollY,
-        zoomX: viewport.zoomX,
-        zoomY: viewport.zoomY
-      },
+    const { width, height } = canvas.getBoundingClientRect();
+    const silent = silentTracks(tracks);
+    drawGrid(ctx, {
+      width,
+      height,
+      offsetX: viewport.scrollX,
+      offsetY: viewport.scrollY,
+      pixelsPerBeat: constants.PIXELS_PER_BEAT * viewport.zoomX,
+      trackHeight: dimensions.trackHeight,
       tracks,
-      snapSize,
-      styleCacheRef.current,
-      dimensions?.trackHeight
-    );
-    // ✅ FIX: Only depend on specific viewport properties to avoid infinite loops
-    // Use primitive values instead of optional chaining to ensure stable dependencies
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks.length, snapSize, dimensions?.trackHeight, lod, themeVersion, LEFT_OFFSET]);
+      isSilent: (track) => silent.has(track.id),
+      snapSize
+    });
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks, snapSize, dimensions?.trackHeight, themeVersion, LEFT_OFFSET, setupCanvas, constants.PIXELS_PER_BEAT]);
 
   // Clips canvas (middle layer) - render clips
   useEffect(() => {
@@ -1322,14 +1258,25 @@ export function ArrangementPanelV2() {
       ? new Set(dragGhosts.map(g => g.clipId))
       : null;
 
-    clips.forEach((clip) => {
-      const track = tracks.find(t => t.id === clip.trackId);
-      if (!track) {
+    const trackIndexes = new Map(tracks.map((track, i) => [track.id, i]));
+    const silent = silentTracks(tracks);
+    const pixelsPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+    const visibleWidth = canvas.getBoundingClientRect().width;
+
+    // While a fade or the gain is dragged, the waveform already looks the way it will sound
+    const changing = new Map([
+      ...(fadeGhosts || []).map((ghost) => [ghost.clipId, { fadeIn: ghost.newFadeIn, fadeOut: ghost.newFadeOut }]),
+      ...(gainGhosts || []).map((ghost) => [ghost.clipId, { gain: ghost.newGain }])
+    ]);
+
+    clips.forEach((stored) => {
+      const clip = changing.has(stored.id) ? { ...stored, ...changing.get(stored.id) } : stored;
+      const trackIndex = trackIndexes.get(clip.trackId);
+      if (trackIndex === undefined) {
         console.warn('Clip has invalid trackId:', clip.name, clip.trackId);
         return;
       }
-
-      const trackIndex = tracks.indexOf(track);
+      const track = tracks[trackIndex];
 
       if (trackIndex < startTrack || trackIndex >= endTrack) return;
 
@@ -1343,13 +1290,12 @@ export function ArrangementPanelV2() {
       const height = dimensions.trackHeight;
 
       const x = worldX - viewport.scrollX;
-      const y = worldY - viewport.scrollY + 4; // +4 for top padding
-      const clipHeight = height - 8; // -8 for top/bottom padding
+      const box = { x, y: worldY - viewport.scrollY + 4, width, height: height - 8 };
 
       const isSelected = selectedClipIds.includes(clip.id);
       const isHovered = !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts && !marqueeBox && hoveredClipId === clip.id;
       const isDraggingOrigin = Boolean(draggingMoveIds?.has(clip.id));
-      const renderOptions = { isHovered, isDraggingOrigin };
+      const renderOptions = { track, isSelected, isHovered, isDraggingOrigin, silent: silent.has(track.id), pixelsPerBeat, visibleWidth };
 
       // Render based on clip type
       if (clip.type === 'audio') {
@@ -1363,20 +1309,16 @@ export function ArrangementPanelV2() {
           }
         }
 
-        renderAudioClip(ctx, audioBuffer, clip, x, y, width, clipHeight, isSelected, bpm, lod, constants.PIXELS_PER_BEAT, viewport.zoomX, track, renderOptions);
+        renderAudioClip(ctx, audioBuffer, bpm, clip, box, { ...renderOptions, loadingLabel: t.canvas.loading });
       } else if (clip.type === 'pattern') {
         const pattern = patterns[clip.patternId] || null;
-        const patternData = pattern ? {
-          ...pattern,
-          notes: convertPatternDataToNotes(pattern)
-        } : null;
-
-        renderPatternClip(ctx, patternData, clip, x, y, width, clipHeight, isSelected, track, renderOptions);
+        const steps = pattern?.settings?.length || pattern?.length || 64;
+        renderPatternClip(ctx, clipNotes(pattern, instruments), pattern?.lengthBeats || steps / 4, clip, box, { ...renderOptions, emptyLabel: t.canvas.emptyPattern });
       }
     });
 
     ctx.restore();
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, dimensions?.trackHeight, lod, patterns, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, dimensions?.trackHeight, patterns, instruments, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -1441,17 +1383,8 @@ export function ArrangementPanelV2() {
       return sub === 1 ? `${bar}:${beat}` : `${bar}:${beat}:${sub}`;
     };
 
-    const formatDurationTag = (beats = 0) => {
-      const safe = Math.max(0, beats);
-      const bars = safe / 4;
-      if (Math.abs(bars - Math.round(bars)) < 0.01 && bars >= 1) {
-        return `${safe.toFixed(0)}b · ${Math.round(bars)} Bar${Math.round(bars) > 1 ? 's' : ''}`;
-      }
-      return `${safe.toFixed(2)}b`;
-    };
-
     // Helper for smooth rounded ghost rectangles matching clip corner radius
-    const traceGhostRect = (gx, gy, gw, gh, r = 7) => {
+    const traceGhostRect = (gx, gy, gw, gh, r = 5) => {
       const radius = Math.max(0, Math.min(r, gw * 0.45, gh * 0.45));
       ctx.beginPath();
       if (typeof ctx.roundRect === 'function') {
@@ -1464,7 +1397,7 @@ export function ArrangementPanelV2() {
     // Helper to draw a crisp floating mono studio badge
     const drawStudioPill = (text, px, py, accentRgb, align = 'left') => {
       ctx.save();
-      ctx.font = '700 10px "JetBrains Mono", ui-monospace, SFMono-Regular, monospace';
+      ctx.font = '600 11px Archivo, Inter, system-ui, sans-serif';
       const textW = ctx.measureText(text).width;
       const padX = 7;
       const pillW = textW + padX * 2;
@@ -1517,11 +1450,11 @@ export function ArrangementPanelV2() {
 
           ctx.save();
           ctx.fillStyle = `rgba(${lassoRgb}, 0.14)`;
-          traceGhostRect(cx, cy, cw, ch, 7);
+          traceGhostRect(cx, cy, cw, ch, 5);
           ctx.fill();
           ctx.strokeStyle = `rgba(${lassoRgb}, 0.92)`;
           ctx.lineWidth = 1.75;
-          traceGhostRect(cx + 0.75, cy + 0.75, Math.max(0, cw - 1.5), Math.max(0, ch - 1.5), 7);
+          traceGhostRect(cx + 0.75, cy + 0.75, Math.max(0, cw - 1.5), Math.max(0, ch - 1.5), 5);
           ctx.stroke();
           ctx.restore();
         });
@@ -1590,14 +1523,9 @@ export function ArrangementPanelV2() {
       if (w > 16 || h > 16) {
         const count = marqueeBox.matchedIds?.length || 0;
         const spanBeats = Math.max(0, (marqueeBox.endBeat || 0) - (marqueeBox.startBeat || 0));
-        const modePrefix =
-          marqueeBox.mode === 'add' ? '+ ADD · ' :
-          marqueeBox.mode === 'toggle' ? '± TOGGLE · ' : '';
-        const countPart = count > 0 ? `${count} CLIP${count > 1 ? 'S' : ''}` : 'SELECT';
-        const spanPart = spanBeats >= 0.25 ? ` · ${spanBeats.toFixed(1)}b` : '';
         const containerH = canvasContainerRef.current?.clientHeight || viewport.height;
         const pillY = (y + h + 26 > containerH) ? (y + h - 24) : (y + h + 6);
-        drawStudioPill(`${modePrefix}${countPart}${spanPart}`, x + w, pillY, lassoRgb, 'right');
+        drawStudioPill(t.canvas.marquee(marqueeBox.mode, count, spanBeats), x + w, pillY, lassoRgb, 'right');
       }
     }
 
@@ -1629,19 +1557,19 @@ export function ArrangementPanelV2() {
         const height = ghost.height - 8;
 
         ctx.fillStyle = `rgba(${accentRgb}, 0.22)`;
-        traceGhostRect(x, y, width, height, 7);
+        traceGhostRect(x, y, width, height, 5);
         ctx.fill();
 
         ctx.strokeStyle = `rgba(${accentRgb}, 0.96)`;
         ctx.lineWidth = 1.75;
         ctx.setLineDash(ghost.isClone ? [5, 3] : []);
-        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 5);
         ctx.stroke();
         ctx.setLineDash([]);
 
         // Crisp top bar accent on ghost
         ctx.save();
-        traceGhostRect(x, y, width, height, 7);
+        traceGhostRect(x, y, width, height, 5);
         ctx.clip();
         ctx.fillStyle = `rgba(${accentRgb}, 0.95)`;
         ctx.fillRect(x, y, width, 2.5);
@@ -1663,9 +1591,9 @@ export function ArrangementPanelV2() {
         if (idx === 0) {
           const posLabel = formatBeatPos(ghost.newStartTime);
           const tag = ghost.isClone
-            ? `+ CLONE · ${posLabel}`
+            ? t.canvas.clone(posLabel)
             : dragGhosts.length > 1
-              ? `${dragGhosts.length} CLIPS · ${posLabel}`
+              ? t.canvas.moving(dragGhosts.length, posLabel)
               : posLabel;
           drawStudioPill(tag, x + 2, y - 22, accentRgb, 'left');
         }
@@ -1698,12 +1626,12 @@ export function ArrangementPanelV2() {
         const height = ghost.height - 8;
 
         ctx.fillStyle = `rgba(${warmRgb}, 0.18)`;
-        traceGhostRect(x, y, width, height, 7);
+        traceGhostRect(x, y, width, height, 5);
         ctx.fill();
 
         ctx.strokeStyle = `rgba(${warmRgb}, 0.96)`;
         ctx.lineWidth = 1.75;
-        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 5);
         ctx.stroke();
 
         // Highlight active edge grip bar
@@ -1713,96 +1641,32 @@ export function ArrangementPanelV2() {
         ctx.fill();
 
         if (idx === 0) {
-          drawStudioPill(formatDurationTag(ghost.newDuration), x + width / 2, y - 22, warmRgb, 'center');
+          drawStudioPill(t.span(ghost.newDuration), x + width / 2, y - 22, warmRgb, 'center');
         }
       });
     }
 
     // =========================================================================
-    // 4. FADE GHOSTS (Rounded Clip Frame + Curved Audio Fade Slope + Pill)
+    // 4. FADE BEING DRAGGED (the clip below already shows the result; this marks the line in hand)
     // =========================================================================
-    if (fadeGhosts && fadeGhosts.length > 0) {
-      fadeGhosts.forEach((ghost, idx) => {
-        const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
-        const width = ghost.width;
-        const height = ghost.height - 8;
+    const drawActiveFade = (clip, box, handle, label) => {
+      const pxPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+      const widths = { ...fadeWidths(clip, pxPerBeat), [handle === 'fadeIn' ? 'fadeOut' : 'fadeIn']: 0 };
+      const area = { x: box.x, y: box.y + CLIP_HEADER, width: box.width, height: box.height - CLIP_HEADER };
+      const at = fadeHandles(clip, box, pxPerBeat);
+      drawFades(ctx, area, widths, { line: `rgb(${warmRgb})`, lineWidth: 2 });
+      drawFadeHandle(ctx, at[handle], at.y, { hot: true, color: `rgb(${warmRgb})`, bottom: box.y + box.height });
+      if (label) drawStudioPill(label, at[handle], box.y - 22, warmRgb, 'center');
+    };
 
-        ctx.save();
-        traceGhostRect(x, y, width, height, 7);
-        ctx.clip();
+    fadeGhosts?.forEach((ghost, idx) => {
+      const clip = { ...ghost.clip, fadeIn: ghost.newFadeIn, fadeOut: ghost.newFadeOut };
+      const box = { x: ghost.x - viewport.scrollX, y: ghost.y - viewport.scrollY + 4, width: ghost.width, height: ghost.height - 8 };
+      const label = ghost.handle === 'fadeIn' ? t.canvas.fades(ghost.newFadeIn, 0) : t.canvas.fades(0, ghost.newFadeOut);
+      drawActiveFade(clip, box, ghost.handle, idx === 0 && label);
+    });
 
-        if (ghost.newFadeIn > 0) {
-          const fadeInW = Math.min((ghost.newFadeIn / Math.max(0.001, ghost.clip.duration)) * width, width * 0.9);
-          ctx.fillStyle = 'rgba(5, 5, 7, 0.45)';
-          ctx.beginPath();
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + fadeInW, y);
-          ctx.quadraticCurveTo(x + fadeInW * 0.32, y + height * 0.25, x, y + height);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.strokeStyle = `rgba(${warmRgb}, 0.98)`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(x, y + height);
-          ctx.quadraticCurveTo(x + fadeInW * 0.32, y + height * 0.25, x + fadeInW, y + 2);
-          ctx.stroke();
-
-          // Anchor diamond
-          ctx.fillStyle = `rgba(${coolRgb}, 1)`;
-          ctx.beginPath();
-          ctx.moveTo(x + fadeInW, y + 1);
-          ctx.lineTo(x + fadeInW + 5, y + 6);
-          ctx.lineTo(x + fadeInW, y + 11);
-          ctx.lineTo(x + fadeInW - 5, y + 6);
-          ctx.closePath();
-          ctx.fill();
-        }
-
-        if (ghost.newFadeOut > 0) {
-          const fadeOutW = Math.min((ghost.newFadeOut / Math.max(0.001, ghost.clip.duration)) * width, width * 0.9);
-          const startX = x + width - fadeOutW;
-          ctx.fillStyle = 'rgba(5, 5, 7, 0.45)';
-          ctx.beginPath();
-          ctx.moveTo(x + width, y);
-          ctx.lineTo(startX, y);
-          ctx.quadraticCurveTo(x + width - fadeOutW * 0.32, y + height * 0.25, x + width, y + height);
-          ctx.closePath();
-          ctx.fill();
-
-          ctx.strokeStyle = `rgba(${warmRgb}, 0.98)`;
-          ctx.lineWidth = 2;
-          ctx.beginPath();
-          ctx.moveTo(startX, y + 2);
-          ctx.quadraticCurveTo(x + width - fadeOutW * 0.32, y + height * 0.25, x + width, y + height);
-          ctx.stroke();
-
-          ctx.fillStyle = `rgba(${coolRgb}, 1)`;
-          ctx.beginPath();
-          ctx.moveTo(startX, y + 1);
-          ctx.lineTo(startX + 5, y + 6);
-          ctx.lineTo(startX, y + 11);
-          ctx.lineTo(startX - 5, y + 6);
-          ctx.closePath();
-          ctx.fill();
-        }
-        ctx.restore();
-
-        ctx.strokeStyle = `rgba(${warmRgb}, 0.9)`;
-        ctx.lineWidth = 1.5;
-        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
-        ctx.stroke();
-
-        if (idx === 0) {
-          const parts = [];
-          if (ghost.newFadeIn > 0.01) parts.push(`IN ${ghost.newFadeIn.toFixed(2)}b`);
-          if (ghost.newFadeOut > 0.01) parts.push(`OUT ${ghost.newFadeOut.toFixed(2)}b`);
-          drawStudioPill(parts.length ? `FADE · ${parts.join(' / ')}` : 'FADE · 0.00b', x + width / 2, y - 22, warmRgb, 'center');
-        }
-      });
-    }
-
+    // =========================================================================
     // =========================================================================
     // 5. GAIN GHOSTS (Rounded Frame + 0dB Reference + Level Rail + dB Pill)
     // =========================================================================
@@ -1815,7 +1679,7 @@ export function ArrangementPanelV2() {
         const gainRgb = ghost.newGain >= 6 ? hotRgb : ghost.newGain < 0 ? infoRgb : successRgb;
 
         ctx.fillStyle = `rgba(${gainRgb}, 0.14)`;
-        traceGhostRect(x, y, width, height, 7);
+        traceGhostRect(x, y, width, height, 5);
         ctx.fill();
 
         // Horizontal live gain line inside clip (normalized -12dB..+12dB)
@@ -1843,12 +1707,11 @@ export function ArrangementPanelV2() {
 
         ctx.strokeStyle = `rgba(${gainRgb}, 0.92)`;
         ctx.lineWidth = 1.5;
-        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+        traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 5);
         ctx.stroke();
 
         if (idx === 0) {
-          const sign = ghost.newGain > 0 ? '+' : '';
-          drawStudioPill(`GAIN · ${sign}${ghost.newGain.toFixed(1)} dB`, x + width / 2, y - 22, gainRgb, 'center');
+          drawStudioPill(t.canvas.gain(ghost.newGain), x + width / 2, y - 22, gainRgb, 'center');
         }
       });
     }
@@ -1893,7 +1756,7 @@ export function ArrangementPanelV2() {
           // Left trim grip
           if (isLeftHot) {
             ctx.save();
-            traceGhostRect(x, y, width, clipHeight, 7);
+            traceGhostRect(x, y, width, clipHeight, 5);
             ctx.clip();
             ctx.fillStyle = `rgba(${warmRgb}, 0.24)`;
             ctx.fillRect(x, y, 8, clipHeight);
@@ -1906,7 +1769,7 @@ export function ArrangementPanelV2() {
           // Right trim grip
           if (isRightHot) {
             ctx.save();
-            traceGhostRect(x, y, width, clipHeight, 7);
+            traceGhostRect(x, y, width, clipHeight, 5);
             ctx.clip();
             ctx.fillStyle = `rgba(${warmRgb}, 0.24)`;
             ctx.fillRect(x + width - 8, y, 8, clipHeight);
@@ -1917,45 +1780,14 @@ export function ArrangementPanelV2() {
           ctx.fill();
         }
 
-        // Audio-specific Fade Diamonds & Bottom-Center Gain Capsule
-        if (clip.type === 'audio' && width >= 44) {
-          const fadeInPx = Math.min((clip.fadeIn || 0) * pxPerBeat, width / 2);
-          const fadeOutPx = Math.min((clip.fadeOut || 0) * pxPerBeat, width / 2);
-          const fiX = x + Math.max(7, fadeInPx);
-          const foX = x + width - Math.max(7, fadeOutPx);
-          const fY = y + 7;
-
-          const drawFadeDiamond = (dx, dy, hot) => {
-            const s = hot ? 5.5 : 4;
-            ctx.save();
-            ctx.fillStyle = hot ? `rgba(${warmRgb}, 1)` : `rgba(${coolRgb}, 0.72)`;
-            ctx.strokeStyle = 'rgba(5, 5, 7, 0.85)';
-            ctx.lineWidth = 1.25;
-            ctx.beginPath();
-            ctx.moveTo(dx, dy - s);
-            ctx.lineTo(dx + s, dy);
-            ctx.lineTo(dx, dy + s);
-            ctx.lineTo(dx - s, dy);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-          };
-
-          drawFadeDiamond(fiX, fY, isFadeInHot);
-          drawFadeDiamond(foX, fY, isFadeOutHot);
-
-          if (isFadeInHot) {
-            drawStudioPill(
-              clip.fadeIn > 0.01 ? `FADE IN ${clip.fadeIn.toFixed(2)}b · 2× RESET` : 'DRAG FADE IN',
-              fiX, y - 22, warmRgb, 'left'
-            );
-          } else if (isFadeOutHot) {
-            drawStudioPill(
-              clip.fadeOut > 0.01 ? `FADE OUT ${clip.fadeOut.toFixed(2)}b · 2× RESET` : 'DRAG FADE OUT',
-              foX, y - 22, warmRgb, 'right'
-            );
-          }
+        // Audio only: fade handles and the gain capsule
+        if (clip.type === 'audio' && width >= FADE_MIN_WIDTH) {
+          const box = { x, y, width, height: clipHeight };
+          const at = fadeHandles(clip, box, pxPerBeat);
+          if (!isFadeInHot) drawFadeHandle(ctx, at.fadeIn, at.y, { hot: false });
+          if (!isFadeOutHot) drawFadeHandle(ctx, at.fadeOut, at.y, { hot: false });
+          if (isFadeInHot) drawActiveFade(clip, box, 'fadeIn', t.canvas.fadeIn(clip.fadeIn || 0));
+          else if (isFadeOutHot) drawActiveFade(clip, box, 'fadeOut', t.canvas.fadeOut(clip.fadeOut || 0));
 
           // Bottom-center gain capsule
           const gainX = x + width / 2;
@@ -1972,11 +1804,11 @@ export function ArrangementPanelV2() {
           const pillW = Math.max(28, tw + 10);
           const pillH = 14;
           ctx.fillStyle = isGainHot ? `rgba(${successRgb}, 0.92)` : 'rgba(11, 13, 20, 0.82)';
-          traceGhostRect(gainX - pillW / 2, gainY - pillH / 2, pillW, pillH, 7);
+          traceGhostRect(gainX - pillW / 2, gainY - pillH / 2, pillW, pillH, 5);
           ctx.fill();
           ctx.strokeStyle = isGainHot ? `rgba(${coolRgb}, 0.95)` : `rgba(${coolRgb}, 0.35)`;
           ctx.lineWidth = 1;
-          traceGhostRect(gainX - pillW / 2 + 0.5, gainY - pillH / 2 + 0.5, pillW - 1, pillH - 1, 7);
+          traceGhostRect(gainX - pillW / 2 + 0.5, gainY - pillH / 2 + 0.5, pillW - 1, pillH - 1, 5);
           ctx.stroke();
           ctx.fillStyle = isGainHot ? '#050507' : `rgba(${coolRgb}, 0.92)`;
           ctx.textAlign = 'center';
@@ -2010,18 +1842,18 @@ export function ArrangementPanelV2() {
           const clipHeight = dimensions.trackHeight - 8;
 
           ctx.fillStyle = `rgba(${hotRgb}, 0.12)`;
-          traceGhostRect(clipX, clipY, width, clipHeight, 7);
+          traceGhostRect(clipX, clipY, width, clipHeight, 5);
           ctx.fill();
 
           ctx.strokeStyle = `rgba(${hotRgb}, 0.72)`;
           ctx.lineWidth = 1.5;
-          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, width - 1.5), Math.max(0, clipHeight - 1.5), 7);
+          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, width - 1.5), Math.max(0, clipHeight - 1.5), 5);
           ctx.stroke();
         }
       });
 
       const splitBeat = splitPreview.x / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-      drawStudioPill(`✂ SPLIT · ${formatBeatPos(splitBeat)}`, x, 8, hotRgb, 'center');
+      drawStudioPill(t.canvas.split(formatBeatPos(splitBeat)), x, 8, hotRgb, 'center');
     }
 
     // Draw split range (rectangular area between two vertical lines)
@@ -2052,12 +1884,12 @@ export function ArrangementPanelV2() {
 
           ctx.strokeStyle = `rgba(${hotRgb}, 0.85)`;
           ctx.lineWidth = 1.5;
-          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, clipWidth - 1.5), Math.max(0, clipHeight - 1.5), 7);
+          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, clipWidth - 1.5), Math.max(0, clipHeight - 1.5), 5);
           ctx.stroke();
         }
       });
 
-      drawStudioPill(`✂ RANGE · ${splitRange.clips.length} CLIP${splitRange.clips.length > 1 ? 'S' : ''}`, (startX + endX) / 2, 10, hotRgb, 'center');
+      drawStudioPill(t.canvas.cutRange(splitRange.clips.length), (startX + endX) / 2, 10, hotRgb, 'center');
     }
 
     // Draw ghost clip (subtle hover preview before click, brighter solid ghost while dragging)
@@ -2069,18 +1901,18 @@ export function ArrangementPanelV2() {
       const isHover = Boolean(drawGhost.isHoverPreview);
 
       ctx.fillStyle = isHover ? `rgba(${successRgb}, 0.11)` : `rgba(${successRgb}, 0.24)`;
-      traceGhostRect(x, y, width, height, 7);
+      traceGhostRect(x, y, width, height, 5);
       ctx.fill();
 
       ctx.strokeStyle = isHover ? `rgba(${successRgb}, 0.62)` : `rgba(${successRgb}, 0.96)`;
       ctx.lineWidth = isHover ? 1.35 : 1.75;
       ctx.setLineDash([4, 4]);
-      traceGhostRect(x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), 7);
+      traceGhostRect(x + 0.65, y + 0.65, Math.max(0, width - 1.3), Math.max(0, height - 1.3), 5);
       ctx.stroke();
       ctx.setLineDash([]);
 
       drawStudioPill(
-        isHover ? `+ ${drawGhost.duration.toFixed(0)}b · ${formatBeatPos(drawGhost.startTime)}` : formatDurationTag(drawGhost.duration),
+        isHover ? t.canvas.stamp(drawGhost.duration, formatBeatPos(drawGhost.startTime)) : t.span(drawGhost.duration),
         x + width / 2,
         y + height / 2 - 9,
         successRgb,
@@ -2096,24 +1928,24 @@ export function ArrangementPanelV2() {
       const height = patternDragPreview.height - 8;
 
       ctx.fillStyle = `rgba(${infoRgb}, 0.24)`;
-      traceGhostRect(x, y, width, height, 7);
+      traceGhostRect(x, y, width, height, 5);
       ctx.fill();
 
       ctx.strokeStyle = `rgba(${infoRgb}, 0.96)`;
       ctx.lineWidth = 1.75;
       ctx.setLineDash([4, 4]);
-      traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 7);
+      traceGhostRect(x + 0.75, y + 0.75, Math.max(0, width - 1.5), Math.max(0, height - 1.5), 5);
       ctx.stroke();
       ctx.setLineDash([]);
 
-      drawStudioPill(`${patternDragPreview.patternId} · ${formatBeatPos(patternDragPreview.startTime)}`, x + width / 2, y + height / 2 - 9, infoRgb, 'center');
+      drawStudioPill(t.canvas.drop(patterns[patternDragPreview.patternId]?.name || patternDragPreview.patternId, formatBeatPos(patternDragPreview.startTime)), x + width / 2, y + height / 2 - 9, infoRgb, 'center');
     }
 
     // Playhead is now rendered by dedicated 60fps GPU-composited DOM layers (playheadRef + rulerPlayheadRef)
     // so playback never triggers React re-renders or canvas redraws here.
 
     ctx.restore();
-  }, [viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
+  }, [t, viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
 
   // ============================================================================
   // GLOBAL KEYBOARD SHORTCUTS & SPRING-LOADED TOOL GESTURES
@@ -2121,8 +1953,6 @@ export function ArrangementPanelV2() {
 
   useEffect(() => {
     const SNAP_STEPS = [0.125, 0.25, 0.5, 1, 2, 4, 8];
-    const SNAP_LABELS = ['1/32', '1/16', '1/8', '1/4', '1/2', '1 Bar', '2 Bars'];
-    const TOOL_LABELS = { select: 'Select', draw: 'Draw', split: 'Split', delete: 'Delete' };
 
     const activateTool = (nextTool, e, springLoaded = false) => {
       if (e.repeat) return true;
@@ -2140,7 +1970,7 @@ export function ArrangementPanelV2() {
       setSplitPreview(null);
       setSplitStart(null);
       setSplitRange(null);
-      showHud(`Tool: ${TOOL_LABELS[nextTool]}`);
+      showHud((hud) => hud.tool(arrangementTexts().tools[nextTool]));
       return true;
     };
 
@@ -2196,13 +2026,13 @@ export function ArrangementPanelV2() {
 
         if (activeTool !== 'select') {
           setActiveTool('select');
-          showHud('Select (Esc)');
+          showHud((hud) => hud.tool(arrangementTexts().tools.select));
           return true;
         }
 
         if (!cancelledOp && selectedClipIds.length > 0) {
           useArrangementStore.getState().clearArrangementSelection();
-          showHud('Selection Cleared');
+          showHud((hud) => hud.selectionCleared);
         }
         return true;
       }
@@ -2211,7 +2041,7 @@ export function ArrangementPanelV2() {
       if (lower === 'h' && !hasCtrl && !e.altKey) {
         if (!e.repeat) {
           setIsHandPanning(true);
-          showHud('Hand Pan (Hold H)');
+          showHud((hud) => hud.hand);
         }
         e.preventDefault();
         return true;
@@ -2227,14 +2057,11 @@ export function ArrangementPanelV2() {
             handleOpenConsolidateModal({
               targetType: 'clips',
               clipIds: selClips.map(c => c.id),
-              title: selClips.length === 1
-                ? `Audio Clip'e Çevir: ${selClips[0].name || 'Clip'}`
-                : `Seçimi Birleştir (${selClips.length} clip)`,
-              subtitle: '1:1 ses kalitesi + sıfır synth CPU yükü · Ctrl+Z veya Unfreeze ile geri alınabilir',
+              ...clipsDialogTexts(selClips),
               defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
             });
           } else {
-            showHud('⚠️ Seçili kliplerin tümü muted');
+            showHud((hud) => hud.allMuted);
           }
           return true;
         }
@@ -2242,7 +2069,7 @@ export function ArrangementPanelV2() {
           handleQuickConsolidateTrack(tracks[selectedTrackIndex].id, true);
           return true;
         }
-        showHud('❄️ Consolidate için önce clip veya track seçin');
+        showHud((hud) => hud.pickFirst);
         return true;
       }
 
@@ -2251,7 +2078,7 @@ export function ArrangementPanelV2() {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           copySelection();
-          showHud(`Copied ${selectedClipIds.length} clip${selectedClipIds.length > 1 ? 's' : ''}`);
+          showHud((hud) => hud.copied(selectedClipIds.length));
           return true;
         }
         return false;
@@ -2261,7 +2088,7 @@ export function ArrangementPanelV2() {
         if (selectedClipIds.length > 0) {
           e.preventDefault();
           cutSelectionWithEffect();
-          showHud(`Cut ${selectedClipIds.length} clip${selectedClipIds.length > 1 ? 's' : ''}`);
+          showHud((hud) => hud.cut(selectedClipIds.length));
           return true;
         }
         return false;
@@ -2270,14 +2097,14 @@ export function ArrangementPanelV2() {
       if (hasCtrl && !e.shiftKey && lower === 'z') {
         e.preventDefault();
         undoArrangement();
-        showHud('Undo');
+        showHud((hud) => hud.undo);
         return true;
       }
 
       if ((hasCtrl && e.shiftKey && lower === 'z') || (hasCtrl && lower === 'y')) {
         e.preventDefault();
         redoArrangement();
-        showHud('Redo');
+        showHud((hud) => hud.redo);
         return true;
       }
 
@@ -2285,7 +2112,7 @@ export function ArrangementPanelV2() {
         if (clipboard && clipboard.length > 0) {
           e.preventDefault();
           paste(getLiveBeat());
-          showHud(`Pasted ${clipboard.length} clip${clipboard.length > 1 ? 's' : ''}`);
+          showHud((hud) => hud.pasted(clipboard.length));
           return true;
         }
         return false;
@@ -2296,7 +2123,7 @@ export function ArrangementPanelV2() {
           e.preventDefault();
           const newClipIds = duplicateClips(selectedClipIds);
           useArrangementStore.getState().setArrangementSelection(newClipIds);
-          showHud(`Duplicated ${selectedClipIds.length}`);
+          showHud((hud) => hud.duplicated(selectedClipIds.length));
           return true;
         }
         return false;
@@ -2305,7 +2132,7 @@ export function ArrangementPanelV2() {
       if (hasCtrl && lower === 'a') {
         e.preventDefault();
         useArrangementStore.getState().selectAllArrangementClips();
-        showHud('Selected All Clips');
+        showHud((hud) => hud.selectedAll);
         return true;
       }
 
@@ -2333,7 +2160,7 @@ export function ArrangementPanelV2() {
       if (lower === 'b' && !hasCtrl && !e.altKey) {
         e.preventDefault();
         setBrowserOpen(prev => {
-          showHud(prev ? 'Browser Hidden (B)' : 'Browser Open (B)');
+          showHud((hud) => (prev ? hud.browserHidden : hud.browserShown));
           return !prev;
         });
         return true;
@@ -2344,7 +2171,7 @@ export function ArrangementPanelV2() {
         e.preventDefault();
         const nextSnap = !snapEnabled;
         setSnapEnabled(nextSnap);
-        showHud(nextSnap ? 'Snap: ON (G)' : 'Snap: OFF (G)');
+        showHud((hud) => (nextSnap ? hud.snapOn : hud.snapOff));
         return true;
       }
 
@@ -2358,7 +2185,7 @@ export function ArrangementPanelV2() {
           : Math.min(SNAP_STEPS.length - 1, curIdx + 1);
         setSnapEnabled(true);
         setSnapSize(SNAP_STEPS[nextIdx]);
-        showHud(`Grid: ${SNAP_LABELS[nextIdx]}`);
+        showHud((hud) => hud.grid(arrangementTexts().snapSizes[nextIdx][1]));
         return true;
       }
 
@@ -2370,7 +2197,7 @@ export function ArrangementPanelV2() {
             e.preventDefault();
             const newPatId = makeClipUnique(clip.id);
             const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
-            showHud(newName ? `Unique: ${newName}` : 'Made Unique (U)');
+            showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
             return true;
           }
         }
@@ -2393,7 +2220,7 @@ export function ArrangementPanelV2() {
           e.preventDefault();
           const count = selectedClipIds.length;
           removeClipsWithEffect(selectedClipIds);
-          showHud(`Deleted ${count} clip${count > 1 ? 's' : ''}`);
+          showHud((hud) => hud.removed(count));
           return true;
         }
         return false;
@@ -2410,7 +2237,7 @@ export function ArrangementPanelV2() {
             : [...sorted].reverse().find(m => m.time < curBeat - 0.05) || sorted[sorted.length - 1];
           if (target) {
             setCursorPosition(target.time);
-            showHud(`Marker: ${target.label}`);
+            showHud((hud) => hud.marker(target.label));
           }
           return true;
         }
@@ -2454,11 +2281,11 @@ export function ArrangementPanelV2() {
         if (e.shiftKey && !hasCtrl) {
           const nextY = Math.min(2.5, viewport.zoomY * 1.18);
           eventHandlers.onZoom(viewport.zoomX, nextY);
-          showHud(`Track Height: ${Math.round(nextY * 100)}%`);
+          showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
           const nextX = Math.min(4, viewport.zoomX * 1.25);
           eventHandlers.onZoom(nextX, viewport.zoomY);
-          showHud(`Zoom: ${Math.round(nextX * 100)}%`);
+          showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
       }
@@ -2468,11 +2295,11 @@ export function ArrangementPanelV2() {
         if (e.shiftKey && !hasCtrl) {
           const nextY = Math.max(0.5, viewport.zoomY * 0.85);
           eventHandlers.onZoom(viewport.zoomX, nextY);
-          showHud(`Track Height: ${Math.round(nextY * 100)}%`);
+          showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
           const nextX = Math.max(MIN_ZOOM_X, viewport.zoomX * 0.8);
           eventHandlers.onZoom(nextX, viewport.zoomY);
-          showHud(`Zoom: ${Math.round(nextX * 100)}%`);
+          showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
       }
@@ -2481,7 +2308,7 @@ export function ArrangementPanelV2() {
       if (hasCtrl && key === '0') {
         e.preventDefault();
         eventHandlers.onZoom(1.0, 1.0);
-        showHud('Zoom: 100%');
+        showHud((hud) => hud.zoom(100));
         return true;
       }
 
@@ -2496,12 +2323,12 @@ export function ArrangementPanelV2() {
         e.preventDefault();
         if (!e.shiftKey && selectedClipIds.length > 0) {
           toggleClipsMute(selectedClipIds);
-          showHud('Toggled Clip Mute (M)');
+          showHud((hud) => hud.muteToggled);
         } else {
           const beat = getLiveBeat();
           const snapped = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
           addMarker(snapped, `Marker ${markers.length + 1}`);
-          showHud(`Added Marker ${markers.length + 1}`);
+          showHud((hud) => hud.markerAdded);
         }
         return true;
       }
@@ -2514,12 +2341,12 @@ export function ArrangementPanelV2() {
           const minStart = Math.min(...sel.map(c => c.startTime));
           const maxEnd = Math.max(...sel.map(c => c.startTime + c.duration));
           addLoopRegion(minStart, Math.max(minStart + 1, maxEnd), `Loop ${loopRegions.length + 1}`);
-          showHud('Loop Set to Selection (L)');
+          showHud((hud) => hud.loopFromSelection);
         } else {
           const beat = getLiveBeat();
           const start = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
           addLoopRegion(start, start + 16, `Loop ${loopRegions.length + 1}`);
-          showHud('Added 4-Bar Loop (L)');
+          showHud((hud) => hud.loopAdded);
         }
         return true;
       }
@@ -2541,7 +2368,7 @@ export function ArrangementPanelV2() {
           setSplitPreview(null);
           setSplitStart(null);
           setSplitRange(null);
-          showHud(`Back to ${TOOL_LABELS[spring.prevTool]}`);
+          showHud((hud) => hud.tool(arrangementTexts().tools[spring.prevTool]));
         }
         springToolRef.current = null;
         return true;
@@ -2809,7 +2636,7 @@ export function ArrangementPanelV2() {
                 const steps = targetPattern?.settings?.length || targetPattern?.length || 64;
                 const newId = addPatternClip(track.id, startTime, targetPatternId, steps / 4, 'default-instrument', targetPattern?.name || 'Pattern');
                 if (newId) useArrangementStore.getState().setArrangementSelection([newId]);
-                showHud(`Inserted ${targetPattern?.name || 'Pattern'}`);
+                showHud((hud) => hud.inserted(targetPattern?.name || 'Pattern'));
                 return;
               }
             }
@@ -3019,7 +2846,7 @@ export function ArrangementPanelV2() {
         rd.swept = true;
         setContextMenu(null);
         setDeletionMode(true);
-        showHud('Sweep Erase');
+        showHud((hud) => hud.sweep);
 
         // Seed sweep trail at drag start so the crimson stroke starts cleanly
         if (rd.startLocalX >= 0 && rd.startLocalY >= 0) {
@@ -3696,7 +3523,7 @@ export function ArrangementPanelV2() {
         const pattern = dragMeta?.patternId ? patterns[dragMeta.patternId] : null;
         const patternLengthInSteps = pattern?.settings?.length || pattern?.length || 64;
         const duration = dragMeta?.durationBeats || (patternLengthInSteps / 4);
-        const previewLabel = dragMeta?.name || pattern?.name || 'Clip';
+        const previewLabel = dragMeta?.name || pattern?.name || arrangementTexts().canvas.clip;
 
         // Calculate preview dimensions in world space
         const worldX = startTime * constants.PIXELS_PER_BEAT * viewport.zoomX;
@@ -3851,21 +3678,21 @@ export function ArrangementPanelV2() {
       >
         {browserOpen && (
           <div className="arr-v2-corner-browser" style={{ width: `${PATTERN_BROWSER_WIDTH}px` }}>
-            <span className="arr-v2-corner-title">CLIP BROWSER</span>
-            <span className="arr-v2-corner-sub">Drag or double-click</span>
+            <span className="arr-v2-corner-title">{t.corner.browser}</span>
+            <span className="arr-v2-corner-sub">{t.corner.browserHint}</span>
           </div>
         )}
         <div className="arr-v2-corner-tracks" style={{ width: `${TRACK_HEADER_W}px` }}>
           <div className="arr-v2-corner-tracks-info">
-            <span className="arr-v2-corner-title">TRACKS</span>
+            <span className="arr-v2-corner-title">{t.corner.tracks}</span>
             <span className="arr-v2-corner-count">{tracks.length}</span>
           </div>
           <button
             className="arr-v2-corner-add-btn"
             onClick={() => useArrangementStore.getState().addArrangementTrack()}
-            title="Add New Track"
+            title={t.corner.add}
           >
-            + Track
+            {t.corner.addShort}
           </button>
         </div>
       </div>
@@ -4012,7 +3839,7 @@ export function ArrangementPanelV2() {
             title="Add new track"
           >
             <span className="arr-v2-add-track-icon">+</span>
-            <span className="arr-v2-add-track-label">Add Track</span>
+            <span className="arr-v2-add-track-label">{t.corner.add}</span>
           </Button>
         </div>
 
@@ -4091,7 +3918,7 @@ export function ArrangementPanelV2() {
         onMakeUnique={(clipId) => {
           const newPatId = makeClipUnique(clipId);
           const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
-          showHud(newName ? `Unique: ${newName}` : 'Made Unique');
+          showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
         }}
         onConsolidateQuick={(ids) => handleQuickConsolidateClips(ids)}
         onConsolidateOptions={(ids) => {
@@ -4101,10 +3928,7 @@ export function ArrangementPanelV2() {
           handleOpenConsolidateModal({
             targetType: 'clips',
             clipIds: selClips.map(c => c.id),
-            title: selClips.length === 1
-              ? `Audio Clip'e Çevir: ${selClips[0].name || 'Clip'}`
-              : `Seçimi Birleştir (${selClips.length} clip)`,
-            subtitle: '1:1 ses kalitesi + CPU tasarrufu · Unfreeze veya Ctrl+Z ile geri alınabilir',
+            ...clipsDialogTexts(selClips),
             defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
           });
         }}
@@ -4143,16 +3967,13 @@ export function ArrangementPanelV2() {
             onMakeUnique={firstClip?.type === 'pattern' ? () => {
               const newPatId = makeClipUnique(firstClip.id);
               const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
-              showHud(newName ? `Unique: ${newName}` : 'Made Unique');
+              showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
             } : null}
             onConsolidateQuick={() => handleQuickConsolidateClips(contextMenu.clipIds)}
             onConsolidateOptions={() => handleOpenConsolidateModal({
               targetType: 'clips',
               clipIds: contextMenu.clipIds,
-              title: menuClips.length === 1
-                ? `Audio Clip'e Çevir: ${firstClip?.name || 'Clip'}`
-                : `Seçimi Birleştir (${menuClips.length} clip)`,
-              subtitle: '1:1 ses kalitesi + CPU tasarrufu · Unfreeze ile geri alınabilir',
+              ...clipsDialogTexts(menuClips),
               defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
             })}
             onUnfreeze={firstClip?.isFrozen && firstClip?.frozenSource ? () => handleUnfreezeClip(firstClip.id) : null}
@@ -4170,7 +3991,7 @@ export function ArrangementPanelV2() {
       <ConsolidateModal
         isOpen={Boolean(consolidateModal)}
         targetType={consolidateModal?.targetType || 'clips'}
-        title={consolidateModal?.title || 'Audio Clip\'e Çevir'}
+        title={consolidateModal?.title}
         subtitle={consolidateModal?.subtitle || ''}
         defaultPlacement={consolidateModal?.defaultPlacement || 'replace'}
         isRendering={isConsolidating}

@@ -9,6 +9,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Snowflake, Flame, Loader2 } from 'lucide-react';
+import { useArrangementTexts } from '../arrangementTexts';
 import './ClipInspectorBar.css';
 
 const INSPECTOR_COLORS = [
@@ -43,6 +44,8 @@ export function ClipInspectorBar({
   onOpenEditor,
   onColorChange
 }) {
+  const texts = useArrangementTexts();
+  const t = texts.inspector;
   const singleClip = selectedClips.length === 1 ? selectedClips[0] : null;
   const [nameDraft, setNameDraft] = useState(singleClip?.name || '');
   const nameInputRef = useRef(null);
@@ -77,29 +80,23 @@ export function ClipInspectorBar({
       >
         <div className="arr-v2-inspector-group">
           <span className="arr-v2-inspector-stat">
-            <strong>{trackCount}</strong> Tracks
+            <strong>{trackCount}</strong> {t.tracks(trackCount)}
           </span>
-          <span className="arr-v2-inspector-sep">·</span>
           <span className="arr-v2-inspector-stat">
-            <strong>{totalClips}</strong> Clips
+            <strong>{totalClips}</strong> {t.clips(totalClips)}
           </span>
-          <span className="arr-v2-inspector-sep">·</span>
           <span className="arr-v2-inspector-stat">
-            <strong>{songLengthBars}</strong> Bars
+            <strong>{songLengthBars}</strong> {t.bars(songLengthBars)}
           </span>
-          <span className="arr-v2-inspector-sep">·</span>
           <span className="arr-v2-inspector-tool-pill">
-            Tool: {activeTool.toUpperCase()}
+            {t.tool}: {texts.tools[activeTool] || activeTool}
           </span>
         </div>
 
         <div className="arr-v2-inspector-hints">
-          <span><kbd>1-4</kbd> Tools</span>
-          <span><kbd>Esc</kbd> Select</span>
-          <span><kbd>Ctrl+Alt+C</kbd> Consolidate</span>
-          <span><kbd>G</kbd>/<kbd>[ ]</kbd> Grid</span>
-          <span><kbd>Alt+Drag</kbd> Clone</span>
-          <span><kbd>R-Drag</kbd> Erase</span>
+          {t.hints.map(([keys, label]) => (
+            <span key={label}>{keys.map(k => <kbd key={k}>{k}</kbd>)} {label}</span>
+          ))}
         </div>
       </div>
     );
@@ -114,22 +111,22 @@ export function ClipInspectorBar({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="arr-v2-inspector-group">
-          <span className="arr-v2-inspector-badge">{selectedClips.length} CLIPS</span>
+          <span className="arr-v2-inspector-badge">{t.selected(selectedClips.length)}</span>
           <button
             className={`arr-v2-inspector-btn ${anyMuted ? 'active' : ''}`}
             onClick={() => onToggleMute?.(selectedClips.map(c => c.id))}
-            title="Toggle Mute (M)"
+            title={t.muteHint}
           >
             {anyMuted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-            <span>{anyMuted ? 'Unmute' : 'Mute'}</span>
+            <span>{anyMuted ? texts.unmute : texts.mute}</span>
           </button>
           <button
             className="arr-v2-inspector-btn"
             onClick={() => onDuplicate?.()}
-            title="Duplicate (Ctrl+D)"
+            title={t.duplicateHint}
           >
             <Copy size={13} />
-            <span>Duplicate</span>
+            <span>{texts.duplicate}</span>
           </button>
           {(onConsolidateQuick || onConsolidateOptions) && (
             <button
@@ -142,19 +139,19 @@ export function ClipInspectorBar({
                   onConsolidateQuick?.(selectedClips.map(c => c.id));
                 }
               }}
-              title="Seçili klipleri tek 1:1 Audio Clip'e birleştir (Ctrl+Alt+C · Shift+Tık: Ayarlar)"
+              title={t.joinHint}
             >
               {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
-              <span>{isConsolidating ? 'Rendering...' : 'Consolidate'}</span>
+              <span>{isConsolidating ? texts.rendering : t.join}</span>
             </button>
           )}
           <button
             className="arr-v2-inspector-btn arr-v2-inspector-btn--danger"
             onClick={() => onDelete?.()}
-            title="Delete (Del)"
+            title={t.removeHint}
           >
             <Trash2 size={13} />
-            <span>Delete</span>
+            <span>{texts.remove}</span>
           </button>
         </div>
 
@@ -166,7 +163,7 @@ export function ClipInspectorBar({
                 className="arr-v2-inspector-swatch"
                 style={{ backgroundColor: c }}
                 onClick={() => onColorChange?.(c)}
-                title={`Color ${c}`}
+                title={texts.colors[c]}
               />
             ))}
           </div>
@@ -189,7 +186,7 @@ export function ClipInspectorBar({
     >
       <div className="arr-v2-inspector-group">
         <span className={`arr-v2-inspector-badge ${isFrozen ? 'frozen' : isAudio ? 'audio' : 'pattern'}`}>
-          {isFrozen ? '❄ FROZEN' : isAudio ? 'AUDIO' : 'PATTERN'}
+          {isFrozen ? t.frozen : isAudio ? t.audio : t.pattern}
         </span>
 
         <input
@@ -208,19 +205,19 @@ export function ClipInspectorBar({
               e.target.blur();
             }
           }}
-          title="Rename clip (F2)"
+          title={t.renameHint}
         />
 
-        <span className="arr-v2-inspector-metric" title="Start Bar:Beat">
-          Pos <strong>{formatBarBeat(singleClip.startTime)}</strong>
+        <span className="arr-v2-inspector-metric" title={t.startHint}>
+          {t.start} <strong>{formatBarBeat(singleClip.startTime)}</strong>
         </span>
-        <span className="arr-v2-inspector-metric" title="Clip Duration">
-          Len <strong>{Number(singleClip.duration || 0).toFixed(2)}b</strong>
+        <span className="arr-v2-inspector-metric" title={t.durationHint}>
+          {t.duration} <strong>{texts.span(Number(singleClip.duration || 0))}</strong>
         </span>
 
         {isAudio && (
-          <label className="arr-v2-inspector-gain" title="Clip Gain (dB)">
-            <span>Gain</span>
+          <label className="arr-v2-inspector-gain" title={t.gainHint}>
+            <span>{t.gain}</span>
             <input
               type="range"
               min={-18}
@@ -242,7 +239,7 @@ export function ClipInspectorBar({
               className={`arr-v2-inspector-swatch ${singleClip.color === c ? 'selected' : ''}`}
               style={{ backgroundColor: c }}
               onClick={() => onColorChange?.(c)}
-              title={`Color ${c}`}
+              title={texts.colors[c]}
             />
           ))}
         </div>
@@ -250,20 +247,20 @@ export function ClipInspectorBar({
         <button
           className={`arr-v2-inspector-btn ${singleClip.muted ? 'active' : ''}`}
           onClick={() => onToggleMute?.([singleClip.id])}
-          title="Mute / Unmute Clip (M)"
+          title={t.muteHint}
         >
           {singleClip.muted ? <VolumeX size={13} /> : <Volume2 size={13} />}
-          <span>{singleClip.muted ? 'Muted' : 'Mute'}</span>
+          <span>{singleClip.muted ? texts.unmute : texts.mute}</span>
         </button>
 
         {!isAudio && (
           <button
             className="arr-v2-inspector-btn"
             onClick={() => onMakeUnique?.(singleClip.id)}
-            title="Clone underlying pattern so edits only affect this clip"
+            title={t.uniqueHint}
           >
             <Sparkles size={13} />
-            <span>Make Unique</span>
+            <span>{texts.makeUnique}</span>
           </button>
         )}
 
@@ -272,10 +269,10 @@ export function ClipInspectorBar({
             className="arr-v2-inspector-btn arr-v2-inspector-btn--unfreeze"
             disabled={isConsolidating}
             onClick={() => onUnfreeze(singleClip.id)}
-            title="Orijinal MIDI pattern clip'ini 1:1 geri getir (Unfreeze)"
+            title={t.toPatternHint}
           >
             <Flame size={13} />
-            <span>Unfreeze</span>
+            <span>{texts.toPattern}</span>
           </button>
         ) : (onConsolidateQuick || onConsolidateOptions) && (
           <button
@@ -288,26 +285,26 @@ export function ClipInspectorBar({
                 onConsolidateQuick?.([singleClip.id]);
               }
             }}
-            title="1:1 Audio Clip'e çevir ve CPU rahatlat (Ctrl+Alt+C · Shift+Tık: Ayarlar)"
+            title={t.toAudioHint}
           >
             {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
-            <span>{isConsolidating ? 'Rendering...' : 'Audio\'ya Çevir'}</span>
+            <span>{isConsolidating ? texts.rendering : texts.toAudio}</span>
           </button>
         )}
 
         <button
           className="arr-v2-inspector-btn arr-v2-inspector-btn--accent"
           onClick={() => onOpenEditor?.(singleClip)}
-          title={isAudio ? 'Open Sample Editor' : 'Edit Pattern in Piano Roll'}
+          title={isAudio ? t.openSampleHint : t.openNotesHint}
         >
           {isAudio ? <Edit3 size={13} /> : <Music size={13} />}
-          <span>{isAudio ? 'Sample' : 'Piano Roll'}</span>
+          <span>{isAudio ? t.openSample : t.openNotes}</span>
         </button>
 
         <button
           className="arr-v2-inspector-btn arr-v2-inspector-btn--danger"
           onClick={() => onDelete?.()}
-          title="Delete (Del)"
+          title={t.removeHint}
         >
           <Trash2 size={13} />
         </button>
