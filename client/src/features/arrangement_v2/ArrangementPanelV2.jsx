@@ -434,7 +434,7 @@ export function ArrangementPanelV2() {
         ctx.clip();
 
         // Obsidian matte base + color tint wash
-        ctx.fillStyle = 'rgba(11, 13, 20, 0.88)';
+        ctx.fillStyle = `rgba(${styleCacheRef.current?.get?.('--zenith-bg-primary-rgb') || '23, 22, 20'}, 0.9)`;
         ctx.fillRect(0, 0, rawW, rawH);
 
         const bodyGrad = ctx.createLinearGradient(0, 0, 0, rawH);
@@ -1372,7 +1372,8 @@ export function ArrangementPanelV2() {
     const warmRgb = sc?.get?.('--zenith-accent-warm-rgb') || '217, 155, 67';
     const hotRgb = sc?.get?.('--zenith-accent-hot-rgb') || '217, 70, 47';
     const coolRgb = sc?.get?.('--zenith-accent-cool-rgb') || '242, 239, 234';
-    const bgDark = 'rgba(11, 13, 20, 0.92)';
+    const groundRgb = sc?.get?.('--zenith-bg-primary-rgb') || '23, 22, 20';
+    const bgDark = `rgba(${groundRgb}, 0.94)`;
 
     const formatBeatPos = (beats = 0) => {
       const safe = Math.max(0, beats);
@@ -1803,7 +1804,7 @@ export function ArrangementPanelV2() {
           const tw = ctx.measureText(gainLabel).width;
           const pillW = Math.max(28, tw + 10);
           const pillH = 14;
-          ctx.fillStyle = isGainHot ? `rgba(${successRgb}, 0.92)` : 'rgba(11, 13, 20, 0.82)';
+          ctx.fillStyle = isGainHot ? `rgba(${successRgb}, 0.92)` : `rgba(${groundRgb}, 0.86)`;
           traceGhostRect(gainX - pillW / 2, gainY - pillH / 2, pillW, pillH, 5);
           ctx.fill();
           ctx.strokeStyle = isGainHot ? `rgba(${coolRgb}, 0.95)` : `rgba(${coolRgb}, 0.35)`;

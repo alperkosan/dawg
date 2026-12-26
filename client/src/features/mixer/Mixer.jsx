@@ -578,13 +578,12 @@ const Mixer = ({ isVisible = true }) => {
             <span><kbd>S</kbd> {t('mixer.solo')}</span>
             <span><kbd>←→</kbd> {t('mixer.navigate')}</span>
             <span><kbd>Del</kbd> {t('mixer.remove')}</span>
-            <span className="mixer-2__footer-divider">·</span>
-            <span>Çift Tık: 0 dB</span>
-            <span>Shift+Sürükle: Hassas</span>
+            <span><kbd>{t('mixer.doubleClick')}</kbd> 0 dB</span>
+            <span><kbd>{t('mixer.shiftDrag')}</kbd> {t('mixer.fine')}</span>
           </div>
           <div className="mixer-2__footer-stats">
-            <span>{visibleRegularTracks.length}/{regularTracks.length} Kanal</span>
-            {busTracks.length > 0 && <span>· {busTracks.length} Bus</span>}
+            <span>{visibleRegularTracks.length}/{regularTracks.length} {t('mixer.channels')}</span>
+            {busTracks.length > 0 && <span>{busTracks.length} bus</span>}
           </div>
         </div>
       )}

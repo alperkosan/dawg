@@ -54,7 +54,7 @@
   border: none;
   border-radius: 4px;
   background: transparent;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -73,7 +73,7 @@
 .mixer-2__seg-count {
   font-size: 11px;
   font-weight: 500;
-  color: var(--zenith-text-tertiary);
+  color: inherit;
   font-variant-numeric: tabular-nums;
 }
 
@@ -133,7 +133,7 @@
 
 .mixer-2__active-chip-idx {
   font-weight: 700;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   flex-shrink: 0;
 }
 
@@ -155,7 +155,7 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.035);
   border: none;
   border-radius: 6px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
@@ -316,7 +316,7 @@
 
 .mixer-2__add-menu-desc {
   font-size: 13px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
 }
 
 /* =================== MAIN CONSOLE CONTENT =================== */
@@ -370,9 +370,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: #060609;
+  background: var(--zenith-bg-primary);
   font-size: 13px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
 }
 
 .mixer-2__channels {
@@ -399,11 +399,10 @@
 .mixer-2__separator-label {
   font-size: 11px;
   font-weight: 500;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   writing-mode: vertical-rl;
   text-orientation: mixed;
   transform: rotate(180deg);
-  opacity: 0.45;
   user-select: none;
 }
 
@@ -508,13 +507,12 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  height: 24px;
+  height: 26px;
   padding: 0 12px;
   background: var(--zenith-bg-primary);
   border-top: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
   font-size: 11px;
-  color: var(--zenith-text-tertiary);
-  opacity: 0.78;
+  color: var(--zenith-text-secondary);
   flex-shrink: 0;
   user-select: none;
 }
@@ -545,10 +543,6 @@
   border-radius: 3px;
   /* centre on the capitals themselves, whatever the font */
   text-box: trim-both cap alphabetic;
-}
-
-.mixer-2__footer-divider {
-  opacity: 0.4;
 }
 
 .mixer-2__footer-stats {
