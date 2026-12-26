@@ -83,6 +83,12 @@ function soften(x) {
 
 const powerOfTwo = (n) => 2 ** Math.ceil(Math.log2(n));
 
+// A room that stands still is worked out one part at a time for the whole block, see _steady. Shared by all reverbs.
+const BLOCK = 128;
+const block = () => new Float64Array(BLOCK);
+const A = block(), B = block(), COIL = block(), NEAR_L = block(), NEAR_R = block(), LATE_L = block(), LATE_R = block();
+const CROSSED = Array.from({ length: LINES }, () => new Float32Array(BLOCK));
+
 class ModernReverbProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -139,6 +145,9 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     this.phase = new Float32Array(LINES);
     this.offset = new Float32Array(LINES);
     this.slope = new Float32Array(LINES);
+    this.drifted = new Float64Array(LINES); // where the last block left the drift
+    this.seen = new Float64Array(PARAMETERS.length).fill(NaN);
+    this.steady = null;
 
     this.spring = new Float64Array(SPRING_STAGES);
     this.shimmer = new OctaveUp(0.18 * sr);
@@ -170,6 +179,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     this.cross = this.preMix = 1;
     this.oldSpace = -1;
     this.levels = null;
+    this.steady = null;
   }
 
   _place(space, scale) {
@@ -199,6 +209,10 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     const sr = this.sampleRate;
     const frames = inL.length;
+    if (this._still(parameters) && frames === BLOCK && !this.stop && this.inputFade === 1 && this.shimmer.clear(this.steady.shimmer)) {
+      this._steady(inL, inR, outL, outR);
+      return true;
+    }
     const P = (name) => parameters[name][0];
 
     // --- The room ---
@@ -260,6 +274,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       const to = this.delay[i] + drift * (1 + Math.sin(this.phase[i]));
       this.offset[i] = from;
       this.slope[i] = (to - from) / frames;
+      this.drifted[i] = to;
     }
 
     // --- Levels ---
@@ -450,10 +465,225 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     if (stopping && !this.stop) {
       this.reset();
       this.inputFade = 0;
+      return true;
     }
+    // Nothing on its way or waiting any more: the next block may take the short road
+    const settled = this.cross === 1 && which === this.space && scale === this.scale && this.preMix === 1 && wanted === pre;
+    this.steady = settled && !moving && wetFrom === wet && Math.min(...delay) > BLOCK + 2
+      ? { drift, turn, wet, own, across, earlyLevel, lateMix, top, cut, diffusion, earlyTop, shimmer, shimmerLevel, shimmerLow, shimmerTop } : null;
     return true;
   }
+
+  /** Are all settings what they were in the last block? */
+  _still(parameters) {
+    const { seen } = this;
+    let same = this.steady !== null;
+    for (let i = 0; i < PARAMETERS.length; i++) {
+      const value = parameters[PARAMETERS[i]][0];
+      if (value !== seen[i]) { seen[i] = value; same = false; }
+    }
+    return same;
+  }
+
+  /**
+   * The same room to the last bit, at half the work: every delay in the circle is longer than a block, so each part
+   * can run through the whole block before the next one begins.
+   */
+  _steady(inL, inR, outL, outR) {
+    const { drift, turn, wet, own, across, earlyLevel, lateMix, top, cut, diffusion: g, earlyTop, shimmer, shimmerLevel, shimmerLow, shimmerTop } = this.steady;
+    const { preL, preR, earlyL, earlyR, earlyAtL, earlyAtR, lines, delay, damped, keep, gain, offset, slope, drifted, phase, at, pre, spring } = this;
+    for (let i = 0; i < LINES; i += 2) {
+      const from = drifted[i];
+      phase[i] = (phase[i] + turn * (0.7 + 0.045 * i)) % (2 * Math.PI);
+      const to = drifted[i] = delay[i] + drift * (1 + Math.sin(phase[i]));
+      offset[i] = from;
+      slope[i] = (to - from) / BLOCK;
+    }
+
+    // --- Low cut and pre-delay ---
+    const preMask = this.preLength - 1;
+    let { cutInL, cutOutL, cutInR, cutOutR } = this;
+    for (let n = 0; n < BLOCK; n++) {
+      const dryL = Number.isFinite(inL[n]) ? inL[n] : 0;
+      const dryR = Number.isFinite(inR[n]) ? inR[n] : 0;
+      cutOutL = cut * (cutOutL + dryL - cutInL);
+      cutInL = dryL;
+      cutOutR = cut * (cutOutR + dryR - cutInR);
+      cutInR = dryR;
+      const i = at + n;
+      preL[i & preMask] = cutOutL;
+      preR[i & preMask] = cutOutR;
+      A[n] = preL[(i - pre) & preMask];
+      B[n] = preR[(i - pre) & preMask];
+    }
+    if (this.space === 3) {
+      for (let n = 0; n < BLOCK; n++) COIL[n] = (A[n] + B[n]) * 0.5; // both sides go into one coil
+      for (let s = 0; s < SPRING_STAGES; s += 4) {
+        let s0 = spring[s], s1 = spring[s + 1], s2 = spring[s + 2], s3 = spring[s + 3];
+        for (let n = 0; n < BLOCK; n++) {
+          const x = COIL[n], y0 = s0 - 0.62 * x, y1 = s1 - 0.62 * y0, y2 = s2 - 0.62 * y1, y3 = s3 - 0.62 * y2;
+          s0 = x + 0.62 * y0;
+          s1 = y0 + 0.62 * y1;
+          s2 = y1 + 0.62 * y2;
+          s3 = y2 + 0.62 * y3;
+          COIL[n] = y3;
+        }
+        spring[s] = s0;
+        spring[s + 1] = s1;
+        spring[s + 2] = s2;
+        spring[s + 3] = s3;
+      }
+      for (let n = 0; n < BLOCK; n++) {
+        A[n] += COIL[n] - A[n];
+        B[n] += COIL[n] - B[n];
+      }
+    }
+    if (this.space === 2) {
+      LATE_L.set(A);
+      LATE_R.set(B);
+      for (let i = 0; i < 3; i++) {
+        this.plateL[i].block(LATE_L, g);
+        this.plateR[i].block(LATE_R, g);
+      }
+      for (let n = 0; n < BLOCK; n++) {
+        A[n] += LATE_L[n] - A[n];
+        B[n] += LATE_R[n] - B[n];
+      }
+    }
+    const { diffusersL, diffusersR } = this;
+    diffusersL[0].block(A, g);
+    diffusersL[1].block(A, g);
+    diffusersR[0].block(B, g);
+    diffusersR[1].block(B, g);
+
+    // --- Early reflections ---
+    const earlyMask = this.earlyLength - 1;
+    for (let n = 0; n < BLOCK; n++) {
+      earlyL[(at + n) & earlyMask] = A[n] * 0.8 + B[n] * 0.2;
+      earlyR[(at + n) & earlyMask] = B[n] * 0.8 + A[n] * 0.2;
+    }
+    let { earlyTopL, earlyTopR, topL, topR } = this;
+    this._walls(NEAR_L, earlyL, earlyAtL, WEIGHT_L, at, earlyMask);
+    this._walls(NEAR_R, earlyR, earlyAtR, WEIGHT_R, at, earlyMask);
+
+    if (shimmer > 0.001) this.shimmer.add(A, B, shimmer);
+    diffusersL[2].block(A, g);
+    diffusersL[3].block(A, g);
+    diffusersR[2].block(B, g);
+    diffusersR[3].block(B, g);
+
+    // --- The lines, four at a time: read, damp, and the first half of the matrix ---
+    const mask = this.lineLength - 1;
+    LATE_L.fill(0);
+    LATE_R.fill(0);
+    for (let i = 0; i < LINES; i += 4) {
+      const j = i + 1, k = i + 2, m = i + 3;
+      const line0 = lines[i], line1 = lines[j], line2 = lines[k], line3 = lines[m];
+      const out0 = CROSSED[i], out1 = CROSSED[j], out2 = CROSSED[k], out3 = CROSSED[m];
+      const from0 = offset[i], step0 = slope[i], from2 = offset[k], step2 = slope[k], at1 = at - (delay[j] | 0), at3 = at - (delay[m] | 0);
+      const a0 = keep[i], a1 = keep[j], a2 = keep[k], a3 = keep[m], g0 = gain[i], g1 = gain[j], g2 = gain[k], g3 = gain[m];
+      const l0 = TAP_L[i], l1 = TAP_L[j], l2 = TAP_L[k], l3 = TAP_L[m], r0 = TAP_R[i], r1 = TAP_R[j], r2 = TAP_R[k], r3 = TAP_R[m];
+      let d0 = damped[i], d1 = damped[j], d2 = damped[k], d3 = damped[m];
+      for (let n = 0; n < BLOCK; n++) {
+        const x0 = driftTap(line0, at + n, from0 + step0 * n, mask), x1 = line1[(at1 + n) & mask];
+        const x2 = driftTap(line2, at + n, from2 + step2 * n, mask), x3 = line3[(at3 + n) & mask];
+        d0 = Math.fround(x0 + (d0 - x0) * a0);
+        d1 = Math.fround(x1 + (d1 - x1) * a1);
+        d2 = Math.fround(x2 + (d2 - x2) * a2);
+        d3 = Math.fround(x3 + (d3 - x3) * a3);
+        const y0 = Math.fround(d0 * g0), y1 = Math.fround(d1 * g1), y2 = Math.fround(d2 * g2), y3 = Math.fround(d3 * g3);
+        const a = y0 + y1, b = y0 - y1, c = y2 + y3, d = y2 - y3;
+        out0[n] = a + c;
+        out1[n] = b + d;
+        out2[n] = a - c;
+        out3[n] = b - d;
+        LATE_L[n] = LATE_L[n] + (d0 * l0 + d1 * l1) + (d2 * l2 + d3 * l3);
+        LATE_R[n] = LATE_R[n] + (d0 * r0 + d1 * r1) + (d2 * r2 + d3 * r3);
+      }
+      damped[i] = d0;
+      damped[j] = d1;
+      damped[k] = d2;
+      damped[m] = d3;
+    }
+    // --- The other half, and back into the lines ---
+    let check = 0;
+    for (let i = 0; i < 4; i++) {
+      const feed = i & 1 ? B : A;
+      const in0 = CROSSED[i], in1 = CROSSED[i + 4], in2 = CROSSED[i + 8], in3 = CROSSED[i + 12];
+      const line0 = lines[i], line1 = lines[i + 4], line2 = lines[i + 8], line3 = lines[i + 12];
+      for (let n = 0; n < BLOCK; n++) {
+        const x = feed[n] * 0.35, to = (at + n) & mask;
+        const a = in0[n] + in1[n], b = in0[n] - in1[n], c = in2[n] + in3[n], d = in2[n] - in3[n];
+        check = a + c;
+        line0[to] = x + Math.fround(a + c) * 0.25;
+        line1[to] = x + Math.fround(b + d) * 0.25;
+        line2[to] = x + Math.fround(a - c) * 0.25;
+        line3[to] = x + Math.fround(b - d) * 0.25;
+      }
+    }
+    if (shimmer > 0.001) this._rise(shimmerLevel, shimmerTop, shimmerLow);
+
+    // --- Out ---
+    const dry = wet <= 0.5 ? 1 : 2 * (1 - wet);
+    for (let n = 0; n < BLOCK; n++) {
+      earlyTopL += (NEAR_L[n] - earlyTopL) * earlyTop;
+      earlyTopR += (NEAR_R[n] - earlyTopR) * earlyTop;
+      topL += (earlyTopL * earlyLevel + LATE_L[n] * lateMix - topL) * top;
+      topR += (earlyTopR * earlyLevel + LATE_R[n] * lateMix - topR) * top;
+      const dryL = Number.isFinite(inL[n]) ? inL[n] : 0;
+      const dryR = Number.isFinite(inR[n]) ? inR[n] : 0;
+      outL[n] = dryL * dry + soften((topL * own + topR * across) * wet);
+      outR[n] = dryR * dry + soften((topR * own + topL * across) * wet);
+    }
+    if (!Number.isFinite(outL[BLOCK - 1] + outR[BLOCK - 1] + check)) {
+      this.reset();
+      outL.fill(0);
+      outR.fill(0);
+      return;
+    }
+    this.at = (at + BLOCK) & 0x3fffffff;
+    this.cutInL = cutInL;
+    this.cutOutL = cutOutL;
+    this.cutInR = cutInR;
+    this.cutOutR = cutOutR;
+    this.topL = topL;
+    this.topR = topR;
+    this.earlyTopL = earlyTopL;
+    this.earlyTopR = earlyTopR;
+  }
+
+  /** The eight reflections of one side. */
+  _walls(out, line, places, weights, at, mask) {
+    const [w0, w1, w2, w3, w4, w5, w6, w7] = weights;
+    const p0 = at - places[0], p1 = at - places[1], p2 = at - places[2], p3 = at - places[3];
+    const p4 = at - places[4], p5 = at - places[5], p6 = at - places[6], p7 = at - places[7];
+    for (let n = 0; n < BLOCK; n++) {
+      out[n] = line[(p0 + n) & mask] * w0 + line[(p1 + n) & mask] * w1 + line[(p2 + n) & mask] * w2 + line[(p3 + n) & mask] * w3
+        + line[(p4 + n) & mask] * w4 + line[(p5 + n) & mask] * w5 + line[(p6 + n) & mask] * w6 + line[(p7 + n) & mask] * w7;
+    }
+  }
+
+  /** What the lines give goes into the octave. */
+  _rise(level, top, low) {
+    const { buffer, at, length } = this.shimmer, mask = length - 1;
+    let { rising, shimmerTop, shimmerLowA, shimmerLowB } = this;
+    for (let n = 0; n < BLOCK; n++) {
+      buffer[(at + n) & mask] = rising;
+      shimmerTop += ((LATE_L[n] + LATE_R[n]) * 0.5 * level - shimmerTop) * top;
+      shimmerLowA += (shimmerTop - shimmerLowA) * low;
+      const once = shimmerTop - shimmerLowA;
+      shimmerLowB += (once - shimmerLowB) * low;
+      rising = once - shimmerLowB;
+    }
+    this.shimmer.at = (at + BLOCK) & mask;
+    this.rising = rising;
+    this.shimmerTop = shimmerTop;
+    this.shimmerLowA = shimmerLowA;
+    this.shimmerLowB = shimmerLowB;
+  }
 }
+
+const PARAMETERS = ModernReverbProcessor.parameterDescriptors.map((p) => p.name);
 
 /** Smears a sound without colouring it. */
 class Allpass {
@@ -474,6 +704,21 @@ class Allpass {
     if (++this.at >= this.buffer.length) this.at = 0;
     return held - w * g;
   }
+
+  block(x, g) {
+    const { buffer } = this, { length } = buffer;
+    let { at } = this;
+    for (let n = 0; n < BLOCK;) {
+      for (const end = Math.min(BLOCK, n + length - at); n < end; n++, at++) {
+        const held = buffer[at];
+        const w = x[n] + held * g;
+        buffer[at] = w;
+        x[n] = held - w * g;
+      }
+      if (at >= length) at = 0;
+    }
+    this.at = at;
+  }
 }
 
 /** One octave up: two read points running at double speed, fading into each other. */
@@ -482,6 +727,7 @@ class OctaveUp {
     this.window = Math.floor(window);
     this.length = powerOfTwo(this.window + 4);
     this.buffer = new Float32Array(this.length);
+    this.fades = Float64Array.from({ length: this.window + 1 }, (_, back) => Math.sin((Math.PI * back) / this.window) ** 2);
     this.reset();
   }
 
@@ -491,6 +737,28 @@ class OctaveUp {
     this.back = this.window;
   }
 
+  /** Does it read only what was there before this block? Not when one of its points is about to jump. */
+  clear(amount) {
+    if (amount <= 0.001) return true;
+    const half = this.window >> 1, room = 2 * BLOCK;
+    return this.back > room && (this.back - half > room || this.back <= half + 1);
+  }
+
+  /** Adds a block to both sides. What it is fed with comes later, from _rise. */
+  add(left, right, amount) {
+    const { buffer, fades, at } = this, mask = this.length - 1, half = this.window >> 1;
+    let { back } = this;
+    const apart = back > half + 1 ? -half : half;
+    for (let n = 0; n < BLOCK; n++) {
+      back--;
+      const fade = fades[back];
+      const up = (buffer[(at + n - back) & mask] * fade + buffer[(at + n - back - apart) & mask] * (1 - fade)) * amount * 0.9;
+      left[n] += up;
+      right[n] += up;
+    }
+    this.back = back;
+  }
+
   run(x) {
     const mask = this.length - 1;
     this.buffer[this.at & mask] = x;
@@ -498,7 +766,7 @@ class OctaveUp {
     this.back = this.back > 1 ? this.back - 1 : this.window;
     const half = this.window >> 1;
     const other = this.back > half ? this.back - half : this.back + half;
-    const fade = Math.sin((Math.PI * this.back) / this.window) ** 2;
+    const fade = this.fades[this.back];
     const y = this.buffer[(this.at - this.back) & mask] * fade + this.buffer[(this.at - other) & mask] * (1 - fade);
     this.at = (this.at + 1) & mask;
     return y;
