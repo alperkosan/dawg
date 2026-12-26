@@ -802,13 +802,7 @@ export class VASynthInstrument extends BaseInstrument {
     updateBPM(bpm) {
         this.voices.forEach(voice => {
             try {
-                if (voice && voice.lfo && typeof voice.lfo.updateBPM === 'function') {
-                    voice.lfo.updateBPM(bpm);
-                }
-                // ✅ TEMPO SYNC: Also update VASynth's internal BPM
-                if (voice && typeof voice.bpm !== 'undefined') {
-                    voice.bpm = bpm;
-                }
+                voice.updateBPM(bpm);
             } catch (error) {
                 console.warn(`Failed to update BPM for voice:`, error);
             }

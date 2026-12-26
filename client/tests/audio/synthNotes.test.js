@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
@@ -152,5 +152,31 @@ describe('the drift between notes', () => {
     expect(first).toHaveLength(12);
     expect(new Set(first).size).toBe(12);
     expect(Math.max(...first.filter((_, i) => i % 4 === 0).map(Math.abs))).toBeLessThanOrEqual(1.6);
+  });
+});
+
+describe('the routes of a Volt sound', () => {
+  const route = (destination, amount = 0.5) => ({ enabled: true, source: 'lfo_1', destination, amount });
+  // Everything a source reaches through the graph
+  const reaches = (node, target, seen = new Set()) => node === target || (!seen.has(node) && Boolean(seen.add(node))
+    && [...(node.outputs || [node.of])].some((next) => reaches(next, target, seen)));
+
+  it('run in the audio graph, so a rendered file has them too', () => {
+    const context = fakeContext();
+    const ticking = vi.spyOn(globalThis, 'setInterval');
+    const synth = voice(VASynth, context, { lfo: { frequency: 3, depth: 0 }, modulationMatrix: [route('filter.cutoff'), route('osc.level')] });
+    synth.noteOn(48, 100, 0.2);
+    const wobble = madeOf(context, 'Oscillator').find((node) => node.frequency.now === 3);
+    expect(wobble?.started).toBe(0.2);
+    expect(reaches(wobble, synth.filter.frequency)).toBe(true);
+    expect(reaches(wobble, synth.oscillatorGains[0].gain)).toBe(true);
+    expect(ticking).not.toHaveBeenCalled();
+    ticking.mockRestore();
+  });
+
+  it('cost nothing when there are none', () => {
+    const context = fakeContext();
+    voice(VASynth, context).noteOn(48, 100, 0.2);
+    expect(madeOf(context, 'ConstantSource')).toEqual([]);
   });
 });

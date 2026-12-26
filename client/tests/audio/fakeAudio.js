@@ -27,7 +27,7 @@ export function fakeContext(currentTime = 0) {
         disconnect(to) { if (to) this.outputs.delete(to); else this.outputs.clear(); },
         start(t = 0) { this.started = t; }, stop(t = 0) { this.stopped = t; }, setPeriodicWave(wave) { this.wave = wave; },
       };
-      for (const [name, value] of Object.entries(params)) node[name] = new FakeParam(value);
+      for (const [name, value] of Object.entries(params)) node[name] = Object.assign(new FakeParam(value), { of: node });
       context.made.push(node);
       return node;
     };

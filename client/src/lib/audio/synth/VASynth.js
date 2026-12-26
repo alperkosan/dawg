@@ -13,7 +13,7 @@ import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { noteRandom } from './noteRandom.js';
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO, tempo } from './LFO.js';
-import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
+import { VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
@@ -45,19 +45,10 @@ export class VASynth {
         this.lfo = new LFO(audioContext);
         this.lfoTarget = 'filter.cutoff'; // ✅ LFO TARGET: Default target
 
-        // ✅ MODULATION MATRIX: Modulation engine
-        this.modulationEngine = new ModulationEngine(audioContext, 16);
-        this.modulationEngine.setLFO(this.lfo);
-        this.modulationEngine.setEnvelopes(this.filterEnvelope, this.amplitudeEnvelope);
-
-        // ✅ MODULATION MATRIX: Parameter targets (will be set in noteOn)
-        this.modulationTargets = new Map(); // destination -> { param, baseValue, range }
+        // Routes of the matrix; the nodes behind them are built per note
         this.modulationMatrix = [];
-
-        // ✅ MODULATION MATRIX: Setup modulation callback
-        this.modulationEngine.onModulationUpdate = (modulationMap) => {
-            this._applyModulation(modulationMap);
-        };
+        this._modulation = null;
+        this._levelSource = null;
 
         // Synth parameters
         this.masterVolume = 0.7;
@@ -168,16 +159,13 @@ export class VASynth {
             this.noteDuration = null;
         }
 
-        // ✅ MODULATION MATRIX: Update MIDI sources
-        let aftertouch = 0;
-        let modWheel = 0;
-        if (extendedParams) {
-            aftertouch = extendedParams.aftertouch || 0;
-            modWheel = extendedParams.modWheel || 0;
-        }
-        if (this.modulationEngine) {
-            this.modulationEngine.setMIDISources(velocity, aftertouch, modWheel);
-        }
+        // Here a wheel or a pressure at rest pulls down as far as it can push up: Volt routes were always set by that
+        const played = (value) => ((value || 0) / 127) * 2 - 1;
+        const levels = {
+            velocity: played(velocity),
+            aftertouch: played(extendedParams?.aftertouch),
+            mod_wheel: played(extendedParams?.modWheel)
+        };
 
         // ✅ PHASE 2: Apply initial pitch bend if present
         let pitchBendSemitones = 0;
@@ -214,6 +202,7 @@ export class VASynth {
                     this.filter.frequency, time, baseCutoff, baseCutoff + this.filterSettings.envelopeAmount, velocity
                 );
                 this.amplitudeEnvelope.trigger(this.amplitudeGain.gain, time, 1.0, velocity);
+                this._modulation?.retrigger(time, velocity, levels);
             }
 
             this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
@@ -440,13 +429,7 @@ export class VASynth {
             }
         }
 
-        // ✅ MODULATION MATRIX: Register parameter targets
-        this._registerModulationTargets();
-
-        // ✅ MODULATION MATRIX: Start modulation updates
-        if (this.modulationEngine && !this.modulationEngine.updateInterval) {
-            this.modulationEngine.startUpdates();
-        }
+        this._startModulation(time, velocity, levels);
 
         const tones = this.oscillators.flatMap((osc) => osc?.oscillators || osc || []);
         this._pitch = new VoicePitch(this.context, tones.map((osc) => osc.detune));
@@ -470,157 +453,29 @@ export class VASynth {
         return base;
     }
 
-    /**
-     * ✅ MODULATION MATRIX: Register parameter targets for modulation
-     */
-    _registerModulationTargets() {
-        this.modulationTargets.clear();
-        if (!this.filter || !this.amplitudeGain) return;
+    /** The routes as audio nodes, so that a rendered file moves like what you hear. */
+    _startModulation(time, velocity, levels) {
+        const routed = new Set(usable(this.modulationMatrix).map((slot) => slot.destination));
+        if (routed.size === 0) return;
 
-        // Filter cutoff
-        if (!this.filter) return;
-
-        const cutoffParam = this.filter.frequency;
-        const resonanceParam = this.filter.Q;
-
-        this.modulationTargets.set('filter.cutoff', {
-            param: cutoffParam,
-            apply: (value) => {
-                cutoffParam.cancelScheduledValues(this.context.currentTime);
-                cutoffParam.setValueAtTime(value, this.context.currentTime);
-            },
-            getBaseValue: () => this.filterSettings.cutoff,
-            getRange: () => 20000 - 20,
-            min: 20,
-            max: 20000
+        const first = this.oscillators[0];
+        const tones = first?.oscillators || (first ? [first] : []);
+        if (first && routed.has('osc.level')) {
+            this._levelSource = clampedValue(this.context, this.oscillatorSettings[0].level, time, [[this.oscillatorGains[0].gain, [0, 0, 1]]]);
+        }
+        this._modulation = new VoiceModulation(this.context, {
+            time, velocity, levels,
+            slots: this.modulationMatrix,
+            lfos: [this.lfo],
+            envelopes: { env_1: this.filterEnvelope, env_2: this.amplitudeEnvelope },
+            targets: {
+                'filter.cutoff': { params: [this.filter.frequency], depth: 9990 },
+                'filter.resonance': { params: [this.filter.Q], depth: 15 },
+                'osc.level': { params: this._levelSource ? [this._levelSource.offset] : [], depth: 0.5 },
+                'osc.detune': { params: tones.map((tone) => tone.detune), depth: 1200 },
+                'osc.pitch': { params: tones.map((tone) => tone.frequency), depth: this.currentBaseFrequency * 0.1 }
+            }
         });
-
-        // Filter resonance
-        this.modulationTargets.set('filter.resonance', {
-            param: resonanceParam,
-            apply: (value) => {
-                resonanceParam.cancelScheduledValues(this.context.currentTime);
-                resonanceParam.setValueAtTime(value, this.context.currentTime);
-            },
-            getBaseValue: () => this.filterSettings.resonance,
-            getRange: () => 30 - 0.0001,
-            min: 0.0001,
-            max: 30
-        });
-
-        // Oscillator level (first oscillator)
-        if (this.oscillatorGains[0]) {
-            this.modulationTargets.set('osc.level', {
-                param: this.oscillatorGains[0].gain,
-                apply: (value) => {
-                    const param = this.oscillatorGains[0].gain;
-                    param.cancelScheduledValues(this.context.currentTime);
-                    param.setValueAtTime(value, this.context.currentTime);
-                },
-                getBaseValue: () => this.oscillatorSettings[0].level,
-                getRange: () => 1 - 0,
-                min: 0,
-                max: 1
-            });
-        }
-
-        // Oscillator detune (first oscillator)
-        if (this.oscillators[0] && !Array.isArray(this.oscillators[0])) {
-            this.modulationTargets.set('osc.detune', {
-                param: this.oscillators[0].detune,
-                apply: (value) => {
-                    const param = this.oscillators[0].detune;
-                    param.cancelScheduledValues(this.context.currentTime);
-                    param.setValueAtTime(value, this.context.currentTime);
-                },
-                getBaseValue: () => this.oscillatorSettings[0].detune,
-                getRange: () => 1200 - (-1200),
-                min: -1200,
-                max: 1200
-            });
-        }
-
-        // Oscillator pitch (first oscillator)
-        if (this.oscillators[0] && !Array.isArray(this.oscillators[0])) {
-            this.modulationTargets.set('osc.pitch', {
-                param: this.oscillators[0].frequency,
-                apply: (value) => {
-                    const param = this.oscillators[0].frequency;
-                    param.cancelScheduledValues(this.context.currentTime);
-                    param.setValueAtTime(value, this.context.currentTime);
-                },
-                getBaseValue: () => this.currentBaseFrequency ?? this.oscillators[0].frequency?.value ?? 0,
-                getRange: () => Math.max(0, (this.currentBaseFrequency ?? 0) * 0.2), // ±20%
-                min: 20,
-                max: 20000
-            });
-        }
-    }
-
-    /**
-     * ✅ MODULATION MATRIX: Apply modulation to parameters
-     */
-    _applyModulation(modulationMap) {
-        const time = this.context.currentTime;
-
-        const logEnabled = import.meta.env.DEV && modulationMap.size > 0;
-
-        if (logEnabled) {
-            console.group('🎛️ Modulation Update');
-        }
-
-        for (const [destination, modulationValue] of modulationMap.entries()) {
-            const target = this.modulationTargets.get(destination);
-            if (!target) continue;
-
-            const baseValue = target.getBaseValue
-                ? target.getBaseValue()
-                : (target.baseValue !== undefined ? target.baseValue : target.param?.value);
-
-            const range = target.getRange
-                ? target.getRange()
-                : (target.range !== undefined ? target.range : (target.max - target.min));
-
-            if (baseValue === undefined || range === undefined) {
-                if (logEnabled) {
-                    console.warn(`⚠️ Modulation skipped: ${destination}, baseValue or range undefined`, { baseValue, range });
-                }
-                continue;
-            }
-
-            const modulationOffset = modulationValue * (range / 2);
-            let newValue = baseValue + modulationOffset;
-
-            const min = target.min !== undefined ? target.min : -Infinity;
-            const max = target.max !== undefined ? target.max : Infinity;
-            newValue = Math.max(min, Math.min(max, newValue));
-
-            if (logEnabled) {
-                console.log(`• ${destination}`, {
-                    baseValue: baseValue.toFixed(4),
-                    modulationValue: modulationValue.toFixed(4),
-                    range: range.toFixed ? range.toFixed(4) : range,
-                    newValue: newValue.toFixed(4),
-                    offset: modulationOffset.toFixed(4)
-                });
-            }
-
-            try {
-                if (target.apply) {
-                    target.apply(newValue, time);
-                } else if (target.param) {
-                    target.param.setValueAtTime(newValue, time);
-                }
-            } catch (e) {
-                if (logEnabled) {
-                    console.warn(`[ModulationEngine] Failed to apply modulation to ${destination}:`, e);
-                }
-            }
-        }
-
-        if (logEnabled) {
-            console.groupEnd();
-        }
     }
 
     /**
@@ -644,6 +499,8 @@ export class VASynth {
             if (this.amplitudeEnvelope && this.amplitudeGain && this.amplitudeGain.gain) {
                 releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0, releaseStretch(releaseVelocity));
             }
+
+            this._modulation?.release(time);
 
             if (this.voiceMode === 'mono') {
                 this.isPlaying = false;
@@ -685,6 +542,9 @@ export class VASynth {
                     }
                 }
             });
+
+            this._modulation?.stop(releaseEnd + 0.1);
+            this._levelSource?.stop(releaseEnd + 0.1);
 
             // ✅ OFFLINE RENDER FIX: Don't use setTimeout for cleanup in offline context
             // The virtual clock moves too fast, causing premature cleanup/silence.
@@ -819,6 +679,11 @@ export class VASynth {
 
         this._pitch?.disconnect();
         this._pitch = null;
+        this._modulation?.disconnect();
+        this._modulation = null;
+        this._levelSource?.stop();
+        this._levelSource?.disconnect();
+        this._levelSource = null;
 
         // Reset references (except masterGain which is persistent)
         this.oscillators = [null, null, null];
@@ -931,6 +796,12 @@ export class VASynth {
         this.lfo.setSettings(settings);
     }
 
+    updateBPM(bpm) {
+        this.bpm = bpm;
+        this.lfo.updateBPM(bpm);
+        this._modulation?.setLfo(0, this.lfo);
+    }
+
     /**
      * Set master volume
      */
@@ -1022,8 +893,6 @@ export class VASynth {
 
         if (Array.isArray(preset.modulationMatrix)) {
             this.updateParameters({ modulationMatrix: preset.modulationMatrix });
-        } else if (this.modulationMatrix.length > 0) {
-            this.updateParameters({ modulationMatrix: this.modulationMatrix });
         }
     }
 
@@ -1063,6 +932,7 @@ export class VASynth {
             }
 
             this.setLFO(lfoSettings);
+            this._modulation?.setLfo(0, this.lfo);
 
             // ✅ LFO TARGET: Update LFO target if provided
             if (params.lfo1.target !== undefined) {
@@ -1155,25 +1025,9 @@ export class VASynth {
 
         // ✅ MODULATION MATRIX: Update modulation slots
         if (params.modulationMatrix && Array.isArray(params.modulationMatrix)) {
-            const normalizedMatrix = this._normalizeModulationMatrix(params.modulationMatrix);
-            this.modulationMatrix = normalizedMatrix;
-
-            // Clear existing slots
-            this.modulationEngine.clear();
-
-            // Add new slots
-            normalizedMatrix.forEach((slot) => {
-                this.modulationEngine.addSlot(
-                    slot.source,
-                    slot.destination,
-                    slot.amount,
-                    slot.curve
-                );
-            });
-
-            if (this.isPlaying) {
-                this._registerModulationTargets();
-            }
+            this.modulationMatrix = this._normalizeModulationMatrix(params.modulationMatrix);
+            const followed = this._modulation ? this._modulation.setSlots(this.modulationMatrix) : this.modulationMatrix.length === 0;
+            if (!followed) this.stale = true;
         }
     }
 
@@ -1239,10 +1093,6 @@ export class VASynth {
         // noteOff() uses setTimeout which delays cleanup - we need IMMEDIATE stop
         this.cleanup(); // Stop oscillators NOW
         this.lfo.dispose();
-        // ✅ MODULATION MATRIX: Dispose modulation engine
-        if (this.modulationEngine) {
-            this.modulationEngine.dispose();
-        }
         this.isPlaying = false;
     }
 }
