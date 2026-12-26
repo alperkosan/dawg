@@ -205,9 +205,11 @@ function pass(x, s, hi, lo, w) {
   return w[0] === 0 ? x : x + w[0] * (y - x);
 }
 
-/** A whole recording at once: { out, trace, hits }. The live effect fed the same sound gives the same samples. */
-export function render(bass, key, settings, rate, { warm = 0, known = null } = {}) {
-  const room = new Room(rate); if (known) room.know(known);
+/** A whole recording at once: { out, trace, hits, turns }. `turns`: [sample, turn] whenever the turn of the low waves changes; `turn`: the one to begin with. The live effect fed the same sound gives the same samples. */
+export function render(bass, key, settings, rate, { warm = 0, known = null, turn = 0 } = {}) {
+  const room = new Room(rate), turns = [];
+  if (known) room.know(known);
+  if (turn) { room.align.go(turn); room.align.mix = 1; }
   const n = bass[0].length, out = bass.map(() => new Float32Array(n)), trace = new Float32Array(Math.ceil(n / STEP)), found = [];
   const B = 128;
   if (warm) { // run the end of a loop first, so that its start is already in motion
@@ -220,6 +222,7 @@ export function render(bass, key, settings, rate, { warm = 0, known = null } = {
     const e = Math.min(n, i + B), before = room.count;
     room.process(bass.map((x) => x.subarray(i, e)), key.map((x) => x.subarray(i, e)), out.map((x) => x.subarray(i, e)), settings, e - i, trace);
     if (room.count !== before) found.push(room.at[room.voice]);
+    if (room.align.next !== (turns.length ? turns[turns.length - 1][1] : -1)) turns.push([i, room.align.next]);
   }
-  return { out, trace, hits: found };
+  return { out, trace, hits: found, turns };
 }

@@ -138,9 +138,9 @@ export class Align {
   decide(line) {
     const g = this.weigh(line);
     if (!g) return this.go(0); // not known: as it was played
-    let best = this.next;
-    for (let t = 0; t < TURNS; t++) if (g[t] > g[best]) best = t;
-    if (g[best] - g[this.next] >= WORTH) this.go(best);
+    let best = 0;
+    for (let t = 1; t < TURNS; t++) if (g[t] > g[best]) best = t;
+    this.go(g[best] - g[0] >= WORTH ? best : 0); // never depends on the hit before: a song sounds the same from wherever it starts
   }
 
   go(t) {

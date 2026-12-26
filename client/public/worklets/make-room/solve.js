@@ -46,7 +46,7 @@ export function findHits(key, rate) {
 }
 
 /** Power per hit in the three moments that matter. A moment that the next hit cuts short is measured up to there. */
-function moments(x, list, rate) {
+export function moments(x, list, rate) {
   return list.map(({ at, gap }) => {
     const w = ([a, b]) => { const e = Math.min(b, gap - 0.004); return e - a < 0.4 * (b - a) ? NaN : power(x, at + a * rate, at + e * rate); };
     return { head: db(w(HEAD)), tail: db(w(TAIL)), after: db(w(AFTER)) };
