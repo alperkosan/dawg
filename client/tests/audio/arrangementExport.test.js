@@ -1,4 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
+import { LAYERED_PRESETS } from '@/config/layeredPresets';
+import { backLead } from '@/lib/audio/instruments/layer/back';
 import RenderEngine from '@/lib/audio/RenderEngine';
 
 const rate = 44100;
@@ -123,4 +125,13 @@ it('plays overlapping notes in the order they sound, so a mono voice can glide b
   };
   await engine.renderArrangement([{ patternData, startTime: 0, duration: 4 }], { sampleRate: rate });
   expect(heard.map(([kind, note]) => kind + note)).toEqual(['on48', 'on50', 'off48', 'off50', 'on52', 'off52']);
+});
+
+it('leaves room before the first beat for the sound behind a recording, on every track', async () => {
+  const [{ patch }] = LAYERED_PRESETS;
+  const lead = backLead(patch.back, rate);
+  const [plain, layered] = [await render({}), await render({}, undefined, { type: 'sample', back: patch.back })];
+  expect(lead).toBeGreaterThan(200);
+  expect(layered.delay).toEqual({ a: plain.delay.a + lead, b: plain.delay.b + lead });
+  expect(layered.length).toBe(plain.length); // and none of it is left in the file
 });

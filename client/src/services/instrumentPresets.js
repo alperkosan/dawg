@@ -5,6 +5,7 @@
 import { cleanPatch, isSynth, readPatch, savedPatch } from '@/lib/audio/synth/synthPatch';
 import { DRUM_KITS } from '@/config/drumKits';
 import { VA_SYNTH_PRESETS, ZENITH_SYNTH_PRESETS } from '@/config/instrumentCategories';
+import { LAYERED_PRESETS } from '@/config/layeredPresets';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export const PACK_EXTENSION = '.dawgpack';
@@ -29,14 +30,18 @@ const FACTORY = Object.fromEntries(Object.entries({ zenith: ZENITH_SYNTH_PRESETS
 
 const KITS = DRUM_KITS.map(({ id, name, pads }) => ({ id: `factory:${id}`, name, category: 'Drum kits', patch: { pads, oneShot: true, cutItself: false } }));
 
+/** What can sound behind these recordings. */
+const layered = (multiSamples) => LAYERED_PRESETS.filter((p) => multiSamples?.[0]?.url === p.multiSamples[0].url)
+  .map(({ id, name, patch }) => ({ id: `factory:${id}`, name, category: 'Layered', patch }));
+
 /** `kit`: drum kits and other samplers share an engine, but the sound of one means nothing to the other. */
-export function listPresets(type, kit = false) {
+export function listPresets(type, kit = false, multiSamples = null) {
   const user = load(key(type)).map((p) => ({ id: p.id, name: p.name, patch: p.data })).filter((p) => Boolean(p.patch?.pads) === kit);
   if (kit) return { factory: KITS, user };
   const community = load('downloaded_presets')
     .filter((p) => p.engineType?.toLowerCase() === type && (p.presetType || 'instrument') === 'instrument')
     .map((p) => ({ id: p.id, name: p.name, category: 'Community', patch: p.presetData }));
-  return { factory: [...(FACTORY[type] || []), ...community], user };
+  return { factory: [...(FACTORY[type] || layered(multiSamples)), ...community], user };
 }
 
 /** The complete patch of a listed preset. A factory sound can be asked for as an old project has it. */

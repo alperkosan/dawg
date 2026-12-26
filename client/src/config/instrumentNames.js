@@ -16,6 +16,7 @@ export const engineName = (inst) => {
   if (inst?.type === 'vasynth') return 'Volt';
   if (inst?.type === 'synth') return 'Forge';
   if (inst?.pads) return 'Drum Kit';
+  if (inst?.back) return 'Layered';
   return 'Sampler';
 };
 
@@ -59,10 +60,12 @@ const KINDS = [
 /** Which drawing fits: the name first, then the preset, the sample file, and last the engine. */
 export function instrumentKind(of) {
   if (!of) return 'synth';
-  const { name, presetName, url, type, multiSamples, pads } = typeof of === 'string' ? { name: of } : of;
+  const { name, presetName, url, type, multiSamples, pads, back } = typeof of === 'string' ? { name: of } : of;
   if (pads) return 'drum';
   const file = url && !/^(data|blob):/.test(url) ? url.split('/').pop() : '';
-  for (const text of [name, presetName, file]) {
+  // A layered sound has a name of its own; the folder of its recordings says what is played
+  const folder = back && multiSamples?.[0]?.url?.split('/').at(-2);
+  for (const text of [name, presetName, file, folder]) {
     // "_" counts as a letter for \b, so split on it
     const t = (text || '').toLocaleLowerCase('en').replace(/_/g, ' ');
     const hit = t && KINDS.find(([, words]) => words.test(t));

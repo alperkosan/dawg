@@ -3,6 +3,8 @@ import { Plus, Search, X } from 'lucide-react';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
 import { DRUM_KITS } from '@/config/drumKits';
+import { instrumentKind } from '@/config/instrumentNames';
+import { LAYERED_PRESETS, layeredInstrument } from '@/config/layeredPresets';
 import { patchToPreset } from '@/lib/audio/synth/synthPatch';
 import { SynthMasterFX } from '@/lib/audio/synth/SynthMasterFX';
 import { VASynth } from '@/lib/audio/synth/VASynth';
@@ -11,6 +13,7 @@ import { getZenithPreset } from '@/lib/audio/synth/zenithPresets';
 import { listPresets, presetPatch } from '@/services/instrumentPresets';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { playLayered } from './layeredAudition';
 import './InstrumentPicker.css';
 import { speakers } from '@/lib/audio/speakers';
 
@@ -18,6 +21,7 @@ const GROUPS = {
   all: { icon: 'sampler', en: 'All', tr: 'Tümü' },
   own: { icon: 'synth', en: 'Yours', tr: 'Senin seslerin' },
   kits: { icon: 'drum', en: 'Drum Kits', tr: 'Davul Kitleri' },
+  layered: { icon: 'pad', en: 'Layered', tr: 'Katmanlı' },
   acoustic: { icon: 'guitar', en: 'Acoustic', tr: 'Akustik' },
   keys: { icon: 'keys', en: 'Keys', tr: 'Tuşlu' },
   pluck: { icon: 'pluck', en: 'Pluck', tr: 'Pluck' },
@@ -37,8 +41,15 @@ const kitItems = DRUM_KITS.map((kit) => ({
   make: (name) => ({ kit, name }),
 }));
 
+const layeredItems = LAYERED_PRESETS.map((preset) => ({
+  key: `layered:${preset.id}`, group: 'layered', name: preset.name, color: preset.color, added: preset.added, layered: preset,
+  icon: instrumentKind({ name: preset.name, multiSamples: preset.multiSamples, back: preset.patch.back }),
+  make: (name) => layeredInstrument(preset, name),
+}));
+
 const FACTORY = [
   ...kitItems,
+  ...layeredItems,
   ...factoryItems(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, 'sample', MULTI_SAMPLER_PRESETS),
   ...factoryItems(INSTRUMENT_CATEGORIES.ZENITH_SYNTH, 'zenith', ZENITH_SYNTH_PRESETS),
 ];
@@ -303,7 +314,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
       context.current ||= new AudioContext();
       const ctx = context.current;
       if (ctx.state === 'suspended') await ctx.resume();
-      const handle = item.preview ? await playRecordedAudition(ctx, item)
+      const handle = item.layered ? await playLayered(ctx, item.layered) : item.preview ? await playRecordedAudition(ctx, item)
         : item.multiSamples ? await playSampleAudition(ctx, item) : playRealSynthAudition(ctx, item);
       if (run !== sound.current.run) return handle.stop(); // another sound was chosen meanwhile
       sound.current.stop = handle.stop;
