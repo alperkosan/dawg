@@ -39,7 +39,18 @@ function pass(hz, rate, low) {
   return [k, (low ? 2 : -2) * k, k, (-2 * c) / a, (1 - s) / a];
 }
 const step = (f, s, x) => { const y = f[0] * x + s[0]; s[0] = f[1] * x - f[3] * y + s[1]; s[1] = f[2] * x - f[4] * y; return y; };
-const like = (x, y) => { let a = 0, b = 0, c = 0; for (let i = 0; i < x.length; i++) { a += x[i] * x[i]; b += y[i] * y[i]; c += x[i] * y[i]; } return c / Math.sqrt(a * b + 1e-30); };
+const likeAt = (x, y, l) => { let a = 0, b = 0, c = 0; for (let i = 1; i < x.length - 1; i++) { const u = x[i], v = y[i + l]; a += u * u; b += v * v; c += u * v; } return c / Math.sqrt(a * b + 1e-30); };
+/** The song does not fall on the same thin samples each time it plays, so what is the same may lie up to half a sample beside it. */
+const like = (x, y) => summit(likeAt(x, y, -1), likeAt(x, y, 0), likeAt(x, y, 1))[1];
+/** Between three neighbours, the middle one the highest: where the top is, -0.5 to 0.5, and how high. */
+function summit(before, here, after) {
+  const bend = before - 2 * here + after;
+  if (!(bend < 0) || before > here || after > here) return [0, here];
+  const off = Math.min(0.5, Math.max(-0.5, (0.5 * (before - after)) / bend));
+  return [off, Math.min(1, here - 0.25 * (before - after) * off)];
+}
+/** A remembered line between two of its points. */
+const between = (x, p) => { const i = Math.floor(p), f = p - i, a = x[i] ?? 0; return f ? a + ((x[i + 1] ?? 0) - a) * f : a; };
 const pairs = (n) => Array.from({ length: n }, () => new Float64Array(2));
 
 export class Align {
@@ -108,20 +119,24 @@ export class Align {
     for (let m = past.length + taught.length - 1; m >= 0 && found.length < 6; m--) {
       const p = m < taught.length ? taught[m] : past[m - taught.length];
       let best = 0, g = 0, slipped = 0, kk = 0, ky = 0, kc = 0;
-      for (let l = -1; l <= 1; l++) { let t = 0, e = 0; for (let i = 0; i < since; i++) { const v = p.k[this.at + i + l]; t += y[i] * v; e += v * v; } const c = t / Math.sqrt(yy * e + 1e-30); if (c > kc) { kc = c; ky = t / (e + 1e-30); kk = l; } }
+      const kicks = [0, 0, 0, 0, 0];
+      for (let l = -2; l <= 2; l++) { let t = 0, e = 0; for (let i = 0; i < since; i++) { const v = p.k[this.at + i + l]; t += y[i] * v; e += v * v; } const c = kicks[l + 2] = t / Math.sqrt(yy * e + 1e-30); if (c > kc) { kc = c; ky = t / (e + 1e-30); kk = l; } }
       if (kc < 0.95) continue;
+      if (Math.abs(kk) < 2) kk += summit(...kicks.slice(kk + 1, kk + 4))[0];
       const lay = (l) => {
         const s = this.at + since + l - n;
         let t = 0, e = 0;
         for (let i = 0; i < n; i++) { const v = p.b[s + i]; t += x[i] * v; e += v * v; }
         const c = t / Math.sqrt(xx * e + 1e-30);
         if (c > best) { best = c; g = t / (e + 1e-30); slipped = l; }
+        return c;
       };
       for (let l = -slip; l <= slip; l += 3) lay(l);
       if (best < 0.8) continue;
       const near = slipped;
       for (let l = near - 2; l <= near + 2; l++) if (l !== near) lay(l);
-      if (best >= ALIKE) found.push({ p, g, l: slipped, kg: ky, kl: kk });
+      const top = slipped, [off, alike] = summit(lay(top - 1), best, lay(top + 1));
+      if (alike >= ALIKE) found.push({ p, g, l: top + off, kg: ky, kl: kk });
     }
     return found;
   }
@@ -136,10 +151,10 @@ export class Align {
         const s = [0, 0], f = this.slow[t - 1];
         let kk = 0, bb = 0, kb = 0;
         for (let i = 0; i < this.at + end; i++) {
-          let y = p.b[i + l] ?? 0;
+          let y = between(p.b, i + l);
           if (t) y = step(f, s, y);
           if (i < this.at + since) continue;
-          const j = i - this.at, k = kg * (p.k[i + kl] ?? 0);
+          const j = i - this.at, k = kg * between(p.k, i + kl);
           y *= g * line(j / this.hz);
           kk += k * k; bb += y * y; kb += k * y;
         }
