@@ -105,6 +105,33 @@ describe('a kick that shares its channel with other drums', () => {
     expect(keysOf(partOf(all, ['b']).mixerTracks.bass.insertEffects[0])).toEqual([`key:${own}`]); // it plays elsewhere: only listened to
   });
 
+  it('of a loop is what lies under 90 Hz, behind the whole channel', () => {
+    const { keys, effects, faders } = mixerTiming(tracks('drums|low'), RATE), [{ sources: [source] }] = keys;
+    expect(source).toMatchObject({ id: 'drums|low', own: false, under: 90 });
+    expect(effects.get('room').seconds + source.seconds).toBeCloseTo(faders.get('drums'), 9);
+    expect(meeting(tracks('drums|low'), 'bass', ['drums|low'])).toMatchObject({ apart: true, kicks: [{ track: 'drums', low: true, own: false }] });
+    const stem = partOf({ id: 'p', length: 16, data, instruments, mixerTracks: tracks('drums|low') }, ['b']);
+    expect(keysOf(stem.mixerTracks.bass.insertEffects[0])).toEqual(['key:drums|low']);
+    expect(partsOf('key:drums|low')).toMatchObject({ track: 'key:drums', low: true });
+  });
+
+  it('goes up and down with the fader of its channel, and is silent with it', () => {
+    const param = (value) => ({ value, setValueAtTime(v) { this.value = v; }, linearRampToValueAtTime(v) { this.value = v; }, cancelScheduledValues() {} });
+    const insert = () => Object.assign(Object.create(MixerInsert.prototype), { audioContext: { currentTime: 0 }, gainNode: { gain: param(1) }, panNode: { pan: param(0) }, muteGain: { gain: param(1) }, echoes: new Map(), isMono: false });
+    const channel = insert(), echo = insert(), alone = channel.fader;
+    channel.setGain(0.5);
+    channel.setEcho(one, echo);
+    expect(echo.gainNode.gain.value).toBe(0.5);
+    expect(channel.fader).not.toBe(alone);
+    expect(channel.fader).toBe(channel.fader); // automation remembers what it wrote by this object
+    channel.setGain(0.25);
+    channel.setMute(true);
+    expect([echo.gainNode.gain.value, echo.muteGain.gain.value]).toEqual([0.25, 0]);
+    channel.setEcho(one, null);
+    channel.setGain(0.9);
+    expect(echo.gainNode.gain.value).toBe(0.25);
+  });
+
   it('meets the bass behind its fader and its groups', () => {
     const list = tracks(one, { group: { id: 'group', gain: 0.5, insertEffects: [late(1)] } });
     expect(meeting(list, 'bass', [one])).toMatchObject({ level: 0.5, apart: true, kicks: [{ own: false, gain: 0.8, bare: true, through: [] }] });

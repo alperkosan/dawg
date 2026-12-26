@@ -89,7 +89,7 @@ export class Tide {
 
   _part() { return this.view && this.parts.get(this.page().key); }
 
-  _sounds() { const { take } = this.view; return (this.sounds ||= { bass: this.engine.padded(take.bass, take.rate), kick: this.engine.padded(take.kick, take.rate) }); }
+  _sounds() { const { take } = this.view; return (this.sounds ||= { bass: this.engine.padded(take.bass, take.rate), kick: this.engine.padded(take.kick, take.rate), ear: take.ear && this.engine.padded(take.ear, take.rate) }); }
 
   /** The lines of the shown hit, by the engine itself. */
   _lines(slow = false) {
@@ -111,7 +111,7 @@ export class Tide {
   _cut(settings, whole = false) {
     const { take } = this.view, hit = take.hits[this.shown], s = this._sounds(), { line } = this.kickLine;
     const turn = this._part()?.lines[this.page().hits.indexOf(this.shown)]?.turn ?? 0;
-    return this.engine.hitLines(s.bass, s.kick, hit ? hit.at : Math.round(take.bass.length / 3), settings, take.rate, take.low, { known: take.found.known, turn, line: whole ? line : null });
+    return this.engine.hitLines(s.bass, s.kick, hit ? hit.at : Math.round(take.bass.length / 3), settings, take.rate, take.low, { known: take.found.known, turn, line: whole ? line : null, ear: s.ear });
   }
 
   /** What the picture is on its way to. */

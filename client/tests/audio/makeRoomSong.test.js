@@ -7,7 +7,9 @@ import { candidatesFor, chosenIn, pickKicks } from '@/lib/audio/effects/make-roo
 import { LONGEST, emptyRenders, passagesOf, sourceOf } from '@/lib/audio/effects/make-room/material';
 import { setRenderPosition } from '@/lib/audio/effects/songTempo';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { audioAssetManager } from '@/lib/audio/AudioAssetManager';
 import { kindOf } from '../../public/worklets/make-room/kind.js';
+import { loops } from '../../public/worklets/make-room/work.js';
 import * as picture from '../../public/worklets/make-room/picture.js';
 
 const RATE = 48000, note = (time, pitch = 40, length = 2) => ({ id: `${time}`, time, pitch, length, velocity: 100 });
@@ -94,6 +96,18 @@ describe('Dalgakıran takes the kick out of a mixed channel', () => {
     expect(await candidatesFor(own, ['low', 'room'], run)).toMatchObject({ candidates: [], blocked: true }); // a saturator in front has melted them
     own.tracks = own.tracks.map((t) => (t.id === 'low' ? { ...t, insertEffects: t.insertEffects.slice(1) } : t));
     expect(await candidatesFor(own, ['low', 'room'], run)).toMatchObject({ candidates: [{ id: 'low|kick', own: true, kick: true }], blocked: false });
+  });
+
+  it('listens to the low part of a drum loop, and only when there is no better kick', async () => {
+    const loop = buffer((t) => { const at = t % 0.5, one = Math.sin(2 * Math.PI * (50 * at + 2 * (1 - Math.exp(-at / 0.015)))) * Math.exp(-at / 0.08), hat = at - 0.28; return 0.5 * one + (hat > 0 ? Math.sin(t * 50000) * Math.exp(-hat / 0.02) : 0); });
+    const listen = async (task, { sounds }) => (task === 'loops' ? loops({ sounds }) : run(task, { sounds })), recorded = (more = {}) => song({ clips: [...song().clips, { id: 'r', type: 'audio', assetId: 'loop', startTime: 0, duration: 16, mixerChannelId: 'h' }], instruments: instruments.slice(0, 2), ...more });
+    vi.spyOn(audioAssetManager, 'getAsset').mockReturnValue({ buffer: loop });
+    const { candidates } = await candidatesFor(recorded(), ['low', 'room'], listen);
+    expect(candidates.find((c) => c.audio)).toMatchObject({ id: 'h|low', loop: true, kick: true });
+    expect(pickKicks(candidates)).toEqual(['k']);
+    expect(pickKicks(candidates.filter((c) => c.loop))).toEqual(['h|low']);
+    expect(chosenIn(recorded(), candidates, ['h'])).toEqual(['h|low']);
+    expect(sourceOf(recorded(), 'h|low')).toMatchObject({ audio: true });
   });
 
   it('keeps what a person chose when the channel changes', async () => {
