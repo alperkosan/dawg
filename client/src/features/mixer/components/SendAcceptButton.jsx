@@ -55,12 +55,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
             className="send-accept__arrow disabled"
             title={disabledReason}
             disabled
-            style={{
-              borderColor: 'rgba(255,255,255,0.05)',
-              color: 'rgba(255,255,255,0.05)',
-              background: 'transparent',
-              cursor: CURSORS.notAllowed
-            }}
+            style={{ cursor: CURSORS.notAllowed }}
           >
             <ArrowUp size={12} strokeWidth={2.5} />
           </button>

@@ -49,9 +49,23 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.048);
 }
 
-/* Muted State: calm dim */
+/* The selected strip lights its small text too */
+.mixer-channel-2--active .mixer-channel-2__index,
+.mixer-channel-2--active .mixer-channel-2__fx-empty,
+.mixer-channel-2--active .mixer-channel-2__pan-label,
+.mixer-channel-2--active .mixer-channel-2__btn:not(.active),
+.mixer-channel-2--active .mixer-channel-2__master-tag {
+  color: var(--zenith-text-primary);
+}
+
+/* Muted State: calm dim. Text stays readable (3:1 in every theme), fader and meter dim further. */
 .mixer-channel-2--muted {
-  opacity: 0.56;
+  opacity: 0.72;
+}
+
+.mixer-channel-2--muted .mixer-channel-2__fader-slot,
+.mixer-channel-2--muted .mixer-channel-2__meter-slot {
+  opacity: 0.78;
 }
 
 /* Top Color Hairline — whispered on idle, clear on selected */
@@ -93,18 +107,7 @@
 .mixer-channel-2__index {
   font-size: 11px;
   font-weight: 500;
-  color: var(--zenith-text-tertiary);
-  opacity: 0.65;
-}
-
-.mixer-channel-2--active .mixer-channel-2__index {
   color: var(--zenith-text-secondary);
-  opacity: 1;
-}
-
-.mixer-channel-2--master .mixer-channel-2__index {
-  color: var(--zenith-text-secondary);
-  opacity: 0.85;
 }
 
 .mixer-channel-2__fx-dot {
@@ -124,12 +127,14 @@
 .mixer-channel-2__name {
   font-size: 13px;
   font-weight: 500;
+  /* Narrower letters, so names like "Trap Hi-Hat" and "Channel 12" fit the strip */
+  font-stretch: 75%;
   color: var(--zenith-text-secondary);
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding: 1px 2px;
+  padding: 1px 0;
   border-radius: 4px;
   transition: color 120ms ease;
 }
@@ -167,7 +172,7 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.025);
   border: 1px solid transparent;
   border-radius: 4px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
@@ -190,10 +195,6 @@
   gap: 2px;
 }
 
-.mixer-channel-2__fx-empty {
-  opacity: 0.55;
-}
-
 /* 3. Pan Control */
 .mixer-channel-2__pan-container {
   display: flex;
@@ -207,40 +208,63 @@
 .mixer-channel-2__pan-label {
   font-size: 11px;
   font-weight: 500;
-  color: var(--zenith-text-tertiary);
-  opacity: 0.7;
+  color: var(--zenith-text-secondary);
   line-height: 1;
 }
 
-/* 4. Side-by-Side Fader + Stereo Meter Bay — NO nested outer box! */
+/* 4. Side-by-Side Fader + dB Marks + Stereo Meter Bay — fills the height left over */
 .mixer-channel-2__fader-bay {
   flex: 1 1 auto;
   min-height: 156px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   padding: 8px 2px;
   background: transparent;
   border: none;
 }
 
-.mixer-channel-2__fader-slot {
+.mixer-channel-2__fader-slot,
+.mixer-channel-2__meter-slot {
   height: 100%;
   min-height: 144px;
-  max-height: 270px;
   display: flex;
   align-items: stretch;
   justify-content: center;
 }
 
-.mixer-channel-2__meter-slot {
+/* Marks sit between fader and meter and read for both: they share one scale */
+.mixer-channel-2__scale {
+  position: relative;
+  width: 14px;
   height: 100%;
   min-height: 144px;
-  max-height: 270px;
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
+  flex-shrink: 0;
+}
+
+.mixer-channel-2__scale-mark {
+  position: absolute;
+  right: 2px;
+  width: 4px;
+  height: 1px;
+}
+
+.mixer-channel-2__scale-mark::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--zenith-text-secondary);
+  opacity: 0.8;
+}
+
+.mixer-channel-2__scale-mark span {
+  position: absolute;
+  right: 5px;
+  top: -5px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 11px;
+  color: var(--zenith-text-secondary);
 }
 
 /* 5. dB Readout — borderless clean mono typography */
@@ -248,7 +272,7 @@
   font-size: 13px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   text-align: center;
   padding: 2px 4px;
   border-radius: 4px;
@@ -290,7 +314,7 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.035);
   border: 1px solid transparent;
   border-radius: 4px;
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   font-size: 11px;
   font-weight: 500;
   cursor: pointer;
@@ -338,7 +362,7 @@
   border-radius: 4px;
   border: none;
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.04);
-  color: var(--zenith-text-tertiary);
+  color: var(--zenith-text-secondary);
   font-size: 11px;
   font-weight: 500;
   flex-shrink: 0;

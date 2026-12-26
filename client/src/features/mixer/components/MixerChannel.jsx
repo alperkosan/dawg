@@ -18,7 +18,9 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
+import { MIN_DB, MAX_DB } from '@/lib/utils/levelScale';
 import { ChannelMiniMeter } from './ChannelMeter';
+import { FaderScale } from './FaderScale';
 import { SendAcceptButton } from './SendAcceptButton';
 import './MixerChannel.css';
 
@@ -232,8 +234,8 @@ const MixerChannelComponent = ({
         <div className="mixer-channel-2__fader-slot">
           <Fader
             value={volume}
-            min={-60}
-            max={12}
+            min={MIN_DB}
+            max={MAX_DB}
             defaultValue={0}
             onChange={handleVolumeChange}
             height="100%"
@@ -244,6 +246,7 @@ const MixerChannelComponent = ({
             precision={1}
           />
         </div>
+        <FaderScale />
         <div className="mixer-channel-2__meter-slot">
           <ChannelMiniMeter trackId={track.id} isVisible={isVisible} />
         </div>

@@ -34,7 +34,7 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.025);
   border: 1px solid transparent;
   border-radius: 4px;
-  color: rgba(var(--zenith-text-primary-rgb, 242, 239, 234), 0.25);
+  color: var(--zenith-text-secondary);
   cursor: pointer;
   transition: background-color 120ms ease, color 120ms ease;
   padding: 0;
@@ -44,6 +44,19 @@
 .send-accept__arrow:hover {
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
   color: var(--zenith-text-primary);
+}
+
+/* Nothing to route here: no button face, arrow still visible */
+.send-accept__arrow.disabled,
+.send-accept__arrow.disabled:hover {
+  background: transparent;
+  color: var(--zenith-text-secondary);
+  opacity: 0.72;
+}
+
+/* A muted strip is dimmed already */
+.mixer-channel-2--muted .send-accept__arrow.disabled {
+  opacity: 1;
 }
 
 /* Routed State */
