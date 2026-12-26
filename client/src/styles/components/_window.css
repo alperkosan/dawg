@@ -25,13 +25,12 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  height: 34px;
+  height: 30px;
   padding: 0 12px;
   cursor: move;
   flex-shrink: 0;
-  /* Lighter than the bars at the top of the studio, or a window that touches them seems a part of them */
-  background: var(--zenith-bg-tertiary);
-  border-bottom: 1px solid var(--zenith-border-medium);
+  /* One surface with the toolbar below it: a title says where you are and asks for nothing */
+  background: var(--zenith-bg-secondary);
   border-top-left-radius: var(--zenith-radius-lg);
   border-top-right-radius: var(--zenith-radius-lg);
   will-change: transform;
@@ -45,8 +44,8 @@
   min-width: 0;
   font-family: var(--brand-font);
   font-size: 13px;
-  font-weight: 700;
-  color: var(--zenith-text-primary);
+  font-weight: 600;
+  color: color-mix(in srgb, var(--zenith-text-primary) 82%, transparent);
 }
 
 .window-content-new {
@@ -86,13 +85,9 @@
   gap: 6px;
 }
 
-/* The window that takes the keyboard is lit, the others step back */
+/* The window that takes the keyboard has its name and icon lit, the others step back */
 .window-base-new:not(.is-active) .window-title { color: var(--zenith-text-tertiary, var(--zenith-text-secondary)); }
 .window-base-new.is-active { border-color: var(--zenith-border-strong); }
-.window-base-new.is-active .window-header {
-  background: color-mix(in srgb, var(--zenith-bg-tertiary) 86%, var(--zenith-text-primary));
-  box-shadow: inset 0 2px 0 var(--zenith-accent-hot);
-}
 .window-base-new.is-maximized { border-radius: 0; border-color: transparent; }
 .window-base-new.is-maximized .window-header { cursor: default; border-radius: 0; }
 .window-content-new.is-frameless { border-radius: var(--zenith-radius-lg); }

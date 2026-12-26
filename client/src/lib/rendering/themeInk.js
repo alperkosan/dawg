@@ -23,5 +23,14 @@ export const lift = (alpha) => `rgba(${read('lift-rgb', '255, 255, 255')}, ${alp
 /** Lettering and firm outlines */
 export const ink = (alpha) => `rgba(${read('text-primary-rgb', '242, 239, 234')}, ${alpha})`;
 
+/**
+ * A line of a grid. Where the ground is light enough to be cut into it is a dark groove, which the eye
+ * passes over; on a ground near black it can only be drawn on top.
+ */
+export const groove = (strength) => {
+  const [r, g, b] = read('bg-primary-rgb', '0, 0, 0').split(',').map(Number);
+  return !onLight() && r + g + b > 45 ? `rgba(0, 0, 0, ${Math.min(0.8, strength * 2.4)})` : ink(strength);
+};
+
 /** The user's own colour, made to stand out: brighter in the dark, deeper on light */
 export const vivid = (value, by = 42) => (onLight() ? Math.round(value * 0.62) : Math.min(255, value + by));
