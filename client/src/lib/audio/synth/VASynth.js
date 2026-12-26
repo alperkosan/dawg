@@ -10,6 +10,7 @@
  */
 
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
+import { noteRandom } from './noteRandom.js';
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO, tempo } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
@@ -71,6 +72,7 @@ export class VASynth {
         this.unisonSpread = 0.5; // Stereo spread 0-1
         this.lastPlayedFreq = null; // For portamento
         this.stale = false; // the next note needs new nodes
+        this.number = 0; // which note of the song this is, see noteRandom
 
         // Oscillator settings
         this.oscillatorSettings = [
@@ -235,7 +237,8 @@ export class VASynth {
         this.lastPlayedFreq = baseFrequency;
 
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM & stereo unison)
-        const polyDrift = this.voiceMode === 'poly' ? (Math.random() - 0.5) * 2.8 : 0;
+        const random = noteRandom(this.number, midiNote);
+        const polyDrift = this.voiceMode === 'poly' ? (random() - 0.5) * 2.8 : 0;
 
         this.oscillatorSettings.forEach((settings, i) => {
             if (!settings.enabled) return;
@@ -256,7 +259,8 @@ export class VASynth {
                         spread: settings.unisonSpread ?? 60,
                         waveform: settings.waveform,
                         pulseWidth: settings.pulseWidth ?? 0.5,
-                        baseDetune: detuneWithDrift
+                        baseDetune: detuneWithDrift,
+                        random
                     }
                 );
 

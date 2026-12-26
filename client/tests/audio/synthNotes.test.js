@@ -11,7 +11,8 @@ const env = (more) => ({ attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.2, v
 const sound = (more) => ({
   oscillators: [osc(), off, off, off],
   filter: { type: 'lowpass', cutoff: 1000, resonance: 1, envelopeAmount: 0, keyTracking: 0, drive: 0 },
-  filterEnvelope: env(), amplitudeEnvelope: env(), lfo: { frequency: 0, depth: 0 }, voiceMode: 'mono', portamento: 0, legato: false, ...more,
+  filterEnvelope: env(), amplitudeEnvelope: env(), fm: { enabled: false }, transient: { enabled: false }, modulation: [],
+  lfo: { frequency: 0, depth: 0 }, voiceMode: 'mono', portamento: 0, legato: false, ...more,
 });
 const voice = (Synth, context, more) => {
   const synth = new Synth(context);
@@ -132,5 +133,24 @@ describe('keys held on a mono sound', () => {
     instrument.noteOn(60, 90, 0.5);
     instrument.noteOff(48, 0.6);
     expect(pitch()).toBe(60);
+  });
+});
+
+describe('the drift between notes', () => {
+  const detunes = async (Instrument, type) => {
+    const context = fakeContext();
+    const preset = sound({ effects: {}, voiceMode: 'poly', oscillators: [osc(), osc({ waveform: 'warm_saw', unisonVoices: 3, unisonDetune: 20 }), off, off] });
+    const instrument = new Instrument({ id: 'x', name: 'x', type, preset }, context);
+    await instrument.initialize();
+    for (const [i, note] of [60, 60, 64].entries()) instrument.noteOn(note, 100, 0.1 + i);
+    return madeOf(context, 'Oscillator').filter((node) => node.started).map((node) => node.detune.now);
+  };
+
+  it.each([['Nova', ZenithSynthInstrument, 'zenith'], ['Volt', VASynthInstrument, 'vasynth']])('%s is the same every time a song is rendered, and different from note to note', async (_, Instrument, type) => {
+    const [first, again] = [await detunes(Instrument, type), await detunes(Instrument, type)];
+    expect(again).toEqual(first);
+    expect(first).toHaveLength(12);
+    expect(new Set(first).size).toBe(12);
+    expect(Math.max(...first.filter((_, i) => i % 4 === 0).map(Math.abs))).toBeLessThanOrEqual(1.6);
   });
 });

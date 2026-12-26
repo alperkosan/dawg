@@ -46,6 +46,7 @@ export class VASynthInstrument extends BaseInstrument {
         // Polyphony support
         this.maxVoices = 8; // Default polyphony
         this.voices = new Map(); // midiNote -> VASynth instance
+        this.noteCount = 0; // since the song started, see noteRandom
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId (for cleanup)
         this._offlineVoices = [];
         this._offlineNoteQueues = new Map();
@@ -183,6 +184,7 @@ export class VASynthInstrument extends BaseInstrument {
                 if (!monoVoice) {
                     // Create mono voice on first note or after cleanup
                     monoVoice = new VASynth(this.audioContext);
+                    monoVoice.number = this.noteCount++;
                     monoVoice.loadPreset(this.preset);
                     if (this.modulationMatrix.length > 0) {
                         monoVoice.updateParameters({ modulationMatrix: this.modulationMatrix });
@@ -296,6 +298,7 @@ export class VASynthInstrument extends BaseInstrument {
                 // ✅ POLYPHONIC MODE: Create separate voice per note
                 if (this._isOfflineContext()) {
                     const voice = new VASynth(this.audioContext);
+                    voice.number = this.noteCount++;
                     voice.loadPreset(this.preset);
                     if (this.modulationMatrix.length > 0) {
                         voice.updateParameters({ modulationMatrix: this.modulationMatrix });
@@ -417,6 +420,7 @@ export class VASynthInstrument extends BaseInstrument {
 
                 // Create new voice for this note
                 const voice = new VASynth(this.audioContext);
+                voice.number = this.noteCount++;
                 voice.loadPreset(this.preset);
                 if (this.modulationMatrix.length > 0) {
                     voice.updateParameters({ modulationMatrix: this.modulationMatrix });
@@ -636,6 +640,7 @@ export class VASynthInstrument extends BaseInstrument {
      */
     stopAll() {
         if (!this._isInitialized) return;
+        this.noteCount = 0;
 
         console.log(`🛑 VASynth stopAll: ${this.name} (${this.voices.size} voices)`);
 

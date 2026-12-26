@@ -8,12 +8,12 @@ import { clampedValue } from './modulation/VoiceModulation.js';
  * for when something has to be connected to both).
  */
 export class MorphOscillator {
-  constructor(context, frequency, { waveform, waveformB, morph = 0, moving = false, eager = moving, ...options }) {
+  constructor(context, frequency, { waveform, waveformB, morph = 0, moving = false, eager = moving, random = Math.random, ...options }) {
     this.context = context;
     this.frequency = frequency;
     this.voices = options.voices || 1;
     // The same tiny detuning on both sides keeps the pair in step
-    this.options = { ...options, voices: this.voices, jitter: Array.from({ length: this.voices }, () => (this.voices > 1 ? (Math.random() - 0.5) * 3 : 0)) };
+    this.options = { ...options, voices: this.voices, jitter: Array.from({ length: this.voices }, () => (this.voices > 1 ? (random() - 0.5) * 3 : 0)) };
     this.waveforms = [waveform, waveformB];
     this.morph = morph;
     this.moving = moving;

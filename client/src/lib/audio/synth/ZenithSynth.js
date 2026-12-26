@@ -16,6 +16,7 @@ import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from 
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
+import { noteRandom } from './noteRandom.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
@@ -48,6 +49,7 @@ export class ZenithSynth {
         this.driveInput = null;
         this._levelSources = [];
         this._drift = 0;
+        this.number = 0; // which note of the song this is, see noteRandom
         this._noteCutoff = 2000;
         this._restCutoff = 2000;
 
@@ -306,7 +308,8 @@ export class ZenithSynth {
 
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM, unison on ANY wave, and cached noise)
         const routed = new Set(usable(this.modSlots).map((s) => s.destination));
-        const polyDrift = this.voiceMode === 'poly' ? (Math.random() - 0.5) * 3.2 : 0;
+        const random = noteRandom(this.number, midiNote);
+        const polyDrift = this.voiceMode === 'poly' ? (random() - 0.5) * 3.2 : 0;
         this._drift = polyDrift;
 
         this.oscillatorSettings.forEach((settings, i) => {
@@ -351,7 +354,8 @@ export class ZenithSynth {
                     detune: settings.unisonDetune || 0,
                     spread: settings.unisonSpread || 0,
                     pulseWidth: settings.pulseWidth ?? 0.5,
-                    baseDetune: detuneWithDrift
+                    baseDetune: detuneWithDrift,
+                    random
                 });
                 const oscGain = this.context.createGain();
                 oscGain.gain.setValueAtTime(settings.level, time);
@@ -375,7 +379,8 @@ export class ZenithSynth {
                         spread: settings.unisonSpread ?? 65,
                         waveform: settings.waveform,
                         pulseWidth: settings.pulseWidth ?? 0.5,
-                        baseDetune: detuneWithDrift
+                        baseDetune: detuneWithDrift,
+                        random
                     }
                 );
 

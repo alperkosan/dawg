@@ -34,7 +34,8 @@ export class SupersawOscillator {
         this.waveform = options.waveform || 'supersaw_bright';
         this.pulseWidth = options.pulseWidth ?? 0.5;
         this.baseDetune = options.baseDetune ?? 0;
-        this.jitter = options.jitter || Array.from({ length: this.voices }, () => (this.voices > 1 ? (Math.random() - 0.5) * 3.0 : 0));
+        const random = options.random || Math.random;
+        this.jitter = options.jitter || Array.from({ length: this.voices }, () => (this.voices > 1 ? (random() - 0.5) * 3.0 : 0));
 
         // Audio nodes (shared L/R stereo panners avoid allocating N per-oscillator StereoPanner + Gain nodes)
         this.oscillators = [];

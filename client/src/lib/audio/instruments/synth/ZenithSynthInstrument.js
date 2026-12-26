@@ -26,6 +26,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         this._requestedMaxVoices = 16;
         this.lowLoadMode = false;
         this.voices = new Map(); // midiNote -> ZenithSynth instance
+        this.noteCount = 0; // since the song started, see noteRandom
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId
         this._releasingVoices = new Set(); // Track retriggered/stolen voices awaiting dispose so stopAll() kills them too
         this._releasedAt = new Map(); // midiNote -> AudioContext release start time (for release-priority stealing & chord transitions)
@@ -284,6 +285,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 if (!monoVoice) {
                     // Create mono voice
                     monoVoice = new ZenithSynth(this.audioContext);
+                    monoVoice.number = this.noteCount++;
                     monoVoice.lowLoadMode = this.lowLoadMode;
                     monoVoice.loadPreset(this.preset);
                     monoVoice.masterGain.connect(this.masterGain);
@@ -304,6 +306,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     // OfflineAudioContext pre-schedules all notes synchronously before startRendering().
                     // Never steal or synchronously dispose voices before startRendering() finishes!
                     const voice = new ZenithSynth(this.audioContext);
+                    voice.number = this.noteCount++;
                     voice.lowLoadMode = false;
                     voice.loadPreset(this.preset);
                     voice.masterGain.connect(this.masterGain);
@@ -409,6 +412,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
 
                 // Create new voice
                 const voice = new ZenithSynth(this.audioContext);
+                voice.number = this.noteCount++;
                 voice.lowLoadMode = this.lowLoadMode;
                 voice.loadPreset(this.preset);
                 voice.masterGain.connect(this.masterGain);
@@ -622,6 +626,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
      */
     stopAll() {
         if (!this._isInitialized) return;
+        this.noteCount = 0;
 
         this.voiceTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
         this.voiceTimeouts.clear();
