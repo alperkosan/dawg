@@ -77,6 +77,19 @@ describe('a drum kit in one instrument', () => {
     expect(kit.hits).toEqual([]);
   });
 
+  it('lets every take of an accent have its turn, in the same order each time', async () => {
+    const accents = async () => {
+      sources = [];
+      const kit = await open('boom-bap');
+      for (let i = 0; i < 32; i++) kit.noteOn(42, i % 4 ? 70 : 110, i / 4);
+      return sources.map((s) => s.buffer.name.match(/_v(\d_\d)/)[1]);
+    };
+    const takes = await accents();
+    expect(takes.filter((_, i) => i % 4 === 0)).toEqual(['4_1', '4_2', '4_3', '4_4', '4_1', '4_2', '4_3', '4_4']);
+    expect(takes.filter((_, i) => i % 4)).toEqual(Array.from({ length: 24 }, (_, i) => `2_${i % 4 + 1}`));
+    expect(await accents()).toEqual(takes);
+  });
+
   it('is kept whole in a project', () => {
     const { pads } = DRUM_KITS[0];
     expect(readPatch('sample', { pads, multiSamples: [1] }).pads).toEqual(pads);

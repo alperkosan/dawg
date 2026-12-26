@@ -40,7 +40,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         // Sample mapping
         this.sampleMap = null; // midiNote -> { buffer, baseNote, pitchShift }
 
-        this.roundRobinCounters = new Map();
+        this.roundRobinCounters = new Map(); // key and layer -> hits so far
 
         // Playback settings
         this.ownPolyphony = instrumentData.pads ? 32 : 16; // a whole kit rings at once
@@ -388,7 +388,10 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.sampleMap = this._buildSampleMap();
     }
 
-    /** The recording a key plays at this velocity; repeated hits take turns between its takes. */
+    /**
+     * The recording a key plays at this velocity; repeated hits take turns between its takes. Soft and hard
+     * hits count for themselves, else every accent of a steady pattern would fall on the same take.
+     */
     _getSampleMapping(midiNote, velocity) {
         let entry = this.sampleMap.get(midiNote);
         if (entry instanceof Map) {
@@ -396,8 +399,9 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
         if (!entry || entry.takes.length < 2) return entry || null;
 
-        const turn = this.roundRobinCounters.get(midiNote) || 0;
-        this.roundRobinCounters.set(midiNote, turn + 1);
+        const layer = `${midiNote} ${entry.url}`;
+        const turn = this.roundRobinCounters.get(layer) || 0;
+        this.roundRobinCounters.set(layer, turn + 1);
         return entry.takes[turn % entry.takes.length];
     }
 
