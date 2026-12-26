@@ -30,6 +30,8 @@ const DRAWINGS = {
   Clipper: <>{line('M8 10l2-4 2 4M20 10l2-4 2 4', 2, FAINT)}{line('M3 24L8 10.500h4L17 24l3.500-13.500h4L29 24', 2.6)}</>,
   ArcadeCrusher: <>{line('M3 20h4v-6h4V8h5v6h3v8h4v-5h3v3h3', 2.8)}</>,
   Vinyl: <><path d="M16 3a13 13 0 1 0 0 26 13 13 0 0 0 0-26zm0 10.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fillRule="evenodd" opacity=".95" /><path d="M16 7.500a8.500 8.500 0 0 1 8.500 8.500M7.500 16a8.500 8.500 0 0 0 8.500 8.500" fill="none" stroke="var(--tile)" strokeWidth="1.600" /></>,
+  // A lit window behind mist, one bar wiped clear
+  Bugu: <><path d="M6 4h20v24H6z" fill="none" stroke="currentColor" strokeWidth="2.400" strokeLinejoin="round" /><circle cx="12" cy="12" r="2.600" opacity={FAINT} /><circle cx="12" cy="20" r="2.600" opacity={FAINT} /><path d="M17.500 7.500c1.500-.8 4.500-.8 5.500 0v14.500c-1.200 1.600-1.800.2-2.600 1.900-.7-1.500-1.800-.5-2.900-1.900z" /></>,
   // A sound in a room
   ModernReverb: <><circle cx="7" cy="16" r="3.500" />{line('M13 9.500a9 9 0 0 1 0 13')}{line('M18 6a14 14 0 0 1 0 20', 2.4, 0.65)}{line('M23 3a19 19 0 0 1 0 26', 2.4, FAINT)}</>,
   // The same hit again and again

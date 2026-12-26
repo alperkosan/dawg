@@ -367,6 +367,14 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'Old Record, Dust and Drift',
     topology: 'WEAR / WOW / CRACKLE',
   },
+  Bugu: {
+    type: 'Bugu',
+    brandName: 'CRATE',
+    modelCode: 'TXT-04',
+    category: 'texture-lab',
+    tagline: 'Old Record, Dust and Drift',
+    topology: 'WEAR / WOW / CRACKLE',
+  },
 
   // === SPACETIME SERIES ===
   ModernReverb: {

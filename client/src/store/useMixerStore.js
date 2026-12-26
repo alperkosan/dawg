@@ -11,6 +11,7 @@ import { normalizeEffectParam, normalizeEffectSettings } from '@/lib/audio/effec
 import { pluginRegistry } from '@/config/pluginConfig';
 import { storeManager } from './StoreManager';
 import { connect as listenCompressor, fresh } from '@/components/plugins/kit/result/session';
+import { startingSound } from '@/lib/audio/effects/bugu/start';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
 const deepCloneSettings = (settings) => {
@@ -191,6 +192,8 @@ export const useMixerStore = create((set, get) => ({
       console.error('❌ Plugin definition not found for:', effectType);
       return null;
     }
+
+    if (effectType === 'Bugu' && !settings?.sound) settings = { ...settings, sound: startingSound(trackId) };
 
     const listen = effectType === 'Compressor' && !Object.keys(settings || {}).length;
     const startListening = (id) => {

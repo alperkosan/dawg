@@ -47,7 +47,7 @@ export class BuguEffect extends BaseEffect {
     this.workletNode = null;
     if (isOffline(context)) renders.set(context, [...(renders.get(context) || []), this]);
     else {
-      const S = resolve(this.values);
+      const S = this._now();
       this._make({ sound: soundFor(S), levels: this._levels(S) });
       this.sent = { key: S.key, levels: JSON.stringify(this._levels(S)) };
       this.unfollow = followInsert(this, (clock) => this._post({ type: 'clock', clock }));
@@ -61,7 +61,7 @@ export class BuguEffect extends BaseEffect {
       const node = new AudioWorkletNode(this.context, NAME, {
         numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', processorOptions: { bugu },
       });
-      node.parameters?.get('wet')?.setValueAtTime(resolve(this.values).wet, this.context.currentTime);
+      node.parameters?.get('wet')?.setValueAtTime(this._now().wet, this.context.currentTime);
       this.inputNode.connect(node);
       node.connect(this.outputNode);
       this.workletNode = node;
@@ -77,9 +77,18 @@ export class BuguEffect extends BaseEffect {
 
   // ---- settings
 
+  _now() { return resolve(this.trying ? { ...this.values, sound: this.trying } : this.values); }
+
+  /** Another sound for as long as the pointer rests on it. It is heard, but it is no setting. */
+  attempt(id) {
+    if ((id || null) === (this.trying || null)) return;
+    this.trying = id || null;
+    this._turn();
+  }
+
   updateParameter(name, value) {
     this.values = { ...this.values, [name]: value?.value ?? value };
-    if (name === 'wet') this.workletNode?.parameters?.get('wet')?.setTargetAtTime(resolve(this.values).wet, this.context.currentTime, 0.02);
+    if (name === 'wet') this.workletNode?.parameters?.get('wet')?.setTargetAtTime(this._now().wet, this.context.currentTime, 0.02);
     // Several settings arrive one after the other: a preset, an undo
     if (!this.turning) { this.turning = true; queueMicrotask(() => { this.turning = false; if (!this.gone) this._turn(); }); }
     return true;
@@ -91,7 +100,7 @@ export class BuguEffect extends BaseEffect {
 
   /** Settings have changed: what the processor can take at once, it gets at once. */
   _turn() {
-    const S = resolve(this.values), levels = this._levels(S), text = JSON.stringify(levels);
+    const S = this._now(), levels = this._levels(S), text = JSON.stringify(levels);
     if (S.key !== this.sent.key) {
       this.score = this._score(S);
       this._post({ type: 'sound', sound: soundFor(S), levels, score: this.score });
@@ -142,8 +151,9 @@ export class BuguEffect extends BaseEffect {
     this.loudness = fit.loudness;
     const kept = { key: S.key, ...fit };
     this.fits.set(S.key, kept);
-    const now = resolve(this.values);
+    const now = this._now();
     if (now.key !== S.key) return;
+    if (this.trying) { this._turn(); return; }
     this.values = { ...this.values, fit: kept };
     this._turn();
     this.onFit?.(kept);
@@ -163,7 +173,7 @@ export class BuguEffect extends BaseEffect {
       if (frames < LISTEN * rate) return;
       this.hearing();
       const x = [0, 1].map((c) => { const y = new Float32Array(frames); let at = 0; for (const p of parts) { y.set(p[c], at); at += p[c].length; } return y; });
-      const S = resolve(this.values), bpm = songTiming(this.context).bpm || 120;
+      const S = this._now(), bpm = songTiming(this.context).bpm || 120;
       this._fitOn(S, x, bpm, rate).then((fit) => this._keep(S, fit)).catch(() => {});
     };
     port.addEventListener('message', receive);
@@ -235,7 +245,7 @@ export class BuguEffect extends BaseEffect {
     names.forEach((name) => this.asked.add(name));
     try {
       const made = await this._breathsFor(S, missing);
-      if (this.gone || resolve(this.values).key !== S.key) return;
+      if (this.gone || this._now().key !== S.key) return;
       for (const { id, swell } of made) { this._post({ type: 'swell', sound: S.key, id, swell }); this.posted.add(`${S.key}\n${id}`); }
       // Only the last two sounds stay with the processor
       const keys = [...new Set([...this.posted].map((id) => id.slice(0, id.lastIndexOf('\n'))))];
@@ -261,10 +271,10 @@ export class BuguEffect extends BaseEffect {
   hear(song) {
     if (this.gone) return;
     this.stage = this._stage(song);
-    const S = resolve(this.values);
+    const S = this._now();
     if (!this._sendScore(S)) this._breaths(S);
     this._measure(S);
-    this._say({ channels: this.stage.channels.map((c) => c.id) });
+    this._say({ names: this.stage.channels.map((c) => c.name || '') });
   }
 
   _say(news) {
@@ -274,13 +284,13 @@ export class BuguEffect extends BaseEffect {
     this.views.forEach((view) => view(next));
   }
 
-  /** For the window: { breath: 'ready' | 'making' | 'off' | 'none' | 'several' | 'audio' | 'bus' | 'failed', channels }. */
+  /** For the window: { breath: 'ready' | 'making' | 'off' | 'none' | 'several' | 'audio' | 'bus' | 'failed', names }. */
   watch(view) { this.views.add(view); view(this.status); return () => this.views.delete(view); }
 
   // ---- render
 
   async prepare(song) {
-    const S = resolve(this.values);
+    const S = this._now();
     let swells = [], airs = {}, score;
     if (song && this.at) {
       this.stage = this._stage({ ...song, instruments: listOf(song.instruments) });

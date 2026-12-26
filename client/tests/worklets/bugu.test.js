@@ -227,6 +227,15 @@ describe('Buğu, the processor', () => {
     expect(node.shot).toBeLessThanOrEqual(9);
   });
 
+  it('measures the same melody the same way, also as the first work of a fresh worker', () => {
+    const S = resolve({ sound: 'ferry' }), ask = () => work.fit({ x: melody(8), rate: RATE, bpm: BPM, recipe: S.recipe, mix: shares(S), strokes: said.strokes, chords: said.chords });
+    delete globalThis.currentTime;
+    const first = ask();
+    expect(first.pairs.every(Number.isFinite)).toBe(true);
+    globalThis.currentTime = 77.7;
+    expect(ask()).toEqual(first);
+  });
+
   it('survives a broken neighbour', () => {
     const x = melody(2);
     x[0][RATE] = NaN;

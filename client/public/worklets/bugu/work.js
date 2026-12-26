@@ -1,12 +1,12 @@
 /** What the worker of Buğu does (bugu.worker.js). Plain functions, so tests and exports without a Worker can call them too. */
 import { air } from './ambience.js';
 import { Chain, latencyOf } from './chain.js';
-import { lufs, pairs, render } from './measure.js';
+import { lufs, pairs, render, rewind } from './measure.js';
 import { makeSwell } from './swell.js';
 
 const QUIET = -70;
-let chain = null; // kept: its memory is most of the work
-const chainAt = (rate) => (chain?.rate === rate ? chain : (globalThis.sampleRate = rate, chain = new Chain(rate)));
+/** A new one for every piece of work: dust and drift of an earlier one must not get into this. */
+const chainAt = (rate) => { globalThis.sampleRate = rate; return new Chain(rate); };
 const scaled = (x, gain) => x.map((ch) => ch.map((v) => v * gain));
 
 /** On one speaker no more than 2.7 dB may get lost: how much of the difference between the sides may stay. */
@@ -31,7 +31,7 @@ export function fit({ x, rate, bpm, recipe, mix, strokes = [], chords = [] }) {
   const led = x.map((ch) => { const y = new Float32Array(lead + ch.length); y.set(ch.subarray(from)); y.set(ch, lead); return y; });
   const round = (list) => { const all = frames(list); return [...all.filter((f) => f >= from).map((f) => f - from), ...all.map((f) => f + lead)]; };
   for (const _ of c.prepare(recipe, bpm)); // eslint-disable-line no-unused-vars
-  c.sync(-lead / perBeat, 0, bpm);
+  rewind(c, -lead / perBeat, bpm);
   const layers = render(c, scaled(led, 10 ** ((-20 - loudness) / 20)), { strokes: round(strokes), chords: round(chords), beat: -lead / perBeat, perBeat }, latencyOf(rate)).map((l) => l.map((ch) => ch.subarray(lead)));
   const side = sideFor(layers, mix), none = new Float32Array(x[0].length);
   for (const [l, r] of layers) for (let i = 0; side < 1 && i < l.length; i++) { const m = (l[i] + r[i]) / 2, d = ((l[i] - r[i]) / 2) * side; l[i] = m + d; r[i] = m - d; }

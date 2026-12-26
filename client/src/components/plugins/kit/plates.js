@@ -28,6 +28,7 @@ export const PLATES = {
   Clipper: { name: 'Shear', job: 'level', find: 'kırpma soft hard', paint: '#ABADA8' },
   ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
   Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl lofi lo-fi', paint: '#3D4B5C', dark: true },
+  Bugu: { name: 'Buğu', added: '2026-12-26', job: 'space', find: 'melodi melody pus sis mist fog lofi uzak distance hazır sound pencere window nefes breath', paint: '#2E2738', dark: true },
   ModernReverb: { name: 'Aether', job: 'space', find: 'oda salon hall room', paint: '#8E92B8' },
   ModernDelay: { name: 'Chrono', job: 'space', find: 'eko echo yankı tekrar', paint: '#6F5443', dark: true },
   StardustChorus: { name: 'Stardust', job: 'motion', find: 'koro', paint: '#DBA5A2' },

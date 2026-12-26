@@ -1,13 +1,13 @@
-import React, { useContext, useEffect, useId, useRef, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Minus, Power, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import './kit.css';
 import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
-import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { BONE, INK } from './plates';
+import { usePlateKeys } from './usePlateKeys';
 
 const Mark = () => (
   <svg className="fp-mark" viewBox="2 4 29 23" aria-label="DAWG">
@@ -40,7 +40,7 @@ function Name({ p }) {
   );
 }
 
-function PresetMenu({ p, anchor, onClose }) {
+export function PresetMenu({ p, anchor, onClose }) {
   const { t } = useLocale();
   const ref = useRef(null);
   const [query, setQuery] = useState('');
@@ -142,34 +142,14 @@ export function Faceplate({ plugin: p, screen, children, pages, footer, tools })
   const current = pages?.find((x) => x.id === page) || pages?.[0];
   const ink = p.plate.dark ? BONE : INK;
 
-  // The arrangement takes undo and Delete before any window sees them, so claim them for keys pressed in here.
-  // Below SYSTEM, so a plugin can still give Delete its own meaning.
   const plate = useRef(null);
-  const latest = useRef(p);
-  latest.current = p;
-  const open = useRef(menu);
-  open.current = menu;
-  const close = useRef(null);
-  close.current = frame?.onClose;
-  const id = useId();
-  useEffect(() => {
-    ShortcutManager.registerContext(`Plugin_${id}`, SHORTCUT_PRIORITY.SYSTEM - 1, {
-      onKeyDown: (e) => {
-        if (!plate.current?.contains(e.target) || e.target.tagName === 'SELECT') return false;
-        if (e.key === 'Delete' || e.key === 'Backspace') return true;
-        if (e.key === 'Escape' && latest.current.cancel?.()) return true;
-        if (e.key === 'Escape' && !open.current) {
-          close.current?.();
-          return true;
-        }
-        if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return false;
-        e.preventDefault();
-        latest.current[e.shiftKey ? 'redo' : 'undo']();
-        return true;
-      }
-    });
-    return () => ShortcutManager.unregisterContext(`Plugin_${id}`);
-  }, [id]);
+  usePlateKeys(plate, p, {
+    onEscape: () => {
+      if (menu) return false; // the menu closes itself
+      frame?.onClose();
+      return true;
+    },
+  });
 
   return (
     <div

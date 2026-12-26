@@ -48,6 +48,8 @@ import OrbitPannerUI_V2 from '@/components/plugins/effects/OrbitPannerUI_V2'; //
 // Tier 3: Specialized
 import ArcadeCrusherUI_V2 from '@/components/plugins/effects/ArcadeCrusherUI_V2'; // ✨ v2.0
 import VinylUI from '@/components/plugins/effects/VinylUI';
+import BuguUI from '@/components/plugins/bugu/BuguUI';
+import { DEFAULTS as BUGU_DEFAULTS } from '@/lib/audio/effects/bugu/sounds';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
 import TransientDesignerUI_V2 from '@/components/plugins/effects/TransientDesignerUI_V2'; // ✨ v2.0
@@ -334,6 +336,18 @@ export const pluginRegistry = {
       wet: 1
     },
     presets: vinylPresets
+  },
+  'Bugu': {
+    type: 'Bugu',
+    category: 'The Spacetime Chamber',
+    story: "Puts a melody behind a misted window: twelve sounds, a breath before every phrase, bars wiped clear",
+    toneNode: 'Bugu',
+    uiComponent: BuguUI,
+    plate: true, // draws its own frame, as the plates do
+    initialSize: { width: 720, height: 440 },
+    minSize: { width: 600, height: 370 },
+    defaultSettings: BUGU_DEFAULTS,
+    presets: [] // its sounds are its presets
   },
   'PitchShifter': {
     type: 'PitchShifter',

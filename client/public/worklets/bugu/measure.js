@@ -86,6 +86,12 @@ export function pairs(layers, levels, rate) {
   return Array.from(out, (v) => +v.toPrecision(5));
 }
 
+/** A prepared chain at the start of its own time: the same work gives the same result, whatever was done before it. */
+export function rewind(chain, beat, bpm) {
+  globalThis.currentTime = 0;
+  chain.sync(beat, 0, bpm);
+}
+
 /** Runs a whole sound through a chain. `events` of the song in frames; the latency is taken off. */
 export function render(chain, x, { strokes = [], chords = [], beat = 0, perBeat }, latency) {
   const n = x[0].length, layers = [0, 1, 2, 3].map(() => [new Float32Array(n), new Float32Array(n)]), input = [new Float32Array(BLOCK), new Float32Array(BLOCK)];

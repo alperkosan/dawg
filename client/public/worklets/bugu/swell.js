@@ -4,7 +4,7 @@
  */
 import { Chain, Cut, db, ease, latencyOf } from './chain.js';
 import { BLOCK, Unit } from './engines.js';
-import { render } from './measure.js';
+import { render, rewind } from './measure.js';
 
 export const breathFrames = (breath, perBeat) => Math.round((breath.beats ?? 0.5) * perBeat);
 
@@ -20,7 +20,7 @@ export function makeSwell(raw, recipe, { rate, bpm, chain = new Chain(rate) }) {
   if (length < rate * 0.04 || take < rate * 0.05) return null;
   const quiet = { ...recipe, trace: { ...recipe.trace, echo: null, room: null } };
   finish(chain, quiet, bpm);
-  chain.sync(0, 0, bpm);
+  rewind(chain, 0, bpm);
   const [near, far] = render(chain, raw.map((ch) => ch.subarray(0, Math.max(take, Math.round(0.15 * rate)))), { strokes: [0], perBeat }, latencyOf(rate));
 
   const frames = Math.ceil((length + 0.1 * rate) / BLOCK) * BLOCK, wet = [new Float32Array(frames), new Float32Array(frames)], fade = Math.round(0.045 * rate);
