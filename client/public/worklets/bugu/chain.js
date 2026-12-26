@@ -215,7 +215,8 @@ export class Chain {
     this.duck = 1;
     this.chords = [];
     this.strokes = [];
-    this.first = this.front = 0; // frames of silence at the end of the first engines, and of all before the trace
+    // Frames of silence at the end of the first engines, of all before the trace, and of the note itself
+    this.first = this.front = this.shown = 0;
   }
 
   _slow({ rate = 0.5, cycle, smooth = 45, pitch }, bpm) {
@@ -255,7 +256,7 @@ export class Chain {
    *   strokes: [{ at, gap, seed }]  a note begins at frame `at` of the block; the next one comes `gap` frames later (0: not known)
    *   chords:  [at]                 the harmony changes
    * `beat` is the place in the song of the first frame, `perBeat` frames per beat.
-   * `gone`: only the trace is still heard, `near` and `far` are left as they are.
+   * `gone`: only the trace is still heard, `near` and `far` need not be right.
    */
   run(input, events, beat, perBeat, gone = false) {
     const { recipe, rate, used, units, mid, bent } = this;
@@ -292,7 +293,9 @@ export class Chain {
       if (used.has('phaser')) m = units.phaser.run(m);
     }
     m = this.pad.run(m, middle - bend - this.lag);
-    if (front && gone) this.front = !first && silent(m) ? this.front + BLOCK : 0;
+    // The motors of the record and the phaser go on, and so does the clock of the sampler: the next sound that uses them
+    // finds them where they would be
+    if (front && gone) this.front = !first && !used.has('record') && !used.has('phaser') && silent(m) ? this.front + BLOCK : 0;
 
     const swing = M.swing || 0, pan = M.pan || 0, turn = M.swingBeats || 1, drops = C.drops || 0;
     if (swing || pan) {
@@ -320,7 +323,8 @@ export class Chain {
     }
     this.low.run(m);
     this._envelopes(late, T, perBeat);
-    if (!gone) this._layers(m, C, beat - middle / perBeat);
+    if (!gone || this.shown <= pause) this._layers(m, C, beat - middle / perBeat);
+    if (gone) this.shown = !used.has('grain') && !C.drift && silent(m) && silent(this.near) && silent(this.far) ? this.shown + BLOCK : 0;
     this._trace(this.align.run(m, FILTER), T, late, perBeat);
 
     for (const list of [this.strokes, this.chords]) {
