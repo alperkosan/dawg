@@ -131,16 +131,20 @@ function region(a) {
   return { top: Math.round(top), bottom: Math.round(bottom) };
 }
 
-/** Seconds until the kick has sunk under the bass again. */
-function sinks(a, kick = a.k, raise = 0) {
-  return middle(a.both.filter((_, i) => i < 40).map((i) => { const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(kick, at, s, a.rate), b = curve(a.b, at, s, a.rate); for (let t = k.length - 1; t > 20; t--) if (k[t] > b[t] + raise) return t / 1000; return 0.02; }));
+/** Seconds until the kick is over: it has sunk under the bass, or, under a louder bass, lost most of itself. */
+function sinks(a) {
+  return middle(a.both.filter((_, i) => i < 40).map((i) => {
+    const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(a.k, at, s, a.rate), b = curve(a.b, at, s, a.rate), body = Math.max(...k) - GOAL.head - 3;
+    for (let t = k.length - 1; t > 20; t--) if (k[t] > Math.min(b[t], body)) return t / 1000;
+    return 0.02;
+  }));
 }
 
 /** Finds depth and return for a bass as it is. */
 function fit(a, want = GOAL.head) {
   const { top, bottom } = region(a), gaps = sorted(a.hits.map((q) => q.gap)), often = gaps[Math.floor(gaps.length * 0.1)] ?? 1, until = sinks(a);
   // Back in place when the kick has sunk under the bass, and in any case before the next hit.
-  const back = clamp(Math.min(1.1 * until, 0.85 * often), 0.09, 0.22);
+  const back = clamp(Math.min(Math.max(1.1 * until, 0.12), 0.85 * often), 0.07, 0.22);
   const s = { ...DEFAULTS, back: Math.round(back * 1000) / 1000, top, bottom, hit: Math.round(a.level * 10) / 10, depth: 0 };
   const need = want - over(a, a.kick, a.low, 'head');
   if (need <= 1) return { settings: s, need, until, reached: want - need };
@@ -163,7 +167,7 @@ function length(a, bass, raise) {
  * { settings, state, facts, advice, show }
  * state   what is wrong, the one thing to say first:
  *         silent | alone | same | apart | fine | room | against | ring | quiet
- * advice  what this effect cannot do by itself, each with its size: flip (kick), shorten (kick), raise (bass)
+ * advice  what this effect cannot do by itself, each with its size: flip (kick), shorten (kick), raise (bass), lower (bass)
  * show    the hit that stands for the others
  */
 export function solve(a) {
@@ -177,6 +181,7 @@ export function solve(a) {
   const f = fit(a), facts = { hits: a.hits.length, both: a.both.length, head, ring, level, phase: ph.sum, until: f.until, reached: f.reached, need: f.need }, advice = {};
   if (ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
   if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 6)) / 2 };
+  if (f.settings.depth >= GOAL.far && f.reached < GOAL.head - 1) advice.lower = { by: Math.round(2 * Math.min(6, GOAL.head - f.reached)) / 2 };
   const bass = f.settings.depth > 0 ? heard(a, f.settings) : a.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
   if (rings - raise > GOAL.tail + 0.75) advice.shorten = length(a, bass, raise);
