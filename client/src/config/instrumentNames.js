@@ -47,6 +47,7 @@ const KINDS = [
   ['bell', /bell|glocken|celesta|chime|\bçan\b/],
   ['guitar', /guitar|gitar|nylon|\bgtr\b|ukulele|bağlama|santur/],
   ['strings', /string|violin|cello|viola|keman|yaylı/],
+  ['flute', /flute|flüt|\bney\b|recorder|piccolo/],
   ['brass', /brass|trumpet|horn|trombone|\bsax/],
   ['sub', /bass|\bbas\b|reese|donk/],
   ['voice', /choir|voice|vocal|\bvox\b|koro|vokal|\bses\b/],

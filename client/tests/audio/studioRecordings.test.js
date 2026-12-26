@@ -19,13 +19,22 @@ describe('studio instruments', () => {
     expect(missing).toEqual([]);
   });
 
-  it('covers every velocity at every recorded note, without overlap', () => {
-    Object.values(STUDIO_RECORDINGS).forEach((samples) => {
+  it('has a recording near every key for every velocity, and never two at once', () => {
+    Object.entries(STUDIO_RECORDINGS).forEach(([id, samples]) => {
+      const notes = samples.map((s) => s.midiNote);
+      for (const velocity of [1, 30, 60, 90, 110, 127]) {
+        for (let note = Math.min(...notes); note <= Math.max(...notes); note++) expect(Math.abs(recordingFor(samples, note, velocity).midiNote - note), `${id} ${note} ${velocity}`).toBeLessThanOrEqual(3);
+      }
+      // The flutes have soft recordings on every other note only; the nearest one plays
+      const whole = !/flute/.test(id);
       [...new Set(samples.map((s) => s.midiNote))].forEach((note) => {
         const takes = Object.groupBy(samples.filter((s) => s.midiNote === note), (s) => s.roundRobinIndex ?? 0);
         Object.values(takes).forEach((take) => {
           const layers = take.map((s) => s.velocityRange || { min: 0, max: 127 });
-          for (let v = 0; v <= 127; v++) expect(layers.filter((l) => v >= l.min && v <= l.max)).toHaveLength(1);
+          for (let v = 0; v <= 127; v++) {
+            const found = layers.filter((l) => v >= l.min && v <= l.max).length;
+            if (whole) expect(found).toBe(1); else expect(found).toBeLessThanOrEqual(1);
+          }
         });
       });
     });
@@ -90,6 +99,7 @@ describe('studio instruments', () => {
 
   it('draws a choir as voices, whatever it sings', () => {
     expect(['Choir Ah', 'Choir Oh', 'Choir', 'TR_OH_01'].map((name) => instrumentKind(name))).toEqual(['voice', 'voice', 'voice', 'open-hat']);
+    expect(['Flute', 'Alto Flute', 'Silk Flute'].map((name) => instrumentKind(name))).toEqual(['flute', 'flute', 'flute']);
   });
 
   it('gives the drum hits readable names and the right drawing', () => {

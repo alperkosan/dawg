@@ -99,6 +99,12 @@ const DRAWINGS = {
     <path className="bs" strokeWidth="6" d="M8 43V8c8-3 12 4 19 4 6 0 8-4 14-4L8 43" />
   </>),
   // The flare of a horn
+  // A piece of the tube: the mouth plate and two keys
+  flute: (<g transform="rotate(-28 24 24)">
+    <path className="b" d="M-8 17h64v14H-8z" /><path className="k" d="M13 17h2.600v14H13z" />
+    <ellipse className="k" cx="4" cy="24" rx="5" ry="3.200" />
+    <circle className="k" cx="26" cy="24" r="5" /><circle className="t" cx="26" cy="24" r="2.200" /><circle className="k" cx="40" cy="24" r="5" /><circle className="t" cx="40" cy="24" r="2.200" />
+  </g>),
   brass: (<>
     <path className="b" d="M-2 18h11c14 0 21-5 26-19v50c-5-14-12-19-26-19H-2z" />
     <ellipse className="k" cx="36" cy="24" rx="9.500" ry="24" /><ellipse className="t" cx="37.500" cy="24" rx="5" ry="17" />
