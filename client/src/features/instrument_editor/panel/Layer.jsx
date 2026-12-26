@@ -23,6 +23,7 @@ const EDGE = { left: 18, right: 16, top: 58, bottom: 30 };
 const place = (t) => Math.log(1 + t / EARLY) / Math.log(1 + LIFE / EARLY);
 const timeAt = (x) => EARLY * ((1 + LIFE / EARLY) ** x - 1);
 const MARKS = [0, 0.1, 0.25, 0.5, 1, 2, 4];
+const TAG = 130; // px a name takes on the picture
 const EQUAL = Math.SQRT1_2; // where the two meet, each carries half the power
 
 export function LayerScreen({ layer, instrument }) {
@@ -127,19 +128,26 @@ export function LayerScreen({ layer, instrument }) {
     },
     onReset: () => back.start && layer.move(back.start.at, back.start.amount),
   }] : [];
-  // Each name stands on its own shape: the front where its curve begins, the back inside its area
-  const tags = curves && [
-    { ...names.front, id: 'front', left: X(0.045, w), top: Math.max(EDGE.top - 27, Y(sampled(alone ? curves.alone : curves.front, X(0.045, w), w), h) - 33) },
-    !alone && back.amount > 0 && (() => {
-      const y = Y(sampled(curves.behind, X(1.4, w), w), h);
-      return { ...names.back, id: 'back', left: X(1.4, w), top: h - EDGE.bottom - y > 40 ? h - EDGE.bottom - 32 : y - 32 };
-    })(),
-  ].filter(Boolean);
+  // Each name stands on its own shape: the front above the start of its curve, the back inside its area
+  const front = curves && (alone ? curves.alone : curves.front);
+  const heights = (curve, from, to) => Array.from({ length: 9 }, (_, i) => Y(sampled(curve, from + ((to - from) * i) / 8, w), h));
+  const tags = [];
+  if (curves) {
+    const left = X(0.045, w);
+    tags.push({ ...names.front, id: 'front', left, top: Math.max(EDGE.top - 27, Math.min(...heights(front, left, left + TAG)) - 30) });
+    if (!alone && back.amount > 0) {
+      const top = h - EDGE.bottom - 32;
+      const places = [1.4, 2, 0.7, 0.35].map((t) => clamp(X(t, w), EDGE.left + TAG / 2, w - EDGE.right - TAG / 2));
+      const free = places.find((x) => Math.max(...heights(curves.behind, x - TAG / 2, x + TAG / 2)) < top - 4 && !heights(front, x - TAG / 2, x + TAG / 2).some((y) => y > top - 4 && y < top + 28));
+      const x = free ?? places[0];
+      tags.push({ ...names.back, id: 'back', left: x, top: free === undefined ? Math.min(...heights(curves.behind, x - TAG / 2, x + TAG / 2)) - 28 : top });
+    }
+  }
   const note = failed ? t('layer.failed') : pending ? `${pendingName(pending)} ${t('layer.preparing')}` : !drawn ? t('layer.fitting') : moved || alone ? '' : t('layer.hint');
   return (
     <Screen label="One note from its strike to its end: the recording, and the sound behind it" draw={draw} handles={handles}>
       <p className="inst-layer__note" ref={box}>{note}</p>
-      {tags?.map(({ id, name, kind, color, left, top }) => (
+      {tags.map(({ id, name, kind, color, left, top }) => (
         <span key={id} className="inst-layer__tag" data-side={id} style={{ left, top }}><InstrumentIcon kind={kind} of={instrument} color={color} size={20} />{name}</span>
       ))}
     </Screen>
