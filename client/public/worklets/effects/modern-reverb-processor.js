@@ -166,8 +166,12 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
   }
 
   reset() {
-    for (const b of [this.preL, this.preR, this.earlyL, this.earlyR, this.damped, this.now, this.spring, ...this.lines]) b.fill(0);
-    for (const d of [...this.diffusersL, ...this.diffusersR, ...this.plateL, ...this.plateR, this.shimmer]) d.reset();
+    // New memory is empty. Emptying it once more would only hold up the audio thread.
+    if (this.used) {
+      for (const b of [this.preL, this.preR, this.earlyL, this.earlyR, this.damped, this.now, this.spring, ...this.lines]) b.fill(0);
+      for (const d of [...this.diffusersL, ...this.diffusersR, ...this.plateL, ...this.plateR, this.shimmer]) d.reset();
+    }
+    this.used = false;
     this.at = 0;
     this.cutInL = this.cutOutL = this.cutInR = this.cutOutR = 0;
     this.topL = this.topR = this.earlyTopL = this.earlyTopR = 0;
@@ -209,6 +213,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     const sr = this.sampleRate;
     const frames = inL.length;
+    this.used = true;
     if (this._still(parameters) && frames === BLOCK && !this.stop && this.inputFade === 1 && this.shimmer.clear(this.steady.shimmer)) {
       this._steady(inL, inR, outL, outR);
       return true;
@@ -721,13 +726,24 @@ class Allpass {
   }
 }
 
+const fades = new Map();
+/** The fade of the octave for every distance, one table for all reverbs. */
+function fadesOf(window) {
+  let table = fades.get(window);
+  if (!table) {
+    fades.set(window, table = new Float64Array(window + 1));
+    for (let back = 0; back <= window; back++) table[back] = Math.sin((Math.PI * back) / window) ** 2;
+  }
+  return table;
+}
+
 /** One octave up: two read points running at double speed, fading into each other. */
 class OctaveUp {
   constructor(window) {
     this.window = Math.floor(window);
     this.length = powerOfTwo(this.window + 4);
     this.buffer = new Float32Array(this.length);
-    this.fades = Float64Array.from({ length: this.window + 1 }, (_, back) => Math.sin((Math.PI * back) / this.window) ** 2);
+    this.fades = fadesOf(this.window);
     this.reset();
   }
 

@@ -70,10 +70,8 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
   }
 
   clear() {
-    if (this.w) {
-      this.buf[0].fill(0);
-      this.buf[1].fill(0);
-    }
+    // Only what has been written
+    if (this.w) for (const buffer of this.buf) buffer.fill(0, 0, this.w);
     this.w = 0;
     this.speed = null;
     this.controls = null;

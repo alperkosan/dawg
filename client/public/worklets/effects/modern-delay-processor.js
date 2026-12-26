@@ -85,8 +85,9 @@ class EchoLine {
     this.reset();
   }
 
-  reset() {
-    this.buffer.fill(0);
+  /** `used`: how much has been written since the last time. Six seconds of memory take too long to empty for nothing. */
+  reset(used = 0) {
+    this.buffer.fill(0, 0, used);
     this.time = this.speed = 0;
     this.fade = 1;
     this.filter = 0;
@@ -234,8 +235,9 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   }
 
   reset() {
-    this.left.reset();
-    this.right.reset();
+    this.left.reset(this.used);
+    this.right.reset(this.used);
+    this.used = 0;
     this.over[0].reset();
     this.over[1].reset();
     this.seed = 0x12345678;
@@ -272,6 +274,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     }
 
     const { sr, left, right } = this;
+    this.used += frames;
     if (this.still(parameters) && frames === BLOCK && !this.stop) {
       this.meter(inL, inR);
       this.steady(inL, inR, outL, outR, this.calm);

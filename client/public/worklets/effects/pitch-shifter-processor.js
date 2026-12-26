@@ -459,7 +459,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
     this.method = new Selector(1);
     this.preserve = new Selector();
@@ -469,9 +469,9 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     this.dry = stereo(this.size * 2);
     this.peaks = new Float32Array(this.size * 2 / 32);
     this.fast = new Splicer(sampleRate);
-    this.engines = [2048, this.size].map(size => [
-      null, new Vocoder(size, sampleRate, false, this.dry), new Vocoder(size / 2, sampleRate, true, this.dry)
-    ]);
+    this.engines = [[null, null, null], [null, null, null]];
+    // They take 2 ms. Who begins with the fast method gets them when another one is chosen.
+    if (options?.processorOptions?.settings?.pitchAlgorithm !== 0) for (const timing of [0, 1]) for (const mode of [1, 2]) this.engine(timing, mode);
     this.start = 0;
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
@@ -484,6 +484,11 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
         this.active = this.old = null;
       }
     };
+  }
+
+  engine(timing, mode) {
+    const size = timing ? this.size : 2048;
+    return mode ? this.engines[timing][mode] ??= new Vocoder(mode === 1 ? size : size / 2, sampleRate, mode === 2, this.dry) : null;
   }
 
   // A sudden rise in the delayed dry signal marks where vocoder smear may become audible.
@@ -594,7 +599,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     const post = 10 ** (read('outputGain') / 20);
     const wet = read('wet');
     if (!this.active || (!this.old && (mode !== this.active.mode || timing !== this.active.timing))) {
-      const engine = this.engines[timing][mode];
+      const engine = this.engine(timing, mode);
       const delay = timing ? engine?.size ?? Math.round(sampleRate * 0.021) : 0;
       this.old = this.active;
       this.fade = 0;
