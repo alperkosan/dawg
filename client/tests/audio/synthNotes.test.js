@@ -3,13 +3,13 @@ import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { fakeContext, madeOf } from './fakeAudio';
 
-const osc = (more) => ({ enabled: true, waveform: 'sine', level: 0.5, ...more });
+const osc = (more) => ({ enabled: true, waveform: 'sine', level: 0.5, unisonVoices: 1, ...more });
 const off = { enabled: false };
 const env = (more) => ({ attack: 0.01, decay: 0.1, sustain: 0.5, release: 0.2, velocitySensitivity: 0, ...more });
 const sound = (more) => ({
   oscillators: [osc(), off, off, off],
   filter: { type: 'lowpass', cutoff: 1000, resonance: 1, envelopeAmount: 0, keyTracking: 0, drive: 0 },
-  filterEnvelope: env(), amplitudeEnvelope: env(), voiceMode: 'mono', portamento: 0, legato: false, ...more,
+  filterEnvelope: env(), amplitudeEnvelope: env(), lfo: { frequency: 0, depth: 0 }, voiceMode: 'mono', portamento: 0, legato: false, ...more,
 });
 const voice = (Synth, context, more) => {
   const synth = new Synth(context);
@@ -32,5 +32,44 @@ describe('the first samples of a note', () => {
       expect(frequency.events[0]).toEqual(['value', frequency.now]);
       expect(frequency.now).not.toBe(440);
     }
+  });
+});
+
+describe('a mono voice', () => {
+  const twoNotes = (synth) => {
+    synth.noteOn(36, 100, 0.1);
+    synth.noteOff(0.4);
+    synth.noteOn(39, 100, 0.5);
+  };
+
+  // An export plans every note before the first sample is made
+  it.each([['Nova', ZenithSynth], ['Volt', VASynth]])('%s keeps a planned note when the next one is planned', (_, Synth) => {
+    const context = fakeContext();
+    const synth = voice(Synth, context);
+    twoNotes(synth);
+    const [tone, ...others] = madeOf(context, 'Oscillator').filter((node) => node.started === 0.1);
+    expect(others).toEqual([]);
+    expect(tone.outputs.size).toBe(1);
+    expect(tone.stopped).toBeNull();
+    expect(tone.frequency.events.at(-1)).toEqual(['set', synth.midiToFrequency(39), 0.5]);
+  });
+
+  it.each([['Nova', ZenithSynth], ['Volt', VASynth]])('%s glides a stack of unison voices too', (_, Synth) => {
+    const context = fakeContext();
+    const synth = voice(Synth, context, { oscillators: [osc({ waveform: 'warm_saw', unisonVoices: 3 }), off, off, off], portamento: 0.1 });
+    twoNotes(synth);
+    const tones = madeOf(context, 'Oscillator').filter((node) => node.started === 0.1);
+    expect(tones).toHaveLength(3);
+    for (const tone of tones) expect(tone.frequency.events.at(-1)).toEqual(['curve', synth.midiToFrequency(39), 0.6]);
+  });
+
+  it('Volt takes a new waveform with the next note', () => {
+    const context = fakeContext();
+    const synth = voice(VASynth, context);
+    synth.noteOn(36, 100, 0.1);
+    synth.noteOff(0.4);
+    synth.setOscillator(0, { waveform: 'square' });
+    synth.noteOn(36, 100, 0.5);
+    expect(madeOf(context, 'Oscillator').filter((node) => node.outputs.size && node.started === 0.5)).toMatchObject([{ type: 'square' }]);
   });
 });

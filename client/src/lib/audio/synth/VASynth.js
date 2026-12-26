@@ -15,6 +15,7 @@ import { LFO, tempo } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
+import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 export class VASynth {
     constructor(audioContext, bpm = tempo.bpm) {
@@ -69,6 +70,7 @@ export class VASynth {
         this.unisonDetune = 10; // Detune amount in cents
         this.unisonSpread = 0.5; // Stereo spread 0-1
         this.lastPlayedFreq = null; // For portamento
+        this.stale = false; // the next note needs new nodes
 
         // Oscillator settings
         this.oscillatorSettings = [
@@ -185,96 +187,48 @@ export class VASynth {
         const baseFrequency = this.midiToFrequency(midiNote + pitchBendSemitones);
         this.currentBaseFrequency = baseFrequency;
 
-        // ✅ BUG #5 FIX: Check if voice is in cleanup phase (isPlaying false but oscillators still exist)
-        // If in cleanup phase, we need to create new oscillators instead of using portamento
-        const isInCleanupPhase = !this.isPlaying &&
-            this.oscillators &&
-            this.oscillators.some(osc => osc !== null && osc !== undefined);
-
-        // ✅ Monophonic Mode with Portamento
-        // Only use portamento if actually playing (not in cleanup phase)
-        if (this.isPlaying && this.voiceMode === 'mono' && !isInCleanupPhase) {
-            // Already playing - just glide to new frequency
-            const glideTime = this.portamento;
-
+        // A mono voice keeps its nodes, also while the last note rings out: notes are planned ahead of time,
+        // so taking them apart here would silence what has not sounded yet
+        if (this.voiceMode === 'mono' && !this.stale && this.filter && this.oscillators.some(Boolean)) {
+            const glide = this.portamento;
             this.oscillators.forEach((osc, i) => {
                 if (!osc) return;
-
-                const settings = this.oscillatorSettings[i];
-                const octaveMultiplier = Math.pow(2, settings.octave);
-                const targetFreq = baseFrequency * octaveMultiplier;
-
-                // ✅ PWM: Handle array of oscillators (PWM mode)
-                if (Array.isArray(osc)) {
-                    osc.forEach(o => {
-                        if (glideTime > 0.001) {
-                            o.frequency.cancelScheduledValues(time);
-                            o.frequency.setValueAtTime(o.frequency.value, time);
-                            o.frequency.exponentialRampToValueAtTime(targetFreq, time + glideTime);
-                        } else {
-                            o.frequency.setValueAtTime(targetFreq, time);
-                        }
-                    });
+                const { octave = 0, semitone = 0 } = this.oscillatorSettings[i];
+                const frequency = Math.max(1, baseFrequency * Math.pow(2, octave + semitone / 12));
+                if (osc.setFrequency) {
+                    osc.setFrequency(frequency, time, glide);
+                } else if (glide > 0.001) {
+                    holdParam(osc.frequency, time, this.context.currentTime);
+                    rampParam(osc.frequency, frequency, time + glide, true);
                 } else {
-                    // Normal single oscillator
-                    if (glideTime > 0.001) {
-                        // Portamento: smooth glide
-                        osc.frequency.cancelScheduledValues(time);
-                        osc.frequency.setValueAtTime(osc.frequency.value, time);
-                        osc.frequency.exponentialRampToValueAtTime(
-                            targetFreq,
-                            time + glideTime
-                        );
-                    } else {
-                        // No portamento: instant jump
-                        osc.frequency.setValueAtTime(targetFreq, time);
-                    }
+                    osc.frequency.setValueAtTime(frequency, time);
                 }
             });
 
-            // Legato mode: don't retrigger envelopes UNLESS they are already in release phase
-            // (e.g. after a loop restart or rapid retrigger where the voice was previously released)
-            const shouldRetrigger = !this.legato || (this.amplitudeEnvelope && this.amplitudeEnvelope.isReleased);
-
-            if (shouldRetrigger) {
-                if (import.meta.env.DEV && this.legato && this.amplitudeEnvelope.isReleased) {
-                    console.log(`🎹 VASynth: Legato retrigger enforced because envelope was released.`);
-                }
-                // Retrigger envelopes for new note
-                const baseCutoff = this.filterSettings.cutoff;
-                const filterEnvAmount = this.filterSettings.envelopeAmount;
-
+            // Legato keeps the envelopes running, unless the voice was let go in between
+            if (!this.legato || !this.isPlaying || this.amplitudeEnvelope.isReleased) {
+                const baseCutoff = this._baseCutoff(midiNote, extendedParams);
                 this.filterEnvelope.triggerExponential(
-                    this.filter.frequency,
-                    time,
-                    baseCutoff,
-                    baseCutoff + filterEnvAmount,
-                    velocity
+                    this.filter.frequency, time, baseCutoff, baseCutoff + this.filterSettings.envelopeAmount, velocity
                 );
-
-                this.amplitudeEnvelope.trigger(
-                    this.amplitudeGain.gain,
-                    time,
-                    1.0,
-                    velocity
-                );
+                this.amplitudeEnvelope.trigger(this.amplitudeGain.gain, time, 1.0, velocity);
             }
 
             this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
+            this.isPlaying = true;
             this.currentNote = midiNote;
             this.currentVelocity = velocity;
             this.lastPlayedFreq = baseFrequency;
             return;
         }
 
-        // ✅ BUG #5 FIX: Polyphonic Mode or First Note in Mono Mode
-        // If in cleanup phase, force cleanup before creating new oscillators
-        if (isInCleanupPhase) {
-            this.cleanup();
-        } else if (this.isPlaying) {
+        if (this.isPlaying && this.voiceMode !== 'mono') {
             this.noteOff(time);
             this._cancelCleanupTimer();
+        } else if (this.oscillators.some(Boolean)) {
+            this.cleanup();
         }
+        this.stale = false;
 
         this.currentNote = midiNote;
         this.currentVelocity = velocity;
@@ -334,31 +288,7 @@ export class VASynth {
         this.filter.type = this.filterSettings.type;
         this.filter.Q.setValueAtTime(this.filterSettings.resonance, time);
 
-        // ✅ PHASE 2: Base filter cutoff with mod wheel modulation
-        // ✅ KEY TRACKING: Apply key tracking if enabled
-        let baseCutoff = this.filterSettings.cutoff;
-
-        // ✅ KEY TRACKING: Apply key tracking if enabled
-        const keyTrackingAmount = this.filterSettings.keyTracking || 0; // 0-1
-        if (keyTrackingAmount > 0) {
-            const noteFrequency = this.midiToFrequency(midiNote);
-            const baseFrequency = this.midiToFrequency(60); // C4 as base
-            const frequencyRatio = noteFrequency / baseFrequency;
-
-            // Calculate key tracking offset
-            // Higher notes = higher frequency = higher cutoff
-            // Range: ±50% of base cutoff based on key tracking amount
-            const keyTrackingOffset = (frequencyRatio - 1) * keyTrackingAmount * baseCutoff * 0.5;
-            baseCutoff = baseCutoff + keyTrackingOffset;
-            baseCutoff = Math.max(20, Math.min(20000, baseCutoff)); // Clamp to valid range
-        }
-
-        if (extendedParams?.modWheel !== undefined) {
-            const modWheelNormalized = extendedParams.modWheel / 127; // 0-1
-            const cutoffRange = baseCutoff * 0.5; // ±50% modulation
-            baseCutoff = baseCutoff + (modWheelNormalized - 0.5) * cutoffRange * 2;
-            baseCutoff = Math.max(20, Math.min(20000, baseCutoff)); // Clamp
-        }
+        const baseCutoff = this._baseCutoff(midiNote, extendedParams);
         this.filter.frequency.setValueAtTime(baseCutoff, time);
 
         // ✅ PHASE 2: Apply aftertouch to filter Q
@@ -519,6 +449,21 @@ export class VASynth {
         this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
 
         this.isPlaying = true;
+    }
+
+    /** Where the filter of a note rests: the dial, moved by the key and the mod wheel. */
+    _baseCutoff(midiNote, extendedParams) {
+        const { cutoff, keyTracking = 0 } = this.filterSettings;
+        let base = cutoff;
+        if (keyTracking > 0) {
+            base += (this.midiToFrequency(midiNote) / this.midiToFrequency(60) - 1) * keyTracking * base * 0.5;
+            base = Math.max(20, Math.min(20000, base));
+        }
+        if (extendedParams?.modWheel !== undefined) {
+            base += (extendedParams.modWheel / 127 - 0.5) * base;
+            base = Math.max(20, Math.min(20000, base));
+        }
+        return base;
     }
 
     /**
@@ -686,13 +631,19 @@ export class VASynth {
             // Trigger release phase of envelopes
             // Check if envelopes and nodes exist before calling release
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
-                this.filterEnvelope.release(this.filter.frequency, time);
+                // The next note of a mono voice climbs from here, and a ratio cannot climb from 0
+                this.filterEnvelope.release(this.filter.frequency, time, null, this.voiceMode === 'mono' ? 20 : 0);
             }
 
             let releaseEnd = time + 0.5; // Default release time
 
             if (this.amplitudeEnvelope && this.amplitudeGain && this.amplitudeGain.gain) {
                 releaseEnd = this.amplitudeEnvelope.release(this.amplitudeGain.gain, time, null, 0, releaseStretch(releaseVelocity));
+            }
+
+            if (this.voiceMode === 'mono') {
+                this.isPlaying = false;
+                return;
             }
 
             console.log(`🎹 VASynth noteOff:`, {
@@ -892,13 +843,17 @@ export class VASynth {
             ...settings
         };
 
-        // If currently playing, restart note to apply changes
-        if (this.isPlaying && this.currentNote !== null) {
-            const note = this.currentNote;
-            const vel = this.currentVelocity;
-            this.noteOff();
-            this.noteOn(note, vel);
-        }
+        this._restart();
+    }
+
+    /** New nodes for a change the running ones cannot follow: now for a sounding note, else with the next one. */
+    _restart() {
+        this.stale = true;
+        if (!this.isPlaying || this.currentNote === null) return;
+        const note = this.currentNote;
+        const vel = this.currentVelocity;
+        this.noteOff();
+        this.noteOn(note, vel);
     }
 
     /**
@@ -945,12 +900,9 @@ export class VASynth {
 
             // ✅ FILTER DRIVE: If drive changed significantly, restart note to apply drive node
             // Drive node is created in noteOn(), so we need to restart to apply changes
-            if (driveChanged && this.currentNote !== null) {
-                const note = this.currentNote;
-                const vel = this.currentVelocity;
-                this.noteOff();
-                this.noteOn(note, vel);
-            }
+            if (driveChanged) this._restart();
+        } else if (driveChanged) {
+            this.stale = true;
         }
     }
 
