@@ -1152,7 +1152,10 @@ export class PlaybackService {
     _fadeMaster(gain, seconds, next) {
         const { currentTime: now } = this.audioContext;
         clearTimeout(this._stopRestoreTimer);
-        this._savedMasterGain ??= gain.value > 0.01 ? gain.value : 1;
+        if (this._savedMasterGain === null) {
+            const level = this.masterLevel;
+            this._savedMasterGain = level > 0.01 ? level : 1;
+        }
 
         const from = gain.value;
         const start = now + FADES_AFTER;
@@ -1178,6 +1181,13 @@ export class PlaybackService {
         this._stopAllSounds();
     }
 
+    /** The level the master is set to. Its knob stands lower than that while Stop or a jump fades it. */
+    get masterLevel() {
+        const returning = this._masterReturns;
+        if (this._savedMasterGain === null && returning && this.audioContext.currentTime < returning.at) return returning.level;
+        return this._savedMasterGain ?? (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain?.value;
+    }
+
     /** The level from before the fade, reached `seconds` after `rest` is over. */
     _restoreMaster(seconds, rest = 0) {
         const level = this._savedMasterGain;
@@ -1186,6 +1196,7 @@ export class PlaybackService {
         const gain = (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain;
         if (level === null || level === undefined || !gain || !this.audioContext) return;
         const now = this.audioContext.currentTime;
+        this._masterReturns = { level, at: now + rest + seconds + ON_ITS_WAY };
         try {
             resetParam(gain, gain.value, now);
             if (rest) rampParam(gain, SILENT, now + rest);

@@ -85,6 +85,24 @@ it('comes back to the same level however often Stop is pressed', () => {
   expect(gain.value).toBe(0.8);
 });
 
+it('knows the level the master is set to, while it fades and while it comes back', () => {
+  expect(service.masterLevel).toBe(0.8);
+  service.stop();
+  for (let i = 0; i < 120; i++) {
+    expect(service.masterLevel).toBe(0.8);
+    pass(1);
+  }
+});
+
+it('comes back to the level that was set when Stop meets a master that is still rising', () => {
+  service.stop();
+  while (service._savedMasterGain !== null) pass(1);
+  gain.value = 0.3; // on its way back up
+  service.stop();
+  pass(120);
+  expect(gain.value).toBe(0.8);
+});
+
 it('stops at once when no audio is running', () => {
   clock.state = 'suspended';
   service.stop();

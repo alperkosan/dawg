@@ -140,6 +140,9 @@ const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((even
 const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.map(({ midiNote }) => midiNote))])));
 
 /** Effects that read the song get what they need before the first sample. */
+// Not what the live knob stands at: a file made right after Stop would be as quiet as the fade
+const masterLevelOf = (engine) => engine?.playbackFacade?.getPlaybackService?.()?.masterLevel ?? engine?.masterGain?.gain?.value ?? 0.8;
+
 const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context)]);
 
 async function renderAligned(context, trim) {
@@ -381,7 +384,7 @@ export class RenderEngine {
 
       // Apply master volume only when rendering full master mixdown (not 1:1 stem/clip consolidation)
       if (applyMasterVolume) {
-        const masterVolume = audioEngine.masterGain?.gain?.value ?? 0.8;
+        const masterVolume = masterLevelOf(audioEngine);
         if (masterVolume !== 1.0) {
           console.log(`🎚️ Applying master volume: ${masterVolume.toFixed(2)}`);
           const masterVolumeNode = offlineContext.createGain();
@@ -2133,7 +2136,7 @@ export class RenderEngine {
         mover.write(automation, beatAt, WINDOW + MARGIN);
       }
       if (applyMasterVolume) {
-        const masterVol = audioEngine?.masterGain?.gain?.value ?? 0.8;
+        const masterVol = masterLevelOf(audioEngine);
         if (masterVol !== 1.0) {
           const mg = offlineContext.createGain();
           mg.gain.setValueAtTime(masterVol, 0);
