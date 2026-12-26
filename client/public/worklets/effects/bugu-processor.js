@@ -67,6 +67,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     this.gain = 0;
     this.mask = this.presence = 0;
     this.quiet = 1e9;
+    this.blank = 0; // frames of true zeros at the input
     this.fast = this.slow = 0;
     this.refractory = 0;
     this.shot = 0;
@@ -196,7 +197,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     }
     // A key is struck: the level jumps well above what it was
     let peak = 0, at = 0;
-    for (let i = 0; i < BLOCK; i++) { const x = Math.abs(this.input[0][i]) + Math.abs(this.input[1][i]); if (x > peak) { peak = x; at = i; } }
+    if (!this.blank) for (let i = 0; i < BLOCK; i++) { const x = Math.abs(this.input[0][i]) + Math.abs(this.input[1][i]); if (x > peak) { peak = x; at = i; } }
     const struck = loud && peak > 0.01 && peak > 1.6 * this.slow && this.refractory <= 0;
     this.slow = Math.max(peak * 0.9, this.slow * Math.exp(-BLOCK / (0.12 * sampleRate)));
     this.refractory -= BLOCK;
@@ -302,7 +303,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     }
     this.tap?.push(inL ? [inL, inR] : this.silence ||= pair(), null, frame);
 
-    let loud = false;
+    let loud = false, blank = true;
     const goal = this.levels.input, slew = 1 - Math.exp(-1 / (0.02 * sampleRate));
     this.gain += (goal - this.gain) * (this.quiet > 64 ? 1 : 0);
     const raw = this.dryIn ||= pair(), [rawL, rawR] = raw, [intoL, intoR] = this.input;
@@ -311,6 +312,7 @@ class BuguProcessor extends AudioWorkletProcessor {
       for (let i = 0; i < BLOCK; i++) {
         let l = inL[i], r = inR[i];
         if (!Number.isFinite(l + r)) l = r = 0;
+        if (l !== 0 || r !== 0) blank = false;
         if (!loud && (l > SILENCE || l < -SILENCE || r > SILENCE || r < -SILENCE)) loud = true;
         rawL[i] = l;
         rawR[i] = r;
@@ -323,7 +325,10 @@ class BuguProcessor extends AudioWorkletProcessor {
       for (const channel of [rawL, rawR, intoL, intoR]) channel.fill(0);
       this.gain += (goal - this.gain) * (1 - (1 - slew) ** BLOCK);
     }
-    const dry = this.dry.run(raw, this.latency);
+    this.blank = blank ? this.blank + BLOCK : 0;
+    // Nothing plays, and nothing is left of what did: then only the time goes on
+    const asleep = !loud && (this.quiet + 1) * BLOCK > 10 * sampleRate && this.rest, empty = asleep && this.blank > this.dry.size;
+    const dry = empty ? raw : this.dry.run(raw, this.latency);
     this.remember(loud);
     this.quiet = loud ? 0 : this.quiet + 1;
     this.gather(frame, loud);
@@ -334,7 +339,6 @@ class BuguProcessor extends AudioWorkletProcessor {
     const c = this.clock, perBeat = (sampleRate * 60) / this.bpm, beat = this.beatAt(frame);
     mix[0].fill(0);
     mix[1].fill(0);
-    const asleep = this.quiet * BLOCK > 10 * sampleRate && this.rest;
     let heard = false;
     for (const slot of this.slots) {
       if (!slot.on) continue;
@@ -355,10 +359,12 @@ class BuguProcessor extends AudioWorkletProcessor {
     const ready = this.slots.some((s) => s.on && !s.leaving) ? 1 : 0;
     this.wetNow ??= wet;
     let top = 0;
-    const [mixL, mixR] = mix, [dryL, dryR] = dry;
+    const [mixL, mixR] = mix, [dryL, dryR] = dry, still = empty && !heard;
+    if (still) { outL.fill(0); outR?.fill(0); }
     for (let from = 0; from < BLOCK; from += 16) {
       const clear = !ready || this.before || (c && wiped.length && this.wipedAt(this.beatAt(frame + from))) ? 1 : 0;
       let { mask, wetNow } = this;
+      if (still && mask === clear && wetNow === wet) continue;
       for (let i = from; i < from + 16; i++) {
         mask += Math.max(-step, Math.min(step, clear - mask));
         wetNow += (wet - wetNow) * slew;

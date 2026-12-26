@@ -94,6 +94,12 @@ export class Wait {
   }
 }
 
+const NOTHING = stereo();
+function silent([left, right]) {
+  for (let i = 0; i < BLOCK; i++) if (Math.abs(left[i]) > 1e-6 || Math.abs(right[i]) > 1e-6) return false;
+  return true;
+}
+
 /** Sine and cosine that go on in even steps. Set anew for every block, so nothing adds up. */
 class Turn {
   set(angle, step) {
@@ -209,6 +215,7 @@ export class Chain {
     this.duck = 1;
     this.chords = [];
     this.strokes = [];
+    this.first = this.front = 0; // frames of silence at the end of the first engines, and of all before the trace
   }
 
   _slow({ rate = 0.5, cycle, smooth = 45, pitch }, bpm) {
@@ -267,18 +274,25 @@ export class Chain {
       }
       x = this.entry;
     }
-    this._bend(x, bent, bend, M.bend || 0);
-    let m = bent;
-    if (used.has('octave')) {
+    // Of a sound that has left only the trace goes on. What feeds it rests as soon as nothing more comes out of it.
+    const pause = 0.1 * rate, first = this.first <= pause;
+    if (first) this._bend(x, bent, bend, M.bend || 0);
+    let m = first ? bent : NOTHING;
+    if (first && used.has('octave')) {
       const up = this.octaveLow.run(units.octave.run(x)), { dry = 1, level } = M.octave;
       for (let ch = 0; ch < 2; ch++) { const to = mid[ch], a = bent[ch], b = up[ch]; for (let i = 0; i < BLOCK; i++) to[i] = a[i] * dry + b[i] * level; }
       m = mid;
     }
-    if (used.has('heat')) m = units.heat.run(m);
-    if (used.has('record')) m = units.record.run(m);
-    if (used.has('chorus')) m = units.chorus.run(m);
-    if (used.has('phaser')) m = units.phaser.run(m);
+    if (first && used.has('heat')) m = units.heat.run(m);
+    if (first && gone) this.first = !used.has('slow') && silent(m) ? this.first + BLOCK : 0;
+    const front = this.front <= pause;
+    if (front) {
+      if (used.has('record')) m = units.record.run(m);
+      if (used.has('chorus')) m = units.chorus.run(m);
+      if (used.has('phaser')) m = units.phaser.run(m);
+    }
     m = this.pad.run(m, middle - bend - this.lag);
+    if (front && gone) this.front = !first && silent(m) ? this.front + BLOCK : 0;
 
     const swing = M.swing || 0, pan = M.pan || 0, turn = M.swingBeats || 1, drops = C.drops || 0;
     if (swing || pan) {
