@@ -307,6 +307,9 @@ export class SingleSampleInstrument extends BaseInstrument {
                     playbackRate: Number.isFinite(playbackRate) ? playbackRate.toFixed(4) : playbackRate
                 });
             }
+            // Before it starts, too: the speed is read once per block, and the block a note falls into would still run at 1.
+            // How far that carried the wave depended on where in the block it fell, so no two hits had the same phase
+            source.playbackRate.value = playbackRate;
             source.playbackRate.setValueAtTime(playbackRate, when);
             bendSource(this.audioContext, source, when, this._voiceParams(extendedParams));
 

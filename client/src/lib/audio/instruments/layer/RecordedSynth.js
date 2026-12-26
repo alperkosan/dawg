@@ -51,7 +51,9 @@ class RecordedVoice extends ZenithSynth {
     const { context, recording: { buffer, loopStart, loopEnd } } = this;
     const source = context.createBufferSource();
     Object.assign(source, { buffer, loop: true, loopStart, loopEnd });
-    source.playbackRate.setValueAtTime(2 ** ((this.currentNote - this.recording.note + this._drift / 100) / 12), time);
+    const speed = 2 ** ((this.currentNote - this.recording.note + this._drift / 100) / 12);
+    source.playbackRate.value = speed; // see SingleSampleInstrument
+    source.playbackRate.setValueAtTime(speed, time);
     const gain = context.createGain();
     source.connect(gain);
     source.start(time);

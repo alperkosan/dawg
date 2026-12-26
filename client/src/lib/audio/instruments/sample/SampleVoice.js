@@ -192,6 +192,7 @@ export class SampleVoice extends BaseVoice {
 
         const isReverseSlice = Boolean(sliceParams?.reverse);
 
+        this.currentSource.playbackRate.value = (isReverseSlice ? -1 : 1) * finalPlaybackRate; // see SingleSampleInstrument
         this.currentSource.playbackRate.setValueAtTime((isReverseSlice ? -1 : 1) * finalPlaybackRate, time);
         bendSource(this.context, this.currentSource, time, extendedParams);
 
