@@ -18,7 +18,7 @@ const alike = (a, b) => a.depth === b.depth && a.back === b.back && a.align === 
 export class Tide {
   /** said: { hand(settings, done), heard({ part, whole }), page() } */
   constructor(root, canvas, said) {
-    Object.assign(this, { root, canvas, said, g: canvas.getContext('2d'), size: { scale: 1, w: SPAN, h: HEIGHT }, view: null, now: { k: null, b: null }, parts: new Map(), dirty: true, before: false, story: false, words: {} });
+    Object.assign(this, { root, canvas, said, g: canvas.getContext('2d'), size: { scale: 1, w: SPAN, h: HEIGHT }, view: null, now: { k: null, b: null }, parts: new Map(), raw: new Map(), dirty: true, before: false, story: false, words: {} });
     this.calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     engine().then((e) => { this.engine = e; if (this.view) this._lines(); }).catch((error) => console.warn('Yer aç cannot draw:', error));
     this.loop = this.loop.bind(this);
@@ -65,6 +65,7 @@ export class Tide {
     if (fresh) {
       const at = old && old.take.hits[this.shown] ? old.take.hits[this.shown].at : null;
       this.parts.clear();
+      this.raw.clear(); // the same passages as they are without the effect
       this.whole = null;
       this.sounds = null;
       this.shown = view.take.found.show;
@@ -158,6 +159,7 @@ export class Tide {
         const data = { id: take.id, settings: { ...settings, level: 1 }, ...(part && { from: page.from, to: page.to }) }, answer = await workshop.run('measure', data);
         if (this.gone || !answer || this.view.take !== take || !alike(this.view.settings, settings)) continue;
         if (part) { const turn = this._part()?.lines[page.hits.indexOf(this.shown)]?.turn; this.parts.set(page.key, this._ofPage(answer, page)); if (!this.held && this._part()?.lines[page.hits.indexOf(this.shown)]?.turn !== turn) this.lines = this._cut(settings, true); } else this.whole = answer;
+        if (part && !this.raw.has(page.key)) { const raw = await workshop.run('measure', { ...data, settings: { ...settings, depth: 0, align: 0 } }); if (this.gone) return; if (raw && this.view.take === take) this.raw.set(page.key, this._ofPage(raw, page)); }
         this.dirty = true;
         this.said.heard({ part: this._part(), whole: this.whole });
       }
@@ -277,10 +279,10 @@ export class Tide {
     this.dirty = false;
     const inPage = playing ? this._turnPage(beat) : null;
     this._step(time);
-    const { take } = view, page = this.page(), part = this._part(), aside = this.before || this.story, length = page.to - page.from, top = this.kickLine.top, dry = aside ? null : part;
+    const { take } = view, page = this.page(), part = this._part(), aside = this.before || this.story, length = page.to - page.from, top = this.kickLine.top, dry = aside ? this.raw.get(page.key) : part;
     const islands = page.hits.map((i, n) => {
       const lines = dry?.lines[n], line = [];
-      for (let j = 0; j < 20; j++) { const x = HIT - 8 + j * 16; line.push(lines ? Math.max(0, lines.kick[x] - Math.max(lines.bass[x], lines.kick[x] - 60, top - 30)) : 8 * Math.max(0, 1 - j / 9)); }
+      for (let j = 0; j < 20; j++) { const x = HIT - 8 + j * 16; line.push(lines ? Math.max(0, lines.kick[x] - Math.max(lines.bass[x], lines.kick[x] - 60, top - 30)) : 0); }
       return { at: (take.hits[i].at - page.from) / length, wide: (0.016 * take.rate) / length, line, sunk: take.both.includes(i) && Boolean(dry) && (dry.hits[n].over < GOAL - 1.5 || dry.hits[n].push < -1) };
     });
     const others = dry ? page.hits.map((i, n) => (i !== this.shown && take.both.includes(i) ? dry.lines[n] : null)).filter(Boolean).slice(0, 5) : [], { found } = take;

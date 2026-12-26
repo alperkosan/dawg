@@ -2149,6 +2149,7 @@ export class RenderEngine {
 
       onProgress?.({ stage: 'rendering', progress: 0.45 });
       await effectsReady(offlineContext);
+      mover.write(automation, beatAt, WINDOW + MARGIN); // some of them only exist now
       const rawBuffer = await offlineContext.startRendering();
       const tRendered = performance.now();
       onProgress?.({ stage: 'postprocessing', progress: 0.85 });
