@@ -8,6 +8,7 @@
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { handOver, silence } from './handOver.js';
 import { liftKey, pressKey } from './heldKeys.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
@@ -264,32 +265,17 @@ export class ZenithSynthInstrument extends BaseInstrument {
             const isMono = this.preset?.voiceMode === 'mono';
 
             if (isMono) {
-                // Monophonic mode: Use single shared voice
+                // Monophonic mode: one voice while keys are down, a new one after a rest or when the sound
+                // changed in a way the running voice cannot follow
                 let monoVoice = this.voices.get('mono');
-
-                // The sound changed in a way the running voice cannot follow: fade it out under a fresh one
-                if (monoVoice?.stale) {
-                    const old = monoVoice;
-                    monoVoice = null;
-                    this.voices.delete('mono');
-                    this._releasingVoices.add(old);
-                    old.fastStop(time, 0.03);
-                    const key = `stale_${Date.now()}_${Math.random()}`;
-                    this.voiceTimeouts.set(key, setTimeout(() => {
-                        this._releasingVoices.delete(old);
-                        this.voiceTimeouts.delete(key);
-                        old.dispose();
-                    }, (Math.max(0, time - this.audioContext.currentTime) + 0.15) * 1000));
-                }
-
-                if (!monoVoice) {
-                    // Create mono voice
+                if (!monoVoice || monoVoice.stale || this.activeNotes.size === 0) {
+                    const before = monoVoice;
                     monoVoice = new ZenithSynth(this.audioContext);
-                    monoVoice.number = this.noteCount++;
                     monoVoice.lowLoadMode = this.lowLoadMode;
                     monoVoice.loadPreset(this.preset);
                     monoVoice.masterGain.connect(this.masterGain);
                     this.voices.set('mono', monoVoice);
+                    if (before) handOver(before, monoVoice, time, this._releasingVoices);
                 }
 
                 this._place(monoVoice, extendedParams?.pan, time);
@@ -569,6 +555,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         if (isMono && this.voices.has('mono')) {
             const monoVoice = this.voices.get('mono');
             monoVoice.dispose();
+            silence(this._releasingVoices);
             this.voices.delete('mono');
             this._releasedAt.clear();
             this.activeNotes.clear();
@@ -639,12 +626,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             }
         });
 
-        this._releasingVoices.forEach(voice => {
-            try {
-                voice.dispose();
-            } catch { /* ignore */ }
-        });
-        this._releasingVoices.clear();
+        silence(this._releasingVoices);
         this._releasedAt.clear();
 
         this.voices.clear();

@@ -178,26 +178,12 @@ export class VASynth {
         const baseFrequency = this.midiToFrequency(midiNote + pitchBendSemitones);
         this.currentBaseFrequency = baseFrequency;
 
-        // A mono voice keeps its nodes, also while the last note rings out: notes are planned ahead of time,
-        // so taking them apart here would silence what has not sounded yet
-        if (this.voiceMode === 'mono' && !this.stale && this.filter && this.oscillators.some(Boolean)) {
-            const glide = this.portamento;
-            this.oscillators.forEach((osc, i) => {
-                if (!osc) return;
-                const { octave = 0, semitone = 0 } = this.oscillatorSettings[i];
-                const frequency = Math.max(1, baseFrequency * Math.pow(2, octave + semitone / 12));
-                if (osc.setFrequency) {
-                    osc.setFrequency(frequency, time, glide);
-                } else if (glide > 0.001) {
-                    holdParam(osc.frequency, time, this.context.currentTime);
-                    rampParam(osc.frequency, frequency, time + glide, true);
-                } else {
-                    osc.frequency.setValueAtTime(frequency, time);
-                }
-            });
+        // A mono voice with a key still down plays on; after a rest the instrument brings a new one, see handOver.js
+        if (this.voiceMode === 'mono' && this.isPlaying && !this.stale && this.filter) {
+            this._glideTo(baseFrequency, time);
 
-            // Legato keeps the envelopes running, unless the voice was let go in between
-            if (!this.legato || !this.isPlaying || this.amplitudeEnvelope.isReleased) {
+            // Legato keeps the envelopes running
+            if (!this.legato || this.amplitudeEnvelope.isReleased) {
                 const baseCutoff = this._baseCutoff(midiNote, extendedParams);
                 this.filterEnvelope.triggerExponential(
                     this.filter.frequency, time, baseCutoff, baseCutoff + this.filterSettings.envelopeAmount, velocity
@@ -207,7 +193,6 @@ export class VASynth {
             }
 
             this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
-            this.isPlaying = true;
             this.currentNote = midiNote;
             this.currentVelocity = velocity;
             this.lastPlayedFreq = baseFrequency;
@@ -224,6 +209,8 @@ export class VASynth {
 
         this.currentNote = midiNote;
         this.currentVelocity = velocity;
+        const glides = this.voiceMode === 'mono' && this.portamento > 0.001 && this.lastPlayedFreq;
+        const startFrequency = glides || baseFrequency;
         this.lastPlayedFreq = baseFrequency;
 
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM & stereo unison)
@@ -236,7 +223,7 @@ export class VASynth {
             // Calculate frequency with octave & optional semitone offset
             const octaveMultiplier = Math.pow(2, settings.octave || 0);
             const semiMultiplier = settings.semitone ? Math.pow(2, settings.semitone / 12) : 1;
-            const frequency = baseFrequency * octaveMultiplier * semiMultiplier;
+            const frequency = startFrequency * octaveMultiplier * semiMultiplier;
             const detuneWithDrift = (settings.detune || 0) + polyDrift;
 
             if (settings.waveform === 'supersaw' || (settings.unisonVoices && settings.unisonVoices > 1)) {
@@ -277,6 +264,8 @@ export class VASynth {
                 this.oscillatorGains[i] = oscGain;
             }
         });
+
+        if (glides) this._glideTo(baseFrequency, time);
 
         // Create filter
         this.filter = this.context.createBiquadFilter();
@@ -491,10 +480,9 @@ export class VASynth {
         try {
             // Trigger release phase of envelopes
             // Check if envelopes and nodes exist before calling release
-            let filterEnd = time;
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
-                // The next note of a mono voice climbs from here, and a ratio cannot climb from 0
-                filterEnd = this.filterEnvelope.release(this.filter.frequency, time, null, this.voiceMode === 'mono' ? 1 : 0);
+                // Not to 0 Hz: a filter that closes completely drops what it holds, which clicks
+                this.filterEnvelope.release(this.filter.frequency, time, null, 1);
             }
 
             let releaseEnd = time + 0.5; // Default release time
@@ -505,53 +493,9 @@ export class VASynth {
 
             this._modulation?.release(time);
 
-            if (this.voiceMode === 'mono') {
-                // Once it is silent the filter waits where a new voice would start
-                const silent = Math.max(releaseEnd, filterEnd);
-                this.filter.frequency.setValueAtTime(1, silent);
-                rampParam(this.filter.frequency, this._baseCutoff(this.currentNote), silent + 0.001);
-                this.isPlaying = false;
-                return;
-            }
-
-            console.log(`🎹 VASynth noteOff:`, {
-                stopTime,
-                currentTime: this.context.currentTime,
-                time,
-                releaseEnd,
-                releaseDuration: releaseEnd - time,
-                oscillatorCount: this.oscillators.length,
-                hasAmplitudeEnvelope: !!this.amplitudeEnvelope,
-                hasAmplitudeGain: !!this.amplitudeGain
-            });
-
-            // ✅ BUG #3 FIX: Stop oscillators at release end time (works for offline rendering)
-            // This is critical for OfflineAudioContext where setTimeout doesn't work
-            // Mark oscillators as scheduled for stop to prevent double cleanup
-            this.oscillators.forEach((osc, i) => {
-                if (osc) {
-                    try {
-                        const stopAt = releaseEnd + 0.1;
-                        this.stopsAt = stopAt;
-                        // ✅ PWM: Handle array of oscillators (PWM mode)
-                        if (Array.isArray(osc)) {
-                            osc.forEach(o => {
-                                if (o) {
-                                    o.stop(stopAt);
-                                }
-                            });
-                        } else {
-                            osc.stop(stopAt); // Add small buffer after release
-                        }
-                        console.log(`🎹 Scheduled oscillator ${i} stop at ${stopAt.toFixed(3)}s`);
-                    } catch (e) {
-                        console.warn(`🎹 Failed to stop oscillator ${i}:`, e.message);
-                    }
-                }
-            });
-
-            this._modulation?.stop(releaseEnd + 0.1);
-            this._levelSource?.stop(releaseEnd + 0.1);
+            // Stop oscillators
+            this.stopsAt = releaseEnd + 0.1;
+            this.stopSources(this.stopsAt);
 
             // ✅ OFFLINE RENDER FIX: Don't use setTimeout for cleanup in offline context
             // The virtual clock moves too fast, causing premature cleanup/silence.
@@ -580,6 +524,31 @@ export class VASynth {
             this.cleanup();
             this.isPlaying = false;
         }
+    }
+
+    /** Everything that makes sound ends at `time`. */
+    stopSources(time) {
+        this.oscillators.flatMap((osc) => osc?.oscillators || osc || []).forEach((osc) => osc.stop(time));
+        this._modulation?.stop(time);
+        this._levelSource?.stop(time);
+    }
+
+    /** Bring all oscillators to the pitch of a note, over the portamento time. */
+    _glideTo(baseFrequency, time) {
+        const glide = this.portamento;
+        this.oscillators.forEach((osc, i) => {
+            if (!osc) return;
+            const { octave = 0, semitone = 0 } = this.oscillatorSettings[i];
+            const frequency = Math.max(1, baseFrequency * Math.pow(2, octave + semitone / 12));
+            if (osc.setFrequency) {
+                osc.setFrequency(frequency, time, glide);
+            } else if (glide > 0.001) {
+                holdParam(osc.frequency, time, this.context.currentTime);
+                rampParam(osc.frequency, frequency, time + glide, true);
+            } else {
+                osc.frequency.setValueAtTime(frequency, time);
+            }
+        });
     }
 
     /**

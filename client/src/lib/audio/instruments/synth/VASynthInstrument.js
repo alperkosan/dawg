@@ -8,6 +8,7 @@
 import { VASynth } from '../../synth/VASynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { handOver, silence } from './handOver.js';
 import { liftKey, pressKey } from './heldKeys.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getPreset } from '../../synth/presets.js';
@@ -50,6 +51,7 @@ export class VASynthInstrument extends BaseInstrument {
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId (for cleanup)
         this._offlineVoices = [];
         this._offlineNoteQueues = new Map();
+        this._releasingVoices = new Set(); // mono voices the next note takes over from
 
         // Master output
         this.masterGain = null;
@@ -165,60 +167,18 @@ export class VASynthInstrument extends BaseInstrument {
             const isMono = this.preset?.voiceMode === 'mono';
 
             if (isMono) {
-                // ✅ MONOPHONIC MODE: Use single shared voice
+                // ✅ MONOPHONIC MODE: one voice while keys are down, a new one after a rest or when the sound
+                // changed in a way the running voice cannot follow
                 let monoVoice = this.voices.get('mono');
-
-                // ✅ BUG #2 FIX: Check if existing voice is in cleanup phase
-                // If voice exists but is not playing and oscillators are null, it's in cleanup phase
-                if (monoVoice && !monoVoice.isPlaying &&
-                    (!monoVoice.oscillators || monoVoice.oscillators.every(osc => !osc))) {
-                    // Voice is in cleanup phase - dispose it and create new one
-                    try {
-                        monoVoice.dispose();
-                    } catch (e) {
-                        // Ignore disposal errors
-                    }
-                    this.voices.delete('mono');
-                    monoVoice = null;
-                }
-
-                if (!monoVoice) {
-                    // Create mono voice on first note or after cleanup
+                if (!monoVoice || monoVoice.stale || this.activeNotes.size === 0) {
+                    const before = monoVoice;
                     monoVoice = new VASynth(this.audioContext);
-                    monoVoice.number = this.noteCount++;
                     monoVoice.loadPreset(this.preset);
                     if (this.modulationMatrix.length > 0) {
                         monoVoice.updateParameters({ modulationMatrix: this.modulationMatrix });
                     }
-
-                    // ✅ FIX: Connect mono voice to instrument masterGain immediately after creation
-                    // This ensures the connection is established before noteOn
-                    if (monoVoice.masterGain && this.masterGain) {
-                        try {
-                            monoVoice.masterGain.connect(this.masterGain);
-                            console.log(`🔗 Mono voice masterGain connected to instrument masterGain:`, {
-                                instrumentName: this.name,
-                                hasMonoVoiceMasterGain: !!monoVoice.masterGain,
-                                hasInstrumentMasterGain: !!this.masterGain,
-                                monoVoiceMasterGainType: monoVoice.masterGain?.constructor?.name,
-                                instrumentMasterGainType: this.masterGain?.constructor?.name
-                            });
-                        } catch (e) {
-                            console.error(`❌ Failed to connect mono voice masterGain:`, e, {
-                                instrumentName: this.name,
-                                hasMonoVoiceMasterGain: !!monoVoice.masterGain,
-                                hasInstrumentMasterGain: !!this.masterGain
-                            });
-                        }
-                    } else {
-                        console.error(`❌ Cannot connect mono voice: missing nodes`, {
-                            instrumentName: this.name,
-                            hasMonoVoiceMasterGain: !!monoVoice.masterGain,
-                            hasInstrumentMasterGain: !!this.masterGain
-                        });
-                    }
-
                     this.voices.set('mono', monoVoice);
+                    if (before) handOver(before, monoVoice, time, this._releasingVoices);
                 } else {
                     // ✅ FIX: For existing mono voice, only disconnect if we need to change routing (pan)
                     // Don't disconnect on every noteOn - this was causing the connection to break
@@ -584,6 +544,7 @@ export class VASynthInstrument extends BaseInstrument {
             } catch (error) {
                 console.error('Error disposing mono voice:', error);
             }
+            silence(this._releasingVoices);
             this.voices.delete('mono');
             this.activeNotes.clear();
         } else {
@@ -659,6 +620,7 @@ export class VASynthInstrument extends BaseInstrument {
         });
 
         // Clear state
+        silence(this._releasingVoices);
         this.voices.clear();
 
         if (Array.isArray(this._offlineVoices)) {

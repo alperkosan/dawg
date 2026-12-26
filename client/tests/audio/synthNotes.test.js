@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
@@ -20,6 +20,21 @@ const voice = (Synth, context, more) => {
   return synth;
 };
 
+// jsdom has no offline context to compare with
+beforeAll(() => vi.stubGlobal('OfflineAudioContext', class {}));
+afterAll(() => vi.unstubAllGlobals());
+
+const SYNTHS = [['Nova', ZenithSynthInstrument, 'zenith'], ['Volt', VASynthInstrument, 'vasynth']];
+const play = async (Instrument, type, more) => {
+  const context = fakeContext();
+  const instrument = new Instrument({ id: 'x', name: 'x', type, preset: sound({ effects: {}, masterVolume: 0.7, ...more }) }, context);
+  await instrument.initialize();
+  const pitch = () => Math.round(69 + 12 * Math.log2(instrument.voices.get('mono').oscillators[0].frequency.now / 440));
+  const tones = (time) => madeOf(context, 'Oscillator').filter((node) => node.started === time);
+  return { context, instrument, pitch, tones, voice: () => instrument.voices.get('mono') };
+};
+const hz = (note) => 440 * 2 ** ((note - 69) / 12);
+
 describe('the first samples of a note', () => {
   it.each([
     ['Nova', ZenithSynth, {}],
@@ -38,35 +53,80 @@ describe('the first samples of a note', () => {
   });
 });
 
-describe('a mono voice', () => {
-  const twoNotes = (synth) => {
-    synth.noteOn(36, 100, 0.1);
+describe.each(SYNTHS)('a mono %s sound', (_, Instrument, type) => {
+  const stack = { oscillators: [osc({ waveform: 'warm_saw', unisonVoices: 3 }), off, off, off] };
+
+  // Every note is planned before the first sample is made, as in an export
+  it('hits the same way with every note after a rest, and with one that follows on', async () => {
+    const { context, instrument, tones } = await play(Instrument, type, stack);
+    for (const time of [0.5, 1, 1.25]) {
+      instrument.noteOn(36, 100, time);
+      instrument.noteOff(36, time + 0.25);
+    }
+    const hit = (time) => tones(time).map(({ frequency, detune }) => [frequency.now, detune.now]);
+    expect(hit(0.5)).toHaveLength(3);
+    expect(hit(1)).toEqual(hit(0.5));
+    expect(hit(1.25)).toEqual(hit(0.5));
+    // None of them is silenced by the ones planned after it
+    for (const tone of [...tones(0.5), ...tones(1), ...tones(1.25)]) expect(tone.outputs.size).toBe(1);
+    expect(madeOf(context, 'Oscillator').filter((node) => node.started && node.stopped === null)).toEqual([]);
+  });
+
+  it('ends the note before within the attack, at the moment of the new one', async () => {
+    const { instrument, voice, tones, context } = await play(Instrument, type);
+    instrument.noteOn(36, 100, 0.1);
+    const before = voice();
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(36, 100, 0.45);
+    expect(before.masterGain.gain.events.slice(-2)).toEqual([['set', 0.7, 0.45], ['line', 0, 0.46]]);
+    expect(tones(0.1)[0].stopped).toBe(0.46);
+    expect(instrument._releasingVoices.has(before)).toBe(true);
+    madeOf(context, 'ConstantSource').at(-1).onended();
+    expect(instrument._releasingVoices.size).toBe(0);
+    expect(tones(0.1)[0].outputs.size).toBe(0);
+  });
+
+  it('does not wake a note that has long rung out', async () => {
+    const { instrument, tones } = await play(Instrument, type);
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(36, 100, 9);
+    expect(tones(0.1)[0].stopped).toBeCloseTo(0.7);
+  });
+
+  it('is silent at once on stop, the voice on its way out included', async () => {
+    const { instrument, tones } = await play(Instrument, type);
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(36, 100, 0.4);
+    instrument.stopAll();
+    for (const tone of [...tones(0.1), ...tones(0.4)]) expect(tone.outputs.size).toBe(0);
+  });
+
+  it('glides from the note before, held or not', async () => {
+    const { instrument, tones } = await play(Instrument, type, { ...stack, portamento: 0.1 });
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(39, 100, 0.5);
+    for (const { frequency } of tones(0.5)) {
+      expect(frequency.events[0]).toEqual(['value', hz(36)]);
+      expect(frequency.events.at(-1)).toEqual(['curve', hz(39), 0.6]);
+    }
+    instrument.noteOn(43, 100, 0.8);
+    expect(tones(0.8)).toEqual([]);
+    for (const { frequency } of tones(0.5)) expect(frequency.events.at(-1)).toEqual(['curve', hz(43), 0.9]);
+  });
+});
+
+describe('a mono Volt voice', () => {
+  it('never closes its filter completely, which would click', () => {
+    const synth = voice(VASynth, fakeContext());
+    synth.noteOn(36, 127, 0.1);
     synth.noteOff(0.4);
-    synth.noteOn(39, 100, 0.5);
-  };
-
-  // An export plans every note before the first sample is made
-  it.each([['Nova', ZenithSynth], ['Volt', VASynth]])('%s keeps a planned note when the next one is planned', (_, Synth) => {
-    const context = fakeContext();
-    const synth = voice(Synth, context);
-    twoNotes(synth);
-    const [tone, ...others] = madeOf(context, 'Oscillator').filter((node) => node.started === 0.1);
-    expect(others).toEqual([]);
-    expect(tone.outputs.size).toBe(1);
-    expect(tone.stopped).toBeNull();
-    expect(tone.frequency.events.at(-1)).toEqual(['set', synth.midiToFrequency(39), 0.5]);
+    expect(synth.filter.frequency.events.at(-1)[1]).toBeGreaterThan(0);
   });
 
-  it.each([['Nova', ZenithSynth], ['Volt', VASynth]])('%s glides a stack of unison voices too', (_, Synth) => {
-    const context = fakeContext();
-    const synth = voice(Synth, context, { oscillators: [osc({ waveform: 'warm_saw', unisonVoices: 3 }), off, off, off], portamento: 0.1 });
-    twoNotes(synth);
-    const tones = madeOf(context, 'Oscillator').filter((node) => node.started === 0.1);
-    expect(tones).toHaveLength(3);
-    for (const tone of tones) expect(tone.frequency.events.at(-1)).toEqual(['curve', synth.midiToFrequency(39), 0.6]);
-  });
-
-  it('Volt takes a new waveform with the next note', () => {
+  it('takes a new waveform with the next note', () => {
     const context = fakeContext();
     const synth = voice(VASynth, context);
     synth.noteOn(36, 100, 0.1);
@@ -90,20 +150,19 @@ describe('a Nova mono voice, note after note', () => {
     }
   });
 
-  it('strikes every note, not only the first one', () => {
-    const context = fakeContext();
-    const synth = voice(ZenithSynth, context, { transient: { enabled: true, type: 'hammer', level: 0.5, decay: 0.02 } });
-    synth.noteOn(36, 100, 0.1);
-    synth.noteOff(0.4);
-    synth.noteOn(36, 100, 0.5);
-    expect(madeOf(context, 'BufferSource').map((node) => node.started)).toEqual([0.1, 0.5]);
+  it('strikes every note, not only the first one', async () => {
+    const { context, instrument } = await play(ZenithSynthInstrument, 'zenith', { transient: { enabled: true, type: 'hammer', level: 0.5, decay: 0.02 } });
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(36, 100, 0.5);
+    instrument.noteOn(39, 100, 0.6);
+    expect(madeOf(context, 'BufferSource').map((node) => node.started)).toEqual([0.1, 0.5, 0.6]);
   });
 
   const tracked = { filter: { type: 'lowpass', cutoff: 1000, resonance: 1, envelopeAmount: 0, keyTracking: 1, drive: 0 } };
   it('opens the filter with the key on every note', () => {
     const synth = voice(ZenithSynth, fakeContext(), tracked);
     synth.noteOn(60, 127, 0.1);
-    synth.noteOff(0.4);
     synth.noteOn(72, 127, 0.5);
     expect(synth.filter.frequency.now).toBeCloseTo(1500);
   });
@@ -118,15 +177,7 @@ describe('a Nova mono voice, note after note', () => {
 });
 
 describe('keys held on a mono sound', () => {
-  const play = async (Instrument, type) => {
-    const context = fakeContext();
-    const instrument = new Instrument({ id: 'x', name: 'x', type, preset: sound({ effects: {} }) }, context);
-    await instrument.initialize();
-    const pitch = () => Math.round(69 + 12 * Math.log2(instrument.voices.get('mono').oscillators[0].frequency.now / 440));
-    return { instrument, pitch, voice: () => instrument.voices.get('mono') };
-  };
-
-  it.each([['Nova', ZenithSynthInstrument, 'zenith'], ['Volt', VASynthInstrument, 'vasynth']])('%s goes back to the key that is still down', async (_, Instrument, type) => {
+  it.each(SYNTHS)('%s goes back to the key that is still down', async (_, Instrument, type) => {
     const { instrument, pitch, voice } = await play(Instrument, type);
     instrument.noteOn(48, 90, 0.1);
     instrument.noteOn(60, 90, 0.5);
@@ -156,7 +207,7 @@ describe('the drift between notes', () => {
     return madeOf(context, 'Oscillator').filter((node) => node.started).map((node) => node.detune.now);
   };
 
-  it.each([['Nova', ZenithSynthInstrument, 'zenith'], ['Volt', VASynthInstrument, 'vasynth']])('%s is the same every time a song is rendered, and different from note to note', async (_, Instrument, type) => {
+  it.each(SYNTHS)('%s is the same every time a song is rendered, and different from note to note', async (_, Instrument, type) => {
     const [first, again] = [await detunes(Instrument, type), await detunes(Instrument, type)];
     expect(again).toEqual(first);
     expect(first).toHaveLength(12);
@@ -189,13 +240,4 @@ describe('the routes of a Volt sound', () => {
     voice(VASynth, context).noteOn(48, 100, 0.2);
     expect(madeOf(context, 'ConstantSource')).toEqual([]);
   });
-});
-
-it('a released mono Volt voice never leaves its filter at 0 Hz, where the next note could not open it', () => {
-  const synth = voice(VASynth, fakeContext());
-  synth.noteOn(36, 127, 0.1);
-  synth.noteOff(0.4);
-  const values = synth.filter.frequency.events.filter(([kind]) => kind !== 'cancel' && kind !== 'hold').map(([, value]) => value);
-  expect(Math.min(...values)).toBeGreaterThan(0);
-  expect(values.at(-1)).toBe(1000);
 });

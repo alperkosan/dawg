@@ -198,50 +198,12 @@ export class ZenithSynth {
         const baseFrequency = this.midiToFrequency(midiNote);
         this.currentBaseFrequency = baseFrequency;
 
-        // Monophonic mode: reuse the live mono voice seamlessly even during/after release
-        // (avoids synchronous cleanup() hard-cutting a ringing 808 sub-bass waveform 200ms early!)
-        const hasLiveMonoNodes = this.voiceMode === 'mono' &&
-            this.oscillators &&
-            this.oscillators.some(osc => osc !== null && osc !== undefined) &&
-            this.amplitudeGain &&
-            this.filter;
+        // A mono voice with a key still down plays on; after a rest the instrument brings a new one, see handOver.js
+        if (this.voiceMode === 'mono' && this.isPlaying && this.amplitudeGain && this.filter) {
+            this._glideTo(baseFrequency, time);
 
-        if (hasLiveMonoNodes) {
-            const glideTime = this.portamento;
-            const holdAndGlideFreq = (freqParam, targetFreq) => {
-                if (glideTime > 0.001) {
-                    holdParam(freqParam, time, this.context.currentTime);
-                    rampParam(freqParam, Math.max(1, targetFreq), time + glideTime, true);
-                } else {
-                    freqParam.setValueAtTime(Math.max(1, targetFreq), time);
-                }
-            };
-
-            this.oscillators.forEach((osc, i) => {
-                if (!osc) return;
-
-                const settings = this.oscillatorSettings[i];
-                const octaveMultiplier = Math.pow(2, settings.octave || 0);
-                const semiMultiplier = settings.semitone ? Math.pow(2, settings.semitone / 12) : 1;
-                const targetFreq = baseFrequency * octaveMultiplier * semiMultiplier;
-
-                if (Array.isArray(osc)) {
-                    osc.forEach(o => holdAndGlideFreq(o.frequency, targetFreq));
-                } else if (osc.setFrequency) {
-                    // Supersaw oscillator
-                    osc.setFrequency(targetFreq, time, glideTime);
-                } else if (osc.frequency) {
-                    holdAndGlideFreq(osc.frequency, targetFreq);
-                }
-            });
-
-            if (this.fmOsc) {
-                const carrier = baseFrequency * Math.pow(2, this.oscillatorSettings[this.fmSettings.targetOsc ?? 0]?.octave || 0);
-                holdAndGlideFreq(this.fmOsc.frequency, carrier * (this.fmSettings.ratio || 2.0));
-            }
-
-            // Retrigger envelopes if not legato OR if voice was released (click-free via cancelAndHoldAtTime)
-            const shouldRetrigger = !this.legato || !this.isPlaying || (this.amplitudeEnvelope && this.amplitudeEnvelope.isReleased);
+            // Retrigger envelopes if not legato (click-free via cancelAndHoldAtTime)
+            const shouldRetrigger = !this.legato || this.amplitudeEnvelope.isReleased;
 
             this.currentNote = midiNote;
             if (!shouldRetrigger) this._aimCutoff(time);
@@ -279,7 +241,6 @@ export class ZenithSynth {
             }
 
             this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
-            this.isPlaying = true;
             this.currentVelocity = velocity;
             this.lastPlayedFreq = baseFrequency;
             return;
@@ -303,6 +264,8 @@ export class ZenithSynth {
 
         this.currentNote = midiNote;
         this.currentVelocity = velocity;
+        const glides = this.voiceMode === 'mono' && this.portamento > 0.001 && this.lastPlayedFreq;
+        const startFrequency = glides || baseFrequency;
         this.lastPlayedFreq = baseFrequency;
 
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM, unison on ANY wave, and cached noise)
@@ -316,7 +279,7 @@ export class ZenithSynth {
 
             const octaveMultiplier = Math.pow(2, settings.octave || 0);
             const semiMultiplier = settings.semitone ? Math.pow(2, settings.semitone / 12) : 1;
-            const frequency = baseFrequency * octaveMultiplier * semiMultiplier;
+            const frequency = startFrequency * octaveMultiplier * semiMultiplier;
             const detuneWithDrift = (settings.detune || 0) + polyDrift;
 
             // Noise layer (uses cached stereo noise buffer — zero per-note allocation!)
@@ -423,7 +386,7 @@ export class ZenithSynth {
             if (carriers.length) {
                 const fmOsc = this.context.createOscillator();
                 applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5, this.voicing);
-                const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
+                const carrierFreq = startFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
                 startPitch(fmOsc, carrierFreq * (this.fmSettings.ratio || 2.0), time);
 
                 this.fmGain = this.context.createGain();
@@ -435,6 +398,8 @@ export class ZenithSynth {
                 this.fmOsc = fmOsc;
             }
         }
+
+        if (glides) this._glideTo(baseFrequency, time);
 
         // Create Filter (with TRUE 24dB/oct cascaded 2nd stage when type includes '24')
         const is24dB = typeof this.filterSettings.type === 'string' && this.filterSettings.type.includes('24');
@@ -565,36 +530,9 @@ export class ZenithSynth {
 
             this._modulation?.release(time);
 
-            // In mono mode, keep oscillators alive at gain=0 so subsequent notes glide/retrigger
-            // seamlessly without hard-cutting a ringing release tail or reallocating nodes.
-            if (this.voiceMode === 'mono') {
-                this.isPlaying = false;
-                return;
-            }
-
-            // Stop oscillators (polyphonic voice)
-            const stopAt = releaseEnd + 0.1;
-            this.stopsAt = stopAt;
-            this.oscillators.forEach((osc) => {
-                if (osc) {
-                    try {
-                        if (Array.isArray(osc)) {
-                            osc.forEach(o => o && o.stop(stopAt));
-                        } else if (osc.stop) {
-                            osc.stop(stopAt);
-                        }
-                    } catch (e) {
-                        // Already stopped
-                    }
-                }
-            });
-
-            if (this.fmOsc) {
-                try { this.fmOsc.stop(stopAt); } catch { /* ignore */ }
-            }
-
-            this._modulation?.stop(stopAt);
-            this._levelSources.forEach((source) => source?.stop(stopAt));
+            // Stop oscillators
+            this.stopsAt = releaseEnd + 0.1;
+            this.stopSources(this.stopsAt);
 
             // ✅ OFFLINE RENDER FIX: Don't use setTimeout for cleanup in offline context
             // The virtual clock moves too fast, causing premature cleanup/silence.
@@ -620,6 +558,34 @@ export class ZenithSynth {
         }
     }
 
+    /** Everything that runs ends at `time`. */
+    stopSources(time) {
+        [...this.oscillators.flatMap(inside), ...this.oscillators.map((osc) => osc?.position), this.fmOsc].forEach((source) => source?.stop(time));
+        this._modulation?.stop(time);
+        this._levelSources.forEach((source) => source?.stop(time));
+    }
+
+    /** Bring all oscillators to the pitch of a note, over the portamento time. */
+    _glideTo(baseFrequency, time) {
+        const glide = this.portamento;
+        const move = (param, frequency) => {
+            if (glide > 0.001) {
+                holdParam(param, time, this.context.currentTime);
+                rampParam(param, Math.max(1, frequency), time + glide, true);
+            } else {
+                param.setValueAtTime(Math.max(1, frequency), time);
+            }
+        };
+        const pitchOf = ({ octave, semitone } = {}) => baseFrequency * Math.pow(2, (octave || 0) + (semitone || 0) / 12);
+        this.oscillators.forEach((osc, i) => {
+            if (osc?.setFrequency) osc.setFrequency(pitchOf(this.oscillatorSettings[i]), time, glide);
+            else if (osc?.frequency) move(osc.frequency, pitchOf(this.oscillatorSettings[i]));
+        });
+        const { targetOsc = 0, ratio } = this.fmSettings;
+        const carrier = baseFrequency * Math.pow(2, this.oscillatorSettings[targetOsc]?.octave || 0);
+        if (this.fmOsc) move(this.fmOsc.frequency, carrier * (ratio || 2.0));
+    }
+
     /**
      * Click-free fast fade-out used for voice stealing (bypasses multi-second release tails
      * without letting noteOff cancel the fast ramp).
@@ -636,22 +602,7 @@ export class ZenithSynth {
                 rampParam(g, 0, endAt);
             }
 
-            const stopAt = endAt + 0.01;
-            this.oscillators.forEach((osc) => {
-                if (!osc) return;
-                try {
-                    if (Array.isArray(osc)) {
-                        osc.forEach(o => o && o.stop(stopAt));
-                    } else if (osc.stop) {
-                        osc.stop(stopAt);
-                    }
-                } catch { /* already stopped */ }
-            });
-            if (this.fmOsc) {
-                try { this.fmOsc.stop(stopAt); } catch { /* ignore */ }
-            }
-            this._modulation?.stop(stopAt);
-            this._levelSources.forEach((source) => source?.stop(stopAt));
+            this.stopSources(endAt + 0.01);
             this.isPlaying = false;
         } catch {
             this.cleanup();
