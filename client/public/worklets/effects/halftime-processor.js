@@ -53,6 +53,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
     this.mask = this.size - 1;
     this.buf = [new Float32Array(this.size), new Float32Array(this.size)];
     this.grains = Array.from({ length: MAX_GRAINS }, () => ({ on: false, lag: 0, t: 0, len: 1, step: 0, gain: 0, slew: 0 }));
+    this.playing = []; // the grains that are on, in their order
     this.machine = new Selector();
     this.lock = new Selector();
     this.reverse = new Selector();
@@ -81,6 +82,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
     this.lag = GUARD;
     this.old = { lag: GUARD, t: Infinity, len: 1, back: false };
     this.grains.forEach((g) => { g.on = false; });
+    this.playing.length = 0;
     this.last = null;
     this.nextGrain = 0;
     this.grainMix = 0;
@@ -174,6 +176,12 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
     Object.assign(g, { on: true, t: 0, len, step, gain: 1, slew: 0 });
     g.lag = scatter ? lag + this.random(Math.round(this.c / this.nextGrain), 1) * len * 0.7 : this.align(lag, step);
     this.last = g;
+    this.gather();
+  }
+
+  gather() {
+    this.playing.length = 0;
+    for (const g of this.grains) if (g.on) this.playing.push(g);
   }
 
   /** A cycle starts at full level at once, so the downbeat keeps its attack. */
@@ -186,6 +194,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
       if (!g) return;
       Object.assign(g, { on: true, t: k * hop, len, step, lag, gain: 0, slew: 1 / (this.sr * 0.002) });
       this.last = g;
+      this.gather();
     }
     this.nextGrain = hop;
   }
@@ -365,8 +374,10 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
           this.nextGrain = hop;
           this.spawn(grainLen, pitch * direction, scatter);
         }
-        for (const g of this.grains) {
-          if (!g.on) continue;
+        const { playing } = this;
+        for (let j = 0; j < playing.length; j++) {
+          const g = playing[j];
+          if (!g.on) { playing.splice(j--, 1); continue; }
           const k = HANN[Math.round(g.t * 4096 / g.len)] * controls.grainGain * this.grainMix * g.gain;
           wL += this.read(this.buf[0], g.lag + wobble) * k;
           wR += this.read(this.buf[1], g.lag + wobble) * k;
