@@ -102,6 +102,17 @@ it('hears all routes at 128 ms, with releases and slides relative to the attack'
   expect(inst('b').noteOn.mock.calls[0][3].slide).toMatchObject({ cents: 700, duration: 0.125 });
 });
 
+it('starts a synth 6 ms before a sample, so that both are heard on the beat', async () => {
+  tracks.get('c').effects.clear();
+  tracks.get('b').effects.clear();
+  tracks.get('bus').effects.clear();
+  tracks.get('master').effects.clear();
+  inst('a').type = 'zenith';
+  await playback.play();
+  run(0.2);
+  expect(times(inst('b').noteOn)[0] - times(inst('a').noteOn)[0]).toBe(6);
+});
+
 it('keeps the transport and recording on the heard step, with immediate audition', async () => {
   await playback.play();
   tick(0.09);

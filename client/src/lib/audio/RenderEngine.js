@@ -23,6 +23,7 @@ import {
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
 import { busesFedBy, renderOffsets, routeLatency } from './mixerRoutes.js';
+import { synthLatency } from './synth/SynthMasterFX.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -35,8 +36,10 @@ import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
 
 // Only the paths before the master need relative scheduling offsets.
-function delays(tracks, ids, rate, includeTracks, includeMaster) {
+function delays(tracks, ids, rate, includeTracks, includeMaster, instruments) {
   const trackLatencies = new Map();
+  const delayOf = ({ type, mixerTrackId } = {}) =>
+    (trackLatencies.get(mixerTrackId || 'master') || 0) + Math.floor(synthLatency(type) * rate);
   let globalMaxLatencySamples = 0;
   if (includeTracks) {
     for (const id of ids) {
@@ -45,8 +48,9 @@ function delays(tracks, ids, rate, includeTracks, includeMaster) {
       globalMaxLatencySamples = Math.max(globalMaxLatencySamples, latency);
     }
   }
+  for (const instrument of instruments) globalMaxLatencySamples = Math.max(globalMaxLatencySamples, delayOf(instrument));
   const master = includeMaster ? routeLatency('master', tracks, rate) : 0;
-  return { trackLatencies, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
+  return { trackLatencies, delayOf, globalMaxLatencySamples, trim: globalMaxLatencySamples + master };
 }
 
 // How late the song reaches each insert, for effects that follow the beat. A stem has no master behind it.
@@ -228,8 +232,8 @@ export class RenderEngine {
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
       const tracks = patternData.mixerTracks || {};
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
-      const ids = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]?.mixerTrackId || 'master');
-      const adc = delays(mixerTracks, ids, sampleRate, includeTrackEffects, includeMasterEffects);
+      const played = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]).filter(Boolean);
+      const adc = delays(mixerTracks, played.map(inst => inst.mixerTrackId || 'master'), sampleRate, includeTrackEffects, includeMasterEffects, played);
       let renderLength = length || await this._calculatePatternLength(patternData, { sampleRate });
 
       console.log(`🎬 DEBUG: Calculated pattern length (with ADC): ${renderLength} frames`);
@@ -544,7 +548,7 @@ export class RenderEngine {
 
       // 3. CREATE OFFLINE CONTEXT
       const allIds = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
-      const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects);
+      const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects, allInstruments.values());
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
       setRenderPosition(offlineContext, bpm, 0, arrival(tracks, sampleRate, adc.trim, includeEffects));
 
@@ -580,7 +584,7 @@ export class RenderEngine {
           const instrumentStore = allInstruments.get(instrumentId);
           const mixerTrackId = instrumentStore?.mixerTrackId || 'master';
           const ghostInsert = ghostMixer.get(mixerTrackId);
-          const adcDelay = (adc.globalMaxLatencySamples - (adc.trackLatencies.get(mixerTrackId) || 0)) / sampleRate;
+          const adcDelay = (adc.globalMaxLatencySamples - adc.delayOf(instrumentStore)) / sampleRate;
           const destination = ghostInsert ? ghostInsert.input : masterBus;
 
           // Lazy initialize instrument if not exists
@@ -967,7 +971,7 @@ export class RenderEngine {
   async _renderInstrumentNotes(patternData, offlineContext, audioEngine, options) {
     const masterBusNode = options.masterBus || offlineContext.destination;
     const sampleRate = offlineContext.sampleRate;
-    const { mixerTracks, trackLatencies, globalMaxLatencySamples } = options;
+    const { mixerTracks, delayOf, globalMaxLatencySamples } = options;
     const adcOffsetSeconds = globalMaxLatencySamples / sampleRate;
     console.log(`🕒 ADC: Global Max Latency is ${globalMaxLatencySamples} samples (${(adcOffsetSeconds * 1000).toFixed(2)}ms)`);
 
@@ -994,8 +998,7 @@ export class RenderEngine {
         continue;
       }
 
-      const instrumentLatency = trackLatencies.get(mixerTrackId) || 0;
-      const instrumentAdcDelay = (globalMaxLatencySamples - instrumentLatency) / sampleRate;
+      const instrumentAdcDelay = (globalMaxLatencySamples - delayOf(instrumentStore)) / sampleRate;
 
       const optionsWithAdc = {
         ...options,
@@ -1904,8 +1907,10 @@ export class RenderEngine {
     }
 
     // Latency of every route in use, then the buses those tracks play through or send to
-    const { trackLatencies, globalMaxLatencySamples, trim } =
-      delays(mixerTrackMap, participatingTrackIds, sampleRate, includeTrackEffects, includeMasterEffects);
+    const { trackLatencies, delayOf, globalMaxLatencySamples, trim } = delays(
+      mixerTrackMap, participatingTrackIds, sampleRate, includeTrackEffects, includeMasterEffects,
+      Array.from(patternNoteEventsByInst.keys(), (id) => instrumentMap[id])
+    );
     for (const trackId of participatingTrackIds) { // grows while it is read: a bus can feed another bus
       busesFedBy(mixerTrackMap[trackId]).forEach((busId) => {
         if (mixerTrackMap[busId]) participatingTrackIds.add(busId);
@@ -1973,8 +1978,7 @@ export class RenderEngine {
         const ghostInsert = offlineBuses.get(mixerTrackId);
         ghost.output.connect(ghostInsert ? ghostInsert.input : masterBus);
 
-        const instLatency = trackLatencies.get(mixerTrackId) || 0;
-        const adcDelaySec = (globalMaxLatencySamples - instLatency) / sampleRate;
+        const adcDelaySec = (globalMaxLatencySamples - delayOf(instConfig)) / sampleRate;
 
         inOrder(events);
 

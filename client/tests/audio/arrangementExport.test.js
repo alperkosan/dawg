@@ -21,7 +21,7 @@ beforeEach(() => {
 const limiter = { id: 'fx', type: 'Limiter', settings: { lookahead: 10 } };
 const track = (id, insertEffects = [], output = 'master') => ({ id, name: id, gain: id === 'master' ? 0.5 : 1, insertEffects, output });
 
-async function render(options, tracks) {
+async function render(options, tracks, type = 'sample') {
   const engine = new RenderEngine();
   const master = vi.spyOn(engine, '_createOfflineMixerChannel').mockImplementation(async () => node());
   const buses = vi.spyOn(engine, '_createOfflineBuses').mockImplementation(async (_, tracks) =>
@@ -32,7 +32,7 @@ async function render(options, tracks) {
   const patternData = {
     id: 'p',
     data: { a: [{ startTime: 0 }], b: [{ startTime: 0 }] },
-    instruments: { a: { id: 'a', type: 'sample', mixerTrackId: 'late' }, b: { id: 'b', type: 'sample', mixerTrackId: 'plain' } },
+    instruments: { a: { id: 'a', type, mixerTrackId: 'late' }, b: { id: 'b', type: 'sample', mixerTrackId: 'plain' } },
     mixerTracks: tracks || { late: track('late', [limiter], 'bus'), plain: track('plain'), bus: track('bus', [limiter]), master: track('master', [limiter]) },
   };
   const result = await engine.renderArrangement([{ patternData, startTime: 0, duration: 4 }], { sampleRate: rate, bpm: 120, ...options });
@@ -52,6 +52,12 @@ it('holds the quicker track back and leaves no delay in the file', async () => {
   const { delay, length } = await render();
   expect(delay).toEqual({ a: 0, b: 2 * Math.floor(0.01 * rate) });
   expect(length).toBe((2 + 5) * rate); // 4 beats and the tail
+});
+
+it('starts a synth ahead by what its own limiter takes', async () => {
+  const { delay, length } = await render({}, undefined, 'zenith');
+  expect(delay).toEqual({ a: 0, b: 2 * Math.floor(0.01 * rate) + Math.floor(0.006 * rate) });
+  expect(length).toBe((2 + 5) * rate);
 });
 
 it('keeps the master fader when effects are left out', async () => {

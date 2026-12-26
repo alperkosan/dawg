@@ -13,6 +13,9 @@
  * is instant with minimal CPU/RAM overhead.
  */
 
+/** The limiter at the end looks 6 ms ahead, as every DynamicsCompressorNode does. */
+export const synthLatency = (type) => (['zenith', 'vasynth', 'synth'].includes(type) ? 0.006 : 0);
+
 const irCacheByContext = new WeakMap();
 
 function getCachedImpulseResponse(ctx, roomType = 'hall') {

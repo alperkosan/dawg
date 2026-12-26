@@ -1,4 +1,5 @@
 import { mixerTiming, routeLatency } from '../../audio/mixerRoutes.js';
+import { synthLatency } from '../../audio/synth/SynthMasterFX.js';
 
 const channel = (engine, id) => engine.instrumentToInsert?.get(id) ?? engine.instruments?.get(id)?.mixerTrackId
     ?? engine.instruments?.get(id)?.data?.mixerTrackId ?? 'master';
@@ -80,6 +81,7 @@ export class LatencyCompensator {
         if (force) this.longest = 0;
         for (const clip of project.audio) routes.add(project.routeOf(clip));
         for (const id of routes) this.longest = Math.max(this.longest || 0, this.routeSeconds(id));
+        for (const id of project.instruments) this.longest = Math.max(this.longest, this.instrumentSeconds(engine, id));
         return true;
     }
 
@@ -89,7 +91,7 @@ export class LatencyCompensator {
     }
 
     instrumentSeconds(engine, id) {
-        return this.routeSeconds(channel(engine, id));
+        return Math.min(0.2, this.routeSeconds(channel(engine, id)) + synthLatency(engine.instruments?.get(id)?.type));
     }
 
     /**
