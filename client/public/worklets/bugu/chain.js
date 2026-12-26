@@ -121,9 +121,12 @@ class Space {
   constructor() { this.feed = stereo(); this.open = 0; this.fade = 0; this.idle = true; }
 }
 
+let chains = 0;
+
 export class Chain {
   constructor(rate) {
     this.rate = rate;
+    this.number = chains++;
     this.bend = new Wait(bendRoom(rate));
     this.pad = new Wait(middleRoom(rate));
     this.align = new Wait(FILTER);
@@ -439,12 +442,14 @@ export class Chain {
     let change = BLOCK;
     if (T.clear !== false) for (const at of this.chords) { const i = at + late - 40; if (i >= 0 && i < BLOCK) change = i; }
     const from = this.space;
-    if (change < BLOCK) { this.space = 1 - this.space; Object.assign(spaces[this.space], { idle: false, fade: 1, open: 0 }); }
+    if (change < BLOCK) {
+      this.space = 1 - this.space;
+      while (spaces[this.space].stale) this._empty(this.space);
+      Object.assign(spaces[this.space], { idle: false, fade: 1, open: 0 });
+    }
     spaces.forEach((s, side) => {
       if (s.idle) {
-        // Emptied one engine at a time while nobody listens
-        if (s.stale) units[`${s.stale === 2 ? 'echo' : 'room'}${side}`]?.clear();
-        if (s.stale) s.stale--;
+        if (s.stale) this._empty(side);
         return;
       }
       const on = side === this.space, steady = on && change === BLOCK, [feedL, feedR] = s.feed;
@@ -469,8 +474,16 @@ export class Chain {
       }
       if (e) this._add(echo, e, level);
       if (r) this._add(room, r, level);
-      if (!on && !s.fade) { s.idle = true; s.stale = 2; }
+      // Every Buğu on the same song gets here in the same block. They do not all empty their memory in it.
+      if (!on && !s.fade) { s.idle = true; s.stale = 2 + 2 * (this.number % 12); }
     });
+  }
+
+  /** One engine at a time, while nobody listens. */
+  _empty(side) {
+    const { stale } = this.spaces[side];
+    if (stale <= 2) this.units[stale === 2 ? `echo${side}` : `room${side}`]?.clear();
+    this.spaces[side].stale--;
   }
 
   _add([toL, toR], [l, r], level) {
