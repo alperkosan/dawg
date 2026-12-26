@@ -1,7 +1,7 @@
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { backLead, backPatch, canHaveBack, usable } from './back.js';
-import { RecordedSynth } from './RecordedSynth.js';
+import { BackSynth } from './RecordedSynth.js';
 
 const SMOOTH = 0.02;
 const HAND_OVER = 0.09; // the old sound fades while the new one takes its notes
@@ -87,7 +87,7 @@ export class LayeredInstrument extends BaseInstrument {
     // An instrument that was just made has nothing to go on with
     if (!next.ready || !this.settled) return this._takeOver(next);
     this.next = next;
-    Promise.all([next.ready, next.back.prepare([...this.activeNotes.keys(), ...this.notes].map((note) => this._behind(note, settings)))])
+    Promise.all([next.ready, next.back.prepare(this._keysBehind([...this.activeNotes.keys(), ...this.notes], settings))])
       .then(() => this.next === next && this._takeOver(next));
   }
 
@@ -95,7 +95,7 @@ export class LayeredInstrument extends BaseInstrument {
     const { audioContext: context } = this;
     const { presetName, voicing, fit } = settings;
     const patch = backPatch(settings);
-    const back = new RecordedSynth({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
+    const back = new BackSynth({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
     back.initialize();
     settleTone(back.effects.eq, patch.effects.eq, context.currentTime);
     const gate = context.createGain();
@@ -190,11 +190,16 @@ export class LayeredInstrument extends BaseInstrument {
     return midiNote + 12 * fit.octave + Math.round(this.data.pitch || 0);
   }
 
+  /** The keys of these notes, with or without a velocity: the synth is always played with the same. */
+  _keysBehind(notes, settings) {
+    return [...new Set(notes.map((note) => this._behind([note].flat()[0], settings)))];
+  }
+
   /** Resolves when the synth can play these notes from recordings; until then it plays them live. */
   prepare(notes) {
     this.notes = notes;
     const { back, settings } = this.next || this;
-    return back?.prepare(notes.map((note) => this._behind(note, settings)));
+    return back?.prepare(this._keysBehind(notes, settings));
   }
 
   _playBehind(midiNote, velocity, time, extendedParams) {

@@ -11,6 +11,15 @@ export class VoicePitch {
     this.glide = null;
   }
 
+  /** More params that move with it from now on. */
+  join(params) {
+    params.forEach((param) => {
+      this.wheel?.connect(param);
+      this.glide?.connect(param);
+    });
+    this.params.push(...params);
+  }
+
   /** @param {AudioNode|null} wheel shared by all voices of the instrument */
   note(time, wheel, slide) {
     if (wheel && wheel !== this.wheel) {
