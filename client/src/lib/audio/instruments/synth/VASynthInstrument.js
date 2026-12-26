@@ -8,6 +8,7 @@
 import { VASynth } from '../../synth/VASynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { liftKey, pressKey } from './heldKeys.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getPreset } from '../../synth/presets.js';
 
@@ -287,7 +288,9 @@ export class VASynthInstrument extends BaseInstrument {
                 // ✅ PHASE 2: Trigger note on mono voice with extended params
                 console.log(`🎹 VASynth Mono noteOn: midiNote=${midiNote}, velocity=${velocity}, instrumentName=${this.name}`);
                 monoVoice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
-                this.activeNotes.set(midiNote, { startTime: time, velocity, extendedParams });
+                pressKey(this.activeNotes, midiNote, { startTime: time, velocity, extendedParams });
+                this._isPlaying = true;
+                return;
 
             } else {
                 // ✅ POLYPHONIC MODE: Create separate voice per note
@@ -465,8 +468,12 @@ export class VASynthInstrument extends BaseInstrument {
                 }
 
                 if (isMono) {
-                    // ✅ MONOPHONIC MODE: Only release if this is the last active note
-                    this.activeNotes.delete(midiNote);
+                    // ✅ MONOPHONIC MODE: back to the key still held, release with the last one
+                    const held = liftKey(this.activeNotes, midiNote);
+                    if (held) {
+                        const [note, { velocity, extendedParams }] = held;
+                        this.noteOn(note, velocity, time, extendedParams && { ...extendedParams, slide: undefined });
+                    }
 
                     // If no more notes are pressed, release the mono voice
                     if (this.activeNotes.size === 0) {

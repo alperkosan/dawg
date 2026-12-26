@@ -8,6 +8,7 @@
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
+import { liftKey, pressKey } from './heldKeys.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
 
@@ -291,7 +292,9 @@ export class ZenithSynthInstrument extends BaseInstrument {
 
                 this._place(monoVoice, extendedParams?.pan, time);
                 monoVoice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
-                this.activeNotes.set(midiNote, { startTime: time, velocity, extendedParams });
+                pressKey(this.activeNotes, midiNote, { startTime: time, velocity, extendedParams });
+                this._isPlaying = true;
+                return;
 
             } else {
                 // Polyphonic mode: Create separate voice per note
@@ -449,8 +452,12 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 }
 
                 if (isMono) {
-                    // Monophonic mode: Only release if last note
-                    this.activeNotes.delete(midiNote);
+                    // Monophonic mode: back to the key still held, release with the last one
+                    const held = liftKey(this.activeNotes, midiNote);
+                    if (held) {
+                        const [note, { velocity, extendedParams }] = held;
+                        this.noteOn(note, velocity, time, extendedParams && { ...extendedParams, slide: undefined });
+                    }
 
                     // Debug log for mono release
                     // console.log(`🎹 Mono release: note=${midiNote}, active=${this.activeNotes.size}`);

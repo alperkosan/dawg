@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
+import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
+import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
 import { fakeContext, madeOf } from './fakeAudio';
 
 const osc = (more) => ({ enabled: true, waveform: 'sine', level: 0.5, unisonVoices: 1, ...more });
@@ -101,5 +103,34 @@ describe('a Nova mono voice, note after note', () => {
     synth.noteOn(72, 127, 0.5);
     expect(synth.filter.frequency.events.filter(([, , time]) => time > 0.5)).toEqual([]);
     expect(detuned(synth.filter.detune)).toBeCloseTo(1200 * Math.log2(1.5));
+  });
+});
+
+describe('keys held on a mono sound', () => {
+  const play = async (Instrument, type) => {
+    const context = fakeContext();
+    const instrument = new Instrument({ id: 'x', name: 'x', type, preset: sound({ effects: {} }) }, context);
+    await instrument.initialize();
+    const pitch = () => Math.round(69 + 12 * Math.log2(instrument.voices.get('mono').oscillators[0].frequency.now / 440));
+    return { instrument, pitch, voice: () => instrument.voices.get('mono') };
+  };
+
+  it.each([['Nova', ZenithSynthInstrument, 'zenith'], ['Volt', VASynthInstrument, 'vasynth']])('%s goes back to the key that is still down', async (_, Instrument, type) => {
+    const { instrument, pitch, voice } = await play(Instrument, type);
+    instrument.noteOn(48, 90, 0.1);
+    instrument.noteOn(60, 90, 0.5);
+    instrument.noteOff(60, 0.8);
+    expect(pitch()).toBe(48);
+    expect(voice().isPlaying).toBe(true);
+    instrument.noteOff(48, 1);
+    expect(voice().isPlaying).toBe(false);
+  });
+
+  it('stays where it is when another key than the sounding one is let go', async () => {
+    const { instrument, pitch } = await play(ZenithSynthInstrument, 'zenith');
+    instrument.noteOn(48, 90, 0.1);
+    instrument.noteOn(60, 90, 0.5);
+    instrument.noteOff(48, 0.6);
+    expect(pitch()).toBe(60);
   });
 });
