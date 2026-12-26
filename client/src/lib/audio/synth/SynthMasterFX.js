@@ -182,14 +182,22 @@ export class SynthMasterFX {
     this.delayDry = context.createGain();
     this.delayWet = context.createGain();
     this.delaySum = context.createGain();
+    // The right echo is made twice: `delayR` is heard, `delayBack` leads into the loop. With one for both, the sound left the
+    // loop in two places. A browser cuts a loop where it enters it and holds back one block (128 samples) there, and which of
+    // the two places it asked first was a matter of chance: the same song came out in two versions. Now everything that is
+    // heard comes out of `delayL`, and nothing inside the loop is used outside of it.
     this.delayL = context.createDelay(2.0);
     this.delayR = context.createDelay(2.0);
+    this.delayBack = context.createDelay(2.0);
     this.delayL.delayTime.value = 0.25;
     this.delayR.delayTime.value = 0.375;
+    this.delayBack.delayTime.value = 0.375;
     this.delayFbL = context.createGain();
     this.delayFbR = context.createGain();
+    this.delayToR = context.createGain(); // as loud as delayFbL, on the way out
     this.delayFbL.gain.value = 0.32;
     this.delayFbR.gain.value = 0.32;
+    this.delayToR.gain.value = 0.32;
     this.delayFilter = context.createBiquadFilter();
     this.delayFilter.type = 'lowpass';
     this.delayFilter.frequency.value = 4200;
@@ -294,10 +302,12 @@ export class SynthMasterFX {
       this.delayL.connect(this.delayPanL);
       this.delayPanL.connect(this.delayWet);
       this.delayL.connect(this.delayFbL);
-      this.delayFbL.connect(this.delayR);
+      this.delayFbL.connect(this.delayBack);
+      this.delayBack.connect(this.delayFbR);
+      this.delayL.connect(this.delayToR);
+      this.delayToR.connect(this.delayR);
       this.delayR.connect(this.delayPanR);
       this.delayPanR.connect(this.delayWet);
-      this.delayR.connect(this.delayFbR);
       this.delayFbR.connect(this.delayFilter);
       this.delayWet.connect(this.delaySum);
       this._delayConnected = true;
@@ -307,10 +317,12 @@ export class SynthMasterFX {
       try { this.delayL.disconnect(this.delayPanL); } catch {}
       try { this.delayPanL.disconnect(this.delayWet); } catch {}
       try { this.delayL.disconnect(this.delayFbL); } catch {}
-      try { this.delayFbL.disconnect(this.delayR); } catch {}
+      try { this.delayFbL.disconnect(this.delayBack); } catch { /* not connected */ }
+      try { this.delayBack.disconnect(this.delayFbR); } catch { /* not connected */ }
+      try { this.delayL.disconnect(this.delayToR); } catch { /* not connected */ }
+      try { this.delayToR.disconnect(this.delayR); } catch { /* not connected */ }
       try { this.delayR.disconnect(this.delayPanR); } catch {}
       try { this.delayPanR.disconnect(this.delayWet); } catch {}
-      try { this.delayR.disconnect(this.delayFbR); } catch {}
       try { this.delayFbR.disconnect(this.delayFilter); } catch {}
       try { this.delayWet.disconnect(this.delaySum); } catch {}
       this._delayConnected = false;
@@ -476,8 +488,10 @@ export class SynthMasterFX {
 
         this.delayL.delayTime.setTargetAtTime(timeL, now, 0.03);
         this.delayR.delayTime.setTargetAtTime(timeR, now, 0.03);
+        this.delayBack.delayTime.setTargetAtTime(timeR, now, 0.03);
         this.delayFbL.gain.setTargetAtTime(fb, now, 0.02);
         this.delayFbR.gain.setTargetAtTime(fb, now, 0.02);
+        this.delayToR.gain.setTargetAtTime(fb, now, 0.02);
         this.delayFilter.frequency.setTargetAtTime(filterFreq, now, 0.02);
       }
       this.delayWet.gain.setTargetAtTime(active ? wet * 0.65 : 0, now, 0.02);
@@ -549,25 +563,33 @@ export class SynthMasterFX {
       const timeR = this.delayR?.delayTime?.value ?? 0.375;
       const oldDelayL = this.delayL;
       const oldDelayR = this.delayR;
+      const oldDelayBack = this.delayBack;
 
       try { this.delayFilter.disconnect(oldDelayL); } catch {}
       try { oldDelayL.disconnect(); } catch {}
-      try { this.delayFbL.disconnect(oldDelayR); } catch {}
+      try { this.delayFbL.disconnect(oldDelayBack); } catch { /* not connected */ }
+      try { oldDelayBack.disconnect(); } catch { /* not connected */ }
+      try { this.delayToR.disconnect(oldDelayR); } catch { /* not connected */ }
       try { oldDelayR.disconnect(); } catch {}
 
       const newDelayL = this.context.createDelay(2.0);
       const newDelayR = this.context.createDelay(2.0);
+      const newDelayBack = this.context.createDelay(2.0);
       newDelayL.delayTime.value = timeL;
       newDelayR.delayTime.value = timeR;
+      newDelayBack.delayTime.value = timeR;
       this.delayL = newDelayL;
       this.delayR = newDelayR;
+      this.delayBack = newDelayBack;
 
       this.delayFilter.connect(newDelayL);
       newDelayL.connect(this.delayPanL);
       newDelayL.connect(this.delayFbL);
-      this.delayFbL.connect(newDelayR);
+      this.delayFbL.connect(newDelayBack);
+      newDelayBack.connect(this.delayFbR);
+      newDelayL.connect(this.delayToR);
+      this.delayToR.connect(newDelayR);
       newDelayR.connect(this.delayPanR);
-      newDelayR.connect(this.delayFbR);
     }
 
     // 2. Flush ConvolverNode internal FFT history by swapping in a fresh ConvolverNode with cached IR
@@ -619,7 +641,7 @@ export class SynthMasterFX {
       this.chorusDelayL, this.chorusDelayR, this.chorusPanL, this.chorusPanR,
       this.chorusLfo, this.chorusDepthL, this.chorusDepthR,
       this.delayDry, this.delayWet, this.delaySum,
-      this.delayL, this.delayR, this.delayFbL, this.delayFbR,
+      this.delayL, this.delayR, this.delayBack, this.delayToR, this.delayFbL, this.delayFbR,
       this.delayFilter, this.delayPanL, this.delayPanR,
       this.reverbDry, this.reverbWet, this.reverbSum,
       this.reverbConvolver, this.reverbDamp, this.reverbHp,

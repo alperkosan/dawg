@@ -7,6 +7,8 @@
  * PeriodicWave — zero network downloads, zero aliasing, cached per AudioContext.
  */
 
+import { noteRandom } from './noteRandom.js';
+
 const STANDARD_WAVEFORMS = new Set(['sine', 'square', 'sawtooth', 'triangle']);
 
 // Per-AudioContext caches (WeakMap prevents memory leaks when contexts close)
@@ -466,11 +468,11 @@ export function getCachedNoiseBuffer(audioContext, type = 'white') {
   const buffer = audioContext.createBuffer(2, length, audioContext.sampleRate);
 
   for (let ch = 0; ch < 2; ch++) {
-    const data = buffer.getChannelData(ch);
+    const data = buffer.getChannelData(ch), random = noteRandom(type === 'pink' ? 2 : 1, ch); // the same hiss in every render, and live
     if (type === 'pink') {
       let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
       for (let i = 0; i < length; i++) {
-        const white = Math.random() * 2 - 1;
+        const white = random() * 2 - 1;
         b0 = 0.99886 * b0 + white * 0.0555179;
         b1 = 0.99332 * b1 + white * 0.0750759;
         b2 = 0.96900 * b2 + white * 0.1538520;
@@ -482,7 +484,7 @@ export function getCachedNoiseBuffer(audioContext, type = 'white') {
       }
     } else {
       for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
+        data[i] = random() * 2 - 1;
       }
     }
   }
