@@ -109,6 +109,7 @@ export class LayeredInstrument extends BaseInstrument {
     this.mix.gain.setTargetAtTime(1, context.currentTime, SMOOTH);
     fadeAway({ back, gate }, context.currentTime);
     front.isMuted = Boolean(this.isMuted);
+    front.output = this.output; // it may have been made with the synth, and never had a way to the mixer of its own
     return front;
   }
 

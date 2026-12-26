@@ -136,6 +136,13 @@ describe('adding and taking away while the song plays', () => {
     expect(plain.toneFilter.outputs.size).toBe(1);
   });
 
+  it('leaves the recording its way to the mixer, also when it was opened together with the synth', async () => {
+    const layered = await make({ back });
+    const { output, automation } = layered;
+    const plain = withBack(layered, null);
+    expect([plain.output, plain.automation]).toEqual([output, automation]);
+  });
+
   it('starts a new sound with its tone controls in place, or the first note clicks', async () => {
     const { back: { effects } } = await make({ back });
     expect(effects.eq.low.gain.events.at(-1).slice(0, 2)).toEqual(['set', -18]);
