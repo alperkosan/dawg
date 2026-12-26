@@ -15,6 +15,7 @@
  *   swell    { sound, id, swell } | { sound, forget: [id] }        air { id, data }
  *   before   { on }     the sound as it came in, for listening only
  *   listenInput, watch, bypass, reset
+ *   remove             taken out for good: without this it would go on for ever, heard by nobody
  * Messages out: { type: 'insertInput' .. } of ../result/tap.js, { type: 'state', key, beat, input } while watched.
  */
 import { BLOCK } from '../bugu/engines.js';
@@ -108,6 +109,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     else if (type === 'watch') this.watched = Boolean(data.on);
     else if (type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
     else if (type === 'reset' || type === 'flush') this.hush = 1;
+    else if (type === 'remove') this.removed = true;
     else if (type === 'listenInput') {
       if (data.on) this.tap ||= new InputTap(this.port);
       else if (this.tap) { this.tap.flush(); this.tap = null; if (data.drain) this.port.postMessage({ type: 'insertEnd' }); }
@@ -297,6 +299,7 @@ class BuguProcessor extends AudioWorkletProcessor {
   process([input], [output], parameters) {
     const frame = currentFrame, inL = input?.[0], inR = input?.[1] || inL, { mix } = this;
     const [outL, outR] = output;
+    if (this.removed) return false; // the browser may forget this processor
     if (this.bypassed) {
       if (inL) { outL.set(inL); outR?.set(inR); }
       return true;

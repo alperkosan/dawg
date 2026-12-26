@@ -217,6 +217,13 @@ describe('Buğu, the processor', () => {
     seen.mockRestore();
   });
 
+  it('ends when it is taken out, and only then', () => {
+    const node = make({ ready: true, ...kit('street') }), block = () => [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    expect(node.process([block()], [block()], { wet: [1] })).toBe(true);
+    tell({ type: 'remove' })(node);
+    expect(node.process([block()], [block()], { wet: [1] })).toBe(false);
+  });
+
   it('finds the strokes itself when a key is played without a song', () => {
     const node = make({ ready: true, ...(({ sound, levels }) => ({ sound, levels }))(kit('street')) }), spy = vi.spyOn(chain.Chain.prototype, 'run');
     run(node, melody(7));

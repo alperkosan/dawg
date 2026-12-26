@@ -314,6 +314,7 @@ export class BuguEffect extends BaseEffect {
     this.unlink?.();
     this.hearing?.();
     this.views.clear();
+    this._post({ type: 'remove' });
     this.workletNode?.disconnect();
     super.disconnect();
   }
