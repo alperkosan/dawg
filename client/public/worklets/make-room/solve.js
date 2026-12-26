@@ -148,7 +148,7 @@ export function pushes(a, B) {
 }
 /** Turns the waves only where the effect itself, run over the same sound, makes the hits clearly steadier and spoils none. */
 function turning(a, settings) {
-  const before = pushes(a, settings.depth > 0 ? played(a, settings) : a.B), worth = before.eaten >= 0.1 || before.wobble >= 2;
+  const before = pushes(a, settings.depth > 0 ? played(a, settings) : a.B), worth = (before.eaten >= 0.12 && before.eaten * before.list.length > 1.5) || before.wobble >= 3; // one weak hit in a good song is not a fault
   if (!worth) return { on: false, before, after: before };
   a.known = remember(a, settings.hit);
   const after = pushes(a, played(a, { ...settings, align: 1 })), spoiled = after.list.filter((q, i) => q.gain < -0.5 && q.gain < before.list[i].gain - 1).length / after.list.length;
