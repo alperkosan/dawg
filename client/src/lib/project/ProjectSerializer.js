@@ -61,6 +61,17 @@ function instrumentChain(chain, loading) {
   });
 }
 
+/**
+ * The Envelope switch of a one-shot sample used to do nothing: any of its times shaped the sound. A project
+ * from before the switch keeps that sound. The window that has the switch writes the whole patch
+ * (velocityCurveType is part of it), so there the switch says what was meant.
+ */
+function playedWithEnvelope({ multiSamples, envelopeEnabled, velocityCurveType, attack, decay, sustain, release }, type) {
+  if (type !== 'sample' || multiSamples?.length || envelopeEnabled) return false;
+  if (envelopeEnabled === false && velocityCurveType !== undefined) return false;
+  return Boolean(attack || decay || release || sustain !== undefined);
+}
+
 export class ProjectSerializer {
   static CURRENT_VERSION = '1.0.0';
 
@@ -1180,6 +1191,7 @@ export class ProjectSerializer {
           id: instrumentId, // Use validated unique ID
           type: instrumentType,
           mixerTrackId: mixerTrackId || instData.mixerTrackId || 'master', // Fallback to master if no match
+          ...(playedWithEnvelope(instData, instrumentType) && { envelopeEnabled: true }),
         };
 
         const resolvedInstrumentUrl = this._resolveAssetUrl(instrumentData.url, instrumentData.assetId, assetMap);

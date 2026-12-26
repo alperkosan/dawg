@@ -396,20 +396,26 @@ export class SingleSampleInstrument extends BaseInstrument {
             // Connect: source -> gain (-> envelope) (-> pan) (-> filter) -> master
             lastNode.connect(this.masterGain);
 
-            if (slice) {
-                const { offset, length } = this._window(slice.start, slice.end, playbackBuffer.duration);
-                // The cut may fall in the middle of a wave: fade the last few milliseconds
+            const { offset, length } = slice
+                ? this._window(slice.start, slice.end, playbackBuffer.duration)
+                : this._getTrimWindow(playbackBuffer.duration);
+            const cutShort = !source.loop && offset + length < playbackBuffer.duration - 1e-6;
+            if (slice || cutShort) {
+                // The cut may fall in the middle of a wave: fade the last few milliseconds.
+                // A slide moves the moment of the cut; then the source just stops there.
                 const edge = this.audioContext.createGain();
-                const end = when + length / playbackRate;
-                edge.gain.setValueAtTime(1, Math.max(when, end - 0.004));
-                rampParam(edge.gain, 0, end);
+                if (!extendedParams?.slide) {
+                    const end = when + length / playbackRate;
+                    edge.gain.setValueAtTime(1, Math.max(when, end - 0.004));
+                    rampParam(edge.gain, 0, end);
+                }
                 source.connect(edge);
                 edge.connect(gainNode);
                 source.start(when, offset, length);
             } else {
                 source.connect(gainNode);
                 // The envelope takes care of the release tail; a loop runs from the offset until it is stopped
-                source.start(when, this._getTrimWindow(playbackBuffer.duration).offset);
+                source.start(when, offset);
             }
 
             // Track active source
@@ -497,7 +503,8 @@ export class SingleSampleInstrument extends BaseInstrument {
                 }
 
                 // ✅ RELEASE VELOCITY: Calculate effective release time based on release velocity
-                let baseRelease = (this.data.release || 50) / 1000;
+                // Without an envelope a loop still needs a short way out
+                let baseRelease = ((hasAdsr && this.data.release) || 50) / 1000;
                 let effectiveRelease = baseRelease;
 
                 if (releaseVelocity !== null && releaseVelocity !== undefined) {
@@ -559,16 +566,10 @@ export class SingleSampleInstrument extends BaseInstrument {
         this._stopSampleChopPlayback();
     }
 
+    /** The Envelope switch decides; data from before there was one has an envelope as soon as it sets a time. */
     _hasAdsrEnvelope() {
-        return Boolean(
-            this.data &&
-            (
-                this.data.attack ||
-                this.data.decay ||
-                this.data.release ||
-                this.data.sustain !== undefined
-            )
-        );
+        const { envelopeEnabled, attack, decay, sustain, release } = this.data || {};
+        return envelopeEnabled ?? Boolean(attack || decay || release || sustain !== undefined);
     }
 
     /**

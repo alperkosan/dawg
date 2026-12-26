@@ -145,6 +145,7 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
       'volume',
       'pitchOffset',
       'cutItself',
+      'envelopeEnabled',
       'attack',
       'decay',
       'sustain',
@@ -161,6 +162,12 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
         audioInstrument.updateParameters({ [param]: value });
       }
     }
+  };
+
+  // Touching a time is asking for the envelope
+  const handleEnvelopeChange = (param, value) => {
+    if (!instrument.envelopeEnabled) handleParamChangeWithEngine('envelopeEnabled', true);
+    handleParamChangeWithEngine(param, value);
   };
 
   const handleMixerTrackChange = (newTrackId) => {
@@ -329,13 +336,13 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
               <h4 className="deck-card__title">{t('sampleEd.envelope')}</h4>
               <ADSRCanvas
                 {...envelopePreview}
-                onChange={(param, value) => handleParamChangeWithEngine(param, value)}
+                onChange={handleEnvelopeChange}
               />
               <div className="deck-card__knobs-4">
                 <Knob
                   label="Attack"
                   value={instrument.attack ?? 5}
-                  onChange={(v) => handleParamChangeWithEngine('attack', v)}
+                  onChange={(v) => handleEnvelopeChange('attack', v)}
                   min={0}
                   max={1000}
                   defaultValue={5}
@@ -344,7 +351,7 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
                 <Knob
                   label="Decay"
                   value={instrument.decay ?? 100}
-                  onChange={(v) => handleParamChangeWithEngine('decay', v)}
+                  onChange={(v) => handleEnvelopeChange('decay', v)}
                   min={0}
                   max={2000}
                   defaultValue={100}
@@ -353,7 +360,7 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
                 <Knob
                   label="Sustain"
                   value={instrument.sustain ?? 100}
-                  onChange={(v) => handleParamChangeWithEngine('sustain', v)}
+                  onChange={(v) => handleEnvelopeChange('sustain', v)}
                   min={0}
                   max={100}
                   defaultValue={100}
@@ -362,7 +369,7 @@ export const ControlDeck = ({ instrument, track, isPlaying, onPreviewToggle, onP
                 <Knob
                   label="Release"
                   value={instrument.release ?? 50}
-                  onChange={(v) => handleParamChangeWithEngine('release', v)}
+                  onChange={(v) => handleEnvelopeChange('release', v)}
                   min={0}
                   max={2000}
                   defaultValue={50}
