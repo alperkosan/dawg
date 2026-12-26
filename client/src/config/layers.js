@@ -69,22 +69,22 @@ export function backOf(id) {
   return id?.startsWith('nova:') ? nova(id.slice(5), null) : null;
 }
 
-/** Best first. */
+/** Best first: heard and measured in a phrase of the recording. What the ready made sounds use is among them. */
 const FITS = {
-  'concert-grand-piano': ['rec:choir-oh', 'rec:studio-strings', 'nova:Juno Dream Pad', 'nova:Angelic Choir Pad', 'rec:choir-ah', 'nova:Dark Noir Atmos'],
-  'rhodes-mk1': ['nova:Juno Dream Pad', 'nova:Ethereal Glass Pad', 'rec:choir-oh', 'rec:alto-flute', 'nova:Solar Drift Pad', 'rec:studio-strings'],
-  wurlitzer: ['nova:Solar Drift Pad', 'rec:choir-oh', 'nova:Juno Dream Pad', 'rec:alto-flute', 'nova:Airline Pad', 'rec:studio-strings'],
-  'spanish-guitar': ['rec:studio-strings', 'nova:Glass Tide', 'nova:Dark Noir Atmos', 'rec:choir-ah', 'rec:alto-flute', 'nova:Lush Horizon Strings'],
-  'electric-guitar': ['nova:Solar Drift Pad', 'nova:Airline Pad', 'rec:choir-oh', 'nova:Juno Dream Pad', 'rec:studio-strings', 'nova:Glass Tide'],
-  'distorted-guitar': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'rec:studio-strings', 'nova:Dark Noir Atmos', 'nova:Pulse Horizon Pad', 'nova:Solar Drift Pad'],
-  'upright-bass': ['nova:Spinz 808 Sub', 'nova:Dark Neuro Reese', 'rec:choir-oh', 'rec:studio-strings', 'nova:Dark Noir Atmos'],
-  'finger-bass': ['nova:Spinz 808 Sub', 'nova:Dark Neuro Reese', 'nova:Dark Noir Atmos', 'rec:choir-oh', 'rec:studio-strings'],
-  'choir-ah': ['rec:studio-strings', 'nova:Dark Noir Atmos', 'nova:Lush Horizon Strings', 'nova:Ethereal Glass Pad', 'nova:Obsidian Tension Pad', 'rec:choir-oh'],
-  'choir-oh': ['nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Juno Dream Pad', 'nova:Glass Tide', 'nova:Obsidian Tension Pad', 'rec:choir-ah'],
-  flute: ['rec:studio-strings', 'rec:choir-oh', 'nova:Glass Tide', 'nova:Airline Pad', 'nova:Ethereal Glass Pad', 'rec:choir-ah'],
-  'alto-flute': ['rec:choir-oh', 'nova:Dark Noir Atmos', 'nova:Juno Dream Pad', 'rec:studio-strings', 'nova:Glass Tide', 'nova:Phantom Notch Pad'],
-  vibraphone: ['nova:Angelic Choir Pad', 'nova:Lush Horizon Strings', 'rec:choir-oh', 'rec:studio-strings', 'nova:Ethereal Glass Pad', 'rec:alto-flute'],
-  'studio-strings': ['rec:choir-ah', 'nova:Dark Noir Atmos', 'nova:Ethereal Glass Pad', 'nova:Obsidian Tension Pad', 'rec:choir-oh', 'nova:Glass Tide'],
+  'concert-grand-piano': ['rec:choir-oh', 'nova:Juno Dream Pad', 'rec:studio-strings', 'nova:Angelic Choir Pad', 'nova:Dark Noir Atmos', 'rec:choir-ah'],
+  'rhodes-mk1': ['nova:Juno Dream Pad', 'rec:alto-flute', 'nova:Ethereal Glass Pad', 'rec:choir-oh', 'nova:Solar Drift Pad', 'rec:studio-strings'],
+  wurlitzer: ['rec:choir-oh', 'nova:Airline Pad', 'rec:studio-strings', 'rec:alto-flute', 'nova:Solar Drift Pad', 'nova:Juno Dream Pad'],
+  'spanish-guitar': ['rec:choir-ah', 'nova:Dark Noir Atmos', 'rec:flute', 'nova:Glass Tide', 'rec:alto-flute', 'rec:choir-oh'],
+  'electric-guitar': ['nova:Solar Drift Pad', 'rec:choir-oh', 'nova:Airline Pad', 'rec:studio-strings', 'nova:Glass Tide', 'rec:choir-ah'],
+  'distorted-guitar': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh', 'rec:studio-strings'],
+  'upright-bass': ['nova:Spinz 808 Sub', 'rec:choir-oh', 'nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Dark Neuro Reese'],
+  'finger-bass': ['rec:studio-strings', 'nova:Dark Noir Atmos', 'rec:choir-oh', 'nova:Spinz 808 Sub', 'nova:Dark Neuro Reese'],
+  'choir-ah': ['rec:studio-strings', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'nova:Lush Horizon Strings', 'nova:Ethereal Glass Pad'],
+  'choir-oh': ['nova:Glass Tide', 'nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Juno Dream Pad', 'nova:Obsidian Tension Pad'],
+  flute: ['rec:choir-oh', 'nova:Glass Tide', 'rec:studio-strings', 'nova:Airline Pad', 'rec:choir-ah'],
+  'alto-flute': ['nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Juno Dream Pad', 'rec:choir-oh', 'nova:Phantom Notch Pad'],
+  vibraphone: ['nova:Angelic Choir Pad', 'rec:alto-flute', 'nova:Lush Horizon Strings', 'nova:Ethereal Glass Pad', 'rec:choir-oh', 'rec:studio-strings'],
+  'studio-strings': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Ethereal Glass Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh'],
 };
 const ALIKE = { 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };
 

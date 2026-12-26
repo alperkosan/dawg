@@ -15,7 +15,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { fakeContext } from '../audio/fakeAudio';
 
-const [grand, chapel] = LAYERED_PRESETS;
+const [grand, chapel, marble] = LAYERED_PRESETS;
 const stored = () => useInstrumentsStore.getState().instruments[0];
 
 beforeEach(() => {
@@ -47,6 +47,14 @@ it('takes one channel, and comes back from a project exactly as it was', async (
   expect(back).toEqual(grand.patch.back);
 });
 
+it('brings a recording behind back from a project too, and says nowhere else which recordings are in front', async () => {
+  useInstrumentsStore.getState().handleAddNewInstrument({ ...layeredInstrument(marble), mixerTrackId: 't' });
+  const saved = await saveAndOpen();
+  expect(stored().back).toEqual(marble.patch.back);
+  expect(saved.back).toMatchObject({ recording: 'choir-oh' });
+  expect('recording' in saved).toBe(false);
+});
+
 it('says nothing about a back in a project that has none, also after its window was used', async () => {
   const { back, ...plain } = layeredInstrument(grand); // eslint-disable-line no-unused-vars
   useInstrumentsStore.getState().handleAddNewInstrument({ ...plain, ...readPatch('sample', plain), mixerTrackId: 't' });
@@ -57,14 +65,17 @@ it('says nothing about a back in a project that has none, also after its window 
 it('is found among the sounds of its own recordings, and can be kept as a sound of the user', () => {
   const { multiSamples } = grand;
   expect(listPresets('sample').factory).toEqual([]);
-  expect(listPresets('sample', false, multiSamples).factory.map((p) => p.name)).toEqual([grand.name, chapel.name]);
+  expect(listPresets('sample', false, multiSamples).factory.map((p) => p.name)).toEqual(LAYERED_PRESETS.filter((p) => p.front === grand.front).map((p) => p.name));
   savePreset('sample', 'Mine', readPatch('sample', layeredInstrument(chapel)));
   expect(presetPatch('sample', listPresets('sample').user[0]).back).toEqual(chapel.patch.back);
 });
 
+const DRAWN = {
+  'concert-grand-piano': 'piano', 'rhodes-mk1': 'keys', wurlitzer: 'keys', 'spanish-guitar': 'guitar', 'electric-guitar': 'guitar', 'distorted-guitar': 'guitar',
+  vibraphone: 'mallet', 'upright-bass': 'sub', 'finger-bass': 'sub', 'choir-ah': 'voice', 'choir-oh': 'voice', flute: 'flute', 'alto-flute': 'flute', 'studio-strings': 'strings',
+};
 it('is drawn as the instrument in front, and says that it is layered', () => {
-  const kinds = LAYERED_PRESETS.map((p) => instrumentKind(layeredInstrument(p)));
-  expect(kinds).toEqual(['piano', 'keys', 'keys', 'keys', 'guitar', 'guitar', 'guitar', 'mallet', 'mallet', 'sub']);
+  for (const preset of LAYERED_PRESETS) expect([preset.name, instrumentKind(layeredInstrument(preset))]).toEqual([preset.name, preset === chapel ? 'keys' : DRAWN[preset.front]]); // its own name comes first
   expect(engineName(layeredInstrument(grand))).toBe('Layered');
 });
 
