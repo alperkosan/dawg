@@ -4,7 +4,7 @@
  * channel: same notes, same instrument, same effects, and nothing of it reaches the file.
  */
 import { keysOf } from './effects/make-room/settings.js';
-import { outputBusOf } from './mixerRoutes.js';
+import { busesFedBy, outputBusOf } from './mixerRoutes.js';
 
 const mark = (id) => `key:${id}`;
 const chainOf = (track) => track?.insertEffects || track?.effects || [];
@@ -42,7 +42,10 @@ export function withKeys(clips, { patterns, instruments, mixerTracks, around, bp
   if (!others.length) return same;
   const from = Math.min(...clips.map((c) => Number(c.startTime) || 0)), to = Math.max(...clips.map((c) => (Number(c.startTime) || 0) + (Number(c.duration) || 4)));
   const has = (clip, id) => patterns[clip.patternId]?.data?.[id]?.some((note) => note && !note.isMuted);
-  const tracks = { ...mixerTracks }, sources = new Set(Object.values(mixerTracks).flatMap((track) => chainOf(track).flatMap(listens)));
+  // Only channels that sound in this render listen to anybody
+  const sounding = new Set(clips.flatMap((clip) => (clip.type === 'audio' ? [clip.mixerChannelId || clip.channelId] : Object.keys(instruments).filter((id) => has(clip, id)).map((id) => instruments[id].mixerTrackId || 'master'))));
+  for (const id of sounding) busesFedBy(mixerTracks[id]).forEach((bus) => sounding.add(bus)); // grows while it is read
+  const tracks = { ...mixerTracks }, sources = new Set([...sounding].flatMap((id) => chainOf(mixerTracks[id]).flatMap(listens)));
   const copied = new Map(); // instrument -> track it plays into
   const groups = new Set();
   for (const source of sources) {

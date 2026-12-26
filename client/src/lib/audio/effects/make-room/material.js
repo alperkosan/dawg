@@ -82,7 +82,7 @@ export function passagesOf(song, bass, kicks) {
         }
       }
       const has = (own, tracks) => heard.some(([, id]) => own.includes(id)) || sounds.some((s) => tracks.has(s[6]));
-      const meets = has(low, lowTracks) && has(high, highTracks);
+      const meets = (ringing.length > 0 || has(low, lowTracks)) && has(high, highTracks);
       if (!parts.length) { where[line].push(null); continue; }
       heard.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
       const key = sign(JSON.stringify([heard.map(words), sounds, ringing.map(words)]));

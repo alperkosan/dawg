@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, Room, render } from '../../public/worklets/make-room/room.js';
-import { listen, lows, pushes, solve } from '../../public/worklets/make-room/solve.js';
+import { findHits, listen, lows, pushes, solve } from '../../public/worklets/make-room/solve.js';
+import { retune } from '../../public/worklets/make-room/align.js';
+import { kindOf } from '../../public/worklets/make-room/kind.js';
+import { forget, measure, song } from '../../public/worklets/make-room/work.js';
 
 const SR = 48000, N = 3 * SR;
 const every = (s, from = 0.2) => { const l = []; for (let t = from; t < 2.9; t += s) l.push(Math.round(t * SR)); return l; };
@@ -80,5 +83,73 @@ describe('make room', () => {
     expect(a.state).toBe(state);
     if (state === 'room') { expect(a.settings.depth).toBeGreaterThan(2); expect(a.facts.reached).toBeGreaterThan(5.5); }
     if (state === 'ring') expect(a.advice.shorten.length).toBeLessThan(0.6);
+  });
+});
+
+describe('in a song', () => {
+  /** Two kicks a little apart in pitch whose tails go on for long. */
+  const ringing = (at, hz, gain) => { const y = new Float32Array(N); at.forEach((from) => { for (let i = 0; from + i < N; i++) { const t = i / SR; const p = 2 * Math.PI * (hz * t + 4 * (1 - Math.exp(-t / 0.02))); y[from + i] += gain * Math.exp(-t / 0.2) * (Math.sin(p) + 0.3 * Math.sin(3 * p) + 0.3 * Math.sin(5 * p)); } }); return y; };
+  it('hears two kicks on one beat as one hit, though their tails beat against each other', () => {
+    const at = every(0.6), a = ringing(at, 45, 0.4), b = ringing(at, 49, 0.38), both = a.map((v, i) => v + b[i]);
+    expect(findHits(both, SR).list).toHaveLength(at.length);
+    // A softer second hit soon after is still one
+    const soft = kick(at.flatMap((x) => [x, x + Math.round(0.12 * SR)])).map((v, i) => (at.some((x) => i >= x + 0.12 * SR && i < x + 0.5 * SR) ? 0.6 * v : v));
+    expect(findHits(soft, SR).list).toHaveLength(2 * at.length);
+  });
+
+  const eaten = () => { const at = every(0.45), k = kick(at, { ring: 0.12 }), b = bass(0.35, 52); return { at, k, b, found: solve(listen([b], [k], SR)) }; };
+  it('knows its hits again wherever in the block they fall, and at another sample rate', () => {
+    const { k, b } = eaten(), a = listen([b], [k], SR), s = { ...DEFAULTS, hit: a.level, align: 1 }, room = new Room(SR), out = [new Float32Array(128)];
+    for (let i = 0; i + 128 <= N; i += 128) room.process([b.subarray(i, i + 128)], [k.subarray(i, i + 128)], out, s, 128);
+    const { past } = room.align, turnsAt = (shift, known) => { const move = (x) => { const y = new Float32Array(N); y.set(x.subarray(0, N - shift), shift); return y; }; return render([move(b)], [move(k)], s, SR, { known }).turns.map(([, turn]) => turn); };
+    const first = turnsAt(0, past);
+    expect(first.some((turn) => turn > 0)).toBe(true);
+    for (const shift of [5, 11, 17, 23]) expect(turnsAt(shift, past)).toEqual(first);
+    const there = retune(past, SR, 44100), back = retune(there, 44100, SR);
+    expect(there[1].b.length).not.toBe(past[1].b.length);
+    for (const name of ['b', 'k']) { let e = 0, p = 0; past[2][name].forEach((v, i) => { if (i < 5 || i > past[2][name].length - 5) return; e += (v - back[2][name][i]) ** 2; p += v * v; }); expect(e / p).toBeLessThan(1e-3); }
+  });
+
+  it('does not forget what it was taught, and learns only what is new', () => {
+    const { k, b } = eaten(), a = listen([b], [k], SR), s = { ...DEFAULTS, hit: a.level, align: 1 }, room = new Room(SR), out = [new Float32Array(128)];
+    const run = () => { for (let i = 0; i + 128 <= N; i += 128) room.process([b.subarray(i, i + 128)], [k.subarray(i, i + 128)], out, s, 128); };
+    run();
+    const taught = room.align.past;
+    room.know(taught);
+    room.align.past = [];
+    room.reset();
+    run();
+    expect(room.align.taught).toHaveLength(taught.length);
+    expect(room.align.past).toHaveLength(0);
+  });
+
+  it('counts the fader behind the bass when it weighs a turn, and nowhere else', () => {
+    const { k, b, found } = eaten(), quiet = b.map((v) => v / 4), s = { ...found.settings, depth: 6, align: 0 };
+    const one = render([quiet], [k], { ...s, level: 4 }, SR).out[0], other = render([quiet], [k], { ...s, level: 1 }, SR).out[0];
+    expect(one).toEqual(other);
+  });
+
+  it('tells a kick from an 808 and from a snare by ear', () => {
+    const shot = (f) => Float32Array.from({ length: SR }, (_, i) => f(i / SR));
+    expect(kindOf(shot((t) => Math.sin(2 * Math.PI * (50 * t + 2 * (1 - Math.exp(-t / 0.015)))) * Math.exp(-t / 0.08)), SR).kind).toBe('kick');
+    expect(kindOf(shot((t) => Math.sin(2 * Math.PI * 45 * t) * Math.exp(-t / 0.7)), SR).kind).toBe('long');
+    let r = 1; const noise = () => ((r = (r * 48271) % 2147483647) / 2147483647) * 2 - 1;
+    expect(kindOf(shot((t) => (0.4 * Math.sin(2 * Math.PI * 190 * t) + 0.6 * noise()) * Math.exp(-t / 0.08)), SR).kind).toBeNull();
+    expect(kindOf(new Float32Array(SR), SR).kind).toBeNull();
+  });
+
+  it('measures the song and a part of it with the same result', () => {
+    const { k, b } = eaten(), told = song({ id: 'x', rate: SR, bass: b, kick: k }), { settings } = told.found, whole = measure({ id: 'x', settings }), from = Math.round(1.05 * SR), part = measure({ id: 'x', settings, from, to: N });
+    expect(told.hits.length).toBe(whole.hits.length);
+    expect(whole.gain).toBeGreaterThan(0.5);
+    const last = whole.hits.length - 2, there = part.list.indexOf(last);
+    expect(part.hits[there].over).toBeCloseTo(whole.hits[last].over, 0);
+    expect(part.lines[there].bass).toHaveLength(720);
+    // A second kick over the same bass needs the bass only once
+    const other = song({ id: 'y', rate: SR, kick: k.map((v) => 0.8 * v), like: 'x' });
+    expect(other.hits.length).toBe(told.hits.length);
+    forget({ id: 'x' });
+    expect(measure({ id: 'x', settings })).toBeNull();
+    forget({ id: 'y' });
   });
 });
