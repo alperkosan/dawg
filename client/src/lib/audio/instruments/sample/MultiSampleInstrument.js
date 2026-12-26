@@ -99,7 +99,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         try {
             // Create master gain
             this.masterGain = this.audioContext.createGain();
-            this.masterGain.gain.setValueAtTime(0.8 * (this.data.gain ?? 1), this.audioContext.currentTime);
+            this.masterGain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
             // Tone: darkens everything the instrument plays, notes that already sound included
             this.toneFilter = this.audioContext.createBiquadFilter();
             this.toneFilter.type = 'lowpass';
@@ -169,6 +169,16 @@ export class MultiSampleInstrument extends BaseInstrument {
     setMaxPolyphony(maxVoices) {
         super.setMaxPolyphony(Math.max(this.ownPolyphony, Number(maxVoices) || 0));
         this.voicePool?.setMaxVoices(this.maxPolyphony);
+    }
+
+    /** A muted instrument stays silent whatever its Volume says. */
+    _level() {
+        return this.isMuted ? 0 : 0.8 * (this.data.gain ?? 1);
+    }
+
+    setMute(isMuted) {
+        this.isMuted = Boolean(isMuted);
+        this.masterGain?.gain.setTargetAtTime(this._level(), this.audioContext.currentTime, 0.005);
     }
 
     /** Fully open lets everything through, up to the limit of this sample rate. */
@@ -543,10 +553,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         // Update master gain if volume/gain changed
         if (params.gain !== undefined && this.masterGain) {
-            this.masterGain.gain.setValueAtTime(
-                0.8 * params.gain,
-                this.audioContext.currentTime
-            );
+            this.masterGain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
         }
 
         if (params.filterCutoff !== undefined && this.toneFilter) {

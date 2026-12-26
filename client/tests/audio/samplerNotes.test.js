@@ -3,6 +3,7 @@ import { MultiSampleInstrument } from '@/lib/audio/instruments/sample/MultiSampl
 import { SingleSampleInstrument } from '@/lib/audio/instruments/sample/SingleSampleInstrument';
 import { STUDIO_RECORDINGS } from '@/config/studioRecordings';
 import { lacksRecordings } from '@/lib/project/missingSounds';
+import { InstrumentService } from '@/lib/core/services/InstrumentService';
 import { readPatch } from '@/lib/audio/synth/synthPatch';
 
 const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
@@ -162,4 +163,19 @@ describe('a recording that could not be loaded', () => {
     expect(file(64, 60)).toBe('E4_v1_1.flac');
     expect([file(45, 60), file(45, 60)]).toEqual(['A2_v1_2.flac', 'A2_v1_2.flac']);
   });
+});
+
+it('keeps a muted instrument silent while its dials move, and comes back at the new volume', async () => {
+  const { instrument, context } = await keyboard({ gain: 1 });
+  const { gain } = instrument.masterGain;
+  gain.value = 0.8;
+  [gain.setValueAtTime, gain.setTargetAtTime].forEach((set) => set.mockImplementation((value) => { gain.value = value; }));
+  const service = new InstrumentService({ audioContext: context });
+  service.instruments.set('m', instrument);
+  service.setInstrumentMute('m', true);
+  expect(gain.value).toBe(0);
+  instrument.updateParameters(readPatch('sample', { ...instrument.data, filterCutoff: 9000, gain: 0.5 }));
+  expect(gain.value).toBe(0);
+  service.setInstrumentMute('m', false);
+  expect(gain.value).toBeCloseTo(0.4);
 });
