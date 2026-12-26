@@ -274,6 +274,104 @@ export class ZenithSynth {
         const polyDrift = this.voiceMode === 'poly' ? (random() - 0.5) * 3.2 : 0;
         this._drift = polyDrift;
 
+        this._makeTone(time, { startFrequency, baseFrequency, velocity, routed, random });
+
+        if (glides) this._glideTo(baseFrequency, time);
+
+        // Create Filter (with TRUE 24dB/oct cascaded 2nd stage when type includes '24')
+        const is24dB = typeof this.filterSettings.type === 'string' && this.filterSettings.type.includes('24');
+        const biquadType = is24dB ? this.filterSettings.type.replace('24', '') : this.filterSettings.type;
+
+        this.filter = this.context.createBiquadFilter();
+        this.filter.type = biquadType;
+        this.filter.Q.setValueAtTime(is24dB ? Math.max(0.5, this.filterSettings.resonance * 0.72) : this.filterSettings.resonance, time);
+
+        const baseCutoff = this._startCutoff(time);
+        this.filter.frequency.setValueAtTime(baseCutoff, time);
+
+        if (is24dB) {
+            this.filter2 = this.context.createBiquadFilter();
+            this.filter2.type = biquadType;
+            this.filter2.Q.setValueAtTime(Math.max(0.5, this.filterSettings.resonance * 0.72), time);
+            this.filter2.frequency.setValueAtTime(baseCutoff, time);
+        } else {
+            this.filter2 = null;
+        }
+
+        // Create amplitude gain
+        this.amplitudeGain = this.context.createGain();
+        this.amplitudeGain.gain.setValueAtTime(0, time);
+
+        this._driveInto(this.filter, routed);
+
+        if (this.filter2) {
+            this.filter.connect(this.filter2);
+            this.filter2.connect(this.amplitudeGain);
+        } else {
+            this.filter.connect(this.amplitudeGain);
+        }
+        this.amplitudeGain.connect(this.masterGain);
+
+        this._strike(time, baseFrequency, velocity);
+
+        // Trigger envelopes
+        const filterEnvAmount = this.filterSettings.envelopeAmount;
+        const peakCutoff = Math.max(20, Math.min(20000, baseCutoff + filterEnvAmount));
+
+        this.filterEnvelope.triggerExponential(
+            this.filter.frequency,
+            time,
+            baseCutoff,
+            peakCutoff,
+            velocity
+        );
+        if (this.filter2) {
+            this.filterEnvelope.triggerExponential(
+                this.filter2.frequency,
+                time,
+                baseCutoff,
+                peakCutoff,
+                velocity
+            );
+        }
+
+        this.amplitudeEnvelope.trigger(
+            this.amplitudeGain.gain,
+            time,
+            1.0,
+            velocity
+        );
+
+        this._pitch = new VoicePitch(this.context, [...this.oscillators.flatMap(inside), this.fmOsc].map((o) => o?.detune));
+        this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
+
+        this.stale = false;
+        this._startRoutes(time, { velocity, levels, routed });
+
+        this.isPlaying = true;
+    }
+
+    /** What the modulation matrix moves in a note. */
+    _startRoutes(time, { velocity, levels, routed, slots = this.modSlots }) {
+        if (!routed.size) return;
+        this._levelSources = this.oscillatorGains.map((gain, i) => (
+            gain && routed.has(`osc.${i + 1}.level`)
+                ? clampedValue(this.context, this.oscillatorSettings[i].level, time, [[gain.gain, [0, 0, 1]]])
+                : null
+        ));
+        this._modulation = new VoiceModulation(this.context, {
+            time, velocity, levels,
+            slots,
+            lfos: this.lfos,
+            envelopes: { env_1: this.filterEnvelope, env_2: this.amplitudeEnvelope },
+            targets: this._modulationTargets()
+        });
+    }
+
+    /** The oscillators of a note, each with its level, and FM. `age`: how long the note has been sounding. */
+    _makeTone(time, { startFrequency, baseFrequency, velocity, routed, random, age = 0 }) {
+        const polyDrift = this._drift;
+
         this.oscillatorSettings.forEach((settings, i) => {
             if (!settings.enabled) return;
 
@@ -390,7 +488,7 @@ export class ZenithSynth {
                 startPitch(fmOsc, carrierFreq * (this.fmSettings.ratio || 2.0), time);
 
                 this.fmGain = this.context.createGain();
-                this._strikeFM(time, baseFrequency, velocity);
+                this._strikeFM(time, baseFrequency, velocity, age);
 
                 fmOsc.connect(this.fmGain);
                 carriers.forEach((osc) => this.fmGain.connect(osc.frequency));
@@ -398,34 +496,10 @@ export class ZenithSynth {
                 this.fmOsc = fmOsc;
             }
         }
+    }
 
-        if (glides) this._glideTo(baseFrequency, time);
-
-        // Create Filter (with TRUE 24dB/oct cascaded 2nd stage when type includes '24')
-        const is24dB = typeof this.filterSettings.type === 'string' && this.filterSettings.type.includes('24');
-        const biquadType = is24dB ? this.filterSettings.type.replace('24', '') : this.filterSettings.type;
-
-        this.filter = this.context.createBiquadFilter();
-        this.filter.type = biquadType;
-        this.filter.Q.setValueAtTime(is24dB ? Math.max(0.5, this.filterSettings.resonance * 0.72) : this.filterSettings.resonance, time);
-
-        const baseCutoff = this._startCutoff(time);
-        this.filter.frequency.setValueAtTime(baseCutoff, time);
-
-        if (is24dB) {
-            this.filter2 = this.context.createBiquadFilter();
-            this.filter2.type = biquadType;
-            this.filter2.Q.setValueAtTime(Math.max(0.5, this.filterSettings.resonance * 0.72), time);
-            this.filter2.frequency.setValueAtTime(baseCutoff, time);
-        } else {
-            this.filter2 = null;
-        }
-
-        // Create amplitude gain
-        this.amplitudeGain = this.context.createGain();
-        this.amplitudeGain.gain.setValueAtTime(0, time);
-
-        // Filter drive
+    /** They sound into the filter, through the drive if there is any. */
+    _driveInto(filter, routed) {
         const driveRouted = routed.has('filter.drive');
         const drive = drivenBy(this.filterSettings.drive, driveRouted);
         if (drive && !this.lowLoadMode) {
@@ -439,71 +513,12 @@ export class ZenithSynth {
             this.oscillatorGains.forEach(oscGain => {
                 if (oscGain) oscGain.connect(this.driveInput || this.filterDrive);
             });
-            this.filterDrive.connect(this.filter);
+            this.filterDrive.connect(filter);
         } else {
             this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) oscGain.connect(this.filter);
+                if (oscGain) oscGain.connect(filter);
             });
         }
-
-        if (this.filter2) {
-            this.filter.connect(this.filter2);
-            this.filter2.connect(this.amplitudeGain);
-        } else {
-            this.filter.connect(this.amplitudeGain);
-        }
-        this.amplitudeGain.connect(this.masterGain);
-
-        this._strike(time, baseFrequency, velocity);
-
-        // Trigger envelopes
-        const filterEnvAmount = this.filterSettings.envelopeAmount;
-        const peakCutoff = Math.max(20, Math.min(20000, baseCutoff + filterEnvAmount));
-
-        this.filterEnvelope.triggerExponential(
-            this.filter.frequency,
-            time,
-            baseCutoff,
-            peakCutoff,
-            velocity
-        );
-        if (this.filter2) {
-            this.filterEnvelope.triggerExponential(
-                this.filter2.frequency,
-                time,
-                baseCutoff,
-                peakCutoff,
-                velocity
-            );
-        }
-
-        this.amplitudeEnvelope.trigger(
-            this.amplitudeGain.gain,
-            time,
-            1.0,
-            velocity
-        );
-
-        this._pitch = new VoicePitch(this.context, [...this.oscillators.flatMap(inside), this.fmOsc].map((o) => o?.detune));
-        this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
-
-        this.stale = false;
-        if (routed.size > 0) {
-            this._levelSources = this.oscillatorGains.map((gain, i) => (
-                gain && routed.has(`osc.${i + 1}.level`)
-                    ? clampedValue(this.context, this.oscillatorSettings[i].level, time, [[gain.gain, [0, 0, 1]]])
-                    : null
-            ));
-            this._modulation = new VoiceModulation(this.context, {
-                time, velocity, levels,
-                slots: this.modSlots,
-                lfos: this.lfos,
-                envelopes: { env_1: this.filterEnvelope, env_2: this.amplitudeEnvelope },
-                targets: this._modulationTargets()
-            });
-        }
-
-        this.isPlaying = true;
     }
 
     /**
@@ -754,7 +769,8 @@ export class ZenithSynth {
         const tCfg = this.transientSettings;
         if (!tCfg?.enabled || !(tCfg.level > 0.005)) return;
         // It goes around the drive, so it waits as long as the drive holds the rest of the note back
-        const time = noteTime + (this.filterDrive?.oversample === '2x' ? DRIVE_DELAY / this.context.sampleRate : 0);
+        const late = !this.lowLoadMode && oversampled(drivenBy(this.filterSettings.drive, usable(this.modSlots).some((s) => s.destination === 'filter.drive')), this.voicing);
+        const time = noteTime + (late ? DRIVE_DELAY / this.context.sampleRate : 0);
         const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
         const src = this.context.createBufferSource();
         src.buffer = noiseBuf;
@@ -782,14 +798,15 @@ export class ZenithSynth {
     }
 
     /** The FM layer rings out from its peak on every note. */
-    _strikeFM(time, baseFrequency, velocity) {
+    _strikeFM(time, baseFrequency, velocity, age = 0) {
         const { targetOsc = 0, depth, sustain = 0.06, decay = 0.3 } = this.fmSettings;
         const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetOsc]?.octave || 0);
         const peak = carrierFreq * depth * (0.35 + (velocity / 127) * 0.65);
+        const [top, rest, fall] = [Math.max(0.01, peak), Math.max(0.01, peak * sustain), Math.max(0.015, decay)];
         const { gain } = this.fmGain;
         gain.cancelScheduledValues(time);
-        gain.setValueAtTime(Math.max(0.01, peak), time);
-        gain.exponentialRampToValueAtTime(Math.max(0.01, peak * sustain), time + Math.max(0.015, decay));
+        gain.setValueAtTime(top * (rest / top) ** Math.min(1, age / fall), time);
+        if (age < fall) gain.exponentialRampToValueAtTime(rest, time + fall - age);
     }
 
     /** Where the filter of the current note rests: the dial, moved by the key. */

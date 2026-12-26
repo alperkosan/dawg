@@ -16,7 +16,6 @@ import { MultiSampleInstrument } from './sample/MultiSampleInstrument.js';
 import { SingleSampleInstrument } from './sample/SingleSampleInstrument.js';
 import { WasmSingleSampleInstrument } from './sample/WasmSingleSampleInstrument.js'; // ✅ WASM
 import { VASynthInstrument } from './synth/VASynthInstrument.js';
-import { ZenithSynthInstrument } from './synth/ZenithSynthInstrument.js';
 import { canHaveBack, usable } from './layer/back.js';
 import { withBack } from './layer/LayeredInstrument.js';
 import { loadBack } from './layer/SampledBack.js';
@@ -197,8 +196,8 @@ export class InstrumentFactory {
     static async _createZenithSynthInstrument(instrumentData, audioContext) {
         console.log(`  Zenith Synth preset: ${instrumentData.presetName}`);
 
-        const { ZenithSynthInstrument } = await import('./synth/ZenithSynthInstrument.js');
-        const instrument = new ZenithSynthInstrument(instrumentData, audioContext);
+        const { RecordedSynth } = await import('./layer/RecordedSynth.js');
+        const instrument = new RecordedSynth(instrumentData, audioContext);
         await instrument.initialize();
 
         return instrument;

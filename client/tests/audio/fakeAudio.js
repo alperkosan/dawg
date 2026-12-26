@@ -7,6 +7,7 @@ export class FakeParam {
   linearRampToValueAtTime(x, t) { this.now = x; this.events.push(['line', x, t]); }
   exponentialRampToValueAtTime(x, t) { this.now = x; this.events.push(['curve', x, t]); }
   setTargetAtTime(x, t) { this.now = x; this.events.push(['target', x, t]); }
+  setValueCurveAtTime(curve, t, length) { this.now = curve[curve.length - 1]; this.events.push(['shape', this.now, t + length]); }
   cancelScheduledValues(t) { this.events.push(['cancel', t]); }
   cancelAndHoldAtTime(t) { this.events.push(['hold', t]); }
 }

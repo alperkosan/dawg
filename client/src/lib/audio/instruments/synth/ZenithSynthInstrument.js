@@ -245,7 +245,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         voice.panner?.pan.setValueAtTime(pan, time);
     }
 
-    /** What sounds a note; a back brings its own, see layer/RecordedSynth.js */
+    /** What sounds a note, see layer/RecordedSynth.js for another answer. Gets midiNote, velocity, extendedParams. */
     _newVoice() {
         return new ZenithSynth(this.audioContext);
     }
@@ -275,7 +275,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 let monoVoice = this.voices.get('mono');
                 if (!monoVoice || monoVoice.stale || this.activeNotes.size === 0) {
                     const before = monoVoice;
-                    monoVoice = this._newVoice(midiNote);
+                    monoVoice = this._newVoice(midiNote, velocity, extendedParams);
                     monoVoice.lowLoadMode = this.lowLoadMode;
                     monoVoice.loadPreset(this.preset);
                     monoVoice.masterGain.connect(this.masterGain);
@@ -296,7 +296,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 if (isOffline) {
                     // OfflineAudioContext pre-schedules all notes synchronously before startRendering().
                     // Never steal or synchronously dispose voices before startRendering() finishes!
-                    const voice = this._newVoice(midiNote);
+                    const voice = this._newVoice(midiNote, velocity, extendedParams);
                     voice.number = this.noteCount++;
                     voice.lowLoadMode = false;
                     voice.loadPreset(this.preset);
@@ -402,7 +402,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 }
 
                 // Create new voice
-                const voice = this._newVoice(midiNote);
+                const voice = this._newVoice(midiNote, velocity, extendedParams);
                 voice.number = this.noteCount++;
                 voice.lowLoadMode = this.lowLoadMode;
                 voice.loadPreset(this.preset);

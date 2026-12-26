@@ -1,86 +1,277 @@
+import { playedLevels, usable, VoiceModulation } from '../../synth/modulation/VoiceModulation.js';
 import { noteRandom } from '../../synth/noteRandom.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { ZenithSynthInstrument } from '../synth/ZenithSynthInstrument.js';
-import { VoicePitch } from '../voicePitch.js';
 import { backStrength } from './back.js';
-import { canRecord, openBank, PLAYED } from './noteBank.js';
+import { canRecord, filterRoutes, openBank, oscillatorsOf, PLAYED, toneOf, toneRoutes } from './noteBank.js';
 
-/** A Nova voice whose oscillators and filter are a recording. Letting go, stealing and cleaning up are Nova's own. */
+const HAND_OVER = 0.06; // seconds from the recording to the oscillators
+const QUIET_MS = 700; // without a turn of a dial, and the sound is recorded again
+const WORTH = 6; // oscillators a note needs to have before recording it saves anything to speak of
+const RISE = Float32Array.from({ length: 33 }, (_, i) => Math.sin((i / 32) * (Math.PI / 2)));
+const FALL = RISE.slice().reverse();
+
+/** Does a route do anything at these levels? One that rests is not built: it would cost a third of the voice. */
+const heard = (levels) => ({ source, amount }) => amount && levels[source] !== 0;
+
+/** The routes of the filter and those of the oscillators, each from when there is something for them to do. */
+class Routes {
+  filter = null;
+  tone = null;
+
+  _both(name, ...args) {
+    this.filter?.[name](...args);
+    this.tone?.[name](...args);
+  }
+
+  setSlots(slots) {
+    this.filter?.setSlots(filterRoutes(slots));
+    return this.tone ? this.tone.setSlots(toneRoutes(slots)) : true;
+  }
+
+  setLevels(levels) { this._both('setLevels', levels); }
+  setLfo(index, lfo) { this._both('setLfo', index, lfo); }
+  release(time) { this._both('release', time); }
+  stop(time) { this._both('stop', time); }
+  disconnect() { this._both('disconnect'); }
+}
+
+/**
+ * A Nova voice whose oscillators are a recording; everything from the filter on is Nova's own. Once something is moved
+ * that is in the recording, real oscillators take over in the middle of the note.
+ */
 class RecordedVoice extends ZenithSynth {
   constructor(context, recording) {
     super(context);
     this.recording = recording;
   }
 
-  /** Only what is not in the recording. */
-  loadPreset({ masterVolume, amplitudeEnvelope }) {
-    this.setMasterVolume(masterVolume);
-    this.setAmplitudeEnvelope(amplitudeEnvelope);
-  }
-
-  noteOn(midiNote, velocity, startTime, extendedParams) {
-    const { context, recording: { buffer, note, loopStart, loopEnd } } = this;
-    const time = startTime ?? context.currentTime;
+  _makeTone(time, note) {
+    if (!this.recording) return super._makeTone(time, note);
+    const { context, recording: { buffer, loopStart, loopEnd } } = this;
     const source = context.createBufferSource();
     Object.assign(source, { buffer, loop: true, loopStart, loopEnd });
-    const drift = (noteRandom(this.number, midiNote)() - 0.5) * 3.2; // as every Nova voice has
-    source.playbackRate.setValueAtTime(2 ** ((midiNote - note + drift / 100) / 12), time);
-    this.amplitudeGain = context.createGain();
-    this.amplitudeGain.gain.setValueAtTime(0, time);
-    source.connect(this.amplitudeGain);
-    this.amplitudeGain.connect(this.masterGain);
-    this.amplitudeEnvelope.trigger(this.amplitudeGain.gain, time, 1, velocity);
-    this._pitch = new VoicePitch(context, [source.detune]);
-    this._pitch.note(time, extendedParams?.wheel, extendedParams?.slide);
+    source.playbackRate.setValueAtTime(2 ** ((this.currentNote - this.recording.note + this._drift / 100) / 12), time);
+    const gain = context.createGain();
+    source.connect(gain);
     source.start(time);
-    this.oscillators = [source];
-    this.currentNote = midiNote;
-    this.isPlaying = true;
-  }
-}
-
-/** The same voice while its recording is being made: played with the same strength, and only as loud as asked. */
-class LiveVoice extends ZenithSynth {
-  noteOn(midiNote, velocity, startTime, extendedParams) {
-    super.noteOn(midiNote, PLAYED, startTime, extendedParams);
-    this.masterGain.gain.setValueAtTime(this.masterVolume * (backStrength(velocity) / backStrength(PLAYED)), startTime ?? this.context.currentTime);
-  }
-}
-
-/** Nova, played from recordings wherever there is one. */
-export class RecordedSynth extends ZenithSynthInstrument {
-  notes = [];
-
-  /** Once the sound has been set. `home` is the key around which it will be played. Resolves when that is recorded. */
-  record(home) {
-    this.home = home;
-    this.bank?.release();
-    this.bank = canRecord(this.preset) ? openBank(this.preset, this.audioContext.sampleRate) : null;
-    if (!this.bank || this._isOfflineContext()) return null;
-    this.bank.prepare(this.notes);
-    return this.bank.prepareAround(home);
+    this.oscillators = [source, null, null, null];
+    this.oscillatorGains = [gain];
+    this.sound = this._tone();
+    this.begun = { ...note, time };
   }
 
-  /** Resolves when these notes will be played from recordings. */
-  prepare(notes) {
-    this.notes = notes;
-    return this.bank?.prepare(notes);
+  _driveInto(filter, routed) {
+    if (!this.recording) return super._driveInto(filter, routed);
+    this.oscillatorGains[0].connect(filter);
+    // Once in 128 samples is often enough for a filter that takes its time, and half the price
+    for (const param of [this.filter, this.filter2].flatMap((f) => (f ? [f.frequency, f.detune, f.Q, f.gain] : []))) {
+      try { param.automationRate = 'k-rate'; } catch { /* then as it was */ }
+    }
   }
 
-  _newVoice(midiNote) {
-    const recording = this.bank?.find(midiNote);
-    if (recording) return new RecordedVoice(this.audioContext, recording);
-    return this.bank ? new LiveVoice(this.audioContext) : super._newVoice(midiNote);
+  _modulationTargets() {
+    const targets = super._modulationTargets();
+    return this.recording ? Object.fromEntries(Object.entries(targets).filter(([name]) => name === 'filter.cutoff' || name === 'filter.resonance')) : targets;
+  }
+
+  _startRoutes(time, { levels }) {
+    this.levels = levels;
+    this._modulation = new Routes();
+    this._wakeFilter();
+  }
+
+  /** What the recording was made from, as far as this voice knows. */
+  _tone() {
+    const { voicing, oscillatorSettings: oscillators, filterSettings: filter, modSlots: modulation, _lfos } = this;
+    return toneOf({ voicing, oscillators, filter, modulation, lfos: _lfos?.map((lfo) => lfo.getSettings()) });
+  }
+
+  /** The oscillators of this note, from now on: the recording fades while they come up. */
+  _goLive() {
+    const { context, begun } = this;
+    const [source] = this.oscillators;
+    const [gain] = this.oscillatorGains;
+    const time = Math.max(context.currentTime, begun.time);
+    const end = time + HAND_OVER;
+    const random = noteRandom(this.number, this.currentNote);
+    random(); // the first one is the drift
+    this.recording = null;
+    this.oscillators = [null, null, null, null];
+    this.oscillatorGains = [];
+    const routed = new Set(usable(this.modSlots).map((slot) => slot.destination));
+    this._makeTone(time, { ...begun, routed, random, age: time - begun.time });
+
+    const coming = context.createGain();
+    coming.gain.setValueAtTime(0, 0);
+    coming.connect(this.filter);
+    this._driveInto(coming, routed);
+    const slots = toneRoutes(this.modSlots);
+    if (slots.length) {
+      const both = this._modulation;
+      super._startRoutes(time, { velocity: this.currentVelocity, levels: this.levels, routed, slots });
+      both.tone = this._modulation;
+      this._modulation = both;
+    }
+    this._pitch.join(this.oscillators.flatMap((osc) => osc?.oscillators || (osc?.detune ? [osc] : [])).concat(this.fmOsc || []).map((osc) => osc.detune));
+    coming.gain.setValueCurveAtTime(RISE, time, HAND_OVER);
+    gain.gain.setValueCurveAtTime(FALL, time, HAND_OVER);
+    source.stop(end);
+    this.leaving = [source, gain, coming];
+  }
+
+  /** After a change: a note that sounds follows it, with oscillators if it has to. */
+  _keepUp() {
+    if (this.recording && this.isPlaying && this._tone() !== this.sound) this._goLive();
+  }
+
+  setOscillator(index, settings) {
+    if (!this.recording) return super.setOscillator(index, settings);
+    Object.assign(this.oscillatorSettings[index], settings);
+    this._keepUp();
+  }
+
+  setFilter(settings) {
+    super.setFilter(settings);
+    this._keepUp();
+  }
+
+  setLFO(index, settings) {
+    super.setLFO(index, settings);
+    this._keepUp();
+  }
+
+  setRoutes(slots) {
+    super.setRoutes(slots);
+    if (!this.isPlaying) return;
+    this._wakeFilter();
+    this._keepUp();
+  }
+
+  setExpression(values) {
+    if (!this.isPlaying) return super.setExpression(values);
+    const levels = playedLevels(values);
+    if (this.recording && toneRoutes(this.modSlots).some(({ source, amount }) => amount && levels[source])) this._goLive();
+    const from = this.levels;
+    this.levels = { ...from, ...levels };
+    this._wakeFilter(from);
+    super.setExpression(values);
+  }
+
+  /** The routes of the filter, once one of them stops resting. */
+  _wakeFilter(levels = this.levels) {
+    const slots = filterRoutes(this.modSlots);
+    if (this._modulation.filter || !slots.some(heard(this.levels))) return;
+    this._modulation.filter = new VoiceModulation(this.context, {
+      time: Math.max(this.context.currentTime, this.begun.time),
+      slots, levels, velocity: this.currentVelocity, lfos: this.lfos,
+      envelopes: { env_1: this.filterEnvelope, env_2: this.amplitudeEnvelope },
+      targets: this._modulationTargets()
+    });
   }
 
   updateBPM(bpm) {
     super.updateBPM(bpm);
-    if (this.bank) this.record(this.home); // a synced sound has other recordings now, any other the same
+    this._keepUp();
+  }
+
+  cleanup() {
+    super.cleanup();
+    this.leaving?.forEach((node) => node.disconnect());
+    this.leaving = null;
+  }
+}
+
+/**
+ * Nova, played from recordings wherever there is one, and live wherever there is none: while they are being made, while
+ * a dial that is in them is turning, and for the sounds noteBank.js leaves alone. What is heard is the same.
+ */
+export class RecordedSynth extends ZenithSynthInstrument {
+  notes = [];
+
+  /** Is it worth it for this sound? */
+  _records() {
+    return canRecord(this.preset) && oscillatorsOf(this.preset) >= WORTH && !this._isOfflineContext();
+  }
+
+  /** Which notes the channel plays: keys, or [key, velocity]. Resolves when they will be played from recordings. */
+  prepare(notes) {
+    this.notes = notes;
+    if (this.sound === undefined) this._follow();
+    return this.bank?.prepare(notes);
+  }
+
+  /** The recordings that belong to the sound as it is now, once it has been like this for a while. */
+  _follow(patience = 0) {
+    const sound = this._records() ? toneOf(this.preset) : null;
+    if (sound === this.sound) return;
+    this.sound = sound;
+    this.bank?.release();
+    this.bank = null;
+    clearTimeout(this.quiet);
+    const open = () => {
+      this.bank = openBank(this.preset, this.audioContext.sampleRate);
+      this.bank.prepare(this.notes);
+    };
+    if (sound && patience) this.quiet = setTimeout(open, patience);
+    else if (sound) open();
+  }
+
+  /** Only an instrument whose notes are known records: a sound that is just tried out does not. */
+  _changed() {
+    if (this.sound !== undefined) this._follow(QUIET_MS);
+  }
+
+  updateParameters(updates) {
+    super.updateParameters(updates);
+    this._changed();
+  }
+
+  setPreset(presetName) {
+    super.setPreset(presetName);
+    this._changed();
+  }
+
+  updateBPM(bpm) {
+    super.updateBPM(bpm);
+    this._changed();
+  }
+
+  _newVoice(midiNote, velocity, params) {
+    const { modWheel, aftertouch } = params || {};
+    const pressed = toneRoutes(this.preset.modulation).some(({ source, amount }) => amount && { mod_wheel: modWheel, aftertouch }[source]);
+    const recording = pressed ? null : this.bank?.find(midiNote, velocity);
+    return recording ? new RecordedVoice(this.audioContext, recording) : super._newVoice(midiNote);
   }
 
   dispose() {
+    clearTimeout(this.quiet);
     this.bank?.release();
     this.bank = null;
     super.dispose();
+  }
+}
+
+/** The synth behind a recording. How hard a key is hit moves its level and not its colour, so one strength does for all. */
+export class BackSynth extends RecordedSynth {
+  _records() {
+    return canRecord(this.preset);
+  }
+
+  /** Once the sound has been set. `home` is the key around which it will be played. Resolves when that is recorded. */
+  record(home) {
+    this._follow();
+    return this.bank && !this._isOfflineContext() ? this.bank.prepareAround(home) : null;
+  }
+
+  _newVoice(midiNote, velocity, params) {
+    const voice = super._newVoice(midiNote, PLAYED, params);
+    if (!this.sound) return voice;
+    const { noteOn } = voice;
+    voice.noteOn = (note, _, time, ...rest) => {
+      noteOn.call(voice, note, PLAYED, time, ...rest);
+      voice.masterGain.gain.setValueAtTime(voice.masterVolume * (backStrength(velocity) / backStrength(PLAYED)), time ?? voice.context.currentTime);
+    };
+    return voice;
   }
 }
