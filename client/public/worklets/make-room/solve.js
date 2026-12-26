@@ -86,11 +86,13 @@ export function curve(x, from, seconds, rate, low = 28) {
   const edge = (f) => { if (f < low / 2 || f > 230) return 0; if (f < low) return Math.sin((Math.PI / 2) * ((2 * f) / low - 1)) ** 2; return f <= 150 ? 1 : Math.cos((Math.PI / 2) * ((f - 150) / 80)) ** 2; };
   for (let k = 0; k < n; k++) { const q = k < n / 2 ? 2 * edge((k * hz) / n) : 0; re[k] *= q; im[k] *= -q; } // conjugate: a forward transform then runs backwards
   fft(re, im);
+  // A bass note beats against its own second harmonic. Two runs over one wave of 70 Hz leave the loudness.
+  let e = new Float64Array(m);
+  for (let i = 0; i < m; i++) e[i] = (re[i] * re[i] + im[i] * im[i]) / (2 * n * n);
+  const half = Math.round(0.007 * hz);
+  for (let pass = 0; pass < 2; pass++) { const q = new Float64Array(m); let t = 0; for (let i = 0; i < m + half; i++) { if (i < m) t += e[i]; if (i > 2 * half) t -= e[i - 2 * half - 1]; if (i >= half) q[i - half] = Math.max(0, t) / (2 * half + 1); } e = q; }
   const out = new Float32Array(Math.round(seconds * 1000)), middleOf = (thin - 1) / 2 / rate;
-  for (let t = 0; t < out.length; t++) {
-    const p = (pad + t / 1000 - middleOf) * hz, i = Math.floor(p), f = p - i, e = (j) => re[j] * re[j] + im[j] * im[j];
-    out[t] = db((e(i) + (e(i + 1) - e(i)) * f) / (2 * n * n));
-  }
+  for (let t = 0; t < out.length; t++) { const p = (pad + t / 1000 - middleOf) * hz, i = Math.floor(p); out[t] = db(e[i] + (e[i + 1] - e[i]) * (p - i)); }
   return out;
 }
 
@@ -144,11 +146,11 @@ function region(a) {
   return { top: Math.round(top), bottom: Math.round(bottom) };
 }
 
-/** Seconds until the kick is over: it has sunk under the bass, or, under a louder bass, lost most of itself. */
+/** Seconds until the kick is over: it has sunk under the bass, or, under a louder bass, lost most of itself. The next hit is kept out. */
 function sinks(a) {
   return middle(a.both.filter((_, i) => i < 40).map((i) => {
-    const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(a.k, at, s, a.rate, a.bottom || 28), b = curve(a.b, at, s, a.rate, a.bottom || 28), body = Math.max(...k) - GOAL.head - 3;
-    for (let t = k.length - 1; t > 20; t--) if (k[t] > Math.min(b[t], body)) return t / 1000;
+    const { at, gap } = a.hits[i], s = Math.min(0.5, gap), k = curve(a.k, at, s, a.rate, a.bottom || 28), b = curve(a.b, at, s, a.rate, a.bottom || 28), peak = Math.max(...k), body = peak - GOAL.head - 3;
+    for (let t = k.length - 30; t > 20; t--) if (k[t] > Math.max(peak - 20, Math.min(b[t], body))) return t / 1000;
     return 0.02;
   }));
 }
@@ -194,7 +196,7 @@ export function solve(a) {
   const f = fit(a), facts = { hits: a.hits.length, both: a.both.length, head, ring, level, phase: ph.sum, until: f.until, reached: f.reached, need: f.need }, advice = {};
   if (ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
   if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 12)) / 2 };
-  if (f.settings.depth >= GOAL.far && f.reached < GOAL.head - 1) advice.lower = { by: Math.round(2 * Math.min(6, GOAL.head - f.reached)) / 2 };
+  if (f.settings.depth >= GOAL.far && f.reached < GOAL.head - 1.5) advice.lower = { by: Math.round(2 * Math.min(6, GOAL.head - f.reached)) / 2 };
   const bass = f.settings.depth > 0 ? heard(a, f.settings) : a.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
   if (rings - raise > GOAL.tail + 0.75) advice.shorten = length(a, bass, raise);
