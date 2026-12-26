@@ -36,6 +36,7 @@ import { UnifiedMixerNode } from '../core/UnifiedMixerNode'; // ✅ NEW: Import 
 import { SampleLoader } from './instruments/loaders/SampleLoader';
 import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
+import { scheduleFades } from '@/lib/audio/clipFades.js';
 
 // Only the paths before the master need relative scheduling offsets.
 function delays(tracks, ids, rate, includeTracks, includeMaster, instruments) {
@@ -1086,23 +1087,13 @@ export class RenderEngine {
     const gainLinear = Math.pow(10, gainDb / 20);
     gainNode.gain.value = gainLinear;
 
-    // Apply fade in/out
-    const fadeIn = clip.fadeIn || 0; // in beats
-    const fadeOut = clip.fadeOut || 0;
-    const fadeInSeconds = (fadeIn * 60) / bpm;
-    const fadeOutSeconds = (fadeOut * 60) / bpm;
     const clipDurationSeconds = (clip.duration * 60) / bpm;
-
-    if (fadeInSeconds > 0) {
-      gainNode.gain.setValueAtTime(0, startTime);
-      gainNode.gain.linearRampToValueAtTime(gainLinear, startTime + fadeInSeconds);
-    }
-
-    if (fadeOutSeconds > 0) {
-      const fadeOutStart = startTime + clipDurationSeconds - fadeOutSeconds;
-      gainNode.gain.setValueAtTime(gainLinear, fadeOutStart);
-      gainNode.gain.linearRampToValueAtTime(0, startTime + clipDurationSeconds);
-    }
+    scheduleFades(gainNode.gain, startTime, {
+      gain: gainLinear,
+      length: clipDurationSeconds,
+      fadeIn: ((clip.fadeIn || 0) * 60) / bpm,
+      fadeOut: ((clip.fadeOut || 0) * 60) / bpm
+    });
 
     // Connect
     source.connect(gainNode);
@@ -2078,21 +2069,13 @@ export class RenderEngine {
         const gainNode = offlineContext.createGain();
         const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
         const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
-        const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, playDurationSec * 0.5);
-        const fadeInSec = Math.max(0, rawFadeInSec - (overlapStart - clipStartBeats) * secondsPerBeat);
-        const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, playDurationSec * 0.5);
-
-        if (fadeInSec > 0.001) {
-          gainNode.gain.setValueAtTime(0.0001, whenSec);
-          gainNode.gain.linearRampToValueAtTime(baseGain, whenSec + fadeInSec);
-        } else {
-          gainNode.gain.setValueAtTime(baseGain, whenSec);
-        }
-        if (fadeOutSec > 0.001) {
-          const fadeOutStart = Math.max(whenSec + fadeInSec, whenSec + playDurationSec - fadeOutSec);
-          gainNode.gain.setValueAtTime(baseGain, fadeOutStart);
-          gainNode.gain.linearRampToValueAtTime(0.0001, whenSec + playDurationSec);
-        }
+        scheduleFades(gainNode.gain, whenSec, {
+          gain: baseGain,
+          length: clipDurationBeats * secondsPerBeat,
+          elapsed: (overlapStart - clipStartBeats) * secondsPerBeat,
+          fadeIn: (clip.fadeIn || 0) * secondsPerBeat,
+          fadeOut: (clip.fadeOut || 0) * secondsPerBeat
+        });
 
         source.connect(gainNode);
         gainNode.connect(ghostInsert ? ghostInsert.input : masterBus);

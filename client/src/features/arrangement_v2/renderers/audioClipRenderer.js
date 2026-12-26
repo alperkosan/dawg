@@ -33,6 +33,6 @@ export function renderAudioClip(ctx, buffer, bpm, clip, box, options) {
       gain: Number.isFinite(clip.gain) ? clip.gain : 0,
       ...fades
     });
-    drawFades(ctx, area, fades);
+    drawFades(ctx, area, fades, { line: colors.content(1), under: colors.body });
   });
 }

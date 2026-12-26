@@ -1,3 +1,5 @@
+import { clipLevel } from '@/lib/audio/clipFades';
+
 /** Loudest and lowest sample of each block, so a far zoomed-out clip still shows every peak without reading it all again. */
 const BLOCK = 64;
 const peaksOf = new WeakMap();
@@ -59,13 +61,14 @@ export function drawWaveform(ctx, buffer, { x, y, width, height, scale, visibleW
   const middle = y + height / 2;
   const loud = 10 ** (gain / 20) * (height / 2);
   const pixel = 1 / scale;
+  const fades = { length: width, fadeIn, fadeOut };
   for (let column = first; column < last; column++) {
     const from = start + column * perColumn;
     if (from >= peaks.channels[0].length) break;
     const peak = from + perColumn > 0 && peakBetween(peaks, Math.max(0, from), from + perColumn);
     if (!peak) continue;
     const at = column / scale;
-    const fade = Math.min(1, fadeIn > 0 ? at / fadeIn : 1, fadeOut > 0 ? (width - at) / fadeOut : 1);
+    const fade = clipLevel(at, fades);
     const top = Math.max(-height / 2, -peak[1] * loud * fade);
     const bottom = Math.min(height / 2, -peak[0] * loud * fade);
     ctx.fillRect((left + column) / scale, middle + top, pixel, Math.max(pixel, bottom - top));

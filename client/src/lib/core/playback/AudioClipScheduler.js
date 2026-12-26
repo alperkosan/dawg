@@ -11,6 +11,7 @@
 
 import { audioAssetManager } from '../../audio/AudioAssetManager.js';
 import { useArrangementStore } from '../../../store/useArrangementStore.js';
+import { scheduleFades } from '@/lib/audio/clipFades.js';
 
 export class AudioClipScheduler {
     constructor(transport, audioEngine) {
@@ -167,22 +168,13 @@ export class AudioClipScheduler {
                     const clipGainNode = this.transport.audioContext.createGain();
                     const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
                     const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
-                    const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, duration * 0.5);
-                    const fadeInSec = Math.max(0, rawFadeInSec - startOffset);
-                    const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, duration * 0.5);
-
-                    if (fadeInSec > 0.001) {
-                        clipGainNode.gain.setValueAtTime(0.0001, scheduledTime);
-                        clipGainNode.gain.linearRampToValueAtTime(baseGain, scheduledTime + fadeInSec);
-                    } else {
-                        clipGainNode.gain.setValueAtTime(baseGain, scheduledTime);
-                    }
-
-                    if (fadeOutSec > 0.001) {
-                        const fadeOutStart = Math.max(scheduledTime + fadeInSec, scheduledTime + duration - fadeOutSec);
-                        clipGainNode.gain.setValueAtTime(baseGain, fadeOutStart);
-                        clipGainNode.gain.linearRampToValueAtTime(0.0001, scheduledTime + duration);
-                    }
+                    scheduleFades(clipGainNode.gain, scheduledTime, {
+                        gain: baseGain,
+                        length: clipDurationSeconds,
+                        elapsed: startOffset - clipOffset,
+                        fadeIn: (clip.fadeIn || 0) * secondsPerBeat,
+                        fadeOut: (clip.fadeOut || 0) * secondsPerBeat
+                    });
 
                     source.connect(clipGainNode);
                     clipGainNode.connect(destination);
@@ -250,21 +242,15 @@ export class AudioClipScheduler {
             const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
             const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
             const safeTime = Math.max(ctx.currentTime, scheduledTime);
-            const rawFadeInSec = Math.min((clip.fadeIn || 0) * secondsPerBeat, duration * 0.5);
-            const fadeInSec = Math.max(0, rawFadeInSec - startOffset);
-            const fadeOutSec = Math.min((clip.fadeOut || 0) * secondsPerBeat, duration * 0.5);
-
-            if (fadeInSec > 0.001) {
-                clipGainNode.gain.setValueAtTime(0.0001, safeTime);
-                clipGainNode.gain.linearRampToValueAtTime(baseGain, safeTime + fadeInSec);
-            } else {
-                clipGainNode.gain.setValueAtTime(baseGain, safeTime);
-            }
-            if (fadeOutSec > 0.001) {
-                const fadeOutStart = Math.max(safeTime + fadeInSec, safeTime + duration - fadeOutSec);
-                clipGainNode.gain.setValueAtTime(baseGain, fadeOutStart);
-                clipGainNode.gain.linearRampToValueAtTime(0.0001, safeTime + duration);
-            }
+            // The offset counts from the start of the recording, the fades from the start of the clip
+            const elapsed = Math.max(0, (startOffset - (clip.sampleOffset || clip.offset || 0)) / rate);
+            scheduleFades(clipGainNode.gain, safeTime, {
+                gain: baseGain,
+                length: clip.duration > 0 ? clip.duration * secondsPerBeat : elapsed + duration,
+                elapsed,
+                fadeIn: (clip.fadeIn || 0) * secondsPerBeat,
+                fadeOut: (clip.fadeOut || 0) * secondsPerBeat
+            });
 
             source.connect(clipGainNode);
             clipGainNode.connect(destination);

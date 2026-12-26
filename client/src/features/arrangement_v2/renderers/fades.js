@@ -1,8 +1,9 @@
 /**
- * Fades of an audio clip, drawn as they play: straight lines, each at most half the clip long.
+ * Fades of an audio clip, drawn as they play (clipFades): a soft S, at most half the clip long.
  * The drawing, the handles and the place to grab them all ask here, so they cannot drift apart.
  */
 
+import { longestFade as longest } from '@/lib/audio/clipFades';
 import { hair, scaleOf, snap } from '@/lib/rendering/crisp';
 import { ink, shade } from '@/lib/rendering/themeInk';
 
@@ -10,7 +11,7 @@ import { ink, shade } from '@/lib/rendering/themeInk';
 export const CLIP_HEADER = 18;
 const CORNER = 8;
 
-export const longestFade = (clip) => clip.duration / 2;
+export const longestFade = (clip) => longest(clip.duration);
 
 /** Widths in pixels */
 export function fadeWidths(clip, pixelsPerBeat) {
@@ -33,26 +34,31 @@ export function fadeHandleAt(clip, box, pixelsPerBeat, pointX, pointY, reach = 1
   return toIn <= toOut ? 'fadeIn' : 'fadeOut';
 }
 
-/** What the fade takes away is dimmed, and the line shows how the level moves */
-export function drawFades(ctx, { x, y, width, height }, { fadeIn, fadeOut }, { line = ink(0.7), lineWidth = 1.25 } = {}) {
-  const slopes = [];
-  if (fadeIn > 2) slopes.push([x, x + fadeIn]);
-  if (fadeOut > 2) slopes.push([x + width, x + width - fadeOut]);
-  for (const [silent, full] of slopes) {
-    ctx.fillStyle = shade(0.34);
-    ctx.beginPath();
-    ctx.moveTo(silent, y);
-    ctx.lineTo(full, y);
-    ctx.lineTo(silent, y + height);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = line;
-    ctx.lineWidth = lineWidth;
-    ctx.beginPath();
-    ctx.moveTo(silent, y + height);
-    ctx.lineTo(full, y);
+/** A cubic with its handles this far along is the cosine of clipFades to within a hundredth */
+const EASE = 0.3642;
+
+/**
+ * The line of the level, in the clip's own colour. `under` is the colour of the ground: where the line crosses
+ * the waveform it runs in a narrow gap, and the two stay apart without a second colour.
+ */
+export function drawFades(ctx, { x, y, width, height }, { fadeIn, fadeOut }, { line, under, lineWidth = 1.25 }) {
+  const inset = lineWidth / 2;
+  const [top, bottom] = [y + inset, y + height - inset];
+  ctx.beginPath();
+  for (const [silent, full, length] of [[x, x + fadeIn, fadeIn], [x + width, x + width - fadeOut, fadeOut]]) {
+    if (length <= 2) continue;
+    const reach = (full - silent) * EASE;
+    ctx.moveTo(silent, bottom);
+    ctx.bezierCurveTo(silent + reach, bottom, full - reach, top, full, top);
+  }
+  if (under) {
+    ctx.strokeStyle = under;
+    ctx.lineWidth = lineWidth + 2.5;
     ctx.stroke();
   }
+  ctx.strokeStyle = line;
+  ctx.lineWidth = lineWidth;
+  ctx.stroke();
 }
 
 /** A round grip; the one in use is larger and shows with a thin line where in the song the fade ends */

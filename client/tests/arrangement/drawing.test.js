@@ -64,5 +64,7 @@ describe('waveform of a clip', () => {
     expect(height(draw({ gain: 40 })[50])).toBe(0);
     expect(height(draw({ fadeIn: 50 })[25])).toBeCloseTo(50 - 12.5, 5);
     expect(height(draw({ fadeOut: 50 })[75])).toBeCloseTo(50 - 12.5, 5);
+    // A quarter of the way the S is still quiet: 15% of the level, not 25%
+    expect(height(draw({ fadeIn: 40 })[10])).toBeCloseTo(50 - 25 * 0.1464, 2);
   });
 });
