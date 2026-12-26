@@ -7,7 +7,7 @@ import { BARS_PER_PHRASE, barStepFor } from '@/lib/rendering/timeGrid';
 import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { isInView } from './utils/ghostNotes.js';
 import { crispScroll, gridLines, rowLines } from './utils/gridLines.js';
-import { css, parseHex } from './utils/noteColors.js';
+import { css, mix, parseHex } from './utils/noteColors.js';
 import { noteBox } from './utils/noteShape.js';
 
 const RULER_HEIGHT = 30;
@@ -151,7 +151,10 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     ctx.restore();
 }
 
-/** The other instruments' notes, faint under the edited ones. Only a picture: nothing here can be clicked. */
+/**
+ * The other instruments' notes: a shade on the ground with a hint of their colour, there when looked for and
+ * never in front of the notes being written. Only a picture: nothing here can be clicked.
+ */
 function drawGhostNotes(ctx, { viewport, dimensions, ghosts }) {
     if (!ghosts?.length) return;
 
@@ -164,10 +167,15 @@ function drawGhostNotes(ctx, { viewport, dimensions, ghosts }) {
     ctx.translate(crispScroll(KEYBOARD_WIDTH, viewport.scrollX, scale), crispScroll(RULER_HEIGHT, viewport.scrollY, scale));
 
     const fallback = parseHex(globalStyleCache.get('--zenith-accent-cold')) || [111, 120, 145];
+    const neutral = parseHex(globalStyleCache.get('--zenith-text-primary')) || [242, 239, 234];
+    // Channels that play the same note would add up to a solid one
+    const drawn = new Set();
     for (const { color, notes } of ghosts) {
-        ctx.fillStyle = css(parseHex(color) || fallback, 0.3);
+        ctx.fillStyle = css(mix(neutral, parseHex(color) || fallback, 0.3), 0.13);
         for (const note of notes) {
-            if (!isInView(note, viewport, dimensions.stepWidth)) continue;
+            const place = `${note.pitch}:${note.startTime}`;
+            if (drawn.has(place) || !isInView(note, viewport, dimensions.stepWidth)) continue;
+            drawn.add(place);
             const { x, y, width, height } = noteBox(note, dimensions, scale);
             ctx.fillRect(x, y, width, height);
         }
