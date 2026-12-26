@@ -130,14 +130,15 @@ describe('Cut itself', () => {
     expect(instrument.isPlaying).toBe(false);
   });
 
-  it('silences what is held on stop, and lets a finished hit ring out', async () => {
+  it('silences everything on stop, a hit whose note is over included', async () => {
     const { instrument, sources, context } = await sampler({ cutItself: false });
     instrument.noteOn(60, 100, 0);
     instrument.noteOff(60, 0.1);
     instrument.noteOn(62, 100, 0.2);
     context.currentTime = 0.5;
     instrument.stopAll();
-    expect(sources.map(end)).toEqual([null, expect.closeTo(0.51)]);
+    expect(sources.map(end)).toEqual([expect.closeTo(0.51), expect.closeTo(0.51)]);
+    expect(instrument.activeSources.size).toBe(0);
   });
 });
 

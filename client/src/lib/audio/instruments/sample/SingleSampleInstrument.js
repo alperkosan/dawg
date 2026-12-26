@@ -545,11 +545,8 @@ export class SingleSampleInstrument extends BaseInstrument {
         const now = this.audioContext.currentTime;
         const fadeTime = 0.008; // 8ms click-free stop fade (don't linger for full ADSR release on Stop)
 
-        for (const voice of this.activeSources) {
-            const { source, gainNode } = voice;
-            // A hit whose note is over rings out, and can still be cut by the next one
-            if (voice.released && !voice.slice) continue;
-            this.activeSources.delete(voice);
+        // Hits whose note is over included: a long recording would play on after Stop
+        for (const { source, gainNode } of this.activeSources) {
             try {
                 if (gainNode?.gain) {
                     const g = gainNode.gain;
@@ -562,6 +559,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
         }
 
+        this.activeSources.clear();
         this.activeNotes.clear();
         this._isPlaying = false;
         this._stopSampleChopPlayback();
