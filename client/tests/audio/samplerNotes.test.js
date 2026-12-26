@@ -180,3 +180,26 @@ it('keeps a muted instrument silent while its dials move, and comes back at the 
   service.setInstrumentMute('m', false);
   expect(gain.value).toBeCloseTo(0.4);
 });
+
+describe('letting go of a key', () => {
+  const fades = async (data) => {
+    const { instrument, context } = await keyboard({ envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release: 400, ...data });
+    instrument.noteOn(60, 100, 1);
+    const { gain } = [...instrument.voicePool.activeVoices.get(60)][0].envelopeGain;
+    gain.linearRampToValueAtTime.mockClear();
+    gain.exponentialRampToValueAtTime = vi.fn();
+    instrument.noteOff(60, 2);
+    expect(context.currentTime).toBe(0);
+    return { straight: gain.linearRampToValueAtTime.mock.calls, curved: gain.exponentialRampToValueAtTime.mock.calls };
+  };
+
+  it('dies away like a string where the sound asks for it', async () => {
+    const { straight, curved } = await fades({ releaseShape: 'natural' });
+    expect(curved).toEqual([[0.001, expect.closeTo(2.4)]]);
+    expect(straight).toEqual([[0, expect.closeTo(2.402)]]);
+  });
+
+  it('fades in a straight line everywhere else, as it always did', async () => {
+    expect(await fades({})).toEqual({ straight: [[0, expect.closeTo(2.4)]], curved: [] });
+  });
+});

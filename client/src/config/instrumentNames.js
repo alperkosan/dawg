@@ -30,6 +30,7 @@ export const nameFromFile = (file) => String(file || '')
 
 // First match wins, so the narrower word comes first ("open hat" before "hat", "bas" after "brass")
 const KINDS = [
+  ['voice', /\bchoir\b|\bkoro\b/], // before the hats: a choir can sing "oh"
   ['open-hat', /open ?-?_?(hi ?-?)?hat|\bohh?\b|açık (hi|zil)/],
   ['hat', /hi ?-?_?hat|\bhats?\b|\bhh\b|\bchh\b/],
   ['kick', /kick|\bbd\b|bass ?drum|davul/],

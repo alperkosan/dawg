@@ -143,7 +143,9 @@ function measureFront({ data, buffers, rate }) {
   const id = [rate, multiSamples[0].url, multiSamples.length, attack, pitch, gain, filterCutoff, sampleStart, velocityCurveType].join(' ');
   const make = (context) => player(MultiSampleInstrument, { ...sound }, context, buffers);
   const note = (n) => once(`${id} ${n}`, () => single(rate, make, n, 0));
-  return { release: sound.release / 1000, note, brightness: (n) => once(`${id} ${n} bright`, () => brightness(rate, make, n, 0)) };
+  // `fit` reckons with a straight fade; a natural one has the energy of one a fifth as long
+  const fade = (sound.release / 1000) * (sound.releaseShape === 'natural' ? 0.22 : 1);
+  return { release: fade, note, brightness: (n) => once(`${id} ${n} bright`, () => brightness(rate, make, n, 0)) };
 }
 
 /** Everything `fit` needs to know about a recording and a sound behind it. `place` keeps an earlier choice. */

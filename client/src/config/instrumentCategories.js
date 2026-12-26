@@ -111,6 +111,8 @@ const SALAMANDER_PIANO_MULTISAMPLES = [
 
 /** The recording keeps its own shape; only letting go of the key fades it. */
 const ringOut = (release) => ({ envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release });
+/** The same, dying away as a damped string or a room does: fast, then slower. `release` is how long until it is gone. */
+const dieAway = (release) => ({ ...ringOut(release), releaseShape: 'natural' });
 
 export const MULTI_SAMPLER_PRESETS = {
   acoustic: {
@@ -133,6 +135,10 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'electric-guitar', name: 'Electric Guitar', added: '2026-12-26', color: '#f97316', multiSamples: STUDIO_RECORDINGS['electric-guitar'], ...ringOut(220) },
       { id: 'distorted-guitar', name: 'Distorted Guitar', added: '2026-12-26', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['distorted-guitar'], ...ringOut(160) },
       { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180) },
+      { id: 'finger-bass', name: 'Finger Bass', added: '2026-12-26', color: '#eab308', multiSamples: STUDIO_RECORDINGS['finger-bass'], ...dieAway(420) },
+      { id: 'wurlitzer', name: 'Wurlitzer', added: '2026-12-26', color: '#fb7185', multiSamples: STUDIO_RECORDINGS.wurlitzer, ...dieAway(500) },
+      { id: 'choir-ah', name: 'Choir Ah', added: '2026-12-26', color: '#8b5cf6', multiSamples: STUDIO_RECORDINGS['choir-ah'], ...dieAway(900) },
+      { id: 'choir-oh', name: 'Choir Oh', added: '2026-12-26', color: '#6366f1', multiSamples: STUDIO_RECORDINGS['choir-oh'], ...dieAway(1200) },
       { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
       // The first generation stays for the ones who like it
@@ -339,6 +345,7 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
         ...(preset.decay !== undefined ? { decay: preset.decay } : {}),
         ...(preset.sustain !== undefined ? { sustain: preset.sustain } : {}),
         ...(preset.release !== undefined ? { release: preset.release } : {}),
+        ...(preset.releaseShape ? { releaseShape: preset.releaseShape } : {}),
       };
 
     case INSTRUMENT_CATEGORIES.VA_SYNTH:

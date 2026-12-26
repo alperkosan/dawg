@@ -7,6 +7,7 @@ import { instrumentKind, nameFromFile } from '../../src/config/instrumentNames';
 import { envelopeAt, recordingFor } from '../../src/features/instrument_editor/panel/recording';
 import { useInstrumentsStore } from '../../src/store/useInstrumentsStore';
 import { useMixerStore } from '../../src/store/useMixerStore';
+import { readPatch } from '../../src/lib/audio/synth/synthPatch';
 import { MultiSampleInstrument } from '../../src/lib/audio/instruments/sample/MultiSampleInstrument';
 
 const publicDir = path.resolve('public');
@@ -72,6 +73,22 @@ describe('studio instruments', () => {
     expect([-1, 0.05, 0.1, 0.15, 0.5].map((t) => envelopeAt(v, t))).toEqual([0, 0.5, 1, expect.closeTo(0.75), 0.5]);
     expect(envelopeAt(v, 0.7, 0.5)).toBeCloseTo(0.25);
     expect(envelopeAt(v, 1, 0.5)).toBe(0);
+  });
+
+  it('draws a natural release: most of it is gone at once', () => {
+    const v = { envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release: 600, releaseShape: 'natural' };
+    expect(envelopeAt(v, 1.2, 1)).toBeCloseTo(0.1);
+    expect(envelopeAt(v, 1.7, 1)).toBe(0);
+  });
+
+  it('hands the way a note dies away on to the channel, and leaves the older instruments as they were', () => {
+    const made = (id) => createInstrumentFromPreset(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, presets.find((p) => p.id === id));
+    for (const id of ['finger-bass', 'wurlitzer', 'choir-ah', 'choir-oh']) expect(readPatch('sample', made(id)).releaseShape, id).toBe('natural');
+    for (const id of ['rhodes-mk1', 'upright-bass', 'concert-grand-piano']) expect('releaseShape' in readPatch('sample', made(id)), id).toBe(false);
+  });
+
+  it('draws a choir as voices, whatever it sings', () => {
+    expect(['Choir Ah', 'Choir Oh', 'Choir', 'TR_OH_01'].map((name) => instrumentKind(name))).toEqual(['voice', 'voice', 'voice', 'open-hat']);
   });
 
   it('gives the drum hits readable names and the right drawing', () => {

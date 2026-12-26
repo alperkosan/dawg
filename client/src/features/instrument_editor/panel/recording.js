@@ -13,5 +13,8 @@ export function envelopeAt(v, t, off = Infinity) {
   const rest = on ? v.sustain / 100 : 1;
   const level = t < attack ? t / attack : t < attack + decay ? 1 - (1 - rest) * ((t - attack) / decay) : rest;
   const release = on ? v.release / 1000 : 0.2;
-  return t <= off ? level : level * Math.max(0, 1 - (t - off) / release);
+  if (t <= off) return level;
+  const gone = (t - off) / release;
+  if (on && v.releaseShape === 'natural') return gone < 1 ? level * 0.001 ** gone : 0;
+  return level * Math.max(0, 1 - gone);
 }

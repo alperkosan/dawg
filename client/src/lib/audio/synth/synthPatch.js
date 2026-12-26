@@ -12,6 +12,7 @@ const SYNTH_KEYS = ['voicing', 'oscillators', 'filter', 'filterEnvelope', 'ampli
 const SAMPLE_KEYS = [
   'gain', 'pan', 'pitch', 'reverse', 'cutItself',
   'envelopeEnabled', 'attack', 'decay', 'sustain', 'release',
+  'releaseShape', // no dial: 'natural' dies away like a string; without it the note fades in a straight line, as it always did
   'filterType', 'filterCutoff', 'filterResonance', 'filterKeyTracking',
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',

@@ -7,6 +7,9 @@
 | `instruments/studio/spanish-guitar` | Spanish Classical Guitar, FreePats project (https://freepats.zenvoid.org) | CC0 |
 | `instruments/studio/electric-guitar` | Electric Guitar FSBS (clean), a Fender through a clean amplifier, FreePats project (https://github.com/freepats/electric-guitar-FSBS-clean) | CC0, shortened, tuned and levelled |
 | `instruments/studio/distorted-guitar` | Electric Guitar FSBS (dist1), the same Fender through an overdriven amplifier, FreePats project (https://github.com/freepats/electric-guitar-FSBS-dist1) | CC0, shortened, tuned and levelled |
+| `instruments/studio/finger-bass` | Black And Blue Basses, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.black-and-blue-basses) | CC0, shortened, tuned and levelled |
+| `instruments/studio/wurlitzer` | Wurlitzer EP200, Greg Sullivan's E-Pianos (https://github.com/sfzinstruments/GregSullivan.E-Pianos) | CC BY 3.0, tuned, levelled, tails and missing notes made from its own recordings |
+| `instruments/studio/choir-ah`, `choir-oh` | built for DAWG from single voices of VocalSet 1.2, J. Wilkins, P. Seetharaman, A. Wahl, B. Pardo (https://zenodo.org/records/1442513) | CC BY 4.0, retuned, layered to a choir and placed in a room |
 | `instruments/studio/upright-bass` | 1958 Otto Rubner double bass, D. Smolken (https://github.com/sfzinstruments/dsmolken.double-bass) | CC0 |
 | `instruments/studio/vibraphone`, `drums/anatolia`, `drums/percussion/Hand_Clap` | Versilian Community Sample Library (https://github.com/sgossner/VCSL) | CC0 |
 | `drums/live`, `drums/percussion`, `drums/kits` (mixed with drums synthesised for DAWG) | Virtuosity Drums, Versilian Studios and Karoryfer Samples (https://github.com/sfzinstruments/virtuosity_drums) | CC0 |

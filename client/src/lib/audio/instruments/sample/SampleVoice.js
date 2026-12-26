@@ -364,6 +364,7 @@ export class SampleVoice extends BaseVoice {
         }
 
         // Store release time for later use
+        this.naturalRelease = envelopeEnabled && instrumentData?.releaseShape === 'natural';
         if (envelopeEnabled && instrumentData?.release !== undefined) {
             this.releaseTime = instrumentData.release / 1000;
         } else if (!envelopeEnabled) {
@@ -569,7 +570,11 @@ export class SampleVoice extends BaseVoice {
         // Apply release envelope with click-free cancelAndHoldAtTime for future lookahead times
         const releaseStart = Math.max(this.context.currentTime, time);
         holdParam(this.envelopeGain.gain, releaseStart, this.context.currentTime);
-        rampParam(this.envelopeGain.gain, 0, releaseStart + effectiveReleaseTime);
+        if (this.naturalRelease && fadeTime === null) {
+            // 60 dB down, then the rest in 2 ms
+            rampParam(this.envelopeGain.gain, 0.001, releaseStart + effectiveReleaseTime, true);
+            rampParam(this.envelopeGain.gain, 0, releaseStart + effectiveReleaseTime + 0.002);
+        } else rampParam(this.envelopeGain.gain, 0, releaseStart + effectiveReleaseTime);
 
         // Stop source after release
         try {
