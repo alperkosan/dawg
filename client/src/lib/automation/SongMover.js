@@ -72,8 +72,8 @@ export class SongMover {
     if (target.kind === 'channel') {
       const insert = this.studio.insert(target.channelId);
       const set = this.studio.channelSet(target.channelId);
-      if (target.key === 'volume') return insert?.gainNode && { param: insert.gainNode.gain, scale: linear, base: set?.gain ?? 1 };
-      if (target.key === 'pan') return insert?.panNode && { param: insert.panNode.pan, scale: Number, base: set?.pan ?? 0 };
+      if (target.key === 'volume') return insert?.gainNode && { param: insert.fader || insert.gainNode.gain, scale: linear, base: set?.gain ?? 1 };
+      if (target.key === 'pan') return insert?.panNode && { param: insert.panner || insert.panNode.pan, scale: Number, base: set?.pan ?? 0 };
       const bus = target.key.startsWith('send.') && target.key.slice(5);
       const param = bus && insert?.sends?.get(bus)?.gain?.gain;
       return param ? { param, scale: Number, base: set?.sends?.find((send) => send.busId === bus)?.level ?? 0 } : null;

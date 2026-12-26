@@ -167,6 +167,38 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
     }
 
+    /**
+     * One drum of the kit by itself, for who listens to it alone (a Dalgakıran to its kick): the same voices, once more,
+     * with the same level, tone and automation as on their way to the mixer.
+     */
+    apart(note) {
+        const own = this.data.pads?.some((pad) => pad.note === note);
+        if (!own || !this.masterGain) return null;
+        this.alone ||= new Map(); // note of the pad -> { gain, tone, stage }
+        if (!this.alone.has(note)) {
+            const gain = this.audioContext.createGain(), tone = this.audioContext.createBiquadFilter(), now = this.audioContext.currentTime;
+            gain.gain.setValueAtTime(this.masterGain.gain.value, now);
+            tone.type = 'lowpass';
+            tone.Q.value = -3;
+            tone.frequency.setValueAtTime(this.toneFilter.frequency.value, now);
+            gain.connect(tone);
+            const stage = this.automation?.echo() || null;
+            if (stage) tone.connect(stage.input);
+            this.alone.set(note, { gain, tone, stage });
+        }
+        const { tone, stage } = this.alone.get(note);
+        return stage?.output || tone;
+    }
+
+    /** A voice plays another pad now: it leaves the way out of the one before. */
+    _lead(voice, pad) {
+        const to = this.alone?.get(pad?.note)?.gain;
+        if (voice.apart === to) return;
+        if (voice.apart) voice.gainNode.disconnect(voice.apart);
+        if (to) voice.gainNode.connect(to);
+        voice.apart = to;
+    }
+
     /** The studio's limit counts, but never below what the instrument was made with. */
     setMaxPolyphony(maxVoices) {
         super.setMaxPolyphony(Math.max(this.ownPolyphony, Number(maxVoices) || 0));
@@ -180,7 +212,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
     setMute(isMuted) {
         this.isMuted = Boolean(isMuted);
-        this.masterGain?.gain.setTargetAtTime(this._level(), this.audioContext.currentTime, 0.005);
+        for (const { gain } of [{ gain: this.masterGain }, ...(this.alone?.values() || [])]) gain?.gain.setTargetAtTime(this._level(), this.audioContext.currentTime, 0.005);
     }
 
     /** Fully open lets everything through, up to the limit of this sample rate. */
@@ -371,6 +403,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         const voice = this.voicePool.allocate(midiNote, true);
         if (!voice) return;
+        if (this.alone) this._lead(voice, pad);
         const pan = Math.max(-1, Math.min(1, pad.pan + (extendedParams?.pan ?? 0)));
         const sound = {
             ...mapping,
@@ -591,11 +624,11 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         // Update master gain if volume/gain changed
         if (params.gain !== undefined && this.masterGain) {
-            this.masterGain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
+            for (const { gain } of [{ gain: this.masterGain }, ...(this.alone?.values() || [])]) gain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
         }
 
         if (params.filterCutoff !== undefined && this.toneFilter) {
-            this.toneFilter.frequency.setTargetAtTime(this._toneHz(), this.audioContext.currentTime, 0.015);
+            for (const { tone } of [{ tone: this.toneFilter }, ...(this.alone?.values() || [])]) tone.frequency.setTargetAtTime(this._toneHz(), this.audioContext.currentTime, 0.015);
         }
 
         // ADSR and pitch are used by the next noteOn via trigger()
@@ -619,6 +652,9 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.arriving = this.coming = this.company = null;
         this.sampleBuffers = new Map();
         this.sampleMap = null;
+
+        this.alone?.forEach(({ gain, tone }) => { gain.disconnect(); tone.disconnect(); });
+        this.alone = null;
 
         // Disconnect master gain
         if (this.masterGain) {

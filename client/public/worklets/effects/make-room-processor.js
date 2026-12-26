@@ -1,6 +1,7 @@
 /**
- * Yer aç in a mixer insert: input 0 is the bass, input 1 the sum of the kicks it makes room for. All the work is in
- * make-room/room.js, which the solver and the picture run too. No latency.
+ * Dalgakıran in a mixer insert: input 0 is the bass, input 1 the sum of the kicks it makes room for, input 2 those of them
+ * that play on this very channel: they are taken out of input 0 and put back untouched. All the work is in make-room/room.js,
+ * which the solver and the picture run too. No latency.
  */
 import { DEFAULTS, Room } from '../make-room/room.js';
 
@@ -22,6 +23,8 @@ class MakeRoomProcessor extends AudioWorkletProcessor {
     this.dry = 0; // 1 while what came in is heard instead
     this.gain = 1;
     this.sum = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    this.rest = [new Float32Array(BLOCK), new Float32Array(BLOCK)]; // the channel without its own kicks
+    this.both = [new Float32Array(BLOCK), new Float32Array(BLOCK)]; // every kick it listens to
     this.count = 0;
     this.still = 1e9; // samples since anything was heard
     this.take({ settings, known });
@@ -40,7 +43,17 @@ class MakeRoomProcessor extends AudioWorkletProcessor {
 
   process(inputs, outputs, { depth }) {
     if (this.gone) return false;
-    const [bass, key] = inputs, out = outputs[0], n = out[0].length, { room, settings, sum } = this;
+    const out = outputs[0], n = out[0].length, { room, settings, sum } = this, own = inputs[0].length && inputs[2]?.length ? inputs[2] : null;
+    let [bass, key] = inputs;
+    if (own) {
+      const { rest, both } = this, level = settings.level ?? 1;
+      for (let c = 0; c < 2; c++) {
+        const x = bass[c] || bass[0], y = own[c] || own[0], z = key[c] || key[0];
+        for (let i = 0; i < n; i++) { rest[c][i] = x[i] - y[i]; both[c][i] = y[i] * level + (z ? z[i] : 0); }
+      }
+      bass = rest;
+      key = both;
+    }
     if (loud(bass) || loud(key)) this.still = 0; else this.still += n;
     if (!bass.length || this.still > sampleRate) { // two loud things meet here; without either there is nothing to do
       if (this.still > sampleRate) return true;
@@ -68,6 +81,7 @@ class MakeRoomProcessor extends AudioWorkletProcessor {
       }
       this.dry = d;
     }
+    if (own) for (let c = 0; c < out.length; c++) { const y = own[c] || own[0]; for (let i = 0; i < n; i++) out[c][i] += y[i]; }
     if (this.watched && ++this.count % 6 === 0) {
       this.port.postMessage({ type: 'state', time: currentTime, since: (room.frame - room.at[room.voice]) / sampleRate, hits: room.count });
     }

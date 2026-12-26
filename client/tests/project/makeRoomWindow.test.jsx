@@ -29,11 +29,11 @@ let take;
 /** The running effect as the window knows it. */
 function running(status) {
   const views = new Set();
-  return { port: { postMessage: vi.fn(), addEventListener() {}, removeEventListener() {}, start() {} }, hold: vi.fn(), attempt: vi.fn(), status, watch(view) { views.add(view); view(this.status); return () => views.delete(view); }, say(next) { this.status = next; act(() => views.forEach((view) => view(next))); } };
+  return { port: { postMessage: vi.fn(), addEventListener() {}, removeEventListener() {}, start() {} }, hold: vi.fn(), attempt: vi.fn(), status, watch(view) { views.add(view); view(this.status); return () => views.delete(view); }, say(next) { this.status = { ...this.status, ...next }; act(() => views.forEach((view) => view(this.status))); } };
 }
 const Live = ({ node }) => { const fx = store((s) => s.mixerTracks[0].insertEffects[0]); return <WindowFrameContext.Provider value={{ onClose: close, onMaximize: vi.fn(), onMinimize: vi.fn() }}><MakeRoomUI trackId="t" effect={fx} effectNode={node} definition={definition} /></WindowFrameContext.Provider>; };
 const press = (key, target = document.querySelector('.room'), more = {}) => act(() => { const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...more }); Object.defineProperty(e, 'target', { value: target }); ShortcutManager.handleKeyDown(e); });
-const ready = () => ({ state: 'ready', take, kicks: ['k'], candidates: [{ id: 'k', name: 'Kick', kick: true, level: 0 }, { id: 'p', name: 'Punch', kick: false, level: -9 }], place: { song: { clips: [], openId: 'a', bpm: 120, tracks: [], instruments: [], patterns: {} }, tracks: [], laid: null }, laid: null });
+const ready = () => ({ state: 'ready', take, kicks: ['k'], candidates: [{ id: 'k', name: 'Kick', kick: true, level: 0 }, { id: 'p', name: 'Punch', kick: false, level: -9 }], place: { song: { clips: [], openId: 'a', bpm: 120, tracks: [], instruments: [], patterns: {} }, kicks: [], laid: null }, laid: null });
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });

@@ -1,5 +1,6 @@
 import { EffectFactory } from './effects/EffectFactory.js';
-import { keysOf } from './effects/make-room/settings.js';
+import { UNDER, keysOf, partsOf } from './effects/make-room/settings.js';
+import { MixerInsert } from '../core/MixerInsert.js';
 
 /** The bus a track plays through instead of going straight to the master, or null. */
 export const outputBusOf = (track) => (track?.output && track.output !== 'master' ? track.output : null);
@@ -42,7 +43,13 @@ export function routeLatency(trackId, tracks, sampleRate, includeMaster = true) 
 
 const NONE = new Map();
 
-/** Every effect that listens to other channels: { trackId, effectId, sources }. */
+const has = (tracks, id) => (tracks instanceof Map ? tracks.has(id) : Boolean(tracks[id]));
+/** Seconds between the ear and the place where a kick is listened to: behind the fader of its channel, or, one kick alone, in front of all its effects. */
+const placeOf = (id, tracks, { faders, routes }, rate) => (has(tracks, id) || partsOf(id).low ? faders.get(partsOf(id).low ? partsOf(id).track : id) : routes.has(partsOf(id).track) ? routes.get(partsOf(id).track) / rate : undefined);
+/** Does this kick play on the very channel that listens to it? */
+const isOwn = (id, trackId) => { const { track, instrument, mark } = partsOf(id); return instrument !== null && (mark ? mark === 'own' : track === trackId); };
+
+/** Every effect that listens to kicks: { trackId, effectId, sources }. */
 function listenersOf(tracks) {
   const found = [];
   for (const [trackId, track] of tracks instanceof Map ? tracks : Object.entries(tracks)) {
@@ -52,15 +59,16 @@ function listenersOf(tracks) {
 }
 
 /**
- * A Yer aç has to hear the kick at the sample at which it meets the bass. When the bass has a longer way to go behind it
+ * A Dalgakıran has to hear the kick at the sample at which it meets the bass. When the bass has a longer way to go behind it
  * than the kick has behind its fader, the kick is held back there, after it was listened to: samples per channel.
  */
 function waitsOf(tracks, rate, listeners = listenersOf(tracks), plain = null) {
   if (!listeners.length) return NONE;
-  const { faders, effects } = plain || walk(tracks, rate, NONE), waits = new Map();
-  for (const { effectId, sources } of listeners) for (const id of sources) {
-    const wait = Math.round(((effects.get(effectId)?.seconds ?? 0) - (faders.get(id) ?? Infinity)) * rate);
-    if (wait > (waits.get(id) || 0)) waits.set(id, wait);
+  const timing = plain || walk(tracks, rate, NONE), waits = new Map();
+  for (const { trackId, effectId, sources } of listeners) for (const id of sources) {
+    if (isOwn(id, trackId) && !has(tracks, id)) continue; // it cannot come late to itself
+    const wait = Math.round(((timing.effects.get(effectId)?.seconds ?? 0) - (placeOf(id, tracks, timing, rate) ?? Infinity)) * rate), channel = has(tracks, id) ? id : partsOf(id).track;
+    if (wait > (waits.get(channel) || 0)) waits.set(channel, wait);
   }
   return waits;
 }
@@ -74,20 +82,52 @@ export function mixerTiming(tracks, rate) {
   const timing = waits.size ? walk(tracks, rate, waits) : plain;
   const keys = listeners.map(({ trackId, effectId, sources }) => ({
     trackId, effectId,
-    sources: sources.filter((id) => timing.faders.has(id)).map((id) => ({ id, seconds: Math.max(0, timing.faders.get(id) - timing.effects.get(effectId).seconds) })),
+    sources: sources.map((id) => [id, placeOf(id, tracks, timing, rate)]).filter(([, place]) => place !== undefined).map(([id, place]) => ({ id, own: isOwn(id, trackId), under: partsOf(id).low ? UNDER : null, seconds: Math.max(0, place - timing.effects.get(effectId).seconds) })),
   }));
   return { ...timing, waits, keys };
 }
 
-/** Puts the waits and the listening into running inserts, live or of a render. */
-export function connectKeys(inserts, { waits, keys }, rate) {
+/**
+ * One kick of a running channel by itself: a silent insert that is fed by that instrument or pad alone, in front of the
+ * effects of the channel. It follows the fader, unless the listener sits in front of that fader too.
+ */
+function echoOf(inserts, instruments, id, own) {
+  const { track, instrument, note } = partsOf(id), insert = inserts.get(track), name = own ? `own:${id}` : id;
+  const source = note === null ? insert?._instrumentOutputs?.get(instrument) : insert?._instrumentOutputs?.has(instrument) && instruments?.get(instrument)?.apart?.(note);
+  if (!source) return null;
+  insert.kicks ||= new Map();
+  if (!insert.kicks.has(name)) {
+    const echo = new MixerInsert(insert.audioContext, name);
+    echo.gainNode.gain.value = 1;
+    insert.kicks.set(name, { insert: echo });
+  }
+  const echo = insert.kicks.get(name);
+  if (echo.source && echo.source !== source) try { echo.source.disconnect(echo.insert.input); } catch { /* it was rebuilt */ }
+  source.connect(echo.insert.input); // a channel that was routed again has cut it; twice is as good as once
+  echo.source = source;
+  if (!own) insert.setEcho(id, echo.insert);
+  return echo.insert;
+}
+
+/** Puts the waits and the listening into running inserts, live or of a render. `instruments`: the running ones, only live. */
+export function connectKeys(inserts, { waits, keys }, rate, instruments = null) {
   for (const [id, insert] of inserts) insert.setWait?.((waits.get(id) || 0) / rate);
   const heard = new Map(keys.map(({ trackId, effectId, sources }) => [`${trackId} ${effectId}`, sources]));
   for (const [trackId, insert] of inserts) {
     // One that was switched off hears nobody
     for (const effectId of new Set([...(insert.keys?.keys() || []), ...keys.filter((key) => key.trackId === trackId).map((key) => key.effectId)])) {
-      insert.setKeys?.(effectId, (heard.get(`${trackId} ${effectId}`) || []).map((source) => ({ ...source, insert: inserts.get(source.id) })).filter((source) => source.insert?.output));
+      insert.setKeys?.(effectId, (heard.get(`${trackId} ${effectId}`) || []).map((source) => ({ ...source, insert: inserts.get(source.under ? partsOf(source.id).track : source.id) || (instruments && echoOf(inserts, instruments, source.id, source.own)) })).filter((source) => source.insert?.output));
     }
+  }
+  if (!instruments) return;
+  // Kicks nobody listens to any more
+  const wanted = new Set(keys.flatMap(({ sources }) => sources.map(({ id, own }) => (own ? `own:${id}` : id))));
+  for (const insert of inserts.values()) for (const [name, { insert: echo, source }] of insert.kicks || []) {
+    if (wanted.has(name)) continue;
+    try { source.disconnect(echo.input); } catch { /* gone before */ }
+    insert.setEcho(name, null);
+    echo.dispose();
+    insert.kicks.delete(name);
   }
 }
 

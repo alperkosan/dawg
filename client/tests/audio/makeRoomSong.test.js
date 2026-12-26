@@ -3,9 +3,10 @@ import { FakeParam, fakeContext } from './fakeAudio';
 import * as consoleEngine from '@/lib/audio/RenderEngine';
 import * as assets from '@/lib/audio/effects/make-room/engine';
 import { MakeRoomEffect, readyForRender, workshop } from '@/lib/audio/effects/make-room/MakeRoomEffect';
-import { candidatesFor, pickKicks } from '@/lib/audio/effects/make-room/kicks';
+import { candidatesFor, chosenIn, pickKicks } from '@/lib/audio/effects/make-room/kicks';
 import { LONGEST, emptyRenders, passagesOf, sourceOf } from '@/lib/audio/effects/make-room/material';
 import { setRenderPosition } from '@/lib/audio/effects/songTempo';
+import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { kindOf } from '../../public/worklets/make-room/kind.js';
 import * as picture from '../../public/worklets/make-room/picture.js';
 
@@ -20,7 +21,7 @@ const clip = (patternId, startTime, duration = 16, more) => ({ id: `${patternId}
 const song = (over = {}) => ({ clips: [clip('a', 0), clip('b', 16), clip('same', 32), clip('hats', 0, 48)], patterns, openId: 'a', instruments, tracks, bpm: 120, ...over });
 const laid = (s) => passagesOf(s, sourceOf(s, 'low'), [sourceOf(s, 'k')]);
 
-describe('Yer aç reads the whole song', () => {
+describe('Dalgakıran reads the whole song', () => {
   it('listens to every passage once, also those that are not open, but not to a sketch', () => {
     const { passages, where, clips, unheard } = laid(song());
     expect(passages.map((p) => [p.line, p.from, p.to])).toEqual([['song', 0, 16], ['song', 16, 32]]); // `same` sounds like `a`
@@ -59,15 +60,62 @@ describe('Yer aç reads the whole song', () => {
   });
 
   it('finds the kick by ear, not by its name', async () => {
-    const run = async (_, { sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) })), found = await candidatesFor(song(), 'low', run);
+    const run = async (_, { sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) })), { candidates: found } = await candidatesFor(song(), ['low', 'room'], run);
     expect(found.map((c) => [c.id, c.kick])).toEqual([['k', true], ['h', false]]);
     expect(pickKicks(found)).toEqual(['k']);
-    // A second, much softer kick changes nothing; one that shares its channel is not taken by itself
+    // A second, much softer kick changes nothing; one that cannot be told from other sounds is not taken by itself
     expect(pickKicks([...found, { id: 'soft', kick: true, level: found[0].level - 30 }, { id: 'mixed', kick: true, mixed: true, level: 0 }, { id: 'body', kick: true, level: found[0].level - 6 }])).toEqual(['k', 'body']);
   });
 });
 
-describe('Yer aç in an insert', () => {
+describe('Dalgakıran takes the kick out of a mixed channel', () => {
+  const run = async (_, { sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) })), shot = { Kick: thump, Hat: hiss, 808: buffer((t) => Math.sin(2 * Math.PI * 45 * t) * Math.exp(-t / 0.6)) };
+  const PADS = [[36, 'Kick'], [42, 'Hat'], [41, '808']].map(([n, name]) => ({ note: n, name, sound: `test/${name}`, gain: 1, pan: 0, pitch: 0, decay: 4000, muted: false })), url = ({ name }) => `/${name}`;
+  const kit = { id: 'kit', name: 'Boom bap', type: 'sample', mixerTrackId: 'k', pads: PADS, multiSamples: PADS.map((pad) => ({ url: url(pad), midiNote: pad.note })) }, hits = [note(0, 36), note(4, 42), note(8, 36), note(12, 42)];
+  const mixed = (data, over = {}) => song({ patterns: { a: { id: 'a', length: 64, data: { bass: [note(0)], ...data } } }, clips: [clip('a', 0)], instruments: [instruments[0], kit, ...instruments.slice(1)], ...over });
+  beforeEach(() => vi.spyOn(AudioEngineGlobal, 'get').mockReturnValue({ audioContext: {}, instruments: new Map([['kit', { sampleBuffers: new Map(PADS.map((pad) => [url(pad), shot[pad.name]])) }]]) }));
+  afterEach(() => vi.restoreAllMocks());
+  const told = async (s, at = ['low', 'room']) => (await candidatesFor(s, at, run)).candidates.map((c) => [c.id, c.name, c.kick]);
+
+  it('finds the pad by ear, and calls it by its name', async () => {
+    expect(await told(mixed({ kit: hits }))).toEqual([['k|kit|36', 'Boom bap: Kick', true]]);
+    expect(await told(mixed({ kit: hits.filter((n) => n.pitch === 36) }))).toEqual([['k', 'Boom bap: Kick', true]]); // alone it has the channel to itself
+    const swapped = mixed({ kit: [note(0, 36), note(4, 42)] });
+    swapped.instruments[1] = { ...kit, multiSamples: [{ url: '/Hat', midiNote: 36 }, { url: '/Kick', midiNote: 42 }], pads: PADS.map((pad) => ({ ...pad, sound: `other/${pad.note}`, name: 'x' })) };
+    expect((await told(swapped)).map(([id]) => id)).toEqual(['k|kit|42']);
+    // None of them is one: a person can still say which
+    expect((await told(mixed({ kit: [note(0, 42), note(4, 41)] }))).map(([id, , is]) => [id, is])).toEqual([['k|kit|42', false], ['k|kit|41', false]]);
+  });
+
+  it('finds it among samplers that share a channel, and next to the bass itself', async () => {
+    const one = mixed({ kick: [note(0, 60)], hat: [note(4, 60)] }, { instruments: instruments.map((i) => (i.id === 'hat' ? { ...i, mixerTrackId: 'k' } : i)) });
+    expect(await told(one)).toEqual([['k|kick', 'Drum 3', true]]);
+    const own = mixed({ kick: [note(0, 60)] }, { instruments: instruments.map((i) => (i.id === 'kick' ? { ...i, mixerTrackId: 'low' } : i)) });
+    expect(await candidatesFor(own, ['low', 'room'], run)).toMatchObject({ candidates: [], blocked: true }); // a saturator in front has melted them
+    own.tracks = own.tracks.map((t) => (t.id === 'low' ? { ...t, insertEffects: t.insertEffects.slice(1) } : t));
+    expect(await candidatesFor(own, ['low', 'room'], run)).toMatchObject({ candidates: [{ id: 'low|kick', own: true, kick: true }], blocked: false });
+  });
+
+  it('keeps what a person chose when the channel changes', async () => {
+    const s = mixed({ kit: hits }), { candidates } = await candidatesFor(s, ['low', 'room'], run), { candidates: alone } = await candidatesFor(mixed({ kit: hits.filter((n) => n.pitch === 36) }), ['low', 'room'], run);
+    expect(chosenIn(s, candidates, ['k'])).toEqual(['k|kit|36']); // saved by a version that knew only channels
+    expect(chosenIn(s, candidates, ['k|kit|36'])).toEqual(['k|kit|36']);
+    expect(chosenIn(s, alone, ['k|kit|36'])).toEqual(['k']);
+    expect(chosenIn(s, candidates, ['gone', 'k|gone|36'])).toEqual([]);
+  });
+
+  it('listens to its notes alone, and leaves an own kick out of the bass', () => {
+    const s = mixed({ kit: [...hits, note(16, 41)] }), one = sourceOf(s, 'k|kit|36');
+    expect(hits.filter((n) => one.plays(kit, n))).toHaveLength(2);
+    s.instruments = s.instruments.map((i) => (i.id === 'kit' ? { ...i, mixerTrackId: 'low' } : i));
+    const bass = sourceOf(s, 'low', ['low|kit|36']);
+    expect(bass.players.map((i) => i.id)).toEqual(['bass', 'kit']);
+    expect([36, 41].map((pitch) => bass.plays(kit, { pitch }))).toEqual([false, true]);
+    expect(passagesOf(s, bass, [sourceOf(s, 'low|kit|36')]).passages).toHaveLength(1);
+  });
+});
+
+describe('Dalgakıran in an insert', () => {
   const answer = (over = {}) => ({ found: { state: 'room', settings: { depth: 6, back: 0.14, top: 130, bottom: 0, hit: -8, align: 1 }, facts: {}, advice: {}, show: 0, known: [{ b: new Float32Array(226), k: new Float32Array(226) }], ...over }, hits: [{ at: 0, gap: 1 }], both: [0], low: 0 });
   let nodes, run, renders, context, next;
   const settled = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => { setTimeout(r, 0); }); };
@@ -126,7 +174,8 @@ describe('Yer aç in an insert', () => {
     expect(await state(song({ patterns: { hats: patterns.hats }, clips: [clip('hats', 0)], openId: null }))).toBe('empty');
     expect(await state({ ...song({ patterns: { hats: patterns.hats }, clips: [clip('hats', 0)], openId: null }), frozen: () => true })).toBe('frozen');
     expect(await state(song({ instruments: instruments.filter((i) => i.id !== 'kick') }))).toBe('alone');
-    expect(await state(song({ instruments: instruments.map((i) => (i.id === 'hat' ? { ...i, mixerTrackId: 'k' } : i)) }))).toBe('mixed');
+    // One recording with the whole drums in it
+    expect(await state(song({ instruments: instruments.filter((i) => i.id !== 'kick'), clips: [...song().clips, { id: 'r', type: 'audio', assetId: 'x', startTime: 0, duration: 16, mixerChannelId: 'k' }] }))).toBe('mixed');
     expect(effect.values.depth).toBeGreaterThanOrEqual(0);
     effect.at = ['master', 'room'];
     expect(await state(song())).toBe('master');

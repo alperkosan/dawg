@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import { cut, partOf, playInto, withKeys } from '@/lib/audio/keyTracks';
+import { complete, cut, meeting, partOf, playInto, withKeys } from '@/lib/audio/keyTracks';
 import { connectKeys, mixerTiming, routeLatency } from '@/lib/audio/mixerRoutes';
 import { EffectFactory } from '@/lib/audio/effects/EffectFactory';
 import { MixerInsert } from '@/lib/core/MixerInsert';
-import { clean, keysOf } from '@/lib/audio/effects/make-room/settings';
+import { clean, keysOf, originalOf, partsOf } from '@/lib/audio/effects/make-room/settings';
 
 const RATE = 48000, late = (n) => ({ id: `l${n}`, type: 'Late', settings: { n } }), room = (more) => ({ id: 'room', type: 'MakeRoom', settings: { found: ['kick'], ...more } });
 vi.spyOn(EffectFactory, 'getLatencySamples').mockImplementation((type, settings) => (type === 'Late' ? settings.n : 0));
@@ -54,6 +54,66 @@ describe('where a bass meets its kick', () => {
     expect(kick.output.out.has(delay)).toBe(false);
     expect(inserts.get('bass').keys.size).toBe(0);
     expect(kick.waiting).toBe(0);
+  });
+});
+
+describe('a kick that shares its channel with other drums', () => {
+  const PADS = [{ note: 36, name: 'Kick' }, { note: 38, name: 'Snare' }], note = (time, pitch) => ({ time, pitch, length: 1 });
+  const instruments = { b: { id: 'b', mixerTrackId: 'bass' }, kit: { id: 'kit', mixerTrackId: 'drums', pads: PADS, chokeGroup: 'x' } }, one = 'drums|kit|36';
+  const data = { b: [note(0, 30)], kit: [note(0, 36), note(4, 38), note(8, 36)] }, patterns = { p: { id: 'p', length: 16, data } }, clips = [{ id: 'c', patternId: 'p', startTime: 0, duration: 4 }];
+  const tracks = (found, more = {}) => ({ bass: { id: 'bass', gain: 0.5, insertEffects: [room({ found: [found] })] }, drums: { id: 'drums', gain: 0.8, pan: 0.2, insertEffects: [late(64)] }, ...more });
+
+  it('says in its id which one it is', () => {
+    expect(partsOf('drums')).toMatchObject({ track: 'drums', instrument: null });
+    expect(partsOf(one)).toMatchObject({ track: 'drums', instrument: 'kit', note: 36, mark: null });
+    expect(partsOf(`own:${one}`)).toMatchObject({ track: 'drums', mark: 'own' });
+    expect(partsOf('key:drums')).toMatchObject({ track: 'key:drums', instrument: null });
+    expect([`key:${one}`, `own:${one}:p`, 'key:kit', 'p'].map(originalOf)).toEqual(['kit', 'p', 'kit', 'p']);
+  });
+
+  it('is listened to in front of the effects of that channel, at the sample at which it meets the bass', () => {
+    const { keys, waits, effects, routes } = mixerTiming(tracks(one), RATE), [{ sources: [source] }] = keys;
+    expect(source).toMatchObject({ id: one, own: false });
+    expect(Math.round((effects.get('room').seconds + source.seconds) * RATE)).toBe(routes.get('drums'));
+    expect(waits.size).toBe(0);
+    // The bass goes a longer way behind it: the whole channel of the kick waits
+    const long = tracks(one);
+    long.bass.insertEffects.push(late(200));
+    expect(mixerTiming(long, RATE).waits.get('drums')).toBe(200 - 64);
+  });
+
+  it('gets a silent channel of its own in every render, with its notes alone and without the effects', () => {
+    const made = withKeys(clips, { patterns, instruments, mixerTracks: tracks(one), bpm: 120 }), name = `key:${one}`;
+    expect(made.mixerTracks[name]).toMatchObject({ silent: true, output: null, gain: 0.8, pan: 0.2, follows: 'drums' });
+    expect(made.mixerTracks[name].insertEffects).toBeUndefined();
+    expect(made.instruments[name]).toMatchObject({ id: 'kit', mixerTrackId: name, chokeGroup: null });
+    expect(made.patterns[`${name}:p`].data[name].map((n) => n.time)).toEqual([0, 8]);
+    expect(keysOf(made.mixerTracks.bass.insertEffects[0])).toEqual([name]);
+    expect(Object.keys(complete({ id: 'p', length: 16, data, instruments, mixerTracks: tracks(one) }).data)).toEqual(['b', 'kit', name]);
+    // The stem of the bass hears it, that of the drums needs nothing
+    expect(Object.keys(partOf({ id: 'p', length: 16, data, instruments, mixerTracks: tracks(one) }, ['b']).data)).toEqual(['b', name]);
+    expect(Object.keys(partOf({ id: 'p', length: 16, data, instruments, mixerTracks: tracks(one) }, ['kit']).data)).toEqual(['kit']);
+  });
+
+  it('is taken out of the channel of the bass only where it is part of it', () => {
+    const both = { ...instruments, kit: { ...instruments.kit, mixerTrackId: 'bass' } }, own = 'bass|kit|36', all = { id: 'p', length: 16, data, instruments: both, mixerTracks: tracks(own) };
+    expect(mixerTiming(all.mixerTracks, RATE).keys[0].sources[0]).toMatchObject({ id: own, own: true, seconds: 0 });
+    const whole = complete(all);
+    expect(keysOf(whole.mixerTracks.bass.insertEffects[0])).toEqual([`own:${own}`]);
+    expect(whole.mixerTracks[`own:${own}`]).toMatchObject({ gain: 1, pan: 0, silent: true });
+    expect(mixerTiming(whole.mixerTracks, RATE).keys[0].sources[0]).toMatchObject({ own: true, seconds: 0 });
+    expect(keysOf(partOf(all, ['b']).mixerTracks.bass.insertEffects[0])).toEqual([`key:${own}`]); // it plays elsewhere: only listened to
+  });
+
+  it('meets the bass behind its fader and its groups', () => {
+    const list = tracks(one, { group: { id: 'group', gain: 0.5, insertEffects: [late(1)] } });
+    expect(meeting(list, 'bass', [one])).toMatchObject({ level: 0.5, apart: true, kicks: [{ own: false, gain: 0.8, bare: true, through: [] }] });
+    expect(meeting(list, 'bass', ['drums'])).toMatchObject({ apart: false, kicks: [{ bare: false, gain: 0.8 }] });
+    list.drums.output = 'group';
+    expect(meeting(list, 'bass', ['drums'])).toMatchObject({ level: 1, apart: true, kicks: [{ through: ['group'], gain: 2 }] });
+    list.bass.output = 'group'; // both of them pass it: it changes nothing between them
+    expect(meeting(list, 'bass', ['drums'])).toMatchObject({ level: 0.5, apart: false });
+    expect(meeting(list, 'bass', ['bass|kit|36'])).toMatchObject({ level: 1, apart: false, kicks: [{ own: true, gain: 1 }] });
   });
 });
 

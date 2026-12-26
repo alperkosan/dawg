@@ -1,8 +1,9 @@
 import { holdParam, rampParam } from '../audio/utils/paramRamp.js';
+import { originalOf } from '../audio/effects/make-room/settings.js';
 import { getAutomationManager } from './AutomationManager';
 import { NEUTRAL, partsNeeded, valuesAt } from './automationValues.js';
 
-export const lanesOf = (patternId, instrumentId) => getAutomationManager().getLanes(patternId, instrumentId);
+export const lanesOf = (patternId, instrumentId) => getAutomationManager().getLanes(originalOf(patternId), originalOf(instrumentId));
 
 const GRID = 0.01; // seconds between two written values
 const VIBRATO_HZ = 5.5;
@@ -26,6 +27,17 @@ export class AutomationStage {
     this.filter = null;
     this.pitch = null; // voices add this to their detune, in cents
     this.tracks = { gain: this._track(this.input.gain), pan: this._track(this.panner.pan) };
+    this.echoes = []; // stages behind one drum of this instrument alone, moved with it
+  }
+
+  /** A stage that makes the same moves for another way out of the instrument. */
+  echo() {
+    const stage = new AutomationStage(this.context);
+    stage.input.gain.setValueAtTime(this.input.gain.value, this.context.currentTime);
+    stage.panner.pan.setValueAtTime(this.panner.pan.value, this.context.currentTime);
+    if (this.filter) stage.prepare({ filter: true });
+    this.echoes.push(stage);
+    return stage;
   }
 
   _track(param, scale = (v) => v) {
@@ -35,6 +47,7 @@ export class AutomationStage {
   /** Build the parts that cost something. */
   prepare({ filter, pitch }) {
     const { context } = this;
+    if (filter) this.echoes.forEach((echo) => echo.prepare({ filter })); // the voices are the same, and so is their pitch
     if (filter && !this.filter) {
       this.filter = context.createBiquadFilter();
       this.filter.type = 'lowpass';
@@ -70,6 +83,7 @@ export class AutomationStage {
   /** Be at these values now; whatever was planned is dropped. */
   begin(values, time) {
     this._partsFor(values);
+    this.echoes.forEach((echo) => echo.begin(values, time));
     for (const [key, track] of Object.entries(this.tracks)) {
       const value = track.scale(values[key]);
       track.param.cancelScheduledValues(time);
@@ -81,6 +95,7 @@ export class AutomationStage {
   /** Reach these values at `time`, from the last written ones. */
   write(values, time) {
     this._partsFor(values);
+    this.echoes.forEach((echo) => echo.write(values, time));
     for (const [key, track] of Object.entries(this.tracks)) {
       if (track.time !== null && time <= track.time) continue;
       const value = track.scale(values[key]);
@@ -102,6 +117,7 @@ export class AutomationStage {
 
   /** The song stopped: neutral again, once the tail has gone. */
   rest(now) {
+    this.echoes.forEach((echo) => echo.rest(now));
     for (const [key, track] of Object.entries(this.tracks)) {
       if (track.value === null) continue;
       holdParam(track.param, now, now);
@@ -111,6 +127,7 @@ export class AutomationStage {
   }
 
   dispose() {
+    this.echoes.forEach((echo) => echo.dispose());
     this.bend?.stop();
     this.vibrato?.stop();
     [this.input, this.filter, this.panner, this.output, this.bend, this.vibrato, this.vibratoDepth, this.pitch]

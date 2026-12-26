@@ -25,7 +25,8 @@ import {
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
 import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency } from './mixerRoutes.js';
-import { withKeys } from './keyTracks.js';
+import { complete, withKeys } from './keyTracks.js';
+import { originalOf } from './effects/make-room/settings.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
@@ -254,6 +255,7 @@ export class RenderEngine {
       this.isRendering = true;
 
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
+      patternData = complete(patternData);
       const tracks = patternData.mixerTracks || {};
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
       const played = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]).filter(Boolean);
@@ -1704,6 +1706,9 @@ export class RenderEngine {
       }
     }
 
+    // A silent copy follows the fader of its channel, wherever the song moves it
+    for (const [id, { ghost, track }] of offlineBuses) if (track.follows) offlineBuses.get(track.follows)?.ghost.echoes.set(id, ghost);
+
     // Pass 2: connect track outputs (exclusive submix or master) + auxiliary sends!
     for (const [, entry] of offlineBuses) {
       const { ghost, track } = entry;
@@ -2019,7 +2024,12 @@ export class RenderEngine {
       const running = new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost]));
       const master = { effects: new Map() };
       if (includeMasterEffects) running.set('master', master);
-      const ghosts = new Map(noteQueues.map(({ id, instrument }) => [id, instrument]));
+      // A dial that is moved is moved on the silent copies too
+      const ghosts = new Map();
+      for (const { id, instrument } of noteQueues) {
+        const first = originalOf(id), all = [...(ghosts.get(first)?.all || []), instrument];
+        ghosts.set(first, { all, updateParameters: (values) => all.forEach((one) => one.updateParameters?.(values)) });
+      }
       const { faders, effects: positions } = mixerTiming(
         !includeTrackEffects ? {} : includeMasterEffects ? mixerTrackMap : { ...mixerTrackMap, master: undefined }, sampleRate
       );

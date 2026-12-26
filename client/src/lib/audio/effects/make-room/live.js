@@ -1,4 +1,4 @@
-/** Keeps a Yer aç on the song as it is edited: all of its notes, the channels in it, the faders and what stands in front. */
+/** Keeps a Dalgakıran on the song as it is edited: all of its notes, the channels in it, the faders and what stands in front. */
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -27,10 +27,10 @@ export function wholeSong([trackId, effectId]) {
   };
 }
 
-/** The mixer lets every Yer aç hear its kicks, at the sample at which they meet. While the song plays its scheduler does the same. */
+/** The mixer lets every Dalgakıran hear its kicks, at the sample at which they meet. While the song plays its scheduler does the same. */
 export function wire() {
   const engine = AudioEngineGlobal.get(), rate = engine?.audioContext?.sampleRate;
-  if (engine?.mixerInserts && rate) connectKeys(engine.mixerInserts, mixerTiming(engine.mixerInserts, rate), rate);
+  if (engine?.mixerInserts && rate) connectKeys(engine.mixerInserts, mixerTiming(engine.mixerInserts, rate), rate, engine.instruments);
 }
 
 export function follow(effect) {

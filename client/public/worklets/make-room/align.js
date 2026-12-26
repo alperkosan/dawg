@@ -26,7 +26,7 @@ export function retune(hits, from, to) {
     const p = at + ((i - here) * a) / b, q = Math.floor(p), f = p - q, [v0, v1, v2, v3] = [-1, 0, 1, 2].map((j) => x[Math.min(x.length - 1, Math.max(0, q + j))]);
     return v1 + 0.5 * f * (v2 - v0 + f * (2 * v0 - 5 * v1 + 4 * v2 - v3 + f * (3 * (v1 - v2) + v3 - v0)));
   });
-  return hits.map((h) => ({ b: move(h.b), k: move(h.k) }));
+  return hits.map((h) => ({ b: move(h.b), k: move(h.k), ...(h.t && { t: move(h.t) }) }));
 }
 
 /** Second order all-pass, both poles real: a wide and gentle turn. */
@@ -66,14 +66,16 @@ export class Align {
     this.ring = 2 ** Math.ceil(Math.log2(this.span + 8));
     this.size = Math.ceil(0.08 * rate); // of input kept, to bring a new turn up to date
     this.old = [new Float32Array(this.size), new Float32Array(this.size)];
-    this.taught = []; // hits the solver has heard: { b, k }, low waves of bass and kick, `at` is the hit
+    // Hits the solver has heard: { b, k, t }, low waves of bass and kick. `t`: the kick as it meets the bass, when that is not
+    // what is listened to: it is heard in front of its channel's effects, where no other drum is mixed into it
+    this.taught = [];
     this.past = []; // hits it has played itself and was not taught
     this.reset();
   }
 
   reset() {
-    this.sk = pairs(3); this.sb = pairs(3);
-    this.b = new Float64Array(this.ring); this.k = new Float64Array(this.ring);
+    this.sk = pairs(3); this.sb = pairs(3); this.sq = pairs(3);
+    this.b = new Float64Array(this.ring); this.k = new Float64Array(this.ring); this.q = null;
     this.w = this.count = this.pos = 0;
     this.now = this.next = 0;
     this.mix = 1;
@@ -83,14 +85,17 @@ export class Align {
     for (const o of this.old) o.fill(0);
   }
 
-  /** Once per input sample, before `turnOver`. `key` and `bass` are mono. */
-  listen(key, bass) {
+  /** Once per input sample, before `turnOver`. All mono. `met`: the kick as it meets the bass, if the key is not that. */
+  listen(key, bass, met) {
     let k = key, b = bass;
     for (let i = 0; i < 3; i++) { k = step(this.lows[i], this.sk[i], k); b = step(this.lows[i], this.sb[i], b); }
+    let q = met;
+    if (met !== undefined) { this.q ||= new Float64Array(this.ring); for (let i = 0; i < 3; i++) q = step(this.lows[i], this.sq[i], q); }
     if (++this.count < this.thin) return;
     this.count = 0;
     const i = this.w++ & (this.ring - 1);
     this.b[i] = b; this.k[i] = k;
+    if (this.q) this.q[i] = q;
     if (!this.stored && this.w - this.from >= this.span - this.at) this.store();
   }
 
@@ -98,13 +103,13 @@ export class Align {
 
   store() {
     this.stored = true;
-    const n = this.span, s = this.from - this.at, b = new Float32Array(n), k = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const j = (s + i) & (this.ring - 1); b[i] = s + i < 0 ? 0 : this.b[j]; k[i] = s + i < 0 ? 0 : this.k[j]; }
+    if (this.deaf) return; // it does not hear how this kick meets the bass
+    const n = this.span, s = this.from - this.at, cut = (x) => Float32Array.from({ length: n }, (_, i) => (s + i < 0 ? 0 : x[(s + i) & (this.ring - 1)])), b = cut(this.b), k = cut(this.k);
     const same = (p) => like(p.b, b) > SAME && like(p.k, k) > SAME;
     if (this.taught.some(same)) return; // a song it knows is decided the same way however long it has been playing
     const twin = this.past.findIndex(same);
     if (twin >= 0) this.past.splice(twin, 1); // once is enough, and the latest is the best guess
-    this.past.push({ b, k });
+    this.past.push({ b, k, ...(this.q && { t: cut(this.q) }) });
     if (this.past.length > KEEP) this.past.shift();
   }
 
@@ -148,13 +153,13 @@ export class Align {
     const since = this.w - this.from, end = Math.round(COUNTS * this.hz), out = new Float64Array(TURNS).fill(99);
     for (const { p, g, l, kg, kl } of list) {
       for (let t = 0; t < TURNS; t++) {
-        const s = [0, 0], f = this.slow[t - 1];
+        const s = [0, 0], f = this.slow[t - 1], met = p.t || p.k;
         let kk = 0, bb = 0, kb = 0;
         for (let i = 0; i < this.at + end; i++) {
           let y = between(p.b, i + l);
           if (t) y = step(f, s, y);
           if (i < this.at + since) continue;
-          const j = i - this.at, k = kg * between(p.k, i + kl);
+          const j = i - this.at, k = kg * between(met, i + kl);
           y *= g * line(j / this.hz);
           kk += k * k; bb += y * y; kb += k * y;
         }

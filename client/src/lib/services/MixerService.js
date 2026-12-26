@@ -75,7 +75,7 @@ export class MixerService {
         const clampedPan = Math.max(-1, Math.min(1, pan));
         const now = engine.audioContext.currentTime;
 
-        insert.panNode.pan.setTargetAtTime(clampedPan, now, 0.01);
+        (insert.panner || insert.panNode.pan).setTargetAtTime(clampedPan, now, 0.01);
     }
 
     // =================== TRACK MUTE ===================

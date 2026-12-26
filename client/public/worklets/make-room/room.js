@@ -16,6 +16,7 @@ export const DEFAULTS = {
   hit: -12, // dB: how loud an ordinary hit of the key is, as the detector reads it
   align: 0, // 1 = the low waves of the bass are turned to push with the kick
   level: 1, // what the bass still passes before it meets the kick: its fader, its groups
+  apart: 0, // 1 = the key is the kick in front of its channel's effects: only the solver knows how it meets the bass
 };
 export const RANGES = { depth: [0, 24], back: [0.05, 0.6], top: [40, 4000], bottom: [0, 2000], hit: [-60, 12] };
 export const LATENCY = 0;
@@ -96,7 +97,7 @@ export class Room {
     this.reset();
   }
 
-  /** The hits the solver has heard: { b, k } low waves of bass and kick around each. */
+  /** The hits the solver has heard: { b, k, t } low waves of bass and kick around each. */
   know(hits) { this.align.taught = hits.slice(); }
 
   reset() {
@@ -153,6 +154,7 @@ export class Room {
     const { hits, state, hi, lo, how, at, align } = this, turning = settings.align >= 0.5, level = 0.5 * (settings.level ?? 1);
     const leaves = (t) => 10 ** ((-this.p.depth * dip(t, this.p.back)) / 20), decide = Math.round(DECIDE * this.rate);
     if (!turning) align.go(0);
+    align.deaf = settings.apart > 0;
     const k0 = key?.[0], k1 = key?.[1] || k0;
     const x0 = bass[0], x1 = bass[1], y0 = out[0], y1 = x1 && out[1], s0 = state[0], s1 = state[1];
     const { w, dw } = this;

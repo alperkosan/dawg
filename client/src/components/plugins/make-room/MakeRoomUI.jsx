@@ -7,7 +7,7 @@ import { openAutomationMenu } from '@/components/automation/openMenu';
 import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { useHeard } from '@/lib/automation/heard';
 import { targetOf } from '@/lib/automation/targets';
-import { bringBack, canShorten, changeKick, changeable, lastStep, moveFader, openHelp, putKick, shortenKick, shorterKick, step, suitingKicks, switchOff, takeBack } from '@/lib/audio/effects/make-room/advice';
+import { bringBack, canShorten, changeKick, changeable, lastStep, moveFader, propose, putKick, shortenKick, shorterKick, soundNow, step, switchOff, takeBack } from '@/lib/audio/effects/make-room/advice';
 import { engine } from '@/lib/audio/effects/make-room/engine';
 import { MOST, clean } from '@/lib/audio/effects/make-room/settings';
 import { useLocale } from '@/store/useLocaleStore';
@@ -25,8 +25,8 @@ const FULL = { width: 720, height: 440 };
 const SMALL = { width: 330, height: 202 };
 const KEY = 'dawg-room-small';
 const remembered = () => { try { return window.localStorage.getItem(KEY) === '1'; } catch { return false; } };
+const NONE = [];
 const told = new WeakSet(); // answers whose story was shown
-const made = new WeakMap(); // answer -> { shorter, suits }: promises, made once
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** The kicks it listens to, and all the others it could. */
@@ -77,7 +77,7 @@ export default function MakeRoomUI(props) {
   const p = usePlugin(props), { t, locale } = useLocale(), frame = useContext(WindowFrameContext);
   const root = useRef(null), canvas = useRef(null), tide = useRef(null), latest = useRef({});
   const settings = useMemo(() => clean(effect.settings), [effect.settings]);
-  const [status, setStatus] = useState({ state: 'listening', kicks: [], candidates: [] });
+  const [status, setStatus] = useState({ state: 'listening', kicks: [], candidates: [], suits: [] });
   const [heard, setHeard] = useState({});
   const [size, setSize] = useState({ scale: 1, w: FULL.width, h: FULL.height });
   const [small, setSmall] = useState(false);
@@ -86,9 +86,6 @@ export default function MakeRoomUI(props) {
   const [held, setHeld] = useState(false);
   const [page, setPage] = useState(0); // the passage or the hit in it has changed
   const [choosing, setChoosing] = useState(false);
-  const [shorter, setShorter] = useState(null);
-  const [suits, setSuits] = useState([]);
-  const [seeking, setSeeking] = useState(false);
   const [shelf, setShelf] = useState(null); // { list, kept, trying }
   const [busy, setBusy] = useState(false);
   const mode = usePlaybackStore((s) => s.playbackMode), bpm = usePlaybackStore((s) => s.bpm) || 120;
@@ -99,6 +96,7 @@ export default function MakeRoomUI(props) {
   const current = useMemo(() => (onTrial ? { ...settings, ...onTrial.settings, ...(settings.own && { depth: settings.depth, back: settings.back }) } : settings), [onTrial, settings]);
   const target = targetOf(p.place('depth'), { label: t('room.much'), min: 0, max: MOST, unit: U.db }), depth = useHeard(target, current.depth);
   const shown = useMemo(() => ({ depth: held ? current.depth : depth, back: current.back, top: current.top, bottom: current.bottom, hit: current.hit, align: current.align }), [current, depth, held]);
+  const { shorter, suits = NONE, seeking } = status;
   latest.current = { settings, status, take, shelf, t, size, before };
 
   const put = useCallback((values) => useMixerStore.getState().handleMixerEffectChange(trackId, effect.id, values), [trackId, effect.id]);
@@ -153,38 +151,13 @@ export default function MakeRoomUI(props) {
 
   // ---- what it can propose is made while nobody waits for it
   const main = status.take;
-  useEffect(() => openHelp(), []);
-  useEffect(() => {
-    setShorter(null);
-    setSuits([]);
-    if (!main || !effectNode || status.state !== 'ready' || !main.both.length) return undefined;
-    let away = false, timer = null, tries = 0;
-    const seek = main.found.state !== 'fine' && Boolean(changeable(status.place));
-    setSeeking(seek);
-    const work = async () => {
-      if (!made.has(main)) made.set(main, {});
-      const own = made.get(main);
-      try {
-        own.shorter ||= shorterKick(effectNode);
-        if (seek) own.suits ||= suitingKicks(effectNode, (list) => { if (!away) setSuits(list); });
-        await Promise.all([own.shorter.then((found) => { if (!away) setShorter(found); }), own.suits?.then((list) => { if (!away) { setSuits(list); setSeeking(false); } })]);
-      } catch (error) {
-        made.delete(main);
-        if (away) return;
-        if (tries++ < 2) { timer = setTimeout(work, 1000); return; }
-        setSeeking(false);
-        console.warn('Yer aç has no proposal:', error);
-      }
-    };
-    timer = setTimeout(work, 500);
-    return () => { away = true; clearTimeout(timer); setSeeking(false); };
-  }, [main, effectNode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => (effectNode?.watch ? propose(effectNode) : undefined), [effectNode]);
 
   // Those that are found later join the shelf
   useEffect(() => { setShelf((now) => (now && !now.closing && now.base === main && suits.some((k) => !now.list.includes(k)) ? { ...now, list: [...now.list, ...suits.filter((k) => !now.list.includes(k))] } : now)); }, [suits, main]);
   const shelved = shelf?.list;
   useEffect(() => { effectNode?.hold?.([...suits, ...(shelved || [])].map((k) => k.take.id)); }, [effectNode, suits, shelved]);
-  useEffect(() => () => { effectNode?.hold?.([], true); if (latest.current.status.take) made.delete(latest.current.status.take); }, [effectNode]);
+  useEffect(() => () => effectNode?.hold?.([], true), [effectNode]);
 
   const press = async (offer) => {
     setStory(false);
@@ -193,7 +166,7 @@ export default function MakeRoomUI(props) {
     else if (offer.does === 'compressor') switchOff(effect.id, trackId, status.compressor.id);
     else if (offer.does === 'shorten') {
       setBusy(true);
-      try { const next = shorter || (await made.get(main)?.shorter) || (await shorterKick(effectNode)); if (next) shortenKick(effect.id, next); } finally { setBusy(false); }
+      try { const next = shorter || (await shorterKick(effectNode)); if (next) shortenKick(effect.id, next); } finally { setBusy(false); }
     }
   };
 
@@ -213,8 +186,8 @@ export default function MakeRoomUI(props) {
     if (id && !isPlaying && !started.current) { started.current = true; togglePlayPause(); } else if (!id && started.current) ending.current = setTimeout(() => { started.current = false; handleStop(); }, 150);
   }, [effectNode]);
   const openShelf = () => {
-    const { trackId: kickTrack, instrument } = changeable(status.place);
-    const own = { id: 'own', name: null, take: main, settings: main.found.settings, change: { url: instrument.url, audioBuffer: instrument.audioBuffer, assetId: instrument.assetId ?? null, gain: instrument.gain ?? 1, sampleStart: instrument.sampleStart ?? 0, sampleEnd: instrument.sampleEnd ?? 1, reverse: Boolean(instrument.reverse) } };
+    const target = changeable(status.place), { trackId: kickTrack, instrument } = target;
+    const own = { id: 'own', name: null, take: main, settings: main.found.settings, change: soundNow(target) };
     setStory(false);
     setShelf({ base: main, list: [own, ...suits], kept: 'own', playing: 'own', trying: null, instrumentId: instrument.id, trackId: kickTrack });
   };

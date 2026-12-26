@@ -1,12 +1,13 @@
 /**
- * What a Yer aç listens to before anybody presses play: every passage of the song in which its bass and its kicks meet,
+ * What a Dalgakıran listens to before anybody presses play: every passage of the song in which its bass and its kicks meet,
  * each passage once, rendered in the background by the same renderer as every export.
  *
  * A song is { clips, patterns, openId, instruments, tracks, bpm }: lists, `openId` the pattern that is open.
  */
 import { patternSteps } from '@/lib/automation/automationValues';
-import { cut, playInto } from '../../keyTracks.js';
+import { cut, playInto, plays } from '../../keyTracks.js';
 import { before, sign, wordsOf } from '../bugu/raw.js';
+import { UNDER, partsOf } from './settings.js';
 
 const PASSAGE = 16; // beats that are listened to together
 export const LONGEST = 90; // seconds of music it listens to. Longer songs: the passages that come most often
@@ -25,24 +26,55 @@ function patternsOf({ patterns, clips, openId }) {
   return Object.keys(patterns).filter((id) => id === openId || !arranged.size || arranged.has(id));
 }
 
-/** Channels and clips behind a mixer track: { tracks, players, audio }. Mute and solo do not matter, they come and go. */
-export function sourceOf(song, trackId) {
-  const tracks = playInto(byId(song.tracks), trackId);
-  const played = new Set(patternsOf(song).flatMap((id) => Object.entries(song.patterns[id].data || {}).filter(([, notes]) => notes?.some((n) => n && !n.isMuted)).map(([player]) => player)));
-  return {
-    tracks, players: song.instruments.filter((i) => tracks.has(i.mixerTrackId || 'master') && played.has(i.id)),
-    audio: song.clips.some((clip) => clip.type === 'audio' && !clip.isFrozen && tracks.has(trackOf(clip))),
-  };
+/**
+ * What sounds behind a mixer track, or in one kick of it (see settings.js): { tracks, players, audio, plays }. Mute and solo do
+ * not matter, they come and go. `plays(instrument, note)`: is this note part of it? `without`: kicks that are left out.
+ */
+export function sourceOf(song, id, without = []) {
+  const { track, instrument, note: pad, mark } = partsOf(id), tracks = instrument === null ? playInto(byId(song.tracks), track) : new Set([track]);
+  const out = without.map(partsOf), mine = instrument === null ? (i) => tracks.has(i.mixerTrackId || 'master') : (i) => (mark ? i.id === id : i.id === instrument && (i.mixerTrackId || 'master') === track);
+  const own = instrument === null ? (i, note) => !out.some((kick) => kick.instrument === i.id && plays(i, kick.note, note)) : (i, note) => Boolean(mark) || plays(i, pad, note);
+  const patterns = patternsOf(song).map((key) => song.patterns[key].data || {}), players = song.instruments.filter((i) => mine(i) && patterns.some((data) => data[i.id]?.some((n) => n && !n.isMuted && own(i, n))));
+  return { tracks, players, audio: instrument === null && song.clips.some((clip) => clip.type === 'audio' && !clip.isFrozen && tracks.has(trackOf(clip))), plays: own };
 }
 
-/** The notes of a cut clip that belong to somebody we listen to, in beats of the clip. `ringing`: began before it. */
-function notesIn(clip, pattern, ids) {
+/** What is below UNDER Hz: the filter of the browser, sample for sample (see MixerInsert.setKeys). */
+export function under(x, rate) {
+  const w = (2 * Math.PI * UNDER) / rate, c = Math.cos(w), al = Math.sin(w) / Math.SQRT2, a = 1 + al, k = (1 - c) / 2 / a, y = new Float32Array(x.length);
+  let u = 0, v = 0;
+  for (let i = 0; i < x.length; i++) { const s = x[i], q = k * s + u; u = 2 * k * s + ((2 * c) / a) * q + v; v = k * s - ((1 - al) / a) * q; y[i] = q; }
+  return y;
+}
+
+/**
+ * The kicks of a meeting, over the passages: [{ x, ear, gain }]. x: as it meets the bass, ear: as the effect hears it. That is
+ * another sound when the kick shares a channel that has effects, passes a group that has some, or lies in a drum loop.
+ */
+export function kicksOf(song, [, effectId], { kicks }, laid, rate, change) {
+  const tracks = Array.isArray(song.tracks) ? byId(song.tracks) : song.tracks;
+  return Promise.all(kicks.map(async ({ id, track, own, low, gain, through, bare }) => {
+    if (own) { const x = await soundOf(song, id, effectId, laid, rate, { change }); return { x, ear: x, gain }; }
+    const [x, ear] = await Promise.all([soundOf(song, id, null, laid, rate, { change, through }), bare || through.length ? soundOf(song, id, null, laid, rate, { change, bare }) : null]);
+    if (!ear && !low) return { x, ear: x, gain };
+    const passes = through.length ? (tracks[track]?.gain ?? 1) / gain : 1, heard = low ? under(ear || x, rate) : ear;
+    return { x, ear: passes === 1 ? heard : heard.map((v) => v * passes), gain };
+  }));
+}
+/** All of them as one: { kick, ear }, ear null when it is the same sound. */
+export function together(parts, length = parts[0].x.length) {
+  const sum = (name) => { const y = new Float32Array(length); for (const part of parts) for (let i = 0; i < Math.min(length, part[name].length); i++) y[i] += part[name][i] * part.gain; return y; };
+  return { kick: sum('x'), ear: parts.some(({ x, ear }) => x !== ear) ? sum('ear') : null };
+}
+
+/** The notes of a cut clip that belong to somebody we listen to, in beats of the clip. `voices`: [[instrument, sources it belongs to, is bass]]. `ringing`: began before it. */
+function notesIn(clip, pattern, voices) {
   const length = patternSteps(pattern) / 4, offset = (clip.patternOffset || 0) / 4, own = [], ringing = [];
-  for (const id of ids) for (const note of pattern.data?.[id] || []) {
-    if (!note || note.isMuted) continue;
+  for (const [player, source, low] of voices) for (const note of pattern.data?.[player.id] || []) {
+    if (!note || note.isMuted || !source.plays(player, note)) continue;
+    const { id } = player;
     for (let at = timeOf(note) - offset; at < clip.duration - 1e-6; at += length) {
-      if (at >= -1e-6) own.push([+at.toFixed(4), id, note]);
-      else if (at + lengthOf(note) > 0.05) ringing.push([+at.toFixed(4), id, note]);
+      if (at >= -1e-6) own.push([+at.toFixed(4), id, note, low]);
+      else if (at + lengthOf(note) > 0.05) ringing.push([+at.toFixed(4), id, note, low]);
     }
   }
   return { own, ringing };
@@ -55,8 +87,8 @@ const words = ([at, id, { id: _, ...note }]) => [at, id, note]; // eslint-disabl
  * ('song' or a pattern) the key of each of its passages, `lengths`: its beats.
  */
 export function passagesOf(song, bass, kicks) {
-  const { patterns, bpm } = song, low = bass.players.map((i) => i.id), high = kicks.flatMap((k) => k.players.map((i) => i.id)), ids = [...new Set([...low, ...high])];
-  const lowTracks = bass.tracks, highTracks = new Set(kicks.flatMap((k) => [...k.tracks])), of = (patternId) => ({ id: 'open', patternId, startTime: 0, duration: patternSteps(patterns[patternId]) / 4 });
+  const { patterns, bpm } = song, voices = [[bass, true], ...kicks.map((kick) => [kick, false])].flatMap(([source, low]) => source.players.map((i) => [i, source, low]));
+  const lowTracks = bass.tracks, highTracks = new Set(kicks.filter((k) => k.audio).flatMap((k) => [...k.tracks])), of = (patternId) => ({ id: 'open', patternId, startTime: 0, duration: patternSteps(patterns[patternId]) / 4 });
   const lines = [['song', song.clips], ...patternsOf(song).map((id) => [id, [of(id)]])];
   const found = new Map(), where = {}, lengths = {};
   for (const [line, clips] of lines) {
@@ -74,15 +106,15 @@ export function passagesOf(song, bass, kicks) {
           sounds.push([part.startTime - from, part.duration, part.assetId ?? part.sampleId, part.sampleOffset, part.gain, part.playbackRate, trackOf(part)]);
           parts.push(part);
         } else if (patterns[part.patternId]) {
-          const notes = notesIn(part, patterns[part.patternId], ids), late = part.startTime - from;
+          const notes = notesIn(part, patterns[part.patternId], voices), late = part.startTime - from;
           if (!notes.own.length && !notes.ringing.length) continue;
-          heard.push(...notes.own.map(([at, id, note]) => [at + late, id, note]));
-          if (late < 1e-6) ringing.push(...notes.ringing.filter(([, id]) => low.includes(id)));
+          heard.push(...notes.own.map(([at, ...rest]) => [at + late, ...rest]));
+          if (late < 1e-6) ringing.push(...notes.ringing.filter(([, , , low]) => low));
           parts.push(part);
         }
       }
-      const has = (own, tracks) => heard.some(([, id]) => own.includes(id)) || sounds.some((s) => tracks.has(s[6]));
-      const meets = (ringing.length > 0 || has(low, lowTracks)) && has(high, highTracks);
+      const has = (side, tracks) => heard.some(([, , , low]) => low === side) || sounds.some((s) => tracks.has(s[6]));
+      const meets = (ringing.length > 0 || has(true, lowTracks)) && has(false, highTracks);
       if (!parts.length) { where[line].push(null); continue; }
       heard.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
       const key = sign(JSON.stringify([heard.map(words), sounds, ringing.map(words)]));
@@ -114,17 +146,25 @@ export function passagesOf(song, bass, kicks) {
 
 const renders = new Map();
 
-/** Mono sound of a mixer track over the passages, before its fader; with `effectId`, as it arrives at that effect. */
-export async function soundOf(song, trackId, effectId, { clips, beats }, rate, change = null) {
-  const { tracks, players } = sourceOf(song, trackId), all = byId(song.tracks), track = all[trackId], { bpm } = song;
-  const chain = effectId ? before(track, effectId) : (track?.insertEffects || []).filter((fx) => !fx.bypass), open = { muted: false, mute: false, isMuted: false };
+/**
+ * Mono sound of a mixer track, or of one kick of it, over the passages, before its fader; with `effectId`, as it arrives at that
+ * effect. `change`: other values for its instruments, `without`: kicks that are left out, `bare`: without the effects of the
+ * channel, `through`: with its fader and on through these groups.
+ */
+export async function soundOf(song, id, effectId, { clips, beats }, rate, { change = null, without = [], bare = false, through = [] } = {}) {
+  const { track: trackId, instrument: single } = partsOf(id), { tracks, players, plays: belongs } = sourceOf(song, id, without), all = byId(song.tracks), track = all[trackId], { bpm } = song;
+  const chain = bare ? [] : effectId ? before(track, effectId) : (track?.insertEffects || []).filter((fx) => !fx.bypass), open = { muted: false, mute: false, isMuted: false };
   const group = Object.fromEntries([...tracks].map((id) => [id, { ...all[id], mute: false, muted: false }]));
   group[trackId] = { ...group[trackId], insertEffects: chain, effects: undefined, gain: 1, volume: undefined, output: 'master', sends: [], ...(effectId && { pan: 0, mono: false }) };
-  const instruments = Object.fromEntries(players.map((i) => [i.id, { ...i, ...open, ...change?.[i.id] }])), ids = players.map((i) => i.id);
+  if (through.length) {
+    group[trackId] = { ...group[trackId], gain: track?.gain ?? 1, output: through[0] };
+    through.forEach((bus, i) => { group[bus] = { ...all[bus], mute: false, muted: false, sends: [], output: through[i + 1] || 'master' }; });
+  }
+  const instruments = Object.fromEntries(players.map((i) => [i.id, { ...i, ...open, ...(single !== null && { mixerTrackId: trackId, chokeGroup: null }), ...change?.[i.id] }])), ids = players.map((i) => i.id);
   const own = clips.filter((clip) => (clip.type === 'audio' ? tracks.has(trackOf(clip)) : ids.some((id) => song.patterns[clip.patternId]?.data?.[id]?.length)));
   const frames = Math.round((beats * 60 * rate) / bpm);
   if (!own.length || !frames) return new Float32Array(frames);
-  const patterns = Object.fromEntries([...new Set(own.map((clip) => clip.patternId).filter(Boolean))].map((id) => [id, { ...song.patterns[id], data: Object.fromEntries(ids.filter((i) => song.patterns[id].data[i]).map((i) => [i, song.patterns[id].data[i]])) }]));
+  const patterns = Object.fromEntries([...new Set(own.map((clip) => clip.patternId).filter(Boolean))].map((id) => [id, { ...song.patterns[id], data: Object.fromEntries(players.filter((i) => song.patterns[id].data[i.id]).map((i) => [i.id, song.patterns[id].data[i.id].filter((note) => note && belongs(i, note))])) }]));
   // A compressor in front that is pushed down by the kick has to hear it here too
   const keys = Object.values(group).flatMap((t) => (t.insertEffects || []).filter((fx) => !fx.bypass && fx.settings?.scSourceId).map((fx) => fx.settings.scSourceId)).filter((id) => all[id] && !tracks.has(id));
   let around;
@@ -135,7 +175,7 @@ export async function soundOf(song, trackId, effectId, { clips, beats }, rate, c
     for (const i of song.instruments) if (group[i.mixerTrackId] && !instruments[i.id]) instruments[i.id] = { ...i, ...open };
   }
   const name = sign([
-    trackId, effectId, rate, bpm, beats, ...own.map((c) => [c.startTime, c.duration, c.patternOffset, c.assetId, c.sampleOffset, c.gain, c.patternId && wordsOf(song.patterns[c.patternId].data)].join()),
+    trackId, effectId, rate, bpm, beats, ...own.map((c) => [c.startTime, c.duration, c.patternOffset, c.assetId, c.sampleOffset, c.gain, c.patternId && wordsOf(patterns[c.patternId].data)].join()),
     ...Object.values(group).map((t) => [t.id, t.gain, t.pan, t.mono, t.output, ...(t.insertEffects || []).map((fx) => `${fx.type}${wordsOf(fx.settings)}`)].join()), ...Object.values(instruments).map(voiceOf), keys.length ? wordsOf(clips) : '',
   ].join('\n'));
   if (!renders.has(name)) {

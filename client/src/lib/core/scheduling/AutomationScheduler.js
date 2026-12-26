@@ -113,10 +113,10 @@ export class AutomationScheduler {
         let param, delay;
         if (kind === 'mixer') {
             const track = this.audioEngine.mixerInserts?.get(id);
-            if (name === 'pan') param = track?.panNode?.pan;
-            if (name === 'volume' || name === 'gain') param = track?.gainNode?.gain;
+            if (name === 'pan') param = track?.panner ?? track?.panNode?.pan;
+            if (name === 'volume' || name === 'gain') param = track?.fader ?? track?.gainNode?.gain;
             if (name === 'mute') {
-                param = track?.muteGain?.gain;
+                param = track?.gate ?? track?.muteGain?.gain;
                 value = value ? 0 : 1;
             }
             delay = timing.faders.get(id);

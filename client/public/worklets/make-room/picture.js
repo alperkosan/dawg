@@ -19,8 +19,8 @@ export function audible(kick, bass, sum) {
 
 export const kickLine = (kick, at, rate, low) => curve(kick, (PAD - BEFORE) * rate + at, SPAN, rate, low || 28);
 
-/** { bass, kick }: the line of the bass and the kick as it is heard. `turn`: how the waves stand when the run begins. */
-export function hitLines(bass, kick, at, settings, rate, low, { known = null, turn = 0, line = null } = {}) {
+/** { bass, kick }: the line of the bass and the kick as it is heard. `turn`: how the waves stand when the run begins. `ear`: the kick as the effect hears it, if that is another sound. */
+export function hitLines(bass, kick, at, settings, rate, low, { known = null, turn = 0, line = null, ear = null } = {}) {
   const cutOut = (x, y, from) => {
     const b = curve(x, from, SPAN, rate, low || 28);
     if (!line) return { bass: b, kick: null };
@@ -30,5 +30,5 @@ export function hitLines(bass, kick, at, settings, rate, low, { known = null, tu
   };
   const still = !(settings.depth > 0) && !(settings.align > 0), before = still ? BEFORE + 0.16 : RUN;
   const a = Math.round((PAD - before) * rate + at), b = Math.round((PAD + SPAN - BEFORE + 0.16) * rate + at), x = bass.subarray(a, b), y = kick.subarray(a, b);
-  return cutOut(still ? x : render([x], [y], settings, rate, { known, turn }).out[0], y, (before - BEFORE) * rate);
+  return cutOut(still ? x : render([x], [ear ? ear.subarray(a, b) : y], ear ? { ...settings, apart: 1 } : settings, rate, { known, turn }).out[0], y, (before - BEFORE) * rate);
 }

@@ -1,3 +1,4 @@
+import { originalOf } from '@/lib/audio/effects/make-room/settings';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { noteNameToMidi } from '@/utils/noteUtils';
 
@@ -5,7 +6,7 @@ export const toMidi = (pitch) => (typeof pitch === 'string' ? noteNameToMidi(pit
 
 /** Pressure is taken once per note; the other lanes move on the automation stage. `step` is inside the pattern. */
 export const pressureAt = (patternId, instrumentId, step) => getAutomationManager()
-  .getLanes(patternId, instrumentId)
+  .getLanes(originalOf(patternId), originalOf(instrumentId))
   .find((lane) => lane.ccNumber === 'aftertouch')
   ?.getValueAtTime(step) ?? null;
 

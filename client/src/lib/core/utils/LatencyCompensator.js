@@ -62,8 +62,8 @@ export class LatencyCompensator {
         const routes = new Set();
         for (const id of project.instruments) {
             const track = channel(engine, id);
-            graph.push(id, track);
             const instrument = engine.instruments?.get(id);
+            graph.push(id, track, instrument?.output);
             knobs.push(instrument?.preset?.filter?.drive, instrument?.lead);
             routes.add(track);
         }
@@ -80,7 +80,7 @@ export class LatencyCompensator {
         this.settleAt = null;
         const rate = this.audioContext.sampleRate || 48000;
         this.timing = mixerTiming(this.inserts, rate);
-        connectKeys(this.inserts, this.timing, rate);
+        connectKeys(this.inserts, this.timing, rate, engine.instruments);
         // Muted channels count, and while playing the wait only grows: M and S must never shift the song.
         if (force) this.longest = 0;
         for (const clip of project.audio) routes.add(project.routeOf(clip));

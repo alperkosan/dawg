@@ -1,4 +1,5 @@
 import { MixerCpuTelemetry } from '../telemetry/MixerCpuTelemetry';
+import { together } from '../audio/utils/paramRamp.js';
 
 /**
  * MixerInsert - Dinamik mixer kanal yönetimi
@@ -69,7 +70,8 @@ export class MixerInsert {
     // 🎛️ SIDECHAIN: Track sidechain connections for effects (e.g., Compressor)
     // effectId → { sourceInsertId, sourceNode }
     this.sidechainConnections = new Map();
-    this.keys = new Map(); // effectId → the channels a Yer aç listens to: [{ id, output, delay }]
+    this.keys = new Map(); // effectId → the kicks a Dalgakıran listens to: [{ id, output, delay }]
+    this.echoes = new Map(); // silent inserts that play one kick of this channel for a Dalgakıran: id → insert
 
     // Connected instruments
     this.instruments = new Set(); // Bağlı instrument ID'leri
@@ -956,10 +958,10 @@ export class MixerInsert {
   setGain(value) {
     this.savedGain = value;
     if (this.gainNode) {
-      const now = this.audioContext.currentTime;
-      this.gainNode.gain.cancelScheduledValues(now);
-      this.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
-      this.gainNode.gain.linearRampToValueAtTime(value, now + 0.015);
+      const now = this.audioContext.currentTime, { fader } = this;
+      fader.cancelScheduledValues(now);
+      fader.setValueAtTime(this.gainNode.gain.value, now);
+      fader.linearRampToValueAtTime(value, now + 0.015);
     }
   }
 
@@ -968,6 +970,7 @@ export class MixerInsert {
    */
   setMono(mono) {
     this.isMono = Boolean(mono);
+    this.echoes?.forEach((echo) => echo.setMono(mono));
     if (this.panNode) {
       try {
         this.panNode.channelCount = this.isMono ? 1 : 2;
@@ -983,10 +986,10 @@ export class MixerInsert {
    */
   setPan(value) {
     if (this.panNode) {
-      const now = this.audioContext.currentTime;
-      this.panNode.pan.cancelScheduledValues(now);
-      this.panNode.pan.setValueAtTime(this.panNode.pan.value, now);
-      this.panNode.pan.linearRampToValueAtTime(value, now + 0.015);
+      const now = this.audioContext.currentTime, { panner } = this;
+      panner.cancelScheduledValues(now);
+      panner.setValueAtTime(this.panNode.pan.value, now);
+      panner.linearRampToValueAtTime(value, now + 0.015);
     }
   }
 
@@ -1026,10 +1029,10 @@ export class MixerInsert {
 
     // Gate dedicated muteGain node (never touches fader gainNode!)
     if (this.muteGain) {
-      const now = this.audioContext.currentTime;
-      this.muteGain.gain.cancelScheduledValues(now);
-      this.muteGain.gain.setValueAtTime(this.muteGain.gain.value, now);
-      this.muteGain.gain.linearRampToValueAtTime(newMuteState ? 0 : 1, now + 0.01);
+      const now = this.audioContext.currentTime, { gate } = this;
+      gate.cancelScheduledValues(now);
+      gate.setValueAtTime(this.muteGain.gain.value, now);
+      gate.linearRampToValueAtTime(newMuteState ? 0 : 1, now + 0.01);
     }
   }
 
@@ -1046,6 +1049,32 @@ export class MixerInsert {
     } else {
       this.setSoloMute(false);
     }
+  }
+
+  /** The fader, the pan and the mute, together with those of its echoes: what moves them has to move all. */
+  get fader() { return this._param('gainNode', 'gain'); }
+  get panner() { return this._param('panNode', 'pan'); }
+  get gate() { return this._param('muteGain', 'gain'); }
+
+  _param(node, name) {
+    if (!this.echoes?.size) return this[node][name];
+    this._moved ||= {}; // the same object every time: automation remembers by it what it has written
+    return (this._moved[node] ||= together([this, ...this.echoes.values()].map((insert) => insert[node][name])));
+  }
+
+  /** An insert that follows the fader of this one, or null to end that. */
+  setEcho(id, insert) {
+    const old = this.echoes.get(id);
+    if (old === (insert || undefined)) return;
+    if (insert) {
+      this.echoes.set(id, insert);
+      const now = this.audioContext.currentTime;
+      insert.gainNode.gain.setValueAtTime(this.gainNode.gain.value, now);
+      insert.panNode.pan.setValueAtTime(this.panNode.pan.value, now);
+      insert.muteGain.gain.setValueAtTime(this.muteGain.gain.value, now);
+      if (insert.isMono !== this.isMono) insert.setMono(this.isMono);
+    } else this.echoes.delete(id);
+    this._moved = null;
   }
 
   /** Everything this channel plays goes to one place, and leaves the one before. Those who listen to it stay. */
@@ -1072,11 +1101,11 @@ export class MixerInsert {
     this.wait.delayTime.setValueAtTime(seconds, this.audioContext.currentTime);
   }
 
-  /** The channels an effect listens to, summed at its `keyNode`, each `seconds` late. */
+  /** The kicks an effect listens to, each `seconds` late: summed at its `keyNode`, or at its `ownNode` those of this very channel; `under`: only what is below that many Hz. */
   setKeys(effectId, sources) {
-    const target = this.effects.get(effectId)?.node?.keyNode, old = this.keys?.get(effectId) || [], now = this.audioContext?.currentTime ?? 0;
-    const next = !target ? [] : sources.map(({ id, insert, seconds }) => {
-      const held = old.find((key) => key.output === insert.output && key.target === target);
+    const node = this.effects.get(effectId)?.node, old = this.keys?.get(effectId) || [], now = this.audioContext?.currentTime ?? 0;
+    const next = !node?.keyNode ? [] : sources.map(({ id, insert, seconds, own, under }) => {
+      const target = own ? node.ownNode : node.keyNode, held = old.find((key) => key.output === insert.output && key.target === target && Boolean(key.filter) === Boolean(under));
       if (held) {
         if (held.seconds !== seconds) held.delay.delayTime.setValueAtTime(seconds, now);
         return Object.assign(held, { id, seconds });
@@ -1084,13 +1113,22 @@ export class MixerInsert {
       const delay = this.audioContext.createDelay(0.25);
       delay.delayTime.setValueAtTime(seconds, now);
       insert.output.connect(delay);
-      delay.connect(target);
-      return { id, output: insert.output, delay, target, seconds };
+      let filter = null;
+      if (under) {
+        filter = this.audioContext.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = under;
+        filter.Q.value = -10 * Math.log10(2); // dB: no bump, as `under` in make-room/material.js
+        filter.connect(target);
+      }
+      delay.connect(filter || target);
+      return { id, output: insert.output, delay, filter, target, seconds };
     });
     for (const key of old) {
       if (next.includes(key)) continue;
       try { key.output.disconnect(key.delay); } catch { /* that channel is gone */ }
       key.delay.disconnect();
+      key.filter?.disconnect();
     }
     if (next.length) this.keys.set(effectId, next);
     else this.keys?.delete(effectId);
@@ -1493,6 +1531,9 @@ export class MixerInsert {
     this.effectOrder.forEach(effectId => {
       this.removeEffect(effectId);
     });
+
+    this.kicks?.forEach(({ insert }) => insert.dispose());
+    this.kicks = null;
 
     // Remove all sends
     Array.from(this.sends.keys()).forEach(busId => {

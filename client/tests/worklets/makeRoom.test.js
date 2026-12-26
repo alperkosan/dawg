@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, Room, backLine, pulled, render } from '../../public/worklets/make-room/room.js';
 import { atBest, findHits, listen, lows, pushes, solve } from '../../public/worklets/make-room/solve.js';
 import { retune } from '../../public/worklets/make-room/align.js';
@@ -55,6 +55,22 @@ describe('make room', () => {
     const s = { ...found.settings, depth: 0 }, after = pushes(a, lows(render([b], [k], s, SR, { known: found.known }).out[0], SR));
     expect(after.eaten).toBe(0);
     expect(after.wobble).toBeLessThan(before.wobble - 1);
+  });
+
+  it('hears a kick in front of the effects of its channel, and still turns the bass to how it leaves them', () => {
+    // An all-pass at 60 Hz stands for an equaliser: the kick meets the bass turned, and nothing in the key shows it
+    const { b, k: ear } = held(), w = (2 * Math.PI * 60) / SR, s = Math.sin(w), c = Math.cos(w), k = new Float32Array(N);
+    for (let i = 0, u = 0, v = 0; i < N; i++) { const y = ((1 - s) * ear[i]) / (1 + s) + u; u = (-2 * c * ear[i]) / (1 + s) + (2 * c * y) / (1 + s) + v; v = ear[i] - ((1 - s) * y) / (1 + s); k[i] = y; }
+    const a = listen([b], [k], SR, ear), found = solve(a), after = (known, apart) => pushes(a, lows(render([b], [ear], { ...found.settings, depth: 0, align: 1, apart }, SR, { known }).out[0], SR)).eaten;
+    expect(pushes(a, a.B).eaten).toBeGreaterThan(0.2);
+    expect(found.known.every((hit) => hit.t)).toBe(true);
+    expect(after(found.known, 1)).toBe(0);
+    expect(after(solve(listen([b], [ear], SR)).known, 1)).toBeGreaterThan(0); // the ear alone would turn it the wrong way
+    // What it is not taught it leaves alone, instead of learning the wrong thing
+    const room = new Room(SR);
+    room.process([b], [ear], [new Float32Array(N)], { ...found.settings, apart: 1 }, N);
+    expect(room.align.past).toEqual([]);
+    expect(retune(found.known, SR, 44100)[0].t).toHaveLength(retune(found.known, SR, 44100)[0].k.length);
   });
 
   it('leaves a hit alone that it does not know', () => {
@@ -179,4 +195,23 @@ describe('in a song', () => {
     endSearch({ id: 's' });
     expect(() => judge({ id: 's', kick: 'same', least: 0 })).toThrow();
   });
+});
+
+it('takes a kick that plays on the channel of the bass out of it, and puts it back untouched', async () => {
+  let Processor;
+  vi.stubGlobal('AudioWorkletProcessor', class { constructor() { this.port = { postMessage() {} }; } });
+  vi.stubGlobal('registerProcessor', (_, made) => { Processor = made; });
+  vi.stubGlobal('sampleRate', SR);
+  vi.stubGlobal('currentTime', 0);
+  await import('../../public/worklets/effects/make-room-processor.js');
+  const k = kick(every(0.5)), b = bass(), settings = p({ depth: 9, level: 0.5 }), run = (inputs) => {
+    const node = new Processor({ processorOptions: { settings } }), y = new Float32Array(N);
+    for (let i = 0; i + 128 <= N; i += 128) { const out = [new Float32Array(128), new Float32Array(128)]; node.process(inputs.map((x) => (x ? [x.subarray(i, i + 128), x.subarray(i, i + 128)] : [])), [out], { depth: [9] }); y.set(out[0], i); }
+    return y;
+  };
+  const both = run([b.map((v, i) => v + k[i]), null, k]), apart = run([b, k.map((v) => v * 0.5), null]);
+  const most = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  expect(most(both.map((v, i) => v - k[i] - apart[i]))).toBeLessThan(1e-6);
+  expect(most(apart.map((v, i) => v - b[i]))).toBeGreaterThan(0.05);
+  vi.unstubAllGlobals();
 });

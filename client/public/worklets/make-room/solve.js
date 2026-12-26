@@ -114,10 +114,13 @@ export function shorten(key, list, length, rate) {
   });
 }
 
-/** Everything the answer is made of. `bass` and `key` are lists of channels. */
-export function listen(bass, key, rate) {
-  const b = mono(bass), k = mono(key || [new Float32Array(b.length)]), { list, level } = findHits(k, rate);
-  const a = { rate, bass, key, b, k, hits: list, level };
+/**
+ * Everything the answer is made of. `bass` and `key` are lists of channels. `ear`: the key as the effect hears it, when that
+ * is the kick in front of the effects of a channel it shares with others.
+ */
+export function listen(bass, key, rate, ear = null) {
+  const b = mono(bass), k = mono(key || [new Float32Array(b.length)]), e = ear || k, { list, level } = findHits(e, rate);
+  const a = { rate, bass, key, b, k, e, hits: list, level };
   Object.assign(a, region(a));
   // A bass that lives under the kick stays where it is, so it is not measured against the kick either.
   const B = (a.B = lows(b, rate, a.bottom || 28)), K = (a.K = lows(k, rate, a.bottom || 28));
@@ -139,17 +142,20 @@ const stands = (a, x, y) => { const s = sorted(a.both.map((i) => x[i].head - y[i
 /** What the engine makes of the bass with these settings, in the same moments. */
 export const heard = (a, settings) => moments(played(a, settings), a.hits, a.rate);
 function played(a, settings) {
-  if (settings.align || settings.bottom >= 10) return lows(render([a.b], [a.k], settings, a.rate, { known: a.known }).out[0], a.rate, a.bottom || 28);
+  if (settings.align || settings.bottom >= 10) return lows(render([a.b], [a.e], { ...settings, apart: apart(a) }, a.rate, { known: a.known }).out[0], a.rate, a.bottom || 28);
   const name = `${settings.hit} ${settings.back}`, lines = (a.lines ||= new Map());
-  if (!lines.has(name)) lines.set(name, backLine(a.k, settings, a.rate));
+  if (!lines.has(name)) lines.set(name, backLine(a.e, settings, a.rate));
   return lows(pulled(a.b, lines.get(name), settings, a.rate), a.rate, a.bottom || 28);
 }
+
+/** 1 when the effect hears the kick somewhere else than where it meets the bass. */
+export const apart = (a) => Number(a.e !== a.k);
 
 /** The hits as the effect remembers them, so that it knows them from the first one on. */
 function remember(a, hit) {
   // Only the ears of the effect: what it would decide on the way changes nothing about what it hears
   const { hits, align } = new Room(a.rate), least = 10 ** ((hit - 20) / 20), n = a.b.length - (a.b.length % 128);
-  for (let i = 0; i < n; i++) { const now = hits.next(a.k[i], least); align.listen(a.k[i], a.b[i]); if (now) align.hit(); }
+  for (let i = 0; i < n; i++) { const now = hits.next(a.e[i], least); align.listen(a.e[i], a.b[i], a.e === a.k ? undefined : a.k[i]); if (now) align.hit(); }
   return align.past;
 }
 /** Does the bass push with each kick? `gain`: dB of the sum over two strangers. eaten: share of hits that lose more than 1 dB. wobble: dB between a strong and a weak hit. */

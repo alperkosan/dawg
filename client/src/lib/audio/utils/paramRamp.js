@@ -11,6 +11,15 @@
  */
 const lastRamp = new WeakMap(); // AudioParam -> { value, end, before? }, before: { value, since, until }
 
+/** Several AudioParams that move as one. The first of them says where they stand. */
+export function together(params) {
+  const all = { get value() { return params[0].value; } };
+  for (const name of ['setValueAtTime', 'linearRampToValueAtTime', 'exponentialRampToValueAtTime', 'setTargetAtTime', 'cancelScheduledValues', 'cancelAndHoldAtTime']) {
+    if (typeof params[0][name] === 'function') all[name] = (...how) => { for (const param of params) param[name](...how); return all; };
+  }
+  return all;
+}
+
 /** Ramp from the previous event to `value` at `end`, and remember where it lands. */
 export function rampParam(param, value, end, exponential = false) {
   if (exponential) param.exponentialRampToValueAtTime(value, end);

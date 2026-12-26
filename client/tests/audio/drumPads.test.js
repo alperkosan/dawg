@@ -77,6 +77,21 @@ describe('a drum kit in one instrument', () => {
     expect(kit.hits).toEqual([]);
   });
 
+  it('gives one drum a way out of its own, with everything that is done to the kit', async () => {
+    const wires = new Map(), kit = await open('boom-bap'), into = (from) => wires.get(from) || wires.set(from, new Set()).get(from);
+    kit.voicePool.voices.forEach((voice) => { voice.gainNode.connect = (to) => { into(voice).add(to); return to; }; voice.gainNode.disconnect = (to) => into(voice).delete(to); });
+    expect(kit.apart(99)).toBeNull();
+    const out = kit.apart(36);
+    expect(kit.apart(36)).toBe(out);
+    const { gain } = kit.alone.get(36), led = () => kit.voicePool.voices.filter((voice) => into(voice).has(gain)).length;
+    [36, 38, 42].forEach((note) => kit.noteOn(note, 100, 0));
+    expect(led()).toBe(1);
+    kit.updateParameters({ gain: 0.5, filterCutoff: 900 });
+    expect(gain.gain.value).toBeCloseTo(0.4, 6);
+    kit.voicePool.voices.forEach((voice) => kit._lead(voice, { note: 38 })); // the same voices play the snare next
+    expect(led()).toBe(0);
+  });
+
   it('lets every take of an accent have its turn, in the same order each time', async () => {
     const accents = async () => {
       sources = [];

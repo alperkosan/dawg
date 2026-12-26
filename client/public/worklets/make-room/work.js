@@ -1,16 +1,16 @@
 /** What takes more than a moment: listening to a song, measuring what is heard after every change, trying other kicks. */
-import { kindOf } from './kind.js';
+import { kindOf, loopOf } from './kind.js';
 import { BEFORE, PAD, SPAN, audible, kickLine, padded } from './picture.js';
 import { render } from './room.js';
-import { atBest, clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
+import { apart, atBest, clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
 import { lufs, setRate } from '../result/measure.js';
 
 const songs = new Map(); // who asked -> { rate, bass, kick, heard, found, lines }
 const quarter = (list) => { const l = list.filter(Number.isFinite).sort((a, b) => a - b); return l[Math.floor(l.length * 0.25)]; };
 const plus = (x, y) => { const z = new Float32Array(Math.min(x.length, y.length)); for (let i = 0; i < z.length; i++) z[i] = x[i] + y[i]; return z; };
 
-function hear(rate, bass, kick, like = null, answer = null) {
-  const heard = listen([bass], [kick], rate), found = answer || solve(heard);
+function hear(rate, bass, kick, ear = null, like = null, answer = null) {
+  const heard = listen([bass], [kick], rate, ear), found = answer || solve(heard);
   // Kept for as long as a window may ask: single precision is enough to measure, and a bass is kept once
   heard.K = Float32Array.from(heard.K);
   heard.B = like && like.bottom === heard.bottom ? like.B : Float32Array.from(heard.B);
@@ -18,22 +18,22 @@ function hear(rate, bass, kick, like = null, answer = null) {
 }
 const told = ({ heard: a, found }) => ({ found, hits: a.hits.map(({ at, gap, how, peak }) => ({ at, gap, how, peak })), both: a.both, low: a.bottom });
 
-/** A bass and its kick, mono, as they meet: what is wrong and what to do. `like`: a song with the same bass, sent before; `found`: the answer, when it is known. */
-export function song({ id, rate, bass, kick, like, found }) {
-  const other = songs.get(like)?.heard, s = hear(rate, other?.b || bass, kick, other, found);
+/** A bass and its kick, mono, as they meet: what is wrong and what to do. `like`: a song with the same bass, sent before; `found`: the answer, when it is known; `ear`: the kick as the effect hears it, when that is another sound. */
+export function song({ id, rate, bass, kick, ear, like, found }) {
+  const other = songs.get(like)?.heard, s = hear(rate, other?.b || bass, kick, ear, other, found);
   songs.set(id, s);
   return told(s);
 }
 
 /** Only the answer, for a sound that is being tried. */
-export const tried = ({ rate, bass, kick }) => told(hear(rate, bass, kick));
+export const tried = ({ rate, bass, kick, ear }) => told(hear(rate, bass, kick, ear));
 
 export function forget({ id }) { songs.delete(id); return null; }
 
 /** Hits between two samples of a recording, as a recording of their own. */
 function part(a, from, to) {
   const inside = (i) => a.hits[i].at >= from && a.hits[i].at < to, list = a.hits.map((_, i) => i).filter(inside), place = new Map(list.map((i, k) => [i, k])), only = (l) => l.filter((i) => place.has(i)).map((i) => place.get(i));
-  return { ...a, list, hits: list.map((i) => ({ ...a.hits[i], at: a.hits[i].at - from })), kick: list.map((i) => a.kick[i]), low: list.map((i) => a.low[i]), both: only(a.both), held: only(a.held), b: a.b.subarray(from, to), k: a.k.subarray(from, to), K: a.K.subarray(from, to), B: a.B.subarray(from, to) };
+  return { ...a, list, hits: list.map((i) => ({ ...a.hits[i], at: a.hits[i].at - from })), kick: list.map((i) => a.kick[i]), low: list.map((i) => a.low[i]), both: only(a.both), held: only(a.held), b: a.b.subarray(from, to), k: a.k.subarray(from, to), e: a.e === a.k ? null : a.e.subarray(from, to), K: a.K.subarray(from, to), B: a.B.subarray(from, to) };
 }
 
 /**
@@ -45,7 +45,7 @@ export function measure({ id, settings, from = null, to = null }) {
   const s = songs.get(id);
   if (!s) return null;
   const { rate, heard, found } = s, lead = from === null ? 0 : Math.min(from, Math.round(0.7 * rate)), a = from === null ? heard : part(heard, from - lead, to);
-  const on = settings.depth > 0 || settings.align > 0, r = on ? render([a.b], [a.k], settings, rate, { known: found.known }) : { out: [a.b], turns: [] };
+  const on = settings.depth > 0 || settings.align > 0, r = on ? render([a.b], [a.e || a.k], { ...settings, apart: apart(heard) }, rate, { known: found.known }) : { out: [a.b], turns: [] };
   const [out] = r.out, B = lows(out, rate, heard.bottom || 28), low = moments(B, a.hits, rate), P = pushes(a, B), push = new Map(P.list.map((q) => [q.i, q.gain]));
   const result = {
     hits: a.hits.map((_, i) => ({ over: a.kick[i].head - low[i].head, push: push.get(i) ?? 0 })),
@@ -69,6 +69,9 @@ export function measure({ id, settings, from = null, to = null }) {
 }
 
 export const kinds = ({ sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) }));
+
+/** Recordings of more than one hit. `ear`: only what is under 90 Hz. */
+export const loops = ({ sounds }) => sounds.map(({ id, x, ear, rate }) => ({ id, ...loopOf(x, rate, findHits(ear, rate).list.map((q) => q.at), findHits(x, rate).list.map((q) => q.at)) }));
 
 // ---- other kicks for this bass
 

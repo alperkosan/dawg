@@ -12,6 +12,16 @@ const power = (x, a, b) => { let t = 1e-14; for (let i = a; i < Math.min(b, x.le
 const db = (p) => 10 * Math.log10(p);
 
 /**
+ * Whole recordings: is there a kick in it? `low`: the same under 90 Hz, where the other drums are weak; `at`: samples at which
+ * that begins to sound anew, `all`: the same for the whole. { kick, only: nothing but kicks, low }
+ */
+export function loopOf(x, rate, at, all) {
+  const hears = (list) => list.slice(0, 24).map((from, i) => kindOf(x.subarray(Math.max(0, from - Math.round(0.004 * rate)), Math.min(x.length, from + Math.round(0.6 * rate), Math.max(from + Math.round(0.12 * rate), list[i + 1] ?? x.length))), rate));
+  const deep = hears(at), kicks = deep.filter((q) => q.kind === 'kick'), every = hears(all);
+  return { kick: kicks.length > 0 && kicks.length >= 0.4 * deep.length, only: every.length > 0 && every.every((q) => q.kind !== null), low: Math.max(-99, ...kicks.map((q) => q.low)) };
+}
+
+/**
  * One note of a channel, mono. { deep: dB its low part stands above the rest, ring: seconds until that part has sunk by 15 dB,
  * low: dB of the low part, late: seconds until it is there, kind: 'kick' | 'long' (an 808, a bass) | null }
  */

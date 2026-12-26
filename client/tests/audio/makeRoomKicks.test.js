@@ -8,7 +8,7 @@ vi.mock('@/lib/audio/effects/workshop.js', () => ({ openWorkshop: () => {
   return shop;
 } }));
 const sounds = vi.hoisted(() => ({ soundOf: null }));
-vi.mock('@/lib/audio/effects/make-room/material.js', async (original) => ({ ...(await original()), soundOf: (...args) => sounds.soundOf(...args) }));
+vi.mock('@/lib/audio/effects/make-room/material.js', async (original) => ({ ...(await original()), soundOf: (...args) => sounds.soundOf(...args), kicksOf: async (song, _, { kicks }, laid, rate, change) => Promise.all(kicks.map(async ({ id }) => { const x = await sounds.soundOf(song, id, null, laid, rate, { change }); return { x, ear: x, gain: 1 }; })) }));
 vi.mock('@/lib/audio/instruments/loaders/SampleLoader.js', () => ({ SampleLoader: { load: async (url) => ({ url }), getCached: () => null } }));
 
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -20,7 +20,7 @@ const song = { clips: [], openId: 'p', bpm: 120, patterns: { p: { id: 'p', lengt
 
 beforeEach(() => {
   vi.spyOn(AudioEngineGlobal, 'get').mockReturnValue({ audioContext: {} });
-  sounds.soundOf = vi.fn(async (_, __, ___, ____, _____, change) => Object.assign(new Float32Array(RATE * 60), { kick: change && Object.values(change)[0].url }));
+  sounds.soundOf = vi.fn(async (_, __, ___, ____, _____, { change } = {}) => Object.assign(new Float32Array(RATE * 60), { kick: change && Object.values(change)[0].url }));
   POOL.forEach(({ id }, i) => { colours[id] = [i, 0, 0, 0, 0, 0]; }); // the further down the list, the less alike
   clears = {};
   wholes = {};
@@ -34,7 +34,7 @@ beforeEach(() => {
   made.forEach((shop) => { shop.jobs = []; shop.stopped = 0; shop.answer = answer; });
   close = openHelp();
   const take = { id: 't', rate: RATE, bass: new Float32Array(RATE * 60), kick: new Float32Array(RATE * 60), both: [0], found: { facts: { cleanNow: 0.2 } } };
-  effect = { status: { take, place: { song, tracks: ['kick'], laid: {} } }, parts: { hits: [new Float32Array(RATE * 60)], gains: [1] }, takeOf: vi.fn(async (x) => ({ id: 'n', ...x })) };
+  effect = { at: ['bass', 'fx'], status: { take, place: { song, kicks: ['kick'], laid: {}, meet: { kicks: [{ id: 'kick' }] } } }, parts: [{ x: new Float32Array(RATE * 60), ear: null, gain: 1 }], takeOf: vi.fn(async (x) => ({ id: 'n', ...x })) };
 });
 afterEach(() => { close?.(); vi.restoreAllMocks(); });
 const asked = () => made.flatMap((shop) => shop.jobs).filter((job) => job.task === 'judge').map((job) => job.data.kick);
@@ -52,7 +52,7 @@ it('tells of every kick as soon as it is found, the closest first, and stops at 
 it('does not offer one that fails in the whole song, nor two that sound alike', async () => {
   colours[POOL[3].id] = [2.1, 0, 0, 0, 0, 0];
   for (const i of [2, 3, 9]) clears[POOL[i].id] = 1;
-  sounds.soundOf.mockImplementation(async (_, __, ___, ____, _____, change) => new Float32Array(RATE * 60).fill(change && Object.values(change)[0].url === POOL[2].id ? 7 : 0));
+  sounds.soundOf.mockImplementation(async (_, __, ___, ____, _____, { change } = {}) => new Float32Array(RATE * 60).fill(change && Object.values(change)[0].url === POOL[2].id ? 7 : 0));
   wholes[7] = 0.5;
   const found = await suitingKicks(effect);
   expect(found.map((k) => k.id)).toEqual([POOL[3].id, POOL[9].id]);
