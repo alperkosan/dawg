@@ -12,6 +12,7 @@ import { WorkletEffect } from './WorkletEffect.js';
 import { ModernReverbEffect } from './ModernReverbEffect.js';
 import { ModernDelayEffect } from './ModernDelayEffect.js';
 import { joinSong } from './songTempo.js';
+import { BuguEffect } from './bugu/BuguEffect.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
@@ -317,6 +318,7 @@ export class EffectFactory {
    */
   static createEffect(context, type, preset = null, record = null) {
     const normalizedType = this.normalizeType(type);
+    if (normalizedType === 'bugu') return new BuguEffect(context, preset, record); // reads the notes, not only the sound
 
     // Prefer canonical EffectRegistry definitions so ALL 20 plugins (including OTT,
     // TransientDesigner, HalfTime, RhythmFX, Maximizer, Imager) have up-to-date params & worklets!
@@ -535,6 +537,9 @@ export class EffectFactory {
       const swing = 0.0036 * wow + 0.0003 * flutter + 0.005 * Math.max(0, 4 * flutter - 3);
       return 8 + Math.round(wet * swing * sampleRate) + oversampled(2) + 2;
     }
+
+    // The tape bend and the engines of a sound: latencyOf() of public/worklets/bugu/chain.js, the same for all of them
+    if (normalizedType === 'bugu') return Math.ceil(0.0062 * sampleRate) + 4 + 31 + 8 + Math.round(0.0003 * 0.7 * sampleRate) + 31 + 2 + 31;
 
     // 3. Sidechain Compressor (lookahead)
     if (normalizedType === 'sidechain-compressor') {

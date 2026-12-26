@@ -39,6 +39,7 @@ const EFFECT_WORKLET_PATHS = {
   'arcade-crusher-processor': '/worklets/effects/arcade-crusher-processor.js',
   'atmos-machine-processor': '/worklets/effects/atmos-machine-processor.js',
   'bass-enhancer-808-processor': '/worklets/effects/bass-enhancer-808-processor.js',
+  'bugu-processor': '/worklets/effects/bugu-processor.js',
   'clipper-processor': '/worklets/effects/clipper-processor.js',
   'compressor-processor': '/worklets/effects/compressor-processor.js',
   'delay-processor': '/worklets/effects/delay-processor.js',

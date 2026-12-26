@@ -257,6 +257,8 @@ export class MixerInsert {
       this._autoSleepState.aboveTimer = 0;
     }
 
+    effectNode?.settle?.(this.insertId, effectId); // Buğu follows the notes that play here
+
     // Notify AudioWorklet processor directly about initial bypass state
     const port = effectNode?.port || effectNode?.workletNode?.port;
     if (port && typeof port.postMessage === 'function') {

@@ -220,3 +220,13 @@ export function withMine(settings, change) {
   return { mine: { ...bag(settings.mine), [id]: mine } };
 }
 export const addEdit = (settings, edit) => withMine(settings, { edits: merge(bag(bag(bag(settings.mine)[resolve(settings).id]).edits), edit) });
+
+const NOTES = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3]; // beats of an echo, as in modern-delay-processor.js
+
+/** Seconds until a sound has died away after the last note. */
+export function tailOf(settings, bpm) {
+  const { recipe, off } = resolve(settings), { echo, room, echoGain = 0.5, roomGain = 0.6 } = recipe.trace;
+  if (off.trace) return 0.5;
+  const step = echo && echoGain ? (NOTES[echo.note] * 60) / bpm : 0, repeats = echo?.feedback > 0 ? 1 + Math.ceil(-2.5 / Math.log10(Math.min(0.95, echo.feedback))) : 1;
+  return Math.min(16, Math.max(1.5, step * repeats + (room && roomGain ? room.decay : 0) + 0.8));
+}

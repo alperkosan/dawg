@@ -38,12 +38,14 @@ export function setLiveTiming(inserts) {
   listeners.forEach(update => update());
 }
 
-const isOffline = (context) => typeof OfflineAudioContext !== 'undefined' && context instanceof OfflineAudioContext;
+export const isOffline = (context) => renders.has(context) ||  typeof OfflineAudioContext !== 'undefined' && context instanceof OfflineAudioContext;
 
-/** An offline render starts at `beats` in the song */
-export function setRenderPosition(context, bpm, beats = 0, offset = null) {
-  renders.set(context, { bpm, beats, offset });
+/** An offline render starts at `beats` in the song. `song`: { clips, patterns, instruments, tracks } for effects that read notes. */
+export function setRenderPosition(context, bpm, beats = 0, offset = null, song = null) {
+  renders.set(context, { bpm, beats, offset, song });
 }
+
+export const renderSong = (context) => { const { song, bpm } = renders.get(context) || {}; return song && { ...song, bpm }; };
 
 export function songTiming(context, effect = null) {
   if (renders.has(context) || isOffline(context)) {

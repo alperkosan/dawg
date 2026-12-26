@@ -79,7 +79,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     if (given.levels) this.levels = given.levels;
     if (given.score) this.setScore(given.score);
     for (const [id, swell] of given.swells || []) this.keep(given.sound.key, id, swell);
-    if (given.sound) this.wanted = given.sound;
+    if (given.sound) this.wanted = { ...given.sound, levels: this.levels };
     // An export starts with its first frame, there is no time to get ready. Live the thread must not be held up.
     if (given.sound && given.ready) while (this.wanted || this.building) this.change();
     if (this.slots[0].on) this.slots[0].level = 1;
@@ -89,10 +89,14 @@ class BuguProcessor extends AudioWorkletProcessor {
   receive(data) {
     const { type } = data;
     if (type === 'sound') {
-      this.wanted = data.sound;
-      if (data.levels) this.levels = data.levels;
+      this.wanted = { ...data.sound, levels: data.levels || this.levels };
       if (data.score) this.setScore(data.score);
-    } else if (type === 'levels') this.levels = data.levels;
+    } else if (type === 'levels') {
+      // They belong to the sound that was chosen last, also while it is still on its way
+      const newest = this.wanted || this.building?.sound;
+      if (newest) newest.levels = data.levels;
+      else this.levels = data.levels;
+    }
     else if (type === 'score') this.setScore(data.score);
     else if (type === 'clock') this.setClock(data.clock);
     else if (type === 'swell') {
@@ -209,6 +213,7 @@ class BuguProcessor extends AudioWorkletProcessor {
       // Moved values of the same sound glide
       if (playing && playing.sound.family === wanted.family && playing.chain.adjust(wanted.recipe, this.bpm)) {
         playing.sound = wanted;
+        this.levels = wanted.levels;
         this.wanted = null;
         return;
       }
@@ -252,9 +257,12 @@ class BuguProcessor extends AudioWorkletProcessor {
   }
 
   begin(slot) {
-    for (const s of this.slots) if (s.on && s !== slot) { s.leaving = true; for (const v of s.voices) v.leave = true; }
+    // The new one is heard after its latency: until then the old one stays
+    for (const s of this.slots) if (s.on && s !== slot) { s.leaving = true; s.wait = this.latency; for (const v of s.voices) v.leave = true; }
+    slot.chain.open = this.quiet * BLOCK > this.latency ? 1 : 0;
     Object.assign(slot, { on: true, leaving: false, hurry: false, level: 0, ring: 1 });
     slot.voices.length = 0;
+    this.levels = slot.sound.levels;
     slot.gains.set(this.levels.gains);
     slot.side = this.levels.side ?? 1;
     this.building = null;
@@ -329,7 +337,8 @@ class BuguProcessor extends AudioWorkletProcessor {
     }
     if (heard && this.hush) {
       // Stop: everything that still sounds is gone in 10 ms
-      for (let i = 0; i < BLOCK; i++) { this.hush = Math.max(0, this.hush - 1 / (0.01 * sampleRate)); mix[0][i] *= this.hush; mix[1][i] *= this.hush; }
+      const fall = 1 / (0.01 * sampleRate);
+      for (let i = 0; i < BLOCK; i++) { this.hush = Math.max(0, this.hush - fall); mix[0][i] *= this.hush; mix[1][i] *= this.hush; }
       if (!this.hush) this.restart();
     }
     if (!heard) this.hush = 0;
@@ -381,16 +390,21 @@ class BuguProcessor extends AudioWorkletProcessor {
     if (slot.leaving) {
       // It hears the input fade, so that nothing breaks off inside its echo
       source = this.fading ||= pair();
-      for (let i = 0; i < BLOCK; i++) { const g = Math.max(0, slot.level - i / (0.02 * sampleRate)); source[0][i] = this.input[0][i] * g; source[1][i] = this.input[1][i] * g; }
+      const fall = 1 / (0.02 * sampleRate);
+      for (let i = 0; i < BLOCK; i++) { const g = ease(Math.max(0, slot.level - Math.max(0, i - slot.wait) * fall)); source[0][i] = this.input[0][i] * g; source[1][i] = this.input[1][i] * g; }
     }
     chain.run(source, slot.leaving ? SILENT : this.events, beat, perBeat);
     const { near, far, echo, room, ducks } = chain, slew = 1 - Math.exp(-1 / (0.012 * sampleRate)), rise = 1 / (0.02 * sampleRate);
     const linger = Math.exp(-1 / ((slot.hurry ? 0.004 : 0.5) * sampleRate)), air = slot.leaving ? null : this.airs.get(sound.id), wait = 1 - Math.exp(-1 / (0.8 * sampleRate));
+    const out = 1 / (0.01 * sampleRate), back = 1 / (0.03 * sampleRate);
     const present = this.quiet * BLOCK < 4 * sampleRate ? 1 : 0, follow = 1 - Math.exp(-1 / (0.06 * sampleRate));
     let place = air ? Math.round(beat * perBeat) % air[0].length : 0;
     if (place < 0) place += air[0].length;
     for (let i = 0; i < BLOCK; i++) {
-      if (slot.leaving) { slot.level = Math.max(0, slot.level - rise); slot.ring *= linger; } else {
+      if (slot.leaving) {
+        if (slot.wait > 0) slot.wait--;
+        else { slot.level = Math.max(0, slot.level - rise); slot.ring *= linger; }
+      } else {
         slot.level = Math.min(1, slot.level + rise);
         for (let k = 0; k < 6; k++) gains[k] += (target[k] - gains[k]) * slew;
         slot.side += ((this.levels.side ?? 1) - slot.side) * slew;
@@ -399,14 +413,14 @@ class BuguProcessor extends AudioWorkletProcessor {
       for (const v of voices) {
         const d = v.end - (frame + i), n = v.swell.data[0].length;
         if (d < 1 || d > n) continue;
-        v.level = v.leave ? Math.max(0, v.level - 1 / (0.01 * sampleRate)) : Math.min(1, v.level + 1 / (0.03 * sampleRate));
+        v.level = v.leave ? Math.max(0, v.level - out) : Math.min(1, v.level + back);
         const open = 1 - (1 - inhale(d, n)) * v.level, g = v.gain * v.level;
         inside *= open;
         under *= 1 - (1 - v.floor) * Math.min(1, (1 - open) / 0.5);
         bl += v.swell.data[0][n - d] * g;
         br += v.swell.data[1][n - d] * g;
       }
-      const level = ease(slot.level), trace = (slot.leaving ? slot.ring * 0.7 : level) * inside * under, n = gains[0] * level * under, f = gains[1] * level * under;
+      const level = ease(slot.level), trace = (slot.leaving ? slot.ring * (0.7 + 0.3 * level) : level) * inside * under, n = gains[0] * level * under, f = gains[1] * level * under;
       const e = gains[2] * trace, r = gains[3] * trace, b = gains[4];
       const left = near[0][i] * n + far[0][i] * f + echo[0][i] * e + room[0][i] * r, right = near[1][i] * n + far[1][i] * f + echo[1][i] * e + room[1][i] * r;
       const middle = (left + right) / 2, apart = ((left - right) / 2) * slot.side, l = middle + apart, q = middle - apart;
@@ -435,7 +449,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     const playing = this.slots.find((s) => s.on && !s.leaving) || null;
     for (const s of this.slots) { s.on = false; s.voices.length = 0; }
     this.hush = 0;
-    if (playing) this.wanted ||= playing.sound;
+    if (playing) this.wanted ||= { ...playing.sound, levels: this.levels };
   }
 }
 

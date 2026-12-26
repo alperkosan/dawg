@@ -109,6 +109,7 @@ export class Chain {
     this.units = {};
     this.used = new Set();
     this.spaces = [new Space(), new Space()];
+    this.entry = stereo();
     this.mid = stereo();
     this.bent = stereo();
     this.feed = stereo();
@@ -183,6 +184,7 @@ export class Chain {
     for (const part of [this.bend, this.pad, this.align, this.low, this.traceLow, this.octaveLow]) part.clear();
     this.spaces.forEach((space, side) => Object.assign(space, { open: side ? 0 : 1, fade: side ? 0 : 1, idle: Boolean(side), stale: 0 }));
     this.space = this.wobble = this.hit = 0;
+    this.open = 1; // 0: something is already sounding when this chain comes in, so it lets it in softly
     this.stroke = null;
     this.since = Infinity; // frames since the last stroke was heard
     this.duck = 1;
@@ -235,7 +237,16 @@ export class Chain {
     for (const s of events.strokes) this.strokes.push({ frame: s.at, gap: s.gap, seed: s.seed, bent: false });
     for (const at of events.chords) this.chords.push(at);
 
-    const x = used.has('slow') ? units.slow.run(input) : input;
+    let x = used.has('slow') ? units.slow.run(input) : input;
+    if (this.open < 1) {
+      for (let i = 0; i < BLOCK; i++) {
+        this.open = Math.min(1, this.open + 1 / (0.025 * rate));
+        const g = ease(this.open);
+        this.entry[0][i] = x[0][i] * g;
+        this.entry[1][i] = x[1][i] * g;
+      }
+      x = this.entry;
+    }
     this._bend(x, bent, bend, M.bend || 0);
     let m = bent;
     if (used.has('octave')) {

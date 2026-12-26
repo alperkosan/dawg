@@ -465,6 +465,13 @@ export class EffectRegistry {
       ]
     });
 
+    // Buğu: twelve sounds behind a misted window. Its settings are not numbers of an AudioParam, see effects/bugu
+    this.register('Bugu', {
+      workletPath: '/worklets/effects/bugu-processor.js',
+      processorName: 'bugu-processor',
+      parameters: [{ name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }]
+    });
+
     console.log(`📚 EffectRegistry: Registered ${this.effects.size} effects`);
   }
 
@@ -535,6 +542,10 @@ export class EffectRegistry {
 
     // Load worklet if not already loaded
     const processorName = await this.loadEffect(effectType, audioContext);
+    if (effectType === 'Bugu') {
+      const { BuguEffect } = await import('./effects/bugu/BuguEffect.js');
+      return new BuguEffect(audioContext, settings);
+    }
 
     // 🎛️ SIDECHAIN: Compressor needs 2 inputs (main + sidechain)
     const needsSidechain = effectType === 'Compressor';
@@ -717,6 +728,13 @@ export class EffectRegistry {
         features: ['Wear', 'Wow and Flutter', 'Crackle', 'Hiss'],
         complexity: 'simple',
         cpuUsage: 'low'
+      },
+      'Bugu': {
+        category: 'spacetime-chamber',
+        version: '1.0',
+        features: ['Twelve Sounds', 'Breath Before Phrases', 'Distance', 'Air'],
+        complexity: 'simple',
+        cpuUsage: 'high'
       },
       'BassEnhancer808': {
         category: 'texture-lab',

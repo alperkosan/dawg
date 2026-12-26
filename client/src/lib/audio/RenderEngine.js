@@ -27,6 +27,9 @@ import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
 import { setRenderPosition } from './effects/songTempo.js';
+import { readyForRender } from './effects/bugu/BuguEffect.js';
+import { tailOf } from './effects/bugu/sounds.js';
+import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
   ensureEffectWorkletsLoaded,
   collectEffectTypesFromMixerTracks
@@ -69,6 +72,7 @@ function insertTail(fx, bpm) {
   const p = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.value ?? value]));
   if (fx.bypass || fx.enabled === false || p.wet === 0) return 0;
   const type = (fx.type || fx.effectType || '').toLowerCase();
+  if (type === 'bugu') return tailOf(values, bpm);
   if (type.includes('reverb') || type.includes('atmos')) {
     return (p.preDelay ?? 0.018) + (p.decay ?? 2.5) + 0.8;
   }
@@ -132,6 +136,7 @@ const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((even
 const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.map(({ midiNote }) => midiNote))])));
 
 async function renderAligned(context, trim) {
+  await readyForRender(context);
   const raw = await context.startRendering();
   if (!trim) return raw;
   const out = context.createBuffer(raw.numberOfChannels, raw.length - trim, raw.sampleRate);
@@ -289,7 +294,10 @@ export class RenderEngine {
       }
 
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
-      setRenderPosition(offlineContext, getCurrentBPM(), 0, arrival(mixerTracks, sampleRate, adc.trim, includeMasterEffects));
+      setRenderPosition(offlineContext, getCurrentBPM(), 0, arrival(mixerTracks, sampleRate, adc.trim, includeMasterEffects), {
+        clips: [{ patternId: patternData.id, startTime: 0, duration: calculatePatternLoopLength(patternData) / 4, loop: true }],
+        patterns: { [patternData.id]: patternData }, instruments: patternData.instruments, tracks: mixerTracks
+      });
 
       // ✅ LOAD WORKLETS: Ensure all effect processors are loaded
       await this._loadEffectWorklets(
@@ -559,7 +567,10 @@ export class RenderEngine {
       const allIds = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
       const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects, allInstruments.values());
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
-      setRenderPosition(offlineContext, bpm, 0, arrival(tracks, sampleRate, adc.trim, includeEffects));
+      setRenderPosition(offlineContext, bpm, 0, arrival(tracks, sampleRate, adc.trim, includeEffects), {
+        clips: patternSequence.map(({ patternData, startTime, duration }) => ({ patternId: patternData.id, startTime, duration })),
+        patterns: Object.fromEntries(patternSequence.map(({ patternData }) => [patternData.id, patternData])), instruments: Object.fromEntries(allInstruments), tracks
+      });
 
       // 4. LOAD WORKLETS
       await this._loadEffectWorklets(offlineContext, Array.from(allEffectTypes));
@@ -861,6 +872,7 @@ export class RenderEngine {
       source.start(0, sampleOffset, actualDuration);
 
       // Render
+      await readyForRender(offlineContext);
       const renderedBuffer = await offlineContext.startRendering();
 
       console.log(`🎬 Sample rendered: ${renderedBuffer.duration.toFixed(2)}s`);
@@ -953,6 +965,7 @@ export class RenderEngine {
       }
 
       // Render offline context
+      await readyForRender(offlineContext);
       let renderedBuffer = await offlineContext.startRendering();
 
       // Normalize if requested
@@ -1800,6 +1813,8 @@ export class RenderEngine {
             if (normType.includes('reverb') || normType.includes('atmos')) {
               const decay = Number(fx.settings?.decay ?? fx.parameters?.decay ?? 2.5);
               estimatedTail = Math.max(estimatedTail, Math.min(5.0, decay + 0.8));
+            } else if (normType === 'bugu') {
+              estimatedTail = Math.max(estimatedTail, Math.min(5.0, tailOf(fx.settings || fx.parameters, bpm)));
             } else if (normType.includes('delay')) {
               estimatedTail = Math.max(estimatedTail, 2.5);
             }
@@ -1934,7 +1949,9 @@ export class RenderEngine {
       onProgress?.({ stage: 'preparing', progress: 0.1 });
 
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
-      setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects));
+      setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
+        clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap
+      });
 
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};
@@ -2103,6 +2120,7 @@ export class RenderEngine {
       const tScheduled = performance.now();
 
       onProgress?.({ stage: 'rendering', progress: 0.45 });
+      await readyForRender(offlineContext);
       const rawBuffer = await offlineContext.startRendering();
       const tRendered = performance.now();
       onProgress?.({ stage: 'postprocessing', progress: 0.85 });

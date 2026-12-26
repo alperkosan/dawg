@@ -57,9 +57,14 @@ export function chordsOf(notes, beats) {
   const bass = Array.from({ length: size }, (_, b) => { const l = held.filter((n) => n.t <= b + 0.1 && n.t + n.d > b + 0.5); return l.length ? Math.min(...l.map((n) => n.m)) % 12 : null; });
   const two = (b) => chroma[wrap(b)].map((v, k) => v + chroma[wrap(b + 1)][k]);
   const likeness = (a, b) => { let s = 0, x = 1e-9, y = 1e-9; a.forEach((v, i) => { s += v * b[i]; x += v * v; y += b[i] * b[i]; }); return s / Math.sqrt(x * y); };
-  const changes = [];
+  const sounds = (b) => two(b).some((v) => v > 0), changes = [];
+  /** The harmony before `b`, however long ago it was: a rest is not a new chord, and must not end the trace of the last one. */
+  const earlier = (b, has) => { for (let k = 1; k <= size; k++) if (has(wrap(b - k))) return wrap(b - k); return null; };
   for (let b = 0; b < size; b += 2) {
-    const other = 1 - likeness(two(b), two(b - 2)), walks = bass[b] !== null && bass[wrap(b - 1)] !== null && bass[b] !== bass[wrap(b - 1)];
+    if (!sounds(b)) continue;
+    const last = earlier(b - 1, (k) => sounds(k)), below = earlier(b, (k) => bass[k] !== null);
+    if (last === null) continue;
+    const other = 1 - likeness(two(b), two(last)), walks = bass[b] !== null && below !== null && bass[b] !== bass[below];
     if (walks ? other > 0.1 : other > (b % 4 ? 0.8 : 0.5)) changes.push(b);
   }
   return changes.length > 1 ? changes : [];

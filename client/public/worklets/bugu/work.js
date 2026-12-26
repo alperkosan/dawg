@@ -26,9 +26,13 @@ export function fit({ x, rate, bpm, recipe, mix, strokes = [], chords = [] }) {
   const loudness = lufs(x, rate);
   if (loudness === null || loudness < QUIET) return null;
   const perBeat = (rate * 60) / bpm, c = chainAt(rate), frames = (list) => list.map((b) => Math.round(b * perBeat));
+  // A long room is not full at the first note, but it is when the melody comes round
+  const lead = Math.min(x[0].length, Math.round(Math.min(5, (recipe.trace.room?.decay ?? 0) * 0.8) * rate)), from = x[0].length - lead;
+  const led = x.map((ch) => { const y = new Float32Array(lead + ch.length); y.set(ch.subarray(from)); y.set(ch, lead); return y; });
+  const round = (list) => { const all = frames(list); return [...all.filter((f) => f >= from).map((f) => f - from), ...all.map((f) => f + lead)]; };
   for (const _ of c.prepare(recipe, bpm)); // eslint-disable-line no-unused-vars
-  c.sync(0, 0, bpm);
-  const layers = render(c, scaled(x, 10 ** ((-20 - loudness) / 20)), { strokes: frames(strokes), chords: frames(chords), perBeat }, latencyOf(rate));
+  c.sync(-lead / perBeat, 0, bpm);
+  const layers = render(c, scaled(led, 10 ** ((-20 - loudness) / 20)), { strokes: round(strokes), chords: round(chords), beat: -lead / perBeat, perBeat }, latencyOf(rate)).map((l) => l.map((ch) => ch.subarray(lead)));
   const side = sideFor(layers, mix), none = new Float32Array(x[0].length);
   for (const [l, r] of layers) for (let i = 0; side < 1 && i < l.length; i++) { const m = (l[i] + r[i]) / 2, d = ((l[i] - r[i]) / 2) * side; l[i] = m + d; r[i] = m - d; }
   const table = pairs([...layers, [none, none]], mix, rate);
