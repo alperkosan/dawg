@@ -49,6 +49,7 @@ class Stage {
     this.even = new Float64Array(this.n + frames);
     this.odd = new Float64Array(this.n + frames);
     this.late = new Float64Array(pad);
+    this.sums = new Float64Array(frames);
   }
 
   up(input, frames) {
@@ -56,7 +57,32 @@ class Stage {
     x.copyWithin(0, frames, frames + n);
     for (let i = 0; i < frames; i++) x[n + i] = input[i];
     const half = n >> 1;
-    for (let i = 0; i < frames; i++) {
+    let i = 0;
+    // Four samples side by side: the same sums, but the processor need not wait for one to finish before the next
+    for (; i + 4 <= frames; i += 4) {
+      const at = n + i;
+      let a = 0, b = 0, c = 0, d = 0;
+      // Of the values under the two arms of the filter only one each is new per tap
+      let p0 = x[at], p1 = x[at + 1], p2 = x[at + 2], p3 = x[at + 3], q0 = x[i + 1], q1 = x[i + 2], q2 = x[i + 3], q3 = x[i + 4];
+      for (let k = 0; k < half; k++) {
+        const g = h[k];
+        a += g * (p0 + q0);
+        b += g * (p1 + q1);
+        c += g * (p2 + q2);
+        d += g * (p3 + q3);
+        p3 = p2; p2 = p1; p1 = p0; p0 = x[at - 1 - k];
+        q0 = q1; q1 = q2; q2 = q3; q3 = x[i + 5 + k];
+      }
+      high[2 * i] = 2 * a;
+      high[2 * i + 1] = x[at - mid];
+      high[2 * i + 2] = 2 * b;
+      high[2 * i + 3] = x[at + 1 - mid];
+      high[2 * i + 4] = 2 * c;
+      high[2 * i + 5] = x[at + 2 - mid];
+      high[2 * i + 6] = 2 * d;
+      high[2 * i + 7] = x[at + 3 - mid];
+    }
+    for (; i < frames; i++) {
       const at = n + i;
       let sum = 0;
       for (let k = 0; k < half; k++) sum += h[k] * (x[at - k] + x[at - n + 1 + k]);
@@ -67,24 +93,40 @@ class Stage {
   }
 
   down(output, frames) {
-    const { h, n, mid, even, odd, high, pad, late } = this;
+    const { h, n, mid, even, odd, high, pad, late, sums } = this;
     even.copyWithin(0, frames, frames + n);
     odd.copyWithin(0, frames, frames + n);
     for (let i = 0; i < frames; i++) { even[n + i] = high[2 * i]; odd[n + i] = high[2 * i + 1]; }
     const half = n >> 1;
-    for (let i = 0; i < frames; i++) {
+    let i = 0;
+    for (; i + 4 <= frames; i += 4) {
+      const at = n + i;
+      let a = 0, b = 0, c = 0, d = 0;
+      let p0 = even[at], p1 = even[at + 1], p2 = even[at + 2], p3 = even[at + 3], q0 = even[i + 1], q1 = even[i + 2], q2 = even[i + 3], q3 = even[i + 4];
+      for (let k = 0; k < half; k++) {
+        const g = h[k];
+        a += g * (p0 + q0);
+        b += g * (p1 + q1);
+        c += g * (p2 + q2);
+        d += g * (p3 + q3);
+        p3 = p2; p2 = p1; p1 = p0; p0 = even[at - 1 - k];
+        q0 = q1; q1 = q2; q2 = q3; q3 = even[i + 5 + k];
+      }
+      sums[i] = a + 0.5 * odd[at - mid - 1];
+      sums[i + 1] = b + 0.5 * odd[at - mid];
+      sums[i + 2] = c + 0.5 * odd[at - mid + 1];
+      sums[i + 3] = d + 0.5 * odd[at - mid + 2];
+    }
+    for (; i < frames; i++) {
       const at = n + i;
       let sum = 0;
       for (let k = 0; k < half; k++) sum += h[k] * (even[at - k] + even[at - n + 1 + k]);
-      sum += 0.5 * odd[at - mid - 1];
-      if (pad) {
-        const now = sum;
-        sum = late[0];
-        for (let k = 1; k < pad; k++) late[k - 1] = late[k];
-        late[pad - 1] = now;
-      }
-      output[i] = sum;
+      sums[i] = sum + 0.5 * odd[at - mid - 1];
     }
+    // The last `pad` samples come out with the next block
+    for (let j = 0; j < pad; j++) output[j] = late[j];
+    for (let j = pad; j < frames; j++) output[j] = sums[j - pad];
+    for (let j = 0; j < pad; j++) late[j] = sums[frames - pad + j];
   }
 
   reset() {
