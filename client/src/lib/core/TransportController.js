@@ -36,6 +36,7 @@ class TransportController {
         this._fallbackCurrentStep = 0;
         this._bpm = 120;
         this._loopEnabled = true;
+        this._startStep = 0; // where playing began: Stop goes back there
         this._loopStart = 0;
         this._loopEnd = 64;
 
@@ -464,6 +465,7 @@ class TransportController {
 
         // ✅ UNIFIED: State is now in SAB, just update UI and emit events
         this._fallbackCurrentStep = step;
+        this._startStep = step;
         this.lastUpdateTime = Date.now();
 
         // ✅ HYBRID PLAYHEAD: Initialize interpolation at start position
@@ -487,10 +489,14 @@ class TransportController {
     }
 
     /**
-     * Stop playback and reset to loop start
+     * Stops and goes back to where playing began, so that a passage can be heard again and again; a second
+     * stop goes to the very beginning. As in FL Studio.
+     * @param {{ rewind?: boolean }} options rewind: to the beginning at once, for another song or mode
      */
-    async stop() {
+    async stop({ rewind = false } = {}) {
         const wasActive = this.isPlaying || this.isPaused;
+        const target = wasActive && !rewind ? this._startStep : 0;
+        if (rewind) this._startStep = 0;
         const wasNonZero = this.currentStep !== 0 || this._interpolation.visualPosition !== 0;
         if (!wasActive && !wasNonZero) {
             // Even when already stopped at step 0, run FL-style panic / tail flush
@@ -515,18 +521,16 @@ class TransportController {
             this.transport.stop();
         }
 
-        // Ensure transport position is explicitly reset to 0 even if already stopped at a seeked step
-        if (this.transport && this.transport.getCurrentStep?.() !== 0) {
-            this.transport.setPosition?.(0);
+        // The engine rewinds when it stops; the place to stay at is decided here
+        if (this.transport && this.transport.getCurrentStep?.() !== target) {
+            this.transport.setPosition?.(target);
         }
 
         // ✅ UNIFIED: State is now in SAB, just update UI and emit events
-        this._fallbackCurrentStep = 0;
+        this._fallbackCurrentStep = target;
         this.lastUpdateTime = now;
         this.clearGhostPosition();
-
-        // ✅ HYBRID PLAYHEAD: Reset interpolation to 0
-        this._resetInterpolation(0);
+        this._resetInterpolation(target);
 
         this._updateAllTransportUI('stop');
 
@@ -730,6 +734,7 @@ class TransportController {
         const newStep = Math.max(0, step);
 
         this.currentStep = newStep;
+        this._startStep = newStep; // where the user puts the playhead is where Stop returns to
 
         // ✅ HYBRID PLAYHEAD: Reset interpolation to new position immediately
         this._resetInterpolation(newStep);

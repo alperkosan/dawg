@@ -210,7 +210,6 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   // Loop regions (arrangement-specific, separate from pattern loop regions)
   arrangementLoopRegions: [],
   activeLoopRegionId: null, // of several loops the one that plays: touched last
-  patternLoops: {}, // { [patternId]: { start, end } } in steps: the part of a pattern that is repeated, for this visit
 
   // Viewport
   viewportOffset: { x: 0, y: 0 },
@@ -1418,9 +1417,11 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   /** Repeats a part of a pattern, given in steps; null repeats all of it again. */
   setPatternLoop: (patternId, loop) => {
-    const { [patternId]: before, ...others } = get().patternLoops;
-    if (!loop && !before) return;
-    set({ patternLoops: loop ? { ...others, [patternId]: { start: loop.start, end: loop.end } } : others });
+    const pattern = get().patterns[patternId];
+    const { loop: before, ...settings } = pattern?.settings || {};
+    if (!pattern || (before?.start === loop?.start && before?.end === loop?.end)) return;
+    if (loop) settings.loop = { start: loop.start, end: loop.end };
+    set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
     syncLoop({ switchOn: Boolean(loop) && !before });
   },
 

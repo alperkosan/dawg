@@ -240,6 +240,30 @@ export class BatchCommand extends ICommand {
 }
 
 /**
+ * The loop on the ruler: set, moved, resized or removed (null)
+ */
+export class SetLoopCommand extends ICommand {
+    constructor(before, after, setLoop) {
+        super();
+        this.before = before;
+        this.after = after;
+        this.setLoop = setLoop;
+    }
+
+    execute() {
+        this.setLoop(this.after);
+    }
+
+    undo() {
+        this.setLoop(this.before);
+    }
+
+    getDescription() {
+        return this.after ? 'Set loop' : 'Remove loop';
+    }
+}
+
+/**
  * Command Stack Manager
  * Manages undo/redo history
  */

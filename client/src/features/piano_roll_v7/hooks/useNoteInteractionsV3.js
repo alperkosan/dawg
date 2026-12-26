@@ -14,7 +14,8 @@ import {
     DeleteNotesCommand,
     UpdateNoteCommand,
     MoveNotesCommand,
-    BatchCommand
+    BatchCommand,
+    SetLoopCommand
 } from '@/features/piano_roll_v7/lib/tools/CommandStack';
 import { BatchUpdateNotesCommand } from '@/features/piano_roll_v7/lib/tools/MultiNoteCommand';
 import { TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
@@ -297,7 +298,8 @@ export function useNoteInteractionsV3({
     snapValue,
     currentInstrument,
     loopRegion,
-    setLoopRegion, // ✅ FL STUDIO FEATURE: Ctrl+L support
+    setLoopRegion,
+    rememberLoop, // (before, after): changes the loop as a step to undo
     // ✅ MIDI Recording
     isRecording = false,
     onRecordToggle = null
@@ -2470,11 +2472,8 @@ export function useNoteInteractionsV3({
             });
 
             if (notesToDuplicate.length === 0) {
-                // If no notes in range, just move the time selection forward
-                dispatch({
-                    type: Action.SET_TIME_RANGE,
-                    payload: { range: { start: minT + offset, end: maxT + offset } }
-                });
+                // If no notes in range, just move the loop forward
+                rememberLoop?.(loopRegion, { start: minT + offset, end: maxT + offset });
                 return;
             }
 
@@ -2512,7 +2511,9 @@ export function useNoteInteractionsV3({
                         execute: () => _addNotesToPattern(clones),
                         undo: () => _deleteNotesFromPattern(cloneIds),
                         getDescription: () => `Duplicate ${clones.length} note(s)`
-                    }
+                    },
+                    // The loop moves on with what was repeated, so that it can be repeated again
+                    ...(newTimeRange ? [new SetLoopCommand(loopRegion, newTimeRange, setLoopRegion)] : [])
                 ],
                 `Duplicate ${clones.length} note(s)`
             );
@@ -2524,10 +2525,7 @@ export function useNoteInteractionsV3({
         // Select the new clones
         select(cloneIds, 'replace');
 
-        // The loop moves on with what was repeated, so that it can be repeated again
-        if (newTimeRange) setLoopRegion?.(newTimeRange);
-
-    }, [state.timeRange, state.selection, notes, activePatternId, currentInstrument, _addNotesToPattern, _deleteNotesFromPattern, select, setLoopRegion]);
+    }, [state.timeRange, state.selection, notes, activePatternId, currentInstrument, _addNotesToPattern, _deleteNotesFromPattern, select, loopRegion, setLoopRegion, rememberLoop]);
 
     const quantizeNotes = useCallback((noteIds = null, quantizeStart = true, quantizeEnd = false) => {
         if (!activePatternId || !currentInstrument) return;
@@ -3137,14 +3135,14 @@ export function useNoteInteractionsV3({
         // Escape
         if (e.key === 'Escape') {
             e.preventDefault();
-            setLoopRegion?.(null);
+            rememberLoop?.(loopRegion, null);
 
             // ✅ Clear note selection
             clearSelection();
             return true;
         }
         return false; // Event not handled
-    }, [glueSelection, isRecording, notes, state.selection, state.timeRange, dispatch, setLoopRegion, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
+    }, [glueSelection, isRecording, notes, state.selection, state.timeRange, dispatch, rememberLoop, select, clearSelection, deleteNotesFromPattern, copyNotes, cutNotes, pasteNotes, addNotesToPattern, loopRegion, activePatternId, currentInstrument, updatePatternNotes, duplicateSelection, toggleMute, numericSnapValue]);
 
     // Clear stale selection/timeRange when switching active pattern or instrument
     useEffect(() => {
