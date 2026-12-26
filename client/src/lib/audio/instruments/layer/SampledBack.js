@@ -75,6 +75,7 @@ export class SampledBack extends MultiSampleInstrument {
   record() {
     if (this.sampleBuffers.size) return null;
     return loadBack({ recording: this.recording }, this.audioContext).then((buffers) => {
+      if (!this.voicePool) return; // gone meanwhile
       this.sampleBuffers = buffers;
       this.sampleMap = this._buildSampleMap();
     });

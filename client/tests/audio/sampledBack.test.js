@@ -136,6 +136,33 @@ describe('changing the sounds of a channel that is playing', () => {
     expect(before.isInitialized).toBe(false);
   });
 
+  it('lets go of what it no longer plays, without a complaint about the key that is down', async () => {
+    const instrument = await make({ back });
+    const before = instrument.back;
+    instrument.noteOn(60, 90, 1);
+    withBack(instrument, { ...back, recording: 'studio-strings' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(before.sampleBuffers.size).toBe(0);
+    expect(before.sampleMap).toBeNull();
+    expect([...instrument.activeNotes.keys()]).toEqual([60]);
+
+    const { front, back: strings } = instrument;
+    instrument.dispose();
+    expect([front.sampleBuffers.size, strings.sampleBuffers.size]).toEqual([0, 0]);
+    expect(console.error.mock.calls.filter(([text]) => /failed/.test(text))).toEqual([]);
+  });
+
+  it('does not come back to life when its recordings arrive too late', async () => {
+    const instrument = await make({ back });
+    slow = true;
+    withBack(instrument, { ...back, recording: 'studio-strings' });
+    const passedBy = instrument.next.back;
+    withBack(instrument, back);
+    await arrive();
+    expect(passedBy.sampleBuffers.size).toBe(0);
+    expect(instrument.back.recording).toBe('choir-oh');
+  });
+
   const others = [50, 62].map((midiNote) => ({ url: `other${midiNote}.wav`, midiNote }));
   const patch = (settings) => ({ multiSamples: others, decay: 300, sustain: 70, back: settings });
   const change = (instrument, params) => { instrument.updateParameters(params); return withBack(instrument, params.back); };

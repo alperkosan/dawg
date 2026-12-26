@@ -6,7 +6,7 @@ import { audioBufferPool } from '@/lib/audio/AudioBufferPool.js';
  * SampleLoader - Centralized audio sample loading with caching
  *
  * Features:
- * - Shared cache via AudioBufferPool (LRU eviction, ref counting)
+ * - Shared cache via AudioBufferPool (what nobody plays any more leaves the memory)
  * - Parallel loading with progress tracking
  * - Error handling and retry logic
  * - Support for multiple audio formats (WAV, OGG, MP3)
@@ -333,7 +333,7 @@ export class SampleLoader {
      * ✅ UPDATED: Checks AudioBufferPool
      */
     static isCached(url) {
-        return audioBufferPool.pool.has(url);
+        return Boolean(audioBufferPool.peek(url));
     }
 
     /**
@@ -341,6 +341,6 @@ export class SampleLoader {
      * ✅ UPDATED: Gets from AudioBufferPool
      */
     static getCached(url) {
-        return audioBufferPool.pool.get(url);
+        return audioBufferPool.peek(url);
     }
 }

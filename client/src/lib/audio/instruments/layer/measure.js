@@ -171,7 +171,8 @@ export async function measurePair(front, back, place = placeOf(back, homeOf(fron
   const recording = measureFront(front);
   const behind = (note) => note + 12 * octave + Math.round(front.data.pitch || 0);
   const { presetName, voicing, recording: recordings } = back;
-  const buffers = recordings && await once(`${rate} ${recordings}`, () => loadBack(back, new OfflineAudioContext(1, 1, rate)));
+  // Held only until it has been measured
+  const buffers = await loadBack(back, new OfflineAudioContext(1, 1, rate));
   const make = (attack, dark) => (context) => {
     const patch = backPatch({ ...back, fit: { cut, dark, attack } });
     if (recordings) return player(SampledBack, { id: 'back', recording: recordings, ...patch }, context, buffers);

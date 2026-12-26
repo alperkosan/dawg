@@ -426,6 +426,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         const loaded = await SampleLoader.preloadInstrument({ name: this.name, multiSamples: samples }, this.audioContext);
         if (this.multiSamples !== samples || !this.voicePool) return; // changed again, or gone
         loaded.forEach((buffer, url) => this.sampleBuffers.set(url, buffer));
+        const wanted = new Set(samples.map(({ url }) => url));
+        [...this.sampleBuffers.keys()].filter((url) => !wanted.has(url)).forEach((url) => this.sampleBuffers.delete(url));
         this.roundRobinCounters.clear();
         this.sampleMap = this._buildSampleMap();
     }
@@ -614,6 +616,12 @@ export class MultiSampleInstrument extends BaseInstrument {
             this.voicePool.dispose();
             this.voicePool = null;
         }
+        this.activeNotes.clear(); // they went with their voices
+
+        // The recordings leave the memory with whoever plays them last (see AudioBufferPool)
+        this.arriving = this.coming = this.company = null;
+        this.sampleBuffers = new Map();
+        this.sampleMap = null;
 
         // Disconnect master gain
         if (this.masterGain) {
