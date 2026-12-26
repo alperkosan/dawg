@@ -35,6 +35,11 @@ function read(line, at, delay) {
   return b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - e + f * (e - a + 3 * (b - c))));
 }
 
+// Echoes that stand still are worked out one part at a time for the whole block, see steady(). Shared by all delays.
+const BLOCK = 128;
+const block = () => new Float64Array(BLOCK);
+const WAY_L = block(), WAY_R = block(), X = block(), Y = block();
+
 class Diffuser {
   constructor(length) {
     this.buffer = new Float32Array(length);
@@ -53,6 +58,19 @@ class Diffuser {
     this.buffer[this.at] = w;
     if (++this.at === this.length) this.at = 0;
     return delayed - w * g;
+  }
+
+  block(x, g) {
+    const { buffer, length } = this;
+    let { at } = this;
+    for (let i = 0; i < BLOCK; i++) {
+      const delayed = buffer[at];
+      const w = x[i] + delayed * g;
+      buffer[at] = w;
+      if (++at === length) at = 0;
+      x[i] = delayed - w * g;
+    }
+    this.at = at;
   }
 }
 
@@ -126,6 +144,45 @@ class EchoLine {
   }
 }
 
+/** Whether the line only has to be read, far enough back for a whole block at once. */
+function settled(line, glide, reach) {
+  const diffused = line.diffuse && line.blend === 1 && line.ramp === 1 && !line.warm, plain = !line.diffuse && !line.blend;
+  return line.fade === 1 && (diffused || plain) && (glide || line.time === line.target)
+    && Math.min(line.time, line.target) - (diffused ? line.advance : 0) - reach > 2 * BLOCK;
+}
+
+/** A block from a settled line. `way` holds the movement of the tap on entry. */
+function follow(line, at, way, out, glide, g) {
+  const { buffer } = line, n = buffer.length, advance = line.blend ? line.advance : 0;
+  let { time } = line;
+  if (glide && (line.speed || time !== line.target)) {
+    let { speed } = line;
+    for (let i = 0; i < BLOCK; i++) {
+      const goal = Math.max(-0.5, Math.min(0.5, (line.target - time) * line.glide));
+      speed += (goal - speed) * line.acceleration;
+      time += speed;
+      way[i] = time + (way[i] - advance);
+    }
+    line.speed = speed;
+    line.time = time;
+  } else for (let i = 0; i < BLOCK; i++) way[i] = time + (way[i] - advance);
+  for (let i = 0; i < BLOCK; i++) {
+    const d = way[i], integer = d | 0, f = d - integer;
+    let index = at + i - integer;
+    if (index < 0) index += n;
+    else if (index >= n) index -= n;
+    const b = buffer[index];
+    const a = buffer[index + 1 === n ? 0 : index + 1];
+    const c = buffer[index ? index - 1 : n - 1];
+    const e = buffer[index < 2 ? index + n - 2 : index - 2];
+    out[i] = b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - e + f * (e - a + 3 * (b - c))));
+  }
+  if (line.blend) {
+    line.a.block(out, g);
+    line.b.block(out, g);
+  }
+}
+
 class ModernDelayProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -167,7 +224,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.flutterPole = 1 - Math.exp(-TAU * 14 / sr);
     this.reset();
     this.port.onmessage = ({ data: message }) => {
-      if (message.type === 'updateSettings') Object.assign(this.settings, message.data);
+      if (message.type === 'updateSettings') { Object.assign(this.settings, message.data); this.calm = null; }
       if (message.type === 'bypass') this.bypassed = Boolean(message.data?.bypassed ?? message.value);
       if (message.type === 'reset' || message.type === 'flush') {
         if (!this.current || this.bypassed || this._quietFrames) this.reset();
@@ -190,6 +247,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.timing = 1;
     this.current = null;
     this.satReady = false;
+    this.calm = null; // what steady() needs, while nothing moves
   }
 
   random() {
@@ -214,6 +272,12 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     }
 
     const { sr, left, right } = this;
+    if (this.still(parameters) && frames === BLOCK && !this.stop) {
+      this.meter(inL, inR);
+      this.steady(inL, inR, outL, outR, this.calm);
+      return true;
+    }
+    this.calm = null;
     const p = name => parameters[name]?.[0] ?? this.settings[name] ?? DEFAULTS[name];
     this.model = whole(p('delayModel'), this.model);
     this.note = whole(p('noteDivision'), this.note);
@@ -377,8 +441,100 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       this.reset();
       // A still-running source must not put a step into the empty line.
       this.inputFade = 0;
+    } else if (!moving && !warm && !v.noise && this.inputFade === 1 && this.current) {
+      const reach = Math.abs(v.wobble) + Math.abs(v.flutter);
+      // Whole taps go to digital()
+      const whole = !modulated && !glide && !saturate && !left.blend && !right.blend && Number.isInteger(left.time) && Number.isInteger(right.time);
+      if (!whole && settled(left, glide, reach) && settled(right, glide, reach)) this.calm = { v, glide, inc, modulated, saturate };
     }
     return true;
+  }
+
+  /** Is every setting what it was in the last block, and did nothing move then? */
+  still(parameters) {
+    const seen = this.seen ??= new Float64Array(NAMES.length).fill(NaN);
+    let same = this.calm !== null;
+    for (let i = 0; i < NAMES.length; i++) {
+      const value = parameters[NAMES[i]]?.[0];
+      if (value !== seen[i]) { seen[i] = value; same = false; }
+    }
+    if (!same) this.calm = null;
+    return same;
+  }
+
+  /** The same echoes to the last bit, at half the work: they are all older than a block. */
+  steady(inL, inR, outL, outR, { v, glide, inc, modulated, saturate }) {
+    const { left, right, at, flutterPole: k, flutterPeriod } = this;
+    if (modulated) {
+      let { phase, tick, goal, flutter1, flutter2, flutter3 } = this;
+      for (let i = 0; i < BLOCK; i++) {
+        phase += inc;
+        if (phase >= TAU) phase -= TAU;
+        const wow = Math.sin(phase) * v.wobble;
+        if (++tick === flutterPeriod) {
+          tick = 0;
+          goal = this.random();
+        }
+        flutter1 += k * (goal - flutter1);
+        flutter2 += k * (flutter1 - flutter2);
+        flutter3 += k * (flutter2 - flutter3);
+        const drift = flutter3 * v.flutter;
+        WAY_L[i] = drift + wow;
+        WAY_R[i] = drift - wow;
+      }
+      Object.assign(this, { phase, tick, goal, flutter1, flutter2, flutter3 });
+    } else {
+      WAY_L.fill(0);
+      WAY_R.fill(0);
+    }
+    follow(left, at, WAY_L, X, glide, v.diffusion);
+    follow(right, at, WAY_R, Y, glide, v.diffusion);
+    const { colour, pole, fbL, fbR, ping: pp, makeup } = v, stay = 1 - pp;
+    if (colour > 0.001) {
+      for (let i = 0; i < BLOCK; i++) {
+        X[i] = fastTanh(X[i] * colour) / colour;
+        Y[i] = fastTanh(Y[i] * colour) / colour;
+      }
+    }
+
+    const [echoL, echoR] = this.echo, lineL = left.buffer, lineR = right.buffer, n = lineL.length;
+    let l = finite(left.filter), r = finite(right.filter), to = at;
+    for (let i = 0; i < BLOCK; i++) {
+      const x = X[i], y = Y[i];
+      l = x + pole * (l - x);
+      r = y + pole * (r - y);
+      const a = finite(inL[i]), b = finite(inR[i]);
+      lineL[to] = a + (b - a) * pp * 0.5 + clamp(l * fbL * stay + r * fbR * pp * 0.9);
+      lineR[to] = b * stay + clamp(r * fbR * stay + l * fbL * pp * 0.9);
+      if (++to === n) to = 0;
+      echoL[i] = l * makeup;
+      echoR[i] = r * makeup;
+    }
+    left.filter = l;
+    right.filter = r;
+    this.at = to;
+
+    if (saturate) {
+      const { drive } = v, trim = 0.2 / Math.tanh(drive * 0.2);
+      for (let ch = 0; ch < 2; ch++) {
+        const os = this.over[ch], clean = this.echo[ch], wet = this.saturated;
+        const high = os.up(clean);
+        for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * drive) * trim;
+        os.down(wet);
+        for (let i = 0; i < BLOCK; i++) clean[i] += wet[i] - clean[i];
+      }
+    }
+    const { dry, wet, width } = v;
+    for (let i = 0; i < BLOCK; i++) {
+      const cross = (echoR[i] - echoL[i]) * width;
+      outL[i] = finite(inL[i]) * dry + (echoL[i] + cross) * wet;
+      if (outR) outR[i] = finite(inR[i]) * dry + (echoR[i] - cross) * wet;
+    }
+    if (!Number.isFinite(l + r + outL[BLOCK - 1])) {
+      this.reset();
+      outL.fill(0);
+      outR?.fill(0);
+    }
   }
 
   // Static integer taps need neither interpolation nor a second pass for the shaper.
@@ -427,6 +583,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   }
 }
 
+const NAMES = ModernDelayProcessor.parameterDescriptors.map(p => p.name);
 const DEFAULTS = Object.fromEntries(ModernDelayProcessor.parameterDescriptors.map(p => [p.name, p.defaultValue]));
 
 registerProcessor('modern-delay-processor', gated(ModernDelayProcessor, { hold: 7 }));
