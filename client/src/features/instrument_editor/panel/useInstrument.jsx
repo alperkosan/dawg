@@ -110,8 +110,8 @@ export function useInstrument(instrument, { onShare }) {
   const all = [...presets.factory, ...presets.user];
   const current = all.find((x) => x.id === presetId);
   const defaults = useMemo(
-    () => (current ? presetPatch(type, current) : readPatch(type, { presetName: instrument.presetName })),
-    [type, current?.id, version, instrument.presetName] // eslint-disable-line react-hooks/exhaustive-deps
+    () => (current ? presetPatch(type, current, v.voicing) : readPatch(type, { presetName: instrument.presetName, voicing: v.voicing })),
+    [type, current?.id, version, instrument.presetName, v.voicing] // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const loadPreset = (preset) => replace(presetPatch(type, preset), {

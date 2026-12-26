@@ -19,6 +19,7 @@ export class ADSREnvelope {
 
         // Velocity sensitivity
         this.velocitySensitivity = 0.5; // 0 = no velocity, 1 = full velocity
+        this.voicing = 1; // 0: the filter envelope of old projects, see synthPatch.js
 
         // ✅ ANALYTIC TRACKING: For JS modulation matrix polling
         this.triggerTime = null;
@@ -147,7 +148,10 @@ export class ADSREnvelope {
         const triggerTime = Math.max(now, startTime);
 
         const velocityFactor = velocity / 127;
-        let adjustedPeak = peakValue * (1 - this.velocitySensitivity + this.velocitySensitivity * velocityFactor);
+        const strength = 1 - this.velocitySensitivity + this.velocitySensitivity * velocityFactor;
+        // A soft note moves less far from the base. It used to lower the peak itself, down past the base.
+        const old = this.voicing === 0;
+        let adjustedPeak = old ? peakValue * strength : baseValue + (peakValue - baseValue) * strength;
 
         // ✅ Clamp filter frequency to valid range (max Nyquist frequency ~24kHz)
         if (param.constructor.name === 'AudioParam' && param.maxValue) {
@@ -192,7 +196,7 @@ export class ADSREnvelope {
         // ✅ DECAY: Decay phase (peak → sustain)
         const decayEnd = holdEnd + this.decay;
         const decayTarget = baseValue + (adjustedPeak - baseValue) * this.sustain;
-        const sustainLevel = Math.max(minValue, decayTarget);
+        const sustainLevel = Math.max(old ? minValue : 0.001, decayTarget); // below the base when the peak is
         rampParam(param, sustainLevel, decayEnd, true);
 
         // ✅ ANALYTIC TRACKING

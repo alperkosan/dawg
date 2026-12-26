@@ -6,7 +6,9 @@ import { getZenithPreset } from './zenithPresets.js';
 import { getPreset } from './presets.js';
 import { applyMacros, cleanMacros } from './macros.js';
 
-const SYNTH_KEYS = ['oscillators', 'filter', 'filterEnvelope', 'amplitudeEnvelope', 'effects', 'voiceMode', 'portamento', 'legato', 'masterVolume'];
+// `voicing` is no dial. 0 keeps the sound of a project or preset from before the synths were revoiced; those carry
+// no value, so whoever reads them writes 0 (savedPatch, ProjectSerializer). Anything else is the current sound.
+const SYNTH_KEYS = ['voicing', 'oscillators', 'filter', 'filterEnvelope', 'amplitudeEnvelope', 'effects', 'voiceMode', 'portamento', 'legato', 'masterVolume'];
 const SAMPLE_KEYS = [
   'gain', 'pan', 'pitch', 'reverse', 'cutItself',
   'envelopeEnabled', 'attack', 'decay', 'sustain', 'release',
@@ -73,10 +75,12 @@ export function pickPatch(type, source) {
 export function readPatch(type, source = {}) {
   const own = pickPatch(type, source);
   if (!isSynth(type)) return { ...copy(SAMPLE), cutItself: !source?.multiSamples?.length, ...own };
+  const { voicing = 1 } = own;
   const base = (type === 'zenith' ? getZenithPreset : getPreset)(source.presetName) || {};
   const layer = (key, defaults) => ({ ...defaults, ...base[key], ...own[key] });
   const oscillators = own.oscillators?.length ? own.oscillators : base.oscillators || [];
   const patch = {
+    voicing,
     oscillators: Array.from({ length: type === 'zenith' ? 4 : 3 }, (_, i) => ({ ...OSC, ...(type === 'zenith' && MORPH), ...(oscillators[i]?.waveform === 'supersaw' && SUPERSAW), ...oscillators[i] })),
     filter: layer('filter', FILTER),
     filterEnvelope: layer('filterEnvelope', ENV),
@@ -104,6 +108,9 @@ export function readPatch(type, source = {}) {
   }
   return copy(patch);
 }
+
+/** The same for a sound that was stored somewhere: a preset, a pack, a download. */
+export const savedPatch = (type, stored) => readPatch(type, { voicing: 0, ...stored });
 
 /** Does this instrument carry changes of its own, or does it simply play its factory preset? */
 const hasOwnSound = (type, source) => isSynth(type) && (KEYS[type].some((k) => source?.[k] !== undefined)

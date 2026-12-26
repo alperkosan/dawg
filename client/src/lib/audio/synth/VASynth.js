@@ -64,6 +64,7 @@ export class VASynth {
         this.lastPlayedFreq = null; // For portamento
         this.stale = false; // the next note needs new nodes
         this.number = 0; // which note of the song this is, see noteRandom
+        this.voicing = 1; // see synthPatch.js
 
         // Oscillator settings
         this.oscillatorSettings = [
@@ -836,10 +837,17 @@ export class VASynth {
         };
     }
 
+    setVoicing(voicing = 1) {
+        if (voicing !== this.voicing) this.stale = true;
+        this.voicing = this.filterEnvelope.voicing = voicing;
+    }
+
     /**
      * Load preset
      */
     loadPreset(preset) {
+        this.setVoicing(preset.voicing);
+
         if (preset.oscillators) {
             preset.oscillators.forEach((osc, i) => {
                 this.setOscillator(i, osc);

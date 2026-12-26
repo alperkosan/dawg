@@ -8,7 +8,7 @@ import { fetchSound } from '@/lib/audio/fetchSound';
 import { useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
-import { pickPatch } from '@/lib/audio/synth/synthPatch';
+import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useTimelineStore } from '@/store/TimelineStore';
@@ -71,6 +71,9 @@ function playedWithEnvelope({ multiSamples, envelopeEnabled, velocityCurveType, 
   if (envelopeEnabled === false && velocityCurveType !== undefined) return false;
   return Boolean(attack || decay || release || sustain !== undefined);
 }
+
+// The same for the sound of a synth, see synthPatch.js
+const voicing = ({ type, voicing: kept }, loading) => (isSynth(type) ? { voicing: kept ?? (loading ? 0 : 1) } : {});
 
 export class ProjectSerializer {
   static CURRENT_VERSION = '1.0.0';
@@ -876,6 +879,7 @@ export class ProjectSerializer {
         assetId: inst.assetId,
         // The sound itself: every setting made in the instrument window
         ...pickPatch(inst.type, inst),
+        ...voicing(inst, false),
         // Don't serialize audioBuffer - it's too large
       };
     });
@@ -1190,6 +1194,7 @@ export class ProjectSerializer {
           effectChain: instrumentChain(instData.effectChain, true),
           id: instrumentId, // Use validated unique ID
           type: instrumentType,
+          ...voicing({ ...instData, type: instrumentType }, true),
           mixerTrackId: mixerTrackId || instData.mixerTrackId || 'master', // Fallback to master if no match
           ...(playedWithEnvelope(instData, instrumentType) && { envelopeEnabled: true }),
         };

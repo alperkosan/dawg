@@ -2,7 +2,7 @@
  * Instrument presets: the factory list, the user's own sounds, sounds downloaded from the community,
  * and packs (one file with several sounds in it). Own waves live inside the patch, so nothing goes missing.
  */
-import { cleanPatch, isSynth, readPatch } from '@/lib/audio/synth/synthPatch';
+import { cleanPatch, isSynth, readPatch, savedPatch } from '@/lib/audio/synth/synthPatch';
 import { DRUM_KITS } from '@/config/drumKits';
 import { VA_SYNTH_PRESETS, ZENITH_SYNTH_PRESETS } from '@/config/instrumentCategories';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -39,8 +39,8 @@ export function listPresets(type, kit = false) {
   return { factory: [...(FACTORY[type] || []), ...community], user };
 }
 
-/** The complete patch of a listed preset. */
-export const presetPatch = (type, preset) => readPatch(type, preset.patch || { presetName: preset.presetName });
+/** The complete patch of a listed preset. A factory sound can be asked for as an old project has it. */
+export const presetPatch = (type, preset, voicing) => (preset.patch ? savedPatch(type, preset.patch) : readPatch(type, { presetName: preset.presetName, voicing }));
 
 export function savePreset(type, name, patch) {
   const list = load(key(type));
@@ -84,10 +84,10 @@ export function importPack(text) {
   const added = {};
   for (const entry of (Array.isArray(entries) ? entries : []).slice(0, 500)) {
     if (!isSynth(entry?.engine) || !entry.patch || typeof entry.patch !== 'object') continue;
-    const patch = readPatch(entry.engine, cleanPatch(entry.engine, entry.patch));
+    const patch = savedPatch(entry.engine, cleanPatch(entry.engine, entry.patch));
     const name = String(entry.name || 'Untitled').slice(0, 60);
     const own = load(key(entry.engine));
-    if (own.some((p) => p.name === name && JSON.stringify(readPatch(entry.engine, p.data)) === JSON.stringify(patch))) continue;
+    if (own.some((p) => p.name === name && JSON.stringify(savedPatch(entry.engine, p.data)) === JSON.stringify(patch))) continue;
     // Never overwrite a sound of the user's that happens to have the same name
     let free = name;
     for (let n = 2; own.some((p) => p.name === free); n++) free = `${name} ${n}`;

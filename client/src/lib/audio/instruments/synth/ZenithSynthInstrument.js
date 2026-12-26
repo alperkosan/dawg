@@ -685,6 +685,11 @@ export class ZenithSynthInstrument extends BaseInstrument {
      * Update parameters
      */
     updateParameters(updates) {
+        if (updates.voicing !== undefined) {
+            this.preset.voicing = updates.voicing;
+            this.voices.forEach((voice) => voice.setVoicing(updates.voicing));
+        }
+
         // Update preset data
         if (updates.oscillatorSettings) {
             this.preset.oscillators = updates.oscillatorSettings;

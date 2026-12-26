@@ -50,6 +50,7 @@ export class ZenithSynth {
         this._levelSources = [];
         this._drift = 0;
         this.number = 0; // which note of the song this is, see noteRandom
+        this.voicing = 1; // see synthPatch.js
         this._noteCutoff = 2000;
         this._restCutoff = 2000;
 
@@ -876,7 +877,7 @@ export class ZenithSynth {
      */
     _startCutoff(time) {
         this._noteCutoff = this._keyedCutoff();
-        this._restCutoff = this.filterSettings.cutoff; // where the release goes
+        this._restCutoff = this.voicing === 0 ? this.filterSettings.cutoff : this._noteCutoff; // where the release goes
         [this.filter, this.filter2].forEach((f) => f?.detune?.setTargetAtTime(0, time, 0.005));
         return this._noteCutoff;
     }
@@ -1014,10 +1015,17 @@ export class ZenithSynth {
         }
     }
 
+    setVoicing(voicing = 1) {
+        if (voicing !== this.voicing) this.stale = true;
+        this.voicing = this.filterEnvelope.voicing = voicing;
+    }
+
     /**
      * Load preset
      */
     loadPreset(preset) {
+        this.setVoicing(preset.voicing);
+
         // Set oscillators
         if (preset.oscillators && Array.isArray(preset.oscillators)) {
             preset.oscillators.forEach((oscSettings, index) => {

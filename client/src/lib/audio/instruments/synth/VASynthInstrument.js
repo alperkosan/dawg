@@ -87,6 +87,7 @@ export class VASynthInstrument extends BaseInstrument {
             // Load preset (allow live snapshot override for 1:1 offline rendering)
             // A saved or edited sound sits on top of the factory preset it started from
             const basePreset = { ...getPreset(this.presetName), ...patchToPreset('vasynth', this.data) };
+            if (this.data.type === 'synth') basePreset.voicing = 0; // a type only old projects have
             const overridePreset = this.data?.preset;
             if (overridePreset && typeof overridePreset === 'object') {
                 this.preset = {
@@ -706,6 +707,11 @@ export class VASynthInstrument extends BaseInstrument {
      */
     updateParameters(updates) {
         console.log('🎛️ VASynth updateParameters called:', updates);
+
+        if (updates.voicing !== undefined) {
+            this.preset.voicing = updates.voicing;
+            this.voices.forEach((voice) => voice.setVoicing(updates.voicing));
+        }
 
         // Update preset data first (for future voices)
         if (updates.oscillatorSettings) {

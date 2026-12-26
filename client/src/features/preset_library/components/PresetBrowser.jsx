@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react';
 import { Loader } from 'lucide-react';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
-import { cleanPatch, isSynth, readPatch } from '@/lib/audio/synth/synthPatch';
+import { cleanPatch, isSynth, savedPatch } from '@/lib/audio/synth/synthPatch';
 import { applyPatch } from '@/features/instrument_editor/panel/instrumentSound';
 import { useAuthStore } from '@/store/useAuthStore';
 import PresetCard from './PresetCard';
@@ -121,7 +121,7 @@ export default function PresetBrowser({ activeTab, searchQuery, filters }) {
             const open = panels['instrument-editor']?.isOpen && useInstrumentsStore.getState().instruments.find((i) => i.id === instrumentEditorId);
             const engine = (preset.engineType || preset.engine_type || 'zenith').toLowerCase();
             if (open && open.type === engine && isSynth(engine) && preset.presetData) {
-                applyPatch(open, readPatch(engine, cleanPatch(engine, preset.presetData)), { presetId: preset.id });
+                applyPatch(open, savedPatch(engine, cleanPatch(engine, preset.presetData)), { presetId: preset.id });
                 apiClient.showToast(`Preset "${preset.name}" applied!`, 'success', 3000);
             }
 
