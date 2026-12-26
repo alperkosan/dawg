@@ -247,7 +247,7 @@ export function LayerDeck({ p, layer, instrument, side, onSide, focus, onRemove 
         }}>
           <Side id="front" label={t('layer.front')} sound={recording} selected={side === 'front'} onSelect={() => onSide('front')} />
           <Side id="back" label={t('layer.behind')} sound={back} selected={side === 'back'} onSelect={() => onSide('back')}>
-            {back && <button type="button" className="fp-icon" title={t('layer.remove')} onClick={() => { onRemove(); layer.remove(); }}><X size={16} /></button>}
+            {back && <button type="button" className="fp-icon" title={t('layer.remove')} onClick={(e) => { e.currentTarget.previousSibling.focus(); onRemove(); layer.remove(); }}><X size={16} /></button>}
           </Side>
         </div>
         {back && (
