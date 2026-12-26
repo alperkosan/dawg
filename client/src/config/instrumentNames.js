@@ -74,3 +74,9 @@ export function instrumentKind(of) {
   if (multiSamples?.length) return 'keys';
   return type && type !== 'sample' ? 'synth' : 'wave';
 }
+
+const DRUM = /kick|snare|clap|snap|hat|hh|rim|tom|perc|cow ?bell|conga|clave|maraca|shaker|cymbal|crash|ride/i;
+
+/** A recorded 808 that is played as a bass line, not one of the drums of that machine. */
+export const isBass808 = ({ type = 'sample', name = '', multiSamples, pads }) => type === 'sample' && !multiSamples?.length && !pads
+  && /808/.test(name) && !DRUM.test(name);

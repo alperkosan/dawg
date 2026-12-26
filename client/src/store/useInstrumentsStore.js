@@ -1,6 +1,6 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
-import { nameFromFile } from '@/config/instrumentNames';
+import { isBass808, nameFromFile } from '@/config/instrumentNames';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 // ✅ Empty project - no initial data
@@ -140,7 +140,7 @@ export const useInstrumentsStore = create((set, get) => ({
       precomputed: {},
       effectChain: instrumentData.effectChain || [],
       isMuted: instrumentData.isMuted !== undefined ? instrumentData.isMuted : false, // ✅ FIX: Preserve mute state from saved project
-      cutItself: instrumentData.cutItself !== undefined ? instrumentData.cutItself : false, // ✅ FIX: Preserve cutItself state
+      cutItself: instrumentData.cutItself ?? isBass808(instrumentData), // an 808 line is one voice; its tails would pile up
       pianoRoll: instrumentData.pianoRoll !== undefined ? instrumentData.pianoRoll : true,
       // The sound the instrument was saved with (see synthPatch.js)
       ...pickPatch(instrumentData.type || 'sample', instrumentData),

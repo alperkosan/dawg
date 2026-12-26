@@ -130,6 +130,7 @@ export class ProjectSerializer {
         name: '808',
         type: 'sample',
         url: '/audio/samples/drums/808.wav',
+        cutItself: true,
         mixerTrackId: 'track-4',
         color: '#f59e0b',
       },
@@ -1194,6 +1195,7 @@ export class ProjectSerializer {
           effectChain: instrumentChain(instData.effectChain, true),
           id: instrumentId, // Use validated unique ID
           type: instrumentType,
+          cutItself: instData.cutItself ?? false, // what is new for an 808 is not for an old project
           ...voicing({ ...instData, type: instrumentType }, true),
           mixerTrackId: mixerTrackId || instData.mixerTrackId || 'master', // Fallback to master if no match
           ...(playedWithEnvelope(instData, instrumentType) && { envelopeEnabled: true }),
