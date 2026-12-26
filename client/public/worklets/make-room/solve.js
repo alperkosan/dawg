@@ -11,6 +11,8 @@ export const GOAL = {
   quiet: 9, // a bass this far under the head of the kick is simply too quiet
   far: 12, // dB. More than this and the bass would be gone, not aside
 };
+/** What still counts as good: a hit may miss the goal by this much. */
+export const CLEAR = { over: GOAL.head - 1, tail: GOAL.tail + 0.75, push: -1 };
 const HEAD = [0, 0.08], TAIL = [0.09, 0.22], AFTER = [0.25, 0.42];
 const db = (p) => 10 * Math.log10(p + 1e-14), pow = (d) => 10 ** (d / 10), clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sorted = (l) => l.filter(Number.isFinite).sort((a, b) => a - b);
@@ -224,7 +226,7 @@ function fit(a, want = GOAL.head) {
 /** Share of the hits that are as they should be: kick above the bass, its ring not over it, nothing eaten. */
 export function clean(a, low, gains, kick = a.kick) {
   const eaten = new Map(gains.list.map((q) => [q.i, q.gain])), l = a.both.filter((i) => eaten.has(i)), held = new Set(a.held);
-  return l.filter((i) => kick[i].head - low[i].head >= GOAL.head - 1 && !(held.has(i) && kick[i].tail - low[i].tail > GOAL.tail + 0.75) && eaten.get(i) >= -1).length / Math.max(1, l.length);
+  return l.filter((i) => kick[i].head - low[i].head >= CLEAR.over && !(held.has(i) && kick[i].tail - low[i].tail > CLEAR.tail) && eaten.get(i) >= CLEAR.push).length / Math.max(1, l.length);
 }
 
 /**

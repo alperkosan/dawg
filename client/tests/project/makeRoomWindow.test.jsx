@@ -160,7 +160,7 @@ describe('a proposal', () => {
     expect(store.getState().mixerTracks[0].volume).toBe(1.5);
     const update = vi.fn((id, values) => useInstrumentsStore.setState((s) => ({ instruments: s.instruments.map((i) => (i.id === id ? { ...i, ...values } : i)) })));
     useInstrumentsStore.setState({ instruments: [{ id: 'kick', type: 'sample' }], updateInstrument: update });
-    shortenKick('fx', { kick: { envelopeEnabled: true, attack: 0, decay: 230, sustain: 0, release: 30 } });
+    shortenKick('fx', { change: { kick: { envelopeEnabled: true, attack: 0, decay: 230, sustain: 0, release: 30 } } });
     expect(commandManager.history).toHaveLength(2);
     step('other', 'x', () => {}, () => {});
     expect(takeBack('fx')).toBe(true); // also when something else was done after it

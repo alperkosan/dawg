@@ -183,11 +183,12 @@ export class MakeRoomEffect extends BaseEffect {
     return { id, rate, bass, kick, ear, ...(await workshop.run('song', { id, rate, bass: like ? null : bass, kick, ear, like: like?.id, found })) };
   }
 
-  /** The takes a window still needs besides the one that is heard; all others are let go. */
+  /** The takes a window still needs besides the one that is heard and those that are proposed; all others are let go. */
   hold(ids = this.held, all = false) {
     this.held = ids;
     if (all) this.making.clear(); else ids.forEach((id) => this.making.delete(id));
-    for (const id of this.takes) if (id !== this.take?.id && !ids.includes(id) && !this.making.has(id)) this._forget(id);
+    const { shorter, suits = [] } = this.status, offered = [shorter, ...suits].map((one) => one?.take.id);
+    for (const id of this.takes) if (id !== this.take?.id && !ids.includes(id) && !offered.includes(id) && !this.making.has(id)) this._forget(id);
   }
 
   _forget(id) { this.takes.delete(id); if (workshop.running) workshop.run('forget', { id }).catch(() => {}); }

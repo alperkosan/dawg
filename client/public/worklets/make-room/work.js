@@ -1,8 +1,8 @@
 /** What takes more than a moment: listening to a song, measuring what is heard after every change, trying other kicks. */
 import { kindOf, loopOf } from './kind.js';
 import { BEFORE, PAD, SPAN, audible, kickLine, padded } from './picture.js';
-import { render } from './room.js';
-import { apart, atBest, clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
+import { backLine, pulled, render } from './room.js';
+import { CLEAR, apart, atBest, clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
 import { lufs, setRate } from '../result/measure.js';
 
 const songs = new Map(); // who asked -> { rate, bass, kick, heard, found, lines }
@@ -36,6 +36,58 @@ function part(a, from, to) {
   return { ...a, list, hits: list.map((i) => ({ ...a.hits[i], at: a.hits[i].at - from })), kick: list.map((i) => a.kick[i]), low: list.map((i) => a.low[i]), both: only(a.both), held: only(a.held), b: a.b.subarray(from, to), k: a.k.subarray(from, to), e: a.e === a.k ? null : a.e.subarray(from, to), K: a.K.subarray(from, to), B: a.B.subarray(from, to) };
 }
 
+/** How loud the bass has to be without the effect for the same loudness. */
+function evenGain({ rate, heard: a }, out) {
+  setRate(rate);
+  const aim = lufs(plus(out, a.k)), dry = (g) => { const x = plus(a.k, a.k); for (let i = 0; i < x.length; i++) x[i] = a.k[i] + a.b[i] * g; return lufs(x); };
+  let g0 = 1, v0 = dry(1), g = 1;
+  if (out !== a.b && Math.abs(v0 - aim) > 0.02) for (let i = 0, g1 = 10 ** ((aim - v0) / 20); i < 4; i++) { const v1 = dry(g1), next = v1 === v0 ? g1 : g1 + ((aim - v1) * (g1 - g0)) / (v1 - v0); g = g1; if (Math.abs(aim - v1) < 0.02) break; g0 = g1; v0 = v1; g1 = Math.min(4, Math.max(0.1, next)); }
+  return g;
+}
+
+/** The loudest sample of every ms: enough for a picture of a whole song. */
+export function peaks(x, rate) {
+  const y = new Float32Array(Math.floor((x.length * 1000) / rate));
+  for (let i = 0, j = 0; i < y.length; i++) { let t = 0; for (const e = Math.min(x.length, Math.floor(((i + 1) * rate) / 1000)); j < e; j++) { const v = x[j] < 0 ? -x[j] : x[j]; if (v > t) t = v; } y[i] = t; }
+  return y;
+}
+
+/**
+ * The song with these settings, hit by hit, read from the sound the effect makes:
+ * hits: [{ at, gap (ms), meets, counts, over, push, tail, covered, clear }]. meets: a bass sounds there too, counts: it is one of
+ * `all`; over: dB the kick stands above the bass; push: dB the bass
+ * adds to it, below 0 it eats it; tail: dB the ring of the kick stands above a held bass, else null; covered: ms after the hit
+ * until which that hides the bass, 0 when it does not. over, tail: of the whole song. clear, eaten of all: hits; limits: where
+ * a hit stops being clear.
+ * bass: its peaks, see above. gain: for a fair comparison with `before`; null when `quick`.
+ */
+export function result({ id, settings, quick = false }) {
+  const s = songs.get(id);
+  if (!s) return null;
+  const { rate, heard: a, found } = s, low0 = a.bottom || 28, on = settings.depth > 0 || settings.align > 0;
+  let out = a.b;
+  if (on && (settings.align || settings.bottom >= 10)) [out] = render([a.b], [a.e], { ...settings, level: 1, apart: apart(a) }, rate, { known: found.known }).out;
+  else if (on) {
+    const name = `${settings.hit} ${settings.back}`, lines = (s.pulls ||= new Map());
+    if (!lines.has(name)) { if (lines.size > 12) lines.clear(); lines.set(name, backLine(a.e, settings, rate)); }
+    out = pulled(a.b, lines.get(name), settings, rate);
+  }
+  const B = lows(out, rate, low0), low = moments(B, a.hits, rate), P = pushes(a, B), push = new Map(P.list.map((q) => [q.i, q.gain])), held = new Set(a.held), both = new Set(a.both), ms = 1000 / rate;
+  const hits = a.hits.map(({ at, gap }, i) => {
+    const over = a.kick[i].head - low[i].head, tail = held.has(i) ? a.kick[i].tail - low[i].tail : NaN;
+    let covered = 0;
+    if (tail > CLEAR.tail) {
+      const kick = ((s.rings ||= [])[i] ||= curve(a.k, at, 0.42, rate, low0)), bass = curve(out, at, 0.42, rate, low0), end = Math.min(kick.length, gap * 1000 - 20);
+      for (let t = 80; t < end; t++) if (kick[t] > bass[t] + 1) covered = t;
+    }
+    return { at: at * ms, gap: gap * 1000, meets: both.has(i), counts: push.has(i), over, push: push.get(i) ?? 0, tail: Number.isFinite(tail) ? tail : null, covered, clear: push.has(i) && over >= CLEAR.over && !(tail > CLEAR.tail) && push.get(i) >= CLEAR.push };
+  });
+  return {
+    hits, over: quarter(a.both.map((i) => hits[i].over)), tail: middle(a.held.map((i) => hits[i].tail ?? NaN)), clear: hits.filter((q) => q.clear).length, all: P.list.length, eaten: P.list.filter((q) => q.gain < CLEAR.push).length,
+    bass: peaks(out, rate), limits: CLEAR, gain: quick ? null : evenGain(s, out),
+  };
+}
+
 /**
  * What these settings make of the song, or of the hits between `from` and `to`; those also get their lines.
  * low, tail: dB the kick stands above the bass at the hit and in its ring. hits: { over, push }. gain: how loud the bass has
@@ -47,25 +99,19 @@ export function measure({ id, settings, from = null, to = null }) {
   const { rate, heard, found } = s, lead = from === null ? 0 : Math.min(from, Math.round(0.7 * rate)), a = from === null ? heard : part(heard, from - lead, to);
   const on = settings.depth > 0 || settings.align > 0, r = on ? render([a.b], [a.e || a.k], { ...settings, apart: apart(heard) }, rate, { known: found.known }) : { out: [a.b], turns: [] };
   const [out] = r.out, B = lows(out, rate, heard.bottom || 28), low = moments(B, a.hits, rate), P = pushes(a, B), push = new Map(P.list.map((q) => [q.i, q.gain]));
-  const result = {
+  const seen = {
     hits: a.hits.map((_, i) => ({ over: a.kick[i].head - low[i].head, push: push.get(i) ?? 0 })),
     over: quarter(a.both.map((i) => a.kick[i].head - low[i].head)), tail: middle(a.held.map((i) => a.kick[i].tail - low[i].tail)),
     clear: Math.round(clean(a, low, P) * P.list.length), all: P.list.length, eaten: P.eaten,
   };
-  if (from === null) {
-    setRate(rate);
-    const aim = lufs(plus(out, a.k)), dry = (g) => { const x = plus(a.k, a.k); for (let i = 0; i < x.length; i++) x[i] = a.k[i] + a.b[i] * g; return lufs(x); };
-    let g0 = 1, v0 = dry(1), g = 1;
-    if (on && Math.abs(v0 - aim) > 0.02) for (let i = 0, g1 = 10 ** ((aim - v0) / 20); i < 4; i++) { const v1 = dry(g1), next = v1 === v0 ? g1 : g1 + ((aim - v1) * (g1 - g0)) / (v1 - v0); g = g1; if (Math.abs(aim - v1) < 0.02) break; g0 = g1; v0 = v1; g1 = Math.min(4, Math.max(0.1, next)); }
-    return { ...result, gain: g };
-  }
+  if (from === null) return { ...seen, gain: evenGain(s, out) };
   const by = padded(out, rate), ky = padded(a.k, rate), sum = plus(by, ky), turn = (t) => { let d = 0; for (const [i, q] of r.turns) if (i <= t) d = q; return d; };
-  result.lines = a.list.map((i, k) => {
+  seen.lines = a.list.map((i, k) => {
     const q = a.hits[k], at = (PAD - BEFORE) * rate + q.at, bass = curve(by, at, SPAN, rate, heard.bottom || 28);
     if (!s.lines.has(i)) s.lines.set(i, kickLine(s.padded, heard.hits[i].at, rate, heard.bottom));
     return { bass, kick: audible(s.lines.get(i), bass, curve(sum, at, SPAN, rate, heard.bottom || 28)), turn: turn(q.at - 0.62 * rate) };
   });
-  return { ...result, list: a.list };
+  return { ...seen, list: a.list };
 }
 
 export const kinds = ({ sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) }));

@@ -79,21 +79,27 @@ function soundOfKick({ instrument: i, pad }, kick, by) {
 /** Only for a render: under its own name it would find the recordings of the running kit. */
 const unnamed = (instrument, change) => ({ [instrument.id]: { ...change, id: `try:${instrument.id}` } });
 
-/** The longest decay that lets the bass through: { [instrumentId]: envelope }, or null when none does or it is no sampler. */
+/**
+ * The longest decay that lets the bass through, in the words of a kick that suits: { id, change: { [instrument]: values }, take,
+ * settings }. Null when none is needed or it is no sampler.
+ */
 export async function shorterKick(effect) {
   const { place: { song, laid, kicks, meet }, take } = effect.status, { rate } = take, drums = kicks.flatMap((id) => drumsOf(song, id));
   if (!take.found.advice.shorten || !drums.length) return null;
-  const louder = 10 ** ((take.found.advice.raise?.by || 0) / 20), bass = take.bass.map((v) => v * louder);
+  const louder = 10 ** ((take.found.advice.raise?.by || 0) / 20), bass = louder === 1 ? take.bass : take.bass.map((v) => v * louder);
   let best = null;
   for (const decay of DECAYS) {
     const change = shortened(drums, decay);
     if (!Object.keys(change).length) continue;
-    const { found } = await help('tried', { rate, bass, ...together(await kicksOf(song, effect.at, meet, laid, rate, change), bass.length) });
-    if (effect.gone) return null;
-    best = change;
+    const sounds = together(await kicksOf(song, effect.at, meet, laid, rate, change), bass.length), { found } = await help('tried', { rate, bass, ...sounds });
+    if (effect.gone || effect.status.take !== take) return null;
+    best = { change, sounds, found };
     if (!found.advice.shorten) break;
   }
-  return best;
+  if (!best) return null;
+  // Whether it is short enough was asked for the bass as loud as it should be; what it sounds like now is another question
+  const tried = await effect.takeOf({ bass: take.bass, ...best.sounds, ...(louder === 1 && { found: best.found }) }, take);
+  return { id: 'shorter', change: best.change, take: tried, settings: tried.found.settings };
 }
 
 const recordingOf = (url) => SampleLoader.load(url, AudioEngineGlobal.get().audioContext);
@@ -155,7 +161,8 @@ const made = new WeakMap(); // take -> { shorter, suits }: promises, made once
 
 /**
  * While somebody looks at it, a Dalgakıran works out what it can propose, and says so in its status:
- * shorter: { [instrument]: values } | null, undefined while it is being looked for; suits: kicks that suit, more may follow;
+ * shorter: the kick with a shorter decay, null if there is none, undefined while it is being looked for; suits: other kicks,
+ * more may follow. Each is { id, change, take, settings }: `resultsOf(take)` tells what it would sound like;
  * seeking: it still looks for some. Returns how to end that.
  */
 export function propose(effect) {
@@ -184,9 +191,10 @@ export function propose(effect) {
     tries = 0;
     clearTimeout(timer);
     effect.say({ shorter: undefined, suits: [], seeking: false });
+    effect.hold();
     if (next) timer = setTimeout(work, 500, next);
   });
-  return () => { gone = true; clearTimeout(timer); unwatch(); close(); if (now) made.delete(now); effect.say({ shorter: undefined, suits: [], seeking: false }); };
+  return () => { gone = true; clearTimeout(timer); unwatch(); close(); if (now) made.delete(now); effect.say({ shorter: undefined, suits: [], seeking: false }); effect.hold(); };
 }
 
 /** Puts a sound into the running channel, without a word to the project. */
@@ -223,7 +231,7 @@ export function takeBack(effectId, from = 'history', to = 'redoStack') {
 }
 export const bringBack = (effectId) => takeBack(effectId, 'redoStack', 'history');
 
-export function shortenKick(effectId, change) {
+export function shortenKick(effectId, { change }) {
   const ids = Object.keys(change), before = Object.fromEntries(ids.map((id) => [id, pick(now(useInstrumentsStore, id), Object.keys(change[id]))]));
   const set = (values) => ids.forEach((id) => now(useInstrumentsStore, id) && useInstrumentsStore.getState().updateInstrument(id, values[id]));
   // A channel that never had an envelope has no values to go back to: switched off, they do not matter
