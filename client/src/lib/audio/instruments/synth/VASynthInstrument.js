@@ -74,6 +74,11 @@ export class VASynthInstrument extends BaseInstrument {
         });
     }
 
+    /** The voices a turned dial reaches: those of the keys, and in a render those of the song. */
+    _reachable() {
+        return [...this.voices.values(), ...this._offlineVoices];
+    }
+
     _isOfflineContext() {
         const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
             ? OfflineAudioContext
@@ -668,8 +673,6 @@ export class VASynthInstrument extends BaseInstrument {
      * @param {Object} updates - { oscillatorSettings, filterSettings, filterEnvelope, amplitudeEnvelope }
      */
     updateParameters(updates) {
-        console.log('🎛️ VASynth updateParameters called:', updates);
-
         if (updates.voicing !== undefined) {
             this.preset.voicing = updates.voicing;
             this.voices.forEach((voice) => voice.setVoicing(updates.voicing));
@@ -701,7 +704,7 @@ export class VASynthInstrument extends BaseInstrument {
         }
 
         // Update all active voices with new settings
-        this.voices.forEach(voice => {
+        this._reachable().forEach(voice => {
             try {
                 if (updates.oscillatorSettings) {
                     // ✅ FIX: Check if it's an array first
@@ -727,6 +730,8 @@ export class VASynthInstrument extends BaseInstrument {
                 if (updates.amplitudeEnvelope && voice.setAmplitudeEnvelope) {
                     voice.setAmplitudeEnvelope(updates.amplitudeEnvelope);
                 }
+
+                if (updates.masterVolume !== undefined) voice.setMasterVolume?.(updates.masterVolume);
 
                 // ✅ LFO PLAYBACK: Update LFO settings in active voices
                 if (updates.lfo1 && voice.updateParameters) {
@@ -754,8 +759,6 @@ export class VASynthInstrument extends BaseInstrument {
                 }
             });
         }
-
-        console.log('✅ VASynth parameters updated, active voices:', this.voices.size);
 
         // ✅ PHASE 2: Update Effects
         if (this.effects) {

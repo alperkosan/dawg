@@ -3,8 +3,7 @@ import { U } from '@/components/plugins/kit';
 import { fetchSound } from '@/lib/audio/fetchSound';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 
-export const pan = { show: (x) => (Math.abs(x) < 0.01 ? 'C' : `${x < 0 ? 'L' : 'R'}${Math.round(Math.abs(x) * 100)}`), read: (t) => (/l/i.test(t) ? -1 : 1) * Math.abs(U.num.read(t)) / 100 };
-export const semitones = { show: (x) => `${x > 0 ? '+' : ''}${x.toFixed(Math.abs(x % 1) > 0.05 ? 1 : 0)} st`, read: U.semi.read };
+export const { pan, tune: semitones } = U;
 
 /** The audio behind the instrument: the one already playing, else read from its file. */
 export function useBuffer(instrument, url = instrument.url) {

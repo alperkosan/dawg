@@ -11,6 +11,7 @@ import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { AudioProcessor } from './AudioProcessor';
 import { FileManager } from './FileManager';
 import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton RenderEngine
+import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
 import { audioAssetManager } from './AudioAssetManager';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
 import {
@@ -1266,13 +1267,15 @@ export class AudioExportManager {
    * The project as a listener hears it: every audible clip of the arrangement, or
    * the open pattern when nothing is arranged yet. At its real level, not normalized.
    * @param {(share: number) => void} [onProgress] 0 to 1
+   * @param {{ includeEffects?: boolean, sampleRate?: number, bpm?: number }} [options]
    * @returns {Promise<AudioBuffer>}
    */
-  async renderSong(onProgress = null) {
+  async renderSong(onProgress = null, options = {}) {
     const { silentChannels, useMixerStore } = await import('../../store/useMixerStore');
     const { useArrangementStore } = await import('../../store/useArrangementStore');
     const { usePlaybackStore } = await import('../../store/usePlaybackStore');
     const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
+    const { includeEffects = true, sampleRate = 44100, bpm = usePlaybackStore.getState().bpm || 120 } = options;
 
     const anySolo = arrangementTracks.some((track) => track.solo);
     const silent = new Set(arrangementTracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id));
@@ -1282,13 +1285,13 @@ export class AudioExportManager {
       (clip) => !clip.muted && !silent.has(clip.trackId) && !(mixerSolo && clip.type === 'audio' && !clip.mixerChannelId)
     );
 
-    if (arrangementClips.length === 0) {
+    if (!arrangementClips.some((clip) => !isAutomation(clip))) {
       const { audioBuffer } = await this.exportMaster(
         { normalize: false, fadeOut: false, download: false }, onProgress && ((percent) => onProgress(percent / 100))
       );
       return audioBuffer;
     }
-    if (clips.length === 0) throw new Error('Every clip in the arrangement is muted');
+    if (!clips.some((clip) => !isAutomation(clip))) throw new Error('Every clip in the arrangement is muted');
 
     // The renderer skips a recording it has no sound for, so wait for all of them
     const missing = () =>
@@ -1306,9 +1309,12 @@ export class AudioExportManager {
       instruments,
       mixerTracks,
       patterns,
-      bpm: usePlaybackStore.getState().bpm || 120,
-      sampleRate: 44100,
-      includeMasterEffects: true,
+      bpm,
+      sampleRate,
+      automation: automationPlan(arrangementClips, arrangementTracks),
+      includeTrackEffects: includeEffects,
+      includeMasterEffects: includeEffects,
+      applyMasterVolume: true,
       tailMode: 'leave',
       rangeStartBeats: 0,
       onProgress: onProgress && (({ progress }) => onProgress(progress)),
@@ -1355,46 +1361,15 @@ export class AudioExportManager {
         }
       } catch (err) { }
 
-      if (!clips || clips.length === 0) {
+      if (!clips.some((clip) => !isAutomation(clip))) {
         throw new Error('Arrangement has no clips');
       }
 
-      console.log(`🎵 Exporting arrangement: ${arrangementName} (${clips.length} clips)`);
-
       if (onProgress) onProgress(0, 'preparing');
 
-      // Convert clips to pattern sequence
-      const patterns = arrangementStore.patterns;
-      const patternSequence = [];
       const { usePlaybackStore } = await import('../../store/usePlaybackStore');
-      const bpm = arrangementTempo || usePlaybackStore.getState().bpm || 140;
-
-      for (const clip of clips) {
-        if (clip.type === 'pattern' && clip.patternId) {
-          const pattern = patterns[clip.patternId];
-          if (pattern && pattern.data) {
-            const { patternData } = await this._preparePatternSnapshot(
-              pattern,
-              { includeAutomation: true, asHeard: true }
-            );
-
-            const durationBeats = clip.duration || (pattern.settings?.length || 64) / 4;
-
-            patternSequence.push({
-              patternData,
-              startTime: clip.startTime || 0,
-              duration: durationBeats
-            });
-          }
-        }
-      }
-
-      if (patternSequence.length === 0) throw new Error('No pattern clips found to export');
-
-      if (onProgress) onProgress(20, 'rendering');
-
-      // Render
-      const renderResult = await this.renderEngine.renderArrangement(patternSequence, {
+      const bpm = arrangementTempo || usePlaybackStore.getState().bpm || 120;
+      const audioBuffer = await this.renderSong(onProgress && ((share) => onProgress(Math.round(share * 60), 'rendering')), {
         sampleRate: settings.quality.sampleRate || 44100,
         includeEffects: settings.includeEffects,
         bpm
@@ -1403,7 +1378,7 @@ export class AudioExportManager {
       if (onProgress) onProgress(60, 'processing');
 
       // Process
-      const processedBuffer = await this.audioProcessor.processAudio(renderResult.audioBuffer, {
+      const processedBuffer = await this.audioProcessor.processAudio(audioBuffer, {
         normalize: settings.normalize,
         fadeIn: settings.fadeIn,
         fadeOut: settings.fadeOut,

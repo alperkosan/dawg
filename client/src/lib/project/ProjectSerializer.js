@@ -13,6 +13,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { patternLoop } from '@/lib/core/loopRange';
 import { savedMarkers } from '@/lib/utils/markers';
+import { isAutomation } from '@/lib/automation/songAutomation';
 import { useTimelineStore } from '@/store/TimelineStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
@@ -964,6 +965,7 @@ export class ProjectSerializer {
       isFromExport: clip.isFromExport,
       originalPattern: clip.originalPattern,
       frozenSource: clip.frozenSource,
+      ...(isAutomation(clip) && { offset: clip.offset, target: clip.target, points: clip.points }),
     }));
   }
 
@@ -1502,6 +1504,7 @@ export class ProjectSerializer {
                 muted: clip.muted ?? false,
                 locked: clip.locked ?? false,
                 name: clip.name,
+                ...(isAutomation(clip) && { offset: clip.offset || 0, target: clip.target, points: clip.points || [] }),
               };
 
               store.arrangementClips.push(newClip);

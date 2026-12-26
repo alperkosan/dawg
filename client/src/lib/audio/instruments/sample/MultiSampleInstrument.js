@@ -545,8 +545,6 @@ export class MultiSampleInstrument extends BaseInstrument {
      * Called when user changes parameters in the editor
      */
     updateParameters(params) {
-        console.log(`🎛️ MultiSampleInstrument.updateParameters (${this.name}):`, params);
-
         if (params.multiSamples?.length && !this.data.pads && !params.pads) {
             if (!sameFiles(params.multiSamples, this.multiSamples)) return this._changeRecordings(params);
             this.arriving = this.coming = this.company = null; // back again before the others came
@@ -603,7 +601,6 @@ export class MultiSampleInstrument extends BaseInstrument {
         // ADSR and pitch are used by the next noteOn via trigger()
         // No need to update active voices, they keep their envelope
 
-        console.log(`✅ Parameters updated for ${this.name}`);
     }
 
     /**

@@ -10,11 +10,7 @@ import { OWN, waveOptions } from './waves';
 const own = (locale) => (locale === 'tr' ? 'Kendi sesin…' : 'Your own sound…');
 
 const NONE = { value: '', label: '—' };
-const cents = { show: (x) => `${x > 0 ? '+' : ''}${Math.round(x)} ct`, read: U.num.read };
-const octaves = { show: (x) => `${x > 0 ? '+' : ''}${Math.round(x)}`, read: U.num.read };
-const signedHz = { show: (x) => `${x > 0 ? '+' : x < 0 ? '-' : ''}${U.hz.show(Math.abs(x))}`, read: U.hz.read };
-const signedPct = { show: (x) => `${x > 0 ? '+' : ''}${Math.round(x * 100)}%`, read: U.pct.read };
-const times = { show: (x) => `${x.toFixed(2)}x`, read: U.num.read };
+const { cents, steps: octaves, signedHz, signedPct, times } = U;
 
 async function readWave(file) {
   const context = AudioEngineGlobal.get()?.audioContext || new AudioContext();

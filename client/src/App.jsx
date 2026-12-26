@@ -23,6 +23,7 @@ import StartupScreen from './components/StartUpScreen';
 import LoadingScreen from './components/layout/LoadingScreen';
 import TopToolbar from './features/toolbars/TopToolbar';
 import WorkspacePanel from './layout/WorkspacePanel';
+import { AutomationMenu } from './components/automation/AutomationMenu';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import Taskbar from './features/taskbar/Taskbar';
 import { PerformanceOverlay } from './components/debug/PerformanceOverlay';
@@ -350,6 +351,7 @@ function DAWApp() {
               <main className="app-main">
                 <Suspense fallback={<div>Yükleniyor...</div>}>
                   <WorkspacePanel />
+                  <AutomationMenu />
                 </Suspense>
               </main>
               <Taskbar />

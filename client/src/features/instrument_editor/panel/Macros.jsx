@@ -33,7 +33,7 @@ export function Macros({ p }) {
         return (
           <div className="inst-macro" key={i} data-empty={(empty && aiming === null) || undefined}>
             <Dial size="s" label={name} min={0} max={1} unit={U.pct} defaultValue={0} disabled={empty || aiming === i}
-              value={aiming === i ? 1 : m.value} onChange={(value) => p.setMacro(i, { value })} />
+              value={aiming === i ? 1 : m.value} onChange={(value) => p.setMacro(i, { value })} automate={p.place(`macros.${i}.value`)} />
             <MacroName name={name} title={t('plate.rename')} onChange={(text) => p.setMacro(i, { name: text })} />
             <button type="button" className="inst-macro__aim" aria-pressed={aiming === i} title={t('plate.assignHint')}
               onClick={() => p.aim(aiming === i ? null : i)}>{aiming === i ? 'Done' : 'Assign'}</button>

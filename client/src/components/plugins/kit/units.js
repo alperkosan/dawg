@@ -35,7 +35,17 @@ export const U = {
   x: { show: (v) => `${trim(v, 2)}x`, read: num },
   int: { show: (v) => trim(v, 0), read: num },
   num: { show: (v) => trim(v, 2), read: num },
+  pan: { // -1..1
+    show: (v) => (Math.abs(v) < 0.01 ? 'C' : `${v < 0 ? 'L' : 'R'}${Math.round(Math.abs(v) * 100)}`),
+    read: (t) => ((/l/i.test(t) ? -1 : 1) * Math.abs(num(t))) / 100,
+  },
+  tune: { show: (v) => `${v > 0 ? '+' : ''}${v.toFixed(Math.abs(v % 1) > 0.05 ? 1 : 0)} st`, read: num },
+  cents: { show: (v) => `${v > 0 ? '+' : ''}${Math.round(v)} ct`, read: num },
+  steps: { show: (v) => `${v > 0 ? '+' : ''}${Math.round(v)}`, read: num }, // whole, signed: octaves
+  signedPct: { show: (v) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}%`, read: (t) => num(t) / 100 },
+  times: { show: (v) => `${v.toFixed(2)}x`, read: num },
 };
+U.signedHz = { show: (v) => `${v > 0 ? '+' : v < 0 ? '-' : ''}${U.hz.show(Math.abs(v))}`, read: U.hz.read };
 
 export const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export const toDb = (lin) => (lin > 1e-7 ? 20 * Math.log10(lin) : -140);

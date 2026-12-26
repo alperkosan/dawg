@@ -40,11 +40,20 @@ export function clipColors(clip, track, accent) {
   };
 }
 
-/** Three notes for a pattern, a wave for a recording: the kind is told without reading */
+/** Three notes for a pattern, a wave for a recording, a way up for automation: the kind is told without reading */
 function drawKind(ctx, kind, x, y) {
   ctx.fillStyle = ink(0.8);
   if (kind === 'audio') [3, 7, 9, 5, 2].forEach((h, i) => ctx.fillRect(x + i * 2, y + (9 - h) / 2, 1, h));
-  else [[0, 0, 5], [3, 3.5, 6], [1, 7, 5]].forEach(([dx, dy, w]) => ctx.fillRect(x + dx, y + dy, w, 2));
+  else if (kind === 'automation') {
+    ctx.strokeStyle = ink(0.8);
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.moveTo(x, y + 8);
+    ctx.lineTo(x + 3.5, y + 8);
+    ctx.lineTo(x + 6.5, y + 1);
+    ctx.lineTo(x + 10, y + 1);
+    ctx.stroke();
+  } else [[0, 0, 5], [3, 3.5, 6], [1, 7, 5]].forEach(([dx, dy, w]) => ctx.fillRect(x + dx, y + dy, w, 2));
 }
 
 function drawHeader(ctx, { clip, x, y, width, colors, isSelected, kind, visibleLeft }) {

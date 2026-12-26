@@ -19,6 +19,10 @@ import { MixerService } from '@/lib/services/MixerService';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
 import { MIN_DB, MAX_DB } from '@/lib/utils/levelScale';
+import { openAutomationMenu } from '@/components/automation/openMenu';
+import { useHeard } from '@/lib/automation/heard';
+import { targetOf } from '@/lib/automation/targets';
+import { U } from '@/components/plugins/kit/units';
 import { ChannelMiniMeter } from './ChannelMeter';
 import { FaderScale } from './FaderScale';
 import { SendAcceptButton } from './SendAcceptButton';
@@ -79,8 +83,14 @@ const MixerChannelComponent = ({
     handleMixerParamChange(resolvedTrackId, 'pan', normalizedPan);
   }, [resolvedTrackId, handleMixerParamChange]);
 
-  const volume = track?.volume !== undefined ? track.volume : 0;
-  const panNormalized = track?.pan !== undefined ? track.pan : 0;
+  const place = { kind: 'channel', channelId: resolvedTrackId, owner: track?.name || resolvedTrackId };
+  const volumeTarget = targetOf({ ...place, key: 'volume' }, { label: t('auto.volume'), min: MIN_DB, max: MAX_DB, curve: 'fader', unit: U.db });
+  const panTarget = targetOf({ ...place, key: 'pan' }, { label: t('auto.pan'), min: -1, max: 1, unit: U.pan });
+  const setVolume = track?.volume !== undefined ? track.volume : 0;
+  const setPan = track?.pan !== undefined ? track.pan : 0;
+  // While the song moves them they show where they stand
+  const volume = useHeard(volumeTarget, setVolume);
+  const panNormalized = useHeard(panTarget, setPan);
   const panDisplay = Math.round(panNormalized * 100);
   const panLabel = formatPanReadout(panDisplay);
 
@@ -213,7 +223,7 @@ const MixerChannelComponent = ({
       </button>
 
       {/* 3. Bipolar Pan Control */}
-      <div className="mixer-channel-2__pan-container">
+      <div className="mixer-channel-2__pan-container" onContextMenu={(e) => openAutomationMenu(e, panTarget, setPan)}>
         <Knob
           value={panDisplay}
           min={-100}
@@ -231,7 +241,7 @@ const MixerChannelComponent = ({
 
       {/* 4. Side-by-Side Fader + Stereo Level Meter Bay */}
       <div className="mixer-channel-2__fader-bay">
-        <div className="mixer-channel-2__fader-slot">
+        <div className="mixer-channel-2__fader-slot" onContextMenu={(e) => openAutomationMenu(e, volumeTarget, setVolume)}>
           <Fader
             value={volume}
             min={MIN_DB}

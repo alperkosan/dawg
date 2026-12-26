@@ -201,7 +201,7 @@ export default function MultiBandEQUI(props) {
     },
   }));
 
-  const bind = (key, defaultValue) => ({ value: band?.[key], defaultValue, disabled: !band, onChange: (x) => change(band.id, { [key]: x }) });
+  const bind = (key, defaultValue) => ({ value: band?.[key], defaultValue, disabled: !band, onChange: (x) => change(band.id, { [key]: x }), automate: band && p.place(`bands.${band.id}.${key}`) });
   const dynamic = Boolean(band && hasGain(band) && band.dynamicEnabled);
   const end = (
     <Group end>

@@ -25,6 +25,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { fadeHandleAt, longestFade } from '../renderers/fades';
 import { snapToGrid } from '../renderers/gridRenderer';
+import { isAutomation } from '@/lib/automation/songAutomation';
 
 // ============================================================================
 // CONSTANTS
@@ -579,7 +580,8 @@ export function useClipInteraction(
         startTime: c.startTime,
         duration: c.duration,
         sampleOffset: c.sampleOffset || 0,
-        patternOffset: c.patternOffset || 0
+        patternOffset: c.patternOffset || 0,
+        offset: c.offset || 0
       });
     });
 
@@ -710,6 +712,7 @@ export function useClipInteraction(
         newDuration,
         newSampleOffset, // Include for audio clips
         newPatternOffset, // ✅ FIX: Include for pattern clips
+        newOffset: original.offset + newStartTime - original.startTime, // a curve stays where it is in the song
         x: worldX,
         y: worldY,
         width,
@@ -752,6 +755,7 @@ export function useClipInteraction(
         if (ghost.clip.type === 'pattern' && ghost.newPatternOffset !== undefined) {
           updates.patternOffset = ghost.newPatternOffset;
         }
+        if (isAutomation(ghost.clip)) updates.offset = ghost.newOffset;
 
         updateClip(ghost.clipId, updates);
       }));

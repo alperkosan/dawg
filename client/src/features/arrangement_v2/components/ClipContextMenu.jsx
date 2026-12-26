@@ -23,6 +23,7 @@ export function ClipContextMenu({
   y,
   clipIds,
   isPatternClip = false,
+  isAutomationClip = false,
   isFrozenClip = false,
   canUnfreeze = false,
   isMuted = false,
@@ -194,7 +195,7 @@ export function ClipContextMenu({
               onClick={() => handleAction(onOpenEditor)}
             >
               <span className="arr-v2-context-menu-icon">{isPatternClip ? '🎹' : '🎛️'}</span>
-              <span className="arr-v2-context-menu-label">{isPatternClip ? t.openNotes : t.openSample}</span>
+              <span className="arr-v2-context-menu-label">{isPatternClip ? t.openNotes : isAutomationClip ? t.openControl : t.openSample}</span>
               <span className="arr-v2-context-menu-shortcut">{t.doubleClick}</span>
             </button>
           )}

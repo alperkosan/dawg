@@ -1,6 +1,19 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
+import { openAutomationMenu } from '@/components/automation/openMenu';
+import { useHeard } from '@/lib/automation/heard';
+import { targetOf } from '@/lib/automation/targets';
 import { U, clamp, fromPos, toPos } from './units';
+
+/**
+ * What the song can do with a control. `automate` comes from `bind` and says which one it is; without it nothing happens.
+ * A right-click offers an automation clip, and while the song moves the control it shows where it stands.
+ */
+function useAutomation(automate, control, value) {
+  const target = automate ? targetOf(automate, control) : null;
+  const heard = useHeard(target, value);
+  return { heard, onContextMenu: target ? (e) => openAutomationMenu(e, target, value) : undefined };
+}
 
 /** Shared drag / wheel / keyboard / double-click behaviour for Dial and Fader. */
 function useValueDrag({ value, min, max, curve, step, defaultValue, onChange, horizontal, travel = 200, disabled }) {
@@ -106,9 +119,11 @@ const TICKS = 23;
  * Knob. Sizes: l = the one or two controls people reach for first, m = normal, s = secondary.
  * Drag up/down, Shift for fine, wheel, arrow keys, double-click to reset, click the value to type.
  */
-export function Dial({ label, value, min, max, defaultValue, onChange, unit = U.num, size = 'm', curve, step, bipolar, disabled, reach }) {
-  const safe = typeof value === 'number' && Number.isFinite(value) ? value : (defaultValue ?? min);
-  const { ref, handlers, active } = useValueDrag({ value: safe, min, max, curve, step, defaultValue, onChange, disabled });
+export function Dial({ label, value, min, max, defaultValue, onChange, unit = U.num, size = 'm', curve, step, bipolar, disabled, reach, automate }) {
+  const own = typeof value === 'number' && Number.isFinite(value) ? value : (defaultValue ?? min);
+  const { ref, handlers, active } = useValueDrag({ value: own, min, max, curve, step, defaultValue, onChange, disabled });
+  const { heard, onContextMenu } = useAutomation(automate, { label, min, max, curve, step, unit }, own);
+  const safe = active ? own : heard;
   const d = DIAL[size];
   const ring = size === 'l' ? 13 : 9;
   const box = d + ring * 2;
@@ -123,7 +138,7 @@ export function Dial({ label, value, min, max, defaultValue, onChange, unit = U.
   const at = (x, r) => [c + Math.sin(angle(x)) * r, c - Math.cos(angle(x)) * r];
 
   return (
-    <div className={`fp-dial fp-dial--${size}`} data-active={active || undefined} data-disabled={disabled || undefined}>
+    <div className={`fp-dial fp-dial--${size}`} onContextMenu={onContextMenu} data-active={active || undefined} data-disabled={disabled || undefined}>
       <span className="fp-label">{label}</span>
       <div ref={ref} className="fp-dial__knob" role="slider" tabIndex={disabled ? -1 : 0}
         aria-label={label} aria-valuemin={min} aria-valuemax={max} aria-valuenow={safe} aria-valuetext={unit.show(safe)}
@@ -151,14 +166,16 @@ export function Dial({ label, value, min, max, defaultValue, onChange, unit = U.
 }
 
 /** Straight fader; `vertical` for band levels, horizontal otherwise. */
-export function Fader({ label, value, min, max, defaultValue, onChange, unit = U.num, curve, step, vertical, length = vertical ? 120 : 160, disabled, reach }) {
-  const safe = typeof value === 'number' && Number.isFinite(value) ? value : (defaultValue ?? min);
-  const { ref, handlers } = useValueDrag({ value: safe, min, max, curve, step, defaultValue, onChange, disabled, horizontal: !vertical, travel: length });
+export function Fader({ label, value, min, max, defaultValue, onChange, unit = U.num, curve, step, vertical, length = vertical ? 120 : 160, disabled, reach, automate }) {
+  const own = typeof value === 'number' && Number.isFinite(value) ? value : (defaultValue ?? min);
+  const { ref, handlers, active } = useValueDrag({ value: own, min, max, curve, step, defaultValue, onChange, disabled, horizontal: !vertical, travel: length });
+  const { heard, onContextMenu } = useAutomation(automate, { label, min, max, curve, step, unit }, own);
+  const safe = active ? own : heard;
   const pos = toPos(safe, min, max, curve) * 100;
   const zero = min < 0 && max > 0 ? toPos(0, min, max, curve) * 100 : 0;
   const [a, b] = [Math.min(zero, pos), Math.max(zero, pos)];
   return (
-    <div className={`fp-fader ${vertical ? 'fp-fader--v' : ''}`} data-disabled={disabled || undefined}>
+    <div className={`fp-fader ${vertical ? 'fp-fader--v' : ''}`} onContextMenu={onContextMenu} data-disabled={disabled || undefined}>
       <span className="fp-label">{label}</span>
       <div ref={ref} className="fp-fader__track" role="slider" tabIndex={disabled ? -1 : 0}
         aria-label={label} aria-orientation={vertical ? 'vertical' : 'horizontal'}
@@ -174,13 +191,14 @@ export function Fader({ label, value, min, max, defaultValue, onChange, unit = U
 }
 
 /** Choose one of a few. options: [{ value, label, title? }] */
-export function Segments({ label, value, onChange, options, disabled }) {
+export function Segments({ label, value, onChange, options, disabled, automate }) {
+  const { heard, onContextMenu } = useAutomation(automate, { label: label || automate?.key, options }, value);
   return (
-    <div className="fp-field">
+    <div className="fp-field" onContextMenu={onContextMenu}>
       {label && <span className="fp-label">{label}</span>}
       <div className="fp-segments" role="radiogroup" aria-label={label}>
         {options.map((o) => (
-          <button key={String(o.value)} type="button" role="radio" aria-checked={o.value === value} title={o.title}
+          <button key={String(o.value)} type="button" role="radio" aria-checked={o.value === heard} title={o.title}
             disabled={disabled} onClick={() => onChange?.(o.value)}>{o.label}</button>
         ))}
       </div>
@@ -189,26 +207,28 @@ export function Segments({ label, value, onChange, options, disabled }) {
 }
 
 /** On/off. Stores 1 / 0 by default; pass on/off to store something else. */
-export function Switch({ label, value, onChange, on = 1, off = 0, title, disabled }) {
-  const checked = value === on || value === true;
+export function Switch({ label, value, onChange, on = 1, off = 0, title, disabled, automate }) {
+  const { heard, onContextMenu } = useAutomation(automate, { label, options: [{ value: off, label: 'Off' }, { value: on, label: 'On' }] }, value === true ? on : value);
+  const checked = heard === on || heard === true;
   return (
     <button type="button" className="fp-switch" role="switch" aria-checked={checked} title={title} disabled={disabled}
-      onClick={() => onChange?.(checked ? off : on)}>
+      onContextMenu={onContextMenu} onClick={() => onChange?.(checked ? off : on)}>
       <i aria-hidden="true" />{label}
     </button>
   );
 }
 
 /** Dropdown for longer lists. options: [{ value, label }] */
-export function Pick({ label, value, onChange, options, disabled }) {
+export function Pick({ label, value, onChange, options, disabled, automate }) {
   const id = useId();
+  const { heard, onContextMenu } = useAutomation(automate, { label: label || automate?.key, options }, value);
   const Option = (o) => <option key={String(o.value)} value={String(o.value)}>{o.label}</option>;
   const groups = [...new Set(options.map((o) => o.group))];
   return (
-    <div className="fp-field">
+    <div className="fp-field" onContextMenu={onContextMenu}>
       {label && <label className="fp-label" htmlFor={id}>{label}</label>}
       <div className="fp-pick">
-        <select id={id} aria-label={label} value={String(value ?? '')} disabled={disabled}
+        <select id={id} aria-label={label} value={String(heard ?? '')} disabled={disabled}
           onChange={(e) => onChange?.(options.find((o) => String(o.value) === e.target.value)?.value)}>
           {groups.map((group) => {
             const own = options.filter((o) => o.group === group).map(Option);

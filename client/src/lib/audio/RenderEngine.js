@@ -7,6 +7,8 @@
 
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
+import { SongMover, atTheirMost } from '@/lib/automation/SongMover';
+import { isAutomation } from '@/lib/automation/songAutomation';
 import { noteExpression, pressureAt } from './noteExpression.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
@@ -22,7 +24,7 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
-import { busesFedBy, renderOffsets, routeLatency } from './mixerRoutes.js';
+import { busesFedBy, mixerTiming, renderOffsets, routeLatency } from './mixerRoutes.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
@@ -1375,7 +1377,7 @@ export class RenderEngine {
    * @param {AudioContext} context - Audio context (offline or realtime)
    * @returns {AudioNode} Final output node of effect chain
    */
-  async _applyEffectChain(effectChainData, inputNode, context, trackId) {
+  async _applyEffectChain(effectChainData, inputNode, context, trackId, running = null) {
     if (!effectChainData || effectChainData.length === 0) {
       return inputNode;
     }
@@ -1426,6 +1428,8 @@ export class RenderEngine {
           continue;
         }
 
+        running?.effects.set(effectData.id, { node: effect });
+
         // Connect current node to effect input
         currentNode.connect(effect.inputNode);
 
@@ -1450,7 +1454,7 @@ export class RenderEngine {
    * @param {Object} mixerTrack - Mixer track settings from store
    * @returns {Promise<AudioNode>} - Output node after mixer processing
    */
-  async _createOfflineMixerChannel(offlineContext, sourceNode, mixerTrack) {
+  async _createOfflineMixerChannel(offlineContext, sourceNode, mixerTrack, running = null) {
     if (!mixerTrack) {
       console.warn('🎛️ No mixer track provided, bypassing mixer processing');
       return sourceNode;
@@ -1477,7 +1481,7 @@ export class RenderEngine {
       console.log(`  🎛️ Effects:`, effects.map(e => `${e.type} (bypass: ${e.bypass})`));
 
       try {
-        const effectOutput = await this._applyEffectChain(effects, currentNode, offlineContext, mixerTrack.id);
+        const effectOutput = await this._applyEffectChain(effects, currentNode, offlineContext, mixerTrack.id, running);
         currentNode = effectOutput;
         console.log(`  ✅ Mixer effects applied`);
       } catch (error) {
@@ -1493,15 +1497,17 @@ export class RenderEngine {
     gainNode.gain.setValueAtTime(gainValue, offlineContext.currentTime);
     currentNode.connect(gainNode);
     currentNode = gainNode;
+    if (running) running.gainNode = gainNode;
     console.log(`  ✅ Gain: ${gainValue.toFixed(2)} (${mixerTrack.gain !== undefined ? 'from insert' : 'default unity'})`);
 
     // 3. PAN (Stereo positioning)
-    if (mixerTrack.pan !== undefined && mixerTrack.pan !== 0) {
+    if (running || (mixerTrack.pan !== undefined && mixerTrack.pan !== 0)) {
       const panNode = offlineContext.createStereoPanner();
-      panNode.pan.setValueAtTime(mixerTrack.pan, offlineContext.currentTime);
+      panNode.pan.setValueAtTime(mixerTrack.pan || 0, offlineContext.currentTime);
+      if (running) running.panNode = panNode;
       currentNode.connect(panNode);
       currentNode = panNode;
-      console.log(`  ✅ Pan: ${mixerTrack.pan.toFixed(2)}`);
+      console.log(`  ✅ Pan: ${(mixerTrack.pan || 0).toFixed(2)}`);
     }
 
     // 4. 3-BAND EQ (Low/Mid/High)
@@ -1747,7 +1753,7 @@ export class RenderEngine {
   async renderClipsToAudio(clips, options = {}) {
     this.updateSampleRate();
 
-    const activeClips = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted);
+    const activeClips = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted && !isAutomation(c));
     if (activeClips.length === 0) {
       throw new Error('No unmuted clips to consolidate');
     }
@@ -1765,6 +1771,7 @@ export class RenderEngine {
       rangeStartBeats = null,
       rangeEndBeats = null,
       maxTailSeconds = 4.5,
+      automation = new Map(), // what the automation clips of the song move, from `automationPlan`
       onProgress = null
     } = options;
 
@@ -1917,7 +1924,7 @@ export class RenderEngine {
     }
 
     if (tailMode === 'leave') {
-      const tail = renderTail(mixerTrackMap, participatingTrackIds, bpm, includeTrackEffects, includeMasterEffects);
+      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, bpm, includeTrackEffects, includeMasterEffects);
       tailSeconds = Math.min(20, options.maxTailSeconds ?? 20, Math.max(tailSeconds, tail));
     }
 
@@ -1987,7 +1994,7 @@ export class RenderEngine {
       for (const [instrumentId, events] of patternNoteEventsByInst.entries()) {
         if (events.length === 0) continue;
         const instConfig = instrumentMap[instrumentId];
-        const ghost = await this._createGhostInstrument(offlineContext, instConfig);
+        const ghost = await this._createGhostInstrument(offlineContext, SongMover.beginning(instConfig, automation, startBeats));
         if (!ghost) continue;
         ghostInstruments.push(ghost);
 
@@ -2003,15 +2010,36 @@ export class RenderEngine {
           ghost.instrument, plan.get(instrumentId), instrumentId,
           (time) => startBeats * 4 + (time - adcDelaySec) / (secondsPerBeat / 4)
         );
-        noteQueues.push({ instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
+        noteQueues.push({ id: instrumentId, instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
 
       await prepared(noteQueues);
+
+      const running = new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost]));
+      const master = { effects: new Map() };
+      if (includeMasterEffects) running.set('master', master);
+      const ghosts = new Map(noteQueues.map(({ id, instrument }) => [id, instrument]));
+      const { faders, effects: positions } = mixerTiming(
+        !includeTrackEffects ? {} : includeMasterEffects ? mixerTrackMap : { ...mixerTrackMap, master: undefined }, sampleRate
+      );
+      const masterDelay = trim - globalMaxLatencySamples;
+      const mover = new SongMover(offlineContext, {
+        insert: (id) => running.get(id),
+        instrument: (id) => ghosts.get(id),
+        channelSet: (id) => mixerTrackMap[id],
+        instrumentSet: (id) => instrumentMap[id],
+        delay: ({ kind, channelId, effectId, instrumentId }) => (kind === 'instrument'
+          ? (delayOf(instrumentMap[instrumentId]) + masterDelay) / sampleRate
+          : (kind === 'effect' ? positions.get(effectId)?.seconds : faders.get(channelId)) || 0)
+      });
+      const beatAt = (time) => startBeats + (time - trim / sampleRate) / secondsPerBeat;
 
       // Notes are created window by window while rendering, like live playback does.
       // Creating them all up front made every voice run for the whole song, so the
       // render time grew with the square of the length.
       const scheduleNotesUntil = (until) => {
+        mover.write(automation, beatAt, until);
+        mover.turn(automation, beatAt); // a note begins with the dials where they stand
         for (const queue of noteQueues) {
           queue.automateUntil(until);
           for (; queue.next < queue.events.length; queue.next++) {
@@ -2022,7 +2050,7 @@ export class RenderEngine {
           }
         }
       };
-      const WINDOW = 1;
+      const WINDOW = mover.stepOf(automation) || 1;
       const MARGIN = 0.1; // seconds a note is known before it sounds
       scheduleNotesUntil(WINDOW + MARGIN);
       for (let at = WINDOW; at < totalRenderFrames / sampleRate; at += WINDOW) {
@@ -2103,7 +2131,8 @@ export class RenderEngine {
       // Master bus chain (OFF by default for 1:1 consolidation so live Master Bus isn't doubled!)
       let finalOutput = masterBus;
       if (includeMasterEffects && mixerTrackMap['master']) {
-        finalOutput = await this._createOfflineMixerChannel(offlineContext, masterBus, mixerTrackMap['master']);
+        finalOutput = await this._createOfflineMixerChannel(offlineContext, masterBus, mixerTrackMap['master'], master);
+        mover.write(automation, beatAt, WINDOW + MARGIN);
       }
       if (applyMasterVolume) {
         const masterVol = audioEngine?.masterGain?.gain?.value ?? 0.8;

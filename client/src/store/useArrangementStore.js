@@ -6,6 +6,8 @@ import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import { inOrder } from '@/lib/utils/markers';
+import { activeLoopRegion } from '@/lib/core/loopRange';
+import { isAutomation, positionOf } from '@/lib/automation/songAutomation';
 // ✅ Empty project - no initial data
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -961,6 +963,44 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     return get().addArrangementClip(clip);
   },
 
+  /**
+   * An automation clip for one control, flat at the value it has now: over the loop, or else over the song.
+   * It gets a track without clips, or a new one. All of it is one step to undo.
+   */
+  addAutomationClip: (target, value) => {
+    const { arrangementClips, arrangementTracks } = get();
+    const loop = activeLoopRegion(get());
+    const songEnd = Math.max(16, ...arrangementClips.filter((c) => !isAutomation(c)).map((c) => c.startTime + c.duration));
+    const startTime = loop ? loop.startTime : 0;
+    const duration = loop ? loop.endTime - loop.startTime : Math.ceil(songEnd / 4) * 4;
+    const at = positionOf(target, value);
+    const name = target.owner ? `${target.label}, ${target.owner}` : target.label;
+    const clip = {
+      id: `clip-${nanoid(8)}`,
+      type: 'automation',
+      startTime,
+      duration,
+      offset: 0,
+      name,
+      muted: false,
+      locked: false,
+      target,
+      points: [{ time: 0, value: at }, { time: duration, value: at }]
+    };
+    get().asOneUndoStep(() => {
+      const used = new Set(arrangementClips.map((c) => c.trackId));
+      const free = arrangementTracks.find((t) => !used.has(t.id) && !t.locked);
+      if (free) clip.trackId = free.id;
+      else {
+        get().addArrangementTrack(name);
+        clip.trackId = get().arrangementTracks.at(-1).id;
+      }
+      get().addArrangementClip(clip);
+    });
+    set({ selectedClipIds: [clip.id] });
+    return clip.id;
+  },
+
   removeArrangementClip: (clipId) => {
     const prevSnapshot = cloneArrangementSnapshot(get());
     const clip = get().arrangementClips.find(c => c.id === clipId);
@@ -1247,6 +1287,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       const currentPatternOffset = clip.patternOffset || 0;
       rightClip.patternOffset = currentPatternOffset + splitPointSteps;
     }
+
+    if (isAutomation(clip)) rightClip.offset = (clip.offset || 0) + splitPoint;
 
     set({
       arrangementClips: [

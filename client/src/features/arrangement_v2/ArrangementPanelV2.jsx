@@ -31,6 +31,10 @@ import { clipNotes } from './clipNotes';
 import { isKnownSong, rememberView } from './viewMemory';
 import { drawFadeHandle, drawFades, fadeHandles, fadeWidths, CLIP_HEADER } from './renderers/fades';
 import { FADE_MIN_WIDTH } from './hooks/useClipInteraction';
+import { useMixerStore } from '@/store/useMixerStore';
+import { useCurveEditing } from './hooks/useCurveEditing';
+import { renderAutomationClip } from './renderers/automationClipRenderer';
+import { clipToShow, onShowClip } from '@/components/automation/openMenu';
 import { TimelineRuler } from './components/TimelineRuler';
 import { TrackHeader } from './components/TrackHeader';
 import { ClipContextMenu } from './components/ClipContextMenu';
@@ -286,6 +290,16 @@ export function ArrangementPanelV2() {
           console.warn('⚠️ Audio buffer not found for assetId:', clip.assetId);
         }
       }
+    } else if (clip.type === 'automation') {
+      // The window of what it moves
+      const { target } = clip;
+      const panels = usePanelsStore.getState();
+      const channel = useMixerStore.getState().mixerTracks.find(x => x.id === target.channelId);
+      const effect = channel?.insertEffects?.find(fx => fx.id === target.effectId);
+      const instrument = useInstrumentsStore.getState().instruments.find(x => x.id === target.instrumentId);
+      if (instrument) panels.handleEditInstrument(instrument);
+      else if (effect && !panels.panels[`effect-${effect.id}`]?.isOpen) panels.togglePluginPanel(effect, channel);
+      else if (channel) panels.openPanel(effect ? `effect-${effect.id}` : 'mixer');
     } else if (clip.type === 'pattern' && clip.patternId) {
       // Double-clicking a pattern clip switches to that pattern & opens Piano Roll (FL/Ableton workflow)
       setActivePatternId(clip.patternId);
@@ -312,6 +326,12 @@ export function ArrangementPanelV2() {
     handleClipDoubleClick,
     containerRef
   );
+  const curve = useCurveEditing({
+    viewport, tracks,
+    pixelsPerBeat: constants.PIXELS_PER_BEAT * viewport.zoomX,
+    trackHeight: dimensions.trackHeight,
+    findClipAtPosition: clipInteraction.findClipAtPosition
+  });
   const {
     marqueeBox,
     hoveredClipId,
@@ -1049,6 +1069,25 @@ export function ArrangementPanelV2() {
     if (!quiet) showHud((hud) => hud.fit);
   }, [clips, eventHandlers, viewport.width, viewport.zoomY, LEFT_OFFSET, constants.PIXELS_PER_BEAT, showHud]);
 
+  // A clip that was asked for from somewhere else, such as one just made for a dial
+  const [askedClip, setAskedClip] = useState(clipToShow);
+  useEffect(() => onShowClip(() => setAskedClip(clipToShow())), []);
+  useEffect(() => {
+    if (!askedClip || !viewport.width) return;
+    const clip = clips.find(c => c.id === askedClip);
+    setAskedClip(null);
+    if (!clip) return;
+    useArrangementStore.getState().setArrangementSelection([clip.id]);
+    const pxPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+    const [left, right] = [clip.startTime * pxPerBeat, (clip.startTime + clip.duration) * pxPerBeat];
+    const top = tracks.findIndex(track => track.id === clip.trackId) * dimensions.trackHeight;
+    const { width, height } = canvasContainerRef.current.getBoundingClientRect();
+    const next = {};
+    if (right < viewport.scrollX + 60 || left > viewport.scrollX + width - 60) next.scrollX = Math.max(0, left - 40);
+    if (top < viewport.scrollY || top + dimensions.trackHeight > viewport.scrollY + height) next.scrollY = Math.max(0, top + dimensions.trackHeight - height + 24);
+    if (Object.keys(next).length) eventHandlers.updateViewport?.(next);
+  }, [askedClip, clips, tracks, viewport, eventHandlers, dimensions.trackHeight, constants]);
+
   // A song opened for the first time shows as a whole; an empty one stays as it is, also once clips come in
   useEffect(() => {
     if (!tracks.length || !viewport.width || isKnownSong(tracks)) return;
@@ -1284,6 +1323,7 @@ export function ArrangementPanelV2() {
 
     // While a fade or the gain is dragged, the waveform already looks the way it will sound
     const changing = new Map([
+      ...(curve.draft ? [[curve.draft.clipId, { points: curve.draft.points }]] : []),
       ...(fadeGhosts || []).map((ghost) => [ghost.clipId, { fadeIn: ghost.newFadeIn, fadeOut: ghost.newFadeOut }]),
       ...(gainGhosts || []).map((ghost) => [ghost.clipId, { gain: ghost.newGain }])
     ]);
@@ -1333,11 +1373,13 @@ export function ArrangementPanelV2() {
         const pattern = patterns[clip.patternId] || null;
         const steps = pattern?.settings?.length || pattern?.length || 64;
         renderPatternClip(ctx, clipNotes(pattern, instruments), pattern?.lengthBeats || steps / 4, clip, box, { ...renderOptions, emptyLabel: t.canvas.emptyPattern });
+      } else if (clip.type === 'automation') {
+        renderAutomationClip(ctx, clip, box, { ...renderOptions, active: curve.activeIn(clip.id) });
       }
     });
 
     ctx.restore();
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, dimensions?.trackHeight, patterns, instruments, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, curve.draft, curve.hover, dimensions?.trackHeight, patterns, instruments, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -2496,6 +2538,10 @@ export function ArrangementPanelV2() {
     // Convert directly to world canvas coordinates (zero double-offset!)
     const canvasX = localX + viewport.scrollX;
     const canvasY = localY + viewport.scrollY;
+    if (curve.rightClick(canvasX, canvasY)) {
+      setContextMenu(null);
+      return;
+    }
     const { findClipAtPosition } = clipInteraction;
     const clip = findClipAtPosition(canvasX, canvasY);
 
@@ -2624,6 +2670,11 @@ export function ArrangementPanelV2() {
       if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
         const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
         const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
+        const toWorld = (event) => {
+          const place = canvasContainerRef.current.getBoundingClientRect();
+          return { x: event.clientX - place.left + viewport.scrollX, y: event.clientY - place.top + viewport.scrollY };
+        };
+        if (!e.ctrlKey && !e.metaKey && curve.press(canvasX, canvasY, e, toWorld)) return;
         const hitClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
         if (!hitClip) {
           const now = performance.now();
@@ -2899,6 +2950,11 @@ export function ArrangementPanelV2() {
       }
     }
 
+    if (activeTool === 'select' && !dragGhosts && !resizeGhosts && !marqueeBox && canvasContainerRef.current) {
+      const place = canvasContainerRef.current.getBoundingClientRect();
+      const [x, y] = [e.clientX - place.left, e.clientY - place.top];
+      curve.point(x < 0 || y < 0 ? null : x + viewport.scrollX, y + viewport.scrollY);
+    }
     handleMouseMove(e);
     eventHandlers.onMouseMove(e);
 
@@ -3085,6 +3141,7 @@ export function ArrangementPanelV2() {
   };
 
   const handleCombinedMouseLeave = (e) => {
+    curve.point(null);
     handleMouseLeave(e);
     eventHandlers.onMouseLeave(e);
   };
@@ -3871,6 +3928,8 @@ export function ArrangementPanelV2() {
                             resizeGhosts ? (resizeGhosts[0]?.handle === 'left' ? CURSORS.resizeW : CURSORS.resizeE) :
                               fadeGhosts ? CURSORS.fade :
                                 gainGhosts ? CURSORS.gain :
+                                  curve.draft || (curve.hover && curve.hover.kind !== 'line') ? (curve.draft ? CURSORS.grabbing : CURSORS.grab) :
+                                  curve.hover ? CURSORS.draw :
                                   hoveredHandle?.handle === 'fadeIn' || hoveredHandle?.handle === 'fadeOut' ? CURSORS.fade :
                                     hoveredHandle?.handle === 'gain' ? CURSORS.gain :
                                       hoveredHandle?.handle === 'left' ? CURSORS.resizeW :
@@ -3885,6 +3944,7 @@ export function ArrangementPanelV2() {
           <canvas ref={clipsCanvasRef} className="arr-v2-canvas arr-v2-canvas-clips" />
           <canvas ref={handlesCanvasRef} className="arr-v2-canvas arr-v2-canvas-handles" />
           <canvas ref={fxCanvasRef} className="arr-v2-canvas arr-v2-canvas-fx" />
+          {curve.badge && <div className="arr-v2-curve-badge" style={{ left: curve.badge.x + 14, top: curve.badge.y - 30 }}>{curve.badge.text}</div>}
 
           {/* 60fps GPU-composited ghost transport preview needle across all tracks */}
           <div
@@ -3962,6 +4022,7 @@ export function ArrangementPanelV2() {
             y={contextMenu.y}
             clipIds={contextMenu.clipIds}
             isPatternClip={firstClip?.type === 'pattern'}
+            isAutomationClip={firstClip?.type === 'automation'}
             isFrozenClip={Boolean(firstClip?.isFrozen)}
             canUnfreeze={Boolean(firstClip?.isFrozen && firstClip?.frozenSource)}
             isMuted={menuClips.some(c => c.muted)}
@@ -3981,13 +4042,13 @@ export function ArrangementPanelV2() {
               const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
               showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
             } : null}
-            onConsolidateQuick={() => handleQuickConsolidateClips(contextMenu.clipIds)}
-            onConsolidateOptions={() => handleOpenConsolidateModal({
+            onConsolidateQuick={menuClips.some(c => c.type !== 'automation') ? () => handleQuickConsolidateClips(contextMenu.clipIds) : null}
+            onConsolidateOptions={menuClips.some(c => c.type !== 'automation') && (() => handleOpenConsolidateModal({
               targetType: 'clips',
               clipIds: contextMenu.clipIds,
               ...clipsDialogTexts(menuClips),
               defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
-            })}
+            }))}
             onUnfreeze={firstClip?.isFrozen && firstClip?.frozenSource ? () => handleUnfreezeClip(firstClip.id) : null}
             onOpenEditor={firstClip ? () => handleClipDoubleClick(firstClip) : null}
             onRename={handleRenameClip}

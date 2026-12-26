@@ -51,6 +51,11 @@ export class ZenithSynthInstrument extends BaseInstrument {
         });
     }
 
+    /** The voices a turned dial reaches: those of the keys, and in a render those of the song. */
+    _reachable() {
+        return [...this.voices.values(), ...this._offlineVoices];
+    }
+
     _isOfflineContext() {
         const OfflineCtx = typeof OfflineAudioContext !== 'undefined'
             ? OfflineAudioContext
@@ -722,7 +727,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         }
 
         // Update all active voices
-        this.voices.forEach(voice => {
+        this._reachable().forEach(voice => {
             try {
                 if (updates.oscillatorSettings && Array.isArray(updates.oscillatorSettings)) {
                     updates.oscillatorSettings.forEach((oscSettings, index) => {

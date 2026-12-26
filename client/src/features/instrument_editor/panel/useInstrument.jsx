@@ -13,6 +13,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { movesInInstrument } from '@/lib/automation/targets';
 import { hearPatch } from './instrumentSound';
 
 /** One enamel per engine, so you know which machine you are in before reading anything. */
@@ -40,7 +41,7 @@ const get = (source, path) => path.split('.').reduce((x, key) => x?.[key], sourc
  * State of an instrument window, in the shape <Faceplate> expects of a plugin.
  *   p.v                                  the patch (see synthPatch.js)
  *   p.set('filter.cutoff', 800)          or p.set({ 'fm.enabled': true, 'fm.depth': 2 })
- *   p.bind('filter.cutoff')              { value, defaultValue, onChange }
+ *   p.bind('filter.cutoff')              { value, defaultValue, onChange, automate }
  * You hear a change at once; the project gets it a moment later, so dragging stays light.
  */
 export function useInstrument(instrument, { onShare }) {
@@ -190,6 +191,7 @@ export function useInstrument(instrument, { onShare }) {
 
   const shown = useMemo(() => (aiming === null ? v : macroOpen(v, aiming)), [v, aiming]);
   const heard = useMemo(() => (aiming === null ? applyMacros(v) : shown), [v, aiming, shown]);
+  const place = (path) => (aiming === null && movesInInstrument(path) ? { kind: 'instrument', instrumentId: id, key: path, owner: instrument.name } : undefined);
   const bind = (path) => {
     const base = aiming === null ? undefined : macroBase(v, path);
     const target = v.macros?.flatMap((m, i) => (aiming === null || aiming === i ? m.targets : [])).find((x) => x.path === path);
@@ -198,11 +200,12 @@ export function useInstrument(instrument, { onShare }) {
       defaultValue: base ?? get(defaults, path), // while aiming, a double-click lets go of the dial
       onChange: (x) => set(path, x),
       reach: target && (aiming === null ? target.to : base),
+      automate: place(path),
     };
   };
 
   return {
-    id, type, v: shown, heard, set, bind, defaults,
+    id, type, v: shown, heard, set, bind, place, defaults,
     macros: v.macros, aiming, aim: aimWith,
     setMacro: (i, change) => apply({ ...latest.current, macros: latest.current.macros.map((m, j) => (j === i ? { ...m, ...change } : m)) }, ['macros']),
     removeSlot: (i) => apply(removeSlot(latest.current, i), ['modSlots', 'macros']),

@@ -17,6 +17,10 @@ import { pluginRegistry } from '@/config/pluginConfig';
 import { JOBS, getPlate } from '@/components/plugins/kit/plates';
 import { NewMark } from '@/components/common/NewMark';
 import { useNewItems } from '@/hooks/useNewItems';
+import { openAutomationMenu } from '@/components/automation/openMenu';
+import { useHeard } from '@/lib/automation/heard';
+import { mixOf, targetOf } from '@/lib/automation/targets';
+import { U } from '@/components/plugins/kit/units';
 import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 import { BRAND_ASSETS } from '@/config/brandAssets';
 import { useDrag, useDrop } from 'react-dnd';
@@ -83,12 +87,19 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
 
   const { t } = useLocale();
   const plate = getPlate(effect.type);
-  const mix = effect.settings?.wet !== undefined ? effect.settings.wet : 1.0;
-  const mixPercent = Math.round(mix * 100);
+  const defaults = pluginRegistry[effect.type]?.defaultSettings;
+  const blend = mixOf(defaults);
+  const mix = blend ? effect.settings?.[blend.key] ?? defaults[blend.key] : 1;
+  const target = blend && targetOf(
+    { kind: 'effect', channelId: track.id, effectId: effect.id, key: blend.key, owner: plate.name },
+    { label: 'Mix', min: 0, max: blend.max, unit: blend.max === 1 ? U.pct : U.pct100 }
+  );
+  const heardMix = useHeard(target, mix);
+  const mixPercent = blend ? Math.round((heardMix / blend.max) * 100) : 100;
   const isEnabled = !effect.bypass;
 
   const handleWetDryChange = (value) => {
-    handleMixerEffectChange(track.id, effect.id, 'wet', value);
+    handleMixerEffectChange(track.id, effect.id, blend.key, value);
   };
 
   return (
@@ -139,8 +150,9 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
       </div>
 
       {/* Inline Mix Row — completely isolated from drag-and-drop */}
-      <div
+      {blend && <div
         className="effects-rack__mix-row"
+        onContextMenu={(e) => openAutomationMenu(e, target, mix)}
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
         onMouseDown={(e) => e.stopPropagation()}
@@ -150,9 +162,9 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
         <input
           type="range"
           min="0"
-          max="1"
-          step="0.01"
-          value={mix}
+          max={blend.max}
+          step={blend.max / 100}
+          value={heardMix}
           draggable={false}
           onDragStart={(e) => e.preventDefault()}
           onChange={(e) => handleWetDryChange(parseFloat(e.target.value))}
@@ -161,7 +173,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           aria-label={`${t(`fxkind.${effect.type}`)} mix`}
         />
         <span className="effects-rack__mix-value">{mixPercent}%</span>
-      </div>
+      </div>}
     </div>
   );
 };

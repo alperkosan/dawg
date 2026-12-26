@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Snowflake, Flame, Loader2 } from 'lucide-react';
+import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Snowflake, Flame, Loader2, SlidersHorizontal } from 'lucide-react';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ClipInspectorBar.css';
 
@@ -174,6 +174,7 @@ export function ClipInspectorBar({
 
   // Single clip selected
   const isAudio = singleClip.type === 'audio';
+  const isAutomation = singleClip.type === 'automation';
   const isFrozen = Boolean(singleClip.isFrozen);
   const canUnfreeze = Boolean(isFrozen && singleClip.frozenSource);
   const gainVal = typeof singleClip.gain === 'number' ? singleClip.gain : 0;
@@ -185,8 +186,8 @@ export function ClipInspectorBar({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="arr-v2-inspector-group">
-        <span className={`arr-v2-inspector-badge ${isFrozen ? 'frozen' : isAudio ? 'audio' : 'pattern'}`}>
-          {isFrozen ? t.frozen : isAudio ? t.audio : t.pattern}
+        <span className={`arr-v2-inspector-badge ${isFrozen ? 'frozen' : isAudio ? 'audio' : isAutomation ? 'automation' : 'pattern'}`}>
+          {isFrozen ? t.frozen : isAudio ? t.audio : isAutomation ? t.automation : t.pattern}
         </span>
 
         <input
@@ -253,7 +254,8 @@ export function ClipInspectorBar({
           <span>{singleClip.muted ? texts.unmute : texts.mute}</span>
         </button>
 
-        {!isAudio && (
+        {isAutomation && <span className="arr-v2-inspector-metric">{t.curveHint}</span>}
+        {!isAudio && !isAutomation && (
           <button
             className="arr-v2-inspector-btn"
             onClick={() => onMakeUnique?.(singleClip.id)}
@@ -274,7 +276,7 @@ export function ClipInspectorBar({
             <Flame size={13} />
             <span>{texts.toPattern}</span>
           </button>
-        ) : (onConsolidateQuick || onConsolidateOptions) && (
+        ) : !isAutomation && (onConsolidateQuick || onConsolidateOptions) && (
           <button
             className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
             disabled={isConsolidating}
@@ -295,10 +297,10 @@ export function ClipInspectorBar({
         <button
           className="arr-v2-inspector-btn arr-v2-inspector-btn--accent"
           onClick={() => onOpenEditor?.(singleClip)}
-          title={isAudio ? t.openSampleHint : t.openNotesHint}
+          title={isAudio ? t.openSampleHint : isAutomation ? t.openControlHint : t.openNotesHint}
         >
-          {isAudio ? <Edit3 size={13} /> : <Music size={13} />}
-          <span>{isAudio ? t.openSample : t.openNotes}</span>
+          {isAudio ? <Edit3 size={13} /> : isAutomation ? <SlidersHorizontal size={13} /> : <Music size={13} />}
+          <span>{isAudio ? t.openSample : isAutomation ? t.openControl : t.openNotes}</span>
         </button>
 
         <button

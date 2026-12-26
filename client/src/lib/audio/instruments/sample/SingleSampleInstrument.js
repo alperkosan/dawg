@@ -236,7 +236,7 @@ export class SingleSampleInstrument extends BaseInstrument {
                 when: when.toFixed(3) + 's',
                 params: {
                     pitch: this.data.pitch || 0,
-                    gain: this.data.gain || 1,
+                    gain: this.data.gain ?? 1,
                     pan: this.data.pan || 0,
                     loop: this.data.loop,
                     loopStart: this.data.loopStart,
@@ -313,7 +313,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             // Create gain node for velocity + instrument gain
             const gainNode = this.audioContext.createGain();
             const velocityGain = Math.max(0, Math.min(1, velocity / 127));
-            const instrumentGain = this.data.gain || 1;
+            const instrumentGain = this.data.gain ?? 1;
             const totalGain = velocityGain * instrumentGain;
 
             // Apply ADSR envelope if defined
@@ -576,7 +576,6 @@ export class SingleSampleInstrument extends BaseInstrument {
      * Called when user changes parameters in the editor
      */
     updateParameters(params) {
-        console.log(`🎛️ SingleSampleInstrument.updateParameters (${this.name}):`, params);
         if (params && (Object.prototype.hasOwnProperty.call(params, 'reverse') || params.precomputed)) {
             this._markReverseDirty();
         }
@@ -606,8 +605,6 @@ export class SingleSampleInstrument extends BaseInstrument {
         }
 
         // `gain` is applied to every note when it starts; setting the master as well would count it twice
-
-        console.log(`✅ Parameters updated for ${this.name}`);
     }
 
     /**

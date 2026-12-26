@@ -23,6 +23,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
 
 export const DEFAULT_CONSOLIDATION_OPTIONS = {
   tailMode: 'leave',           // 'leave' | 'cut' | 'wrap'
@@ -343,7 +344,7 @@ class ConsolidationService {
     const opts = { ...DEFAULT_CONSOLIDATION_OPTIONS, ...options };
     const arrangementStore = useArrangementStore.getState();
     const idSet = new Set(Array.isArray(clipIds) ? clipIds : [clipIds]);
-    const targetClips = arrangementStore.arrangementClips.filter(c => idSet.has(c.id) && !c.muted);
+    const targetClips = arrangementStore.arrangementClips.filter(c => idSet.has(c.id) && !c.muted && !isAutomation(c));
 
     if (targetClips.length === 0) {
       throw new Error('No unmuted clips selected to consolidate');
@@ -361,6 +362,7 @@ class ConsolidationService {
 
       const rangeStartBeats = opts.rangeMode === 'song_start' ? 0 : null;
       const renderResult = await renderEngine.renderClipsToAudio(targetClips, {
+        automation: automationPlan(arrangementStore.arrangementClips, arrangementStore.arrangementTracks),
         patterns: arrangementStore.patterns,
         instruments,
         mixerTracks,
@@ -504,7 +506,7 @@ class ConsolidationService {
       throw new Error(`Track ${trackId} not found`);
     }
 
-    const trackClips = arrangementStore.arrangementClips.filter(c => c.trackId === trackId && !c.muted);
+    const trackClips = arrangementStore.arrangementClips.filter(c => c.trackId === trackId && !c.muted && !isAutomation(c));
     if (trackClips.length === 0) {
       throw new Error(`Track "${track.name}" has no active clips to consolidate`);
     }
@@ -733,6 +735,7 @@ class ConsolidationService {
       const renderEngine = getRenderEngine();
 
       const renderResult = await renderEngine.renderClipsToAudio(sourceClips, {
+        automation: automationPlan(useArrangementStore.getState().arrangementClips, useArrangementStore.getState().arrangementTracks),
         patterns,
         instruments,
         mixerTracks,

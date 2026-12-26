@@ -3,6 +3,8 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { PresetManager } from '@/services/PresetManager';
 import { parameterBatcher } from '@/services/ParameterBatcher';
 import { useAudioPlugin } from '@/hooks/useAudioPlugin';
+import { movesInEffect } from '@/lib/automation/targets';
+import { normalizeEffectParam } from '@/lib/audio/effects/parameterMappings.js';
 import { getPlate } from './plates';
 import { same, useHistory } from './useHistory';
 
@@ -15,7 +17,7 @@ const NONE = {};
  *   const p = usePlugin(props);
  *   p.v.threshold            current value (falls back to the plugin's default)
  *   p.set('threshold', -20)  or p.set({ threshold: -20, ratio: 4 })
- *   p.bind('threshold')      { value, defaultValue, onChange } for Dial, Fader, Switch, Segments, Pick
+ *   p.bind('threshold')      { value, defaultValue, onChange, automate } for Dial, Fader, Switch, Segments, Pick
  */
 export function usePlugin({ trackId, effect, effectNode, definition }) {
   const change = useMixerStore((s) => s.handleMixerEffectChange);
@@ -70,15 +72,21 @@ export function usePlugin({ trackId, effect, effectNode, definition }) {
     setPresetVersion((n) => n + 1);
   }, [manager]);
 
-  const bind = useCallback((key) => ({
-    value: v[key],
-    defaultValue: defaults[key],
-    onChange: (x) => set(key, x),
-  }), [v, defaults, set]);
+  // `at`: which setting the song moves, when that is not the one that is stored (a band of an equaliser)
+  const place = useCallback((at) => ({ kind: 'effect', channelId: trackId, effectId: effect.id, key: at, owner: getPlate(definition.type).name }), [trackId, effect.id, definition.type]);
+  const bind = useCallback((key) => {
+    const at = normalizeEffectParam(definition.type, key);
+    return {
+      value: v[key],
+      defaultValue: defaults[key],
+      onChange: (x) => set(key, x),
+      automate: movesInEffect(at, effectNode) ? place(at) : undefined,
+    };
+  }, [v, defaults, set, place, effectNode, definition.type]);
 
   return {
     trackId, effect, effectNode, definition, plate: getPlate(definition.type),
-    v, defaults, set, bind,
+    v, defaults, set, bind, place,
     bypass: Boolean(effect.bypass),
     toggleBypass: () => set('bypass', !effect.bypass),
     reset: () => change(trackId, effect.id, { ...defaults }, null, { clearPreset: true }),

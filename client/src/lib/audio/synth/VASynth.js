@@ -34,6 +34,8 @@ export class VASynth {
         this.amplitudeGain = null;
 
         // ✅ Create master gain in constructor (not in noteOn)
+        this._drift = 0;
+        this._noteCutoff = 2000; // the cutoff the sounding note began with
         this.masterGain = this.context.createGain();
         this.masterGain.gain.setValueAtTime(0.7, this.context.currentTime);
 
@@ -185,6 +187,8 @@ export class VASynth {
             // Legato keeps the envelopes running
             if (!this.legato || this.amplitudeEnvelope.isReleased) {
                 const baseCutoff = this._baseCutoff(midiNote, extendedParams);
+                this._noteCutoff = this.filterSettings.cutoff;
+                this.filter.detune.setTargetAtTime(0, time, 0.005);
                 this.filterEnvelope.triggerExponential(
                     this.filter.frequency, time, baseCutoff, baseCutoff + this.filterSettings.envelopeAmount, velocity
                 );
@@ -216,6 +220,7 @@ export class VASynth {
         // Create oscillators (supports standard waves, 18 custom wavetables, true Fourier PWM & stereo unison)
         const random = noteRandom(this.number, midiNote);
         const polyDrift = this.voiceMode === 'poly' ? (random() - 0.5) * 2.8 : 0;
+        this._drift = polyDrift;
 
         this.oscillatorSettings.forEach((settings, i) => {
             if (!settings.enabled) return;
@@ -273,6 +278,7 @@ export class VASynth {
         this.filter.Q.setValueAtTime(this.filterSettings.resonance, time);
 
         const baseCutoff = this._baseCutoff(midiNote, extendedParams);
+        this._noteCutoff = this.filterSettings.cutoff;
         this.filter.frequency.setValueAtTime(baseCutoff, time);
 
         // ✅ PHASE 2: Apply aftertouch to filter Q
@@ -683,12 +689,24 @@ export class VASynth {
     setOscillator(index, settings) {
         if (index < 0 || index > 2) return;
 
-        this.oscillatorSettings[index] = {
-            ...this.oscillatorSettings[index],
-            ...settings
-        };
-
-        this._restart();
+        const before = this.oscillatorSettings[index] || {};
+        const after = this.oscillatorSettings[index] = { ...before, ...settings };
+        const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
+        if (!changed.length) return;
+        // A sounding voice follows its level and fine tuning; anything else is built into the nodes
+        const osc = this.oscillators[index];
+        if (!osc || !changed.every((key) => ['level', 'detune', 'unisonDetune'].includes(key))) {
+            this._restart();
+            return;
+        }
+        const now = this.context.currentTime;
+        if (after.level !== before.level) {
+            const level = (index === 0 && this._levelSource?.offset) || this.oscillatorGains[index].gain;
+            level.setTargetAtTime(after.level, now, 0.015);
+        }
+        const detune = (after.detune || 0) + this._drift;
+        if (osc.setDetune) osc.setDetune(after.unisonDetune ?? 40, detune);
+        else if (after.detune !== before.detune) osc.detune.setTargetAtTime(detune, now, 0.015);
     }
 
     /** New nodes for a change the running ones cannot follow: now for a sounding note, else with the next one. */
@@ -719,33 +737,22 @@ export class VASynth {
             this.filterDrive.curve = this._createDriveCurve(this.filterSettings.drive);
         }
 
-        // Apply to current filter if playing
-        // Note: Key tracking is note-specific, so it's not applied here
-        // It will be applied on next noteOn() call
         if (this.isPlaying && this.filter) {
             if (settings.type !== undefined) {
                 this.filter.type = settings.type;
             }
             if (settings.cutoff !== undefined) {
-                // ✅ KEY TRACKING: Don't apply cutoff directly if key tracking is enabled
-                // Key tracking modifies cutoff per-note, so we can't set a global value
-                if (this.filterSettings.keyTracking === 0 || this.filterSettings.keyTracking === undefined) {
-                    this.filter.frequency.setValueAtTime(
-                        settings.cutoff,
-                        this.context.currentTime
-                    );
-                }
+                // Moved as an interval from where the note began: the envelope and the key tracking go on underneath
+                const cents = 1200 * Math.log2(Math.max(20, settings.cutoff) / Math.max(20, this._noteCutoff));
+                this.filter.detune.setTargetAtTime(cents, this.context.currentTime, 0.015);
             }
             if (settings.resonance !== undefined) {
-                this.filter.Q.setValueAtTime(
-                    settings.resonance,
-                    this.context.currentTime
-                );
+                this.filter.Q.setTargetAtTime(settings.resonance, this.context.currentTime, 0.015);
             }
 
             // ✅ FILTER DRIVE: If drive changed significantly, restart note to apply drive node
             // Drive node is created in noteOn(), so we need to restart to apply changes
-            if (driveChanged) this._restart();
+            if (driveChanged && !this.filterDrive) this._restart();
         } else if (driveChanged) {
             this.stale = true;
         }
@@ -884,8 +891,6 @@ export class VASynth {
      * Called when user changes parameters in the editor
      */
     updateParameters(params) {
-        console.log('🎹 VASynth.updateParameters:', params);
-
         // Update filter envelope
         if (params.filterEnvelope) {
             this.setFilterEnvelope(params.filterEnvelope);

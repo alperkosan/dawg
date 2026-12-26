@@ -6,12 +6,38 @@
  */
 import { lanesOf, writeSpan } from '@/lib/automation/AutomationStage';
 import { partsNeeded, valuesAt } from '@/lib/automation/automationValues';
+import { SongMover } from '@/lib/automation/SongMover';
+import { showHeard } from '@/lib/automation/heard';
+import { laneValueAt } from '@/lib/automation/songAutomation';
+import { storeManager } from '@/store/StoreManager';
 
+const NONE = new Map();
 const AHEAD = 0.15; // seconds written in advance, longer than a note is started ahead
 
+/** The running studio and what the project has set, for the clips of the song. */
+function liveStudio(engine, adc) {
+    return {
+        insert: (id) => engine.mixerInserts?.get(id),
+        instrument: (id) => engine.instruments?.get(id),
+        channelSet: (id) => {
+            const set = storeManager.stores.mixer?.getState().mixerTracks.find((x) => x.id === id);
+            return set && { gain: 10 ** ((set.volume ?? 0) / 20), pan: set.pan ?? 0, insertEffects: set.insertEffects };
+        },
+        instrumentSet: (id) => storeManager.stores.instruments?.getState().instruments.find((x) => x.id === id),
+        delay: ({ kind, channelId, effectId, instrumentId }) => {
+            if (kind === 'instrument') return adc?.instrumentSeconds(engine, instrumentId) || 0;
+            const timing = adc?.timing;
+            return (kind === 'effect' ? timing?.effects.get(effectId)?.seconds : timing?.faders.get(channelId)) || 0;
+        }
+    };
+}
+
 export class AutomationScheduler {
-    /** @param {() => Map} getPlan where each instrument plays which pattern (see automationValues) */
-    constructor(transport, audioContext, audioEngine, getPlan, adc) {
+    /**
+     * @param {() => Map} getPlan where each instrument plays which pattern (see automationValues)
+     * @param {() => Map} getSong what the automation clips of the song move (see songAutomation)
+     */
+    constructor(transport, audioContext, audioEngine, getPlan, adc, getSong = () => NONE) {
         this.adc = adc;
         this.transport = transport;
         this.audioContext = audioContext;
@@ -20,11 +46,14 @@ export class AutomationScheduler {
         this.moving = new Map(); // stage -> time it is written up to
         this.jumped = false;
         this.params = new Set();
+        this.getSong = getSong;
+        this.song = new SongMover(audioContext, liveStudio(audioEngine, adc));
     }
 
     /** The song goes on from somewhere else: what was written ahead no longer counts. */
     jump() {
         this.jumped = true;
+        this.song.jump();
         this.pointEnd = null;
         for (const param of this.params) param.cancelScheduledValues?.(this.audioContext.currentTime);
         this.params.clear();
@@ -34,6 +63,8 @@ export class AutomationScheduler {
         this.jump();
         const now = this.audioContext.currentTime;
         this.moving.forEach((_, stage) => this._release(stage, now));
+        this.song.stop();
+        showHeard(null);
     }
 
     _release(stage, now) {
@@ -119,6 +150,16 @@ export class AutomationScheduler {
             this.moving.set(stage, writeSpan(stage, valuesFor, from, now + AHEAD));
         });
         this.jumped = false;
+        this._advanceSong(now);
+    }
+
+    _advanceSong(now) {
+        const plan = this.getSong();
+        const beatAt = (time) => this._stepAt(time) / 4;
+        this.song.write(plan, beatAt, now + AHEAD);
+        this.song.turn(plan, beatAt);
+        const beat = beatAt(now);
+        showHeard(plan.size ? new Map([...plan].map(([id, lane]) => [id, laneValueAt(lane, beat)])) : null);
     }
 
     /** The instruments whose lanes have points, with what they should do at a given time. */

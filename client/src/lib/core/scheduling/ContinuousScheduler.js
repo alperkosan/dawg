@@ -29,11 +29,13 @@
 import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
+import { automationPlan } from '@/lib/automation/songAutomation';
 import { AutomationScheduler } from './AutomationScheduler.js';
 import { LatencyCompensator } from '../utils/LatencyCompensator.js';
 import { setLiveTiming, syncEffects } from '../../audio/effects/songTempo.js';
 
 const EMPTY = [];
+const NO_LANES = new Map();
 
 export class ContinuousScheduler {
     /**
@@ -52,7 +54,7 @@ export class ContinuousScheduler {
         this.playbackService = null;
         this.audioClipScheduler = new AudioClipScheduler(transport, audioEngine);
         this.adc = audioEngine.latencyCompensator ?? new LatencyCompensator(audioContext, audioEngine.mixerInserts || new Map());
-        this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan(), this.adc);
+        this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan(), this.adc, () => this._songPlan());
 
         // ===== SCHEDULING PARAMETERS =====
         this.lookaheadTime = 0.150; // 150ms lookahead window
@@ -808,6 +810,15 @@ export class ContinuousScheduler {
             this._plan = { clips, tracks, patterns, heard, automation: song.automation, map: songPlan(heard, patterns) };
         }
         return this._plan.map;
+    }
+
+    /** What the automation clips move; a pattern that plays alone has none. */
+    _songPlan() {
+        this._automationPlan();
+        const { clips, tracks } = this._plan;
+        if (!clips) return NO_LANES;
+        if (this._lanes?.clips !== clips || this._lanes.tracks !== tracks) this._lanes = { clips, tracks, plan: automationPlan(clips, tracks) };
+        return this._lanes.plan;
     }
 
     _getPlaybackMode() {

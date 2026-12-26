@@ -60,6 +60,7 @@ export const ARRANGEMENT_TEXTS = {
       hints: [[['1-4'], 'Araçlar'], [['Esc'], 'Seç'], [['Ctrl+Alt+C'], 'Sese çevir'], [['G', '[ ]'], 'Izgara'], [['Alt+sürükle'], 'Kopyala'], [['Sağ sürükle'], 'Sil']],
       selected: (n) => `${n} klip`, muteHint: 'Sustur ya da sesi aç (M)', duplicateHint: 'Çoğalt (Ctrl+D)', removeHint: 'Sil (Del)',
       join: 'Birleştir', joinHint: 'Seçili klipleri tek ses klibinde birleştir (Shift+tık ya da Ctrl+Alt+C: ayarlar)',
+      automation: 'Otomasyon', curveHint: 'Çizgiyi sürükle: nokta. Sağ tık: sil ya da basamak', openControl: 'Ayarı aç', openControlHint: 'Klibin çevirdiği ayarın penceresini aç',
       pattern: 'Pattern', audio: 'Ses', frozen: '❄ Ses', renameHint: 'Klibin adını değiştir (F2)',
       start: 'Yer', startHint: 'Başlangıç (ölçü:vuruş)', duration: 'Süre', durationHint: 'Klibin süresi',
       gain: 'Gain', gainHint: 'Klibin ses düzeyi (dB)',
@@ -70,7 +71,7 @@ export const ARRANGEMENT_TEXTS = {
     },
     menu: {
       copy: 'Kopyala', cut: 'Kes', paste: 'Yapıştır', join: 'Tek ses klibinde birleştir', options: 'Sese çevirme ayarları…',
-      openNotes: "Piano Roll'da düzenle", openSample: 'Sesi düzenle', doubleClick: 'Çift tık', rename: 'Yeniden adlandır', color: 'Renk',
+      openNotes: "Piano Roll'da düzenle", openSample: 'Sesi düzenle', openControl: 'Ayarı aç', doubleClick: 'Çift tık', rename: 'Yeniden adlandır', color: 'Renk',
       selected: (n) => `${n} klip seçili`,
     },
     render: {
@@ -176,6 +177,7 @@ export const ARRANGEMENT_TEXTS = {
       hints: [[['1-4'], 'Tools'], [['Esc'], 'Select'], [['Ctrl+Alt+C'], 'Turn into audio'], [['G', '[ ]'], 'Grid'], [['Alt+drag'], 'Copy'], [['Right-drag'], 'Delete']],
       selected: (n) => enCount(n, 'clip'), muteHint: 'Mute or unmute (M)', duplicateHint: 'Duplicate (Ctrl+D)', removeHint: 'Delete (Del)',
       join: 'Join', joinHint: 'Join the selected clips into one audio clip (Shift+click or Ctrl+Alt+C: options)',
+      automation: 'Automation', curveHint: 'Drag the line: point. Right-click: delete or step', openControl: 'Open control', openControlHint: 'Open the window of the control this clip turns',
       pattern: 'Pattern', audio: 'Audio', frozen: '❄ Audio', renameHint: 'Rename the clip (F2)',
       start: 'At', startHint: 'Start (bar:beat)', duration: 'Length', durationHint: 'Length of the clip',
       gain: 'Gain', gainHint: 'Level of the clip (dB)',
@@ -186,7 +188,7 @@ export const ARRANGEMENT_TEXTS = {
     },
     menu: {
       copy: 'Copy', cut: 'Cut', paste: 'Paste', join: 'Join into one audio clip', options: 'Turn into audio, options…',
-      openNotes: 'Edit in Piano Roll', openSample: 'Edit sample', doubleClick: 'Double-click', rename: 'Rename', color: 'Color',
+      openNotes: 'Edit in Piano Roll', openSample: 'Edit sample', openControl: 'Open control', doubleClick: 'Double-click', rename: 'Rename', color: 'Color',
       selected: (n) => `${enCount(n, 'clip')} selected`,
     },
     render: {
