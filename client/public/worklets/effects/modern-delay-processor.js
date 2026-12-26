@@ -10,7 +10,7 @@
  */
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
-import { Oversampler } from '../oversampler.js';
+import { BlockDelay, Oversampler } from '../oversampler.js';
 
 const TAU = 2 * Math.PI;
 const BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
@@ -222,6 +222,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.echo = [new Float32Array(128), new Float32Array(128)];
     this.saturated = new Float32Array(128);
     this.over = [new Oversampler(2), new Oversampler(2)];
+    this.late = [new BlockDelay(31), new BlockDelay(31)];
     this.flutterPeriod = Math.round(sr / 25);
     this.flutterPole = 1 - Math.exp(-TAU * 14 / sr);
     this.reset();
@@ -241,6 +242,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.used = 0;
     this.over[0].reset();
     this.over[1].reset();
+    this.late[0].reset();
+    this.late[1].reset();
     this.seed = 0x12345678;
     this.at = this.phase = this.tick = this.goal = this.flutter1 = this.flutter2 = this.flutter3 = 0;
     this._meterBlocks = this._meterL = this._meterR = 0;
@@ -403,14 +406,15 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       for (let ch = 0; ch < 2; ch++) {
         const os = this.over[ch];
         const clean = this.echo[ch];
-        if (!this.satReady) os.reset();
-        const high = os.up(clean);
+        if (!this.satReady) { os.reset(); this.late[ch].reset(); }
+        const high = this.quick ? this.saturated : os.up(clean), half = this.quick ? 1 : 0.5;
+        if (this.quick) high.set(this.late[ch].push(clean).subarray(0, frames));
         for (let i = 0; i < high.length; i++) {
-          const gain = driveFrom + (i + 1) * 0.5 * step.drive;
+          const gain = driveFrom + (i + 1) * half * step.drive;
           const scale = step.drive ? 0.2 / fastTanh(0.2 * gain) : trim;
           high[i] = fastTanh(high[i] * gain) * scale;
         }
-        os.down(this.saturated);
+        if (!this.quick) os.down(this.saturated);
         for (let i = 0; i < frames; i++) {
           const blend = smooth(satFrom + (i + 1) * step.sat);
           clean[i] += blend * (this.saturated[i] - clean[i]);
@@ -530,6 +534,11 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       const { drive } = v, trim = 0.2 / Math.tanh(drive * 0.2);
       for (let ch = 0; ch < 2; ch++) {
         const os = this.over[ch], clean = this.echo[ch], wet = this.saturated;
+        if (this.quick) {
+          const late = this.late[ch].push(clean);
+          for (let i = 0; i < BLOCK; i++) clean[i] = fastTanh(late[i] * drive) * trim;
+          continue;
+        }
         const high = os.up(clean);
         for (let i = 0; i < high.length; i++) high[i] = fastTanh(high[i] * drive) * trim;
         os.down(wet);
