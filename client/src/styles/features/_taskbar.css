@@ -43,9 +43,3 @@
   color: inherit;
 }
 
-.taskbar__paint {
-  width: 12px;
-  height: 12px;
-  flex: none;
-  border-radius: 3px;
-}

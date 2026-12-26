@@ -192,7 +192,7 @@
 .effects-rack__add-cats {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 0;
   overflow-x: auto;
   overflow-y: hidden;
   flex-shrink: 0;
@@ -205,9 +205,9 @@
 }
 
 .effects-rack__add-cat {
-  padding: 4px 8px;
+  padding: 4px 5.5px;
   border-radius: 5px;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 500;
   white-space: nowrap;
   border: none;
@@ -295,20 +295,43 @@
 }
 
 .effects-rack__add-item-name {
-  font-size: 13px;
-  font-weight: 500;
+  font-size: 14px;
+  font-weight: 600;
   color: var(--zenith-text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.effects-rack__add-item-category {
-  font-size: 13px;
+.effects-rack__add-item-brand {
+  font-size: 12px;
   color: var(--zenith-text-tertiary);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+/* Says what the effect is for: never cut off, two lines when the rack is narrow */
+.effects-rack__add-item-does {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--zenith-text-secondary);
+}
+
+.effects-rack__add-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.effects-rack__add-group h4 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 8px 8px 4px;
+  background: var(--zenith-bg-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--zenith-text-tertiary);
 }
 
 /* =================== ACTIVE EFFECTS CHAIN =================== */
@@ -641,18 +664,4 @@
 .effects-rack__list::-webkit-scrollbar-thumb:hover,
 .effects-rack__add-list::-webkit-scrollbar-thumb:hover {
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.16);
-}
-
-/* The plugin's own plate colour, so a slot and its window are recognisably the same thing */
-.effects-rack__paint {
-  width: 8px;
-  height: 20px;
-  border-radius: 2px;
-  flex-shrink: 0;
-}
-
-.effects-rack__paint--add {
-  width: 24px;
-  height: 24px;
-  border-radius: 4px;
 }

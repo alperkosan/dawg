@@ -186,10 +186,8 @@
 }
 
 .mixer-channel-2__fx-summary {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
+  display: flex;
+  gap: 2px;
 }
 
 .mixer-channel-2__fx-empty {

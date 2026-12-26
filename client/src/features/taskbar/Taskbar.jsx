@@ -4,7 +4,7 @@ import { panelIcon, panelTitle } from '@/config/panelDefinitions';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useMixerStore } from '@/store/useMixerStore';
-import { getPlate } from '@/components/plugins/kit/plates';
+import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 
 function Taskbar() {
   const { t, locale } = useLocale();
@@ -32,7 +32,7 @@ function Taskbar() {
             className="taskbar__item"
             title={locale === 'tr' ? `Geri aç: ${title}` : `Restore ${title}`}
           >
-            {effect ? <span className="taskbar__paint" style={{ background: getPlate(effect.type).paint }} /> : <BrandIcon name={panelIcon(id)} size={16} />}
+            {effect ? <EffectIcon type={effect.type} size={18} /> : <BrandIcon name={panelIcon(id)} size={16} />}
             <span className="truncate">{title}</span>
           </button>
         );

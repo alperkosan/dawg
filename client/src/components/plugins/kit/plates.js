@@ -1,5 +1,7 @@
 /**
  * Faceplate paints. One flat enamel colour per plugin; related plugins sit close together.
+ * `job` groups the effects by what they are for, `find` holds other words people search with;
+ * what an effect is and does in words is in the locale store (`fxkind.*`, `fxdoes.*`).
  * `dark: true` plates carry bone lettering, all others carry ink.
  */
 export const INK = '#16130F';
@@ -7,28 +9,31 @@ export const BONE = '#F2EFEA';
 export const HIT = '#E5492E'; // the dog's eye: only ever shows what the plugin is doing to the sound
 export const SCREEN = '#110F0D';
 
+/** The order of a chain that is built from nothing, and of the picker. */
+export const JOBS = ['level', 'tone', 'texture', 'space', 'motion'];
+
 export const PLATES = {
-  Compressor: { name: 'Pressure', does: 'Compressor', paint: '#6E97BF' },
-  Limiter: { name: 'Brickwall', does: 'True-peak limiter', paint: '#93A7B1' },
-  TransientDesigner: { name: 'Snap', does: 'Transient shaper', paint: '#BBD0D6' },
-  Maximizer: { name: 'Apex', does: 'Loudness maximizer', paint: '#CBA64F' },
-  Imager: { name: 'Horizon', does: 'Stereo width', paint: '#DCC99E' },
-  OTT: { name: 'Hyperdrive', does: 'Multiband up/down compressor', paint: '#E2B62B' },
-  MultiBandEQ: { name: 'Prism', does: 'Equalizer', paint: '#E4DED0' },
-  TidalFilter: { name: 'Tidal', does: 'Filter with movement', paint: '#5DA59E' },
-  BassEnhancer808: { name: 'Subforge', does: '808 and sub bass', paint: '#26231F', dark: true },
-  Saturator: { name: 'Ember', does: 'Tube and tape saturation', paint: '#CC8250' },
-  Clipper: { name: 'Shear', does: 'Peak clipper', paint: '#ABADA8' },
-  ArcadeCrusher: { name: 'Bitforge', does: 'Bit and rate crusher', paint: '#B3BE86' },
-  Vinyl: { name: 'Crate', does: 'Old record, dust and drift', paint: '#3D4B5C', dark: true },
-  ModernReverb: { name: 'Aether', does: 'Reverb', paint: '#8E92B8' },
-  ModernDelay: { name: 'Chrono', does: 'Delay', paint: '#6F5443', dark: true },
-  StardustChorus: { name: 'Stardust', does: 'Chorus', paint: '#DBA5A2' },
-  VortexPhaser: { name: 'Vortex', does: 'Phaser', paint: '#6B4560', dark: true },
-  OrbitPanner: { name: 'Orbit', does: 'Auto pan', paint: '#A6CBB3' },
-  HalfTime: { name: 'Halftime', does: 'Half-speed', paint: '#2E584C', dark: true },
-  RhythmFX: { name: 'Pulse', does: 'Step gate and stutter', paint: '#C9CF62' },
-  PitchShifter: { name: 'Formant', does: 'Pitch and formant', paint: '#AD9CCB' },
+  Compressor: { name: 'Pressure', job: 'level', find: 'sıkıştırma dinamik', paint: '#6E97BF' },
+  Limiter: { name: 'Brickwall', job: 'level', find: 'tavan true peak', paint: '#93A7B1' },
+  TransientDesigner: { name: 'Snap', job: 'level', find: 'atak punch vuruş', paint: '#BBD0D6' },
+  Maximizer: { name: 'Apex', job: 'level', find: 'loudness gürlük master', paint: '#CBA64F' },
+  Imager: { name: 'Horizon', job: 'space', find: 'stereo wide imager geniş', paint: '#DCC99E' },
+  OTT: { name: 'Hyperdrive', job: 'level', find: 'multiband çok bantlı upward', paint: '#E2B62B' },
+  MultiBandEQ: { name: 'Prism', job: 'tone', find: 'ekolayzer equalizer frekans', paint: '#E4DED0' },
+  TidalFilter: { name: 'Tidal', job: 'tone', find: 'filter cutoff low pass high pass wah', paint: '#5DA59E' },
+  BassEnhancer808: { name: 'Subforge', job: 'tone', find: 'bass bas enhancer', paint: '#26231F', dark: true },
+  Saturator: { name: 'Ember', job: 'texture', find: 'satürasyon distortion tüp tube bant tape', paint: '#CC8250' },
+  Clipper: { name: 'Shear', job: 'level', find: 'kırpma soft hard', paint: '#ABADA8' },
+  ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
+  Vinyl: { name: 'Crate', job: 'texture', find: 'vinyl lofi lo-fi', paint: '#3D4B5C', dark: true },
+  ModernReverb: { name: 'Aether', job: 'space', find: 'oda salon hall room', paint: '#8E92B8' },
+  ModernDelay: { name: 'Chrono', job: 'space', find: 'eko echo yankı tekrar', paint: '#6F5443', dark: true },
+  StardustChorus: { name: 'Stardust', job: 'motion', find: 'koro', paint: '#DBA5A2' },
+  VortexPhaser: { name: 'Vortex', job: 'motion', find: 'faz', paint: '#6B4560', dark: true },
+  OrbitPanner: { name: 'Orbit', job: 'motion', find: 'panner tremolo', paint: '#A6CBB3' },
+  HalfTime: { name: 'Halftime', job: 'motion', find: 'yarım hız slow yavaş', paint: '#2E584C', dark: true },
+  RhythmFX: { name: 'Pulse', job: 'motion', find: 'kesik tekrar glitch', paint: '#C9CF62' },
+  PitchShifter: { name: 'Formant', job: 'motion', find: 'perde formant oktav octave', paint: '#AD9CCB' },
 };
 
-export const getPlate = (type) => PLATES[type] || { name: type, does: '', paint: '#ABADA8' };
+export const getPlate = (type) => PLATES[type] || { name: type, job: '', find: '', paint: '#ABADA8' };

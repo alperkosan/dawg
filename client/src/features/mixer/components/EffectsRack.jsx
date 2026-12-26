@@ -14,8 +14,8 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
-import { getPluginBrand, getCategoryColors } from '@/components/plugins/PluginDesignSystem';
-import { getPlate } from '@/components/plugins/kit/plates';
+import { JOBS, getPlate } from '@/components/plugins/kit/plates';
+import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 import { BRAND_ASSETS } from '@/config/brandAssets';
 import { useDrag, useDrop } from 'react-dnd';
 import {
@@ -30,8 +30,8 @@ import './EffectsRack.css';
 
 const DND_TYPE = 'MIXER_EFFECT';
 
-const formatShortCategory = (rawName = '') =>
-  rawName.replace(/\s+series$/i, '').trim() || rawName;
+// "yanki" finds "yankı", "olu" finds "ölü"
+const plain = (text) => text.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replaceAll('ı', 'i');
 
 // ============================================================================
 // SORTABLE EFFECT ITEM (Drag bound strictly to handle — Mix slider is free!)
@@ -79,6 +79,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
   drag(dragHandleRef);
   preview(drop(cardRef));
 
+  const { t } = useLocale();
   const plate = getPlate(effect.type);
   const mix = effect.settings?.wet !== undefined ? effect.settings.wet : 1.0;
   const mixPercent = Math.round(mix * 100);
@@ -107,10 +108,11 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           type="button"
           className="effects-rack__item-info"
           onClick={() => usePanelsStore.getState().togglePluginPanel(effect, track)}
-          title={`${plate.name} — ${plate.does}`}
+          title={`${t(`fxkind.${effect.type}`)} — ${t(`fxdoes.${effect.type}`)}`}
         >
-          <span className="effects-rack__paint" style={{ background: plate.paint }} aria-hidden="true" />
-          <span className="effects-rack__item-name">{plate.name}</span>
+          <EffectIcon type={effect.type} size={24} />
+          <span className="effects-rack__item-name">{t(`fxkind.${effect.type}`)}</span>
+          {plate.name !== t(`fxkind.${effect.type}`) && <span className="effects-rack__add-item-brand">{plate.name}</span>}
         </button>
 
         <div className="effects-rack__item-controls">
@@ -154,7 +156,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           onChange={(e) => handleWetDryChange(parseFloat(e.target.value))}
           className="effects-rack__mix-slider"
           style={{ '--mix-pct': `${mixPercent}%` }}
-          aria-label={`${plate.name} mix`}
+          aria-label={`${t(`fxkind.${effect.type}`)} mix`}
         />
         <span className="effects-rack__mix-value">{mixPercent}%</span>
       </div>
@@ -170,7 +172,7 @@ export const EffectsRack = ({ track }) => {
   const { t } = useLocale();
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('ALL');
+  const [selectedJob, setSelectedJob] = useState('ALL');
 
   const handleMixerEffectAdd = useMixerStore(state => state.handleMixerEffectAdd);
   const reorderEffect = useMixerStore(state => state.reorderEffect);
@@ -198,40 +200,24 @@ export const EffectsRack = ({ track }) => {
     return [...master, ...buses, ...tracks];
   }, [mixerTracks, track]);
 
-  const availableEffects = useMemo(() => (
-    Object.keys(pluginRegistry).map(key => {
-      const brand = getPluginBrand(key);
-      const catColors = getCategoryColors(brand.category);
-      const shortCat = formatShortCategory(catColors.name);
-      return {
-        type: key,
-        name: getPlate(key).name,
-        does: getPlate(key).does,
-        paint: getPlate(key).paint,
-        category: shortCat,
-      };
-    })
-  ), []);
-
-  const categories = useMemo(() => {
-    const unique = Array.from(new Set(availableEffects.map(e => e.category)));
-    return ['ALL', ...unique];
-  }, [availableEffects]);
-
-  const filteredEffects = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return availableEffects.filter(e => {
-      const matchesCat = selectedCategory === 'ALL' || e.category === selectedCategory;
-      if (!matchesCat) return false;
-      if (!q) return true;
-      return (
-        e.name.toLowerCase().includes(q) ||
-        e.type.toLowerCase().includes(q) ||
-        e.category.toLowerCase().includes(q) ||
-        e.does.toLowerCase().includes(q)
-      );
+  const effectGroups = useMemo(() => {
+    const words = plain(searchQuery.trim()).split(/\s+/);
+    const all = Object.keys(pluginRegistry).map((type) => {
+      const { name, job, find } = getPlate(type);
+      return { type, name, job, find, kind: t(`fxkind.${type}`), does: t(`fxdoes.${type}`) };
     });
-  }, [availableEffects, searchQuery, selectedCategory]);
+    const has = (text) => {
+      const parts = plain(text).split(/[^a-z0-9]+/);
+      return words.every((word) => parts.some((part) => part.startsWith(word)));
+    };
+    // The sentence counts only when no name fits: "bas" is the bass, not "bastırır"
+    const named = all.filter((e) => has([e.type, e.name, e.find, e.kind, t(`fxjob.${e.job}`)].join(' ')));
+    const found = named.length ? named : all.filter((e) => has(e.does));
+    // A search looks everywhere, whichever tab is open
+    return JOBS.filter((job) => searchQuery.trim() || selectedJob === 'ALL' || job === selectedJob)
+      .map((job) => ({ job, effects: found.filter((e) => e.job === job) }))
+      .filter((group) => group.effects.length);
+  }, [searchQuery, selectedJob, t]);
 
   if (!track) {
     return (
@@ -255,7 +241,7 @@ export const EffectsRack = ({ track }) => {
     handleMixerEffectAdd(track.id, effectType);
     setShowAddMenu(false);
     setSearchQuery('');
-    setSelectedCategory('ALL');
+    setSelectedJob('ALL');
   };
 
   const moveEffect = (dragIndex, hoverIndex) => {
@@ -277,7 +263,7 @@ export const EffectsRack = ({ track }) => {
             <h3>{track.name}</h3>
             <span>
               {showAddMenu
-                ? 'Efekt Seç'
+                ? t('fx.pick')
                 : `${effects.length} ${effects.length === 1 ? t('fx.effect') : t('fx.effects')}`}
             </span>
           </div>
@@ -326,44 +312,39 @@ export const EffectsRack = ({ track }) => {
               }
             }}
           >
-            {categories.map((cat) => (
+            {['ALL', ...JOBS].map((job) => (
               <button
-                key={cat}
+                key={job}
                 type="button"
                 role="tab"
-                aria-selected={selectedCategory === cat}
-                className={`effects-rack__add-cat ${selectedCategory === cat ? 'active' : ''}`}
-                onClick={() => setSelectedCategory(cat)}
+                aria-selected={selectedJob === job}
+                className={`effects-rack__add-cat ${selectedJob === job ? 'active' : ''}`}
+                onClick={() => setSelectedJob(job)}
               >
-                {cat === 'ALL' ? (t('fx.all') || 'Tümü') : cat}
+                {job === 'ALL' ? t('fx.all') : t(`fxjob.${job}`)}
               </button>
             ))}
           </div>
 
           <div className="effects-rack__add-list">
-            {filteredEffects.length === 0 ? (
-              <div className="effects-rack__add-empty">{t('fx.noMatches')}</div>
-            ) : (
-              filteredEffects.map(effect => (
-                <button
-                  key={effect.type}
-                  type="button"
-                  className="effects-rack__add-item"
-                  onClick={() => handleAddEffect(effect.type)}
-                  title={effect.does}
-                >
-                  <span className="effects-rack__paint effects-rack__paint--add" style={{ background: effect.paint }} aria-hidden="true" />
-                  <div className="effects-rack__add-item-text">
-                    <div className="effects-rack__add-item-top">
-                      <span className="effects-rack__add-item-name">{effect.name}</span>
-                    </div>
-                    <span className="effects-rack__add-item-category">
-                      {effect.does}
+            {effectGroups.length === 0 && <div className="effects-rack__add-empty">{t('fx.noMatches')}</div>}
+            {effectGroups.map(({ job, effects: list }) => (
+              <section key={job} className="effects-rack__add-group" aria-label={t(`fxjob.${job}`)}>
+                {effectGroups.length > 1 && <h4>{t(`fxjob.${job}`)}</h4>}
+                {list.map(({ type, name, kind, does }) => (
+                  <button key={type} type="button" className="effects-rack__add-item" onClick={() => handleAddEffect(type)} title={does}>
+                    <EffectIcon type={type} />
+                    <span className="effects-rack__add-item-text">
+                      <span className="effects-rack__add-item-top">
+                        <span className="effects-rack__add-item-name">{kind}</span>
+                        {name !== kind && <span className="effects-rack__add-item-brand">{name}</span>}
+                      </span>
+                      <span className="effects-rack__add-item-does">{does}</span>
                     </span>
-                  </div>
-                </button>
-              ))
-            )}
+                  </button>
+                ))}
+              </section>
+            ))}
           </div>
         </div>
       ) : (

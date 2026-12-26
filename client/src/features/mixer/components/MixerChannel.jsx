@@ -11,7 +11,8 @@
  * 7. Target-Based Send Routing Slot (reactive!)
  */
 
-import { getPlate } from '@/components/plugins/kit/plates';
+import { useLocale } from '@/store/useLocaleStore';
+import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 import React, { useState, useRef, memo, useCallback, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
@@ -36,6 +37,7 @@ const MixerChannelComponent = ({
   activeTrackId,
   isVisible = true
 }) => {
+  const { t } = useLocale();
   const track = useMixerStore(
     useMemo(() => (state) => state.mixerTracks.find(t => t.id === trackId), [trackId])
   );
@@ -195,14 +197,13 @@ const MixerChannelComponent = ({
         onClick={handleFxSlotClick}
         title={
           effectsList.length > 0
-            ? `${effectsList.map(fx => getPlate(fx.type).name).join(' → ')} (Efekt rafını aç)`
+            ? `${effectsList.map(fx => t(`fxkind.${fx.type}`)).join(' → ')} (Efekt rafını aç)`
             : 'Efekt ekle / Efekt rafını aç'
         }
       >
         {effectsList.length > 0 ? (
           <span className="mixer-channel-2__fx-summary">
-            {getPlate(effectsList[0].type).name}
-            {effectsList.length > 1 ? ` +${effectsList.length - 1}` : ''}
+            {effectsList.slice(0, 3).map((fx) => <EffectIcon key={fx.id} type={fx.type} size={16} />)}
           </span>
         ) : (
           <span className="mixer-channel-2__fx-empty">+ FX</span>

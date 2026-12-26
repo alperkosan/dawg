@@ -1,0 +1,58 @@
+import { getPlate, BONE, INK } from './plates';
+
+/**
+ * What an effect does to a sound, as a picture: solid is what comes out, faint is what went in.
+ * 32 x 32, two weights, no letters except the half of Halftime.
+ */
+const bar = (x, h, y = 26, w = 3, o = 1) => <rect key={`${x}-${h}-${o}`} x={x} y={y - h} width={w} height={h} rx="1" opacity={o} />;
+const line = (d, w = 2.4, o = 1) => <path key={d} d={d} fill="none" stroke="currentColor" strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" opacity={o} />;
+const FAINT = 0.38;
+
+const DRAWINGS = {
+  // One hit stands out and comes down to the others
+  Compressor: <>{bar(4, 14, 27, 4)}{bar(11, 24, 27, 4, FAINT)}{bar(11, 15, 27, 4)}{bar(18, 12, 27, 4)}{bar(25, 14, 27, 4)}</>,
+  // Nothing passes the ceiling
+  Limiter: <>{line('M4 9h24', 3)}{bar(5, 9)}{bar(11, 15)}{bar(17, 15)}{bar(23, 11)}</>,
+  // The first instant of a hit
+  TransientDesigner: <>{line('M4 26l4-21 3 13 4 3 5 2.500 8 2.500', 2.6)}</>,
+  // Everything grows
+  Maximizer: <>{bar(4, 6, 26, 4, FAINT)}{bar(10, 9, 26, 4, FAINT)}{bar(17, 15, 26, 4)}{bar(24, 21, 26, 4)}</>,
+  // Away from the middle, both ways
+  Imager: <>{line('M16 7v18', 2.4, FAINT)}{line('M12 16H4m4-4.500L3.500 16 8 20.500M20 16h8m-4-4.500l4.500 4.500-4.500 4.500')}</>,
+  // Pressed from above, lifted from below
+  OTT: <>{line('M4 16h24', 3)}{line('M16 3v7m-3.500-3L16 10.500 19.500 7M16 29v-7m-3.500 3l3.500-3.500 3.500 3.500')}</>,
+  MultiBandEQ: <>{line('M3 20h4c3 0 3-11 6.500-11S17 23 20 23s3-6 9-6')}<circle cx="13.500" cy="9" r="3" /><circle cx="20" cy="23" r="3" /></>,
+  // The top is cut, and the cut moves
+  TidalFilter: <>{line('M3 11h7c4 0 5 2 7 14', 2.4, FAINT)}{line('M3 11h14c5 0 6 2 8 14')}{line('M20 5h7m-2.500-2.500L27 5l-2.500 2.500', 2)}</>,
+  BassEnhancer808: <>{line('M3 14c3.500-13 9.500-13 13 0s9.500 13 13 0', 4)}</>,
+  Saturator: <path d="M16.500 3c1 5 7.500 7.500 7.500 15a8 8 0 0 1-16 0c0-3.500 1.800-5.500 3-7.500.6 1.800 1.300 2.700 2.500 3.300C13 10 14 6 16.500 3zm-.3 14c-1.700 1.700-2.700 3-2.700 4.700a2.700 2.700 0 0 0 5.400 0c0-1.700-1.200-3-2.700-4.700z" fillRule="evenodd" />,
+  // The tips are gone
+  Clipper: <>{line('M8 10l2-4 2 4M20 10l2-4 2 4', 2, FAINT)}{line('M3 24L8 10.500h4L17 24l3.500-13.500h4L29 24', 2.6)}</>,
+  ArcadeCrusher: <>{line('M3 20h4v-6h4V8h5v6h3v8h4v-5h3v3h3', 2.8)}</>,
+  Vinyl: <><path d="M16 3a13 13 0 1 0 0 26 13 13 0 0 0 0-26zm0 10.500a2.500 2.500 0 1 1 0 5 2.500 2.500 0 0 1 0-5z" fillRule="evenodd" opacity=".95" /><path d="M16 7.500a8.500 8.500 0 0 1 8.500 8.500M7.500 16a8.500 8.500 0 0 0 8.500 8.500" fill="none" stroke="var(--tile)" strokeWidth="1.600" /></>,
+  // A sound in a room
+  ModernReverb: <><circle cx="7" cy="16" r="3.500" />{line('M13 9.500a9 9 0 0 1 0 13')}{line('M18 6a14 14 0 0 1 0 20', 2.4, 0.65)}{line('M23 3a19 19 0 0 1 0 26', 2.4, FAINT)}</>,
+  // The same hit again and again
+  ModernDelay: <>{bar(3, 21, 27, 4)}{bar(11, 15, 27, 4, 0.75)}{bar(19, 10, 27, 4, 0.52)}{bar(26, 6, 27, 3, FAINT)}</>,
+  StardustChorus: <>{line('M3 16c4-9 8-9 13 0s9 9 13 0', 2.6)}{line('M3 11c4-9 8-9 13 0s9 9 13 0', 2, FAINT)}{line('M3 21c4-9 8-9 13 0s9 9 13 0', 2, FAINT)}</>,
+  VortexPhaser: <>{line('M16 16c0-2.500 4-2.500 4 .8 0 4.200-8.500 4.500-8.500-1.300C11.500 8 24.500 8 24.500 17c0 10-18 10.500-18-1C6.500 9 11 4.500 17 4')}</>,
+  // Round the head, left to right
+  OrbitPanner: <>{line('M5 20c0-13 22-13 22 0', 2.2)}{line('M23.500 17.500l3.500 3.500 2.500-4.300', 2.2)}<circle cx="5" cy="22" r="3.500" /><circle cx="16" cy="25" r="2.200" opacity={FAINT} /></>,
+  HalfTime: <><text x="16" y="24" textAnchor="middle" fontSize="24" fontWeight="800" fontFamily="inherit">½</text></>,
+  // Open, shut, open, stutter
+  RhythmFX: <>{bar(3, 18, 25, 6)}{bar(12, 18, 25, 3, FAINT)}{bar(17, 18, 25, 3)}{bar(22, 18, 25, 2)}{bar(26, 18, 25, 2)}</>,
+  PitchShifter: <><ellipse cx="9" cy="23" rx="4.500" ry="3.500" />{line('M13 23V6.500')}{line('M22 27V5m-4 4.500L22 5l4 4.500M18 22.500l4 4.500 4-4.500', 2.2)}</>,
+};
+
+export function EffectIcon({ type, size = 36 }) {
+  const { paint, dark } = getPlate(type);
+  return (
+    <svg
+      className="effect-icon" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false"
+      style={{ background: paint, color: dark ? BONE : INK, '--tile': paint, padding: Math.round(size / 9), borderRadius: Math.round(size / 6), flex: 'none', boxSizing: 'border-box' }}
+      fill="currentColor"
+    >
+      {DRAWINGS[type]}
+    </svg>
+  );
+}
