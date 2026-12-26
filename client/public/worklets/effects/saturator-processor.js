@@ -331,6 +331,10 @@ class SignalPath {
       if (!b) sum = x;
       const scale = this.legacy ? 1 : input.start;
       const gain = (multiband ? mix.start * level.start : 1) / (this.legacy ? 1 : Math.max(0.001, scale));
+      if (this.type === 3 && !multiband && !input.step && !drive.step && !level.step) {
+        this.tube(x, n, scale, gain, drive.start, h2, h3, h4, h5);
+        continue;
+      }
       if (!input.step && !drive.step && !mix.step && !level.step) {
         const offset = bias * input.start;
         const zero = bias ? harmonics(this.bend(offset), drive.start, h2, h3, h4, h5) : 0;
@@ -355,6 +359,25 @@ class SignalPath {
       }
     }
     state.os[0].down(this.shaped);
+  }
+
+  /** The usual curve with settings at rest: bend(), twice through its knee, and harmonics() in one piece. */
+  tube(x, n, scale, gain, drive, h2, h3, h4, h5) {
+    const { knee } = this, room = 0.95 - knee;
+    for (let i = 0; i < n; i++) {
+      const v = x[i] * scale;
+      let a = Math.abs(v);
+      if (a > knee) {
+        const z = (a - knee) / room;
+        a = knee + room * (z >= 3 ? 1 : z * (27 + z * z) / (27 + 9 * z * z));
+        if (a > knee) {
+          const w = (a - knee) / room;
+          a = knee + room * (w >= 3 ? 1 : w * (27 + w * w) / (27 + 9 * w * w));
+        }
+      }
+      const y = Math.fround((v < 0 ? -a : a) * 0.5), s = y * y;
+      x[i] = Math.fround(y + drive * Math.abs(y) * (y * h2 + s * h3 + s * y * h4 + s * s * h5)) * gain;
+    }
   }
 
   bend(x) {
