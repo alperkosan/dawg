@@ -294,6 +294,11 @@ export class SupersawOscillator {
         });
     }
 
+    /** What every oscillator inside is detuned by, in cents. */
+    get cents() {
+        return this.oscillators.map((_, i) => this.baseDetune + this._calculateDetune(i) + this.jitter[i]);
+    }
+
     /**
      * Get current settings
      */

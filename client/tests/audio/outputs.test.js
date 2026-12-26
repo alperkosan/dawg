@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 
 // Renders, tests and tools that never play beside the user's mix
-const APART = /RenderEngine|layer\/measure|TimeStretcher|AudioCapabilityDetector|testing|debug|dev\/|Demo|directPlaybackTest|core\/NativeAudioEngine\.js|AudioClipScheduler/;
+const APART = /RenderEngine|layer\/(measure|noteBank)|TimeStretcher|AudioCapabilityDetector|testing|debug|dev\/|Demo|directPlaybackTest|core\/NativeAudioEngine\.js|AudioClipScheduler/;
 
 const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
   const path = join(dir, entry.name).replaceAll('\\', '/');

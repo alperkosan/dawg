@@ -48,6 +48,10 @@ export class MorphOscillator {
     return this.parts.flatMap((part) => part.oscillators);
   }
 
+  get cents() {
+    return this.parts.flatMap((part) => part.cents);
+  }
+
   setMorph(morph) {
     const now = this.context.currentTime;
     this.morph = morph;

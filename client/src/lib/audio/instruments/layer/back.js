@@ -23,6 +23,7 @@ import { synthLatency } from '../../synth/synthLatency.js';
 const LONGEST_RELEASE = 1.2; // seconds: longer tails pile up under a melody, and Nova cuts them short when played live
 const TOUCH = 0.35; // hard playing brings out the recording, soft playing the sound behind it
 const FEWER = 0.6; // of the voices of every unison: a back is 6 to 9 dB down, and pays for the recording too
+const OPENS = 0.3; // seconds the filter takes at most; it does not follow the handle, so a recorded note fits any place of it
 const CUT_DB = -18;
 const DARK_HZ = 2200;
 
@@ -47,7 +48,7 @@ export function backPatch({ presetName, voicing, fit }) {
     // A route that rests still costs a third of a voice. The wheel belongs to the recording's own filter
     modSlots: modulation.filter((slot) => slot.enabled && slot.amount && slot.source !== 'mod_wheel'),
     amplitudeEnvelope: { ...amplitudeEnvelope, attack: fit.attack, release: Math.min(LONGEST_RELEASE, amplitudeEnvelope.release), velocitySensitivity: TOUCH },
-    filterEnvelope: { ...filterEnvelope, attack: Math.min(filterEnvelope.attack, Math.max(0.01, fit.attack)) },
+    filterEnvelope: { ...filterEnvelope, attack: Math.min(filterEnvelope.attack, OPENS) },
     effects: {
       ...effects,
       eq: { ...eq, ...(fit.cut && { low: CUT_DB, lowFreq: fit.cut }), ...(fit.dark && { high: eq.high + fit.dark, highFreq: DARK_HZ }) },
