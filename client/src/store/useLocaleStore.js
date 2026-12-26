@@ -509,7 +509,7 @@ const DICT = {
     'browser.openProject': 'açık olan proje',
     'browser.folderNotEmpty': 'Klasör boş değil. Önce içindekileri taşı ya da sil.',
     'browser.cancel': 'Vazgeç',
-    'project.missingSounds': 'Bazı sesler yüklenemedi ve sessiz kalacak: {names}. Dosyaları silinmiş ya da bozuk olabilir.',
+    'project.missingSounds': 'Bazı sesler yüklenemedi: {names}. Sessiz kalır ya da eksik kayıtla çalarlar. Dosyaları silinmiş ya da bozuk olabilir.',
 
     // Mixer
     'mixer.mute': 'Sessize Al',
@@ -1258,7 +1258,7 @@ const DICT = {
     'browser.openProject': 'the open project',
     'browser.folderNotEmpty': 'The folder is not empty. Move or delete what is in it first.',
     'browser.cancel': 'Cancel',
-    'project.missingSounds': 'Some sounds could not be loaded and stay silent: {names}. Their files may be deleted or damaged.',
+    'project.missingSounds': 'Some sounds could not be loaded: {names}. They stay silent or play with fewer recordings. Their files may be deleted or damaged.',
 
     // Mixer
     'mixer.mute': 'Mute',

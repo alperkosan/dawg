@@ -18,6 +18,11 @@ describe('sounds that could not be loaded with a project', () => {
     reportMissingSounds(['a', 'b', 'c', 'd', 'e']);
     expect(toasts[0][0]).toMatch(/a, b, c \+2/);
   });
+  it('are not named again by the instrument that is made a moment later', () => {
+    reportMissingSounds(['Rhodes']);
+    reportMissingSounds(['Rhodes', 'Piano']);
+    expect(toasts.map(([text]) => text.match(/: ([^.]+)\./)[1])).toEqual(['Rhodes', 'Piano']);
+  });
   it('say nothing when all is well', () => {
     reportMissingSounds([]);
     expect(toasts).toHaveLength(0);

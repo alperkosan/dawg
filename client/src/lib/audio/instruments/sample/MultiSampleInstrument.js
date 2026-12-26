@@ -181,11 +181,12 @@ export class MultiSampleInstrument extends BaseInstrument {
     /**
      * What every key plays: one entry per key, or one per key and velocity when soft and
      * hard playing have recordings of their own. An entry carries every take of its layer.
+     * A recording that could not be loaded leaves its keys to the nearest one that was.
      * @private
      */
     _buildSampleMap() {
         const map = new Map();
-        const all = [...this.multiSamples].sort((a, b) => a.midiNote - b.midiNote);
+        const all = this.multiSamples.filter(s => this.sampleBuffers.get(s.url)).sort((a, b) => a.midiNote - b.midiNote);
         const layered = all.some(s => s.velocityRange);
 
         for (let midiNote = 0; midiNote <= 127; midiNote++) {
@@ -216,9 +217,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         const same = samples.filter(s => s.midiNote === nearest.midiNote);
         const numbered = same.filter(s => s.roundRobinIndex !== undefined).sort((a, b) => a.roundRobinIndex - b.roundRobinIndex);
         const takes = (numbered.length ? numbered : [nearest])
-            .filter(s => this.sampleBuffers.get(s.url))
             .map(s => ({ ...this._mapSample(s, this.sampleBuffers.get(s.url), midiNote), velocityRange: s.velocityRange }));
-        return takes.length ? { ...takes[0], takes } : null;
+        return { ...takes[0], takes };
     }
 
     /** How a key plays a recording, with the measured faults of the recording put right. */

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MultiSampleInstrument } from '@/lib/audio/instruments/sample/MultiSampleInstrument';
 import { SingleSampleInstrument } from '@/lib/audio/instruments/sample/SingleSampleInstrument';
+import { STUDIO_RECORDINGS } from '@/config/studioRecordings';
+import { lacksRecordings } from '@/lib/project/missingSounds';
 import { readPatch } from '@/lib/audio/synth/synthPatch';
 
 const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
@@ -135,5 +137,29 @@ describe('Cut itself', () => {
     context.currentTime = 0.5;
     instrument.stopAll();
     expect(sources.map(end)).toEqual([null, expect.closeTo(0.51)]);
+  });
+});
+
+describe('a recording that could not be loaded', () => {
+  it('leaves its keys to the nearest one that was, at the right pitch', async () => {
+    const { instrument } = await keyboard({});
+    expect(lacksRecordings(instrument)).toBe(false);
+    instrument.sampleBuffers.delete('60.wav');
+    instrument.sampleMap = instrument._buildSampleMap();
+    expect(lacksRecordings(instrument)).toBe(true);
+    const played = [56, 60, 64].map((note) => instrument._getSampleMapping(note, 100));
+    expect(played.map(({ url, pitchShift }) => [url, pitchShift])).toEqual([['48.wav', 8], ['48.wav', 12], ['72.wav', -8]]);
+  });
+
+  it('stays with the same touch, and with the takes that are there', () => {
+    const samples = STUDIO_RECORDINGS['electric-guitar'];
+    const lost = ['E4_v2_1', 'E4_v2_2', 'A2_v1_1'];
+    const sampleBuffers = new Map(samples.filter(({ url }) => !lost.some((x) => url.includes(x))).map(({ url }) => [url, { url }]));
+    const guitar = Object.assign(Object.create(MultiSampleInstrument.prototype), { data: {}, roundRobinCounters: new Map(), multiSamples: samples, sampleBuffers });
+    guitar.sampleMap = guitar._buildSampleMap();
+    const file = (note, velocity) => guitar._getSampleMapping(note, velocity).url.split('/').pop();
+    expect(file(64, 110)).toBe('G4_v1_1.flac'); // recorded at one strength for every touch
+    expect(file(64, 60)).toBe('E4_v1_1.flac');
+    expect([file(45, 60), file(45, 60)]).toEqual(['A2_v1_2.flac', 'A2_v1_2.flac']);
   });
 });

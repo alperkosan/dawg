@@ -5,6 +5,7 @@
  * Extracts this complex logic from the legacy AudioContextService.
  */
 
+import { lacksRecordings, reportMissingSounds } from '../project/missingSounds.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { normalizeEffectParam, normalizeEffectSettings } from '../audio/effects/parameterMappings.js';
 import { effectRegistry } from '../audio/EffectRegistry';
@@ -382,7 +383,9 @@ export class EngineStateSyncService {
                             .then(() => {
                                 // Remove from pending after successful creation
                                 this._pendingInstrumentCreations.delete(instrument.id);
-                                return engine.instruments?.get(instrument.id);
+                                const created = engine.instruments?.get(instrument.id);
+                                if (lacksRecordings(created)) reportMissingSounds([instrument.name]);
+                                return created;
                             })
                             .catch((createError) => {
                                 console.error(`❌ Failed to create instrument ${instrument.id}:`, createError);
