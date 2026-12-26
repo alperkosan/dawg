@@ -458,7 +458,7 @@ export class ProjectSerializer {
       // ✅ FIX: Stop playback and reset position when switching projects
       const playbackStore = usePlaybackStore.getState();
       if (playbackStore.isPlaying) {
-        playbackStore.handleStop?.();
+        playbackStore.handleStop?.({ rewind: true });
       }
       if (playbackStore.jumpToStep) {
         playbackStore.jumpToStep(0);

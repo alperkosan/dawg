@@ -254,20 +254,16 @@ export const usePlaybackStore = create((set, get) => ({
     console.log('🏪 controller.togglePlayPause() completed');
   },
 
-  handleStop: async () => {
+  /** @param options.rewind to the very beginning, instead of where playing began */
+  handleStop: async ({ rewind = false } = {}) => {
     useSoundPreviewStore.getState().stop(); // first: also without a transport controller
     const controller = await get()._initController();
     if (!controller) {
       console.error('🏪 No controller available for handleStop');
       return;
     }
-    // controller.stop() already stops audio, flushes tails, and rewinds position to 0
-    await controller.stop();
-    set({
-      currentStep: 0,
-      transportStep: 0,
-      transportPosition: '1:1:00'
-    });
+    // Tells where the playhead stays through 'transport:positionChanged'
+    await controller.stop({ rewind });
     try {
       const { stopPreview, isPlaying } = usePreviewPlayerStore.getState();
       if (isPlaying) {
@@ -384,7 +380,7 @@ export const usePlaybackStore = create((set, get) => ({
 
     const wasActive = get().isPlaying || get().playbackState === PLAYBACK_STATES.PAUSED;
     if (wasActive && controller) {
-      await controller.stop();
+      await controller.stop({ rewind: true });
       await new Promise(resolve => setTimeout(resolve, 10));
     }
 
