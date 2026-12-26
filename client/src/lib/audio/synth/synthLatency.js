@@ -7,8 +7,8 @@ import { drivenBy, oversampled } from './novaDrive.js';
 export function synthLatency(type, preset, rate) {
   if (type !== 'zenith' && type !== 'vasynth' && type !== 'synth') return 0;
   const limiter = Math.floor(0.006 * rate);
-  const { voicing, filter, modulation = [] } = preset || {};
+  const { voicing, filter, modulation, modSlots } = preset || {}; // a running synth, or its patch
   if (type !== 'zenith') return limiter + (filter?.drive > 0.001 ? 192 : 0);
-  const routed = modulation.some((slot) => slot?.enabled && slot.source && slot.destination === 'filter.drive');
+  const routed = (modulation || modSlots || []).some((slot) => slot?.enabled && slot.source && slot.destination === 'filter.drive');
   return limiter + (oversampled(drivenBy(filter?.drive, routed), voicing) ? 128 : 0);
 }
