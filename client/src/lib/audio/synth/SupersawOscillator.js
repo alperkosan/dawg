@@ -13,7 +13,7 @@
  * - Sylenth1 unison
  */
 
-import { applyWaveformToOscillator } from './WavetableBank.js';
+import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 export class SupersawOscillator {
@@ -101,7 +101,7 @@ export class SupersawOscillator {
         const osc = this.context.createOscillator();
         const targetWave = this.waveform === 'supersaw' ? 'supersaw_bright' : this.waveform;
         applyWaveformToOscillator(osc, this.context, targetWave, this.pulseWidth);
-        osc.frequency.setValueAtTime(this.baseFrequency, time);
+        startPitch(osc, this.baseFrequency, time);
 
         // ✅ DETUNE: Serum-style exponential spread + subtle analog drift to prevent phase-lock harshness
         const detuneAmount = this.baseDetune + this._calculateDetune(voiceIndex) + this.jitter[voiceIndex];

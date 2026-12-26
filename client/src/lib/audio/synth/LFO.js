@@ -1,3 +1,5 @@
+import { startPitch } from './WavetableBank.js';
+
 /** The project's tempo. A synced LFO is created with every note, so it has to start from the current one. */
 export const tempo = { bpm: 120 };
 
@@ -45,7 +47,7 @@ export class LFO {
         // Create oscillator
         this.oscillator = this.context.createOscillator();
         this.oscillator.type = this.waveform;
-        this.oscillator.frequency.setValueAtTime(this.frequency, time);
+        startPitch(this.oscillator, this.frequency, time);
 
         // Create gain node for depth control
         this.gainNode = this.context.createGain();

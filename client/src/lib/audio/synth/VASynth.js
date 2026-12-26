@@ -14,7 +14,7 @@ import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO, tempo } from './LFO.js';
 import { ModulationEngine, ModulationSourceType } from './modulation/ModulationEngine.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
-import { applyWaveformToOscillator } from './WavetableBank.js';
+import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
 
 export class VASynth {
     constructor(audioContext, bpm = tempo.bpm) {
@@ -316,7 +316,7 @@ export class VASynth {
             } else {
                 const osc = this.context.createOscillator();
                 applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
-                osc.frequency.setValueAtTime(frequency, time);
+                startPitch(osc, frequency, time);
                 osc.detune.setValueAtTime(detuneWithDrift, time);
 
                 const oscGain = this.context.createGain();

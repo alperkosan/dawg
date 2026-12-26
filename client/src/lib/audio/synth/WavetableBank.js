@@ -431,6 +431,15 @@ export function applyWaveformToOscillator(oscillator, audioContext, waveform = '
 }
 
 /**
+ * Pitch of an oscillator that starts at `time`. Set outright as well: in the block it starts in, the browser
+ * steps through the first samples at the pitch from before `time` (440 Hz), so every note began at another phase.
+ */
+export function startPitch(oscillator, frequency, time) {
+  oscillator.frequency.value = frequency;
+  oscillator.frequency.setValueAtTime(frequency, time);
+}
+
+/**
  * Get a cached stereo white/pink noise AudioBuffer for the given AudioContext
  * so transient & noise layers never reallocate buffers on noteOn.
  */

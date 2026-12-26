@@ -15,7 +15,7 @@ import { LFO } from './LFO.js';
 import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
-import { applyWaveformToOscillator, getCachedNoiseBuffer } from './WavetableBank.js';
+import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
@@ -390,7 +390,7 @@ export class ZenithSynth {
             else {
                 const osc = this.context.createOscillator();
                 applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
-                osc.frequency.setValueAtTime(frequency, time);
+                startPitch(osc, frequency, time);
                 osc.detune.setValueAtTime(detuneWithDrift, time);
 
                 const oscGain = this.context.createGain();
@@ -416,7 +416,7 @@ export class ZenithSynth {
                 const fmOsc = this.context.createOscillator();
                 applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5);
                 const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
-                fmOsc.frequency.setValueAtTime(carrierFreq * (this.fmSettings.ratio || 2.0), time);
+                startPitch(fmOsc, carrierFreq * (this.fmSettings.ratio || 2.0), time);
 
                 this.fmGain = this.context.createGain();
                 this._strikeFM(time, baseFrequency, velocity);
