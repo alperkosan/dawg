@@ -49,6 +49,8 @@ import OrbitPannerUI_V2 from '@/components/plugins/effects/OrbitPannerUI_V2'; //
 import ArcadeCrusherUI_V2 from '@/components/plugins/effects/ArcadeCrusherUI_V2'; // ✨ v2.0
 import VinylUI from '@/components/plugins/effects/VinylUI';
 import BuguUI from '@/components/plugins/bugu/BuguUI';
+import MakeRoomUI from '@/components/plugins/make-room/MakeRoomUI';
+import { DEFAULTS as ROOM_DEFAULTS } from '@/lib/audio/effects/make-room/settings';
 import { DEFAULTS as BUGU_DEFAULTS } from '@/lib/audio/effects/bugu/sounds';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
@@ -348,6 +350,18 @@ export const pluginRegistry = {
     minSize: { width: 600, height: 370 },
     defaultSettings: BUGU_DEFAULTS,
     presets: [] // its sounds are its presets
+  },
+  'MakeRoom': {
+    type: 'MakeRoom',
+    category: 'The Dynamics Forge',
+    story: "Makes room for the kick in the bass: listens to the whole song, moves only the low part, gives it right back",
+    toneNode: 'MakeRoom',
+    uiComponent: MakeRoomUI,
+    plate: true, // draws its own frame, as the plates do
+    initialSize: { width: 720, height: 440 },
+    minSize: { width: 330, height: 202 },
+    defaultSettings: ROOM_DEFAULTS,
+    presets: [] // the song is its preset
   },
   'PitchShifter': {
     type: 'PitchShifter',

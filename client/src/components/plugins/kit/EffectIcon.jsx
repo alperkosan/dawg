@@ -11,6 +11,8 @@ const FAINT = 0.38;
 const DRAWINGS = {
   // One hit stands out and comes down to the others
   Compressor: <>{bar(4, 14, 27, 4)}{bar(11, 24, 27, 4, FAINT)}{bar(11, 15, 27, 4)}{bar(18, 12, 27, 4)}{bar(25, 14, 27, 4)}</>,
+  // The water steps back where the rock stands, and returns
+  MakeRoom: <><path d="M11 27V9c0-3.500 2-5 3.500-5S18 6 19 10l3.500 17z" opacity={FAINT} />{line('M2 13h5c2.500 0 3 9.500 6 9.500 5 0 6-9.500 12-9.500h5', 3)}</>,
   // Nothing passes the ceiling
   Limiter: <>{line('M4 9h24', 3)}{bar(5, 9)}{bar(11, 15)}{bar(17, 15)}{bar(23, 11)}</>,
   // The first instant of a hit

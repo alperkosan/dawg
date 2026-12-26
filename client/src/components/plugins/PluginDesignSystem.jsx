@@ -367,6 +367,14 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'Old Record, Dust and Drift',
     topology: 'WEAR / WOW / CRACKLE',
   },
+  MakeRoom: {
+    type: 'MakeRoom',
+    brandName: 'YER AÇ',
+    modelCode: 'DYN-07',
+    category: 'dynamics-forge',
+    tagline: 'Room for the Kick in the Bass',
+    topology: 'SONG / LOW PART / PHASE',
+  },
   Bugu: {
     type: 'Bugu',
     brandName: 'CRATE',
