@@ -284,7 +284,7 @@
 /* Grid Satırları */
 .channel-rack-layout__grid-row {
   position: relative;
-  height: 64px;
+  height: var(--rack-row, 48px);
   border-bottom: 1px solid var(--zenith-border-medium);
   box-sizing: border-box;
   /* Kenarlıkların yüksekliği etkilememesi için */

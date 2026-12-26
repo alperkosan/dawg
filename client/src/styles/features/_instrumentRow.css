@@ -8,7 +8,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 64px;
+  height: var(--rack-row, 48px);
+  flex-shrink: 0;
   padding: 0 10px;
   transition: background-color 130ms ease, opacity 130ms ease;
   border-bottom: 1px solid var(--zenith-border-subtle);
@@ -224,7 +225,7 @@
 .instrument-row__select::after {
   content: '';
   position: absolute;
-  inset: -14px -10px -14px -5px;
+  inset: -6px -10px -6px -5px;
 }
 
 .instrument-row__select:hover {

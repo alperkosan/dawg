@@ -27,6 +27,7 @@ import InstrumentPicker from './InstrumentPicker'; // ✅ NEW: Instrument select
 import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
 import { notesInCell } from '@/lib/utils/stepCells';
+import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 
 // ✅ PERFORMANCE: Lazy-loaded icons to reduce initial bundle size
 const Icon = memo(({ name, size = 20, ...props }) => {
@@ -46,7 +47,6 @@ const Icon = memo(({ name, size = 20, ...props }) => {
   return <IconComponent size={size} {...props} />;
 });
 
-const STEP_WIDTH = 16;
 const VIRTUAL_STEPS_BUFFER = 64;
 
 // ✅ PERFORMANCE: Cached selector functions to prevent infinite loops
@@ -64,7 +64,6 @@ const selectChannelRackVisibility = (state) => {
   return true;
 };
 
-const ROW_HEIGHT = 64; // Each instrument row height (includes border-bottom in box-sizing)
 
 function ChannelRackComponent() {
   const { t } = useLocale();
@@ -488,7 +487,7 @@ function ChannelRackComponent() {
   }, [organizedContent, mixerTracks]);
 
   // ✅ Calculate content height for flat view (including add button)
-  // Instrument rows: 64px each (border-bottom: 1px included in box-sizing: border-box, so total is 64px)
+  // Instrument rows: ROW_HEIGHT each, border included
   // Add button: 64px height (border-top: 1px dashed, border-bottom: 1px solid included in box-sizing: border-box)
   //            + 4px margin-top (creates spacing and shows the dashed separator line)
   // Total add button visual space: 64px + 4px = 68px
@@ -618,6 +617,7 @@ function ChannelRackComponent() {
   return (
     <div
       ref={dropRef}
+      style={{ '--rack-row': `${ROW_HEIGHT}px` }}
       className={`channel-rack-layout no-select ${(isOver && canDrop) || isNativeDragOver ? 'channel-rack-layout--drop-active' : ''}`}
       onDragOver={handleNativeDragOver}
       onDragEnter={handleNativeDragEnter}

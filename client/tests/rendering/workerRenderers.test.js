@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { mixerMeterRenderer } from '@/lib/rendering/worker/renderers/mixerMeterRenderer.js';
+import { ROW_HEIGHT } from '@/lib/rendering/channelRackMetrics.js';
 import { channelRackGridRenderer } from '@/lib/rendering/worker/renderers/channelRackGridRenderer.js';
 
 const context = () => new Proxy({}, {
-  get: (target, name) => target[name] ?? (/Gradient/.test(String(name)) ? () => ({ addColorStop() {} }) : () => {}),
+  get: (target, name) => target[name] ?? (name === 'getTransform' ? () => ({ a: 1 }) : /Gradient/.test(String(name)) ? () => ({ addColorStop() {} }) : () => {}),
   set: (target, name, value) => { target[name] = value; return true; },
 });
 
@@ -59,7 +60,7 @@ describe('worker renderers', () => {
     ctx.roundRect = (x, y, width) => { if (width === 62) drawn.push(y); }; // a 4-step note
     const melody = (pitch) => [{ step: 0, pitch, length: 4 }, { step: 4, pitch: pitch + 5, length: 4 }];
     draw({ width: 0, height: 0 }, ctx, [{ notesPatch: { a: melody(60) } }, { notesPatch: { b: melody(60) } }], 0);
-    expect(new Set(drawn.map((y) => Math.floor(y / 64)))).toEqual(new Set([0, 1]));
+    expect(new Set(drawn.map((y) => Math.floor(y / ROW_HEIGHT)))).toEqual(new Set([0, 1]));
   });
 
   it('lets the meter come to rest after the sound stops', () => {

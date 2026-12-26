@@ -22,6 +22,8 @@ import { renderManager } from '@/services/CanvasRenderManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { shade } from '@/lib/rendering/themeInk';
+import { verticals } from '@/lib/rendering/crisp';
+import { STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 
 
 const TimelineCanvas = React.memo(({
@@ -77,7 +79,6 @@ const TimelineCanvas = React.memo(({
 
   // ... (Theme helpers) ...
 
-  const STEP_WIDTH = 16;
   const totalBars = Math.ceil(loopLength / 16);
   const canvasWidth = viewportWidth;
 
@@ -131,46 +132,21 @@ const TimelineCanvas = React.memo(({
     const startBar = Math.floor(startStep / 16);
     const endBar = Math.ceil(endStep / 16);
 
-    // Draw bar lines (harmonized with smooth Channel Rack grid below)
-    ctx.beginPath();
-    ctx.strokeStyle = barLineColor;
+    // Bars run the full height, beats are ticks: the same weights as in the grid below
+    const bars = [];
+    const beats = [];
+    for (let step = Math.floor(startStep / 4) * 4; step <= endStep; step += 4) {
+      (step % 16 ? beats : bars).push(step * STEP_WIDTH - currentScrollX);
+    }
     ctx.globalAlpha = 0.72;
-    ctx.lineWidth = 1;
-    for (let bar = startBar; bar <= endBar; bar++) {
-      const barX = Math.round((bar * 16) * STEP_WIDTH - currentScrollX) + 0.5;
-      if (barX >= -2 && barX <= canvasWidth + 2) {
-        ctx.moveTo(barX, 0);
-        ctx.lineTo(barX, height);
-      }
-    }
-    ctx.stroke();
-
-    // Draw beat ticks (quiet and understated compared to bar starts)
-    ctx.beginPath();
-    ctx.strokeStyle = beatLineColor;
-    ctx.globalAlpha = 0.4;
-    ctx.lineWidth = 1;
-    for (let bar = startBar; bar <= endBar; bar++) {
-      const barX = (bar * 16) * STEP_WIDTH - currentScrollX;
-      for (let beat = 1; beat < 4; beat++) {
-        const beatX = Math.round(barX + (beat * 4 * STEP_WIDTH)) + 0.5;
-        if (beatX >= 0 && beatX <= canvasWidth) {
-          ctx.moveTo(beatX, height * 0.58);
-          ctx.lineTo(beatX, height);
-        }
-      }
-    }
-    ctx.stroke();
+    verticals(ctx, bars, 0, height, barLineColor);
+    ctx.globalAlpha = 0.6;
+    verticals(ctx, beats, height * 0.58, height * 0.42, beatLineColor);
     ctx.globalAlpha = 1.0;
 
-    // Draw loop-end accent line
+    // The pattern's end has the colour it has in the grid; ivory is the playhead's
     if (loopEndX >= 0 && loopEndX <= canvasWidth) {
-      ctx.strokeStyle = globalStyleCache.get('--zenith-accent-cool') || '#4ECDC4';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(loopEndX, 0);
-      ctx.lineTo(loopEndX, height);
-      ctx.stroke();
+      verticals(ctx, [loopEndX], 0, height, globalStyleCache.get('--zenith-accent-hot') || '#D9462F');
     }
 
     // Labels for all visible bars (dimmed past loopLength)
