@@ -25,11 +25,28 @@ const contrast = (a, b) => {
     return (hi + 0.05) / (lo + 0.05);
 };
 
-/** Of two inks, the one that reads better on the fill. */
-export const inkOn = (fill, dark, light) => (contrast(fill, dark) >= contrast(fill, light) ? dark : light);
+const WHITE = [255, 255, 255];
+const BLACK = [0, 0, 0];
+const isDark = (background) => luminance(background) < 0.2;
+
+/**
+ * Lettering on a note: of two inks the one that reads better, with some of the note's own colour in it,
+ * so that names do not jump between black and white from one velocity to the next.
+ */
+export const inkOn = (fill, dark, light) => mix(contrast(fill, dark) >= contrast(fill, light) ? dark : light, fill, 0.2);
+
+/** An instrument's colour as paint for a note: softer than on its small icon, as there are hundreds of notes. */
+export const noteTone = (color, background) => mix(color, WHITE, isDark(background) ? 0.2 : 0.08);
+
+/** The rim that keeps a note apart from one it overlaps, and the light along its upper edge. */
+export const noteEdge = (fill) => mix(fill, BLACK, 0.42);
+export const noteShine = (fill) => mix(fill, WHITE, 0.26);
+
+/** A selected note is close to the lettering colour, but still says whose it is. */
+export const selectedTone = (color, light) => mix(color, light, 0.8);
 
 /** Fill for a velocity: soft notes sink towards the background, hard ones show the full colour. */
 export function velocityFill(color, background, velocity = 100) {
     const strength = Math.max(0, Math.min(127, velocity)) / 127;
-    return mix(background, color, 0.35 + 0.65 * strength);
+    return mix(background, color, 0.4 + 0.6 * strength);
 }

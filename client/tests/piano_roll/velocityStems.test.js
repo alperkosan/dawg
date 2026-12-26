@@ -1,10 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { layoutVelocityStems, pickVelocityNotes } from '@/features/piano_roll_v7/utils/velocityStems';
+import { layoutVelocityStems, pickVelocityNotes, velocityAt, velocityTop } from '@/features/piano_roll_v7/utils/velocityStems';
 
 const n = (id, startTime, pitch, length = 14) => ({ id, startTime, pitch, length });
 const ids = (list) => list.map((note) => note.id);
 
 describe('velocity stems', () => {
+    it('draws a stem up to the place that was pointed at', () => {
+        for (const velocity of [1, 40, 100, 127]) expect(velocityAt(velocityTop(velocity, 100), 100)).toBe(velocity);
+        expect(velocityAt(0, 100)).toBe(127);
+    });
+
     const chord = [n('g', 0.25, 67), n('c', 0, 60), n('e', 0.125, 64), n('next', 16, 60)];
 
     it('stands strummed chord notes side by side without overlap', () => {

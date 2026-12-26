@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseHex, velocityFill, inkOn } from '@/features/piano_roll_v7/utils/noteColors';
+import { parseHex, velocityFill, inkOn, noteEdge, noteShine, noteTone, selectedTone } from '@/features/piano_roll_v7/utils/noteColors';
 
 const DARK = [5, 5, 7];
 const LIGHT = [242, 239, 234];
@@ -20,8 +20,23 @@ describe('note colours', () => {
         expect(soft[2]).toBeGreaterThan(DARK[2]);
     });
 
-    it('picks the ink that reads on the fill', () => {
-        expect(inkOn([250, 204, 21], DARK, LIGHT)).toBe(DARK);
-        expect(inkOn([60, 20, 90], DARK, LIGHT)).toBe(LIGHT);
+    const sum = (rgb) => rgb[0] + rgb[1] + rgb[2];
+
+    it('picks the ink that reads on the fill, with a little of the note in it', () => {
+        expect(sum(inkOn([250, 204, 21], DARK, LIGHT))).toBeLessThan(150);
+        expect(sum(inkOn([60, 20, 90], DARK, LIGHT))).toBeGreaterThan(560);
+        expect(inkOn([250, 204, 21], DARK, LIGHT)).not.toEqual(DARK);
+    });
+
+    it('softens the colour of the instrument, and keeps a rim darker and a shine lighter than the note', () => {
+        const color = [168, 85, 247];
+        const tone = noteTone(color, DARK);
+        expect(Math.max(...tone) - Math.min(...tone)).toBeLessThan(Math.max(...color) - Math.min(...color));
+        expect(sum(noteEdge(tone))).toBeLessThan(sum(tone));
+        expect(sum(noteShine(tone))).toBeGreaterThan(sum(tone));
+    });
+
+    it('keeps the instrument recognisable in a selected note', () => {
+        expect(selectedTone([168, 85, 247], LIGHT)).not.toEqual(selectedTone([34, 197, 94], LIGHT));
     });
 });

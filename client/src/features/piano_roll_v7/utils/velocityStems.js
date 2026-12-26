@@ -8,6 +8,13 @@ const MIN_STEM_PITCH = 2;
 /** Zoomed out, chords keep some air between them, or their stems merge into one block */
 const FILLED = 0.7;
 
+/** The tallest stem, as a part of the lane: leaves room for the number above it */
+export const VELOCITY_RANGE = 0.8;
+
+/** Where the top of a stem is drawn, and the velocity that is meant by a place in the lane. */
+export const velocityTop = (velocity, height) => height * (1 - (velocity / 127) * VELOCITY_RANGE);
+export const velocityAt = (y, height) => Math.max(1, Math.min(127, Math.round(((1 - y / height) / VELOCITY_RANGE) * 127)));
+
 /** @returns {{groups: Array<{x:number, end:number, stems:Array<{note:object,x:number,width:number}>}>}} */
 export function layoutVelocityStems(notes, stepWidth) {
     const sorted = [...notes].sort((a, b) => a.startTime - b.startTime || a.pitch - b.pitch);

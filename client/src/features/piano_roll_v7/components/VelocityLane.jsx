@@ -1,12 +1,12 @@
 import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocale } from '@/store/useLocaleStore';
 import { CURSORS } from '@/lib/ui/cursorSystem';
-import { layoutVelocityStems, pickVelocityNotes } from '../utils/velocityStems';
+import { layoutVelocityStems, pickVelocityNotes, VELOCITY_RANGE, velocityAt, velocityTop } from '../utils/velocityStems';
+import { css, noteTone, parseHex } from '../utils/noteColors';
 import './VelocityLane.css';
 
 const VELOCITY_LANE_HEIGHT = 100;
 const KEYBOARD_WIDTH = 80;
-const BAR_RANGE = 0.8; // tallest stem, leaves room for the number above it
 
 // ✅ PHASE 1: Velocity lane tool types
 const VELOCITY_TOOL_TYPES = {
@@ -143,6 +143,9 @@ function VelocityLane({
         const color = (name, fallback) => styles.getPropertyValue(name).trim() || fallback;
         const plain = color('--zenith-text-secondary', '#9ca3af');
         const strong = color('--zenith-accent-cool', '#ffffff');
+        // The same paint as the notes above
+        const own = parseHex(stemColor);
+        const stem = own ? css(noteTone(own, parseHex(color('--zenith-bg-primary', '')) || [23, 22, 20])) : plain;
         const selected = new Set(selectedNoteIds);
         const hovered = hoveredNoteIdsRef.current;
         const left = viewport.scrollX;
@@ -166,9 +169,9 @@ function VelocityLane({
                 const velocity = note.velocity ?? 100;
                 const isHovered = hovered.has(note.id);
                 const isStrong = isHovered || selected.has(note.id);
-                const top = canvasHeight - (velocity / 127) * canvasHeight * BAR_RANGE;
+                const top = velocityTop(velocity, canvasHeight);
 
-                ctx.fillStyle = isStrong ? strong : (stemColor || plain);
+                ctx.fillStyle = isStrong ? strong : stem;
                 ctx.globalAlpha = (isStrong ? 1 : 0.8) * (note.isMuted ? 0.35 : 1);
                 ctx.fillRect(x, top, width, canvasHeight - top);
 
@@ -195,9 +198,7 @@ function VelocityLane({
         const clickY = e.clientY - rect.top;
         const canvasHeight = canvas.height / (window.devicePixelRatio || 1);
 
-        // Convert Y position to velocity (inverted: top = high velocity)
-        const normalizedY = 1 - (clickY / canvasHeight);
-        const velocity = Math.max(1, Math.min(127, Math.round(normalizedY * 127)));
+        const velocity = velocityAt(clickY, canvasHeight);
 
         isDrawingRef.current = true;
         drawingPathRef.current = [{ x: clickX, y: clickY, time: Date.now(), velocity }];
@@ -249,8 +250,7 @@ function VelocityLane({
             if (currentTime - lastDrawingTimeRef.current < 20) return;
             lastDrawingTimeRef.current = currentTime;
 
-            const normalizedY = 1 - (currentY / canvasHeight);
-            const nextVelocity = Math.max(1, Math.min(127, Math.round(normalizedY * 127)));
+            const nextVelocity = velocityAt(currentY, canvasHeight);
 
             drawingPathRef.current.push({ x: currentX, y: currentY, time: currentTime, velocity: nextVelocity });
 
@@ -366,7 +366,7 @@ function VelocityLane({
             const computeDiffForClientY = (clientY) => {
                 const currentY = clientY - rect.top;
                 const deltaY = startY - currentY; // Inverted: up = increase velocity
-                const velocityChange = (deltaY / (rect.height * BAR_RANGE)) * 127; // the stem follows the pointer
+                const velocityChange = (deltaY / (rect.height * VELOCITY_RANGE)) * 127; // the stem follows the pointer
 
                 const diffBatch = new Map();
                 notesToAdjust.forEach((note, index) => {

@@ -1,13 +1,13 @@
 import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { globalStyleCache } from '../../../lib/rendering/StyleCache.js';
-import { scaleOf } from '@/lib/rendering/crisp';
-import { parseHex, mix, css, inkOn, velocityFill } from '../utils/noteColors.js';
+import { hair, scaleOf } from '@/lib/rendering/crisp';
+import { parseHex, mix, css, inkOn, noteEdge, noteShine, noteTone, selectedTone, velocityFill } from '../utils/noteColors.js';
 import { noteBox } from '../utils/noteShape.js';
 
 const KEYBOARD_WIDTH = 80;
 const RULER_HEIGHT = 30;
 const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
-const RADIUS = 3;
+const RADIUS = 2;
 const WHITE = [255, 255, 255];
 
 const themeRgb = (name, fallback) => parseHex(globalStyleCache.get(name)) || fallback;
@@ -77,11 +77,12 @@ export class PremiumNoteRenderer {
     palette(noteColor) {
         const background = themeRgb('--zenith-bg-primary', [5, 5, 7]);
         const light = themeRgb('--zenith-text-primary', [242, 239, 234]);
+        const color = noteTone(parseHex(noteColor) || themeRgb('--zenith-accent-cold', [111, 120, 145]), background);
         return {
             background,
             light,
-            color: parseHex(noteColor) || themeRgb('--zenith-accent-cold', [111, 120, 145]),
-            selected: themeRgb('--zenith-accent-cool', light),
+            color,
+            selected: selectedTone(color, light),
             erase: themeRgb('--zenith-accent-hot', [217, 70, 47])
         };
     }
@@ -111,10 +112,20 @@ export class PremiumNoteRenderer {
             ctx.strokeStyle = css(line);
             ctx.lineWidth = 1.5;
             ctx.stroke();
-        } else {
+        } else if (width < 5 || height < 7) {
             box(0);
             ctx.fillStyle = css(fill);
             ctx.fill();
+        } else {
+            const rim = hair(scale);
+            box(0);
+            ctx.fillStyle = css(noteEdge(fill));
+            ctx.fill();
+            box(rim);
+            ctx.fillStyle = css(fill);
+            ctx.fill();
+            ctx.fillStyle = css(noteShine(fill));
+            ctx.fillRect(x + rim * 2, y + rim, width - rim * 4, rim);
         }
         if (lod >= 3) return;
 
@@ -129,7 +140,7 @@ export class PremiumNoteRenderer {
         if (width >= 34 && height >= 14) {
             // Follow the left edge, so a long note keeps its name while scrolling
             const textX = Math.min(Math.max(x + 6, viewport.scrollX + 6), x + width - 28);
-            ctx.fillStyle = css(ink, 0.8);
+            ctx.fillStyle = css(ink);
             const drum = padAt(pads, note.pitch);
             ctx.fillText(drum?.note === note.pitch ? drum.name : this.pitchToNoteName(note.pitch), textX, y + height / 2 + 1, x + width - textX - 4);
         }
