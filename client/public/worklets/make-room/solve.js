@@ -119,9 +119,14 @@ export function listen(bass, key, rate) {
   a.low = moments(B, list, rate);
   const loudest = Math.max(-200, ...a.low.flatMap((q) => [q.head, q.tail, q.after]).filter(Number.isFinite));
   a.both = list.map((_, i) => i).filter((i) => Math.max(a.low[i].head, Number.isFinite(a.low[i].tail) ? a.low[i].tail : -200) > Math.max(-60, loudest - 20));
+  // A note that has died away by then cannot be covered by the ring of the kick.
+  const body = sorted(a.both.map((i) => Math.max(a.low[i].head, a.low[i].tail || -200))), ordinary = body[Math.floor(body.length * 0.6)] ?? 0;
+  a.held = a.both.filter((i) => a.low[i].tail > ordinary - 8);
   return a;
 }
-const over = (a, x, y, part) => middle(a.both.map((i) => x[i][part] - y[i][part]));
+const over = (a, x, y, part) => middle((part === 'tail' ? a.held : a.both).map((i) => x[i][part] - y[i][part]));
+/** Share of the held notes that the ring of the kick covers. */
+const covered = (a, x, y) => a.held.filter((i) => x[i].tail - y[i].tail > GOAL.tail + 0.75).length / Math.max(1, a.held.length);
 /** Kicks often come in two sorts, with a new bass note and between two. The crowded sort decides, not the average of both. */
 const stands = (a, x, y) => { const s = sorted(a.both.map((i) => x[i].head - y[i].head)); return s[Math.floor(s.length * 0.25)]; };
 
@@ -147,7 +152,7 @@ function turning(a, settings) {
   if (!worth) return { on: false, before, after: before };
   a.known = remember(a, settings.hit);
   const after = pushes(a, played(a, { ...settings, align: 1 })), spoiled = after.list.filter((q, i) => q.gain < -0.5 && q.gain < before.list[i].gain - 1).length / after.list.length;
-  const on = (before.eaten - after.eaten >= 0.1 || before.wobble - after.wobble >= 1) && after.eaten <= before.eaten && after.low >= before.low && after.wobble <= before.wobble + 0.5 && spoiled <= 0.02;
+  const on = (before.eaten - after.eaten >= 0.1 || before.wobble - after.wobble >= 1) && after.eaten <= before.eaten && after.low >= before.low && after.wobble <= before.wobble + 1 && spoiled <= 0.06;
   return { on, before, after: on ? after : before };
 }
 
@@ -163,7 +168,7 @@ function region(a) {
   let sum = 0, deep = 0, all = 0;
   const both = []; for (let i = lo; i <= hi; i++) { const v = Math.min(K.g[i], B.g[i]); both.push(v); sum += v; }
   const at = (share) => { let t = 0; for (let i = 0; i < both.length; i++) { t += both[i]; if (t >= share * sum) return (i + lo) * K.hz; } return hi * K.hz; };
-  const top = clamp(at(0.9) * 1.25, 70, 220); let bottom = at(0.05) / 1.25;
+  const top = clamp(at(0.9) * 1.25, 70, 170); let bottom = at(0.05) / 1.25;
   for (let i = lo; i <= hi; i++) { all += B.g[i]; if (i * K.hz < bottom) deep += B.g[i]; }
   if (bottom < 45 || deep < 0.25 * all) bottom = 0; // only when the bass really lives under the kick
   return { top: Math.round(top), bottom: Math.round(bottom) };
@@ -183,7 +188,7 @@ function fit(a, want = GOAL.head) {
   const { top, bottom } = a, gaps = sorted(a.hits.map((q) => q.gap)), often = gaps[Math.floor(gaps.length * 0.1)] ?? 1, until = sinks(a);
   // Back in place when the kick has sunk under the bass, and in any case before the next hit.
   let back = clamp(Math.min(Math.max(1.1 * until, 0.12), 0.85 * often), 0.07, 0.22);
-  const s = { ...DEFAULTS, top, bottom, hit: Math.round(a.level * 10) / 10 }, ring = over(a, a.kick, a.low, 'tail');
+  const s = { ...DEFAULTS, top, bottom, hit: Math.round(a.level * 10) / 10 }, ring = over(a, a.kick, a.low, 'tail'), already = covered(a, a.kick, a.low);
   const need = want - stands(a, a.kick, a.low), tidy = (v) => Math.round(v * 1000) / 1000;
   if (need <= 1) return { settings: { ...s, back: tidy(back) }, need, until, reached: want - need, low: a.low };
   // A kick that rings on would cover a bass that is still coming back: then come back sooner and step back further.
@@ -192,23 +197,24 @@ function fit(a, want = GOAL.head) {
     let lo = 0, hi = GOAL.far * 1.5, low;
     for (let i = 0; i < 8; i++) { t.depth = (lo + hi) / 2; if (stands(a, a.kick, heard(a, t)) < want) lo = t.depth; else hi = t.depth; }
     t.depth = Math.round(Math.min(GOAL.far, t.depth) * 2) / 2;
-    const reached = stands(a, a.kick, (low = heard(a, t))), rings = over(a, a.kick, low, 'tail') || -99, off = Math.max(0, want - reached) + Math.max(0, rings - Math.max(GOAL.tail, (ring || -99) + 0.5));
+    const reached = stands(a, a.kick, (low = heard(a, t))), rings = over(a, a.kick, low, 'tail') || -99, off = Math.max(0, want - reached) + Math.max(0, rings - Math.max(GOAL.tail, (ring || -99) + 0.5)) + 15 * Math.max(0, covered(a, a.kick, low) - already - 0.05);
     if (!best || off < best.off - 0.2) best = { off, settings: t, need, until, reached, low };
-    if (off < 0.3 || back <= 0.1) return best;
+    if (off < 0.3 || back <= 0.09) return best;
   }
 }
 
 /** Share of the hits that are as they should be: kick above the bass, its ring not over it, nothing eaten. */
 export function clean(a, low, gains, kick = a.kick) {
-  const eaten = new Map(gains.list.map((q) => [q.i, q.gain])), l = a.both.filter((i) => eaten.has(i));
-  return l.filter((i) => kick[i].head - low[i].head >= GOAL.head - 1 && !(kick[i].tail - low[i].tail > GOAL.tail + 0.75) && eaten.get(i) >= -1).length / Math.max(1, l.length);
+  const eaten = new Map(gains.list.map((q) => [q.i, q.gain])), l = a.both.filter((i) => eaten.has(i)), held = new Set(a.held);
+  return l.filter((i) => kick[i].head - low[i].head >= GOAL.head - 1 && !(held.has(i) && kick[i].tail - low[i].tail > GOAL.tail + 0.75) && eaten.get(i) >= -1).length / Math.max(1, l.length);
 }
 
 /** The longest kick whose ring lets the bass through, or null if none does. */
 function length(a, bass, raise) {
+  const up = bass.map((q) => ({ ...q, tail: q.tail + raise }));
   for (let l = 0.6; l >= 0.119; l -= 0.02) {
     const k = moments(lows(shorten([a.k], a.hits, l, a.rate)[0], a.rate, a.bottom || 28), a.hits, a.rate);
-    if (over(a, k, bass, 'tail') - raise <= GOAL.tail) return { length: Math.round(l * 100) / 100, tail: over(a, k, bass, 'tail') - raise };
+    if (over(a, k, up, 'tail') <= GOAL.tail && covered(a, k, up) <= 0.15) return { length: Math.round(l * 100) / 100, tail: over(a, k, up, 'tail') };
   }
   return { length: 0.12, tail: NaN };
 }
@@ -239,7 +245,7 @@ export function solve(a) {
   if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 12)) / 2 };
   const bass = f.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
-  if (rings - raise > GOAL.tail + 0.75) advice.shorten = length(a, bass, raise);
+  if (rings - raise > GOAL.tail + 0.75 || covered(a, a.kick, bass.map((q) => ({ ...q, tail: q.tail + raise }))) > 0.3) advice.shorten = length(a, bass, raise);
   const quiet = advice.raise && level - GOAL.head > rings - GOAL.tail;
   const state = advice.flip ? 'against' : quiet ? 'quiet' : advice.shorten && (ring > GOAL.tail + 0.75 || f.settings.depth === 0) ? 'ring' : f.settings.depth > 0 ? 'room' : advice.raise ? 'quiet' : turn.on ? 'fades' : 'fine';
   // The hit to look at: the one closest to what is typical, in the first half if it can be.

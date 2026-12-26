@@ -13,7 +13,7 @@ const BEFORE = 0.06, AFTER = 0.1; // seconds around a hit that are remembered
 const COUNTS = 0.085; // seconds of a kick that must not be eaten
 const READ = 0.045; // seconds of bass that recognise a hit
 const SLIP = 0.008; // seconds a note may come earlier or later against its kick than last time
-const ALIKE = 0.985, SAME = 0.998, KEEP = 96;
+const ALIKE = 0.995, SAME = 0.998, KEEP = 96;
 export const DECIDE = 0.022, FADE = 0.012; // seconds after the hit: the turn is chosen, seconds it takes to fade in
 export const WORTH = 0.7; // dB. Less than this is not worth a change
 
@@ -137,7 +137,7 @@ export class Align {
   /** Chooses for the hit that began DECIDE seconds ago. */
   decide(line) {
     const g = this.weigh(line);
-    if (!g) return;
+    if (!g) return this.go(0); // not known: as it was played
     let best = this.next;
     for (let t = 0; t < TURNS; t++) if (g[t] > g[best]) best = t;
     if (g[best] - g[this.next] >= WORTH) this.go(best);
