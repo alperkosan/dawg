@@ -103,6 +103,12 @@ class Filter {
       this.wet = wet;
     }
     const lowPass = low === 1 && high === 0 && this.low === 1 && this.high === 0;
+    if (lowPass && !fading && model !== 1 && output.length === 2 && wet === 1 && this.wet === 1 && this.level === level) {
+      this.plain(drivers, output, start, sweep ? this.g : g, g, damping, model === 2 ? grit : 0);
+      this.g = g;
+      this.band = band;
+      return;
+    }
     for (let i = start; i < start + STEP; i++) {
       const t = (i - start + 1) / STEP;
       const dry = 1 - this.wet - (wet - this.wet) * t;
@@ -145,9 +151,37 @@ class Filter {
     this.level = level;
     this.wet = wet;
   }
+
+  /** A low pass and nothing else, which is what it mostly is: the same sums, both sides at once. */
+  plain([left, right], [outL, outR], start, from, g, damping, grit) {
+    const [s, t] = this.state, { level } = this, inL = left.out, inR = right.out, change = g - from;
+    let s0 = s[0], s1 = s[1], t0 = t[0], t1 = t[1];
+    for (let i = start; i < start + STEP; i++) {
+      const f = from + change * ((i - start + 1) / STEP);
+      const under = 1 + f * (f + damping);
+      const v1 = (s0 + f * (inL[i] - s1)) / under, w1 = (t0 + f * (inR[i] - t1)) / under;
+      const v2 = s1 + f * v1, w2 = t1 + f * w1;
+      s0 = 2 * v1 - s0;
+      s1 = 2 * v2 - s1;
+      t0 = 2 * w1 - t0;
+      t1 = 2 * w2 - t1;
+      if (grit) {
+        s0 += (fastTanh(s0) - s0) * grit;
+        t0 += (fastTanh(t0) - t0) * grit;
+      }
+      outL[i] = level * v2;
+      outR[i] = level * w2;
+    }
+    s[0] = s0;
+    s[1] = s1;
+    t[0] = t0;
+    t[1] = t1;
+  }
 }
 
 class TidalFilterProcessor extends AudioWorkletProcessor {
+  g = 0;
+  gAt = null;
   static get parameterDescriptors() {
     return [
       { name: 'sweep', defaultValue: 1, minValue: 0, maxValue: 1 },
@@ -240,7 +274,11 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
       const last = this.wave ?? goal;
       this.wave = this.sweep ? Math.max(last - limit, Math.min(last + limit, goal)) : goal;
       swept = this.depth ? sweptHz(this.cutoff, this.wave * this.depth, this.sweep) : this.cutoff;
-      const g = Math.tan(Math.PI * Math.min(swept, sampleRate / 2.2) / sampleRate);
+      if (swept !== this.gAt) {
+        this.gAt = swept;
+        this.g = Math.tan(Math.PI * Math.min(swept, sampleRate / 2.2) / sampleRate);
+      }
+      const { g } = this;
       if (this.fade < 1) this.previous.render(this.drivers, output, start, g, this, false);
       this.filter.render(this.drivers, output, start, g, this, this.fade < 1);
       this.fade = Math.min(1, this.fade + STEP / (0.012 * sampleRate));
