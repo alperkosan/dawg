@@ -73,3 +73,33 @@ describe('a mono voice', () => {
     expect(madeOf(context, 'Oscillator').filter((node) => node.outputs.size && node.started === 0.5)).toMatchObject([{ type: 'square' }]);
   });
 });
+
+describe('a Nova mono voice, note after note', () => {
+  const detuned = (param) => param.events.filter(([kind]) => kind === 'target').at(-1)[1];
+
+  it('strikes every note, not only the first one', () => {
+    const context = fakeContext();
+    const synth = voice(ZenithSynth, context, { transient: { enabled: true, type: 'hammer', level: 0.5, decay: 0.02 } });
+    synth.noteOn(36, 100, 0.1);
+    synth.noteOff(0.4);
+    synth.noteOn(36, 100, 0.5);
+    expect(madeOf(context, 'BufferSource').map((node) => node.started)).toEqual([0.1, 0.5]);
+  });
+
+  const tracked = { filter: { type: 'lowpass', cutoff: 1000, resonance: 1, envelopeAmount: 0, keyTracking: 1, drive: 0 } };
+  it('opens the filter with the key on every note', () => {
+    const synth = voice(ZenithSynth, fakeContext(), tracked);
+    synth.noteOn(60, 127, 0.1);
+    synth.noteOff(0.4);
+    synth.noteOn(72, 127, 0.5);
+    expect(synth.filter.frequency.now).toBeCloseTo(1500);
+  });
+
+  it('follows the key without a new envelope when played legato', () => {
+    const synth = voice(ZenithSynth, fakeContext(), { ...tracked, legato: true });
+    synth.noteOn(60, 127, 0.1);
+    synth.noteOn(72, 127, 0.5);
+    expect(synth.filter.frequency.events.filter(([, , time]) => time > 0.5)).toEqual([]);
+    expect(detuned(synth.filter.detune)).toBeCloseTo(1200 * Math.log2(1.5));
+  });
+});

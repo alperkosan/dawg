@@ -49,6 +49,7 @@ export class ZenithSynth {
         this._levelSources = [];
         this._drift = 0;
         this._noteCutoff = 2000;
+        this._restCutoff = 2000;
 
         // Master gain
         this.masterGain = this.context.createGain();
@@ -241,11 +242,13 @@ export class ZenithSynth {
             // Retrigger envelopes if not legato OR if voice was released (click-free via cancelAndHoldAtTime)
             const shouldRetrigger = !this.legato || !this.isPlaying || (this.amplitudeEnvelope && this.amplitudeEnvelope.isReleased);
 
-            if (shouldRetrigger) {
+            this.currentNote = midiNote;
+            if (!shouldRetrigger) this._aimCutoff(time);
+            else {
                 if (this.fmGain) this._strikeFM(time, baseFrequency, velocity);
+                this._strike(time, baseFrequency, velocity);
                 this._modulation?.retrigger(time, velocity, levels);
-                const baseCutoff = this.filterSettings.cutoff;
-                this._startCutoff(time);
+                const baseCutoff = this._startCutoff(time);
                 const filterEnvAmount = this.filterSettings.envelopeAmount;
                 const peakCutoff = Math.max(20, Math.min(20000, baseCutoff + filterEnvAmount));
 
@@ -276,7 +279,6 @@ export class ZenithSynth {
 
             this._pitch?.note(time, extendedParams?.wheel, extendedParams?.slide);
             this.isPlaying = true;
-            this.currentNote = midiNote;
             this.currentVelocity = velocity;
             this.lastPlayedFreq = baseFrequency;
             return;
@@ -436,17 +438,7 @@ export class ZenithSynth {
         this.filter.type = biquadType;
         this.filter.Q.setValueAtTime(is24dB ? Math.max(0.5, this.filterSettings.resonance * 0.72) : this.filterSettings.resonance, time);
 
-        // Apply key tracking
-        let baseCutoff = this.filterSettings.cutoff;
-        const keyTrackingAmount = this.filterSettings.keyTracking || 0;
-        if (keyTrackingAmount > 0) {
-            const noteFrequency = this.midiToFrequency(midiNote);
-            const refFrequency = this.midiToFrequency(60); // C4
-            const frequencyRatio = noteFrequency / refFrequency;
-            const keyTrackingOffset = (frequencyRatio - 1) * keyTrackingAmount * baseCutoff * 0.5;
-            baseCutoff = Math.max(20, Math.min(20000, baseCutoff + keyTrackingOffset));
-        }
-
+        const baseCutoff = this._startCutoff(time);
         this.filter.frequency.setValueAtTime(baseCutoff, time);
 
         if (is24dB) {
@@ -457,8 +449,6 @@ export class ZenithSynth {
         } else {
             this.filter2 = null;
         }
-
-        this._startCutoff(time);
 
         // Create amplitude gain
         this.amplitudeGain = this.context.createGain();
@@ -492,33 +482,7 @@ export class ZenithSynth {
         }
         this.amplitudeGain.connect(this.masterGain);
 
-        // Attack Transient Layer (hammer thump, mallet wood strike, acoustic pick, choir breath)
-        if (this.transientSettings && this.transientSettings.enabled && this.transientSettings.level > 0.005) {
-            const tCfg = this.transientSettings;
-            const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
-            const src = this.context.createBufferSource();
-            src.buffer = noiseBuf;
-
-            const bp = this.context.createBiquadFilter();
-            bp.type = tCfg.type === 'breath' ? 'bandpass' : tCfg.type === 'click' ? 'highpass' : 'bandpass';
-            const trackedFreq = Math.min(14000, Math.max(180, (tCfg.freq || 2400) * Math.pow(baseFrequency / 261.63, 0.28)));
-            bp.frequency.setValueAtTime(trackedFreq, time);
-            bp.Q.setValueAtTime(tCfg.q || 2.0, time);
-
-            const tGain = this.context.createGain();
-            const velGain = (velocity / 127) * tCfg.level;
-            const decay = Math.max(0.008, tCfg.decay || 0.028);
-            tGain.gain.setValueAtTime(Math.max(0.0001, velGain), time);
-            tGain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
-
-            src.connect(bp);
-            bp.connect(tGain);
-            tGain.connect(this.masterGain);
-
-            src.start(time);
-            src.stop(time + decay + 0.02);
-            this.transientNodes = [src, bp, tGain];
-        }
+        this._strike(time, baseFrequency, velocity);
 
         // Trigger envelopes
         const filterEnvAmount = this.filterSettings.envelopeAmount;
@@ -579,7 +543,7 @@ export class ZenithSynth {
         const time = stopTime !== null ? stopTime : this.context.currentTime;
 
         try {
-            const safeBaseCutoff = Math.max(20, this._noteCutoff || 200);
+            const safeBaseCutoff = Math.max(20, this._restCutoff || 200);
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
                 this.filterEnvelope.release(this.filter.frequency, time, null, safeBaseCutoff);
                 if (this.filter2 && this.filter2.frequency) {
@@ -852,6 +816,36 @@ export class ZenithSynth {
         return buffer;
     }
 
+    /** Attack layer (hammer thump, mallet wood strike, acoustic pick, choir breath), heard on every struck note. */
+    _strike(time, baseFrequency, velocity) {
+        const tCfg = this.transientSettings;
+        if (!tCfg?.enabled || !(tCfg.level > 0.005)) return;
+        const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
+        const src = this.context.createBufferSource();
+        src.buffer = noiseBuf;
+
+        const bp = this.context.createBiquadFilter();
+        bp.type = tCfg.type === 'breath' ? 'bandpass' : tCfg.type === 'click' ? 'highpass' : 'bandpass';
+        const trackedFreq = Math.min(14000, Math.max(180, (tCfg.freq || 2400) * Math.pow(baseFrequency / 261.63, 0.28)));
+        bp.frequency.setValueAtTime(trackedFreq, time);
+        bp.Q.setValueAtTime(tCfg.q || 2.0, time);
+
+        const tGain = this.context.createGain();
+        const velGain = (velocity / 127) * tCfg.level;
+        const decay = Math.max(0.008, tCfg.decay || 0.028);
+        tGain.gain.setValueAtTime(Math.max(0.0001, velGain), time);
+        tGain.gain.exponentialRampToValueAtTime(0.0001, time + decay);
+
+        src.connect(bp);
+        bp.connect(tGain);
+        tGain.connect(this.masterGain);
+
+        src.onended = () => [src, bp, tGain].forEach((node) => node.disconnect());
+        src.start(time);
+        src.stop(time + decay + 0.02);
+        this.transientNodes = [src, bp, tGain];
+    }
+
     /** The FM layer rings out from its peak on every note. */
     _strikeFM(time, baseFrequency, velocity) {
         const { targetOsc = 0, depth, sustain = 0.06, decay = 0.3 } = this.fmSettings;
@@ -863,13 +857,28 @@ export class ZenithSynth {
         gain.exponentialRampToValueAtTime(Math.max(0.01, peak * sustain), time + Math.max(0.015, decay));
     }
 
+    /** Where the filter of the current note rests: the dial, moved by the key. */
+    _keyedCutoff() {
+        const { cutoff, keyTracking } = this.filterSettings;
+        if (!(keyTracking > 0)) return cutoff;
+        const ratio = this.midiToFrequency(this.currentNote) / this.midiToFrequency(60);
+        return Math.max(20, Math.min(20000, cutoff * (1 + (ratio - 1) * keyTracking * 0.5)));
+    }
+
     /**
-     * The envelope runs on the filter's frequency from the cutoff of this moment. Turning the cutoff later
-     * shifts the filter with its detune, so a held note follows the dial and keeps its envelope.
+     * The envelope runs on the filter's frequency from the cutoff of this moment. Turning the cutoff later, or
+     * playing on without a new envelope, shifts the filter with its detune and keeps the envelope.
      */
     _startCutoff(time) {
-        this._noteCutoff = this.filterSettings.cutoff;
+        this._noteCutoff = this._keyedCutoff();
+        this._restCutoff = this.filterSettings.cutoff; // where the release goes
         [this.filter, this.filter2].forEach((f) => f?.detune?.setTargetAtTime(0, time, 0.005));
+        return this._noteCutoff;
+    }
+
+    _aimCutoff(time) {
+        const cents = 1200 * Math.log2(Math.max(20, this._keyedCutoff()) / Math.max(20, this._noteCutoff));
+        [this.filter, this.filter2].forEach((f) => f?.detune.setTargetAtTime(cents, time, SMOOTH));
     }
 
     /** What the routes can move, and how far 100% goes. */
@@ -923,14 +932,14 @@ export class ZenithSynth {
     setFilter(settings) {
         const before = this.filterSettings;
         this.filterSettings = { ...before, ...settings };
-        const { type, cutoff, resonance, drive } = this.filterSettings;
+        const { type, cutoff, resonance, drive, keyTracking } = this.filterSettings;
         if (type !== before.type || drive !== before.drive) this.stale = true;
         if (!this.filter) return;
 
         const now = this.context.currentTime;
+        if (cutoff !== before.cutoff || keyTracking !== before.keyTracking) this._aimCutoff(now);
         [this.filter, this.filter2].filter(Boolean).forEach((f) => {
             f.type = type.replace('24', '');
-            if (cutoff !== before.cutoff) f.detune.setTargetAtTime(1200 * Math.log2(Math.max(20, cutoff) / Math.max(20, this._noteCutoff)), now, SMOOTH);
             if (resonance !== before.resonance) f.Q.setTargetAtTime(this.filter2 ? Math.max(0.5, resonance * 0.72) : resonance, now, SMOOTH);
         });
         if (this.filterDrive && drive !== before.drive && !this.driveInput) this.filterDrive.curve = this._createDriveCurve(drive);
