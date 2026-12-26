@@ -8,11 +8,11 @@ function drawnAutomation(automation = {}) {
 }
 
 /**
- * Everything a save would store, without the time of the save, what is merely selected
+ * Everything a save would store, without the time of the save, what is merely selected or open
  * and the scale, which is the user's own setting for the piano roll.
  */
 export function projectFingerprint() {
-  const { metadata, workspace: _selection, patterns, ...content } = ProjectSerializer.serializeCurrentState();
+  const { metadata, workspace: _selection, active_pattern_id: _open, patterns, ...content } = ProjectSerializer.serializeCurrentState();
   const { created_at: _created, updated_at: _updated, scale: _scale, ...settings } = metadata;
   return JSON.stringify([
     settings,

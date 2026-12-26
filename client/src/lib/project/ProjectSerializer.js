@@ -261,6 +261,7 @@ export class ProjectSerializer {
       instruments: this.serializeInstruments(instrumentsStore, projectAudioStore),
       patterns: this.serializePatterns(arrangementStore),
       pattern_order: arrangementStore.patternOrder || [],
+      active_pattern_id: arrangementStore.activePatternId, // the project opens on it; not a change by itself (changeTracker)
 
       arrangement: {
         tracks: this.serializeArrangementTracks(arrangementStore),
