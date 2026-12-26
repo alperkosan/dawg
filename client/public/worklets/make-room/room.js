@@ -208,6 +208,48 @@ function pass(x, s, hi, lo, w) {
   return w[0] === 0 ? x : x + w[0] * (y - x);
 }
 
+/**
+ * The short road for a solver that asks for the same hits again and again: how far the line is back, 0 to 1, one value per
+ * STEP samples. It does not depend on the depth.
+ */
+export function backLine(key, { hit, back }, rate) {
+  const hits = new Hits(rate), least = 10 ** ((hit - NONE) / 20), line = new Float64Array(Math.ceil(key.length / STEP)), found = [];
+  let last = null;
+  for (let i = 0; i < key.length; i++) {
+    if (hits.next(key[i], least)) { last = { at: i, how: 0, steps: [], first: Math.ceil(i / STEP) }; found.push(last); }
+    if (last && i % STEP === 0 && hits.since < hits.wait) { last.how = Math.max(last.how, strength(20 * Math.log10(hits.level + 1e-9) - hit)); last.steps.push(last.how); }
+  }
+  for (const { at, how, steps, first } of found) for (let s = first; s < line.length; s++) {
+    const t = (s * STEP - at) / rate;
+    if (t >= back) break;
+    const q = (steps[s - first] ?? how) * dip(t, back);
+    if (q > line[s]) line[s] = q;
+  }
+  return line;
+}
+
+/** The bass pulled back along such a line: `render` without turning, to the last bit. Only for `bottom` 0. */
+export function pulled(bass, line, { depth, top }, rate) {
+  const out = new Float32Array(bass.length), hi = new Float64Array(5), full = depth > 0 ? 1 / (1 - 10 ** (-depth / 20)) : 0;
+  shelf(top, depth, rate, hi);
+  const [h0, h1, h2, h3, h4] = hi, silent = (v) => !(Math.abs(v) > 1e-18);
+  let s0 = 0, s1 = 0, w0 = 0, w1 = 0, w2 = 0, d0 = 0, d1 = 0, d2 = 0;
+  for (let i = 0; i < bass.length; i++) {
+    if ((i & 127) === 0) { if (silent(s0)) s0 = 0; if (silent(s1)) s1 = 0; }
+    if ((i & (STEP - 1)) === 0) {
+      const cut = line[i / STEP] * depth, to = cut > 0 ? (1 - 10 ** (-cut / 20)) * full : 0;
+      if (to === 0 && w0 < 1e-7) w0 = d0 = 0; else d0 = (to - w0) / STEP;
+      d1 = (h3 - w1) / STEP; d2 = (h4 - w2) / STEP;
+    }
+    w0 += d0; w1 += d1; w2 += d2;
+    const x = bass[i], v3 = x - s1, v1 = h0 * s0 + h1 * v3, v2 = s1 + h1 * s0 + h2 * v3;
+    s0 = 2 * v1 - s0;
+    s1 = 2 * v2 - s1;
+    out[i] = w0 === 0 ? x : x + w0 * (x + w1 * v1 + w2 * v2 - x);
+  }
+  return out;
+}
+
 /** A whole recording at once: { out, trace, hits, turns }. `turns`: [sample, turn] whenever the turn of the low waves changes; `turn`: the one to begin with. The live effect fed the same sound gives the same samples. */
 export function render(bass, key, settings, rate, { warm = 0, known = null, turn = 0 } = {}) {
   const room = new Room(rate), turns = [];

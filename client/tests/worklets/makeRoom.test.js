@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, Room, render } from '../../public/worklets/make-room/room.js';
-import { findHits, listen, lows, pushes, solve } from '../../public/worklets/make-room/solve.js';
+import { DEFAULTS, Room, backLine, pulled, render } from '../../public/worklets/make-room/room.js';
+import { atBest, findHits, listen, lows, pushes, solve } from '../../public/worklets/make-room/solve.js';
 import { retune } from '../../public/worklets/make-room/align.js';
 import { kindOf } from '../../public/worklets/make-room/kind.js';
-import { forget, measure, song } from '../../public/worklets/make-room/work.js';
+import { endSearch, forget, judge, measure, rank, search, song } from '../../public/worklets/make-room/work.js';
 
 const SR = 48000, N = 3 * SR;
 const every = (s, from = 0.2) => { const l = []; for (let t = from; t < 2.9; t += s) l.push(Math.round(t * SR)); return l; };
@@ -151,5 +151,32 @@ describe('in a song', () => {
     forget({ id: 'x' });
     expect(measure({ id: 'x', settings })).toBeNull();
     forget({ id: 'y' });
+  });
+
+  it('takes a short road in the solver that equals the effect to the last bit', () => {
+    const at = every(0.31).concat(every(0.31).map((x) => x + Math.round(0.09 * SR))).sort((a, b) => a - b), k = kick(at.filter((x) => x < N)), b = bass(0.4, 61);
+    for (const [depth, back] of [[12, 0.12], [3.5, 0.22], [0, 0.1], [18, 0.07]]) {
+      const s = { ...DEFAULTS, depth, back, top: 131, hit: -7.3 };
+      expect(pulled(b, backLine(k, s, SR), s, SR)).toEqual(render([b], [k], s, SR).out[0]);
+    }
+  });
+
+  it('never says of a kick that it cannot suit when it can', () => {
+    for (const [loud, ring, hz] of [[0.1, 0.05, 55], [0.2, 0.09, 48], [0.35, 0.09, 62], [0.5, 0.05, 44], [0.3, 0.3, 55]]) {
+      const heard = listen([bass(loud, hz)], [kick(every(0.42), { ring })], SR);
+      expect(atBest(heard)).toBeGreaterThanOrEqual(solve(heard).facts.cleanNow ?? 0);
+    }
+  });
+
+  it('tries other kicks where the old one hits, as loud as it was', () => {
+    const at = every(0.5), own = kick(at), b = bass(0.3), one = (o) => kick([0], o).slice(0, SR), shots = [{ id: 'same', x: one() }, { id: 'none', x: new Float32Array(SR) }];
+    expect(search({ id: 's', rate: SR, bass: b, own, ownShot: one(), rest: null, shots }).hits).toBe(at.length);
+    const [same] = rank({ id: 's', kicks: ['same', 'none'] });
+    expect(same.gain).toBeCloseTo(1, 1);
+    expect(judge({ id: 's', kick: 'none', least: 0.8 })).toBe(0);
+    const own2 = solve(listen([b], [own], SR)).facts.cleanNow;
+    expect(judge({ id: 's', kick: 'same', least: 0 })).toBeCloseTo(own2, 1);
+    endSearch({ id: 's' });
+    expect(() => judge({ id: 's', kick: 'same', least: 0 })).toThrow();
   });
 });

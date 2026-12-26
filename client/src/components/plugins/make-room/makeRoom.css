@@ -42,6 +42,7 @@
 .room .room-offer:active { transform: scale(.97); }
 .room .room-offer:disabled { opacity: .7; cursor: default; }
 .room .room-link { height: 32px; margin-right: -12px; padding: 0 12px; border-radius: 16px; font-weight: 600; }
+.room-seeking { height: 32px; line-height: 32px; font-weight: 600; opacity: .6; }
 .room .room-link:hover { background: rgba(248, 240, 222, .14); }
 
 .room-shelf { position: absolute; left: 20px; right: 18px; bottom: 16px; display: flex; align-items: flex-end; gap: 14px; color: var(--bone); cursor: default; }

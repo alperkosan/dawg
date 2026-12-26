@@ -88,6 +88,7 @@ export default function MakeRoomUI(props) {
   const [choosing, setChoosing] = useState(false);
   const [shorter, setShorter] = useState(null);
   const [suits, setSuits] = useState([]);
+  const [seeking, setSeeking] = useState(false);
   const [shelf, setShelf] = useState(null); // { list, kept, trying }
   const [busy, setBusy] = useState(false);
   const mode = usePlaybackStore((s) => s.playbackMode), bpm = usePlaybackStore((s) => s.bpm) || 120;
@@ -158,30 +159,32 @@ export default function MakeRoomUI(props) {
     setSuits([]);
     if (!main || !effectNode || status.state !== 'ready' || !main.both.length) return undefined;
     let away = false, timer = null, tries = 0;
+    const seek = main.found.state !== 'fine' && Boolean(changeable(status.place));
+    setSeeking(seek);
     const work = async () => {
       if (!made.has(main)) made.set(main, {});
       const own = made.get(main);
       try {
         own.shorter ||= shorterKick(effectNode);
-        const next = await own.shorter;
-        if (!away) setShorter(next);
-        if (away || main.found.state === 'fine' || !changeable(status.place)) return;
-        own.suits ||= suitingKicks(effectNode);
-        const list = await own.suits;
-        if (!away) setSuits(list);
+        if (seek) own.suits ||= suitingKicks(effectNode, (list) => { if (!away) setSuits(list); });
+        await Promise.all([own.shorter.then((found) => { if (!away) setShorter(found); }), own.suits?.then((list) => { if (!away) { setSuits(list); setSeeking(false); } })]);
       } catch (error) {
         made.delete(main);
         if (away) return;
-        if (tries++ < 2) timer = setTimeout(work, 1000); else console.warn('Yer aç has no proposal:', error);
+        if (tries++ < 2) { timer = setTimeout(work, 1000); return; }
+        setSeeking(false);
+        console.warn('Yer aç has no proposal:', error);
       }
     };
     timer = setTimeout(work, 500);
-    return () => { away = true; clearTimeout(timer); };
+    return () => { away = true; clearTimeout(timer); setSeeking(false); };
   }, [main, effectNode]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Those that are found later join the shelf
+  useEffect(() => { setShelf((now) => (now && !now.closing && now.base === main && suits.some((k) => !now.list.includes(k)) ? { ...now, list: [...now.list, ...suits.filter((k) => !now.list.includes(k))] } : now)); }, [suits, main]);
   const shelved = shelf?.list;
   useEffect(() => { effectNode?.hold?.([...suits, ...(shelved || [])].map((k) => k.take.id)); }, [effectNode, suits, shelved]);
-  useEffect(() => () => { effectNode?.hold?.([]); if (latest.current.status.take) made.delete(latest.current.status.take); }, [effectNode]);
+  useEffect(() => () => { effectNode?.hold?.([], true); if (latest.current.status.take) made.delete(latest.current.status.take); }, [effectNode]);
 
   const press = async (offer) => {
     setStory(false);
@@ -195,7 +198,7 @@ export default function MakeRoomUI(props) {
   };
 
   // ---- the shelf: a kick is heard where the pointer rests
-  const started = useRef(false);
+  const started = useRef(false), ending = useRef(0);
   const tryKick = useCallback((id) => {
     const { shelf: now } = latest.current;
     if (!now) return;
@@ -205,13 +208,15 @@ export default function MakeRoomUI(props) {
     putKick(now.instrumentId, next.change);
     effectNode?.attempt?.(next.id === now.playing ? null : next);
     const { isPlaying, togglePlayPause, handleStop } = usePlaybackStore.getState();
-    if (id && !isPlaying && !started.current) { started.current = true; togglePlayPause(); } else if (!id && started.current) { started.current = false; handleStop(); }
+    clearTimeout(ending.current);
+    // From one kick to the next the song plays on
+    if (id && !isPlaying && !started.current) { started.current = true; togglePlayPause(); } else if (!id && started.current) ending.current = setTimeout(() => { started.current = false; handleStop(); }, 150);
   }, [effectNode]);
   const openShelf = () => {
     const { trackId: kickTrack, instrument } = changeable(status.place);
     const own = { id: 'own', name: null, take: main, settings: main.found.settings, change: { url: instrument.url, audioBuffer: instrument.audioBuffer, assetId: instrument.assetId ?? null, gain: instrument.gain ?? 1, sampleStart: instrument.sampleStart ?? 0, sampleEnd: instrument.sampleEnd ?? 1, reverse: Boolean(instrument.reverse) } };
     setStory(false);
-    setShelf({ list: [own, ...suits], kept: 'own', playing: 'own', trying: null, instrumentId: instrument.id, trackId: kickTrack });
+    setShelf({ base: main, list: [own, ...suits], kept: 'own', playing: 'own', trying: null, instrumentId: instrument.id, trackId: kickTrack });
   };
   const keepKick = (id) => {
     if (id === shelf.kept) return;
@@ -229,7 +234,7 @@ export default function MakeRoomUI(props) {
     effectNode?.attempt?.(next);
   }, [main]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (shelf?.closing && shelf.kept === shelf.playing) { setShelf(null); effectNode?.attempt?.(null); } }, [shelf, effectNode]);
-  useEffect(() => () => { const { shelf: now } = latest.current; if (now) { putKick(now.instrumentId, now.list.find((k) => k.id === now.kept).change); effectNode?.attempt?.(null); } if (started.current) usePlaybackStore.getState().handleStop(); }, [effectNode]);
+  useEffect(() => () => { const { shelf: now } = latest.current; if (now) { putKick(now.instrumentId, now.list.find((k) => k.id === now.kept).change); effectNode?.attempt?.(null); } clearTimeout(ending.current); if (started.current) usePlaybackStore.getState().handleStop(); }, [effectNode]);
 
   // ---- words
   const often = useMemo(() => { const g = take?.hits.map((h) => h.gap).sort((a, b) => a - b) || []; return g[Math.floor(g.length * 0.1)] || 1; }, [take]);
@@ -312,6 +317,7 @@ export default function MakeRoomUI(props) {
             {offer && <button type="button" className="room-offer" disabled={busy} onClick={() => press(offer)}>{busy ? t('room.busy') : say(offer.title)}</button>}
             {offer?.note && <small>{say(offer.note)}</small>}
             {!quiet && ready && suits.length > 0 && <button type="button" className="room-link" onClick={openShelf}>{t('room.choose')}</button>}
+            {!quiet && ready && seeking && !suits.length && <span className="room-seeking">{t('room.seeking')}</span>}
           </div>
         )}
         {shelf && !shelf.closing && (

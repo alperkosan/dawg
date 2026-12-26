@@ -47,6 +47,7 @@ export class MakeRoomEffect extends BaseEffect {
     this.views = new Set();
     this.takes = new Set(); // names of what the worker keeps for it
     this.held = [];
+    this.making = new Set();
     this.status = { state: 'listening', kicks: [], candidates: [] };
     this.workletNode = null;
     if (isOffline(context)) renders.set(context, [...(renders.get(context) || []), this]);
@@ -170,7 +171,7 @@ export class MakeRoomEffect extends BaseEffect {
       this.sum = sum;
       this.parts = { hits, gains };
       this.take = take;
-      this.hold();
+      this.hold(this.held, true);
       this._apply(take);
     }
     this._say({ ...told, state: 'ready', take: this.take, laid, compressor: song.compressor, place });
@@ -180,13 +181,15 @@ export class MakeRoomEffect extends BaseEffect {
   async takeOf({ bass, kick, found }, like = null) {
     const id = `${this.id} ${this.count = (this.count || 0) + 1}`, rate = this.context.sampleRate;
     this.takes.add(id);
+    if (like) this.making.add(id); // no window knows of it yet
     return { id, rate, bass, kick, ...(await workshop.run('song', { id, rate, bass: like ? null : bass, kick, like: like?.id, found })) };
   }
 
   /** The takes a window still needs besides the one that is heard; all others are let go. */
-  hold(ids = this.held) {
+  hold(ids = this.held, all = false) {
     this.held = ids;
-    for (const id of this.takes) if (id !== this.take?.id && !ids.includes(id)) this._forget(id);
+    if (all) this.making.clear(); else ids.forEach((id) => this.making.delete(id));
+    for (const id of this.takes) if (id !== this.take?.id && !ids.includes(id) && !this.making.has(id)) this._forget(id);
   }
 
   _forget(id) { this.takes.delete(id); if (workshop.running) workshop.run('forget', { id }).catch(() => {}); }

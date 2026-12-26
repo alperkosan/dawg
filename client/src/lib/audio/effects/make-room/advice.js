@@ -10,11 +10,14 @@ import { SampleLoader } from '../../instruments/loaders/SampleLoader.js';
 import { openWorkshop } from '../workshop.js';
 import { sourceOf, soundOf } from './material.js';
 
-// A worker of its own: what is measured under a moving hand must not wait for this
-const helper = openWorkshop('/worklets/make-room/make-room.worker.js');
-let windows = 0;
+// Workers of its own: what is measured under a moving hand must not wait for this. A few of them, never most of the machine
+const helpers = Array.from({ length: Math.min(3, Math.max(1, Math.floor((globalThis.navigator?.hardwareConcurrency || 4) / 4))) }, () => openWorkshop('/worklets/make-room/make-room.worker.js'));
+let windows = 0, searches = 0;
 /** While a window is open. Closing the last one ends what is still being worked on. */
-export function openHelp() { windows++; return () => { if (--windows === 0) helper.stop(); }; }
+export function openHelp() { windows++; return () => { if (--windows === 0) helpers.forEach((helper) => helper.stop()); }; }
+const ask = (helper, task, data) => (windows ? helper.run(task, data) : Promise.reject(new Error('closed'))); // nothing starts again behind a closed window
+const help = (task, data) => ask(helpers.reduce((a, b) => (b.waiting < a.waiting ? b : a)), task, data);
+const everybody = (task, data) => Promise.all(helpers.map((helper, i) => ask(helper, task, typeof data === 'function' ? data(i) : data)));
 
 const ENOUGH = 20; // seconds of the song that tell which kicks suit
 const DECAYS = [400, 330, 270, 230, 180, 140]; // ms of a straight decay, longest first: as little as needed
@@ -58,7 +61,7 @@ export async function shorterKick(effect) {
     const change = Object.fromEntries(players.flat().filter((i) => single(i) && !short(i, decay)).map((i) => [i.id, { envelopeEnabled: true, attack: 0, decay, sustain: 0, release: 30 }]));
     if (!Object.keys(change).length) continue;
     const kick = mix(effect, song, tracks, await Promise.all(tracks.map((id) => soundOf(song, id, null, laid, rate, change))));
-    const { found } = await helper.run('tried', { rate, bass, kick });
+    const { found } = await help('tried', { rate, bass, kick });
     if (effect.gone) return null;
     best = change;
     if (!found.advice.shorten) break;
@@ -68,12 +71,15 @@ export async function shorterKick(effect) {
 
 const recordingOf = (url) => SampleLoader.load(url, AudioEngineGlobal.get().audioContext);
 
+/** How differently two kicks are coloured, whatever their loudness: dB between their bands. */
+const apart = (a, b) => { const d = a.map((v, i) => v - b[i]), m = d.reduce((t, v) => t + v, 0) / d.length; return Math.sqrt(d.reduce((t, v) => t + (v - m) ** 2, 0) / d.length); };
+
 /**
- * Up to three kicks of the studio that suit this bass, with everything the window and the ear need to try them:
- * [{ id, name, change, take, settings }].
+ * Up to three kicks of the studio that suit this bass, closest in colour to the one it has, with everything the window and
+ * the ear need to try them: [{ id, name, change, take, settings }]. `tell`: called with those there are so far.
  */
-export async function suitingKicks(effect) {
-  const { place, take } = effect.status, target = changeable(place);
+export async function suitingKicks(effect, tell = () => {}) {
+  const { place, take } = effect.status, target = changeable(place), gone = () => effect.gone || effect.status.take !== take;
   if (!target || !take.both.length) return [];
   const { song, laid, tracks } = place, { rate } = take, { trackId, instrument } = target;
   const loaded = (await Promise.all(POOL.filter((k) => k.id !== instrument.url).map(async (kick) => ({ ...kick, buffer: await recordingOf(kick.id).catch(() => null) })))).filter((kick) => kick.buffer);
@@ -84,20 +90,39 @@ export async function suitingKicks(effect) {
   const data = Object.fromEntries(players.map(({ id }, i) => [id, [{ id, time: i * SLOT * 4, length: SLOT * 4, pitch: firstNote.pitch ?? firstNote.note, velocity: 110 }]])), beats = SLOT * all.length;
   const range = { ...song, bpm: 120, patterns: { pool: { id: 'pool', length: beats * 4, data } }, openId: 'pool', instruments: players, clips: [] };
   const shots = await soundOf(range, trackId, null, { clips: [{ id: 'pool', type: 'pattern', patternId: 'pool', startTime: 0, duration: beats }], beats }, rate);
-  if (effect.gone || effect.status.take !== take) return [];
+  if (gone()) return [];
   const slot = Math.round((SLOT * rate) / 2), cutOut = (i) => shots.slice(i * slot, i * slot + Math.round(rate * 1.2)), k = tracks.indexOf(trackId), { hits, gains } = effect.parts;
-  const others = tracks.length > 1 ? take.kick.map((v, i) => v - (hits[k][i] || 0) * gains[k]) : null;
-  const some = (x) => x && x.slice(0, ENOUGH * rate);
-  const chosen = await helper.run('suiting', { rate, bass: some(take.bass), clear: take.found.facts.cleanNow, ownShot: cutOut(0), shots: loaded.map((kick, i) => ({ id: kick.id, x: cutOut(i + 1) })), own: some(hits[k]).map((v) => v * gains[k]), rest: some(others) });
-  const ready = [];
-  for (const { id, gain } of chosen) {
-    if (effect.gone || effect.status.take !== take) return [];
-    const kick = loaded.find((q) => q.id === id), change = { url: id, audioBuffer: kick.buffer, assetId: null, gain: +((instrument.gain ?? 1) * gain).toFixed(3), sampleStart: 0, sampleEnd: 1, reverse: false };
+  const others = tracks.length > 1 ? take.kick.map((v, i) => v - (hits[k][i] || 0) * gains[k]) : null, some = (x) => x && x.slice(0, ENOUGH * rate), id = `${take.id} ${++searches}`;
+  const least = Math.max(0.8, (take.found.facts.cleanNow ?? 0) + 0.1), ready = [];
+
+  /** The whole song with it, as it will really sound. Null when that is not as good as the part that was tried. */
+  const finish = async ({ kick, gain }) => {
+    const change = { url: kick.id, audioBuffer: kick.buffer, assetId: null, gain: +((instrument.gain ?? 1) * gain).toFixed(3), sampleStart: 0, sampleEnd: 1, reverse: false };
     const x = await soundOf(song, trackId, null, laid, rate, { [instrument.id]: change });
-    const kick2 = x.map((v, i) => v * gains[k] + (others ? others[i] : 0)), { found } = await helper.run('tried', { rate, bass: take.bass, kick: kick2 }), tried = await effect.takeOf({ bass: take.bass, kick: kick2, found }, take);
-    ready.push({ id, name: kick.name, instrumentId: instrument.id, trackId, change, take: tried, settings: tried.found.settings });
-  }
-  return ready;
+    const sum = x.map((v, i) => v * gains[k] + (others ? others[i] : 0)), { found } = await help('tried', { rate, bass: take.bass, kick: sum });
+    if (gone() || !((found.facts.cleanNow ?? 0) >= least)) return null;
+    const tried = await effect.takeOf({ bass: take.bass, kick: sum, found }, take);
+    return { id: kick.id, name: kick.name, instrumentId: instrument.id, trackId, change, take: tried, settings: found.settings };
+  };
+
+  try {
+    const [{ colour, hits: there }] = await everybody('search', { id, rate, bass: some(take.bass), ownShot: cutOut(0), shots: loaded.map((kick, i) => ({ id: kick.id, x: cutOut(i + 1) })), own: some(hits[k]).map((v) => v * gains[k]), rest: some(others) });
+    if (!there) return [];
+    const ranked = (await everybody('rank', (i) => ({ id, kicks: loaded.filter((_, n) => n % helpers.length === i).map((kick) => kick.id) }))).flat().filter((one) => one.colour);
+    const list = loaded.map((kick) => ({ kick, ...ranked.find((one) => one.id === kick.id) })).filter((one) => one.colour).map((one) => ({ ...one, far: apart(one.colour, colour) })).sort((a, b) => a.far - b.far);
+    const fits = (one) => ready.every((other) => apart(other.colour, one.colour) > 1.5), judge = (one) => { one.clear ||= help('judge', { id, kick: one.id, least }); one.clear.catch(() => {}); return one.clear; };
+    for (const [n, one] of list.entries()) { // the closest first; the helpers are always a few ahead
+      if (gone() || ready.length === 3) break;
+      if (!fits(one)) continue;
+      list.slice(n).filter(fits).slice(0, helpers.length + 1).forEach(judge);
+      if ((await judge(one)) < least) continue;
+      const found = await finish(one);
+      if (!found) continue;
+      ready.push({ ...found, colour: one.colour });
+      if (!gone()) tell([...ready]);
+    }
+  } finally { if (windows) everybody('endSearch', { id }).catch(() => {}); }
+  return gone() ? [] : ready;
 }
 
 /** Puts a sound into the running channel, without a word to the project. */

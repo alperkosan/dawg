@@ -2,7 +2,7 @@
 import { kindOf } from './kind.js';
 import { BEFORE, PAD, SPAN, audible, kickLine, padded } from './picture.js';
 import { render } from './room.js';
-import { clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
+import { atBest, clean, curve, findHits, listen, lows, middle, moments, pushes, solve } from './solve.js';
 import { lufs, setRate } from '../result/measure.js';
 
 const songs = new Map(); // who asked -> { rate, bass, kick, heard, found, lines }
@@ -85,7 +85,6 @@ function colour(x, rate) {
     return 10 * Math.log10(power(y) + 1e-14);
   });
 }
-const apart = (a, b) => { const d = a.map((v, i) => v - b[i]), m = d.reduce((t, v) => t + v, 0) / d.length; return Math.sqrt(d.reduce((t, v) => t + (v - m) ** 2, 0) / d.length); };
 /** One sound at every hit; the next hit cuts the one before. */
 function lay(shot, at, strength, n) {
   const y = new Float32Array(n);
@@ -93,33 +92,35 @@ function lay(shot, at, strength, n) {
   return y;
 }
 
+const searches = new Map(); // a search for kicks that suit a bass: several workers share one
+
 /**
- * Up to three kicks that suit this bass, closest in colour to the one it has. `shots`: { id, x }, each one hit through the
- * channel; `ownShot`, `own`: the same of the kick it has, and what it plays; `rest`: the kicks that stay. Equal loudness,
- * the real solver. `clear`: the share of clear hits it has to beat.
+ * Begins one. `shots`: { id, x }, each one hit through the channel; `ownShot`, `own`: the same of the kick it has, and what
+ * it plays; `rest`: the kicks that stay. Tells how the kick it has sounds, see `colour`.
  */
-export function suiting({ rate, bass, shots, own, ownShot, rest, clear = 0 }) {
-  const n = own.length, at = findHits(own, rate).list;
-  if (!at.length) return [];
-  const late = findHits(ownShot, rate).list[0]?.at ?? 0, top = Math.max(...at.map((q) => q.peak)), places = at.map((q) => Math.max(0, q.at - late)), strength = at.map((q) => q.peak / top);
+export function search({ id, rate, bass, shots, own, ownShot, rest }) {
+  const at = findHits(own, rate).list, late = findHits(ownShot, rate).list[0]?.at ?? 0, top = Math.max(...at.map((q) => q.peak));
   setRate(rate);
-  const loud = lufs(own), like = colour(own, rate), least = Math.max(0.8, clear + 0.1), list = [];
-  for (const shot of shots) {
-    const x = lay(shot.x, places, strength, n), gain = 10 ** ((loud - lufs(x)) / 20);
-    if (!Number.isFinite(gain)) continue;
-    for (let i = 0; i < n; i++) x[i] *= gain;
-    const tone = colour(x, rate);
-    list.push({ id: shot.id, gain, x, tone, far: apart(tone, like) });
-  }
-  list.sort((a, b) => a.far - b.far);
-  const chosen = [];
-  for (const one of list) { // the closest first, so that most of them never have to be solved
-    if (chosen.length === 3) break;
-    if (!chosen.every((other) => apart(other.tone, one.tone) > 1.5)) continue;
-    const answer = solve(listen([bass], [rest ? plus(one.x, rest) : one.x], rate));
-    if ((answer.facts.cleanNow ?? 0) >= least) chosen.push({ id: one.id, gain: one.gain, tone: one.tone, clear: answer.facts.cleanNow });
-  }
-  return chosen.map(({ id: name, gain, clear }) => ({ id: name, gain, clear }));
+  searches.set(id, { rate, bass, rest, n: own.length, shots: new Map(shots.map((shot) => [shot.id, shot.x])), loud: lufs(own), places: at.map((q) => Math.max(0, q.at - late)), strength: at.map((q) => q.peak / top) });
+  return { colour: colour(own, rate), hits: at.length };
+}
+export function endSearch({ id }) { searches.delete(id); return null; }
+
+/** That kick at every hit, as loud as the one it would replace: { x, gain }. */
+function inPlace({ rate, n, shots, loud, places, strength }, id) {
+  setRate(rate);
+  const x = lay(shots.get(id), places, strength, n), gain = 10 ** ((loud - lufs(x)) / 20);
+  if (Number.isFinite(gain)) for (let i = 0; i < n; i++) x[i] *= gain;
+  return { x, gain };
+}
+
+/** Of these kicks: how much louder they have to be, and how they sound. */
+export const rank = ({ id, kicks }) => kicks.map((kick) => { const s = searches.get(id), { x, gain } = inPlace(s, kick); return { id: kick, gain, colour: Number.isFinite(gain) ? colour(x, s.rate) : null }; });
+
+/** The share of hits that are clear with this kick, by the real solver; 0 when it cannot reach `least`. */
+export function judge({ id, kick, least }) {
+  const s = searches.get(id), { x } = inPlace(s, kick), heard = listen([s.bass], [s.rest ? plus(x, s.rest) : x], s.rate);
+  return atBest(heard) < least ? 0 : solve(heard).facts.cleanNow ?? 0;
 }
 
 /** Loudness of a mono sound, LUFS. */

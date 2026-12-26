@@ -2,7 +2,7 @@
  * Listens to a bass and its kick and finds how much room the kick needs, and why.
  * Every number comes from the sound itself or from the engine in room.js; nothing is looked up by genre.
  */
-import { DEFAULTS, Hits, Room, render, strength } from './room.js';
+import { DEFAULTS, Hits, Room, backLine, pulled, render, strength } from './room.js';
 
 /** What a kick and a bass that sit well measured like. A starting point, not a rule. */
 export const GOAL = {
@@ -19,12 +19,18 @@ const mono = (x) => (x[1] ? x[0].map((v, i) => (v + x[1][i]) / 2) : x[0]);
 
 /** The part of a sound where kicks and basses meet: 28-160 Hz, steep above. */
 export function lows(x, rate, from = 28) {
-  const y = Float64Array.from(x);
-  for (const [f, low] of [[from, 0], [Math.max(160, 1.5 * from), 1], [Math.max(160, 1.5 * from), 1]]) {
+  const y = new Float64Array(x.length), filter = (f, low) => {
     const o = (2 * Math.PI * f) / rate, c = Math.cos(o), al = Math.sin(o) / Math.SQRT2, a = 1 + al, k = (low ? 1 - c : 1 + c) / 2 / a;
-    const b1 = (low ? 2 : -2) * k, a1 = (-2 * c) / a, a2 = (1 - al) / a;
-    let u = 0, v = 0;
-    for (let i = 0; i < y.length; i++) { const s = y[i], q = k * s + u; u = b1 * s - a1 * q + v; v = k * s - a2 * q; y[i] = q; }
+    return [k, (low ? 2 : -2) * k, (-2 * c) / a, (1 - al) / a];
+  };
+  const [k, b1, a1, a2] = filter(from, 0), [m, n1, p1, p2] = filter(Math.max(160, 1.5 * from), 1);
+  let u = 0, v = 0, u1 = 0, v1 = 0, u2 = 0, v2 = 0;
+  for (let i = 0; i < y.length; i++) {
+    const s = x[i], q = k * s + u, r = m * q + u1, t = m * r + u2;
+    u = b1 * s - a1 * q + v; v = k * s - a2 * q;
+    u1 = n1 * q - p1 * r + v1; v1 = m * q - p2 * r;
+    u2 = n1 * r - p1 * t + v2; v2 = m * r - p2 * t;
+    y[i] = t;
   }
   return y;
 }
@@ -132,13 +138,19 @@ const stands = (a, x, y) => { const s = sorted(a.both.map((i) => x[i].head - y[i
 
 /** What the engine makes of the bass with these settings, in the same moments. */
 export const heard = (a, settings) => moments(played(a, settings), a.hits, a.rate);
-const played = (a, settings) => lows(render([a.b], [a.k], settings, a.rate, { known: a.known }).out[0], a.rate, a.bottom || 28);
+function played(a, settings) {
+  if (settings.align || settings.bottom >= 10) return lows(render([a.b], [a.k], settings, a.rate, { known: a.known }).out[0], a.rate, a.bottom || 28);
+  const name = `${settings.hit} ${settings.back}`, lines = (a.lines ||= new Map());
+  if (!lines.has(name)) lines.set(name, backLine(a.k, settings, a.rate));
+  return lows(pulled(a.b, lines.get(name), settings, a.rate), a.rate, a.bottom || 28);
+}
 
 /** The hits as the effect remembers them, so that it knows them from the first one on. */
 function remember(a, hit) {
-  const room = new Room(a.rate), dump = [new Float32Array(128)], s = { ...DEFAULTS, hit, align: 1 };
-  for (let i = 0; i + 128 <= a.b.length; i += 128) room.process([a.b.subarray(i, i + 128)], [a.k.subarray(i, i + 128)], dump, s, 128);
-  return room.align.past;
+  // Only the ears of the effect: what it would decide on the way changes nothing about what it hears
+  const { hits, align } = new Room(a.rate), least = 10 ** ((hit - 20) / 20), n = a.b.length - (a.b.length % 128);
+  for (let i = 0; i < n; i++) { const now = hits.next(a.k[i], least); align.listen(a.k[i], a.b[i]); if (now) align.hit(); }
+  return align.past;
 }
 /** Does the bass push with each kick? `gain`: dB of the sum over two strangers. eaten: share of hits that lose more than 1 dB. wobble: dB between a strong and a weak hit. */
 export function pushes(a, B) {
@@ -207,6 +219,16 @@ function fit(a, want = GOAL.head) {
 export function clean(a, low, gains, kick = a.kick) {
   const eaten = new Map(gains.list.map((q) => [q.i, q.gain])), l = a.both.filter((i) => eaten.has(i)), held = new Set(a.held);
   return l.filter((i) => kick[i].head - low[i].head >= GOAL.head - 1 && !(held.has(i) && kick[i].tail - low[i].tail > GOAL.tail + 0.75) && eaten.get(i) >= -1).length / Math.max(1, l.length);
+}
+
+/**
+ * The share of clear hits no settings can go beyond, from one run at the most the solver would ever pull. A kick that fails
+ * here does not have to be solved. Half a dB is left for what turning the waves does to a level.
+ */
+export function atBest(a) {
+  if (!a.hits.length || !a.both.length) return 0;
+  const low = heard(a, { ...DEFAULTS, top: a.top, bottom: a.bottom, hit: Math.round(a.level * 10) / 10, depth: GOAL.far, back: 0.22 }), l = a.both.filter((i) => a.hits[i].gap > 0.1), held = new Set(a.held);
+  return l.filter((i) => a.kick[i].head - low[i].head >= GOAL.head - 1.5 && !(held.has(i) && a.kick[i].tail - a.low[i].tail > GOAL.tail + 1.25)).length / Math.max(1, l.length);
 }
 
 /** The longest kick whose ring lets the bass through, or null if none does. */

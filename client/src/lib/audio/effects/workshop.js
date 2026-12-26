@@ -32,5 +32,6 @@ export function openWorkshop(url) {
     },
     stop,
     get running() { return Boolean(worker); },
+    get waiting() { return open.size; },
   };
 }
