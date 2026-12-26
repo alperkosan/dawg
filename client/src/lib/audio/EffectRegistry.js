@@ -472,6 +472,13 @@ export class EffectRegistry {
       parameters: [{ name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }]
     });
 
+    // Yer aç: the bass steps back for the kick, see effects/make-room. Only its depth is an AudioParam
+    this.register('MakeRoom', {
+      workletPath: '/worklets/effects/make-room-processor.js',
+      processorName: 'make-room-processor',
+      parameters: [{ name: 'depth', defaultValue: 0, minValue: 0, maxValue: 24 }]
+    });
+
     console.log(`📚 EffectRegistry: Registered ${this.effects.size} effects`);
   }
 
@@ -545,6 +552,10 @@ export class EffectRegistry {
     if (effectType === 'Bugu') {
       const { BuguEffect } = await import('./effects/bugu/BuguEffect.js');
       return new BuguEffect(audioContext, settings);
+    }
+    if (effectType === 'MakeRoom') {
+      const { MakeRoomEffect } = await import('./effects/make-room/MakeRoomEffect.js');
+      return new MakeRoomEffect(audioContext, settings);
     }
 
     // 🎛️ SIDECHAIN: Compressor needs 2 inputs (main + sidechain)
@@ -735,6 +746,13 @@ export class EffectRegistry {
         features: ['Twelve Sounds', 'Breath Before Phrases', 'Distance', 'Air'],
         complexity: 'simple',
         cpuUsage: 'high'
+      },
+      'MakeRoom': {
+        category: 'dynamics-forge',
+        version: '1.0',
+        features: ['Listens to the Song', 'Low Part Only', 'Phase per Hit'],
+        complexity: 'simple',
+        cpuUsage: 'low'
       },
       'BassEnhancer808': {
         category: 'texture-lab',

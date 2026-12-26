@@ -11,7 +11,7 @@ const KEEP = 32;
 
 const words = new WeakMap();
 /** What an object says, without its recordings. Remembered for as long as the object lives. */
-function wordsOf(object) {
+export function wordsOf(object) {
   if (!object || typeof object !== 'object') return String(object);
   if (!words.has(object)) {
     words.set(object, JSON.stringify(object, (_, v) => {
@@ -23,7 +23,7 @@ function wordsOf(object) {
 }
 
 /** 53 bits of a text. */
-function sign(text) {
+export function sign(text) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); a = Math.imul(a ^ c, 2654435761); b = Math.imul(b ^ c, 1597334677); }
   a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);

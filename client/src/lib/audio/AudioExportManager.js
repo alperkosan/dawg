@@ -12,6 +12,7 @@ import { AudioProcessor } from './AudioProcessor';
 import { FileManager } from './FileManager';
 import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton RenderEngine
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
+import { partOf } from './keyTracks.js';
 import { audioAssetManager } from './AudioAssetManager';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
 import {
@@ -214,10 +215,7 @@ export class AudioExportManager {
     for (const [instrumentId, notes] of Object.entries(patternData.data)) {
       if (!notes || notes.length === 0) continue;
 
-      const instrumentData = {
-        ...patternData,
-        data: { [instrumentId]: notes }
-      };
+      const instrumentData = partOf(patternData, [instrumentId]);
 
       const renderResult = await this.renderEngine.renderPattern(instrumentData, {
         sampleRate: settings.quality.sampleRate,
@@ -257,17 +255,7 @@ export class AudioExportManager {
       if (instrumentIds.length === 0) continue;
 
       // Create pattern data for this stem
-      const stemData = {
-        ...patternData,
-        data: {}
-      };
-
-      // Include only instruments in this stem
-      for (const instrumentId of instrumentIds) {
-        if (patternData.data[instrumentId]) {
-          stemData.data[instrumentId] = patternData.data[instrumentId];
-        }
-      }
+      const stemData = partOf(patternData, instrumentIds);
 
       // Render stem
       const renderResult = await this.renderEngine.renderPattern(stemData, {
@@ -1469,24 +1457,13 @@ export class AudioExportManager {
 
     const targetInstrumentIds = targetInstruments.map(i => i.id);
 
-    // Filter Pattern Data
-    const filteredData = { ...pattern, data: {} };
-
-    if (channelId === 'master') {
-      filteredData.data = pattern.data;
-    } else {
-      targetInstrumentIds.forEach(id => {
-        if (pattern.data[id]) filteredData.data[id] = pattern.data[id];
-      });
-    }
-
     if (onProgress) onProgress(20);
 
-    const { patternData: fullPatternData } = await this._preparePatternSnapshot(filteredData, {
-      instrumentIds: channelId === 'master' ? Object.keys(filteredData.data) : targetInstrumentIds,
+    const { patternData: snapshot } = await this._preparePatternSnapshot(pattern, {
       includeMasterChannel: channelId === 'master',
       asHeard: channelId === 'master'
     });
+    const fullPatternData = channelId === 'master' ? snapshot : partOf(snapshot, targetInstrumentIds);
 
     if (onProgress) onProgress(40);
 

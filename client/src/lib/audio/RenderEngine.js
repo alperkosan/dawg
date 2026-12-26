@@ -24,12 +24,14 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
-import { busesFedBy, mixerTiming, renderOffsets, routeLatency } from './mixerRoutes.js';
+import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency } from './mixerRoutes.js';
+import { withKeys } from './keyTracks.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import { readyForRender } from './effects/bugu/BuguEffect.js';
+import { readyForRender as roomsReady } from './effects/make-room/MakeRoomEffect.js';
 import { tailOf } from './effects/bugu/sounds.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
@@ -137,8 +139,11 @@ const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((even
 /** Some instruments play from recordings of their notes, which have to be there before the first one. */
 const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.map(({ midiNote }) => midiNote))])));
 
+/** Effects that read the song get what they need before the first sample. */
+const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context)]);
+
 async function renderAligned(context, trim) {
-  await readyForRender(context);
+  await effectsReady(context);
   const raw = await context.startRendering();
   if (!trim) return raw;
   const out = context.createBuffer(raw.numberOfChannels, raw.length - trim, raw.sampleRate);
@@ -340,7 +345,7 @@ export class RenderEngine {
       // Map<busId, { input: AudioNode, output: AudioNode, effects: Array, ... }>
       const offlineBuses = await this._createOfflineBuses(offlineContext, patternData.mixerTracks, masterBus, {
         ...options,
-        includeTrackEffects
+        includeTrackEffects, timing: mixerTiming(mixerTracks, sampleRate)
       });
 
       // Render each instrument's notes (pass master bus as destination)
@@ -583,7 +588,7 @@ export class RenderEngine {
       const master = includeEffects ? tracks.master : tracks.master && { ...tracks.master, insertEffects: [] };
       const output = master ? await this._createOfflineMixerChannel(offlineContext, masterBus, master) : masterBus;
       output.connect(offlineContext.destination);
-      const ghostMixer = await this._createOfflineBuses(offlineContext, tracks, masterBus, { includeTrackEffects: includeEffects });
+      const ghostMixer = await this._createOfflineBuses(offlineContext, tracks, masterBus, { includeTrackEffects: includeEffects, timing: mixerTiming(tracks, sampleRate) });
 
       // 6. SETUP INSTRUMENTS (GHOSTS)
       const ghostInstruments = new Map(); // instrumentId -> { instrument, outputNode }
@@ -875,7 +880,7 @@ export class RenderEngine {
       source.start(0, sampleOffset, actualDuration);
 
       // Render
-      await readyForRender(offlineContext);
+      await effectsReady(offlineContext);
       const renderedBuffer = await offlineContext.startRendering();
 
       console.log(`🎬 Sample rendered: ${renderedBuffer.duration.toFixed(2)}s`);
@@ -968,7 +973,7 @@ export class RenderEngine {
       }
 
       // Render offline context
-      await readyForRender(offlineContext);
+      await effectsReady(offlineContext);
       let renderedBuffer = await offlineContext.startRendering();
 
       // Normalize if requested
@@ -1702,11 +1707,8 @@ export class RenderEngine {
       const exclusiveTarget = track.output && track.output !== 'master'
         ? offlineBuses.get(track.output)
         : null;
-      if (exclusiveTarget) {
-        ghost.output.connect(exclusiveTarget.input);
-      } else {
-        ghost.output.connect(masterBus);
-      }
+      if (exclusiveTarget) ghost._playInto(exclusiveTarget.input);
+      else if (!track.silent) ghost._playInto(masterBus);
 
       if (includeTrackEffects && Array.isArray(track.sends) && track.sends.length > 0) {
         ghost.sends.clear();
@@ -1731,6 +1733,8 @@ export class RenderEngine {
       }
     }
 
+    if (includeTrackEffects && options.timing) connectKeys(new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost])), options.timing, offlineContext.sampleRate);
+
     return offlineBuses;
   }
 
@@ -1753,16 +1757,20 @@ export class RenderEngine {
   async renderClipsToAudio(clips, options = {}) {
     this.updateSampleRate();
 
-    const activeClips = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted && !isAutomation(c));
-    if (activeClips.length === 0) {
+    const audible = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted && !isAutomation(c));
+    if (audible.length === 0) {
       throw new Error('No unmuted clips to consolidate');
     }
 
+    const { bpm = getCurrentBPM() } = options;
+    // Normalize the maps
+    const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
+    const { clips: activeClips, patterns, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
+      patterns: options.patterns || {}, instruments: byId(options.instruments), mixerTracks: byId(options.mixerTracks),
+      around: options.around?.filter(c => !isAutomation(c)), bpm
+    });
+
     const {
-      patterns = {},
-      instruments = {},
-      mixerTracks = {},
-      bpm = getCurrentBPM(),
       sampleRate = this.sampleRate,
       includeTrackEffects = true,
       includeMasterEffects = false,
@@ -1782,16 +1790,6 @@ export class RenderEngine {
     const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
     const secondsPerBeat = 60 / bpm;
     const selectionDurationSec = selectionDurationBeats * secondsPerBeat;
-
-    // Normalize instruments map
-    const instrumentMap = Array.isArray(instruments)
-      ? Object.fromEntries(instruments.map(inst => [inst.id, inst]))
-      : (instruments || {});
-
-    // Normalize mixer tracks map
-    const mixerTrackMap = Array.isArray(mixerTracks)
-      ? Object.fromEntries(mixerTracks.map(t => [t.id, t]))
-      : (mixerTracks || {});
 
     // Preserve the existing wrap window. Leave also follows the selected mixer routes below.
     let tailSeconds = 0;
@@ -1985,7 +1983,7 @@ export class RenderEngine {
       masterBus.gain.setValueAtTime(1.0, 0);
 
       offlineBuses = await this._createOfflineBuses(offlineContext, neededTracks, masterBus, {
-        includeTrackEffects, movedSends: movedSends(automation)
+        includeTrackEffects, movedSends: movedSends(automation), timing: mixerTiming(mixerTrackMap, sampleRate)
       });
 
       // Instantiate ghost instruments & queue sorted chronological ON/OFF events
@@ -2110,7 +2108,7 @@ export class RenderEngine {
 
         const source = offlineContext.createBufferSource();
         source.buffer = srcBuffer;
-        source.playbackRate.setValueAtTime(playbackRate, whenSec);
+        source.playbackRate.value = playbackRate; // as live: also in the block it starts in
 
         const gainNode = offlineContext.createGain();
         const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
@@ -2150,7 +2148,7 @@ export class RenderEngine {
       const tScheduled = performance.now();
 
       onProgress?.({ stage: 'rendering', progress: 0.45 });
-      await readyForRender(offlineContext);
+      await effectsReady(offlineContext);
       const rawBuffer = await offlineContext.startRendering();
       const tRendered = performance.now();
       onProgress?.({ stage: 'postprocessing', progress: 0.85 });

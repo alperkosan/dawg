@@ -25,6 +25,12 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
 
+/** What else plays while a part is rendered: a kick in another clip is still heard by the bass that makes room for it. */
+function heardClips({ arrangementClips = [], arrangementTracks = [] }) {
+  const muted = new Set(arrangementTracks.filter((track) => track.muted).map((track) => track.id));
+  return arrangementClips.filter((clip) => clip && !clip.muted && !muted.has(clip.trackId));
+}
+
 export const DEFAULT_CONSOLIDATION_OPTIONS = {
   tailMode: 'leave',           // 'leave' | 'cut' | 'wrap'
   includeTrackEffects: true,   // Bake mixer insert FX + sends (1:1 sound!)
@@ -367,6 +373,7 @@ class ConsolidationService {
         patterns: arrangementStore.patterns,
         instruments,
         mixerTracks,
+        around: heardClips(arrangementStore),
         bpm,
         sampleRate,
         includeTrackEffects: opts.includeTrackEffects,
@@ -740,6 +747,7 @@ class ConsolidationService {
         patterns,
         instruments,
         mixerTracks,
+        around: heardClips(arrangementStore),
         bpm,
         sampleRate,
         includeTrackEffects,

@@ -48,6 +48,7 @@ const EFFECT_WORKLET_PATHS = {
   'halftime-processor': '/worklets/effects/halftime-processor.js',
   'imager-processor': '/worklets/effects/imager-processor.js',
   'limiter-processor': '/worklets/effects/limiter-processor.js',
+  'make-room-processor': '/worklets/effects/make-room-processor.js',
   'maximizer-processor': '/worklets/effects/maximizer-processor.js',
   'modern-delay-processor': '/worklets/effects/modern-delay-processor.js',
   'modern-reverb-processor': '/worklets/effects/modern-reverb-processor.js',

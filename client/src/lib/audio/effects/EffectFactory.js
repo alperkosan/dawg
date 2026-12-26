@@ -13,6 +13,7 @@ import { ModernReverbEffect } from './ModernReverbEffect.js';
 import { ModernDelayEffect } from './ModernDelayEffect.js';
 import { joinSong } from './songTempo.js';
 import { BuguEffect } from './bugu/BuguEffect.js';
+import { MakeRoomEffect } from './make-room/MakeRoomEffect.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
@@ -319,6 +320,7 @@ export class EffectFactory {
   static createEffect(context, type, preset = null, record = null) {
     const normalizedType = this.normalizeType(type);
     if (normalizedType === 'bugu') return new BuguEffect(context, preset, record); // reads the notes, not only the sound
+    if (normalizedType === 'makeroom') return new MakeRoomEffect(context, preset, record); // and this one hears the whole song
 
     // Prefer canonical EffectRegistry definitions so ALL 20 plugins (including OTT,
     // TransientDesigner, HalfTime, RhythmFX, Maximizer, Imager) have up-to-date params & worklets!
