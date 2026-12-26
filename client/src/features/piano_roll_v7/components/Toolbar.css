@@ -1,45 +1,54 @@
-/* Piano Roll v7 Toolbar — DAWG Studio Precision Bar */
+/* Title bar of the piano roll: one line, one surface. Only the tool in hand is lit. */
+
+.prv7-bar {
+  container: bar / inline-size;
+  position: relative;
+  z-index: 40;
+  flex-shrink: 0;
+}
 
 .prv7-toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  min-height: 40px;
-  padding: 4px 8px;
-  background: var(--zenith-bg-primary);
-  border-bottom: 1px solid var(--zenith-border-medium);
-  font-family: var(--font-body);
+  gap: 4px 14px;
+  min-height: 38px;
+  padding: 0 10px 0 12px;
+  background: var(--zenith-bg-secondary);
+  font-family: var(--brand-font);
   font-size: 13px;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  z-index: 40;
+  cursor: move;
+}
+
+.is-maximized .prv7-toolbar {
+  cursor: default;
 }
 
 .prv7-toolbar-group {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 12px;
   min-width: 0;
 }
 
+/* The free space, and with it the place to take the window by, is behind the tools for writing */
 .prv7-toolbar-left {
   flex: 1 1 auto;
 }
 
-.prv7-toolbar-mid {
-  flex: 0 1 auto;
-}
-
-.prv7-toolbar-right {
-  flex: 0 0 auto;
-}
-
-.prv7-divider {
-  width: 1px;
-  height: 18px;
-  background: var(--zenith-border-subtle);
+/* Where it gets tight only the name of the instrument gives way */
+.prv7-toolbar-left > * {
   flex-shrink: 0;
+}
+
+.prv7-toolbar-left > .prv7-inst-cluster {
+  flex-shrink: 1;
+  min-width: 90px;
+}
+
+.prv7-toolbar-mid,
+.prv7-toolbar-right,
+.prv7-window {
+  flex: 0 0 auto;
 }
 
 .prv7-popover-anchor {
@@ -62,28 +71,29 @@
    INSTRUMENT SWITCHER CLUSTER
    ========================================= */
 .prv7-inst-cluster {
-  gap: 4px;
+  gap: 2px;
 }
 
 .prv7-inst-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  height: 30px;
-  max-width: 210px;
-  padding: 0 9px 0 5px;
-  border-radius: 7px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-medium);
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  min-width: 0;
+  max-width: 220px;
   color: var(--zenith-text-primary);
   cursor: pointer;
-  transition: border-color 130ms ease, background-color 130ms ease;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .prv7-inst-pill:hover,
 .prv7-inst-pill.is-open {
-  border-color: var(--zenith-accent-cool);
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-overlay-medium);
 }
 
 .prv7-inst-thumb {
@@ -95,16 +105,9 @@
   border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
 }
 
-.prv7-inst-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
 
 .prv7-inst-name {
-  font-weight: 500;
-  font-size: 13px;
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -115,10 +118,6 @@
   font-weight: 500;
 }
 
-.prv7-inst-edit-btn {
-  width: 28px;
-  height: 30px;
-}
 
 /* =========================================
    CORE TOOLS SEGMENTED CONTROL
@@ -127,10 +126,6 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
 }
 
 .prv7-seg-btn {
@@ -139,8 +134,8 @@
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 26px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 7px;
   border-radius: 6px;
   border: 1px solid transparent;
   background: transparent;
@@ -188,14 +183,22 @@
 
 .prv7-icon-btn:hover:not(:disabled):not(.is-active) {
   color: var(--zenith-text-primary);
-  background: var(--zenith-bg-secondary);
-  border-color: var(--zenith-border-subtle);
+  background: var(--zenith-overlay-medium);
 }
 
 .prv7-icon-btn.is-active {
   background: var(--zenith-lit);
   color: var(--zenith-lit-text);
   border-color: var(--zenith-lit-border);
+}
+
+/* What is shown or not: a bright sign or a faint one, no filled box, as several are on at a time */
+.prv7-toggle {
+  color: var(--zenith-text-tertiary);
+}
+
+.prv7-toggle.is-on {
+  color: var(--zenith-text-primary);
 }
 
 .prv7-icon-btn:disabled {
@@ -207,30 +210,28 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 9px;
-  border-radius: 7px;
-  border: 1px solid var(--zenith-border-subtle);
-  background: var(--zenith-bg-secondary);
+  height: 28px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--zenith-text-secondary);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   white-space: nowrap;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .prv7-pill-btn:hover,
 .prv7-pill-btn.is-open {
   color: var(--zenith-text-primary);
-  border-color: var(--zenith-border-medium);
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-overlay-medium);
 }
 
 .prv7-pill-btn.is-active {
   background: var(--zenith-lit);
   color: var(--zenith-lit-text);
-  border-color: var(--zenith-lit-border);
 }
 
 .prv7-badge {
@@ -261,39 +262,56 @@
    SNAP & SCALE PILLS
    ========================================= */
 .prv7-snap-pill {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 6px 0 8px;
-  border-radius: 7px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  color: var(--zenith-text-secondary);
+  gap: 6px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zenith-text-primary);
   cursor: pointer;
-  transition: border-color 120ms ease;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .prv7-snap-pill:hover,
 .prv7-snap-pill:focus-within {
-  border-color: var(--zenith-accent-cool);
+  background: var(--zenith-overlay-medium);
 }
 
 .prv7-snap-icon {
-  color: var(--zenith-accent-cool);
-  flex-shrink: 0;
+  position: absolute;
+  left: 8px;
+  color: var(--zenith-text-secondary);
+  pointer-events: none;
 }
 
 .prv7-snap-select {
-  background: transparent;
-  color: var(--zenith-text-primary);
+  height: 100%;
+  padding: 0 24px 0 27px;
   border: none;
+  border-radius: 6px;
   outline: none;
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  appearance: none;
   cursor: pointer;
-  padding-right: 2px;
+}
+
+.prv7-snap-pill .prv7-chevron {
+  position: absolute;
+  right: 7px;
+  pointer-events: none;
+}
+
+.prv7-snap-select:focus-visible {
+  outline: 2px solid var(--zenith-accent-warm);
 }
 
 .prv7-snap-select option,
@@ -303,64 +321,39 @@
 }
 
 .prv7-scale-cluster {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  border-radius: 7px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
-  overflow: visible;
+  gap: 2px;
 }
 
 .prv7-scale-trigger {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 100%;
+  height: 28px;
   padding: 0 8px;
   border: none;
-  border-right: 1px solid var(--zenith-border-subtle);
-  border-radius: 7px 0 0 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--zenith-text-primary);
   font-size: 13px;
   font-weight: 500;
-  white-space: nowrap;
   cursor: pointer;
-  transition: background-color 120ms ease;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .prv7-scale-trigger:hover,
 .prv7-scale-trigger.is-open {
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-overlay-medium);
 }
 
 .prv7-scale-name {
-  white-space: nowrap;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.prv7-scale-eye {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 100%;
-  border: none;
-  border-radius: 0 7px 7px 0;
-  background: transparent;
-  color: var(--zenith-text-tertiary);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
 
-.prv7-scale-eye:hover {
-  background: var(--zenith-bg-tertiary);
-  color: var(--zenith-text-primary);
-}
 
-.prv7-scale-eye.is-active {
-  color: var(--zenith-text-primary);
-}
 
 /* =========================================
    ZOOM PILL
@@ -368,12 +361,6 @@
 .prv7-zoom-pill {
   display: inline-flex;
   align-items: center;
-  height: 30px;
-  padding: 0 3px;
-  gap: 1px;
-  border-radius: 7px;
-  background: var(--zenith-bg-secondary);
-  border: 1px solid var(--zenith-border-subtle);
 }
 
 .prv7-zoom-btn {
@@ -391,7 +378,7 @@
 }
 
 .prv7-zoom-btn:hover {
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-overlay-medium);
   color: var(--zenith-text-primary);
 }
 
@@ -411,15 +398,9 @@
 }
 
 .prv7-zoom-readout:hover {
-  background: var(--zenith-bg-tertiary);
+  background: var(--zenith-overlay-medium);
 }
 
-.prv7-fit-btn {
-  margin-left: 2px;
-  border-left: 1px solid var(--zenith-border-subtle);
-  border-radius: 0 5px 5px 0;
-  width: 26px;
-}
 
 /* =========================================
    MIDI RECORD BUTTON
@@ -816,20 +797,50 @@
   border-color: var(--zenith-accent-cool);
 }
 
-/* Compact responsiveness — keep single row on standard 900px+ Piano Roll panels */
-@media (max-width: 1180px) {
+/* A narrower window first gives up words, then takes a second line. No tool goes missing. */
+@container bar (max-width: 1400px) {
+  .prv7-title,
   .prv7-pill-label {
     display: none;
   }
-  .prv7-seg-hotkey {
-    display: none;
+
+  .prv7-toolbar,
+  .prv7-toolbar-group {
+    column-gap: 8px;
   }
+
   .prv7-inst-pill {
-    max-width: 120px;
+    max-width: 160px;
   }
-  .prv7-scale-name {
-    max-width: 78px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+}
+
+@container bar (max-width: 1250px) {
+  .prv7-toolbar {
+    flex-wrap: wrap;
+    padding-block: 5px;
+  }
+
+  .prv7-toolbar-left {
+    flex: 1 1 calc(100% - 110px);
+  }
+
+  .prv7-window {
+    order: 1;
+  }
+
+  .prv7-toolbar-mid {
+    order: 2;
+    flex: 1 1 auto;
+  }
+
+  .prv7-toolbar-right {
+    order: 3;
+  }
+}
+
+@container bar (max-width: 720px) {
+  .prv7-transform-menu {
+    left: auto;
+    right: -150px;
   }
 }

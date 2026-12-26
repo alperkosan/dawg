@@ -34,6 +34,7 @@ export const panelDefinitions = {
     initialSize: { width: 900, height: 560 },
     initialPos: { x: 60, y: 80 },
     minSize: { width: 600, height: 430 },
+    frameless: true, // its tools stand in the title bar
   },
   'file-browser': {
     title: 'File Browser',

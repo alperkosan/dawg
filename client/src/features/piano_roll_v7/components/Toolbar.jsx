@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useContext, useState, useRef, useEffect } from 'react';
 import {
   MousePointer,
   Edit3,
@@ -35,7 +35,10 @@ import {
 } from 'lucide-react';
 import { getToolManager, TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { SCALES, NOTE_NAMES } from '@/lib/music/ScaleSystem';
+import { BrandIcon } from '@/components/icons/BrandIcons';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
+import WindowControls from '@/components/layout/WindowControls';
+import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import './Toolbar.css';
@@ -71,6 +74,7 @@ const TRANSFORM_TOOL_ITEMS = [
   { id: TOOL_TYPES.FLIP, labelKey: 'pr.tool.flip', descKey: 'pr.toolDesc.flip', icon: FlipHorizontal2, hotkey: 'Alt+L' },
 ];
 
+/** The title bar of the piano roll: the name of the window is the instrument it shows, its tools stand beside it. */
 function Toolbar({
   currentInstrument = null,
   instruments = [],
@@ -116,6 +120,7 @@ function Toolbar({
   onToggleShortcuts = null,
 }) {
   const { t } = useLocale();
+  const frame = useContext(WindowFrameContext);
   const [openMenu, setOpenMenu] = useState(null); // 'instrument' | 'transform' | 'scale' | 'piano' | null
   const toolbarRef = useRef(null);
 
@@ -151,11 +156,17 @@ function Toolbar({
   const zoomPercent = Math.round((zoom || 1) * 100);
 
   return (
-    <div className="prv7-toolbar" ref={toolbarRef}>
+    <div className="prv7-bar">
+    <header className="prv7-toolbar fp-drag" ref={toolbarRef}
+      onDoubleClick={(e) => !e.target.closest('.fp-nodrag') && frame?.onMaximize?.()}>
       {/* LEFT ZONE: Instrument Context + Core Tools + Transform Tools */}
       <div className="prv7-toolbar-group prv7-toolbar-left">
+        <span className="window-title">
+          <BrandIcon name="piano-roll" size={16} open />
+          <span className="prv7-title">{t('toolbar.pianoRoll')}</span>
+        </span>
         {/* Instrument Switcher Pill */}
-        <div className="prv7-popover-anchor prv7-inst-cluster">
+        <div className="prv7-popover-anchor prv7-inst-cluster fp-nodrag">
           <button
             type="button"
             className={`prv7-inst-pill ${openMenu === 'instrument' ? 'is-open' : ''}`}
@@ -219,10 +230,8 @@ function Toolbar({
           )}
         </div>
 
-        <div className="prv7-divider" />
-
         {/* Core 4 Daily-Driver Tools */}
-        <div className="prv7-segmented" role="toolbar" aria-label="Core Piano Roll Tools">
+        <div className="prv7-segmented fp-nodrag" role="toolbar" aria-label="Core Piano Roll Tools">
           {CORE_TOOL_ITEMS.map((tool) => {
             const Icon = tool.icon;
             const isActive = activeTool === tool.id;
@@ -241,7 +250,7 @@ function Toolbar({
         </div>
 
         {/* Contextual Transform Tools Menu */}
-        <div className="prv7-popover-anchor">
+        <div className="prv7-popover-anchor fp-nodrag">
           <button
             type="button"
             className={`prv7-pill-btn prv7-transform-btn ${activeTransformItem ? 'is-active' : ''} ${openMenu === 'transform' ? 'is-open' : ''}`}
@@ -364,7 +373,7 @@ function Toolbar({
       {/* CENTER-RIGHT ZONE: Undo/Redo, Snap Grid, Scale */}
       <div className="prv7-toolbar-group prv7-toolbar-mid">
         {/* Undo / Redo */}
-        <div className="prv7-btn-pair">
+        <div className="prv7-btn-pair fp-nodrag">
           <button
             type="button"
             className="prv7-icon-btn"
@@ -385,10 +394,8 @@ function Toolbar({
           </button>
         </div>
 
-        <div className="prv7-divider" />
-
         {/* Snap Grid Selector */}
-        <label className="prv7-snap-pill" title={t('pr.snap')}>
+        <label className="prv7-snap-pill fp-nodrag" title={t('pr.snap')}>
           <Magnet size={13} className="prv7-snap-icon" />
           <select
             aria-label={t('pr.snap')}
@@ -415,10 +422,11 @@ function Toolbar({
               ))}
             </optgroup>
           </select>
+          <ChevronDown size={12} className="prv7-chevron" />
         </label>
 
         {/* Scale Split-Pill (FIXED width!) */}
-        <div className="prv7-popover-anchor prv7-scale-cluster">
+        <div className="prv7-popover-anchor prv7-scale-cluster fp-nodrag">
           <button
             type="button"
             className={`prv7-scale-trigger ${openMenu === 'scale' ? 'is-open' : ''}`}
@@ -430,7 +438,8 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className={`prv7-scale-eye ${scaleHighlightEnabled ? 'is-active' : ''}`}
+            className={`prv7-icon-btn prv7-toggle ${scaleHighlightEnabled ? 'is-on' : ''}`}
+            aria-pressed={scaleHighlightEnabled}
             onClick={() => onScaleHighlightToggle?.()}
             title={scaleHighlightEnabled ? t('pr.scaleHide') : t('pr.scaleShow')}
           >
@@ -494,7 +503,7 @@ function Toolbar({
       {/* RIGHT ZONE: Zoom, Panels, Musical Typing, Record, Shortcuts */}
       <div className="prv7-toolbar-group prv7-toolbar-right">
         {/* Zoom Controls */}
-        <div className="prv7-zoom-pill">
+        <div className="prv7-zoom-pill fp-nodrag">
           <button
             type="button"
             className="prv7-zoom-btn"
@@ -531,14 +540,12 @@ function Toolbar({
           )}
         </div>
 
-        <div className="prv7-divider" />
-
         {/* View Lane Toggles */}
-        <div className="prv7-btn-pair">
+        <div className="prv7-btn-pair fp-nodrag">
           {onGhostNotesToggle && (
             <button
               type="button"
-              className={`prv7-icon-btn ${showGhostNotes ? 'is-active' : ''}`}
+              className={`prv7-icon-btn prv7-toggle ${showGhostNotes ? 'is-on' : ''}`}
               onClick={() => onGhostNotesToggle()}
               title={showGhostNotes ? t('pr.ghostsHide') : t('pr.ghostsShow')}
               aria-label={t('pr.ghosts')}
@@ -550,7 +557,8 @@ function Toolbar({
           {onShowVelocityLaneChange && (
             <button
               type="button"
-              className={`prv7-icon-btn ${showVelocityLane ? 'is-active' : ''}`}
+              className={`prv7-icon-btn prv7-toggle ${showVelocityLane ? 'is-on' : ''}`}
+              aria-pressed={showVelocityLane}
               onClick={() => onShowVelocityLaneChange(!showVelocityLane)}
               title={t('pr.velocityLane')}
             >
@@ -559,7 +567,8 @@ function Toolbar({
           )}
           <button
             type="button"
-            className={`prv7-icon-btn ${showCCLanes ? 'is-active' : ''}`}
+            className={`prv7-icon-btn prv7-toggle ${showCCLanes ? 'is-on' : ''}`}
+            aria-pressed={showCCLanes}
             onClick={() => onShowCCLanesChange?.(!showCCLanes)}
             title={t('pr.ccLanes')}
           >
@@ -567,7 +576,8 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className={`prv7-icon-btn ${showNoteProperties ? 'is-active' : ''}`}
+            className={`prv7-icon-btn prv7-toggle ${showNoteProperties ? 'is-on' : ''}`}
+            aria-pressed={showNoteProperties}
             onClick={() => onShowNotePropertiesChange?.(!showNoteProperties)}
             title={t('pr.noteProps')}
           >
@@ -575,9 +585,8 @@ function Toolbar({
           </button>
         </div>
 
-        <div className="prv7-divider" />
-
         {/* Musical Typing + Settings */}
+        <div className="prv7-btn-pair fp-nodrag">
         <div className="prv7-popover-anchor">
           <button
             type="button"
@@ -663,7 +672,11 @@ function Toolbar({
             <HelpCircle size={15} />
           </button>
         )}
+        </div>
       </div>
+
+      {frame && <div className="prv7-window fp-nodrag"><WindowControls {...frame} /></div>}
+    </header>
     </div>
   );
 }
