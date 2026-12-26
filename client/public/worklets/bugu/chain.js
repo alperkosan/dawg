@@ -49,19 +49,18 @@ export class Cut {
 
   run(x) {
     if (!this.on) return x;
-    const { b0, b1, a1, a2, state } = this;
-    for (let ch = 0; ch < 2; ch++) {
-      const y = x[ch];
-      let p = state[ch * 2], q = state[ch * 2 + 1];
-      for (let i = 0; i < y.length; i++) {
-        const v = y[i], out = b0 * v + p;
-        p = b1 * v - a1 * out + q;
-        q = b0 * v - a2 * out;
-        y[i] = out;
-      }
-      state[ch * 2] = Math.abs(p) < 1e-20 ? 0 : p;
-      state[ch * 2 + 1] = Math.abs(q) < 1e-20 ? 0 : q;
+    const { b0, b1, a1, a2, state } = this, [left, right] = x;
+    let p = state[0], q = state[1], r = state[2], s = state[3];
+    for (let i = 0; i < left.length; i++) {
+      const v = left[i], w = right[i], l = b0 * v + p, u = b0 * w + r;
+      p = b1 * v - a1 * l + q;
+      r = b1 * w - a1 * u + s;
+      q = b0 * v - a2 * l;
+      s = b0 * w - a2 * u;
+      left[i] = l;
+      right[i] = u;
     }
+    [p, q, r, s].forEach((value, i) => { state[i] = Math.abs(value) < 1e-20 ? 0 : value; });
     return x;
   }
 }
@@ -78,17 +77,36 @@ export class Wait {
 
   clear() { this.ring[0].fill(0); this.ring[1].fill(0); }
 
+  /** Always a whole block, so it never runs over the end. */
   write(x) {
     const { at, mask, ring } = this;
-    for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) ring[ch][(at + i) & mask] = x[ch][i];
+    ring[0].set(x[0], at);
+    ring[1].set(x[1], at);
     this.at = (at + BLOCK) & mask;
   }
 
   run(x, samples) {
     this.write(x);
-    const from = this.at - BLOCK - samples, { mask, ring, out } = this;
-    for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) out[ch][i] = ring[ch][(from + i) & mask];
+    const { mask, ring, out } = this, from = (this.at - BLOCK - samples) & mask, [left, right] = ring, [l, r] = out;
+    if (from + BLOCK <= this.size) for (let i = 0; i < BLOCK; i++) { l[i] = left[from + i]; r[i] = right[from + i]; }
+    else for (let i = 0; i < BLOCK; i++) { l[i] = left[(from + i) & mask]; r[i] = right[(from + i) & mask]; }
     return out;
+  }
+}
+
+/** Sine and cosine that go on in even steps. Set anew for every block, so nothing adds up. */
+class Turn {
+  set(angle, step) {
+    this.sin = Math.sin(angle);
+    this.cos = Math.cos(angle);
+    this.s = Math.sin(step);
+    this.c = Math.cos(step);
+  }
+
+  next() {
+    const { sin, cos, s, c } = this;
+    this.sin = sin * c + cos * s;
+    this.cos = cos * c - sin * s;
   }
 }
 
@@ -112,13 +130,14 @@ export class Chain {
     this.entry = stereo();
     this.mid = stereo();
     this.bent = stereo();
-    this.feed = stereo();
+    this.levels = new Float64Array(BLOCK); // of the trace, sample by sample
     this.near = stereo();
     this.far = stereo();
     this.echo = stereo();
     this.room = stereo();
     this.hits = new Float32Array(BLOCK);
     this.ducks = new Float32Array(BLOCK);
+    this.turns = [new Turn(), new Turn()];
   }
 
   _install([name, id, values]) {
@@ -229,8 +248,9 @@ export class Chain {
    *   strokes: [{ at, gap, seed }]  a note begins at frame `at` of the block; the next one comes `gap` frames later (0: not known)
    *   chords:  [at]                 the harmony changes
    * `beat` is the place in the song of the first frame, `perBeat` frames per beat.
+   * `gone`: only the trace is still heard, `near` and `far` are left as they are.
    */
-  run(input, events, beat, perBeat) {
+  run(input, events, beat, perBeat, gone = false) {
     const { recipe, rate, used, units, mid, bent } = this;
     const { colour: C, motion: M, trace: T } = recipe;
     const bend = bendRoom(rate), middle = bend + middleRoom(rate), late = middle + FILTER;
@@ -251,7 +271,7 @@ export class Chain {
     let m = bent;
     if (used.has('octave')) {
       const up = this.octaveLow.run(units.octave.run(x)), { dry = 1, level } = M.octave;
-      for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) mid[ch][i] = bent[ch][i] * dry + up[ch][i] * level;
+      for (let ch = 0; ch < 2; ch++) { const to = mid[ch], a = bent[ch], b = up[ch]; for (let i = 0; i < BLOCK; i++) to[i] = a[i] * dry + b[i] * level; }
       m = mid;
     }
     if (used.has('heat')) m = units.heat.run(m);
@@ -261,53 +281,32 @@ export class Chain {
     m = this.pad.run(m, middle - bend - this.lag);
 
     const swing = M.swing || 0, pan = M.pan || 0, turn = M.swingBeats || 1, drops = C.drops || 0;
-    if (swing || pan || drops) {
+    if (swing || pan) {
+      const [swings, pans] = this.turns, [l, r] = m, from = TAU * (beat - middle / perBeat) / turn;
+      swings.set(from, TAU / perBeat / turn);
+      pans.set(from / 4, TAU / perBeat / turn / 4);
       for (let i = 0; i < BLOCK; i++) {
-        const t = beat + (i - middle) / perBeat;
-        let left = 1, right = 1;
-        if (swing || pan) {
-          const up = 0.5 + 0.5 * Math.cos((TAU * t) / turn), side = pan * Math.sin((TAU * t) / (turn * 4));
-          left = right = 1 - swing * (1 - up);
-          left *= 1 - Math.max(0, side);
-          right *= 1 + Math.min(0, side);
-        }
-        if (drops) {
-          const step = Math.floor(t * 4);
-          if (dice(step, 9) < drops * 0.22) {
-            const u = t * 4 - step, hole = 1 - 0.7 * ease(Math.min(u, 1 - u) * 6);
-            left *= hole;
-            right *= hole;
-          }
-        }
-        m[0][i] *= left;
-        m[1][i] *= right;
+        const level = 1 - swing * (0.5 - 0.5 * swings.cos), side = pan * pans.sin;
+        l[i] *= side > 0 ? level * (1 - side) : level;
+        r[i] *= side < 0 ? level * (1 + side) : level;
+        swings.next();
+        pans.next();
+      }
+    }
+    if (drops) {
+      let last = null, open = true;
+      for (let i = 0; i < BLOCK; i++) {
+        const t = (beat + (i - middle) / perBeat) * 4, step = Math.floor(t);
+        if (step !== last) { last = step; open = dice(step, 9) >= drops * 0.22; }
+        if (open) continue;
+        const u = t - step, hole = 1 - 0.7 * ease(Math.min(u, 1 - u) * 6);
+        m[0][i] *= hole;
+        m[1][i] *= hole;
       }
     }
     this.low.run(m);
     this._envelopes(late, T, perBeat);
-
-    // Near and far are the same sound with the same movement; only the fog between them differs
-    const near = units.nearTop.run(m);
-    const { farTop } = units;
-    if (C.drift) {
-      const t = beat - middle / perBeat;
-      farTop.values.cutoff[0] = Math.fround(Math.min(18000, Math.max(200, C.far * 2 ** (C.drift * (0.6 * Math.sin((TAU * t) / 16) + 0.4 * Math.sin((TAU * t) / 6.4))))));
-    }
-    const far = farTop.run(used.has('grain') ? units.grain.run(m) : m);
-    const soft = C.soft || 0, narrow = C.narrow || 0;
-    for (let i = 0; i < BLOCK; i++) {
-      const hit = this.hits[i], keep = 1 - soft * hit, attack = hit * (0.3 - 0.12 * soft);
-      let l = far[0][i], r = far[1][i];
-      if (narrow) {
-        const centre = ((l + r) / 2) * (1 - narrow), side = (l - r) / 2;
-        l = centre + side;
-        r = centre - side;
-      }
-      this.near[0][i] = near[0][i];
-      this.near[1][i] = near[1][i];
-      this.far[0][i] = l * keep + near[0][i] * attack; // the attack melts, but does not get lost
-      this.far[1][i] = r * keep + near[1][i] * attack;
-    }
+    if (!gone) this._layers(m, C, beat - middle / perBeat);
     this._trace(this.align.run(m, FILTER), T, late, perBeat);
 
     for (const list of [this.strokes, this.chords]) {
@@ -322,6 +321,30 @@ export class Chain {
     }
   }
 
+  /** Near and far are the same sound with the same movement; only the fog between them differs. `t`: its place in the song. */
+  _layers(m, C, t) {
+    const { units, used } = this, { farTop } = units, near = units.nearTop.run(m);
+    if (C.drift) {
+      farTop.values.cutoff[0] = Math.fround(Math.min(18000, Math.max(200, C.far * 2 ** (C.drift * (0.6 * Math.sin((TAU * t) / 16) + 0.4 * Math.sin((TAU * t) / 6.4))))));
+    }
+    const far = farTop.run(used.has('grain') ? units.grain.run(m) : m);
+    const soft = C.soft || 0, narrow = C.narrow || 0, { hits } = this;
+    const [nearL, nearR] = near, [farL, farR] = far, [toL, toR] = this.far;
+    this.near[0].set(nearL);
+    this.near[1].set(nearR);
+    for (let i = 0; i < BLOCK; i++) {
+      const hit = hits[i], keep = 1 - soft * hit, attack = hit * (0.3 - 0.12 * soft);
+      let l = farL[i], r = farR[i];
+      if (narrow) {
+        const centre = ((l + r) / 2) * (1 - narrow), side = (l - r) / 2;
+        l = centre + side;
+        r = centre - side;
+      }
+      toL[i] = l * keep + nearL[i] * attack; // the attack melts, but does not get lost
+      toR[i] = r * keep + nearR[i] * attack;
+    }
+  }
+
   /** Pitch slides between the notes and is back in place on every one of them, however much the tape bends. */
   _bend(x, out, room, amount) {
     const { bend, rate } = this;
@@ -332,9 +355,14 @@ export class Chain {
       for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) out[ch][i] = ring[ch][(start + i) & mask];
       return;
     }
-    const { strokes } = this, [left, right] = ring, [outL, outR] = out;
-    let coming = 0;
+    const { strokes } = this, [left, right] = ring, [outL, outR] = out, [slow, fast] = this.turns;
+    let coming = 0, { wobble } = this;
     while (coming < strokes.length && strokes[coming].bent) coming++;
+    const turn = (k) => {
+      slow.set((TAU * k.slow * k.t) / rate, (TAU * k.slow) / rate);
+      fast.set((TAU * k.fast * k.t) / rate, (TAU * k.fast) / rate);
+    };
+    if (this.stroke) turn(this.stroke);
     for (let i = 0; i < BLOCK; i++) {
       while (coming < strokes.length && strokes[coming].frame + room <= i) {
         const s = strokes[coming++];
@@ -344,23 +372,27 @@ export class Chain {
           gap, t: 0, dir: dice(s.seed, 2) < 0.5 ? -1 : 1, depth: amount * Math.min(0.0062, 0.013 * seconds) * rate * (0.65 + 0.35 * dice(s.seed, 1)),
           slow: 0.5 + 0.45 * dice(s.seed, 3), fast: 1.1 + 0.7 * dice(s.seed, 4), known: s.gap > 0,
         };
+        turn(this.stroke);
       }
       let goal = 0;
       const k = this.stroke;
       if (k) {
-        const t = k.t / rate, hold = k.known ? ease((k.gap - k.t) / Math.max(1, 0.36 * k.gap)) : 1;
-        if (hold > 0) goal = k.dir * k.depth * hold * (0.72 * Math.sin(TAU * k.slow * t) + 0.28 * Math.sin(TAU * k.fast * t));
+        const hold = k.known ? ease((k.gap - k.t) / Math.max(1, 0.36 * k.gap)) : 1;
+        if (hold > 0) goal = k.dir * k.depth * hold * (0.72 * slow.sin + 0.28 * fast.sin);
         k.t++;
+        slow.next();
+        fast.next();
       }
       // A note that nobody announced may cut a slide short: never faster than a quarter tone or so
-      this.wobble += Math.max(-0.12, Math.min(0.12, goal - this.wobble));
-      const at = start + i + this.wobble, n = Math.floor(at), u = at - n;
+      wobble += Math.max(-0.12, Math.min(0.12, goal - wobble));
+      const at = start + i + wobble, n = Math.floor(at), u = at - n;
       // The four weights of the curve through a, b, c and d serve both sides
       const wa = 0.5 * u * (u * (2 - u) - 1), wb = 1 + 0.5 * u * u * (3 * u - 5), wc = 0.5 * u * (1 + u * (4 - 3 * u)), wd = 0.5 * u * u * (u - 1);
       const i0 = (n - 1) & mask, i1 = n & mask, i2 = (n + 1) & mask, i3 = (n + 2) & mask;
       outL[i] = left[i0] * wa + left[i1] * wb + left[i2] * wc + left[i3] * wd;
       outR[i] = right[i0] * wa + right[i1] * wb + right[i2] * wc + right[i3] * wd;
     }
+    this.wobble = wobble;
   }
 
   /** `hits`: 1 on a stroke, gone after a third of a second. `ducks`: the trace steps back while a note is struck. */
@@ -387,11 +419,9 @@ export class Chain {
   }
 
   _trace(input, T, late, perBeat) {
-    const { units, used, echo, room, feed, ducks, spaces, rate } = this;
+    const { units, echo, room, ducks, spaces, rate } = this;
     for (const layer of [echo, room]) { layer[0].fill(0); layer[1].fill(0); }
-    feed[0].set(input[0]);
-    feed[1].set(input[1]);
-    this.traceLow.run(feed);
+    const [left, right] = this.traceLow.run(input);
     const step = 1 / 40, away = 1 / (Math.max(0.12 * rate, Math.min(0.5 * perBeat, 0.3 * rate)) + 40);
     let change = BLOCK;
     if (T.clear !== false) for (const at of this.chords) { const i = at + late - 40; if (i >= 0 && i < BLOCK) change = i; }
@@ -404,29 +434,33 @@ export class Chain {
         if (s.stale) s.stale--;
         return;
       }
-      const on = side === this.space;
-      for (let i = 0; i < BLOCK; i++) {
+      const on = side === this.space, steady = on && change === BLOCK, [feedL, feedR] = s.feed;
+      if (steady && s.open === 1) { feedL.set(left); feedR.set(right); }
+      else for (let i = 0; i < BLOCK; i++) {
         const goal = (i < change ? side === from : on) ? 1 : 0;
         s.open += Math.max(-step, Math.min(step, goal - s.open));
-        s.feed[0][i] = feed[0][i] * s.open;
-        s.feed[1][i] = feed[1][i] * s.open;
+        feedL[i] = left[i] * s.open;
+        feedR[i] = right[i] * s.open;
       }
-      let e = null;
-      if (used.has(`echo${side}`)) e = units[`echo${side}`].run(s.feed);
-      if (used.has(`room${side}`)) {
-        const share = T.room.fromEcho ?? 0.5;
-        if (e) for (let ch = 0; ch < 2; ch++) for (let i = 0; i < BLOCK; i++) s.feed[ch][i] += e[ch][i] * share;
+      const e = T.echo ? units[side ? 'echo1' : 'echo0'].run(s.feed) : null;
+      if (e && T.room) {
+        const share = T.room.fromEcho ?? 0.5, [l, r] = e;
+        for (let i = 0; i < BLOCK; i++) { feedL[i] += l[i] * share; feedR[i] += r[i] * share; }
       }
-      const r = used.has(`room${side}`) ? units[`room${side}`].run(s.feed) : null;
-      for (let i = 0; i < BLOCK; i++) {
+      const r = T.room ? units[side ? 'room1' : 'room0'].run(s.feed) : null;
+      const level = this.levels;
+      if (steady && s.fade === 1) level.set(ducks);
+      else for (let i = 0; i < BLOCK; i++) {
         if (!(i < change ? side === from : on)) s.fade = Math.max(0, s.fade - away);
-        const level = (1 - ease(1 - s.fade)) * ducks[i];
-        for (let ch = 0; ch < 2; ch++) {
-          if (e) echo[ch][i] += e[ch][i] * level;
-          if (r) room[ch][i] += r[ch][i] * level;
-        }
+        level[i] = (1 - ease(1 - s.fade)) * ducks[i];
       }
+      if (e) this._add(echo, e, level);
+      if (r) this._add(room, r, level);
       if (!on && !s.fade) { s.idle = true; s.stale = 2; }
     });
+  }
+
+  _add([toL, toR], [l, r], level) {
+    for (let i = 0; i < BLOCK; i++) { toL[i] += l[i] * level[i]; toR[i] += r[i] * level[i]; }
   }
 }
