@@ -16,7 +16,7 @@ export const JOBS = ['level', 'tone', 'texture', 'space', 'motion'];
 
 export const PLATES = {
   Compressor: { name: 'Pressure', job: 'level', find: 'sıkıştırma dinamik', paint: '#6E97BF' },
-  MakeRoom: { name: 'Yer aç', added: '2026-12-26', job: 'level', find: 'yer ac kick bas bass 808 sidechain yan zincir duck ducking room make faz phase çakışma', paint: '#D2502E' },
+  MakeRoom: { name: 'Dalgakıran', added: '2026-12-26', job: 'level', find: 'dalgakiran breakwater yer aç yer ac kick bas bass 808 sidechain yan zincir duck ducking room make faz phase çakışma', paint: '#D2502E' },
   Limiter: { name: 'Brickwall', job: 'level', find: 'tavan true peak', paint: '#93A7B1' },
   TransientDesigner: { name: 'Snap', job: 'level', find: 'atak punch vuruş', paint: '#BBD0D6' },
   Maximizer: { name: 'Apex', job: 'level', find: 'loudness gürlük master', paint: '#CBA64F' },

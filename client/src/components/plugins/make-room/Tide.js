@@ -20,7 +20,7 @@ export class Tide {
   constructor(root, canvas, said) {
     Object.assign(this, { root, canvas, said, g: canvas.getContext('2d'), size: { scale: 1, w: SPAN, h: HEIGHT }, view: null, now: { k: null, b: null }, parts: new Map(), raw: new Map(), dirty: true, before: false, story: false, words: {} });
     this.calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    engine().then((e) => { this.engine = e; if (this.view) this._lines(); }).catch((error) => console.warn('Yer aç cannot draw:', error));
+    engine().then((e) => { this.engine = e; if (this.view) this._lines(); }).catch((error) => console.warn('Dalgakıran cannot draw:', error));
     this.loop = this.loop.bind(this);
     this.timer = requestAnimationFrame(this.loop);
   }
@@ -163,7 +163,7 @@ export class Tide {
         this.dirty = true;
         this.said.heard({ part: this._part(), whole: this.whole });
       }
-    } catch (error) { if (!this.gone) console.warn('Yer aç could not measure:', error); } finally { this.busy = false; }
+    } catch (error) { if (!this.gone) console.warn('Dalgakıran could not measure:', error); } finally { this.busy = false; }
   }
 
   /** Only what belongs to the page: a part is measured with a little of what comes before it. */

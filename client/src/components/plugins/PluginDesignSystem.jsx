@@ -369,7 +369,7 @@ export const PLUGIN_BRAND_REGISTRY = {
   },
   MakeRoom: {
     type: 'MakeRoom',
-    brandName: 'YER AÇ',
+    brandName: 'DALGAKIRAN',
     modelCode: 'DYN-07',
     category: 'dynamics-forge',
     tagline: 'Room for the Kick in the Bass',

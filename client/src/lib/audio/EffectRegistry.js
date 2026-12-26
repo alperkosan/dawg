@@ -472,7 +472,7 @@ export class EffectRegistry {
       parameters: [{ name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }]
     });
 
-    // Yer aç: the bass steps back for the kick, see effects/make-room. Only its depth is an AudioParam
+    // Dalgakıran: the bass steps back for the kick, see effects/make-room. Only its depth is an AudioParam
     this.register('MakeRoom', {
       workletPath: '/worklets/effects/make-room-processor.js',
       processorName: 'make-room-processor',
