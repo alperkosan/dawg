@@ -109,9 +109,13 @@ const SALAMANDER_PIANO_MULTISAMPLES = [
   { url: '/audio/samples/instruments/salamander-piano/C8.mp3', note: 'C8', midiNote: 108 },
 ];
 
-/** The recording keeps its own shape; only letting go of the key fades it. */
+/** The recording keeps its own shape; only letting go of the key fades it, in a straight line. */
 const ringOut = (release) => ({ envelopeEnabled: true, attack: 0, decay: 0, sustain: 100, release });
-/** The same, dying away as a damped string or a room does: fast, then slower. `release` is how long until it is gone. */
+/**
+ * The same, dying away as a damped string or a room does: fast, then slower. `release` is how long until it is gone;
+ * 2.7 times a straight fade is 20 dB down at the same moment, so the note keeps its length and loses its hard end.
+ * Projects carry their own release: those from before 26 December 2026 keep the straight one.
+ */
 const dieAway = (release) => ({ ...ringOut(release), releaseShape: 'natural' });
 
 export const MULTI_SAMPLER_PRESETS = {
@@ -128,18 +132,19 @@ export const MULTI_SAMPLER_PRESETS = {
         attack: 2,
         decay: 0,
         sustain: 100,
-        release: 520,
+        release: 1400,
+        releaseShape: 'natural',
       },
-      { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...ringOut(300) },
-      { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...ringOut(260) },
-      { id: 'electric-guitar', name: 'Electric Guitar', added: '2026-12-26', color: '#f97316', multiSamples: STUDIO_RECORDINGS['electric-guitar'], ...ringOut(220) },
-      { id: 'distorted-guitar', name: 'Distorted Guitar', added: '2026-12-26', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['distorted-guitar'], ...ringOut(160) },
-      { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...ringOut(180) },
+      { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...dieAway(800) },
+      { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...dieAway(700) },
+      { id: 'electric-guitar', name: 'Electric Guitar', added: '2026-12-26', color: '#f97316', multiSamples: STUDIO_RECORDINGS['electric-guitar'], ...dieAway(600) },
+      { id: 'distorted-guitar', name: 'Distorted Guitar', added: '2026-12-26', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['distorted-guitar'], ...dieAway(430) },
+      { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...dieAway(480) },
       { id: 'finger-bass', name: 'Finger Bass', added: '2026-12-26', color: '#eab308', multiSamples: STUDIO_RECORDINGS['finger-bass'], ...dieAway(420) },
       { id: 'wurlitzer', name: 'Wurlitzer', added: '2026-12-26', color: '#fb7185', multiSamples: STUDIO_RECORDINGS.wurlitzer, ...dieAway(500) },
       { id: 'choir-ah', name: 'Choir Ah', added: '2026-12-26', color: '#8b5cf6', multiSamples: STUDIO_RECORDINGS['choir-ah'], ...dieAway(900) },
       { id: 'choir-oh', name: 'Choir Oh', added: '2026-12-26', color: '#6366f1', multiSamples: STUDIO_RECORDINGS['choir-oh'], ...dieAway(1200) },
-      { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...ringOut(500) },
+      { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...dieAway(1350) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
       // The first generation stays for the ones who like it
       {

@@ -20,11 +20,11 @@ export const LAYERED_PRESETS = [
   ['paper-moon', 'Paper Moon', '#e0cf9b', 'vibraphone', 'Lush Horizon Strings', 'slow', [0.3, 0.26], [454, 96.6], fit(75, -1, 220, -2, 0.402, -11.2, -0.34)],
   ['deep-wood', 'Deep Wood', '#8a5a3c', 'upright-bass', 'Spinz 808 Sub', 'bass', [0.12, 0.6], [380, 80], fit(36, 1, 0, 0, 0.204, -19.7, -0.93)],
 ].map(([id, name, color, recording, presetName, phrase, [at, amount], [decay, sustain], found]) => {
-  const { multiSamples, envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release } = MULTI_SAMPLER_PRESETS.acoustic.presets.find((p) => p.id === recording);
+  const { multiSamples, envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release, releaseShape } = MULTI_SAMPLER_PRESETS.acoustic.presets.find((p) => p.id === recording);
   const front = { envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release };
   return {
     id, name, color, phrase, multiSamples, presetName, added: '2026-12-26',
-    patch: { ...front, decay, sustain, cutItself: false, back: { presetName, voicing: 1, at, amount, start: { at, amount }, front, fit: found } },
+    patch: { ...front, releaseShape, decay, sustain, cutItself: false, back: { presetName, voicing: 1, at, amount, start: { at, amount }, front, fit: found } },
   };
 });
 

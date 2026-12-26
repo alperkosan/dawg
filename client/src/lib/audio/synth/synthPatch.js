@@ -12,7 +12,7 @@ const SYNTH_KEYS = ['voicing', 'oscillators', 'filter', 'filterEnvelope', 'ampli
 const SAMPLE_KEYS = [
   'gain', 'pan', 'pitch', 'reverse', 'cutItself',
   'envelopeEnabled', 'attack', 'decay', 'sustain', 'release',
-  'releaseShape', // no dial: 'natural' dies away like a string; without it the note fades in a straight line, as it always did
+  'releaseShape', // no dial: 'natural' dies away like a string; 'straight' is how every note faded before
   'filterType', 'filterCutoff', 'filterResonance', 'filterKeyTracking',
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
@@ -46,7 +46,7 @@ const TRANSIENT = { enabled: false, type: 'click', level: 0, decay: 0.02, freq: 
 // A sampler nobody has touched
 const SAMPLE = {
   gain: 1, pan: 0, pitch: 0, reverse: false,
-  envelopeEnabled: false, attack: 0, decay: 0, sustain: 100, release: 50,
+  envelopeEnabled: false, attack: 0, decay: 0, sustain: 100, release: 50, releaseShape: 'straight',
   filterType: 'lowpass', filterCutoff: 20000, filterResonance: 1, filterKeyTracking: 0,
   sampleStart: 0, sampleEnd: 1, loop: false, slices: [],
   sampleStartModulation: { enabled: false, source: 'envelope', depth: 0.5 }, timeStretchEnabled: false, velocityCurveType: 'linear',

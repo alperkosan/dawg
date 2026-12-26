@@ -81,10 +81,11 @@ describe('studio instruments', () => {
     expect(envelopeAt(v, 1.7, 1)).toBe(0);
   });
 
-  it('hands the way a note dies away on to the channel, and leaves the older instruments as they were', () => {
+  it('hands the way a note dies away on to the channel, and leaves the older channels as they were', () => {
     const made = (id) => createInstrumentFromPreset(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, presets.find((p) => p.id === id));
-    for (const id of ['finger-bass', 'wurlitzer', 'choir-ah', 'choir-oh']) expect(readPatch('sample', made(id)).releaseShape, id).toBe('natural');
-    for (const id of ['rhodes-mk1', 'upright-bass', 'concert-grand-piano']) expect('releaseShape' in readPatch('sample', made(id)), id).toBe(false);
+    for (const id of ['concert-grand-piano', 'rhodes-mk1', 'spanish-guitar', 'finger-bass', 'choir-oh']) expect(readPatch('sample', made(id)).releaseShape, id).toBe('natural');
+    // A channel from before: its own release and no shape
+    expect(readPatch('sample', { multiSamples: made('rhodes-mk1').multiSamples, envelopeEnabled: true, release: 300 })).toMatchObject({ release: 300, releaseShape: 'straight' });
   });
 
   it('draws a choir as voices, whatever it sings', () => {
