@@ -147,6 +147,7 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'flute', name: 'Flute', added: '2026-12-26', color: '#7dd3fc', multiSamples: STUDIO_RECORDINGS.flute, ...dieAway(560) },
       { id: 'alto-flute', name: 'Alto Flute', added: '2026-12-26', color: '#0f766e', multiSamples: STUDIO_RECORDINGS['alto-flute'], ...dieAway(620) },
       { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...dieAway(1350) },
+      { id: 'cello', name: 'Cello', added: '2026-12-26', color: '#b45309', multiSamples: STUDIO_RECORDINGS.cello, ...dieAway(650) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
       // The first generation stays for the ones who like it
       {
