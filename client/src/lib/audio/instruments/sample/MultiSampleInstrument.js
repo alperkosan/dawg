@@ -43,8 +43,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.roundRobinCounters = new Map();
 
         // Playback settings
-        // ⚡ OPTIMIZED: Reduced from 32 to 16 voices (AudioNode optimization)
-        this.maxPolyphony = instrumentData.pads ? 32 : 16; // a whole kit rings at once
+        this.ownPolyphony = instrumentData.pads ? 32 : 16; // a whole kit rings at once
+        this.maxPolyphony = this.ownPolyphony;
 
         // What the pads played, and will play: [{ note, time, velocity }]
         this.hits = [];
@@ -163,6 +163,12 @@ export class MultiSampleInstrument extends BaseInstrument {
             console.error(`❌ MultiSample init failed: ${this.name}:`, error);
             throw error;
         }
+    }
+
+    /** The studio's limit counts, but never below what the instrument was made with. */
+    setMaxPolyphony(maxVoices) {
+        super.setMaxPolyphony(Math.max(this.ownPolyphony, Number(maxVoices) || 0));
+        this.voicePool?.setMaxVoices(this.maxPolyphony);
     }
 
     /** Fully open lets everything through, up to the limit of this sample rate. */

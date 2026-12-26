@@ -33,13 +33,29 @@ export class VoicePool {
         // ✅ MEMORY LEAK FIX: Support multiple voices per MIDI note (true polyphony)
         this.activeVoices = new Map(); // midiNote → Set<voice> (was: midiNote → voice)
         this.freeVoices = [...this.voices]; // Available voices
-        this.releaseQueue = []; // Voices in release phase { voice, endTime }
-        
-        // ✅ MEMORY LEAK FIX: Track fallback timeouts for ConstantSourceNode
-        this.voiceReturnTimeouts = new Map(); // voice → timeoutId
+        this.releaseQueue = []; // Voices in release phase { voice, endTime, timeout }
 
         if (import.meta.env.DEV) {
             console.log(`🎵 VoicePool created: ${VoiceClass.name}, ${maxVoices} voices`);
+        }
+    }
+
+    /** One voice more than the pool was made with. */
+    _addVoice() {
+        const voice = new this.VoiceClass(this.context);
+        voice.initialize();
+        this.voices.push(voice);
+        this.onVoiceCreated?.(voice);
+        return voice;
+    }
+
+    /** How many notes may sound at once. More voices are made when they are needed; spare ones go. */
+    setMaxVoices(maxVoices) {
+        this.maxVoices = maxVoices;
+        while (this.voices.length > maxVoices && this.freeVoices.length) {
+            const voice = this.freeVoices.pop();
+            this.voices.splice(this.voices.indexOf(voice), 1);
+            voice.dispose();
         }
     }
 
@@ -54,15 +70,7 @@ export class VoicePool {
         // In OfflineAudioContext, all notes are pre-scheduled synchronously at t=0 before startRendering().
         // Never steal or immediately cut earlier voices; expand pool on demand so every note renders 1:1.
         if (this.isOffline) {
-            let voice = this.freeVoices.pop();
-            if (!voice) {
-                voice = new this.VoiceClass(this.context);
-                voice.initialize();
-                this.voices.push(voice);
-                if (typeof this.onVoiceCreated === 'function') {
-                    this.onVoiceCreated(voice);
-                }
-            }
+            const voice = this.freeVoices.pop() || this._addVoice();
             if (!this.activeVoices.has(midiNote)) {
                 this.activeVoices.set(midiNote, new Set());
             }
@@ -112,7 +120,7 @@ export class VoicePool {
 
         // ✅ POLYPHONY FIX: In poly mode, always allocate a new voice even if same note is playing
         // Try to get a free voice
-        let voice = this.freeVoices.pop();
+        let voice = this.freeVoices.pop() || (this.voices.length < this.maxVoices ? this._addVoice() : null);
 
         // No free voices - try to steal one
         if (!voice) {
@@ -166,13 +174,11 @@ export class VoicePool {
         }
 
         // Add to release queue
-        this.releaseQueue.push({
-            voice,
-            endTime: time + releaseDuration
-        });
+        const entry = { voice, endTime: time + releaseDuration };
+        this.releaseQueue.push(entry);
 
         // Schedule return to free pool using AudioParam (NO setTimeout!)
-        this.scheduleVoiceReturn(voice, time, releaseDuration);
+        this.scheduleVoiceReturn(entry, time, releaseDuration);
     }
 
     /**
@@ -203,6 +209,7 @@ export class VoicePool {
             // Remove from release queue
             const index = this.releaseQueue.indexOf(quietest);
             this.releaseQueue.splice(index, 1);
+            clearTimeout(quietest.timeout);
 
             if (import.meta.env.DEV) {
                 console.log('🎵 Voice stolen from release queue');
@@ -252,11 +259,11 @@ export class VoicePool {
      * Schedule voice return to free pool after release
      * Uses AudioParam automation instead of setTimeout for precise timing
      *
-     * @param {BaseVoice} voice - Voice to return
+     * @param {Object} entry - Its place in the release queue
      * @param {number} startTime - Release start time
      * @param {number} duration - Release duration
      */
-    scheduleVoiceReturn(voice, startTime, duration) {
+    scheduleVoiceReturn(entry, startTime, duration) {
         // In OfflineAudioContext, never spawn ConstantSourceNodes or setTimeouts;
         // each note gets its own voice and is cleaned up when the offline pool disposes.
         if (this.isOffline) {
@@ -267,28 +274,13 @@ export class VoicePool {
         // This triggers onended callback at exact audio time
         const timer = this.context.createConstantSource();
 
-        let voiceReturned = false;
         const returnVoice = () => {
-            if (voiceReturned) return; // Prevent double return
-            voiceReturned = true;
-
-            // Clear fallback timeout
-            const timeoutId = this.voiceReturnTimeouts.get(voice);
-            if (timeoutId) {
-                clearTimeout(timeoutId);
-                this.voiceReturnTimeouts.delete(voice);
-            }
-
-            // Return voice to free pool
-            if (!this.freeVoices.includes(voice)) {
-                this.freeVoices.push(voice);
-            }
-
-            // Remove from release queue
-            const index = this.releaseQueue.findIndex(item => item.voice === voice);
-            if (index !== -1) {
-                this.releaseQueue.splice(index, 1);
-            }
+            clearTimeout(entry.timeout);
+            // Stolen meanwhile: the voice plays another note, this release is no longer its own
+            const index = this.releaseQueue.indexOf(entry);
+            if (index === -1) return;
+            this.releaseQueue.splice(index, 1);
+            this.freeVoices.push(entry.voice);
         };
 
         timer.onended = returnVoice;
@@ -299,14 +291,10 @@ export class VoicePool {
         // ✅ MEMORY LEAK FIX: Fallback timeout in case onended doesn't fire
         // Account for future-scheduled startTime + duration + 1s safety buffer
         const futureOffset = Math.max(0, startTime - this.context.currentTime);
-        const fallbackTimeout = setTimeout(() => {
-            if (!voiceReturned) {
-                console.warn(`⚠️ Voice return fallback triggered for voice (onended didn't fire)`);
-                returnVoice();
-            }
+        entry.timeout = setTimeout(() => {
+            console.warn(`⚠️ Voice return fallback triggered for voice (onended didn't fire)`);
+            returnVoice();
         }, ((futureOffset + duration) * 1000) + 1000);
-        
-        this.voiceReturnTimeouts.set(voice, fallbackTimeout);
     }
 
     /** When the first of the notes that wait after `time` starts, or Infinity. */
@@ -347,11 +335,8 @@ export class VoicePool {
      * Used for panic/stop button
      */
     stopAll() {
-        // Cancel any pending fallback return timers
-        this.voiceReturnTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
-        this.voiceReturnTimeouts.clear();
-
         // Clear release queue (cancel scheduled returns)
+        this.releaseQueue.forEach(({ timeout }) => clearTimeout(timeout));
         this.releaseQueue = [];
 
         // Reset all voices immediately
@@ -385,12 +370,6 @@ export class VoicePool {
      * Called only when destroying instrument
      */
     dispose() {
-        // ✅ MEMORY LEAK FIX: Clear all fallback timeouts
-        this.voiceReturnTimeouts.forEach(timeoutId => {
-            clearTimeout(timeoutId);
-        });
-        this.voiceReturnTimeouts.clear();
-
         // Stop all voices
         this.stopAll();
 
