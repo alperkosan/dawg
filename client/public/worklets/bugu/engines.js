@@ -21,7 +21,8 @@ export class Unit {
     this.name = name;
     defaults[name] ??= Object.fromEntries(ENGINES[name].parameterDescriptors.map((p) => [p.name, p.defaultValue]));
     const all = { ...defaults[name], ...values };
-    this.node = new ENGINES[name]({ processorOptions: { settings: all, sync } });
+    // quick: sines and curves from a cheaper source, more than 110 dB under the sound
+    this.node = new ENGINES[name]({ processorOptions: { settings: all, sync, quick: true } });
     this.values = Object.fromEntries(Object.entries(all).map(([key, value]) => [key, [Math.fround(value)]]));
     this.out = stereo();
     this.inputs = [null];

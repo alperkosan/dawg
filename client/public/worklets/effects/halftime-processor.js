@@ -11,6 +11,7 @@
  */
 import { Selector, finite, glide } from '../motion.js';
 import { beatRandom } from '../beat-random.js';
+import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 const CLEAN = { flutter: 0, wowHz: 0, warmth: 0, lowpass: 0, glitch: 0 };
 const CHARACTERS = [
@@ -48,6 +49,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super(options);
     this.sync = options?.processorOptions?.sync || null; // where the song is right now
+    this.tanh = options?.processorOptions?.quick ? fastTanh : Math.tanh; // -114 dB apart
     this.sr = globalThis.sampleRate || 48000;
     this.size = 1 << Math.ceil(Math.log2(this.sr * 16)); // at least 16 s
     this.mask = this.size - 1;
@@ -286,6 +288,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
       warm, drive, makeup, pole, depth, flutter: mode.flutter, grainGain
     };
     const outR = output[1];
+    const { tanh } = this;
 
     for (let i = first; i < n; i++) {
       const xL = finite(inL[i]);
@@ -377,8 +380,8 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
       }
 
       if (controls.warm > 1e-5) {
-        wL += (Math.tanh(wL * controls.drive) * controls.makeup - wL) * controls.warm;
-        wR += (Math.tanh(wR * controls.drive) * controls.makeup - wR) * controls.warm;
+        wL += (tanh(wL * controls.drive) * controls.makeup - wL) * controls.warm;
+        wR += (tanh(wR * controls.drive) * controls.makeup - wR) * controls.warm;
       }
       if (controls.pole < 0.99999) {
         wL = this.lp[0] += controls.pole * (wL - this.lp[0]);

@@ -276,7 +276,8 @@ const curve = (y0, y1, y2, y3, t) => y1 + t * (0.5 * (y2 - y0) + t * (y0 - 2.5 *
 
 /** Two delay taps that slide through a short window; each new tap starts where it matches the other one. */
 class Splicer {
-  constructor(sampleRate) {
+  constructor(sampleRate, quick = false) {
+    this.quick = quick;
     this.span = Math.round(sampleRate * 0.03);
     this.search = Math.round(sampleRate * 0.02);
     this.length = Math.round(sampleRate * 0.012);
@@ -405,6 +406,10 @@ class Splicer {
     const mask = this.size - 1;
     const [bl, br] = this.buffer, { phase, offset, span } = this;
     let { blend, speed: step, write } = this, phase0 = phase[0], phase1 = phase[1];
+    // The taps are half a turn apart, so one cosine that turns with them gives both gains
+    const turning = this.quick && !change;
+    let cos = Math.cos(TAU * (phase0 + step)), sin = Math.sin(TAU * (phase0 + step));
+    const c = Math.cos(TAU * step), s = Math.sin(TAU * step);
     for (let i = 0; i < inL.length; i++) {
       blend += Math.max(-fade, Math.min(fade, target - blend));
       bl[write] = inL[i] + blend * (outL[i] - inL[i]);
@@ -424,7 +429,17 @@ class Splicer {
         this.write = write;
         this.align(1, up);
       }
-      const gain0 = Math.sin(Math.PI * phase0) ** 2, gain1 = Math.sin(Math.PI * phase1) ** 2;
+      let gain0, gain1;
+      if (turning) {
+        gain0 = 0.5 - 0.5 * cos;
+        gain1 = 1 - gain0;
+        const last = cos;
+        cos = last * c - sin * s;
+        sin = sin * c + last * s;
+      } else {
+        gain0 = Math.sin(Math.PI * phase0) ** 2;
+        gain1 = Math.sin(Math.PI * phase1) ** 2;
+      }
       const pos0 = write - (3 + offset[0] + span * (up ? 1 - phase0 : phase0)), pos1 = write - (3 + offset[1] + span * (up ? 1 - phase1 : phase1));
       const a = Math.floor(pos0), b = Math.floor(pos1), t = pos0 - a, u = pos1 - b;
       const a0 = (a - 1) & mask, a1 = a & mask, a2 = (a + 1) & mask, a3 = (a + 2) & mask;
@@ -468,7 +483,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     this.size = 4096 * scale;
     this.dry = stereo(this.size * 2);
     this.peaks = new Float32Array(this.size * 2 / 32);
-    this.fast = new Splicer(sampleRate);
+    this.fast = new Splicer(sampleRate, options?.processorOptions?.quick);
     this.engines = [[null, null, null], [null, null, null]];
     // They take 2 ms. Who begins with the fast method gets them when another one is chosen.
     if (options?.processorOptions?.settings?.pitchAlgorithm !== 0) for (const timing of [0, 1]) for (const mode of [1, 2]) this.engine(timing, mode);

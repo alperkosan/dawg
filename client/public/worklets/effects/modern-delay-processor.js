@@ -216,6 +216,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     super();
     const sr = this.sr = globalThis.sampleRate || 48000;
     this.settings = options?.processorOptions?.settings || {};
+    this.quick = Boolean(options?.processorOptions?.quick);
     this.left = new EchoLine(sr, 0.0073, 0.0113);
     this.right = new EchoLine(sr, 0.0079, 0.0119);
     this.echo = [new Float32Array(128), new Float32Array(128)];
@@ -469,11 +470,19 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   steady(inL, inR, outL, outR, { v, glide, inc, modulated, saturate }) {
     const { left, right, at, flutterPole: k, flutterPeriod } = this;
     if (modulated) {
+      const { quick } = this, c = Math.cos(inc), s = Math.sin(inc);
       let { phase, tick, goal, flutter1, flutter2, flutter3 } = this;
+      let sin = Math.sin(phase), cos = Math.cos(phase);
       for (let i = 0; i < BLOCK; i++) {
         phase += inc;
         if (phase >= TAU) phase -= TAU;
-        const wow = Math.sin(phase) * v.wobble;
+        if (quick) {
+          // Turned on from the sample before
+          const last = sin;
+          sin = last * c + cos * s;
+          cos = cos * c - last * s;
+        } else sin = Math.sin(phase);
+        const wow = sin * v.wobble;
         if (++tick === flutterPeriod) {
           tick = 0;
           goal = this.random();
