@@ -13,9 +13,21 @@ const BEFORE = 0.06, AFTER = 0.1; // seconds around a hit that are remembered
 const COUNTS = 0.085; // seconds of a kick that must not be eaten
 const READ = 0.045; // seconds of bass that recognise a hit
 const SLIP = 0.008; // seconds a note may come earlier or later against its kick than last time
-const ALIKE = 0.995, SAME = 0.998, KEEP = 96;
+const ALIKE = 0.995, SAME = 0.998, KEEP = 192;
 export const DECIDE = 0.022, FADE = 0.012; // seconds after the hit: the turn is chosen, seconds it takes to fade in
 export const WORTH = 0.7; // dB. Less than this is not worth a change
+
+const thinOf = (rate) => Math.max(1, Math.round(rate / 1400));
+/** Remembered hits for another sample rate: a file is often made at another one than is heard. */
+export function retune(hits, from, to) {
+  if (from === to) return hits;
+  const a = from / thinOf(from), b = to / thinOf(to), here = Math.round(BEFORE * b), n = here + Math.round(AFTER * b), at = Math.round(BEFORE * a);
+  const move = (x) => Float32Array.from({ length: n }, (_, i) => {
+    const p = at + ((i - here) * a) / b, q = Math.floor(p), f = p - q, [v0, v1, v2, v3] = [-1, 0, 1, 2].map((j) => x[Math.min(x.length - 1, Math.max(0, q + j))]);
+    return v1 + 0.5 * f * (v2 - v0 + f * (2 * v0 - 5 * v1 + 4 * v2 - v3 + f * (3 * (v1 - v2) + v3 - v0)));
+  });
+  return hits.map((h) => ({ b: move(h.b), k: move(h.k) }));
+}
 
 /** Second order all-pass, both poles real: a wide and gentle turn. */
 function turn(hz, rate) {
@@ -33,7 +45,7 @@ const pairs = (n) => Array.from({ length: n }, () => new Float64Array(2));
 export class Align {
   constructor(rate) {
     this.rate = rate;
-    this.thin = Math.max(1, Math.round(rate / 1400));
+    this.thin = thinOf(rate);
     this.hz = rate / this.thin;
     this.lows = [pass(28, rate, false), pass(160, rate, true), pass(160, rate, true)];
     this.turns = CORNERS.map((f) => turn(f, rate));
@@ -43,7 +55,8 @@ export class Align {
     this.ring = 2 ** Math.ceil(Math.log2(this.span + 8));
     this.size = Math.ceil(0.08 * rate); // of input kept, to bring a new turn up to date
     this.old = [new Float32Array(this.size), new Float32Array(this.size)];
-    this.past = []; // hits: { b, k }, low waves of bass and kick, `at` is the hit
+    this.taught = []; // hits the solver has heard: { b, k }, low waves of bass and kick, `at` is the hit
+    this.past = []; // hits it has played itself and was not taught
     this.reset();
   }
 
@@ -76,7 +89,9 @@ export class Align {
     this.stored = true;
     const n = this.span, s = this.from - this.at, b = new Float32Array(n), k = new Float32Array(n);
     for (let i = 0; i < n; i++) { const j = (s + i) & (this.ring - 1); b[i] = s + i < 0 ? 0 : this.b[j]; k[i] = s + i < 0 ? 0 : this.k[j]; }
-    const twin = this.past.findIndex((p) => like(p.b, b) > SAME && like(p.k, k) > SAME);
+    const same = (p) => like(p.b, b) > SAME && like(p.k, k) > SAME;
+    if (this.taught.some(same)) return; // a song it knows is decided the same way however long it has been playing
+    const twin = this.past.findIndex(same);
     if (twin >= 0) this.past.splice(twin, 1); // once is enough, and the latest is the best guess
     this.past.push({ b, k });
     if (this.past.length > KEEP) this.past.shift();
@@ -89,8 +104,9 @@ export class Align {
     for (let i = 0; i < n; i++) { const v = this.b[(this.w - n + i) & (this.ring - 1)]; x[i] = v; xx += v * v; }
     for (let i = 0; i < since; i++) { const v = this.k[(this.from + i) & (this.ring - 1)]; y[i] = v; yy += v * v; }
     if (xx < 1e-9 * n || yy < 1e-9) return found;
-    for (let m = this.past.length - 1; m >= 0 && found.length < 6; m--) {
-      const p = this.past[m];
+    const { past, taught } = this;
+    for (let m = past.length + taught.length - 1; m >= 0 && found.length < 6; m--) {
+      const p = m < taught.length ? taught[m] : past[m - taught.length];
       let best = 0, g = 0, slipped = 0, kk = 0, ky = 0, kc = 0;
       for (let l = -1; l <= 1; l++) { let t = 0, e = 0; for (let i = 0; i < since; i++) { const v = p.k[this.at + i + l]; t += y[i] * v; e += v * v; } const c = t / Math.sqrt(yy * e + 1e-30); if (c > kc) { kc = c; ky = t / (e + 1e-30); kk = l; } }
       if (kc < 0.95) continue;

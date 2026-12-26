@@ -15,6 +15,7 @@ export const DEFAULTS = {
   bottom: 0, // Hz: below this it stays too. 0 = moves all the way down
   hit: -12, // dB: how loud an ordinary hit of the key is, as the detector reads it
   align: 0, // 1 = the low waves of the bass are turned to push with the kick
+  level: 1, // what the bass still passes before it meets the kick: its fader, its groups
 };
 export const RANGES = { depth: [0, 24], back: [0.05, 0.6], top: [40, 4000], bottom: [0, 2000], hit: [-60, 12] };
 export const LATENCY = 0;
@@ -23,6 +24,7 @@ export const STEP = 4; // samples per control step
 const GLIDE = 16; // samples between two updates of moving settings
 const FULL = 6, NONE = 20; // dB below an ordinary hit: still the whole way, not at all
 const REST = 0.035; // seconds in which one hit cannot be two
+const NEAR = 0.25, SECOND = 0.45; // seconds after a hit in which another has to be at least this share as loud: the tails of two kicks beat against each other and look like a weak one
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const ease = (x) => x * x * (3 - 2 * x);
@@ -46,11 +48,12 @@ export class Hits {
     this.fall = Math.exp(-1 / (0.02 * rate));
     this.rise = 1 - Math.exp(-1 / (0.03 * rate));
     this.wait = Math.round(REST * rate);
+    this.near = Math.round(NEAR * rate);
     this.ratio = 2; // how much louder than what is still ringing
     this.reset();
   }
 
-  reset() { this.x1 = this.y1 = this.level = this.floor = 0; this.age = 0; this.since = 1e9; }
+  reset() { this.x1 = this.y1 = this.level = this.floor = this.last = 0; this.age = 0; this.since = 1e9; }
 
   /** One sample. True on the sample where a hit begins. `level` keeps growing to its peak afterwards. */
   next(x, least) {
@@ -60,8 +63,8 @@ export class Hits {
     const e = y < 0 ? -y : y;
     if (e >= this.level) { this.level = e; this.age = 0; } else if (++this.age > this.hold) this.level *= this.fall;
     this.since++;
-    if (this.since < this.wait) { this.floor = this.level; return false; }
-    if (this.level > least && this.level > this.ratio * this.floor) { this.since = 0; return true; }
+    if (this.since < this.wait) { this.floor = this.level; if (this.level > this.last) this.last = this.level; return false; }
+    if (this.level > least && this.level > this.ratio * this.floor && (this.since > this.near || this.level > SECOND * this.last)) { this.since = 0; this.last = this.level; return true; }
     this.floor = this.level < this.floor ? this.level : this.floor + (this.level - this.floor) * this.rise;
     return false;
   }
@@ -94,7 +97,7 @@ export class Room {
   }
 
   /** The hits the solver has heard: { b, k } low waves of bass and kick around each. */
-  know(hits) { this.align.past = hits.slice(); }
+  know(hits) { this.align.taught = hits.slice(); }
 
   reset() {
     this.hits.reset();
@@ -147,7 +150,7 @@ export class Room {
    */
   process(bass, key, out, settings, frames = bass[0].length, trace = null) {
     if (!this.p) this.settle(settings, GLIDE);
-    const { hits, state, hi, lo, how, at, align } = this, turning = settings.align >= 0.5;
+    const { hits, state, hi, lo, how, at, align } = this, turning = settings.align >= 0.5, level = 0.5 * (settings.level ?? 1);
     const leaves = (t) => 10 ** ((-this.p.depth * dip(t, this.p.back)) / 20), decide = Math.round(DECIDE * this.rate);
     if (!turning) align.go(0);
     const k0 = key?.[0], k1 = key?.[1] || k0;
@@ -157,7 +160,7 @@ export class Room {
       const k = k0 ? (k0[i] + k1[i]) * 0.5 : 0;
       let l = clean(x0[i]), r = x1 ? clean(x1[i]) : l;
       const hit = hits.next(Number.isFinite(k) ? k : 0, this.least);
-      if (turning) align.listen(Number.isFinite(k) ? k : 0, (l + r) * 0.5);
+      if (turning) align.listen(Number.isFinite(k) ? k : 0, (l + r) * level);
       if (hit) {
         if (turning) { align.hit(); this.late = 0; }
         this.voice = (this.voice + 1) % VOICES;
