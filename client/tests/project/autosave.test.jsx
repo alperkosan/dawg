@@ -11,6 +11,8 @@ import { useProjectManager } from '@/hooks/useProjectManager';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useMixerStore } from '@/store/useMixerStore';
 
 vi.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ showToast: () => {} }) }));
 
@@ -117,6 +119,24 @@ describe('autosave', () => {
     await act(async () => { user('pointerdown'); user('pointerup'); result.current.handleSave(); });
     await wait(2 * HALF_MINUTE);
     expect(sent.map(pitchOf)).toEqual(['D4']);
+  });
+
+  it('never writes a project that vanished from memory over the saved one', async () => {
+    const { result } = await openStudio();
+    await edit('D4');
+    const before = [useInstrumentsStore.getState().instruments, useMixerStore.getState().mixerTracks];
+    useArrangementStore.setState({ patterns: {} });
+    useInstrumentsStore.setState({ instruments: [] });
+    useMixerStore.setState({ mixerTracks: [] });
+    await wait(2 * HALF_MINUTE);
+    await act(async () => { result.current.handleSave(); await vi.advanceTimersByTimeAsync(10); });
+    expect(sent).toEqual([]);
+    expect(result.current.saveStatus).toBe('error');
+    // Nothing is left to protect, so another project may open
+    await act(async () => { result.current.handleProjectSelect('p2'); await vi.advanceTimersByTimeAsync(50); });
+    expect(result.current.currentProjectId).toBe('p2');
+    useInstrumentsStore.setState({ instruments: before[0] });
+    useMixerStore.setState({ mixerTracks: before[1] });
   });
 
   it('does not touch somebody else\'s project', async () => {

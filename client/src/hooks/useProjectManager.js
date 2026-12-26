@@ -74,6 +74,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     saveStatusRef.current = saveStatus;
     const savesUnderWayRef = useRef(0);
     const deletedRef = useRef(new Set());
+    const lossToldRef = useRef(null); // the session whose lost project the user already knows about
     const trackerRef = useRef(null);
     trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
     const tracker = trackerRef.current;
@@ -193,7 +194,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     /** The open project is about to be replaced; stops that if its changes could not be saved. */
     const saveBeforeReplacing = useCallback(async () => {
         await savesDone();
-        if (!isForeignRef.current && !useAuthStore.getState().isGuest && tracker.changed()) {
+        if (!isForeignRef.current && !useAuthStore.getState().isGuest && tracker.changed() && !ProjectSerializer.isLost()) {
             throw new Error('The open project could not be saved');
         }
     }, [tracker]);
@@ -296,6 +297,13 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
             keySignature: playback.keySignature,
             ...ProjectSerializer.serializeCurrentState(),
         };
+        // The saved project is the only one left: keep it
+        if (ProjectSerializer.isLost(projectData)) {
+            setSaveStatus('error');
+            if (!isAutoSave || lossToldRef.current !== session) toastRef.current('project.lost', 'error', 15000);
+            lossToldRef.current = session;
+            return Promise.resolve();
+        }
         let projectId = projectIdRef.current;
         if (!isAutoSave) setSaveStatus('saving');
         savesUnderWayRef.current++;
@@ -542,7 +550,7 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
     // Before Unload
     useEffect(() => {
         const handleBeforeUnload = (e) => {
-            if (isGuest || !tracker.changed()) return;
+            if (isGuest || !tracker.changed() || ProjectSerializer.isLost()) return;
             e.preventDefault();
             e.returnValue = ''; // the browser shows its own text
         };

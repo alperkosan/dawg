@@ -295,6 +295,14 @@ export class ProjectSerializer {
   }
 
   /**
+   * No channel, no pattern and no sound: the studio always has some of them, even in a new project.
+   * Without any, the project was lost from memory, and saving would lose it for good.
+   */
+  static isLost({ instruments, patterns, mixer } = this.serializeCurrentState()) {
+    return !instruments.length && !patterns.length && !mixer.tracks.length;
+  }
+
+  /**
    * Clear all project data from stores (before loading new project)
    */
   static async clearAll() {
