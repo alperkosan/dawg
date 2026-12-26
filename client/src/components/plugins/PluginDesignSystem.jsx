@@ -372,8 +372,8 @@ export const PLUGIN_BRAND_REGISTRY = {
     brandName: 'CRATE',
     modelCode: 'TXT-04',
     category: 'texture-lab',
-    tagline: 'Old Record, Dust and Drift',
-    topology: 'WEAR / WOW / CRACKLE',
+    tagline: 'Misted Window for Melodies',
+    topology: 'BREATH / TRACE / AIR',
   },
 
   // === SPACETIME SERIES ===
