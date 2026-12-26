@@ -143,7 +143,7 @@ export function LayerScreen({ layer, instrument }) {
       tags.push({ ...names.back, id: 'back', left: x, top: free === undefined ? Math.min(...heights(curves.behind, x - TAG / 2, x + TAG / 2)) - 28 : top });
     }
   }
-  const note = failed ? t('layer.failed') : pending ? `${pendingName(pending)} ${t('layer.preparing')}` : !drawn ? t('layer.fitting') : moved || alone ? '' : t('layer.hint');
+  const note = failed ? t('layer.failed') : pending ? t('layer.preparing', { name: pendingName(pending) }) : !drawn ? t('layer.fitting') : moved || alone ? '' : t('layer.hint');
   return (
     <Screen label="One note from its strike to its end: the recording, and the sound behind it" draw={draw} handles={handles}>
       <p className="inst-layer__note" ref={box}>{note}</p>
@@ -211,11 +211,12 @@ function Shelf({ label, groups, value, asked, playing, onChoose, focus }) {
 }
 
 function Side({ id, label, sound, selected, onSelect, children }) {
+  const { t } = useLocale();
   return (
     <div className="inst-side" data-selected={selected || undefined}>
       <button type="button" role="tab" id={`layer-${id}`} aria-selected={selected} aria-controls="layer-shelf" onClick={onSelect}>
-        {sound ? <InstrumentIcon kind={sound.kind} of={sound} color={sound.color} size={32} /> : <i />}
-        <span><small>{label}</small>{sound?.name || '–'}</span>
+        {sound ? <InstrumentIcon kind={sound.kind} of={sound} color={sound.color} size={32} /> : <i><Plus size={18} /></i>}
+        <span><small>{label}</small>{sound?.name || t('layer.none')}</span>
       </button>
       {children}
     </div>
@@ -240,7 +241,7 @@ export function LayerDeck({ p, layer, instrument, side, onSide, focus, onRemove 
     const fits = fitsWith(front).map(backOf).filter(Boolean).filter(other);
     return BACK_GROUPS.map((id) => ({ id, label: t(`layer.group.${id}`), sounds: id === 'fits' ? fits : BACKS.filter((x) => x.group === id && other(x) && !fits.includes(x)) })).filter(({ sounds }) => sounds.length);
   }, [side, front, behind, t]);
-  const status = layer.failed ? t('layer.failed') : pending ? `${pendingName(pending)} ${t('layer.preparing')}` : `${t('layer.front')}: ${recording.name}${back ? `, ${t('layer.behind')}: ${back.name}` : ''}`;
+  const status = layer.failed ? t('layer.failed') : pending ? t('layer.preparing', { name: pendingName(pending) }) : `${t('layer.front')}: ${recording.name}${back ? `, ${t('layer.behind')}: ${back.name}` : ''}`;
 
   return (
     <div className="inst-layer">

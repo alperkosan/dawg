@@ -96,8 +96,8 @@
 .inst-side:has(.fp-icon) > [role=tab] { padding-right: 44px; }
 .inst-side > [role=tab] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 700; line-height: 1.25; }
 :is(.inst-side[data-selected], .inst-shelf [aria-selected=true]) .inst-icon { box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--plate) 45%, var(--ink)); } /* white keys on a white row */
-.inst-side small { display: block; font-size: 12px; font-weight: 600; opacity: .74; }
-.inst-side i { flex: none; width: 32px; height: 32px; border-radius: 5px; box-shadow: inset 0 0 0 2px var(--quiet); }
+.inst-side small { display: block; font-size: 12px; font-weight: 600; opacity: .86; }
+.inst-side i { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 6px; background: color-mix(in srgb, currentColor 18%, transparent); }
 .inst-side[data-selected] { background: var(--ink); color: var(--plate); }
 .fp .inst-side > .fp-icon { position: absolute; top: 10px; right: 8px; width: 32px; height: 32px; }
 .fp .inst-side[data-selected] > .fp-icon:hover { background: color-mix(in srgb, var(--plate) 18%, transparent); }
@@ -118,7 +118,7 @@
 .fp .inst-shelf [role=option][aria-selected=true] { background: var(--ink); color: var(--plate); }
 .fp .inst-shelf [role=option]:focus-visible { outline-offset: -2px; }
 .fp .inst-shelf [role=option][aria-selected=true]:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; box-shadow: inset 0 0 0 4px var(--plate); }
-.fp .inst-shelf [aria-busy=true] { background: var(--soft); }
+.fp .inst-shelf [aria-busy=true] { box-shadow: inset 0 0 0 2px var(--ink); } /* filled is what sounds now, a ring is what comes */
 .inst-shelf [aria-busy=true] .inst-icon { animation: inst-wait .45s ease-in-out infinite alternate; }
 .inst-shelf [data-playing] .inst-icon { animation: inst-play .5s ease-in-out infinite alternate; }
 @keyframes inst-wait { from { opacity: 1; } to { opacity: .25; } }
@@ -153,4 +153,9 @@
   .inst-sides { flex-direction: row; }
   .inst-sides > [role=tablist] { flex: 1; }
   .fp .inst-layer__front { height: 52px; padding: 0 20px; }
+}
+@container instrument (max-width: 520px) {
+  .inst .fp-preset { gap: 1px; }
+  .inst .fp-preset .fp-icon, .inst .fp-tools .fp-icon { width: 25px; }
+  .inst .fp-preset__name { padding: 0 5px 0 8px; }
 }
