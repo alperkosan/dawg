@@ -48,23 +48,103 @@ for (let p = 0; p < PHASES; p++) {
   for (let i = 0; i < 16; i++) sinc[p * 16 + i] /= sum;
 }
 
-function read(line, place) {
-  const k = Math.floor(place);
-  const phase = Math.floor((place - k) * PHASES);
-  if (!phase) return line[k & (SIZE - 1)];
-  let y = 0;
-  for (let i = 0; i < 16; i++) y += line[(k - 7 + i) & (SIZE - 1)] * sinc[phase * 16 + i];
-  return y;
+/** Both sides of the groove at once: they are read at the same place. */
+function read(left, right, x, y, at, delay, step) {
+  const last = SIZE - 16;
+  for (let n = 0; n < x.length; n++) {
+    delay += step;
+    const place = at + n - delay;
+    const k = Math.floor(place);
+    const phase = Math.floor((place - k) * PHASES);
+    if (!phase) {
+      x[n] = left[k & (SIZE - 1)];
+      y[n] = right[k & (SIZE - 1)];
+      continue;
+    }
+    const from = (k - 7) & (SIZE - 1), taps = phase * 16;
+    let l = 0, r = 0;
+    if (from <= last) {
+      for (let i = 0; i < 16; i++) {
+        const w = sinc[taps + i];
+        l += left[from + i] * w;
+        r += right[from + i] * w;
+      }
+    } else {
+      for (let i = 0; i < 16; i++) {
+        const w = sinc[taps + i], j = (from + i) & (SIZE - 1);
+        l += left[j] * w;
+        r += right[j] * w;
+      }
+    }
+    x[n] = l;
+    y[n] = r;
+  }
 }
 
 /** Low cut and high cut, 12 dB per octave each. */
 class Band {
   constructor() { this.s = new Float64Array(4); }
 
+  /** Where the cuts should be; worked out again only when they move. */
+  aim(low, high) {
+    if (low !== this.lowHz) { this.lowHz = low; this.lowAim = Math.tan((Math.PI * low) / sampleRate); }
+    if (high !== this.highHz) { this.highHz = high; this.highAim = Math.tan((Math.PI * Math.min(high, sampleRate / 2.2)) / sampleRate); }
+  }
+
+  /** Silence after silence: the cuts move, nothing else does. */
+  rest(low, high) {
+    const { s } = this;
+    if (s[0] !== 0 || s[1] !== 0 || s[2] !== 0 || s[3] !== 0) return false;
+    this.aim(low, high);
+    this.low = this.lowAim;
+    this.high = this.highAim;
+    return true;
+  }
+
+  /** The same cuts for two channels, side by side. */
+  static both(one, two, x, y, low, high, shelf = 0) {
+    one.aim(low, high);
+    two.aim(low, high);
+    const g = one.lowAim, G = one.highAim;
+    if (one.low !== g || one.high !== G || two.low !== g || two.high !== G) {
+      one.run(x, low, high, shelf);
+      two.run(y, low, high, shelf);
+      return;
+    }
+    const { s } = one, t = two.s;
+    const a = 1 / (1 + g * (g + Math.SQRT2)), A = 1 / (1 + G * (G + Math.SQRT2));
+    let s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3], t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
+    for (let i = 0; i < x.length; i++) {
+      const l = x[i], r = y[i];
+      let v3 = l - s1, w3 = r - t1;
+      let v1 = a * (s0 + g * v3), w1 = a * (t0 + g * w3);
+      let v2 = s1 + g * v1, w2 = t1 + g * w1;
+      s0 = 2 * v1 - s0;
+      t0 = 2 * w1 - t0;
+      s1 = 2 * v2 - s1;
+      t1 = 2 * w2 - t1;
+      const p = l - Math.SQRT2 * v1 - v2, q = r - Math.SQRT2 * w1 - w2;
+      v3 = p - s3;
+      w3 = q - t3;
+      v1 = A * (s2 + G * v3);
+      w1 = A * (t2 + G * w3);
+      v2 = s3 + G * v1;
+      w2 = t3 + G * w1;
+      s2 = 2 * v1 - s2;
+      t2 = 2 * w1 - t2;
+      s3 = 2 * v2 - s3;
+      t3 = 2 * w2 - t3;
+      x[i] = v2 + shelf * (v2 - p);
+      y[i] = w2 + shelf * (w2 - q);
+    }
+    s[0] = still(s0); s[1] = still(s1); s[2] = still(s2); s[3] = still(s3);
+    t[0] = still(t0); t[1] = still(t1); t[2] = still(t2); t[3] = still(t3);
+  }
+
   run(x, low, high, shelf = 0) {
     const s = this.s;
-    const g = Math.tan((Math.PI * low) / sampleRate);
-    const G = Math.tan((Math.PI * Math.min(high, sampleRate / 2.2)) / sampleRate);
+    this.aim(low, high);
+    const g = this.lowAim, G = this.highAim;
     let lo = this.low ?? g, hi = this.high ?? G;
     const dl = (g - lo) / x.length, dh = (G - hi) / x.length;
     this.low = g;
@@ -95,7 +175,10 @@ class Band {
   }
 }
 
+function still(x) { return Math.abs(x) < 1e-20 ? 0 : x; }
+
 const WORN = 3000;
+const PAST = 16; // samples of the groove behind the needle
 
 // RIAA recording shelves at twice the sample rate. Playback uses their exact inverses.
 function shelf(zero, pole) {
@@ -115,7 +198,7 @@ class Wall {
     this.bass = shelf(0.00318, 0.000318);
     this.treble = shelf(0.000075, 0.00000318);
     this.s = new Float64Array(5);
-    this.history = new Float64Array(16);
+    this.history = new Float64Array(PAST + 256);
   }
 
   reset() {
@@ -126,58 +209,84 @@ class Wall {
     this.s.fill(0);
     this.history.fill(0);
   }
+}
 
-  trace(strength, drive) {
-    const { full, dry, os, bass: a, treble: b, s, history: h } = this;
-    const clean = dry.push(full);
-    const previous = this.strength ?? strength;
-    this.strength = strength;
-    if (!strength && !previous) {
-      for (let i = 0; i < full.length; i++) full[i] = clean[i];
-      return;
-    }
-    const high = os.up(full);
-    const rate = 2 * sampleRate;
-    const dc = TAU * 12 / rate;
-    const step = (strength - previous) * drive / high.length;
-    let k = previous * drive;
-    for (let i = 0; i < high.length; i++) {
-      k += step;
-      const x = high[i] * 0.101; // unity recording gain at 1 kHz
-      const low = a[0] * x + s[0];
-      s[0] = a[1] * x - a[2] * low;
-      const u = b[0] * low + s[1];
-      s[1] = b[1] * low - b[2] * u;
-      h[i & 15] = u;
-
-      // The contact point moves with wall velocity. Refine once at the displaced point.
-      const v = h[(i - 4) & 15];
-      let w = v;
-      for (let j = 0; j < 2; j++) {
-        const d = Math.max(-2, Math.min(2, k * rate * w));
-        const m = Math.round(d), f = d - m, at = i - 4 + m;
-        const l = h[(at - 1) & 15], c = h[at & 15], r = h[(at + 1) & 15];
-        w = c + 0.5 * f * (r - l + f * (r + l - 2 * c));
-      }
-      // Only the tracing error goes through the playback filters. It is opposite on the two walls and would vanish
-      // in mono, so a worn stylus adds some that is alike on both.
-      const error = w - v + Math.abs(k) * WORN * v * v;
-      s[4] += dc * (error - s[4]);
-      const y = error - s[4];
-      const mid = (y + s[2]) / b[0];
-      s[2] = b[2] * y - b[1] * mid;
-      const out = (mid + s[3]) / a[0];
-      s[3] = a[2] * mid - a[1] * out;
-      high[i] = out / 0.101;
-    }
-    os.down(full);
-    if (!strength) {
-      os.reset();
-      s.fill(0);
-      h.fill(0);
-    }
-    for (let i = 0; i < full.length; i++) full[i] += clean[i];
+/**
+ * The needle in the groove. The walls are worked out side by side, which takes half the time of one after the other;
+ * they lean opposite ways, so `k` has the other sign on the second.
+ */
+function trace(one, two, strength, drive) {
+  const { full } = one, other = two.full;
+  const clean = one.dry.push(full), pure = two.dry.push(other);
+  const previous = one.strength ?? strength;
+  one.strength = strength;
+  if (!strength && !previous) {
+    for (let i = 0; i < full.length; i++) { full[i] = clean[i]; other[i] = pure[i]; }
+    return;
   }
+  const high = one.os.up(full), over = two.os.up(other);
+  const [a0, a1, a2] = one.bass, [b0, b1, b2] = one.treble;
+  const { s, history: h } = one, { s: t, history: g } = two;
+  const rate = 2 * sampleRate;
+  const dc = TAU * 12 / rate;
+  const step = (strength - previous) * drive / high.length;
+  let k = previous * drive;
+  let s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3], s4 = s[4], t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3], t4 = t[4];
+  h.copyWithin(0, high.length, high.length + PAST);
+  g.copyWithin(0, high.length, high.length + PAST);
+  for (let i = 0; i < high.length; i++) {
+    k += step;
+    const x = high[i] * 0.101, X = over[i] * 0.101; // unity recording gain at 1 kHz
+    const low = a0 * x + s0, deep = a0 * X + t0;
+    s0 = a1 * x - a2 * low;
+    t0 = a1 * X - a2 * deep;
+    const u = b0 * low + s1, U = b0 * deep + t1;
+    s1 = b1 * low - b2 * u;
+    t1 = b1 * deep - b2 * U;
+    h[PAST + i] = u;
+    g[PAST + i] = U;
+
+    // The contact point moves with wall velocity. Refine once at the displaced point.
+    const here = PAST + i - 4, reach = k * rate, worn = Math.abs(k) * WORN;
+    const v = h[here], V = g[here];
+    const w = touch(h, here, reach, touch(h, here, reach, v)), W = touch(g, here, -reach, touch(g, here, -reach, V));
+    // Only the tracing error goes through the playback filters. It is opposite on the two walls and would vanish
+    // in mono, so a worn stylus adds some that is alike on both.
+    const error = w - v + worn * v * v, fault = W - V + worn * V * V;
+    s4 += dc * (error - s4);
+    t4 += dc * (fault - t4);
+    const y = error - s4, Y = fault - t4;
+    const mid = (y + s2) / b0, half = (Y + t2) / b0;
+    s2 = b2 * y - b1 * mid;
+    t2 = b2 * Y - b1 * half;
+    const out = (mid + s3) / a0, back = (half + t3) / a0;
+    s3 = a2 * mid - a1 * out;
+    t3 = a2 * half - a1 * back;
+    high[i] = out / 0.101;
+    over[i] = back / 0.101;
+  }
+  s[0] = s0; s[1] = s1; s[2] = s2; s[3] = s3; s[4] = s4;
+  t[0] = t0; t[1] = t1; t[2] = t2; t[3] = t3; t[4] = t4;
+  one.os.down(full);
+  two.os.down(other);
+  if (!strength) for (const wall of [one, two]) {
+    wall.os.reset();
+    wall.s.fill(0);
+    wall.history.fill(0);
+  }
+  for (let i = 0; i < full.length; i++) { full[i] += clean[i]; other[i] += pure[i]; }
+}
+
+/** The groove where the needle touches it, given how fast it moves there. */
+function touch(h, here, reach, speed) {
+  let f = reach * speed, at = here;
+  if (!(f >= -0.5 && f < 0.5)) { // further than to the nearest sample
+    const d = Math.max(-2, Math.min(2, f)), m = Math.round(d);
+    f = d - m;
+    at += m;
+  }
+  const l = h[at - 1], c = h[at], r = h[at + 1];
+  return c + 0.5 * f * (r - l + f * (r + l - 2 * c));
 }
 
 // Each excursion has zero mean delay, even the deep dip of a failing motor.
@@ -346,13 +455,40 @@ class VinylProcessor extends AudioWorkletProcessor {
     }
   }
 
-  noise(p) {
-    const white = this.random() * 2 - 1;
-    const a = this.poles;
-    p[0] += (1 - a[0]) * (white * 42.15 - p[0]);
-    p[1] += (1 - a[1]) * (white * 8.01 - p[1]);
-    p[2] += (1 - a[2]) * (white * 2.45 - p[2]);
-    return p[0] + p[1] + p[2] + white * 0.1848;
+  /** The steady noise of the surface, and a deeper one that is alike on both sides. */
+  surface(L, R, rumble, from, step, swish) {
+    const p = this.dust[0].pink, q = this.dust[1].pink, a = 1 - this.poles[0], b = 1 - this.poles[1], c = 1 - this.poles[2];
+    let { seed } = this;
+    let p0 = p[0], p1 = p[1], p2 = p[2], q0 = q[0], q1 = q[1], q2 = q[2];
+    for (let i = 0; i < L.length; i++) {
+      const g = (from + step * i) * swish;
+      // Three times this.random()
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      const one = (seed >>> 0) / 4294967296 * 2 - 1;
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      const two = (seed >>> 0) / 4294967296 * 2 - 1;
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      p0 += a * (one * 42.15 - p0);
+      p1 += b * (one * 8.01 - p1);
+      p2 += c * (one * 2.45 - p2);
+      q0 += a * (two * 42.15 - q0);
+      q1 += b * (two * 8.01 - q1);
+      q2 += c * (two * 2.45 - q2);
+      const mid = 0.64 * (p0 + p1 + p2 + one * 0.1848);
+      const side = 0.76 * (q0 + q1 + q2 + two * 0.1848);
+      L[i] = g * (mid + side);
+      R[i] = g * (mid - side);
+      rumble[i] = g * 3 * ((seed >>> 0) / 4294967296 * 2 - 1);
+    }
+    this.seed = seed;
+    p[0] = p0; p[1] = p1; p[2] = p2;
+    q[0] = q0; q[1] = q1; q[2] = q2;
   }
 
   process(inputs, outputs, parameters) {
@@ -418,18 +554,15 @@ class VinylProcessor extends AudioWorkletProcessor {
     const tip = (10 + 8 * wear) * (turns === TURNS[2] ? 5 : 1); // shellac was played with a far thicker needle
     const strength = (2 + 3 * wear) * tip * 1e-6 * 0.05 * Math.SQRT1_2 * cut / (speed * speed);
     const blendStep = (cut - cutFrom) / n;
-    for (let ch = 0; ch < 2; ch++) {
-      const wall = this.music[ch];
-      const { full, line, band, cut: filtered } = wall;
-      let delay = this.delay;
-      for (let i = 0; i < n; i++) {
-        delay += delayStep;
-        full[i] = filtered[i] = read(line, this.at + i - delay);
-      }
-      band.run(filtered, low, high, 0.08);
+    const [one, two] = this.music;
+    read(one.line, two.line, one.full, two.full, this.at, this.delay, delayStep);
+    one.cut.set(one.full);
+    two.cut.set(two.full);
+    Band.both(one.band, two.band, one.cut, two.cut, low, high, 0.08);
+    for (const { full, cut: filtered } of this.music) {
       for (let i = 0; i < n; i++) full[i] += (cutFrom + blendStep * (i + 1)) * (filtered[i] - full[i]);
-      wall.trace(ch ? -strength : strength, drive);
     }
+    trace(one, two, strength, drive);
     this.at = (this.at + n) & (SIZE - 1);
     this.delay += delayStep * n;
 
@@ -453,17 +586,8 @@ class VinylProcessor extends AudioWorkletProcessor {
     const rumble = this.thump.fill(0);
     if (needleFrom > 0 || this.needle > 0) {
       if (crackle > 0) this.sprinkle(n, crackle, angleTo);
-      if (hissFrom > 1e-7 || this.hiss > 1e-7) {
-        const swish = 1 + 0.12 * Math.sin(TAU * this.angle);
-        for (let i = 0; i < n; i++) {
-          const g = (hissFrom + hissStep * i) * swish;
-          const mid = 0.64 * this.noise(this.dust[0].pink);
-          const side = 0.76 * this.noise(this.dust[1].pink);
-          L[i] = g * (mid + side);
-          R[i] = g * (mid - side);
-          rumble[i] = g * 3 * (this.random() * 2 - 1);
-        }
-      }
+      const hissing = hissFrom > 1e-7 || this.hiss > 1e-7, clean = !hissing && !this.grains.length;
+      if (hissing) this.surface(L, R, rumble, hissFrom, hissStep, 1 + 0.12 * Math.sin(TAU * this.angle));
       let active = 0;
       for (const s of this.grains) {
         for (let i = s.start; i < n; i++) {
@@ -477,8 +601,11 @@ class VinylProcessor extends AudioWorkletProcessor {
         if (s.ring > 1e-4) this.grains[active++] = s;
       }
       this.grains.length = active;
-      this.rumble.run(rumble, 30, 110);
-      for (const d of this.dust) d.band.run(d.out, 180, 16000 - 5500 * wear);
+      // Without dust there is nothing to filter
+      if (hissing || !this.rumble.rest(30, 110)) this.rumble.run(rumble, 30, 110);
+      const top = 16000 - 5500 * wear, [d, e] = this.dust;
+      const resting = clean && d.band.rest(180, top);
+      if (!clean || !e.band.rest(180, top) || !resting) Band.both(d.band, e.band, L, R, 180, top);
     }
     this.angle = angleTo % 1;
 
@@ -490,21 +617,26 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.mono = mono + (monoTo - mono) * move;
     if (Math.abs(monoTo - this.mono) < 1e-5) this.mono = monoTo;
     const A = this.music[0].full, B = this.music[1].full;
+    const [outL, outR] = output;
+    const monoStep = this.mono - mono;
+    let { bottom, top } = this;
     for (let i = 0; i < n; i++) {
       const side = (A[i] - B[i]) * 0.5;
-      this.bottom += bass * (side - this.bottom);
-      this.top += treble * (side - this.top);
+      bottom += bass * (side - bottom);
+      top += treble * (side - top);
       const depth = wearFrom + (wear - wearFrom) * (i + 1) / n;
       const gain = 1 + 0.1 * depth;
-      const bleed = depth * (this.bottom + 0.5 * (side - this.top));
+      const bleed = depth * (bottom + 0.5 * (side - top));
       const g = needleFrom + needleStep * i;
       const l = gain * (A[i] - bleed) + g * (L[i] + rumble[i]);
       const r = gain * (B[i] + bleed) + g * (R[i] + rumble[i]);
-      const mix = mono + (this.mono - mono) * i / n;
+      const mix = mono + monoStep * i / n;
       const centreSample = (l + r) * 0.5;
-      output[0][i] = l + mix * (centreSample - l);
-      if (output[1]) output[1][i] = mix === 1 ? output[0][i] : r + mix * (centreSample - r);
+      outL[i] = l + mix * (centreSample - l);
+      if (outR) outR[i] = mix === 1 ? outL[i] : r + mix * (centreSample - r);
     }
+    this.bottom = bottom;
+    this.top = top;
 
     this.sincePost += n;
     if (this.sincePost >= sampleRate / 45) {
