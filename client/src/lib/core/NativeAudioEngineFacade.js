@@ -36,6 +36,7 @@ import { PlaybackFacade } from './PlaybackFacade.js';
 // Services (extracted from this class)
 import { InstrumentService } from './services/InstrumentService.js';
 import { withBack } from '../audio/instruments/layer/LayeredInstrument.js';
+import { prepareNotes } from './utils/channelNotes.js';
 import { MixerService } from './services/MixerService.js';
 import { TransportService } from './services/TransportService.js';
 import { WorkletService } from './services/WorkletService.js';
@@ -575,6 +576,7 @@ export class NativeAudioEngineFacade {
                 if (params.back !== undefined) {
                     instrument = withBack(instrument, params.back);
                     this.instruments.set(instrumentId, instrument);
+                    prepareNotes([[instrumentId, instrument]]);
                 }
                 updated = true;
             } else if (instrument.data) {

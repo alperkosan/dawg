@@ -1,7 +1,7 @@
 import { holdParam, rampParam } from '../../utils/paramRamp.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
-import { ZenithSynthInstrument } from '../synth/ZenithSynthInstrument.js';
 import { backLead, backPatch, canHaveBack, usable } from './back.js';
+import { RecordedSynth } from './RecordedSynth.js';
 
 const SMOOTH = 0.02;
 const HAND_OVER = 0.09; // the old sound fades while the new one takes its notes
@@ -22,6 +22,9 @@ export class LayeredInstrument extends BaseInstrument {
     super(front.data, front.audioContext);
     this.front = front;
     this.back = null;
+    this.next = null; // the back that is getting ready to take over: { settings, back, gate }
+    this.notes = []; // what the channel plays, see prepare
+    this.settled = Boolean(front.automation); // it has been playing without a back
     this.lead = 0; // seconds
     this.alone = false;
     this.lowLoad = false;
@@ -38,6 +41,7 @@ export class LayeredInstrument extends BaseInstrument {
     this.automation = stage;
     this._isInitialized = true;
     this.setBack(back);
+    this.settled = true;
   }
 
   /** Shared by both, so the pitch wheel bends them together. */
@@ -65,49 +69,80 @@ export class LayeredInstrument extends BaseInstrument {
   get effects() { return this.back?.effects; }
   get isPlaying() { return this.front.isPlaying || Boolean(this.back?.isPlaying); }
 
-  /** Another sound, or the same one in another place. A new sound takes over the keys that are down. */
+  /**
+   * Another sound, or the same one in another place. A new one takes over, keys that are down included, once its
+   * notes are recorded; that takes a moment, in which the sound before it goes on.
+   */
   setBack(settings) {
-    const before = this.settings;
-    this.settings = settings;
-    const patch = backPatch(settings);
-    if (this.back && before.presetName === settings.presetName && before.voicing === settings.voicing && before.fit.octave === settings.fit.octave) {
-      this.back.updateParameters(moving(patch));
-      return this._levels();
+    if (this.next && !sameSound(this.next.settings, settings)) this._drop();
+    const last = this.next || this;
+    if (last.back && sameSound(last.settings, settings)) {
+      last.settings = settings;
+      last.back.updateParameters(moving(backPatch(settings)));
+      if (last === this) this._levels();
+      return;
     }
-    const old = this.back && { back: this.back, gate: this.gate };
+    const next = this._make(settings);
+    if (!this.settings) this.settings = settings;
+    // An instrument that was just made has nothing to go on with
+    if (!next.ready || !this.settled) return this._takeOver(next);
+    this.next = next;
+    Promise.all([next.ready, next.back.prepare([...this.activeNotes.keys(), ...this.notes].map((note) => this._behind(note, settings)))])
+      .then(() => this.next === next && this._takeOver(next));
+  }
+
+  _make(settings) {
     const { audioContext: context } = this;
     const { presetName, voicing, fit } = settings;
-    const back = new ZenithSynthInstrument({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
+    const patch = backPatch(settings);
+    const back = new RecordedSynth({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
     back.initialize();
     settleTone(back.effects.eq, patch.effects.eq, context.currentTime);
+    const gate = context.createGain();
+    gate.gain.value = 0;
+    back.output.connect(gate);
+    gate.connect(this.mix);
+    return { settings, back, gate, ready: back.record(fit.home + 12 * fit.octave) };
+  }
+
+  _takeOver({ settings, back, gate }) {
+    const { audioContext: context } = this;
+    const old = this.back && { back: this.back, gate: this.gate };
+    this.next = null;
+    Object.assign(this, { settings, back, gate, lead: backLead(settings, context.sampleRate) / context.sampleRate });
     if (this.polyphony) back.setMaxPolyphony(this.polyphony);
     if (this.lowLoad) back.setLowLoadMode(true);
     back.automation = this.automation;
-    this.back = back;
-    this.lead = backLead(settings, context.sampleRate) / context.sampleRate;
-    this.gate = context.createGain();
-    this.gate.gain.value = this._backGain();
-    back.output.connect(this.gate);
-    this.gate.connect(this.mix);
+    gate.gain.value = this._backGain();
     this._levels();
 
     const now = context.currentTime;
+    const { fit } = settings;
     const down = [...this.activeNotes].filter(([, { velocity }]) => velocity !== undefined);
     for (const [note, { startTime, velocity }] of down) {
       const attack = Math.max(0.05, fit.attack - Math.max(0, now - startTime));
       back.updateParameters(moving(backPatch({ ...settings, fit: { ...fit, attack } })));
-      if (this._backGain()) back.noteOn(this._behind(note), velocity, Math.max(now + 0.01, startTime - this.lead));
+      if (this._backGain()) this._playBehind(note, velocity, Math.max(now + 0.01, startTime - this.lead));
     }
-    if (down.length) back.updateParameters(moving(patch));
+    if (down.length) back.updateParameters(moving(backPatch(settings)));
     if (old) fadeAway(old, now);
+  }
+
+  /** The sound that was to come is not wanted any more. */
+  _drop() {
+    if (!this.next) return;
+    this.next.back.dispose();
+    this.next.gate.disconnect();
+    this.next = null;
   }
 
   /** The recording by itself again, for good: the synth fades and the sampler goes on. */
   release() {
     const { front, back, gate, audioContext: context } = this;
+    this._drop();
     this.listenToFront(false);
     this.mix.gain.setTargetAtTime(1, context.currentTime, SMOOTH);
-    fadeAway({ back, gate }, context.currentTime);
+    if (back) fadeAway({ back, gate }, context.currentTime);
     front.isMuted = Boolean(this.isMuted);
     front.output = this.output; // it may have been made with the synth, and never had a way to the mixer of its own
     return front;
@@ -131,7 +166,7 @@ export class LayeredInstrument extends BaseInstrument {
     const { gain } = this.mix;
     if (now === 0) gain.value = linear(this.settings.fit.gain); // an export starts right away
     else gain.setTargetAtTime(this.alone ? 1 : linear(this.settings.fit.gain), now, SMOOTH);
-    this.gate.gain.setTargetAtTime(this._backGain(), now, 0.008);
+    this.gate?.gain.setTargetAtTime(this._backGain(), now, 0.008);
   }
 
   /** Keys that are down follow the envelope while it is being set, instead of from the next note on. */
@@ -151,18 +186,28 @@ export class LayeredInstrument extends BaseInstrument {
   }
 
   /** The synth follows the recording's Pitch, and keeps its own octave. */
-  _behind(midiNote) {
-    const note = midiNote + 12 * this.settings.fit.octave + Math.round(this.data.pitch || 0);
-    this.behind.set(midiNote, note);
-    return note;
+  _behind(midiNote, { fit } = this.settings) {
+    return midiNote + 12 * fit.octave + Math.round(this.data.pitch || 0);
+  }
+
+  /** Resolves when the synth can play these notes from recordings; until then it plays them live. */
+  prepare(notes) {
+    this.notes = notes;
+    const { back, settings } = this.next || this;
+    return back?.prepare(notes.map((note) => this._behind(note, settings)));
+  }
+
+  _playBehind(midiNote, velocity, time, extendedParams) {
+    this.behind.set(midiNote, this._behind(midiNote));
+    this.back.noteOn(this.behind.get(midiNote), velocity, time, extendedParams);
   }
 
   noteOn(midiNote, velocity = 100, startTime = null, extendedParams = null) {
     const now = this.audioContext.currentTime;
     const time = startTime ?? now;
-    if (this.data.cutItself === true) this.back.activeNotes.forEach((_, note) => this.back.noteOff(note, Math.max(now, time - this.lead)));
+    if (this.data.cutItself === true) this.back?.activeNotes.forEach((_, note) => this.back.noteOff(note, Math.max(now, time - this.lead)));
     this.front.noteOn(midiNote, velocity, time, extendedParams);
-    if (this.settings.amount > 0) this.back.noteOn(this._behind(midiNote), velocity, Math.max(now, time - this.lead), extendedParams);
+    if (this.back && this.settings.amount > 0) this._playBehind(midiNote, velocity, Math.max(now, time - this.lead), extendedParams);
   }
 
   noteOff(midiNote = null, stopTime = null, releaseVelocity = null) {
@@ -170,22 +215,22 @@ export class LayeredInstrument extends BaseInstrument {
     const time = stopTime ?? now;
     this.front.noteOff(midiNote, time, releaseVelocity);
     const behind = midiNote === null ? null : this.behind.get(midiNote);
-    if (behind !== undefined) this.back.noteOff(behind, Math.max(now, time - this.lead), releaseVelocity);
+    if (behind !== undefined) this.back?.noteOff(behind, Math.max(now, time - this.lead), releaseVelocity);
   }
 
   allNotesOff(time = null, fadeTime = null) {
     this.front.allNotesOff(time, fadeTime);
-    this.back.allNotesOff(time);
+    this.back?.allNotesOff(time);
   }
 
   stopAll() {
     this.front.stopAll();
-    this.back.stopAll();
+    this.back?.stopAll();
   }
 
   choke(time) {
     this.front.choke(time);
-    this.back.noteOff(null, time);
+    this.back?.noteOff(null, time);
   }
 
   setMute(isMuted) {
@@ -197,18 +242,18 @@ export class LayeredInstrument extends BaseInstrument {
   setMaxPolyphony(maxVoices) {
     this.polyphony = maxVoices;
     this.front.setMaxPolyphony(maxVoices);
-    this.back.setMaxPolyphony(maxVoices);
+    this.back?.setMaxPolyphony(maxVoices);
   }
 
   setLowLoadMode(enabled) {
     this.lowLoad = Boolean(enabled);
-    this.back.setLowLoadMode(enabled);
+    this.back?.setLowLoadMode(enabled);
   }
 
-  setExpression(values) { this.back.setExpression(values); }
-  updateBPM(bpm) { this.back.updateBPM(bpm); }
-  onLoopRestart(time, step) { this.back.onLoopRestart(time, step); }
-  disposeFinishedVoices(time) { this.back.disposeFinishedVoices(time); }
+  setExpression(values) { this.back?.setExpression(values); }
+  updateBPM(bpm) { [this, this.next].forEach((x) => x?.back?.updateBPM(bpm)); }
+  onLoopRestart(time, step) { this.back?.onLoopRestart(time, step); }
+  disposeFinishedVoices(time) { this.back?.disposeFinishedVoices(time); }
 
   /** The recording's own settings. A change of the back goes through `withBack`. */
   updateParameters(params) {
@@ -230,8 +275,9 @@ export class LayeredInstrument extends BaseInstrument {
     this.stopAll();
     const stage = this.automation;
     this.automation = null; // or each of the two would take it down
-    this.back.dispose();
-    this.gate.disconnect();
+    this._drop();
+    this.back?.dispose();
+    this.gate?.disconnect();
     this.front.dispose();
     this.mix.disconnect();
     stage?.dispose();
@@ -239,8 +285,10 @@ export class LayeredInstrument extends BaseInstrument {
   }
 }
 
-/** What the handle moves; the routes stay as the sound was made. */
-const moving = ({ amplitudeEnvelope, filterEnvelope, effects }) => ({ amplitudeEnvelope, filterEnvelope, effects });
+const sameSound = (a, b) => a.presetName === b.presetName && a.voicing === b.voicing && a.fit.octave === b.fit.octave;
+
+/** What the handle moves. The rest is in the recordings. */
+const moving = ({ amplitudeEnvelope, effects }) => ({ amplitudeEnvelope, effects });
 
 /** The tone controls glide to their place; a new sound has to start in it, or its first note clicks. */
 function settleTone(eq, wanted, now) {

@@ -20,6 +20,7 @@ const stored = () => useInstrumentsStore.getState().instruments[0];
 
 beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {}); // no offline audio here: the synth stays live
   localStorage.clear();
   useInstrumentsStore.setState({ instruments: [] });
   useMixerStore.setState({ mixerTracks: [{ id: 't', name: 't', type: 'track', insertEffects: [], sends: [] }] });

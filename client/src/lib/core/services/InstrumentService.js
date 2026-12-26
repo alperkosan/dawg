@@ -14,6 +14,7 @@ import { fetchSound } from '@/lib/audio/fetchSound';
 import { tempo } from '../../audio/synth/LFO.js';
 import { InstrumentFactory } from '../../audio/instruments/index.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
+import { prepareNotes } from '../utils/channelNotes.js';
 
 export class InstrumentService {
     /**
@@ -61,6 +62,7 @@ export class InstrumentService {
 
             this.instruments.set(instrumentData.id, instrument);
             this.metrics.instrumentsCreated++;
+            prepareNotes([[instrumentData.id, instrument]]);
 
             // Apply active audio quality polyphony & Low Load mode to newly created instruments
             if (this.engine?.settings?.maxPolyphony && typeof instrument.setMaxPolyphony === 'function') {

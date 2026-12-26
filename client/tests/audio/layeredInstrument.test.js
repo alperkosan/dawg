@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LAYERED_PRESETS, layeredInstrument } from '@/config/layeredPresets';
 import { InstrumentFactory } from '@/lib/audio/instruments/InstrumentFactory';
 import { backLead, backPatch } from '@/lib/audio/instruments/layer/back';
@@ -13,6 +13,7 @@ const sound = { id: 'k', name: 'Keys', type: 'sample', multiSamples, envelopeEna
 const buffers = () => new Map(multiSamples.map(({ url }) => [url, { duration: 4, length: 4 * 44100, sampleRate: 44100, numberOfChannels: 1 }]));
 const make = (data, context = fakeContext(1)) => InstrumentFactory.createPlaybackInstrument({ ...sound, ...data }, context, { sampleBuffers: buffers() });
 const lead = backLead(back, 44100) / 44100;
+const ready = () => vi.advanceTimersByTimeAsync(100);
 const starts = (context, kind) => madeOf(context, kind).map((node) => node.started).filter((t) => t !== null);
 /** When the notes of the synth begin; the chorus runs from the moment the sound is there. */
 const synthStarts = (context, before) => [...new Set(starts(context, 'Oscillator').slice(before))];
@@ -20,7 +21,10 @@ const synthStarts = (context, before) => [...new Set(starts(context, 'Oscillator
 beforeEach(() => {
   vi.useFakeTimers();
   vi.spyOn(console, 'log').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {}); // no offline audio here: the synth stays live
 });
+
+afterEach(() => vi.advanceTimersByTimeAsync(1000)); // recordings that were still waiting
 
 describe('the factory', () => {
   it('returns the plain sampler when nothing is behind the recording', async () => {
@@ -119,14 +123,29 @@ describe('adding and taking away while the song plays', () => {
     const layered = withBack(plain, back);
     expect(layered).toBeInstanceOf(LayeredInstrument);
     expect([layered.output, layered.automation, layered.front]).toEqual([output, automation, plain]);
+    layered.noteOn(64, 90, 1); // while its notes are being recorded
+    layered.noteOff(64, 2);
+    expect(layered.back).toBeNull();
+    await ready();
     expect([...layered.back.activeNotes.keys()]).toEqual([48]);
     expect(withBack(layered, { ...back, amount: 0.8 })).toBe(layered);
 
     const other = layered.back;
     withBack(layered, { ...back, presetName: 'Glass Tide' });
-    expect(layered.back).not.toBe(other);
-    vi.runAllTimers();
+    withBack(layered, { ...back, presetName: 'Glass Tide', amount: 0.7 });
+    expect(layered.back).toBe(other); // goes on until the new one is ready
+    const dropped = layered.next.back;
+    withBack(layered, { ...back, presetName: 'Airline Pad' });
+    expect(dropped.isInitialized).toBe(false);
+    await ready();
+    expect([layered.back.presetName, layered.settings.presetName, layered.next]).toEqual(['Airline Pad', 'Airline Pad', null]);
+    await vi.advanceTimersByTimeAsync(2000);
     expect(other.isInitialized).toBe(false);
+
+    withBack(layered, { ...back, presetName: 'Glass Tide' });
+    withBack(layered, { ...back, presetName: 'Airline Pad', amount: 0.3 }); // and back again before it came
+    await ready();
+    expect([layered.back.presetName, layered.settings.amount]).toEqual(['Airline Pad', 0.3]);
 
     const synth = layered.back;
     expect(withBack(layered, null)).toBe(plain);

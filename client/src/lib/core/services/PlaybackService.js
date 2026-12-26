@@ -11,6 +11,7 @@
  */
 
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
+import { prepareNotes } from '../utils/channelNotes.js';
 import { idleDetector } from '../../utils/IdleDetector.js';
 import { calculatePatternLoopLength, calculateArrangementLoopLength } from '../../utils/patternUtils.js';
 import EventBus from '../EventBus.js';
@@ -230,6 +231,9 @@ export class PlaybackService {
                 logger.debug(NAMESPACES.AUDIO, 'AudioContext resumed for playback');
                 await new Promise(resolve => setTimeout(resolve, 5)); // 5ms stability delay
             }
+
+            // Right after opening a project some sounds may still be recording the notes of this song
+            await prepareNotes(this.engine.instruments || [], 800);
 
             // Abort cleanly if stop()/pause() was called while awaiting AudioContext.resume()
             if (!this._isStartingPlayback) {

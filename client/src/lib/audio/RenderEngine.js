@@ -127,6 +127,9 @@ function playEvent(instrument, { type, midiNote, velocity, params, releaseVeloci
 
 const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((event) => playEvent(instrument, event, event.time));
 
+/** Some instruments play from recordings of their notes, which have to be there before the first one. */
+const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.map(({ midiNote }) => midiNote))])));
+
 async function renderAligned(context, trim) {
   const raw = await context.startRendering();
   if (!trim) return raw;
@@ -615,6 +618,7 @@ export class RenderEngine {
         }
       }
 
+      await prepared(ghostInstruments.values());
       ghostInstruments.forEach(playNotes);
 
       // 8. RENDER
@@ -1050,6 +1054,7 @@ export class RenderEngine {
           await this._scheduleInstrumentNoteOnTimeline(ghost, noteWithOffset, offlineContext, { ...optionsWithAdc, patternId, instrumentId });
         }
 
+        await prepared([ghost]);
         playNotes(ghost);
 
         console.log(`🎬 Successfully scheduled instrument ${instrumentId} with ${notes.length} notes`);
@@ -1991,6 +1996,8 @@ export class RenderEngine {
         );
         noteQueues.push({ instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
+
+      await prepared(noteQueues);
 
       // Notes are created window by window while rendering, like live playback does.
       // Creating them all up front made every voice run for the whole song, so the
