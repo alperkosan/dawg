@@ -17,4 +17,4 @@ export function reportMissingSounds(names) {
 
 /** Does this running instrument play with fewer recordings than it asks for? */
 export const lacksRecordings = (instrument) => Boolean(instrument?.sampleBuffers
-  && instrument.multiSamples?.some(({ url }) => !instrument.sampleBuffers.get(url)));
+  && instrument.multiSamples?.some(({ url }) => !instrument.sampleBuffers.get(url))) || Boolean(instrument?.back && lacksRecordings(instrument.back));

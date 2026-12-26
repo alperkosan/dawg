@@ -6,9 +6,9 @@ import { MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS } from './instrumentCategor
  * A project says it with `multiSamples` and with `back.presetName` or `back.recording` (see lib/audio/instruments/layer).
  */
 
-/** Recordings that play a melody. Those that go on while a key is held can also stand behind another one. */
+/** Recordings that play a melody, each with its envelope. Those that go on while a key is held can also stand behind. */
 export const RECORDINGS = Object.values(MULTI_SAMPLER_PRESETS).flatMap(({ presets }) => presets)
-  .map(({ id, name, color, added, multiSamples }) => ({ id, name, color, kind: instrumentKind(name), ...(added && { added }), multiSamples }));
+  .map((preset) => ({ kind: instrumentKind(preset.name), ...preset }));
 
 const folderOf = (url = '') => url.slice(0, url.lastIndexOf('/'));
 const IDS = new Map(RECORDINGS.map(({ id, multiSamples }) => [folderOf(multiSamples[0].url), id]));

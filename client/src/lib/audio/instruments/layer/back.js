@@ -1,9 +1,10 @@
 /**
- * The sound behind a recording. An instrument with `back` plays its recordings in front and a Nova sound behind
+ * The sound behind a recording. An instrument with `back` plays its recordings in front and another sound behind
  * them, as one channel; without it nothing here is ever used.
  *
  *   back: {
- *     presetName, voicing,   the Nova sound
+ *     presetName, voicing,   a Nova sound, or
+ *     recording,             other recordings, by their id in config/layers.js
  *     at, amount,            when it has caught up with the recording (seconds), and how far (0-1)
  *     start: { at, amount }  where the handle began
  *     front: { ... }         the recording's own envelope, for the day the back is taken away
@@ -17,6 +18,7 @@
  * `fit` is measured once, when the sound is chosen or its handle moves, and kept in the project.
  * Opening, playing and exporting only read it.
  */
+import { recordingById } from '@/config/layers.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
 import { synthLatency } from '../../synth/synthLatency.js';
 
@@ -31,12 +33,24 @@ const DARK_HZ = 2200;
 export const canHaveBack = (instrument) => Boolean(instrument?.multiSamples?.length) && !instrument.pads && !instrument.oneShot;
 
 /** What a project says about a back, or null when it cannot be played. */
-export const usable = (back) => (back?.presetName && back.fit ? back : null);
+export const usable = (back) => (back?.fit && (back.recording ? recordingById(back.recording) : back.presetName) ? back : null);
 
 export const backStrength = (velocity) => 1 - TOUCH + (TOUCH * velocity) / 127;
 
-/** The Nova patch of a back: the factory sound with what was measured for this place on top. */
-export function backPatch({ presetName, voicing, fit }) {
+/** The tone of a back: the sound's own, with what was measured for this place on top. */
+const placed = (eq, { cut, dark }) => ({ ...eq, ...(cut && { low: CUT_DB, lowFreq: cut }), ...(dark && { high: eq.high + dark, highFreq: DARK_HZ }) });
+
+/** Seconds. A straight fade is gone at once; one that dies away takes 2.7 times as long to be as quiet. */
+const letGo = ({ release = 200, releaseShape }) => ((releaseShape === 'natural' ? 1 : 2.7) * release) / 1000;
+
+/** The patch of a back: the sound as it was made, with what was measured for this place on top. */
+export function backPatch({ presetName, voicing, recording, fit }) {
+  if (recording) {
+    return {
+      amplitudeEnvelope: { attack: fit.attack, release: Math.min(LONGEST_RELEASE, letGo(recordingById(recording))), velocitySensitivity: TOUCH },
+      effects: { eq: placed({ low: 0, mid: 0, high: 0 }, fit) },
+    };
+  }
   const sound = getZenithPreset(presetName, voicing);
   const { amplitudeEnvelope, filterEnvelope, effects = {}, modulation = [], oscillators } = sound;
   const eq = { low: 0, mid: 0, high: 0, ...effects.eq };
@@ -49,12 +63,9 @@ export function backPatch({ presetName, voicing, fit }) {
     modSlots: modulation.filter((slot) => slot.enabled && slot.amount && slot.source !== 'mod_wheel'),
     amplitudeEnvelope: { ...amplitudeEnvelope, attack: fit.attack, release: Math.min(LONGEST_RELEASE, amplitudeEnvelope.release), velocitySensitivity: TOUCH },
     filterEnvelope: { ...filterEnvelope, attack: Math.min(filterEnvelope.attack, OPENS) },
-    effects: {
-      ...effects,
-      eq: { ...eq, ...(fit.cut && { low: CUT_DB, lowFreq: fit.cut }), ...(fit.dark && { high: eq.high + fit.dark, highFreq: DARK_HZ }) },
-    },
+    effects: { ...effects, eq: placed(eq, fit) },
   };
 }
 
 /** Samples a back has to be asked for before the beat, so that it sounds on it. */
-export const backLead = (back, rate) => (usable(back) ? synthLatency('zenith', getZenithPreset(back.presetName, back.voicing), rate) : 0);
+export const backLead = (back, rate) => (usable(back) && !back.recording ? synthLatency('zenith', getZenithPreset(back.presetName, back.voicing), rate) : 0);

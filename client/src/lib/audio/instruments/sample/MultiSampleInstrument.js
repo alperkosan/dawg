@@ -29,6 +29,8 @@ import { FULL_DECAY, padAt, padPitch } from './pads.js';
 const CHOKE_FADE = 0.03; // a closing hi-hat is quick, but not a click
 const STOP_FADE = 0.05;
 
+const sameFiles = (a, b) => a.length === b.length && a.every(({ url }, i) => url === b[i].url);
+
 export class MultiSampleInstrument extends BaseInstrument {
     constructor(instrumentData, audioContext, sampleBuffers) {
         super(instrumentData, audioContext);
@@ -388,6 +390,36 @@ export class MultiSampleInstrument extends BaseInstrument {
         this._trackNoteOn(midiNote, velocity, time);
     }
 
+    /**
+     * Another instrument in the same channel. Until its recordings have arrived the old one goes on, and everything
+     * that was set meanwhile waits with them: an envelope that was made for a guitar does not belong on a piano.
+     * `arriving` is that wait, and `company` what has to be ready at the same moment (see LayeredInstrument).
+     */
+    _changeRecordings(params) {
+        const { multiSamples, ...coming } = { ...this.coming, ...params };
+        this.coming = { multiSamples, ...coming };
+        const own = SampleLoader.preloadInstrument({ name: this.name, multiSamples }, this.audioContext).then(async (buffers) => {
+            await this.company;
+            if (this.arriving !== own) return; // changed again
+            this.arriving = this.coming = this.company = null;
+            if (!this.voicePool) return; // gone
+            if (buffers.size) {
+                this.multiSamples = this.data.multiSamples = multiSamples;
+                this.sampleBuffers = buffers;
+                this.roundRobinCounters.clear();
+                this.voicePool.voices.forEach((voice) => voice.stretchedBufferCache.clear());
+                this.sampleMap = this._buildSampleMap();
+            }
+            this.updateParameters(coming);
+        });
+        this.arriving = own;
+    }
+
+    /** Does it still play the recordings it had before? */
+    get settling() {
+        return Boolean(this.arriving);
+    }
+
     /** Other recordings on the pads. The old ones play until the new ones have arrived. */
     async _loadRecordings(samples) {
         this.multiSamples = samples;
@@ -512,6 +544,12 @@ export class MultiSampleInstrument extends BaseInstrument {
      */
     updateParameters(params) {
         console.log(`🎛️ MultiSampleInstrument.updateParameters (${this.name}):`, params);
+
+        if (params.multiSamples?.length && !this.data.pads && !params.pads) {
+            if (!sameFiles(params.multiSamples, this.multiSamples)) return this._changeRecordings(params);
+            this.arriving = this.coming = this.company = null; // back again before the others came
+        }
+        if (this.arriving) return Object.assign(this.coming, params);
 
         // Update internal data
         Object.keys(params).forEach(key => {

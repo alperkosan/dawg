@@ -2,6 +2,7 @@
  * A patch is everything that makes an instrument sound the way it does, and nothing else
  * (no id, no channel, no notes). Projects, presets, packs, undo and the audio engine all use this one shape.
  */
+import { recordingOf } from '@/config/layers.js';
 import { getZenithPreset } from './zenithPresets.js';
 import { getPreset } from './presets.js';
 import { applyMacros, cleanMacros } from './macros.js';
@@ -18,7 +19,8 @@ const SAMPLE_KEYS = [
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
   'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
   'pads', // a drum kit: what each key plays (see instruments/sample/pads.js)
-  'back', // the synth that sounds behind the recording (see instruments/layer/back.js)
+  'back', // what sounds behind the recording (see instruments/layer/back.js)
+  'recording', // whose recordings these are, when they are ours (see config/layers.js)
 ];
 const KEYS = {
   zenith: [...SYNTH_KEYS, 'fm', 'transient', 'lfos', 'modSlots', 'macros'],
@@ -70,15 +72,20 @@ const full = (x) => Boolean(x) && typeof x === 'object' && Object.keys(x).length
 /** Only the sound keys that are set on `source`: what goes into a saved project. */
 export function pickPatch(type, source) {
   const patch = {};
-  // No back is null in the studio, so that it can be taken away; a project then says nothing
-  for (const key of patchKeys(type)) if (source?.[key] !== undefined && !(key === 'back' && !source.back)) patch[key] = copy(source[key]);
+  // No back is null in the studio, so that it can be taken away; a project then says nothing. An instrument carries
+  // its recordings themselves, and only a sound that is kept without them has to say which ones it was made with
+  const spared = (key) => (key === 'back' && !source.back) || (key === 'recording' && source.multiSamples);
+  for (const key of patchKeys(type)) if (source?.[key] !== undefined && !spared(key)) patch[key] = copy(source[key]);
   return patch;
 }
 
 /** The complete sound of an instrument: its factory preset with the instrument's own changes on top. */
 export function readPatch(type, source = {}) {
   const own = pickPatch(type, source);
-  if (!isSynth(type)) return { ...copy(SAMPLE), cutItself: !source?.multiSamples?.length, ...own };
+  if (!isSynth(type)) {
+    const recording = recordingOf(source);
+    return { ...copy(SAMPLE), cutItself: !source?.multiSamples?.length, ...own, ...(recording && { recording }) };
+  }
   const { voicing = 1 } = own;
   const base = (type === 'zenith' ? getZenithPreset : getPreset)(source.presetName, voicing) || {};
   const layer = (key, defaults) => ({ ...defaults, ...base[key], ...own[key] });

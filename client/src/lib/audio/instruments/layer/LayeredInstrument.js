@@ -2,6 +2,7 @@ import { holdParam, rampParam } from '../../utils/paramRamp.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { backLead, backPatch, canHaveBack, usable } from './back.js';
 import { RecordedSynth } from './RecordedSynth.js';
+import { SampledBack } from './SampledBack.js';
 
 const SMOOTH = 0.02;
 const HAND_OVER = 0.09; // the old sound fades while the new one takes its notes
@@ -9,16 +10,18 @@ const TAIL_MS = 900;
 const linear = (db) => 10 ** (db / 20);
 
 /**
- * A recording with a synth behind it, played as one instrument.
+ * A recording with a sound behind it, played as one instrument: a synth, or other recordings.
  *
  *   front ─────────┐
  *   back ── gate ──┴─ mix ── AutomationStage ── mixer
  *
  * The recording sounds when it is asked to. The synth is asked a little earlier, by its own delay, so both
  * fall on the beat; played by hand there is no earlier, and its slow start hides the few milliseconds.
+ * Recordings behind have no delay, and are asked at the same time.
  */
 export class LayeredInstrument extends BaseInstrument {
-  constructor(front, back) {
+  /** @param {Map} [buffers] the recordings of the back, when they have been loaded */
+  constructor(front, back, buffers = null) {
     super(front.data, front.audioContext);
     this.front = front;
     this.back = null;
@@ -40,7 +43,7 @@ export class LayeredInstrument extends BaseInstrument {
     this.output = stage ? stage.output : this.mix;
     this.automation = stage;
     this._isInitialized = true;
-    this.setBack(back);
+    this.setBack(back, buffers);
     this.settled = true;
   }
 
@@ -54,6 +57,9 @@ export class LayeredInstrument extends BaseInstrument {
 
   /* What the studio looks up on a sampler is the recording's */
   get multiSamples() { return this.front.multiSamples; }
+  get arriving() { return this.front.arriving; }
+  /** Does it still play a sound that has been changed for another one? */
+  get settling() { return Boolean(this.next || this.arriving); }
   get sampleBuffers() { return this.front.sampleBuffers; }
   get voicePool() { return this.front.voicePool; }
   get velocityCurveType() { return this.front.velocityCurveType; }
@@ -71,33 +77,47 @@ export class LayeredInstrument extends BaseInstrument {
 
   /**
    * Another sound, or the same one in another place. A new one takes over, keys that are down included, once its
-   * notes are recorded; that takes a moment, in which the sound before it goes on.
+   * notes are recorded or loaded; that takes a moment, in which the sound before it goes on. When the recordings in
+   * front are changing too (see MultiSampleInstrument), both change together.
    */
-  setBack(settings) {
+  setBack(settings, buffers = null) {
+    this.wanted = settings;
     if (this.next && !sameSound(this.next.settings, settings)) this._drop();
     const last = this.next || this;
     if (last.back && sameSound(last.settings, settings)) {
+      if (last === this && this.front.arriving) {
+        this._arrived().then(() => this.wanted === settings && this.setBack(settings));
+        return;
+      }
       last.settings = settings;
       last.back.updateParameters(moving(backPatch(settings)));
       if (last === this) this._levels();
       return;
     }
-    const next = this._make(settings);
+    const next = this._make(settings, buffers);
     if (!this.settings) this.settings = settings;
     // An instrument that was just made has nothing to go on with
-    if (!next.ready || !this.settled) return this._takeOver(next);
+    if (!(next.ready || this.front.arriving) || !this.settled) return this._takeOver(next);
     this.next = next;
-    Promise.all([next.ready, next.back.prepare([...this.activeNotes.keys(), ...this.notes].map((note) => this._behind(note, settings)))])
-      .then(() => this.next === next && this._takeOver(next));
+    const ready = Promise.all([next.ready, next.back.prepare([...this.activeNotes.keys(), ...this.notes].map((note) => this._behind(note, settings)))]);
+    if (this.front.arriving) this.front.company = ready;
+    ready.then(() => this._arrived()).then(() => this.next === next && this._takeOver(next));
   }
 
-  _make(settings) {
+  /** Resolves when the recordings in front are the ones that were asked for last. */
+  async _arrived() {
+    while (this.front.arriving) await this.front.arriving;
+  }
+
+  _make(settings, buffers) {
     const { audioContext: context } = this;
-    const { presetName, voicing, fit } = settings;
+    const { presetName, voicing, recording, fit } = settings;
     const patch = backPatch(settings);
-    const back = new RecordedSynth({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
+    const back = recording
+      ? new SampledBack({ id: this.id, recording, ...patch }, context, buffers)
+      : new RecordedSynth({ id: this.id, name: presetName, type: 'zenith', presetName, voicing, ...patch }, context);
     back.initialize();
-    settleTone(back.effects.eq, patch.effects.eq, context.currentTime);
+    if (back.effects) settleTone(back.effects.eq, patch.effects.eq, context.currentTime);
     const gate = context.createGain();
     gate.gain.value = 0;
     back.output.connect(gate);
@@ -139,6 +159,7 @@ export class LayeredInstrument extends BaseInstrument {
   /** The recording by itself again, for good: the synth fades and the sampler goes on. */
   release() {
     const { front, back, gate, audioContext: context } = this;
+    this.wanted = null;
     this._drop();
     this.listenToFront(false);
     this.mix.gain.setTargetAtTime(1, context.currentTime, SMOOTH);
@@ -259,7 +280,7 @@ export class LayeredInstrument extends BaseInstrument {
   updateParameters(params) {
     if (this.alone) this.listenToFront(false);
     this.front.updateParameters(params);
-    if (['envelopeEnabled', 'attack', 'decay', 'sustain'].some((key) => params[key] !== undefined)) this._reshape();
+    if (!this.front.arriving && ['envelopeEnabled', 'attack', 'decay', 'sustain'].some((key) => params[key] !== undefined)) this._reshape();
   }
 
   /** When the notes that sound now began, in seconds of the context. */
@@ -274,6 +295,7 @@ export class LayeredInstrument extends BaseInstrument {
   dispose() {
     this.stopAll();
     const stage = this.automation;
+    this.wanted = null;
     this.automation = null; // or each of the two would take it down
     this._drop();
     this.back?.dispose();
@@ -285,7 +307,7 @@ export class LayeredInstrument extends BaseInstrument {
   }
 }
 
-const sameSound = (a, b) => a.presetName === b.presetName && a.voicing === b.voicing && a.fit.octave === b.fit.octave;
+const sameSound = (a, b) => a.presetName === b.presetName && a.voicing === b.voicing && a.recording === b.recording && a.fit.octave === b.fit.octave;
 
 /** What the handle moves. The rest is in the recordings. */
 const moving = ({ amplitudeEnvelope, effects }) => ({ amplitudeEnvelope, effects });
@@ -312,13 +334,13 @@ function fadeAway({ back, gate }, now) {
 }
 
 /**
- * The instrument with this back: the same one when nothing has to change, one with a synth behind it, or
+ * The instrument with this back: the same one when nothing has to change, one with a sound behind it, or
  * the recording alone again. Whoever holds the instrument keeps what is returned.
  */
-export function withBack(instrument, back) {
+export function withBack(instrument, back, buffers) {
   const layered = instrument instanceof LayeredInstrument;
   if (!usable(back)) return layered ? instrument.release() : instrument;
-  if (!layered) return instrument.toneFilter && canHaveBack(instrument.data) ? new LayeredInstrument(instrument, back) : instrument;
+  if (!layered) return instrument.toneFilter && canHaveBack(instrument.data) ? new LayeredInstrument(instrument, back, buffers) : instrument;
   instrument.setBack(back);
   return instrument;
 }

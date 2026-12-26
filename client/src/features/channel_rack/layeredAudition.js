@@ -17,7 +17,7 @@ export function recordingsFor(multiSamples, notes) {
 export async function playLayered(ctx, preset) {
   const notes = placed(PHRASES[preset.phrase], preset.patch.back.fit.home).notes.filter(({ t }) => t < SECONDS - 0.8);
   const data = layeredInstrument(preset);
-  const instrument = await InstrumentFactory.createPreviewInstrument({ ...data, multiSamples: recordingsFor(data.multiSamples, notes) }, ctx);
+  const instrument = await InstrumentFactory.createPreviewInstrument({ ...data, multiSamples: recordingsFor(data.multiSamples, notes) }, ctx, { notes: notes.map(({ n }) => n) });
   const out = ctx.createGain();
   out.gain.value = 0.9;
   instrument.connect(out);

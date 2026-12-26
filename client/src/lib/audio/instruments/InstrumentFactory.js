@@ -17,7 +17,9 @@ import { SingleSampleInstrument } from './sample/SingleSampleInstrument.js';
 import { WasmSingleSampleInstrument } from './sample/WasmSingleSampleInstrument.js'; // ✅ WASM
 import { VASynthInstrument } from './synth/VASynthInstrument.js';
 import { ZenithSynthInstrument } from './synth/ZenithSynthInstrument.js';
+import { canHaveBack, usable } from './layer/back.js';
 import { withBack } from './layer/LayeredInstrument.js';
+import { loadBack } from './layer/SampledBack.js';
 import { attachAutomation } from '../../automation/AutomationStage.js';
 import { INSTRUMENT_TYPES } from '../../../config/constants.js';
 
@@ -39,7 +41,8 @@ export class InstrumentFactory {
             preloadSamples = true,
             onProgress = null,
             existingBuffer = null,  // ✅ NEW: Use pre-loaded buffer if available
-            sampleBuffers = null // the same for an instrument with many recordings: Map<url, AudioBuffer>
+            sampleBuffers = null, // the same for an instrument with many recordings: Map<url, AudioBuffer>
+            notes = null // MIDI notes, when it will play no others: of the sound behind only their recordings are loaded
         } = options;
 
         console.log(`🏭 Creating playback instrument: ${instrumentData.name} (${instrumentData.type})`);
@@ -50,7 +53,7 @@ export class InstrumentFactory {
                     return await this._createSampleInstrument(
                         instrumentData,
                         audioContext,
-                        { preloadSamples, onProgress, existingBuffer, sampleBuffers }
+                        { preloadSamples, onProgress, existingBuffer, sampleBuffers, notes }
                     );
 
                 case INSTRUMENT_TYPES.VASYNTH:
@@ -94,17 +97,18 @@ export class InstrumentFactory {
     static async createPreviewInstrument(instrumentData, audioContext, options = {}) {
         const {
             preloadSamples = true,
-            mode = 'keyboard' // 'keyboard' or 'hover'
+            mode = 'keyboard', // 'keyboard' or 'hover'
+            notes = null
         } = options;
 
         console.log(`👁️ Creating preview instrument: ${instrumentData.name} (${instrumentData.type}, ${mode} mode)`);
 
         // For preview, we use the same creation logic
-        return this.createPlaybackInstrument(instrumentData, audioContext, { preloadSamples });
+        return this.createPlaybackInstrument(instrumentData, audioContext, { preloadSamples, notes });
     }
 
     static async _createSampleInstrument(instrumentData, audioContext, options) {
-        const { preloadSamples, existingBuffer, sampleBuffers: decoded } = options;
+        const { preloadSamples, existingBuffer, sampleBuffers: decoded, notes } = options;
 
         // Check if multi-sampled
         const isMultiSampled = instrumentData.multiSamples && instrumentData.multiSamples.length > 0;
@@ -114,9 +118,11 @@ export class InstrumentFactory {
             console.log(`  Multi-sampled instrument: ${instrumentData.multiSamples.length} samples`);
 
             // Load all samples
-            const sampleBuffers = decoded || (preloadSamples
-                ? await SampleLoader.preloadInstrument(instrumentData, audioContext)
-                : new Map());
+            const back = canHaveBack(instrumentData) ? usable(instrumentData.back) : null;
+            const [sampleBuffers, behind] = await Promise.all([
+                decoded || (preloadSamples ? SampleLoader.preloadInstrument(instrumentData, audioContext) : new Map()),
+                loadBack(back, audioContext, notes),
+            ]);
 
             // Create instrument
             const instrument = new MultiSampleInstrument(
@@ -127,7 +133,7 @@ export class InstrumentFactory {
 
             await instrument.initialize();
 
-            return withBack(instrument, instrumentData.back);
+            return withBack(instrument, back, behind);
 
         } else {
             // Single sample instrument (e.g., Kick, Snare)

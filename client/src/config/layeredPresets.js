@@ -24,7 +24,7 @@ export const LAYERED_PRESETS = [
   const front = { envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release };
   return {
     id, name, color, phrase, multiSamples, presetName, added: '2026-12-26',
-    patch: { ...front, releaseShape, decay, sustain, cutItself: false, back: { presetName, voicing: 1, at, amount, start: { at, amount }, front, fit: found } },
+    patch: { recording, ...front, releaseShape, decay, sustain, cutItself: false, back: { presetName, voicing: 1, at, amount, start: { at, amount }, front, fit: found } },
   };
 });
 
