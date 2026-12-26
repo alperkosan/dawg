@@ -43,6 +43,9 @@ export class Unit {
     else this.tell({ type: 'reset' });
   }
 
+  /** A block of silence that is not worked out. The gate of the engine (idle-gate.js) counts it all the same. */
+  rest() { this.node._quietFrames += BLOCK; }
+
   run(input) {
     this.out[0].fill(0);
     this.out[1].fill(0);

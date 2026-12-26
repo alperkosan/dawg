@@ -215,8 +215,7 @@ export class Chain {
     this.duck = 1;
     this.chords = [];
     this.strokes = [];
-    // Frames of silence at the end of the first engines, of all before the trace, and of the note itself
-    this.first = this.front = this.shown = 0;
+    this.first = this.shown = 0; // frames of silence at the end of the first engines, and of the note itself
   }
 
   _slow({ rate = 0.5, cycle, smooth = 45, pitch }, bpm) {
@@ -275,7 +274,7 @@ export class Chain {
       }
       x = this.entry;
     }
-    // Of a sound that has left only the trace goes on. What feeds it rests as soon as nothing more comes out of it.
+    // Of a sound that has left only the trace is heard. The first engines rest as soon as nothing more comes out of them.
     const pause = 0.1 * rate, first = this.first <= pause;
     if (first) this._bend(x, bent, bend, M.bend || 0);
     let m = first ? bent : NOTHING;
@@ -286,16 +285,12 @@ export class Chain {
     }
     if (first && used.has('heat')) m = units.heat.run(m);
     if (first && gone) this.first = !used.has('slow') && silent(m) ? this.first + BLOCK : 0;
-    const front = this.front <= pause;
-    if (front) {
-      if (used.has('record')) m = units.record.run(m);
-      if (used.has('chorus')) m = units.chorus.run(m);
-      if (used.has('phaser')) m = units.phaser.run(m);
-    }
+    if (!first) for (const id of ['octave', 'heat']) if (used.has(id)) units[id].rest();
+    // Everything with a motor or a clock of its own goes on: the next sound that uses it finds it where it would be
+    if (used.has('record')) m = units.record.run(m);
+    if (used.has('chorus')) m = units.chorus.run(m);
+    if (used.has('phaser')) m = units.phaser.run(m);
     m = this.pad.run(m, middle - bend - this.lag);
-    // The motors of the record and the phaser go on, and so does the clock of the sampler: the next sound that uses them
-    // finds them where they would be
-    if (front && gone) this.front = !first && !used.has('record') && !used.has('phaser') && silent(m) ? this.front + BLOCK : 0;
 
     const swing = M.swing || 0, pan = M.pan || 0, turn = M.swingBeats || 1, drops = C.drops || 0;
     if (swing || pan) {
