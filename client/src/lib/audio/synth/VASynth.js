@@ -250,6 +250,7 @@ export class VASynth {
                         waveform: settings.waveform,
                         pulseWidth: settings.pulseWidth ?? 0.5,
                         baseDetune: detuneWithDrift,
+                        voicing: this.voicing,
                         random
                     }
                 );
@@ -263,7 +264,7 @@ export class VASynth {
                 this.oscillatorGains[i] = oscGain;
             } else {
                 const osc = this.context.createOscillator();
-                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
+                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5, this.voicing);
                 startPitch(osc, frequency, time);
                 osc.detune.setValueAtTime(detuneWithDrift, time);
 

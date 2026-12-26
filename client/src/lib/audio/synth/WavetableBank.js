@@ -15,36 +15,43 @@ const noiseCacheByContext = new WeakMap();
 
 const HARMONIC_COUNT = 64;
 
+// A wave of 63 harmonics ends at 2 kHz on a low C, however far the filter is open. The saws and pulses now run on
+// to the top of hearing: `full` counts that far, and from the 32nd harmonic on they fall like a plain saw. The
+// first 32 are the recipe itself. Old projects (voicing 0, see synthPatch.js) keep the short waves.
+const FULL_COUNT = 1024;
+const count = (full, short = HARMONIC_COUNT) => (full ? FULL_COUNT : short);
+const fade = (k, rate, full) => Math.exp(-(full ? Math.min(k, 32) : k) * rate);
+
 /**
  * Harmonic recipe generators returning { real: Float32Array, imag: Float32Array }.
  * Index 0 is DC offset (always 0). Index k is the k-th harmonic.
  */
 const WAVETABLE_BUILDERS = {
-  warm_saw: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
-    for (let k = 1; k < HARMONIC_COUNT; k++) {
+  warm_saw: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
+    for (let k = 1; k < count(full); k++) {
       // Analog rolled-off sawtooth (gentler highs than raw digital saw)
-      const rolloff = Math.exp(-k * 0.055);
+      const rolloff = fade(k, 0.055, full);
       imag[k] = (1 / k) * rolloff * (k % 2 === 0 ? -1 : 1);
     }
     return { real, imag };
   },
 
-  supersaw_bright: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
-    for (let k = 1; k < HARMONIC_COUNT; k++) {
+  supersaw_bright: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
+    for (let k = 1; k < count(full); k++) {
       const presence = k >= 4 && k <= 16 ? 1.18 : 1.0;
-      const rolloff = Math.exp(-k * 0.025);
+      const rolloff = fade(k, 0.025, full);
       imag[k] = (1 / Math.pow(k, 0.92)) * presence * rolloff;
     }
     return { real, imag };
   },
 
-  juno_pulse: () => buildPulseCoefficients(0.36, 0.045),
+  juno_pulse: (full) => buildPulseCoefficients(0.36, 0.045, full),
 
-  pwm_thin: () => buildPulseCoefficients(0.18, 0.04),
+  pwm_thin: (full) => buildPulseCoefficients(0.18, 0.04, full),
 
   rhodes_tine: () => {
     const real = new Float32Array(HARMONIC_COUNT);
@@ -130,39 +137,39 @@ const WAVETABLE_BUILDERS = {
     return { real, imag };
   },
 
-  brass_ens: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
+  brass_ens: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
     // Jupiter-8 / OB-Xa warm brassy curve (strong 2nd-7th harmonics, smooth upper edge)
-    for (let k = 1; k < 40; k++) {
+    for (let k = 1; k < count(full, 40); k++) {
       const belly = 1 + 0.55 * Math.exp(-Math.pow((k - 4) / 2.6, 2));
-      const rolloff = Math.exp(-k * 0.065);
+      const rolloff = fade(k, 0.065, full);
       imag[k] = (1 / Math.pow(k, 0.8)) * belly * rolloff;
     }
     return { real, imag };
   },
 
-  strings_ens: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
+  strings_ens: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
     // Bowed string formant: lush fundamental, dip around 4th, silky shimmer 6-18
-    for (let k = 1; k < 48; k++) {
+    for (let k = 1; k < count(full, 48); k++) {
       const dip = 1 - 0.3 * Math.exp(-Math.pow((k - 4) / 1.5, 2));
       const silk = 1 + 0.35 * Math.exp(-Math.pow((k - 10) / 4.5, 2));
-      const rolloff = Math.exp(-k * 0.05);
+      const rolloff = fade(k, 0.05, full);
       imag[k] = (1 / k) * dip * silk * rolloff;
       real[k] = imag[k] * 0.2 * (k % 2 === 0 ? 1 : -1);
     }
     return { real, imag };
   },
 
-  nylon_pluck: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
+  nylon_pluck: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
     // Acoustic nylon string plucked at ~1/5 bridge position (sin(k*pi/5))
-    for (let k = 1; k < 36; k++) {
+    for (let k = 1; k < count(full, 36); k++) {
       const pluckPos = Math.abs(Math.sin((k * Math.PI) / 5.2)) + 0.22;
-      const warmth = Math.exp(-k * 0.085);
+      const warmth = fade(k, 0.085, full);
       imag[k] = (1 / Math.pow(k, 1.05)) * pluckPos * warmth;
     }
     return { real, imag };
@@ -199,27 +206,27 @@ const WAVETABLE_BUILDERS = {
     return { real, imag };
   },
 
-  reese_grit: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
+  reese_grit: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
     // Neuro / Reese bass harmonic profile: huge sub + snarling 2nd-12th harmonics
-    for (let k = 1; k < 36; k++) {
+    for (let k = 1; k < count(full, 36); k++) {
       const subBoost = k === 1 ? 1.35 : 1.0;
       const snarl = k >= 3 && k <= 11 ? 1.25 : 0.85;
-      const rolloff = Math.exp(-k * 0.06);
+      const rolloff = fade(k, 0.06, full);
       imag[k] = (1 / Math.pow(k, 0.88)) * subBoost * snarl * rolloff;
       real[k] = imag[k] * 0.3 * (k % 2 === 0 ? 1 : -1);
     }
     return { real, imag };
   },
 
-  acid_303: () => {
-    const real = new Float32Array(HARMONIC_COUNT);
-    const imag = new Float32Array(HARMONIC_COUNT);
+  acid_303: (full) => {
+    const real = new Float32Array(count(full));
+    const imag = new Float32Array(count(full));
     // TB-303 squelchy saw/square hybrid
-    for (let k = 1; k < 44; k++) {
+    for (let k = 1; k < count(full, 44); k++) {
       const oddAccent = k % 2 === 1 ? 1.25 : 0.72;
-      const rolloff = Math.exp(-k * 0.04);
+      const rolloff = fade(k, 0.04, full);
       imag[k] = (1 / k) * oddAccent * rolloff;
     }
     return { real, imag };
@@ -252,12 +259,12 @@ const WAVETABLE_BUILDERS = {
   },
 };
 
-function buildPulseCoefficients(dutyCycle = 0.5, rolloffFactor = 0.045) {
+function buildPulseCoefficients(dutyCycle, rolloffFactor, full) {
   const duty = Math.max(0.05, Math.min(0.95, dutyCycle));
-  const real = new Float32Array(HARMONIC_COUNT);
-  const imag = new Float32Array(HARMONIC_COUNT);
-  for (let k = 1; k < HARMONIC_COUNT; k++) {
-    const rolloff = Math.exp(-k * rolloffFactor);
+  const real = new Float32Array(count(full));
+  const imag = new Float32Array(count(full));
+  for (let k = 1; k < count(full); k++) {
+    const rolloff = fade(k, rolloffFactor, full);
     const scale = (2 / (k * Math.PI)) * rolloff;
     real[k] = scale * Math.sin(k * Math.PI * duty);
     imag[k] = scale * (1 - Math.cos(k * Math.PI * duty));
@@ -371,34 +378,37 @@ export function makeUserWave(samples, sampleRate, name) {
   return `user:${encodeURIComponent(String(name).slice(0, 40))}:${text}`;
 }
 
-/** Harmonics of a bank or user wave: { real, imag }. */
-export const waveHarmonics = (name) => (isUserWave(name) ? decodeUserWave(name) : WAVETABLE_BUILDERS[name]());
+/** Harmonics of a bank or user wave: { real, imag }. The short ones are enough to draw it. */
+export const waveHarmonics = (name, full = false) => (isUserWave(name) ? decodeUserWave(name) : WAVETABLE_BUILDERS[name](full));
 
 /**
  * Get (or create & cache) a PeriodicWave for a named wavetable on the given AudioContext.
  */
-export function getWavetable(audioContext, name) {
+export function getWavetable(audioContext, name, voicing) {
   if (!audioContext || !isCustomWavetable(name)) return null;
   const cache = getContextCache(audioContext);
-  if (cache.has(name)) return cache.get(name);
+  const full = voicing !== 0;
+  const key = full ? name : `old ${name}`;
+  if (cache.has(key)) return cache.get(key);
 
-  const { real, imag } = waveHarmonics(name);
+  const { real, imag } = waveHarmonics(name, full);
   const wave = audioContext.createPeriodicWave(real, imag, { disableNormalization: false });
-  cache.set(name, wave);
+  cache.set(key, wave);
   return wave;
 }
 
 /**
  * Get (or create & cache) an exact Fourier pulse wave for a given duty cycle (0.05 - 0.95).
  */
-export function getPulseWave(audioContext, dutyCycle = 0.5) {
+export function getPulseWave(audioContext, dutyCycle = 0.5, voicing = 1) {
   if (!audioContext) return null;
   const quantized = Math.round(Math.max(0.05, Math.min(0.95, dutyCycle)) * 50) / 50;
-  const key = `__pwm_${quantized.toFixed(2)}`;
+  const full = voicing !== 0;
+  const key = `__pwm_${quantized.toFixed(2)}${full ? '' : ' old'}`;
   const cache = getContextCache(audioContext);
   if (cache.has(key)) return cache.get(key);
 
-  const { real, imag } = buildPulseCoefficients(quantized, 0.035);
+  const { real, imag } = buildPulseCoefficients(quantized, 0.035, full);
   const wave = audioContext.createPeriodicWave(real, imag, { disableNormalization: false });
   cache.set(key, wave);
   return wave;
@@ -408,11 +418,11 @@ export function getPulseWave(audioContext, dutyCycle = 0.5) {
  * Configure an OscillatorNode to play either a standard waveform, custom wavetable,
  * or true pulse-width modulated square wave.
  */
-export function applyWaveformToOscillator(oscillator, audioContext, waveform = 'sawtooth', pulseWidth = 0.5) {
+export function applyWaveformToOscillator(oscillator, audioContext, waveform = 'sawtooth', pulseWidth = 0.5, voicing = 1) {
   if (!oscillator) return;
 
   if (waveform === 'square' && typeof pulseWidth === 'number' && Math.abs(pulseWidth - 0.5) > 0.02) {
-    const pwmWave = getPulseWave(audioContext, pulseWidth);
+    const pwmWave = getPulseWave(audioContext, pulseWidth, voicing);
     if (pwmWave) {
       oscillator.setPeriodicWave(pwmWave);
       return;
@@ -420,7 +430,7 @@ export function applyWaveformToOscillator(oscillator, audioContext, waveform = '
   }
 
   if (isCustomWavetable(waveform)) {
-    const wave = getWavetable(audioContext, waveform);
+    const wave = getWavetable(audioContext, waveform, voicing);
     if (wave) {
       oscillator.setPeriodicWave(wave);
       return;

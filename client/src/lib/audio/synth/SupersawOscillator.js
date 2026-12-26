@@ -33,6 +33,7 @@ export class SupersawOscillator {
         this.spread = options.spread ?? 50;          // 0-100 stereo width
         this.waveform = options.waveform || 'supersaw_bright';
         this.pulseWidth = options.pulseWidth ?? 0.5;
+        this.voicing = options.voicing;
         this.baseDetune = options.baseDetune ?? 0;
         const random = options.random || Math.random;
         this.jitter = options.jitter || Array.from({ length: this.voices }, () => (this.voices > 1 ? (random() - 0.5) * 3.0 : 0));
@@ -101,7 +102,7 @@ export class SupersawOscillator {
         // Create oscillator with requested waveform or custom wavetable
         const osc = this.context.createOscillator();
         const targetWave = this.waveform === 'supersaw' ? 'supersaw_bright' : this.waveform;
-        applyWaveformToOscillator(osc, this.context, targetWave, this.pulseWidth);
+        applyWaveformToOscillator(osc, this.context, targetWave, this.pulseWidth, this.voicing);
         startPitch(osc, this.baseFrequency, time);
 
         // ✅ DETUNE: Serum-style exponential spread + subtle analog drift to prevent phase-lock harshness

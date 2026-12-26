@@ -354,6 +354,7 @@ export class ZenithSynth {
                     spread: settings.unisonSpread || 0,
                     pulseWidth: settings.pulseWidth ?? 0.5,
                     baseDetune: detuneWithDrift,
+                    voicing: this.voicing,
                     random
                 });
                 const oscGain = this.context.createGain();
@@ -379,6 +380,7 @@ export class ZenithSynth {
                         waveform: settings.waveform,
                         pulseWidth: settings.pulseWidth ?? 0.5,
                         baseDetune: detuneWithDrift,
+                        voicing: this.voicing,
                         random
                     }
                 );
@@ -395,7 +397,7 @@ export class ZenithSynth {
             // Single oscillator (standard waveforms, 18 custom PeriodicWave wavetables, or true Fourier PWM)
             else {
                 const osc = this.context.createOscillator();
-                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5);
+                applyWaveformToOscillator(osc, this.context, settings.waveform, settings.pulseWidth ?? 0.5, this.voicing);
                 startPitch(osc, frequency, time);
                 osc.detune.setValueAtTime(detuneWithDrift, time);
 
@@ -420,7 +422,7 @@ export class ZenithSynth {
                 : (carrierOsc?.frequency ? [carrierOsc] : []);
             if (carriers.length) {
                 const fmOsc = this.context.createOscillator();
-                applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5);
+                applyWaveformToOscillator(fmOsc, this.context, this.fmSettings.waveform || 'sine', 0.5, this.voicing);
                 const carrierFreq = baseFrequency * Math.pow(2, this.oscillatorSettings[targetIdx]?.octave || 0);
                 startPitch(fmOsc, carrierFreq * (this.fmSettings.ratio || 2.0), time);
 

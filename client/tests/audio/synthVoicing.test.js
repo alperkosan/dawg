@@ -114,3 +114,30 @@ describe('the drive in front of the filter', () => {
     }
   });
 });
+
+describe('the waves of the saws and pulses', () => {
+  const played = async (Instrument, type, voicing, osc) => {
+    const context = fakeContext();
+    const preset = { voicing, modulation: [], fm: { enabled: false }, oscillators: [{ enabled: true, level: 0.5, unisonVoices: 1, ...osc }, { enabled: false }, { enabled: false }, { enabled: false }] };
+    const instrument = new Instrument({ id: 'x', name: 'x', type, preset }, context);
+    await instrument.initialize();
+    instrument.noteOn(24, 100, 0.1);
+    const [{ real, imag }] = context.waves;
+    return Array.from(real, (x, k) => Math.hypot(x, imag[k]));
+  };
+  const heard = (wave) => wave.findLastIndex((size) => size > wave[1] / 1000) * 32.7; // Hz on a low C, down to -60 dB
+
+  it.each([
+    ['Nova', ZenithSynthInstrument, 'zenith', { waveform: 'reese_grit' }],
+    ['Nova unison', ZenithSynthInstrument, 'zenith', { waveform: 'supersaw', unisonVoices: 5 }],
+    ['Nova morph', ZenithSynthInstrument, 'zenith', { waveform: 'warm_saw', waveformB: 'acid_303', morph: 0.5 }],
+    ['Nova pulse', ZenithSynthInstrument, 'zenith', { waveform: 'square', pulseWidth: 0.3 }],
+    ['Volt', VASynthInstrument, 'vasynth', { waveform: 'acid_303' }],
+  ])('%s has overtones for the filter to open on a low note', async (_, Instrument, type, osc) => {
+    const [now, before] = [await played(Instrument, type, 1, osc), await played(Instrument, type, 0, osc)];
+    expect(heard(before)).toBeLessThan(2100);
+    expect(heard(now)).toBeGreaterThan(5000);
+    // The colour of the lower harmonics is the recipe itself
+    for (let k = 1; k <= 32; k++) expect(now[k]).toBeCloseTo(before[k], 6);
+  });
+});
