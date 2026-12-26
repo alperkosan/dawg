@@ -796,18 +796,6 @@ export class AudioExportManager {
             console.log(`  ✅ Captured stored preset:`, liveInstrument.preset.name || 'Custom');
           }
 
-          // ✅ FIX: Explicitly capture masterVolume (critical for gain staging)
-          if (liveInstrument.masterVolume !== undefined) {
-            if (!liveState.preset) liveState.preset = {};
-            liveState.preset.masterVolume = liveInstrument.masterVolume;
-            console.log(`  ✅ Captured masterVolume: ${liveInstrument.masterVolume}`);
-          } else if (liveInstrument.masterGain?.gain?.value !== undefined) {
-            // Fallback: read from masterGain node
-            if (!liveState.preset) liveState.preset = {};
-            liveState.preset.masterVolume = liveInstrument.masterGain.gain.value;
-            console.log(`  ✅ Captured masterVolume from masterGain: ${liveInstrument.masterGain.gain.value}`);
-          }
-
           // Capture preset name for fallback
           if (liveInstrument.presetName) {
             liveState.presetName = liveInstrument.presetName;

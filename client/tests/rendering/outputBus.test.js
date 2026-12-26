@@ -46,3 +46,13 @@ describe('an export of a track that plays through a bus', () => {
     expect(['kick', 'bass', 'loopA', 'off', 'missing'].map((id) => routeLatency(id, tracks, 44100))).toEqual([123, 100, 23, 0, 0]);
   });
 });
+
+it('leaves the volume of a synth alone, in the file and in the studio', async () => {
+  const live = { preset: { masterVolume: 0.3 }, presetName: 'A', masterGain: { gain: { value: 0.72 } } };
+  vi.spyOn(AudioEngineGlobal, 'get').mockReturnValue({ mixerInserts: new Map([['s', insert('s')]]), instruments: new Map([['n', live]]) });
+  useInstrumentsStore.setState({ instruments: [{ id: 'n', name: 'Nova', type: 'zenith', mixerTrackId: 's' }] });
+  useMixerStore.setState({ mixerTracks: [track('s', 'track')] });
+  const { patternData } = await exportManager._preparePatternSnapshot({ data: { n: [{ startTime: 0 }] } });
+  expect(patternData.instruments.n.preset.masterVolume).toBe(0.3);
+  expect(live.preset.masterVolume).toBe(0.3);
+});
