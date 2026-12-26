@@ -40,10 +40,29 @@ const SALAMANDER_PIANO = {
   C8: [99, -1.0, 7],
 };
 
+// A finger settles on the string before it is plucked, up to 40 ms on the low notes of the Spanish guitar; the note
+// was late by that much. What is skipped, in ms: the string sounds about 4 ms after the start
+const BEFORE_THE_PLUCK = {
+  'spanish-guitar': {
+    A1_v1: 5, A1_v2: 5, C2_v1: 3, C2_v2: 3, D2_v1: 17, D2_v2: 18,
+    E2_v1: 11, E2_v2: 11, G2_v1: 38, G2_v2: 38, A2_v1: 26, A2_v2: 25,
+    B2_v1: 21, B2_v2: 21, D3_v1: 4, D3_v2: 7, G3_v1: 4, G3_v2: 4,
+    B3_v2: 3, G4_v1: 15, G4_v2: 15, A4_v1: 5, A4_v2: 5, C5_v1: 8,
+    C5_v2: 8, D5_v1: 14, D5_v2: 20,
+  },
+  'electric-guitar': {
+    E2_v2_2: 15, G3_v2_1: 15, E4_v2_2: 11,
+  },
+};
+
 const CORRECTIONS = new Map(Object.entries(SALAMANDER_PIANO).map(([name, [cents, dB, ms]]) => [
   `/audio/samples/instruments/salamander-piano/${name}.mp3`,
   { pitch: -cents / 100, gain: 10 ** (dB / 20), startAt: ms / 1000 },
 ]));
+
+for (const [folder, recordings] of Object.entries(BEFORE_THE_PLUCK)) {
+  for (const [name, ms] of Object.entries(recordings)) CORRECTIONS.set(`/audio/samples/instruments/studio/${folder}/${name}.flac`, { pitch: 0, gain: 1, startAt: ms / 1000 });
+}
 
 /** @returns {{ pitch: number, gain: number, startAt: number } | undefined} semitones, factor, seconds */
 export const recordingCorrection = (url) => CORRECTIONS.get(url);

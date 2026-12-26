@@ -63,3 +63,21 @@ describe('a voice with a corrected recording', () => {
     expect(play({ startAt: 0.02 }, { sampleStart: 0.5 }).currentSource.started[1]).toBeCloseTo(2);
   });
 });
+
+describe('the plucked recordings', () => {
+  const taken = (id, note, velocity) => {
+    const { multiSamples } = MULTI_SAMPLER_PRESETS.acoustic.presets.find((p) => p.id === id);
+    return recordingCorrection(multiSamples.find((s) => s.note === note && velocity >= s.velocityRange.min && velocity <= s.velocityRange.max).url);
+  };
+
+  it('start with the string, not with the finger on it', () => {
+    expect(taken('spanish-guitar', 'G2', 100).startAt).toBeCloseTo(0.038);
+    expect(taken('spanish-guitar', 'G2', 100)).toMatchObject({ pitch: 0, gain: 1 });
+    expect(taken('spanish-guitar', 'E3', 100)).toBeUndefined();
+  });
+
+  it('are corrected under the addresses that exist', () => {
+    const listed = new Set(['spanish-guitar', 'electric-guitar'].flatMap((id) => MULTI_SAMPLER_PRESETS.acoustic.presets.find((p) => p.id === id).multiSamples.map((s) => s.url)));
+    expect([...listed].filter((url) => recordingCorrection(url))).toHaveLength(30);
+  });
+});
