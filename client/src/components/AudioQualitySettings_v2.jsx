@@ -179,7 +179,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
       showToast(
         requiresReload
           ? (isTr
-              ? 'Anlık ayarlar uygulandı — örnekleme hızı / gecikme modu yenilemede aktif olur.'
+              ? 'Anlık ayarlar uygulandı — sample rate / gecikme modu yenilemede aktif olur.'
               : 'Live settings applied — sample rate / latency mode takes effect after reload.')
           : (isTr ? 'Ses ayarları anında uygulandı.' : 'Audio settings applied live.'),
         'success',
@@ -268,7 +268,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
           <div className="stat-card">
             <Volume2 size={16} />
             <div className="stat-content">
-              <span className="stat-label">{isTr ? 'Aktif Örnekleme' : 'Active Sample Rate'}</span>
+              <span className="stat-label">{isTr ? 'Aktif Sample Rate' : 'Active Sample Rate'}</span>
               <span className="stat-value">
                 {(liveStats.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz
               </span>
@@ -324,7 +324,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
             <Info size={15} />
             <span>
               {isTr
-                ? 'Tarayıcı kuralı gereği örnekleme hızı ve gecikme modu ancak sayfa yenilendiğinde değişir; polifoni, PPQ, lookahead ve efekt ayarı anında uygulanır.'
+                ? 'Tarayıcı kuralı gereği sample rate ve gecikme modu ancak sayfa yenilendiğinde değişir; polifoni, PPQ, lookahead ve efekt ayarı anında uygulanır.'
                 : 'Browser Web Audio locks sample rate and latency mode per session — changes apply after reload, while polyphony, PPQ, lookahead, and FX apply immediately.'}
             </span>
           </div>
@@ -479,7 +479,7 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
               <div className="setting-group-v2">
                 <label>
                   <Volume2 size={14} />
-                  <span>{isTr ? 'Örnekleme Hızı' : 'Sample Rate'}</span>
+                  <span>Sample Rate</span>
                   <span className="setting-badge reload">{isTr ? 'Yenileme' : 'Reload'}</span>
                 </label>
                 <select

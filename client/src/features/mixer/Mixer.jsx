@@ -605,7 +605,7 @@ const Mixer = ({ isVisible = true }) => {
         title="Kanalı Sil"
         message={
           pendingDeleteTrack
-            ? `"${pendingDeleteTrack.name}" mikser kanalını ve üzerindeki efekt zincirini silmek istediğine emin misin?`
+            ? `"${pendingDeleteTrack.name}" mikser kanalını ve üzerindeki efektleri silmek istediğine emin misin?`
             : ''
         }
         confirmText="Sil"

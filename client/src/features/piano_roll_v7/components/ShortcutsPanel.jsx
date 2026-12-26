@@ -9,7 +9,7 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['B', '/', '1'], description: 'Çiz (Paint) — Tıklayıp sürükleyerek nota çiz (basılı tut: geçici)' },
             { keys: ['V', '/', '2'], description: 'Seç (Select) — Notaları seç, taşı, boyutlandır (basılı tut: geçici)' },
             { keys: ['E', '/', '3'], description: 'Silgi (Eraser) — Notaları tıklayıp sürükleyerek sil' },
-            { keys: ['G', '/', '4'], description: 'Kaydır (Slide) — İki nota arasında portamento bağlantısı kur' },
+            { keys: ['G', '/', '4'], description: 'Slide: iki nota arasında portamento kur' },
             { keys: ['C'], description: 'Dilimle (Chopper) — Seçili notaları ritmik parçalara böl' },
             { keys: ['Alt', 'S / A / F / R / L'], description: 'Strum, Arpej, Flam, Rastgele ve Ters Çevir araçlarını aç' },
         ],
@@ -20,7 +20,7 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Shift', 'Tekerlek'], description: 'Üzerindeki veya seçili notanın süresini ayarla' },
             { keys: ['Alt', 'Tekerlek'], description: 'Seçili notaların hızını (velocity) değiştir' },
             { keys: ['Ctrl', 'L'], description: 'Notaları sonraki notaya kadar uzat' },
-            { keys: ['Ctrl', 'G'], description: 'Seçili aynı perdeli notaları tek nota yap' },
+            { keys: ['Ctrl', 'G'], description: 'Seçili, aynı pitch üzerindeki notaları tek nota yap' },
         ],
         'Seçim & Kopyala': [
             { keys: ['Ctrl', 'A'], description: 'Tüm notaları (veya döngü bölgesindekileri) seç' },
@@ -41,7 +41,7 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Home'], description: 'Başa dön (döngü açıksa döngünün başına)' },
         ],
         'Gezinme & Görünüm': [
-            { keys: ['Tekerlek'], description: 'Dikey kaydır (perde/oktav)' },
+            { keys: ['Tekerlek'], description: 'Dikey kaydır (pitch/oktav)' },
             { keys: ['Shift', 'Tekerlek'], description: 'Yatay kaydır (zaman çizelgesi)' },
             { keys: ['Ctrl', 'Tekerlek'], description: 'Yatay yakınlaştır / uzaklaştır (zaman ekseni)' },
             { keys: ['Ctrl', 'Alt', 'Tekerlek'], description: 'Dikey yakınlaştır / uzaklaştır (tuş yüksekliği)' },

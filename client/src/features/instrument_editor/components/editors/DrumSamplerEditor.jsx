@@ -277,7 +277,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
             onClick={handlePreview}
           >
             {isPlaying ? <Square size={13} /> : <Play size={13} />}
-            <span>{isPlaying ? (isTr ? 'Durdur' : 'Stop') : (isTr ? 'Ön Dinle' : 'Preview')}</span>
+            <span>{isPlaying ? (isTr ? 'Durdur' : 'Stop') : (isTr ? 'Dinle' : 'Preview')}</span>
           </button>
         </div>
 
@@ -297,7 +297,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
         </div>
         <div className="drumsampler-editor__controls">
           <Slider
-            label={isTr ? 'Perde (Pitch)' : 'Pitch'}
+            label="Pitch"
             value={instrumentData.pitch ?? 0}
             min={-24}
             max={24}
@@ -337,7 +337,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
             onChange={(value) => handleParameterChange('pan', value)}
           />
           <Slider
-            label={isTr ? 'Bas Güçlendirme' : 'Bass Boost'}
+            label="Bass Boost"
             value={instrumentData.bassBoost ?? 0}
             min={0}
             max={100}
@@ -355,7 +355,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
         <div className="drumsampler-editor__section">
           <div className="drumsampler-editor__section-header">
             <span className="drumsampler-editor__section-title">
-              {isTr ? 'Zarf (ADSR)' : 'Envelope (ADSR)'}
+              Envelope (ADSR)
             </span>
             <div className="drumsampler-editor__envelope-toolbar">
               <button
@@ -382,7 +382,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
                   }
                 }}
               >
-                <option value="" disabled>{isTr ? 'Hazır Zarf…' : 'Preset…'}</option>
+                <option value="" disabled>{isTr ? 'Hazır ayar…' : 'Preset…'}</option>
                 {ENVELOPE_PRESETS.map((preset) => (
                   <option key={preset.id} value={preset.id}>
                     {preset.name}
@@ -509,7 +509,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
               onChange={(value) => handleParameterChange('filterResonance', value)}
             />
             <Slider
-              label={isTr ? 'Filtre Zarfı' : 'Filter Env'}
+              label="Filter Env"
               value={filterEnvAmount}
               min={-12000}
               max={12000}
@@ -612,7 +612,7 @@ const DrumSamplerEditor = ({ instrumentData }) => {
             onChange={(value) => handleLfoChange('amount', value)}
           />
           <Slider
-            label={isTr ? 'Hız (Speed)' : 'Speed'}
+            label="Speed"
             value={volumeLfo.speed ?? 2}
             min={0.1}
             max={20}

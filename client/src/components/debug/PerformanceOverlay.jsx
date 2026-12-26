@@ -197,7 +197,7 @@ export function PerformanceOverlay({ performanceMonitor }) {
             <strong>{m.audioLatency > 0 ? `${m.audioLatency.toFixed(1)} ms` : '—'}</strong>
           </div>
           <div className="performance-audio__item">
-            <span>{isTr ? 'Örnekleme Hızı' : 'Sample Rate'}</span>
+            <span>Sample Rate</span>
             <strong>{(m.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz</strong>
           </div>
           <div className="performance-audio__item">

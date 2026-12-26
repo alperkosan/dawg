@@ -400,7 +400,7 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
             onChange={(value) => handleParameterChange('filter.resonance', value)}
           />
           <Knob
-            label={isTr ? 'Zarf Etkisi' : 'Env Amt'}
+            label="Env Amt"
             value={filter.envelopeAmount ?? 0}
             min={-12000}
             max={12000}
@@ -429,10 +429,10 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
 
       {/* Envelopes Section */}
       <div className="vasynth-editor-v2__section">
-        <div className="vasynth-editor-v2__section-title">{isTr ? 'ZARFLAR (ADSR)' : 'ENVELOPES (ADSR)'}</div>
+        <div className="vasynth-editor-v2__section-title">ENVELOPES (ADSR)</div>
         <div className="vasynth-editor-v2__envelopes">
           <div className="vasynth-editor-v2__envelope-panel">
-            <div className="vasynth-editor-v2__envelope-label">{isTr ? 'Filtre Zarfı' : 'Filter Envelope'}</div>
+            <div className="vasynth-editor-v2__envelope-label">Filter Envelope</div>
             <ADSRCanvas
               attack={filterEnvelope.attack ?? 0.01}
               decay={filterEnvelope.decay ?? 0.1}
@@ -465,7 +465,7 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
             </div>
           </div>
           <div className="vasynth-editor-v2__envelope-panel">
-            <div className="vasynth-editor-v2__envelope-label">{isTr ? 'Genlik (Ses) Zarfı' : 'Amplitude Envelope'}</div>
+            <div className="vasynth-editor-v2__envelope-label">{isTr ? 'Amp Envelope' : 'Amplitude Envelope'}</div>
             <ADSRCanvas
               attack={amplitudeEnvelope.attack ?? 0.01}
               decay={amplitudeEnvelope.decay ?? 0.2}
@@ -517,7 +517,7 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
         />
         <div className="vasynth-editor-v2__lfo-controls">
           <Knob
-            label={isTr ? 'Hız' : 'Rate'}
+            label="Rate"
             value={Math.max(0.05, lfo1.frequency ?? 4)}
             min={0.05}
             max={20}
@@ -577,7 +577,7 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
           </label>
           {lfo1.tempoSync && (
             <div className="vasynth-editor-v2__lfo-rate">
-              <label className="vasynth-editor-v2__label">{isTr ? 'Bölüm' : 'Rate'}</label>
+              <label className="vasynth-editor-v2__label">Rate</label>
               <select
                 value={lfo1.tempoSyncRate || '1/4'}
                 onChange={(e) => handleParameterChange('lfo1.tempoSyncRate', e.target.value)}
@@ -600,7 +600,7 @@ const VASynthEditorV2 = ({ instrumentData: initialData }) => {
 
       {/* Preview Keyboard */}
       <div className="vasynth-editor-v2__section">
-        <div className="vasynth-editor-v2__section-title">{isTr ? 'ÖN DİNLEME KLAVYESİ' : 'PREVIEW KEYBOARD'}</div>
+        <div className="vasynth-editor-v2__section-title">{isTr ? 'DENEME KLAVYESİ' : 'PREVIEW KEYBOARD'}</div>
         <div className="vasynth-editor-v2__keyboard">
           {['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].map((note) => {
             const midi = noteNameToMidi(note, 4);

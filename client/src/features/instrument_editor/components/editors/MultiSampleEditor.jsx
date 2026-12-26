@@ -328,7 +328,7 @@ const MultiSampleEditor = ({ instrumentData: initialData }) => {
                   e.stopPropagation();
                   handleSamplePreview(sample.midiNote);
                 }}
-                title={isTr ? 'Ön Dinle' : 'Preview'}
+                title={isTr ? 'Dinle' : 'Preview'}
               >
                 <Play size={13} />
               </button>
@@ -353,7 +353,7 @@ const MultiSampleEditor = ({ instrumentData: initialData }) => {
 
       <div className="multisample-editor__section">
         <div className="multisample-editor__section-title">
-          {isTr ? 'Ön Dinleme Klavyesi' : 'Preview Keyboard'}
+          {isTr ? 'Deneme Klavyesi' : 'Preview Keyboard'}
         </div>
         <div className="multisample-editor__keyboard">
           {['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'].map((note) => {
@@ -382,7 +382,7 @@ const MultiSampleEditor = ({ instrumentData: initialData }) => {
           </div>
           <div className="multisample-editor__sample-start">
             <Slider
-              label={isTr ? 'Başlangıç Kaydırma' : 'Start Offset'}
+              label="Start Offset"
               value={sampleStart}
               min={0}
               max={1}

@@ -10,7 +10,7 @@ const ModulationMatrix = ({ modMatrix, instrument }) => {
         { value: 'none', label: 'Atanmamış' },
         { value: 'filterFreq', label: 'Filtre Frekansı' },
         { value: 'filterQ', label: 'Filtre Rezonans' },
-        { value: 'oscPitch', label: 'Osilatör Perde' },
+        { value: 'oscPitch', label: 'Osilatör Pitch' },
         { value: 'pan', label: 'Pan' },
     ];
 

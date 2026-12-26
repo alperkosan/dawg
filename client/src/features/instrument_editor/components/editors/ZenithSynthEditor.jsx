@@ -367,7 +367,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                         }}
                     />
                     <ZenithKnob
-                        label={isTr ? 'Analog Drive' : 'Analog Drive'}
+                        label="Analog Drive"
                         value={typeof fx.drive === 'number' ? fx.drive : 0}
                         min={0}
                         max={1}
@@ -377,7 +377,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                         onChange={(value) => handleParameterChange('effects.drive', value)}
                     />
                     <ZenithKnob
-                        label={isTr ? 'Stereo Chorus' : 'Stereo Chorus'}
+                        label="Stereo Chorus"
                         value={fx.chorus?.mix ?? 0}
                         min={0}
                         max={1}
@@ -675,7 +675,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 <div className="zenith-synth-editor__section-header">
                     <TrendingUp size={15} className="zenith-synth-editor__section-icon" />
                     <span className="zenith-synth-editor__section-title">
-                        {isTr ? 'Filtre Zarfı (DAHDSR)' : 'Filter Envelope (DAHDSR)'}
+                        Filter Envelope (DAHDSR)
                     </span>
                 </div>
                 <div style={{ marginBottom: 12 }}>
@@ -750,7 +750,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 <div className="zenith-synth-editor__section-header">
                     <Activity size={15} className="zenith-synth-editor__section-icon" />
                     <span className="zenith-synth-editor__section-title">
-                        {isTr ? 'Genlik (Ses) Zarfı (DAHDSR)' : 'Amplitude Envelope (DAHDSR)'}
+                        {isTr ? 'Amp Envelope (DAHDSR)' : 'Amplitude Envelope (DAHDSR)'}
                     </span>
                 </div>
                 <div style={{ marginBottom: 12 }}>
@@ -842,7 +842,7 @@ const ZenithSynthEditor = ({ instrumentData: initialData }) => {
                 <div className="zenith-synth-editor__section-header">
                     <Music size={15} className="zenith-synth-editor__section-icon" />
                     <span className="zenith-synth-editor__section-title">
-                        {isTr ? 'Ön Dinleme Klavyesi' : 'Preview Keyboard'}
+                        {isTr ? 'Deneme Klavyesi' : 'Preview Keyboard'}
                     </span>
                 </div>
                 <div className="zenith-synth-editor__keyboard">
