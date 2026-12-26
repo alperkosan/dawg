@@ -8,7 +8,7 @@
  * - Zenith theme styling
  */
 
-import React, { useRef, useEffect, useState, useCallback } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_X } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -158,7 +158,17 @@ export function ArrangementPanelV2() {
 
   // Layout constants (dynamic when browser collapses; includes 22px Overview Minimap)
   const MINIMAP_HEIGHT = 22;
-  const TOOLBAR_HEIGHT = 44 + MINIMAP_HEIGHT;
+  // Every place under the pointer is counted from here, and the bar grows by a line in a narrow window
+  const barRef = useRef(null);
+  const [barHeight, setBarHeight] = useState(38);
+  useLayoutEffect(() => {
+    const measure = () => setBarHeight(barRef.current.offsetHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(barRef.current);
+    return () => observer.disconnect();
+  }, []);
+  const TOOLBAR_HEIGHT = barHeight + MINIMAP_HEIGHT;
   const PATTERN_BROWSER_WIDTH = browserOpen ? 250 : 0;
   const TRACK_HEADER_W = 200;
   const LEFT_OFFSET = PATTERN_BROWSER_WIDTH + TRACK_HEADER_W;
@@ -3157,7 +3167,7 @@ export function ArrangementPanelV2() {
     );
 
     console.log(`🎹 Added pattern "${patterns[patternId]?.name}" at ${startTime.toFixed(2)} beats on track ${track.name}`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants, TOOLBAR_HEIGHT]);
 
   // Handle project audio drop (from Audio tab - frozen patterns, stems, etc.)
   const handleProjectAudioDrop = useCallback((e, audioAssetId) => {
@@ -3231,7 +3241,7 @@ export function ArrangementPanelV2() {
     addAudioClip(track.id, startTime, audioAssetId, duration, name);
 
     console.log(`🔊 Added audio clip "${name}" at ${startTime.toFixed(2)} beats on track ${track.name} (${duration.toFixed(2)} beats)`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT]);
 
   // Handle audio file and pattern drop
   const handleDrop = useCallback(async (e) => {
@@ -3462,7 +3472,7 @@ export function ArrangementPanelV2() {
     } catch (err) {
       console.error('Failed to handle drop:', err);
     }
-  }, [handlePatternDrop, handleProjectAudioDrop, viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants]);
+  }, [handlePatternDrop, handleProjectAudioDrop, viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT]);
 
   const handleDragOver = useCallback((e) => {
     e.preventDefault();
@@ -3547,7 +3557,7 @@ export function ArrangementPanelV2() {
     } else {
       setPatternDragPreview(null);
     }
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants, TOOLBAR_HEIGHT]);
 
   const handleDragLeave = useCallback((e) => {
     // Clear preview when leaving the drop zone
@@ -3639,6 +3649,7 @@ export function ArrangementPanelV2() {
     >
       {/* Toolbar */}
       <ArrangementToolbar
+        ref={barRef}
         activeTool={activeTool}
         onToolChange={setActiveTool}
         snapEnabled={snapEnabled}
@@ -3673,6 +3684,7 @@ export function ArrangementPanelV2() {
       <div
         className="arr-v2-corner-header"
         style={{
+          top: `${barHeight}px`,
           width: `${LEFT_OFFSET}px`,
           height: `${MINIMAP_HEIGHT + constants.TIMELINE_HEIGHT}px`
         }}

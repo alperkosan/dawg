@@ -1,4 +1,4 @@
-import React, { useContext, useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   MousePointer,
   Edit3,
@@ -35,10 +35,8 @@ import {
 } from 'lucide-react';
 import { getToolManager, TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { SCALES, NOTE_NAMES } from '@/lib/music/ScaleSystem';
-import { BrandIcon } from '@/components/icons/BrandIcons';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
-import WindowControls from '@/components/layout/WindowControls';
-import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
+import { TitleBar } from '@/components/layout/TitleBar';
 import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import './Toolbar.css';
@@ -120,7 +118,6 @@ function Toolbar({
   onToggleShortcuts = null,
 }) {
   const { t } = useLocale();
-  const frame = useContext(WindowFrameContext);
   const [openMenu, setOpenMenu] = useState(null); // 'instrument' | 'transform' | 'scale' | 'piano' | null
   const toolbarRef = useRef(null);
 
@@ -156,15 +153,9 @@ function Toolbar({
   const zoomPercent = Math.round((zoom || 1) * 100);
 
   return (
-    <div className="prv7-bar">
-    <header className="prv7-toolbar fp-drag" ref={toolbarRef}
-      onDoubleClick={(e) => !e.target.closest('.fp-nodrag') && frame?.onMaximize?.()}>
+    <TitleBar ref={toolbarRef} icon="piano-roll" title={t('toolbar.pianoRoll')} className="prv7-bar">
       {/* LEFT ZONE: Instrument Context + Core Tools + Transform Tools */}
-      <div className="prv7-toolbar-group prv7-toolbar-left">
-        <span className="window-title">
-          <BrandIcon name="piano-roll" size={16} open />
-          <span className="prv7-title">{t('toolbar.pianoRoll')}</span>
-        </span>
+      <div className="tb-side tb-side--main">
         {/* Instrument Switcher Pill */}
         <div className="prv7-popover-anchor prv7-inst-cluster fp-nodrag">
           <button
@@ -187,7 +178,7 @@ function Toolbar({
           {currentInstrument && onEditInstrument && (
             <button
               type="button"
-              className="prv7-icon-btn prv7-inst-edit-btn"
+              className="tb-btn "
               onClick={() => onEditInstrument(currentInstrument)}
               title={t('pr.editInstrument')}
             >
@@ -231,7 +222,7 @@ function Toolbar({
         </div>
 
         {/* Core 4 Daily-Driver Tools */}
-        <div className="prv7-segmented fp-nodrag" role="toolbar" aria-label="Core Piano Roll Tools">
+        <div className="tb-group fp-nodrag" role="toolbar" aria-label="Core Piano Roll Tools">
           {CORE_TOOL_ITEMS.map((tool) => {
             const Icon = tool.icon;
             const isActive = activeTool === tool.id;
@@ -239,7 +230,7 @@ function Toolbar({
               <button
                 key={tool.id}
                 type="button"
-                className={`prv7-seg-btn ${isActive ? 'is-active' : ''}`}
+                className={`tb-btn ${isActive ? 'is-active' : ''}`}
                 onClick={() => selectTool(tool.id)}
                 title={`${t(tool.labelKey)} (${tool.hotkey}) — ${t(tool.descKey)}`}
               >
@@ -253,7 +244,7 @@ function Toolbar({
         <div className="prv7-popover-anchor fp-nodrag">
           <button
             type="button"
-            className={`prv7-pill-btn prv7-transform-btn ${activeTransformItem ? 'is-active' : ''} ${openMenu === 'transform' ? 'is-open' : ''}`}
+            className={`tb-btn prv7-transform-btn ${activeTransformItem ? 'is-active' : ''} ${openMenu === 'transform' ? 'is-open' : ''}`}
             onClick={() => setOpenMenu(openMenu === 'transform' ? null : 'transform')}
             title={activeTransformItem ? t(activeTransformItem.labelKey) : t('pr.transformTitle')}
           >
@@ -371,12 +362,12 @@ function Toolbar({
       </div>
 
       {/* CENTER-RIGHT ZONE: Undo/Redo, Snap Grid, Scale */}
-      <div className="prv7-toolbar-group prv7-toolbar-mid">
+      <div className="tb-side prv7-bar-mid">
         {/* Undo / Redo */}
-        <div className="prv7-btn-pair fp-nodrag">
+        <div className="tb-group fp-nodrag">
           <button
             type="button"
-            className="prv7-icon-btn"
+            className="tb-btn"
             onClick={() => onUndo?.()}
             disabled={!canUndo}
             title={lastUndoLabel ? `${t('pr.undo')} — ${lastUndoLabel}` : t('pr.undo')}
@@ -385,7 +376,7 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className="prv7-icon-btn"
+            className="tb-btn"
             onClick={() => onRedo?.()}
             disabled={!canRedo}
             title={nextRedoLabel ? `${t('pr.redo')} — ${nextRedoLabel}` : t('pr.redo')}
@@ -429,7 +420,7 @@ function Toolbar({
         <div className="prv7-popover-anchor prv7-scale-cluster fp-nodrag">
           <button
             type="button"
-            className={`prv7-scale-trigger ${openMenu === 'scale' ? 'is-open' : ''}`}
+            className={`tb-btn prv7-scale-trigger ${openMenu === 'scale' ? 'is-open' : ''}`}
             onClick={() => setOpenMenu(openMenu === 'scale' ? null : 'scale')}
             title={t('pr.scale')}
           >
@@ -438,7 +429,7 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className={`prv7-icon-btn prv7-toggle ${scaleHighlightEnabled ? 'is-on' : ''}`}
+            className={`tb-btn is-toggle ${scaleHighlightEnabled ? 'is-on' : ''}`}
             aria-pressed={scaleHighlightEnabled}
             onClick={() => onScaleHighlightToggle?.()}
             title={scaleHighlightEnabled ? t('pr.scaleHide') : t('pr.scaleShow')}
@@ -501,12 +492,12 @@ function Toolbar({
       </div>
 
       {/* RIGHT ZONE: Zoom, Panels, Musical Typing, Record, Shortcuts */}
-      <div className="prv7-toolbar-group prv7-toolbar-right">
+      <div className="tb-side prv7-bar-end">
         {/* Zoom Controls */}
-        <div className="prv7-zoom-pill fp-nodrag">
+        <div className="tb-group fp-nodrag">
           <button
             type="button"
-            className="prv7-zoom-btn"
+            className="tb-btn"
             onClick={() => onZoomChange?.(Math.max(0.15, Number((zoom / 1.25).toFixed(2))))}
             title={t('pr.zoomOut')}
           >
@@ -514,7 +505,7 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className="prv7-zoom-readout"
+            className="tb-btn tb-value"
             onClick={() => (onResetZoom ? onResetZoom() : onZoomChange?.(1.0))}
             title={t('pr.zoomReset')}
           >
@@ -522,7 +513,7 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className="prv7-zoom-btn"
+            className="tb-btn"
             onClick={() => onZoomChange?.(Math.min(6.0, Number((zoom * 1.25).toFixed(2))))}
             title={t('pr.zoomIn')}
           >
@@ -531,7 +522,7 @@ function Toolbar({
           {onFitToNotes && (
             <button
               type="button"
-              className="prv7-zoom-btn prv7-fit-btn"
+              className="tb-btn"
               onClick={onFitToNotes}
               title={t('pr.fitNotes')}
             >
@@ -541,11 +532,11 @@ function Toolbar({
         </div>
 
         {/* View Lane Toggles */}
-        <div className="prv7-btn-pair fp-nodrag">
+        <div className="tb-group fp-nodrag">
           {onGhostNotesToggle && (
             <button
               type="button"
-              className={`prv7-icon-btn prv7-toggle ${showGhostNotes ? 'is-on' : ''}`}
+              className={`tb-btn is-toggle ${showGhostNotes ? 'is-on' : ''}`}
               onClick={() => onGhostNotesToggle()}
               title={showGhostNotes ? t('pr.ghostsHide') : t('pr.ghostsShow')}
               aria-label={t('pr.ghosts')}
@@ -557,7 +548,7 @@ function Toolbar({
           {onShowVelocityLaneChange && (
             <button
               type="button"
-              className={`prv7-icon-btn prv7-toggle ${showVelocityLane ? 'is-on' : ''}`}
+              className={`tb-btn is-toggle ${showVelocityLane ? 'is-on' : ''}`}
               aria-pressed={showVelocityLane}
               onClick={() => onShowVelocityLaneChange(!showVelocityLane)}
               title={t('pr.velocityLane')}
@@ -567,7 +558,7 @@ function Toolbar({
           )}
           <button
             type="button"
-            className={`prv7-icon-btn prv7-toggle ${showCCLanes ? 'is-on' : ''}`}
+            className={`tb-btn is-toggle ${showCCLanes ? 'is-on' : ''}`}
             aria-pressed={showCCLanes}
             onClick={() => onShowCCLanesChange?.(!showCCLanes)}
             title={t('pr.ccLanes')}
@@ -576,7 +567,7 @@ function Toolbar({
           </button>
           <button
             type="button"
-            className={`prv7-icon-btn prv7-toggle ${showNoteProperties ? 'is-on' : ''}`}
+            className={`tb-btn is-toggle ${showNoteProperties ? 'is-on' : ''}`}
             aria-pressed={showNoteProperties}
             onClick={() => onShowNotePropertiesChange?.(!showNoteProperties)}
             title={t('pr.noteProps')}
@@ -586,11 +577,11 @@ function Toolbar({
         </div>
 
         {/* Musical Typing + Settings */}
-        <div className="prv7-btn-pair fp-nodrag">
+        <div className="tb-group fp-nodrag">
         <div className="prv7-popover-anchor">
           <button
             type="button"
-            className={`prv7-icon-btn ${keyboardPianoMode ? 'is-active' : ''}`}
+            className={`tb-btn ${keyboardPianoMode ? 'is-active' : ''}`}
             onClick={() => onKeyboardPianoModeChange?.(!keyboardPianoMode)}
             onContextMenu={(e) => {
               e.preventDefault();
@@ -649,7 +640,7 @@ function Toolbar({
         {onRecordToggle && (
           <button
             type="button"
-            className={`prv7-icon-btn prv7-record-btn ${isRecording ? 'prv7-record-btn--recording' : ''}`}
+            className={`tb-btn prv7-record-btn ${isRecording ? 'prv7-record-btn--recording' : ''}`}
             onClick={onRecordToggle}
             title={isRecording ? t('pr.recordStop') : t('pr.recordStart')}
           >
@@ -665,7 +656,7 @@ function Toolbar({
         {onToggleShortcuts && (
           <button
             type="button"
-            className="prv7-icon-btn"
+            className="tb-btn"
             onClick={onToggleShortcuts}
             title={t('pr.shortcuts')}
           >
@@ -674,10 +665,7 @@ function Toolbar({
         )}
         </div>
       </div>
-
-      {frame && <div className="prv7-window fp-nodrag"><WindowControls {...frame} /></div>}
-    </header>
-    </div>
+    </TitleBar>
   );
 }
 

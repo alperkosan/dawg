@@ -1,54 +1,10 @@
-/* Title bar of the piano roll: one line, one surface. Only the tool in hand is lit. */
-
-.prv7-bar {
-  container: bar / inline-size;
-  position: relative;
-  z-index: 40;
-  flex-shrink: 0;
-}
-
-.prv7-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 4px 14px;
-  min-height: 38px;
-  padding: 0 10px 0 12px;
-  background: var(--zenith-bg-secondary);
-  font-family: var(--brand-font);
-  font-size: 13px;
-  cursor: move;
-}
-
-.is-maximized .prv7-toolbar {
-  cursor: default;
-}
-
-.prv7-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-/* The free space, and with it the place to take the window by, is behind the tools for writing */
-.prv7-toolbar-left {
-  flex: 1 1 auto;
-}
+/* What only the title bar of the piano roll has; the rest is in components/layout/TitleBar.css */
 
 /* Where it gets tight only the name of the instrument gives way */
-.prv7-toolbar-left > * {
-  flex-shrink: 0;
-}
 
-.prv7-toolbar-left > .prv7-inst-cluster {
+.tb-side--main > .prv7-inst-cluster {
   flex-shrink: 1;
   min-width: 90px;
-}
-
-.prv7-toolbar-mid,
-.prv7-toolbar-right,
-.prv7-window {
-  flex: 0 0 auto;
 }
 
 .prv7-popover-anchor {
@@ -105,7 +61,6 @@
   border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.12);
 }
 
-
 .prv7-inst-name {
   font-weight: 600;
   overflow: hidden;
@@ -116,122 +71,6 @@
 .prv7-inst-name--empty {
   color: var(--zenith-text-tertiary);
   font-weight: 500;
-}
-
-
-/* =========================================
-   CORE TOOLS SEGMENTED CONTROL
-   ========================================= */
-.prv7-segmented {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.prv7-seg-btn {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 7px;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.prv7-seg-btn:hover {
-  color: var(--zenith-text-primary);
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
-}
-
-.prv7-seg-btn.is-active {
-  background: var(--zenith-lit);
-  color: var(--zenith-lit-text);
-  border-color: var(--zenith-lit-border);
-  font-weight: 500;
-}
-
-
-/* =========================================
-   GENERIC ICON & PILL BUTTONS
-   ========================================= */
-.prv7-btn-pair {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.prv7-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease, opacity 120ms ease;
-}
-
-.prv7-icon-btn:hover:not(:disabled):not(.is-active) {
-  color: var(--zenith-text-primary);
-  background: var(--zenith-overlay-medium);
-}
-
-.prv7-icon-btn.is-active {
-  background: var(--zenith-lit);
-  color: var(--zenith-lit-text);
-  border-color: var(--zenith-lit-border);
-}
-
-/* What is shown or not: a bright sign or a faint one, no filled box, as several are on at a time */
-.prv7-toggle {
-  color: var(--zenith-text-tertiary);
-}
-
-.prv7-toggle.is-on {
-  color: var(--zenith-text-primary);
-}
-
-.prv7-icon-btn:disabled {
-  opacity: 0.34;
-  cursor: not-allowed;
-}
-
-.prv7-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.prv7-pill-btn:hover,
-.prv7-pill-btn.is-open {
-  color: var(--zenith-text-primary);
-  background: var(--zenith-overlay-medium);
-}
-
-.prv7-pill-btn.is-active {
-  background: var(--zenith-lit);
-  color: var(--zenith-lit-text);
 }
 
 .prv7-badge {
@@ -249,7 +88,7 @@
   font-weight: 700;
 }
 
-.prv7-pill-btn.is-active .prv7-badge {
+.tb-btn.is-active .prv7-badge {
   background: rgb(0 0 0 / calc(0.25 * var(--zenith-shade, 1)));
   color: inherit;
 }
@@ -325,25 +164,7 @@
 }
 
 .prv7-scale-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
   color: var(--zenith-text-primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.prv7-scale-trigger:hover,
-.prv7-scale-trigger.is-open {
-  background: var(--zenith-overlay-medium);
 }
 
 .prv7-scale-name {
@@ -351,56 +172,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-
-
-
-/* =========================================
-   ZOOM PILL
-   ========================================= */
-.prv7-zoom-pill {
-  display: inline-flex;
-  align-items: center;
-}
-
-.prv7-zoom-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 5px;
-  border: none;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
-
-.prv7-zoom-btn:hover {
-  background: var(--zenith-overlay-medium);
-  color: var(--zenith-text-primary);
-}
-
-.prv7-zoom-readout {
-  height: 24px;
-  min-width: 40px;
-  padding: 0 4px;
-  border: none;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--zenith-text-primary);
-  font-variant-numeric: tabular-nums;
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  text-align: center;
-}
-
-.prv7-zoom-readout:hover {
-  background: var(--zenith-overlay-medium);
-}
-
 
 /* =========================================
    MIDI RECORD BUTTON
@@ -799,13 +570,13 @@
 
 /* A narrower window first gives up words, then takes a second line. No tool goes missing. */
 @container bar (max-width: 1400px) {
-  .prv7-title,
+  .prv7-bar .tb-title,
   .prv7-pill-label {
     display: none;
   }
 
-  .prv7-toolbar,
-  .prv7-toolbar-group {
+  .prv7-bar .tb-row,
+  .prv7-bar .tb-side {
     column-gap: 8px;
   }
 
@@ -815,25 +586,25 @@
 }
 
 @container bar (max-width: 1250px) {
-  .prv7-toolbar {
+  .prv7-bar .tb-row {
     flex-wrap: wrap;
     padding-block: 5px;
   }
 
-  .prv7-toolbar-left {
-    flex: 1 1 calc(100% - 110px);
+  .prv7-bar .tb-side--main {
+    flex: 1 1 calc(100% - 150px);
   }
 
-  .prv7-window {
+  .prv7-bar .tb-window {
     order: 1;
   }
 
-  .prv7-toolbar-mid {
+  .prv7-bar-mid {
     order: 2;
     flex: 1 1 auto;
   }
 
-  .prv7-toolbar-right {
+  .prv7-bar-end {
     order: 3;
   }
 }

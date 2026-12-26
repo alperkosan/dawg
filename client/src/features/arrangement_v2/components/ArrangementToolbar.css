@@ -1,200 +1,32 @@
-/**
- * 🎨 ARRANGEMENT TOOLBAR STYLES - ZENITH THEME
- * Matches Piano Roll v7 toolbar design for consistency
- */
+/* What only the title bar of the arrangement has; the rest is in components/layout/TitleBar.css */
 
-.arr-v2-toolbar {
-  container-type: inline-size;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-2);
-  height: 44px;
-  padding: 0 var(--spacing-3);
-  background-color: var(--zenith-bg-primary);
-  border-bottom: 1px solid var(--zenith-border-medium);
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  flex-shrink: 0;
-  z-index: 40;
-  overflow: hidden;
-}
-
-/* Toolbar Sections */
-.arr-v2-toolbar-section {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-2);
-  min-width: 0;
-}
-
-.arr-v2-toolbar-section-right {
-  margin-left: auto;
-}
-
-/* Tool Groups */
-.arr-v2-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 2px;
-  background-color: var(--zenith-bg-secondary);
-  border-radius: var(--zenith-radius-sm);
-  border: 1px solid var(--zenith-border-medium);
-}
-
-/* Brand/Title */
-.arr-v2-brand {
-  display: flex;
-  align-items: center;
-  margin-right: var(--spacing-4);
-}
-
-.arr-v2-brand-text {
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: var(--font-size-md);
-  color: var(--zenith-text-primary);
-  letter-spacing: -0.5px;
-}
-
-/* ✅ PHASE 2: Toolbar Buttons - Crisp hover, focus-visible & active hardware-key states */
-.arr-v2-toolbar-btn {
-  position: relative;
-  display: flex !important;
-  align-items: center;
-  gap: var(--spacing-2);
-  white-space: nowrap;
-  transition: background-color 115ms ease, border-color 115ms ease, color 115ms ease, box-shadow 115ms ease, transform 90ms ease !important;
-}
-
-.arr-v2-toolbar .zenith-ctrl-btn:hover:not(:disabled):not([data-active="true"]) {
-  background-color: var(--zenith-bg-hover) !important;
-  border-color: var(--zenith-border-strong) !important;
-  color: var(--zenith-text-primary) !important;
-}
-
-.arr-v2-toolbar .zenith-ctrl-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.3) !important;
-}
-
-.arr-v2-toolbar .zenith-ctrl-btn[data-active="true"] {
-  background-color: var(--zenith-lit) !important;
-  border-color: var(--zenith-lit-border) !important;
-  color: var(--zenith-lit-text) !important;
-}
-
-.arr-v2-toolbar .zenith-ctrl-btn[data-active="true"]:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-/* Icon-only buttons need special sizing */
-.arr-v2-toolbar-btn-icon-only {
-  width: 28px !important;
-  height: 28px !important;
-  min-width: 28px !important;
-  min-height: 28px !important;
-  padding: 0 !important;
-  display: flex !important;
-  align-items: center;
-  justify-content: center;
-  transition: background-color 115ms ease, border-color 115ms ease, color 115ms ease, box-shadow 115ms ease, transform 90ms ease !important;
-}
-
-.arr-v2-toolbar-btn-icon-only .arr-v2-toolbar-btn-label {
-  display: none;
-}
-
-/* Button Icons & Labels */
-.arr-v2-toolbar-btn-icon {
-  font-size: var(--font-size-md);
-  line-height: 1;
-  flex-shrink: 0;
-}
-
-.arr-v2-toolbar-btn-label {
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-}
-
-/* Select Dropdown (works on native select inside Select wrapper AND standalone class) */
-.arr-v2-toolbar-select,
-.arr-v2-snap-select select {
-  background-color: var(--zenith-bg-secondary);
-  color: var(--zenith-text-primary);
-  border: 1px solid var(--zenith-border-medium);
-  border-radius: var(--zenith-radius-sm, 4px);
-  padding: 3px 8px;
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-  cursor: pointer;
-  outline: none;
-  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-  min-width: 82px;
-}
-
-.arr-v2-toolbar-select:hover,
-.arr-v2-snap-select select:hover {
-  border-color: var(--zenith-border-strong) !important;
-  background-color: var(--zenith-bg-hover) !important;
-}
-
-.arr-v2-toolbar-select:focus-visible,
-.arr-v2-snap-select select:focus-visible {
-  border-color: var(--zenith-accent-cool) !important;
-  background-color: var(--zenith-bg-tertiary) !important;
-  box-shadow: 0 0 0 2px rgba(var(--zenith-accent-cool-rgb), 0.18);
-}
-
-/* Zoom Display */
-.arr-v2-toolbar-zoom-display {
-  font-family: var(--font-mono);
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-primary);
-  min-width: 34px;
+.arr-v2-value {
   text-align: center;
   font-weight: 500;
-  margin: 0 2px;
 }
 
-/* Settings Item */
-.arr-v2-setting-item {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-1);
-}
-
-.arr-v2-setting-label {
-  font-size: var(--font-size-xs);
-  color: var(--zenith-text-secondary);
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-/* ✅ PHASE 2: Component library integration styles */
-.arr-v2-snap-toggle {
-  margin-right: 2px;
-}
-
-.arr-v2-snap-select {
-  min-width: 82px;
-  font-size: var(--font-size-xs);
-}
-
-/* Compact mode based on toolbar container width (works in floating & maximized panels!) */
-@container (max-width: 1260px) {
-  .arr-v2-toolbar-btn-label {
+/* A narrower window first gives up words, then takes a second line */
+@container bar (max-width: 1180px) {
+  .arr-v2-tool-name {
     display: none;
   }
-
-  .arr-v2-toolbar-btn {
-    padding: var(--spacing-1) var(--spacing-2);
-  }
 }
 
-@container (max-width: 960px) {
-  .arr-v2-setting-label {
-    display: none;
+@container bar (max-width: 1030px) {
+  .arr-v2-toolbar .tb-row {
+    flex-wrap: wrap;
+    padding-block: 5px;
+  }
+
+  .arr-v2-toolbar .tb-side--main {
+    flex: 1 1 60%;
+  }
+
+  .arr-v2-toolbar .tb-window {
+    order: 1;
+  }
+
+  .arr-v2-toolbar .arr-v2-view {
+    order: 2;
   }
 }

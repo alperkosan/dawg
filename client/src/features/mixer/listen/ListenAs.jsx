@@ -13,11 +13,11 @@ const MOST = 4;
 export const ListenAsButtons = ({ speaker, onChoose }) => {
   const text = useListenTexts();
   return (
-    <div className="mixer-2__segmented" role="group" aria-label={text.label}>
-      {[['mono', <Speaker key="icon" size={11} />], ['phone', <Smartphone key="icon" size={11} />]].map(([name, icon]) => (
+    <div className="tb-group fp-nodrag" role="group" aria-label={text.label}>
+      {[['mono', <Speaker key="icon" size={14} />], ['phone', <Smartphone key="icon" size={14} />]].map(([name, icon]) => (
         <button
           key={name} type="button" title={text.hints[name]} aria-pressed={speaker === name}
-          className={`mixer-2__seg-btn ${speaker === name ? 'is-active' : ''}`}
+          className={`tb-btn ${speaker === name ? 'is-active' : ''}`}
           onClick={() => onChoose(speaker === name ? 'normal' : name)}
         >
           {icon}

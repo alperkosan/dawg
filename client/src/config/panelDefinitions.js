@@ -6,6 +6,7 @@ export const panelDefinitions = {
     initialPos: { x: 10, y: 5 },
     minSize: { width: 800, height: 500 },
     isFullscreen: true, // Fullscreen mode for arrangement panel
+    frameless: true, // its tools stand in the title bar
   },
   'channel-rack': {
     title: 'Channel Rack',
@@ -18,6 +19,7 @@ export const panelDefinitions = {
     initialSize: { width: 1200, height: 750 },
     initialPos: { x: 50, y: 60 },
     minSize: { width: 900, height: 600 },
+    frameless: true, // its tools stand in the title bar
   },
   'sample-editor': {
     title: 'Sample Editor',

@@ -25,6 +25,7 @@ import {
   Ear,
 } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { TitleBar } from '@/components/layout/TitleBar';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
 import { MixerChannel } from './components/MixerChannel';
 import { EffectsRack } from './components/EffectsRack';
@@ -308,27 +309,27 @@ const Mixer = ({ isVisible = true }) => {
   return (
     <div className={`mixer-2 ${isMobile ? 'mixer-2--mobile' : ''}`}>
       {/* Console Header */}
-      <div className="mixer-2__header">
-        <div className="mixer-2__header-left">
+      <TitleBar icon="mixer" title={t('toolbar.mixer')} className="mixer-2__bar">
+        <div className="tb-side tb-side--main">
           {/* A/B View Mode Switch: 2D Console | 3D Spatial Stage */}
           {!isMobile && (
-            <div className="mixer-2__segmented mixer-2__ab-switch" role="tablist" aria-label="Görünüm Modu (A/B)">
+            <div className="tb-group fp-nodrag" role="tablist" aria-label="Görünüm Modu (A/B)">
               <button
                 type="button"
                 role="tab"
                 aria-selected={viewMode === '2d'}
-                className={`mixer-2__seg-btn ${viewMode === '2d' ? 'is-active' : ''}`}
+                className={`tb-btn ${viewMode === '2d' ? 'is-active' : ''}`}
                 onClick={() => setViewMode('2d')}
                 title="2D Konsol (A)"
               >
-                <SlidersHorizontal size={11} />
+                <SlidersHorizontal size={14} />
                 <span>2D</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={viewMode === '3d'}
-                className={`mixer-2__seg-btn ${viewMode === '3d' ? 'is-active' : ''}`}
+                className={`tb-btn ${viewMode === '3d' ? 'is-active' : ''}`}
                 onClick={() => {
                   setViewMode('3d');
                   if (activeRegularTracks.length > 0 && activeRegularTracks.length < regularTracks.length) {
@@ -337,18 +338,18 @@ const Mixer = ({ isVisible = true }) => {
                 }}
                 title="3D Sahne · Three.js (B)"
               >
-                <Box size={11} />
+                <Box size={14} />
                 <span>3D</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={viewMode === 'reference'}
-                className={`mixer-2__seg-btn ${viewMode === 'reference' ? 'is-active' : ''}`}
+                className={`tb-btn ${viewMode === 'reference' ? 'is-active' : ''}`}
                 onClick={() => setViewMode('reference')}
                 title={referenceText.tabHint}
               >
-                <Ear size={11} />
+                <Ear size={14} />
                 <span>{referenceText.tab}</span>
               </button>
             </div>
@@ -356,39 +357,39 @@ const Mixer = ({ isVisible = true }) => {
 
           {/* Segmented Filter: All | Active */}
           {!isMobile && (
-            <div className="mixer-2__segmented" role="tablist" aria-label="Kanal Filtresi">
+            <div className="tb-group mixer-2__filter fp-nodrag" role="tablist" aria-label="Kanal Filtresi">
               <button
                 type="button"
                 role="tab"
                 aria-selected={!showActiveOnly}
-                className={`mixer-2__seg-btn ${!showActiveOnly ? 'is-active' : ''}`}
+                className={`tb-btn is-toggle ${!showActiveOnly ? 'is-on' : ''}`}
                 onClick={() => setShowActiveOnly(false)}
               >
                 <span>{t('fx.all') || 'Tümü'}</span>
-                <span className="mixer-2__seg-count">{regularTracks.length}</span>
+                <span className="tb-count">{regularTracks.length}</span>
               </button>
               <button
                 type="button"
                 role="tab"
                 aria-selected={showActiveOnly}
-                className={`mixer-2__seg-btn ${showActiveOnly ? 'is-active' : ''}`}
+                className={`tb-btn is-toggle ${showActiveOnly ? 'is-on' : ''}`}
                 onClick={() => setShowActiveOnly(true)}
                 title={t('mixer.activeOnlyTitle')}
               >
                 <span>Aktif</span>
-                <span className="mixer-2__seg-count">{activeRegularTracks.length}</span>
+                <span className="tb-count">{activeRegularTracks.length}</span>
               </button>
             </div>
           )}
 
           {/* Add Track / Bus Menu */}
-          <div className="mixer-2__add-channel-container" ref={addMenuRef}>
+          <div className="mixer-2__add-channel-container fp-nodrag" ref={addMenuRef}>
             <button
               type="button"
-              className={`mixer-2__header-btn ${showAddMenu ? 'is-open' : ''}`}
+              className={`tb-btn ${showAddMenu ? 'is-open' : ''}`}
               onClick={() => setShowAddMenu(prev => !prev)}
             >
-              <Plus size={13} strokeWidth={2.2} />
+              <Plus size={15} />
               <span>{isMobile ? t('mixer.add') : t('mixer.addChannel')}</span>
               <ChevronDown size={11} className="mixer-2__btn-caret" />
             </button>
@@ -421,7 +422,7 @@ const Mixer = ({ isVisible = true }) => {
           </div>
         </div>
 
-        <div className="mixer-2__header-right">
+        <div className="tb-side mixer-2__bar-end">
           {!isMobile && <ListenAsButtons speaker={speaker} onChoose={setSpeaker} />}
 
           {/* Active Channel Indicator Chip */}
@@ -439,18 +440,19 @@ const Mixer = ({ isVisible = true }) => {
           {/* Clearly labeled FX Rack Toggle */}
           <button
             type="button"
-            className={`mixer-2__fx-toggle ${showEffectsRack ? 'active' : ''}`}
+            className={`tb-btn is-toggle fp-nodrag ${showEffectsRack ? 'is-on' : ''}`}
+            aria-pressed={showEffectsRack}
             onClick={() => setShowEffectsRack(prev => !prev)}
             title={t('mixer.toggleFx')}
           >
-            <PanelRight size={13} />
+            <PanelRight size={15} />
             <span>FX Rack</span>
             {activeTrackFxCount > 0 && (
-              <span className="mixer-2__fx-toggle-count">{activeTrackFxCount}</span>
+              <span className="tb-count">{activeTrackFxCount}</span>
             )}
           </button>
         </div>
-      </div>
+      </TitleBar>
 
       {speaker !== 'normal' && (
         <ListenAsBar speaker={speaker} tracks={regularTracks} onClose={() => setSpeaker('normal')} onOpenChannel={openEffectsOf} />

@@ -16,7 +16,6 @@
 /* Top-left corner header aligned with Minimap + Timeline Ruler */
 .arr-v2-corner-header {
   position: absolute;
-  top: 44px;
   left: 0;
   z-index: 26;
   display: flex;

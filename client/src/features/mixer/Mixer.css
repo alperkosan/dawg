@@ -11,98 +11,38 @@
   overflow: hidden;
 }
 
-/* =================== CONSOLE HEADER =================== */
+/* =================== TITLE BAR =================== */
 
-.mixer-2__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  height: 38px;
-  padding: 0 12px;
-  background: var(--zenith-bg-primary);
-  border-bottom: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.06);
-  z-index: 40;
-  flex-shrink: 0;
+/* A narrower window first gives up words, then takes a second line */
+@container bar (max-width: 1250px) {
+  .mixer-2__bar .tb-title,
+  .mixer-2__bar .mixer-2__active-chip {
+    display: none;
+  }
+
+  .mixer-2__bar .tb-row,
+  .mixer-2__bar .tb-side {
+    column-gap: 8px;
+  }
 }
 
-.mixer-2__header-left,
-.mixer-2__header-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
+@container bar (max-width: 1010px) {
+  .mixer-2__bar .tb-row {
+    flex-wrap: wrap;
+    padding-block: 5px;
+  }
 
-/* Segmented All / Active Filter — quiet tonal pill */
-.mixer-2__segmented {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  gap: 2px;
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.03);
-  border: none;
-  border-radius: 6px;
-}
+  .mixer-2__bar .tb-side--main {
+    flex: 1 1 60%;
+  }
 
-.mixer-2__seg-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 22px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--zenith-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-}
+  .mixer-2__bar .tb-window {
+    order: 1;
+  }
 
-.mixer-2__seg-btn:hover {
-  color: var(--zenith-text-primary);
-}
-
-.mixer-2__seg-btn.is-active {
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.09);
-  color: var(--zenith-text-primary);
-}
-
-.mixer-2__seg-count {
-  font-size: 11px;
-  font-weight: 500;
-  color: inherit;
-  font-variant-numeric: tabular-nums;
-}
-
-.mixer-2__seg-btn.is-active .mixer-2__seg-count {
-  color: var(--zenith-text-secondary);
-}
-
-/* Header Action Button — borderless matte */
-.mixer-2__header-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 9px;
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.035);
-  border: none;
-  border-radius: 6px;
-  color: var(--zenith-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-  white-space: nowrap;
-}
-
-.mixer-2__header-btn:hover,
-.mixer-2__header-btn.is-open {
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.09);
-  color: var(--zenith-text-primary);
+  .mixer-2__bar .mixer-2__bar-end {
+    order: 2;
+  }
 }
 
 .mixer-2__btn-caret {
@@ -143,53 +83,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-/* FX Rack Toggle — calm matte toggle */
-.mixer-2__fx-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 9px;
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.035);
-  border: none;
-  border-radius: 6px;
-  color: var(--zenith-text-secondary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease;
-  white-space: nowrap;
-}
-
-.mixer-2__fx-toggle:hover {
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.08);
-  color: var(--zenith-text-primary);
-}
-
-.mixer-2__fx-toggle.active {
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.09);
-  color: var(--zenith-text-primary);
-}
-
-.mixer-2__fx-toggle.active svg {
-  color: var(--zenith-text-primary);
-}
-
-.mixer-2__fx-toggle-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 4px;
-  border-radius: 999px;
-  background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.14);
-  color: var(--zenith-text-primary);
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1;
 }
 
 /* =================== LISTENING ON OTHER SPEAKERS =================== */

@@ -1,0 +1,158 @@
+/* A title bar with tools: one line, one surface. Only what is in hand is lit. */
+
+.tb {
+  container: bar / inline-size;
+  position: relative;
+  z-index: 40;
+  flex-shrink: 0;
+}
+
+.tb-row {
+  display: flex;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 38px;
+  padding: 0 10px 0 12px;
+  background: var(--zenith-bg-secondary);
+  font-family: var(--brand-font);
+  font-size: 13px;
+  cursor: move;
+}
+
+.is-maximized .tb-row {
+  cursor: default;
+}
+
+.tb-row > * {
+  flex: 0 0 auto;
+}
+
+.tb-side {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The free space, and with it the place to take the window by, is behind the tools for writing */
+.tb-row > .tb-side--main {
+  flex: 1 1 auto;
+}
+
+.tb-side--main > * {
+  flex-shrink: 0;
+}
+
+.tb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--zenith-text-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.tb-btn svg {
+  flex-shrink: 0;
+}
+
+.tb-btn:hover:not(:disabled):not(.is-active),
+.tb-btn.is-open {
+  background: var(--zenith-overlay-medium);
+  color: var(--zenith-text-primary);
+}
+
+.tb-btn.is-active {
+  background: var(--zenith-lit);
+  border-color: var(--zenith-lit-border);
+  color: var(--zenith-lit-text);
+}
+
+/* What is shown or not: a bright sign or a faint one, no filled box, as several are on at a time */
+.tb-btn.is-toggle {
+  color: var(--zenith-text-tertiary);
+}
+
+.tb-btn.is-toggle.is-on {
+  color: var(--zenith-text-primary);
+}
+
+.tb-btn:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+.tb-value {
+  min-width: 40px;
+  color: var(--zenith-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-count {
+  color: var(--zenith-text-tertiary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tb-pick select {
+  height: 28px;
+  padding: 0 24px 0 8px;
+  border: none;
+  border-radius: 6px;
+  outline: none;
+  background: transparent;
+  color: var(--zenith-text-primary);
+  font: inherit;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  appearance: none;
+  cursor: pointer;
+}
+
+.tb-pick select:hover:not(:disabled) {
+  background: var(--zenith-overlay-medium);
+}
+
+.tb-pick select:disabled {
+  color: var(--zenith-text-tertiary);
+  cursor: default;
+}
+
+.tb-pick select:focus-visible {
+  outline: 2px solid var(--zenith-accent-warm);
+}
+
+.tb-pick option,
+.tb-pick optgroup {
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+}
+
+.tb-pick svg {
+  position: absolute;
+  right: 7px;
+  opacity: 0.65;
+  pointer-events: none;
+}
