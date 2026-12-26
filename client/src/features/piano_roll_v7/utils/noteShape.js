@@ -1,3 +1,5 @@
+import { hair, snap } from '@/lib/rendering/crisp';
+
 /** Narrower than this, a note can no longer be seen or grabbed. */
 const MIN_NOTE_PX = 8;
 
@@ -7,6 +9,18 @@ const MIN_NOTE_PX = 8;
  */
 export const shownLength = (note, stepWidth) =>
     Math.max(note.visualLength ?? note.length, Math.min(1, MIN_NOTE_PX / stepWidth));
+
+/**
+ * Where a note is drawn, in grid pixels. The left edge falls on the same device pixel as the grid line there;
+ * right and bottom stay one line short, so neighbours and the grid can be told apart.
+ */
+export function noteBox(note, { stepWidth, keyHeight }, scale = 1) {
+    const x = snap(note.startTime * stepWidth, scale);
+    const y = snap((127 - note.pitch) * keyHeight, scale);
+    const right = snap((note.startTime + shownLength(note, stepWidth)) * stepWidth, scale);
+    const bottom = snap((128 - note.pitch) * keyHeight, scale);
+    return { x, y, width: Math.max(right - x - hair(scale), hair(scale)), height: bottom - y - hair(scale) };
+}
 
 /**
  * Joins notes of the same pitch into one note each, from where the first begins to where the last ends.

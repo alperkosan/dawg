@@ -20,9 +20,11 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { useShallow } from 'zustand/react/shallow';
 import { getToolManager, TOOL_TYPES, TOOL_SHORTCUTS } from './lib/tools/PianoRollToolManager';
 import { getCommandStack } from './lib/tools/CommandStack';
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
+import { ghostChannels } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
 import { Plus } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
@@ -64,8 +66,9 @@ function stepsToBBT(steps, stepsPerBeat = STEPS_PER_BEAT) {
 const resizeCanvasToDisplay = (canvas, ctx) => {
     const dpr = window.devicePixelRatio || 1;
     const { width, height } = canvas.getBoundingClientRect();
-    const scaledWidth = width * dpr;
-    const scaledHeight = height * dpr;
+    // Whole pixels, or the browser stretches the drawing and blurs it
+    const scaledWidth = Math.round(width * dpr);
+    const scaledHeight = Math.round(height * dpr);
 
     if (canvas.width !== scaledWidth || canvas.height !== scaledHeight) {
         canvas.width = scaledWidth;
@@ -380,6 +383,23 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }, 300);
         return () => clearTimeout(timer);
     }, [liveZoomX, liveZoomY]);
+
+    // What the other instruments play in this pattern, shown under the edited notes
+    const [showGhostNotes, setShowGhostNotes] = useState(initialPrefs.showGhostNotes);
+    const toggleGhostNotes = useCallback(() => {
+        savePianoRollPrefs({ showGhostNotes: !showGhostNotes });
+        setShowGhostNotes(!showGhostNotes);
+    }, [showGhostNotes]);
+    const mutedTracks = useMixerStore(state => state.mutedChannels);
+    const trackColors = useMixerStore(useShallow(state =>
+        Object.fromEntries((state.mixerTracks || []).map(track => [track.id, track.color]))
+    ));
+    const patternData = patterns?.[activePatternId]?.data;
+    const ghosts = useMemo(
+        () => (showGhostNotes ? ghostChannels(patternData, instruments, currentInstrument?.id, mutedTracks, trackColors) : []),
+        [showGhostNotes, patternData, instruments, currentInstrument?.id, mutedTracks, trackColors]
+    );
+    useEffect(() => markBackgroundDirty(), [ghosts, markBackgroundDirty]);
 
     // Compute per-instrument note counts for Instrument Switcher dropdown
     const noteCountByInstrument = useMemo(() => {
@@ -983,9 +1003,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         const payload = {
             ...engineRef.current,
             snapValue,
-            qualityLevel,
             scaleHighlight: scaleHighlightEnabled ? getScaleSystem() : null,
             pads,
+            ghosts,
             activeKeyboardNote,  // ✅ Add for keyboard preview highlight
             isSelectingTimeRange: noteInteractions.isSelectingTimeRange,
             timeRangeSelection: noteInteractions.timeRangeSelection
@@ -995,7 +1015,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         if (timelineRenderer) {
             timelineRenderer.render(ctx, payload);
         }
-    }, [pads, activeKeyboardNote, qualityLevel, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer, noteInteractions.isSelectingTimeRange, noteInteractions.timeRangeSelection]);
+    }, [pads, ghosts, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer, noteInteractions.isSelectingTimeRange, noteInteractions.timeRangeSelection]);
 
     const paintNotesLayer = useCallback((clipRect) => {
         const canvas = notesCanvasRef.current;
@@ -1788,6 +1808,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onKeyboardPianoModeChange={setKeyboardPianoMode}
                 keyboardPianoSettings={keyboardPianoSettings}
                 onKeyboardPianoSettingsChange={setKeyboardPianoSettings}
+                showGhostNotes={showGhostNotes}
+                onGhostNotesToggle={toggleGhostNotes}
                 showVelocityLane={showVelocityLane}
                 onShowVelocityLaneChange={setShowVelocityLane}
                 showCCLanes={showCCLanes}

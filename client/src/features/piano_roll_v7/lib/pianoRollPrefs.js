@@ -19,6 +19,7 @@ export const DEFAULT_PIANO_ROLL_PREFS = {
   scaleRoot: 0, // C
   scaleType: 'major',
   scaleHighlightEnabled: true,
+  showGhostNotes: true, // what the other instruments play
   showVelocityLane: true,
   showCCLanes: false,
   showNoteProperties: false,
@@ -91,6 +92,10 @@ function sanitizePrefs(raw) {
       typeof raw.scaleHighlightEnabled === 'boolean'
         ? raw.scaleHighlightEnabled
         : DEFAULT_PIANO_ROLL_PREFS.scaleHighlightEnabled,
+    showGhostNotes:
+      typeof raw.showGhostNotes === 'boolean'
+        ? raw.showGhostNotes
+        : DEFAULT_PIANO_ROLL_PREFS.showGhostNotes,
     showVelocityLane:
       typeof raw.showVelocityLane === 'boolean'
         ? raw.showVelocityLane

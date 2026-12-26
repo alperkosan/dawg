@@ -1,7 +1,8 @@
 import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { globalStyleCache } from '../../../lib/rendering/StyleCache.js';
+import { scaleOf } from '@/lib/rendering/crisp';
 import { parseHex, mix, css, inkOn, velocityFill } from '../utils/noteColors.js';
-import { shownLength } from '../utils/noteShape.js';
+import { noteBox } from '../utils/noteShape.js';
 
 const KEYBOARD_WIDTH = 80;
 const RULER_HEIGHT = 30;
@@ -46,6 +47,7 @@ function dragged(note, dragState, snap) {
 export class PremiumNoteRenderer {
     renderNotes(ctx, notes, dimensions, viewport, selectedNoteIds, hoveredNoteId, activeTool = 'select', dragState = null, snapValue = 1, lod = 0, noteColor = null, pads = null) {
         const palette = this.palette(noteColor);
+        const scale = scaleOf(ctx);
         const draggedIds = dragState?.currentDelta
             ? new Set(dragState.noteIds || [dragState.noteId])
             : null;
@@ -62,7 +64,8 @@ export class PremiumNoteRenderer {
             isHovered: hoveredNoteId === note.id,
             isEraserTarget: activeTool === 'eraser' && hoveredNoteId === note.id,
             lod,
-            pads
+            pads,
+            scale
         });
         // The selection lies on top
         for (const note of notes) if (!selectedNoteIds.has(note.id)) draw(note);
@@ -83,12 +86,8 @@ export class PremiumNoteRenderer {
         };
     }
 
-    renderNote(ctx, note, { stepWidth, keyHeight }, viewport, palette, { isSelected, isHovered, isEraserTarget, lod, pads }) {
-        const x = Math.round(note.startTime * stepWidth);
-        const y = Math.round((127 - note.pitch) * keyHeight);
-        // One pixel short, so neighbours and grid lines stay readable
-        const width = Math.max(Math.round(shownLength(note, stepWidth) * stepWidth) - 1, 1);
-        const height = Math.round(keyHeight) - 1;
+    renderNote(ctx, note, dimensions, viewport, palette, { isSelected, isHovered, isEraserTarget, lod, pads, scale }) {
+        const { x, y, width, height } = noteBox(note, dimensions, scale);
         if (!Number.isFinite(x + y + width) || !(height > 0)) return;
         if (x + width < viewport.scrollX || x > viewport.scrollX + viewport.width ||
             y + height < viewport.scrollY || y > viewport.scrollY + viewport.height) return;
@@ -147,7 +146,7 @@ export class PremiumNoteRenderer {
     renderPreviewNote(ctx, note, dimensions, viewport, noteColor = null) {
         ctx.save();
         ctx.globalAlpha = 0.4;
-        this.renderNote(ctx, note, dimensions, viewport, this.palette(noteColor), { lod: 3 });
+        this.renderNote(ctx, note, dimensions, viewport, this.palette(noteColor), { lod: 3, scale: scaleOf(ctx) });
         ctx.restore();
     }
 

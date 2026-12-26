@@ -1,20 +1,20 @@
 // src/features/piano_roll_v7/renderer.js
 import { premiumNoteRenderer } from './renderers/noteRenderer.js';
 import { globalStyleCache } from '../../lib/rendering/StyleCache.js';
-import { lift, onLight, shade } from '@/lib/rendering/themeInk';
+import { ink, lift, onLight, shade } from '@/lib/rendering/themeInk';
+import { horizontals, scaleOf, snap, verticals } from '@/lib/rendering/crisp';
 import { padAt } from '@/lib/audio/instruments/sample/pads';
+import { isInView } from './utils/ghostNotes.js';
+import { crispScroll, gridLines, rowLines } from './utils/gridLines.js';
+import { css, parseHex } from './utils/noteColors.js';
+import { noteBox } from './utils/noteShape.js';
 
 const RULER_HEIGHT = 30;
 const KEYBOARD_WIDTH = 80;
 const NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-// ✅ PERFORMANCE: Reusable arrays for grid batching (avoids allocation every frame)
-const gridBatchArrays = {
-    barLines: [],
-    beatLines: [],
-    snapLines: [],
-    otherLines: []
-};
+// Rank is told by strength alone: every line is one crisp pixel
+const GRID_INK = { bar: 0.32, beat: 0.15, step: 0.07, octave: 0.2, row: 0.07 };
 
 // Export drawPlayhead for separate playhead layer rendering
 export { drawPlayhead };
@@ -45,6 +45,7 @@ export function drawPianoRollBackground(ctx, engine) {
     ctx.fillRect(0, 0, viewport.width, viewport.height);
 
     drawGrid(ctx, engine);
+    drawGhostNotes(ctx, engine);
     drawTimeline(ctx, engine);
     drawTimeRangeSelection(ctx, engine); // ✅ Time-based selection (drawn before keys)
     drawLoopRegionOnTimeline(ctx, engine);
@@ -60,7 +61,7 @@ export function drawPianoRollForeground(ctx, engine) {
     drawSelectionArea(ctx, engine); // Selection area overlay
 }
 
-function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'high', scaleHighlight = null, activeKeyboardNote = null, pads = null }) {
+function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null, activeKeyboardNote = null, pads = null }) {
     // On a drum kit the rows that stand out are the ones with a drum
     if (pads) scaleHighlight = { getScale: () => pads, isNoteInScale: (note) => Boolean(padAt(pads, note)) };
 
@@ -70,12 +71,15 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
     ctx.beginPath();
     ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
     ctx.clip();
-    ctx.translate(-viewport.scrollX, -viewport.scrollY);
+    const scale = scaleOf(ctx);
+    ctx.translate(crispScroll(KEYBOARD_WIDTH, viewport.scrollX, scale), crispScroll(RULER_HEIGHT, viewport.scrollY, scale));
 
     const { stepWidth, keyHeight } = dimensions;
 
-    // ⚡ ADAPTIVE: Skip black keys in low quality mode
-    const skipBlackKeys = qualityLevel === 'low' && lod >= 2;
+    const fillRow = (key) => {
+        const y = snap(key * keyHeight, scale);
+        ctx.fillRect(0, y, dimensions.totalWidth, snap((key + 1) * keyHeight, scale) - y);
+    };
 
     // ✅ Scale highlighting rows depend ONLY on vertical keyHeight (never vanish on horizontal zoom out!)
     if (scaleHighlight && scaleHighlight.getScale() && keyHeight >= 8) {
@@ -84,15 +88,8 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
         for (let i = startKey; i <= endKey; i++) {
             const midiNote = 127 - i;
             const isInScale = scaleHighlight.isNoteInScale(midiNote);
-            const y = i * keyHeight;
-
-            if (isInScale) {
-                ctx.fillStyle = lift(0.045);
-                ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
-            } else {
-                ctx.fillStyle = shade(0.22);
-                ctx.fillRect(0, y, dimensions.totalWidth, keyHeight);
-            }
+            ctx.fillStyle = isInScale ? lift(0.045) : shade(0.22);
+            fillRow(i);
         }
     }
 
@@ -105,215 +102,25 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
         for (let i = startKey; i <= endKey; i++) {
             const midi = 127 - i;
             if ([1, 3, 6, 8, 10].includes(midi % 12)) {
-                ctx.fillRect(0, i * keyHeight, dimensions.totalWidth, keyHeight);
+                fillRow(i);
             }
         }
         ctx.globalAlpha = 1.0;
     }
 
-    const { startStep, endStep } = viewport.visibleSteps;
-
-    // snapValue bir ölçü içindeki step sayısını belirtir (16 = bar, 4 = beat, 1 = 16th note)
-    // Kullanıcı snap ayarı seçtiyse o ayara göre grid çiz
-    let gridStepIncrement = snapValue || 1;
-
-    // Triplet detection - check if current snap is a triplet value
-    const isTripletSnap = typeof snapValue === 'string' && snapValue.endsWith('T');
-
-    // ✅ FIX: Use exact fraction-based calculations for triplets to avoid floating point errors
-    if (isTripletSnap) {
-        // Parse triplet value once and cache it (e.g., "0.333333T" → 4/3 = 1.333...)
-        const baseValue = parseFloat(snapValue.replace('T', ''));
-        // Detect common triplet fractions and use exact values
-        if (Math.abs(baseValue - 1.333333) < 0.01) {
-            gridStepIncrement = 4 / 3; // Triplet quarter note (exact)
-        } else if (Math.abs(baseValue - 0.666666) < 0.01) {
-            gridStepIncrement = 2 / 3; // Triplet eighth note (exact)
-        } else if (Math.abs(baseValue - 0.333333) < 0.01) {
-            gridStepIncrement = 1 / 3; // Triplet sixteenth note (exact)
-        } else {
-            gridStepIncrement = baseValue; // Fallback for other triplet values
-        }
-    }
-
-    // ⚡ ADAPTIVE: Increase LOD aggressiveness in low quality mode
-    const qualityLodBoost = qualityLevel === 'low' ? 1 : (qualityLevel === 'medium' ? 0.5 : 0);
-
-    // ✅ FIX: LOD bazlı minimum grid increment - triplet için daha az agresif
-    let lodStepIncrement = 1;
-    if (isTripletSnap) {
-        // ✅ Triplet mode: LESS aggressive reduction to keep triplets visible longer
-        const effectiveLod = lod + qualityLodBoost;
-        if (effectiveLod >= 5) lodStepIncrement = 16; // Sadece bar'lar (çok uzakta)
-        else if (effectiveLod >= 4) lodStepIncrement = 8; // Yarım nota seviyesi
-        else if (effectiveLod >= 3) lodStepIncrement = 4; // Beat seviyesi
-        else if (effectiveLod >= 2) lodStepIncrement = gridStepIncrement * 3; // Her 3. triplet (beat aligned)
-        else lodStepIncrement = gridStepIncrement; // Tüm triplet'ler (LOD 0-1)
-    } else {
-        // Regular mode - daha agresif LOD azaltması
-        const effectiveLod = lod + qualityLodBoost;
-        if (effectiveLod >= 4) lodStepIncrement = 16; // Sadece bar'lar
-        else if (effectiveLod >= 3) lodStepIncrement = Math.max(8, gridStepIncrement * 4); // Yarım nota seviyesi
-        else if (effectiveLod >= 2) lodStepIncrement = Math.max(4, gridStepIncrement * 2); // Beat seviyesi
-        else lodStepIncrement = gridStepIncrement; // Tüm grid'ler
-    }
-
-    // ✅ FIX: Keep active snap grid lines visible whenever they have >= 10px spacing
-    // so notes never appear to snap onto "invisible" mid-cell positions!
-    const snapSpacingPx = gridStepIncrement * stepWidth;
-    let effectiveStepIncrement;
-    if (snapSpacingPx >= 10) {
-        effectiveStepIncrement = gridStepIncrement;
-    } else if (isTripletSnap) {
-        effectiveStepIncrement = lod >= 3 ? lodStepIncrement : gridStepIncrement;
-    } else {
-        effectiveStepIncrement = lod >= 2 ? lodStepIncrement : gridStepIncrement;
-    }
-    const startLine = Math.floor(startStep / effectiveStepIncrement) * effectiveStepIncrement;
-
-    // ✅ PERFORMANCE: Reuse arrays instead of creating new ones every frame
-    const barLines = gridBatchArrays.barLines;
-    const beatLines = gridBatchArrays.beatLines;
-    const snapLines = gridBatchArrays.snapLines;
-    const otherLines = gridBatchArrays.otherLines;
-
-    // Clear arrays (much faster than creating new arrays)
-    barLines.length = 0;
-    beatLines.length = 0;
-    snapLines.length = 0;
-    otherLines.length = 0;
-
-    // Precision-safe loop için integer counter kullan
-    const startCounter = Math.floor(startLine / effectiveStepIncrement);
-    const endCounter = Math.ceil(endStep / effectiveStepIncrement);
-
-    for (let counter = startCounter; counter < endCounter; counter++) {
-        const step = counter * effectiveStepIncrement;
-        if (step >= endStep) break; // Güvenlik kontrolü
-
-        const x = step * stepWidth;
-        const isBar = Math.abs(step % 16) < 0.001;
-        const isBeat = Math.abs(step % 4) < 0.001;
-        // Floating point safe snap grid detection
-        const isSnapGridLine = Math.abs(step % gridStepIncrement) < 0.01;
-
-        if (isBar) {
-            barLines.push(x);
-        } else if (isBeat && gridStepIncrement <= 4 && !isTripletSnap && lod < 3) {
-            beatLines.push(x);
-        } else if (isSnapGridLine) {
-            // Snap grid lines - triplet mode'da LOD-aware hierarchy
-            if (isTripletSnap) {
-                // ✅ FIX: Use exact integer-based triplet beat detection
-                // Calculate subdivision index using exact fraction math
-                const exactSubdivisionIndex = step / gridStepIncrement;
-                const subdivisionIndex = Math.round(exactSubdivisionIndex);
-                // Check if we're on an exact triplet subdivision (within tolerance for floating point)
-                const isExactSubdivision = Math.abs(exactSubdivisionIndex - subdivisionIndex) < 0.001;
-                // Every 3rd triplet subdivision is a beat
-                const isTripletBeat = isExactSubdivision && (subdivisionIndex % 3 === 0);
-
-                // Triplet beat hierarchy
-                if (isTripletBeat) {
-                    snapLines.push(x);
-                } else if (lod < 2) {
-                    snapLines.push(x);
-                } else {
-                    // Yüksek LOD'da triplet subdivision'ları skip et
-                    continue;
-                }
-            } else {
-                // Regular snap grid lines — keep visible whenever spacing >= 10px
-                if (snapSpacingPx < 10) {
-                    if (lod >= 3 && gridStepIncrement < 4) {
-                        continue;
-                    } else if (lod >= 2 && gridStepIncrement < 2) {
-                        continue;
-                    }
-                }
-                snapLines.push(x);
-            }
-        } else {
-            // Diğer grid lines - LOD bazlı aggressive filtreleme
-            if (isTripletSnap && lod >= 2) {
-                continue;
-            } else if (!isTripletSnap && lod >= 3) {
-                continue;
-            }
-            otherLines.push(x);
-        }
-    }
-
-    // ⚡ PERFORMANCE: Draw all lines of same type in one batch
-    const gridHeight = dimensions.totalHeight;
-
-    // Draw bar lines (thickest)
-    if (barLines.length > 0) {
-        ctx.beginPath();
-        const borderStrong = globalStyleCache.get('--zenith-border-strong');
-        ctx.strokeStyle = borderStrong || `rgba(180, 188, 208, ${lod > 2 ? 0.4 : 0.7})`;
-        ctx.lineWidth = lod > 2 ? 1.2 : 1.5;
-        for (const x of barLines) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, gridHeight);
-        }
-        ctx.stroke();
-    }
-
-    // Draw beat lines
-    if (beatLines.length > 0) {
-        ctx.beginPath();
-        const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || `rgba(100, 110, 140, ${lod > 2 ? 0.3 : 0.5})`;
-        ctx.lineWidth = 0.8;
-        for (const x of beatLines) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, gridHeight);
-        }
-        ctx.stroke();
-    }
-
-    // Draw snap lines
-    if (snapLines.length > 0) {
-        ctx.beginPath();
-        const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || `rgba(120, 130, 150, ${lod > 2 ? 0.2 : 0.4})`;
-        ctx.lineWidth = 0.6;
-        for (const x of snapLines) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, gridHeight);
-        }
-        ctx.stroke();
-    }
-
-    // Draw other lines (thinnest)
-    if (otherLines.length > 0) {
-        ctx.beginPath();
-        const borderSubtle = globalStyleCache.get('--zenith-border-subtle');
-        ctx.strokeStyle = borderSubtle || `rgba(80, 88, 112, ${lod >= 2 ? 0.05 : 0.3})`;
-        ctx.lineWidth = lod >= 2 ? 0.2 : 0.4;
-        for (const x of otherLines) {
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, gridHeight);
-        }
-        ctx.stroke();
-    }
-
-    // ⚡ PERFORMANCE: Batch horizontal grid lines (vertical keyHeight-driven — never vanish on horizontal zoom out!)
+    // Rows depend only on the vertical zoom
     if (keyHeight >= 8) {
-        const { startKey, endKey } = viewport.visibleKeys;
-        ctx.beginPath();
-        const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || 'rgba(100, 116, 139, 0.26)';
-        ctx.lineWidth = 0.5;
-        const gridWidth = dimensions.totalWidth;
-        for (let key = startKey; key <= endKey; key++) {
-            const y = key * keyHeight;
-            ctx.moveTo(0, y);
-            ctx.lineTo(gridWidth, y);
-        }
-        ctx.stroke();
+        const { rows, octaves } = rowLines(viewport.visibleKeys);
+        const toY = (key) => key * keyHeight;
+        horizontals(ctx, rows.map(toY), 0, dimensions.totalWidth, ink(GRID_INK.row));
+        horizontals(ctx, octaves.map(toY), 0, dimensions.totalWidth, ink(GRID_INK.octave));
     }
+
+    const { bars, beats, steps } = gridLines(viewport.visibleSteps, snapValue, stepWidth);
+    const toX = (step) => step * stepWidth;
+    verticals(ctx, steps.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.step));
+    verticals(ctx, beats.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.beat));
+    verticals(ctx, bars.map(toX), 0, dimensions.totalHeight, ink(GRID_INK.bar));
 
     // ✅ KEYBOARD PREVIEW HIGHLIGHT: Show which note is being previewed
     if (activeKeyboardNote !== null && activeKeyboardNote !== undefined) {
@@ -345,6 +152,30 @@ function drawGrid(ctx, { viewport, dimensions, lod, snapValue, qualityLevel = 'h
     ctx.restore();
 }
 
+/** The other instruments' notes, faint under the edited ones. Only a picture: nothing here can be clicked. */
+function drawGhostNotes(ctx, { viewport, dimensions, ghosts }) {
+    if (!ghosts?.length) return;
+
+    ctx.save();
+    ctx.translate(KEYBOARD_WIDTH, RULER_HEIGHT);
+    ctx.beginPath();
+    ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
+    ctx.clip();
+    const scale = scaleOf(ctx);
+    ctx.translate(crispScroll(KEYBOARD_WIDTH, viewport.scrollX, scale), crispScroll(RULER_HEIGHT, viewport.scrollY, scale));
+
+    const fallback = parseHex(globalStyleCache.get('--zenith-accent-cold')) || [111, 120, 145];
+    for (const { color, notes } of ghosts) {
+        ctx.fillStyle = css(parseHex(color) || fallback, 0.3);
+        for (const note of notes) {
+            if (!isInView(note, viewport, dimensions.stepWidth)) continue;
+            const { x, y, width, height } = noteBox(note, dimensions, scale);
+            ctx.fillRect(x, y, width, height);
+        }
+    }
+    ctx.restore();
+}
+
 function drawTimeline(ctx, { viewport, dimensions }) {
     // ✅ SINGLE CLEAN PIXEL-ADAPTIVE RULER (zero overlapping numbers at any zoom level!)
     ctx.save();
@@ -352,7 +183,7 @@ function drawTimeline(ctx, { viewport, dimensions }) {
     ctx.beginPath();
     ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, RULER_HEIGHT);
     ctx.clip();
-    ctx.translate(-viewport.scrollX, 0);
+    ctx.translate(crispScroll(KEYBOARD_WIDTH, viewport.scrollX, scaleOf(ctx)), 0);
 
     const bgSecondary = globalStyleCache.get('--zenith-bg-secondary');
     ctx.fillStyle = bgSecondary || '#202229';
@@ -401,31 +232,9 @@ function drawTimeline(ctx, { viewport, dimensions }) {
         }
     }
 
-    // Draw bar tick marks
-    if (barTicks.length > 0) {
-        ctx.beginPath();
-        const borderStrong = globalStyleCache.get('--zenith-border-strong');
-        ctx.strokeStyle = borderStrong || 'rgba(148, 163, 184, 0.75)';
-        ctx.lineWidth = 1;
-        for (const x of barTicks) {
-            ctx.moveTo(x, RULER_HEIGHT - 12);
-            ctx.lineTo(x, RULER_HEIGHT);
-        }
-        ctx.stroke();
-    }
-
-    // Draw beat tick marks
-    if (beatTicks.length > 0) {
-        ctx.beginPath();
-        const borderMedium = globalStyleCache.get('--zenith-border-medium');
-        ctx.strokeStyle = borderMedium || 'rgba(100, 116, 139, 0.5)';
-        ctx.lineWidth = 0.75;
-        for (const x of beatTicks) {
-            ctx.moveTo(x, RULER_HEIGHT - 6);
-            ctx.lineTo(x, RULER_HEIGHT);
-        }
-        ctx.stroke();
-    }
+    // Ticks stand on the grid lines below them
+    verticals(ctx, beatTicks, RULER_HEIGHT - 6, 6, ink(0.3));
+    verticals(ctx, barTicks, RULER_HEIGHT - 12, 12, ink(0.5));
 
     // Draw bar numbers (always crisp, left-aligned just past the bar line)
     if (barLabels.length > 0) {
@@ -598,7 +407,7 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote, pads }) {
     ctx.beginPath();
     ctx.rect(0, 0, KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
     ctx.clip();
-    ctx.translate(0, -viewport.scrollY);
+    ctx.translate(0, crispScroll(RULER_HEIGHT, viewport.scrollY, scaleOf(ctx)));
 
     const { startKey, endKey } = viewport.visibleKeys;
     const keyHeight = dimensions.keyHeight;
@@ -685,7 +494,8 @@ function drawNotes(ctx, engine) {
     ctx.beginPath();
     ctx.rect(0, 0, engine.viewport.width - KEYBOARD_WIDTH, engine.viewport.height - RULER_HEIGHT);
     ctx.clip();
-    ctx.translate(-engine.viewport.scrollX, -engine.viewport.scrollY);
+    const scale = scaleOf(ctx);
+    ctx.translate(crispScroll(KEYBOARD_WIDTH, engine.viewport.scrollX, scale), crispScroll(RULER_HEIGHT, engine.viewport.scrollY, scale));
 
     // Render real notes using premium renderer with dragState for visual feedback
     premiumNoteRenderer.renderNotes(

@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   Combine,
   Link2,
+  Layers,
   ChevronDown,
   Circle,
   Eye,
@@ -95,6 +96,8 @@ function Toolbar({
   onKeyboardPianoModeChange,
   keyboardPianoSettings = { baseOctave: 4, scale: 'chromatic' },
   onKeyboardPianoSettingsChange,
+  showGhostNotes = true,
+  onGhostNotesToggle = null,
   showVelocityLane = true,
   onShowVelocityLaneChange = null,
   showCCLanes = false,
@@ -532,6 +535,18 @@ function Toolbar({
 
         {/* View Lane Toggles */}
         <div className="prv7-btn-pair">
+          {onGhostNotesToggle && (
+            <button
+              type="button"
+              className={`prv7-icon-btn ${showGhostNotes ? 'is-active' : ''}`}
+              onClick={() => onGhostNotesToggle()}
+              title={showGhostNotes ? t('pr.ghostsHide') : t('pr.ghostsShow')}
+              aria-label={t('pr.ghosts')}
+              aria-pressed={showGhostNotes}
+            >
+              <Layers size={15} />
+            </button>
+          )}
           {onShowVelocityLaneChange && (
             <button
               type="button"
