@@ -150,6 +150,8 @@ export class InstrumentService {
         }
 
         try {
+            // Nothing to give back: its volume was never taken away. Projects say "not muted" of every channel when they open
+            if (!isMuted && !instrument.isMuted) return true;
             instrument.isMuted = Boolean(isMuted);
             if (typeof instrument.setMute === 'function') {
                 instrument.setMute(isMuted);

@@ -179,7 +179,7 @@ export class SingleSampleInstrument extends BaseInstrument {
         try {
             // Create master gain
             this.masterGain = this.audioContext.createGain();
-            this.masterGain.gain.setValueAtTime(0.8, this.audioContext.currentTime);
+            this.masterGain.gain.value = 0.8; // not scheduled: muting reads it back, maybe before anything has played
             this.output = this.masterGain;
 
             this._isInitialized = true;

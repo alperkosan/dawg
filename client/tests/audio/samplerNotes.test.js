@@ -203,3 +203,21 @@ describe('letting go of a key', () => {
     expect(await fades({})).toEqual({ straight: [[0, expect.closeTo(2.4)]], curved: [] });
   });
 });
+
+describe('a channel that was silenced', () => {
+  const service = (instrument, context) => { const s = new InstrumentService({ audioContext: context }); s.instruments = new Map([['s', instrument]]); return s; };
+
+  it('comes back as loud as it was, also when the project was opened with it silent', async () => {
+    const { instrument, context } = await sampler({ gain: 1 }), { gain } = instrument.masterGain, s = service(instrument, context);
+    s.setInstrumentMute('s', true); // nothing has played yet, so nothing scheduled has happened yet either
+    expect(gain.setTargetAtTime.mock.calls.at(-1)[0]).toBe(0);
+    s.setInstrumentMute('s', false);
+    expect(gain.setTargetAtTime.mock.calls.at(-1)[0]).toBe(0.8);
+  });
+
+  it('is left alone when it never was silent', async () => {
+    const { instrument, context } = await sampler({ gain: 1 }), { gain } = instrument.masterGain;
+    service(instrument, context).setInstrumentMute('s', false);
+    expect(gain.setTargetAtTime).not.toHaveBeenCalled();
+  });
+});

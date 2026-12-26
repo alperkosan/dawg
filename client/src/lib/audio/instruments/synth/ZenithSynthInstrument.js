@@ -93,7 +93,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             const initialMasterGain = typeof this.data?.masterGainValue === 'number' && Number.isFinite(this.data.masterGainValue)
                 ? this.data.masterGainValue
                 : 0.72;
-            this.masterGain.gain.setValueAtTime(initialMasterGain, this.audioContext.currentTime);
+            this.masterGain.gain.value = initialMasterGain; // not scheduled: muting reads it back, maybe before anything has played
 
             // Built-in Studio Stereo FX Bus (Drive -> EQ -> Dimension Chorus -> Ping-Pong Delay -> Lush Reverb -> Limiter)
             this.effects = new SynthMasterFX(this.audioContext);
