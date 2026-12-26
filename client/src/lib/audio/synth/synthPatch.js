@@ -35,7 +35,7 @@ const MORPH = { waveformB: '', morph: 0 };
 const SUPERSAW = { unisonVoices: 7, unisonDetune: 50, unisonSpread: 50 };
 const ENV = { delay: 0, attack: 0.01, hold: 0, decay: 0.2, sustain: 0.8, release: 0.4, velocitySensitivity: 0.7 };
 const FILTER = { type: 'lowpass', cutoff: 2000, resonance: 1, envelopeAmount: 0, velocitySensitivity: 0.5, keyTracking: 0, drive: 0 };
-const FX = { drive: 0, eq: { low: 0, mid: 0, high: 0 }, chorus: { mix: 0 }, delay: { wet: 0 }, reverb: { wet: 0, roomType: 'hall' } };
+const FX = { drive: 0, eq: { low: 0, mid: 0, high: 0 }, chorus: { mix: 0 }, delay: { wet: 0 }, reverb: { wet: 0, roomType: 'hall' }, trim: 0 };
 // Nova spells these out, so that a macro has something to start from (the same values SynthMasterFX falls back to)
 const NOVA_FX = { chorus: { rate: 0.65 }, delay: { timeLeft: 0.25, timeRight: 0.375, feedback: 0.32 } };
 const FM = { enabled: false, ratio: 2, depth: 0, decay: 0.25, sustain: 0, waveform: 'sine', targetOsc: 0 };

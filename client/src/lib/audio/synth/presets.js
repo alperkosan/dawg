@@ -6,6 +6,8 @@
  * and dialed-in built-in Studio Stereo FX (Drive, EQ, Dimension Chorus, Delay, Reverb).
  */
 
+import { VOLT_TRIMS } from './presetTrims.js';
+
 const osc = (overrides = {}) => ({
   enabled: true,
   waveform: 'warm_saw',
@@ -350,11 +352,14 @@ export function getPresetNames() {
 
 /**
  * Get preset by name (supports both active DAWG Volt presets and legacy aliases)
+ * @param voicing 0 for the sound of old projects, see synthPatch.js
  */
-export function getPreset(name) {
+export function getPreset(name, voicing = 1) {
   const resolved = SYNTH_PRESETS[name] ? name : (LEGACY_VA_ALIASES[name] || 'E. Piano');
   const preset = SYNTH_PRESETS[resolved];
-  return preset ? JSON.parse(JSON.stringify(preset)) : null;
+  if (!preset) return null;
+  const trim = voicing === 0 ? 0 : VOLT_TRIMS[resolved];
+  return JSON.parse(JSON.stringify({ ...preset, voicing, effects: { ...preset.effects, trim } }));
 }
 
 /**

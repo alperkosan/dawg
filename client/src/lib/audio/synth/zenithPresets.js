@@ -14,6 +14,7 @@ import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
+import { NOVA_TRIMS } from './presetTrims.js';
 
 const IDLE_LFOS = [
   { frequency: 0, depth: 0, waveform: 'sine', tempoSync: false, tempoSyncRate: '1/4' },
@@ -898,11 +899,16 @@ const LEGACY_ZENITH_ALIASES = {
 };
 
 /** The factory sounds were mixed with the quieter drive of voicing 0. The strike does not pass through it. */
-function revoice(preset) {
-  const { filter, transient, modulation, masterVolume } = preset;
+function revoice(preset, name) {
+  const { filter, transient, modulation, masterVolume, effects } = preset;
   const drive = drivenBy(filter.drive, modulation.some((slot) => slot.enabled && slot.destination === 'filter.drive'));
   const loss = drive ? oldDriveLoss(drive) : 1;
-  return { ...preset, masterVolume: masterVolume * loss, transient: { ...transient, level: (transient.level || 0) / loss } };
+  return {
+    ...preset,
+    masterVolume: masterVolume * loss,
+    transient: { ...transient, level: (transient.level || 0) / loss },
+    effects: { ...effects, trim: NOVA_TRIMS[name] },
+  };
 }
 
 /**
@@ -915,7 +921,7 @@ export function getZenithPreset(presetName, voicing = 1) {
     : (LEGACY_ZENITH_ALIASES[presetName] || 'Crystal FM Keys');
   const factory = ZENITH_PRESETS[resolved];
   if (!factory) return null;
-  const preset = voicing === 0 ? factory : revoice(factory);
+  const preset = voicing === 0 ? factory : revoice(factory, resolved);
   const category = Object.entries(getZenithPresetsByCategory()).find(([, names]) => names.includes(resolved))?.[0];
   return JSON.parse(JSON.stringify({ ...preset, voicing, macros: factoryMacros(preset, category) }));
 }

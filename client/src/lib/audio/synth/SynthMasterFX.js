@@ -396,9 +396,17 @@ export class SynthMasterFX {
    */
   update(params) {
     if (!params || this._disposed) return;
+    const first = !this._lastParams;
     this._lastParams = params;
     const now = this.context.currentTime;
     const fx = params.effects ? { ...params, ...params.effects } : params;
+
+    // Level of a factory sound (dB), see presetTrims.js
+    if (fx.trim !== undefined) {
+      const level = 10 ** (Math.max(-24, Math.min(24, fx.trim)) / 20);
+      if (first) this.output.gain.value = level;
+      else this.output.gain.setTargetAtTime(level, now, 0.02);
+    }
 
     // 3-Band EQ (always lightweight)
     if (fx.eq) {
@@ -592,6 +600,7 @@ export class SynthMasterFX {
       chorus: { mix: 0, rate: 0.65, depth: 0.0025 },
       delay: { wet: 0, time: 0.25, feedback: 0.3, filterFreq: 4200 },
       reverb: { wet: 0, roomType: 'hall', damping: 6800 },
+      trim: 0,
     });
   }
 

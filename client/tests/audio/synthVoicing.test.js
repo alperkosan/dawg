@@ -2,10 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
-import { readPatch } from '@/lib/audio/synth/synthPatch';
+import { patchToEngine, readPatch, savedPatch } from '@/lib/audio/synth/synthPatch';
+import { NOVA_TRIMS, VOLT_TRIMS } from '@/lib/audio/synth/presetTrims';
+import { SYNTH_PRESETS, getPresetNames } from '@/lib/audio/synth/presets';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
 import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
-import { getZenithPreset, getZenithPresetNames } from '@/lib/audio/synth/zenithPresets';
+import { ZENITH_PRESETS, getZenithPreset, getZenithPresetNames } from '@/lib/audio/synth/zenithPresets';
 import { driveCurve } from '@/lib/audio/synth/novaDrive';
 import { fakeContext } from './fakeAudio';
 
@@ -139,5 +141,41 @@ describe('the waves of the saws and pulses', () => {
     expect(heard(now)).toBeGreaterThan(5000);
     // The colour of the lower harmonics is the recipe itself
     for (let k = 1; k <= 32; k++) expect(now[k]).toBeCloseTo(before[k], 6);
+  });
+});
+
+describe('the loudness of factory sounds', () => {
+  const made = async (Instrument, instrument) => {
+    const synth = new Instrument(instrument, fakeContext());
+    await synth.initialize();
+    return synth;
+  };
+  const out = (synth) => synth.effects.output.gain.now;
+
+  it('is evened out for every sound of both synths', () => {
+    expect(Object.keys(NOVA_TRIMS).sort()).toEqual(getZenithPresetNames().sort());
+    expect(Object.keys(VOLT_TRIMS).sort()).toEqual(getPresetNames().sort());
+    for (const trim of [...Object.values(NOVA_TRIMS), ...Object.values(VOLT_TRIMS)]) expect(Math.abs(trim)).toBeLessThan(20);
+  });
+
+  it.each([
+    ['zenith', ZenithSynthInstrument, 'Drill Glide Bass', ZENITH_PRESETS, NOVA_TRIMS],
+    ['vasynth', VASynthInstrument, '808 Bass', SYNTH_PRESETS, VOLT_TRIMS],
+  ])('an old %s, stored by the name of its sound, keeps volume, drive and strike', async (type, Instrument, presetName, factory, trims) => {
+    const old = await made(Instrument, open({ type, presetName }));
+    expect(old.preset).toMatchObject({ voicing: 0, masterVolume: factory[presetName].masterVolume, filter: factory[presetName].filter });
+    if (type === 'zenith') expect(old.preset.transient.level).toBe(factory[presetName].transient.level);
+    expect(out(old)).toBe(1);
+    const now = await made(Instrument, { id: 'y', name: 'y', type, presetName });
+    expect(20 * Math.log10(out(now))).toBeCloseTo(trims[presetName], 5);
+  });
+
+  it('goes with the sound: one the user saved before is not trimmed like the one it replaces', async () => {
+    const synth = await made(ZenithSynthInstrument, { id: 'x', name: 'x', type: 'zenith', presetName: 'Drill Glide Bass' });
+    const { voicing: _, ...before } = readPatch('zenith', { presetName: KEYS, voicing: 0 });
+    delete before.effects.trim;
+    synth.updateParameters(patchToEngine('zenith', savedPatch('zenith', before)));
+    expect(out(synth)).toBe(1);
+    expect(synth.preset.voicing).toBe(0);
   });
 });
