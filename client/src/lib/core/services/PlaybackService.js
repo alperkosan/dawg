@@ -18,6 +18,15 @@ import EventBus from '../EventBus.js';
 import { PlaybackServiceAdapter } from './PlaybackServiceAdapter.js';
 import { initSchedulerDiagnostics } from '../scheduling/SchedulerDiagnostics.js';
 import { userLoop } from '../loopRange.js';
+import { holdParam, rampParam, resetParam } from '../../audio/utils/paramRamp.js';
+
+// Stopping: the master fades, what sounds is taken apart in the silence, and the master comes back
+const FADE_STEPS = Array.from({ length: 16 }, (_, i) => 0.5 + 0.5 * Math.cos((Math.PI * (i + 1)) / 16));
+const FADE = 0.02; // seconds
+const FADES_AFTER = 0.002; // the fade is planned a little ahead of the audio thread, or it would begin with a step
+const VOICES_END = 0.012; // the last fades of voices, before the tails are emptied for good
+const ON_ITS_WAY = 0.025; // what the mixer still had inside when the tails were emptied
+const SILENT = 0.0001;
 
 export class PlaybackService {
     /**
@@ -73,6 +82,7 @@ export class PlaybackService {
         this._savedMasterGain = null;
         this._seekRestoreEndTime = 0;
         this._stopRestoreTimer = null;
+        this._pendingSilence = false; // the master is fading, and what sounds will be stopped after it
         this._seekGainCleanupTimer = null;
 
         // ✅ LIVE NOTE SCHEDULING: Bind global events for immediate note scheduling
@@ -388,8 +398,7 @@ export class PlaybackService {
         // so stray ringing preview notes or reverb/delay tails are silenced immediately.
         if (!wasActive && !wasNonZero) {
             try {
-                this._stopAllSounds();
-                this._flushAllEffectTailsWithAntiClick();
+                this._goQuiet();
             } catch (error) {
                 logger.error(NAMESPACES.AUDIO, 'Failed to panic-flush on idle stop():', error);
             }
@@ -397,6 +406,9 @@ export class PlaybackService {
         }
 
         try {
+            // Before anything that sounds is touched
+            this._goQuiet();
+
             // ✅ CRITICAL: Stop scheduler FIRST to prevent new notes
             if (this.schedulerService) {
                 this.schedulerService.stop();
@@ -415,11 +427,6 @@ export class PlaybackService {
                 // ✅ FIX #2: Cleanup loop listener on stop (use stored bound reference)
                 this.transport.off('loop', this._boundHandleLoopRestart);
             }
-
-            // Stop all instrument voices & built-in synth FX tails immediately,
-            // then flush all mixer insert effect tails with an anti-click master dip.
-            this._stopAllSounds();
-            this._flushAllEffectTailsWithAntiClick();
 
             // Reset state
             // ✅ UNIFIED: State now comes from SAB via getters
@@ -455,6 +462,9 @@ export class PlaybackService {
         }
 
         try {
+            // So pausing leaves the mixer meters completely silent
+            this._goQuiet();
+
             // Stop scheduler & ContinuousScheduler (including active audio clips) FIRST
             if (this.schedulerService) {
                 this.schedulerService.stop();
@@ -469,11 +479,6 @@ export class PlaybackService {
             if (this.transport) {
                 this.transport.pause();
             }
-
-            // Immediately stop active instrument voices & flush effect tails click-freely
-            // so pausing in Song/Pattern mode leaves mixer meters completely silent.
-            this._stopAllSounds();
-            this._flushAllEffectTailsWithAntiClick();
 
             // ✅ UNIFIED: State now comes from SAB via getters
             this._fallbackIsPlaying = false;
@@ -1123,63 +1128,69 @@ export class PlaybackService {
     }
 
     /**
-     * Click-free stop flush: dip masterGain briefly over 8ms while voices fade & effect
-     * buffers reset, run a second tail flush once 8ms voice fades finish, then restore unity.
+     * Fade the master, and only then stop the voices and empty the effects. Taking a voice or a reverb apart
+     * ends it within one sample, which is a click unless nothing of it is heard any more.
      * @private
      */
-    _flushAllEffectTailsWithAntiClick() {
-        // Always flush synchronously first (also covers headless/unit tests)
-        this._flushAllEffectTails();
-
+    _goQuiet() {
+        if (this._pendingSilence) return; // on its way already
         const ctx = this.audioContext;
-        const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
-        if (!ctx || !masterGainNode?.gain) {
+        const gain = (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain;
+        if (!gain || ctx?.state !== 'running') {
+            this._silence();
+            this._flushAllEffectTails();
             return;
         }
 
-        if (this._stopRestoreTimer) {
-            clearTimeout(this._stopRestoreTimer);
-            this._stopRestoreTimer = null;
-        }
-        if (this._seekGainCleanupTimer) {
-            clearTimeout(this._seekGainCleanupTimer);
-            this._seekGainCleanupTimer = null;
-        }
+        clearTimeout(this._stopRestoreTimer);
+        clearTimeout(this._seekGainCleanupTimer);
+        this._seekGainCleanupTimer = null;
+        this._savedMasterGain ??= gain.value > 0.01 ? gain.value : 1;
 
-        const now = ctx.currentTime;
-        const gainParam = masterGainNode.gain;
-        if (this._savedMasterGain === undefined || this._savedMasterGain === null) {
-            const currentVal = typeof gainParam.value === 'number' && gainParam.value > 0.01 ? gainParam.value : 1.0;
-            this._savedMasterGain = currentVal;
-        }
+        const from = gain.value;
+        const start = ctx.currentTime + FADES_AFTER;
+        holdParam(gain, start, ctx.currentTime);
+        FADE_STEPS.forEach((step, i) => rampParam(gain, Math.max(SILENT, from * step), start + (FADE * (i + 1)) / FADE_STEPS.length));
 
-        try {
-            if (typeof gainParam.cancelAndHoldAtTime === 'function') {
-                gainParam.cancelAndHoldAtTime(now);
-            } else {
-                gainParam.cancelScheduledValues(now);
-                gainParam.setValueAtTime(gainParam.value, now);
-            }
-            gainParam.linearRampToValueAtTime(0.0001, now + 0.008);
-        } catch { /* ignore mock AudioParam limitations */ }
+        this._pendingSilence = true;
+        this._afterAudio(start + FADE, () => {
+            this._silence();
+            this._afterAudio(ctx.currentTime + VOICES_END, () => {
+                this._flushAllEffectTails();
+                this._afterAudio(ctx.currentTime + ON_ITS_WAY, () => this._restoreMaster(0.006));
+            });
+        });
+    }
 
+    /** Runs `next` once the audio clock has passed `time`; it can lag behind the timers of a busy page. */
+    _afterAudio(time, next, patience = 5) {
+        const left = (time - this.audioContext.currentTime) * 1000;
         this._stopRestoreTimer = setTimeout(() => {
-            this._stopRestoreTimer = null;
-            // Second flush after 8ms voice fades finish so zero fade-out energy lingers in reverb/delay tanks
-            this._flushAllEffectTails();
-            const restoreVal = this._savedMasterGain ?? 1.0;
-            this._savedMasterGain = null;
-            if (this.audioContext && masterGainNode?.gain) {
-                const t = this.audioContext.currentTime;
-                try {
-                    masterGainNode.gain.cancelScheduledValues(t);
-                    masterGainNode.gain.setValueAtTime(0.0001, t);
-                    masterGainNode.gain.linearRampToValueAtTime(restoreVal, t + 0.006);
-                } catch {
-                    masterGainNode.gain.value = restoreVal;
-                }
-            }
-        }, 28);
+            if (patience && this.audioContext.state === 'running' && this.audioContext.currentTime < time) this._afterAudio(time, next, patience - 1);
+            else next();
+        }, Math.max(4, left + 2));
+    }
+
+    /** Stop everything that sounds, in one go. */
+    _silence() {
+        this._pendingSilence = false;
+        this._stopAllSounds();
+    }
+
+    /** The level from before the fade or the seek. */
+    _restoreMaster(seconds) {
+        const level = this._savedMasterGain;
+        this._savedMasterGain = null;
+        this._stopRestoreTimer = null;
+        const gain = (this.engine?.masterGain || this.engine?.mixerService?.masterGain)?.gain;
+        if (level === null || level === undefined || !gain || !this.audioContext) return;
+        const now = this.audioContext.currentTime;
+        try {
+            resetParam(gain, gain.value, now);
+            rampParam(gain, level, now + seconds);
+        } catch {
+            gain.value = level;
+        }
     }
 
     /**
@@ -1187,29 +1198,15 @@ export class PlaybackService {
      * @private
      */
     _cancelPendingStopRestore() {
-        if (this._stopRestoreTimer) {
-            clearTimeout(this._stopRestoreTimer);
-            this._stopRestoreTimer = null;
+        clearTimeout(this._stopRestoreTimer);
+        clearTimeout(this._seekGainCleanupTimer);
+        this._seekGainCleanupTimer = null;
+        if (this._stopRestoreTimer && this._savedMasterGain !== null) {
+            // Play came before the silence was over: what it was waiting for happens now
+            if (this._pendingSilence) this._silence();
+            this._flushAllEffectTails();
         }
-        if (this._seekGainCleanupTimer) {
-            clearTimeout(this._seekGainCleanupTimer);
-            this._seekGainCleanupTimer = null;
-        }
-        const restoreVal = this._savedMasterGain;
-        this._savedMasterGain = null;
-        if (restoreVal !== undefined && restoreVal !== null) {
-            const masterGainNode = this.engine?.masterGain || this.engine?.mixerService?.masterGain;
-            if (this.audioContext && masterGainNode?.gain) {
-                const t = this.audioContext.currentTime;
-                try {
-                    masterGainNode.gain.cancelScheduledValues(t);
-                    masterGainNode.gain.setValueAtTime(masterGainNode.gain.value, t);
-                    masterGainNode.gain.linearRampToValueAtTime(restoreVal, t + 0.004);
-                } catch {
-                    masterGainNode.gain.value = restoreVal;
-                }
-            }
-        }
+        this._restoreMaster(0.004);
     }
 
     /**

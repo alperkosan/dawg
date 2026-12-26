@@ -164,8 +164,12 @@ describe('PlaybackService.stop() & MixerInsert.flushEffects()', () => {
     service._fallbackIsPlaying = true;
     service._currentPosition = 4;
 
-    // 1. Stop while playing
+    // 1. Stop while playing: nothing is taken apart until the master has faded
+    vi.useFakeTimers();
     service.stop();
+    expect(instStopAll).not.toHaveBeenCalled();
+    ctx.currentTime += 1;
+    vi.runAllTimers();
     expect(instStopAll).toHaveBeenCalledTimes(1);
     expect(instFlushTails).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({ type: 'reset' });
@@ -175,12 +179,15 @@ describe('PlaybackService.stop() & MixerInsert.flushEffects()', () => {
     mockEngine.transport.isPlaying = false;
     mockEngine.transport.getCurrentStep = () => 0;
     service.stop();
+    ctx.currentTime += 1;
+    vi.runAllTimers();
+    vi.useRealTimers();
     expect(instStopAll).toHaveBeenCalledTimes(2);
     expect(instFlushTails).toHaveBeenCalledTimes(2);
     expect(postMessage.mock.calls.filter(([msg]) => msg?.type === 'reset').length).toBeGreaterThanOrEqual(2);
   });
 
-  it('pause() immediately stops voices & flushes FX tails while preserving position for resume()', () => {
+  it('pause() stops voices & flushes FX tails while preserving position for resume()', () => {
     const ctx = createMockAudioContext();
     const insert = new MixerInsert(ctx, 'track-5', 'Haunted Choir');
     const postMessage = vi.fn();
@@ -212,7 +219,11 @@ describe('PlaybackService.stop() & MixerInsert.flushEffects()', () => {
     service._currentPosition = 512;
     service.schedulerAdapter = { useContinuousScheduler: true, onPlayPause };
 
+    vi.useFakeTimers();
     service.pause();
+    ctx.currentTime += 1;
+    vi.runAllTimers();
+    vi.useRealTimers();
 
     expect(onPlayPause).toHaveBeenCalledTimes(1);
     expect(transportPause).toHaveBeenCalledTimes(1);
