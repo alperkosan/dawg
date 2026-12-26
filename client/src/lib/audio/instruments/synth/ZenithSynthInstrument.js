@@ -64,7 +64,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         try {
             // Load preset (allow live snapshot preset override for 1:1 offline rendering)
             // A saved or edited sound sits on top of the factory preset it started from
-            const basePreset = { ...getZenithPreset(this.presetName), ...patchToPreset('zenith', this.data) };
+            const basePreset = { ...getZenithPreset(this.presetName, this.data.voicing), ...patchToPreset('zenith', this.data) };
             const overridePreset = this.data?.preset;
             if (overridePreset && typeof overridePreset === 'object') {
                 this.preset = {

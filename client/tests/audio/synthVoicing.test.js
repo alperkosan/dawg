@@ -5,6 +5,8 @@ import { importPack, listPresets, presetPatch, savePreset } from '@/services/ins
 import { readPatch } from '@/lib/audio/synth/synthPatch';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
 import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
+import { getZenithPreset, getZenithPresetNames } from '@/lib/audio/synth/zenithPresets';
+import { driveCurve } from '@/lib/audio/synth/novaDrive';
 import { fakeContext } from './fakeAudio';
 
 const KEYS = 'Crystal FM Keys';
@@ -75,5 +77,40 @@ describe('the filter envelope of a soft note', () => {
       expect(await sweep(Instrument, type, 0, 1000, 0)).toEqual([900, 2000]);
       expect(await sweep(Instrument, type, 0, -1500, 127)).toEqual([500, 2000]);
     });
+  });
+});
+
+describe('the drive in front of the filter', () => {
+  // Loudness of a sawtooth after the drive, in dB
+  const level = async (drive, voicing) => {
+    const preset = getZenithPreset(KEYS, voicing);
+    preset.filter = { ...preset.filter, drive };
+    const instrument = new ZenithSynthInstrument({ id: 'x', name: 'x', type: 'zenith', preset }, fakeContext());
+    await instrument.initialize();
+    instrument.noteOn(48, 100, 0.1);
+    const shaper = instrument.voices.values().next().value.filterDrive;
+    const through = (x) => (shaper ? shaper.curve[Math.round((x + 1) * 512)] : x);
+    const sum = Array.from({ length: 201 }, (_, i) => through((i - 100) / 200) ** 2).reduce((a, b) => a + b);
+    return 10 * Math.log10(sum / 201);
+  };
+
+  it('does not make the sound quieter when it is turned up', async () => {
+    const levels = await Promise.all([0, 0.01, 0.1, 0.35, 1].map((drive) => level(drive, 1)));
+    for (const [i, now] of levels.slice(1).entries()) expect(now).toBeGreaterThanOrEqual(levels[i] - 0.2);
+    expect(levels.at(-1) - levels[0]).toBeLessThan(3);
+  });
+
+  it('is what it was in old projects', async () => {
+    expect(await level(0.01, 0) - await level(0, 0)).toBeCloseTo(-7.9, 0);
+  });
+
+  it('leaves the factory sounds as loud as they were', () => {
+    for (const name of getZenithPresetNames()) {
+      const [now, before] = [getZenithPreset(name), getZenithPreset(name, 0)];
+      const { drive } = now.filter;
+      const out = (preset, voicing) => preset.masterVolume * (drive > 0.001 ? driveCurve(drive, voicing)[700] : 1);
+      expect(out(now, 1) / out(before, 0), name).toBeCloseTo(1, 5);
+      expect((now.masterVolume * now.transient.level) / (before.masterVolume * before.transient.level || 1), name).toBeCloseTo(before.transient.level ? 1 : 0, 5);
+    }
   });
 });

@@ -23,7 +23,8 @@ import {
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
 import { busesFedBy, renderOffsets, routeLatency } from './mixerRoutes.js';
-import { synthLatency } from './synth/SynthMasterFX.js';
+import { synthLatency } from './synth/synthLatency.js';
+import { isSynth, readPatch } from './synth/synthPatch.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -38,8 +39,10 @@ import { MixerInsert } from '../core/MixerInsert';
 // Only the paths before the master need relative scheduling offsets.
 function delays(tracks, ids, rate, includeTracks, includeMaster, instruments) {
   const trackLatencies = new Map();
-  const delayOf = ({ type, mixerTrackId } = {}) =>
-    (trackLatencies.get(mixerTrackId || 'master') || 0) + Math.floor(synthLatency(type) * rate);
+  const delayOf = (instrument = {}) => {
+    const { type, mixerTrackId, preset = isSynth(type) ? readPatch(type, instrument) : null } = instrument;
+    return (trackLatencies.get(mixerTrackId || 'master') || 0) + synthLatency(type, preset, rate);
+  };
   let globalMaxLatencySamples = 0;
   if (includeTracks) {
     for (const id of ids) {

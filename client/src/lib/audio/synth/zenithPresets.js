@@ -13,6 +13,7 @@
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { factoryMacros } from './zenithMacros.js';
+import { drivenBy, oldDriveLoss } from './novaDrive.js';
 
 const IDLE_LFOS = [
   { frequency: 0, depth: 0, waveform: 'sine', tempoSync: false, tempoSyncRate: '1/4' },
@@ -896,17 +897,27 @@ const LEGACY_ZENITH_ALIASES = {
   'Bell': 'Nexus Glass Bell',
 };
 
+/** The factory sounds were mixed with the quieter drive of voicing 0. The strike does not pass through it. */
+function revoice(preset) {
+  const { filter, transient, modulation, masterVolume } = preset;
+  const drive = drivenBy(filter.drive, modulation.some((slot) => slot.enabled && slot.destination === 'filter.drive'));
+  const loss = drive ? oldDriveLoss(drive) : 1;
+  return { ...preset, masterVolume: masterVolume * loss, transient: { ...transient, level: (transient.level || 0) / loss } };
+}
+
 /**
  * Get preset by name (supports both new DAWG Nova presets and legacy Zenith aliases)
+ * @param voicing 0 for the sound of old projects, see synthPatch.js
  */
-export function getZenithPreset(presetName) {
+export function getZenithPreset(presetName, voicing = 1) {
   const resolved = ZENITH_PRESETS[presetName]
     ? presetName
     : (LEGACY_ZENITH_ALIASES[presetName] || 'Crystal FM Keys');
-  const preset = ZENITH_PRESETS[resolved];
-  if (!preset) return null;
+  const factory = ZENITH_PRESETS[resolved];
+  if (!factory) return null;
+  const preset = voicing === 0 ? factory : revoice(factory);
   const category = Object.entries(getZenithPresetsByCategory()).find(([, names]) => names.includes(resolved))?.[0];
-  return JSON.parse(JSON.stringify({ ...preset, macros: factoryMacros(preset, category) }));
+  return JSON.parse(JSON.stringify({ ...preset, voicing, macros: factoryMacros(preset, category) }));
 }
 
 /**

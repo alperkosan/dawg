@@ -76,7 +76,7 @@ export function readPatch(type, source = {}) {
   const own = pickPatch(type, source);
   if (!isSynth(type)) return { ...copy(SAMPLE), cutItself: !source?.multiSamples?.length, ...own };
   const { voicing = 1 } = own;
-  const base = (type === 'zenith' ? getZenithPreset : getPreset)(source.presetName) || {};
+  const base = (type === 'zenith' ? getZenithPreset : getPreset)(source.presetName, voicing) || {};
   const layer = (key, defaults) => ({ ...defaults, ...base[key], ...own[key] });
   const oscillators = own.oscillators?.length ? own.oscillators : base.oscillators || [];
   const patch = {

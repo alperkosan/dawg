@@ -17,11 +17,9 @@ import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
 import { noteRandom } from './noteRandom.js';
+import { driveCurve, drivenBy, oversampled } from './novaDrive.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
-
-// Module-level drive curve cache (prevents allocating a 1024-float Float32Array on every noteOn)
-const zenithDriveCurveCache = new Map();
 
 /** The native oscillators behind whatever makes up one of the four slots. */
 const inside = (osc) => (Array.isArray(osc) ? osc : osc?.oscillators || (osc ? [osc] : []));
@@ -460,12 +458,13 @@ export class ZenithSynth {
         this.amplitudeGain = this.context.createGain();
         this.amplitudeGain.gain.setValueAtTime(0, time);
 
-        // Filter drive (cached curve; preserve exact preset gain staging, reserve heavy 2x FIR oversampling for strong drive > 0.35)
+        // Filter drive
         const driveRouted = routed.has('filter.drive');
-        if ((this.filterSettings.drive > 0.001 || driveRouted) && !this.lowLoadMode) {
+        const drive = drivenBy(this.filterSettings.drive, driveRouted);
+        if (drive && !this.lowLoadMode) {
             this.filterDrive = this.context.createWaveShaper();
-            this.filterDrive.curve = this._createDriveCurve(driveRouted ? Math.max(0.15, this.filterSettings.drive) : this.filterSettings.drive);
-            this.filterDrive.oversample = this.filterSettings.drive > 0.35 ? '2x' : 'none';
+            this.filterDrive.curve = driveCurve(drive, this.voicing);
+            this.filterDrive.oversample = oversampled(drive, this.voicing) ? '2x' : 'none';
 
             // A routed drive pushes the sound harder into the same curve
             this.driveInput = driveRouted ? this.context.createGain() : null;
@@ -783,31 +782,6 @@ export class ZenithSynth {
     }
 
     /**
-     * Create (or retrieve cached) drive curve for filter saturation
-     */
-    _createDriveCurve(amount) {
-        const key = Math.round(Math.max(0, Math.min(1, amount)) * 100);
-        let curve = zenithDriveCurveCache.get(key);
-        if (curve) return curve;
-
-        // Odd length ensures exact 0.0 input maps to center index 512 (zero DC offset!)
-        const samples = 1025;
-        curve = new Float32Array(samples);
-        const deg = Math.PI / 180;
-        const k = (key / 100) * 100;
-        const mid = (samples - 1) >> 1;
-
-        for (let i = 0; i < samples; i++) {
-            const x = (i * 2) / (samples - 1) - 1;
-            curve[i] = (3 + k) * x * 20 * deg / (Math.PI + k * Math.abs(x));
-        }
-        curve[mid] = 0;
-
-        zenithDriveCurveCache.set(key, curve);
-        return curve;
-    }
-
-    /**
      * Create noise buffer (white noise)
      */
     _createNoiseBuffer() {
@@ -948,7 +922,7 @@ export class ZenithSynth {
             f.type = type.replace('24', '');
             if (resonance !== before.resonance) f.Q.setTargetAtTime(this.filter2 ? Math.max(0.5, resonance * 0.72) : resonance, now, SMOOTH);
         });
-        if (this.filterDrive && drive !== before.drive && !this.driveInput) this.filterDrive.curve = this._createDriveCurve(drive);
+        if (this.filterDrive && drive !== before.drive && !this.driveInput) this.filterDrive.curve = driveCurve(drive, this.voicing);
     }
 
     /**

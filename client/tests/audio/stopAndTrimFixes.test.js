@@ -381,8 +381,13 @@ describe('Act Transition & Synth Performance Optimizations', () => {
     // Zero LFO / modulation allocations during normal polyphonic playback
     expect(synth._lfos).toBeNull();
     expect(synth._modulation).toBeNull();
-    // Subtle filter.drive=0.06 keeps exact preset gain staging with lightweight oversample='none'
-    expect(synth.filterDrive?.oversample).toBe('none');
+    // The subtle drive of this sound folded its overtones back; only old projects still do without oversampling
+    expect(synth.filterDrive?.oversample).toBe('2x');
+    const old = new ZenithSynth(ctx);
+    old.loadPreset(getZenithPreset('Angelic Choir Pad', 0));
+    old.noteOn(60, 90, 1.0);
+    expect(old.filterDrive?.oversample).toBe('none');
+    old.dispose();
 
     // Accessing getters transparently initializes on demand when needed (e.g. preset editor/export)
     expect(synth.lfos.length).toBe(4);
