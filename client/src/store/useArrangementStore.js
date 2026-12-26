@@ -35,6 +35,15 @@ const createArrangementTrack = (name, index, color) => ({
   collapsed: false
 });
 
+/** The loop that is played follows what was set; which one that is depends on the mode (lib/core/loopRange). */
+const syncLoop = ({ switchOn = false } = {}) => {
+  try {
+    const playback = usePlaybackStore.getState();
+    if (switchOn && !playback.loopEnabled) playback.setLoopEnabled(true);
+    playback.updateLoopLength();
+  } catch { /* no transport yet: it reads the loop when it starts */ }
+};
+
 const cloneArrangementSnapshot = (state) => ({
   arrangementTracks: state.arrangementTracks.map(t => ({ ...t })),
   arrangementClips: state.arrangementClips.map(c => ({ ...c })),
@@ -200,6 +209,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   // Loop regions (arrangement-specific, separate from pattern loop regions)
   arrangementLoopRegions: [],
+  activeLoopRegionId: null, // of several loops the one that plays: touched last
+  patternLoops: {}, // { [patternId]: { start, end } } in steps: the part of a pattern that is repeated, for this visit
 
   // Viewport
   viewportOffset: { x: 0, y: 0 },
@@ -1371,27 +1382,12 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const prevSnapshot = cloneArrangementSnapshot(get());
     const region = createLoopRegion(startTime, endTime, label, color);
     set({
-      arrangementLoopRegions: [...get().arrangementLoopRegions, region].sort((a, b) => a.startTime - b.startTime)
+      arrangementLoopRegions: [...get().arrangementLoopRegions, region].sort((a, b) => a.startTime - b.startTime),
+      activeLoopRegionId: region.id
     });
     get().pushHistory({ type: 'ADD_ARRANGEMENT_LOOP_REGION', regionId: region.id, snapshot: prevSnapshot });
 
-    // Sync with TransportController + PlaybackStore
-    try {
-      const transportController = AudioContextService.getTransportController();
-      if (transportController) {
-        const startInSteps = startTime * 4;
-        const endInSteps = endTime * 4;
-        transportController.setLoopPoints(startInSteps, endInSteps);
-
-        const state = transportController.getState();
-        if (!state.loopEnabled) {
-          transportController.setLoopEnabled(true);
-        }
-      }
-      usePlaybackStore.getState().updateLoopLength();
-    } catch (e) {
-      // TransportController not initialized
-    }
+    syncLoop({ switchOn: true });
 
     return region.id;
   },
@@ -1412,20 +1408,20 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     set({
       arrangementLoopRegions: get().arrangementLoopRegions.map(r =>
         r.id === regionId ? { ...r, ...updates } : r
-      ).sort((a, b) => a.startTime - b.startTime)
+      ).sort((a, b) => a.startTime - b.startTime),
+      activeLoopRegionId: regionId
     });
     get().pushHistory({ type: 'UPDATE_ARRANGEMENT_LOOP_REGION', regionId, oldRegion, updates, snapshot: prevSnapshot });
 
-    try {
-      const transportController = AudioContextService.getTransportController();
-      const updatedRegion = get().arrangementLoopRegions.find(r => r.id === regionId);
-      if (transportController && updatedRegion) {
-        transportController.setLoopPoints(updatedRegion.startTime * 4, updatedRegion.endTime * 4);
-      }
-      usePlaybackStore.getState().updateLoopLength();
-    } catch (e) {
-      // TransportController not initialized
-    }
+    syncLoop();
+  },
+
+  /** Repeats a part of a pattern, given in steps; null repeats all of it again. */
+  setPatternLoop: (patternId, loop) => {
+    const { [patternId]: before, ...others } = get().patternLoops;
+    if (!loop && !before) return;
+    set({ patternLoops: loop ? { ...others, [patternId]: { start: loop.start, end: loop.end } } : others });
+    syncLoop({ switchOn: Boolean(loop) && !before });
   },
 
   // =================== VIEWPORT ===================

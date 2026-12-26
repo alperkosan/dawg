@@ -9,6 +9,7 @@ import { storeManager } from './StoreManager';
 import { calculatePatternLoopLength, calculateArrangementLoopLength } from '@/lib/utils/patternUtils.js';
 // ✅ PHASE 2: Migrated to TransportController (unified singleton)
 import { AudioContextService } from '@/lib/services/AudioContextService';
+import { userLoop } from '@/lib/core/loopRange';
 import { setListeningVolume } from '@/lib/audio/speakers';
 
 /**
@@ -366,11 +367,13 @@ export const usePlaybackStore = create((set, get) => ({
   /** The piano roll's ruler: moves the pattern, and leaves a playing song alone. */
   seekPattern: (step) => get()._seekIn(PLAYBACK_MODES.PATTERN, step),
 
+  /** @returns whether the playhead went there */
   _seekIn: async (mode, step) => {
     if (!get().isPlaying) await get().matchModeToWindow();
-    if (get().playbackMode !== mode) return;
+    if (get().playbackMode !== mode) return false;
     const controller = get()._controller || await get()._initController();
     controller?.jumpToStep(step, { updateUI: true });
+    return Boolean(controller);
   },
 
   _applyPlaybackMode: async (mode) => {
@@ -406,11 +409,7 @@ export const usePlaybackStore = create((set, get) => ({
   },
 
   updateLoopLength: () => {
-    const { playbackMode, _controller, loopStartStep } = get();
-    // Preserve custom user loop regions (e.g., Piano Roll ruler selection)
-    if (playbackMode === PLAYBACK_MODES.PATTERN && loopStartStep > 0) {
-      return;
-    }
+    const { playbackMode, _controller } = get();
 
     let nextLength = 64;
 
@@ -419,6 +418,13 @@ export const usePlaybackStore = create((set, get) => ({
       const arrangementState = arrangementStore?.getState?.();
 
       if (arrangementState) {
+        const own = userLoop(playbackMode, arrangementState);
+        if (own) {
+          set({ audioLoopLength: own.end, loopStartStep: own.start, loopEndStep: own.end });
+          _controller?.setLoopRange(own.start, own.end);
+          return;
+        }
+
         if (playbackMode === PLAYBACK_MODES.PATTERN) {
           const { activePatternId, patterns } = arrangementState;
           const activePattern = patterns?.[activePatternId];
@@ -426,22 +432,6 @@ export const usePlaybackStore = create((set, get) => ({
             nextLength = calculatePatternLoopLength(activePattern);
           }
         } else {
-          // Song mode: respect active arrangement loop region if user defined one
-          const loopRegions = arrangementState.arrangementLoopRegions || [];
-          if (loopRegions.length > 0 && loopRegions[0].endTime > loopRegions[0].startTime) {
-            const startSteps = Math.max(0, loopRegions[0].startTime * 4);
-            const endSteps = Math.max(startSteps + 4, loopRegions[0].endTime * 4);
-            set({
-              audioLoopLength: endSteps,
-              loopStartStep: startSteps,
-              loopEndStep: endSteps
-            });
-            if (_controller) {
-              _controller.setLoopRange(startSteps, endSteps);
-            }
-            return;
-          }
-
           // Read Arrangement V2 clips first (in beats), falling back to legacy clips
           const v2Clips = arrangementState.arrangementClips || [];
           const legacyClips = arrangementState.clips || [];

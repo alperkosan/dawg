@@ -38,6 +38,9 @@ const DEFAULT_TRACK_HEIGHT = 80;
 export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRACK_HEADER_WIDTH) {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [, setRenderTrigger] = useState(0);
+  // The view lives in a ref that is read while rendering. A state set to the value it has makes React render and
+  // drop the effects, and the canvases would miss the new view: so every request has to be a change.
+  const redraw = useCallback(() => setRenderTrigger((n) => n + 1), []);
   const leftOffsetRef = useRef(leftOffset);
   leftOffsetRef.current = leftOffset;
 
@@ -129,7 +132,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const resizeObserver = new ResizeObserver(entries => {
       const { width, height } = entries[0].contentRect;
       setViewportSize({ width, height });
-      setRenderTrigger(Date.now());
+      redraw();
     });
 
     resizeObserver.observe(container);
@@ -149,7 +152,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const unsubscribe = uiUpdateManager.subscribe(
       'arrangement-v2-viewport-animation',
       () => {
-        if (moveView(viewportRef.current)) setRenderTrigger(Date.now());
+        if (moveView(viewportRef.current)) redraw();
       },
       UPDATE_PRIORITIES.LOW, // Can be skipped if frame budget exceeded
       UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget decides
@@ -191,7 +194,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     if (isTrackpad(e)) {
       vp.scrollX = vp.targetScrollX;
       vp.scrollY = vp.targetScrollY;
-      setRenderTrigger(n => n + 1);
+      redraw();
     }
   }, [zoomLimits]);
 
@@ -336,7 +339,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
           vp.targetScrollY = Math.max(0, Math.min(maxScrollY, scrollY));
           vp.scrollY = vp.targetScrollY; // Immediate update for follow mode
         }
-        setRenderTrigger(Date.now());
+        redraw();
       }, [dimensions, viewportSize])
     },
 

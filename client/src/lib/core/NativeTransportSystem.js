@@ -119,6 +119,11 @@ export class NativeTransportSystem {
     }
 
     /** @returns {number} Loop start position in ticks */
+    /** Where playing begins and stopping ends: the loop, but only while it is switched on */
+    get homeTick() {
+        return this.loop ? this.loopStartTick : 0;
+    }
+
     get loopStartTick() {
         return this.loopState?.startTick ?? 0;
     }
@@ -209,11 +214,10 @@ export class NativeTransportSystem {
 
         // Logic for resume vs start from beginning handled by Rust/SAB mostly
         // But we write state to SAB
-        if (!this.isPaused && (this.currentTick === this.loopStartTick || this.currentTick === 0)) {
-            this.currentTick = this.loopStartTick;
-        } else {
-            this.isPaused = false;
+        if (!this.isPaused && this.currentTick === 0) {
+            this.currentTick = this.homeTick;
         }
+        this.isPaused = false;
 
         const minDelay = SampleAccurateTime.getMinimumSafeOffset(this.audioContext, 64);
         const rawNextTickTime = Math.max(startTime + minDelay, this.audioContext.currentTime + minDelay);
@@ -234,7 +238,7 @@ export class NativeTransportSystem {
 
     stop(when = null) {
         const wasActive = this.isPlaying || this.isPaused;
-        const wasNonZero = this.currentTick !== this.loopStartTick;
+        const wasNonZero = this.currentTick !== this.homeTick;
         if (!wasActive && !wasNonZero) return this;
 
         const stopTime = when || this.audioContext.currentTime;
@@ -244,17 +248,17 @@ export class NativeTransportSystem {
         // ✅ COMMAND: STOP (0)
         Atomics.store(this.sharedInt, this.SAB_IDX_PLAY_STATE, 0);
 
-        this.currentTick = this.loopStartTick;
+        this.currentTick = this.homeTick;
         this.currentBar = Math.floor(this.currentTick / this.ticksPerBar);
         this.nextTickTime = stopTime;
         this._playbackStartTime = undefined;
-        this._playbackStartTick = this.loopStartTick;
+        this._playbackStartTick = this.homeTick;
         this.loopEpoch = 0;
 
         if (this.sharedFloat) {
-            this.sharedFloat[this.SAB_IDX_POS_TICKS] = this.loopStartTick;
+            this.sharedFloat[this.SAB_IDX_POS_TICKS] = this.homeTick;
             if (this.sharedInt) {
-                this.sharedFloat[this.SAB_IDX_SEEK_TARGET] = this.loopStartTick;
+                this.sharedFloat[this.SAB_IDX_SEEK_TARGET] = this.homeTick;
                 Atomics.store(this.sharedInt, this.SAB_IDX_SEEK_TRIGGER, 1);
             }
         }

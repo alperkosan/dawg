@@ -14,6 +14,7 @@ import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_X } from './hooks';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { activeLoopRegion } from '@/lib/core/loopRange';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -128,6 +129,8 @@ export function ArrangementPanelV2() {
   const playbackMode = usePlaybackStore(state => state.playbackMode);
   const isPlaying = usePlaybackStore(state => state.isPlaying);
   const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
+  const loopEnabled = usePlaybackStore(state => state.loopEnabled);
+  const activeLoopRegionId = useArrangementStore(state => state.activeLoopRegionId);
   const bpm = usePlaybackStore(state => state.bpm || 140);
 
   // Sample-accurate continuous playback step/beat reader (matches Channel Rack 60fps playhead)
@@ -147,10 +150,11 @@ export function ArrangementPanelV2() {
 
   const getLiveBeat = useCallback(() => getLiveStep() / 4, [getLiveStep]);
 
-  // 1 beat = 4 steps
-  const setCursorPosition = useCallback((beat) => {
-    usePlaybackStore.getState().seekSong(Math.max(0, beat) * 4);
-  }, []);
+  /** Where things are put into the song. In pattern mode the playhead is the pattern's and is not shown here. */
+  const getSongBeat = useCallback(() => (usePlaybackStore.getState().playbackMode === 'song' ? getLiveBeat() : 0), [getLiveBeat]);
+
+  // 1 beat = 4 steps. Tells whether the song's playhead went there: a playing pattern is left alone
+  const setCursorPosition = useCallback((beat) => usePlaybackStore.getState().seekSong(Math.max(0, beat) * 4), []);
 
   // Collapsible pattern/audio browser sidebar & inline rename trigger
   const [browserOpen, setBrowserOpen] = useState(true);
@@ -162,7 +166,12 @@ export function ArrangementPanelV2() {
   const barRef = useRef(null);
   const [barHeight, setBarHeight] = useState(38);
   useLayoutEffect(() => {
-    const measure = () => setBarHeight(barRef.current.offsetHeight);
+    // Only a new height is set: see redraw in useArrangementCanvas
+    let known = 38;
+    const measure = () => {
+      const height = barRef.current.offsetHeight;
+      if (height !== known) setBarHeight(known = height);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(barRef.current);
@@ -999,8 +1008,7 @@ export function ArrangementPanelV2() {
       showHud((hud) => hud.locked(track.name));
       return;
     }
-    // Outside song mode the playhead is the pattern's and is not shown here
-    const playhead = playbackMode === 'song' ? getLiveBeat() : 0;
+    const playhead = getSongBeat();
     const wanted = snapEnabled ? Math.round(playhead / snapSize) * snapSize : playhead;
     const startTime = firstFreeStart(useArrangementStore.getState().arrangementClips, track.id, wanted, beats);
     const id = add(track.id, startTime);
@@ -2122,7 +2130,7 @@ export function ArrangementPanelV2() {
       if (hasCtrl && lower === 'v') {
         if (clipboard && clipboard.length > 0) {
           e.preventDefault();
-          paste(getLiveBeat());
+          paste(getSongBeat());
           showHud((hud) => hud.pasted(clipboard.length));
           return true;
         }
@@ -2241,14 +2249,13 @@ export function ArrangementPanelV2() {
       if ((key === 'ArrowLeft' || key === 'ArrowRight') && e.altKey && !hasCtrl) {
         if (markers.length > 0) {
           e.preventDefault();
-          const curBeat = getLiveBeat();
+          const curBeat = getSongBeat();
           const sorted = [...markers].sort((a, b) => a.time - b.time);
           const target = key === 'ArrowRight'
             ? sorted.find(m => m.time > curBeat + 0.05) || sorted[0]
             : [...sorted].reverse().find(m => m.time < curBeat - 0.05) || sorted[sorted.length - 1];
           if (target) {
-            setCursorPosition(target.time);
-            showHud((hud) => hud.marker(target.label));
+            setCursorPosition(target.time).then((went) => showHud((hud) => (went ? hud.marker(target.label) : hud.patternMode)));
           }
           return true;
         }
@@ -2323,7 +2330,7 @@ export function ArrangementPanelV2() {
         return true;
       }
 
-      if ((lower === 'f' || key === '0') && !hasCtrl && !e.altKey) {
+      if ((lower === 'f' || (key === '0' && e.code !== 'Numpad0')) && !hasCtrl && !e.altKey) {
         e.preventDefault();
         fitToView();
         return true;
@@ -2336,9 +2343,9 @@ export function ArrangementPanelV2() {
           toggleClipsMute(selectedClipIds);
           showHud((hud) => hud.muteToggled);
         } else {
-          const beat = getLiveBeat();
+          const beat = getSongBeat();
           const snapped = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
-          addMarker(snapped, `Marker ${markers.length + 1}`);
+          addMarker(snapped, t.marker.numbered(markers.length + 1));
           showHud((hud) => hud.markerAdded);
         }
         return true;
@@ -2351,12 +2358,12 @@ export function ArrangementPanelV2() {
           const sel = clips.filter(c => selectedClipIds.includes(c.id));
           const minStart = Math.min(...sel.map(c => c.startTime));
           const maxEnd = Math.max(...sel.map(c => c.startTime + c.duration));
-          addLoopRegion(minStart, Math.max(minStart + 1, maxEnd), `Loop ${loopRegions.length + 1}`);
+          addLoopRegion(minStart, Math.max(minStart + 1, maxEnd), t.marker.loop(loopRegions.length + 1));
           showHud((hud) => hud.loopFromSelection);
         } else {
-          const beat = getLiveBeat();
+          const beat = getSongBeat();
           const start = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
-          addLoopRegion(start, start + 16, `Loop ${loopRegions.length + 1}`);
+          addLoopRegion(start, start + 16, t.marker.loop(loopRegions.length + 1));
           showHud((hud) => hud.loopAdded);
         }
         return true;
@@ -2403,7 +2410,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getLiveBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -2420,7 +2427,7 @@ export function ArrangementPanelV2() {
   const handleTimelineSeek = (beat) => {
     // Live seeking enabled both while playing AND when stopped/paused!
     const safeBeat = Math.max(0, beat);
-    setCursorPosition(safeBeat);
+    setCursorPosition(safeBeat).then((went) => { if (!went) showHud((hud) => hud.patternMode); });
     // Instant 0-frame playhead snap on click/scrub
     applyPlayheadPosition(safeBeat * 4);
   };
@@ -3167,7 +3174,7 @@ export function ArrangementPanelV2() {
     );
 
     console.log(`🎹 Added pattern "${patterns[patternId]?.name}" at ${startTime.toFixed(2)} beats on track ${track.name}`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants, TOOLBAR_HEIGHT]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   // Handle project audio drop (from Audio tab - frozen patterns, stems, etc.)
   const handleProjectAudioDrop = useCallback((e, audioAssetId) => {
@@ -3241,7 +3248,7 @@ export function ArrangementPanelV2() {
     addAudioClip(track.id, startTime, audioAssetId, duration, name);
 
     console.log(`🔊 Added audio clip "${name}" at ${startTime.toFixed(2)} beats on track ${track.name} (${duration.toFixed(2)} beats)`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   // Handle audio file and pattern drop
   const handleDrop = useCallback(async (e) => {
@@ -3472,7 +3479,7 @@ export function ArrangementPanelV2() {
     } catch (err) {
       console.error('Failed to handle drop:', err);
     }
-  }, [handlePatternDrop, handleProjectAudioDrop, viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT]);
+  }, [handlePatternDrop, handleProjectAudioDrop, viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   const handleDragOver = useCallback((e) => {
     e.preventDefault();
@@ -3557,7 +3564,7 @@ export function ArrangementPanelV2() {
     } else {
       setPatternDragPreview(null);
     }
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants, TOOLBAR_HEIGHT]);
+  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   const handleDragLeave = useCallback((e) => {
     // Clear preview when leaving the drop zone
@@ -3668,14 +3675,14 @@ export function ArrangementPanelV2() {
         browserOpen={browserOpen}
         onToggleBrowser={() => setBrowserOpen(prev => !prev)}
         onQuickAddMarker={() => {
-          const beat = getLiveBeat();
+          const beat = getSongBeat();
           const snapped = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
-          addMarker(snapped, `Marker ${markers.length + 1}`);
+          addMarker(snapped, t.marker.numbered(markers.length + 1));
         }}
         onQuickAddLoop={() => {
-          const beat = getLiveBeat();
+          const beat = getSongBeat();
           const start = snapEnabled ? Math.round(beat / snapSize) * snapSize : beat;
-          addLoopRegion(start, start + 16, `Loop ${loopRegions.length + 1}`);
+          addLoopRegion(start, start + 16, t.marker.loop(loopRegions.length + 1));
         }}
         onFitToView={fitToView}
       />
@@ -3746,15 +3753,17 @@ export function ArrangementPanelV2() {
           markers={markers}
           loopRegions={loopRegions}
           onAddMarker={(time) => {
-            addMarker(time, `Marker ${markers.length + 1}`);
+            addMarker(time, t.marker.numbered(markers.length + 1));
           }}
           onUpdateMarker={updateMarker}
           onRemoveMarker={removeMarker}
           onAddLoopRegion={(startTime, endTime) => {
-            addLoopRegion(startTime, endTime, `Loop ${loopRegions.length + 1}`);
+            addLoopRegion(startTime, endTime, t.marker.loop(loopRegions.length + 1));
           }}
           onUpdateLoopRegion={updateLoopRegion}
           onRemoveLoopRegion={removeLoopRegion}
+          playedLoopId={loopEnabled ? activeLoopRegion({ arrangementLoopRegions: loopRegions, activeLoopRegionId })?.id : null}
+          onScrollBy={(pixels) => eventHandlers.updateViewport({ scrollX: Math.max(0, viewport.scrollX + pixels) })}
           snapEnabled={snapEnabled}
           snapSize={snapSize}
         />
@@ -3970,7 +3979,7 @@ export function ArrangementPanelV2() {
             hasClipboard={clipboard && clipboard.length > 0}
             onCopy={copySelection}
             onCut={cutSelectionWithEffect}
-            onPaste={() => paste(getLiveBeat())}
+            onPaste={() => paste(getSongBeat())}
             onDelete={() => removeClipsWithEffect(contextMenu.clipIds)}
             onDuplicate={() => {
               const newClipIds = duplicateClips(contextMenu.clipIds);

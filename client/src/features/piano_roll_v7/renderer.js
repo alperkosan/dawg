@@ -6,7 +6,7 @@ import { horizontals, scaleOf, snap, verticals } from '@/lib/rendering/crisp';
 import { BARS_PER_PHRASE, barStepFor } from '@/lib/rendering/timeGrid';
 import { padAt } from '@/lib/audio/instruments/sample/pads';
 import { isInView } from './utils/ghostNotes.js';
-import { crispScroll, gridLines, rowLines } from './utils/gridLines.js';
+import { crispScroll, gridLines, rowLines, snapSteps } from './utils/gridLines.js';
 import { css, mix, parseHex } from './utils/noteColors.js';
 import { noteBox } from './utils/noteShape.js';
 
@@ -48,7 +48,6 @@ export function drawPianoRollBackground(ctx, engine) {
     drawGrid(ctx, engine);
     drawGhostNotes(ctx, engine);
     drawTimeline(ctx, engine);
-    drawTimeRangeSelection(ctx, engine); // ✅ Time-based selection (drawn before keys)
     drawLoopRegionOnTimeline(ctx, engine);
     drawKeyboard(ctx, engine);
     drawCornerAndBorders(ctx, engine);
@@ -264,85 +263,10 @@ function drawTimeline(ctx, { viewport, dimensions }) {
     ctx.restore();
 }
 
-// ✅ LOOP REGION ON TIMELINE - Visual indicator on ruler
-// ✅ Draw time range selection on timeline (for time-based selection)
-function drawTimeRangeSelection(ctx, engine) {
-    const { isSelectingTimeRange, timeRangeSelection, viewport, dimensions } = engine;
-
-    if (!isSelectingTimeRange || !timeRangeSelection) return;
-
-    // ✅ FIX: Use start/end to match hook properties
-    const { start, end } = timeRangeSelection;
-    if (start === undefined || end === undefined) return;
-
-    const minTime = Math.min(start, end);
-    const maxTime = Math.max(start, end);
-    const { stepWidth } = dimensions;
-
-    ctx.save();
-
-    // Initial translation for the entire piano roll area (excluding keyboard)
-    ctx.translate(KEYBOARD_WIDTH, 0);
-
-    // Clip to the grid area (excluding keyboard, including ruler)
-    ctx.beginPath();
-    ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height);
-    ctx.clip();
-
-    // Translate by scroll for world coordinates
-    ctx.translate(-viewport.scrollX, 0);
-
-    const startX = minTime * stepWidth;
-    const endX = maxTime * stepWidth;
-    const width = endX - startX;
-
-    // Only draw if visible
-    const visibleStartX = viewport.scrollX;
-    const visibleEndX = viewport.scrollX + (viewport.width - KEYBOARD_WIDTH);
-
-    if (endX < visibleStartX || startX > visibleEndX) {
-        ctx.restore();
-        return;
-    }
-
-    // Theme-reactive time range selection palette
-    const accentHotRgb = globalStyleCache.get('--zenith-accent-hot-rgb') || '255, 107, 53';
-    const gridOverlayColor = `rgba(${accentHotRgb}, 0.07)`;
-    const gridBorderColor = `rgba(${accentHotRgb}, 0.45)`;
-    const rulerColor = `rgba(${accentHotRgb}, 0.28)`;
-    const rulerBorderColor = `rgba(${accentHotRgb}, 0.85)`;
-
-    // 1. Draw Grid Overlay (Full height below ruler)
-    ctx.fillStyle = gridOverlayColor;
-    ctx.fillRect(startX, RULER_HEIGHT, width, viewport.height - RULER_HEIGHT);
-
-    // 2. Draw Ruler Selection
-    ctx.fillStyle = rulerColor;
-    ctx.fillRect(startX, 0, width, RULER_HEIGHT);
-
-    // 3. Draw Borders
-    ctx.strokeStyle = rulerBorderColor;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(startX, 0, width, RULER_HEIGHT);
-
-    // Vertical lines extending through grid
-    ctx.strokeStyle = gridBorderColor;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(startX, RULER_HEIGHT);
-    ctx.lineTo(startX, viewport.height);
-    ctx.moveTo(endX, RULER_HEIGHT);
-    ctx.lineTo(endX, viewport.height);
-    ctx.stroke();
-
-    ctx.restore();
-}
-
+/** The part that is repeated: a band on the ruler with an edge on both sides, and a breath of it over the notes. */
 function drawLoopRegionOnTimeline(ctx, engine) {
-    const { loopRegion, viewport, dimensions } = engine;
+    const { loopRegion, loopEnabled = true, viewport, dimensions } = engine;
     if (!loopRegion || !dimensions) return;
-
-    // ✅ FL STUDIO STYLE: Sync loop region visualization with time selection
     const { start, end } = loopRegion;
     const { stepWidth } = dimensions;
 
@@ -376,6 +300,7 @@ function drawLoopRegionOnTimeline(ctx, engine) {
     const borderColor = `rgba(${accentWarmRgb}, 0.5)`;
 
     // 1. Grid Overlay
+    ctx.globalAlpha = loopEnabled ? 1 : 0.4; // set, but not played
     ctx.fillStyle = overlayColor;
     ctx.fillRect(startX, RULER_HEIGHT, width, viewport.height - RULER_HEIGHT);
 
@@ -392,6 +317,11 @@ function drawLoopRegionOnTimeline(ctx, engine) {
     ctx.moveTo(endX, 0);
     ctx.lineTo(endX, viewport.height);
     ctx.stroke();
+
+    // The edges can be taken hold of
+    ctx.fillStyle = `rgba(${accentWarmRgb}, 0.95)`;
+    ctx.fillRect(startX, 0, 2, RULER_HEIGHT);
+    ctx.fillRect(endX - 2, 0, 2, RULER_HEIGHT);
 
     ctx.restore();
 }
@@ -511,7 +441,7 @@ function drawNotes(ctx, engine) {
         hoveredNoteId,
         activeTool,
         dragState,
-        engine.snapValue,
+        snapSteps(engine.snapValue),
         engine.lod || 0,
         engine.noteColor,
         engine.pads
@@ -601,9 +531,9 @@ function drawPlayhead(ctx, engine) {
     // Translate to timeline area (skip keyboard area and ruler)
     ctx.translate(KEYBOARD_WIDTH, RULER_HEIGHT);
 
-    // Clip to timeline area
+    // Clip to timeline area, with the ruler for its head
     ctx.beginPath();
-    ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
+    ctx.rect(0, -RULER_HEIGHT, viewport.width - KEYBOARD_WIDTH, viewport.height);
     ctx.clip();
 
     // Apply scroll offset
@@ -630,61 +560,17 @@ function drawPlayhead(ctx, engine) {
     ctx.globalAlpha = 0.9;
 
     ctx.beginPath();
-    ctx.moveTo(playheadX, 0);
+    ctx.moveTo(playheadX, -RULER_HEIGHT);
     ctx.lineTo(playheadX, viewport.height - RULER_HEIGHT);
     ctx.stroke();
 
-    ctx.restore();
-}
-
-// ✅ GHOST PLAYHEAD - Show preview position on hover
-function drawGhostPlayhead(ctx, engine) {
-    const { viewport, dimensions, ghostPosition } = engine;
-    if (ghostPosition == null || ghostPosition === undefined) return;
-
-    ctx.save();
-
-    // Translate to timeline area (skip keyboard area and ruler)
-    ctx.translate(KEYBOARD_WIDTH, RULER_HEIGHT);
-
-    // Clip to timeline area
+    // Its head on the ruler, as in the arrangement: here it can be taken
+    ctx.fillStyle = playheadColor;
     ctx.beginPath();
-    ctx.rect(0, 0, viewport.width - KEYBOARD_WIDTH, viewport.height - RULER_HEIGHT);
-    ctx.clip();
-
-    // Apply scroll offset
-    ctx.translate(-viewport.scrollX, 0); // Only horizontal scroll for ghost playhead
-
-    const { stepWidth } = dimensions;
-    const ghostX = ghostPosition * stepWidth;
-
-    // Only draw if ghost is in visible area (ghostX is already in world coordinates)
-    if (ghostX < viewport.scrollX - 5 || ghostX > viewport.scrollX + viewport.width - KEYBOARD_WIDTH + 5) {
-        ctx.restore();
-        return;
-    }
-
-    // Theme-reactive ghost playhead
-    const accentCoolRgb = globalStyleCache.get('--zenith-accent-cool-rgb') || '78, 205, 196';
-    const ghostColor = `rgba(${accentCoolRgb}, 0.5)`;
-    const lineWidth = 2;
-
-    // Main vertical line
-    ctx.strokeStyle = ghostColor;
-    ctx.lineWidth = lineWidth;
-    ctx.globalAlpha = 0.6;
-
-    // Add subtle glow
-    ctx.shadowColor = ghostColor;
-    ctx.shadowBlur = 6;
-
-    ctx.beginPath();
-    ctx.moveTo(ghostX, 0);
-    ctx.lineTo(ghostX, viewport.height - RULER_HEIGHT);
-    ctx.stroke();
-
-    // Reset shadow
-    ctx.shadowBlur = 0;
+    ctx.moveTo(playheadX - 6, -RULER_HEIGHT);
+    ctx.lineTo(playheadX + 6, -RULER_HEIGHT);
+    ctx.lineTo(playheadX, -RULER_HEIGHT + 9);
+    ctx.fill();
 
     ctx.restore();
 }

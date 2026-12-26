@@ -1,8 +1,6 @@
 
 // src/features/piano_roll_v5/usePianoRollEngine.js
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { usePlaybackStore } from '@/store/usePlaybackStore';
-import { AudioContextService } from '@/lib/services/AudioContextService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager.js';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 import { isTrackpad, moveView, settleZoom, wheelAxis, wheelZoom, zoomTo } from '@/lib/ui/viewMotion';
@@ -23,7 +21,6 @@ const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const {
-        setTransportPosition,
         initialSnapValue = 4,
         initialZoomX = 1.0,
         initialZoomY = 1.0,
@@ -45,9 +42,6 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const [, setRenderTrigger] = useState(0);
     const isPanningRef = useRef(false);
     const lastMousePosRef = useRef({ x: 0, y: 0 });
-    const isSettingLoopRef = useRef(false);
-    const loopStartPointRef = useRef(0);
-    const { setLoopRegion } = usePlaybackStore.getState();
 
     useEffect(() => {
         const container = containerRef.current;
@@ -74,7 +68,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
                 viewportRef.current.targetScrollY = clampedScrollY;
                 hasSetInitialScrollRef.current = true;
 
-                setRenderTrigger(Date.now());
+                setRenderTrigger(n => n + 1);
             }
         });
         resizeObserver.observe(container);
@@ -89,7 +83,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         const unsubscribe = uiUpdateManager.subscribe(
             'piano-roll-viewport-animation',
             () => {
-                if (moveView(viewportRef.current)) setRenderTrigger(Date.now());
+                if (moveView(viewportRef.current)) setRenderTrigger(n => n + 1);
             },
             UPDATE_PRIORITIES.LOW, // Can defer if frame budget exceeded
             UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget protects
@@ -155,66 +149,16 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     }, [containerRef, zoomLimits, viewportSize.width, viewportSize.height]);
 
     const handleMouseDown = useCallback((e) => {
-        const { offsetY, offsetX, button } = e;
-        const vp = viewportRef.current;
-        if (offsetY <= RULER_HEIGHT && button === 0) {
-            const mouseX = offsetX - KEYBOARD_WIDTH;
-            // ✅ FIX: scrollX is in screen coordinates
-            // After translate(-scrollX), screen x=mouseX corresponds to world x=scrollX + mouseX
-            // But scrollX is screen, so worldX = scrollX + mouseX (both screen, but after translate they map to world)
-            // Actually, after translate(-scrollX), screen x=0 maps to world x=scrollX
-            // So screen x=mouseX maps to world x=scrollX + mouseX
-            // But scrollX is screen pixels, so we need to convert to world: worldX = (scrollX + mouseX) / zoomX * BASE_STEP_WIDTH / BASE_STEP_WIDTH
-            // Actually simpler: worldX = scrollX + mouseX (after translate, 1:1 mapping)
-            // Then convert to step: step = worldX / stepWidth = (scrollX + mouseX) / (BASE_STEP_WIDTH * zoomX)
-            const worldX = vp.scrollX + mouseX; // After translate, screen and world are 1:1
-            const stepWidth = BASE_STEP_WIDTH * vp.zoomX;
-            const step = Math.floor(worldX / stepWidth);
-
-            // ✅ UNIFIED TIMELINE CONTROL: Use TransportController for consistent behavior
-            try {
-                // Use the new TransportController via AudioContextService
-                const transportController = AudioContextService.getTransportController();
-                transportController.jumpToStep(step, { updateUI: true });
-            } catch (error) {
-                console.warn('TransportController not available, using fallback:', error);
-
-                // Fallback to legacy behavior
-                if (setTransportPosition) {
-                    const beatPosition = step / 4;
-                    const bar = Math.floor(beatPosition / 4);
-                    const beat = Math.floor(beatPosition % 4);
-                    const tick = Math.floor((beatPosition % 1) * 480);
-                    const transportPos = `${bar + 1}:${beat + 1}:${tick} `;
-                    setTransportPosition(transportPos, step);
-                } else {
-                    isSettingLoopRef.current = true;
-                    loopStartPointRef.current = step;
-                    setLoopRegion(step, step + 1);
-                }
-            }
-            return;
-        }
+        const { button } = e;
         if (button === 1) {
             isPanningRef.current = true;
             lastMousePosRef.current = { x: e.clientX, y: e.clientY };
             setGlobalCursor('grabbing');
         }
-    }, [setLoopRegion, setTransportPosition]);
+    }, []);
 
     const handleMouseMove = useCallback((e) => {
         const vp = viewportRef.current;
-        if (isSettingLoopRef.current) {
-            const { offsetX } = e;
-            const mouseX = offsetX - KEYBOARD_WIDTH;
-            // ✅ FIX: scrollX is in screen coordinates
-            // After translate(-scrollX), screen x=mouseX corresponds to world x=scrollX + mouseX
-            const worldX = vp.scrollX + mouseX; // After translate, screen and world are 1:1
-            const stepWidth = BASE_STEP_WIDTH * vp.zoomX;
-            const currentStep = Math.floor(worldX / stepWidth);
-            setLoopRegion(loopStartPointRef.current, currentStep);
-            return;
-        }
         if (isPanningRef.current) {
             const deltaX = e.clientX - lastMousePosRef.current.x;
             const deltaY = e.clientY - lastMousePosRef.current.y;
@@ -233,10 +177,9 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             vp.scrollY = vp.targetScrollY;
             setRenderTrigger(n => n + 1);
         }
-    }, [viewportSize.width, viewportSize.height, setLoopRegion]);
+    }, [viewportSize.width, viewportSize.height]);
 
     const handleMouseUp = useCallback((e) => {
-        if (isSettingLoopRef.current) isSettingLoopRef.current = false;
         if (e?.button === 1 || isPanningRef.current) {
             isPanningRef.current = false;
             clearGlobalCursor();
@@ -356,7 +299,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             }
 
             lastTouchRef.current = { dist, x: cx, y: cy };
-            setRenderTrigger(Date.now());
+            setRenderTrigger(n => n + 1);
         }
     }, [containerRef, zoomLimits]);
 
@@ -430,7 +373,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
 
         if (instantChanged || smooth) {
-            setRenderTrigger(Date.now());
+            setRenderTrigger(n => n + 1);
         }
     }, [viewportSize, zoomLimits]);
 

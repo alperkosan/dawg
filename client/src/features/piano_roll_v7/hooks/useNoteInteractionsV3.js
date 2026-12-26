@@ -19,7 +19,6 @@ import {
 import { BatchUpdateNotesCommand } from '@/features/piano_roll_v7/lib/tools/MultiNoteCommand';
 import { TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { useArrangementStore } from '@/store/useArrangementStore';
-import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
 import { notesForRoll, placeNotes } from '@/lib/utils/noteClipboard';
 import { gluedNotes, shownLength } from '@/features/piano_roll_v7/utils/noteShape';
@@ -71,7 +70,6 @@ const Mode = {
     PAINT: 'paint',
     ERASE: 'erase',
     AREA_SELECT: 'area_select',
-    TIME_SELECT: 'time_select'
 };
 
 // ===================================================================
@@ -108,10 +106,6 @@ const Action = {
     START_AREA: 'start_area',
     UPDATE_AREA: 'update_area',
     END_AREA: 'end_area',
-    START_TIME_SELECT: 'start_time_select',
-    UPDATE_TIME_SELECT: 'update_time_select',
-    END_TIME_SELECT: 'end_time_select',
-    CLEAR_TIME_SELECT: 'clear_time_select',
     SET_TIME_RANGE: 'set_time_range',
     SET_HOVER: 'set_hover',
     SET_CURSOR: 'set_cursor',
@@ -243,35 +237,6 @@ function reducer(state, action) {
                 mode: Mode.IDLE,
                 areaSelect: null,
                 cursor: 'default'
-            };
-
-        case Action.START_TIME_SELECT:
-            return {
-                ...state,
-                mode: Mode.TIME_SELECT,
-                timeRange: { start: action.payload.start, end: action.payload.start },
-                cursor: 'col-resize'
-            };
-
-        case Action.UPDATE_TIME_SELECT:
-            if (!state.timeRange) return state;
-            return {
-                ...state,
-                timeRange: { ...state.timeRange, end: action.payload.end }
-            };
-
-        case Action.END_TIME_SELECT:
-            return {
-                ...state,
-                mode: Mode.IDLE,
-                cursor: 'default'
-            };
-
-        case Action.CLEAR_TIME_SELECT:
-            return {
-                ...state,
-                timeRange: null,
-                mode: Mode.IDLE
             };
 
         case Action.SET_TIME_RANGE:
@@ -1319,14 +1284,6 @@ export function useNoteInteractionsV3({
 
         const coords = getCoordinatesFromEvent(e);
         const foundNote = findNoteAtPosition(coords);
-        const isRulerClick = coords.y < RULER_HEIGHT;
-
-        if (isRulerClick) {
-            const snappedTime = Math.max(0, snapToGrid(coords.time));
-            usePlaybackStore.getState().seekPattern(snappedTime);
-            dispatch({ type: Action.START_TIME_SELECT, payload: { start: snappedTime } });
-            return;
-        }
 
         const isRightClick = e.button === 2;
 
@@ -1948,9 +1905,7 @@ export function useNoteInteractionsV3({
     const updateCursor = useCallback((note, coords) => {
         let cursor = 'default';
 
-        if (state.mode === Mode.TIME_SELECT) {
-            cursor = 'col-resize';
-        } else if (state.mode === Mode.ERASE) {
+        if (state.mode === Mode.ERASE) {
             cursor = 'erase';
         } else if (state.mode === Mode.PAINT) {
             cursor = 'draw';
@@ -1960,8 +1915,6 @@ export function useNoteInteractionsV3({
             cursor = state.drag?.isDuplicate ? 'copy' : 'grabbing';
         } else if (state.mode === Mode.RESIZE) {
             cursor = state.resize?.handle === 'left' ? 'w-resize' : 'e-resize';
-        } else if (coords && coords.y < RULER_HEIGHT) {
-            cursor = 'pointer';
         } else if (coords && coords.x < KEYBOARD_WIDTH) {
             cursor = 'pointer';
         } else if (activeTool === TOOL_TYPES.SELECT && note) {
@@ -2015,22 +1968,6 @@ export function useNoteInteractionsV3({
         }
         if (state.mode === Mode.PAINT && typeof e.buttons === 'number' && (e.buttons & 1) === 0) {
             dispatch({ type: Action.END_PAINT });
-            return;
-        }
-
-        if (state.mode === Mode.TIME_SELECT) {
-            const coords = getCoordinatesFromEvent(e);
-            const snappedEnd = snapToGrid(coords.time);
-            dispatch({ type: Action.UPDATE_TIME_SELECT, payload: { end: snappedEnd } });
-
-            // ✅ SYNC: Update loop region in real-time
-            if (setLoopRegion && state.timeRange) {
-                const s = Math.min(state.timeRange.start, snappedEnd);
-                const e = Math.max(state.timeRange.start, snappedEnd);
-                if (Math.abs(e - s) > 0.1) {
-                    setLoopRegion({ start: s, end: e });
-                }
-            }
             return;
         }
 
@@ -2161,25 +2098,13 @@ export function useNoteInteractionsV3({
         // Update cursor
         updateCursor(foundNote, coords);
 
-    }, [state.mode, state.drag, state.resize, state.areaSelect, state.timeRange, snapToGrid, setLoopRegion, getCoordinatesFromEvent, findNoteAtPosition, dispatch, deleteNotesFromPattern, handlePaintTool, notes, currentInstrument, getPreviewManager, lastPreviewedPitchRef, previewThrottleRef, updateCursor]);
+    }, [state.mode, state.drag, state.resize, state.areaSelect, snapToGrid, getCoordinatesFromEvent, findNoteAtPosition, dispatch, deleteNotesFromPattern, handlePaintTool, notes, currentInstrument, getPreviewManager, lastPreviewedPitchRef, previewThrottleRef, updateCursor]);
 
     // ===================================================================
     // MOUSE UP
     // ===================================================================
 
     const handleMouseUp = useCallback(() => {
-        if (state.mode === Mode.TIME_SELECT) {
-            const range = state.timeRange;
-            if (range && Math.abs(range.start - range.end) < 0.01) {
-                dispatch({ type: Action.CLEAR_TIME_SELECT });
-                // ✅ SYNC: Clear loop region on single click
-                if (setLoopRegion) setLoopRegion(null);
-            } else {
-                dispatch({ type: Action.END_TIME_SELECT });
-            }
-            return;
-        }
-
         // ✅ FIX: Stop any sustained preview note
         if (lastPreviewedPitchRef.current !== null) {
             try {
@@ -2205,7 +2130,7 @@ export function useNoteInteractionsV3({
         } else if (state.mode === Mode.PAINT) {
             dispatch({ type: Action.END_PAINT });
         }
-    }, [state.mode, state.drag, state.resize, state.areaSelect, state.timeRange, activeTool, finalizeDrag, finalizeResize, finalizeAreaSelection, setLoopRegion]);
+    }, [state.mode, state.drag, state.resize, state.areaSelect, activeTool, finalizeDrag, finalizeResize, finalizeAreaSelection, setLoopRegion]);
 
     // Global window mouseup & blur cleanup while any active gesture (ERASE/PAINT/DRAG/RESIZE/AREA/TIME_SELECT) is running
     // Guarantees releasing right-click or left-click outside the Piano Roll canvas NEVER leaves a mode or cursor stuck!
@@ -2599,15 +2524,10 @@ export function useNoteInteractionsV3({
         // Select the new clones
         select(cloneIds, 'replace');
 
-        // Move time selection forward if it existed
-        if (newTimeRange) {
-            dispatch({
-                type: Action.SET_TIME_RANGE,
-                payload: { range: newTimeRange }
-            });
-        }
+        // The loop moves on with what was repeated, so that it can be repeated again
+        if (newTimeRange) setLoopRegion?.(newTimeRange);
 
-    }, [state.timeRange, state.selection, notes, activePatternId, currentInstrument, _addNotesToPattern, _deleteNotesFromPattern, select]);
+    }, [state.timeRange, state.selection, notes, activePatternId, currentInstrument, _addNotesToPattern, _deleteNotesFromPattern, select, setLoopRegion]);
 
     const quantizeNotes = useCallback((noteIds = null, quantizeStart = true, quantizeEnd = false) => {
         if (!activePatternId || !currentInstrument) return;
@@ -3217,12 +3137,7 @@ export function useNoteInteractionsV3({
         // Escape
         if (e.key === 'Escape') {
             e.preventDefault();
-            // ✅ Clear time selection and sync with loop region
-            if (state.timeRange) {
-                dispatch({ type: Action.CLEAR_TIME_SELECT });
-            }
-            // ✅ Always clear loop region if setLoopRegion is available
-            if (setLoopRegion) setLoopRegion(null);
+            setLoopRegion?.(null);
 
             // ✅ Clear note selection
             clearSelection();
@@ -3234,8 +3149,12 @@ export function useNoteInteractionsV3({
     // Clear stale selection/timeRange when switching active pattern or instrument
     useEffect(() => {
         dispatch({ type: Action.CLEAR_SELECTION });
-        dispatch({ type: Action.CLEAR_TIME_SELECT });
     }, [activePatternId, currentInstrument?.id]);
+
+    // The loop on the ruler is also the range that is copied and repeated
+    useEffect(() => {
+        dispatch({ type: Action.SET_TIME_RANGE, payload: { range: loopRegion || null } });
+    }, [loopRegion]);
 
     // ✅ KEYBOARD SHORTCUTS REGISTRATION
     // Use CONTEXTUAL priority (50) for editing shortcuts so we don't hijack Arrangement/Mixer/CC Lanes,
@@ -3278,8 +3197,6 @@ export function useNoteInteractionsV3({
         // Stub - compatibility
         selectionArea: state.areaSelect,
         isSelectingArea: state.mode === Mode.AREA_SELECT,
-        isSelectingTimeRange: !!state.timeRange,
-        timeRangeSelection: state.timeRange,
         previewNote: null,
         slicePreview: null,
         sliceRange: null,

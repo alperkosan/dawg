@@ -17,6 +17,7 @@ import { calculatePatternLoopLength, calculateArrangementLoopLength } from '../.
 import EventBus from '../EventBus.js';
 import { PlaybackServiceAdapter } from './PlaybackServiceAdapter.js';
 import { initSchedulerDiagnostics } from '../scheduling/SchedulerDiagnostics.js';
+import { userLoop } from '../loopRange.js';
 
 export class PlaybackService {
     /**
@@ -903,39 +904,12 @@ export class PlaybackService {
             return;
         }
 
-        if (this.playbackMode === 'pattern') {
-            // Get pattern length from store or default
-            const patternLength = this._getPatternLength();
-            this.loopSettings.start = 0;
-            this.loopSettings.end = patternLength;
-            this.loopSettings.length = patternLength;
-        } else {
-            // Song mode - respect active arrangement loop region if present, else use song length
-            let customStart = null;
-            let customEnd = null;
-            try {
-                const arrState = typeof window !== 'undefined' && window.__stores?.useArrangementStore?.getState?.();
-                const loopRegions = arrState?.arrangementLoopRegions || [];
-                if (loopRegions.length > 0) {
-                    const activeRegion = loopRegions[0];
-                    if (activeRegion && activeRegion.endTime > activeRegion.startTime) {
-                        customStart = Math.max(0, activeRegion.startTime * 4);
-                        customEnd = Math.max(customStart + 4, activeRegion.endTime * 4);
-                    }
-                }
-            } catch { /* fallback */ }
-
-            if (customStart !== null && customEnd !== null) {
-                this.loopSettings.start = customStart;
-                this.loopSettings.end = customEnd;
-                this.loopSettings.length = customEnd - customStart;
-            } else {
-                const songLength = this._getSongLength();
-                this.loopSettings.start = 0;
-                this.loopSettings.end = songLength;
-                this.loopSettings.length = songLength;
-            }
-        }
+        const song = this.playbackMode !== 'pattern';
+        const arrangement = typeof window !== 'undefined' ? window.__stores?.useArrangementStore?.getState?.() : null;
+        const own = userLoop(song ? 'song' : 'pattern', arrangement);
+        const start = own ? own.start : 0;
+        const end = own ? own.end : song ? this._getSongLength() : this._getPatternLength();
+        Object.assign(this.loopSettings, { start, end, length: end - start });
 
         if (this.transport) {
             this.transport.setLoopPoints(this.loopSettings.start, this.loopSettings.end);

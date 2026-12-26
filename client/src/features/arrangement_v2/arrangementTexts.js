@@ -97,6 +97,7 @@ export const ARRANGEMENT_TEXTS = {
     },
     marker: {
       title: (at) => `İşaret ${at}`, unnamed: 'İşaret', close: 'Kapat', name: 'İşaretin adı…', jump: 'Buraya git', remove: 'Sil',
+      numbered: (n) => `İşaret ${n}`, loop: (n) => `Döngü ${n}`,
     },
     // Drawn on the canvas
     canvas: {
@@ -109,6 +110,7 @@ export const ARRANGEMENT_TEXTS = {
       gain: (db) => `Gain ${signed(db).replace('.', ',')} dB`, split: (at) => `✂ Böl ${at}`, cutRange: (n) => `✂ Aralığı kes, ${n} klip`,
     },
     hud: {
+      patternMode: 'Desen kipi açık: parçada gezmek için üstten Parça\'yı seç',
       rendering: 'Sese çevriliyor…', renderingOne: (name) => `${name} sese çevriliyor…`,
       rendered: (name, beats) => `${name} sese çevrildi (${trSpan(beats)}), geri döndürebilirsin`,
       renderedPattern: (name, beats) => `${name} Ses sekmesine eklendi (${trSpan(beats)})`,
@@ -210,6 +212,7 @@ export const ARRANGEMENT_TEXTS = {
     },
     marker: {
       title: (at) => `Marker ${at}`, unnamed: 'Marker', close: 'Close', name: 'Marker name…', jump: 'Go here', remove: 'Delete',
+      numbered: (n) => `Marker ${n}`, loop: (n) => `Loop ${n}`,
     },
     canvas: {
       loading: 'Loading…', muted: 'Muted', frozen: '❄ Audio', emptyPattern: 'Empty pattern', clip: 'Clip', audioClip: 'Audio clip', pattern: 'Pattern',
@@ -221,6 +224,7 @@ export const ARRANGEMENT_TEXTS = {
       gain: (db) => `Gain ${signed(db)} dB`, split: (at) => `✂ Split ${at}`, cutRange: (n) => `✂ Cut range, ${enCount(n, 'clip')}`,
     },
     hud: {
+      patternMode: 'Pattern mode is on: choose Song above to move through the song',
       rendering: 'Rendering to audio…', renderingOne: (name) => `Rendering ${name} to audio…`,
       rendered: (name, beats) => `${name} is now audio (${enSpan(beats)}), you can turn it back`,
       renderedPattern: (name, beats) => `${name} added to the Audio tab (${enSpan(beats)})`,

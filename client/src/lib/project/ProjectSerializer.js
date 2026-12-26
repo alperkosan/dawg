@@ -428,7 +428,9 @@ export class ProjectSerializer {
         arrangementTracks: [],
         arrangementClips: [],
         arrangementMarkers: [],
-        arrangementLoopRegions: []
+        arrangementLoopRegions: [],
+        activeLoopRegionId: null,
+        patternLoops: {}
       });
 
       // Clear timeline

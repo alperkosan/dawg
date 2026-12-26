@@ -980,12 +980,16 @@ class TransportController {
                 // Ignore other transport keys if keyboard piano mode is active
                 if (this.keyboardPianoModeActive) return false;
 
-                switch (e.key) {
-                    case 'Numpad0':
-                    case 'Insert':
-                        e.preventDefault();
-                        this.stop();
-                        return true;
+                // Numpad 0 is '0' or 'Insert', depending on Num Lock
+                if (e.code === 'Numpad0' || e.key === 'Insert') {
+                    e.preventDefault();
+                    this.stop();
+                    return true;
+                }
+                if (e.key === 'Home' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+                    e.preventDefault();
+                    this.jumpToStep(this.loopEnabled ? this.loopStart : 0, { updateUI: true });
+                    return true;
                 }
                 return false;
             }

@@ -31,6 +31,13 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Ctrl', 'C / X / V'], description: 'Kopyala, kes ve yapıştır' },
             { keys: ['Esc'], description: 'Seçimi ve döngü bölgesini temizle' },
         ],
+        'Zaman Çizelgesi': [
+            { keys: ['Tıkla / Sürükle'], description: 'Çalma imlecini taşı (Shift: ızgaradan bağımsız)' },
+            { keys: ['Ctrl', 'Sürükle'], description: 'Döngü kur; döngünün içinden başlarsa onu taşı (Alt da olur)' },
+            { keys: ['Kenarından Sürükle'], description: 'Döngüyü uzat veya kısalt' },
+            { keys: ['Çift Tık', '/', 'Sağ Tık'], description: 'Döngüyü kaldır' },
+            { keys: ['Home'], description: 'Başa dön (döngü açıksa döngünün başına)' },
+        ],
         'Gezinme & Görünüm': [
             { keys: ['Tekerlek'], description: 'Dikey kaydır (perde/oktav)' },
             { keys: ['Shift', 'Tekerlek'], description: 'Yatay kaydır (zaman çizelgesi)' },
@@ -79,6 +86,13 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Shift', 'Drag'], description: 'Clone notes while dragging' },
             { keys: ['Ctrl', 'C / X / V'], description: 'Copy, cut, and paste notes' },
             { keys: ['Esc'], description: 'Clear note selection and loop region' },
+        ],
+        'Timeline': [
+            { keys: ['Click / Drag'], description: 'Move the playhead (Shift: off the grid)' },
+            { keys: ['Ctrl', 'Drag'], description: 'Set a loop; from inside the loop it moves it (Alt works too)' },
+            { keys: ['Drag Edge'], description: 'Make the loop longer or shorter' },
+            { keys: ['Double Click', '/', 'Right Click'], description: 'Remove the loop' },
+            { keys: ['Home'], description: 'Back to the start (of the loop, while it is on)' },
         ],
         'Navigation & View': [
             { keys: ['Wheel'], description: 'Vertical scroll (pitch)' },

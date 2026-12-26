@@ -2,7 +2,8 @@ import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react'
 import { usePianoRollEngine } from './usePianoRollEngine';
 // import { useNoteInteractionsV2 } from './hooks/useNoteInteractionsV2'; // ✅ V2 DEPRECATED
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
-import { useLoopRegionSelection } from './hooks/useLoopRegionSelection';
+import { usePatternRuler } from './hooks/usePatternRuler';
+import { snapSteps } from './utils/gridLines';
 import { drawPianoRollBackground, drawPianoRollForeground, drawPlayhead } from './renderer';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { performanceMonitor } from '@/utils/PerformanceMonitor';
@@ -12,7 +13,6 @@ import { noteControls } from '@/lib/audio/noteExpression';
 import CCLanes from './components/CCLanes';
 import { FIRST_PAD, PAD_COUNT } from '@/lib/audio/instruments/sample/pads';
 import NotePropertiesPanel from './components/NotePropertiesPanel';
-import LoopRegionOverlay from './components/LoopRegionOverlay';
 import ShortcutsPanel from './components/ShortcutsPanel';
 // Removed: ScaleSelectorPanel - scale highlighting is now always enabled with default C Major
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -417,8 +417,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return activePat?.name || activePatternId || 'Pattern 1';
     }, [activePatternId, patterns]);
 
-    // ✅ LOOP REGION STATE
-    const [loopRegion, setLoopRegion] = useState(null); // { start: step, end: step }
+    // The part of this pattern that is repeated, { start, end } in steps
+    const loopRegion = useArrangementStore((state) => state.patternLoops[activePatternId]) || null;
+    const setLoopRegion = useCallback((loop) => useArrangementStore.getState().setPatternLoop(activePatternId, loop), [activePatternId]);
+    const loopEnabled = usePlaybackStore((state) => state.loopEnabled);
 
     // ✅ SHORTCUTS PANEL STATE
     const [showShortcuts, setShowShortcuts] = useState(false);
@@ -494,7 +496,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         setIsCountingIn
     } = useMidiRecording({
         currentInstrument,
-        loopRegion
+        loopRegion,
+        loopEnabled
     });
 
 
@@ -573,6 +576,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 const newScrollX = engine.viewport.scrollX + engine.viewport.width;
                 // Page jumps should be instant for clear visual feedback
                 engine.eventHandlers.updateViewport({ scrollX: newScrollX, smooth: false });
+            } else if (playheadX < engine.viewport.scrollX) {
+                // The loop began again
+                engine.eventHandlers.updateViewport({ scrollX: Math.max(0, playheadX - engine.viewport.width * 0.1), smooth: false });
             }
         }
         // ✅ FIX: Only depend on values that should trigger scroll, not the entire engine objects
@@ -581,12 +587,13 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // Track user interaction to pause follow mode temporarily
     useEffect(() => {
+        let resumeTimer = 0; // counts from the last move of the hand, not from the first
         const handleUserScroll = () => {
             userInteractionRef.current = true;
-            const timer = setTimeout(() => {
+            clearTimeout(resumeTimer);
+            resumeTimer = setTimeout(() => {
                 userInteractionRef.current = false;
             }, 2000);
-            return () => clearTimeout(timer);
         };
 
         const container = containerRef.current;
@@ -594,6 +601,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             container.addEventListener('wheel', handleUserScroll);
             container.addEventListener('mousedown', handleUserScroll);
             return () => {
+                clearTimeout(resumeTimer);
                 container.removeEventListener('wheel', handleUserScroll);
                 container.removeEventListener('mousedown', handleUserScroll);
             };
@@ -753,24 +761,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const momentaryKeyRef = useRef(null);
     const keyDownTimeRef = useRef(0);
 
-    // ✅ LOOP REGION HOOK - Timeline selection
-    // Pass playhead setter callback for single click behavior
-    const handleSetPlayhead = usePlaybackStore(state => state.seekPattern);
-
-    const loopRegionHook = useLoopRegionSelection(engine, snapValue, loopRegion, setLoopRegion, handleSetPlayhead);
-
-    // ✅ LOOP REGION → PLAYBACK ENGINE SYNC
-    // When loop region changes, update playback engine loop range
-    useEffect(() => {
-        const { setLoopRange, updateLoopLength } = usePlaybackStore.getState();
-        if (loopRegion && loopRegion.start !== undefined && loopRegion.end !== undefined) {
-            setLoopRange(loopRegion.start, loopRegion.end);
-        } else if (loopRegion === null) {
-            // Reset loop range back to pattern length when user clears loop region
-            usePlaybackStore.setState({ loopStartStep: 0 });
-            updateLoopLength?.();
-        }
-    }, [loopRegion]);
+    const seekPattern = usePlaybackStore(state => state.seekPattern);
+    const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onSeek: seekPattern });
 
     // ✅ V3 Hook - Evolutionary design, zero race conditions
     const noteInteractions = useNoteInteractionsV3({
@@ -791,8 +783,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         hoveredNoteId: gridHoveredNoteId,
         selectionArea,
         isSelectingArea,
-        isSelectingTimeRange,
-        timeRangeSelection,
         previewNote,
         slicePreview,
         sliceRange,
@@ -1006,16 +996,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             scaleHighlight: scaleHighlightEnabled ? getScaleSystem() : null,
             pads,
             ghosts,
+            loopRegion,
+            loopEnabled,
             activeKeyboardNote,  // ✅ Add for keyboard preview highlight
-            isSelectingTimeRange: noteInteractions.isSelectingTimeRange,
-            timeRangeSelection: noteInteractions.timeRangeSelection
         };
 
         drawPianoRollBackground(ctx, payload);
         if (timelineRenderer) {
             timelineRenderer.render(ctx, payload);
         }
-    }, [pads, ghosts, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer, noteInteractions.isSelectingTimeRange, noteInteractions.timeRangeSelection]);
+    }, [pads, ghosts, loopRegion, loopEnabled, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer]);
 
     const paintNotesLayer = useCallback((clipRect) => {
         const canvas = notesCanvasRef.current;
@@ -1034,8 +1024,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             hoveredNoteId,
             selectionArea,
             isSelectingArea,
-            isSelectingTimeRange: noteInteractions.isSelectingTimeRange,
-            timeRangeSelection: noteInteractions.timeRangeSelection,
             previewNote,
             slicePreview,
             sliceRange,
@@ -1068,8 +1056,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         activeTool,
         ghostPosition,
         isSelectingArea,
-        noteInteractions.isSelectingTimeRange, // Updated to use noteInteractions
-        noteInteractions.timeRangeSelection,   // Updated to use noteInteractions
         loopRegion,
         notes,
         previewNote,
@@ -1111,8 +1097,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         viewportData.zoomY,
         dimensionsData.stepWidth,
         dimensionsData.keyHeight,
-        loopRegion,
-        loopRegion,
         markBackgroundDirty,
         markNotesDirty // ✅ FIX: Also mark notes dirty on viewport changes (resize clears canvas)
     ]);
@@ -1125,8 +1109,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         hoveredNoteId,
         selectionArea,
         isSelectingArea,
-        noteInteractions.isSelectingTimeRange, // Updated to use noteInteractions
-        noteInteractions.timeRangeSelection,   // Updated to use noteInteractions
         previewNote,
         slicePreview,
         sliceRange,
@@ -1143,7 +1125,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     useEffect(() => {
         markBackgroundDirty();
-    }, [noteInteractions.timeRangeSelection, noteInteractions.isSelectingTimeRange, markBackgroundDirty]);
+    }, [loopRegion, loopEnabled, markBackgroundDirty]);
 
     // ✅ THEME SYNC: Repaint Piano Roll canvas layers immediately when theme changes
     useEffect(() => {
@@ -1839,7 +1821,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 ref={containerRef}
                 className="prv5-canvas-container"
                 data-tool={activeTool}
-                style={{ cursor: currentCursor }}
+                style={{ cursor: ruler.cursor || currentCursor }}
                 tabIndex={0}
                 // ✅ TOUCH HANDLING - 1-finger edit, 2-finger pan/zoom (handled by engine)
                 onTouchStart={(e) => {
@@ -1867,7 +1849,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                     if (isInRuler) {
                         e.stopPropagation();
-                        noteInteractions.handleMouseDown(mockEvent);
+                        ruler.press(mockEvent);
                     } else if (isInKeyboard) {
                         handleKeyboardMouseDown(mockEvent);
                     } else if (isInGrid) {
@@ -1895,7 +1877,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     const isInRuler = y <= 30;
                     const isInGrid = x > 80 && y > 30;
 
-                    if (isInRuler || isInGrid) {
+                    if (ruler.isDragging) {
+                        ruler.follow(mockEvent);
+                    } else if (isInRuler || isInGrid) {
                         noteInteractions.handleMouseMove(mockEvent);
                     }
                 }}
@@ -1916,7 +1900,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     };
 
                     handleKeyboardMouseUp(); // Stop sound
-                    loopRegionHook.handleRulerMouseUp();
                     noteInteractions.handleMouseUp(mockEvent);
                     engine.eventHandlers.onMouseUp?.(mockEvent);
                 }}
@@ -1935,8 +1918,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                     if (isInRuler) {
                         e.stopPropagation(); // ✅ Prevent TimelineController scrubbing
-                        // ✅ ALWAYS use noteInteractions for ruler (Time Selection)
-                        noteInteractions.handleMouseDown(e);
+                        ruler.press(e);
                     } else if (isInKeyboard) {
                         // ✅ Keyboard preview - start playing note on mouse down
                         handleKeyboardMouseDown(e);
@@ -1953,13 +1935,13 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     if (isInRuler) {
                         e.stopPropagation(); // ✅ Prevent TimelineController scrubbing
                     }
-                    // Always forward so ruler, keyboard strip, and grid all update unified studio cursors cleanly
-                    noteInteractions.handleMouseMove(e);
+                    ruler.hover(e);
+                    // The ruler has its own pointer; the keys and the grid share the tools'
+                    if (!isInRuler && !ruler.isDragging) noteInteractions.handleMouseMove(e);
                 }}
                 onMouseUp={(e) => {
                     // ✅ Stop keyboard preview note if active
                     handleKeyboardMouseUp();
-                    loopRegionHook.handleRulerMouseUp();
                     noteInteractions.handleMouseUp(e);
                     engine.eventHandlers.onMouseUp?.(e);
                 }}
@@ -1982,7 +1964,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         noteInteractions.handleKeyUp(e);
                     }
                 }}
-                onContextMenu={(e) => e.preventDefault()}
+                onDoubleClick={(e) => ruler.isOnRuler(e) && ruler.act(e)}
+                onContextMenu={(e) => {
+                    e.preventDefault();
+                    if (ruler.isOnRuler(e)) ruler.act(e);
+                }}
             >
                 <canvas ref={gridCanvasRef} className="prv5-canvas prv5-canvas-grid" />
                 <canvas ref={notesCanvasRef} className="prv5-canvas prv5-canvas-notes" />
@@ -2010,15 +1996,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         right: 12
                     }}
                 />
-
-                {/* ✅ LOOP REGION OVERLAY */}
-                {loopRegion && (
-                    <LoopRegionOverlay
-                        loopRegion={loopRegion}
-                        dimensions={engine.dimensions}
-                        viewport={engine.viewport}
-                    />
-                )}
 
                 {/* ✅ Empty project overlay when no instrument exists */}
                 {!currentInstrument && (
