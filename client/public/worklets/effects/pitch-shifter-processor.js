@@ -271,6 +271,9 @@ class Vocoder {
   }
 }
 
+/** Between y1 and y2. */
+const curve = (y0, y1, y2, y3, t) => y1 + t * (0.5 * (y2 - y0) + t * (y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3 + t * (0.5 * (y3 - y0) + 1.5 * (y1 - y2))));
+
 /** Two delay taps that slide through a short window; each new tap starts where it matches the other one. */
 class Splicer {
   constructor(sampleRate) {
@@ -279,6 +282,12 @@ class Splicer {
     this.length = Math.round(sampleRate * 0.012);
     this.size = 1 << Math.ceil(Math.log2((this.span + this.search + this.length) * 2));
     this.buffer = [new Float32Array(this.size), new Float32Array(this.size)];
+    // Both sides together, every sixth sample: the piece that is heard, and all pieces it is compared with
+    this.points = Math.ceil(this.length / 6);
+    this.heard = new Float64Array(this.points);
+    this.reach = this.search + 8;
+    this.past = new Float64Array(this.reach + 6 * this.points);
+    this.scores = new Float64Array(4);
     this.reset();
   }
 
@@ -297,6 +306,33 @@ class Splicer {
     return 3 + this.offset[tap] + this.span * (up ? 1 - this.phase[tap] : this.phase[tap]);
   }
 
+  /** How well four neighbouring places fit, `apart` samples from one another. */
+  compare(lag, apart) {
+    const { heard, past, points, scores } = this;
+    let a = lag + 1, b = a + apart, c = b + apart, d = c + apart;
+    let dotA = 0, dotB = 0, dotC = 0, dotD = 0, powerA = 1e-9, powerB = 1e-9, powerC = 1e-9, powerD = 1e-9;
+    for (let i = 0; i < points; i++) {
+      const x = heard[i], ya = past[a], yb = past[b], yc = past[c], yd = past[d];
+      dotA += x * ya;
+      dotB += x * yb;
+      dotC += x * yc;
+      dotD += x * yd;
+      powerA += ya * ya;
+      powerB += yb * yb;
+      powerC += yc * yc;
+      powerD += yd * yd;
+      a += 6;
+      b += 6;
+      c += 6;
+      d += 6;
+    }
+    scores[0] = dotA / Math.sqrt(powerA);
+    scores[1] = dotB / Math.sqrt(powerB);
+    scores[2] = dotC / Math.sqrt(powerC);
+    scores[3] = dotD / Math.sqrt(powerD);
+    return scores;
+  }
+
   align(tap, up) {
     const [l, r] = this.buffer;
     const mask = this.size - 1;
@@ -305,47 +341,51 @@ class Splicer {
     this.offset[tap] = 0;
     const next = this.delay(tap, up);
     const base = this.write - Math.round(next);
-    const score = (lag) => {
-      let dot = 0;
-      let energy = 1e-9;
-      for (let m = 0; m < this.length; m += 6) {
-        const a = l[(other - m) & mask] + r[(other - m) & mask];
-        const b = l[(base - lag - m) & mask] + r[(base - lag - m) & mask];
-        dot += a * b;
-        energy += b * b;
-      }
-      return dot / Math.sqrt(energy);
-    };
+    const { heard, past } = this;
+    for (let i = 0, m = 0; i < heard.length; i++, m += 6) heard[i] = l[(other - m) & mask] + r[(other - m) & mask];
+    for (let i = 0; i < past.length; i++) past[i] = l[(base + 1 - i) & mask] + r[(base + 1 - i) & mask]; // past[lag + 1 + m]
     let best = 0;
     let top = -Infinity;
-    const tryLag = (lag) => { const s = score(lag); if (s > top) { top = s; best = lag; } };
-    for (let lag = 0; lag < this.search; lag += 4) tryLag(lag);
-    for (const near of [2, -2, 1, -1]) if (best + near >= 0) tryLag(best + near);
+    for (let lag = 0; lag < this.search; lag += 16) {
+      const scores = this.compare(lag, 4);
+      for (let i = 0; i < 4 && lag + 4 * i < this.search; i++) if (scores[i] > top) { top = scores[i]; best = lag + 4 * i; }
+    }
+    for (const near of [2, -2, 1, -1]) {
+      if (best + near < 0) continue;
+      const s = this.compare(best + near, 0)[0];
+      if (s > top) { top = s; best += near; }
+    }
     // Fractional alignment avoids a small systematic tuning error at each splice.
-    const left = score(best - 1), right = score(best + 1);
+    const around = this.compare(best - 1, 2), left = around[0], right = around[1];
     const bend = 2 * top - left - right;
     const fraction = current - Math.round(current) - next + Math.round(next);
     this.offset[tap] = best + fraction + (bend > 0 ? Math.max(-0.5, Math.min(0.5, (right - left) / (2 * bend))) : 0);
   }
 
   // Two Butterworth sections before upshifting keep treble below the new Nyquist.
-  lowpass(input, output, channel, ratio) {
+  lowpass(inL, inR, outL, outR, ratio) {
     const g = Math.tan(Math.PI * 0.42 / ratio);
     const state = this.filter;
     for (let j = 0; j < 2; j++) {
       const a = 1 / (1 + g * (g + (j ? 0.765367 : 1.847759)));
       const b = g * a, c = g * b;
-      const index = channel * 4 + j * 2;
-      let s1 = state[index], s2 = state[index + 1];
-      for (let i = 0; i < input.length; i++) {
-        const d = (j ? output[i] : input[i]) - s2;
-        const v = a * s1 + b * d;
-        output[i] = s2 + b * s1 + c * d;
+      const left = j ? outL : inL, right = j ? outR : inR;
+      let s1 = state[j * 2], s2 = state[j * 2 + 1], t1 = state[j * 2 + 4], t2 = state[j * 2 + 5];
+      for (let i = 0; i < left.length; i++) {
+        const d = left[i] - s2, e = right[i] - t2;
+        const v = a * s1 + b * d, w = a * t1 + b * e;
+        const y = Math.fround(s2 + b * s1 + c * d), z = Math.fround(t2 + b * t1 + c * e);
         s1 = 2 * v - s1;
-        s2 = 2 * output[i] - s2;
+        t1 = 2 * w - t1;
+        s2 = 2 * y - s2;
+        t2 = 2 * z - t2;
+        outL[i] = y;
+        outR[i] = z;
       }
-      state[index] = s1;
-      state[index + 1] = s2;
+      state[j * 2] = s1;
+      state[j * 2 + 1] = s2;
+      state[j * 2 + 4] = t1;
+      state[j * 2 + 5] = t2;
     }
   }
 
@@ -356,47 +396,48 @@ class Splicer {
       for (let i = 0; i < 2; i++) this.phase[i] = 1 - this.phase[i];
     }
     this.up = up;
-    if (up || this.blend) {
-      this.lowpass(inL, outL, 0, Math.max(1, ratio));
-      this.lowpass(inR, outR, 1, Math.max(1, ratio));
-    }
+    if (up || this.blend) this.lowpass(inL, inR, outL, outR, Math.max(1, ratio));
     const target = Math.min(1, Math.max(0, (ratio - 1) * 6));
     const fade = 1 / (sampleRate * 0.006);
     const speed = Math.abs(ratio - 1) / this.span;
     this.speed ??= speed;
     const change = (speed - this.speed) / inL.length;
     const mask = this.size - 1;
-    const [bl, br] = this.buffer;
+    const [bl, br] = this.buffer, { phase, offset, span } = this;
+    let { blend, speed: step, write } = this, phase0 = phase[0], phase1 = phase[1];
     for (let i = 0; i < inL.length; i++) {
-      const blend = this.blend += Math.max(-fade, Math.min(fade, target - this.blend));
-      bl[this.write] = inL[i] + blend * (outL[i] - inL[i]);
-      br[this.write] = inR[i] + blend * (outR[i] - inR[i]);
-      outL[i] = 0;
-      outR[i] = 0;
-      const step = this.speed += change;
-      this.phase[0] += step;
-      this.phase[1] += step;
-      for (let tap = 0; tap < 2; tap++) {
-        if (this.phase[tap] >= 1) {
-          this.phase[tap] -= 1;
-          this.align(tap, up);
-        }
-        const gain = Math.sin(Math.PI * this.phase[tap]) ** 2;
-        const pos = this.write - this.delay(tap, up);
-        const a = Math.floor(pos);
-        const t = pos - a;
-        for (let c = 0; c < 2; c++) {
-          const b = c ? br : bl;
-          const y0 = b[(a - 1) & mask];
-          const y1 = b[a & mask];
-          const y2 = b[(a + 1) & mask];
-          const y3 = b[(a + 2) & mask];
-          const s = y1 + t * (0.5 * (y2 - y0) + t * (y0 - 2.5 * y1 + 2 * y2 - 0.5 * y3 + t * (0.5 * (y3 - y0) + 1.5 * (y1 - y2))));
-          (c ? outR : outL)[i] += s * gain;
-        }
+      blend += Math.max(-fade, Math.min(fade, target - blend));
+      bl[write] = inL[i] + blend * (outL[i] - inL[i]);
+      br[write] = inR[i] + blend * (outR[i] - inR[i]);
+      step += change;
+      phase0 += step;
+      phase1 += step;
+      if (phase0 >= 1) {
+        phase[0] = phase0 -= 1;
+        phase[1] = phase1;
+        this.write = write;
+        this.align(0, up);
       }
-      this.write = (this.write + 1) & mask;
+      if (phase1 >= 1) {
+        phase[0] = phase0;
+        phase[1] = phase1 -= 1;
+        this.write = write;
+        this.align(1, up);
+      }
+      const gain0 = Math.sin(Math.PI * phase0) ** 2, gain1 = Math.sin(Math.PI * phase1) ** 2;
+      const pos0 = write - (3 + offset[0] + span * (up ? 1 - phase0 : phase0)), pos1 = write - (3 + offset[1] + span * (up ? 1 - phase1 : phase1));
+      const a = Math.floor(pos0), b = Math.floor(pos1), t = pos0 - a, u = pos1 - b;
+      const a0 = (a - 1) & mask, a1 = a & mask, a2 = (a + 1) & mask, a3 = (a + 2) & mask;
+      const b0 = (b - 1) & mask, b1 = b & mask, b2 = (b + 1) & mask, b3 = (b + 2) & mask;
+      outL[i] = Math.fround(curve(bl[a0], bl[a1], bl[a2], bl[a3], t) * gain0) + curve(bl[b0], bl[b1], bl[b2], bl[b3], u) * gain1;
+      outR[i] = Math.fround(curve(br[a0], br[a1], br[a2], br[a3], t) * gain0) + curve(br[b0], br[b1], br[b2], br[b3], u) * gain1;
+      write = (write + 1) & mask;
     }
+    phase[0] = phase0;
+    phase[1] = phase1;
+    this.blend = blend;
+    this.speed = step;
+    this.write = write;
   }
 }
 
@@ -519,6 +560,7 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
       voice.apart += Math.max(-step, Math.min(step, separate - voice.apart));
       const mix = (this.wet + delta * (i + 1)) * voice.on * (delay && !mode ? this.fastMix[i] : 1);
       // Formant-only moves stay in phase, so use a linear blend.
+      if (mix === 1) continue;
       const at = (this.start + i - delay) & mask;
       if (mix === 0) {
         l[i] = this.dry[0][at];
