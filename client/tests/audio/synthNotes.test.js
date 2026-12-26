@@ -180,3 +180,12 @@ describe('the routes of a Volt sound', () => {
     expect(madeOf(context, 'ConstantSource')).toEqual([]);
   });
 });
+
+it('a released mono Volt voice never leaves its filter at 0 Hz, where the next note could not open it', () => {
+  const synth = voice(VASynth, fakeContext());
+  synth.noteOn(36, 127, 0.1);
+  synth.noteOff(0.4);
+  const values = synth.filter.frequency.events.filter(([kind]) => kind !== 'cancel' && kind !== 'hold').map(([, value]) => value);
+  expect(Math.min(...values)).toBeGreaterThan(0);
+  expect(values.at(-1)).toBe(1000);
+});

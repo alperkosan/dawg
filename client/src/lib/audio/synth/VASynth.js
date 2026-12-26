@@ -489,9 +489,10 @@ export class VASynth {
         try {
             // Trigger release phase of envelopes
             // Check if envelopes and nodes exist before calling release
+            let filterEnd = time;
             if (this.filterEnvelope && this.filter && this.filter.frequency) {
                 // The next note of a mono voice climbs from here, and a ratio cannot climb from 0
-                this.filterEnvelope.release(this.filter.frequency, time, null, this.voiceMode === 'mono' ? 20 : 0);
+                filterEnd = this.filterEnvelope.release(this.filter.frequency, time, null, this.voiceMode === 'mono' ? 1 : 0);
             }
 
             let releaseEnd = time + 0.5; // Default release time
@@ -503,6 +504,10 @@ export class VASynth {
             this._modulation?.release(time);
 
             if (this.voiceMode === 'mono') {
+                // Once it is silent the filter waits where a new voice would start
+                const silent = Math.max(releaseEnd, filterEnd);
+                this.filter.frequency.setValueAtTime(1, silent);
+                rampParam(this.filter.frequency, this._baseCutoff(this.currentNote), silent + 0.001);
                 this.isPlaying = false;
                 return;
             }
