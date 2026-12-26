@@ -103,3 +103,18 @@ it.each([
   });
   expect(length).toHaveBeenCalledWith((2 + seconds) * rate);
 });
+
+it('plays overlapping notes in the order they sound, so a mono voice can glide between them', async () => {
+  const engine = new RenderEngine();
+  const heard = [];
+  const instrument = { noteOn: (note, velocity, time) => heard.push(['on', note, time]), noteOff: (note, time) => heard.push(['off', note, time]) };
+  vi.spyOn(engine, '_createOfflineBuses').mockResolvedValue(new Map());
+  vi.spyOn(engine, '_loadEffectWorklets').mockResolvedValue();
+  vi.spyOn(engine, '_createGhostInstrument').mockImplementation(async () => ({ instrument, output: node() }));
+  const patternData = {
+    id: 'p', instruments: { a: { id: 'a', type: 'sample' } }, mixerTracks: {},
+    data: { a: [{ startTime: 4, length: 4, pitch: 50 }, { startTime: 0, length: 5, pitch: 48 }, { startTime: 8, length: 1, pitch: 52 }] },
+  };
+  await engine.renderArrangement([{ patternData, startTime: 0, duration: 4 }], { sampleRate: rate });
+  expect(heard.map(([kind, note]) => kind + note)).toEqual(['on48', 'on50', 'off48', 'off50', 'on52', 'off52']);
+});

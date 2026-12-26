@@ -102,6 +102,22 @@ function renderTail(tracks, ids, bpm, includeTracks, includeMaster) {
   return Math.min(20, seconds);
 }
 
+// In the order they sound; at the same moment a note ends before the next begins. Mono voices glide, hold and
+// let go by that order, live as in the file.
+const inOrder = (events) => events.sort((a, b) => {
+  const dt = a.time - b.time;
+  if (Math.abs(dt) > 1e-6) return dt;
+  if (a.type === b.type) return 0;
+  return a.type === 'off' ? -1 : 1;
+});
+
+function playEvent(instrument, { type, midiNote, velocity, params, releaseVelocity }, time) {
+  if (type === 'on') instrument.noteOn?.(midiNote, velocity, time, params);
+  else instrument.noteOff?.(midiNote, time, releaseVelocity);
+}
+
+const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((event) => playEvent(instrument, event, event.time));
+
 async function renderAligned(context, trim) {
   const raw = await context.startRendering();
   if (!trim) return raw;
@@ -590,6 +606,8 @@ export class RenderEngine {
         }
       }
 
+      ghostInstruments.forEach(playNotes);
+
       // 8. RENDER
       const renderedBuffer = await renderAligned(offlineContext, adc.trim);
       this.isRendering = false;
@@ -697,13 +715,12 @@ export class RenderEngine {
   }
 
   /**
-   * 🎹 TIMELINE SCHEDULING: Schedule note on absolute timeline
+   * 🎹 TIMELINE SCHEDULING: Put a note on the absolute timeline of its instrument, see playNotes
    * Unified for all instrument types
    * @private
    */
   async _scheduleInstrumentNoteOnTimeline(ghostEntry, note, context, options) {
     if (note.isMuted) return;
-    const { instrument } = ghostEntry;
     const bpm = getCurrentBPM();
 
     // ✅ FIX: Calculate absolute start time (Timeline Offset + Note Local Offset)
@@ -744,8 +761,11 @@ export class RenderEngine {
       duration: noteLength,
       aftertouch: pressureAt(options.patternId, options.instrumentId, noteLocalSteps)
     });
-    instrument.noteOn?.(midiNote, midiVelocity, timelineStartSeconds, params);
-    instrument.noteOff?.(midiNote, timelineStartSeconds + duration, releaseVelocity);
+    ghostEntry.events ??= [];
+    ghostEntry.events.push(
+      { type: 'on', time: timelineStartSeconds, midiNote, velocity: midiVelocity, params },
+      { type: 'off', time: timelineStartSeconds + duration, midiNote, releaseVelocity }
+    );
   }
 
   /**
@@ -1023,6 +1043,8 @@ export class RenderEngine {
           const noteWithOffset = { ...note, startTimeSecondsOverride: 0 };
           await this._scheduleInstrumentNoteOnTimeline(ghost, noteWithOffset, offlineContext, { ...optionsWithAdc, patternId, instrumentId });
         }
+
+        playNotes(ghost);
 
         console.log(`🎬 Successfully scheduled instrument ${instrumentId} with ${notes.length} notes`);
       } catch (error) {
@@ -1954,14 +1976,7 @@ export class RenderEngine {
         const instLatency = trackLatencies.get(mixerTrackId) || 0;
         const adcDelaySec = (globalMaxLatencySamples - instLatency) / sampleRate;
 
-        // Sort strictly chronologically; at identical timestamps run 'off' BEFORE 'on'
-        // so mono synth retrigger & legato behave identically to live playback!
-        events.sort((a, b) => {
-          const dt = a.time - b.time;
-          if (Math.abs(dt) > 1e-6) return dt;
-          if (a.type === b.type) return 0;
-          return a.type === 'off' ? -1 : 1;
-        });
+        inOrder(events);
 
         const automateUntil = automateOffline(
           ghost.instrument, plan.get(instrumentId), instrumentId,
@@ -1980,11 +1995,7 @@ export class RenderEngine {
             const ev = queue.events[queue.next];
             const t = Math.max(0, ev.time + queue.delay);
             if (t >= until) break;
-            if (ev.type === 'on') {
-              queue.instrument.noteOn?.(ev.midiNote, ev.velocity, t, ev.params);
-            } else {
-              queue.instrument.noteOff?.(ev.midiNote, t, ev.releaseVelocity);
-            }
+            playEvent(queue.instrument, ev, t);
           }
         }
       };
