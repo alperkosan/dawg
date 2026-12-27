@@ -19,6 +19,7 @@ import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
 import { storageService } from '@/services/storage.js';
 import { normalizeEffectSettings } from '@/lib/audio/effects/parameterMappings.js';
+import { olderSettings } from '@/lib/audio/effects/olderSettings.js';
 import { getAutomationManager } from '@/lib/automation/AutomationManager.js';
 import { getScaleSystem } from '@/lib/music/ScaleSystem.js';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal.js'; // ✅ NEW
@@ -40,11 +41,13 @@ const insertMode = type => insertModes.get(type?.toLowerCase().replaceAll('-', '
 function mixerInsert(effect, loading) {
   const type = effect.type || effect.effectType;
   const mode = insertMode(type);
-  if (!mode) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
+  const older = olderSettings(type);
+  if (!mode && !older) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
   // Offline renders prefer parameters. Keep just one mixer bag so edits reach both paths.
   const { parameters, ...insert } = effect;
   const settings = normalizeEffectSettings(type, { ...parameters, ...effect.settings });
-  if (settings[mode] === undefined) settings[mode] = loading ? 0 : 1;
+  if (mode && settings[mode] === undefined) settings[mode] = loading ? 0 : 1;
+  for (const key in older) if (settings[key] === undefined) settings[key] = older[key];
   return { ...insert, type, settings };
 }
 

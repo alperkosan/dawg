@@ -5,6 +5,7 @@ import { parameterBatcher } from '@/services/ParameterBatcher';
 import { useAudioPlugin } from '@/hooks/useAudioPlugin';
 import { movesInEffect } from '@/lib/automation/targets';
 import { normalizeEffectParam } from '@/lib/audio/effects/parameterMappings.js';
+import { olderSettings } from '@/lib/audio/effects/olderSettings.js';
 import { getPlate } from './plates';
 import { same, useHistory } from './useHistory';
 
@@ -53,8 +54,8 @@ export function usePlugin({ trackId, effect, effectNode, definition }) {
 
   const loadPreset = useCallback((preset) => {
     // Start from defaults so a preset never inherits leftovers from the previous one
-    change(trackId, effect.id, { ...defaults, ...preset.settings }, null, { presetId: preset.id, presetName: preset.name });
-  }, [change, defaults, trackId, effect.id]);
+    change(trackId, effect.id, { ...defaults, ...olderSettings(definition.type), ...preset.settings }, null, { presetId: preset.id, presetName: preset.name });
+  }, [change, defaults, definition.type, trackId, effect.id]);
   const stepPreset = useCallback((dir) => {
     const all = [...presets.factory, ...presets.user];
     if (!all.length) return;

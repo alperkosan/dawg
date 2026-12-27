@@ -532,9 +532,12 @@ export const pluginRegistry = {
     defaultSettings: {
       gain: 0,
       ceiling: -1.0,       // Streaming-era standard (-1dB TP)
-      release: 100,
-      attack: 0.1,
-      lookahead: 5,
+      // Measured together at equal loudness on four mixes: hits keep more of their front, less pumping, clean bass.
+      // What older projects leave out stays as it was, see olderSettings.js
+      hold: 12,
+      release: 65,
+      attack: 1,
+      lookahead: 1.5,      // More only turns the sound down earlier, ahead of the hit
       knee: 0.2,           // Slight knee for transparency
       stereoLink: 100,
       autoGain: 0,         // Manual control

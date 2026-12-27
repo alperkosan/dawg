@@ -364,8 +364,9 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/limiter-processor.js',
       processorName: 'limiter-processor',
       parameters: [
-        { name: 'gain', defaultValue: 0, minValue: 0, maxValue: 18 },
+        { name: 'gain', defaultValue: 0, minValue: -12, maxValue: 18 },
         { name: 'ceiling', defaultValue: -1, minValue: -10, maxValue: 0 },
+        { name: 'hold', defaultValue: 0, minValue: 0, maxValue: 50 },
         { name: 'release', defaultValue: 100, minValue: 10, maxValue: 1000 },
         { name: 'attack', defaultValue: 0.1, minValue: 0.01, maxValue: 10 },
         { name: 'lookahead', defaultValue: 5, minValue: 0, maxValue: 10 },

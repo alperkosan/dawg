@@ -117,9 +117,12 @@ const COLUMN = 1024;
 class LimiterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
-      { name: 'gain', defaultValue: 0, minValue: 0, maxValue: 18 }, // dB into the ceiling: this is what makes it loud
+      { name: 'gain', defaultValue: 0, minValue: -12, maxValue: 18 }, // dB into the ceiling: this is what makes it loud
       { name: 'ceiling', defaultValue: -1, minValue: -10, maxValue: 0 },
       { name: 'release', defaultValue: 100, minValue: 10, maxValue: 1000 },
+      // ms the gain stays down before it lets go. Without it the gain follows every half wave of a bass and
+      // distorts it. 0 is how the limiter was before: projects that do not name it keep their sound
+      { name: 'hold', defaultValue: 0, minValue: 0, maxValue: 50 },
       { name: 'attack', defaultValue: 0.1, minValue: 0.01, maxValue: 10 },
       { name: 'lookahead', defaultValue: 5, minValue: 0, maxValue: 10 },
       { name: 'knee', defaultValue: 0.2, minValue: 0, maxValue: 1 }, // 0=brick, 1=soft
@@ -157,7 +160,9 @@ class LimiterProcessor extends AudioWorkletProcessor {
     this.envelope = {
       left: 1.0,   // Current gain reduction (1.0 = no reduction)
       right: 1.0,
-      peak: 0.0    // Peak detector
+      peak: 0.0,   // Peak detector
+      waitLeft: 0, // Samples left of the hold
+      waitRight: 0
     };
 
     // Gain reduction history for metering
@@ -309,6 +314,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
         this.lookaheadBuffer.right.fill(0);
         this.envelope.left = 1.0;
         this.envelope.right = 1.0;
+        this.envelope.waitLeft = this.envelope.waitRight = 0;
         const ls = this.lufsState;
         this.kState[0].fill(0);
         this.kState[1].fill(0);
@@ -474,6 +480,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
     const gain = this.dbToLinear(this.getParam(parameters.gain, 0) ?? 0);
     const release = this.getParam(parameters.release, 0) ?? 100;
     const attack = this.getParam(parameters.attack, 0) ?? 0.1;
+    const hold = Math.round((this.getParam(parameters.hold, 0) ?? 0) * this.sampleRate / 1000);
     const lookahead = this.getParam(parameters.lookahead, 0) ?? 5;
     const knee = this.getParam(parameters.knee, 0) ?? 0;
     const stereoLink = this.getParam(parameters.stereoLink, 0) ?? 100;
@@ -532,6 +539,8 @@ class LimiterProcessor extends AudioWorkletProcessor {
 
     let envL = this.envelope.left;
     let envR = this.envelope.right;
+    let waitL = this.envelope.waitLeft;
+    let waitR = this.envelope.waitRight;
     let minGrLinear = 1.0;
 
     const blockSize = inputLeft.length;
@@ -564,12 +573,16 @@ class LimiterProcessor extends AudioWorkletProcessor {
       const transientGainL = transientPreserve > 0 ? this.detectTransient(delayedLeft, 0, transientPreserve, preserveRelease) : 1.0;
       const transientGainR = transientPreserve > 0 ? this.detectTransient(delayedRight, 1, transientPreserve, preserveRelease) : 1.0;
 
-      envL = targetGainLeft < envL
-        ? targetGainLeft + (envL - targetGainLeft) * attackCoeff
-        : targetGainLeft + (envL - targetGainLeft) * releaseCoeff;
-      envR = targetGainRight < envR
-        ? targetGainRight + (envR - targetGainRight) * attackCoeff
-        : targetGainRight + (envR - targetGainRight) * releaseCoeff;
+      if (targetGainLeft < envL) {
+        envL = targetGainLeft + (envL - targetGainLeft) * attackCoeff;
+        waitL = hold;
+      } else if (waitL > 0) waitL--;
+      else envL = targetGainLeft + (envL - targetGainLeft) * releaseCoeff;
+      if (targetGainRight < envR) {
+        envR = targetGainRight + (envR - targetGainRight) * attackCoeff;
+        waitR = hold;
+      } else if (waitR > 0) waitR--;
+      else envR = targetGainRight + (envR - targetGainRight) * releaseCoeff;
 
       let appliedL = envL, appliedR = envR;
       if (truePeak) {
@@ -650,6 +663,8 @@ class LimiterProcessor extends AudioWorkletProcessor {
     lb.writeIndex = wIdx;
     this.envelope.left = envL;
     this.envelope.right = envR;
+    this.envelope.waitLeft = waitL;
+    this.envelope.waitRight = waitR;
     for (let ch = 0; ch < 2; ch++) {
       const z = this.kState[ch];
       for (let k = 0; k < 4; k++) if (z[k] > -1e-20 && z[k] < 1e-20) z[k] = 0;

@@ -557,6 +557,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
       }),
       makeEffect('gunna-fx-master-lim', 'Limiter', {
         ceiling: -0.3,
+        hold: 0,
         release: 110,
         attack: 0.15,
         lookahead: 3,
