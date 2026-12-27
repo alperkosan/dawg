@@ -80,10 +80,11 @@ export class TempoMap {
     return i < 0 ? (seconds * this.base) / 60 : this.beats[i] + ((seconds - this.seconds[i]) * this.tempos[i]) / 60;
   }
 
-  secondsBetween(from, to) { return this.moves ? this.secondsAt(to) - this.secondsAt(from) : ((to - from) * 60) / this.base; }
+  // A tempo that stands still is counted as it always was, to the last digit: old songs render sample for sample the same
+  secondsBetween(from, to) { return this.moves ? this.secondsAt(to) - this.secondsAt(from) : (to - from) * (60 / this.base); }
 
   /** The beat that sounds `seconds` after `beat`. */
-  beatAfter(beat, seconds) { return this.moves ? this.beatAt(this.secondsAt(beat) + seconds) : beat + (seconds * this.base) / 60; }
+  beatAfter(beat, seconds) { return this.moves ? this.beatAt(this.secondsAt(beat) + seconds) : beat + seconds / (60 / this.base); }
 
   /** Every change of tempo in [from, to): [{ beat, bpm }], beginning with the tempo at `from`. */
   changes(from, to) {

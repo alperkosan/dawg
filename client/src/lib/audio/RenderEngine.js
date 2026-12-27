@@ -1914,7 +1914,7 @@ export class RenderEngine {
 
               const noteStartSec = Math.max(0, secondsAt(songBeat));
               const { params, duration, releaseVelocity } = noteExpression(note, {
-                secondsPerStep: 15 / map.bpmAt(songBeat),
+                secondsPerStep: 60 / map.bpmAt(songBeat) / 4,
                 duration: Math.max(0.01, map.secondsBetween(songBeat, songBeat + clampedDurSteps / 4)),
                 aftertouch: pressureAt(clip.patternId, instrumentId, noteStep)
               });
@@ -2017,7 +2017,7 @@ export class RenderEngine {
 
         const automateUntil = automateOffline(
           ghost.instrument, plan.get(instrumentId), instrumentId,
-          (time) => 4 * map.beatAfter(startBeats, time - adcDelaySec)
+          (time) => (map.moves ? 4 * map.beatAfter(startBeats, time - adcDelaySec) : startBeats * 4 + (time - adcDelaySec) / (60 / bpm / 4))
         );
         noteQueues.push({ id: instrumentId, instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
