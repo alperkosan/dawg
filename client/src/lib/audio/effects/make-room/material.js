@@ -2,9 +2,11 @@
  * What a Dalgakıran listens to before anybody presses play: every passage of the song in which its bass and its kicks meet,
  * each passage once, rendered in the background by the same renderer as every export.
  *
- * A song is { clips, patterns, openId, instruments, tracks, bpm }: lists, `openId` the pattern that is open.
+ * A song is { clips, patterns, openId, instruments, tracks, bpm, tempo }: lists, `openId` the pattern that is open, `tempo` its
+ * map where an automation clip moves it. The same notes at another tempo are another passage: their hits lie closer or wider.
  */
 import { patternSteps } from '@/lib/automation/automationValues';
+import { mapOfPart } from '@/lib/automation/tempoMap';
 import { cut, playInto, plays } from '../../keyTracks.js';
 import { before, sign, wordsOf } from '../bugu/raw.js';
 import { UNDER, partsOf } from './settings.js';
@@ -82,24 +84,25 @@ function notesIn(clip, pattern, voices) {
 const words = ([at, id, { id: _, ...note }]) => [at, id, note]; // eslint-disable-line no-unused-vars
 
 /**
- * The passages of the song: { passages: [{ key, line, from, to, at, meets }], where, lengths, beats, clips, unheard }.
- * `at`: where the passage begins in what is rendered, `clips`: that, for the renderer. `where`: for every line of time
+ * The passages of the song: { passages: [{ key, line, from, to, at, meets }], where, lengths, beats, clips, tempo, unheard }.
+ * `at`: where the passage begins in what is rendered, `clips`: that, for the renderer, `tempo`: its map, null at one tempo. `where`: for every line of time
  * ('song' or a pattern) the key of each of its passages, `lengths`: its beats.
  */
 export function passagesOf(song, bass, kicks) {
-  const { patterns, bpm } = song, voices = [[bass, true], ...kicks.map((kick) => [kick, false])].flatMap(([source, low]) => source.players.map((i) => [i, source, low]));
+  const { patterns, bpm, tempo = null } = song, voices = [[bass, true], ...kicks.map((kick) => [kick, false])].flatMap(([source, low]) => source.players.map((i) => [i, source, low]));
   const lowTracks = bass.tracks, highTracks = new Set(kicks.filter((k) => k.audio).flatMap((k) => [...k.tracks])), of = (patternId) => ({ id: 'open', patternId, startTime: 0, duration: patternSteps(patterns[patternId]) / 4 });
   const lines = [['song', song.clips], ...patternsOf(song).map((id) => [id, [of(id)]])];
-  const found = new Map(), where = {}, lengths = {};
+  const found = new Map(), said = new Map(), where = {}, lengths = {}; // said: the same notes, at any tempo
   for (const [line, clips] of lines) {
     const end = Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4)));
+    const map = line === 'song' ? tempo : null; // a pattern by itself plays at the tempo of the project
     where[line] = [];
     lengths[line] = end;
     for (let from = 0; from < end - 1e-6; from += PASSAGE) {
       const parts = [], heard = [], sounds = [];
       let ringing = [];
       for (const clip of clips) {
-        const part = cut(clip, from, from + PASSAGE, bpm);
+        const part = cut(clip, from, from + PASSAGE, bpm, map);
         if (!part) continue;
         if (part.type === 'audio') {
           if (!lowTracks.has(trackOf(part)) && !highTracks.has(trackOf(part))) continue;
@@ -117,31 +120,46 @@ export function passagesOf(song, bass, kicks) {
       const meets = (ringing.length > 0 || has(true, lowTracks)) && has(false, highTracks);
       if (!parts.length) { where[line].push(null); continue; }
       heard.sort((a, b) => a[0] - b[0] || (a[1] < b[1] ? -1 : 1));
-      const key = sign(JSON.stringify([heard.map(words), sounds, ringing.map(words)]));
+      const notes = sign(JSON.stringify([heard.map(words), sounds, ringing.map(words)])), lead = ringing.length && from > 0 ? LEAD : 0, to = Math.min(end, from + PASSAGE), open = line === song.openId;
+      if (!said.has(notes)) said.set(notes, { times: 0, kinds: 0, key: null });
+      const own = said.get(notes), pace = map && mapOfPart(bpm, map.changes(from - lead, to));
+      // Patterns that nobody has open only tell what the song does not
+      const key = own.key && line !== 'song' && !open ? own.key : pace ? sign(`${notes}${JSON.stringify(pace.beats.map((beat, i) => [+(beat - from).toFixed(4), +pace.tempos[i].toFixed(3)]))}`) : notes;
+      own.key ||= key;
+      own.times++;
       where[line].push(key);
-      if (found.has(key)) { found.get(key).times++; continue; }
-      const lead = ringing.length && from > 0 ? LEAD : 0;
-      found.set(key, { key, line, clips, from, lead, to: Math.min(end, from + PASSAGE), meets, open: line === song.openId, times: 1, order: found.size });
+      if (found.has(key)) continue;
+      const long = (map ? (map.secondsBetween(from - lead, to) * bpm) / 60 : to - from + lead) + APART;
+      found.set(key, { key, line, clips, from, lead, to, meets, open, map, own, turn: own.kinds++, long, order: found.size });
     }
   }
   const all = [...found.values()], use = all.some((p) => p.meets) ? all.filter((p) => p.meets) : all.slice(0, 2), most = (LONGEST * bpm) / 60;
   let total = 0;
-  const passages = use.sort((a, b) => b.open - a.open || b.times - a.times || a.order - b.order).filter((p) => { const long = p.to - p.from + p.lead + APART; if (total && total + long > most) return false; total += long; return true; }).sort((a, b) => a.order - b.order);
-  const clips = [];
+  const passages = use.sort((a, b) => b.open - a.open || a.turn - b.turn || b.own.times - a.own.times || a.order - b.order).filter(({ long }) => { if (total && total + long > most) return false; total += long; return true; }).sort((a, b) => a.order - b.order);
+  if (tempo) { // what was left out is shown as the same notes at the nearest tempo
+    const speed = (p) => Math.log((p.to - p.from + p.lead) / (p.long - APART));
+    const shown = (key) => {
+      const p = found.get(key), alike = passages.filter((q) => q.own === p?.own);
+      return !alike.length || alike.includes(p) ? key : alike.reduce((a, b) => (Math.abs(speed(b) - speed(p)) < Math.abs(speed(a) - speed(p)) ? b : a)).key;
+    };
+    for (const line of Object.keys(where)) where[line] = where[line].map(shown);
+  }
+  const clips = [], pieces = [];
   let beats = APART, last = null; // a note at the very first sample of a render does not begin like the others
   for (const p of passages) {
     const follows = last && last.line === p.line && last.to === p.from;
-    if (last && !follows) beats += APART;
+    if (last && !follows) { pieces.push({ beat: beats, bpm }); beats += APART; }
     const from = p.from - (follows ? 0 : p.lead), shift = beats - from;
     for (const clip of p.clips) {
-      const part = cut(clip, from, p.to, bpm);
+      const part = cut(clip, from, p.to, bpm, p.map);
       if (part) clips.push({ ...part, id: `${p.key}:${clips.length}`, startTime: part.startTime + shift });
     }
+    for (const piece of p.map ? p.map.changes(from, p.to) : [{ beat: from, bpm }]) pieces.push({ beat: piece.beat + shift, bpm: piece.bpm });
     p.at = p.from + shift;
     beats += p.to - from;
     last = p;
   }
-  return { passages, where, lengths, beats, clips, unheard: use.length - passages.length };
+  return { passages, where, lengths, beats, clips, tempo: mapOfPart(bpm, pieces), unheard: use.length - passages.length };
 }
 
 const renders = new Map();
@@ -151,7 +169,7 @@ const renders = new Map();
  * effect. `change`: other values for its instruments, `without`: kicks that are left out, `bare`: without the effects of the
  * channel, `through`: with its fader and on through these groups, `wide`: both sides, [left, right].
  */
-export async function soundOf(song, id, effectId, { clips, beats }, rate, { change = null, without = [], bare = false, through = [], wide = false } = {}) {
+export async function soundOf(song, id, effectId, { clips, beats, tempo = null }, rate, { change = null, without = [], bare = false, through = [], wide = false } = {}) {
   const { track: trackId, instrument: single } = partsOf(id), { tracks, players, plays: belongs } = sourceOf(song, id, without), all = byId(song.tracks), track = all[trackId], { bpm } = song;
   const chain = bare ? [] : effectId ? before(track, effectId) : (track?.insertEffects || []).filter((fx) => !fx.bypass), open = { muted: false, mute: false, isMuted: false };
   const group = Object.fromEntries([...tracks].map((id) => [id, { ...all[id], mute: false, muted: false }]));
@@ -162,7 +180,7 @@ export async function soundOf(song, id, effectId, { clips, beats }, rate, { chan
   }
   const instruments = Object.fromEntries(players.map((i) => [i.id, { ...i, ...open, ...(single !== null && { mixerTrackId: trackId, chokeGroup: null }), ...change?.[i.id] }])), ids = players.map((i) => i.id);
   const own = clips.filter((clip) => (clip.type === 'audio' ? tracks.has(trackOf(clip)) : ids.some((id) => song.patterns[clip.patternId]?.data?.[id]?.length)));
-  const frames = Math.round((beats * 60 * rate) / bpm);
+  const frames = Math.round(tempo ? tempo.secondsBetween(0, beats) * rate : (beats * 60 * rate) / bpm);
   if (!own.length || !frames) return wide ? [new Float32Array(frames), new Float32Array(frames)] : new Float32Array(frames);
   const patterns = Object.fromEntries([...new Set(own.map((clip) => clip.patternId).filter(Boolean))].map((id) => [id, { ...song.patterns[id], data: Object.fromEntries(players.filter((i) => song.patterns[id].data[i.id]).map((i) => [i.id, song.patterns[id].data[i.id].filter((note) => note && belongs(i, note))])) }]));
   // A compressor in front that is pushed down by the kick has to hear it here too
@@ -176,12 +194,12 @@ export async function soundOf(song, id, effectId, { clips, beats }, rate, { chan
   }
   const name = sign([
     wide ? 'wide' : '', trackId, effectId, rate, bpm, beats, ...own.map((c) => [c.startTime, c.duration, c.patternOffset, c.assetId, c.sampleOffset, c.gain, c.patternId && wordsOf(patterns[c.patternId].data)].join()),
-    ...Object.values(group).map((t) => [t.id, t.gain, t.pan, t.mono, t.output, ...(t.insertEffects || []).map((fx) => `${fx.type}${wordsOf(fx.settings)}`)].join()), ...Object.values(instruments).map(voiceOf), keys.length ? wordsOf(clips) : '',
+    ...Object.values(group).map((t) => [t.id, t.gain, t.pan, t.mono, t.output, ...(t.insertEffects || []).map((fx) => `${fx.type}${wordsOf(fx.settings)}`)].join()), ...Object.values(instruments).map(voiceOf), keys.length ? wordsOf(clips) : '', ...(tempo ? [wordsOf(tempo)] : []),
   ].join('\n'));
   if (!renders.has(name)) {
     const making = (async () => {
       const { getRenderEngine } = await import('../../RenderEngine.js');
-      const { audioBuffer } = await getRenderEngine().renderClipsToAudio(own, { patterns, instruments, mixerTracks: group, around, bpm, sampleRate: rate, includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats });
+      const { audioBuffer } = await getRenderEngine().renderClipsToAudio(own, { patterns, instruments, mixerTracks: group, around, bpm, tempo, sampleRate: rate, includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats });
       const l = audioBuffer.getChannelData(0), r = audioBuffer.getChannelData(Math.min(1, audioBuffer.numberOfChannels - 1)), x = new Float32Array(frames);
       if (wide) return [l, r].map((side) => { const y = new Float32Array(frames); y.set(side.subarray(0, frames)); return y; });
       for (let i = 0; i < Math.min(frames, l.length); i++) x[i] = (l[i] + r[i]) / 2;

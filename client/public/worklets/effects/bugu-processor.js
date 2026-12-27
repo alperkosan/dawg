@@ -12,6 +12,7 @@
  *   levels   { levels: { input, side, gains } }          gains: near, far, echo, room, breath, air; side: how much width stays
  *   score    { score: { strokes, chords, breaths: [{ beat, id }], wiped: [[from, to]] } }   beats of the song, in order
  *   clock    { clock: { beats, time, bpm, start, end } | null }   as followInsert gives it
+ *   tempo    { tempo: { base, beats, tempos, seconds } | null }   the map of the song where it moves its tempo, see tempoMap.js
  *   swell    { sound, id, swell } | { sound, forget: [id] }        air { id, data }
  *   before   { on }     the sound as it came in, for listening only
  *   listenInput, watch, bypass, reset
@@ -34,6 +35,13 @@ function firstFrom(list, x) {
   let low = 0, high = list.length;
   while (low < high) { const mid = (low + high) >> 1; if ((list[mid].beat ?? list[mid]) < x) low = mid + 1; else high = mid; }
   return low;
+}
+
+/** Index of the last value that is not above `x`, or -1. */
+function lastUpTo(list, x) {
+  let low = 0, high = list.length;
+  while (low < high) { const mid = (low + high) >> 1; if (list[mid] <= x) low = mid + 1; else high = mid; }
+  return low - 1;
 }
 
 class Slot {
@@ -77,6 +85,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     this.airs = new Map();
     this.port.onmessage = ({ data }) => this.receive(data);
     for (const [id, data] of Object.entries(given.airs || {})) this.airs.set(id, data);
+    this.tempo = given.tempo || null;
     this.coming = given.clock?.later || [];
     if (given.clock) this.setClock(given.clock);
     if (given.levels) this.levels = given.levels;
@@ -102,8 +111,14 @@ class BuguProcessor extends AudioWorkletProcessor {
     }
     else if (type === 'score') this.setScore(data.score);
     else if (type === 'clock') { this.coming = []; this.setClock(data.clock); }
+    else if (type === 'tempo') this.setTempo(data.tempo);
     else if (type === 'swell') {
-      for (const id of data.forget || []) this.swells.get(data.sound)?.delete(id);
+      const own = this.swells.get(data.sound);
+      if (own && data.forget) {
+        for (const id of data.forget) own.delete(id);
+        own.longest = 0;
+        for (const swell of own.values()) own.longest = Math.max(own.longest, swell.data[0].length);
+      }
       if (data.swell) this.keep(data.sound, data.id, data.swell);
     } else if (type === 'air') { this.airs.clear(); this.airs.set(data.id, data.data); }
     else if (type === 'before') this.before = Boolean(data.on);
@@ -126,6 +141,7 @@ class BuguProcessor extends AudioWorkletProcessor {
       this.swells.set(key, own = new Map());
     }
     own.set(id, swell);
+    own.longest = Math.max(own.longest || 0, swell.data[0].length);
   }
 
   setScore(score) {
@@ -148,22 +164,51 @@ class BuguProcessor extends AudioWorkletProcessor {
     if (clock.bpm !== this.bpm) { this.bpm = clock.bpm; for (const slot of this.slots) if (slot.on) slot.chain.tempo(clock.bpm); }
     // The loop comes round as announced: nothing has moved. The old anchor stays, so nothing is rounded twice either.
     if (old && Math.abs(expected - this.beatAt(now)) * next.perBeat < sampleRate * 0.002) {
-      const same = old.perBeat === next.perBeat && old.start === next.start && old.end === next.end;
+      const same = (this.tempo || old.perBeat === next.perBeat) && old.start === next.start && old.end === next.end;
       Object.assign(next, same ? { frame: old.frame, beats: old.beats } : { frame: now, beats: expected });
-      // Where the song moves the tempo, the next sixteenth comes exactly when it should, and nothing adds up
-      const end = clock.beats + 0.25, left = (clock.time + 15 / clock.bpm) * sampleRate - now;
-      if (clock.moves && end - expected > 0.05 && left > 0) next.perBeat = left / (end - expected);
+      if (this.tempo) next.time = next.frame / sampleRate; // of the beat the clock now counts from
       if (clock.moves) for (const slot of this.slots) if (slot.on) slot.chain.place(clock.beats, clock.time);
       return;
     }
     this.leaveBreaths();
     this.fresh = true;
-    for (const slot of this.slots) if (slot.on) slot.chain.sync(next.beats, clock.time, clock.bpm);
+    for (const slot of this.slots) if (slot.on) slot.chain.sync(next.beats, clock.time, this.secondsAt(next.beats));
+  }
+
+  /** Another map of the tempo: the song goes on from the beat it is at. */
+  setTempo(tempo) {
+    if (this.clock) this.clock = { ...this.clock, beats: this.beatAt(currentFrame), frame: currentFrame, time: currentFrame / sampleRate };
+    this.tempo = tempo;
+    this.leaveBreaths();
+    this.fresh = true;
+  }
+
+  /** Seconds of the song up to a beat, where it moves the tempo; and the beat after so many of them. */
+  secondsTo(beat) {
+    const { base, beats, tempos, seconds } = this.tempo, i = lastUpTo(beats, beat);
+    return i < 0 ? (beat * 60) / base : seconds[i] + ((beat - beats[i]) * 60) / tempos[i];
+  }
+  beatAfter(time) {
+    const { base, beats, tempos, seconds } = this.tempo, i = lastUpTo(seconds, time);
+    return i < 0 ? (time * base) / 60 : beats[i] + ((time - seconds[i]) * tempos[i]) / 60;
+  }
+
+  /** Seconds from the beginning of the song to a beat, at whatever tempo it is played. */
+  secondsAt(beat) { return this.tempo ? this.secondsTo(beat) : (beat * 60) / this.bpm; }
+
+  /** The way of the song from the clock on, in seconds: where it begins, how long until its loop ends, the loop's begin and length. */
+  way() {
+    const { beats, start, end } = this.clock, from = this.secondsTo(beats), back = this.secondsTo(start || 0), loops = end != null && end > start;
+    return { from, back, until: loops ? this.secondsTo(end) - from : Infinity, round: loops ? this.secondsTo(end) - back : Infinity };
   }
 
   beatAt(frame) {
     const { clock: c } = this;
     if (!c) return this.beat + ((frame - currentFrame) * this.bpm) / 60 / sampleRate;
+    if (this.tempo) {
+      const { from, back, until, round } = this.way(), passed = (frame - c.frame) / sampleRate;
+      return this.beatAfter(passed < until ? from + passed : back + ((passed - until) % round));
+    }
     const beat = c.beats + (frame - c.frame) / c.perBeat;
     return c.end != null && beat >= c.end ? c.start + ((beat - c.end) % (c.end - c.start)) : beat;
   }
@@ -172,6 +217,7 @@ class BuguProcessor extends AudioWorkletProcessor {
   each(list, from, to, visit) {
     const c = this.clock;
     if (!c || !list.length) return;
+    if (this.tempo) { this.eachMoved(list, from, to, visit); return; }
     const frame = Math.max(from, Math.ceil(c.frame - 0.5)), loop = c.end != null ? c.end - c.start : 0;
     const first = c.beats + (frame - 1 - c.frame) / c.perBeat, last = c.beats + (to - c.frame) / c.perBeat;
     // Beats since the anchor go on without end; every turn of the loop lays the list down once more
@@ -186,6 +232,23 @@ class BuguProcessor extends AudioWorkletProcessor {
         if (at >= frame) visit(list[i], at);
       }
       if (!loop) return;
+    }
+  }
+
+  /** The same where the song moves the tempo, also for what is still to come. */
+  eachMoved(list, from, to, visit) {
+    const c = this.clock, { from: zero, back, until, round } = this.way(), frame = Math.max(from, Math.ceil(c.frame - 0.5)), first = (frame - 1 - c.frame) / sampleRate, last = (to - c.frame) / sampleRate;
+    for (let turn = first < until ? 0 : 1 + Math.floor((first - until) / round); ; turn++) {
+      const begin = turn ? until + (turn - 1) * round : 0, shift = begin - (turn ? back : zero);
+      if (begin > last) return;
+      for (let i = firstFrom(list, Math.max(this.beatAfter(first - shift), turn ? c.start : -Infinity) - 1e-9); i < list.length; i++) {
+        const beat = list[i].beat ?? list[i];
+        if (until < Infinity && beat >= c.end - 1e-9) break;
+        const at = Math.round(c.frame + (this.secondsTo(beat) + shift) * sampleRate);
+        if (at >= to) return;
+        if (at >= frame) visit(list[i], at);
+      }
+      if (until === Infinity) return;
     }
   }
 
@@ -247,11 +310,11 @@ class BuguProcessor extends AudioWorkletProcessor {
     const { slot, sound } = job, { slow } = sound.recipe.motion;
     slot.sound = sound;
     const c = this.clock, now = currentFrame, beat = this.beatAt(now);
-    if (!slow || !this.past) { slot.chain.sync(c ? c.beats : beat, c ? c.time : currentTime, this.bpm); this.begin(slot); return; }
+    if (!slow || !this.past) { const from = c ? c.beats : beat; slot.chain.sync(from, c ? c.time : currentTime, this.secondsAt(from)); this.begin(slot); return; }
     // Half speed plays what came since the start of its turn. It is remembered, so it does not begin with a hole.
     const perBeat = (sampleRate * 60) / this.bpm, frames = Math.min(this.past.size - 4 * BLOCK, Math.floor(((beat - Math.floor(beat / slow.cycle) * slow.cycle) * perBeat) / BLOCK) * BLOCK, this.past.filled);
     job.left = frames;
-    slot.chain.sync(beat - frames / perBeat, currentTime, this.bpm);
+    slot.chain.sync(beat - frames / perBeat, currentTime, this.secondsAt(beat - frames / perBeat));
   }
 
   catchUp(job) {
@@ -285,10 +348,8 @@ class BuguProcessor extends AudioWorkletProcessor {
   startBreaths(slot, frame) {
     const own = this.swells.get(slot.sound.key), { breaths } = this.score;
     if (!own?.size || !breaths.length || !this.clock) return;
-    const length = own.values().next().value.data[0].length, lead = Math.max(0, length - this.latency);
     const wish = slot.sound.recipe.breath.level ?? -5, breath = slot.gains[4], under = Math.sqrt(this.powerU), mixed = Math.sqrt(this.powerX);
-    // After a jump the breaths that should already be under way come in the middle
-    this.each(breaths, this.fresh ? frame : frame + lead, frame + lead + BLOCK, ({ id }, at) => {
+    const begin = ({ id }, at) => {
       const swell = own.get(id), end = at + this.latency; // the note leaves this effect then
       if (!swell || end - frame < 0.06 * sampleRate || slot.voices.some((v) => v.end === end && !v.leave)) return;
       // Over a sound that goes on it is a little louder, but never as loud as the note
@@ -297,6 +358,11 @@ class BuguProcessor extends AudioWorkletProcessor {
       const ratio = (swell.tail * lift * breath) / Math.max(1e-6, mixed) / (wish < -9 ? 0.6 : 1.05), push = ratio < 1 ? Math.min(1.7, 1 / ratio) : 1;
       const start = end - swell.data[0].length;
       slot.voices.push({ id, swell, end, level: start < frame ? 0 : 1, gain: lift * push, floor: ratio < 1 ? Math.max(this.score.dense ? 0.14 : 0.34, ratio * push) : 1 });
+    };
+    // After a jump the breaths that should already be under way come in the middle. Where the tempo moves, each has its own length
+    this.each(breaths, frame, frame + Math.max(0, own.longest - this.latency) + BLOCK, (breath, at) => {
+      const early = at - frame - Math.max(0, (own.get(breath.id)?.data[0].length ?? 0) - this.latency);
+      if (early < BLOCK && (early >= 0 || this.fresh)) begin(breath, at);
     });
   }
 
@@ -430,7 +496,13 @@ class BuguProcessor extends AudioWorkletProcessor {
     const busy = voices.length > 0, outL = mix[0], outR = mix[1], [nearL, nearR] = near, [farL, farR] = far, [echoL, echoR] = echo, [roomL, roomR] = room;
     const out = 1 / (0.01 * sampleRate), back = 1 / (0.03 * sampleRate);
     const present = this.quiet * BLOCK < 4 * sampleRate ? 1 : 0, follow = 1 - Math.exp(-1 / (0.06 * sampleRate));
-    let place = air ? Math.round(beat * perBeat) % air[0].length : 0;
+    let along = beat * perBeat; // where in the air the song is
+    if (this.tempo) { // the frames that have passed. It goes on evenly, also where the clock is set right by a few of them
+      along = this.secondsTo(beat) * sampleRate;
+      if (Math.abs(along - slot.along) < 0.01 * sampleRate) ({ along } = slot);
+      slot.along = along + BLOCK;
+    }
+    let place = air ? Math.round(along) % air[0].length : 0;
     if (place < 0) place += air[0].length;
     const { leaving } = slot, wide = this.levels.side ?? 1, scale = air ? air.scale || 1 : 1, airL = air?.[0], airR = air?.[1];
     let { powerX, powerU, presence } = this, still = !leaving && slot.level === 1 && slot.side + (wide - slot.side) * slew === slot.side;

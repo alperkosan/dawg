@@ -247,12 +247,12 @@ export class Chain {
   /** The song is at `beats` at `time`, where it was expected: only what counts in the tempo of the song has to know. */
   place(beats, time) { if (this.used.has('slow')) this.units.slow.tell({ type: 'sync', beats, time }); }
 
-  /** The song is at `beats` when `time` reaches the input. Movements that turn freely start from there too, so an export repeats. */
-  sync(beats, time, bpm) {
+  /** The song is at `beats`, `seconds` after its beginning, when `time` reaches the input. Movements that turn freely start from there too, so an export repeats. */
+  sync(beats, time, seconds) {
     if (this.used.has('slow')) this.units.slow.tell({ type: 'sync', beats, time });
     if (!this.used.has('chorus')) return;
     const { chorus } = this.units;
-    const turns = ((beats * 60) / bpm + (globalThis.currentTime - time)) * chorus.values.rate[0];
+    const turns = (seconds + (globalThis.currentTime - time)) * chorus.values.rate[0];
     chorus.node.phase = turns - Math.floor(turns);
   }
 

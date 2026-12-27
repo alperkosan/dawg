@@ -1,4 +1,5 @@
 /** Keeps a Buğu on the song as it is edited: the open pattern or the arrangement, the channel in front of it, its own settings. */
+import { songTempoMap } from '@/lib/automation/songTempoMap';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -12,13 +13,15 @@ const PATIENCE = 150; // ms: a note being dragged is not a new melody yet
 export function songNow() {
   const { patterns, activePatternId, arrangementClips = [], arrangementTracks = [] } = useArrangementStore.getState();
   const { playbackMode, bpm } = usePlaybackStore.getState();
-  let clips;
+  let clips, tempo = null; // a pattern by itself plays at the tempo of the project
   if (playbackMode === 'song') {
+    const map = songTempoMap();
+    if (map.moves) tempo = map;
     const tracks = new Map(arrangementTracks.map((t) => [t.id, t])), solo = arrangementTracks.some((t) => t.solo);
     clips = arrangementClips.filter((c) => { const t = tracks.get(c?.trackId); return c && !c.muted && (!t || (solo ? t.solo : !t.muted)); });
   } else clips = patterns[activePatternId] ? [{ patternId: activePatternId, startTime: 0, duration: calculatePatternLoopLength(patterns[activePatternId]) / 4, loop: true }] : [];
   const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
-  return { clips, patterns, instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120 };
+  return { clips, patterns, instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120, tempo };
 }
 
 export function follow(effect) {

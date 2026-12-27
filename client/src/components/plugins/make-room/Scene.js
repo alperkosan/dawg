@@ -41,7 +41,7 @@ function hatched(g) {
 }
 
 /**
- * view: { width, height, ratio, small, from, to (ms), barMs, zero (ms of its first bar line), bar (its number), hits, kick, kickWas,
+ * view: { width, height, ratio, small, from, to (ms), msOf (ms of a beat after its first bar line), bar (the number of that bar), hits, kick, kickWas,
  * bass, bassWas, kickTop, bassTop, given (ms the bass steps back), grey, troubles: { kick, bass }, lit, held, words, empty }
  * hits: [{ at, gap, over, push, covered, trouble }]
  */
@@ -54,9 +54,10 @@ export function draw(g, view) {
   g.fillRect(0, L.bass.y, width, L.bass.h);
   g.textBaseline = 'middle';
   g.textAlign = 'left';
-  const beat = view.barMs / 4;
-  for (let k = Math.ceil((view.from - view.zero) / beat - 1e-6); view.zero + k * beat < view.to; k++) {
-    const x = Math.round(xOf(view, view.zero + k * beat) * ratio) / ratio, first = k % 4 === 0, bar = view.bar + Math.floor(k / 4);
+  let k = 0;
+  while (view.msOf(k - 1) >= view.from - 1e-3) k--;
+  for (; view.msOf(k) < view.to; k++) {
+    const x = Math.round(xOf(view, view.msOf(k)) * ratio) / ratio, first = k % 4 === 0, bar = view.bar + Math.floor(k / 4);
     g.fillStyle = first ? COLOURS.bar : COLOURS.beat;
     g.fillRect(x, first && !small ? 0 : L.kick.y, 1, height);
     if (small) continue;

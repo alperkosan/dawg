@@ -1773,7 +1773,7 @@ export class RenderEngine {
     }
 
     const { bpm = getCurrentBPM() } = options;
-    const map = tempoMapOf(options.automation, bpm);
+    const map = options.tempo || tempoMapOf(options.automation, bpm); // `tempo`: these clips are parts of a song, with its tempo at each of them
     // Normalize the maps
     const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
     const { clips: activeClips, patterns, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {

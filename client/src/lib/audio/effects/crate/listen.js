@@ -5,6 +5,7 @@
  */
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { patternSteps } from '@/lib/automation/automationValues';
+import { mapOfPart } from '@/lib/automation/tempoMap';
 import { cut } from '../../keyTracks.js';
 import { wholeSong } from '../make-room/live.js';
 import { byId, soundOf, sourceOf } from '../make-room/material.js';
@@ -25,18 +26,24 @@ function countIn(clip, patterns, source) {
   return count;
 }
 
-/** The bars in which the channel plays most: { clips, beats }, or null when it never plays. */
+/** The bars in which the channel plays most: { clips, beats, tempo }, or null when it never plays. `tempo`: their map, null at the tempo of the project. */
 export function passageOf(song, source) {
-  const span = 4 * Math.max(1, Math.min(4, Math.floor((LONGEST * song.bpm) / 60 / 4))), open = (id) => ({ id: 'open', type: 'pattern', patternId: id, startTime: 0, duration: patternSteps(song.patterns[id]) / 4 });
+  const { bpm, tempo = null } = song, upTo = (bars) => 4 * Math.max(1, Math.min(4, Math.floor(bars))), usual = upTo((LONGEST * bpm) / 60 / 4), open = (id) => ({ id: 'open', type: 'pattern', patternId: id, startTime: 0, duration: patternSteps(song.patterns[id]) / 4 });
   const lines = [song.clips, ...Object.keys(song.patterns).map((id) => [open(id)])];
   for (const clips of lines) { // the song first; what is only sketched when the channel is nowhere in it
+    const map = clips === song.clips ? tempo : null;
     const end = Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4)));
     let best = null;
     for (let from = 0; from < end - 1e-6; from += 4) {
-      const parts = clips.map((clip) => cut(clip, from, from + span, song.bpm)).filter(Boolean), count = parts.reduce((sum, clip) => sum + countIn(clip, song.patterns, source), 0);
-      if (count && count >= (best?.count ?? 0)) best = { count, from, parts }; // the later of two, so that it does not begin with a rest
+      const span = map ? upTo((map.beatAfter(from, LONGEST) - from) / 4) : usual, parts = clips.map((clip) => cut(clip, from, from + span, bpm, map)).filter(Boolean), count = parts.reduce((sum, clip) => sum + countIn(clip, song.patterns, source), 0);
+      if (count && count >= (best?.count ?? 0)) best = { count, from, parts, span }; // the later of two, so that it does not begin with a rest
     }
-    if (best) return { clips: best.parts.map((clip, i) => ({ ...clip, id: `crate:${i}`, startTime: clip.startTime - best.from })), beats: Math.min(span, end - best.from) };
+    if (!best) continue;
+    const { from, parts } = best, beats = Math.min(best.span, end - from);
+    return {
+      clips: parts.map((clip, i) => ({ ...clip, id: `crate:${i}`, startTime: clip.startTime - from })), beats,
+      tempo: map && mapOfPart(bpm, map.changes(from, from + beats).map((piece) => ({ ...piece, beat: piece.beat - from }))),
+    };
   }
   return null;
 }
@@ -47,10 +54,10 @@ const sourceAt = (song, trackId) => (trackId === 'master'
   : sourceOf(song, trackId));
 
 /** The whole song as it reaches the master. */
-async function mixOf(song, { clips, beats }, rate) {
+async function mixOf(song, { clips, beats, tempo }, rate) {
   const { getRenderEngine } = await import('../../RenderEngine.js');
   const { audioBuffer } = await getRenderEngine().renderClipsToAudio(clips, {
-    patterns: song.patterns, instruments: byId(song.instruments), mixerTracks: byId(song.tracks), bpm: song.bpm, sampleRate: rate,
+    patterns: song.patterns, instruments: byId(song.instruments), mixerTracks: byId(song.tracks), bpm: song.bpm, tempo, sampleRate: rate,
     includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats,
   });
   return [0, 1].map((side) => audioBuffer.getChannelData(Math.min(side, audioBuffer.numberOfChannels - 1)));

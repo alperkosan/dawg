@@ -1,7 +1,8 @@
 /**
  * The song as one mixer insert hears it, in beats: strokes, chords, phrases and wiped bars.
  *
- * A song is { clips, patterns, instruments, tracks, bpm }: `clips` as in the arrangement, `instruments` and `tracks` as lists or by id.
+ * A song is { clips, patterns, instruments, tracks, bpm, tempo }: `clips` as in the arrangement, `instruments` and `tracks` as lists or by id,
+ * `tempo` its map where an automation clip moves it.
  * Pattern mode is a song with a single clip; { loop: true } makes the pattern as long as the clip instead of its own length.
  */
 import { patternSteps } from '@/lib/automation/automationValues';

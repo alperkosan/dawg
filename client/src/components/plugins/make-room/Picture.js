@@ -1,6 +1,7 @@
 /** Holds the canvases: which bars are seen, what they show, where the song is, and the hand that pulls at a gap. */
 import { followInsert } from '@/lib/audio/effects/songTempo';
 import { draw, drawHead, lanes, msOf } from './Scene';
+import { msAt } from './sound';
 
 const PASSAGE = 16; // beats, see material.js
 const REACH = 7; // px around a gap that still take hold of it
@@ -47,14 +48,20 @@ export class Picture {
   }
 
   _bars() {
-    const { laid, bpm } = this.song, barMs = 240000 / bpm, fits = this.size ? (this.size.width / 45) * PER_BAR / barMs : 1, n = fits >= 3.4 ? 4 : fits >= 1.7 ? 2 : 1, was = this.pages?.[this.at];
-    this.barMs = barMs;
+    const { laid } = this.song, barMs = this._longestBar(), fits = this.size ? (this.size.width / 45) * PER_BAR / barMs : 1, n = fits >= 3.4 ? 4 : fits >= 1.7 ? 2 : 1, was = this.pages?.[this.at];
     this.count = n;
-    this.pages = (laid?.passages || []).flatMap((p) => Array.from({ length: Math.max(1, Math.ceil((p.to - p.from) / 4 / n)) }, (_, i) => ({ passage: p, bar: i * n, zero: ((p.at + i * n * 4) * 60000) / bpm, number: Math.floor(p.from / 4) + i * n + 1 })));
-    if (!this.pages.length) this.pages = [{ passage: null, bar: 0, zero: 0, number: 1 }];
+    this.pages = (laid?.passages || []).flatMap((p) => Array.from({ length: Math.max(1, Math.ceil((p.to - p.from) / 4 / n)) }, (_, i) => ({ passage: p, bar: i * n, beat: p.at + i * n * 4, zero: msAt(this.song, p.at + i * n * 4), number: Math.floor(p.from / 4) + i * n + 1 })));
+    if (!this.pages.length) this.pages = [{ passage: null, bar: 0, beat: 0, zero: 0, number: 1 }];
     const again = was ? this.pages.findIndex((q) => q.passage?.key === was.passage?.key && was.bar >= q.bar && was.bar < q.bar + n) : -1;
     this.at = again >= 0 ? again : clamp(this.at, 0, this.pages.length - 1);
     this._tell();
+  }
+
+  /** ms. Where the song moves the tempo, the slowest bar still has to show its gaps. */
+  _longestBar() {
+    const { laid, bpm } = this.song;
+    if (!laid?.tempo) return 240000 / bpm;
+    return Math.max(...laid.passages.flatMap((p) => Array.from({ length: Math.ceil((p.to - p.from) / 4) }, (_, i) => msAt(this.song, p.at + 4 * i + 4) - msAt(this.song, p.at + 4 * i))));
   }
 
   /** The bars around a moment of the recording. */
@@ -71,9 +78,17 @@ export class Picture {
   _tell() { const from = this.silent ?? this.number ?? this.pages[this.at].number; this.on.page({ from, to: from + this.count - 1, many: this.pages.length > 1 }); }
 
   /** The beat at which these bars come in a line of time ('song' or a pattern), or null when they do not. */
-  spotIn(line) { const { passage, bar } = this.pages?.[this.at] || {}, i = passage ? (this.song.laid.where[line] || []).indexOf(passage.key) : -1; return i < 0 ? null : i * PASSAGE + bar * 4; }
+  spotIn(line) {
+    const { passage, bar } = this.pages?.[this.at] || {};
+    if (passage?.line === line) return passage.from + bar * 4;
+    const i = passage ? (this.song.laid.where[line] || []).indexOf(passage.key) : -1;
+    return i < 0 ? null : i * PASSAGE + bar * 4;
+  }
 
-  get range() { const { zero } = this.pages[this.at], long = this.count * this.barMs, { width, small } = this.size; return { from: zero - ((small ? 34 : 12) / width) * long, to: zero + long, zero }; }
+  /** The moment `beat` beats after the first bar line that is seen. */
+  _msOf(beat) { return msAt(this.song, this.pages[this.at].beat + beat); }
+
+  get range() { const { zero } = this.pages[this.at], long = this._msOf(4 * this.count) - zero, { width, small } = this.size; return { from: zero - ((small ? 34 : 12) / width) * long, to: zero + long, zero }; }
 
   // ---- what they show
 
@@ -112,17 +127,17 @@ export class Picture {
 
   /** Turns to the bars that are heard and returns where in them the song is, in ms of the recording. */
   _follow(beat) {
-    const { laid, line, bpm } = this.song, keys = laid?.where[line], total = laid?.lengths?.[line] || PASSAGE;
+    const { laid, line } = this.song, keys = laid?.where[line], total = laid?.lengths?.[line] || PASSAGE;
     if (!keys) return null;
     const local = line === 'song' ? beat : beat % total, key = keys[Math.floor(local / PASSAGE)], inside = local % PASSAGE, passage = key && laid.passages.find((p) => p.key === key);
     if (!passage) { // bars without a kick or without the bass were not listened to
       const silent = Math.floor(local / 4 / this.count) * this.count + 1;
       if (silent !== this.silent) { this.silent = silent; this._tell(); this.dirty = true; }
-      return this.pages[this.at].zero + ((local - (silent - 1) * 4) * 60000) / bpm;
+      return this._msOf(local - (silent - 1) * 4);
     }
     const bar = Math.floor(inside / 4), i = this.pages.findIndex((q) => q.passage === passage && bar >= q.bar && bar < q.bar + this.count);
     if (i >= 0 && this.held < 0) this.turn(i, Math.floor((local - inside) / 4) + this.pages[i].bar + 1);
-    return ((passage.at + inside) * 60000) / bpm;
+    return msAt(this.song, passage.at + inside);
   }
 
   frame(time) {
@@ -134,7 +149,7 @@ export class Picture {
     if (this.dirty || !this.view) {
       this.dirty = false;
       const { zero, ...range } = this.range;
-      this.view = { ...size, ...range, zero, barMs: this.barMs, bar: this.silent ?? this.number ?? this.pages[this.at].number, hits: [], ...shown, ...this.mixed, empty: Boolean(this.silent) || !shown, lit: this.lit, held: this.held };
+      this.view = { ...size, ...range, zero, msOf: this._msOf.bind(this), bar: this.silent ?? this.number ?? this.pages[this.at].number, hits: [], ...shown, ...this.mixed, empty: Boolean(this.silent) || !shown, lit: this.lit, held: this.held };
       draw(g, this.view);
     }
     if (playing || this.headed) { drawHead(h, this.view, head); this.headed = playing; }

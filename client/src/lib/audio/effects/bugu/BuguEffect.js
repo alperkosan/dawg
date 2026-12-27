@@ -9,7 +9,7 @@
  * on the melody, kept so that the same project is always equally loud.
  */
 import { BaseEffect } from '../BaseEffect.js';
-import { followInsert, isOffline, renderSong, songTiming } from '../songTempo.js';
+import { followInsert, isOffline, movingTempo, renderSong, songTiming } from '../songTempo.js';
 import { averageOf } from './levels.js';
 import { levelsFor, shares } from './mix.js';
 import { material, phraseId, rawPhrases, trackOf, voiceOf } from './raw.js';
@@ -22,6 +22,7 @@ import { airOf, workshop } from './workshop.js';
 const NAME = 'bugu-processor';
 const USUAL = -23; // LUFS, until the melody has been measured
 const LISTEN = 6; // seconds of a sound without notes that tell how loud it is
+const TEMPOS = 12; // per octave: where the song moves the tempo, a breath is made at the nearest of these. It is at most 3 % too long or too short
 
 const usable = (fit) => Boolean(fit && Number.isFinite(fit.loudness) && Array.isArray(fit.pairs) && fit.pairs.length === 15 && fit.pairs.every(Number.isFinite));
 const soundFor = (S) => ({ key: S.key, id: S.id, family: `${S.id}|${S.take}`, recipe: S.recipe });
@@ -51,7 +52,11 @@ export class BuguEffect extends BaseEffect {
       const S = this._now();
       this._make({ sound: soundFor(S), levels: this._levels(S) });
       this.sent = { key: S.key, levels: JSON.stringify(this._levels(S)) };
-      this.unfollow = followInsert(this, (clock) => this._post({ type: 'clock', clock }));
+      this.unfollow = followInsert(this, (clock) => {
+        const tempo = movingTempo();
+        if (tempo !== (this.sent.tempo ?? null)) { this.sent.tempo = tempo; this._post({ type: 'tempo', tempo }); }
+        this._post({ type: 'clock', clock });
+      });
       this._air(S);
       if (place) this.settle(...place);
     }
@@ -218,13 +223,24 @@ export class BuguEffect extends BaseEffect {
     const channel = reason ? null : channels[0], voice = channel && track ? voiceOf(channel, track, effectId, bpm, rate) : null;
     if (voice) for (const p of laid.phrases) p.id = phraseId(voice, song.patterns[p.patternId], channel, p.local, bpm);
     if (voice !== this.stage?.place?.voice) this.stuff = null;
-    return { song, laid, channel: voice ? channel : null, reason, channels, place: { channel, track, effectId, bpm, rate, voice } };
+    return { song, laid, channel: voice ? channel : null, reason, channels, place: { channel, track, effectId, bpm, rate, voice }, breaths: new Map() };
+  }
+
+  /** A breath lasts as many beats as its sound says, at the tempo that leads to its phrase: gives the phrase that tempo and the name of its breath. */
+  _breathOf(S, phrase) {
+    const { song, channel, place, breaths } = this.stage, { tempo } = song, { slow } = S.recipe.motion, { beats = 0.5 } = S.recipe.breath;
+    const at = slow ? slowed(phrase.beat, slow) : phrase.beat;
+    if (!tempo || at === null) return phrase.id;
+    const bpm = place.bpm * 2 ** (Math.round(TEMPOS * Math.log2((60 * beats) / tempo.secondsBetween(at - beats, at) / place.bpm)) / TEMPOS), name = `${phrase.patternId}|${phrase.local}|${bpm}`;
+    if (!breaths.has(name)) breaths.set(name, phraseId(voiceOf(channel, place.track, place.effectId, bpm, place.rate), song.patterns[phrase.patternId], channel, phrase.local, bpm));
+    phrase.bpm = bpm;
+    return (phrase.id = breaths.get(name));
   }
 
   _score(S) {
     const { stage } = this;
     if (!stage) return { strokes: [], chords: [], breaths: [], wiped: [] };
-    return scoreFor(stage.laid, S.recipe.motion.slow, (p) => (stage.channel && !S.off.breath && this._breathes(S, p) ? p.id : null));
+    return scoreFor(stage.laid, S.recipe.motion.slow, (p) => (stage.channel && !S.off.breath && this._breathes(S, p) ? this._breathOf(S, p) : null));
   }
 
   /** Every, every second or every third phrase of its pattern. */
@@ -247,8 +263,12 @@ export class BuguEffect extends BaseEffect {
 
   /** The breaths that are asked for and not there yet: raw sound first, then the worker. */
   async _breathsFor(S, phrases) {
-    const { song, place } = this.stage, raw = await rawPhrases(phrases, song.patterns, place);
-    return workshop.run('swells', { phrases: raw, recipe: S.recipe, rate: place.rate, bpm: place.bpm, input: this._levels(S).input });
+    const { song, place } = this.stage, { input } = this._levels(S), made = [];
+    for (const bpm of new Set(phrases.map((p) => p.bpm ?? place.bpm))) {
+      const raw = await rawPhrases(phrases.filter((p) => (p.bpm ?? place.bpm) === bpm), song.patterns, { ...place, bpm });
+      made.push(...await workshop.run('swells', { phrases: raw, recipe: S.recipe, rate: place.rate, bpm, input }));
+    }
+    return made;
   }
 
   async _breaths(S) {
@@ -321,7 +341,7 @@ export class BuguEffect extends BaseEffect {
     if (S.air) try { airs = { [S.id]: await airOf(S.id, this.context.sampleRate) }; } catch { /* a render without it is still the song */ }
     const { bpm, sync } = songTiming(this.context, this.at);
     const first = this._heard(S);
-    this._make({ ready: true, sound: soundFor(first), levels: levelsFor(first, this._fit(S)), score, swells, airs, clock: song && bpm ? { ...sync, bpm, bar: 4, start: 0, end: null } : null });
+    this._make({ ready: true, sound: soundFor(first), levels: levelsFor(first, this._fit(S)), score, swells, airs, ...(song?.tempo && { tempo: song.tempo }), clock: song && bpm ? { ...sync, bpm, bar: 4, start: 0, end: null } : null });
   }
 
   reset() { this._post({ type: 'reset' }); }

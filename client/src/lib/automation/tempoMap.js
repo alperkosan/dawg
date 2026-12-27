@@ -96,6 +96,13 @@ export class TempoMap {
   }
 }
 
+/** The map of a part that is taken out of a song: `pieces` as in `changes`. Null where all of it keeps the tempo `base`. */
+export function mapOfPart(base, pieces) {
+  const kept = [];
+  for (const piece of pieces) if (Math.abs((kept.at(-1)?.bpm ?? base) - piece.bpm) > 1e-6) kept.push(piece);
+  return kept.length ? new TempoMap(base, kept) : null;
+}
+
 const STEP = 1 / 4; // beats
 const mean = (map, from, to) => ((to - from) * 60) / map.secondsBetween(from, to);
 
