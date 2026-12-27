@@ -1,134 +1,153 @@
 /**
- * The tide: the bass is water, the kick a rock, the handle a buoy. One ms is one point across, one dB PX points down.
- * Every line is a measurement; nothing is drawn that is not heard.
+ * The picture: a bar or two of the song as in the arrangement, the kick above, the bass below. Every line is a measured
+ * loudness. What Dalgakıran takes away stays as a shade of the bass; yellow is only what is not heard well, and it says so.
  */
-export const SPAN = 720, HEIGHT = 440, HIT = 130, PX = 8.5, TOP = 100;
-const HORIZON = 88, FLOOR = 336, EDGE = 16;
-const PURPLE = '#1b2233', BONE = '#f8f0de', ROCK = '#d2502e', DARK = '#8c2f1c', LINE = '#3a1712', SUN = '#f7b53c', FONT = '"Archivo Variable", sans-serif';
+export const COLOURS = { lane: '#12242c', beat: 'rgba(246,234,214,.09)', bar: 'rgba(246,234,214,.26)', bone: '#f3ecd8', text: '#cfd6cf', faint: '#a9b8b5', bass: '#4fa9a6', given: 'rgba(79,169,166,.36)', givenLit: 'rgba(120,214,208,.6)', kick: '#e2593a', kickShade: 'rgba(226,89,58,.42)', grey: '#3d5b61', trouble: '#f6b73c' };
+const FONT = '"Archivo Variable",sans-serif';
+const HEAD = 85; // ms of a kick that must stand free
+const TAIL = 420; // ms after a hit that are looked at
 
-export const yOf = (level, top) => Math.min(FLOOR, Math.max(TOP - 6, TOP + (top - level) * PX));
+/** Where the lanes are, in CSS pixels. */
+export function lanes(width, height, small) {
+  const top = small ? 0 : 20, gap = small ? 6 : 33, rest = Math.max(20, height - top - gap), kick = Math.round(rest * 0.31);
+  return { kick: { y: top, h: kick, mid: top + kick / 2 }, gap: { y: top + kick, h: gap }, bass: { y: top + kick + gap, h: rest - kick, mid: top + kick + gap + (rest - kick) / 2 } };
+}
+export const xOf = (view, ms) => ((ms - view.from) / (view.to - view.from)) * view.width;
+export const msOf = (view, x) => view.from + (x / view.width) * (view.to - view.from);
 
-let grain = null;
-function grainFor(w, h, scale) {
-  const key = `${w} ${h} ${scale}`;
-  if (grain?.key === key) return grain.c;
-  const c = document.createElement('canvas'), n = Math.max(1, Math.round(w * scale)), m = Math.max(1, Math.round(h * scale));
-  c.width = n;
-  c.height = m;
-  const g = c.getContext('2d'), d = g.createImageData(n, m);
-  let t = 7;
-  const next = () => (t = (t * 16807) % 2147483647) / 2147483647;
-  for (let y = 0; y < m; y++) {
-    const thread = next();
-    for (let x = 0; x < n; x++) { const i = (y * n + x) * 4, v = (next() * 0.7 + thread * 0.3) * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 15; }
+/** The largest value around every column. `reach`: half a wave, so that its top is always seen. */
+function outline(peaks, view, columns, reach, factor) {
+  const y = new Float32Array(columns), step = (view.to - view.from) / columns;
+  for (let i = 0; i < columns; i++) {
+    let top = 0;
+    for (let j = Math.max(0, Math.floor(view.from + i * step - reach)), end = Math.min(peaks.length, Math.ceil(view.from + (i + 1) * step + reach)); j < end; j++) if (peaks[j] > top) top = peaks[j];
+    y[i] = factor ? top * factor(view.from + (i + 0.5) * step) : top;
   }
-  g.putImageData(d, 0, 0);
-  grain = { key, c };
-  return c;
+  return y;
 }
 
-/** How far the first 80 ms of the kick stand above the bass, dB. */
-function headOver(k, b) {
-  let a = 0, c = 0;
-  for (let x = HIT; x < HIT + 80; x++) { a += 10 ** (k[x] / 10); c += 10 ** (b[x] / 10); }
-  return 10 * Math.log10(a / c);
+let hatch = null;
+function hatched(g) {
+  if (hatch) return hatch;
+  const tile = document.createElement('canvas'), q = tile.getContext('2d');
+  tile.width = tile.height = 16;
+  if (!q) return COLOURS.trouble;
+  q.fillStyle = COLOURS.trouble;
+  q.fillRect(0, 0, 16, 16);
+  q.strokeStyle = 'rgba(70,40,0,.55)';
+  q.lineWidth = 4;
+  for (const d of [-16, 0, 16]) { q.beginPath(); q.moveTo(d - 2, 18); q.lineTo(d + 18, -2); q.stroke(); }
+  return (hatch = g.createPattern(tile, 'repeat'));
 }
 
 /**
- * d: { w, h (size in points), kick, bass, was (the bass before), top, others: [{ kick, bass }], meets, ring, ringEnd, handle: { x, y } | null,
- *      held, over, showWas, islands: [{ at, wide, line, sunk }], shown, sun, glint, hint, hintMove, words: { kick, bass, bassUnder, kickUnder }, small }
+ * view: { width, height, ratio, small, from, to (ms), barMs, zero (ms of its first bar line), bar (its number), hits, kick, kickWas,
+ * bass, bassWas, kickTop, bassTop, given (ms the bass steps back), grey, troubles: { kick, bass }, lit, held, words, empty }
+ * hits: [{ at, gap, over, push, covered, trouble }]
  */
-export function draw(g, scale, d) {
-  const { w: W, h: H, kick: k, bass: b, was, top } = d, X = (x) => (x * W) / SPAN;
-  g.setTransform(scale, 0, 0, scale, 0, 0);
-  const path = (l, down = 0) => { for (let x = 0; x < SPAN; x++) { const y = yOf(l[x], top) + down; if (x) g.lineTo(X(x), y); else g.moveTo(X(x), y); } g.lineTo(W, yOf(l[SPAN - 1], top) + down); };
-  const area = (l) => { g.beginPath(); path(l); g.lineTo(W, H); g.lineTo(0, H); g.closePath(); };
-  /** Line of another hit: it ends where its sound does. */
-  const trace = (l, down) => { let on = false; for (let x = 0; x < SPAN; x++) { const y = yOf(l[x], top) + down; if (y > FLOOR - 14) { on = false; continue; } if (on) g.lineTo(X(x), y); else g.moveTo(X(x), y); on = true; } };
-  const between = (y1, y2, from, to) => { g.beginPath(); let on = false, start = 0; for (let x = from; x <= to; x++) { const v = x < to && y2(x) - y1(x) > 0.7; if (v && !on) { start = x; g.moveTo(X(x), y1(x)); on = true; } else if (v) g.lineTo(X(x), y1(x)); else if (on) { for (let q = x - 1; q >= start; q--) g.lineTo(X(q), y2(q)); g.closePath(); on = false; } } };
-  const hatch = (colour, gap, thick, x0, x1) => { g.save(); g.clip(); g.beginPath(); for (let x = X(x0) - H; x < X(x1) + 10; x += gap) { g.moveTo(x, H); g.lineTo(x + H, 0); } g.strokeStyle = colour; g.lineWidth = thick; g.stroke(); g.restore(); };
+export function draw(g, view) {
+  const { width, height, ratio, small, hits, words } = view, L = lanes(width, height, small), columns = Math.round(width * ratio), col = (ms) => Math.max(0, Math.min(columns, Math.round(xOf(view, ms) * ratio)));
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, width, height);
+  g.fillStyle = COLOURS.lane;
+  g.fillRect(0, L.kick.y, width, L.kick.h);
+  g.fillRect(0, L.bass.y, width, L.bass.h);
+  g.textBaseline = 'middle';
+  g.textAlign = 'left';
+  const beat = view.barMs / 4;
+  for (let k = Math.ceil((view.from - view.zero) / beat - 1e-6); view.zero + k * beat < view.to; k++) {
+    const x = Math.round(xOf(view, view.zero + k * beat) * ratio) / ratio, first = k % 4 === 0, bar = view.bar + Math.floor(k / 4);
+    g.fillStyle = first ? COLOURS.bar : COLOURS.beat;
+    g.fillRect(x, first && !small ? 0 : L.kick.y, 1, height);
+    if (small) continue;
+    g.font = `${first ? 700 : 500} 11px ${FONT}`;
+    g.fillStyle = first ? COLOURS.text : COLOURS.faint;
+    g.fillText(first ? `${bar}` : `${bar}.${(((k % 4) + 4) % 4) + 1}`, x + 5, 10);
+  }
+  if (view.empty) return;
 
-  let q = g.createLinearGradient(0, 0, 0, HORIZON);
-  q.addColorStop(0, '#e3a07c'); q.addColorStop(0.45, '#efc9a0'); q.addColorStop(1, '#f7e9cd');
-  g.fillStyle = q; g.fillRect(0, 0, W, HORIZON);
-  // The sun: where in this part of the song we are
-  if (d.sun !== null) { g.fillStyle = SUN; g.beginPath(); g.arc(EDGE + d.sun * (W - 2 * EDGE), HORIZON - 3, 13, 0, 7); g.fill(); }
-  // Islands on the horizon: its hits, and how far each kick stands out of the water
-  for (const [i, a] of d.islands.entries()) {
-    const x = EDGE + a.at * (W - 2 * EDGE), wide = Math.min(1.4, Math.max(0.42, a.wide * (W - 2 * EDGE)));
-    g.beginPath(); g.moveTo(x - 1, HORIZON); a.line.forEach((v, j) => g.lineTo(x + j * wide, HORIZON - Math.min(30, v * 1.7))); g.lineTo(x + (a.line.length - 1) * wide, HORIZON); g.closePath();
-    g.fillStyle = i === d.shown ? ROCK : DARK; g.fill();
-    if (a.sunk) { g.fillStyle = BONE; g.fillRect(x - 4, HORIZON + 3, 14, 2.5); }
-  }
-  q = g.createLinearGradient(0, HORIZON, 0, 260); q.addColorStop(0, '#a5c4bd'); q.addColorStop(1, '#4b8893');
-  g.fillStyle = q; g.fillRect(0, HORIZON, W, H - HORIZON); g.fillStyle = 'rgba(27,34,51,.5)'; g.fillRect(0, HORIZON - 0.5, W, 1);
+  const shape = (e, mid, scale, a, b) => { g.beginPath(); g.moveTo(a / ratio, mid - e[a] * scale); for (let i = a + 1; i < b; i++) g.lineTo(i / ratio, mid - e[i] * scale); for (let i = b - 1; i >= a; i--) g.lineTo(i / ratio, mid + e[i] * scale); g.closePath(); };
+  const fill = (e, mid, scale, colour) => { shape(e, mid, scale, 0, columns); g.fillStyle = colour; g.fill(); g.fillRect(0, mid - 0.5, width, 1); };
+  const names = [[], []], seen = hits.map((hit, i) => ({ ...hit, i })).filter((hit) => hit.at < view.to && hit.at + TAIL > view.from);
+  const trouble = (from, to, e, lane, scale, name, row) => {
+    const a = col(from), b = col(to);
+    if (b - a < 2) return;
+    g.fillStyle = 'rgba(246,183,60,.2)';
+    g.fillRect(a / ratio, L.gap.y, (b - a) / ratio, L.gap.h);
+    g.save();
+    shape(e, lane.mid, scale, a, b);
+    g.clip();
+    g.fillStyle = hatched(g);
+    g.fillRect(a / ratio, lane.y, (b - a) / ratio, lane.h);
+    g.restore();
+    names[row].push([a / ratio + 2, name]);
+  };
 
-  // The rock
-  area(k); g.fillStyle = ROCK; g.fill();
-  g.save(); g.clip(); g.strokeStyle = DARK; g.lineWidth = 1.4; d.others.forEach((o, j) => { g.globalAlpha = 0.75 - j * 0.09; g.beginPath(); trace(o.kick, 13 + 13 * j); g.stroke(); }); g.restore();
-  g.beginPath(); path(k); g.strokeStyle = LINE; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
-  // Its tail covers the bass: what stays above the water there
-  if (d.ring) { between((x) => yOf(k[x], top), (x) => yOf(b[x] + 1, top), HIT + 90, HIT + d.ringEnd); hatch('rgba(40,12,8,.62)', 8, 2.2, HIT + 80, HIT + d.ringEnd); }
-  // The water in front
-  area(b); q = g.createLinearGradient(0, 130, 0, HEIGHT); q.addColorStop(0, 'rgba(37,107,130,.86)'); q.addColorStop(0.5, 'rgba(18,64,92,.95)'); q.addColorStop(0.78, '#0d2b45'); q.addColorStop(1, '#0a1f35'); g.fillStyle = q; g.fill();
-  g.save(); g.clip(); g.strokeStyle = BONE; g.lineWidth = 1.2; d.others.forEach((o, j) => { g.globalAlpha = 0.36 - j * 0.055; g.beginPath(); trace(o.bass, 11 + 11 * j); g.stroke(); }); g.restore();
-  // The bass covers the kick: the part of the rock that should be free
-  const over = headOver(k, b);
-  if (d.meets && over < 5.5) {
-    g.globalAlpha = Math.min(1, (5.5 - over) / 1.5);
-    let m = HIT, from = HIT;
-    for (let x = HIT; x < HIT + 80; x++) if (k[x] > k[m]) m = x;
-    while (from < m && k[from] < k[m] - 5) from++;
-    between((x) => Math.max(yOf(k[x], top), yOf(b[x], top)), (x) => Math.min(yOf(b[x], top) + 400, yOf(k[x] - 6.5, top)), from, HIT + 80);
-    g.fillStyle = 'rgba(255,120,70,.34)'; g.fill(); hatch('#ff8a5c', 8, 2.2, HIT - 5, HIT + 85); g.globalAlpha = 1;
+  if (view.kick) {
+    const scale = (L.kick.h / 2 - 4) / view.kickTop, full = outline(view.kick, view, columns, 3);
+    // A kick that the bass eats is lower
+    const heard = hits.some((hit) => hit.push < -0.5) ? outline(view.kick, view, columns, 3, (ms) => { const hit = hits.findLast((h) => ms >= h.at - 4); return hit && ms < hit.at + hit.gap ? 10 ** (Math.min(0, hit.push + 0.5) / 14) : 1; }) : full;
+    if (view.kickWas) {
+      fill(outline(view.kickWas, view, columns, 3), L.kick.mid, scale, COLOURS.kickShade);
+      g.font = `500 11px ${FONT}`;
+      g.fillStyle = '#e9a48f';
+      if (!small) for (const hit of seen) { const x = xOf(view, hit.at + view.kickEnd) + 4, long = g.measureText(words.was).width + 4; if (x > 0 && x + long < Math.min(width, xOf(view, hit.at + hit.gap))) g.fillText(words.was, x, L.kick.mid - 9); }
+    } else if (heard !== full) fill(full, L.kick.mid, scale, COLOURS.kickShade);
+    fill(heard, L.kick.mid, scale, COLOURS.kick);
+    for (const hit of seen) if (hit.trouble) trouble(hit.at, hit.at + HEAD, full, L.kick, scale, hit.trouble === 'weak' ? words.kickWeak : words.kickUnder, 0);
   }
-  // Where the water stood, and the room that was made
-  if (d.showWas) {
-    between((x) => yOf(was[x], top), (x) => yOf(b[x], top), HIT - 10, SPAN); g.fillStyle = 'rgba(248,240,222,.2)'; g.fill();
-    g.beginPath(); let on = false; for (let x = HIT - 10; x < SPAN; x++) { const open = was[x] - b[x] > 0.35; if (open) { const y = yOf(was[x], top); if (on) g.lineTo(X(x), y); else g.moveTo(X(x), y); } on = open; }
-    g.setLineDash([5, 5]); g.strokeStyle = 'rgba(248,240,222,.85)'; g.lineWidth = 1.6; g.stroke(); g.setLineDash([]);
-  }
-  g.beginPath(); path(b); g.strokeStyle = BONE; g.lineWidth = d.small ? 4 : 3; g.stroke();
-  // What is playing right now runs along the water
-  if (d.glint !== null && d.glint < SPAN) {
-    const a = Math.max(0, d.glint - 46), e = Math.min(SPAN - 1, d.glint);
-    if (e > a) { const f = g.createLinearGradient(X(a), 0, X(e) + 1, 0); f.addColorStop(0, 'rgba(255,196,84,0)'); f.addColorStop(1, '#ffc454'); g.beginPath(); for (let x = a | 0; x <= e; x++) { const y = yOf(b[x], top); if (x === (a | 0)) g.moveTo(X(x), y); else g.lineTo(X(x), y); } g.strokeStyle = f; g.lineWidth = 5; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt'; }
-  }
-  if (!d.small) {
-    g.font = `650 15px ${FONT}`; g.textAlign = 'center';
-    let m = HIT; for (let x = HIT; x < HIT + 60; x++) if (k[x] > k[m]) m = x;
-    g.fillStyle = LINE; g.fillText(d.words.kick, X(m) + 4, Math.max(HORIZON + 16, yOf(k[m], top) - 9));
-    g.fillStyle = BONE; g.fillText(d.words.bass, W - 34, Math.min(FLOOR + 4, yOf(b[SPAN - 34], top) + 25));
-    // The name of what is hatched
-    g.font = `600 13.5px ${FONT}`; g.textAlign = 'left';
-    if (d.ring) {
-      const a = HIT + 100; let e = a; for (let x = a; x < HIT + d.ringEnd; x++) if (k[x] > b[x] + 1) e = x;
-      if (e - a > 40) { const x = (a + e) / 2 + 6; let y = FLOOR; for (let i = 0; i < 150; i++) { const at = Math.min(SPAN - 1, (x | 0) + i); y = Math.min(y, yOf(Math.max(k[at], was[at]), top)); } g.fillStyle = '#17303f'; g.fillText(d.words.bassUnder, X(x), y - 11); }
+  if (view.bass) {
+    const scale = (L.bass.h / 2 - 5) / view.bassTop, now = outline(view.bass, view, columns, 7);
+    fill(now, L.bass.mid, scale, view.grey ? COLOURS.grey : COLOURS.bass);
+    if (view.given > 0) {
+      const was = outline(view.bassWas, view, columns, 7);
+      for (const hit of seen) {
+        const a = col(hit.at - 2), b = col(hit.at + view.given + 12);
+        g.beginPath();
+        for (let i = a; i < b; i++) { const low = now[i] * scale, more = Math.max(0, was[i] * scale - low); g.rect(i / ratio, L.bass.mid - low - more, 1.02 / ratio, more); g.rect(i / ratio, L.bass.mid + low, 1.02 / ratio, more); }
+        g.fillStyle = view.held === hit.i || view.lit === 'hit' ? COLOURS.givenLit : COLOURS.given;
+        g.fill();
+      }
     }
-    if (d.meets && over < 4.5 && !d.held) { g.fillStyle = BONE; const x = HIT + 92; g.fillText(d.words.kickUnder, X(x), yOf(b[x], top) + 21); }
+    if (view.showCovered) for (const hit of seen) if (hit.covered) trouble(hit.at + HEAD, hit.at + hit.covered, now, L.bass, scale, words.bassUnder, 1);
   }
-  g.globalCompositeOperation = 'multiply'; g.drawImage(grainFor(W, H, scale), 0, 0, W, H); g.globalCompositeOperation = 'source-over';
-  // The buoy
-  if (d.handle) {
-    const x = X(d.handle.x), { y } = d.handle, r = (d.held ? 15 : d.over ? 14.5 : 13) * (d.small ? 1.5 : 1);
-    g.fillStyle = 'rgba(8,24,40,.35)'; g.beginPath(); g.ellipse(x + 2, y + r * 0.75, r * 1.15, r * 0.4, 0, 0, 7); g.fill();
-    g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = BONE; g.fill(); g.save(); g.clip(); g.fillStyle = SUN; g.fillRect(x - 30, y - r * 0.35, 60, r * 0.7); g.restore();
-    g.beginPath(); g.arc(x, y, r, 0, 7); g.lineWidth = 2; g.strokeStyle = PURPLE; g.stroke();
-    if (d.hint) {
-      g.globalAlpha = 0.95; g.strokeStyle = BONE; g.lineWidth = 2.6; g.lineCap = g.lineJoin = 'round';
-      const y1 = y + r + 9 + d.hintMove, x1 = x + r + 9 + d.hintMove;
-      g.beginPath(); g.moveTo(x - 6, y1); g.lineTo(x, y1 + 6); g.lineTo(x + 6, y1); g.moveTo(x1, y - 6); g.lineTo(x1 + 6, y); g.lineTo(x1, y + 6); g.stroke(); g.lineCap = 'butt'; g.globalAlpha = 1;
-    }
+
+  if (view.lit && !small) { // the moment a row speaks of stays bright
+    const open = view.lit === 'song' ? [[0, width]] : seen.map((hit) => (view.lit === 'hit' ? [xOf(view, hit.at) - 2, xOf(view, hit.at + HEAD)] : [xOf(view, hit.at + HEAD), xOf(view, hit.at + Math.min(TAIL, hit.gap - 10))]));
+    let x = 0;
+    g.fillStyle = 'rgba(8,18,23,.5)';
+    for (const [a, b] of [...open, [width, width]]) { if (a > x) g.fillRect(x, L.kick.y, a - x, height); x = Math.max(x, b); }
+    g.fillStyle = COLOURS.bone;
+    for (const [a, b] of open) g.fillRect(a, L.kick.y, b - a, 2);
   }
+  if (small) return;
+  g.font = `600 12px ${FONT}`;
+  g.fillStyle = COLOURS.trouble;
+  names.forEach((list, row) => { let end = -1e9; for (const [at, name] of list.sort((a, b) => a[0] - b[0])) { const long = g.measureText(name).width, x = Math.min(width - long - 6, Math.max(4, at)); if (x < end + 8 || at < -30) continue; g.fillText(name, x, L.gap.y + (row ? 24 : 9)); end = x + long; } });
 }
 
-/** The outline of a kick on the shelf. `line`: its curve. */
-export function drawKick(canvas, line) {
-  const g = canvas.getContext('2d'), { width: w, height: h } = canvas;
+/** Over it while the song plays. `ms` null: nothing. */
+export function drawHead(g, view, ms) {
+  const { width, height, ratio, small } = view, L = lanes(width, height, small), x = ms === null ? -1 : xOf(view, ms);
+  g.setTransform(ratio, 0, 0, ratio, 0, 0);
+  g.clearRect(0, 0, width, height);
+  if (x < 0 || x > width) return;
+  g.fillStyle = COLOURS.bone;
+  g.fillRect(x - 0.75, L.kick.y, 1.5, height - L.kick.y);
+  if (small) return;
+  g.beginPath();
+  g.moveTo(x - 5, 9);
+  g.lineTo(x + 5, 9);
+  g.lineTo(x, 18);
+  g.fill();
+}
+
+/** One hit of a kick on a small canvas. `peaks`: one value per ms. */
+export function drawKick(canvas, peaks) {
+  const g = canvas.getContext('2d');
   if (!g) return;
-  const top = Math.max(...line);
-  g.clearRect(0, 0, w, h);
-  g.beginPath(); g.moveTo(0, h);
-  for (let x = 0; x < w; x++) g.lineTo(x, h - Math.max(0, h - 12 + (line[Math.min(SPAN - 1, Math.round(HIT - 40 + (x * 333) / w))] - top) * 3.6));
-  g.lineTo(w, h); g.fillStyle = ROCK; g.fill();
+  const { width, height } = canvas, top = Math.max(1e-9, ...peaks), step = TAIL / width;
+  g.clearRect(0, 0, width, height);
+  g.fillStyle = COLOURS.kick;
+  for (let x = 0; x < width; x++) { let v = 0; for (let j = Math.floor(x * step), end = j + 8; j < end; j++) v = Math.max(v, peaks[j] || 0); const h = Math.max(1, (v / top) * (height / 2 - 1)); g.fillRect(x, height / 2 - h, 1, 2 * h); }
 }
