@@ -372,6 +372,7 @@ class ConsolidationService {
       const rangeStartBeats = opts.rangeMode === 'song_start' ? 0 : null;
       const renderResult = await renderEngine.renderClipsToAudio(targetClips, {
         automation: automationPlan(arrangementStore.arrangementClips, arrangementStore.arrangementTracks),
+        arrangementTracks: arrangementStore.arrangementTracks,
         patterns: arrangementStore.patterns,
         instruments,
         mixerTracks,
@@ -479,6 +480,7 @@ class ConsolidationService {
           includeMasterEffects: opts.includeMasterEffects,
           bpm,
           sampleRate,
+          tracks: arrangementStore.arrangementTracks.filter(t => distinctTrackIds.includes(t.id)).map(({ id, volume, pan }) => ({ id, volume, pan })),
           frozenAt: Date.now()
         }
       };
@@ -750,6 +752,8 @@ class ConsolidationService {
         instruments,
         mixerTracks,
         around: heardClips(arrangementStore),
+        arrangementTracks: frozenSource?.tracks,
+        olderLevels: !frozenSource?.tracks, // the song was balanced with the sound it had then
         bpm,
         sampleRate,
         includeTrackEffects,
