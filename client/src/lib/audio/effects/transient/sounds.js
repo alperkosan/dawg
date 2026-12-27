@@ -7,10 +7,11 @@
  * The id is the instrument and, in a kit, the recording on the pad. So it moves with a pad that is moved, is there again when a
  * pad that was deleted comes back, and never lands on another sound that was put on the same key.
  */
-import { padAt } from '../../instruments/sample/pads.js';
-import { toMidi } from '../../noteExpression.js';
 import { patternSteps } from '@/lib/automation/automationValues';
-import { notesOf, playersOf } from '../bugu/song.js';
+import { padAt } from '../../instruments/sample/pads.js';
+import { playInto } from '../../keyTracks.js';
+import { toMidi } from '../../noteExpression.js';
+import { listOf, notesOf } from '../bugu/song.js';
 
 export const NONE = { attack: 0, tail: 0, ring: 0 };
 const LIMITS = { attack: [-12, 12], tail: [0, 2000], ring: [0, 1] };
@@ -27,18 +28,54 @@ export function cleanSounds(sounds) {
 
 export const soundId = (instrument, pad = null) => (pad ? `${instrument.id}|${pad.sound || `#${pad.note}`}` : String(instrument.id));
 
-/** Everything with notes that plays into this channel: [{ id, name, instrument, pad, ends }]. Pads with one recording are one sound. */
+const MOST = 16; // sounds that are told apart: a kit has as many pads
+const silent = (item) => Boolean(item?.isMuted ?? item?.muted ?? item?.mute);
+
+/** The channels whose sound arrives at this one, itself included: what plays into a group, and what is sent there */
+export function channelsInto(tracks, trackId) {
+  const all = Object.fromEntries(listOf(tracks).map((track) => [track.id, track])), into = playInto(all, trackId);
+  for (const [id, track] of Object.entries(all)) if (!into.has(id) && id !== 'master' && (track.sends || []).some((send) => send.level > 0 && into.has(send.busId))) playInto(all, id).forEach((from) => into.add(from));
+  return new Set([...into].filter((id) => id === trackId || !silent(all[id])));
+}
+
+/** Does a recording play into this channel? Nobody knows what is hit in it. */
+export function hasRecording({ clips, tracks }, trackId) {
+  const into = channelsInto(tracks, trackId);
+  return clips.some((clip) => clip.type === 'audio' && !clip.muted && into.has(clip.mixerChannelId || clip.channelId || 'master'));
+}
+
+/**
+ * Everything with notes that plays into this channel or group: [{ id, name, instrument, pad, ends }]. Pads with one recording are
+ * one sound. None on the master, where the whole song arrives, and none where there are too many to tell apart.
+ */
 export function soundsIn(song, trackId) {
-  const found = new Map();
-  for (const instrument of playersOf(trackId, song).channels) {
+  if (trackId === 'master') return [];
+  const into = channelsInto(song.tracks, trackId), found = new Map(), notes = new Map();
+  for (const clip of song.clips) if (clip.type !== 'audio' && !clip.muted) for (const [id, list] of Object.entries(song.patterns[clip.patternId]?.data || {})) if (list?.some((note) => note && !note.isMuted)) notes.set(id, [...(notes.get(id) || []), list]);
+  for (const instrument of listOf(song.instruments)) {
+    if (!into.has(instrument.mixerTrackId || 'master') || silent(instrument) || !notes.has(instrument.id)) continue;
     if (!instrument.pads?.length) { found.set(soundId(instrument), { id: soundId(instrument), name: instrument.name || '', instrument, pad: null, ends: null }); continue; }
-    const hit = new Set(song.clips.flatMap((clip) => (song.patterns[clip.patternId]?.data?.[instrument.id] || []).filter((note) => note && !note.isMuted).map((note) => padAt(instrument.pads, toMidi(note.pitch ?? note.note ?? 60)))));
+    const hit = new Set(notes.get(instrument.id).flatMap((list) => list.filter((note) => note && !note.isMuted).map((note) => padAt(instrument.pads, toMidi(note.pitch ?? note.note ?? 60)))));
     for (const pad of instrument.pads) {
       const id = soundId(instrument, pad);
       if (hit.has(pad) && !pad.muted && !found.has(id)) found.set(id, { id, name: pad.name || '', instrument, pad, ends: pad.choke ? `${instrument.id}|${pad.choke}` : null });
     }
   }
-  return [...found.values()];
+  return found.size > MOST ? [] : [...found.values()];
+}
+
+/**
+ * The settings of these sounds. A kit that was copied to another channel has another id, but the same recordings: its sounds keep
+ * what they were set to, as long as the first kit does not play here too.
+ */
+export function settingsFor(own, sounds) {
+  if (!own) return {};
+  const here = new Set(sounds.map(({ instrument }) => String(instrument.id))), out = {};
+  for (const { id, pad } of sounds) {
+    const other = !own[id] && pad?.sound && Object.keys(own).find((key) => key.endsWith(`|${pad.sound}`) && !here.has(key.slice(0, -pad.sound.length - 1)));
+    if (own[id] || other) out[id] = own[id] || own[other];
+  }
+  return out;
 }
 
 const inDb = (factor) => 20 * Math.log10(Math.max(1e-4, factor));
@@ -59,6 +96,11 @@ export function scoreOf({ clips, patterns }, sounds) {
     for (let from = start - offset; from < end - 1e-6; from += length) for (const { t, sound, louder } of notes) if (from + t >= start - 1e-6 && from + t < end - 1e-6) score.push({ beat: from + t, sound, louder });
   }
   return score.sort((a, b) => a.beat - b.beat || a.sound - b.sound);
+}
+
+/** The notes of one sound alone, for a render: the same patterns with nothing else in them */
+export function onlyNotes(patterns, { instrument, pad }) {
+  return Object.fromEntries(Object.entries(patterns).map(([id, pattern]) => [id, { ...pattern, data: { [instrument.id]: (pattern.data?.[instrument.id] || []).filter((note) => note && (!pad || soundId(instrument, padAt(instrument.pads, toMidi(note.pitch ?? note.note ?? 60)) || {}) === soundId(instrument, pad))) } }]));
 }
 
 /** The recording of a sound as it is played: { x: [sides], rate, gain, decay }, or null when it is no recording. */

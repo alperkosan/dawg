@@ -3,21 +3,16 @@
  *
  * As long as every hit is treated alike this is a plain worklet effect: its settings are its parameters. When a sound of the
  * channel is set by itself, the processor has to know whose hit it hears. This object tells it the notes, where the song is, and
- * how loud every sound is over time, read from its recording. A render gets the same before its first sample, so a file is what
+ * how loud every sound is over time where it arrives here (levels.js). A render gets the same before its first sample, so a file is what
  * was heard. Whatever is not known, a channel without notes, a keyboard that is played, a song that stands, follows the settings of the
  * whole channel.
  */
-import { padSound } from '../make-room/kicks.js';
 import { followInsert, isOffline, movingTempo, renderSong, songTiming } from '../songTempo.js';
 import { WorkletEffect } from '../WorkletEffect.js';
-import { openWorkshop } from '../workshop.js';
-import { sign } from '../bugu/raw.js';
 import { listOf } from '../bugu/song.js';
-import { NONE, cleanSounds, recordingOf, scoreOf, soundsIn } from './sounds.js';
+import { cleanSounds, hasRecording, scoreOf, settingsFor, soundsIn } from './sounds.js';
 
-export const workshop = openWorkshop('/worklets/transient/transient.worker.js');
 const renders = new WeakMap(); // offline context -> effects that wait for their song
-const heard = new Map(); // recording and how it is played -> levels
 const PATIENCE = 2000; // ms for a processor to take its notes before a render begins
 
 /** Before an offline context starts: every Transient in it knows its notes. */
@@ -28,18 +23,8 @@ export async function readyForRender(context) {
 }
 
 const number = (value) => Number(value?.value ?? value);
-const nameOf = ({ instrument: i, pad }) => sign(JSON.stringify(pad ? [pad.sound, pad.pitch, pad.gain, pad.decay] : [i.id, i.url, i.sampleStart, i.pitch, i.gain, i.envelopeEnabled, i.decay, i.sustain, i.audioBuffer?.length]));
-
-/** How loud each sound is over time; null where there is no recording to ask. */
-export async function levelsFor(sounds) {
-  await Promise.all(sounds.map(async (sound) => {
-    const name = nameOf(sound);
-    if (heard.has(name)) return;
-    const recording = await recordingOf(sound, padSound);
-    if (recording) heard.set(name, (await workshop.run('levels', { sounds: [recording] }))[0]);
-  }));
-  return sounds.map((sound) => heard.get(nameOf(sound)) || null);
-}
+/** Listening needs the studio around it, and that needs the effects: it is asked for when it is wanted */
+const levelsOf = async (...song) => (await import('./levels.js')).levelsFor(...song);
 
 export class TransientEffect extends WorkletEffect {
   constructor(...args) {
@@ -58,8 +43,6 @@ export class TransientEffect extends WorkletEffect {
   updateParameter(name, value) {
     this.values = { ...this.values, [name]: value?.value ?? value };
     if (name === 'sounds' || name === 'engine') this._turn();
-    // Other sounds of the channel follow its own settings
-    else if (name in NONE && this.sent) this._turn();
     return name === 'sounds' ? true : super.updateParameter(name, value);
   }
 
@@ -101,21 +84,22 @@ export class TransientEffect extends WorkletEffect {
   hear(song) { this.song = song; if (this.own) this._send(); }
 
   async _send() {
-    const turn = this.sending = {}, sounds = soundsIn(this.song, this.at[0]), score = scoreOf(this.song, sounds);
-    // What is known is said at once; levels that still have to be read follow
-    this._tell(sounds, score, sounds.map((sound) => heard.get(nameOf(sound)) || null));
-    if (sounds.every((sound) => heard.has(nameOf(sound)))) return;
+    const turn = this.sending = {}, { song } = this, sounds = soundsIn(song, this.at[0]), score = scoreOf(song, sounds);
+    this.strangers = hasRecording(song, this.at[0]);
+    // What is known is said at once; levels that still have to be read follow. Until then the last ones count
+    this._tell(sounds, score, sounds.map(({ id }) => this.levels?.get(id) || null));
     try {
-      const levels = await levelsFor(sounds);
-      if (this.sending === turn && !this.gone && this.own) this._tell(sounds, score, levels);
+      const levels = await levelsOf(song, this.at, sounds);
+      if (this.sending !== turn || this.gone || !this.own) return;
+      this.levels = new Map(sounds.map(({ id }, i) => [id, levels[i]]));
+      this._tell(sounds, score, levels);
     } catch (error) { console.warn('Transient could not listen to the sounds of this channel:', error); }
   }
 
   _tell(sounds, score, levels = []) {
-    const { own } = this, rest = Object.fromEntries(Object.keys(NONE).map((key) => [key, number(this.values[key] ?? 0) || 0]));
-    const list = own && sounds.length ? sounds.map(({ id, ends }, i) => ({ id, ends, levels: levels[i], ...(own[id] || rest) })) : null;
+    const own = settingsFor(this.own, sounds), list = Object.keys(own).length ? sounds.map(({ id, ends }, i) => ({ id, ends, levels: levels[i] || null, ...(own[id] || { follows: true }) })) : null, message = { type: 'sounds', sounds: list, score: list ? score : [], strangers: this.strangers };
     this.sent = Boolean(list);
-    this.port?.postMessage({ type: 'sounds', sounds: list, score: list ? score : [] });
+    this.port?.postMessage(message);
   }
 
   // ---- render
@@ -124,11 +108,12 @@ export class TransientEffect extends WorkletEffect {
     if (!this.own || !song || !this.at || !this.port) return;
     const whole = { ...song, instruments: listOf(song.instruments) }, sounds = soundsIn(whole, this.at[0]);
     if (!sounds.length) return;
-    const levels = await levelsFor(sounds).catch((error) => { console.warn('Transient could not listen to the sounds of this channel:', error); return []; });
+    const levels = await levelsOf(whole, this.at, sounds).catch((error) => { console.warn('Transient could not listen to the sounds of this channel:', error); return []; });
     const { bpm, sync } = songTiming(this.context, this.at), { port } = this;
     if (bpm) port.postMessage({ type: 'clock', clock: { ...sync, later: undefined, bpm, start: 0, end: null }, tempo: song.tempo || null });
     let timer;
     const taken = new Promise((done) => { const listen = ({ data }) => { if (data.type === 'heard') { port.removeEventListener('message', listen); done(true); } }; port.addEventListener('message', listen); port.start?.(); timer = setTimeout(() => done(false), PATIENCE); });
+    this.strangers = hasRecording(whole, this.at[0]);
     this._tell(sounds, scoreOf(whole, sounds), levels);
     if (!(await taken)) console.warn('Transient renders without its notes');
     clearTimeout(timer);

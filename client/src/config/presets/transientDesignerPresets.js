@@ -1,18 +1,62 @@
 /**
- * TRANSIENT DESIGNER PRESETS v2.0
- *
- * Professional transient shaping presets
- * Categories: Drum Punch, Bass Control, Percussion, Subtle Enhancement
+ * Presets of the Transient. The first ones are for the engine of today: they say how hard, and in ms where a tail ends, so they fit any
+ * drum. The others were made for the engine before it and keep its sound: projects play them, and `olderSettings` gives them
+ * `engine: 0`.
  */
 
 export const transientDesignerPresets = [
+  {
+    id: 'transient-harder',
+    name: 'Harder',
+    category: 'Transient',
+    description: 'Every hit 4 dB harder',
+    tags: ['hard', 'punch', 'sert', 'drums'],
+    author: 'DAWG Factory',
+    settings: { engine: 1, attack: 4 }
+  },
+  {
+    id: 'transient-softer',
+    name: 'Softer',
+    category: 'Transient',
+    description: 'Takes the edge off a hit',
+    tags: ['soft', 'smooth', 'yumuşak'],
+    author: 'DAWG Factory',
+    settings: { engine: 1, attack: -5 }
+  },
+  {
+    id: 'transient-short',
+    name: 'Short tail',
+    category: 'Transient',
+    description: 'No tail longer than 120 ms',
+    tags: ['short', 'tight', 'gate', 'kısa', 'kuyruk'],
+    author: 'DAWG Factory',
+    settings: { engine: 1, tail: 200 }
+  },
+  {
+    id: 'transient-hard-short',
+    name: 'Hard and short',
+    category: 'Transient',
+    description: 'Harder, and out of the way of the next hit',
+    tags: ['punch', 'tight', 'sert', 'kısa'],
+    author: 'DAWG Factory',
+    settings: { engine: 1, attack: 4, tail: 200 }
+  },
+  {
+    id: 'transient-long',
+    name: 'Long tail',
+    category: 'Transient',
+    description: 'A dry drum rings on, the room stays where it is',
+    tags: ['long', 'sustain', 'uzun', 'kuyruk'],
+    author: 'DAWG Factory',
+    settings: { engine: 1, ring: 0.35 }
+  },
   // ============================================================================
   // DRUM PUNCH
   // ============================================================================
   {
     id: 'punchy-kick',
     name: 'Punchy Kick',
-    category: 'Drum Punch',
+    category: 'Earlier Transient',
     description: 'More knock, shorter tail',
     tags: ['kick', 'punch', 'attack', 'drums'],
     author: 'DAWG Factory',
@@ -25,7 +69,7 @@ export const transientDesignerPresets = [
   {
     id: 'snap-snare',
     name: 'Snap Snare',
-    category: 'Drum Punch',
+    category: 'Earlier Transient',
     description: 'Sharpens the crack in the mids, leaves kick and hats alone',
     tags: ['snare', 'snap', 'sharp', 'drums'],
     author: 'DAWG Factory',
@@ -43,7 +87,7 @@ export const transientDesignerPresets = [
   {
     id: 'crisp-drums',
     name: 'Crisp Drums',
-    category: 'Drum Punch',
+    category: 'Earlier Transient',
     description: 'Every hit a little clearer',
     tags: ['drums', 'crisp', 'attack', 'enhance'],
     author: 'DAWG Factory',
@@ -60,7 +104,7 @@ export const transientDesignerPresets = [
   {
     id: 'tight-bass',
     name: 'Tight Bass',
-    category: 'Bass Control',
+    category: 'Earlier Transient',
     description: 'Reduce bass sustain for tightness',
     tags: ['bass', 'tight', 'control', 'sustain'],
     author: 'DAWG Factory',
@@ -73,7 +117,7 @@ export const transientDesignerPresets = [
   {
     id: 'punchy-808',
     name: 'Punchy 808',
-    category: 'Bass Control',
+    category: 'Earlier Transient',
     description: 'Add attack to 808 for more punch',
     tags: ['808', 'bass', 'punch', 'attack'],
     author: 'DAWG Factory',
@@ -90,7 +134,7 @@ export const transientDesignerPresets = [
   {
     id: 'sharp-hihats',
     name: 'Sharp Hi-Hats',
-    category: 'Percussion',
+    category: 'Earlier Transient',
     description: 'Sharpens the top end only',
     tags: ['hihats', 'sharp', 'attack', 'percussion'],
     author: 'DAWG Factory',
@@ -106,7 +150,7 @@ export const transientDesignerPresets = [
   {
     id: 'smooth-strings',
     name: 'Smooth Strings',
-    category: 'Percussion',
+    category: 'Earlier Transient',
     description: 'Smooth out string attacks',
     tags: ['strings', 'smooth', 'gentle', 'reduce'],
     author: 'DAWG Factory',
@@ -123,7 +167,7 @@ export const transientDesignerPresets = [
   {
     id: 'gentle-punch',
     name: 'Gentle Punch',
-    category: 'Subtle Enhancement',
+    category: 'Earlier Transient',
     description: 'Subtle attack enhancement',
     tags: ['subtle', 'gentle', 'enhance', 'light'],
     author: 'DAWG Factory',
@@ -136,7 +180,7 @@ export const transientDesignerPresets = [
   {
     id: 'balanced',
     name: 'Balanced',
-    category: 'Subtle Enhancement',
+    category: 'Earlier Transient',
     description: 'Neutral settings for fine-tuning',
     tags: ['balanced', 'neutral', 'custom'],
     author: 'DAWG Factory',
@@ -149,7 +193,7 @@ export const transientDesignerPresets = [
   {
     id: 'body-enhance',
     name: 'Body Enhance',
-    category: 'Subtle Enhancement',
+    category: 'Earlier Transient',
     description: 'Longer lows, for thin drums',
     tags: ['body', 'warmth', 'sustain', 'enhance'],
     author: 'DAWG Factory',

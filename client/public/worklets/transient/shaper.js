@@ -130,8 +130,9 @@ export class Shaper {
     this.sounds = NONE; // [{ attack, tail, ring, levels, ends }]
     this.knobs = []; // of each sound, as they stand
     this.voices = [];
+    this.margin = 2;
 
-    const delay = latencyOf(rate), lengths = SPLIT.map((hz) => 2 * round(((0.37 * rate) / hz - 1) / 2) + 1), wait = lengths.map((n) => delay - (3 * (n - 1)) / 2);
+    const delay = this.delay = latencyOf(rate), lengths = SPLIT.map((hz) => 2 * round(((0.37 * rate) / hz - 1) / 2) + 1), wait = lengths.map((n) => delay - (3 * (n - 1)) / 2);
     this.sides = [0, 1].map(() => ({
       whole: new Delay(delay), low: new Mean(lengths[0]), rest: new Mean(lengths[1]), lowWait: new Delay(wait[0]), restWait: new Delay(wait[1]),
       a: 0, b: 0, c: 0, d: 0, // four one-pole filters that hear the bands at once
@@ -149,12 +150,15 @@ export class Shaper {
 
   /**
    * Settings per sound, or none: then every hit follows the common ones. [{ id, attack, tail, ring, levels, ends }]
+   * `strangers`: something without notes plays here too, a recording: what is louder than the notes explain is left to the common ones.
+   * `follows`: this one has none of its own and goes with the common ones, also where the song moves them.
    * `levels`: how loud it is over time, see levelsOf(); `ends`: a name, sounds that share it cut each other off.
    */
-  know(sounds) {
+  know(sounds, strangers = true) {
+    this.margin = strangers ? 2 : 16; // another take of a drum is a few dB louder or softer, that is no stranger
     const knobs = new Map(this.sounds.map((sound, i) => [sound.id, this.knobs[i]]));
     this.sounds = sounds?.length ? sounds : NONE;
-    this.knobs = this.sounds.map(({ id, attack, ring }) => knobs.get(id) || { attack, ring });
+    this.knobs = this.sounds.map(({ id, attack = 0, ring = 0, follows }) => knobs.get(id) || (follows && this.now ? { attack: this.now.attack, ring: this.now.ring } : { attack, ring }));
     for (const voice of this.voices) { const i = this.sounds.findIndex(({ id }) => id === voice.id); if (i < 0) voice.leaves = true; else voice.sound = i; }
   }
 
@@ -179,7 +183,7 @@ export class Shaper {
     this.now ||= { ...settings };
     const { now } = this;
     this.turn(now, settings, KNOBS);
-    this.sounds.forEach((sound, i) => { this.turn(this.knobs[i], sound, SOUND_KNOBS); this.knobs[i].tail = sound.tail; });
+    this.sounds.forEach((sound, i) => { const to = sound.follows ? settings : sound; this.turn(this.knobs[i], to, SOUND_KNOBS); this.knobs[i].tail = to.tail; });
 
     // Pushed hits end at `top`. Their tops are known before they are played, so the gain bends around them and nothing is cut off.
     tops[tick % tops.length] = this.top;
@@ -295,7 +299,7 @@ export class Shaper {
       told += part;
       sum += part * g * g;
     }
-    const rest = max(0, all - 2 * told), g = this.shape(common[b], b, now, band.level, band.raw, band, band.swells);
+    const rest = max(0, all - this.margin * told), g = this.shape(common[b], b, now, band.level, band.raw, band, band.swells);
     return told + rest > 0 ? Math.sqrt((sum + rest * g * g) / (told + rest)) : 1;
   }
 

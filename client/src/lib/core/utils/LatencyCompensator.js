@@ -5,7 +5,7 @@ import { synthLatency } from '../../audio/synth/synthLatency.js';
 const channel = (engine, id) => engine.instrumentToInsert?.get(id) ?? engine.instruments?.get(id)?.mixerTrackId
     ?? engine.instruments?.get(id)?.data?.mixerTrackId ?? 'master';
 const same = (a, b) => a?.length === b.length && b.every((value, i) => Object.is(value, a[i]));
-const controls = ['lookahead', 'truePeak', 'oversample', 'oversampling', 'wow', 'flutter', 'wet', 'pitchAlgorithm', 'timing'];
+const controls = ['lookahead', 'truePeak', 'oversample', 'oversampling', 'wow', 'flutter', 'wet', 'pitchAlgorithm', 'timing', 'engine'];
 
 /**
  * Latency Compensator - Automatic Delay Compensation (ADC)

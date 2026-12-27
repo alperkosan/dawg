@@ -205,6 +205,18 @@ it('moves queued events once, leaves sounding audio and notes alone and settles 
   expect(times(inst('a').noteOff, 1)).toContain(538);
 });
 
+it('hears it when a Transient goes to its new engine while the song plays: that one is 3.6 ms late', async () => {
+  pattern.data.a = [note(0), note(8)];
+  const shaper = { id: 'snap', type: 'TransientDesigner', settings: { engine: 0 } };
+  tracks.get('a').effects.set('snap', shaper);
+  await playback.play();
+  run(0.15);
+  shaper.settings.engine = 1;
+  run(1.2);
+  const [first, second] = inst('a').noteOn.mock.calls.map((args) => args[2]);
+  expect(second - first).toBeCloseTo(1 - 0.0036, 3);
+});
+
 it('uses the delay after each beat effect, mixer fader and instrument automation stage', async () => {
   const knob = param(), onSync = vi.fn();
   const node = { context: clock, workletNode: { parameters: new Map([['bpm', param()], ['depth', knob]]), port: { postMessage: onSync } } };

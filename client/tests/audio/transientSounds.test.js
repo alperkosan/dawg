@@ -7,6 +7,8 @@ import { setRenderPosition } from '@/lib/audio/effects/songTempo';
 import { TempoMap } from '@/lib/automation/tempoMap';
 import { SongClock } from '../../public/worklets/song-clock.js';
 
+vi.mock('@/lib/audio/effects/transient/levels', () => ({ levelsFor: async (_, __, sounds) => sounds.map(({ id }) => ({ of: id })) }));
+
 const { pads } = DRUM_KITS[0], at = (name) => pads.find((pad) => pad.name === name), hit = (time, pitch, velocity = 127) => ({ time, pitch, velocity, length: 1 });
 const kit = { id: 'k', name: 'Kit', type: 'sample', mixerTrackId: 't1', pads };
 const patterns = { p: { id: 'p', length: 16, data: { k: [hit(0, 36), hit(4, 38), hit(4, 42), hit(12, 38, 64), hit(14, 99)] } } };
@@ -92,7 +94,10 @@ describe('Transient tells its processor the notes', () => {
     expect(await render({ attack: 3, sounds: { [snare]: { attack: 6 } } })).toEqual([]); // an older engine knows no sounds
     const [clock, told] = await render({ engine: 1, attack: 3, sounds: { [snare]: { attack: 6, tail: 120, ring: 0 }, gone: { attack: 9 } } });
     expect(clock).toMatchObject({ type: 'clock', clock: { beats: 8, bpm: 120 } });
-    expect(told.sounds.map(({ id, attack, tail }) => [id, attack, tail])).toEqual([['k|boom-bap/Kick_mix', 3, 0], [snare, 6, 120], ['k|boom-bap/Hat_mix', 3, 0]]);
+    // The others go with the channel, also where the song moves its settings
+    expect(told.sounds.map(({ id, follows, attack, tail }) => [id, follows, attack, tail])).toEqual([['k|boom-bap/Kick_mix', true, undefined, undefined], [snare, undefined, 6, 120], ['k|boom-bap/Hat_mix', true, undefined, undefined]]);
+    expect(told.sounds[1].levels).toEqual({ of: snare });
+    expect(told.strangers).toBe(false);
     expect(told.score).toHaveLength(4);
   });
 });

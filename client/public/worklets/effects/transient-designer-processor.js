@@ -58,6 +58,8 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
     this.song = new SongClock(this.sampleRate);
     this.score = [];
     this.told = 0; // frame up to which the notes have been told
+    this.plain = { on: 0, share: 0, gain: 1, step: 1 / (0.01 * this.sampleRate) }; // what came in is heard instead, faded over 10 ms
+    this.waits = null; // it has to wait as long as engine 1 does
     this.port.onmessage = ({ data }) => this.receive(data);
     this.state = [0, 1].map(() => ({ peak: 0, slow: 0, amount: 0, low: 0, high: 0 }));
     const follow = seconds => 1 - exp(-1 / (this.sampleRate * seconds));
@@ -76,19 +78,39 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
 
   /**
    * What sounds set by themselves need, from TransientEffect.js. Without any of it every hit follows the parameters.
-   *   sounds  { sounds: [{ id, attack dB, tail ms, ring, levels, ends }] | null, score: [{ beat, sound, louder }] | undefined }
+   *   sounds  { sounds: [{ id, attack dB, tail ms, ring, levels, ends } or { id, follows: true, levels, ends }] | null, score: [{ beat, sound, louder }] | undefined, strangers }
    *   clock   { clock } as followInsert gives it, `tempo`: the map of a song that moves its tempo, null: it keeps one
+   *   before  { on, gain }: the sound as it came in, for listening only. `gain`: a factor that makes it as loud as it is with the effect
    */
-  receive({ type, sounds, score, clock, tempo }) {
+  receive({ type, sounds, score, strangers, clock, tempo, on, gain }) {
     const now = globalThis.currentFrame || 0;
     if (type === 'sounds') {
       this.shaper ||= new Shaper(this.sampleRate);
-      this.shaper.know(sounds?.map((sound) => ({ ...sound, tail: sound.tail / 1000 })));
+      this.shaper.know(sounds?.map((sound) => ({ ...sound, tail: sound.tail / 1000 })), strangers);
       if (score) this.score = score;
       this.port.postMessage({ type: 'heard' });
     } else if (type === 'clock') {
       if (tempo !== undefined && tempo !== this.song.tempo) this.song.setTempo(tempo, now);
       if (this.song.set(clock, now)) { this.shaper?.forget(); this.told = now; }
+    } else if (type === 'before') { this.plain.on = on ? 1 : 0; if (on) this.plain.gain = Number.isFinite(gain) ? gain : 1; }
+  }
+
+  /** The sound as it came in, over what has been made of it. Only a window asks for it, so no file ever holds it. */
+  compare(input, output, late) {
+    const { plain } = this;
+    if (late && !this.waits) this.waits = [0, 1].map(() => ({ line: new Float32Array(late + 1), at: 0 }));
+    const heard = plain.on || plain.share > 0, channels = min(input.length, output.length, 2), from = plain.share;
+    for (let ch = 0; ch < channels; ch++) {
+      const wait = late ? this.waits[ch] : null, x = input[ch], y = output[ch];
+      let share = from;
+      for (let i = 0; i < x.length; i++) {
+        let dry = Number.isFinite(x[i]) ? x[i] : 0;
+        if (wait) { wait.line[wait.at] = dry; wait.at = wait.at === late ? 0 : wait.at + 1; dry = wait.line[wait.at]; }
+        if (!heard) continue;
+        share = min(1, max(0, share + (plain.on ? plain.step : -plain.step)));
+        y[i] += (dry * plain.gain - y[i]) * share;
+      }
+      if (heard && ch === channels - 1) plain.share = share;
     }
   }
 
@@ -108,6 +130,7 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
       this.shaper ||= new Shaper(this.sampleRate);
       this.tell(input[0].length);
       this.shaper.process(input, output, { attack: parameters.attack[0], tail: parameters.tail[0] / 1000, ring: parameters.ring[0], mix: parameters.mix[0], output: parameters.output[0], top: parameters.top[0] });
+      this.compare(input, output, this.shaper.delay);
       return true;
     }
 
@@ -167,6 +190,7 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
       s.high = abs(high) < 1e-20 ? 0 : high;
     }
 
+    if (this.plain.on || this.plain.share > 0) this.compare(input, output, 0);
     this.level[this.block] = peak;
     this.gain[this.block] = peakGain;
     if (++this.block === REPORT) {

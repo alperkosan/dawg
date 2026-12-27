@@ -212,9 +212,40 @@ describe('transient, sounds that are set by themselves', () => {
     for (const shift of [-0.02, 0.01, 0.05, 0.2]) expect(steps(play([[0.3, 1]], { 1: { attack: 6, tail: 0.1 } }, { shift }))).toBeLessThan(2.1 * steps(play([[0.3, 1]], {})));
   });
 
+  it('go with the channel where they have no setting of their own, also while the song moves it', () => {
+    const shaper = new Shaper(rate), x = new Float32Array(rate), y = new Float32Array(rate);
+    for (const t of [0.1, 0.6]) kit[1].forEach((v, i) => { if (sampleAt(t) + i < rate) x[sampleAt(t) + i] += v; });
+    shaper.know([{ id: 'a', ends: null, levels: levelsOf([kit[1]], rate), follows: true }], false);
+    for (let i = 0; i + 128 <= rate; i += 128) {
+      for (const t of [0.1, 0.6]) if (sampleAt(t) >= i && sampleAt(t) < i + 128) shaper.note(0, 0, sampleAt(t) - i);
+      shaper.process([x.subarray(i, i + 128)], [y.subarray(i, i + 128)], { ...common, attack: i < rate * 0.4 ? 0 : 6 });
+    }
+    const heard = [x.subarray(0, rate - late), y.subarray(late)];
+    expect(change(heard, 0.1)).toBeCloseTo(0, 1);
+    expect(change(heard, 0.6)).toBeGreaterThan(5);
+  });
+
   it('a long bass that begins softer does not hit a second time', () => {
     const x = signal(rate, 1, (t) => (t < 0.1 ? 0 : 0.5 * Math.exp((0.1 - t) / 1.5) * sine(55, t - 0.1))), padded = Float32Array.from({ length: x.length + 1024 }, (_, i) => x[i] || 0), y = run({ engine: 1, attack: -12 }, padded).subarray(late, late + x.length);
     expect(change([x, y], 0.1, 0, 0.02)).toBeLessThan(-7);
     expect(change([x, y], 0.1, 0.08, 0.1) - change([x, y], 0.1, 0.02, 0.04)).toBeLessThan(3);
+  });
+});
+
+describe('Efektsiz, for listening only', () => {
+  const rate = 44100, x = signal(rate, 1, (t) => (t % 0.25 < 0.1 ? 0.3 * sine(440, t) * Math.exp(-(t % 0.25) * 20) : 0)), late = latencyOf(rate);
+  const listen = (settings, when) => { globalThis.sampleRate = rate; const node = new Processor(), params = Object.fromEntries(Processor.parameterDescriptors.map((p) => [p.name, [settings[p.name] ?? p.defaultValue]])), y = new Float32Array(x.length); for (let i = 0; i < x.length; i += 128) { when(i, node); node.process([[x.subarray(i, i + 128)]], [[y.subarray(i, i + 128)]], params); } return y; };
+  const same = (a, b, wait, from, to) => { let most = 0; for (let i = from; i < to; i++) most = Math.max(most, Math.abs(a[i] - b[i - wait])); return most; };
+
+  it.each([[1, late], [0, 0]])('gives the sound as it came in, as late as engine %i is, and goes back to it', (engine, wait) => {
+    const settings = { engine, attack: 9 }, made = run(settings, x), second = rate, half = 128 * 172;
+    const y = listen(settings, (i, node) => { if (i === 0) node.receive({ type: 'before', on: true, gain: 1 }); if (i === half) node.receive({ type: 'before', on: false }); });
+    expect(same(y, x, wait, 2000, half)).toBeLessThan(1e-6);
+    expect(same(y, made, 0, half + 1000, second)).toBeLessThan(1e-6);
+    const loud = listen(settings, (i, node) => { if (i === 0) node.receive({ type: 'before', on: true, gain: 2 }); });
+    expect(same(loud, x.map((v) => 2 * v), wait, 2000, second)).toBeLessThan(1e-6);
+  });
+  it('is nothing where nobody asked for it', () => {
+    for (const engine of [0, 1]) expect(listen({ engine, attack: 6 }, () => {})).toEqual(run({ engine, attack: 6 }, x));
   });
 });

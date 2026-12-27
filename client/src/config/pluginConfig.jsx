@@ -55,7 +55,8 @@ import { DEFAULTS as BUGU_DEFAULTS } from '@/lib/audio/effects/bugu/sounds';
 import { RAW_DEFAULTS as CRATE_DEFAULTS } from '@/lib/audio/effects/crate/discs';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
-import TransientDesignerUI_V2 from '@/components/plugins/effects/TransientDesignerUI_V2'; // ✨ v2.0
+import TransientUI from '@/components/plugins/transient/TransientUI';
+import { DEFAULTS as TRANSIENT_DEFAULTS } from '@/lib/audio/effects/transient/rules';
 import HalfTimeUI_V2 from '@/components/plugins/effects/HalfTimeUI_V2'; // ✨ v2.0
 import LimiterUI from '@/components/plugins/limiter/LimiterUI';
 import { DEFAULTS as LIMITER_DEFAULTS } from '@/lib/audio/effects/limiter/rules';
@@ -402,28 +403,16 @@ export const pluginRegistry = {
   },
   'TransientDesigner': {
     type: 'TransientDesigner',
+    name: 'Transient',
+    description: 'Makes a hit harder or softer, its tail shorter or longer',
     category: 'The Dynamics Forge',
-    story: "Shape the attack and sustain of any sound - From punchy drums to smooth textures - v2.0",
+    story: 'One hit of the channel, held at both ends',
     toneNode: 'TransientDesigner',
-    uiComponent: TransientDesignerUI_V2, // ✨ v2.0
+    uiComponent: TransientUI,
     plate: true,
-    initialSize: { width: 860, height: 500 },
-    minSize: { width: 780, height: 420 },
-    defaultSettings: {
-      attack: 0,
-      sustain: 0,
-      mix: 1.0,
-      // ✅ NEW: Frequency Targeting
-      frequencyTargeting: 0, // 0=Full, 1=Low, 2=Mid, 3=High
-      lowAttack: 0,
-      lowSustain: 0,
-      midAttack: 0,
-      midSustain: 0,
-      highAttack: 0,
-      highSustain: 0,
-      lowCrossover: 200, // Hz
-      highCrossover: 5000 // Hz
-    },
+    initialSize: { width: 760, height: 450 },
+    minSize: { width: 380, height: 320 },
+    defaultSettings: { ...TRANSIENT_DEFAULTS },
     presets: transientDesignerPresets
   },
   'ModernReverb': {

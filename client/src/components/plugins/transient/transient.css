@@ -1,0 +1,133 @@
+/* A window of its own: one hit in ink on a pale plate, red where the effect has touched it. The same in light and dark themes. */
+.transient { --plate: #bbd0d6; --screen: #dfe9ea; --light: #edf3f3; --ink: #13262c; --quiet: #3d555d; --line: rgba(19, 38, 44, .18); --red: #d93a1e; position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; background: var(--plate); color: var(--ink); font: 500 13px/1.35 "Archivo Variable", system-ui, sans-serif; user-select: none; -webkit-user-select: none; outline: none; }
+.transient *, .transient *::before, .transient *::after { box-sizing: border-box; }
+.transient button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.transient button:disabled { cursor: default; opacity: .45; }
+.transient :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.transient :is(h2, p, ul) { margin: 0; padding: 0; color: inherit; list-style: none; }
+
+.transient header { flex: none; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 10px; }
+.transient .transient-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 4px; }
+.transient .transient-icon:hover { background: rgba(19, 38, 44, .12); }
+.transient .transient-icon[aria-pressed=false] { opacity: .5; }
+.transient header h2 { font-size: 20px; font-weight: 860; font-stretch: 66%; letter-spacing: .005em; line-height: 1; }
+.transient header p { flex: 1; min-width: 0; margin: 3px auto 0 3px; overflow: hidden; color: var(--quiet); font-size: 12.5px; font-weight: 540; text-overflow: ellipsis; white-space: nowrap; }
+.transient .transient-undo { flex: none; padding: 4px 11px 5px; border-radius: 3px; background: var(--light); font-size: 12.5px; font-weight: 650; }
+.transient .transient-undo:hover { background: #fff; }
+
+.transient-tabs { flex: none; display: flex; gap: 3px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+.transient-tabs::-webkit-scrollbar { display: none; }
+.transient .transient-tabs button { flex: none; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; height: 41px; padding: 0 12px; border-radius: 4px 4px 0 0; color: var(--quiet); font-size: 13.5px; font-weight: 680; line-height: 1.15; white-space: nowrap; }
+.transient .transient-tabs button:hover { background: rgba(237, 243, 243, .5); color: var(--ink); }
+.transient .transient-tabs button[aria-checked=true] { background: var(--screen); color: var(--ink); }
+.transient .transient-tabs button:focus-visible { outline-offset: -3px; }
+.transient-tabs small { color: #b02a10; font-size: 11.5px; font-weight: 600; }
+.transient-tabs[data-tight] small { display: none; }
+.transient-tabs[data-tight] [data-set]::after { content: ""; width: 16px; height: 3px; margin-top: 3px; border-radius: 2px; background: var(--red); }
+
+.transient-hits { flex: none; display: flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 16px 8px; }
+.transient-hits > span { color: var(--quiet); font-weight: 560; }
+.transient-hits > b { min-width: 92px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; }
+.transient .transient-hits button { display: grid; place-items: center; width: 28px; height: 26px; border-radius: 4px; background: var(--light); }
+.transient .transient-hits button:hover:enabled { background: #fff; }
+.transient .transient-hits p { margin-left: auto; color: #2b4249; }
+.transient-hits p b { color: var(--ink); font-weight: 740; }
+
+.transient-hit { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--screen); }
+.transient-hit canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.transient-hit[data-old] canvas { opacity: .6; }
+.transient[data-off] .transient-hit canvas { opacity: .4; }
+.transient-grip { position: absolute; z-index: 2; left: 0; top: 0; display: grid; place-items: center; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2.5px var(--screen); color: #fff; cursor: ns-resize; touch-action: none; }
+.transient-grip[data-grip=tail] { cursor: ew-resize; }
+.transient-grip[data-grip=tail]::after { content: ""; position: absolute; left: 18px; top: 38px; width: 2px; height: var(--foot, 0); background: var(--ink); }
+.transient-grip:hover:not([data-still]), .transient-grip[data-held], .transient-grip:hover:not([data-still])::after, .transient-grip[data-held]::after { background: var(--red); }
+.transient-grip[data-still] { cursor: progress; opacity: .55; }
+.transient .transient-says-where { position: absolute; z-index: 1; padding: 2px 7px 3px; border-radius: 4px; background: rgba(223, 233, 234, .86); color: var(--quiet); font-size: 12.5px; font-weight: 560; line-height: 1.25; pointer-events: none; white-space: nowrap; }
+.transient-says-where b { display: block; color: var(--ink); font-size: 16px; font-weight: 760; font-stretch: 88%; font-variant-numeric: tabular-nums; }
+.transient-says-where span { white-space: pre-line; }
+.transient-says-where[data-changed] b { color: var(--red); }
+.transient-hit > ul { position: absolute; right: 10px; top: 6px; display: flex; gap: 12px; padding: 2px 7px 3px; border-radius: 4px; background: rgba(223, 233, 234, .9); font-size: 12px; font-weight: 580; pointer-events: none; white-space: nowrap; }
+.transient-hit li { display: flex; align-items: center; gap: 5px; }
+.transient-hit i { width: 11px; height: 11px; border-radius: 2px; }
+.transient-hit i[data-ink] { background: repeating-linear-gradient(-45deg, #e58d7e 0 1.5px, #e9dfdc 1.5px 4px); }
+.transient .transient-next { position: absolute; padding: 2px 6px; border-radius: 4px; background: rgba(223, 233, 234, .86); color: var(--quiet); font-size: 12.5px; font-weight: 650; pointer-events: none; white-space: nowrap; }
+.transient .transient-next[data-runs] { color: var(--red); }
+.transient .transient-share { position: absolute; z-index: 3; right: 10px; bottom: 28px; padding: 3px 10px 4px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; pointer-events: none; white-space: nowrap; }
+.transient-blank { position: absolute; inset: auto 0 0; padding: 26px 20px 18px; background: linear-gradient(transparent, var(--screen) 26px); }
+.transient-blank b { font-size: 21px; font-weight: 800; font-stretch: 80%; }
+.transient .transient-blank p { max-width: 62ch; margin-top: 3px; color: var(--quiet); font-size: 14px; text-wrap: pretty; }
+.transient .transient-blank button { margin-top: 10px; }
+
+.transient-says { flex: none; display: flex; align-items: center; gap: 16px; min-height: 76px; padding: 11px 16px 12px; }
+.transient-says > div { flex: 1; min-width: 0; }
+.transient-says p:first-child { font-size: 19px; font-weight: 760; font-stretch: 86%; line-height: 1.2; text-wrap: balance; }
+.transient-says em { color: #b02a10; font-style: normal; }
+.transient .transient-says p + p { margin-top: 4px; color: #2b4249; font-size: 13px; font-weight: 540; text-wrap: pretty; }
+.transient[data-plain] .transient-says p { color: var(--quiet); }
+.transient .transient-do, .transient .transient-blank button { flex: none; max-width: 44%; padding: 10px 16px 11px; border-radius: 4px; background: var(--ink); color: #fff; font-size: 13.5px; font-weight: 690; }
+.transient .transient-do:hover, .transient .transient-blank button:hover { background: var(--red); }
+.transient .transient-do[data-quiet] { background: none; box-shadow: inset 0 0 0 1.5px rgba(19, 38, 44, .4); color: var(--ink); }
+.transient .transient-do[data-quiet]:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.transient .transient-link { flex: none; font-size: 13px; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; white-space: nowrap; }
+.transient .transient-link:hover { color: #b02a10; }
+
+.transient-fine { flex: none; display: grid; grid-template-columns: max-content max-content 1fr; gap: 9px 14px; align-items: center; padding: 11px 16px 12px; border-top: 1px solid var(--line); }
+.transient-fine :is(label, span) { font-weight: 680; }
+.transient-fine > div:not(.transient-bands) { display: flex; align-items: center; gap: 6px; }
+.transient-fine output { min-width: 74px; font-weight: 680; font-variant-numeric: tabular-nums; text-align: right; }
+.transient .transient-fine p { color: #2b4249; font-weight: 540; text-wrap: pretty; }
+.transient input[type=range] { -webkit-appearance: none; appearance: none; width: 150px; height: 22px; margin: 0; background: linear-gradient(var(--ink), var(--ink)) center / 100% 3px no-repeat; cursor: ew-resize; }
+.transient input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--plate); }
+.transient input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px var(--plate); }
+.transient input[type=range]:disabled { opacity: .4; }
+.transient-fine > .transient-link { justify-self: start; }
+.transient .transient-switch { position: relative; justify-self: start; width: 44px; height: 24px; border-radius: 12px; background: rgba(19, 38, 44, .3); }
+.transient-switch::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .12s; }
+.transient .transient-switch[aria-checked=true] { background: var(--red); }
+.transient-switch[aria-checked=true]::after { left: 23px; }
+.transient-bands { display: flex; padding: 2px; border-radius: 4px; background: rgba(19, 38, 44, .13); }
+.transient .transient-bands button { padding: 4px 9px 5px; border-radius: 3px; font-weight: 640; }
+.transient .transient-bands button[aria-checked=true] { background: var(--ink); color: #fff; }
+
+.transient-hear { flex: none; display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-top: 1px solid var(--line); white-space: nowrap; }
+.transient-hear > b { font-weight: 720; }
+.transient-hear > div { display: flex; padding: 3px; border-radius: 4px; background: rgba(19, 38, 44, .13); }
+.transient .transient-hear > div button { padding: 5px 13px 6px; border-radius: 3px; font-weight: 640; }
+.transient .transient-hear > div button[aria-checked=true] { background: var(--ink); color: #fff; }
+.transient-hear > span { color: var(--quiet); font-size: 12.5px; }
+.transient .transient-alone { padding: 6px 12px 7px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px rgba(19, 38, 44, .4); font-weight: 640; }
+.transient .transient-alone:hover { box-shadow: inset 0 0 0 1.5px var(--ink); }
+.transient .transient-alone[aria-pressed=true] { background: var(--ink); color: #fff; }
+.transient .transient-more { margin-left: auto; font-size: 13px; }
+
+/* The settings by number take the place of the sentence where there is no room for both */
+.transient[data-details]:not([data-tall]) :is(.transient-says, .transient-says-where span) { display: none; }
+
+.transient[data-size=large] { font-size: 14px; }
+.transient[data-size=large] .transient-says p:first-child { font-size: 23px; }
+.transient[data-size=large] .transient-says-where b { font-size: 19px; }
+.transient[data-size=large] .transient-says-where { font-size: 13.5px; }
+
+.transient[data-size=small] header { height: 34px; padding: 0 7px; }
+.transient[data-size=small] header h2 { margin-right: auto; font-size: 18px; }
+.transient[data-size=small] :is(header p, .transient-hear > span, .transient-hear > b, .transient-tabs small, .transient-says p + p, .transient-hits > span, .transient-fine p, .transient-says-where:not([data-open]) span) { display: none; }
+.transient[data-size=small] .transient-tabs { padding: 0 10px; }
+.transient[data-size=small] .transient-tabs button { height: 30px; padding: 0 9px; font-size: 13px; }
+.transient[data-size=small] .transient-tabs [data-set]::after { content: ""; width: 14px; height: 3px; margin-top: 2px; border-radius: 2px; background: var(--red); }
+.transient[data-size=small] .transient-hits { gap: 5px; min-height: 30px; padding: 0 10px 5px; font-size: 12px; }
+.transient[data-size=small] .transient-hits > b { min-width: 76px; }
+.transient[data-size=small] .transient-hits p { display: block; font-size: 11.5px; line-height: 1.2; }
+.transient[data-size=small] .transient-says { gap: 10px; min-height: 60px; padding: 7px 12px 8px; }
+.transient[data-size=small] .transient-says p:first-child { font-size: 15.5px; }
+.transient[data-size=small] .transient-do { padding: 8px 11px 9px; font-size: 12.5px; }
+.transient[data-size=small] .transient-says .transient-link { max-width: 76px; font-size: 12px; line-height: 1.15; text-align: left; white-space: normal; }
+.transient[data-size=small] .transient-says-where[data-open] { z-index: 3; }
+.transient[data-size=small] .transient-says-where b { font-size: 14px; }
+.transient[data-size=small] .transient-fine { grid-template-columns: max-content 1fr; gap: 5px 12px; padding: 7px 12px; }
+.transient[data-size=small] .transient-fine .transient-bands button { padding: 4px 6px 5px; font-size: 12px; }
+.transient[data-size=small] .transient-hear { gap: 8px; height: 42px; padding: 0 10px; }
+.transient[data-size=small] .transient-hear > div button { padding: 4px 9px 5px; }
+.transient[data-size=small] .transient-alone { padding: 5px 9px 6px; }
+.transient[data-size=small] .transient-blank { padding: 22px 12px 12px; }
+.transient[data-size=small] .transient-blank b { font-size: 17px; }
+.transient[data-size=small] .transient-blank p { font-size: 12.5px; }
