@@ -8,6 +8,8 @@ import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { pluginRegistry } from '@/config/pluginConfig';
 import { DEFAULTS, answerOf, isOlder, overBy } from '@/lib/audio/effects/transient/rules';
 import { olderSettings } from '@/lib/audio/effects/olderSettings';
+import { showHeard } from '@/lib/automation/heard';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
 import commandManager from '@/lib/commands/CommandManager';
 import ShortcutManager from '@/lib/core/ShortcutManager';
 import { EffectService } from '@/lib/services/EffectService';
@@ -26,7 +28,7 @@ const put = (value, id = 't') => store.setState({ mixerTracks: [{ id, type: 'tra
 const WAS = { a: 200, b: 400 }, answer = (who) => ({ ...answerOf([...[-12, -6, 0, 6, 12].map((v) => ['attack', v, v, 1]), ...[20, 60, 120, 180, 300].map((v) => ['tail', v, 0, Math.min(WAS[who] || 200, v)]), ...[0.3, 0.8].map((v) => ['ring', v, 0, (WAS[who] || 200) * (1 + v)])], WAS[who] || 200), heard: [] });
 const fact = (who, runs = null) => ({ who, was: WAS[who] || 200, runs, count: 4, shown: { t: 5000, ends: WAS[who], next: { after: 22050, name: runs?.name ?? 'Kick' } } });
 const measured = (s, who, runs) => { const own = s.sounds?.[who] || s, ends = own.tail ? Math.min(WAS[who] || 200, own.tail) : (WAS[who] || 200) * (1 + (own.ring || 0)); return { hard: own.attack || 0, ends, was: WAS[who] || 200, runs: runs && ends > runs.ms ? runs : null, each: [] }; };
-const ready = (more) => ({ state: 'ready', id: 'one#1', name: 'one', mode: 'sounds', who: ['a', 'b'], names: { a: 'Snare', b: 'Kick' }, facts: { a: fact('a'), b: fact('b') }, waiting: [], before: { loudness: -18, peak: 0.5 }, over: -6, held: false, outline: new Float32Array(20), start: 0, stretch: [0, 16], moves: new Map(), song: { line: 'song', beats: 16, map: { beatAfter: (b, s) => b + s * 2, secondsBetween: (a, b) => (b - a) / 2 } }, place: { sounds: ['a', 'b'].map((id) => ({ id, name: id, instrument: { id: `i${id}`, type: 'sample' }, pad: { sound: id } })), score: [{ beat: 0, sound: 0, louder: 0 }], part: { players: [{}] } }, ...more });
+const ready = (more) => ({ state: 'ready', id: 'one#1', name: 'one', mode: 'sounds', who: ['a', 'b'], names: { a: 'Snare', b: 'Kick' }, facts: { a: fact('a'), b: fact('b') }, short: ['a', 'b'], waiting: [], before: { loudness: -18, peak: 0.5 }, over: -6, held: false, outline: new Float32Array(20), start: 0, stretch: [0, 16], moves: new Map(), song: { line: 'song', beats: 16, map: { beatAfter: (b, s) => b + s * 2, secondsBetween: (a, b) => (b - a) / 2 } }, place: { sounds: ['a', 'b'].map((id) => ({ id, name: id, instrument: { id: `i${id}`, type: 'sample' }, pad: { sound: id } })), score: [{ beat: 0, sound: 0, louder: 0 }], part: { players: [{}] } }, ...more });
 const make = (status) => ({
   status, views: new Set(), get current() { return this.status.state === 'ready' ? this.status : this.status.old || null; }, get shown() { return this.current; },
   watch(view) { this.views.add(view); return () => this.views.delete(view); }, retry: vi.fn(), hold: vi.fn(async () => -2),
@@ -57,7 +59,7 @@ beforeEach(() => {
   posted.mockClear(); close.mockClear();
   put({ ...DEFAULTS });
 });
-afterEach(() => { cleanup(); store.setState(initial); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); showHeard(null); usePlaybackStore.setState({ isPlaying: false }); store.setState(initial); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Transient in the studio', () => {
   it('has one name everywhere, is found by its old one, and begins with the engine of today', () => {
@@ -151,6 +153,33 @@ describe('the window of the Transient', () => {
     expect(settings().sounds.a.tail).toBeLessThan(150);
     expect(steps()).toBe(1);
     expect(says()).toContain('artık Kick gelmeden bitiyor');
+  });
+  it('does not call a bass or a melody too long, but lets it be pulled', async () => {
+    const until = { t: 5000, until: 17640, ends: 400, next: { after: 13230, name: 'Snare' } }, b = { ...fact('b', { name: 'Snare', ms: 300, db: -3 }), shown: until };
+    await open(ready({ who: ['b'], names: { b: '808' }, facts: { b }, short: [] }));
+    expect(says()).toContain('808 olduğu gibi çalıyor.');
+    expect(document.querySelector('.transient-do')).toBeNull();
+    expect(document.querySelector('.transient-next').textContent).toBe('sıradaki Snare');
+    expect(document.querySelector('.transient-next').dataset.runs).toBeUndefined();
+    expect(document.querySelector('.transient-hit').textContent).toMatch(/Sustain 400 ms.*sonraki notaya kadar sürüyor/);
+    await pull('tail', -120, 0);
+    expect(settings().sounds.b.tail).toBeGreaterThan(0);
+    expect(steps()).toBe(1);
+  });
+  it('draws what its grips say while the song moves them', async () => {
+    const target = { kind: 'effect', channelId: 't', effectId: 'fx', key: 'attack', label: 'Attack', min: -12, max: 12 };
+    const status = ready({ moves: new Map([['attack', { id: 'x', target, clips: [{ startTime: 0, duration: 16, offset: 0, points: [{ time: 0, value: 0.75 }] }] }]]) });
+    await open(status);
+    expect(settings().attack).toBe(0);
+    const drawn = () => studies.study.picture.mock.calls.at(-1)[1].attack;
+    expect(drawn()).toBeCloseTo(6);
+    expect(document.querySelector('.transient-says-where').textContent).toContain('Attack +6 dB');
+    act(() => usePlaybackStore.setState({ isPlaying: true }));
+    act(() => showHeard(new Map([['effect:t:fx:attack', -3]])));
+    await settle();
+    expect(drawn()).toBeCloseTo(-3);
+    expect(document.querySelector('.transient-says-where').textContent).toContain('Attack −3 dB');
+    expect([settings().attack, steps()]).toEqual([0, 0]);
   });
   it('says when the song goes over, and takes only that away', async () => {
     put({ ...DEFAULTS, sounds: { a: { attack: 8, tail: 0, ring: 0 } } });

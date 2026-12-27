@@ -103,6 +103,14 @@ export function onlyNotes(patterns, { instrument, pad }) {
   return Object.fromEntries(Object.entries(patterns).map(([id, pattern]) => [id, { ...pattern, data: { [instrument.id]: (pattern.data?.[instrument.id] || []).filter((note) => note && (!pad || soundId(instrument, padAt(instrument.pads, toMidi(note.pitch ?? note.note ?? 60)) || {}) === soundId(instrument, pad))) } }]));
 }
 
+/** Is it there to be played as notes: a bass, a melody, chords? A synth might be a drum too, but nobody can tell. */
+export function isPitched({ clips, patterns }, { instrument, pad }) {
+  if (pad) return false;
+  if (instrument.type !== 'sample' || instrument.multiSamples?.length || instrument.slices?.length || instrument.back) return true;
+  const played = clips.filter((clip) => clip.type !== 'audio' && !clip.muted).flatMap((clip) => patterns[clip.patternId]?.data?.[instrument.id] || []);
+  return new Set(played.filter((note) => note && !note.isMuted).map((note) => toMidi(note.pitch ?? note.note ?? 60))).size > 1;
+}
+
 /** The recording of a sound as it is played: { x: [sides], rate, gain, decay }, or null when it is no recording. */
 export async function recordingOf({ instrument, pad }, padSound) {
   const buffer = pad ? await padSound(instrument, pad) : instrument.type === 'sample' && !instrument.multiSamples?.length && !instrument.slices?.length ? instrument.audioBuffer : null;

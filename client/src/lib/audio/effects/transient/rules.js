@@ -61,6 +61,11 @@ export function answerOf(list, was) {
 }
 export const attackFor = (answer, hard) => ({ attack: Math.abs(hard) < 0.25 ? 0 : Math.round(clamp(along(answer.attack, hard), -12, 12) * 10) / 10 });
 export const hardFor = (answer, attack) => along(answer.attack.map(([hard, a]) => [a, hard]), attack);
+/** ms after a hit at which its tail ends with this setting */
+export function endsFor(answer, tail) {
+  const list = (answer.heard || []).filter(([key]) => key === 'tail').map((q) => [q[1], q[3]]).sort((a, b) => a[0] - b[0]);
+  return tail > 0 && list.length ? along([...list, [2000, answer.was]], tail) : answer.was;
+}
 export function tailFor(answer, ms) {
   if (Math.abs(ms - answer.was) < 0.025 * answer.was + 3) return { tail: 0, ring: 0 };
   return ms < answer.was ? { tail: Math.round(along(answer.tail, ms)), ring: 0 } : { tail: 0, ring: Math.round(along(answer.ring, ms) * 100) / 100 };
@@ -69,10 +74,25 @@ export function tailFor(answer, ms) {
 export function closer(tried, ms) {
   const [tail, got] = tried.at(-1), before = tried.at(-2);
   if (Math.abs(got - ms) <= Math.max(6, 0.03 * ms)) return null;
-  if (before && tail < before[0] && got > before[1] - 2) return null; // it does not get shorter
+  if (before && tail <= ms && tail < before[0] && got > before[1] - 2) return null; // it does not get shorter
   const low = Math.max(0, ...tried.filter(([, g]) => g < ms).map(([t]) => t)), high = Math.min(Infinity, ...tried.filter(([, g]) => g > ms).map(([t]) => t));
   return Math.round(low && high < Infinity ? (low + high) / 2 : clamp(tail * (ms / got), 15, 2000));
 }
+
+// ---- what may be called too long
+
+const DRUM = /kick|snare|clap|hat|rim|tom|perc|bongo|conga|shaker|stick|trampet|zil/i;
+/** Seconds a sound rings after one stroke, from its levels (public/worklets/transient/levels.js) */
+export function lengthOf(levels) {
+  if (!levels) return Infinity;
+  const least = Math.max(...levels.tops) - 30;
+  return (Math.max(...levels.bands.map((band) => band.findLastIndex((v) => v > least))) + 1) * levels.step;
+}
+/**
+ * Is this a short hit, one that should be over before the next? A bass and a melody are there to last. What it plays and how long
+ * it rings decide; between short and long its name has the last word. Where nobody can tell, it is none.
+ */
+export const isHit = ({ pitched, seconds, name }) => !pitched && (seconds <= 0.35 || (seconds <= 0.6 && DRUM.test(name)));
 
 // ---- what happened
 

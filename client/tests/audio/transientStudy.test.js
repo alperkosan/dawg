@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { inPlace, play } from './transientDrums';
-import { DEFAULTS, OPEN, answerOf, attackFor, clean, closer, doesNothing, isOlder, overBy, tailFor, withOwn } from '@/lib/audio/effects/transient/rules';
-import { channelsInto, hasRecording, onlyNotes, settingsFor, soundsIn } from '@/lib/audio/effects/transient/sounds';
+import { DEFAULTS, OPEN, answerOf, attackFor, clean, closer, doesNothing, endsFor, isHit, isOlder, lengthOf, overBy, tailFor, withOwn } from '@/lib/audio/effects/transient/rules';
+import { channelsInto, hasRecording, isPitched, onlyNotes, settingsFor, soundsIn } from '@/lib/audio/effects/transient/sounds';
 import { forgetStudies, studyOf } from '@/lib/audio/effects/transient/study';
 import { EffectService } from '@/lib/services/EffectService';
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -164,6 +164,23 @@ it('has rules that a broken project cannot upset', () => {
   expect(closer([[100, 150], [67, 150]], 100)).toBeNull(); // it does not get shorter
   expect(answerOf([['attack', -6, -3, 1], ['attack', 0, 0, 1], ['attack', 6, NaN, 1]], 200).hardest).toBe(0);
   expect([overBy(3, 1), overBy(3, -2), overBy(-1, -4), overBy(null, 1), overBy(2, null)]).toEqual([2, 3, 0, 0, 0]);
+});
+
+it('takes only short hits for hits: what is played as notes, or rings long, is there to last', async () => {
+  const song = { clips: [{ patternId: 'x' }], patterns: { x: { data: { one: hits([0, 4]), many: [...hits([0]), { ...hits([4])[0], pitch: 64 }] } } } }, of = (id, more) => ({ instrument: { id, type: 'sample', ...more }, pad: null });
+  expect([of('one'), of('many'), of('one', { type: 'zenith' }), of('one', { multiSamples: [{}] }), { ...of('many'), pad: {} }].map((s) => isPitched(song, s))).toEqual([false, true, true, true, false]);
+  const ring = (seconds) => ({ step: 0.01, tops: [-10, -40, -40], bands: [Float32Array.from({ length: 200 }, (_, i) => (i * 0.01 < seconds ? -12 : -60)), new Float32Array(200).fill(-90), new Float32Array(200).fill(-90)] });
+  expect(lengthOf(ring(0.5))).toBeCloseTo(0.5);
+  expect([[0.2, 'x'], [0.5, 'Kick'], [0.5, '808'], [0.9, 'Kick'], [Infinity, 'Kick']].map(([seconds, name]) => isHit({ pitched: false, seconds, name }))).toEqual([true, true, false, false, false]);
+  expect(isHit({ pitched: true, seconds: 0.1, name: 'Kick' })).toBe(false);
+  expect(lengthOf(null)).toBe(Infinity);
+  expect([0, 90, 2000].map((tail) => endsFor({ was: 300, heard: [['tail', 60, 0, 80], ['tail', 120, 0, 140], ['attack', 1, 1, 1]] }, tail))).toEqual([300, 110, 300]);
+  // The same in a group: drums that are recordings are hits, a synth is none
+  useInstrumentsStore.setState({ instruments: useInstrumentsStore.getState().instruments.map((i) => (i.id === 'h' ? i : { ...i, type: 'sample' })) });
+  const study = studyOf(AT);
+  look(study);
+  await settle();
+  expect(study.status.short).toEqual(['k', 's']);
 });
 
 it('knows who plays into a channel', () => {

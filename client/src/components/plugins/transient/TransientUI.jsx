@@ -14,8 +14,9 @@ import './transient.css';
 import { openAutomationMenu } from '@/components/automation/openMenu';
 import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { useHeard } from '@/lib/automation/heard';
+import { laneValueAt } from '@/lib/automation/songAutomation';
 import { targetOf } from '@/lib/automation/targets';
-import { BANDS, DEFAULTS, OPEN, attackFor, beforeNext, changeOf, clamp, clean, closer, doesNothing, hardFor, isOlder, isPlain, overBy, ownOf, tailFor, withOwn } from '@/lib/audio/effects/transient/rules';
+import { BANDS, DEFAULTS, OPEN, attackFor, beforeNext, changeOf, clamp, clean, closer, doesNothing, endsFor, hardFor, isOlder, isPlain, overBy, ownOf, tailFor, withOwn } from '@/lib/audio/effects/transient/rules';
 import { settingsFor } from '@/lib/audio/effects/transient/sounds';
 import { bringBack, canTakeBack, memory, put, step, takeBack } from '@/lib/audio/effects/transient/steps';
 import { studyOf } from '@/lib/audio/effects/transient/study';
@@ -91,9 +92,16 @@ export default function TransientUI(props) {
   useEffect(() => { study.prefer = chosen || undefined; }, [study, chosen]);
   const look = (next) => { looked.set(effect.id, next); setChosen(next); setPulled(null); };
 
-  const asked = JSON.stringify([id, own, seen?.who.length, seen?.over]);
+  // What the song moves stands here as it is at the hit that is shown, and goes along while it plays
+  const moves = seen?.moves, shownAt = who && moves?.size ? seen.song.map.beatAfter(seen.start, seen.facts[who].shown.t / RATE) : null, standing = { ...own };
+  if (shownAt !== null && !pulled) for (const [key, lane] of moves) { const value = laneValueAt(lane, shownAt); if (typeof own[key] === 'number' && Number.isFinite(value)) standing[key] = Math.round(value * 100) / 100; }
+  const moved = (key) => Boolean(moves?.has(key)) && !older && !(sound && own.sounds[sound]);
+  const attackTarget = targetOf(p.place('attack'), { label: 'Attack', min: -12, max: 12, unit: U.db }), tailTarget = targetOf(p.place('tail'), { label: 'Sustain', min: 0, max: 2000, unit: U.ms });
+  const heardAttack = useHeard(moves?.has('attack') && !pulled ? attackTarget : null, standing.attack), heardTail = useHeard(moves?.has('tail') && !pulled ? tailTarget : null, standing.tail), heard = { ...standing, attack: Math.round(heardAttack * 10) / 10, tail: Math.round(heardTail) };
+
+  const asked = JSON.stringify([id, standing, seen?.who.length, seen?.over]);
   const measure = useLatest(async (key, now) => { const result = await study.look(now); if (result) setMeasured({ key, id: study.shown?.id, ...result }); });
-  useEffect(() => { if (id && !p.bypass) measure(asked, own); }, [asked, p.bypass]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (id && !p.bypass) measure(asked, standing); }, [asked, p.bypass]); // eslint-disable-line react-hooks/exhaustive-deps
   const fresh = measured && measured.id === id ? measured : null, all = fresh?.all, v = who && all?.[who], facts = who && seen.facts[who];
   const [view, setView] = useState(null), [answer, setAnswer] = useState(null), known = answer?.id === id && answer.who === who && answer.top === top ? answer : (who && study.answer(who, top) && { ...study.answer(who, top), id, who, top }) || null;
   // How it answers takes longest to find out: the hit itself is shown first
@@ -107,12 +115,12 @@ export default function TransientUI(props) {
 
   // ---- the picture of one hit
   const reach = known?.longest ?? facts?.was, seconds = facts ? clamp(Math.max(facts.was * 1.45, (v?.ends || 0) * 1.15, Math.min(reach * 1.12, facts.was * 2.2), facts.shown.next && (facts.shown.next.after / RATE) * 1000 < facts.was * 2.2 ? (facts.shown.next.after / RATE) * 1000 + 70 : 0), 230, 1300) / 1000 : 0.5;
-  const idle = isPlain(own) && !older && Object.values(own.sounds).every(isPlain), columns = clamp(Math.round(area.width), 200, 1400);
+  const idle = isPlain(heard) && !older && Object.values(own.sounds).every(isPlain), columns = clamp(Math.round(area.width), 200, 1400);
   const paint = useLatest(async (target, now, options, same) => { const next = await study.picture(target, now, options); if (next) setView({ ...read(next, same), id: study.shown?.id }); });
   const holding = Boolean(pulled), scale = useRef(seconds);
   if (!holding) scale.current = seconds; // while it is held the picture keeps the scale it was taken with
   const wide = scale.current;
-  useEffect(() => { if (id && who && area.width && !p.bypass) paint(who, own, { before: BEFORE, after: wide, columns }, idle); }, [id, who, JSON.stringify(own), wide, columns, idle, p.bypass]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (id && who && area.width && !p.bypass) paint(who, heard, { before: BEFORE, after: wide, columns }, idle); }, [id, who, JSON.stringify(heard), wide, columns, idle, p.bypass]); // eslint-disable-line react-hooks/exhaustive-deps
   const shown = view?.who === who && view.id === id ? view : null, place = places(area.width, area.height, shown?.seconds || wide);
 
   // ---- changes. A drag is one step, from where it began
@@ -154,11 +162,6 @@ export default function TransientUI(props) {
     whole({ ...DEFAULTS, ...next });
   };
 
-  // ---- the song moves it
-  const moved = (key) => Boolean(seen?.moves?.has(key)) && !older && !(sound && own.sounds[sound]);
-  const attackTarget = targetOf(p.place('attack'), { label: 'Attack', min: -12, max: 12, unit: U.db }), tailTarget = targetOf(p.place('tail'), { label: 'Sustain', min: 0, max: 2000, unit: U.ms });
-  const heardAttack = useHeard(moved('attack') ? attackTarget : null, set.attack), heardTail = useHeard(moved('tail') ? tailTarget : null, set.tail);
-
   // ---- only listened to
   useEffect(() => {
     const mine = ears.current = new Listening(effectNode, trackId, effect.id, () => { setPlain(false); setAlone(false); });
@@ -186,7 +189,9 @@ export default function TransientUI(props) {
 
   // ---- where the pulled places are
   const canPull = Boolean(known) && !older && !p.bypass && !blank, next = facts?.shown.next, nextAt = next ? next.after / RATE : null;
-  const hard = pulled?.hard ?? (moved('attack') && known ? hardFor(known, heardAttack) : v?.hard ?? 0), endsNow = v ? (v.runs && nextAt ? Math.min(v.ends, nextAt * 1000 - 5) : v.ends) : facts?.was ?? 0, ends = pulled?.ms ?? (moved('tail') && known && heardTail ? Math.min(known.was, heardTail) : endsNow);
+  // A bass and a melody are there to last: only a short hit, or one in a recording, can run into the next
+  const runs = v?.runs && (hits || seen.short.includes(who)) ? v.runs : null, lasts = facts && v && !runs && v.ends >= (facts.shown.until / RATE) * 1000 - 12;
+  const hard = pulled?.hard ?? (playing && moved('attack') && known ? hardFor(known, heardAttack) : v?.hard ?? 0), endsNow = v ? (runs && nextAt ? Math.min(v.ends, nextAt * 1000 - 5) : lasts ? Math.min(v.ends, (facts.shown.until / RATE) * 1000) : v.ends) : facts?.was ?? 0, ends = pulled?.ms ?? (playing && moved('tail') && known ? endsFor(known, heardTail) : endsNow);
   const ready = Boolean(shown && facts && (v || !waiting)), front = { x: place.x(0.004), y: clamp(place.y((shown?.head ?? 0) + (older ? v?.hard ?? 0 : hard)) - GRIP / 2 - 2, GRIP / 2, Math.max(GRIP / 2, place.floor - 24)) };
   const tail = { x: clamp(place.x(ends / 1000), 22, Math.max(22, area.width - 22)), y: place.floor - clamp((place.floor - place.roof) * 0.42, 44, 130) };
   if (Math.abs(tail.x - front.x) < 44 && Math.abs(tail.y - front.y) < 44) tail.y = Math.min(place.floor - 20, front.y + 46);
@@ -261,7 +266,7 @@ export default function TransientUI(props) {
     g.setTransform(dots, 0, 0, dots, 0, 0);
     if (blank === 'still') { drawOutline(g, width, height, status.outline); return; }
     if (blank) { g.clearRect(0, 0, width, height); return; }
-    draw(g, width, height, { view: shown, plain: comparing || p.bypass, mark: nextAt !== null ? { at: nextAt, runs: Boolean(v?.runs) } : null, playing: playing ? since.current() : null, large: size === 'large' });
+    draw(g, width, height, { view: shown, plain: comparing || p.bypass, mark: nextAt !== null ? { at: nextAt, runs: Boolean(runs) } : null, playing: playing ? since.current() : null, large: size === 'large' });
   };
   useLayoutEffect(() => { scene.current(); });
   useEffect(() => {
@@ -300,7 +305,7 @@ export default function TransientUI(props) {
 
   // ---- what to say
   const percent = Math.round(100 * (status.share || 0)), channel = track?.name || trackId, told = v && pulled ? { ...v, hard: pulled.hard ?? v.hard, ends: pulled.ms ?? v.ends } : v, changed = v && (touched || pulled), over = fresh ? overBy(fresh.over, seen?.over ?? null) : 0, words = { t, num, locale };
-  const markName = (runs) => runs?.name || t('transient.nextHitShort'), begin = (text) => text.charAt(0).toLocaleUpperCase(locale === 'en' ? 'en' : 'tr') + text.slice(1), before = facts?.runs, cut = before && !v?.runs && set.tail && !older && !pulled, freed = cut && v?.ends <= before.ms + 25;
+  const markName = (at) => at?.name || t('transient.nextHitShort'), begin = (text) => text.charAt(0).toLocaleUpperCase(locale === 'en' ? 'en' : 'tr') + text.slice(1), before = facts?.runs, cut = before && !v?.runs && set.tail && !older && !pulled, freed = cut && v?.ends <= before.ms + 25;
   const said = changed ? sentence(name, told, { ...words, now: freed ? before.name || t('transient.next') : null }) : null;
   const leak = !older && fresh?.leaks?.find((l) => l.with === who), leaked = !older && !leak && fresh?.leaks?.find((l) => l.who === who);
   const mine = seen?.place.sounds.find((s) => s.id === who), only = seen?.place.sounds.length === 1 ? seen.place.sounds[0] : null, sampler = only && !hits && only.instrument.type === 'sample' && (only.pad || (!only.instrument.multiSamples?.length && !only.instrument.slices?.length)) ? only.instrument : null;
@@ -311,13 +316,13 @@ export default function TransientUI(props) {
   let main = null, more = '', action = null;
   if (p.bypass) main = [{ text: t('transient.off') }];
   else if (seen && who && !blank) {
-    const shifts = [moved('attack') && 'Attack', (moved('tail') || moved('ring')) && 'Sustain'].filter(Boolean).join(` ${t('transient.and')} `), does = shifts ? [{ text: t('transient.moves', { name }) }] : said || [{ text: v?.runs ? t('transient.say.runs', { name, next: v.runs.name || t('transient.next') }) : t('transient.say.same', { name }) }];
+    const shifts = [moved('attack') && 'Attack', (moved('tail') || moved('ring')) && 'Sustain'].filter(Boolean).join(` ${t('transient.and')} `), does = shifts ? [{ text: t('transient.moves', { name }) }] : said || [{ text: runs ? t('transient.say.runs', { name, next: runs.name || t('transient.next') }) : t('transient.say.same', { name }) }];
     if (plain) { main = [{ text: t('transient.plain') }]; more = said ? t('transient.plainWas', { what: said.map((s) => s.text).join('') }) : t('transient.plainSame'); } else {
       main = does;
       if (older) { more = t('transient.older'); action = { says: t('transient.renew'), does: renew }; } else if (shifts) more = t('transient.moved', { what: shifts });
-      else if (over && !isPlain(set)) { more = t('transient.over', { db: num(Math.max(0.5, Math.round(over * 2) / 2)) }); action = { says: t('transient.hold'), does: hold }; } else if (v?.runs) {
-        more = !said ? t('transient.whyRuns') : hits ? t('transient.allHits', { count: seen.who.length }) : t('transient.stillRuns', { next: markName(v.runs) });
-        if (known) action = { says: begin(t('transient.endBefore', { next: markName(v.runs) })), does: () => { const ms = beforeNext(known, v.runs); once(tailFor(known, ms), ms); } };
+      else if (over && !isPlain(set)) { more = t('transient.over', { db: num(Math.max(0.5, Math.round(over * 2) / 2)) }); action = { says: t('transient.hold'), does: hold }; } else if (runs) {
+        more = !said ? t('transient.whyRuns') : hits ? t('transient.allHits', { count: seen.who.length }) : t('transient.stillRuns', { next: markName(runs) });
+        if (known) action = { says: begin(t('transient.endBefore', { next: markName(runs) })), does: () => { const ms = beforeNext(known, runs); once(tailFor(known, ms), ms); } };
       } else if (cut && !freed && sounds) more = t(mine && mine.instrument.mixerTrackId !== trackId ? 'transient.underGroup' : 'transient.under', { name, next: markName(before) });
       else if (leak) more = t(leak.db > 0 ? 'transient.leakHarder' : 'transient.leakSofter', { name, other: nameOf(leak.who), db: num(Math.round(Math.abs(leak.db) * 2) / 2) });
       else if (leaked) more = t(leaked.db > 0 ? 'transient.leakedHarder' : 'transient.leakedSofter', { other: nameOf(leaked.with), db: num(Math.round(Math.abs(leaked.db) * 2) / 2) });
@@ -332,7 +337,7 @@ export default function TransientUI(props) {
   const legend = shown && !comparing && !p.bypass ? [shown.added && [INK.red, t('transient.legend.added')], shown.taken && ['hatched', t('transient.legend.taken')], shown.others && ['#b6c2c4', t('transient.legend.others')]].filter(Boolean) : [];
   const grip = (end) => {
     const spot = end ? tail : front, value = end ? ends : hard, target = end ? tailTarget : attackTarget, differs = end ? changeOf(v || { ends: 0, was: 0, hard: 0 }).tail || pulled?.ms : pulled?.hard ?? changeOf(v || { ends: 0, was: 0, hard: 0 }).hard;
-    const hint = pulled?.limit && (end ? pulled.ms !== undefined : pulled.hard !== undefined) ? t(pulled.limit) : end ? (v?.runs && !pulled ? t('transient.tailRuns', { next: markName(v.runs) }) : t('transient.tailHint')) : t('transient.frontHint'), text = end ? `Sustain ${Math.round(value)} ms` : `Attack${signed(value, num)}`;
+    const hint = pulled?.limit && (end ? pulled.ms !== undefined : pulled.hard !== undefined) ? t(pulled.limit) : end ? (runs && !pulled ? t('transient.tailRuns', { next: markName(runs) }) : t(lasts && !pulled ? 'transient.tailLasts' : 'transient.tailHint')) : t('transient.frontHint'), text = end ? `Sustain ${Math.round(value)} ms` : `Attack${signed(value, num)}`;
     const right = !end || spot.x + 24 + 200 < area.width, style = end ? { left: right ? spot.x + 24 : undefined, right: right ? undefined : area.width - spot.x + 24, top: spot.y - 19 + (Math.abs(spot.y - front.y) < 40 && spot.x < front.x + 250 ? 42 : 0) } : { left: spot.x + 24, top: clamp(spot.y - 19, 2, area.height) };
     return (
       <React.Fragment key={end ? 'tail' : 'front'}>
@@ -384,7 +389,7 @@ export default function TransientUI(props) {
         <canvas ref={canvas} aria-hidden="true" />
         {seen && !blank && ready && !comparing && !p.bypass && (older ? null : [false, true].map(grip))}
         {seen && !blank && legend.length > 0 && !small && <ul aria-hidden="true">{legend.map(([ink, text]) => <li key={text}><i data-ink={ink === 'hatched' ? '' : undefined} style={ink === 'hatched' ? undefined : { background: ink }} />{text}</li>)}</ul>}
-        {ready && !blank && nextAt !== null && place.x(nextAt) < area.width - 8 && <p className="transient-next" data-runs={v?.runs ? '' : undefined} style={{ right: place.x(nextAt) + 130 > area.width ? 6 : undefined, left: place.x(nextAt) + 130 > area.width ? undefined : place.x(nextAt) + 4, top: area.height < 190 ? place.floor - 24 : place.x(nextAt) + 130 < area.width - 330 ? 4 : 30 }}>{next.name ? t('transient.nextIs', { name: next.name }) : t('transient.nextHitShort')}</p>}
+        {ready && !blank && nextAt !== null && place.x(nextAt) < area.width - 8 && <p className="transient-next" data-runs={runs ? '' : undefined} style={{ right: place.x(nextAt) + 130 > area.width ? 6 : undefined, left: place.x(nextAt) + 130 > area.width ? undefined : place.x(nextAt) + 4, top: area.height < 190 ? place.floor - 24 : place.x(nextAt) + 130 < area.width - 330 ? 4 : 30 }}>{next.name ? t('transient.nextIs', { name: next.name }) : t('transient.nextHitShort')}</p>}
         {waiting && <p className="transient-share" role="status">{t(seen ? (small ? 'transient.renewing' : 'transient.again') : 'transient.hears', { percent })}</p>}
         {!waiting && seen && sounds && seen.waiting.length > 0 && !small && <p className="transient-share" role="status">{t('transient.others', { count: seen.waiting.length })}</p>}
         {blank && (

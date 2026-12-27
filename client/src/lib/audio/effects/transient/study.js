@@ -9,6 +9,7 @@
  *   'listening' { share, old? }   old: the status that was ready before
  *   'ready'     { mode, who, names, facts, waiting, before, over, held, outline, song, place, stretch, moves }
  *               mode 'sounds': each has its own settings; 'one': the only sound of the channel; 'hits': nobody knows what is hit
+ *               short: the sounds that are short hits, by name: only their tails can be too long
  *               waiting: sounds that have not been heard yet; over: dBFS the song reaches without this effect, null: not known yet
  *   'empty' nothing plays here | 'still' { outline } no hits in it | 'failed'
  */
@@ -20,7 +21,8 @@ import { isLoading, isSilent } from '../limiter/listen.js';
 import { openWorkshop } from '../workshop.js';
 import { levelsFor } from './levels.js';
 import { around, hear, hearSound, marksOf, movedBy, placeOf, RATE, songNow, stretches } from './listen.js';
-import { TRIED, answerOf, clean, isOlder } from './rules.js';
+import { TRIED, answerOf, clean, isHit, isOlder, lengthOf } from './rules.js';
+import { isPitched } from './sounds.js';
 
 const NOTICE = 200; // ms until a change is looked at: a drag is many changes
 const PATIENCE = 900; // ms without another change until it is rendered again
@@ -98,7 +100,7 @@ export class Study {
   }
 
   /** The song moves a setting of this effect: known without listening again */
-  _moves(song) { const moves = movedBy(song, this.at); if ([...moves.keys()].join() !== [...this.status.moves.keys()].join()) this.say({ ...this.status, moves }); }
+  _moves(song) { const moves = movedBy(song, this.at), curves = (list) => JSON.stringify([...list].map(([key, { clips }]) => [key, clips.map(({ startTime, duration, offset, points }) => [startTime, duration, offset, points])])); if (curves(moves) !== curves(this.status.moves)) this.say({ ...this.status, moves }); }
 
   /** Something behind this effect or on another channel has changed: only whether the song goes over has to be asked again */
   _others(song) {
@@ -139,7 +141,8 @@ export class Study {
     if (isLoading(place.part) && this.tries++ < RETRIES) { await wait(RETRY); if (!over()) this.wanted = null; this._look(); return; }
     const kept = known.get(name) || { stretch: null, whole: null, levels: null, stems: new Map() }, list = kept.stretch ? [kept.stretch] : stretches(song, place).slice(0, sounds.length ? 1 : TRIES);
     if (!list.length) { this.done = name; this.say({ state: 'empty' }); return; }
-    kept.levels ||= apart ? await levelsFor(song, this.at, sounds).catch((error) => { console.warn('Transient could not listen to the sounds of this channel:', error); return sounds.map(() => null); }) : sounds.map(() => null);
+    const pitched = sounds.map((sound) => isPitched(song, sound));
+    kept.levels ||= apart || (sounds.length && !pitched[0]) ? await levelsFor(song, this.at, sounds).catch((error) => { console.warn('Transient could not listen to the sounds of this channel:', error); return sounds.map(() => null); }) : sounds.map(() => null);
     if (over()) return;
     share(0.2);
     const id = `${name}#${++this.count}`;
@@ -157,10 +160,10 @@ export class Study {
     }
     remember(known, name, kept, KEEP);
     share(0.5);
-    const status = { state: 'ready', mode: apart ? 'sounds' : opened.who[0] === 'one' ? 'one' : 'hits', who: opened.who, names: Object.fromEntries(sounds.map((s) => [s.id, s.name])), facts: opened.facts, waiting: [], before: { loudness: opened.loudness, peak: opened.peak }, over: null, held: false, outline: opened.outline, song, place, stretch, start: kept.whole.start, moves: movedBy(song, this.at), id, name };
+    const status = { state: 'ready', mode: apart ? 'sounds' : opened.who[0] === 'one' ? 'one' : 'hits', who: opened.who, names: Object.fromEntries(sounds.map((s) => [s.id, s.name])), facts: opened.facts, short: sounds.filter((s, i) => isHit({ pitched: pitched[i], seconds: lengthOf(kept.levels[i]), name: s.name })).map((s) => s.id), waiting: [], before: { loudness: opened.loudness, peak: opened.peak }, over: null, held: false, outline: opened.outline, song, place, stretch, start: kept.whole.start, moves: movedBy(song, this.at), id, name };
     if (!apart) {
       if (!opened.who.length) { this._close(id); this.done = name; this.say({ state: opened.peak > 1e-3 ? 'still' : 'empty', outline: opened.outline }); return; }
-      if (status.mode === 'one') status.names = { one: sounds[0]?.name || '' };
+      if (status.mode === 'one') { status.names = { one: sounds[0]?.name || '' }; status.short = status.short.length ? ['one'] : []; }
       this._show(status);
     } else {
       // The sounds one after the other, those that are likely to be looked at first
