@@ -70,6 +70,26 @@ describe('Dalgakıran reads the whole song', () => {
   });
 });
 
+describe('Dalgakıran on the wrong channel', () => {
+  const run = async (_, { sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) })), on = (channel, over) => candidatesFor(song(over), [channel, 'room'], run);
+  const boom = { id: 'boom', name: 'Spinz 808', type: 'sample', audioBuffer: thump, mixerTrackId: 'b' }, tune = (id, pitches) => ({ patterns: { a: beat('a', 64, { [id]: pitches.map((n, i) => note(i * 8, n)) }) }, clips: [clip('a', 0)], openId: 'a' });
+
+  it('tells a kick and another drum from a bass, and where the bass is', async () => {
+    expect(await on('k')).toMatchObject({ drum: 'kick', basses: [{ id: 'low', name: 'Bass', taken: true }] });
+    expect((await on('h')).drum).toBe('drum');
+    expect(await on('low')).toMatchObject({ drum: null, basses: [] });
+  });
+
+  it('does not take an 808 for a kick: its notes move, or it is called one', async () => {
+    const more = (i, pitches) => ({ ...tune('boom', pitches), instruments: [...instruments, i], tracks: [...tracks, { id: 'b', gain: 1, output: 'master' }] });
+    expect((await on('b', more(boom, [60, 63, 58, 60]))).drum).toBeNull();
+    expect((await on('b', more({ ...boom, name: 'Low one' }, [60, 63, 58, 60]))).drum).toBeNull();
+    expect((await on('b', more(boom, [60, 60, 60]))).drum).toBeNull();
+    expect((await on('b', more({ ...boom, name: 'Low one' }, [60, 60, 60]))).drum).toBe('kick');
+    expect((await on('k', more(boom, [60, 63, 58, 60]))).basses.map((b) => b.id)).toEqual(['b', 'low']);
+  });
+});
+
 describe('Dalgakıran takes the kick out of a mixed channel', () => {
   const run = async (_, { sounds }) => sounds.map(({ id, x, rate }) => ({ id, ...kindOf(x, rate) })), shot = { Kick: thump, Hat: hiss, 808: buffer((t) => Math.sin(2 * Math.PI * 45 * t) * Math.exp(-t / 0.6)) };
   const PADS = [[36, 'Kick'], [42, 'Hat'], [41, '808']].map(([n, name]) => ({ note: n, name, sound: `test/${name}`, gain: 1, pan: 0, pitch: 0, decay: 4000, muted: false })), url = ({ name }) => `/${name}`;
@@ -193,6 +213,14 @@ describe('Dalgakıran in an insert', () => {
     expect(effect.values.depth).toBeGreaterThanOrEqual(0);
     effect.at = ['master', 'room'];
     expect(await state(song())).toBe('master');
+  });
+
+  it('lets a kick pass as it is, and leaves nothing in the project that a file could follow', async () => {
+    const effect = on({ depth: 6, own: true, align: 1, found: ['h'] });
+    effect.at = ['k', 'room'];
+    await effect.hear(song());
+    expect(effect.status).toMatchObject({ state: 'onkick', take: null, basses: [{ id: 'low' }] });
+    expect(effect.kept.at(-1)).toEqual({ depth: 0, align: 0, own: false, kicks: [], found: [] });
   });
 
   it('goes back to finding the kick by itself when the chosen channel is gone', async () => {

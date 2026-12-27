@@ -17,6 +17,8 @@ import { byId, sourceOf, under } from './material.js';
 import { kickId, partsOf } from './settings.js';
 
 const NAMED = /kick|\bbd\b|bass ?drum|\bkik\b|vuruş/i;
+const LOW = /808|\bsub\b|bass|\bbas\b/i; // names of what a kick makes room in
+const DEEP = 52; // MIDI. The middle note of a bass line is not above this
 const LISTEN = 0.8; // seconds of a recording that tell what it is
 const NEAR = 14; // dB. A second kick further below the first one changes nothing in the bass
 const LOOP = 12; // seconds of a loop
@@ -78,9 +80,33 @@ async function hearKinds(voices, run) {
   if (asked.length) for (const { id, ...kind } of await run('kinds', { sounds: asked })) known.set(id, kind);
   return (voice) => {
     const { instrument: i, pad } = voice, kind = known.get(keyOf(voice)), named = NAMED.test((pad || i).name || ''), short = pad ? pad.decay < SHORT : i.envelopeEnabled && !(i.sustain > 5) && i.decay > 0 && i.decay < SHORT;
-    if (!kind || (!pad && i.multiSamples?.length)) return { kick: named, low: -20 };
-    return { kick: kind.kind === 'kick' || (kind.kind === 'long' && (named || short)), low: kind.low + 20 * Math.log10(Math.max(1e-3, ((pad || i).gain ?? 1) * (pad ? i.gain ?? 1 : 1))) };
+    if (!kind || (!pad && i.multiSamples?.length)) return { kick: named, low: -20, kind: null, deep: null };
+    return { kind: kind.kind, deep: kind.deep, kick: kind.kind === 'kick' || (kind.kind === 'long' && (named || short)), low: kind.low + 20 * Math.log10(Math.max(1e-3, ((pad || i).gain ?? 1) * (pad ? i.gain ?? 1 : 1))) };
   };
+}
+
+/** The notes of a voice, as MIDI pitches in order. */
+function pitchesOf(song, { instrument, pad }, source) {
+  return Object.values(song.patterns).flatMap((p) => p.data?.[instrument.id] || []).filter((n) => n && !n.isMuted && source.plays(instrument, n)).map((n) => toMidi(n.pitch ?? n.note ?? 60)).filter((n) => !pad || padAt(instrument.pads, n) === pad).sort((a, b) => a - b);
+}
+/** A drum is hit at one pitch. An 808 may sound like a kick, but its notes move. */
+function moves(pitches) {
+  const times = {};
+  pitches.forEach((n) => { times[n] = (times[n] || 0) + 1; });
+  return pitches.length > 0 && Math.max(...Object.values(times)) < 0.9 * pitches.length;
+}
+/** 'kick', another 'drum', or null for whatever could be a bass. */
+function drumIn(voice, pitches) {
+  const { instrument, pad, name, kick, kind, deep } = voice, label = `${name || ''} ${pad ? '' : instrument.name || ''}`, one = pad || (instrument.type === 'sample' && !instrument.multiSamples?.length && !instrument.slices?.length);
+  if (!one || (!pad && moves(pitches)) || (LOW.test(label) && !NAMED.test(label))) return null;
+  if (kick) return 'kick';
+  return kind === null && deep !== null && deep < -2 ? 'drum' : null;
+}
+/** How much a channel is like a bass: by its name, its low notes and its sound. Below 2: it is none. */
+function bassIn({ track, audio, voices }, pitches) {
+  const label = [track.name, ...voices.map((v) => v.instrument.name)].join(' ');
+  if (LOW.test(label) && !NAMED.test(label) && (voices.length || audio)) return 3 + Number(voices.some((v, i) => moves(pitches[i])));
+  return Math.max(0, ...voices.map((voice, i) => (voice.pad || !pitches[i].length ? 0 : voice.kind === 'long' && !voice.kick ? 2 : voice.instrument.type !== 'sample' || voice.instrument.multiSamples?.length ? 2 * Number(pitches[i][pitches[i].length >> 1] <= DEEP) : 0)));
 }
 
 const gainOf = (track) => 20 * Math.log10(Math.max(1e-4, track?.gain ?? 1));
@@ -89,7 +115,8 @@ const gainOf = (track) => 20 * Math.log10(Math.max(1e-4, track?.gain ?? 1));
  * Every kick the bass at [track, effect] could make room for: [{ id, name, track, channel, own, kick, mixed, level, … }].
  * kick: is one, by ear or by name. mixed: something else is heard in it too. loop: a recording with a kick in it. own: it plays on the channel of the bass itself.
  * `blocked`: a kick plays there, but effects in front of this one have melted it with the bass. `below`: it comes out of a
- * channel that plays into this one.
+ * channel that plays into this one. `drum`: this channel is no bass at all but a 'kick' or another 'drum'; `basses`: the
+ * channels that are one, likeliest first: [{ id, name, taken }], taken: it has a Dalgakıran.
  */
 export async function candidatesFor(song, [trackId, effectId], run) {
   const bass = sourceOf(song, trackId), channels = [];
@@ -100,7 +127,14 @@ export async function candidatesFor(song, [trackId, effectId], run) {
   }
   const under = voicesOf(song, bass.players.filter((i) => (i.mixerTrackId || 'master') !== trackId), bass);
   const kindOf = await hearKinds([...channels.flatMap(({ voices }) => voices), ...under], run), found = [];
-  let blocked = false;
+  let blocked = false, drum = null;
+  const basses = channels.map((channel) => {
+    const heard = channel.voices.map((voice) => ({ ...voice, ...kindOf(voice) })), source = sourceOf(song, channel.track.id), pitches = heard.map((voice) => pitchesOf(song, voice, source));
+    if (channel.track.id !== trackId || channel.inside) return { channel, like: channel.track.id === trackId || channel.inside ? 0 : bassIn({ ...channel, voices: heard }, pitches) };
+    const drums = channel.audio ? [null] : heard.map((voice, i) => drumIn(voice, pitches[i]));
+    if (drums.length && !drums.includes(null)) drum = drums.every((d) => d === 'kick') ? 'kick' : 'drum';
+    return { channel, like: 0 };
+  }).filter(({ like }) => like >= 2).sort((a, b) => b.like - a.like).map(({ channel: { track, voices }, like }) => ({ id: track.id, name: track.name || voices[0]?.instrument.name || track.id, taken: (track.insertEffects || []).some((fx) => fx.type === 'MakeRoom'), like }));
   for (const { track, inside, audio, voices } of channels) {
     const own = track.id === trackId, heard = voices.map((voice) => ({ ...voice, ...kindOf(voice) })), kicks = heard.filter((v) => v.kick), channel = track.name || voices[0]?.instrument.name || track.id, base = { track: track.id, channel, own, audio, group: inside };
     const alone = !audio && !inside && heard.length > 0 && kicks.length === heard.length, kit = voices.some((v) => v.pad), named = NAMED.test(track.name || '');
@@ -117,7 +151,7 @@ export async function candidatesFor(song, [trackId, effectId], run) {
       });
     }
   }
-  return { candidates: found, blocked, below: under.some((voice) => kindOf(voice).kick) };
+  return { drum, basses: basses.filter(({ like }) => like >= basses[0].like - 1).slice(0, 4).map(({ id, name, taken }) => ({ id, name, taken })), candidates: found, blocked, below: under.some((voice) => kindOf(voice).kick) };
 }
 
 /** The kicks it picks by itself: every one that can be heard alone, but not one that is lost under another. Without any, a loop. */

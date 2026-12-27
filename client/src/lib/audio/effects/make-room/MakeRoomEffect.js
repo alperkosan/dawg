@@ -134,14 +134,15 @@ export class MakeRoomEffect extends BaseEffect {
 
   /** Who plays here and who hits: everything that can be said before a note is rendered. Null when there is nothing to solve. */
   async _look(song) {
-    const [trackId, effectId] = this.at, { candidates, blocked, below } = await candidatesFor(song, this.at, workshop.run);
+    const [trackId, effectId] = this.at, { candidates, blocked, below, drum, basses } = await candidatesFor(song, this.at, workshop.run);
     const chosen = chosenIn(song, candidates, this.values.kicks), lost = candidates.length > 0 && this.values.kicks.length > 0 && !chosen.length, found = pickKicks(candidates), kicks = chosen.length ? chosen : found;
     const own = kicks.filter((id) => candidates.find((c) => c.id === id)?.own), bass = sourceOf(song, trackId, own);
     // Said until somebody chooses again
     this.lost = lost || (this.lost && !this.values.kicks.length);
-    const base = { candidates, kicks, chosen: chosen.length > 0, lost: this.lost, bus: bass.tracks.size > 1, audio: bass.audio, blocked, below, inFront: before(song.tracks.find((t) => t.id === trackId), effectId).length };
+    const base = { candidates, kicks, chosen: chosen.length > 0, lost: this.lost, bus: bass.tracks.size > 1, audio: bass.audio, blocked, below, basses, inFront: before(song.tracks.find((t) => t.id === trackId), effectId).length };
     const no = (state) => ({ ...base, state, found });
     if (trackId === 'master') return no('master');
+    if (drum) return { ...no(drum === 'kick' ? 'onkick' : 'ondrum'), found: [], idle: true }; // it was put on the wrong channel
     if (!bass.players.length && !bass.audio) return no(song.frozen?.(bass) ? 'frozen' : 'empty');
     if (!kicks.length) return no(blocked || below ? 'together' : candidates.some((c) => c.audio || c.kit || c.group) ? 'mixed' : bass.players.length === 1 && /808/.test(`${bass.players[0].name}${bass.players[0].url || ''}`) ? 'only808' : 'alone');
     return { ...base, bass, own, found };
@@ -150,8 +151,10 @@ export class MakeRoomEffect extends BaseEffect {
   async _listen(song) {
     const [trackId, effectId] = this.at, rate = this.context.sampleRate, seen = await this._look(song);
     if (this.gone || this.again) return;
-    const { found, bass, own, ...told } = seen;
-    this.onFound?.({ found, ...(this.values.kicks.length > 0 && { kicks: told.chosen ? told.kicks : told.lost ? [] : this.values.kicks }) });
+    const { found, bass, own, idle, ...told } = seen;
+    // Nothing of an earlier answer may be left, in a file neither
+    if (idle) this.onFound?.({ found: [], kicks: [], own: false, depth: 0, align: 0 });
+    else this.onFound?.({ found, ...(this.values.kicks.length > 0 && { kicks: told.chosen ? told.kicks : told.lost ? [] : this.values.kicks }) });
     if (seen.state) { this.take = this.known = null; this._post({ known: null }); this.say({ ...told, take: null, laid: null, place: null, compressor: song.compressor }); return; }
     const laid = passagesOf(song, bass, seen.kicks.map((id) => sourceOf(song, id))), meet = meeting(song.tracks, trackId, seen.kicks), { level } = meet;
     // Known before anything is rendered: a fader that is moved is heard at once
@@ -218,7 +221,8 @@ export class MakeRoomEffect extends BaseEffect {
 
   /**
    * For the window: what is known about the song so far.
-   * state: listening | ready | master | empty | frozen | together | mixed | only808 | alone | failed
+   * state: listening | ready | master | empty | frozen | together | mixed | only808 | alone | failed |
+   *   onkick | ondrum (it sits on a drum, `basses` tells where the bass is)
    * candidates: every kick it could listen to (kicks.js), kicks: the ids it listens to, chosen: a person said so, lost: they are gone
    * blocked, below, inFront: a kick plays here but cannot be taken apart, see `candidatesFor`; effects in front of this one
    * bus: channels play into this one, audio: recordings sound here, compressor: another one is pushed down { id, source }

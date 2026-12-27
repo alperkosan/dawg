@@ -4,6 +4,7 @@
  */
 import commandManager from '@/lib/commands/CommandManager';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { EffectService } from '@/lib/services/EffectService';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { SampleLoader } from '../../instruments/loaders/SampleLoader.js';
@@ -219,7 +220,6 @@ export function step(effectId, does, apply, undo) {
   commandManager.execute(command);
   return command;
 }
-export const lastStep = (effectId) => commandManager.history.filter((c) => c.room === effectId).at(-1);
 /** Takes back the last step of this effect, also when something else was edited after it. */
 export function takeBack(effectId, from = 'history', to = 'redoStack') {
   const list = commandManager[from], at = list.findLastIndex((c) => c.room === effectId);
@@ -234,9 +234,12 @@ export const bringBack = (effectId) => takeBack(effectId, 'redoStack', 'history'
 export function shortenKick(effectId, { change }) {
   const ids = Object.keys(change), before = Object.fromEntries(ids.map((id) => [id, pick(now(useInstrumentsStore, id), Object.keys(change[id]))]));
   const set = (values) => ids.forEach((id) => now(useInstrumentsStore, id) && useInstrumentsStore.getState().updateInstrument(id, values[id]));
-  // A channel that never had an envelope has no values to go back to: switched off, they do not matter
+  // A channel that never had an envelope has no values to go back to: switched off, they do not matter to the ear. In the
+  // project they are gone again
+  const never = Object.fromEntries(ids.map((id) => [id, Object.keys(change[id]).filter((name) => before[id][name] === undefined)]));
+  const forget = () => { if (Object.values(never).some((names) => names.length)) useInstrumentsStore.setState((state) => ({ instruments: state.instruments.map((i) => (never[i.id]?.length ? Object.fromEntries(Object.entries(i).filter(([name]) => !never[i.id].includes(name))) : i)) })); };
   for (const id of ids) if (!change[id].pads) before[id] = { envelopeEnabled: Boolean(before[id].envelopeEnabled), attack: before[id].attack ?? 0, decay: before[id].decay ?? 0, sustain: before[id].sustain ?? 100, release: before[id].release ?? 50 };
-  return step(effectId, 'kick', () => set(change), () => set(before));
+  return step(effectId, 'kick', () => set(change), () => { set(before); forget(); });
 }
 
 /** `before`: the sound the channel had, in the same words as `change`. */
@@ -256,6 +259,38 @@ export function moveFirst(effectId, trackId) {
   const place = () => useMixerStore.getState().mixerTracks.find((t) => t.id === trackId)?.insertEffects.findIndex((fx) => fx.id === effectId) ?? -1, from = place();
   const move = (to) => place() >= 0 && useMixerStore.getState().reorderEffect(trackId, place(), to);
   return step(effectId, 'first', () => move(0), () => move(from));
+}
+
+const chainOf = (trackId) => useMixerStore.getState().mixerTracks.find((t) => t.id === trackId)?.insertEffects || [], pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** A new Dalgakıran on a channel, at a place in its chain. Its id, when it runs. */
+async function put(trackId, settings, place) {
+  const before = new Set(chainOf(trackId).map((fx) => fx.id)), fresh = () => chainOf(trackId).find((fx) => !before.has(fx.id)), { handleMixerEffectAdd } = useMixerStore.getState();
+  if (!handleMixerEffectAdd(trackId, 'MakeRoom', settings)) { await pause(150); if (!handleMixerEffectAdd(trackId, 'MakeRoom', settings)) return null; } // the mixer lets one through at a time
+  for (let i = 0; i < 100 && !(fresh() && EffectService.getEffectNode(trackId, fresh().id)?.watch); i++) await pause(30);
+  await pause(30); // it gets its lasting id right after it runs
+  const at = chainOf(trackId).findIndex((fx) => fx.id === fresh()?.id);
+  if (at >= 0 && place !== undefined && place < at) useMixerStore.getState().reorderEffect(trackId, at, place);
+  return fresh()?.id ?? null;
+}
+/**
+ * From a drum to the channel of the bass, where it starts afresh. One step. `moved(effectId, trackId)`: it runs there now.
+ * What is on the new channel comes first, so that nothing is lost when that fails.
+ */
+export function moveTo(effectId, from, to, moved = () => {}) {
+  const place = chainOf(from).findIndex((fx) => fx.id === effectId), { settings } = chainOf(from)[place];
+  let id = effectId, turn = Promise.resolve();
+  const go = (there, away, values, at) => {
+    turn = turn.then(async () => {
+      const next = await put(there, values, at);
+      if (!next) return;
+      useMixerStore.getState().handleMixerEffectRemove(away, id);
+      command.room = id = next;
+      moved(next, there);
+    }).catch((error) => console.warn('Dalgakıran could not move:', error));
+    return turn;
+  };
+  const command = step(effectId, 'moved', () => go(to, from, {}), () => go(from, to, settings, place));
+  return turn;
 }
 
 export function switchOff(effectId, trackId, otherId) {
