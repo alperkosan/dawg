@@ -267,25 +267,137 @@ describe('Vinyl', () => {
     expect(dry.every((v, i) => v === (sound[i - delay] || 0))).toBe(true);
   });
 
-  it('groups ticks above fine grains and returns to a scratch each revolution', () => {
-    const node = start(), ticks = [];
-    node.port.postMessage = (message) => {
-      if (message.type === 'spin') ticks.push(...message.ticks);
-    };
-    const [out] = run({ ...OFF, crackle: 0.4 }, note(7), node);
-    let grains = 0, last = 0;
-    for (let i = RATE; i < out.length; i++) {
-      if (Math.abs(out[i]) < 0.00025) continue;
-      if (i - last > RATE * 0.001) grains++;
-      last = i;
+  /** The largest clicks: where they are, what shape they have and how far they stand from each other. */
+  const clicks = (out, floor) => {
+    const found = [];
+    for (let i = RATE; i < out[0].length - 200; i++) {
+      const at = Math.max(Math.abs(out[0][i]), Math.abs(out[1][i]));
+      if (at < floor) continue;
+      let top = i;
+      for (let k = i; k < i + 96; k++) if (Math.max(Math.abs(out[0][k]), Math.abs(out[1][k])) > Math.max(Math.abs(out[0][top]), Math.abs(out[1][top]))) top = k;
+      found.push(top);
+      i = top + 96;
     }
-    expect(grains / 6).toBeGreaterThan(100);
-    expect(grains / 6).toBeLessThan(250);
-    const close = ticks.filter((t, i) => i && Math.abs(t.angle - ticks[i - 1].angle) < 0.015);
-    expect(close.length).toBeGreaterThan(ticks.length * 0.35);
-    const repeating = ticks.filter((t) => ticks.filter((other) =>
-      Math.abs(other.angle - t.angle) < 0.002 && other.level === t.level).length >= 3);
-    expect(repeating.length).toBeGreaterThanOrEqual(15);
+    return found;
+  };
+
+  it('lets dust push the needle once instead of ringing it like a spring', () => {
+    const out = run({ ...OFF, crackle: 0.5 }, note(7.9));
+    const swings = [], share = [];
+    for (const top of clicks(out, 0.02)) {
+      const [near, far] = Math.abs(out[0][top]) > Math.abs(out[1][top]) ? out : [out[1], out[0]];
+      let turns = 0, sign = 0;
+      for (let i = top - 24; i < top + 96; i++) {
+        if (Math.abs(near[i]) < 0.15 * Math.abs(near[top])) continue;
+        if (sign && Math.sign(near[i]) !== sign) turns++;
+        sign = Math.sign(near[i]);
+      }
+      swings.push(turns);
+      share.push(Math.abs(far[top] / near[top]));
+    }
+    const middle = (list) => list.sort((a, b) => a - b)[list.length >> 1];
+    expect(swings.length).toBeGreaterThan(20);
+    expect(middle(swings)).toBeLessThanOrEqual(2); // a spike and the swing back; a ringing one has seven or more
+    expect(middle(share)).toBeLessThan(0.4); // most of it is on one wall
+  });
+
+  it('lays dust from a fine fizz to a rare thud, bunched, with no two alike', () => {
+    const out = run({ ...OFF, crackle: 0.5 }, note(7.9));
+    const count = (floor) => clicks(out, floor).length / 6.9;
+    expect(count(0.0005)).toBeGreaterThan(50);
+    expect(count(0.005)).toBeLessThan(0.6 * count(0.0005));
+    expect(count(0.03)).toBeLessThan(0.4 * count(0.005));
+    expect(count(0.03)).toBeGreaterThan(0.5);
+    const tops = clicks(out, 0.01).map((i) => Math.max(Math.abs(out[0][i]), Math.abs(out[1][i])));
+    expect(new Set(tops.map((x) => x.toFixed(6))).size).toBeGreaterThan(tops.length * 0.95);
+    // Turned up there is more of it, not only the same louder
+    const often = (crackle) => {
+      const x = run({ ...OFF, crackle }, note(7.9));
+      return clicks(x, 0.1 * Math.max(peak(x[0], 1), peak(x[1], 1))).length;
+    };
+    expect(often(1)).toBeGreaterThan(1.5 * often(0.15));
+  });
+
+  it('comes back to the same flaws every turn, never quite the same', () => {
+    const node = start(), ticks = [];
+    let turn = 0, last = 0;
+    node.port.postMessage = (message) => {
+      if (message.type !== 'spin') return;
+      if (message.angle < last) turn++;
+      last = message.angle;
+      ticks.push(...message.ticks.map((t) => ({ ...t, turn })));
+    };
+    const source = note(40);
+    for (let i = 0; i < source.length; i += 4 * RATE) source[i] = 0.0001; // keeps the needle down
+    run({ ...OFF, crackle: 0.4 }, source, node);
+    const near = (a, b, gap) => Math.abs(a - b) < gap || Math.abs(a - b) > 1 - gap;
+    const again = (shift) => ticks.filter((t) => ticks.some((u) => u.turn === t.turn + 1 && near(u.angle, (t.angle + shift) % 1, 0.002))).length;
+    const chance = (again(0.23) + again(0.37) + again(0.61)) / 3;
+    expect(again(0)).toBeGreaterThan(1.35 * chance);
+    const levels = ticks.map((t) => t.level).filter((level) => level < 0.3);
+    expect(new Set(levels).size).toBeGreaterThan(levels.length * 0.98);
+    for (const t of ticks) {
+      expect(t.level).toBeGreaterThan(0);
+      expect(t.level).toBeLessThanOrEqual(0.3);
+    }
+  });
+
+  it('has the same dust at any sample rate, and never more bumps than it has room for', () => {
+    const levels = [44100, 48000, 96000].map((rate) => atRate(rate, () => {
+      let sum = 0;
+      for (const id of ['a', 'b', 'c', 'd']) {
+        const source = new Float32Array(Math.floor(rate * 7.9 / 128) * 128);
+        source[0] = 1;
+        const node = new Vinyl({ processorOptions: { settings: { record: [id, 'fx'] } } });
+        const [l] = run({ ...OFF, crackle: 0.6 }, source, node);
+        for (let i = rate; i < l.length; i++) sum += l[i] * l[i] / rate;
+      }
+      return 10 * Math.log10(sum);
+    }));
+    expect(Math.max(...levels) - Math.min(...levels)).toBeLessThan(2);
+    const node = start();
+    let most = 0;
+    const source = note(5);
+    for (let at = 0; at < source.length; at += 12800) {
+      const [l] = run({ ...OFF, crackle: 1, wear: 1 }, source.subarray(at, at + 12800), node);
+      most = Math.max(most, node.lumps);
+      expect(l.every(Number.isFinite)).toBe(true);
+    }
+    expect(most).toBeGreaterThan(0);
+    expect(most).toBeLessThan(150);
+  });
+
+  it('scrapes where a worn groove is loud and bright, and only there', () => {
+    // What is left beside the tone and its harmonics
+    const scrape = (hz, level, wear) => {
+      const [l] = run({ ...OFF, wear }, tone(hz, 2.5, level));
+      let sum = 0;
+      for (let f = hz * 1.3; f < hz * 1.7; f += hz * 0.04) sum += amplitude(l, Math.round(f)) ** 2;
+      return 10 * Math.log10(sum / amplitude(l, hz) ** 2);
+    };
+    expect(scrape(3000, 0.3, 0.8)).toBeGreaterThan(scrape(3000, 0.02, 0.8) + 6);
+    expect(scrape(3000, 0.3, 0.8)).toBeGreaterThan(scrape(300, 0.3, 0.8) + 10);
+    expect(scrape(3000, 0.3, 0.8)).toBeGreaterThan(scrape(3000, 0.3, 0.3) + 6);
+    expect(scrape(3000, 0.3, 0.8)).toBeLessThan(-40);
+    // Not a sound of its own
+    expect(peak(run({ ...OFF, wear: 1 }, note(3))[0], 1)).toBeLessThan(1e-4);
+  });
+
+  it('wobbles unevenly: no single beat carries the flutter', () => {
+    const [out] = run({ ...OFF, flutter: 0.7 }, tone(1000, 21));
+    const pitch = cents(out).slice(100, 2000); // a hundred a second
+    const at = (hz) => {
+      let re = 0, im = 0;
+      pitch.forEach((c, i) => { re += c * Math.cos(2 * Math.PI * hz * i / 100); im += c * Math.sin(2 * Math.PI * hz * i / 100); });
+      return re * re + im * im;
+    };
+    let all = 0, beat = 0;
+    for (let hz = 1; hz < 25; hz += 0.05) {
+      const power = at(hz);
+      all += power;
+      beat = Math.max(beat, power + at(hz - 0.05) + at(hz + 0.05));
+    }
+    expect(beat / all).toBeLessThan(0.2);
   });
 
   it('narrows bass and treble separately and plays shellac in mono, including the surface', () => {

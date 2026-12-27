@@ -4,14 +4,19 @@
  * wear     narrows the sound from both ends and towards the middle, and roughens the groove
  * wow      slow pitch drift from a record that is not centred, once per turn
  * flutter  quick, small pitch wobble from a tired motor
- * crackle  dust and scratches; a scratch comes back every turn
- * hiss     the steady noise of the surface
+ * crackle  dust and scratches, from a fizz too fine to pick apart to a rare thud
+ * hiss     the noise of the surface; it breathes with the turn
  * follow   0 = crackle and hiss stay level, 1 = they rise and fall with the music
  * rpm      0 = 33, 1 = 45, 2 = 78 turns a minute: how fast the wow goes round and scratches return
  * wet      how much of all of it. Not a blend with the clean sound: that would phase against the drifting pitch
  *
  * The needle comes down with the first sound and is lifted by stop, or after 8 seconds without music, so an
  * idle channel is silent. The noise is the same every time the needle comes down: an export repeats exactly.
+ *
+ * Dust: each particle lifts the stylus, and a cartridge hears speed, not height. So a particle is one or a few
+ * uneven bumps, as long as the particle is wide and the groove slow, sent through the playback curve: a spike of
+ * about 0.1 ms and a slower swing back, mostly on one wall. It has no pitch of its own. Checked against recordings
+ * of bare grooves at 33, 45 and 78.
  *
  * Latency: latencyOf() samples, the middle of the drift. EffectFactory.getLatencySamples repeats the maths.
  *
@@ -24,10 +29,11 @@ const TURNS = [100 / 3 / 60, 45 / 60, 78 / 60]; // per second
 const LIFT_AFTER = 8; // seconds
 const SIZE = 4096; // delay line
 const TAU = 2 * Math.PI;
-const SCRATCHES = [
-  { angle: 0.12, level: 1, pan: -0.3 }, { angle: 0.15, level: 0.5, pan: 0.2 }, { angle: 0.58, level: 0.8, pan: 0.4 },
-  { angle: 0.61, level: 0.35, pan: -0.1 }, { angle: 0.86, level: 0.6, pan: 0 },
-];
+const SPOTS = 32; // places round the record, each with its own amount of dirt
+const MARKS = 32; // flaws that reach across several grooves and so come back every turn
+const CUTS = 3; // the first of them are scratches
+const LUMPS = 192; // bumps under or just ahead of the needle at one time
+const BIGGEST = 13; // against the usual particle
 
 // Room on either side for the drift and, at the top of flutter, for the motor to sag and catch up: no more than
 // the knobs ask for, as it delays the whole channel.
@@ -181,8 +187,8 @@ const WORN = 3000;
 const PAST = 16; // samples of the groove behind the needle
 
 // RIAA recording shelves at twice the sample rate. Playback uses their exact inverses.
-function shelf(zero, pole) {
-  const c = 4 * sampleRate;
+function shelf(zero, pole, rate = 2 * sampleRate) {
+  const c = 2 * rate;
   const d = 1 + c * pole;
   return [(1 + c * zero) / d, (1 - c * zero) / d, (1 - c * pole) / d];
 }
@@ -295,6 +301,24 @@ function excursion(phase) {
   return Math.sin(t) * (0.5 - 0.5 * Math.cos(t));
 }
 
+/** The playback curve, for both walls at once; unity at 1 kHz. */
+function playback(L, R, s, [a0, a1, a2], [b0, b1, b2]) {
+  let s0 = s[0], s1 = s[1], s2 = s[2], s3 = s[3];
+  const unity = 1 / 0.101;
+  for (let i = 0; i < L.length; i++) {
+    const x = L[i] * unity, y = R[i] * unity;
+    const l = a0 * x + s0, r = a0 * y + s1;
+    s0 = a1 * x - a2 * l;
+    s1 = a1 * y - a2 * r;
+    const p = b0 * l + s2, q = b0 * r + s3;
+    s2 = b1 * l - b2 * p;
+    s3 = b1 * r - b2 * q;
+    L[i] = p;
+    R[i] = q;
+  }
+  s[0] = still(s0); s[1] = still(s1); s[2] = still(s2); s[3] = still(s3);
+}
+
 class VinylProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -316,13 +340,27 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.dust = [0, 1].map(() => ({ band: new Band(), out: new Float32Array(128), pink: new Float64Array(3) }));
     this.poles = [0.99765, 0.963, 0.57].map((p) => p ** (44100 / sampleRate));
     this.rumble = new Band();
-    this.thump = new Float32Array(128);
+    this.deep = new Float32Array(128);
+    // Bumps on their way to the needle: when (samples from this block), how wide before and after the top, how high
+    this.lumps = 0;
+    this.when = new Float64Array(LUMPS);
+    this.before = new Float64Array(LUMPS);
+    this.after = new Float64Array(LUMPS);
+    this.left = new Float64Array(LUMPS);
+    this.right = new Float64Array(LUMPS);
+    this.bass = shelf(0.000318, 0.00318, sampleRate);
+    this.treble = shelf(0.00000318, 0.000075, sampleRate);
+    this.curve = new Float64Array(4);
+    this.dirt = new Float64Array(SPOTS);
+    this.marks = Array.from({ length: MARKS }, () => ({ away: 0, slide: 0, size: 0, wall: 0, turns: 0, of: 1 }));
+    this.sway = new Float64Array(4);
+    this.phases = new Float64Array(3);
+    this.rub = new Float64Array(4);
     this.at = 0;
     this.wear = this.mono = null;
     this.needle = this.quiet = this.wait = this.sincePost = 0;
     this.down = false;
     this.ticks = [];
-    this.grains = [];
     // Offline gets both IDs at construction. Live inserts supply them when connected.
     this.record = options?.processorOptions?.settings?.record;
     this.rewind();
@@ -343,12 +381,23 @@ class VinylProcessor extends AudioWorkletProcessor {
     let seed = 20011;
     if (this.record) for (const c of this.record.join('/')) seed = Math.imul(seed ^ c.charCodeAt(0), 16777619);
     this.seed = this.motor = seed || 1;
-    this.scratch = this.random();
-    this.grains.length = this.ticks.length = 0;
-    this.fine = this.tick = this.group = 0;
-    this.angle = this.time = this.wander = this.shake = 0;
+    this.lumps = this.ticks.length = 0;
+    this.due = this.patch = this.crowd = 0;
+    this.grit = 1;
+    this.spot = 0;
+    this.curve.fill(0);
+    let near = this.gauss();
+    for (let k = 0; k < SPOTS; k++) this.dirt[k] = near = 0.72 * near + 0.69 * this.gauss();
+    for (let k = 0; k < MARKS; k++) this.mark(k, true);
+    this.angle = this.wander = this.shake = 0;
     this.sag = -3 - 3 * this.jitter();
     this.duration = 1.25 + 0.2 * this.jitter();
+    this.warp = this.jitter();
+    this.ripple = this.jitter();
+    this.sway.fill(0);
+    for (let k = 0; k < 3; k++) this.phases[k] = TAU * this.jitter();
+    this.rub.fill(0);
+    this.rubbed = this.motor;
     this.delay = null;
     this.loud = this.loudest = this.hiss = this.dustGain = this.power = 0;
     this.bottom = this.top = 0;
@@ -367,6 +416,10 @@ class VinylProcessor extends AudioWorkletProcessor {
     return (this.seed >>> 0) / 4294967296;
   }
 
+  gauss() {
+    return Math.sqrt(-2 * Math.log(1 - this.random())) * Math.cos(TAU * this.random());
+  }
+
   // Dust settings must never change the pitch.
   jitter() {
     this.motor = (Math.imul(this.motor, 1664525) + 1013904223) >>> 0;
@@ -375,7 +428,6 @@ class VinylProcessor extends AudioWorkletProcessor {
 
   pitch(wow, flutter, wet, turns, n) {
     const dt = n / sampleRate;
-    this.time += dt;
     if (this.wander <= 0) {
       this.slow = 0.55 + this.jitter() * 0.67;
       this.wander += this.slow;
@@ -394,11 +446,22 @@ class VinylProcessor extends AudioWorkletProcessor {
       this.duration = 1.25 + 0.2 * this.jitter();
     }
 
-    const t = TAU * this.time;
-    const drift = 0.0081 * Math.sin(TAU * (this.angle + turns * dt)) / turns
+    // Off centre is a true circle, but no record is flat: twice and three times a turn it also rises. And neither a
+    // turntable nor its motor keeps to one rate: each swing strays in depth or in speed, so none is a steady tone.
+    const { sway, phases } = this;
+    for (let k = 0; k < 4; k++) {
+      const keep = Math.exp(-dt / (k ? 0.35 : 4));
+      sway[k] = keep * sway[k] + Math.sqrt(1 - keep * keep) * 2 * (this.jitter() + this.jitter() + this.jitter() - 1.5);
+    }
+    phases[0] = (phases[0] + TAU * 7.3 * dt * (1 + 0.22 * sway[1])) % TAU;
+    phases[1] = (phases[1] + TAU * 4.6 * dt * (1 + 0.22 * sway[2])) % TAU;
+    phases[2] = (phases[2] + TAU * 10.7 * dt * (1 + 0.22 * sway[3])) % TAU;
+    const round = TAU * (this.angle + turns * dt);
+    const drift = (0.0076 * (1 + 0.09 * sway[0]) * Math.sin(round) + 0.0011 * Math.sin(2 * round + TAU * this.warp)
+      + 0.0005 * Math.sin(3 * round + TAU * this.ripple)) / turns
       + 0.0076 * this.lean * this.slow * excursion(this.wander / this.slow);
-    const shake = 0.0017 * Math.sin(7.3 * t) / 7.3 + 0.001 * Math.sin(4.6 * t) / 4.6
-      + 0.001 * Math.sin(10.7 * t) / 10.7 + 0.0022 * this.tremor * this.fast * excursion(this.shake / this.fast);
+    const shake = 0.0017 * (1 + 0.35 * sway[2]) * Math.sin(phases[0]) / 7.3 + 0.001 * (1 + 0.35 * sway[3]) * Math.sin(phases[1]) / 4.6
+      + 0.001 * (1 + 0.35 * sway[1]) * Math.sin(phases[2]) / 10.7 + 0.0022 * this.tremor * this.fast * excursion(this.shake / this.fast);
     const dip = this.sag > 0 ? -0.031 * this.duration * excursion(this.sag / this.duration) : 0;
     const motion = wow * drift + flutter * shake + Math.max(0, 4 * flutter - 3) * dip;
     const target = centre(wow, flutter, wet, sampleRate) + wet * motion * sampleRate / TAU;
@@ -418,59 +481,201 @@ class VinylProcessor extends AudioWorkletProcessor {
     return Math.max(-limit, Math.min(limit, (target - this.delay) / n));
   }
 
-  speck(start, level, pan, hz, decay, tick) {
-    if (this.grains.length >= 24) return;
-    this.grains.push({
-      start, left: level * Math.min(1, 1 - pan), right: level * Math.min(1, 1 + pan),
-      ring: 1, fall: Math.exp(-1 / (decay * sampleRate)), phase: 0, step: (TAU * hz) / sampleRate,
-    });
-    if (tick) this.ticks.push({ angle: this.angle, level });
+  /** One bump. Widths in seconds; no narrower than the patch of vinyl the stylus rests on. */
+  lump(at, height, wall, before, after) {
+    const k = this.lumps;
+    if (k === LUMPS) return;
+    this.lumps++;
+    before = Math.sqrt(before * before + 3.6e-10) * sampleRate;
+    after = Math.sqrt(after * after + 3.6e-10) * sampleRate;
+    this.when[k] = at + 3.2 * before;
+    this.before[k] = before;
+    this.after[k] = after;
+    this.left[k] = height * Math.cos(wall);
+    this.right[k] = height * Math.sin(wall);
   }
 
-  sprinkle(n, crackle, angleTo) {
-    crackle *= Math.min(1, 0.45 + 2.75 * crackle) * (1 + 0.21 * crackle);
-    const fineRate = 80 + 200 * crackle;
-    while (this.fine < n) {
-      this.speck(Math.floor(this.fine), crackle * (0.002 + 0.01 * this.random()), this.random() * 1.8 - 0.9,
-        3500 + 9500 * this.random(), 0.00006 + 0.00009 * this.random(), false);
-      this.fine += 1 - Math.log(1 - this.random()) * sampleRate / fineRate;
+  /**
+   * Which wall is hit, as an angle: 0 left, a quarter turn right, with a little of the opposite sign on the other.
+   * Halfway between, both move together, which is sideways; the other way the stylus is lifted.
+   */
+  wall() {
+    const which = this.random(), about = 0.13 * this.gauss();
+    return which < 0.41 ? about - 0.14 : which < 0.82 ? TAU / 4 + 0.14 + about : which < 0.91 ? 2 * about - TAU / 8 : TAU / 8 + 2 * about;
+  }
+
+  /** `size` is 1 for the usual particle. Dirt is never one neat grain: the larger, the more uneven. */
+  particle(at, size, gain, wall, speed) {
+    size *= BIGGEST / (size + BIGGEST);
+    const wide = (4e-6 + 10e-6 * size ** 0.3 * Math.exp(0.5 * this.gauss()) * this.grit) / speed;
+    const height = gain * size * (this.random() < 0.8 ? 1 : -1);
+    this.lump(at, height, wall, wide * (0.5 + 0.5 * this.random()), wide * (0.7 + 0.9 * this.random()));
+    let more = size > 2 ? Math.floor((1 + Math.min(3, Math.sqrt(size))) * this.random() ** 3) : 0;
+    let later = at;
+    while (more--) {
+      later += wide * sampleRate * (3 + 14 * this.random());
+      this.lump(later, height * (0.05 + 0.35 * this.random() ** 2) * (this.random() < 0.7 ? 1 : -1), wall + 0.3 * this.gauss(),
+        wide * (0.4 + 0.8 * this.random()), wide * (0.6 + 1.4 * this.random()));
     }
-    this.fine -= n;
-    if (this.tick < n) {
-      const pan = this.random() * 1.6 - 0.8;
-      const pop = this.random() < 0.055;
-      const level = crackle * (pop ? 0.25 : 0.045 + 0.19 * this.random() ** 4);
-      this.speck(Math.floor(this.tick), level, pan, 2300 + 7800 * this.random(), 0.00018 + 0.0003 * this.random(), true);
-      if (pop) this.speck(Math.floor(this.tick), level * 0.28, pan, 140 + 180 * this.random(), 0.003, false);
-      if (!this.group) this.group = 2 + Math.floor(4 * this.random());
-      this.tick += sampleRate * (--this.group ? 0.004 + 0.019 * this.random()
-        : 0.04 - Math.log(1 - this.random()) / (0.8 + 8.7 * crackle ** 1.5));
+    // Now and then a big one throws the arm, which swings back ever slower and shakes the player: a dull thud
+    if (size > 6.5 && this.random() < 0.35) {
+      const thud = Math.abs(height) * (0.15 + 0.75 * this.random() ** 2), slow = 0.0011 * (0.7 + 0.8 * this.random());
+      const arm = Math.sin(2 * wall) < 0.3 ? -TAU / 8 : TAU / 8;
+      this.lump(at, thud, arm, slow * 0.6, slow);
+      this.lump(at + 3.4 * slow * sampleRate, -0.6 * thud, arm, 1.3 * slow, 2.2 * slow);
+      this.lump(at + 10 * slow * sampleRate, 0.3 * thud, arm, 2.6 * slow, 4.5 * slow);
     }
-    this.tick -= n;
-    for (const s of SCRATCHES) {
-      let place = (s.angle + this.scratch) % 1;
-      if (place < this.angle) place++;
-      if (place < angleTo) this.speck(Math.floor((place - this.angle) * n / (angleTo - this.angle)),
-        0.2 * s.level * crackle * crackle, s.pan, 3300, 0.00046, true);
+    if (size > 4) this.ticks.push({ angle: this.angle, level: Math.min(0.3, gain * size) });
+  }
+
+  /** A flaw across the grooves: it swells and fades over some turns, and slants, so it comes back a little early or late. */
+  mark(k, old) {
+    const m = this.marks[k], cut = k < CUTS;
+    m.away = this.random(); // turns until the needle gets there
+    m.slide = (this.random() - 0.5) * (cut ? 0.006 : 0.002);
+    m.size = (cut ? 12 : 1.4) * Math.exp((cut ? 0.5 : 1.2) * this.gauss());
+    m.wall = this.wall();
+    m.of = 8 + Math.floor((cut ? 16 : 34) * this.random());
+    m.turns = old ? 1 + Math.floor(m.of * this.random()) : m.of;
+  }
+
+  sprinkle(n, crackle, turns, speed) {
+    // More dust is more of it, and larger pieces
+    const gain = 0.0205 * crackle ** 1.2 * (1 + 0.3 * crackle);
+    const usual = (20 + 400 * crackle ** 1.5) / sampleRate;
+    const mono = turns === TURNS[2]; // before stereo a needle felt only the sideways part
+    const place = this.angle * SPOTS, k = Math.floor(place) % SPOTS;
+    if (k !== this.spot) {
+      // The next groove passes nearly the same dirt. Change what lies half a turn away.
+      this.spot = k;
+      const far = (k + SPOTS / 2) % SPOTS;
+      this.dirt[far] = 0.97 * this.dirt[far] + 0.243 * this.gauss();
+    }
+    const here = this.around(place, 0);
+    let at = 0;
+    for (;;) {
+      if (this.patch <= 0) {
+        // Dirt lies in smears and tufts; each has its own grain
+        this.patch = -Math.log(1 - this.random()) * 0.03 * sampleRate;
+        this.crowd = Math.exp(0.8 * this.gauss() - 0.32);
+        this.grit = Math.exp(0.4 * this.gauss());
+      }
+      const density = usual * this.crowd * Math.exp(0.6 * here - 0.18);
+      const until = Math.min(n - at, this.patch), next = this.due / density;
+      if (next < until) {
+        at += next;
+        this.patch -= next;
+        this.due = -Math.log(1 - this.random());
+        const size = 0.5 * Math.exp(1.7 * this.gauss());
+        this.particle(at, size, gain, mono ? TAU / 8 : this.wall(), speed);
+      } else {
+        at += until;
+        this.patch -= until;
+        this.due -= until * density;
+        if (at >= n) break;
+      }
+    }
+
+    const passed = turns * n / sampleRate;
+    const lying = 4 + (MARKS - 4) * Math.min(1, 1.1 * crackle);
+    for (let i = 0; i < MARKS; i++) {
+      const m = this.marks[i];
+      const away = m.away;
+      m.away -= passed;
+      if (m.away > 0) continue;
+      if (i < lying) {
+        const size = m.size * Math.sqrt(Math.sin(Math.PI * (m.turns - 0.5) / m.of)) * Math.exp(0.3 * this.gauss());
+        const hard = i < CUTS ? gain * Math.min(1, 0.35 + 1.1 * crackle) : gain;
+        let hit = away * n / passed;
+        this.particle(hit, size, hard, mono ? TAU / 8 : m.wall + 0.1 * this.gauss(), speed);
+        // A cut has torn edges
+        for (let more = i < CUTS ? Math.floor(4 * this.random()) : 0; more--;) {
+          hit -= Math.log(1 - this.random()) * 0.0016 * sampleRate;
+          this.particle(hit, size * 0.4 * this.random(), hard, mono ? TAU / 8 : m.wall + 0.3 * this.gauss(), speed);
+        }
+      }
+      if (--m.turns <= 0) this.mark(i, false);
+      else m.away += 1 + m.slide * (1 + 0.6 * this.gauss());
     }
   }
 
-  /** The steady noise of the surface, and a deeper one that is alike on both sides. */
-  surface(L, R, rumble, from, step, swish) {
+  /** How dirty the record is round about here: 0 as usual, 1 clearly more. */
+  around(place, shift) {
+    const from = Math.floor(place), part = place - from, bend = part * part * (3 - 2 * part);
+    const a = this.dirt[(from + shift) % SPOTS], b = this.dirt[(from + shift + 1) % SPOTS];
+    return Math.max(-2, Math.min(2, a + bend * (b - a)));
+  }
+
+  /** The bumps under the needle, as the speed they move it with. */
+  bumps(L, R, from, step) {
+    const n = L.length, { when, before, after, left, right } = this;
+    let kept = 0;
+    for (let k = 0; k < this.lumps; k++) {
+      const top = when[k], rise = before[k], fall = after[k], l = left[k], r = right[k];
+      const end = top + 3.2 * fall, last = Math.min(n - 1, Math.floor(end));
+      const up = 0.000075 * sampleRate / rise, down = 0.000075 * sampleRate / fall;
+      for (let i = Math.max(0, Math.ceil(top - 3.2 * rise)); i <= last; i++) {
+        const rising = i < top, u = (i - top) / (rising ? rise : fall);
+        const y = -u * Math.exp(-0.5 * u * u) * (rising ? up : down) * (from + step * i);
+        L[i] += y * l;
+        R[i] += y * r;
+      }
+      if (end < n) continue;
+      when[kept] = top - n;
+      before[kept] = rise;
+      after[kept] = fall;
+      left[kept] = l;
+      right[kept++] = r;
+    }
+    this.lumps = kept;
+  }
+
+  /** Loud, bright passages plough the groove as they are played: where it was worn, the needle scrapes along. */
+  scrape(L, R, A, B, amount) {
+    const { rub } = this, slope = sampleRate / 48000, fade = Math.exp(-1 / (0.0012 * sampleRate)), rise = 1 - Math.exp(-1 / (0.00007 * sampleRate));
+    const loud = amount * slope ** 0.5; // the same per hertz at any rate
+    let { rubbed } = this;
+    let a = rub[0], b = rub[1], e = rub[2], f = rub[3];
+    for (let i = 0; i < L.length; i++) {
+      const x = Math.abs(A[i] - a) * slope, y = Math.abs(B[i] - b) * slope;
+      a = A[i];
+      b = B[i];
+      e = x > e ? e + rise * (x - e) : e * fade;
+      f = y > f ? f + rise * (y - f) : f * fade;
+      rubbed = (Math.imul(rubbed, 1664525) + 1013904223) | 0;
+      const one = rubbed / 2147483648;
+      rubbed = (Math.imul(rubbed, 1664525) + 1013904223) | 0;
+      const two = rubbed / 2147483648;
+      // Hardly at all until the needle has trouble following
+      L[i] += loud * one * e * e / (e + 0.05);
+      R[i] += loud * two * f * f / (f + 0.05);
+    }
+    this.rubbed = rubbed;
+    rub[0] = a; rub[1] = b; rub[2] = still(e); rub[3] = still(f);
+  }
+
+  /** The noise of the surface, and a deeper one from the bearing, which shakes the needle up and down more than sideways. */
+  surface(L, R, rumble, from, step) {
+    // Every part of the turn has its own share of noise: in the middle, at the sides, in the air of it, in the bearing
+    const place = this.angle * SPOTS;
+    const middle = 1 + 0.18 * this.around(place, 5), sides = 1 + 0.18 * this.around(place, 16);
+    const air = 0.1848 * (1 + 0.28 * this.around(place, 23)), bearing = 24 * (1 + 0.3 * this.around(place, 11));
     const p = this.dust[0].pink, q = this.dust[1].pink, a = 1 - this.poles[0], b = 1 - this.poles[1], c = 1 - this.poles[2];
     let { seed } = this;
     let p0 = p[0], p1 = p[1], p2 = p[2], q0 = q[0], q1 = q[1], q2 = q[2];
     for (let i = 0; i < L.length; i++) {
-      const g = (from + step * i) * swish;
+      const g = from + step * i;
       // Three times this.random()
       seed ^= seed << 13;
       seed ^= seed >>> 17;
       seed ^= seed << 5;
-      const one = (seed >>> 0) / 4294967296 * 2 - 1;
+      let one = (seed >>> 0) / 4294967296 * 2 - 1;
       seed ^= seed << 13;
       seed ^= seed >>> 17;
       seed ^= seed << 5;
-      const two = (seed >>> 0) / 4294967296 * 2 - 1;
+      let two = (seed >>> 0) / 4294967296 * 2 - 1;
+      one *= 1.5275 * one * one; // as strong, but grainier
+      two *= 1.5275 * two * two;
       seed ^= seed << 13;
       seed ^= seed >>> 17;
       seed ^= seed << 5;
@@ -480,11 +685,12 @@ class VinylProcessor extends AudioWorkletProcessor {
       q0 += a * (two * 42.15 - q0);
       q1 += b * (two * 8.01 - q1);
       q2 += c * (two * 2.45 - q2);
-      const mid = 0.64 * (p0 + p1 + p2 + one * 0.1848);
-      const side = 0.76 * (q0 + q1 + q2 + two * 0.1848);
-      L[i] = g * (mid + side);
-      R[i] = g * (mid - side);
-      rumble[i] = g * 3 * ((seed >>> 0) / 4294967296 * 2 - 1);
+      // Deep down the needle is moved up and down, which is opposite on the two sides; at the top each wall is on its own
+      const mid = middle * (0.55 * (p0 + p1) + 0.68 * (p2 + one * air));
+      const side = sides * (0.8 * (q0 + q1) + 0.7 * (q2 + two * air));
+      L[i] += g * (mid + side);
+      R[i] += g * (mid - side);
+      rumble[i] = g * bearing * ((seed >>> 0) / 4294967296 * 2 - 1);
     }
     this.seed = seed;
     p[0] = p0; p[1] = p1; p[2] = p2;
@@ -575,7 +781,7 @@ class VinylProcessor extends AudioWorkletProcessor {
     const breath = 1 - P('follow') * (1 - rise);
     const hissFrom = this.hiss;
     const dustFrom = this.dustGain;
-    const noiseGain = 0.022 * (sampleRate / 44100) ** 0.55;
+    const noiseGain = 0.0195 * (sampleRate / 44100) ** 0.55;
     this.hiss += (noiseGain * hiss * hiss * breath - hissFrom) * move;
     this.dustGain += (breath - dustFrom) * move;
     const hissStep = (this.hiss - hissFrom) / n;
@@ -583,29 +789,24 @@ class VinylProcessor extends AudioWorkletProcessor {
 
     const L = this.dust[0].out.fill(0), R = this.dust[1].out.fill(0);
     const angleTo = this.angle + turns * travel;
-    const rumble = this.thump.fill(0);
+    const rumble = this.deep.fill(0);
     if (needleFrom > 0 || this.needle > 0) {
-      if (crackle > 0) this.sprinkle(n, crackle, angleTo);
-      const hissing = hissFrom > 1e-7 || this.hiss > 1e-7, clean = !hissing && !this.grains.length;
-      if (hissing) this.surface(L, R, rumble, hissFrom, hissStep, 1 + 0.12 * Math.sin(TAU * this.angle));
-      let active = 0;
-      for (const s of this.grains) {
-        for (let i = s.start; i < n; i++) {
-          const y = Math.sin(s.phase) * s.ring * (dustFrom + dustStep * i);
-          L[i] += y * s.left;
-          R[i] += y * s.right;
-          s.phase += s.step;
-          s.ring *= s.fall;
-        }
-        s.start = 0;
-        if (s.ring > 1e-4) this.grains[active++] = s;
+      if (crackle > 0) this.sprinkle(n, crackle, turns, speed);
+      const { curve } = this;
+      if (this.lumps) this.bumps(L, R, dustFrom, dustStep);
+      if (this.lumps || curve[0] || curve[1] || curve[2] || curve[3]) {
+        playback(L, R, curve, this.bass, this.treble);
+        if (!this.lumps && Math.abs(curve[0]) + Math.abs(curve[1]) + Math.abs(curve[2]) + Math.abs(curve[3]) < 1e-9) curve.fill(0);
       }
-      this.grains.length = active;
-      // Without dust there is nothing to filter
+      const hissing = hissFrom > 1e-7 || this.hiss > 1e-7;
+      if (hissing) this.surface(L, R, rumble, hissFrom, hissStep);
+      if (wear > 0) this.scrape(L, R, one.full, two.full, 0.18 * wear * wear);
+      // Without hiss there is nothing to filter
       if (hissing || !this.rumble.rest(30, 110)) this.rumble.run(rumble, 30, 110);
       const top = 16000 - 5500 * wear, [d, e] = this.dust;
-      const resting = clean && d.band.rest(180, top);
-      if (!clean || !e.band.rest(180, top) || !resting) Band.both(d.band, e.band, L, R, 180, top);
+      const quiet = wear === 0 && !hissing && !this.lumps && !curve[0] && !curve[1] && !curve[2] && !curve[3];
+      const resting = quiet && d.band.rest(45, top);
+      if (!quiet || !e.band.rest(45, top) || !resting) Band.both(d.band, e.band, L, R, 45, top);
     }
     this.angle = angleTo % 1;
 
@@ -629,7 +830,7 @@ class VinylProcessor extends AudioWorkletProcessor {
       const bleed = depth * (bottom + 0.5 * (side - top));
       const g = needleFrom + needleStep * i;
       const l = gain * (A[i] - bleed) + g * (L[i] + rumble[i]);
-      const r = gain * (B[i] + bleed) + g * (R[i] + rumble[i]);
+      const r = gain * (B[i] + bleed) + g * (R[i] - 0.6 * rumble[i]);
       const mix = mono + monoStep * i / n;
       const centreSample = (l + r) * 0.5;
       outL[i] = l + mix * (centreSample - l);
