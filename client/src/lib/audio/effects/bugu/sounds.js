@@ -106,7 +106,7 @@ const RECIPES = [
     takes: [
       { colour: { bits: 6, hold: 5, far: 1900 } },
       { colour: { low: 180, far: 1900 }, motion: { octave: { semitones: -12, level: 0.9, dry: 0.25 } } },
-      { colour: { dust: 0.55, heat: 0.45 }, trace: { room: { kind: 3, decay: 1.6 }, roomGain: 0.95 } },
+      { colour: { dust: 0.68, heat: 0.45 }, trace: { room: { kind: 3, decay: 1.6 }, roomGain: 0.95 } },
     ],
   },
   {
@@ -148,12 +148,12 @@ const RECIPES = [
   {
     id: 'cellar', name: 'Rutubet', shelf: 'intro', distance: 0.6,
     breath: { beats: 0.5, level: -5, decay: 1.1, low: 350, high: 3000, amount: 0.85 },
-    colour: { heat: 0.7, far: 2400, near: 4200, low: 110, dry: -5, grain: 0.45, bits: 8, hold: 2, wear: 0.7, dust: 0.75, drops: 1, filter: 2, resonance: 0.45, drift: 1.6 },
+    colour: { heat: 0.7, far: 2400, near: 4200, low: 110, dry: -5, grain: 0.45, bits: 8, hold: 2, wear: 0.7, dust: 0.85, drops: 1, filter: 2, resonance: 0.45, drift: 1.6 },
     motion: { bend: 0.95, flutter: 0.62 },
     trace: { echo: { note: 6, feedback: 0.4, bounce: 0.3, high: 1500, wobble: 0.9, heat: 0.7, tape: 1 }, room: { kind: 3, size: 0.8, decay: 2.8, damping: 0.45, high: 4500, width: 0.8 }, echoGain: 0.5, roomGain: 1.5, duck: 4, low: 300 },
     takes: [
       { colour: { low: 90, drops: 0.5 }, motion: { slow: { cycle: 4 } } },
-      { colour: { dust: 0.95, heat: 0.45, bits: 9 }, motion: { bend: 0.6 } },
+      { colour: { dust: 1, heat: 0.45, bits: 9 }, motion: { bend: 0.6 } },
       { colour: { bits: 5, hold: 4, drops: 0.4 }, motion: { swing: 0.7, swingBeats: 0.5 } },
     ],
   },
