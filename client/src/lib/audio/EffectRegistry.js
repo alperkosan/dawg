@@ -566,7 +566,8 @@ export class EffectRegistry {
       const { MakeRoomEffect } = await import('./effects/make-room/MakeRoomEffect.js');
       return new MakeRoomEffect(audioContext, settings);
     }
-    if (effectType === 'Vinyl') { // its window lets records be tried, and the song turns its age
+    // The window of one lets records be tried, and the song turns its age; the other follows the notes of a kit
+    if (effectType === 'Vinyl' || effectType === 'TransientDesigner') {
       const { EffectFactory } = await import('./effects/EffectFactory.js');
       return EffectFactory.createEffect(audioContext, effectType, settings);
     }

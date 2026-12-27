@@ -11,6 +11,7 @@
  * came in (linear, of the band being shaped) and the gain applied to it.
  */
 import { gated } from '../idle-gate.js';
+import { SongClock } from '../song-clock.js';
 import { Shaper } from '../transient/shaper.js';
 
 const { abs, exp, floor, max, min, pow, sin, PI } = Math;
@@ -22,6 +23,7 @@ const FULL = 1.7;
 const ATTACK = ['attack', 'lowAttack', 'midAttack', 'highAttack'];
 const SUSTAIN = ['sustain', 'lowSustain', 'midSustain', 'highSustain'];
 const coeff = (hz, rate) => 2 * sin(PI * min(hz, rate / 2.2) / rate);
+const LATE = 0.05; // seconds a processor may have slept through the silence at the beginning of a recording
 const REPORT = 8; // blocks per message
 
 const db = (name) => ({ name, defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' });
@@ -52,6 +54,11 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
   constructor() {
     super();
     this.sampleRate = globalThis.sampleRate || 48000;
+    this.shaper = null; // engine 1
+    this.song = new SongClock(this.sampleRate);
+    this.score = [];
+    this.told = 0; // frame up to which the notes have been told
+    this.port.onmessage = ({ data }) => this.receive(data);
     this.state = [0, 1].map(() => ({ peak: 0, slow: 0, amount: 0, low: 0, high: 0 }));
     const follow = seconds => 1 - exp(-1 / (this.sampleRate * seconds));
     this.decay = 1 - follow(0.1); // longer than a cycle of the lowest bass
@@ -67,6 +74,31 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
     this.shape = { type: 'shape', level: this.level, gain: this.gain };
   }
 
+  /**
+   * What sounds set by themselves need, from TransientEffect.js. Without any of it every hit follows the parameters.
+   *   sounds  { sounds: [{ id, attack dB, tail ms, ring, levels, ends }] | null, score: [{ beat, sound, louder }] | undefined }
+   *   clock   { clock } as followInsert gives it, `tempo`: the map of a song that moves its tempo, null: it keeps one
+   */
+  receive({ type, sounds, score, clock, tempo }) {
+    const now = globalThis.currentFrame || 0;
+    if (type === 'sounds') {
+      this.shaper ||= new Shaper(this.sampleRate);
+      this.shaper.know(sounds?.map((sound) => ({ ...sound, tail: sound.tail / 1000 })));
+      if (score) this.score = score;
+      this.port.postMessage({ type: 'heard' });
+    } else if (type === 'clock') {
+      if (tempo !== undefined && tempo !== this.song.tempo) this.song.setTempo(tempo, now);
+      if (this.song.set(clock, now)) { this.shaper?.forget(); this.told = now; }
+    }
+  }
+
+  /** The notes that begin with this block */
+  tell(frames) {
+    const now = globalThis.currentFrame || 0, { shaper, score } = this;
+    if (shaper.sounds.length) this.song.each(score, max(this.told, now - floor(LATE * this.sampleRate)), now + frames, ({ sound, louder }, frame) => shaper.note(sound, louder, frame - now));
+    this.told = now + frames;
+  }
+
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
@@ -74,6 +106,7 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
 
     if (parameters.engine[0] >= 0.5) {
       this.shaper ||= new Shaper(this.sampleRate);
+      this.tell(input[0].length);
       this.shaper.process(input, output, { attack: parameters.attack[0], tail: parameters.tail[0] / 1000, ring: parameters.ring[0], mix: parameters.mix[0], output: parameters.output[0], top: parameters.top[0] });
       return true;
     }

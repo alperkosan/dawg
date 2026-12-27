@@ -53,7 +53,7 @@ async function hearLoop(song, trackId, run) {
 }
 
 /** The loudest recording of a pad, from the running kit or from its file. */
-async function padSound(kit, pad) {
+export async function padSound(kit, pad) {
   const list = (kit.multiSamples?.length ? kit.multiSamples : padRecordings([pad])).filter((s) => s.midiNote === pad.note), loud = Math.max(...list.map((s) => s.velocityRange?.max ?? 127)), url = list.find((s) => (s.velocityRange?.max ?? 127) === loud)?.url;
   const engine = AudioEngineGlobal.get();
   return url ? engine?.instruments?.get(kit.id)?.sampleBuffers?.get?.(url) || SampleLoader.load(url, engine?.audioContext).catch(() => null) : null;

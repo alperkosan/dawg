@@ -35,6 +35,7 @@ import { isSynth, readPatch } from './synth/synthPatch.js';
 import { setRenderPosition } from './effects/songTempo.js';
 import { readyForRender } from './effects/bugu/BuguEffect.js';
 import { readyForRender as roomsReady } from './effects/make-room/MakeRoomEffect.js';
+import { readyForRender as hitsReady } from './effects/transient/TransientEffect.js';
 import { tailOf } from './effects/bugu/sounds.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
@@ -157,7 +158,7 @@ const prepared = (entries) => Promise.all([...entries].map(({ instrument, events
 // Not what the live knob stands at: a file made right after Stop would be as quiet as the fade
 const masterLevelOf = (engine) => engine?.playbackFacade?.getPlaybackService?.()?.masterLevel ?? engine?.masterGain?.gain?.value ?? 0.8;
 
-const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context)]);
+const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context), hitsReady(context)]);
 
 async function renderAligned(context, trim) {
   await effectsReady(context);

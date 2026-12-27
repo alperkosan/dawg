@@ -23,7 +23,7 @@ export function textOf(target, value) {
 export const textAt = (target, position) => textOf(target, valueOf(target, position));
 
 // These change how late an effect is, its wiring or its clock. The song would shift under them while it plays
-const FIXED = new Set(['bypass', 'scSourceId', 'sidechainSource', 'lookahead', 'truePeak', 'oversample', 'oversampling', 'pitchAlgorithm', 'timing', 'tempoSync', 'bpm']);
+const FIXED = new Set(['bypass', 'scSourceId', 'sidechainSource', 'lookahead', 'truePeak', 'oversample', 'oversampling', 'pitchAlgorithm', 'timing', 'tempoSync', 'bpm', 'engine']);
 // What an instrument is built from, not how it is played
 const BUILT = /^(pads$|back|slices|sampleStart|sampleEnd|loop|loopStart|loopEnd|reverse|timeStretchEnabled|voiceMode|legato)(\.|$)|roomType|unisonVoices|tempoSync|^modSlots\.\d+\.(source|destination|enabled)$/;
 

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { EffectFactory } from '@/lib/audio/effects/EffectFactory';
 import { olderSettings } from '@/lib/audio/effects/olderSettings';
-import { latencyOf } from '../../public/worklets/transient/shaper.js';
+import { levelsOf } from '../../public/worklets/transient/levels.js';
+import { Shaper, latencyOf } from '../../public/worklets/transient/shaper.js';
 
 let Processor;
 beforeAll(async () => {
@@ -167,5 +168,53 @@ describe('transient, the engine of new projects', () => {
     const broken = drum(44100);
     broken.set([NaN, Infinity], 5000);
     expect(shaped({ attack: 6, tail: 100, ring: 0.5 }, broken).every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('transient, sounds that are set by themselves', () => {
+  const rate = 44100, common = { attack: 0, tail: 0, ring: 0, mix: 1, output: 0, top: 24 }, late = latencyOf(rate), sampleAt = (t) => Math.round(t * rate);
+  const recording = (hz, level, falls) => signal(rate, 0.8, (t) => level * Math.exp(-t / falls) * hz.reduce((sum, f) => sum + sine(f, t), 0));
+  const KICK = recording([60, 1500], 0.4, 0.12), SNARE = recording([400, 2500, 8000], 0.2, 0.1), HAT = recording([7000, 9500], 0.1, 0.04), kit = [KICK, SNARE, HAT];
+  /** hits: [[seconds, sound]]; own: settings per sound; told: whether the notes are */
+  const play = (hits, own, { told = true, shift = 0, base = {} } = {}) => {
+    const x = new Float32Array(rate + 1024);
+    for (const [t, sound] of hits) kit[sound].forEach((v, i) => { if (sampleAt(t) + i < rate) x[sampleAt(t) + i] += v; });
+    const shaper = new Shaper(rate), y = new Float32Array(x.length);
+    shaper.know(kit.map((sound, id) => ({ id, ends: null, levels: levelsOf([sound], rate), attack: 0, tail: 0, ring: 0, ...own[id] })));
+    for (let i = 0; i + 128 <= x.length; i += 128) {
+      if (told) for (const [t, sound] of hits) { const at = sampleAt(t + shift); if (at >= i && at < i + 128) shaper.note(sound, 0, at - i); }
+      shaper.process([x.subarray(i, i + 128)], [y.subarray(i, i + 128)], { ...common, ...base });
+    }
+    return [x.subarray(0, rate), y.subarray(late, late + rate)];
+  };
+  const change = ([x, y], t, from = 0, to = 0.01) => gain(x, y, rate, t + from, t + to);
+
+  it('push only the sound that was asked for', () => {
+    const own = { 1: { attack: 6, tail: 0.08 } }, all = play([[0.05, 0], [0.25, 2], [0.4, 1], [0.8, 0]], own);
+    expect(change(all, 0.4)).toBeGreaterThan(5);
+    expect(change(play([[0.4, 1]], own), 0.4, 0.1, 0.15)).toBeLessThan(-25);
+    for (const t of [0.05, 0.25, 0.8]) for (const [from, to] of [[0, 0.01], [0.02, 0.1]]) expect(Math.abs(change(all, t, from, to)), `${t}`).toBeLessThan(0.3);
+  });
+
+  it('share a moment by what each of them is of it', () => {
+    const together = play([[0.1, 0], [0.1, 2]], { 2: { attack: 9 } }), low = (s) => { let a = 0, b = 0, sum = 0; for (let i = 0; i < sampleAt(0.15); i++) { a += 0.02 * (s[i] - a); b += 0.02 * (a - b); sum += b * b; } return sum; };
+    expect(Math.abs(10 * Math.log10(low(together[1]) / low(together[0])))).toBeLessThan(0.3); // nothing of a hi-hat is down there
+    // A snare that is closed does not take the hi-hat with it
+    const over = play([[0.1, 1], [0.25, 2]], { 1: { tail: 0.05 } });
+    expect(change(over, 0.25, 0, 0.03)).toBeGreaterThan(-2);
+  });
+
+  it('fall back to the settings of the channel where no note is known, and stay quiet when it is told late', () => {
+    expect(change(play([[0.3, 1]], { 1: { attack: 9 } }, { told: false }), 0.3)).toBeCloseTo(0, 1);
+    expect(change(play([[0.3, 1]], { 1: { attack: 9 } }, { told: false, base: { attack: 6 } }), 0.3)).toBeGreaterThan(5);
+    expect(change(play([[0.3, 1]], { 1: { attack: 6 } }, { shift: 0.003 }), 0.3)).toBeGreaterThan(2);
+    const steps = ([, y]) => { let most = 0; for (let i = 1; i < y.length - 1; i++) most = Math.max(most, Math.abs(y[i + 1] - 2 * y[i] + y[i - 1])); return most; };
+    for (const shift of [-0.02, 0.01, 0.05, 0.2]) expect(steps(play([[0.3, 1]], { 1: { attack: 6, tail: 0.1 } }, { shift }))).toBeLessThan(2.1 * steps(play([[0.3, 1]], {})));
+  });
+
+  it('a long bass that begins softer does not hit a second time', () => {
+    const x = signal(rate, 1, (t) => (t < 0.1 ? 0 : 0.5 * Math.exp((0.1 - t) / 1.5) * sine(55, t - 0.1))), padded = Float32Array.from({ length: x.length + 1024 }, (_, i) => x[i] || 0), y = run({ engine: 1, attack: -12 }, padded).subarray(late, late + x.length);
+    expect(change([x, y], 0.1, 0, 0.02)).toBeLessThan(-7);
+    expect(change([x, y], 0.1, 0.08, 0.1) - change([x, y], 0.1, 0.02, 0.04)).toBeLessThan(3);
   });
 });

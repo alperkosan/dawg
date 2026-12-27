@@ -15,6 +15,7 @@ import { joinSong } from './songTempo.js';
 import { BuguEffect } from './bugu/BuguEffect.js';
 import { CrateEffect } from './crate/CrateEffect.js';
 import { MakeRoomEffect } from './make-room/MakeRoomEffect.js';
+import { TransientEffect } from './transient/TransientEffect.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
@@ -340,7 +341,7 @@ export class EffectFactory {
           };
         }
       }
-      const effect = new (normalizedType === 'vinyl' ? CrateEffect : WorkletEffect)(
+      const effect = new ({ vinyl: CrateEffect, 'transient-designer': TransientEffect }[normalizedType] || WorkletEffect)(
         context,
         normalizedType || key.toLowerCase(),
         def.processorName,
