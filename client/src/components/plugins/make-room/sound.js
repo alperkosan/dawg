@@ -20,7 +20,10 @@ export function endOf(peaks, { at, gap }) {
   return end;
 }
 
-/** The same passages at the same speed: a picture of one take fits another. */
+/** Where a beat of what was listened to lies, in ms. */
+export const msAt = ({ laid, bpm }, beat) => (laid?.tempo ? laid.tempo.secondsAt(beat) * 1000 : (beat * 60000) / bpm);
+
+/** The same passages at the same speed (a moved tempo is in the key): a picture of one take fits another. */
 export const signOf = (laid, bpm) => (laid ? `${bpm}|${laid.passages.map((p) => `${p.key}:${p.at}`).join()}` : '');
 
 /** Is the start of the bass covered by the ring of the kick, not once but as a rule? */

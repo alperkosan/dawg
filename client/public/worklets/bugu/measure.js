@@ -89,7 +89,7 @@ export function pairs(layers, levels, rate) {
 /** A prepared chain at the start of its own time: the same work gives the same result, whatever was done before it. */
 export function rewind(chain, beat, bpm) {
   globalThis.currentTime = 0;
-  chain.sync(beat, 0, bpm);
+  chain.sync(beat, 0, (beat * 60) / bpm);
 }
 
 /** Runs a whole sound through a chain. `events` of the song in frames; the latency is taken off. */

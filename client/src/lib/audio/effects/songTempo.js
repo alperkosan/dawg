@@ -12,7 +12,7 @@ import { TempoMap, stepAt, stepsOf } from '@/lib/automation/tempoMap';
 
 let transport = null;
 const live = new Set(); // WeakRefs to WorkletEffects with a tempo
-const renders = new WeakMap(); // offline context -> { map, beats, end }
+const renders = new WeakMap(); // offline context -> { bpm, beats, offset, song, map, steps }
 const downstream = new WeakMap();
 const wraps = new WeakMap();
 const listeners = new Set();
@@ -45,13 +45,17 @@ export function setLiveTiming(inserts) {
 
 export const isOffline = (context) => renders.has(context) ||  typeof OfflineAudioContext !== 'undefined' && context instanceof OfflineAudioContext;
 
+/** The tempo map of the song that is open in the player, or null where it keeps one tempo. */
+export const movingTempo = () => (transport?.tempoMap?.moves ? transport.tempoMap : null);
+
 /** An offline render starts at `beats` in the song. `song`: { clips, patterns, instruments, tracks } for effects that read notes. */
 export function setRenderPosition(context, bpm, beats = 0, offset = null, song = null, map = null, end = beats) {
   const steps = map?.moves ? stepsOf(map, beats, end) : null;
-  renders.set(context, { bpm, beats, offset, song, steps });
+  renders.set(context, { bpm, beats, offset, song, map, steps });
 }
 
-export const renderSong = (context) => { const { song, bpm } = renders.get(context) || {}; return song && { ...song, bpm }; };
+/** The song of a render. `tempo`: its map, only where the tempo moves. */
+export const renderSong = (context) => { const { song, bpm, map } = renders.get(context) || {}; return song && { ...song, bpm, ...(map?.moves && { tempo: map }) }; };
 
 export function songTiming(context, effect = null) {
   if (renders.has(context) || isOffline(context)) {
