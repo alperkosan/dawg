@@ -4,10 +4,14 @@
  * Tells the attack of a sound from its sustain and gives each its own gain.
  * Works on the whole sound, or on one band (low, mid, high) and leaves the rest alone.
  *
+ * That is `engine` 0, the sound of projects from before 2027. With `engine` 1 `attack` pushes hits, `tail`, `ring`, `top` and
+ * `output` do the rest and nothing is chosen by band: see ../transient/shaper.js. It is late by latencyOf() samples.
+ *
  * Posts { type: 'shape', level, gain }: for each of the last 8 blocks, the peak that
  * came in (linear, of the band being shaped) and the gain applied to it.
  */
 import { gated } from '../idle-gate.js';
+import { Shaper } from '../transient/shaper.js';
 
 const { abs, exp, floor, max, min, pow, sin, PI } = Math;
 const FLOOR = 10 ** (-90 / 20); // nothing below it counts as a hit or is lifted
@@ -36,7 +40,12 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
       db('highAttack'),
       db('highSustain'),
       { name: 'lowCrossover', defaultValue: 200, minValue: 50, maxValue: 1000, automationRate: 'k-rate' },
-      { name: 'highCrossover', defaultValue: 5000, minValue: 2000, maxValue: 15000, automationRate: 'k-rate' }
+      { name: 'highCrossover', defaultValue: 5000, minValue: 2000, maxValue: 15000, automationRate: 'k-rate' },
+      { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
+      { name: 'tail', defaultValue: 0, minValue: 0, maxValue: 2000, automationRate: 'k-rate' }, // ms after a hit where its tail ends, 0 leaves it
+      { name: 'ring', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' }, // share of its fall that is taken back
+      { name: 'output', defaultValue: 0, minValue: -12, maxValue: 12, automationRate: 'k-rate' },
+      { name: 'top', defaultValue: 24, minValue: -48, maxValue: 24, automationRate: 'k-rate' } // dBFS where pushed hits end
     ];
   }
 
@@ -62,6 +71,12 @@ class TransientDesignerProcessor extends AudioWorkletProcessor {
     const input = inputs[0];
     const output = outputs[0];
     if (!input || !input[0] || !output || !output[0]) return true;
+
+    if (parameters.engine[0] >= 0.5) {
+      this.shaper ||= new Shaper(this.sampleRate);
+      this.shaper.process(input, output, { attack: parameters.attack[0], tail: parameters.tail[0] / 1000, ring: parameters.ring[0], mix: parameters.mix[0], output: parameters.output[0], top: parameters.top[0] });
+      return true;
+    }
 
     const target = floor(parameters.frequencyTargeting[0]);
     const attackGain = pow(10, parameters[ATTACK[target]][0] / 20);

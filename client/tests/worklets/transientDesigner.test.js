@@ -1,4 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { EffectFactory } from '@/lib/audio/effects/EffectFactory';
+import { olderSettings } from '@/lib/audio/effects/olderSettings';
+import { latencyOf } from '../../public/worklets/transient/shaper.js';
 
 let Processor;
 beforeAll(async () => {
@@ -11,14 +14,15 @@ const lin = (db) => 10 ** (db / 20);
 const signal = (rate, seconds, fn) => Float32Array.from({ length: 128 * Math.ceil(rate * seconds / 128) }, (_, i) => fn(i / rate, i));
 const sine = (hz, t) => Math.sin(2 * Math.PI * hz * t);
 
-function run(settings, x, rate = 44100, move) {
+function run(settings, x, rate = 44100, move) { return runBoth(settings, [x], rate, move)[0]; }
+function runBoth(settings, x, rate = 44100, move) {
   globalThis.sampleRate = rate;
   const node = new Processor();
   const params = Object.fromEntries(Processor.parameterDescriptors.map((p) => [p.name, [settings[p.name] ?? p.defaultValue]]));
-  const y = new Float32Array(x.length);
-  for (let i = 0; i < x.length; i += 128) {
+  const y = x.map((side) => new Float32Array(side.length)), block = (sides, i) => sides.map((side) => side.subarray(i, i + 128));
+  for (let i = 0; i < x[0].length; i += 128) {
     move?.(i, params);
-    node.process([[x.subarray(i, i + 128)]], [[y.subarray(i, i + 128)]], params);
+    node.process([block(x, i)], [block(y, i)], params);
   }
   return y;
 }
@@ -81,5 +85,87 @@ describe('transient designer', () => {
     expect(step).toBeLessThan(1.05 * steady);
     x.set([NaN, Infinity], 5000);
     expect(run(shape, x).every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('transient, the engine of new projects', () => {
+  const late = (rate = 44100) => latencyOf(rate);
+  /** What comes out, moved back to where it came in */
+  const shaped = (settings, x, rate = 44100, move) => {
+    const y = run({ engine: 1, ...settings }, Float32Array.from({ length: x.length + 1024 }, (_, i) => x[i] || 0), rate, move);
+    return y.subarray(late(rate), late(rate) + x.length);
+  };
+  const drum = (rate, at = [0.1], level = 1, falls = 0.08) => signal(rate, 1, (t) => at.reduce((sum, from) => (t < from ? sum : sum + level * 0.4 * Math.exp((from - t) / falls) * (sine(180, t - from) + 0.5 * sine(2500, t - from) + 0.4 * sine(7000, t - from))), 0));
+  /** Seconds after 0.1 until the sound has fallen by 30 dB for good */
+  const lasts = (x, rate) => { let top = 0, end = 0; const w = Math.round(rate * 0.005); for (let i = Math.round(0.1 * rate); i + w < x.length; i += w) { const p = x.subarray(i, i + w).reduce((s, v) => s + v * v, 0); top = Math.max(top, p); if (p > top / 1000) end = (i + w) / rate - 0.1; } return end; };
+
+  it('is what projects do not get that were saved without it, and is as late as the mixer thinks', () => {
+    expect(olderSettings('TransientDesigner')).toEqual({ engine: 0 });
+    for (const rate of [44100, 48000, 96000]) {
+      expect(EffectFactory.getLatencySamples('TransientDesigner', { attack: 6 }, rate)).toBe(0);
+      expect(EffectFactory.getLatencySamples('TransientDesigner', { attack: 6, engine: 1 }, rate)).toBe(latencyOf(rate));
+      const x = drum(rate), y = shaped({}, x, rate);
+      expect(x.every((v, i) => Math.abs(v - y[i]) < 1e-6)).toBe(true);
+    }
+  });
+
+  it.each([44100, 48000, 96000])('makes hits as much harder as asked, from their first sample and at every level, at %i Hz', (rate) => {
+    for (const level of [1, 0.1, 0.01]) {
+      const x = drum(rate, [0.1], level);
+      expect(gain(x, shaped({ attack: 6 }, x, rate), rate, 0.1, 0.103)).toBeCloseTo(6, 0);
+      expect(gain(x, shaped({ attack: 6 }, x, rate), rate, 0.1, 0.101)).toBeGreaterThan(5.5);
+      expect(gain(x, shaped({ attack: -6 }, x, rate), rate, 0.1, 0.103)).toBeLessThan(-4);
+      expect(Math.abs(gain(x, shaped({ attack: 6 }, x, rate), rate, 0.18, 0.3))).toBeLessThan(0.1);
+    }
+  });
+
+  it('hears fast and soft hits after loud ones', () => {
+    const times = [0.1, 0.154, 0.208, 0.262, 0.316, 0.37], x = signal(44100, 0.5, (t) => times.reduce((sum, from, i) => (t < from ? sum : sum + [0.5, 0.05, 0.3, 0.04, 0.03, 0.2][i] * Math.exp((from - t) / 0.006) * sine(8000, t - from)), 0));
+    const y = shaped({ attack: 6 }, x);
+    for (const at of times) expect(gain(x, y, 44100, at, at + 0.005), `${at} s`).toBeGreaterThan(4.5);
+  });
+
+  it('takes nothing that stands for a hit, and does not lift the room', () => {
+    let seed = 7;
+    const noise = () => 2 * (seed = seed * 16807 % 2147483647) / 2147483647 - 1;
+    for (const fn of [() => 0.3 * noise(), (t) => 0.5 * sine(40, t), (t) => 0.15 * (sine(220, t) + sine(277, t) + sine(330, t) + sine(440, t)), (t) => 0.4 * (2 * ((55 * t) % 1) - 1)]) {
+      const x = signal(44100, 2, fn);
+      expect(Math.abs(gain(x, shaped({ attack: 12 }, x), 44100, 1, 2))).toBeLessThan(0.1);
+    }
+    const x = drum(44100).map((v) => v + 0.001 * noise());
+    expect(Math.abs(gain(x, shaped({ ring: 0.7 }, x), 44100, 0.85, 0.99))).toBeLessThan(0.5);
+  });
+
+  it('ends a tail sooner or later, and more so the further it is asked', () => {
+    const x = drum(44100), own = lasts(x, 44100), shorter = [60, 120, 200].map((tail) => lasts(shaped({ tail }, x), 44100)), longer = [0.2, 0.4, 0.6].map((ring) => lasts(shaped({ ring }, x), 44100));
+    const all = [...shorter, own, ...longer];
+    expect(all).toEqual([...all].sort((a, b) => a - b));
+    expect(new Set(all).size).toBe(all.length);
+    expect(shorter[0]).toBeLessThan(0.06);
+    expect(longer[2]).toBeGreaterThan(1.7 * own);
+  });
+
+  it('does not bring back a closed kick with a hi-hat', () => {
+    const x = signal(44100, 0.6, (t) => (t < 0.1 ? 0 : 0.5 * Math.exp((0.1 - t) / 0.2) * sine(60, t - 0.1)) + (t < 0.3 ? 0 : 0.1 * Math.exp((0.3 - t) / 0.02) * sine(9000, t - 0.3)));
+    const y = shaped({ tail: 80 }, x), low = (s) => { let a = 0, b = 0, sum = 0; for (let i = Math.round(0.31 * 44100); i < 0.36 * 44100; i++) { a += 0.02 * (s[i] - a); b += 0.02 * (a - b); sum += b * b; } return sum; };
+    expect(10 * Math.log10(low(y) / low(x))).toBeLessThan(-25);
+  });
+
+  it('keeps both sides in place and pushed hits below the top', () => {
+    const left = drum(44100), right = drum(44100).map((v) => 0.3 * v), pad = (x) => Float32Array.from({ length: x.length + 1024 }, (_, i) => x[i] || 0);
+    const [a, b] = runBoth({ engine: 1, attack: 9, tail: 150 }, [pad(left), pad(right)]);
+    for (let i = 4500; i < 20000; i += 7) expect(b[i]).toBeCloseTo(0.3 * a[i], 6);
+    const peak = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0), own = peak(left), held = shaped({ attack: 9, top: 20 * Math.log10(own) }, left);
+    expect(peak(shaped({ attack: 9 }, left))).toBeGreaterThan(2 * own);
+    expect(peak(held)).toBeLessThan(1.05 * own);
+    expect(gain(left, held, 44100, 0.1, 0.12)).toBeGreaterThan(1);
+  });
+
+  it('moves without a click and gets over a broken sample', () => {
+    const x = signal(44100, 1, (t) => 0.4 * Math.min(1, t / 0.2) * sine(200, t)), steps = (y) => { let most = 0; for (let i = 22000; i < 43000; i++) most = Math.max(most, Math.abs(y[i + 1] - 2 * y[i] + y[i - 1])); return most; };
+    for (const change of [{ attack: 12 }, { tail: 100 }, { ring: 0.8 }]) expect(steps(shaped({}, x, 44100, (i, params) => { if (i >= 22016) for (const [key, v] of Object.entries(change)) params[key][0] = v; }))).toBeLessThan(1.05 * steps(x));
+    const broken = drum(44100);
+    broken.set([NaN, Infinity], 5000);
+    expect(shaped({ attack: 6, tail: 100, ring: 0.5 }, broken).every(Number.isFinite)).toBe(true);
   });
 });

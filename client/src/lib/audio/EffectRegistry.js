@@ -127,7 +127,13 @@ export class EffectRegistry {
         { name: 'highAttack', defaultValue: 0, minValue: -12, maxValue: 12 },
         { name: 'highSustain', defaultValue: 0, minValue: -12, maxValue: 12 },
         { name: 'lowCrossover', defaultValue: 200, minValue: 50, maxValue: 1000 },
-        { name: 'highCrossover', defaultValue: 5000, minValue: 2000, maxValue: 15000 }
+        { name: 'highCrossover', defaultValue: 5000, minValue: 2000, maxValue: 15000 },
+        // The engine of public/worklets/transient/shaper.js. 0: the sound of older projects, the settings below belong to 1
+        { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'tail', defaultValue: 0, minValue: 0, maxValue: 2000 }, // ms after a hit where its tail ends, 0 leaves it
+        { name: 'ring', defaultValue: 0, minValue: 0, maxValue: 1 }, // how much more slowly it falls
+        { name: 'output', defaultValue: 0, minValue: -12, maxValue: 12 }, // dB
+        { name: 'top', defaultValue: 24, minValue: -48, maxValue: 24 } // dBFS where pushed hits end
       ]
     });
 
