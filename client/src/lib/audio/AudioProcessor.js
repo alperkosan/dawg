@@ -5,6 +5,8 @@
  * Supports normalization, effects, format conversion, and more
  */
 
+import { truePeakOf } from './exportLevel.js';
+
 export class AudioProcessor {
   constructor() {
     this.sampleRate = 44100;
@@ -24,6 +26,7 @@ export class AudioProcessor {
   async processAudio(audioBuffer, options = {}) {
     const {
       normalize = false,
+      ceiling = null, // { level, truePeak } a limiter holds the sound under, see exportLevel.js
       fadeIn = false,
       fadeOut = false,
       fadeInDuration = 0.1,
@@ -47,7 +50,7 @@ export class AudioProcessor {
 
     // Apply normalization
     if (normalize) {
-      processedBuffer = await this._normalize(processedBuffer);
+      processedBuffer = await this._normalize(processedBuffer, ceiling);
     }
 
     // Apply fade in
@@ -85,9 +88,9 @@ export class AudioProcessor {
   // =================== AUDIO EFFECTS ===================
 
   /**
-   * Normalize audio to maximum amplitude
+   * Normalize audio to maximum amplitude, or to the ceiling it was limited to
    */
-  async _normalize(audioBuffer) {
+  async _normalize(audioBuffer, ceiling = null) {
     const numberOfChannels = audioBuffer.numberOfChannels;
     const length = audioBuffer.length;
     const sampleRate = audioBuffer.sampleRate;
@@ -108,8 +111,10 @@ export class AudioProcessor {
       }
     }
 
+    if (ceiling?.truePeak) peak = await truePeakOf(Array.from({ length: numberOfChannels }, (_, channel) => audioBuffer.getChannelData(channel)));
+
     // Apply normalization if peak > 0
-    const normalizationFactor = peak > 0 ? this.maxAmplitude / peak : 1;
+    const normalizationFactor = peak > 0 ? (ceiling?.level ?? this.maxAmplitude) / peak : 1;
 
     for (let channel = 0; channel < numberOfChannels; channel++) {
       const inputData = audioBuffer.getChannelData(channel);

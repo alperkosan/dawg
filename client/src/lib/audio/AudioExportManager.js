@@ -9,6 +9,7 @@ import { busesFedBy } from './mixerRoutes.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { AudioProcessor } from './AudioProcessor';
+import { ceilingOf } from './exportLevel.js';
 import { FileManager } from './FileManager';
 import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton RenderEngine
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
@@ -165,17 +166,20 @@ export class AudioExportManager {
    */
   async _exportSinglePattern(patternData, settings) {
     const isFreeze = settings.type === EXPORT_TYPES.FREEZE;
+    const includeMasterEffects = settings.includeMasterEffects ?? !isFreeze;
+    const ceiling = isFreeze ? null : await this._ceiling({ ...settings, includeMasterEffects });
     const renderResult = await this.renderEngine.renderPattern(patternData, {
       sampleRate: settings.quality.sampleRate,
       bitDepth: settings.quality.bitDepth,
       includeEffects: settings.includeEffects,
-      includeMasterEffects: settings.includeMasterEffects ?? !isFreeze,
+      includeMasterEffects,
       fadeOut: settings.fadeOut ?? !isFreeze
     });
 
     // Process audio (normalize, fade, etc.)
     const processedAudio = await this.audioProcessor.processAudio(renderResult.audioBuffer, {
       normalize: settings.normalize,
+      ceiling,
       fadeOut: settings.fadeOut
     });
 
@@ -203,6 +207,21 @@ export class AudioExportManager {
     fileInfo.buffer = processedAudio;
 
     return [fileInfo];
+  }
+
+  /**
+   * The ceiling a whole mix is held under by a limiter on the master, for its file: where normalizing brings the highest peak.
+   * Null without one, and for everything that is not a whole mix through the master. Every export of a mix asks here.
+   * @param {object} settings - as they are exported
+   * @param {boolean} [inSong] - the automation of the song is heard in it
+   */
+  async _ceiling({ normalize, includeEffects = true, includeMasterEffects = true }, inSong = false) {
+    if (!normalize || !includeEffects || !includeMasterEffects) return null;
+    const { useMixerStore } = await import('../../store/useMixerStore');
+    const { useArrangementStore } = await import('../../store/useArrangementStore');
+    const { arrangementClips = [], arrangementTracks = [] } = useArrangementStore.getState();
+    const plan = inSong && arrangementClips.some((clip) => !isAutomation(clip)) ? automationPlan(arrangementClips, arrangementTracks) : null;
+    return ceilingOf(useMixerStore.getState().mixerTracks.find(({ id }) => id === 'master')?.insertEffects, plan);
   }
 
   /**
@@ -1314,8 +1333,9 @@ export class AudioExportManager {
 
   /** The song as a file to share. Its length is in seconds. */
   async exportSong() {
+    const ceiling = await this._ceiling({ normalize: true }, true);
     const audioBuffer = await this.renderSong();
-    const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, fadeOut: true });
+    const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, ceiling, fadeOut: true });
     return { file: await this.audioProcessor.audioBufferToWav(processed, 16), duration: processed.duration };
   }
 
@@ -1357,6 +1377,7 @@ export class AudioExportManager {
 
       const { usePlaybackStore } = await import('../../store/usePlaybackStore');
       const bpm = usePlaybackStore.getState().bpm || 120; // what is heard; an arrangement's own `tempo` is never set by anybody
+      const ceiling = await this._ceiling(settings, true);
       const audioBuffer = await this.renderSong(onProgress && ((share) => onProgress(Math.round(share * 60), 'rendering')), {
         sampleRate: settings.quality.sampleRate || 44100,
         includeEffects: settings.includeEffects,
@@ -1368,6 +1389,7 @@ export class AudioExportManager {
       // Process
       const processedBuffer = await this.audioProcessor.processAudio(audioBuffer, {
         normalize: settings.normalize,
+        ceiling,
         fadeIn: settings.fadeIn,
         fadeOut: settings.fadeOut,
         fadeInDuration: settings.fadeInDuration,
@@ -1469,6 +1491,7 @@ export class AudioExportManager {
 
     if (onProgress) onProgress(40);
 
+    const ceiling = channelId === 'master' ? await this._ceiling(settings) : null;
     const renderResult = await this.renderEngine.renderPattern(fullPatternData, {
       sampleRate: settings.quality.sampleRate || 44100,
       bitDepth: settings.quality.bitDepth || 16,
@@ -1481,6 +1504,7 @@ export class AudioExportManager {
 
     const processedBuffer = await this.audioProcessor.processAudio(renderResult.audioBuffer, {
       normalize: settings.normalize,
+      ceiling,
       fadeOut: settings.fadeOut,
       fadeIn: settings.fadeIn
     });

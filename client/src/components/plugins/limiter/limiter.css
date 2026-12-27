@@ -22,7 +22,8 @@
 .limiter .limiter-song:focus-visible { outline-offset: -3px; }
 .limiter-song canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
 .limiter-song canvas + canvas { pointer-events: none; }
-.limiter-song[data-old] canvas:first-child, .limiter[data-off] .limiter-song canvas { opacity: .38; }
+.limiter-song[data-old] canvas:first-child { opacity: .62; }
+.limiter[data-off] .limiter-song canvas { opacity: .38; }
 .limiter-song p, .limiter-legend { position: absolute; pointer-events: none; white-space: nowrap; }
 .limiter .limiter-roof { left: 0; top: 0; padding: 2px 9px 3px 14px; border-radius: 0 0 7px; background: #321a33; font-size: 12px; font-weight: 640; }
 .limiter-roof small { margin-left: 5px; color: var(--quiet); font-size: 12px; font-weight: 500; }
@@ -33,7 +34,8 @@
 .limiter .limiter-share { left: 50%; top: 50%; padding: 6px 14px 7px; border-radius: 7px; background: var(--bone); color: #2a1127; font-size: 13.5px; font-weight: 680; font-variant-numeric: tabular-nums; transform: translate(-50%, -50%); }
 
 .limiter-way { flex: none; display: grid; grid-template-columns: auto auto 1fr; align-items: baseline; gap: 0 14px; padding: 10px 16px 0; }
-.limiter-way[data-old] { opacity: .45; }
+.limiter .limiter-song[data-old] .limiter-share { left: auto; top: auto; right: 10px; bottom: 25px; padding: 3px 10px 4px; font-size: 12px; transform: none; }
+.limiter-way[data-old] :is(.limiter-track, .limiter-under button) { opacity: .6; }
 .limiter-way label { font-size: 15.5px; font-weight: 720; font-stretch: 104%; }
 .limiter-way output { grid-column: 3; color: var(--quiet); font-size: 12.5px; font-weight: 560; font-variant-numeric: tabular-nums; text-align: right; }
 .limiter .limiter-refer, .limiter .limiter-link { color: var(--quiet); font-size: 12.5px; text-decoration: underline; text-underline-offset: 3px; justify-self: start; }
@@ -68,6 +70,7 @@
 .limiter-says [data-mark=ready], .limiter-says [data-mark=needless] { background: var(--rose); color: #2a1127; }
 .limiter-says [data-mark=crushed], .limiter-says [data-mark=watch] { background: var(--hot); color: #2b1300; }
 .limiter-says [data-mark=quiet], .limiter-says [data-mark=little] { background: var(--dim); color: #fff; }
+.limiter .limiter-says b[data-old] { background: none; box-shadow: inset 0 0 0 1.5px var(--quiet); color: var(--quiet); }
 .limiter-says > div { flex: 1; min-width: 0; }
 .limiter-says p { font-size: 14.5px; font-weight: 640; line-height: 1.25; }
 .limiter .limiter-says p + p { margin-top: 2px; color: var(--quiet); font-size: 13px; font-weight: 500; }
@@ -109,9 +112,9 @@
 .limiter .limiter-dial [role=switch][aria-checked=true] { background: radial-gradient(circle at 23px 50%, #2a1127 6px, transparent 6.5px), var(--rose); }
 .limiter[data-narrow] .limiter-fine { grid-template-columns: 1fr 1fr; }
 
-.limiter-blank { position: absolute; inset: 38px 0 0; display: grid; align-content: center; justify-items: center; gap: 7px; padding: 0 30px; background: var(--plate); text-align: center; }
+.limiter-blank { position: absolute; inset: 0; display: grid; cursor: default; align-content: center; justify-items: center; gap: 7px; padding: 0 30px; background: var(--plate); text-align: center; }
 .limiter-blank b { font-size: 20px; font-weight: 720; font-stretch: 104%; }
-.limiter .limiter-blank p { max-width: 46ch; color: var(--quiet); font-size: 14px; }
+.limiter .limiter-blank p { position: static; white-space: normal; max-width: 46ch; color: var(--quiet); font-size: 14px; }
 .limiter .limiter-blank .limiter-do { margin-top: 6px; padding: 7px 16px 8px; font-size: 14px; }
 
 /* small: the same work in half the size */
@@ -122,6 +125,8 @@
 .limiter[data-size=small] .limiter-undo { padding: 1px 7px 2px; font-size: 11.5px; }
 .limiter[data-size=small] .limiter-roof { padding: 0 6px 1px 9px; font-size: 10.5px; }
 .limiter[data-size=small] .limiter-share { padding: 3px 9px 4px; font-size: 12px; }
+.limiter[data-size=small] .limiter-song[data-old] .limiter-share { right: 5px; bottom: 4px; padding: 1px 7px 2px; font-size: 10.5px; }
+.limiter[data-size=large] .limiter-song[data-old] .limiter-share { bottom: 32px; font-size: 14px; }
 .limiter[data-size=small] .limiter-way { gap: 0; padding: 4px 10px 0; }
 .limiter[data-size=small] .limiter-way label { grid-column: 1 / 3; font-size: 12.5px; }
 .limiter[data-size=small] .limiter-way output { font-size: 11px; }
@@ -138,7 +143,7 @@
 .limiter[data-size=small] .limiter-hear > div button { padding: 1px 8px 2px; font-size: 11.5px; }
 .limiter[data-size=small] .limiter-loop { gap: 4px; margin-left: auto; padding: 1px 8px 2px 6px; font-size: 11.5px; }
 .limiter[data-size=small] .limiter-loop svg { width: 12px; height: 12px; }
-.limiter[data-size=small] .limiter-blank { inset: 27px 0 0; gap: 3px; padding: 0 12px; }
+.limiter[data-size=small] .limiter-blank { gap: 2px; padding: 0 12px; }
 .limiter[data-size=small] .limiter-blank b { font-size: 14.5px; }
 .limiter[data-size=small] .limiter-blank p { font-size: 12px; }
 .limiter[data-size=small] .limiter-blank .limiter-do { padding: 3px 11px 4px; font-size: 12px; }
@@ -167,6 +172,5 @@
 .limiter[data-size=large] .limiter-fine-top b { font-size: 17px; }
 .limiter[data-size=large] .limiter-dial { grid-template: 24px 21px / 90px 1fr 64px; height: 54px; }
 .limiter[data-size=large] :is(.limiter-dial small, .limiter-dial output, .limiter-auto) { font-size: 14px; }
-.limiter[data-size=large] .limiter-blank { inset: 46px 0 0; }
 .limiter[data-size=large] .limiter-blank b { font-size: 26px; }
 .limiter[data-size=large] .limiter-blank p { font-size: 17px; }

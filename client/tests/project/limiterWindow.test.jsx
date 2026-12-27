@@ -34,7 +34,7 @@ const says = () => document.querySelector('.limiter-says').textContent;
 
 beforeEach(() => {
   studies.views = new Set();
-  studies.study = { status: ready(), watch(view) { studies.views.add(view); return () => studies.views.delete(view); }, near: vi.fn(async () => null), passage: vi.fn(async () => null), setOff: vi.fn(), retry: vi.fn(), onPlace: null };
+  studies.study = { status: ready(), canRepeat: true, watch(view) { studies.views.add(view); return () => studies.views.delete(view); }, near: vi.fn(async () => null), passage: vi.fn(async () => null), setOff: vi.fn(), retry: vi.fn(), onPlace: null };
   vi.stubGlobal('ResizeObserver', class { constructor(seen) { this.seen = seen; } observe() { this.seen(); } disconnect() {} });
   vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }));
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(720);
@@ -110,10 +110,99 @@ describe('the window of the Limiter', () => {
   it('does not show what was measured as if it still were true', () => {
     render(<Live />);
     show({ state: 'listening', share: 0.4, old: ready() });
-    expect(slider().disabled).toBe(true);
     expect(document.querySelector('.limiter-song').textContent).toContain('Şarkı değişti, yeniden dinliyorum: %40');
-    expect(says()).toContain('Dinliyorum');
-    expect(says()).not.toContain('Hazır');
+    expect(says()).toContain('Şarkının önceki hâline göre. Yenisini dinliyorum: %40');
+    expect(screen.getByText('eski öneri')).toBeTruthy();
+    expect(document.querySelector('.limiter-says [data-old]')).toBeTruthy();
+  });
+
+  it('goes on working while it listens again, and stays where it was put meanwhile', () => {
+    render(<Live />);
+    show({ state: 'listening', share: 0.4, old: ready() });
+    drag(-10);
+    expect(settings().gain).toBeCloseTo(8, 1);
+    expect(says()).toContain('Ezik');
+    fireEvent.click(screen.getByRole('radio', { name: 'Efektsiz' }));
+    expect(posted.mock.lastCall[0]).toMatchObject({ on: true });
+    expect(document.querySelector('.limiter-loop').disabled).toBe(false);
+    fireEvent.click(screen.getByText('Ayrıntı'));
+    expect(screen.getByLabelText('Release').disabled).toBe(false);
+    show(ready());
+    expect(settings().gain).toBeCloseTo(8, 1);
+    expect(commandManager.history).toHaveLength(1);
+  });
+
+  it('does not change the scale under the hand when a new measurement comes in', () => {
+    render(<Live />);
+    show({ state: 'listening', share: 0.4, old: ready() });
+    fireEvent.pointerDown(slider());
+    fireEvent.change(slider(), { target: { value: '-11' } });
+    const louder = [point(0, 0), point(3, 0.8), point(6, 2.8), point(9, 5)].map((p) => ({ ...p, loudness: p.loudness + 4 })), before = slider().max;
+    show(ready({ points: louder, advice: advise(louder) }));
+    expect(slider().max).toBe(before);
+    expect(settings().gain).toBeCloseTo(7, 1);
+    fireEvent.pointerUp(slider());
+    expect(Number(slider().max)).toBeCloseTo(Number(before) + 4, 1);
+    expect(settings().gain).toBeCloseTo(7, 1);
+    expect(commandManager.history).toHaveLength(1);
+  });
+
+  it('can be set in dB before anything was measured, and then belongs to the hand', () => {
+    put({ ...DEFAULTS });
+    studies.study.status = { state: 'listening', share: 0.2 };
+    studies.study.canRepeat = false;
+    render(<Live />);
+    expect(says()).toContain('Beklemeden elle de ayarlayabilirsin');
+    expect([slider().min, slider().max]).toEqual(['-12', '18']);
+    drag(3, 4.5);
+    expect(settings()).toMatchObject({ gain: 4.5, placed: true });
+    expect(commandManager.history).toHaveLength(1);
+    expect(says()).toContain('Elle koyduğun yer değişmez');
+  });
+
+  it('can be set by hand wherever the song cannot be heard', () => {
+    for (const state of ['long', 'short', 'failed', 'quiet', 'empty']) {
+      put({ ...DEFAULTS, placed: true });
+      commandManager.clear();
+      studies.study.status = { state, before: ready().before };
+      render(<Live />);
+      drag(6);
+      expect(settings().gain).toBe(6);
+      fireEvent.change(screen.getByLabelText('Release'), { target: { value: '0.8' } });
+      fireEvent.pointerUp(screen.getByLabelText('Release'));
+      expect(settings().release).toBeGreaterThan(300);
+      expect(commandManager.history).toHaveLength(2);
+      cleanup();
+    }
+    put({ ...DEFAULTS }); // a new one in an empty song: nothing to set yet
+    studies.study.status = { state: 'empty' };
+    render(<Live />);
+    expect(slider()).toBeNull();
+  });
+
+  it('goes to the new settings also where nothing can be measured, and leaves the gain', () => {
+    put({ ...DEFAULTS, hold: 0, attack: 0.1, release: 100, gain: 5, placed: true });
+    studies.study.status = { state: 'long' };
+    render(<Live />);
+    fireEvent.click(screen.getByText('Yeni ayara geç'));
+    expect(settings()).toMatchObject({ hold: 12, attack: 1, gain: 5, placed: true });
+    expect(commandManager.history).toHaveLength(1);
+  });
+
+  it('turns back on the way to the new settings, or is taken over by the hand in one step', () => {
+    const old = { ...DEFAULTS, hold: 0, gain: 5, placed: true };
+    put(old);
+    render(<Live />);
+    fireEvent.click(screen.getByText('Yeni ayara geç'));
+    fireEvent.click(screen.getByText('Geri al'));
+    expect(settings()).toMatchObject(old);
+    expect(commandManager.history).toHaveLength(0);
+    fireEvent.click(screen.getByText('Yeni ayara geç'));
+    drag(-10);
+    expect(settings()).toMatchObject({ hold: 12, placed: true });
+    expect(commandManager.history).toHaveLength(1);
+    act(() => commandManager.history.at(-1).undo());
+    expect(settings()).toMatchObject(old);
   });
 
   it('keeps an older sound until somebody asks for the new one, in one step', () => {

@@ -6,7 +6,7 @@
  * what was heard. It moves the Limiter once, when a new one has heard the song for the first time, and never again.
  *
  * status: { state, … }
- *   'listening' { share, before?, old?, same? }  before: how the song arrives, as soon as that is known; old: what was ready before; same: only the settings are new
+ *   'listening' { share, before?, old?, same? }  before: how the song arrives, as soon as that is known; old: what was ready before, and still can be worked with; same: only the settings are new
  *   'ready'     { notes, points, before, advice, hits, peaks, bars, length, line, song, moved, outside, channel }
  *   'empty' | 'short' | 'long' | 'quiet' { before } | 'failed'
  */
@@ -67,7 +67,9 @@ export class Study {
     this.notes = at[0] !== 'master';
     this.status = { state: 'listening', share: 0 };
     this.views = new Set();
-    this.sound = null; // { name, x, id, … }: what the crew holds
+    this.sound = null; // { name, x, id, … }: what the crew holds of the song that is shown
+    this.next = null; // the same of the song that is being measured
+    this.deaf = null; // name of the song in which there was nothing to measure
   }
 
   watch(view) {
@@ -98,7 +100,7 @@ export class Study {
     clearTimeout(this.idle);
     this.stops.forEach((stop) => stop());
     this.crew?.stop();
-    this.crew = this.sound = this.wanted = null;
+    this.crew = this.sound = this.next = this.wanted = null;
   }
 
   /** What the project says now. A change of the song is told at once, and heard a moment later. */
@@ -107,24 +109,34 @@ export class Study {
     if (this.gone || !fx) return;
     const settings = clean(fx.settings);
     let song, part;
-    try { song = songNow(); part = partFor(song, this.at); } catch (error) { console.warn('Limiter could not read the song:', error); this.say({ state: 'failed' }); return; }
+    try { song = songNow(); part = partFor(song, this.at); } catch (error) { console.warn('Limiter could not read the song:', error); this.wanted = null; this.say({ state: 'failed' }); return; }
     const key = `${part.name}|${toneOf(settings, this.notes)}`, moving = movesOf(song, this.at, settings, 1), outside = this._outside(settings);
     this.settings = settings;
     this.now = { song, part, key, name: part.name };
     if (isSilent(part)) { this.wanted = null; this.say({ state: 'empty' }); return; }
     if (isShort(song) || isLong(song)) { this.wanted = null; this.say({ state: isShort(song) ? 'short' : 'long' }); return; }
-    // Moved further than was measured, by undo or by a preset
-    const { state, points } = this.status, axis = this.notes ? 'level' : 'gain', here = this.notes ? cutAt(settings) : settings.gain, beyond = state === 'ready' && points && !(this.notes ? here > points[0].level || here >= points.at(-1).level - 0.1 : here >= points[0][axis] - 0.1 && here <= points.at(-1)[axis] + 0.1);
-    if (beyond) { known.delete(key); this.wanted = null; }
-    if (this.wanted === key && this.status.state !== 'failed') {
-      if (this.status.state === 'ready') this._around(outside, moving);
+    // Moved further than was measured, by undo, by a preset or by hand before anything was measured
+    const { state } = this.status;
+    if (state === 'ready' && this._isBeyond(this.status.points, settings)) { known.delete(key); this.wanted = null; }
+    // Where nothing could be heard, a turn at its own settings is no reason to try again
+    if (this.deaf === part.name && (state === 'failed' || state === 'empty' || (state === 'quiet' && isQuiet(this.status.before, settings)))) { this.wanted = key; return; }
+    if (this.wanted === key) {
+      if (state === 'ready') this._around(outside, moving);
+      else if (this.status.old) this._aroundOld(outside);
       return;
     }
     this.wanted = key;
     const kept = known.get(key);
     if (kept) { remember(known, key, kept); this._ready(kept); return; }
-    this.say({ state: 'listening', share: 0, same: this.sound?.name === part.name, old: state === 'ready' ? this.status : this.status.old });
-    this._listen(first || this.sound?.name === part.name ? 0 : PATIENCE);
+    this.say({ state: 'listening', share: 0, same: this._has(part.name), old: state === 'ready' ? this.status : this.status.old });
+    if (this.status.old) this._aroundOld(outside);
+    this._listen(first || this._has(part.name) ? 0 : PATIENCE);
+  }
+
+  _has(name) { return this.sound?.name === name || this.next?.name === name; }
+  _isBeyond(points, settings) {
+    if (this.notes) { const here = cutAt(settings); return here <= points[0].level && here < points.at(-1).level - 0.1; }
+    return settings.gain < points[0].gain - 0.1 || settings.gain > points.at(-1).gain + 0.1;
   }
 
   /** Only the latest song counts; a render that has begun is let finish, two at once would slow down the studio. */
@@ -138,53 +150,66 @@ export class Study {
         const { wanted } = this;
         try { if (await this._study(wanted)) break; } catch (error) {
           if (this.gone) break;
-          if (wanted === this.wanted) { console.warn('Limiter could not listen to the song:', error); this.say({ state: 'failed' }); break; }
+          if (wanted === this.wanted) { console.warn('Limiter could not listen to the song:', error); this.deaf = this.now.name; this.say({ state: 'failed' }); break; }
         }
       }
       this.busy = null;
     })();
   }
 
-  retry() { this.wanted = null; this.tries = 0; this._look(true); }
+  retry() { this.wanted = this.deaf = null; this.tries = 0; this._look(true); }
 
-  /** The crew holds the sound of `name`. Rendered again when it was let go. */
+  /** The crew holds the sound of a song beside the one that is shown. Rendered again when it was let go. */
   async _hold(now, onShare) {
-    if (this.sound?.name === now.name) return this.sound;
+    if (this._has(now.name)) return this.sound?.name === now.name ? this.sound : this.next;
     const x = await render(now.song, now.part, onShare);
     if (this.gone) return null;
     this.crew ||= new Crew();
-    if (this.sound) this.crew.close(this.sound.id);
-    this.sound = null;
+    if (this.next) this.crew.close(this.next.id);
+    this.next = null;
     const hits = this.notes ? [] : hitsOf(now.song, now.part), find = this.notes || !hits.length, held = await this.crew.open(x, hits.map(({ at }) => at), { find, notes: this.notes });
     if (this.gone) return null;
-    this.sound = { name: now.name, x, id: held.id, before: held.before, peaks: held.peaks, hits: find ? held.hits.map((at) => ({ at, kind: this.notes ? 'note' : 'hit' })) : hits };
-    return this.sound;
+    this.next = { name: now.name, x, id: held.id, before: held.before, peaks: held.peaks, hits: find ? held.hits.map((at) => ({ at, kind: this.notes ? 'note' : 'hit' })) : hits };
+    const { next } = this;
+    this._turn();
+    return next;
+  }
+
+  /** What was measured is shown now, and the sound before it can go */
+  _turn() {
+    if (!this.next || this.status.state !== 'ready' || this.next.name !== this.now.name) return;
+    if (this.sound) this.crew.close(this.sound.id);
+    [this.sound, this.next] = [this.next, null];
   }
 
   /** @returns whether it is finished */
   async _study(key) {
     const { now, settings, notes } = this, stopped = () => this.gone || this.wanted !== key, share = (part) => { if (!stopped()) this.say({ ...this.status, state: 'listening', share: part }); };
     if (isLoading(now.part) && this.tries++ < RETRIES) { await wait(RETRY); this._look(); return false; }
-    const rendered = this.sound?.name === now.name, sound = await this._hold(now, (part) => share(0.6 * part));
+    const rendered = this._has(now.name), sound = await this._hold(now, (part) => share(0.6 * part));
     if (stopped()) return false;
     const { before, hits, peaks } = sound;
+    this.deaf = now.name;
     if (before.loudness <= -69) { this.say({ state: 'empty' }); return true; }
     if (!notes && isQuiet(before, settings)) { this.say({ state: 'quiet', before }); return true; }
+    this.deaf = null;
     this.say({ ...this.status, state: 'listening', share: rendered ? 0 : 0.6, before });
     const list = notes ? levelsFor(before, peaks, settings).map((level) => ({ level, ...settings, ...cutTo(settings, level) })) : gainsFor(before, settings).map((gain) => ({ ...settings, gain }));
     const points = await this.crew.points(sound.id, list, { before, notes }, (part) => share((rendered ? 0 : 0.6) + (rendered ? 1 : 0.4) * part), stopped);
     if (stopped()) return false;
     if (notes) points.forEach((point, i) => { point.level = list[i].level; });
     this._ready(remember(known, key, { before, points, hits, peaks }));
-    return true;
+    return this.status.state === 'ready';
   }
 
   _ready({ before, points, hits, peaks }) {
-    const { song } = this.now, { notes, settings } = this, fx = effectOf(this.at), moving = movesOf(song, this.at, settings, 1), outside = this._outside(settings);
+    const { song } = this.now, { notes } = this, fx = effectOf(this.at), settings = this.settings = clean(fx?.settings), moving = movesOf(song, this.at, settings, 1), outside = this._outside(settings);
     const advice = notes ? stickingOut(peaks) : advise(points);
     this.say({ state: 'ready', notes, before, points, hits, peaks, advice, bars: barsOf(song), length: before.length, line: song.line, song, moved: null, moves: Boolean(moving), outside, channel: channels.get(this.now.name) || null });
-    // A new one goes to its place. This belongs to adding it and is no step of its own
+    this._turn();
+    // A new one goes to its place, unless somebody put it somewhere meanwhile. This belongs to adding it and is no step of its own
     if (fx?.settings?.placed === false) this.onPlace?.(moving || !advice ? {} : notes ? cutTo(settings, advice.level) : { gain: advice.gain });
+    else if (this._isBeyond(points, settings)) { this._look(); return; }
     this._around(outside, moving);
   }
 
@@ -205,6 +230,13 @@ export class Study {
     this.say({ ...status, outside, moves: Boolean(moving), moved: moving ? status.moved : null });
     clearTimeout(this.idle);
     this.idle = setTimeout(() => this._extra(news).catch((error) => { if (!this.gone) console.warn('Limiter:', error); }), 150);
+  }
+
+  /** The same while it listens again: what stands behind it is known at once, only how much louder that is has to wait */
+  _aroundOld(outside) {
+    const { old } = this.status, had = old.outside?.next, { next } = outside;
+    if (next && had?.id === next.id && JSON.stringify(had.settings) === JSON.stringify(next.settings)) next.louder = had.louder;
+    if (JSON.stringify({ ...old.outside, gain: 0 }) !== JSON.stringify({ ...outside, gain: 0 })) this.say({ ...this.status, old: { ...old, outside } });
   }
 
   /** Answers that take longer and that nobody waits for */
@@ -249,14 +281,19 @@ export class Study {
 
   crewOrNew() { this.crew ||= new Crew(); return this.crew; }
 
+  /** The song that is shown: while a new one is listened to that is the one before */
+  async _shown() { return this.status.state === 'ready' ? this._hold(this.now) : this.sound; }
+  /** Can two bars of it be played? */
+  get canRepeat() { return this.status.state === 'ready' || Boolean(this.status.old && this.sound); }
+
   /** Two bars from near: { arriving, tops, cut }, with these settings */
   async near(from, to, settings) {
-    const { now } = this, sound = await this._hold(now);
-    if (!sound || this.gone) return null;
-    return this.crew.first('near', { id: sound.id, from, to, settings: clean(settings), moves: movesOf(now.song, this.at, clean(settings), sound.x[0].length) });
+    const sound = await this._shown(), song = this.status.song || this.status.old?.song;
+    if (!sound || !song || this.gone) return null;
+    return this.crew.first('near', { id: sound.id, from, to, settings: clean(settings), moves: movesOf(song, this.at, clean(settings), sound.x[0].length) });
   }
   /** Their sound as it arrives here, to be played */
-  async passage(from, to) { const sound = await this._hold(this.now); return sound && !this.gone ? { x: sound.x.map((side) => side.slice(from, to)), rate: RATE } : null; }
+  async passage(from, to) { const sound = await this._shown(); return sound && !this.gone ? { x: sound.x.map((side) => side.slice(from, to)), rate: RATE } : null; }
 
   /** Switched off from here: it is offered back */
   setOff(id) { this.off = id; }

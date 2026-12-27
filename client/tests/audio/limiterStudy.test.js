@@ -129,6 +129,56 @@ it('tells what follows it, and how much louder that makes the song', async () =>
   expect(jobs.renders).toHaveLength(1);
 });
 
+it('does not move one that was set by hand while it listened', async () => {
+  master(limiter({ placed: false }));
+  const study = studyOf(AT), place = vi.fn();
+  study.onPlace = place;
+  look(study);
+  master(limiter({ gain: 1, placed: true }));
+  await settle();
+  await settle(250);
+  expect(study.status.state).toBe('ready');
+  expect(place).not.toHaveBeenCalled();
+});
+
+it('keeps what was measured, and its sound, until the new song is ready; a drag meanwhile starts nothing over', async () => {
+  const study = studyOf(AT);
+  look(study);
+  await settle();
+  const { bars } = study.status, sound = study.sound;
+  let open;
+  jobs.wait = new Promise((resolve) => { open = resolve; });
+  useArrangementStore.setState({ patterns: { a: pattern([0]) } });
+  await settle(210);
+  await settle(1100);
+  expect(jobs.renders).toHaveLength(2);
+  expect(study.status.old.bars).toBe(bars);
+  expect(study.canRepeat).toBe(true);
+  expect(await study.passage(0, 1000)).not.toBeNull();
+  for (const gain of [1, 2, 3]) { master(limiter({ gain })); await settle(210); }
+  master(limiter({ gain: 3 }), { id: 'max', type: 'Maximizer', bypass: false, settings: {} });
+  await settle(210);
+  expect(study.status.old.outside.next.id).toBe('max'); // what stands behind it is told at once
+  expect(jobs.renders).toHaveLength(2);
+  expect(study.sound).toBe(sound);
+  open();
+  await settle();
+  expect(study.status.state).toBe('ready');
+  expect(study.sound).not.toBe(sound);
+  expect(jobs.renders).toHaveLength(2);
+});
+
+it('measures the place too that was found by hand far outside', async () => {
+  const study = studyOf(AT);
+  look(study);
+  master(limiter({ gain: 18 }));
+  await settle();
+  await settle(300);
+  expect(study.status.state).toBe('ready');
+  expect(study.status.points.at(-1).gain).toBe(18);
+  expect(jobs.renders).toHaveLength(1);
+});
+
 it('says why it cannot say anything', async () => {
   const study = studyOf(AT), state = async (ms = 1300) => { await settle(210); await settle(ms); return study.status.state; }, clip = useArrangementStore.getState().arrangementClips[0], clips = (...list) => useArrangementStore.setState({ arrangementClips: list });
   look(study);
@@ -141,12 +191,21 @@ it('says why it cannot say anything', async () => {
   jobs.fail = true;
   clips({ ...clip, duration: 8 });
   expect(await state()).toBe('failed');
+  const renders = jobs.renders.length;
+  master(limiter({ gain: 4, release: 200 }));
+  expect(await state()).toBe('failed'); // set by hand: that is no reason to try again
+  expect(jobs.renders).toHaveLength(renders);
   jobs.fail = false;
   study.retry();
   expect(await state()).toBe('ready');
   jobs.arriving = { truePeak: -28, peak: -28, loudness: -40 };
   clips({ ...clip, duration: 12 });
   expect(await state()).toBe('quiet');
+  const seen = [];
+  look(study, () => seen.push(study.status.state));
+  master(limiter({ gain: 4, release: 300 }));
+  expect(await state()).toBe('quiet');
+  expect(seen).not.toContain('listening'); // or the dial would go away under the hand
   jobs.arriving = null;
   clips(); // no arrangement yet: the open pattern
   expect(await state()).toBe('ready');

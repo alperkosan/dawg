@@ -11,8 +11,8 @@ export class Listening {
   /** { gain, trim }: both sides as loud as each other, see rules.js; null ends the comparison */
   compare(plain, even) { this.node?.port?.postMessage({ type: 'before', on: Boolean(plain && even), gain: even?.gain ?? 0, trim: even?.trim ?? 0 }); }
 
-  /** Two bars again and again, from where they arrive at the Limiter. `sound`: { x: [left, right], rate } */
-  start(sound) {
+  /** Two bars again and again, from where they arrive at the Limiter. `sound`: { x: [left, right], rate }. `share`: how far into them */
+  start(sound, share = 0) {
     this.stop();
     // A chain that was opened with the project is made of effects, one that was built by hand of bare nodes
     const { node } = this, context = node?.context, input = node?.inputNode || node;
@@ -25,8 +25,8 @@ export class Listening {
     gain.gain.setValueAtTime(0, context.currentTime);
     gain.gain.linearRampToValueAtTime(1, context.currentTime + 0.01);
     source.connect(gain).connect(input);
-    source.start();
-    this.playing = { source, gain, at: context.currentTime, seconds: buffer.duration };
+    source.start(0, share * buffer.duration);
+    this.playing = { source, gain, at: context.currentTime - share * buffer.duration, seconds: buffer.duration };
     return true;
   }
 

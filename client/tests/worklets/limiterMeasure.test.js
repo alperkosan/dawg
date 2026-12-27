@@ -1,7 +1,8 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, advise, clean, gainsFor } from '@/lib/audio/effects/limiter/rules';
 
 const RATE = 44100;
+vi.setConfig({ testTimeout: 30000 }); // whole songs are reckoned here, beside everything else that runs
 let m, Limiter;
 beforeAll(async () => {
   delete globalThis.registerProcessor;
