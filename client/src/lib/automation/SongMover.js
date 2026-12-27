@@ -168,7 +168,7 @@ export class SongMover {
       const keys = [...new Set([...Object.keys(values), ...Object.keys(before?.values || {})])];
       if (!keys.length) continue;
       if (before?.set === set && before.part === this._part(target) && keys.every((key) => same(values[key], before.values[key]))) continue;
-      this._tell(target, set, values, keys);
+      this._tell(target, set, values, keys, plan);
       if (Object.keys(values).length) this.told.set(receiver, { target, set, values, part: this._part(target) });
       else this.told.delete(receiver);
     }
@@ -193,7 +193,7 @@ export class SongMover {
     return target.kind === 'instrument' ? this.studio.instrument(target.instrumentId) : this._effect(target).node;
   }
 
-  _tell(target, set, values, keys) {
+  _tell(target, set, values, keys, plan) {
     const part = this._part(target);
     if (!part || !set) return;
     if (target.kind === 'instrument') {
@@ -205,7 +205,9 @@ export class SongMover {
     }
     if (keys[0].startsWith('mine.')) {
       const own = Object.entries(values).filter(([, value]) => value !== undefined).map(([key, value]) => [key.slice(5), value]);
-      part.move?.(own.length ? Object.fromEntries(own) : null);
+      // What else of this effect the song writes by itself
+      const written = [...plan.values()].filter(({ target: other }) => other.kind === 'effect' && other.effectId === target.effectId && !this._receiver(other)).map(({ target: other }) => other.key);
+      part.move?.(own.length ? Object.fromEntries(own) : null, ...(written.length ? [new Set(written)] : []));
       return;
     }
     // bands.<id>.<key>

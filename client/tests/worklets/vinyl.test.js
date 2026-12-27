@@ -327,6 +327,7 @@ describe('Vinyl', () => {
       last = message.angle;
       ticks.push(...message.ticks.map((t) => ({ ...t, turn })));
     };
+    node.port.onmessage({ data: { type: 'watch', on: true } });
     const source = note(40);
     for (let i = 0; i < source.length; i += 4 * RATE) source[i] = 0.0001; // keeps the needle down
     run({ ...OFF, crackle: 0.4 }, source, node);
@@ -398,6 +399,41 @@ describe('Vinyl', () => {
       beat = Math.max(beat, power + at(hz - 0.05) + at(hz + 0.05));
     }
     expect(beat / all).toBeLessThan(0.2);
+  });
+
+  it('only posts while somebody watches, and says how far the pitch is off', () => {
+    const node = start(), posted = [];
+    node.port.postMessage = (m) => posted.push(m);
+    run({ ...OFF, wow: 0.8 }, tone(440, 2), node);
+    expect(posted).toHaveLength(0);
+    node.port.onmessage({ data: { type: 'watch', on: true } });
+    run({ ...OFF, wow: 0.8 }, tone(440, 2), node);
+    expect(posted.length).toBeGreaterThan(80);
+    expect(Object.keys(posted[0]).sort()).toEqual(['angle', 'bend', 'on', 'ticks', 'type']);
+    expect(Math.max(...posted.map((m) => Math.abs(m.bend)))).toBeGreaterThan(5);
+    expect(Math.max(...posted.map((m) => Math.abs(m.bend)))).toBeLessThan(30);
+  });
+
+  it('gets dark and changes its level on demand, and is the same as ever without', () => {
+    const source = tone(440, 2).map((v, i) => v + 0.1 * sine(2500, i));
+    const plain = run({ ...OFF, wear: 0.8 }, source)[0], dark = run({ ...OFF, wear: 0.8, dark: 1 }, source)[0];
+    expect(20 * Math.log10(amplitude(dark, 2500) / amplitude(plain, 2500))).toBeLessThan(-6);
+    expect(Math.abs(20 * Math.log10(amplitude(dark, 440) / amplitude(plain, 440)))).toBeLessThan(0.5);
+    expect(rms(run({ ...OFF, wear: 0.8, level: 3 }, source)[0], 1) - rms(plain, 1)).toBeCloseTo(3, 1);
+    expect(run({ ...OFF, dark: 0, level: 0, wear: 0.5, crackle: 0.5 }, source)).toEqual(run({ ...OFF, wear: 0.5, crackle: 0.5 }, source));
+  });
+
+  it('lets the clean sound be compared at the same moment, without a click', () => {
+    const settings = { ...OFF, wear: 0.9, wow: 0.7, flutter: 0.4, crackle: 0.6, hiss: 0.5, level: 4 }, node = start(), source = tone(440, 2), late = EffectFactory.getLatencySamples('Vinyl', settings, RATE);
+    run(settings, source, node);
+    node.port.onmessage({ data: { type: 'before', on: true } });
+    const [left] = run(settings, source, node);
+    let jump = 0;
+    for (let i = 1; i < left.length; i++) jump = Math.max(jump, Math.abs(left[i] - left[i - 1]));
+    expect(jump).toBeLessThan(0.1);
+    for (let i = 4800; i < left.length; i += 97) expect(left[i]).toBeCloseTo(source[i - late], 6);
+    node.port.onmessage({ data: { type: 'before', on: false } });
+    expect(rms(run(settings, source, node)[0], 1)).toBeGreaterThan(rms(source, 1) + 2);
   });
 
   it('narrows bass and treble separately and plays shellac in mono, including the surface', () => {

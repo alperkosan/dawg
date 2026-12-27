@@ -149,9 +149,9 @@ const renders = new Map();
 /**
  * Mono sound of a mixer track, or of one kick of it, over the passages, before its fader; with `effectId`, as it arrives at that
  * effect. `change`: other values for its instruments, `without`: kicks that are left out, `bare`: without the effects of the
- * channel, `through`: with its fader and on through these groups.
+ * channel, `through`: with its fader and on through these groups, `wide`: both sides, [left, right].
  */
-export async function soundOf(song, id, effectId, { clips, beats }, rate, { change = null, without = [], bare = false, through = [] } = {}) {
+export async function soundOf(song, id, effectId, { clips, beats }, rate, { change = null, without = [], bare = false, through = [], wide = false } = {}) {
   const { track: trackId, instrument: single } = partsOf(id), { tracks, players, plays: belongs } = sourceOf(song, id, without), all = byId(song.tracks), track = all[trackId], { bpm } = song;
   const chain = bare ? [] : effectId ? before(track, effectId) : (track?.insertEffects || []).filter((fx) => !fx.bypass), open = { muted: false, mute: false, isMuted: false };
   const group = Object.fromEntries([...tracks].map((id) => [id, { ...all[id], mute: false, muted: false }]));
@@ -163,7 +163,7 @@ export async function soundOf(song, id, effectId, { clips, beats }, rate, { chan
   const instruments = Object.fromEntries(players.map((i) => [i.id, { ...i, ...open, ...(single !== null && { mixerTrackId: trackId, chokeGroup: null }), ...change?.[i.id] }])), ids = players.map((i) => i.id);
   const own = clips.filter((clip) => (clip.type === 'audio' ? tracks.has(trackOf(clip)) : ids.some((id) => song.patterns[clip.patternId]?.data?.[id]?.length)));
   const frames = Math.round((beats * 60 * rate) / bpm);
-  if (!own.length || !frames) return new Float32Array(frames);
+  if (!own.length || !frames) return wide ? [new Float32Array(frames), new Float32Array(frames)] : new Float32Array(frames);
   const patterns = Object.fromEntries([...new Set(own.map((clip) => clip.patternId).filter(Boolean))].map((id) => [id, { ...song.patterns[id], data: Object.fromEntries(players.filter((i) => song.patterns[id].data[i.id]).map((i) => [i.id, song.patterns[id].data[i.id].filter((note) => note && belongs(i, note))])) }]));
   // A compressor in front that is pushed down by the kick has to hear it here too
   const keys = Object.values(group).flatMap((t) => (t.insertEffects || []).filter((fx) => !fx.bypass && fx.settings?.scSourceId).map((fx) => fx.settings.scSourceId)).filter((id) => all[id] && !tracks.has(id));
@@ -175,7 +175,7 @@ export async function soundOf(song, id, effectId, { clips, beats }, rate, { chan
     for (const i of song.instruments) if (group[i.mixerTrackId] && !instruments[i.id]) instruments[i.id] = { ...i, ...open };
   }
   const name = sign([
-    trackId, effectId, rate, bpm, beats, ...own.map((c) => [c.startTime, c.duration, c.patternOffset, c.assetId, c.sampleOffset, c.gain, c.patternId && wordsOf(patterns[c.patternId].data)].join()),
+    wide ? 'wide' : '', trackId, effectId, rate, bpm, beats, ...own.map((c) => [c.startTime, c.duration, c.patternOffset, c.assetId, c.sampleOffset, c.gain, c.patternId && wordsOf(patterns[c.patternId].data)].join()),
     ...Object.values(group).map((t) => [t.id, t.gain, t.pan, t.mono, t.output, ...(t.insertEffects || []).map((fx) => `${fx.type}${wordsOf(fx.settings)}`)].join()), ...Object.values(instruments).map(voiceOf), keys.length ? wordsOf(clips) : '',
   ].join('\n'));
   if (!renders.has(name)) {
@@ -183,6 +183,7 @@ export async function soundOf(song, id, effectId, { clips, beats }, rate, { chan
       const { getRenderEngine } = await import('../../RenderEngine.js');
       const { audioBuffer } = await getRenderEngine().renderClipsToAudio(own, { patterns, instruments, mixerTracks: group, around, bpm, sampleRate: rate, includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats });
       const l = audioBuffer.getChannelData(0), r = audioBuffer.getChannelData(Math.min(1, audioBuffer.numberOfChannels - 1)), x = new Float32Array(frames);
+      if (wide) return [l, r].map((side) => { const y = new Float32Array(frames); y.set(side.subarray(0, frames)); return y; });
       for (let i = 0; i < Math.min(frames, l.length); i++) x[i] = (l[i] + r[i]) / 2;
       return x;
     })();

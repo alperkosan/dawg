@@ -62,6 +62,9 @@ const FX_ICON_MAP = {
   BassEnhancer808: '/brand/fx-saturator.jpg',
 };
 
+/** The cover of a record of the Crate; the small one is for the box, the large one comes when it is looked at. */
+export const crateCover = (id, small = false) => `/brand/crate/${small ? 'small/' : ''}${id}.webp`;
+
 export function getEffectIconSrc(effectType) {
   if (!effectType) return '/brand/fx-eq.jpg';
   if (FX_ICON_MAP[effectType]) return FX_ICON_MAP[effectType];

@@ -243,7 +243,9 @@ export class EffectRegistry {
         { name: 'hiss', defaultValue: 0.3, minValue: 0, maxValue: 1 },
         { name: 'follow', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'rpm', defaultValue: 0, minValue: 0, maxValue: 2 }, // 33, 45, 78
-        { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }
+        { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'dark', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'level', defaultValue: 0, minValue: -12, maxValue: 12 } // dB
       ]
     });
 
@@ -556,6 +558,10 @@ export class EffectRegistry {
     if (effectType === 'MakeRoom') {
       const { MakeRoomEffect } = await import('./effects/make-room/MakeRoomEffect.js');
       return new MakeRoomEffect(audioContext, settings);
+    }
+    if (effectType === 'Vinyl') { // its window lets records be tried, and the song turns its age
+      const { EffectFactory } = await import('./effects/EffectFactory.js');
+      return EffectFactory.createEffect(audioContext, effectType, settings);
     }
 
     // 🎛️ SIDECHAIN: Compressor needs 2 inputs (main + sidechain)

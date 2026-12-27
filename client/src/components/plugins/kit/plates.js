@@ -28,7 +28,7 @@ export const PLATES = {
   Saturator: { name: 'Ember', job: 'texture', find: 'satürasyon distortion tüp tube bant tape', paint: '#CC8250' },
   Clipper: { name: 'Shear', job: 'level', find: 'kırpma soft hard', paint: '#ABADA8' },
   ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
-  Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl lofi lo-fi', paint: '#3D4B5C', dark: true },
+  Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl plak pikap lofi lo-fi toz dust crackle çıtırtı cızırtı eski old record', paint: '#6A4406', dark: true },
   Bugu: { name: 'Buğu', added: '2026-12-26', job: 'space', find: 'melodi melody pus sis mist fog lofi uzak distance hazır sound pencere window nefes breath', paint: '#2E2738', dark: true },
   ModernReverb: { name: 'Aether', job: 'space', find: 'oda salon hall room', paint: '#8E92B8' },
   ModernDelay: { name: 'Chrono', job: 'space', find: 'eko echo yankı tekrar', paint: '#6F5443', dark: true },

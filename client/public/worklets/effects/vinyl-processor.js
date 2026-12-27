@@ -9,6 +9,9 @@
  * follow   0 = crackle and hiss stay level, 1 = they rise and fall with the music
  * rpm      0 = 33, 1 = 45, 2 = 78 turns a minute: how fast the wow goes round and scratches return
  * wet      how much of all of it. Not a blend with the clean sound: that would phase against the drifting pitch
+ * dark     takes the top down further than wear does, to about 1.3 kHz
+ * level    dB on the way out, so that a record is as loud as the sound that was cut on it. Always the same for the same
+ *          settings: it never follows the music
  *
  * The needle comes down with the first sound and is lifted by stop, or after 8 seconds without music, so an
  * idle channel is silent. The noise is the same every time the needle comes down: an export repeats exactly.
@@ -20,7 +23,9 @@
  *
  * Latency: latencyOf() samples, the middle of the drift. EffectFactory.getLatencySamples repeats the maths.
  *
- * Posts { type: 'spin', on, angle, ticks: [{ angle, level }] } about 45 times a second while the needle is down.
+ * Messages in: record, reset, bypass, { type: 'before', on }: the clean sound instead, as late as the record, and
+ * { type: 'watch', on }. Only while somebody watches it posts { type: 'spin', on, angle, bend, ticks: [{ angle, level }] }
+ * about 45 times a second while the needle is down; bend is how far the pitch is off, in cents.
  */
 import { gated } from '../idle-gate.js';
 import { BlockDelay, Oversampler, oversamplingLatency } from '../oversampler.js';
@@ -329,7 +334,9 @@ class VinylProcessor extends AudioWorkletProcessor {
       { name: 'hiss', defaultValue: 0.3, minValue: 0, maxValue: 1 },
       { name: 'follow', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'rpm', defaultValue: 0, minValue: 0, maxValue: 2 },
-      { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 }
+      { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 },
+      { name: 'dark', defaultValue: 0, minValue: 0, maxValue: 1 },
+      { name: 'level', defaultValue: 0, minValue: -12, maxValue: 12 }
     ];
   }
 
@@ -344,8 +351,8 @@ class VinylProcessor extends AudioWorkletProcessor {
     // Bumps on their way to the needle: when (samples from this block), how wide before and after the top, how high
     this.lumps = 0;
     this.when = new Float64Array(LUMPS);
-    this.before = new Float64Array(LUMPS);
-    this.after = new Float64Array(LUMPS);
+    this.rise = new Float64Array(LUMPS);
+    this.fall = new Float64Array(LUMPS);
     this.left = new Float64Array(LUMPS);
     this.right = new Float64Array(LUMPS);
     this.bass = shelf(0.000318, 0.00318, sampleRate);
@@ -357,7 +364,9 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.phases = new Float64Array(3);
     this.rub = new Float64Array(4);
     this.at = 0;
-    this.wear = this.mono = null;
+    this.wear = this.mono = this.dark = this.gain = null;
+    this.before = this.clean = 0; // the clean sound: wanted, and how much of it is heard
+    this.watched = false;
     this.needle = this.quiet = this.wait = this.sincePost = 0;
     this.down = false;
     this.ticks = [];
@@ -366,6 +375,8 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.rewind();
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.value);
+      else if (data.type === 'before') this.before = data.on ? 1 : 0;
+      else if (data.type === 'watch') this.watched = Boolean(data.on);
       else if (data.type === 'record' && !this.record) {
         this.record = data.record;
         this.rewind();
@@ -489,8 +500,8 @@ class VinylProcessor extends AudioWorkletProcessor {
     before = Math.sqrt(before * before + 3.6e-10) * sampleRate;
     after = Math.sqrt(after * after + 3.6e-10) * sampleRate;
     this.when[k] = at + 3.2 * before;
-    this.before[k] = before;
-    this.after[k] = after;
+    this.rise[k] = before;
+    this.fall[k] = after;
     this.left[k] = height * Math.cos(wall);
     this.right[k] = height * Math.sin(wall);
   }
@@ -608,7 +619,7 @@ class VinylProcessor extends AudioWorkletProcessor {
 
   /** The bumps under the needle, as the speed they move it with. */
   bumps(L, R, from, step) {
-    const n = L.length, { when, before, after, left, right } = this;
+    const n = L.length, { when, rise: before, fall: after, left, right } = this;
     let kept = 0;
     for (let k = 0; k < this.lumps; k++) {
       const top = when[k], rise = before[k], fall = after[k], l = left[k], r = right[k];
@@ -719,6 +730,9 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.wear = wearFrom + (wearTo - wearFrom) * move;
     if (Math.abs(wearTo - this.wear) < 1e-4) this.wear = wearTo;
     const wear = this.wear;
+    const darkTo = P('dark') * wet, darkFrom = this.dark ?? darkTo;
+    this.dark = darkFrom + (darkTo - darkFrom) * move;
+    if (Math.abs(darkTo - this.dark) < 1e-4) this.dark = darkTo;
 
     const travel = n / sampleRate;
     let peak = 0, powerIn = 0;
@@ -747,9 +761,11 @@ class VinylProcessor extends AudioWorkletProcessor {
 
     const delayStep = this.pitch(P('wow'), P('flutter'), wet, turns, n);
     const low = 14 + 116 * wear ** 6;
-    const high = 3000 + 17000 / (1 + (wear / 0.21) ** 5); // a well kept record stays bright, 8 kHz at 0.25
+    // A well kept record stays bright, 8 kHz at 0.25
+    const high = (3000 + 17000 / (1 + (wear / 0.21) ** 5)) * (this.dark ? 2 ** (-1.2 * this.dark) : 1);
     const cut = Math.min(1, wear * 6);
-    const cutFrom = Math.min(1, wearFrom * 6);
+    const blend = Math.min(1, Math.max(wear, this.dark) * 6);
+    const blendFrom = Math.min(1, Math.max(wearFrom, darkFrom) * 6);
     // Set cutting velocity from slow input power. Playback gain never follows it.
     const level = Math.sqrt(powerIn / (2 * n));
     this.power += (level * level - this.power) * (1 - Math.exp(-travel / 0.65));
@@ -759,14 +775,14 @@ class VinylProcessor extends AudioWorkletProcessor {
     const speed = TAU * (0.146 - 0.086 * wear) * turns;
     const tip = (10 + 8 * wear) * (turns === TURNS[2] ? 5 : 1); // shellac was played with a far thicker needle
     const strength = (2 + 3 * wear) * tip * 1e-6 * 0.05 * Math.SQRT1_2 * cut / (speed * speed);
-    const blendStep = (cut - cutFrom) / n;
+    const blendStep = (blend - blendFrom) / n;
     const [one, two] = this.music;
     read(one.line, two.line, one.full, two.full, this.at, this.delay, delayStep);
     one.cut.set(one.full);
     two.cut.set(two.full);
     Band.both(one.band, two.band, one.cut, two.cut, low, high, 0.08);
     for (const { full, cut: filtered } of this.music) {
-      for (let i = 0; i < n; i++) full[i] += (cutFrom + blendStep * (i + 1)) * (filtered[i] - full[i]);
+      for (let i = 0; i < n; i++) full[i] += (blendFrom + blendStep * (i + 1)) * (filtered[i] - full[i]);
     }
     trace(one, two, strength, drive);
     this.at = (this.at + n) & (SIZE - 1);
@@ -838,15 +854,41 @@ class VinylProcessor extends AudioWorkletProcessor {
     }
     this.bottom = bottom;
     this.top = top;
+    this.leave(outL, outR, P('level'), move, centre(P('wow'), P('flutter'), wet, sampleRate) + TRACE);
 
     this.sincePost += n;
     if (this.sincePost >= sampleRate / 45) {
       this.sincePost = 0;
-      if (this.needle > 0 || this.told) this.port.postMessage({ type: 'spin', on: this.needle > 0, angle: this.angle, ticks: this.ticks });
+      if (this.watched && (this.needle > 0 || this.told)) {
+        this.port.postMessage({ type: 'spin', on: this.needle > 0, angle: this.angle, bend: -1200 * Math.log2(1 + delayStep), ticks: this.ticks });
+      }
       this.told = this.needle > 0; // once more after the needle is up
       this.ticks = [];
     }
     return true;
+  }
+
+  /** On the way out: the level, and for somebody who compares, the clean sound at its own. */
+  leave(outL, outR, level, move, late) {
+    const n = outL.length, to = level ? 10 ** (level / 20) : 1, from = this.gain ?? to;
+    this.gain = Math.abs(to - from) < 1e-5 ? to : from + (to - from) * move;
+    if (from !== 1 || this.gain !== 1) {
+      const step = (this.gain - from) / n;
+      for (let i = 0; i < n; i++) {
+        const g = from + step * i;
+        outL[i] *= g;
+        if (outR) outR[i] *= g;
+      }
+    }
+    const heard = this.clean;
+    if (!heard && !this.before) return;
+    this.clean = Math.max(0, Math.min(1, heard + (this.before ? n : -n) / (0.015 * sampleRate)));
+    const step = (this.clean - heard) / n, [one, two] = this.music;
+    for (let i = 0; i < n; i++) {
+      const share = heard + step * i, k = (this.at - n + i - late) & (SIZE - 1);
+      outL[i] += share * (one.line[k] - outL[i]);
+      if (outR) outR[i] += share * (two.line[k] - outR[i]);
+    }
   }
 }
 

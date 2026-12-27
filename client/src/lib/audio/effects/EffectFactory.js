@@ -13,6 +13,7 @@ import { ModernReverbEffect } from './ModernReverbEffect.js';
 import { ModernDelayEffect } from './ModernDelayEffect.js';
 import { joinSong } from './songTempo.js';
 import { BuguEffect } from './bugu/BuguEffect.js';
+import { CrateEffect } from './crate/CrateEffect.js';
 import { MakeRoomEffect } from './make-room/MakeRoomEffect.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
@@ -339,7 +340,7 @@ export class EffectFactory {
           };
         }
       }
-      const effect = new WorkletEffect(
+      const effect = new (normalizedType === 'vinyl' ? CrateEffect : WorkletEffect)(
         context,
         normalizedType || key.toLowerCase(),
         def.processorName,

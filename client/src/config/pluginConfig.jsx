@@ -47,11 +47,12 @@ import OrbitPannerUI_V2 from '@/components/plugins/effects/OrbitPannerUI_V2'; //
 
 // Tier 3: Specialized
 import ArcadeCrusherUI_V2 from '@/components/plugins/effects/ArcadeCrusherUI_V2'; // ✨ v2.0
-import VinylUI from '@/components/plugins/effects/VinylUI';
+import CrateUI from '@/components/plugins/crate/CrateUI';
 import BuguUI from '@/components/plugins/bugu/BuguUI';
 import MakeRoomUI from '@/components/plugins/make-room/MakeRoomUI';
 import { DEFAULTS as ROOM_DEFAULTS } from '@/lib/audio/effects/make-room/settings';
 import { DEFAULTS as BUGU_DEFAULTS } from '@/lib/audio/effects/bugu/sounds';
+import { RAW_DEFAULTS as CRATE_DEFAULTS } from '@/lib/audio/effects/crate/discs';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
 import TransientDesignerUI_V2 from '@/components/plugins/effects/TransientDesignerUI_V2'; // ✨ v2.0
@@ -323,20 +324,11 @@ export const pluginRegistry = {
     category: 'The Texture Lab',
     story: "Makes a sound seem to come off an old record: worn tone, drifting pitch, dust and hiss",
     toneNode: 'Vinyl',
-    uiComponent: VinylUI,
-    plate: true,
-    initialSize: { width: 880, height: 520 },
-    minSize: { width: 800, height: 440 },
-    defaultSettings: {
-      wear: 0.35,
-      wow: 0.3,
-      flutter: 0.2,
-      crackle: 0.4,
-      hiss: 0.3,
-      follow: 0,
-      rpm: 0, // 0 = 33, 1 = 45, 2 = 78
-      wet: 1
-    },
+    uiComponent: CrateUI,
+    plate: true, // draws its own frame, as the plates do
+    initialSize: { width: 720, height: 440 },
+    minSize: { width: 330, height: 200 },
+    defaultSettings: CRATE_DEFAULTS, // without a record; a new one opens with one, see useMixerStore
     presets: vinylPresets
   },
   'Bugu': {
