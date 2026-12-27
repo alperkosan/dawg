@@ -294,14 +294,15 @@ export function ClipInspectorBar({
           </button>
         )}
 
-        <button
+        {/* The tempo has no window of its own */}
+        {!(isAutomation && singleClip.target.kind === 'song') && <button
           className="arr-v2-inspector-btn arr-v2-inspector-btn--accent"
           onClick={() => onOpenEditor?.(singleClip)}
           title={isAudio ? t.openSampleHint : isAutomation ? t.openControlHint : t.openNotesHint}
         >
           {isAudio ? <Edit3 size={13} /> : isAutomation ? <SlidersHorizontal size={13} /> : <Music size={13} />}
           <span>{isAudio ? t.openSample : isAutomation ? t.openControl : t.openNotes}</span>
-        </button>
+        </button>}
 
         <button
           className="arr-v2-inspector-btn arr-v2-inspector-btn--danger"

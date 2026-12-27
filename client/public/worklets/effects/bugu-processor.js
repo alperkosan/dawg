@@ -77,6 +77,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     this.airs = new Map();
     this.port.onmessage = ({ data }) => this.receive(data);
     for (const [id, data] of Object.entries(given.airs || {})) this.airs.set(id, data);
+    this.coming = given.clock?.later || [];
     if (given.clock) this.setClock(given.clock);
     if (given.levels) this.levels = given.levels;
     if (given.score) this.setScore(given.score);
@@ -100,7 +101,7 @@ class BuguProcessor extends AudioWorkletProcessor {
       else this.levels = data.levels;
     }
     else if (type === 'score') this.setScore(data.score);
-    else if (type === 'clock') this.setClock(data.clock);
+    else if (type === 'clock') { this.coming = []; this.setClock(data.clock); }
     else if (type === 'swell') {
       for (const id of data.forget || []) this.swells.get(data.sound)?.delete(id);
       if (data.swell) this.keep(data.sound, data.id, data.swell);
@@ -149,6 +150,10 @@ class BuguProcessor extends AudioWorkletProcessor {
     if (old && Math.abs(expected - this.beatAt(now)) * next.perBeat < sampleRate * 0.002) {
       const same = old.perBeat === next.perBeat && old.start === next.start && old.end === next.end;
       Object.assign(next, same ? { frame: old.frame, beats: old.beats } : { frame: now, beats: expected });
+      // Where the song moves the tempo, the next sixteenth comes exactly when it should, and nothing adds up
+      const end = clock.beats + 0.25, left = (clock.time + 15 / clock.bpm) * sampleRate - now;
+      if (clock.moves && end - expected > 0.05 && left > 0) next.perBeat = left / (end - expected);
+      if (clock.moves) for (const slot of this.slots) if (slot.on) slot.chain.place(clock.beats, clock.time);
       return;
     }
     this.leaveBreaths();
@@ -301,6 +306,7 @@ class BuguProcessor extends AudioWorkletProcessor {
     const frame = currentFrame, inL = input?.[0], inR = input?.[1] || inL, { mix } = this;
     const [outL, outR] = output;
     if (this.removed) return false; // the browser may forget this processor
+    while (this.coming.length && this.coming[0].time * sampleRate <= frame + 0.5) this.setClock({ ...this.clock, moves: true, ...this.coming.shift() });
     if (this.bypassed) {
       if (inL) { outL.set(inL); outR?.set(inR); }
       return true;

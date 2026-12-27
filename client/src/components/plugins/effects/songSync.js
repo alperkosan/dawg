@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { syncEffects } from '@/lib/audio/effects/songTempo';
+import { songTiming, syncEffects } from '@/lib/audio/effects/songTempo';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePlugin } from '../kit';
 
@@ -21,7 +21,8 @@ export function useSongPlugin(props, isOn) {
   const tempo = p.v.bpm;
   useEffect(() => {
     const param = effectNode?.parameters?.get?.('bpm');
-    if (param && Number.isFinite(tempo)) param.setValueAtTime(tempo, effectNode.context.currentTime);
+    const heard = on ? songTiming(effectNode?.context).bpm ?? tempo : tempo; // the song may be moving it
+    if (param && Number.isFinite(heard)) param.setValueAtTime(heard, effectNode.context.currentTime);
     const timer = setTimeout(syncEffects, 60); // bar position, once the switch has reached the processor
     return () => clearTimeout(timer);
   }, [on, tempo, effectNode]);

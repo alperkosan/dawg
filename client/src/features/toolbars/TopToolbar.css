@@ -39,11 +39,14 @@
 .deck__unit { height: 28px; padding: 0 5px; border-radius: 4px; color: var(--zenith-text-secondary); }
 .deck__unit:hover, .deck__unit[aria-expanded=true] { color: var(--zenith-text-primary); background: var(--zenith-overlay-medium); }
 
+.deck__tempo[data-moved] .bpm-input { color: var(--zenith-accent-cool); }
 .deck__tap { height: 40px; border-radius: 6px; background: var(--zenith-accent-cool); color: var(--zenith-on-accent-cool); font-weight: 700; }
 .deck__tap:active { opacity: .75; }
 .deck__presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 2px; }
 .deck__presets button { height: 32px; border-radius: 5px; }
 .deck__presets button:hover, .deck__presets button[aria-pressed=true] { background: var(--zenith-overlay-medium); }
 .deck__presets button[aria-pressed=true] { font-weight: 700; }
+.deck__curve { height: 32px; border-radius: 5px; }
+.deck__curve:hover { background: var(--zenith-overlay-medium); }
 
 @media (max-width: 900px) { .deck { display: flex; overflow-x: auto; scrollbar-width: none; } .deck__group { flex: none; } }

@@ -9,6 +9,7 @@ import { partsNeeded, valuesAt } from '@/lib/automation/automationValues';
 import { SongMover } from '@/lib/automation/SongMover';
 import { showHeard } from '@/lib/automation/heard';
 import { laneValueAt } from '@/lib/automation/songAutomation';
+import { moveTempo } from '@/lib/audio/effects/songTempo';
 import { storeManager } from '@/store/StoreManager';
 
 const NONE = new Map();
@@ -64,6 +65,7 @@ export class AutomationScheduler {
         const now = this.audioContext.currentTime;
         this.moving.forEach((_, stage) => this._release(stage, now));
         this.song.stop();
+        this._tempoOfInstruments(this.transport.bpm);
         showHeard(null);
     }
 
@@ -159,7 +161,15 @@ export class AutomationScheduler {
         this.song.write(plan, beatAt, now + AHEAD);
         this.song.turn(plan, beatAt);
         const beat = beatAt(now);
+        this._tempoOfInstruments(this.transport.tempoMap?.moves ? moveTempo() : this.transport.bpm);
         showHeard(plan.size ? new Map([...plan].map(([id, lane]) => [id, laneValueAt(lane, beat)])) : null);
+    }
+
+    /** Synced LFOs. They hear of the tempo only when the song has moved it. */
+    _tempoOfInstruments(bpm) {
+        if (!bpm || Math.abs((this.toldBpm ?? this.transport.bpm) - bpm) < 1e-6) return;
+        this.toldBpm = bpm;
+        this.audioEngine.instrumentService?.updateBPM(bpm);
     }
 
     /** The instruments whose lanes have points, with what they should do at a given time. */

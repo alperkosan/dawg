@@ -33,7 +33,11 @@ export class WorkletEffect extends BaseEffect {
         channelCountMode: 'explicit',
       };
       // Given at creation because a message can arrive after an offline render has started
-      nodeOptions.processorOptions = { settings: listsOf(settings), sync: songTiming(this.context, insert).sync };
+      const { later, ...place } = songTiming(this.context, insert).sync || {};
+      // The tempo of the song is nothing to an effect that has its own
+      const follows = Number(settings?.tempoSync ?? parameterDefinitions.tempoSync?.defaultValue ?? 1) > 0.5;
+      const sync = 'beats' in place ? { ...place, ...(later && follows && { later }) } : null;
+      nodeOptions.processorOptions = { settings: listsOf(settings), sync };
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
       this.workletNode.__dawgEffectType = effectType;
 

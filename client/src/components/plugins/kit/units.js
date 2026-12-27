@@ -30,6 +30,7 @@ export const U = {
   pct100: { show: (v) => `${trim(v, 0)}%`, read: num }, // stored 0..100
   signedPct100: { show: (v) => `${v > 0.5 ? '+' : ''}${trim(v, 0)}%`, read: num },
   ratio: { show: (v) => `${trim(v, 1)}:1`, read: num },
+  bpm: { show: (v) => `${trim(v, 1)} BPM`, read: num },
   semi: { show: (v) => `${v > 0 ? '+' : ''}${trim(v, 0)} st`, read: num },
   deg: { show: (v) => `${trim(v, 0)}°`, read: num },
   x: { show: (v) => `${trim(v, 2)}x`, read: num },

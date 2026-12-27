@@ -7,8 +7,10 @@
 
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
-import { SongMover, atTheirMost, movedSends } from '@/lib/automation/SongMover';
+import { STEP, SongMover, atTheirMost, movedSends } from '@/lib/automation/SongMover';
 import { isAutomation } from '@/lib/automation/songAutomation';
+import { tempoMapOf } from '@/lib/automation/tempoMap';
+import { tempo } from './synth/LFO.js';
 import { noteExpression, pressureAt } from './noteExpression.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
@@ -1771,11 +1773,12 @@ export class RenderEngine {
     }
 
     const { bpm = getCurrentBPM() } = options;
+    const map = tempoMapOf(options.automation, bpm);
     // Normalize the maps
     const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
     const { clips: activeClips, patterns, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
       patterns: options.patterns || {}, instruments: byId(options.instruments), mixerTracks: byId(options.mixerTracks),
-      around: options.around?.filter(c => !isAutomation(c)), bpm
+      around: options.around?.filter(c => !isAutomation(c)), bpm, tempo: map
     });
 
     const {
@@ -1796,8 +1799,8 @@ export class RenderEngine {
     const startBeats = rangeStartBeats !== null ? Math.min(rangeStartBeats, minClipStart) : minClipStart;
     const endBeats = rangeEndBeats !== null ? Math.max(rangeEndBeats, maxClipEnd) : maxClipEnd;
     const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
-    const secondsPerBeat = 60 / bpm;
-    const selectionDurationSec = selectionDurationBeats * secondsPerBeat;
+    const secondsAt = (beat) => map.secondsBetween(startBeats, beat); // in the file, before latency
+    const selectionDurationSec = secondsAt(startBeats + selectionDurationBeats);
 
     // Preserve the existing wrap window. Leave also follows the selected mixer routes below.
     let tailSeconds = 0;
@@ -1909,10 +1912,10 @@ export class RenderEngine {
               const maxStepsRemaining = Math.max(0.05, (Math.min(clipEndBeats, endBeats) - songBeat) * 4);
               const clampedDurSteps = Math.min(noteDurSteps, maxStepsRemaining);
 
-              const noteStartSec = Math.max(0, (songBeat - startBeats) * secondsPerBeat);
+              const noteStartSec = Math.max(0, secondsAt(songBeat));
               const { params, duration, releaseVelocity } = noteExpression(note, {
-                secondsPerStep: secondsPerBeat / 4,
-                duration: Math.max(0.01, (clampedDurSteps / 4) * secondsPerBeat),
+                secondsPerStep: 15 / map.bpmAt(songBeat),
+                duration: Math.max(0.01, map.secondsBetween(songBeat, songBeat + clampedDurSteps / 4)),
                 aftertouch: pressureAt(clip.patternId, instrumentId, noteStep)
               });
 
@@ -1930,7 +1933,7 @@ export class RenderEngine {
     }
 
     if (tailMode === 'leave') {
-      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, bpm, includeTrackEffects, includeMasterEffects);
+      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects);
       tailSeconds = Math.min(20, options.maxTailSeconds ?? 20, Math.max(tailSeconds, tail));
     }
 
@@ -1965,7 +1968,7 @@ export class RenderEngine {
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
       setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
         clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap
-      });
+      }, map, map.beatAfter(startBeats, totalRenderFrames / sampleRate));
 
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};
@@ -2014,7 +2017,7 @@ export class RenderEngine {
 
         const automateUntil = automateOffline(
           ghost.instrument, plan.get(instrumentId), instrumentId,
-          (time) => startBeats * 4 + (time - adcDelaySec) / (secondsPerBeat / 4)
+          (time) => 4 * map.beatAfter(startBeats, time - adcDelaySec)
         );
         noteQueues.push({ id: instrumentId, instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
@@ -2043,7 +2046,7 @@ export class RenderEngine {
           ? (delayOf(instrumentMap[instrumentId]) + masterDelay) / sampleRate
           : (kind === 'effect' ? positions.get(effectId)?.seconds : faders.get(channelId)) || 0)
       });
-      const beatAt = (time) => startBeats + (time - trim / sampleRate) / secondsPerBeat;
+      const beatAt = (time) => map.beatAfter(startBeats, time - trim / sampleRate);
 
       // Notes are created window by window while rendering, like live playback does.
       // Creating them all up front made every voice run for the whole song, so the
@@ -2057,11 +2060,16 @@ export class RenderEngine {
             const ev = queue.events[queue.next];
             const t = Math.max(0, ev.time + queue.delay);
             if (t >= until) break;
+            // A synced LFO begins with the tempo of its note, and follows it from there
+            if (map.moves) tempo.bpm = map.bpmAt(map.beatAfter(startBeats, ev.time));
             playEvent(queue.instrument, ev, t);
           }
+          if (map.moves) queue.instrument.updateBPM?.(map.bpmAt(map.beatAfter(startBeats, offlineContext.currentTime - queue.delay)));
         }
+        tempo.bpm = projectTempo;
       };
-      const WINDOW = mover.stepOf(automation) || 1;
+      const projectTempo = tempo.bpm;
+      const WINDOW = mover.stepOf(automation) || (map.moves ? STEP : 1);
       const MARGIN = 0.1; // seconds a note is known before it sounds
       scheduleNotesUntil(WINDOW + MARGIN);
       for (let at = WINDOW; at < totalRenderFrames / sampleRate; at += WINDOW) {
@@ -2094,7 +2102,7 @@ export class RenderEngine {
         if (!srcBuffer) continue;
 
         const clipStartBeats = Number(clip.startTime) || 0;
-        const clipDurationBeats = Number(clip.duration) || (srcBuffer.duration / secondsPerBeat);
+        const clipDurationBeats = Number(clip.duration) || (map.beatAfter(clipStartBeats, srcBuffer.duration) - clipStartBeats);
         const clipEndBeats = clipStartBeats + clipDurationBeats;
 
         const overlapStart = Math.max(clipStartBeats, startBeats);
@@ -2103,12 +2111,12 @@ export class RenderEngine {
 
         const playbackRate = Number(clip.playbackRate) || 1.0;
         const baseOffsetSec = Number(clip.sampleOffset || clip.offset || 0);
-        const trimOffsetSec = (overlapStart - clipStartBeats) * secondsPerBeat * playbackRate;
+        const trimOffsetSec = map.secondsBetween(clipStartBeats, overlapStart) * playbackRate;
         const startOffsetSec = baseOffsetSec + trimOffsetSec;
         if (startOffsetSec >= srcBuffer.duration) continue;
 
         const playDurationSec = Math.min(
-          (overlapEnd - overlapStart) * secondsPerBeat,
+          map.secondsBetween(overlapStart, overlapEnd),
           (srcBuffer.duration - startOffsetSec) / playbackRate
         );
         if (playDurationSec <= 0.001) continue;
@@ -2117,7 +2125,7 @@ export class RenderEngine {
         const ghostInsert = (includeTrackEffects && mixerTrackId) ? offlineBuses.get(mixerTrackId) : null;
         const trackLat = ghostInsert ? (trackLatencies.get(mixerTrackId) || 0) : 0;
         const adcDelaySec = (globalMaxLatencySamples - trackLat) / sampleRate;
-        const whenSec = Math.max(0, (overlapStart - startBeats) * secondsPerBeat + adcDelaySec);
+        const whenSec = Math.max(0, secondsAt(overlapStart) + adcDelaySec);
 
         const source = offlineContext.createBufferSource();
         source.buffer = srcBuffer;
@@ -2128,10 +2136,10 @@ export class RenderEngine {
         const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
         scheduleFades(gainNode.gain, whenSec, {
           gain: baseGain,
-          length: clipDurationBeats * secondsPerBeat,
-          elapsed: (overlapStart - clipStartBeats) * secondsPerBeat,
-          fadeIn: (clip.fadeIn || 0) * secondsPerBeat,
-          fadeOut: (clip.fadeOut || 0) * secondsPerBeat
+          length: map.secondsBetween(clipStartBeats, clipEndBeats),
+          elapsed: map.secondsBetween(clipStartBeats, overlapStart),
+          fadeIn: map.secondsBetween(clipStartBeats, clipStartBeats + (clip.fadeIn || 0)),
+          fadeOut: map.secondsBetween(clipEndBeats - (clip.fadeOut || 0), clipEndBeats)
         });
 
         source.connect(gainNode);
@@ -2176,7 +2184,7 @@ export class RenderEngine {
       });
       const tPost = performance.now();
 
-      const renderedDurationBeats = finalBuffer.duration / secondsPerBeat;
+      const renderedDurationBeats = map.beatAfter(startBeats, finalBuffer.duration) - startBeats;
 
       onProgress?.({ stage: 'complete', progress: 1.0 });
 

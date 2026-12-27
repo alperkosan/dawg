@@ -27,6 +27,7 @@ const WHEEL_STEP = 0.5; // Mouse wheel step
 
 export function BPMInput({
   value,
+  heard = value, // where the song has taken it; shown while nobody types
   onChange,
   onCancel,
   className = '',
@@ -47,6 +48,7 @@ export function BPMInput({
   const [isTapping, setIsTapping] = useState(false);
   const [presetMenuPosition, setPresetMenuPosition] = useState({ top: 0, left: 0 });
   const inputRef = useRef(null);
+  const typedRef = useRef(false);
   const containerRef = useRef(null);
   const presetButtonRef = useRef(null);
   const presetMenuRef = useRef(null);
@@ -98,6 +100,7 @@ export function BPMInput({
   // Handle input focus
   const handleFocus = useCallback((e) => {
     setIsEditing(true);
+    typedRef.current = false;
     // Select all text on focus - use setTimeout to override browser's default selection behavior
     const input = e.target;
     setTimeout(() => {
@@ -113,7 +116,9 @@ export function BPMInput({
   // Handle input blur
   const handleBlur = useCallback(() => {
     const validated = validateValue(tempValue);
-    if (validated !== null) {
+    // Looked at and left again is not a change
+    if (!typedRef.current) setTempValue(value);
+    else if (validated !== null) {
       onChange(validated);
       setTempValue(validated);
     } else {
@@ -347,7 +352,7 @@ export function BPMInput({
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showPresetMenu]);
 
-  const displayValue = isEditing ? tempValue : formatValue(value);
+  const displayValue = isEditing ? tempValue : formatValue(heard);
   const isValid = validateValue(tempValue) !== null;
 
   return (
@@ -386,6 +391,7 @@ export function BPMInput({
             value={displayValue}
             onChange={(e) => {
               const newValue = e.target.value;
+              typedRef.current = true;
               setTempValue(newValue);
             }}
             onFocus={handleFocus}

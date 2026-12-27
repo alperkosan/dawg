@@ -244,6 +244,9 @@ export class Chain {
     if (this.used.has('phaser')) this.units.phaser.values.rate[0] = Math.fround(bpm / 480);
   }
 
+  /** The song is at `beats` at `time`, where it was expected: only what counts in the tempo of the song has to know. */
+  place(beats, time) { if (this.used.has('slow')) this.units.slow.tell({ type: 'sync', beats, time }); }
+
   /** The song is at `beats` when `time` reaches the input. Movements that turn freely start from there too, so an export repeats. */
   sync(beats, time, bpm) {
     if (this.used.has('slow')) this.units.slow.tell({ type: 'sync', beats, time });

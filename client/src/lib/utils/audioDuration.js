@@ -78,6 +78,19 @@ export function getAudioClipDurationBeats(buffer, metadata = {}, bpm) {
 }
 
 /**
+ * Beats a recording fills when it begins at a beat of the song. Where the song moves the tempo its seconds count,
+ * as it always plays at its own speed; at one tempo it is `beats` long everywhere.
+ *
+ * @param {TempoMap} tempo - Tempo of the song (songTempoMap)
+ * @param {number} from - Beat at which it begins
+ * @param {number} seconds - Length of the recording
+ * @param {number} beats - Its length at the tempo of the project
+ */
+export function beatsInSong(tempo, from, seconds, beats) {
+  return tempo.moves && seconds > 0 ? tempo.beatAfter(from, seconds) - from : beats;
+}
+
+/**
  * Format duration for display
  * @param {number} beats - Duration in beats
  * @param {boolean} showBars - Show in bars:beats format

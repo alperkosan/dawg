@@ -22,6 +22,24 @@ export class Selector {
   }
 }
 
+/** Places in the song that are told before they come: the one that counts now, or null. See songTempo.js. */
+export class Coming {
+  constructor(options) { this.list = [...(options?.processorOptions?.sync?.later || [])]; }
+
+  /** @returns {boolean} is it still to come? Anything else that is told makes what was to come worthless. */
+  hear(message) {
+    if (!message.then) this.list.length = 0;
+    else this.list.push(message);
+    return Boolean(message.then);
+  }
+
+  take() {
+    let due = null;
+    while (this.list.length && this.list[0].time <= currentTime + 1e-9) due = this.list.shift();
+    return due;
+  }
+}
+
 const BEATS = [1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
 
 export class SweepClock {

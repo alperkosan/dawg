@@ -9,7 +9,7 @@
  *               generateEuclidean { steps, pulses, rotation }, sync { beats, time }
  * Messages out: currentStep { step }, patternGenerated { pattern }
  */
-import { Selector, finite, glide } from '../motion.js';
+import { Coming, Selector, finite, glide } from '../motion.js';
 import { beatRandom } from '../beat-random.js';
 import { gated } from '../idle-gate.js';
 const GATE = 0, STUTTER = 1, REPEAT = 2, REVERSE = 3, GLITCH = 4, TAPE = 5;
@@ -45,6 +45,7 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
     this.pattern = new Array(16).fill(1);
     this.setPattern(options?.processorOptions?.settings?.pattern);
     this.sync = options?.processorOptions?.sync || null;
+    this.coming = new Coming(options);
     this.bypassed = false;
     this.seed = 1;
     this.selector = new Selector();
@@ -60,7 +61,7 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
           if (data.step >= 0 && data.step < this.pattern.length && Number.isFinite(data.value)) this.pattern[data.step] = data.value;
           break;
         case 'generateEuclidean': this.generateEuclidean(data.steps, data.pulses, data.rotation); break;
-        case 'sync': this.sync = m; break;
+        case 'sync': if (!this.coming.hear(m)) this.sync = m; break;
         case 'bypass': this.bypassed = Boolean(data.bypassed ?? data.value ?? m.value); break;
         case 'reset':
         case 'flush': this.clear(); break;
@@ -175,6 +176,7 @@ class RhythmFXProcessor extends AudioWorkletProcessor {
       return true;
     }
     const P = (name) => parameters[name][0];
+    this.sync = this.coming.take() || this.sync;
     const inL = input[0];
     const inR = input[1] || inL;
     const outL = output[0];

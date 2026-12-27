@@ -13,6 +13,8 @@ import { Metronome } from '@/lib/audio/Metronome';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { MIDIRecorder } from '@/lib/midi/MIDIRecorder';
 import { TransportController } from '@/lib/core/TransportController';
+import { tempoMapOf, tempoTarget } from '@/lib/automation/tempoMap';
+import { automationPlan, positionOf } from '@/lib/automation/songAutomation';
 
 let clock, transport, engine, playback, scheduler, pattern, state, tracks, sources, frame, stores, previous;
 const rate = 48000;
@@ -373,4 +375,91 @@ it('counts the audible frozen file alone and responds to oversampling once it se
   expect(transport._playbackStartTime).toBeCloseTo(0.035 + 128 / rate, 6);
   expect(starts()).toEqual([[30, 0, 1000]]);
   expect(inst('c').noteOn).not.toHaveBeenCalled();
+});
+
+// ---- a song that moves its own tempo
+
+const tempoClip = (startTime, duration, ...points) => {
+  const target = tempoTarget(120);
+  return { id: 't' + startTime, type: 'automation', startTime, duration, target, points: points.map(([time, bpm]) => ({ time, value: positionOf(target, bpm) })) };
+};
+const quiet = () => tracks.forEach((track) => track.effects.clear());
+const starts1 = (id) => inst(id).noteOn.mock.calls.map((args) => args[2] - transport0);
+let transport0;
+const playSong = async (...clips) => {
+  quiet();
+  song();
+  pattern.data = { a: [0, 4, 8, 12].map((time) => note(time)) };
+  state.arrangementClips = [{ id: 'p1', type: 'pattern', patternId: 'p', startTime: 0, duration: 16 }, ...clips];
+  transport.setLoopEnabled(false);
+  await playback.play();
+  transport0 = transport._playbackStartTime;
+};
+
+it('plays the notes of a song at the tempo of its curve', async () => {
+  const curve = tempoClip(4, 8, [0, 120], [8, 240]);
+  await playSong(curve);
+  run(8);
+  const map = tempoMapOf(automationPlan(state.arrangementClips), 120);
+  const heard = starts1('a');
+  expect(heard.length).toBe(16);
+  heard.forEach((time, beat) => expect(time).toBeCloseTo(map.secondsAt(beat), 3));
+  expect(heard[15] - heard[14]).toBeCloseTo(0.25, 3);
+  // A sixteenth lasts as long as the tempo of its place
+  const lasts = inst('a').noteOff.mock.calls.map((args, i) => args[1] - inst('a').noteOn.mock.calls[i][2]);
+  expect(lasts[0]).toBeCloseTo(0.0625, 3);
+  expect(lasts[14]).toBeCloseTo(0.03125, 3);
+  expect(transport.bpm).toBe(120);
+});
+
+it('comes round in a loop with a moving tempo, every time at the same place', async () => {
+  const curve = tempoClip(0, 4, [0, 120], [4, 240]);
+  await playSong(curve);
+  playback.stop();
+  inst('a').noteOn.mockClear();
+  transport.setLoopPoints(0, 16);
+  transport.setLoopEnabled(true);
+  playback.getPlaybackService().loopSettings.auto = false;
+  await playback.play();
+  transport0 = transport._playbackStartTime;
+  const from = clock.currentTime;
+  run(from + 5);
+  const map = tempoMapOf(automationPlan(state.arrangementClips), 120), round = map.secondsAt(4);
+  const heard = starts1('a');
+  expect(heard.length).toBeGreaterThan(9);
+  heard.forEach((time, i) => expect(time).toBeCloseTo(Math.floor(i / 4) * round + map.secondsAt(i % 4), 3));
+});
+
+it('stays at the place that is heard when the curve is drawn while the song plays', async () => {
+  await playSong();
+  run(1);
+  const before = transport.getCurrentStep();
+  state = { ...state, arrangementClips: [...state.arrangementClips, tempoClip(0, 16, [0, 60], [16, 60])] };
+  window.__stores.useArrangementStore.getState = () => state;
+  tick(clock.currentTime);
+  expect(transport.getCurrentStep()).toBeCloseTo(before, 6);
+  tick(clock.currentTime + 0.5);
+  expect(transport.getCurrentStep() - before).toBeCloseTo(2, 6);
+  // and a pattern played by itself knows nothing of it
+  playback.stop();
+  playback.setPlaybackMode('pattern');
+  await playback.play();
+  expect(transport.tempoMap.moves).toBe(false);
+});
+
+it('tells a synced effect where the song is, a sixteenth at a time', async () => {
+  const bpm = { ...param(), value: 120, maxValue: 999 };
+  const node = { parameters: new Map([['bpm', bpm], ['tempoSync', { value: 1 }]]), port: { postMessage: vi.fn() } };
+  const effect = { context: clock, workletNode: node };
+  joinSong(effect, { tempoSync: 1 });
+  await playSong(tempoClip(0, 16, [0, 120], [16, 240]));
+  run(4);
+  const map = tempoMapOf(automationPlan(state.arrangementClips), 120);
+  const told = node.port.postMessage.mock.calls.map(([message]) => message).filter((message) => message.then);
+  expect(told.length).toBeGreaterThan(25);
+  told.forEach(({ beats, time }) => expect(time - transport0).toBeCloseTo(map.secondsAt(beats), 6));
+  expect(new Set(told.map(({ beats }) => beats)).size).toBe(told.length);
+  const written = bpm.setValueAtTime.mock.calls.at(-1)[0];
+  expect(written).toBeGreaterThan(140);
+  leaveSong(effect);
 });

@@ -3,6 +3,9 @@ import { Knob } from '@/components/controls';
 import { BPMInput } from '@/components/controls/BPMInput';
 import { CPUMonitor } from '@/components/monitors/CPUMonitor';
 import HeaderMenu from '@/components/layout/HeaderMenu';
+import { openAutomationMenu } from '@/components/automation/openMenu';
+import { useHeard } from '@/lib/automation/heard';
+import { tempoTarget } from '@/lib/automation/tempoMap';
 import { BrandIcon } from '@/components/icons/BrandIcons';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { keymap } from '@/config/keymapConfig';
@@ -37,6 +40,8 @@ function Position({ label }) {
 function Tempo({ t }) {
   const bpm = usePlaybackStore((s) => s.bpm);
   const change = usePlaybackStore((s) => s.handleBpmChange);
+  const target = tempoTarget(bpm);
+  const heard = useHeard(target, bpm);
   const taps = useRef([]);
   const tap = () => {
     const now = performance.now();
@@ -46,8 +51,9 @@ function Tempo({ t }) {
     if (beats > 0) change(Math.min(999, Math.round((600000 * beats) / (now - taps.current[0])) / 10));
   };
   return (
-    <div className="deck__tempo">
-      <BPMInput value={bpm} onChange={change} precision={1} showPresets={false} showTapTempo={false} showButtons={false} />
+    <div className="deck__tempo" data-moved={Math.abs(heard - bpm) > 0.05 || undefined} 
+      onMouseDown={(e) => { if (e.button === 2) e.preventDefault(); /* the menu, not the typing */ }} onContextMenu={(e) => openAutomationMenu(e, target, bpm)}>
+      <BPMInput value={bpm} heard={heard} onChange={change} precision={1} showPresets={false} showTapTempo={false} showButtons={false} />
       <HeaderMenu className="deck__unit" label={t('dock.tempoMenu')} width={232} button="BPM">
         {(close) => (
           <>
@@ -57,6 +63,7 @@ function Tempo({ t }) {
                 <button key={tempo} type="button" aria-pressed={Math.abs(bpm - tempo) < 0.05} onClick={() => { change(tempo); close(); }}>{tempo}</button>
               ))}
             </div>
+            <button type="button" className="deck__curve" onClick={(e) => { close(); openAutomationMenu(e, target, bpm); }}>{t('dock.tempoCurve')}</button>
           </>
         )}
       </HeaderMenu>

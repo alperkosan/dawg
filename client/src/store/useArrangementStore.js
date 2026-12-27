@@ -7,7 +7,8 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import { inOrder } from '@/lib/utils/markers';
 import { activeLoopRegion } from '@/lib/core/loopRange';
-import { isAutomation, positionOf } from '@/lib/automation/songAutomation';
+import { automationPlan, isAutomation, positionOf } from '@/lib/automation/songAutomation';
+import { tempoMapOf } from '@/lib/automation/tempoMap';
 // ✅ Empty project - no initial data
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -1272,8 +1273,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     // For audio clips, adjust sample offset for right clip
     if (clip.type === 'audio') {
-      const secondsPerBeat = 60 / currentBPM;
-      const splitTimeInSeconds = splitPoint * secondsPerBeat;
+      const tempo = tempoMapOf(automationPlan(get().arrangementClips, get().arrangementTracks), currentBPM);
+      const splitTimeInSeconds = tempo.secondsBetween(clip.startTime, splitPosition);
       rightClip.sampleOffset = (clip.sampleOffset || 0) + splitTimeInSeconds;
 
       if (clip.assetId) {

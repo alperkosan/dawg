@@ -22,10 +22,10 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
-import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { fadeHandleAt, longestFade } from '../renderers/fades';
 import { snapToGrid } from '../renderers/gridRenderer';
 import { isAutomation } from '@/lib/automation/songAutomation';
+import { songTempoMap } from '@/lib/automation/songTempoMap';
 
 // ============================================================================
 // CONSTANTS
@@ -648,19 +648,16 @@ export function useClipInteraction(
         // For audio clips: keep audio phase-locked to timeline grid when resizing from left!
         // Never allow dragging left edge earlier than sample start 0.0s (which would shift the audio!).
         if (clip.type === 'audio') {
-          const currentBPM = usePlaybackStore.getState().bpm || 140;
-          const secondsPerBeat = 60 / currentBPM;
+          const tempo = songTempoMap();
           const origOffsetSec = original.sampleOffset ?? clip.sampleOffset ?? 0;
-          const minStartFromSampleZero = Math.max(0, original.startTime - (origOffsetSec / secondsPerBeat));
+          const minStartFromSampleZero = Math.max(0, tempo.beatAfter(original.startTime, -origOffsetSec));
 
           if (newStartTime < minStartFromSampleZero) {
             newStartTime = minStartFromSampleZero;
             newDuration = original.startTime + original.duration - newStartTime;
           }
 
-          const startTimeDelta = newStartTime - original.startTime;
-          const startTimeDeltaSeconds = startTimeDelta * secondsPerBeat;
-          newSampleOffset = Math.max(0, origOffsetSec + startTimeDeltaSeconds);
+          newSampleOffset = Math.max(0, origOffsetSec + tempo.secondsBetween(original.startTime, newStartTime));
         }
 
         // For pattern clips: trim from the left by advancing patternOffset (in 16th-note steps, 4 steps/beat)

@@ -6,8 +6,18 @@ import { clipColors, drawClipFrame } from './clipFrame';
 import { drawFades, fadeWidths } from './fades';
 import { drawWaveform } from './waveform';
 
-/** @param {AudioBuffer|null} buffer null while the recording is still loading */
-export function renderAudioClip(ctx, buffer, bpm, clip, box, options) {
+/** Where each pixel of the clip is in the recording, in seconds after its first one; null when they all last equally long. */
+function curvedTime(tempo, { startTime, duration }, pixelsPerBeat, rate) {
+  if (!tempo.moves || tempo.changes(startTime, startTime + duration).length < 2) return null;
+  const from = tempo.secondsAt(startTime);
+  return (pixel) => (tempo.secondsAt(startTime + pixel / pixelsPerBeat) - from) * rate;
+}
+
+/**
+ * @param {AudioBuffer|null} buffer null while the recording is still loading
+ * @param {TempoMap} tempo tempo of the song: a recording keeps its speed, so a faster place draws it wider
+ */
+export function renderAudioClip(ctx, buffer, tempo, clip, box, options) {
   const scale = scaleOf(ctx);
   const { pixelsPerBeat, visibleWidth } = options;
   const colors = clipColors(clip, options.track, 'accent-cool');
@@ -28,7 +38,8 @@ export function renderAudioClip(ctx, buffer, bpm, clip, box, options) {
     ctx.fillStyle = colors.content(0.9);
     drawWaveform(ctx, buffer, {
       x: area.x, y: area.y + 3, width: area.width, height: area.height - 6, scale, visibleWidth,
-      secondsPerPixel: (60 / bpm / pixelsPerBeat) * rate,
+      secondsPerPixel: (60 / tempo.bpmAt(clip.startTime) / pixelsPerBeat) * rate,
+      secondsAt: curvedTime(tempo, clip, pixelsPerBeat, rate),
       offset: clip.sampleOffset || 0,
       gain: Number.isFinite(clip.gain) ? clip.gain : 0,
       ...fades

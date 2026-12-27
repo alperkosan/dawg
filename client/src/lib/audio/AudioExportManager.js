@@ -1335,7 +1335,6 @@ export class AudioExportManager {
 
       // Get arrangement metadata
       let arrangementName = 'Arrangement';
-      let arrangementTempo = null;
       try {
         const { useArrangementWorkspaceStore } = await import('@/store/useArrangementWorkspaceStore');
         const workspaceStore = useArrangementWorkspaceStore.getState();
@@ -1345,7 +1344,6 @@ export class AudioExportManager {
 
         if (arrangement) {
           arrangementName = arrangement.name || 'Arrangement';
-          arrangementTempo = arrangement.tempo;
         }
       } catch (err) { }
 
@@ -1356,7 +1354,7 @@ export class AudioExportManager {
       if (onProgress) onProgress(0, 'preparing');
 
       const { usePlaybackStore } = await import('../../store/usePlaybackStore');
-      const bpm = arrangementTempo || usePlaybackStore.getState().bpm || 120;
+      const bpm = usePlaybackStore.getState().bpm || 120; // what is heard; an arrangement's own `tempo` is never set by anybody
       const audioBuffer = await this.renderSong(onProgress && ((share) => onProgress(Math.round(share * 60), 'rendering')), {
         sampleRate: settings.quality.sampleRate || 44100,
         includeEffects: settings.includeEffects,
@@ -1401,7 +1399,9 @@ export class AudioExportManager {
       // Add to Project
       let assetId = null;
       if (settings.addToProject) {
-        const durationBeats = (processedBuffer.duration / 60) * bpm;
+        // The song is rendered from its first beat
+        const { songTempoMap } = await import('@/lib/automation/songTempoMap');
+        const durationBeats = songTempoMap().withBase(bpm).beatAfter(0, processedBuffer.duration);
         assetId = await this._createInstrumentFromExport({ buffer: processedBuffer }, arrangementName, durationBeats);
       }
 
@@ -1491,7 +1491,7 @@ export class AudioExportManager {
     let assetId = null;
     if (settings.addToProject) {
       const { usePlaybackStore } = await import('../../store/usePlaybackStore');
-      const bpm = usePlaybackStore.getState().bpm;
+      const bpm = usePlaybackStore.getState().bpm; // a pattern by itself, the song does not move its tempo
       const durationBeats = (processedBuffer.duration / 60) * bpm;
       assetId = await this._createInstrumentFromExport({ buffer: processedBuffer }, channelId, durationBeats);
     }

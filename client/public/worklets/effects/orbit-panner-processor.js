@@ -34,7 +34,7 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     this.untilPost = 0;
     this.bass = new Selector(1);
     this.port.onmessage = ({ data }) => {
-      if (data.type === 'sync') this.clock.sync = data;
+      if (data.type === 'sync' && !data.then) this.clock.sync = data; // the clock follows the tempo by itself
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
     };
   }

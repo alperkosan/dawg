@@ -352,7 +352,7 @@ export class EffectFactory {
       if (preset) {
         effect.setParametersState(preset);
       }
-      joinSong(effect, preset);
+      joinSong(effect, preset, record);
       console.log(`🎨 Factory created registry worklet effect: ${effect.name} (${type})`);
       return effect;
     }
@@ -374,7 +374,7 @@ export class EffectFactory {
       if (preset) {
         effect.setParametersState(preset);
       }
-      joinSong(effect, preset);
+      joinSong(effect, preset, record);
 
       console.log(`🎨 Factory created worklet effect: ${effect.name} (${type})`);
       return effect;

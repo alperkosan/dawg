@@ -9,7 +9,7 @@
  * Messages out: { type: 'time', phase, source, peak }  phase 0..1 in the cycle, source position
  *               being heard on the same scale, and the input peak since the last message
  */
-import { Selector, finite, glide } from '../motion.js';
+import { Coming, Selector, finite, glide } from '../motion.js';
 import { beatRandom } from '../beat-random.js';
 import { gated } from '../idle-gate.js';
 const CLEAN = { flutter: 0, wowHz: 0, warmth: 0, lowpass: 0, glitch: 0 };
@@ -48,6 +48,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
   constructor(options) {
     super(options);
     this.sync = options?.processorOptions?.sync || null; // where the song is right now
+    this.coming = new Coming(options);
     this.sr = globalThis.sampleRate || 48000;
     this.size = 1 << Math.ceil(Math.log2(this.sr * 16)); // at least 16 s
     this.mask = this.size - 1;
@@ -66,7 +67,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
       else if (data.type === 'reset' || data.type === 'flush') this.clear();
-      else if (data.type === 'sync') this.sync = data;
+      else if (data.type === 'sync' && !this.coming.hear(data)) this.sync = data;
     };
   }
 
@@ -211,6 +212,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
       return true;
     }
     const P = (name) => parameters[name][0];
+    this.sync = this.coming.take() || this.sync;
     const inL = input[0];
     const inR = input[1] || inL;
     const n = inL.length;

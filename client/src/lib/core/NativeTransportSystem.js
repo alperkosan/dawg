@@ -5,6 +5,7 @@ import { SampleAccurateTime } from './utils/SampleAccurateTime.js'; // ✅ NEW: 
 import { LookaheadScheduler } from './utils/LookaheadScheduler.js'; // ✅ NEW: Advanced lookahead scheduling
 import { EventBatcher } from './utils/EventBatcher.js'; // ✅ NEW: Event batching for performance
 import { LoopState } from './LoopState.js'; // ✅ NEW: Unified loop state management
+import { TempoMap } from '../automation/tempoMap.js';
 
 export class NativeTransportSystem {
     constructor(audioContext) {
@@ -16,7 +17,8 @@ export class NativeTransportSystem {
         // State management
         this.isPlaying = false;
         this.isPaused = false; // ✅ ADD: Track pause state explicitly
-        this.bpm = 120;
+        this.bpm = 120; // the tempo of the project
+        this.tempoMap = new TempoMap(this.bpm); // and what the song makes of it, see setTempoMap
         this.timeSignature = [4, 4];
 
         // ✅ Timing constants - STEPS vs TICKS vs SECONDS clarification
@@ -320,9 +322,7 @@ export class NativeTransportSystem {
             const audioTime = this.audioContext.currentTime;
 
             // Calculate exact current tick from elapsed audioTime (clamped >= 0 during pre-roll)
-            const elapsedSeconds = Math.max(0, audioTime - this._playbackStartTime);
-            const ticksPerSecond = (this.bpm / 60) * this.ppq;
-            const calculatedTick = this._playbackStartTick + (elapsedSeconds * ticksPerSecond);
+            const calculatedTick = this.getExactCurrentTick(audioTime);
 
             // Write calculated position to SAB for other systems to read
             if (this.sharedFloat) {
@@ -336,10 +336,10 @@ export class NativeTransportSystem {
             const loopLengthTicks = this.loopEndTick - loopStart;
             if (this.loop && loopLengthTicks > 0 && currentWasmTick >= this.loopEndTick) {
                 // Advance anchor by exact mathematical loop duration (NOT audioTime) so phase never drifts!
-                const exactFirstWrapTime = this._playbackStartTime + ((this.loopEndTick - this._playbackStartTick) / ticksPerSecond);
+                const exactFirstWrapTime = this._playbackStartTime + this.secondsBetweenTicks(this._playbackStartTick, this.loopEndTick);
                 const overshootTicks = currentWasmTick - this.loopEndTick;
                 const loopsCrossed = 1 + Math.floor(overshootTicks / loopLengthTicks);
-                const exactNewAnchorTime = exactFirstWrapTime + ((loopsCrossed - 1) * loopLengthTicks) / ticksPerSecond;
+                const exactNewAnchorTime = exactFirstWrapTime + (loopsCrossed - 1) * this.secondsBetweenTicks(loopStart, this.loopEndTick);
                 const wrappedTick = loopStart + (overshootTicks % loopLengthTicks);
 
                 this._playbackStartTime = exactNewAnchorTime;
@@ -435,9 +435,53 @@ export class NativeTransportSystem {
             return this.currentTick;
         }
         const t = audioTime !== null ? audioTime : this.audioContext.currentTime;
-        const elapsedSeconds = Math.max(0, t - this._playbackStartTime);
-        const ticksPerSecond = (this.bpm / 60) * this.ppq;
-        return this._playbackStartTick + (elapsedSeconds * ticksPerSecond);
+        return this._tickAfter(this._playbackStartTick, Math.max(0, t - this._playbackStartTime));
+    }
+
+    /** The tick that sounds `seconds` after `tick`. Past the end of a loop it counts on, at the tempo of the loop. */
+    _tickAfter(tick, seconds) {
+        const { tempoMap, ppq, loopStartTick, loopEndTick } = this;
+        if (tempoMap.moves && this.loop && loopEndTick > loopStartTick && tick <= loopEndTick) {
+            const over = seconds - this.secondsBetweenTicks(tick, loopEndTick);
+            if (over >= 0) {
+                const round = this.secondsBetweenTicks(loopStartTick, loopEndTick);
+                const rounds = Math.floor(over / round);
+                const local = tempoMap.beatAfter(loopStartTick / ppq, over - rounds * round) * ppq - loopStartTick;
+                return loopEndTick + rounds * (loopEndTick - loopStartTick) + local;
+            }
+        }
+        return tempoMap.beatAfter(tick / ppq, seconds) * ppq;
+    }
+
+    /** Seconds the song takes from one tick to another, both on the timeline of the song. */
+    secondsBetweenTicks(from, to) {
+        return this.tempoMap.secondsBetween(from / this.ppq, to / this.ppq);
+    }
+
+    /** The tempo at this moment: that of the project, unless the song moves it. */
+    get tempo() {
+        if (!this.isPlaying || !this.tempoMap.moves) return this.tempoMap.moves ? this.tempoMap.bpmAt(this.currentTick / this.ppq) : this.bpm;
+        return this.tempoMap.bpmAt(this.getCurrentStep() * this.ticksPerStep / this.ppq);
+    }
+
+    /**
+     * What the song makes of the tempo. While it plays, the place that is heard stays where it is.
+     * @param {TempoMap|null} map null: the tempo of the project throughout
+     */
+    setTempoMap(map) {
+        const next = map || new TempoMap(this.bpm);
+        const before = this.tempoMap;
+        if (next === before || (!next.moves && !before.moves && next.base === before.base)) return false;
+        if (this.isPlaying && this._playbackStartTime !== undefined) {
+            const now = this.audioContext.currentTime;
+            const tick = this.getExactCurrentTick(now);
+            this._playbackStartTime = Math.max(now, this._playbackStartTime);
+            this._playbackStartTick = tick;
+            this.currentTick = tick;
+        }
+        this.tempoMap = next;
+        this.triggerCallback('tempomap', { map: next });
+        return true;
     }
 
     /**
@@ -449,10 +493,14 @@ export class NativeTransportSystem {
         if (!this.isPlaying || this._playbackStartTime === undefined) {
             return this.audioContext.currentTime;
         }
-        const ticksPerSecond = (this.bpm / 60) * this.ppq;
-        const loopLength = Math.max(1, (this.loopEndTick || 0) - (this.loopStartTick || 0));
-        const deltaTicks = (targetTick - this._playbackStartTick) + (loopEpochOffset * loopLength);
-        return this._playbackStartTime + (deltaTicks / ticksPerSecond);
+        const loopStart = this.loopStartTick || 0;
+        const loopEnd = Math.max(loopStart + 1, this.loopEndTick || 0);
+        if (!this.tempoMap.moves) {
+            const deltaTicks = (targetTick - this._playbackStartTick) + loopEpochOffset * (loopEnd - loopStart);
+            return this._playbackStartTime + deltaTicks / ((this.bpm / 60) * this.ppq);
+        }
+        const round = loopEpochOffset ? this.secondsBetweenTicks(loopStart, loopEnd) : 0;
+        return this._playbackStartTime + this.secondsBetweenTicks(this._playbackStartTick, targetTick) + loopEpochOffset * round;
     }
 
     /**
@@ -586,10 +634,8 @@ export class NativeTransportSystem {
             // ✅ CRITICAL FIX: Reset playback timing anchor for _startSyncLoop
             // Without this, tick calculation continues using old BPM reference
             if (this._playbackStartTime !== undefined) {
-                // Calculate current tick position using OLD BPM
-                const elapsedSeconds = Math.max(0, currentTime - this._playbackStartTime);
-                const oldTicksPerSecond = oldBpm / 60 * this.ppq;
-                const currentCalculatedTick = this._playbackStartTick + (elapsedSeconds * oldTicksPerSecond);
+                // The map still holds the old tempo here
+                const currentCalculatedTick = this.getExactCurrentTick(currentTime);
 
                 // A tempo edit during pre-roll must leave the first audible beat in place.
                 this._playbackStartTime = Math.max(currentTime, this._playbackStartTime);
@@ -601,6 +647,9 @@ export class NativeTransportSystem {
                 console.log(`⏱️ BPM Change: ${oldBpm} -> ${bpm}. Scheduler window reset at tick ${this.currentTick}`);
             }
         }
+
+        // What the song makes of the new tempo is told again by whoever knows the song
+        if (oldBpm !== bpm) this.tempoMap = this.tempoMap.withBase(bpm);
 
         this.triggerCallback('bpm', { bpm: this.bpm, oldBpm, wasPlaying });
         return this;
@@ -1049,12 +1098,12 @@ export class NativeTransportSystem {
      * ✅ NEW: Get steps per second (authoritative timing source)
      * This is the single source of truth for playhead speed calculations
      * Used by TransportController for visual interpolation
-     * @returns {number} Steps per second at current BPM
+     * @returns {number} Steps per second at the tempo of this moment
      */
     getStepsPerSecond() {
         // 1 beat = 4 steps (16th notes in 4/4 time)
         // steps/second = (beats/minute / 60) * 4
-        return (this.bpm / 60) * 4;
+        return (this.tempo / 60) * 4;
     }
 
     /**

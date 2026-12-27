@@ -215,7 +215,7 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
     this.phase = 0;
     this.sincePost = 0;
     this.port.onmessage = ({ data }) => {
-      if (data.type === 'sync') this.clock.sync = data;
+      if (data.type === 'sync' && !data.then) this.clock.sync = data; // the clock follows the tempo by itself
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
     };
   }

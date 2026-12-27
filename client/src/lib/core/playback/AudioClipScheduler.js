@@ -211,8 +211,9 @@ export class AudioClipScheduler {
         const audioBuffer = this.bufferOf(clip);
         if (!audioBuffer) return false;
 
-        const bpm = this.transport?.bpm || 120;
-        const secondsPerBeat = 60 / bpm;
+        const { tempoMap, bpm = 120 } = this.transport;
+        const from = clip.startTime || 0;
+        const seconds = (start, end) => (tempoMap ? tempoMap.secondsBetween(from + start, from + end) : ((end - start) * 60) / bpm);
         const startOffset = Math.max(0, offsetSeconds);
         if (startOffset >= audioBuffer.duration) return false;
 
@@ -246,10 +247,10 @@ export class AudioClipScheduler {
             const elapsed = Math.max(0, (startOffset - (clip.sampleOffset || clip.offset || 0)) / rate);
             scheduleFades(clipGainNode.gain, safeTime, {
                 gain: baseGain,
-                length: clip.duration > 0 ? clip.duration * secondsPerBeat : elapsed + duration,
+                length: clip.duration > 0 ? seconds(0, clip.duration) : elapsed + duration,
                 elapsed,
-                fadeIn: (clip.fadeIn || 0) * secondsPerBeat,
-                fadeOut: (clip.fadeOut || 0) * secondsPerBeat
+                fadeIn: seconds(0, clip.fadeIn || 0),
+                fadeOut: clip.duration > 0 ? seconds(clip.duration - (clip.fadeOut || 0), clip.duration) : seconds(0, clip.fadeOut || 0)
             });
 
             source.connect(clipGainNode);

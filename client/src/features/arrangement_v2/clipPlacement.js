@@ -2,15 +2,19 @@
 
 const STEPS_PER_BEAT = 4;
 
-/** The first place at or after `from` where `duration` beats fit on the track without covering a clip. */
+/**
+ * The first place at or after `from` where `duration` beats fit on the track without covering a clip.
+ * `duration` can depend on the place: (start) => beats.
+ */
 export function firstFreeStart(clips, trackId, from, duration) {
   let start = Math.max(0, from);
+  const length = typeof duration === 'function' ? duration : () => duration;
   clips
     .filter((c) => c.trackId === trackId)
     .sort((a, b) => a.startTime - b.startTime)
     .forEach((c) => {
       const end = c.startTime + c.duration;
-      if (c.startTime < start + duration - 1e-6 && end > start + 1e-6) start = end;
+      if (c.startTime < start + length(start) - 1e-6 && end > start + 1e-6) start = end;
     });
   return start;
 }

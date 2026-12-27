@@ -47,7 +47,8 @@ import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
-import { getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
+import { beatsInSong, getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
+import { songTempoMap, useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { StyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import './ArrangementPanelV2.css';
@@ -136,7 +137,7 @@ export function ArrangementPanelV2() {
   const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
   const loopEnabled = usePlaybackStore(state => state.loopEnabled);
   const activeLoopRegionId = useArrangementStore(state => state.activeLoopRegionId);
-  const bpm = usePlaybackStore(state => state.bpm || 140);
+  const tempo = useSongTempoMap();
 
   // Sample-accurate continuous playback step/beat reader (matches Channel Rack 60fps playhead)
   const getLiveStep = useCallback(() => {
@@ -1021,7 +1022,8 @@ export function ArrangementPanelV2() {
     }
   }, [consolidateModal, isConsolidating, showHud]);
 
-  // Double click in the browser: the clip goes to the playhead, or to the first free place after it
+  // Double click in the browser: the clip goes to the playhead, or to the first free place after it.
+  // Its length in beats can depend on the place: (start) => beats
   const quickInsert = (beats, name, add) => {
     const track = tracks[selectedTrackIndex ?? 0] || tracks[0];
     if (!track) return;
@@ -1368,7 +1370,7 @@ export function ArrangementPanelV2() {
           }
         }
 
-        renderAudioClip(ctx, audioBuffer, bpm, clip, box, { ...renderOptions, loadingLabel: t.canvas.loading });
+        renderAudioClip(ctx, audioBuffer, tempo, clip, box, { ...renderOptions, loadingLabel: t.canvas.loading });
       } else if (clip.type === 'pattern') {
         const pattern = patterns[clip.patternId] || null;
         const steps = pattern?.settings?.length || pattern?.length || 64;
@@ -1379,7 +1381,7 @@ export function ArrangementPanelV2() {
     });
 
     ctx.restore();
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, curve.draft, curve.hover, dimensions?.trackHeight, patterns, instruments, bpm, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, curve.draft, curve.hover, dimensions?.trackHeight, patterns, instruments, tempo, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -3264,7 +3266,8 @@ export function ArrangementPanelV2() {
         if (snapEnabled) st = Math.round(st / snapSize) * snapSize;
         st = Math.max(0, st);
         const addAudioClip = useArrangementStore.getState().addArrangementAudioClip;
-        addAudioClip(newTrackId, st, audioAssetId, sample.durationBeats || 16, sample.name || 'Audio Clip');
+        const duration = beatsInSong(songTempoMap(), st, sample.durationSeconds, sample.durationBeats || 16);
+        addAudioClip(newTrackId, st, audioAssetId, duration, sample.name || 'Audio Clip');
       });
       return;
     }
@@ -3289,7 +3292,7 @@ export function ArrangementPanelV2() {
     }
 
     // Use pre-calculated duration from sample metadata
-    const duration = sample.durationBeats || 16; // Default 4 bars if not available
+    const duration = beatsInSong(songTempoMap(), startTime, sample.durationSeconds, sample.durationBeats || 16); // Default 4 bars if not available
     const name = sample.name || 'Audio Clip';
 
     // Add audio clip
@@ -3398,7 +3401,8 @@ export function ArrangementPanelV2() {
               const assetId = assetManager.generateAssetId(fileNode.url);
               const asset = assetManager.assets.get(assetId);
               const currentBPM = usePlaybackStore.getState().bpm || 120;
-              const duration = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM);
+              const durationBeats = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM); // in the library, for no place in particular
+              const duration = beatsInSong(songTempoMap(), startTime, buffer.duration, durationBeats);
 
               // Add to ProjectAudioStore when first used in project
               const projectAudioStore = useProjectAudioStore.getState();
@@ -3410,7 +3414,7 @@ export function ArrangementPanelV2() {
                   name: fileNode.name,
                   assetId: assetId,
                   url: fileNode.url,
-                  durationBeats: duration,
+                  durationBeats,
                   durationSeconds: buffer.duration,
                   type: 'used-in-project', // Mark as actively used in project
                   createdAt: Date.now(),
@@ -3490,7 +3494,8 @@ export function ArrangementPanelV2() {
         // ✅ Use centralized duration calculation
         const asset = audioAssetManager.assets.get(assetId);
         const currentBPM = usePlaybackStore.getState().bpm || 120;
-        const duration = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM);
+        const durationBeats = getAudioClipDurationBeats(buffer, asset?.metadata, currentBPM); // in the library, for no place in particular
+        const duration = beatsInSong(songTempoMap(), startTime, buffer.duration, durationBeats);
 
         // ✅ NEW: Add to ProjectAudioStore when first used in project
         // This tracks which audio files are actually part of this project
@@ -3503,7 +3508,7 @@ export function ArrangementPanelV2() {
             name: name,
             assetId: assetId,
             url,
-            durationBeats: duration,
+            durationBeats,
             durationSeconds: buffer.duration,
             type: 'used-in-project', // Mark as actively used in project
             createdAt: Date.now(),
@@ -3849,9 +3854,9 @@ export function ArrangementPanelV2() {
             }}
             onQuickInsertAudio={(sample) => {
               if (!sample?.assetId) return;
-              const beats = sample.durationBeats || 16;
+              const beats = (startTime) => beatsInSong(songTempoMap(), startTime, sample.durationSeconds, sample.durationBeats || 16);
               quickInsert(beats, sample.name || 'Audio Clip', (trackId, startTime) =>
-                useArrangementStore.getState().addArrangementAudioClip(trackId, startTime, sample.assetId, beats, sample.name || 'Audio Clip'));
+                useArrangementStore.getState().addArrangementAudioClip(trackId, startTime, sample.assetId, beats(startTime), sample.name || 'Audio Clip'));
             }}
             onQuickRenderPattern={handleQuickRenderPattern}
             renderingPatternId={renderingPatternId}
@@ -4050,7 +4055,7 @@ export function ArrangementPanelV2() {
               defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
             }))}
             onUnfreeze={firstClip?.isFrozen && firstClip?.frozenSource ? () => handleUnfreezeClip(firstClip.id) : null}
-            onOpenEditor={firstClip ? () => handleClipDoubleClick(firstClip) : null}
+            onOpenEditor={firstClip && firstClip.target?.kind !== 'song' ? () => handleClipDoubleClick(firstClip) : null}
             onRename={handleRenameClip}
             onColorChange={(color) => {
               asOneUndoStep(() => contextMenu.clipIds.forEach(clipId => updateClip(clipId, { color })));

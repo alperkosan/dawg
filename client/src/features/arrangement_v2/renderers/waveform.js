@@ -49,9 +49,9 @@ export function peakBetween(peaks, from, to) {
 
 /**
  * The waveform as it will sound: at its place in time, with the clip's gain and fades. One column per device
- * pixel, only where it can be seen.
+ * pixel, only where it can be seen. `secondsAt(pixel)` instead of `secondsPerPixel` where the tempo moves in the clip.
  */
-export function drawWaveform(ctx, buffer, { x, y, width, height, scale, visibleWidth, secondsPerPixel, offset = 0, gain = 0, fadeIn = 0, fadeOut = 0 }) {
+export function drawWaveform(ctx, buffer, { x, y, width, height, scale, visibleWidth, secondsPerPixel, secondsAt = null, offset = 0, gain = 0, fadeIn = 0, fadeOut = 0 }) {
   const peaks = blockPeaks(buffer);
   const perColumn = (secondsPerPixel / scale) * buffer.sampleRate;
   const start = offset * buffer.sampleRate;
@@ -63,9 +63,10 @@ export function drawWaveform(ctx, buffer, { x, y, width, height, scale, visibleW
   const pixel = 1 / scale;
   const fades = { length: width, fadeIn, fadeOut };
   for (let column = first; column < last; column++) {
-    const from = start + column * perColumn;
+    const from = secondsAt ? start + secondsAt(column / scale) * buffer.sampleRate : start + column * perColumn;
+    const to = secondsAt ? start + secondsAt((column + 1) / scale) * buffer.sampleRate : from + perColumn;
     if (from >= peaks.channels[0].length) break;
-    const peak = from + perColumn > 0 && peakBetween(peaks, Math.max(0, from), from + perColumn);
+    const peak = to > 0 && peakBetween(peaks, Math.max(0, from), to);
     if (!peak) continue;
     const at = column / scale;
     const fade = clipLevel(at, fades);

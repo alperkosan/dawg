@@ -7,6 +7,8 @@
  */
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
+import { TempoMap } from '@/lib/automation/tempoMap';
+import { useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { Clock, Music, Repeat } from 'lucide-react';
 import { getCurrentBPM } from '@/lib/audio/audioRenderConfig.js';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
@@ -32,20 +34,6 @@ function beatsToBars(beats) {
  */
 function barsToBeats(bars) {
     return bars * 4;
-}
-
-/**
- * Convert beats to seconds
- */
-function beatsToSeconds(beats, bpm) {
-    return beats * (60 / bpm);
-}
-
-/**
- * Convert seconds to beats
- */
-function secondsToBeats(seconds, bpm) {
-    return seconds * (bpm / 60);
 }
 
 /**
@@ -78,6 +66,7 @@ export const TimeRangeSelector = ({
     onEndTimeChange,
     loopRegion = false,
     onLoopRegionChange,
+    ofSong = false, // the range lies in the song, which can move the tempo, not in a pattern
     disabled = false
 }) => {
     const [timeFormat, setTimeFormat] = useState(TIME_FORMAT.BEATS);
@@ -85,6 +74,8 @@ export const TimeRangeSelector = ({
     const [endValue, setEndValue] = useState('');
 
     const bpm = getCurrentBPM();
+    const song = useSongTempoMap();
+    const tempo = useMemo(() => (ofSong && song.moves ? song : new TempoMap(bpm)), [ofSong, song, bpm]);
     const currentStep = usePlaybackStore(state => state.currentStep);
     const arrangementStore = useArrangementStore();
     const workspaceStore = useArrangementWorkspaceStore();
@@ -105,38 +96,38 @@ export const TimeRangeSelector = ({
     // Initialize values from props
     useEffect(() => {
         if (startTime !== null) {
-            setStartValue(formatValue(startTime, timeFormat, bpm));
+            setStartValue(formatValue(startTime, timeFormat, tempo));
         } else if (loopRegion) {
-            setStartValue(formatValue(loopStart, timeFormat, bpm));
+            setStartValue(formatValue(loopStart, timeFormat, tempo));
         } else {
-            setStartValue(formatValue(0, timeFormat, bpm));
+            setStartValue(formatValue(0, timeFormat, tempo));
         }
-    }, [startTime, loopRegion, loopStart, timeFormat, bpm]);
+    }, [startTime, loopRegion, loopStart, timeFormat, tempo]);
 
     useEffect(() => {
         if (endTime !== null) {
-            setEndValue(formatValue(endTime, timeFormat, bpm));
+            setEndValue(formatValue(endTime, timeFormat, tempo));
         } else if (loopRegion) {
-            setEndValue(formatValue(loopEnd, timeFormat, bpm));
+            setEndValue(formatValue(loopEnd, timeFormat, tempo));
         } else {
             // Default to song length or pattern length
             const songLength = arrangementStore.songLength || 128; // bars
             const songLengthBeats = songLength * 4; // bars to beats
-            setEndValue(formatValue(songLengthBeats, timeFormat, bpm));
+            setEndValue(formatValue(songLengthBeats, timeFormat, tempo));
         }
-    }, [endTime, loopRegion, loopEnd, timeFormat, bpm, arrangementStore.songLength]);
+    }, [endTime, loopRegion, loopEnd, timeFormat, tempo, arrangementStore.songLength]);
 
     /**
      * Format value based on time format
      */
-    const formatValue = useCallback((beats, format, bpm) => {
+    const formatValue = useCallback((beats, format, tempo) => {
         switch (format) {
             case TIME_FORMAT.BEATS:
                 return beats.toFixed(2);
             case TIME_FORMAT.BARS:
                 return beatsToBars(beats).toFixed(2);
             case TIME_FORMAT.TIME:
-                return formatTime(beatsToSeconds(beats, bpm));
+                return formatTime(tempo.secondsAt(beats));
             default:
                 return beats.toFixed(2);
         }
@@ -145,7 +136,7 @@ export const TimeRangeSelector = ({
     /**
      * Parse value based on time format
      */
-    const parseValue = useCallback((value, format, bpm) => {
+    const parseValue = useCallback((value, format, tempo) => {
         if (!value || value.trim() === '') return null;
 
         const numValue = parseFloat(value);
@@ -158,7 +149,7 @@ export const TimeRangeSelector = ({
                 return barsToBeats(numValue);
             case TIME_FORMAT.TIME:
                 const seconds = parseTime(value);
-                return seconds !== null ? secondsToBeats(seconds, bpm) : null;
+                return seconds !== null ? tempo.beatAt(seconds) : null;
             default:
                 return numValue;
         }
@@ -169,22 +160,22 @@ export const TimeRangeSelector = ({
      */
     const handleStartChange = useCallback((value) => {
         setStartValue(value);
-        const beats = parseValue(value, timeFormat, bpm);
+        const beats = parseValue(value, timeFormat, tempo);
         if (beats !== null && onStartTimeChange) {
             onStartTimeChange(beats);
         }
-    }, [timeFormat, bpm, parseValue, onStartTimeChange]);
+    }, [timeFormat, tempo, parseValue, onStartTimeChange]);
 
     /**
      * Handle end time change
      */
     const handleEndChange = useCallback((value) => {
         setEndValue(value);
-        const beats = parseValue(value, timeFormat, bpm);
+        const beats = parseValue(value, timeFormat, tempo);
         if (beats !== null && onEndTimeChange) {
             onEndTimeChange(beats);
         }
-    }, [timeFormat, bpm, parseValue, onEndTimeChange]);
+    }, [timeFormat, tempo, parseValue, onEndTimeChange]);
 
     /**
      * Handle loop region toggle
@@ -230,6 +221,8 @@ export const TimeRangeSelector = ({
             onEndTimeChange(songLengthBeats);
         }
     }, [arrangementStore.songLength, onEndTimeChange]);
+
+    const seconds = formatTime(tempo.secondsBetween(startTime ?? 0, endTime ?? 0));
 
     return (
         <div className="time-range-selector">
@@ -340,10 +333,10 @@ export const TimeRangeSelector = ({
 
             {startTime !== null && endTime !== null && (
                 <div className="time-range-selector__info">
-                    <span>Duration: {formatValue(endTime - startTime, timeFormat, bpm)} {timeFormat}</span>
+                    <span>Duration: {timeFormat === TIME_FORMAT.TIME ? seconds : formatValue(endTime - startTime, timeFormat, tempo)} {timeFormat}</span>
                     {timeFormat !== TIME_FORMAT.TIME && (
                         <span className="time-range-selector__info-secondary">
-                            ({formatTime(beatsToSeconds(endTime - startTime, bpm))})
+                            ({seconds})
                         </span>
                     )}
                 </div>

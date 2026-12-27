@@ -30,6 +30,7 @@ import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
 import { automationPlan } from '@/lib/automation/songAutomation';
+import { TEMPO_TARGET_ID, tempoMapOf } from '@/lib/automation/tempoMap';
 import { AutomationScheduler } from './AutomationScheduler.js';
 import { LatencyCompensator } from '../utils/LatencyCompensator.js';
 import { setLiveTiming, syncEffects } from '../../audio/effects/songTempo.js';
@@ -183,6 +184,7 @@ export class ContinuousScheduler {
 
     prepareTiming() {
         this._projectPlan = null;
+        this.transport.setTempoMap?.(this._tempoMap());
         this.adc.refresh(this.audioEngine, this._project(), true);
         setLiveTiming(this.adc.timing.inserts);
         return this.adc.longest;
@@ -191,7 +193,9 @@ export class ContinuousScheduler {
     _updateTiming(now) {
         const previous = this.adc.longest;
         const changed = this.adc.refresh(this.audioEngine, this._project());
-        const tempo = this._bpm && this._bpm !== this.transport.bpm;
+        // Playing the song or a pattern, a curve that is drawn while it plays: the map is asked again at every step
+        const curve = this.transport.setTempoMap?.(this._tempoMap());
+        const tempo = curve || (this._bpm && this._bpm !== this.transport.bpm);
         this._bpm = this.transport.bpm;
         if (!changed && !tempo) return false;
         if (changed) {
@@ -235,12 +239,25 @@ export class ContinuousScheduler {
 
     _startClip(event, time) {
         const { clip, elapsed, remaining } = event;
-        const beat = 60 / this.transport.bpm;
+        const from = clip.startTime || 0;
         const late = Math.max(0, this.audioContext.currentTime - time);
-        const offset = (clip.sampleOffset || clip.offset || 0) + (elapsed * beat + late) * (clip.playbackRate || 1);
+        const offset = (clip.sampleOffset || clip.offset || 0) + (this._seconds(from, from + elapsed) + late) * (clip.playbackRate || 1);
         event.time = time + late;
-        event.source = this.audioClipScheduler.scheduleAudioClipAtTime(clip, event.time, offset, remaining * beat - late);
+        event.source = this.audioClipScheduler.scheduleAudioClipAtTime(clip, event.time, offset, this._seconds(from + elapsed, from + elapsed + remaining) - late);
         return event.source;
+    }
+
+    /** Seconds between two beats of the song. */
+    _seconds(from, to) {
+        const map = this.transport.tempoMap;
+        return map ? map.secondsBetween(from, to) : ((to - from) * 60) / this.transport.bpm;
+    }
+
+    /** The tick of the song a note begins on, loops taken out. */
+    _songTick(tick) {
+        const { loop, loopStartTick = 0, loopEndTick = 0 } = this.transport;
+        const round = loopEndTick - loopStartTick;
+        return loop && round > 0 && tick >= loopStartTick ? loopStartTick + ((tick - loopStartTick) % round) : tick;
     }
 
     // =================== PUBLIC API ===================
@@ -407,7 +424,10 @@ export class ContinuousScheduler {
         const bpm = this.transport.bpm || 120;
         const ppq = this.transport.ppq || 96;
         const ticksPerSecond = (bpm / 60) * ppq;
-        const lookaheadTicks = (this.lookaheadTime + this.adc.longest) * ticksPerSecond;
+        const ahead = this.lookaheadTime + this.adc.longest;
+        const lookaheadTicks = this.transport.tempoMap?.moves
+            ? this.transport.getExactCurrentTick(audioTime + ahead) - this.transport.getExactCurrentTick(audioTime)
+            : ahead * ticksPerSecond;
 
         let windowEndTick = windowStartTick + lookaheadTicks;
 
@@ -821,6 +841,17 @@ export class ContinuousScheduler {
         return this._lanes.plan;
     }
 
+    _tempoMap() {
+        const plan = this._songPlan();
+        const { bpm } = this.transport;
+        const clips = plan.get(TEMPO_TARGET_ID)?.clips || EMPTY;
+        const last = this._tempo;
+        // Another clip that is moved is nothing to the tempo
+        const same = last?.bpm === bpm && last.clips.length === clips.length && clips.every((clip, i) => clip === last.clips[i]);
+        if (!same) this._tempo = { clips, bpm, map: tempoMapOf(plan, bpm) };
+        return this._tempo.map;
+    }
+
     _getPlaybackMode() {
         return this.playbackService?.playbackMode ||
                this.audioEngine?.playbackFacade?.getPlaybackMode?.() ||
@@ -954,10 +985,13 @@ export class ContinuousScheduler {
 
         // Calculate note duration in seconds
         const noteDurationSteps = event.duration;
-        const secondsPerStep = (this.transport.ticksPerStep / this.transport.ppq) * (60 / this.transport.bpm);
+        const { ppq, ticksPerStep, tempoMap } = this.transport;
+        const beat = this._songTick(event.tick) / ppq;
+        const beats = ticksPerStep / ppq;
+        const secondsPerStep = beats * (60 / (tempoMap?.moves ? tempoMap.bpmAt(beat) : this.transport.bpm));
         const { params, duration: noteDurationSeconds, releaseVelocity } = noteExpression(event.note, {
             secondsPerStep,
-            duration: noteDurationSteps * secondsPerStep,
+            duration: tempoMap?.moves ? this._seconds(beat, beat + noteDurationSteps * beats) : noteDurationSteps * secondsPerStep,
             aftertouch: pressureAt(event.lane.patternId, event.instrumentId, event.lane.step)
         });
 

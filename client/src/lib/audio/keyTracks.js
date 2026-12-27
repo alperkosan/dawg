@@ -54,12 +54,12 @@ export function meeting(list, trackId, ids) {
 /** Is this note played by the kick `note` of a kit? By every instrument that is no kit, too. */
 export const plays = (instrument, pad, note) => pad === null || padAt(instrument?.pads, toMidi(note?.pitch ?? note?.note ?? 60))?.note === pad;
 
-/** A clip between two beats, or null when nothing of it is there. */
-export function cut(clip, from, to, bpm) {
+/** A clip between two beats, or null when nothing of it is there. `tempo`: the map of the song, where it moves the tempo. */
+export function cut(clip, from, to, bpm, tempo = null) {
   const start = Number(clip.startTime) || 0, length = Number(clip.duration) || 4, a = Math.max(start, from), b = Math.min(start + length, to), late = a - start;
   if (b - a < 1e-6) return null;
   const next = { ...clip, startTime: a, duration: b - a };
-  if (clip.type === 'audio') next.sampleOffset = (Number(clip.sampleOffset || clip.offset) || 0) + ((late * 60) / bpm) * (Number(clip.playbackRate) || 1);
+  if (clip.type === 'audio') next.sampleOffset = (Number(clip.sampleOffset || clip.offset) || 0) + (tempo ? tempo.secondsBetween(start, a) : (late * 60) / bpm) * (Number(clip.playbackRate) || 1);
   else next.patternOffset = (Number(clip.patternOffset || clip.offset) || 0) + late * 4;
   if (late > 0) next.fadeIn = 0;
   if (b < start + length - 1e-6) next.fadeOut = 0;
@@ -68,10 +68,10 @@ export function cut(clip, from, to, bpm) {
 
 /**
  * @param {Array} clips what is rendered
- * @param {object} options { patterns, instruments, mixerTracks } by id, `around`: every clip that is heard in the song, `bpm`
+ * @param {object} options { patterns, instruments, mixerTracks } by id, `around`: every clip that is heard in the song, `bpm`, `tempo`: its map, where it moves
  * @returns the same, with the channels that are only listened to
  */
-export function withKeys(clips, { patterns, instruments, mixerTracks, around, bpm }) {
+export function withKeys(clips, { patterns, instruments, mixerTracks, around, bpm, tempo = null }) {
   const same = { clips, patterns, instruments, mixerTracks }, own = new Set(clips.map((clip) => clip.id ?? clip)), others = (around || []).filter((clip) => clip && !clip.muted && !own.has(clip.id ?? clip));
   const alone = (id) => partsOf(id).instrument !== null && !mixerTracks[id] && mixerTracks[partsOf(id).track] && instruments[partsOf(id).instrument];
   if (!others.length && !Object.values(mixerTracks).some((track) => chainOf(track).some((fx) => keysOf(fx).some(alone)))) return same;
@@ -126,7 +126,7 @@ export function withKeys(clips, { patterns, instruments, mixerTracks, around, bp
   if (!groups.size && !singles.size) return same;
   for (const [id, track] of copied) extra.instruments[mark(id)] = { ...instruments[id], mixerTrackId: mark(track) };
   for (const clip of [...clips, ...others]) {
-    const track = clip.type === 'audio' && (clip.mixerChannelId || clip.channelId), part = track && groups.has(track) && cut(clip, from, to, bpm);
+    const track = clip.type === 'audio' && (clip.mixerChannelId || clip.channelId), part = track && groups.has(track) && cut(clip, from, to, bpm, tempo);
     if (part) extra.clips.push({ ...part, id: mark(clip.id), mixerChannelId: mark(track) });
   }
   again([...clips, ...others], [...copied.keys()].map((id) => [id, mark(id), () => true]), 'key:');

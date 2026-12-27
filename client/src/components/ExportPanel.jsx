@@ -826,6 +826,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                             onEndTimeChange={(beats) => setExportSettings(prev => ({ ...prev, endTime: beats }))}
                             loopRegion={exportSettings.useLoopRegion}
                             onLoopRegionChange={(useLoop) => setExportSettings(prev => ({ ...prev, useLoopRegion: useLoop }))}
+                            ofSong={exportType === 'arrangement'}
                             disabled={isExporting}
                         />
                     </section>
