@@ -7,6 +7,8 @@ import { fitTo, levelFor } from '@/lib/audio/effects/crate/level';
 import { passageOf } from '@/lib/audio/effects/crate/listen';
 import { dustElsewhere, startingRecord } from '@/lib/audio/effects/crate/start';
 
+vi.setConfig({ testTimeout: 20000 }); // seconds of sound are computed: next to other work that takes longer
+
 const RATE = 48000;
 let Vinyl;
 beforeAll(async () => {

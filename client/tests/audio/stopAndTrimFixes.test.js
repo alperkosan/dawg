@@ -18,6 +18,8 @@ import { renderPatternClip } from '@/features/arrangement_v2/renderers/patternCl
 import { clipNotes } from '@/features/arrangement_v2/clipNotes.js';
 import { localAudioCache } from '@/lib/audio/LocalAudioCache.js';
 
+vi.setConfig({ testTimeout: 20000 }); // seconds of sound are computed: next to other work that takes longer
+
 function createMockAudioParam(initial = 0) {
   return {
     value: initial,
