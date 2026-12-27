@@ -26,7 +26,7 @@ import {
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
 import { EffectFactory } from './effects';
-import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency } from './mixerRoutes.js';
+import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency, stereoChannels } from './mixerRoutes.js';
 import { complete, withKeys } from './keyTracks.js';
 import { originalOf } from './effects/make-room/settings.js';
 import { synthLatency } from './synth/synthLatency.js';
@@ -47,6 +47,17 @@ import { SampleLoader } from './instruments/loaders/SampleLoader';
 import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
+
+/** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
+const inStereo = (node) => Object.assign(node, { channelCount: 2, channelCountMode: 'explicit' });
+
+const BLOCK = 128; // samples
+const PLUGGED_AHEAD = 0.15; // seconds before it sounds that the studio connects a recording: the lookahead of ContinuousScheduler
+
+/** A recording without a mixer channel plays through its track in the arrangement, as useArrangementStore sets it up live. */
+const throughTrack = (id, { name = id, volume = 1, pan = 0 } = {}) => ({
+  id: `arr-${id}`, name, type: 'track', gain: Math.max(0, Math.min(2, volume)), pan, output: 'master', insertEffects: []
+});
 
 // Only the paths before the master need relative scheduling offsets.
 function delays(tracks, ids, rate, includeTracks, includeMaster, instruments) {
@@ -1692,6 +1703,7 @@ export class RenderEngine {
       try {
         const ghostBus = new MixerInsert(offlineContext, track.id, track.name);
         ghostBus.autoSleepConfig.enabled = false;
+        if (options.stereo?.has(track.id)) inStereo(ghostBus.input);
         const effectiveTrack = includeTrackEffects
           ? track
           : { ...track, insertEffects: [], effects: [] };
@@ -1791,6 +1803,8 @@ export class RenderEngine {
       rangeEndBeats = null,
       maxTailSeconds = 4.5,
       automation = new Map(), // what the automation clips of the song move, from `automationPlan`
+      arrangementTracks = [], // their fader and pan reach the recordings that have no mixer channel
+      olderLevels = false, // mono recordings as loud as in files made before 27.12.2026, for what was balanced with those
       onProgress = null
     } = options;
 
@@ -1844,6 +1858,13 @@ export class RenderEngine {
 
     // Collect participating mixer tracks & note events across all pattern clips
     const participatingTrackIds = new Set();
+    // Where a recording plays, by the rule of AudioClipScheduler.routeOf. Null: straight into the master.
+    const channelOf = (clip) => {
+      const own = clip.mixerChannelId || clip.channelId;
+      if (own === 'master') return null;
+      if (own && mixerTrackMap[own]) return own;
+      return clip.trackId && !olderLevels ? `arr-${clip.trackId}` : null;
+    };
     const patternNoteEventsByInst = new Map();
 
     for (const clip of activeClips) {
@@ -1925,10 +1946,8 @@ export class RenderEngine {
           }
         }
       } else if (clip.type === 'audio') {
-        const trackId = clip.mixerChannelId || clip.channelId;
-        if (trackId && trackId !== 'master' && mixerTrackMap[trackId]) {
-          participatingTrackIds.add(trackId);
-        }
+        const trackId = channelOf(clip);
+        if (mixerTrackMap[trackId]) participatingTrackIds.add(trackId);
       }
     }
 
@@ -1975,6 +1994,10 @@ export class RenderEngine {
       participatingTrackIds.forEach(id => {
         if (mixerTrackMap[id]) neededTracks[id] = mixerTrackMap[id];
       });
+      for (const clip of activeClips) {
+        const id = clip.type === 'audio' && channelOf(clip);
+        if (id && !neededTracks[id]) neededTracks[id] = throughTrack(clip.trackId, arrangementTracks.find((track) => track.id === clip.trackId));
+      }
       if (includeMasterEffects && mixerTrackMap['master']) {
         neededTracks['master'] = mixerTrackMap['master'];
       }
@@ -1990,11 +2013,12 @@ export class RenderEngine {
 
       onProgress?.({ stage: 'scheduling', progress: 0.25 });
 
-      const masterBus = offlineContext.createGain();
+      const masterBus = inStereo(offlineContext.createGain()); // live every channel plays into it
       masterBus.gain.setValueAtTime(1.0, 0);
 
+      const stereo = olderLevels ? null : stereoChannels(instrumentMap, mixerTrackMap);
       offlineBuses = await this._createOfflineBuses(offlineContext, neededTracks, masterBus, {
-        includeTrackEffects, movedSends: movedSends(automation), timing: mixerTiming(mixerTrackMap, sampleRate)
+        includeTrackEffects, stereo, movedSends: movedSends(automation), timing: mixerTiming(mixerTrackMap, sampleRate)
       });
 
       // Instantiate ghost instruments & queue sorted chronological ON/OFF events
@@ -2072,15 +2096,17 @@ export class RenderEngine {
       const WINDOW = mover.stepOf(automation) || (map.moves ? STEP : 1);
       const MARGIN = 0.1; // seconds a note is known before it sounds
       scheduleNotesUntil(WINDOW + MARGIN);
+      const pauses = new Map(); // block of the render -> what is done just before it
+      const pauseAt = (time, work) => {
+        const block = Math.ceil((time * sampleRate) / BLOCK - 1e-6);
+        if (block <= 0) work();
+        else if (block * BLOCK < totalRenderFrames) pauses.set(block, [...(pauses.get(block) || []), work]);
+      };
       for (let at = WINDOW; at < totalRenderFrames / sampleRate; at += WINDOW) {
-        offlineContext.suspend(at).then(() => {
-          try {
-            noteQueues.forEach(({ instrument }) => instrument.disposeFinishedVoices?.(at));
-            scheduleNotesUntil(at + WINDOW + MARGIN);
-            onProgress?.({ stage: 'rendering', progress: 0.45 + 0.4 * (at / (totalRenderFrames / sampleRate)) });
-          } finally {
-            offlineContext.resume();
-          }
+        pauseAt(at, () => {
+          noteQueues.forEach(({ instrument }) => instrument.disposeFinishedVoices?.(at));
+          scheduleNotesUntil(at + WINDOW + MARGIN);
+          onProgress?.({ stage: 'rendering', progress: 0.45 + 0.4 * (at / (totalRenderFrames / sampleRate)) });
         });
       }
 
@@ -2121,8 +2147,8 @@ export class RenderEngine {
         );
         if (playDurationSec <= 0.001) continue;
 
-        const mixerTrackId = clip.mixerChannelId || clip.channelId;
-        const ghostInsert = (includeTrackEffects && mixerTrackId) ? offlineBuses.get(mixerTrackId) : null;
+        const mixerTrackId = channelOf(clip);
+        const ghostInsert = (includeTrackEffects || !olderLevels) ? offlineBuses.get(mixerTrackId) : null;
         const trackLat = ghostInsert ? (trackLatencies.get(mixerTrackId) || 0) : 0;
         const adcDelaySec = (globalMaxLatencySamples - trackLat) / sampleRate;
         const whenSec = Math.max(0, secondsAt(overlapStart) + adcDelaySec);
@@ -2143,8 +2169,20 @@ export class RenderEngine {
         });
 
         source.connect(gainNode);
-        gainNode.connect(ghostInsert ? ghostInsert.input : masterBus);
+        const plug = () => gainNode.connect(ghostInsert ? ghostInsert.input : masterBus);
+        // A stereo recording makes its channel stereo from the moment it is plugged in, and a mono one beside it louder
+        if (ghostInsert && srcBuffer.numberOfChannels > 1 && !olderLevels && !stereo.has(mixerTrackId)) pauseAt(whenSec - PLUGGED_AHEAD, plug);
+        else plug();
         source.start(whenSec, startOffsetSec, playDurationSec * playbackRate);
+      }
+      for (const [block, works] of pauses) {
+        offlineContext.suspend(((block - 0.5) * BLOCK) / sampleRate).then(() => { // the browser rounds up to a block
+          try {
+            works.forEach((work) => work());
+          } finally {
+            offlineContext.resume();
+          }
+        });
       }
 
       // Master bus chain (OFF by default for 1:1 consolidation so live Master Bus isn't doubled!)

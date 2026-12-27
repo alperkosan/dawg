@@ -199,7 +199,7 @@ export async function soundOf(song, id, effectId, { clips, beats, tempo = null }
   if (!renders.has(name)) {
     const making = (async () => {
       const { getRenderEngine } = await import('../../RenderEngine.js');
-      const { audioBuffer } = await getRenderEngine().renderClipsToAudio(own, { patterns, instruments, mixerTracks: group, around, bpm, tempo, sampleRate: rate, includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats });
+      const { audioBuffer } = await getRenderEngine().renderClipsToAudio(own, { patterns, instruments, mixerTracks: group, around, bpm, tempo, sampleRate: rate, includeTrackEffects: true, includeMasterEffects: false, tailMode: 'cut', rangeStartBeats: 0, rangeEndBeats: beats, olderLevels: true }); // what the effect does in finished songs was measured like this
       const l = audioBuffer.getChannelData(0), r = audioBuffer.getChannelData(Math.min(1, audioBuffer.numberOfChannels - 1)), x = new Float32Array(frames);
       if (wide) return [l, r].map((side) => { const y = new Float32Array(frames); y.set(side.subarray(0, frames)); return y; });
       for (let i = 0; i < Math.min(frames, l.length); i++) x[i] = (l[i] + r[i]) / 2;
