@@ -11,6 +11,24 @@ export function busesFedBy(track) {
   return [outputBusOf(track), ...sends].filter(Boolean);
 }
 
+/**
+ * Mixer channels whose input has two channels in the studio, whoever plays: every instrument and every fader before them ends
+ * in a stereo panner, also while it is silent. A mono recording is 3 dB louder there than in a channel of its own.
+ */
+export function stereoChannels(instruments, tracks) {
+  const found = new Set(Object.values(instruments).map((instrument) => instrument?.mixerTrackId).filter(Boolean));
+  for (const track of Object.values(tracks)) {
+    if (outputBusOf(track)) found.add(outputBusOf(track));
+    // One before the fader passes on what the channel gets
+    for (const send of Array.isArray(track?.sends) ? track.sends : []) if (send?.busId && !send.preFader) found.add(send.busId);
+  }
+  for (let size = 0; size !== found.size;) {
+    size = found.size;
+    for (const [id, track] of Object.entries(tracks)) if (found.has(id)) busesFedBy(track).forEach((bus) => found.add(bus));
+  }
+  return found;
+}
+
 function orderedEffects(track) {
   const effects = track?.insertEffects || track?.effects || [];
   if (!(effects instanceof Map)) return effects;

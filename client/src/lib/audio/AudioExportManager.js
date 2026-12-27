@@ -996,6 +996,7 @@ export class AudioExportManager {
       name: insert.label || mixerTrackId,
       gain: insert.gainNode?.gain?.value ?? 1,
       pan: insert.panNode?.pan?.value ?? 0,
+      mono: Boolean(insert.isMono),
       mute: trackMeta?.mute || trackMeta?.muted || false,  // ✅ FIX: Capture mute state
       lowGain: trackMeta?.eq?.low ?? 0,
       midGain: trackMeta?.eq?.mid ?? 0,
@@ -1300,6 +1301,7 @@ export class AudioExportManager {
       bpm,
       sampleRate,
       automation: automationPlan(arrangementClips, arrangementTracks),
+      arrangementTracks,
       includeTrackEffects: includeEffects,
       includeMasterEffects: includeEffects,
       applyMasterVolume: true,
