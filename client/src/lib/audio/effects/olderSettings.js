@@ -3,7 +3,7 @@
  * it keep the sound they had: these fill what they leave out, before a window merges the defaults of a new effect.
  */
 const OLDER = {
-  limiter: { hold: 0, attack: 0.1, release: 100, lookahead: 5 },
+  limiter: { hold: 0, attack: 0.1, release: 100, lookahead: 5, placed: true }, // `placed`: its window leaves it where it stands
 };
 
 export const olderSettings = (type) => OLDER[String(type || '').toLowerCase()] || null;

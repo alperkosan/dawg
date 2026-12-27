@@ -222,6 +222,9 @@ class LimiterProcessor extends AudioWorkletProcessor {
     } };
     this.outPeak = 0;
 
+    // The clean song for a window that compares: `share` of it is heard, turned by `level`; `trim` turns both. See _compare
+    this.clean = null;
+
     // Pre-allocated scratch buffers for mono-output fallback (zero per-block allocation)
     this._scratchRight = new Float32Array(128);
 
@@ -301,6 +304,11 @@ class LimiterProcessor extends AudioWorkletProcessor {
         Object.assign(this.settings, e.data.data);
       } else if (e.data.type === 'bypass') {
         this.bypassed = e.data.value;
+      } else if (e.data.type === 'before') {
+        // Only for the ears: nothing of it is a setting, and a render never hears of it
+        const { on = false, gain = 0, trim = 0 } = e.data;
+        this.clean ||= { share: 0, level: this.dbToLinear(gain), trim: 1 };
+        Object.assign(this.clean, { to: on ? 1 : 0, levelTo: this.dbToLinear(gain), trimTo: this.dbToLinear(trim) });
       } else if (e.data.type === 'flush' || e.data.type === 'reset') {
         // Reset all buffers
         this.lookahead.reset();
@@ -343,6 +351,11 @@ class LimiterProcessor extends AudioWorkletProcessor {
   // Linear to dB conversion
   linearToDb(linear) {
     return 20 * Math.log10(Math.max(linear, 0.00001));
+  }
+
+  /** Blends the clean song in, 15 ms from one to the other. `gain`: what the input was turned up by. */
+  _compare(wet, delayed, gain, c) {
+    return (wet + (delayed / gain * c.level - wet) * c.share) * c.trim;
   }
 
   kWeight(x, z) {
@@ -542,6 +555,8 @@ class LimiterProcessor extends AudioWorkletProcessor {
     let waitL = this.envelope.waitLeft;
     let waitR = this.envelope.waitRight;
     let minGrLinear = 1.0;
+    const clean = this.clean;
+    const pace = 1 / (0.015 * this.sampleRate);
 
     const blockSize = inputLeft.length;
 
@@ -650,7 +665,13 @@ class LimiterProcessor extends AudioWorkletProcessor {
       rmsIdx++;
       if (rmsIdx >= rmsWinSize) rmsIdx = 0;
 
-      if (dither !== 0) {
+      if (clean) {
+        clean.share += Math.max(-pace, Math.min(pace, clean.to - clean.share));
+        clean.level += (clean.levelTo - clean.level) * pace * 4;
+        clean.trim += (clean.trimTo - clean.trim) * pace * 4;
+        outputLeft[i] = this._compare(limitedLeft, delayedLeft, gain, clean);
+        outputRight[i] = this._compare(limitedRight, delayedRight, gain, clean);
+      } else if (dither !== 0) {
         outputLeft[i] = this.applyDither(limitedLeft, 0, dither);
         outputRight[i] = this.applyDither(limitedRight, 1, dither);
       } else {
@@ -659,6 +680,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
       }
     }
 
+    if (clean && !clean.to && clean.share === 0 && clean.trimTo === 1 && Math.abs(clean.trim - 1) < 1e-5) this.clean = null;
     delay.advance(blockSize);
     lb.writeIndex = wIdx;
     this.envelope.left = envL;

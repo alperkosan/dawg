@@ -57,7 +57,8 @@ import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; 
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
 import TransientDesignerUI_V2 from '@/components/plugins/effects/TransientDesignerUI_V2'; // ✨ v2.0
 import HalfTimeUI_V2 from '@/components/plugins/effects/HalfTimeUI_V2'; // ✨ v2.0
-import LimiterUI_V2 from '@/components/plugins/effects/LimiterUI_V2'; // ✨ v2.0
+import LimiterUI from '@/components/plugins/limiter/LimiterUI';
+import { DEFAULTS as LIMITER_DEFAULTS } from '@/lib/audio/effects/limiter/rules';
 import ClipperUI_V2 from '@/components/plugins/effects/ClipperUI_V2'; // ✨ v2.0
 import RhythmFXUI_V2 from '@/components/plugins/effects/RhythmFXUI_V2'; // ✨ v2.0
 
@@ -521,30 +522,15 @@ export const pluginRegistry = {
   'Limiter': {
     type: 'Limiter',
     name: 'Limiter',
-    description: 'Professional mastering-grade peak limiter with true peak detection',
+    description: 'Makes a finished song as loud as it can get without crushing its hits',
     category: 'The Dynamics Forge',
-    story: 'Professional mastering-grade peak limiter with true peak detection - v2.0',
+    story: 'Lifts the whole song up to a ceiling nothing passes',
     toneNode: 'Limiter',
-    uiComponent: LimiterUI_V2, // ✨ v2.0
+    uiComponent: LimiterUI,
     plate: true,
-    initialSize: { width: 860, height: 480 },
-    minSize: { width: 780, height: 420 },
-    defaultSettings: {
-      gain: 0,
-      ceiling: -1.0,       // Streaming-era standard (-1dB TP)
-      // Measured together at equal loudness on four mixes: hits keep more of their front, less pumping, clean bass.
-      // What older projects leave out stays as it was, see olderSettings.js
-      hold: 12,
-      release: 65,
-      attack: 1,
-      lookahead: 1.5,      // More only turns the sound down earlier, ahead of the hit
-      knee: 0.2,           // Slight knee for transparency
-      stereoLink: 100,
-      autoGain: 0,         // Manual control
-      mode: 0,             // Transparent mode
-      truePeak: 1,
-      oversample: 4
-    },
+    initialSize: { width: 720, height: 440 },
+    minSize: { width: 330, height: 200 },
+    defaultSettings: { ...LIMITER_DEFAULTS },
     presets: limiterPresets
   },
   'Clipper': {
