@@ -78,6 +78,8 @@ export function buildLiveConsolidationSnapshot() {
       }
 
       if (inst.type === 'sample' || inst.type === 'sampler') {
+        // What a Dalgakıran lends a channel for a moment is not part of the project
+        if (liveInst.onLoan) { instrumentsMap[inst.id] = { ...inst }; return; }
         if (liveInst.sampleBuffer || liveInst.buffer) {
           livePatch.audioBuffer = liveInst.sampleBuffer || liveInst.buffer;
         }
