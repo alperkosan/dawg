@@ -170,10 +170,10 @@ function buildVinylBuffer(sr, style) {
  * at any cycle length (1, 2, or 4 beats).
  */
 const PATTERNS = {
-  // 1: Classic Baby scratch (strict 1/4-cycle grid: fwd-back-fwd-back)
+  // 1: Classic Baby / Whip scratch (razor 1-cycle forward-back whip — locks to 0.25, 0.5, 1, or 2 beats!)
   [BABY]: {
-    pos: [[0.0, 0.005], [0.25, 0.44], [0.50, 0.005], [0.75, 0.56], [0.985, 0.005], [1.0, 0.005]],
-    fad: [[0.0, 1], [0.975, 1], [0.99, 0], [1.0, 0]],
+    pos: [[0.00, 0.005], [0.46, 0.42], [0.96, 0.01], [1.00, 0.005]],
+    fad: [[0.00, 1], [0.94, 1], [0.98, 0], [1.00, 0]],
   },
   // 2: Chirp ('FİK! FİK! FİK! FİK!' — strict 1/4-cycle grid: 4 exact 16th/8th chirps)
   [CHIRP]: {
@@ -190,17 +190,17 @@ const PATTERNS = {
       [0.750, 1], [0.865, 1], [0.875, 0], [0.995, 0],
     ],
   },
-  // 3: Boom-Bap Hook ('FİK! FİK! FİK-UUU-OOĞVV!' — strict 1/8-cycle grid: chirps on 0 & 1/4, push on 1/2, drag-back 3/4->1)
+  // 3: Boom-Bap Hook ('FİK-FİK-FİK-UUU-OOĞVVV!' — 3 tight rapid chirps + continuous decelerating reverse pull-back!)
   [HOOK]: {
     pos: [
-      [0.000, 0.005], [0.125, 0.38], [0.245, 0.005],
-      [0.250, 0.005], [0.375, 0.42], [0.495, 0.005],
-      [0.500, 0.005], [0.750, 0.66], [0.980, 0.015], [1.000, 0.005],
+      [0.000, 0.005], [0.145, 0.34], [0.185, 0.005],
+      [0.188, 0.005], [0.335, 0.38], [0.372, 0.005],
+      [0.375, 0.005], [0.585, 0.76], [0.720, 0.40], [0.855, 0.15], [0.975, 0.01], [1.000, 0.005],
     ],
     fad: [
-      [0.000, 1], [0.115, 1], [0.125, 0], [0.245, 0],
-      [0.250, 1], [0.365, 1], [0.375, 0], [0.495, 0],
-      [0.500, 1], [0.975, 1], [0.990, 0], [1.000, 0],
+      [0.000, 1], [0.132, 1], [0.145, 0], [0.184, 0],
+      [0.188, 1], [0.322, 1], [0.335, 0], [0.371, 0],
+      [0.375, 1], [0.968, 1], [0.985, 0], [1.000, 0],
     ],
   },
   // 4: Battle Transformer (strict 1/8-cycle grid: 4 sharp fader stabs on 0, 1/8, 2/8, 3/8 + long pull on 1/2->1)
@@ -257,7 +257,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
       { name: 'position', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'a-rate' },
       { name: 'fader', defaultValue: 1, minValue: 0, maxValue: 1, automationRate: 'a-rate' },
       { name: 'triggerMode', defaultValue: 0, minValue: 0, maxValue: 1, automationRate: 'k-rate' },
-      { name: 'cycle', defaultValue: 2, minValue: 0.5, maxValue: 8, automationRate: 'k-rate' },
+      { name: 'cycle', defaultValue: 2, minValue: 0.25, maxValue: 8, automationRate: 'k-rate' },
       { name: 'range', defaultValue: 550, minValue: 150, maxValue: 1500, automationRate: 'k-rate' },
       { name: 'inertia', defaultValue: 4.5, minValue: 1, maxValue: 15, automationRate: 'k-rate' },
       { name: 'faderCut', defaultValue: 1.8, minValue: 0.8, maxValue: 20, automationRate: 'k-rate' },
@@ -421,7 +421,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
     const mode = this.modeSel.read(parameters.mode);
     const source = this.srcSel.read(parameters.source);
     const triggerMode = this.trigSel.read(parameters.triggerMode);
-    const cycleBeats = Math.max(0.5, parameters.cycle[0]);
+    const cycleBeats = Math.max(0.25, parameters.cycle[0]);
     const rangeSec = Math.max(0.15, parameters.range[0] / 1000);
     const pitchRatio = Math.pow(2, parameters.pitch[0] / 12);
     const inertiaMs = Math.max(1, parameters.inertia[0]);

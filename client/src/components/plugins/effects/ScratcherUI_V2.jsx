@@ -20,6 +20,8 @@ const SOURCES = [
 ];
 
 const CYCLES = [
+  { value: 0.25, label: '1/4' },
+  { value: 0.5, label: '1/2' },
   { value: 1, label: '1 beat' },
   { value: 2, label: '2 beats' },
   { value: 4, label: '1 bar' },
