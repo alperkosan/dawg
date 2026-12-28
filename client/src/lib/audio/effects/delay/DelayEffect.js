@@ -1,0 +1,108 @@
+/** A Delay follows the score only while notes are picked. The sound itself always goes through the same insert. */
+import { WorkletEffect } from '../WorkletEffect.js';
+import { followInsert, isOffline, movingTempo, renderSong, songTiming } from '../songTempo.js';
+import { cleanOnly, turnsOf } from './notes.js';
+
+const renders = new WeakMap();
+const PATIENCE = 2000;
+
+/** Wait for the worklet, including when the first note is right at the start of the file. */
+export async function readyForRender(context) {
+  const waiting = renders.get(context) || [];
+  renders.delete(context);
+  await Promise.all(waiting.map((effect) => effect.prepare(renderSong(context))));
+}
+
+export class DelayEffect extends WorkletEffect {
+  constructor(...args) {
+    super(...args);
+    const [context, , , , , settings, place] = args;
+    this.values = { ...settings };
+    this.at = place;
+    if (isOffline(context)) renders.set(context, [...(renders.get(context) || []), this]);
+    else if (place) this.settle(...place);
+  }
+
+  get choice() {
+    const { engine, only } = this.values;
+    return (engine?.value ?? engine) >= 0.5 ? cleanOnly(only?.value ?? only) : null;
+  }
+
+  updateParameter(name, value) {
+    if (name === 'only' || name === 'engine') {
+      this.values[name] = value;
+      this._turn();
+    }
+    return name === 'only' ? true : super.updateParameter(name, value);
+  }
+
+  setParametersState(settings) {
+    super.setParametersState(settings);
+    Object.assign(this.values, settings);
+    this._turn();
+  }
+
+  getParametersState() { return { ...super.getParametersState(), only: this.choice }; }
+
+  settle(trackId, effectId) {
+    this.at = [trackId, effectId];
+    this._turn();
+  }
+
+  _turn() {
+    if (this.turning || !this.at || this.gone || isOffline(this.context)) return;
+    this.turning = true;
+    queueMicrotask(async () => {
+      try {
+        if (!this.choice) {
+          if (this.unlink) this.port?.postMessage({ type: 'notes', turns: null });
+          this._leave();
+        } else if (this.song) this.hear(this.song);
+        else {
+          const { follow } = await import('../transient/live.js');
+          if (this.gone || !this.choice) return;
+          this.unlink = follow(this, true);
+          this.unfollow = followInsert(this, (clock) => {
+            const tempo = movingTempo();
+            this.port?.postMessage({ type: 'clock', clock, ...(this.map !== tempo && { tempo }) });
+            this.map = tempo;
+          });
+        }
+      } catch (error) { console.warn('Delay cannot follow the notes:', error); }
+      finally { this.turning = false; }
+    });
+  }
+
+  hear(song) {
+    this.song = song;
+    this.port?.postMessage({ type: 'notes', turns: turnsOf(song, this.choice, this.at[0]) });
+  }
+
+  async prepare(song) {
+    const { port, at, choice } = this;
+    if (!choice || !song || !at || !port) return;
+    const turns = turnsOf(song, choice, at[0]);
+    if (!turns) return;
+    const { bpm, sync } = songTiming(this.context, at);
+    port.postMessage({ type: 'clock', clock: { beats: sync.beats, time: sync.time, bpm, start: 0, end: null }, tempo: song.tempo || null });
+    await new Promise((resolve, reject) => {
+      const finish = () => { clearTimeout(timer); port.removeEventListener('message', listen); };
+      const listen = ({ data }) => { if (data.type === 'heard') { finish(); resolve(); } };
+      const timer = setTimeout(() => { finish(); reject(new Error('Delay did not receive its notes')); }, PATIENCE);
+      port.addEventListener('message', listen);
+      port.start?.();
+      port.postMessage({ type: 'notes', turns });
+    });
+  }
+
+  _leave() {
+    this.unlink?.();
+    this.unfollow?.();
+    this.unlink = this.unfollow = this.song = this.map = undefined;
+  }
+
+  disconnect(destination) {
+    if (!destination) { this.gone = true; this._leave(); }
+    super.disconnect(destination);
+  }
+}

@@ -157,6 +157,13 @@ describe('the song moves the studio', () => {
     expect(bugu.move).toHaveBeenLastCalledWith(null);
   });
 
+  it('allows for Delay feedback and time automation only in the second engine', () => {
+    const clips = ['timeLeft', 'feedbackLeft', 'noteDivision'].map((key) => clip({ ...WET, key, max: key === 'timeLeft' ? 4 : 1 }, ramp));
+    const moved = (engine) => atTheirMost({ a: { insertEffects: [{ id: 'verb', type: 'ModernDelay', settings: { engine } }] } }, automationPlan(clips));
+    expect(moved(0).a.insertEffects[0].settings).toEqual({ engine: 0 });
+    expect(moved(1).a.insertEffects[0].settings).toEqual({ engine: 1, timeLeft: 4, feedbackLeft: 1, noteDivision: 5 });
+  });
+
   it('knows how wet an effect gets', () => {
     const tracks = { a: { insertEffects: [{ id: 'verb', settings: { wet: 0, decay: 3 } }] } };
     expect(atTheirMost(tracks, automationPlan([clip(WET, ramp)])).a.insertEffects[0].settings).toEqual({ wet: 1, decay: 3 });

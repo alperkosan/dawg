@@ -6,7 +6,8 @@
  */
 
 import { WaveshaperEffect } from './WaveshaperEffect.js';
-import { DelayEffect } from './DelayEffect.js';
+import { DelayEffect as LegacyDelay } from './DelayEffect.js';
+import { DelayEffect } from './delay/DelayEffect.js';
 import { ReverbEffect } from './ReverbEffect.js';
 import { WorkletEffect } from './WorkletEffect.js';
 import { ModernReverbEffect } from './ModernReverbEffect.js';
@@ -236,6 +237,14 @@ export class EffectFactory {
       workletName: 'modern-delay-processor',
       displayName: 'Modern Delay',
       params: {
+        engine: { label: 'Engine', defaultValue: 0, min: 0, max: 1, unit: '' },
+        lowCut: { label: 'Low Cut', defaultValue: 0, min: 0, max: 1000, unit: 'Hz' },
+        duck: { label: 'Duck', defaultValue: 0, min: 0, max: 1, unit: '' },
+        delayModel: { label: 'Model', defaultValue: 0, min: 0, max: 4, unit: '' },
+        timing: { label: 'Timing', defaultValue: 1, min: 0, max: 1, unit: '' },
+        tempoSync: { label: 'Tempo Sync', defaultValue: 0, min: 0, max: 1, unit: '' },
+        noteDivision: { label: 'Division', defaultValue: 3, min: 0, max: 9, unit: '' },
+        bpm: { label: 'Tempo', defaultValue: 120, min: 20, max: 400, unit: 'bpm' },
         timeLeft: { label: 'Left Time', defaultValue: 0.375, min: 0.001, max: 4.0, unit: 's' },
         timeRight: { label: 'Right Time', defaultValue: 0.5, min: 0.001, max: 4.0, unit: 's' },
         feedbackLeft: { label: 'FB Left', defaultValue: 0.4, min: 0.0, max: 1.0, unit: '' },
@@ -256,7 +265,7 @@ export class EffectFactory {
 
   static effectTypes = {
     waveshaper: WaveshaperEffect,
-    delay: DelayEffect,
+    delay: LegacyDelay,
     reverb: ReverbEffect,
     'modern-reverb': ModernReverbEffect,
     'modern-delay': ModernDelayEffect
@@ -361,7 +370,8 @@ export class EffectFactory {
     // Check if it's a worklet effect in legacy static table
     const workletDef = this.workletEffects[normalizedType];
     if (workletDef) {
-      const effect = new WorkletEffect(
+      const Effect = normalizedType === 'modern-delay' ? DelayEffect : WorkletEffect;
+      const effect = new Effect(
         context,
         normalizedType,
         workletDef.workletName,

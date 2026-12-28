@@ -37,6 +37,8 @@ import { readyForRender } from './effects/bugu/BuguEffect.js';
 import { readyForRender as roomsReady } from './effects/make-room/MakeRoomEffect.js';
 import { readyForRender as hitsReady } from './effects/transient/TransientEffect.js';
 import { tailOf } from './effects/bugu/sounds.js';
+import { readyForRender as echoesReady } from './effects/delay/DelayEffect.js';
+import { tailOf as echoTail } from '../../../public/worklets/delay/rules.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -86,7 +88,7 @@ const arrival = (tracks, rate, trim, master) => renderOffsets(master ? tracks : 
 
 const DELAY_BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
 
-function insertTail(fx, bpm) {
+function insertTail(fx, bpm, delay) {
   const values = fx.settings || fx.parameters || {};
   const p = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.value ?? value]));
   if (fx.bypass || fx.enabled === false || p.wet === 0) return 0;
@@ -96,6 +98,7 @@ function insertTail(fx, bpm) {
     return (p.preDelay ?? 0.018) + (p.decay ?? 2.5) + 0.8;
   }
   if (!type.includes('delay')) return 0;
+  if (p.engine >= 0.5) return delay(p);
 
   const sync = p.tempoSync ? (DELAY_BEATS[p.noteDivision] ?? 1) * 60 / bpm : 0;
   const late = p.timing === 0 && p.diffusion > 0;
@@ -113,9 +116,12 @@ function insertTail(fx, bpm) {
 }
 
 // Inserts in series add time. Parallel paths only need the longest tail.
-function renderTail(tracks, ids, bpm, includeTracks, includeMaster) {
+function renderTail(tracks, ids, bpm, includeTracks, includeMaster, { release = 1.2, pattern = false } = {}) {
+  // The last release goes into the line too. Keep the old lengths for songs without the new Delay.
+  let echoes = false;
+  const delay = (settings) => { echoes = true; return echoTail(settings, bpm); };
   const chain = track => (track?.insertEffects || track?.effects || [])
-    .reduce((seconds, fx) => seconds + insertTail(fx, bpm), 0);
+    .reduce((seconds, fx) => seconds + insertTail(fx, bpm, delay), 0);
   const seen = new Set();
   const route = id => {
     if (!id) return 0;
@@ -132,7 +138,8 @@ function renderTail(tracks, ids, bpm, includeTracks, includeMaster) {
   let seconds = 0;
   if (includeTracks) for (const id of ids) seconds = Math.max(seconds, route(id));
   if (includeMaster) seconds += chain(tracks.master);
-  return Math.min(20, seconds);
+  if (pattern && !echoes) return 0;
+  return Math.min(20, seconds + (echoes ? release : 0));
 }
 
 // In the order they sound; at the same moment a note ends before the next begins. Mono voices glide, hold and
@@ -158,7 +165,7 @@ const prepared = (entries) => Promise.all([...entries].map(({ instrument, events
 // Not what the live knob stands at: a file made right after Stop would be as quiet as the fade
 const masterLevelOf = (engine) => engine?.playbackFacade?.getPlaybackService?.()?.masterLevel ?? engine?.masterGain?.gain?.value ?? 0.8;
 
-const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context), hitsReady(context)]);
+const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context), hitsReady(context), echoesReady(context)]);
 
 async function renderAligned(context, trim) {
   await effectsReady(context);
@@ -274,7 +281,7 @@ export class RenderEngine {
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
       const played = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]).filter(Boolean);
       const adc = delays(mixerTracks, played.map(inst => inst.mixerTrackId || 'master'), sampleRate, includeTrackEffects, includeMasterEffects, played);
-      let renderLength = length || await this._calculatePatternLength(patternData, { sampleRate });
+      let renderLength = length || await this._calculatePatternLength(patternData, { sampleRate, mixerTracks, includeTrackEffects, includeMasterEffects });
 
       console.log(`🎬 DEBUG: Calculated pattern length (with ADC): ${renderLength} frames`);
       console.log(`🎬 DEBUG: Pattern data:`, patternData);
@@ -1274,7 +1281,10 @@ export class RenderEngine {
 
     // Convert beats to samples using target export sampleRate (not live AudioContext rate!)
     const targetSampleRate = options?.sampleRate || this.sampleRate;
-    const totalSeconds = beatsToSeconds(finalBeats, bpm);
+    const ids = Object.keys(patternDataObj).map((id) => patternData.instruments?.[id]?.mixerTrackId || 'master');
+    const tail = renderTail(options.mixerTracks || {}, ids, bpm, options.includeTrackEffects, options.includeMasterEffects,
+      { pattern: true, release: Math.max(1.2, maxReleaseTimeSeconds) });
+    const totalSeconds = Math.max(beatsToSeconds(finalBeats, bpm), beatsToSeconds(maxTimeBeats, bpm) + tail);
     const lengthInSamples = Math.ceil(totalSeconds * targetSampleRate);
 
     console.log(`🎬 Calculated from notes: ${finalBeats} beats (${finalBeats / BEATS_PER_BAR} bars) @ ${bpm} BPM = ${totalSeconds.toFixed(2)}s = ${lengthInSamples} samples`);
@@ -1953,7 +1963,7 @@ export class RenderEngine {
     }
 
     if (tailMode === 'leave') {
-      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects);
+      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects, { release: tailSeconds });
       tailSeconds = Math.min(20, options.maxTailSeconds ?? 20, Math.max(tailSeconds, tail));
     }
 

@@ -4,7 +4,8 @@
  */
 const OLDER = {
   limiter: { hold: 0, attack: 0.1, release: 100, lookahead: 5, placed: true }, // `placed`: its window leaves it where it stands
+  moderndelay: { engine: 0, lowCut: 0, duck: 0 },
   transientdesigner: { engine: 0 },
 };
 
-export const olderSettings = (type) => OLDER[String(type || '').toLowerCase()] || null;
+export const olderSettings = (type) => OLDER[String(type || '').toLowerCase().replaceAll('-', '')] || null;

@@ -126,6 +126,7 @@ export class Echo {
     this.power = 0; // of the sound that comes in
     this.crest = 0;
     this.held = 1; // what ducking leaves
+    this.slope = this.sum = this.part = this.before = 0;
     this.stop = 0;
     this.lead = 1;
     this.quiet = false;
@@ -137,10 +138,16 @@ export class Echo {
   /** The way in opens or closes: done at `frame` of this block or one of the next */
   turn(open, frame) { this.gates.push([frame, open ? 1 : 0]); }
   /** ... and stands like this from now on */
-  setGate(open) { this.gates.length = 0; this.toGate = open ? 1 : 0; }
+  setGate(open, snap = false) { this.gates.length = 0; this.toGate = open ? 1 : 0; if (snap) this.gate = this.toGate; }
 
   /** Where the tape of the song is, in seconds: it wanders the same way every time the song is played */
-  place(seconds) { this.song = seconds; }
+  place(seconds) {
+    const frame = Math.round(seconds * this.rate);
+    this.song = seconds;
+    this.before = max(0, -frame);
+    this.part = ((frame % STEP) + STEP) % STEP;
+    this.sum = 0;
+  }
 
   aim(s) {
     const { rate } = this, character = characterOf(s.model), seconds = s.time, mix = mixOf(s.wet), top = topOf(character, seconds);
@@ -179,7 +186,8 @@ export class Echo {
     for (let i = 0; i < frames; i++) {
       const k = (i + 1) / frames, at = i / rate;
       const goal = (slow0 + (v.slow - slow0) * k) * sin(TAU * (phase[0] + at * rates[0])) + (fast0 + (v.fast - fast0) * k) * (sin(TAU * (phase[1] + at * rates[1])) + 0.7 * sin(TAU * (phase[2] + at * rates[2])));
-      sway += (goal - sway) * a;
+      if (this.before > 0) { this.before--; sway = 0; }
+      else sway += (goal - sway) * a;
       WAY[i] = sway;
     }
     this.sway = sway;
@@ -188,12 +196,17 @@ export class Echo {
 
   /** The way in, sample by sample. Returns false when it is open all the time. */
   open(frames) {
-    const { gates } = this, step = 1 / (GLIDE * this.rate);
+    const { gates } = this, glide = Math.round(GLIDE * this.rate), step = 1 / glide;
     if (!gates.length && this.gate === 1 && this.toGate === 1) return false;
     for (let i = 0; i < frames; i++) {
-      while (gates.length && gates[0][0] - GLIDE * this.rate <= i) this.toGate = gates.shift()[1];
-      const { gate, toGate } = this;
-      if (gate !== toGate) this.gate = toGate > gate ? min(1, gate + step) : max(0, gate - step);
+      // Even two onsets closer than the glide must each reach their own level.
+      if (gates.length && gates[0][0] - glide < i) {
+        const [frame, target] = gates[0];
+        if (frame <= i) { this.gate = this.toGate = target; gates.shift(); }
+        else this.gate += (target - this.gate) / (frame - i + 1);
+      } else if (this.gate !== this.toGate) {
+        this.gate = this.toGate ? min(1, this.gate + step) : max(0, this.gate - step);
+      }
       GATE[i] = smooth(this.gate);
     }
     for (const gate of gates) gate[0] -= frames;
@@ -224,10 +237,13 @@ export class Echo {
       if (tape) {
         // The speed of a tape has weight: it is run up to, and the sound bends on the way. What was being faded is done with first.
         if (line.time !== time) {
-          const from = line.time, speed = max(-0.5, min(0.5, (time - from) / (0.12 * rate)));
-          line.speed += (speed - line.speed) * (1 - exp(-frames / (0.005 * rate)));
-          line.time = abs(time - from) < 0.01 ? time : from + line.speed * frames;
-          for (let i = 0; i < frames; i++) DIRECT[i] = (sways ? WAY[i] : 0) + ((line.time - from) * (i + 1)) / frames;
+          const from = line.time, acceleration = 1 - exp(-1 / (0.005 * rate));
+          for (let i = 0; i < frames; i++) {
+            const speed = max(-0.5, min(0.5, (time - line.time) / (0.12 * rate)));
+            line.speed += (speed - line.speed) * acceleration;
+            line.time = abs(time - line.time) < 0.01 ? time : line.time + line.speed;
+            DIRECT[i] = (sways ? WAY[i] : 0) + line.time - from;
+          }
           line.read(this.at, from, DIRECT, x, frames);
         } else line.read(this.at, line.time, sways ? WAY : null, x, frames);
       } else {
@@ -235,6 +251,7 @@ export class Echo {
         if (line.time !== time && line.fade === 1) { line.old = line.time; line.time = time; line.fade = 0; }
         line.read(this.at, line.time, sways ? WAY : null, x, frames);
       }
+      line.fadeFrom = line.fade;
       if (line.fade < 1) {
         const step = 1 / (0.03 * rate);
         line.read(this.at, line.old, sways ? WAY : null, DIRECT, frames);
@@ -279,7 +296,7 @@ export class Echo {
     for (let c = 0; c < 2; c++) {
       const line = this.lines[c], haze = this.hazes[c], x = X[c];
       line.read(this.at, max(2 * BLOCK, line.time - haze.late), sways ? WAY : null, DIRECT, frames);
-      if (line.fade < 1) { line.read(this.at, max(2 * BLOCK, line.old - haze.late), sways ? WAY : null, GATE, frames); for (let i = 0; i < frames; i++) { const k = smooth(max(0, line.fade - (frames - 1 - i) * step)); DIRECT[i] = GATE[i] + (DIRECT[i] - GATE[i]) * k; } }
+      if (line.fadeFrom < 1) { line.read(this.at, max(2 * BLOCK, line.old - haze.late), sways ? WAY : null, GATE, frames); for (let i = 0; i < frames; i++) { const k = smooth(min(1, line.fadeFrom + (1 + i) * step)); DIRECT[i] = GATE[i] + (DIRECT[i] - GATE[i]) * k; } }
       // It fills without a bang, which would ring on in it
       if (this.fill < 1) { const rise = 1 / (0.02 * this.rate); for (let i = 0; i < frames; i++) DIRECT[i] *= smooth(min(1, this.fill + (i + 1) * rise)); if (c) this.fill = min(1, this.fill + frames * rise); }
       haze.run(DIRECT, frames);
@@ -321,14 +338,15 @@ export class Echo {
   mix(inL, inR, outL, outR, v, p, frames) {
     const { rate } = this, [l, r] = X, ducks = v.duck > 1e-5 || p.duck > 1e-5;
     const follow = (seconds) => 1 - exp(-STEP / (seconds * rate)), rise = follow(0.004), fall = follow(0.04), back = follow(0.012), out = follow(0.07), hold = 1 - follow(2.5);
+    // Meter in song samples, carrying unfinished windows across render blocks. Each window sets the next ramp.
     let gain = this.held;
-    for (let from = 0; from < frames; from += STEP) {
-      const to = min(frames, from + STEP), share = to / frames;
+    for (let from = 0; from < frames;) {
+      const to = min(frames, from + STEP - this.part), share = to / frames;
+      if (ducks) for (let i = from; i < to; i++) { const a = finite(inL[i]), b = finite(inR[i]); this.sum += a * a + b * b; }
+      this.part += to - from;
       let goal = 1;
-      if (ducks) {
-        let now = 0;
-        for (let i = from; i < to; i++) { const a = finite(inL[i]), b = finite(inR[i]); now += a * a + b * b; }
-        now /= to - from;
+      if (ducks && this.part === STEP) {
+        const now = this.sum / STEP;
         this.power += (now - this.power) * (now > this.power ? rise : fall);
         // How near the sound is to its last top: a note that is struck counts whole, one that rings out less and less
         // At 3 dB below it is one half, at 8 dB next to nothing. Quiet or loud makes no difference.
@@ -336,16 +354,20 @@ export class Echo {
         const near = (this.power * 2) / (this.crest + 1e-9), up = near * near * near, much = up / (1 + up);
         goal = exp(-(p.duck + (v.duck - p.duck) * share) * much);
       }
-      const next = ducks || gain < 0.9999 ? gain + (goal - gain) * (goal < gain ? back : out) : 1;
       for (let i = from; i < to; i++) {
+        gain += this.slope;
         const k = (i + 1) / frames, dry = p.dry + (v.dry - p.dry) * k, width = p.width + (v.width - p.width) * k;
-        let wet = (p.wet + (v.wet - p.wet) * k) * (gain + ((next - gain) * (i + 1 - from)) / (to - from));
+        let wet = (p.wet + (v.wet - p.wet) * k) * gain;
         if (this.stop > 0) { this.stop = max(1e-9, this.stop - 1 / (0.01 * rate)); wet *= smooth(this.stop); }
         const cross = (r[i] - l[i]) * width;
         outL[i] = finite(inL[i]) * dry + (l[i] + cross) * wet;
         if (outR) outR[i] = finite(inR[i]) * dry + (r[i] - cross) * wet;
       }
-      gain = next;
+      if (this.part === STEP) {
+        this.part = this.sum = 0;
+        this.slope = (goal - gain) * (ducks || gain < 0.9999 ? (goal < gain ? back : out) : 1) / STEP;
+      }
+      from = to;
     }
     this.held = gain;
     if (this.stop > 0 && this.stop <= 1e-8) { const { gate, toGate, gates } = this; this.reset(); Object.assign(this, { gate, toGate, gates }); this.lead = 0; }

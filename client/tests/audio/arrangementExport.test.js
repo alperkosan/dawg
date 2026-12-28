@@ -81,6 +81,17 @@ const routing = {
   master: track('master', [echo])
 };
 
+it('budgets the second Delay on a send by its left time alone, with the existing ceiling', async () => {
+  const file = async (feedbackLeft) => {
+    const settings = { engine: 1, timeLeft: 0.5, timeRight: 4, feedbackLeft, feedbackRight: 1, pingPong: 1 };
+    const tracks = { late: { ...track('late'), sends: [{ busId: 'aux', level: 1 }] }, aux: track('aux', [{ ...echo, settings }]), master: track('master') };
+    return (await render({}, tracks)).length / rate - 2;
+  };
+  expect(await file(0.5)).toBeGreaterThanOrEqual(7);
+  expect(await file(0.5)).toBeLessThan(10);
+  expect(await file(1)).toBe(20);
+});
+
 it('uses song tempo and the longest active route through sends, groups and master', async () => {
   // 0.5 s x 11 echoes, a 7 s room and another 5.5 s of echoes.
   expect((await render({}, routing)).length).toBe((2 + 18) * rate);

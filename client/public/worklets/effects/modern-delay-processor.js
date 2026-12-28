@@ -294,12 +294,26 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   /** Engine 1 */
   play(input, output, parameters) {
     const { gate, song } = this, echo = this.second ||= new Echo(this.sr), now = globalThis.currentFrame || 0, p = (name) => parameters[name][0], bpm = p('bpm');
-    if (song) { echo.place(Math.max(0, (song.beats * 60) / bpm + now / this.sr - (song.time || 0))); this.song = null; }
+    if (song) {
+      echo.place((song.beats * 60) / bpm + (now - Math.round((song.time || 0) * this.sr)) / this.sr);
+      this.song = null;
+    }
     gate?.tell(echo, now, input[0].length);
     const s = this.values ??= {};
     s.time = stepOf({ tempoSync: p('tempoSync'), noteDivision: p('noteDivision'), timeLeft: p('timeLeft') }, bpm);
     s.model = Math.round(p('delayModel')); s.feedback = p('feedbackLeft'); s.pingPong = p('pingPong'); s.wet = p('wet'); s.width = p('width');
     s.highCut = p('filterFreq'); s.lowCut = p('lowCut'); s.duck = p('duck');
+    // A tempo step can fall anywhere in a block. Live blocks and file blocks seldom start on the same sample.
+    const tempos = parameters.bpm, last = tempos[tempos.length - 1];
+    if (p('tempoSync') >= 0.5 && bpm !== last) {
+      const at = tempos.findIndex((v) => v !== bpm);
+      if (tempos[at] === last) {
+        echo.process(input.map((x) => x.subarray(0, at)), output.map((x) => x.subarray(0, at)), s);
+        s.time = stepOf({ tempoSync: 1, noteDivision: p('noteDivision') }, last);
+        echo.process(input.map((x) => x.subarray(at)), output.map((x) => x.subarray(at)), s);
+        return;
+      }
+    }
     echo.process(input, output, s);
   }
 

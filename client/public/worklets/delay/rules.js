@@ -65,8 +65,8 @@ export function feedbackFor(count, wet) {
   if (count <= 1) return 0;
   return clamp(10 ** (-(inDb(wet) - HEARD) / (count - 0.5) / 20), 0, MOST);
 }
-/** Seconds until the last echo has lost 60 dB */
+/** Allow the last repeat to fall below the file trim (-72 dBFS), even with ping-pong gain. */
 export function tailOf(settings, bpm) {
   const step = stepOf(settings, bpm), fb = feedbackOf(settings);
-  return step * (fb > 0.001 ? 1 + Math.ceil(-3 / Math.log10(fb)) : 1);
+  return step * (fb > 0 ? 1 + Math.ceil(-3.8 / Math.log10(fb)) : 1);
 }

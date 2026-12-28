@@ -321,6 +321,9 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/modern-delay-processor.js',
       processorName: 'modern-delay-processor',
       parameters: [
+        { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'lowCut', defaultValue: 0, minValue: 0, maxValue: 1000 },
+        { name: 'duck', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'timeLeft', defaultValue: 0.375, minValue: 0.001, maxValue: 4 },
         { name: 'timeRight', defaultValue: 0.5, minValue: 0.001, maxValue: 4 },
@@ -335,7 +338,7 @@ export class EffectRegistry {
         { name: 'flutter', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'width', defaultValue: 1.0, minValue: 0.0, maxValue: 2.0 },
         // ✅ NEW: Delay model, tempo sync, and note division
-        { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 3 },
+        { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 4 },
         { name: 'tempoSync', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
         { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
@@ -566,8 +569,8 @@ export class EffectRegistry {
       const { MakeRoomEffect } = await import('./effects/make-room/MakeRoomEffect.js');
       return new MakeRoomEffect(audioContext, settings);
     }
-    // The window of one lets records be tried, and the song turns its age; the other follows the notes of a kit
-    if (effectType === 'Vinyl' || effectType === 'TransientDesigner') {
+    // These follow the song beyond their AudioParams
+    if (effectType === 'Vinyl' || effectType === 'TransientDesigner' || effectType === 'ModernDelay') {
       const { EffectFactory } = await import('./effects/EffectFactory.js');
       return EffectFactory.createEffect(audioContext, effectType, settings);
     }

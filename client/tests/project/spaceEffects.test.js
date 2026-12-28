@@ -18,6 +18,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps old Delay timing and engine, and saves a note choice and character through a round trip', async () => {
+  const type = 'ModernDelay', only = { notes: [{ patternId: 'p', instrumentId: 'keys', noteId: 'a' }] };
+  const settings = { engine: 1, timing: 1, delayModel: 4, duck: 0.5, lowCut: 180, only };
+  await ProjectSerializer.deserializeMixer({ tracks: [{ id: 't', type: 'track', insertEffects: [
+    { type, id: 'old', parameters: { wet: 0.4 } }, { type, id: 'chosen', settings },
+  ] }] });
+  const first = save();
+  await ProjectSerializer.deserializeMixer(first);
+  const [old, chosen] = save().tracks.find((t) => t.id === 't').insertEffects;
+  expect(old.settings).toMatchObject({ wet: 0.4, timing: 0, engine: 0, lowCut: 0, duck: 0 });
+  expect(chosen.settings).toMatchObject(settings);
+  expect(pluginRegistry[type].defaultSettings.engine ?? 0).toBe(0);
+});
+
 describe.each([
   ['ModernDelay', 'timing'], ['Imager', 'split'], ['TidalFilter', 'sweep'],
   ['VortexPhaser', 'blend'], ['OrbitPanner', 'bass'], ['ArcadeCrusher', 'level'],

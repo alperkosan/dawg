@@ -10,7 +10,7 @@
 import { readPatch, patchToEngine } from '@/lib/audio/synth/synthPatch';
 import { macroSections, put } from '@/lib/audio/synth/macros';
 import { rampParam } from '@/lib/audio/utils/paramRamp';
-import { laneValueAt } from './songAutomation';
+import { laneValueAt, valueOf } from './songAutomation';
 
 export const STEP = 0.025; // seconds between two words to a running part, the pace of the live clock
 const GRID = 0.01; // seconds between two written values
@@ -240,16 +240,21 @@ export const movedSends = (plan) => new Set([...plan.values()].filter(({ target 
 export function atTheirMost(tracks, plan) {
   let next = tracks;
   for (const { target, clips } of plan.values()) {
-    if (target.kind !== 'effect' || !['wet', 'mix'].includes(target.key)) continue;
-    const track = next[target.channelId];
-    if (!track?.insertEffects?.some((fx) => fx.id === target.effectId)) continue;
-    const most = Math.max(...clips.flatMap((clip) => clip.points.map((point) => target.min + (target.max - target.min) * point.value)));
+    if (target.kind !== 'effect') continue;
+    const track = next[target.channelId], effect = track?.insertEffects?.find((fx) => fx.id === target.effectId);
+    if (!effect) continue;
+    const echo = effect.settings?.engine >= 0.5 && /^modern-?delay$/i.test(effect.type);
+    if (!['wet', 'mix'].includes(target.key) && !(echo && ['feedbackLeft', 'timeLeft', 'noteDivision'].includes(target.key))) continue;
+    // Division numbers are not ordered by length. Allow a bar if the song turns that dial.
+    const division = target.key === 'noteDivision';
+    const level = ({ value }) => echo ? valueOf(target, value) : target.min + (target.max - target.min) * value;
+    const most = division ? 5 : Math.max(...clips.flatMap((clip) => clip.points.map(level)));
     next = {
       ...next,
       [target.channelId]: {
         ...track,
         insertEffects: track.insertEffects.map((fx) => (fx.id === target.effectId
-          ? { ...fx, settings: { ...fx.settings, [target.key]: Math.max(most, Number(fx.settings?.[target.key]) || 0) } } : fx)),
+          ? { ...fx, settings: { ...fx.settings, [target.key]: division ? most : Math.max(most, Number(fx.settings?.[target.key]) || 0) } } : fx)),
       },
     };
   }
