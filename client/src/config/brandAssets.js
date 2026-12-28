@@ -52,6 +52,7 @@ const FX_ICON_MAP = {
   OrbitPanner: '/brand/fx-delay.jpg',
   PitchShifter: '/brand/fx-delay.jpg',
   RhythmFX: '/brand/fx-delay.jpg',
+  Scratcher: '/brand/fx-saturator.jpg',
 
   // Saturation & Tone
   Saturator: '/brand/fx-saturator.jpg',

@@ -1,5 +1,6 @@
 import { effectRegistry } from '../EffectRegistry';
 import { EffectFactory } from './EffectFactory';
+import { ensureScratcherPlatters } from './scratcher/platterBank.js';
 
 /**
  * Central registry for AudioWorklet modules used by DAWG effects.
@@ -61,6 +62,7 @@ const EFFECT_WORKLET_PATHS = {
   'rhythm-fx-processor': '/worklets/effects/rhythm-fx-processor.js',
   'sample-morph-processor': '/worklets/effects/sample-morph-processor.js',
   'saturator-processor': '/worklets/effects/saturator-processor.js',
+  'scratcher-processor': '/worklets/effects/scratcher-processor.js',
   'sidechain-compressor-processor': '/worklets/effects/sidechain-compressor-processor.js',
   'stardust-chorus-processor': '/worklets/effects/stardust-chorus-processor.js',
   'tidal-filter-processor': '/worklets/effects/tidal-filter-processor.js',
@@ -178,6 +180,11 @@ export async function ensureEffectWorkletsLoaded(audioContext, effectTypes = [],
         }
       })
     );
+  }
+
+  // Preload Scratcher's real recorded vinyl vocal platters so offline renders get them at sample 0
+  if (modules.some(m => m.processor === 'scratcher-processor')) {
+    await ensureScratcherPlatters(audioContext);
   }
 }
 

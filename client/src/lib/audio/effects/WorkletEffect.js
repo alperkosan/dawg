@@ -6,6 +6,7 @@
 
 import { BaseEffect } from './BaseEffect.js';
 import { leaveSong, songTiming } from './songTempo.js';
+import { getCachedScratcherPlatters } from './scratcher/platterBank.js';
 
 // Lists such as EQ bands or a step pattern; plain numbers go through AudioParams
 const listsOf = (settings) => Object.fromEntries(
@@ -37,7 +38,13 @@ export class WorkletEffect extends BaseEffect {
       // The tempo of the song is nothing to an effect that has its own
       const follows = Number(settings?.tempoSync ?? parameterDefinitions.tempoSync?.defaultValue ?? 1) > 0.5;
       const sync = 'beats' in place ? { ...place, ...(later && follows && { later }) } : null;
-      nodeOptions.processorOptions = { settings: listsOf(settings), sync };
+      nodeOptions.processorOptions = {
+        settings: listsOf(settings),
+        sync,
+        ...(this.workletName === 'scratcher-processor' && getCachedScratcherPlatters()
+          ? { platters: getCachedScratcherPlatters() }
+          : {}),
+      };
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
       this.workletNode.__dawgEffectType = effectType;
 

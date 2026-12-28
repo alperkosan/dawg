@@ -36,6 +36,7 @@ export const BACK_GROUPS = ['fits', 'choir', 'strings', 'pad', 'air', 'low'];
 export const BACKS = [
   recorded('choir-ah', 'choir'),
   recorded('choir-oh', 'choir'),
+  recorded('vocal-chop', 'choir'),
   nova('Angelic Choir Pad', 'choir'),
   nova('Rising Choir', 'choir'),
   nova('Prism Vocal Cloud', 'choir'),
@@ -82,10 +83,12 @@ const FITS = {
   'finger-bass': ['rec:studio-strings', 'rec:cello', 'nova:Dark Noir Atmos', 'rec:choir-oh', 'nova:Spinz 808 Sub'],
   'choir-ah': ['rec:studio-strings', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'nova:Lush Horizon Strings', 'nova:Ethereal Glass Pad'],
   'choir-oh': ['rec:cello', 'nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Glass Tide', 'nova:Obsidian Tension Pad'],
+  'vocal-chop': ['nova:Dark Noir Atmos', 'nova:Obsidian Tension Pad', 'rec:cello', 'rec:studio-strings', 'nova:Spinz 808 Sub'],
   flute: ['rec:choir-oh', 'nova:Glass Tide', 'rec:studio-strings', 'nova:Airline Pad', 'rec:choir-ah'],
   'alto-flute': ['nova:Dark Noir Atmos', 'rec:cello', 'rec:studio-strings', 'rec:choir-oh', 'nova:Juno Dream Pad'],
   vibraphone: ['rec:alto-flute', 'nova:Angelic Choir Pad', 'nova:Lush Horizon Strings', 'rec:cello', 'nova:Ethereal Glass Pad', 'rec:choir-oh'],
   cello: ['rec:choir-ah', 'rec:alto-flute', 'rec:choir-oh', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'rec:studio-strings'],
+  'spiccato-strings': ['rec:cello', 'nova:Dark Noir Atmos', 'rec:choir-ah', 'rec:studio-strings', 'nova:Obsidian Tension Pad'],
   'studio-strings': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Ethereal Glass Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh'],
 };
 const ALIKE = { 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };

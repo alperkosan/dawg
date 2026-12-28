@@ -17,6 +17,7 @@ import { BuguEffect } from './bugu/BuguEffect.js';
 import { CrateEffect } from './crate/CrateEffect.js';
 import { MakeRoomEffect } from './make-room/MakeRoomEffect.js';
 import { TransientEffect } from './transient/TransientEffect.js';
+import { ScratcherEffect } from './scratcher/ScratcherEffect.js';
 import { effectRegistry } from '../EffectRegistry.js';
 
 export class EffectFactory {
@@ -296,6 +297,7 @@ export class EffectFactory {
     'limiter': 'limiter',
     'clipper': 'clipper',
     'rhythmfx': 'rhythm-fx',
+    'scratcher': 'scratcher',
     'sidechaincompressor': 'sidechain-compressor',
     'maximizer': 'maximizer',
     'imager': 'imager',
@@ -355,7 +357,7 @@ export class EffectFactory {
           };
         }
       }
-      const effect = new ({ vinyl: CrateEffect, 'transient-designer': TransientEffect }[normalizedType] || WorkletEffect)(
+      const effect = new ({ vinyl: CrateEffect, 'transient-designer': TransientEffect, scratcher: ScratcherEffect }[normalizedType] || WorkletEffect)(
         context,
         normalizedType || key.toLowerCase(),
         def.processorName,

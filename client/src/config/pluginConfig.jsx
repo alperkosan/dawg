@@ -37,6 +37,7 @@ import { halfTimePresets } from '@/config/presets/halfTimePresets.js';
 import { limiterPresets } from '@/config/presets/limiterPresets.js';
 import { clipperPresets } from '@/config/presets/clipperPresets.js';
 import { rhythmFXPresets } from '@/config/presets/rhythmFXPresets.js';
+import { scratcherPresets } from '@/config/presets/scratcherPresets.js';
 import { maximizerPresets } from '@/config/presets/maximizerPresets.js';
 import { imagerPresets } from '@/config/presets/imagerPresets.js';
 import { reverbPresets } from '@/config/presets/reverbPresets.js';
@@ -64,6 +65,7 @@ import LimiterUI from '@/components/plugins/limiter/LimiterUI';
 import { DEFAULTS as LIMITER_DEFAULTS } from '@/lib/audio/effects/limiter/rules';
 import ClipperUI_V2 from '@/components/plugins/effects/ClipperUI_V2'; // ✨ v2.0
 import RhythmFXUI_V2 from '@/components/plugins/effects/RhythmFXUI_V2'; // ✨ v2.0
+import ScratcherUI_V2 from '@/components/plugins/effects/ScratcherUI_V2'; // ✨ v2.0
 
 // Master Chain
 import MaximizerUI_V2 from '@/components/plugins/effects/MaximizerUI_V2'; // ✨ v2.0
@@ -538,6 +540,35 @@ export const pluginRegistry = {
       noteDivision: 0.25
     },
     presets: rhythmFXPresets
+  },
+  'Scratcher': {
+    type: 'Scratcher',
+    name: 'Scratcher',
+    description: 'Physical turntable platter scrubbing and battle-mixer crossfader cuts',
+    category: 'The Rhythm Forge',
+    story: 'Real bidirectional vinyl scratch kinematics with battle crossfader',
+    toneNode: 'Scratcher',
+    uiComponent: ScratcherUI_V2,
+    plate: true,
+    initialSize: { width: 880, height: 540 },
+    minSize: { width: 780, height: 460 },
+    defaultSettings: {
+      mode: 3,
+      source: 1,
+      position: 0,
+      fader: 1,
+      triggerMode: 0,
+      cycle: 2,
+      range: 550,
+      inertia: 4.5,
+      faderCut: 1.8,
+      stylus: 85,
+      pitch: 0,
+      wet: 1,
+      bpm: 95,
+      tempoSync: 1
+    },
+    presets: scratcherPresets
   },
 
   // === MASTER CHAIN EFFECTS ===
