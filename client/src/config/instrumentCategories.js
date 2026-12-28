@@ -144,10 +144,12 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'wurlitzer', name: 'Wurlitzer', added: '2026-12-26', color: '#fb7185', multiSamples: STUDIO_RECORDINGS.wurlitzer, ...dieAway(500) },
       { id: 'choir-ah', name: 'Choir Ah', added: '2026-12-26', color: '#8b5cf6', multiSamples: STUDIO_RECORDINGS['choir-ah'], ...dieAway(900) },
       { id: 'choir-oh', name: 'Choir Oh', added: '2026-12-26', color: '#6366f1', multiSamples: STUDIO_RECORDINGS['choir-oh'], ...dieAway(1200) },
+      { id: 'vocal-chop', name: 'Vocal Chop', added: '2026-12-29', color: '#e879f9', multiSamples: STUDIO_RECORDINGS['vocal-chop'], ...dieAway(520) },
       { id: 'flute', name: 'Flute', added: '2026-12-26', color: '#7dd3fc', multiSamples: STUDIO_RECORDINGS.flute, ...dieAway(560) },
       { id: 'alto-flute', name: 'Alto Flute', added: '2026-12-26', color: '#0f766e', multiSamples: STUDIO_RECORDINGS['alto-flute'], ...dieAway(620) },
       { id: 'vibraphone', name: 'Vibraphone', color: '#06b6d4', multiSamples: STUDIO_RECORDINGS.vibraphone, ...dieAway(1350) },
       { id: 'cello', name: 'Cello', added: '2026-12-26', color: '#b45309', multiSamples: STUDIO_RECORDINGS.cello, ...dieAway(650) },
+      { id: 'spiccato-strings', name: 'Spiccato Strings', added: '2026-12-29', color: '#dc2626', multiSamples: STUDIO_RECORDINGS['spiccato-strings'], ...dieAway(420) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
       // The first generation stays for the ones who like it
       {
