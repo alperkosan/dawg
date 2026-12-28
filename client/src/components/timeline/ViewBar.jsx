@@ -13,13 +13,13 @@ import './ViewBar.css';
  * @param {(range: {from: number, to: number}, edge: 'start'|'end'|null) => ({from: number, to: number}|void)} onRange
  *   may tell how far it can really go
  * @param {boolean} [zooms] false for a bar that only scrolls: the frame has no ends to pull
- * @param {boolean} [inside] the frame stops as a whole at the end of the bar instead of leaving it; what the wheel
- *   finds beyond is then added to the bar
+ * @param {boolean} [inside] the frame stops as a whole at the end of the bar instead of leaving it; `total` is
+ *   then all there is to scroll through, or the hand would stop where the wheel goes on
  * @param {(event: WheelEvent) => void} [onWheel] where the wheel over the bar would not reach the timeline
  * @param {(ctx: CanvasRenderingContext2D, width: number, height: number, span: number) => void} [paint] draws the
  *   content in small; a new function draws anew
  */
-export function ViewBar({ orientation = 'horizontal', range, total: content, inside = false, onRange, onWheel, paint, title, zooms = true, className = '' }) {
+export function ViewBar({ orientation = 'horizontal', range, total, inside = false, onRange, onWheel, paint, title, zooms = true, className = '' }) {
   const across = orientation === 'horizontal';
   const barRef = useRef(null);
   const canvasRef = useRef(null);
@@ -29,8 +29,6 @@ export function ViewBar({ orientation = 'horizontal', range, total: content, ins
   const [asked, setAsked] = useState(null);
   const arrival = useRef(0);
   const shown = asked || range;
-  // While the hand holds the frame the bar keeps its scale
-  const total = dragRef.current?.total ?? (inside ? Math.max(content, range.to) : content);
   const length = across ? size.width : size.height;
 
   useEffect(() => {

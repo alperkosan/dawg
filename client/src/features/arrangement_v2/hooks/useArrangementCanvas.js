@@ -189,7 +189,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     // Wheels without a sideways tilt report Shift + wheel as an ordinary turn
     const sideways = e.shiftKey && Math.abs(e.deltaX) < 1;
     const x = zoomLimits('x');
-    const y = zoomLimits('y');
+    const y = { ...zoomLimits('y'), visible: canvas.clientHeight }; // to the pixel, as the bar beside it
     delete vp.held;
     vp.targetScrollX = Math.max(0, Math.min(x.size * vp.targetZoomX - x.visible, vp.targetScrollX + (sideways ? e.deltaY : e.deltaX)));
     vp.targetScrollY = Math.max(0, Math.min(Math.max(0, y.size * vp.targetZoomY - y.visible), vp.targetScrollY + (sideways ? 0 : e.deltaY)));

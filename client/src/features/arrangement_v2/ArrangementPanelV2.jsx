@@ -3948,7 +3948,7 @@ export function ArrangementPanelV2() {
           zooms={false}
           inside
           range={visibleRange(viewport.scrollY, viewport.zoomY, visibleHeight)}
-          total={(tracks.length + 8) * (dimensions.trackHeight / viewport.zoomY)}
+          total={dimensions.totalHeight / viewport.zoomY}
           onRange={(range, edge) => showViewRange('y', range, edge, visibleHeight)}
           title={t.heightBar}
         />
