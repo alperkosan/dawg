@@ -7,7 +7,13 @@
  * - Multi-mode filtering
  * - Tape-style saturation
  * - Diffusion (allpass)
+ *
+ * All that is `engine` 0, the sound of projects from before 2027. `engine` 1 is another Delay behind the same settings: see
+ * ../delay/echo.js for what it does and ../delay/rules.js for what its numbers mean. It alone knows `lowCut`, `duck` and chosen notes.
  */
+import { Echo } from '../delay/echo.js';
+import { NoteGate } from '../delay/gate.js';
+import { stepOf } from '../delay/rules.js';
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
@@ -199,8 +205,8 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       { name: 'diffusion', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'wobble', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'flutter', defaultValue: 0, minValue: 0, maxValue: 1 },
-      // Delay model (0=Digital, 1=Tape, 2=Analog, 3=BBD)
-      { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 3 },
+      // Delay model (0=Digital, 1=Tape, 2=Analog, 3=BBD, with engine 1 also 4=Haze)
+      { name: 'delayModel', defaultValue: 0, minValue: 0, maxValue: 4 },
       // Stereo width of the echoes: 0 = mono, 1 = as they are, 2 = twice the side signal
       { name: 'width', defaultValue: 1, minValue: 0, maxValue: 2 },
       // Tempo sync (0=off, 1=on)
@@ -208,7 +214,11 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       // Note division (0=1/32, 1=1/16, 2=1/8, 3=1/4, 4=1/2, 5=1/1, 6=1/8., 7=1/4., 8=1/8t, 9=1/4t)
       { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
       // BPM (for tempo sync calculation)
-      { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
+      { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 },
+      { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
+      // Engine 1: Hz below which nothing echoes (0: everything does), and how far an echo steps back while a note is struck
+      { name: 'lowCut', defaultValue: 0, minValue: 0, maxValue: 1000 },
+      { name: 'duck', defaultValue: 0, minValue: 0, maxValue: 1 }
     ];
   }
 
@@ -225,8 +235,13 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.late = [new BlockDelay(31), new BlockDelay(31)];
     this.flutterPeriod = Math.round(sr / 25);
     this.flutterPole = 1 - Math.exp(-TAU * 14 / sr);
+    this.second = null; // engine 1
+    this.gate = null; // chosen notes
+    this.share = -1; // of engine 1 in what is heard; -1 before the first block
     this.reset();
+    this.place(options?.processorOptions?.sync);
     this.port.onmessage = ({ data: message }) => {
+      this.receive(message);
       if (message.type === 'updateSettings') { Object.assign(this.settings, message.data); this.calm = null; }
       if (message.type === 'bypass') this.bypassed = Boolean(message.data?.bypassed ?? message.value);
       if (message.type === 'reset' || message.type === 'flush') {
@@ -256,6 +271,38 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.calm = null; // what steady() needs, while nothing moves
   }
 
+  /**
+   * For engine 1, from DelayEffect.js and songTempo.js.
+   *   notes  { turns: [{ beat, open }] | null }: only what plays while it is open echoes, see ../delay/gate.js
+   *   clock  { clock } as followInsert gives it, `tempo`: the map of a song that moves its tempo, null: it keeps one
+   *   sync   { beats, time }: where the song is
+   */
+  receive(message) {
+    const { type } = message, now = globalThis.currentFrame || 0;
+    if (type === 'notes') {
+      (this.gate ||= new NoteGate(this.sr)).know(message.turns);
+      this.port.postMessage({ type: 'heard' });
+    } else if (type === 'clock') (this.gate ||= new NoteGate(this.sr)).clock(message.clock, message.tempo, now);
+    else if (type === 'sync' && !message.then) this.place(message);
+    else if (type === 'bypass' && (message.data?.bypassed ?? message.value)) this.second?.reset();
+    else if (type === 'reset' || type === 'flush') { if (this.bypassed || this._quietFrames) this.second?.reset(); else this.second?.end(); }
+  }
+
+  /** The tape of engine 1 wanders with the song */
+  place(sync) { if (sync && Number.isFinite(sync.beats)) this.song = sync; }
+
+  /** Engine 1 */
+  play(input, output, parameters) {
+    const { gate, song } = this, echo = this.second ||= new Echo(this.sr), now = globalThis.currentFrame || 0, p = (name) => parameters[name][0], bpm = p('bpm');
+    if (song) { echo.place(Math.max(0, (song.beats * 60) / bpm + now / this.sr - (song.time || 0))); this.song = null; }
+    gate?.tell(echo, now, input[0].length);
+    const s = this.values ??= {};
+    s.time = stepOf({ tempoSync: p('tempoSync'), noteDivision: p('noteDivision'), timeLeft: p('timeLeft') }, bpm);
+    s.model = Math.round(p('delayModel')); s.feedback = p('feedbackLeft'); s.pingPong = p('pingPong'); s.wet = p('wet'); s.width = p('width');
+    s.highCut = p('filterFreq'); s.lowCut = p('lowCut'); s.duck = p('duck');
+    echo.process(input, output, s);
+  }
+
   random() {
     let x = this.seed;
     x ^= x << 13;
@@ -265,6 +312,33 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs, parameters) {
+    const [input] = inputs, [output] = outputs, to = parameters.engine?.[0] >= 0.5 ? 1 : 0;
+    if (this.share < 0) this.share = to;
+    if (this.bypassed || !input[0] || !output[0] || (!to && !this.share)) return this.first(inputs, outputs, parameters);
+    if (this.share === 1 && to) {
+      this.meter(input[0], input[1] || input[0]);
+      this.play(input, output, parameters);
+      return true;
+    }
+    // From one engine to the other: both play for 20 ms. The new one starts in the middle of a sound
+    if (!this.second) { this.second = new Echo(this.sr); this.second.lead = 0; }
+    const other = this.other ??= [new Float32Array(BLOCK), new Float32Array(BLOCK)], step = (to ? 1 : -1) / (0.02 * this.sr), from = this.share;
+    this.first(inputs, [other], parameters);
+    this.play(input, output, parameters);
+    for (let c = 0; c < output.length; c++) {
+      this.share = from;
+      for (let i = 0; i < output[c].length; i++) {
+        this.share = Math.max(0, Math.min(1, this.share + step));
+        output[c][i] = other[c][i] + (output[c][i] - other[c][i]) * smooth(this.share);
+      }
+    }
+    if (this.share === 0) this.second = null;
+    if (this.share === 1) this.reset();
+    return true;
+  }
+
+  /** Engine 0 */
+  first(inputs, outputs, parameters) {
     const [inL, inR = inL] = inputs[0];
     const [outL, outR] = outputs[0];
     if (!inL || !outL) return true;
