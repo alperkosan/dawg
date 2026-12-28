@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CURSORS, clearGlobalCursor, setGlobalCursor } from '@/lib/ui/cursorSystem';
-import { FRAME_LEAST, frameOf, pixelsPer, pullRange } from '@/lib/ui/viewRange';
+import { frameOf, mapStart, pixelsPer, pullRange } from '@/lib/ui/viewRange';
 import './ViewBar.css';
 
 /**
@@ -10,6 +10,7 @@ import './ViewBar.css';
  *
  * @param {{from: number, to: number}} range what is seen, in pixels at zoom 1
  * @param {number} total what the whole bar stands for, in the same measure
+ * @param {number} [least] the least that can be shown at once (leastShown): there the frame is as small as it gets
  * @param {(range: {from: number, to: number}, edge: 'start'|'end'|null) => ({from: number, to: number}|void)} onRange
  *   may tell how far it can really go
  * @param {boolean} [zooms] false for a bar that only scrolls: the frame has no ends to pull
@@ -19,7 +20,7 @@ import './ViewBar.css';
  * @param {(ctx: CanvasRenderingContext2D, width: number, height: number, span: number) => void} [paint] draws the
  *   content in small; a new function draws anew
  */
-export function ViewBar({ orientation = 'horizontal', range, total, inside = false, onRange, onWheel, paint, title, zooms = true, className = '' }) {
+export function ViewBar({ orientation = 'horizontal', range, total, least = 0, inside = false, onRange, onWheel, paint, title, zooms = true, className = '' }) {
   const across = orientation === 'horizontal';
   const barRef = useRef(null);
   const canvasRef = useRef(null);
@@ -60,9 +61,9 @@ export function ViewBar({ orientation = 'horizontal', range, total, inside = fal
     canvas.height = Math.round(size.height * dpr);
     const ctx = canvas.getContext('2d');
     // On the scale of the frame: what lies under its middle is in the middle of the screen
-    ctx.setTransform(dpr, 0, 0, dpr, (FRAME_LEAST / 2) * dpr, 0);
-    paint(ctx, size.width - FRAME_LEAST, size.height, total);
-  }, [paint, size, total]);
+    ctx.setTransform(dpr, 0, 0, dpr, mapStart(total, size.width, least) * dpr, 0);
+    paint(ctx, total * pixelsPer(total, size.width, least), size.height, total);
+  }, [paint, size, total, least]);
 
   const place = (e) => (across ? e.clientX : e.clientY);
 
@@ -77,19 +78,19 @@ export function ViewBar({ orientation = 'horizontal', range, total, inside = fal
     let start = shown;
     if (e.target === barRef.current) {
       const { left, top } = barRef.current.getBoundingClientRect();
-      const { start: a, end: b } = frameOf(shown, total, length);
-      start = pullRange(shown, null, place(e) - (across ? left : top) - (a + b) / 2, total, length, inside);
+      const { start: a, end: b } = frameOf(shown, total, length, least);
+      start = pullRange(shown, null, place(e) - (across ? left : top) - (a + b) / 2, { total, length, least, inside });
       go(start, null);
     }
     barRef.current.setPointerCapture(e.pointerId);
-    dragRef.current = { start, edge, total, length, at: place(e) };
+    dragRef.current = { start, edge, bar: { total, length, least, inside }, at: place(e) };
     setGlobalCursor(!edge ? 'grabbing' : across ? 'resizeEW' : 'resizeNS');
   };
 
   const move = (e) => {
     const drag = dragRef.current;
     if (!drag) return;
-    go(pullRange(drag.start, drag.edge, place(e) - drag.at, drag.total, drag.length, inside), drag.edge);
+    go(pullRange(drag.start, drag.edge, place(e) - drag.at, drag.bar), drag.edge);
   };
 
   const release = () => {
@@ -109,15 +110,15 @@ export function ViewBar({ orientation = 'horizontal', range, total, inside = fal
     const left = Math.abs(asked.from - range.from) + Math.abs(asked.to - range.to);
     if (left > gap.current) setAsked(null);
     gap.current = left;
-    const near = 1 / pixelsPer(total, Math.max(1, length));
+    const near = 1 / pixelsPer(total, Math.max(1, length), least);
     if (Math.abs(asked.from - range.from) < near && Math.abs(asked.to - range.to) < near) setAsked(null);
-  }, [asked, range.from, range.to, total, length]);
+  }, [asked, range.from, range.to, total, length, least]);
 
   // The panel under the bar has its own use for the mouse; only a drag that began there may still end here
   const keep = (e) => e.stopPropagation();
   const keepDrag = (e) => { if (dragRef.current) e.stopPropagation(); };
 
-  const { start, end } = frameOf(shown, total, length);
+  const { start, end } = frameOf(shown, total, length, least);
   const cursor = across ? CURSORS.resizeEW : CURSORS.resizeNS;
 
   return (

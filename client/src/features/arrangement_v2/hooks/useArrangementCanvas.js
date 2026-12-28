@@ -12,7 +12,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { usePan } from '@/lib/ui/usePan';
-import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
 import { LANES } from '@/lib/ui/lanes';
 import { songSpan } from '@/lib/ui/viewRange';
 import { isKnownSong, recallView, rememberView } from '../viewMemory';
@@ -24,7 +24,7 @@ import { isKnownSong, recallView, rememberView } from '../viewMemory';
 const TIMELINE_HEIGHT = 40;
 const TRACK_HEADER_WIDTH = 200;
 const PIXELS_PER_BEAT = 48; // Base pixels per beat at zoom = 1
-const MAX_ZOOM_X = 10.0;
+export const MAX_ZOOM_X = 10.0;
 export const MIN_ZOOM_Y = 0.2; // 16 pixels: a name and what is on the track
 export const MAX_ZOOM_Y = 3.0;
 const clampAt = (at, visible) => Math.max(0, Math.min(visible, at));
@@ -169,7 +169,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   // ============================================================================
 
   const zoomLimits = useCallback((axis) => (axis === 'x'
-    ? zoomOutTo(songSpan(songEnd) * PIXELS_PER_BEAT, { max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
+    ? zoomSpan(songSpan(songEnd) * PIXELS_PER_BEAT, { max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
     : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: dimensions.trackCount * DEFAULT_TRACK_HEIGHT, visible: Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84) }
   ), [dimensions.trackCount, viewportSize, songEnd]);
 

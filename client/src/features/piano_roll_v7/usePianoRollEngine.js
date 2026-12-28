@@ -5,7 +5,7 @@ import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/co
 import { setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { usePan } from '@/lib/ui/usePan';
 import { patternSpan } from '@/lib/ui/viewRange';
-import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -16,7 +16,7 @@ const STEPS_PER_BAR = 16;
 const TOTAL_BARS = 1000; // where scrolling ends; the bar and the zoom go by the notes there are
 export const BASE_STEP_WIDTH = 20; // 100% zoom = 320px/bar (~3-4 bars comfortably visible)
 const BASE_KEY_HEIGHT = 20; // 100% vertical zoom = 20px/key (~1.5-2 octaves visible)
-const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
+export const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
 export const MIN_ZOOM_Y = 0.3;     // 6px/key: every octave on one screen
 export const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
 
@@ -34,7 +34,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         contentEndRef = null, // in steps
     } = playbackControls;
 
-    const clampedInitialZoomX = Math.max(0.01, Math.min(MAX_ZOOM_X, initialZoomX || 1.0));
+    const clampedInitialZoomX = Math.max(0.01, Math.min(MAX_ZOOM_X * 10, initialZoomX || 1.0));
     const clampedInitialZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, initialZoomY || 1.0));
 
     const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -104,7 +104,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     }, []);
 
     const zoomLimits = useCallback((axis) => (axis === 'x'
-        ? zoomOutTo(patternSpan(contentEndRef?.current || 0) * BASE_STEP_WIDTH, { max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) })
+        ? zoomSpan(patternSpan(contentEndRef?.current || 0) * BASE_STEP_WIDTH, { max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) })
         : keyLimits(Math.max(1, viewportSize.height - RULER_HEIGHT))
     ), [viewportSize.width, viewportSize.height, contentEndRef]);
 
@@ -322,7 +322,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         let nextZoomY = vp.targetZoomY;
 
         if (zoomX !== undefined && Number.isFinite(zoomX)) {
-            nextZoomX = Math.max(zoomLimits('x').min, Math.min(MAX_ZOOM_X, zoomX));
+            nextZoomX = Math.max(zoomLimits('x').min, Math.min(zoomLimits('x').max, zoomX));
             if (smooth) {
                 vp.targetZoomX = nextZoomX;
             } else {
