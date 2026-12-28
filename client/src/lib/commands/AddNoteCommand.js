@@ -58,11 +58,8 @@ export class AddNoteCommand extends Command {
     const currentNotes = activePattern.data[this.instrumentId] || [];
 
     // ✅ FL STUDIO STYLE: Calculate pattern length and extend note to pattern length
-    // Prefer explicit pattern length, otherwise fall back to calculated value
     const patternLengthInSteps =
-      (typeof activePattern.length === 'number' && activePattern.length > 0)
-        ? activePattern.length
-        : (calculatePatternLoopLength(activePattern) || 64);
+      calculatePatternLoopLength(activePattern);
 
     // Convert step length to duration string
     // 1 step = 1/16 note, so patternLengthInSteps steps = patternLengthInSteps/16 bars

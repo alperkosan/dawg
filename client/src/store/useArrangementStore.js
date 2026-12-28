@@ -2,6 +2,8 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { patternSteps } from '@/lib/automation/automationValues';
+import { clipsAfterLength, withNotes } from '@/lib/utils/patternUtils.js';
 import { laneOf } from '@/lib/ui/lanes';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
@@ -278,24 +280,38 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     // Orkestratör bu eylemi yakalayıp gerekli diğer işlemleri yapacak.
   },
 
-  updatePatternNotes: (patternId, instrumentId, newNotes) => {
-    set(state => {
-      const newPatterns = { ...state.patterns };
-      const targetPattern = newPatterns[patternId];
-
-      if (targetPattern) {
-        const newData = { ...targetPattern.data, [instrumentId]: newNotes };
-        newPatterns[patternId] = { ...targetPattern, data: newData };
-        return { patterns: newPatterns };
-      }
-
+  /** @param {{ loading?: boolean }} [options] loading: a saved pattern comes back, with the length it was saved with */
+  updatePatternNotes: (patternId, instrumentId, newNotes, { loading = false } = {}) => {
+    const pattern = get().patterns[patternId];
+    if (!pattern) {
       console.warn('❌ Pattern not found:', patternId);
-      return state;
-    });
+      return;
+    }
+    const data = { ...pattern.data, [instrumentId]: newNotes };
+    if (loading) set({ patterns: { ...get().patterns, [patternId]: { ...pattern, data } } });
+    else get().setPatternData({ [patternId]: data });
     // Orkestratör bu eylemi de yakalayacak.
   },
 
-  // ✅ PHASE 2: Update CC lanes for a pattern
+  /**
+   * Other notes for patterns, by id. Their length follows, and with it the clips that show them whole.
+   * Every way of writing or removing notes ends here.
+   */
+  setPatternData: (changes) => {
+    const patterns = { ...get().patterns };
+    const before = get().arrangementClips || [];
+    let clips = before;
+    for (const [id, data] of Object.entries(changes)) {
+      const pattern = patterns[id];
+      if (!pattern) continue;
+      const next = withNotes(pattern, data, before.some((clip) => clip.patternId === id));
+      clips = clipsAfterLength(clips, id, patternSteps(pattern), patternSteps(next));
+      patterns[id] = next;
+    }
+    set(clips === before ? { patterns } : { patterns, arrangementClips: clips });
+    if (clips !== before) get()._notifyArrangementChanged({ type: 'patternLength' });
+  },
+
   renameActivePattern: (newName) => {
     const { activePatternId } = get();
     if (newName && activePatternId) {
@@ -307,48 +323,6 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
         return { patterns: newPatterns };
       });
     }
-  },
-
-  setPatternLength: (patternId, newLength) => {
-    if (!patternId || typeof newLength !== 'number') return;
-
-    const normalizeLength = (length) => {
-      const clamped = Math.max(16, Math.min(8192, length));
-      return Math.ceil(clamped / 16) * 16;
-    };
-
-    const nextLength = normalizeLength(newLength);
-
-    set(state => {
-      const pattern = state.patterns[patternId];
-      if (!pattern) {
-        console.warn('❌ Pattern not found for length update:', patternId);
-        return state;
-      }
-
-      if (pattern.length === nextLength) {
-        return state;
-      }
-
-      const updatedPattern = {
-        ...pattern,
-        length: nextLength,
-        settings: {
-          ...(pattern.settings || {}),
-          length: nextLength
-        }
-      };
-
-      return {
-        patterns: {
-          ...state.patterns,
-          [patternId]: updatedPattern
-        }
-      };
-    });
-
-    // Ensure transport + timeline pick up new loop length
-    usePlaybackStore.getState().updateLoopLength();
   },
 
   updateClip: (clipId, newParams) => {
@@ -595,7 +569,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       name: patternName,
       data: {}, // Empty pattern data (notes only)
       settings: {
-        length: 64, // Default pattern length
+        length: 16, // one bar, until there are notes (withNotes)
         quantization: '16n'
       }
     };
@@ -638,8 +612,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       id: newPatternId,
       name: patternName,
       data: JSON.parse(JSON.stringify(sourcePattern.data || {})),
-      length: sourcePattern.length ?? 64,
-      settings: { ...(sourcePattern.settings || {}) }
+      settings: { ...(sourcePattern.settings || {}), length: patternSteps(sourcePattern) }
     };
 
     set(s => ({
@@ -750,22 +723,8 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
    * Instruments remain visible, just clear their notes in this pattern
    */
   clearInstrumentPatternData: (patternId, instrumentId) => {
-    set(state => {
-      const pattern = state.patterns[patternId];
-      if (!pattern) return state;
-
-      const newData = { ...pattern.data };
-      newData[instrumentId] = []; // Clear notes but keep instrument visible
-
-      const newPattern = {
-        ...pattern,
-        data: newData
-      };
-
-      return {
-        patterns: { ...state.patterns, [patternId]: newPattern }
-      };
-    });
+    const pattern = get().patterns[patternId];
+    if (pattern) get().setPatternData({ [patternId]: { ...pattern.data, [instrumentId]: [] } });
   },
 
   // ========================================================

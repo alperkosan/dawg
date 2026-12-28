@@ -205,8 +205,8 @@ export class ProjectSerializer {
           id: 'pattern-1',
           name: 'Pattern 1',
           data: {}, // Empty pattern data: { instrumentId: [notes] }
-          length: 64, // Default pattern length (4 bars)
           settings: {
+            length: 16, // one bar, until there are notes
             quantization: '16n'
           }
         }
@@ -1341,7 +1341,7 @@ export class ProjectSerializer {
               // Ensure notes is an array
               const notesArray = Array.isArray(notes) ? notes : [];
               if (notesArray.length > 0) {
-                store.updatePatternNotes(patternId, instrumentId, notesArray);
+                store.updatePatternNotes(patternId, instrumentId, notesArray, { loading: true });
                 console.log(`  ✅ Restored ${notesArray.length} notes for instrument ${instrumentId}`);
               }
             } catch (error) {

@@ -10,6 +10,7 @@
  * @module lib/core/services/SchedulerService
  */
 
+import { patternSteps } from '@/lib/automation/automationValues';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 
 /**
@@ -312,11 +313,11 @@ export class SchedulerService {
                 if (!pattern?.data) return;
 
                 const clipStartSteps = (clip.startTime || 0) * 4;
-                const clipDurationSteps = (clip.duration || (pattern.length ? pattern.length / 4 : 16)) * 4;
+                const clipDurationSteps = (clip.duration || patternSteps(pattern) / 4) * 4;
                 const clipEndSteps = clipStartSteps + clipDurationSteps;
                 // patternOffset is stored in 16th-note steps (4 steps = 1 beat)
                 const clipOffsetSteps = Number(clip.patternOffset || clip.offset || 0);
-                const patternLenSteps = pattern.length || 64;
+                const patternLenSteps = patternSteps(pattern);
 
                 Object.entries(pattern.data).forEach(([instrumentId, notes]) => {
                     if (!Array.isArray(notes)) return;

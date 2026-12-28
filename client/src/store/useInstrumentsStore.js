@@ -334,17 +334,14 @@ export const useInstrumentsStore = create((set, get) => ({
 
     // Immutably remove instrument's notes from all patterns
     const arrangementStore = useArrangementStore.getState();
-    const updatedPatterns = {};
+    const changes = {};
     Object.entries(arrangementStore.patterns || {}).forEach(([patId, pattern]) => {
-      if (pattern?.data && Object.prototype.hasOwnProperty.call(pattern.data, instrumentId)) {
-        const nextData = { ...pattern.data };
-        delete nextData[instrumentId];
-        updatedPatterns[patId] = { ...pattern, data: nextData };
-      } else {
-        updatedPatterns[patId] = pattern;
-      }
+      if (!pattern?.data || !Object.prototype.hasOwnProperty.call(pattern.data, instrumentId)) return;
+      const nextData = { ...pattern.data };
+      delete nextData[instrumentId];
+      changes[patId] = nextData;
     });
-    useArrangementStore.setState({ patterns: updatedPatterns });
+    arrangementStore.setPatternData(changes);
 
     // Only remove mixer track if NO OTHER instrument still uses it!
     const remainingInstruments = instruments.filter(i => i.id !== instrumentId);

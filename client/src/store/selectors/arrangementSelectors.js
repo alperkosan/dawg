@@ -99,8 +99,7 @@ export const selectPatternActions = (state) => ({
     duplicatePattern: state.duplicatePattern,
     renamePattern: state.renamePattern,
     setActivePatternId: state.setActivePatternId,
-    updatePatternNotes: state.updatePatternNotes,
-    setPatternLength: state.setPatternLength
+    updatePatternNotes: state.updatePatternNotes
 });
 
 /**

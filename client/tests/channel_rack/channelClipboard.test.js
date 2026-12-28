@@ -90,9 +90,9 @@ describe('copying whole channels in the channel rack', () => {
     copyChannels(['kick']);
     go('b');
     pasteChannels(['kick']);
-    expect(useArrangementStore.getState().patterns.b.length).toBe(112);
+    expect(useArrangementStore.getState().patterns.b.settings.length).toBe(112);
     commandManager.undo();
-    expect(useArrangementStore.getState().patterns.b.length).toBe(64);
+    expect(useArrangementStore.getState().patterns.b.settings.length).toBe(16);
   });
 
   it('is undone and redone in one step, in the pattern it was done in', () => {

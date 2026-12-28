@@ -105,10 +105,7 @@ function SliceTools({ p, instrument, buffer }) {
   const taken = useArrangementStore((s) => s.patterns[patternId]?.data?.[instrument.id]?.length > 0);
   const count = sliceWindows(p.v).length;
   const write = () => {
-    const { notes, steps } = sliceNotes(p.v, buffer.duration, usePlaybackStore.getState().bpm);
-    const { patterns, setPatternLength } = useArrangementStore.getState();
-    const { length = 64, settings } = patterns[patternId];
-    if (steps > (settings?.length || length)) setPatternLength(patternId, steps);
+    const { notes } = sliceNotes(p.v, buffer.duration, usePlaybackStore.getState().bpm);
     useInstrumentsStore.getState().updatePatternNotes(instrument.id, notes);
   };
   return (
