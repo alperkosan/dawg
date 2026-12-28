@@ -110,9 +110,11 @@ export function draw(el, buttons, handle, { a, rate, q, model, hits, words, mini
     }
     const width = Math.max(2, fall - x);
     c.fillStyle = !on ? '#9195ae' : n.chosen ? '#ffe0a2' : n.shared ? '#ffae95' : '#9195ae';
-    c.fillRect(x, y - thick / 2, width, thick);
+    // A note that is held lies on top of the room it fills, or the room would seem to begin when it ends
+    const held = !melody && on && (n.chosen || n.shared) && width > 2 * thick, tall = held ? Math.max(3, thick * 0.36) : thick, up = held ? base - tail - tall / 2 : y - thick / 2;
+    c.fillRect(x, up, width, tall);
     if (n.shared && on) {
-      c.fillStyle = '#342638'; c.fillRect(x + 1, y - thick / 2 + 1, width - 2, Math.max(1, thick / 2 - 1));
+      c.fillStyle = '#342638'; c.fillRect(x + 1, up + 1, width - 2, Math.max(1, tall / 2 - 1));
     }
   }
   c.restore();
