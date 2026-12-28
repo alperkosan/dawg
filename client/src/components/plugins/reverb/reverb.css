@@ -1,0 +1,171 @@
+.reverb {
+  --lav:#8e92b8; --ink:#1e1e2d; --light:#c6c9fa; --bright:#ffdf95; --dim:#b9bbd2; --line:#3e4058;
+  color-scheme:dark; color:#f4f3ff; font:13px/1.24 'Archivo Variable',sans-serif; font-variant-numeric:tabular-nums;
+  user-select:none; background:var(--ink); border-radius:10px; overflow:hidden; display:grid; width:100%; height:100%;
+  grid-template-rows:40px minmax(0,1fr) 39px; position:relative;
+}
+.reverb * {box-sizing:border-box}
+.reverb [hidden] {display:none!important}
+.reverb button, .reverb select {font:inherit;color:inherit;background:none;border:0;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 10px;cursor:pointer;white-space:nowrap}
+.reverb button:hover:not(:disabled), .reverb select:hover {background:#ffffff14;color:white}
+.reverb button:disabled {cursor:default;color:#989ab0}
+.reverb button[aria-pressed=true], .reverb .ayrinti[aria-expanded=true] {color:var(--light);background:#444665}
+.reverb :focus-visible {outline:2px solid var(--bright);outline-offset:-2px;z-index:4}
+.reverb svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.reverb header, .reverb footer, .reverb .yer, .reverb .yerler, .reverb .sec, .reverb .ab, .reverb .uyari, .reverb h1 {display:flex;align-items:center}
+.reverb header, .reverb footer, .reverb .sec {gap:6px;padding:0 15px}
+.reverb header {border-bottom:1px solid var(--line)}
+.reverb h1 {font-size:19px;font-weight:660;letter-spacing:-.5px;gap:8px;margin:0 12px 0 0}
+.reverb h1 svg {width:25px;height:24px;color:#b8bdec;stroke-width:2.4}
+.reverb .sonuc {font-size:14px;font-weight:470;color:#e2e2f6;margin-right:auto}
+.reverb .ayrinti {background:#37384d}
+.reverb .yer {padding:0 14px 0 8px;justify-content:space-between;background:#292a40}
+.reverb .yerler {height:100%;gap:3px}
+.reverb .yerler button {height:100%;border-radius:0;color:#d6d7ec;position:relative;font-weight:530}
+.reverb .yerler button[aria-pressed=true] {color:white;background:#444665}
+.reverb .yerler button[aria-pressed=true]:after {content:'';position:absolute;bottom:0;left:0;right:0;background:#dadbff;height:3px}
+.reverb .soz {color:#cdcfea;font-size:13px}
+.reverb .ana {display:grid;grid-template-rows:34px 1fr 109px 32px;position:relative}
+.reverb .sahne, .reverb .serit {position:relative;isolation:isolate}
+.reverb .sahne {background:#393955;overflow:hidden}
+.reverb canvas, .reverb .notalar {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.reverb .nesne {position:absolute;left:50%;transform:translate(-50%,-50%);display:flex;gap:8px;align-items:center;justify-content:center;padding:0 6px;white-space:nowrap;height:43px;min-width:96px;border-radius:30px;color:#272135;background:#ffe0a2;border:2px solid #fff0be;box-shadow:0 var(--profil) #c38c55,0 calc(var(--profil) + 2px) #292339;cursor:ns-resize;font-size:18px;touch-action:none}
+.reverb .nesne svg {stroke-width:2.7;width:1.45em;height:1.35em}
+.reverb .nesne:focus-visible, .reverb .nesne:hover {outline:2px solid #28243c;outline-offset:2px}
+.reverb .uzaklik {position:absolute;top:calc(100% + 7px);color:white;background:#27253b;border-radius:0 0 9px 9px;padding:2px 12px 4px;font-size:13px;font-weight:570}
+.reverb .yon, .reverb .asil {position:absolute;bottom:10px;color:#fff;display:flex;align-items:center;gap:4px;font-size:13px;font-weight:520}
+.reverb .yon {left:12px}.reverb .asil {right:12px}
+.reverb .yon, .reverb .asil {padding:3px 6px;background:#29293f;border-radius:4px;bottom:7px}
+.reverb.mini .yon, .reverb.mini .asil {padding:2px 4px}.reverb.mini .uzaklik {padding:1px 7px 3px}
+.reverb .ayarlar input[type=range] {appearance:none;height:5px;background:linear-gradient(to right,var(--lav) var(--value),#494b68 var(--value));border-radius:3px}
+.reverb input[type=range]::-webkit-slider-thumb {appearance:none;background:#ffe0a2;border-radius:50%;height:15px;width:15px}
+.reverb .ayarlar input:focus-visible {outline-offset:4px}
+.reverb.mini .ayarlar input[type=range] {margin:0 4px}
+.reverb.mini .olcu {white-space:nowrap}
+.reverb.mini .secim {line-height:1.1;font-stretch:90%}
+.reverb .olcu {cursor:help}
+.reverb .golge {position:absolute;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:#24234085;pointer-events:none}
+.reverb .ipucu {font-weight:500;color:#d2d5ff}
+.reverb .oda {font-weight:620;color:#c4c8ff}
+.reverb .kuyruk:has(.uc.kullanildi:not(:hover,:focus-visible)) .ipucu {visibility:hidden}
+.reverb .uc[data-axis=wet] {cursor:ns-resize}
+.reverb .uc[data-axis=decay] {cursor:ew-resize}
+.reverb .uc[data-axis=wet], .reverb .uc[data-axis=decay] {outline:2px solid white}
+.reverb .sec button[aria-pressed=true] {color:#18192c;background:#bfc3ed;font-weight:640}
+.reverb.mini .sec button {font-stretch:90%}
+.reverb.mini .sec:has(.kisa:not([hidden])) .secim {max-width:150px}
+.reverb.mini .nesne b {font-stretch:90%}
+.reverb.mini .uzaklik {top:calc(100% + 5px)}
+.reverb.mini .yon, .reverb.mini .asil {font-stretch:90%}
+.reverb .nesne b {line-height:1}
+.reverb .uzaklik:first-letter {text-transform:uppercase}
+.reverb .kuyruk {display:grid;grid-template-columns:186px 1fr;padding:0 12px 0 17px;background:#26263a}
+.reverb .olcu {display:flex;flex-direction:column;justify-content:center;gap:3px}
+.reverb .olcu b {font-size:14px}
+.reverb .sure {color:var(--bright);font-weight:570}
+.reverb small {font-size:12px;color:var(--dim)}
+.reverb .uc {position:absolute;bottom:2px;transform:translateX(-50%);display:grid;place-items:center;width:31px;height:24px;border-radius:15px;background:var(--bright);color:#282536;cursor:move;touch-action:none}
+.reverb .uc:hover {background:#fff2cc}
+.reverb .uc:focus-visible {outline-color:white;outline-offset:1px}
+.reverb .imlec {position:absolute;background:#fff;top:18px;bottom:27px;width:2px;pointer-events:none;box-shadow:0 0 0 1px #1e1e2d66}
+.reverb .notalar button[aria-pressed] {background:transparent}
+.reverb .notalar button {position:absolute;pointer-events:auto;padding:0;border-radius:2px}
+.reverb .notalar button:hover, .reverb .notalar button:focus-visible {outline:1px solid white;background:#ffffff25}
+.reverb .sec {background:#26263a;padding-bottom:4px;font-size:13px}
+.reverb .secim {margin-right:auto;color:#d4d4eb}
+.reverb .sec button {padding:4px 10px;font-weight:540}
+.reverb .sec button:not([aria-pressed=true]) {color:var(--light);text-decoration:underline;text-underline-offset:3px}
+.reverb footer {border-top:1px solid var(--line);gap:14px}
+.reverb .ab {background:#141420;border-radius:6px;padding:2px}
+.reverb .ab button[aria-pressed=true] {background:var(--lav);color:#131322;font-weight:620}
+.reverb .tek svg {color:var(--light)}
+.reverb .uyari {color:var(--bright);margin-left:auto;gap:6px;font-size:13px}
+.reverb .duzelt, .reverb .yeni {background:var(--bright);color:#221f30;font-weight:620}
+.reverb .duzelt:hover, .reverb .yeni:hover {background:#ffedbb;color:#171523}
+.reverb .ayarlar {padding:6px 20px;display:grid;grid-template-rows:repeat(7,1fr);background:#27283d}
+.reverb .ayar {display:grid;grid-template-columns:100px 75px 1fr 46%;align-items:center;gap:12px;border-bottom:1px solid var(--line)}
+.reverb .ayar output {color:var(--bright);text-align:right}
+.reverb .ayar small {font-size:13px;color:#d1d3ea}
+.reverb .ayar.direct {border:0}
+.reverb .ayar.direct b {grid-column:1/3}
+.reverb input {min-width:0;margin:0;cursor:pointer;accent-color:var(--bright);height:22px}
+.reverb input[type=checkbox] {width:20px}
+.reverb.large {grid-template-rows:58px 1fr 56px;font-size:16px}
+.reverb.large .ana {grid-template-rows:46px 1fr 146px 42px}
+.reverb.large .kuyruk {grid-template-columns:230px 1fr}
+.reverb.large .sec, .reverb.large .sonuc, .reverb.large .soz, .reverb.large .asil, .reverb.large .yon, .reverb.large .olcu b, .reverb.large small {font-size:16px}
+.reverb.large .yerler button {padding:0 18px}
+.reverb.large .ayar {grid-template-columns:130px 100px 1fr 45%}
+.reverb.mini {font-size:12px;grid-template-rows:28px minmax(0,1fr) 30px;border-radius:6px}
+.reverb.mini .ana {grid-template-rows:25px 1fr 78px 30px}
+.reverb.mini header, .reverb.mini footer, .reverb.mini .yer, .reverb.mini .sec {padding:0 7px;gap:3px}
+.reverb.mini .yerler {width:100%;justify-content:space-between;gap:0}
+.reverb.mini h1, .reverb.mini .geri span, .reverb.mini .ayrinti svg {display:none}
+.reverb.mini button, .reverb.mini .sec button {padding:3px 6px}
+.reverb.mini .sonuc, .reverb.mini .sec, .reverb.mini .soz, .reverb.mini .yon, .reverb.mini .asil, .reverb.mini .olcu b, .reverb.mini .uzaklik, .reverb.mini .ayar small, .reverb.mini .uyari {font-size:12px}
+.reverb.mini .soz {position:absolute;top:25px;left:0;right:0;text-align:center;line-height:20px;z-index:1;color:#f1f0ff;background:#25263e}
+.reverb.mini .kuyruk {grid-template-columns:132px 1fr;padding:0 5px 0 8px}
+.reverb.mini .olcu {gap:1px;font-stretch:85%}
+.reverb.mini .sure {font-stretch:80%}
+.reverb.mini .sonuc {font-stretch:94%}
+.reverb.mini .serit {height:100%}
+.reverb.mini .imlec {top:2px;bottom:22px}
+.reverb.mini .uc {bottom:1px;width:25px;height:20px}
+.reverb.mini .nesne {padding:0 6px;min-width:82px;gap:4px}
+.reverb.mini .nesne svg {width:19px}
+.reverb.mini .yon {bottom:5px;left:8px}.reverb.mini .asil {bottom:5px;right:8px}
+.reverb.mini .tek {margin-left:auto}
+.reverb.mini:has(.uyari:not([hidden])) .soz {visibility:hidden}
+.reverb.mini .uyari {position:absolute;left:0;right:0;top:53px;height:20px;justify-content:center;background:#2c2431;z-index:3}
+.reverb.mini .uyari button {padding:1px 4px}
+.reverb.mini .ayarlar {padding:0 9px}
+.reverb.mini .ayar {grid-template-columns:74px 57px 1fr;grid-template-rows:21px 15px;gap:0 6px;align-content:center}
+.reverb.mini .ayar small {grid-column:1/-1}
+
+.reverb .dalga {opacity:0}
+@media (prefers-reduced-motion:reduce) { .reverb .dalga {transition:opacity 300ms linear} }
+.reverb header {padding:0 8px; gap:4px}
+.reverb header button, .reverb .pages button {padding:5px}
+.reverb .power[aria-pressed=true] {color:var(--bright);background:none}
+.reverb .sonuc, .reverb .nesne b, .reverb .preset span {min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reverb .preset {max-width:120px;background:#37384d}
+.reverb .pages {display:flex;align-items:center;margin-left:auto;white-space:nowrap}
+.reverb footer {gap:6px;padding:0 9px}
+.reverb footer button {padding:5px 8px}
+.reverb .eski {display:flex;flex-direction:column;background:#27283d}
+.reverb .eski>div:first-child {padding:8px 18px;display:flex;align-items:center;gap:12px}
+.reverb .yeni {margin-left:auto}
+.reverb .eski .ayarlar {grid-template-columns:1fr 1fr;column-gap:24px;flex:1;padding:0 18px 12px}
+.reverb .eski .ayar {grid-template-columns:88px 78px 1fr;gap:8px}
+.reverb .eski select {grid-column:2/4;background:var(--line);padding:3px 8px}
+.reverb .eski option {background:#292a40}
+.reverb .secim {overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.1}
+.reverb .nesne b {padding:2px 0}
+.reverb.mini .preset span, .reverb.mini .tek svg {display:none}
+.reverb.mini .preset {gap:1px}
+.reverb.mini .tek {margin-left:0}
+.reverb.mini .pages button {padding:1px}
+.reverb.mini .eski .ayarlar {column-gap:12px;padding:0 10px 6px}
+.reverb.mini .eski .ayar {grid-template-columns:1fr auto;grid-template-rows:15px 15px;gap:0 4px}
+.reverb.mini .eski input {grid-column:1/-1;width:94%}
+.reverb.mini .eski select {grid-column:2;grid-row:1/3}
+.reverb.mini .eski>div:first-child {padding:4px 8px;font-size:11px}
+.reverb.mini .eski strong {display:none}
+.reverb.mini:has(.ayarlar) .uyari {top:28px}
+.reverb.mini:has(.uyari):has(.ayarlar) .ayarlar {padding-top:20px;overflow-y:auto}
+.reverb.mini .sec button {padding:3px 4px}
+.reverb.mini .ayar.direct input {grid-column:3}
+
+.reverb header, .reverb footer, .reverb .ana, .reverb .eski, .reverb .ayarlar {min-width:0;min-height:0}
+.reverb {grid-template-columns:minmax(0,1fr)}
+.reverb header button {flex:none}
+.reverb .sonuc {flex:1}
+.reverb.mini header {gap:2px;padding-inline:4px}
+.reverb.mini .sonuc {font-stretch:88%}
+.reverb.mini .pages {font-size:11px}
+.reverb.mini footer {padding-inline:4px}
+.reverb.mini footer button {padding-inline:4px}
+.reverb.mini .tek {font-stretch:85%}
+.reverb.mini .olcu {min-width:0}
+.reverb.mini .sure {white-space:normal}
+.reverb .nesne {max-width:68%}

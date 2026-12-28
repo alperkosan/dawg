@@ -16,7 +16,7 @@ export const controls = {
   direct: { min: 0, max: 1, step: 1 },
 };
 
-function useMoving(target, own, moves, beat) {
+export function useMoving(target, own, moves, beat) {
   const lane = moves?.get(target.key);
   const value = lane && beat != null ? laneValueAt(lane, beat) : null;
   return useHeard(lane ? target : null, value ?? own);

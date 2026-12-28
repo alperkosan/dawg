@@ -13,7 +13,8 @@ import AdvancedCompressorUI_V2 from '@/components/plugins/effects/AdvancedCompre
 import OTTUI_V2 from '@/components/plugins/effects/OTTUI_V2'; // ✨ v2.0
 import { AdvancedEQUI } from '@/components/plugins/effects/AdvancedEQUI.jsx';
 import MultiBandEQUI_V2 from '@/components/plugins/effects/MultiBandEQUI_V2.jsx'; // ✨ v2.0
-import ModernReverbUI_V2 from '@/components/plugins/effects/ModernReverbUI_V2'; // ✨ v2.0
+import ReverbUI from '@/components/plugins/reverb/ReverbUI';
+import { DEFAULTS as REVERB_DEFAULTS } from '@/lib/audio/effects/reverb/rules';
 import DelayUI from '@/components/plugins/delay/DelayUI';
 import { DEFAULTS as DELAY_DEFAULTS } from '@/lib/audio/effects/delay/rules';
 
@@ -418,33 +419,16 @@ export const pluginRegistry = {
   },
   'ModernReverb': {
     type: 'ModernReverb',
-    name: 'Modern Reverb',
+    name: 'Reverb',
     description: 'Professional algorithmic reverb with early reflections',
     category: 'The Spacetime Chamber',
     story: 'Sesi içine alan oda: açık tizler, iki yana ayrı yansımalar',
     toneNode: 'ModernReverb',
-    uiComponent: ModernReverbUI_V2, // ✨ v2.0
+    uiComponent: ReverbUI,
     plate: true,
-    initialSize: { width: 880, height: 510 },
-    minSize: { width: 850, height: 440 },
-    defaultSettings: { // the same as in modern-reverb-processor.js
-      size: 0.6,
-      decay: 1.9,
-      damping: 0.4,
-      width: 1,
-      preDelay: 0.018,
-      wet: 0.25,
-      earlyLateMix: 0.65,
-      diffusion: 0.8,
-      modDepth: 0.3,
-      modRate: 0.5,
-      lowCut: 180,
-      highCut: 14000,
-      shimmer: 0,
-      reverbAlgorithm: 4,
-    },
-    // ✨ v2.0: Factory presets managed by PresetManager
-    // See: @/config/presets/reverbPresets.js
+    initialSize: { width: 760, height: 450 },
+    minSize: { width: 380, height: 320 },
+    defaultSettings: { ...REVERB_DEFAULTS },
     presets: reverbPresets
   },
   'ModernDelay': {

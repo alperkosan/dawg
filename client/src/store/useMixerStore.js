@@ -12,6 +12,7 @@ import { pluginRegistry } from '@/config/pluginConfig';
 import { storeManager } from './StoreManager';
 import { connect as listenCompressor, fresh } from '@/components/plugins/kit/result/session';
 import { startingSound } from '@/lib/audio/effects/bugu/start';
+import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
 
@@ -196,7 +197,9 @@ export const useMixerStore = create((set, get) => ({
     }
 
     if (effectType === 'Bugu' && !settings?.sound) settings = { ...settings, sound: startingSound(trackId) };
-    if ((effectType === 'ModernDelay' || (effectType === 'ModernReverb' && settings?.engine >= 0.5)) && routeOf(trackId, get().mixerTracks).send) {
+    const room = effectType === 'ModernReverb';
+    const defaults = room && settings?.engine === 0 ? ORIGINAL_ROOM : pluginDef.defaultSettings;
+    if ((effectType === 'ModernDelay' || (room && defaults.engine >= 0.5)) && routeOf(trackId, get().mixerTracks).send) {
       settings = { direct: 0, wet: 1, ...settings };
     }
     // A Crate that comes with settings of its own keeps them
@@ -215,7 +218,7 @@ export const useMixerStore = create((set, get) => ({
       const newEffect = {
         id: `master-fx-${Date.now()}`, // Temporary ID for master
         type: effectType,
-        settings: deepCloneSettings({ ...pluginDef.defaultSettings, ...settings }), // ⚡ Deep clone to prevent shared references
+        settings: deepCloneSettings({ ...defaults, ...settings }), // ⚡ Deep clone to prevent shared references
         bypass: false,
       };
 
@@ -247,7 +250,7 @@ export const useMixerStore = create((set, get) => ({
       const tempId = `${trackId}-fx-${Date.now()}`;
 
       // ⚡ Deep clone settings to prevent shared references between effect instances
-      const clonedSettings = deepCloneSettings({ ...pluginDef.defaultSettings, ...settings });
+      const clonedSettings = deepCloneSettings({ ...defaults, ...settings });
       if (listen) fresh.add(clonedSettings);
 
       const newEffect = {

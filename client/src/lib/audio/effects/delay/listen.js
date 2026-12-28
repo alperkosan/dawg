@@ -59,7 +59,7 @@ export function selection(source, only) {
 }
 
 /** Render up to a point in the chain, or all the way out. A marker after the last insert lets partFor include it too. */
-function through(song, [id, effectId], settings, master) {
+export function through(song, [id, effectId], settings, master) {
   const own = song.tracks[id], chain = own.insertEffects.map((fx) => fx.id !== effectId ? fx : { ...fx, bypass: !settings, settings });
   const target = master ? 'master' : id, end = chain.findIndex((fx) => fx.id === effectId);
   const tracks = { ...song.tracks, [id]: { ...own, insertEffects: master ? chain : chain.slice(0, end + 1) } };
@@ -68,7 +68,7 @@ function through(song, [id, effectId], settings, master) {
   return partFor({ ...song, tracks }, [target, marker.id]);
 }
 
-async function excerpt(song, part, from) {
+export async function excerpt(song, part, from) {
   const r = await hear(song, { part }, [from, from + PAGE]);
   return r.x.map((ch) => ch.subarray(r.from));
 }

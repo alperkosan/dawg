@@ -1,21 +1,20 @@
-import React, { useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, Minus, Power, Undo2, X } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import '../kit/kit.css';
 import './delay.css';
 import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { useLocale } from '@/store/useLocaleStore';
-import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { usePage, useAudition, useEdits, toggleNotes } from './useInsert';
 import { usePanelsStore } from '@/store/usePanelsStore';
-import { bringBack, canTakeBack, memory, put, step, takeBack } from '@/lib/audio/effects/transient/steps';
-import { key, cleanOnly } from '@/lib/audio/effects/delay/notes';
+import { canTakeBack } from '@/lib/audio/effects/transient/steps';
+import { key } from '@/lib/audio/effects/delay/notes';
 import { ENGINE, divisions, mixOf, nudge, upgrade, warning, stepOf } from '@/lib/audio/effects/delay/rules';
-import { PAGE, pageAt, pageOf, selection } from '@/lib/audio/effects/delay/listen';
+import { PAGE, pageAt, selection } from '@/lib/audio/effects/delay/listen';
 import { useScore, useStudy } from '@/lib/audio/effects/delay/study';
 import { usePlugin } from '../kit';
 import { PresetMenu } from '../kit/Faceplate';
 import { usePlateKeys } from '../kit/usePlateKeys';
-import { Listening } from '../make-room/Listening';
 import { Stage } from './Stage';
 import { Controls } from './Controls';
 import { useValues } from './useValues';
@@ -27,30 +26,17 @@ const hover = (set, value) => ({
   onFocus: (e) => { if (e.currentTarget.matches(':focus-visible')) set(value); }, onBlur: () => set(null),
 });
 
-function usePage(source) {
-  const playing = usePlaybackStore((s) => s.isPlaying);
-  const cursor = usePlaybackStore((s) => s.isPlaying && !source?.song.map.moves ? pageAt(s.currentStep / 4) : s.currentStep / 4);
-  const [manual, show] = useState(null);
-  const line = source?.song.line;
-  useEffect(() => { show(null); }, [cursor, playing, line]);
-  const start = pageAt(cursor);
-  const here = useMemo(() => source && pageOf(source, start), [source, start]);
-  const from = playing ? start : manual ?? (here?.empty ? source.first : start);
-  const page = useMemo(() => source && pageOf(source, from), [source, from]);
-  return { playing, cursor, page, from, show };
-}
-
 export default function DelayUI(props) {
   const { effect, effectNode, trackId } = props;
   const p = usePlugin({ ...props, effectNode: undefined }), frame = useContext(WindowFrameContext);
   const { locale, t: tr } = useLocale(), t = (k, values) => tr('delay.' + k, values);
-  const root = useRef(null), ears = useRef(null), grab = useRef(null);
+  const root = useRef(null);
   const at = useMemo(() => [trackId, effect.id], [trackId, effect.id]);
   const source = useScore(at), { playing, cursor, page: q, from, show } = usePage(source);
-  const [plain, setPlain] = useState(false), [alone, setAlone] = useState(false), [size, setSize] = useState('');
+  const [size, setSize] = useState('');
   const [details, setDetails] = useState(false), [presets, setPresets] = useState(null);
   const [focus, setFocus] = useState(-1), [preview, setPreview] = useState(null), [hint, setHint] = useState(null);
-  const [, refresh] = useReducer((v) => v + 1, 0);
+  const { grab, begin, change, settle, once, back } = useEdits(at, ENGINE);
   const own = useMemo(() => ({ ...ENGINE, ...Object.fromEntries(Object.entries(effect.settings || {}).map(([k, v]) => [k, v?.value ?? v])) }), [effect.settings]);
   const position = pageAt(cursor) === from ? cursor : from;
   const { a, menu } = useValues(p, own, source?.moves, playing || grab.current ? null : position, t);
@@ -58,6 +44,7 @@ export default function DelayUI(props) {
   a.bpm = source?.song.map.bpmAt(!playing && q?.notes[focus] ? from + q.notes[focus].beat : position) || own.bpm;
   const picked = useMemo(() => source && selection(source, a.engine && own.only), [source, own.only, a.engine]);
   const { measured, peaks } = useStudy(source, at, q, p.bypass ? null : own, picked);
+  const { plain, setPlain, alone, setAlone } = useAudition(effectNode, trackId, effect.id, source?.send, p.bypass, measured);
   const off = p.bypass || plain, mini = size === 'mini';
 
   useEffect(() => {
@@ -73,29 +60,6 @@ export default function DelayUI(props) {
     if (panel) updatePanelState(id, mini ? { size: panel.fullSize || FULL } : { fullSize: panel.size || FULL, size: SMALL });
   };
 
-  useEffect(() => {
-    const clear = () => { setPlain(false); setAlone(false); };
-    const listening = ears.current = new Listening(effectNode, trackId, effect.id, clear);
-    return () => { listening.end(); clear(); };
-  }, [effectNode, trackId, effect.id]);
-  // On a parallel return the original already plays elsewhere. Without Delay the return should be silent.
-  const gain = source?.send && !alone ? 0 : measured?.gain ?? 1;
-  useEffect(() => { ears.current.before(plain && !p.bypass ? { gain, kicks: {} } : null); }, [plain, p.bypass, gain, effectNode]);
-  useEffect(() => { ears.current.only(alone ? [trackId] : null); }, [alone, trackId, effectNode]);
-
-  const settle = useCallback(() => {
-    const before = grab.current;
-    grab.current = null;
-    if (before && step(at, before, ENGINE)) refresh();
-  }, [at]);
-  useEffect(() => settle, [settle]);
-  const begin = () => { settle(); grab.current = memory(at); };
-  const change = (values) => {
-    grab.current ||= memory(at);
-    put(at, values, { clearPreset: true });
-  };
-  const once = (values) => { begin(); change(values); settle(); };
-  const back = (redo) => { settle(); (redo ? bringBack : takeBack)(effect.id); refresh(); };
   const escape = () => {
     if (presets) return false;
     if (details) { setDetails(false); root.current.querySelector('.details').focus(); }
@@ -123,11 +87,8 @@ export default function DelayUI(props) {
   };
 
   const toggle = (note, i) => {
-    const next = new Set(picked);
-    if (next.has(note.key)) next.delete(note.key);
-    else { next.add(note.key); setFocus(i); }
-    const notes = [...next].map((k) => { const [patternId, instrumentId, noteId] = JSON.parse(k); return { patternId, instrumentId, noteId }; });
-    once({ only: source.score.every((v) => next.has(v.key)) ? null : cleanOnly({ notes }) });
+    if (!picked.has(note.key)) setFocus(i);
+    once(toggleNotes(source, picked, [note.key]));
   };
   const factory = p.presets.factory.map((x) => ({
     ...x, settings: source?.send && x.settings.engine ? { ...x.settings, direct: 0, wet: 1 } : x.settings,

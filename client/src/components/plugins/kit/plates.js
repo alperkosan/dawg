@@ -30,7 +30,7 @@ export const PLATES = {
   ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
   Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl plak pikap lofi lo-fi toz dust crackle çıtırtı cızırtı eski old record', paint: '#6A4406', dark: true },
   Bugu: { name: 'Buğu', added: '2026-12-26', job: 'space', find: 'melodi melody pus sis mist fog lofi uzak distance hazır sound pencere window nefes breath', paint: '#2E2738', dark: true },
-  ModernReverb: { name: 'Aether', job: 'space', find: 'oda salon hall room', paint: '#8E92B8' },
+  ModernReverb: { name: 'Reverb', job: 'space', find: 'aether oda salon hall room', paint: '#8E92B8' },
   ModernDelay: { name: 'Delay', job: 'space', find: 'eko echo yankı tekrar chrono', paint: '#6F5443', dark: true },
   StardustChorus: { name: 'Stardust', job: 'motion', find: 'koro', paint: '#DBA5A2' },
   VortexPhaser: { name: 'Vortex', job: 'motion', find: 'faz', paint: '#6B4560', dark: true },

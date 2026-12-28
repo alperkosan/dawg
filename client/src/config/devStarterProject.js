@@ -8,6 +8,7 @@
  * with realistic Mixer gain staging, stereo panning, EQ, and tempo-synced Insert FX.
  */
 
+import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { pluginRegistry } from '@/config/pluginConfig.jsx';
 
 const makeNote = (prefix, index, step, pitch, length = 1, velocity = 100) => {
@@ -34,7 +35,7 @@ const makeNote = (prefix, index, step, pitch, length = 1, velocity = 100) => {
 };
 
 const makeEffect = (id, type, overrides = {}) => {
-  const defaults = pluginRegistry[type]?.defaultSettings || {};
+  const defaults = type === 'ModernReverb' ? ORIGINAL_ROOM : pluginRegistry[type]?.defaultSettings || {};
   const cloned =
     typeof structuredClone === 'function'
       ? structuredClone(defaults)

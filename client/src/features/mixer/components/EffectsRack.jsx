@@ -89,8 +89,9 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
   const plate = getPlate(effect.type);
   const defaults = pluginRegistry[effect.type]?.defaultSettings;
   const blend = mixOf(defaults);
-  const mix = blend ? effect.settings?.[blend.key] ?? defaults[blend.key] : 1;
-  const mixLabel = effect.type === 'ModernDelay' && effect.settings?.engine >= 0.5 ? t('delay.wet') : 'Mix';
+  const mix = blend ? effect.settings?.[blend.key] ?? (effect.type === 'ModernReverb' ? 0.25 : defaults[blend.key]) : 1;
+  const mixLabel = effect.type === 'ModernReverb' && effect.settings?.engine >= 0.5 ? t('reverb.wet') :
+    effect.type === 'ModernDelay' && effect.settings?.engine >= 0.5 ? t('delay.wet') : 'Mix';
   const target = blend && targetOf(
     { kind: 'effect', channelId: track.id, effectId: effect.id, key: blend.key, owner: plate.name },
     { label: mixLabel, min: 0, max: blend.max, unit: blend.max === 1 ? U.pct : U.pct100 }

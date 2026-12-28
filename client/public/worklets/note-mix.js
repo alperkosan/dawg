@@ -83,6 +83,7 @@ export class NoteMix {
     const { rate } = this, [l, r] = room, ducks = v.duck > 1e-5 || p.duck > 1e-5;
     const follow = (seconds) => 1 - exp(-STEP / (seconds * rate)), rise = follow(0.004), fall = follow(0.04), back = follow(0.012), out = follow(0.07), hold = 1 - follow(2.5);
     // Meter in song samples, carrying unfinished windows across render blocks. Each window sets the next ramp.
+    const meter = this.meter;
     let gain = this.held;
     for (let from = 0; from < frames;) {
       const to = min(frames, from + STEP - this.part), share = to / frames;
@@ -105,6 +106,8 @@ export class NoteMix {
         if (this.stop > 0) { this.stop = max(1e-9, this.stop - 1 / (0.01 * rate)); wet *= smooth(this.stop); }
         const direct = envelope ? dry + ((p.direct + (v.direct - p.direct) * k) - dry) * (1 - envelope[i]) : dry;
         const cross = (r[i] - l[i]) * width;
+        // Only a visible Reverb subscribes. Measure both sides after width and duck, excluding direct.
+        if (meter) meter.power += ((l[i] + cross) ** 2 + (r[i] - cross) ** 2) * wet * wet;
         outL[i] = finite(inL[i]) * direct + (l[i] + cross) * wet;
         if (outR) outR[i] = finite(inR[i]) * direct + (r[i] - cross) * wet;
       }

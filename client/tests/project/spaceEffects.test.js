@@ -21,7 +21,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('keeps Reverb on the old engine unless explicitly selected and saves chosen notes', async () => {
+it('keeps sparse Reverb recordings on engine 0, starts on engine 1 and saves chosen notes', async () => {
   const type = 'ModernReverb', only = { notes: [{ patternId: 'p', instrumentId: 'kit', noteId: 'snare' }] };
   const settings = { engine: 1, direct: 0, wet: 1, distance: 0.73, duck: 0.3, only };
   await ProjectSerializer.deserializeMixer({ tracks: [{ id: 't', type: 'track', insertEffects: [
@@ -31,7 +31,26 @@ it('keeps Reverb on the old engine unless explicitly selected and saves chosen n
   const [old, chosen] = save().tracks.find((t) => t.id === 't').insertEffects;
   expect(old.settings).toMatchObject({ wet: 0.9, engine: 0 });
   expect(chosen.settings).toMatchObject(settings);
-  expect(pluginRegistry[type].defaultSettings.engine ?? 0).toBe(0);
+  expect(pluginRegistry[type].defaultSettings).toMatchObject({ engine: 1, wet: 0.42, distance: 0.35, duck: 0.24 });
+});
+
+it('starts a new Reverb on a parallel return with the original turned off', () => {
+  vi.spyOn(EffectService, 'addEffect').mockResolvedValue('room-fx');
+  useMixerStore.setState({ mixerTracks: [
+    { id: 'source', sends: [{ busId: 'return', level: 0.5 }], insertEffects: [] },
+    { id: 'return', type: 'bus', insertEffects: [] },
+  ] });
+  useMixerStore.getState().handleMixerEffectAdd('return', 'ModernReverb');
+  const [fx] = useMixerStore.getState().mixerTracks[1].insertEffects;
+  expect(fx.settings).toMatchObject({ engine: 1, wet: 1, direct: 0 });
+});
+
+it('fills in the original values when adding a partial engine 0 setting', () => {
+  vi.spyOn(EffectService, 'addEffect').mockResolvedValue('old-fx');
+  useMixerStore.setState({ mixerTracks: [{ id: 'original', type: 'track', insertEffects: [] }] });
+  useMixerStore.getState().handleMixerEffectAdd('original', 'ModernReverb', { engine: 0, width: 0.7 });
+  const [fx] = useMixerStore.getState().mixerTracks[0].insertEffects;
+  expect(fx.settings).toMatchObject({ engine: 0, width: 0.7, wet: 0.25, decay: 1.9, size: 0.6 });
 });
 
 it('keeps old Delay timing and engine, and saves a note choice and character through a round trip', async () => {

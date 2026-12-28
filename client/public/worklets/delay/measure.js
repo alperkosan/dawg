@@ -70,21 +70,34 @@ function ringOf({ voices, turns, bpm }, rate, settings, reference) {
 export function measure({ dry, original, wet, first, mix, base, rate, volume, settings, spill }) {
   const gain = mixOf(settings).dry;
   const echoes = (x) => power(x.map((ch, c) => ch.map((v, i) => v - (original ? original[c][i] : gain * dry[c][i]))));
-  const loud = (x) => power(x.map((ch) => weighted(ch, rate)));
-  const before = loud(dry), after = loud(wet), all = echoes(wet), once = echoes(first);
-  const b = lows(base, rate), floor = Math.max(...b) * 0.01;
-  const changes = lows(mix, rate).map((v, i) => b[i] > floor ? db(v / b[i]) : -Infinity).filter(Number.isFinite).sort((a, b) => a - b);
-  const peak = peakOf({ mix, volume }), beforePeak = peakOf({ mix: base, volume });
+  const all = echoes(wet), once = echoes(first);
+  const result = balance({ dry, wet, mix, base, rate, volume });
+  const { peak, beforePeak } = result;
   const reference = power(dry);
   const ring = spill ? ringOf(spill, rate, settings, reference) : -Infinity;
   return {
-    peak, beforePeak, ring, ringing: ring >= HEARD,
+    ...result, ring, ringing: ring >= HEARD,
     safeWet: peak > Math.max(0, beforePeak) ? quieter(base, mix, volume, beforePeak, settings.wet) : null,
-    gain: before && after ? Math.min(4, Math.sqrt(after / before)) : 1,
-    bass: changes[Math.floor(changes.length * 0.9)] || 0,
     rise: all > 1e-7 ? db(all / Math.max(1e-12, once)) : 0, echo: db(all / Math.max(1e-10, reference)),
   };
 }
+
+// Same fixed level match and master comparison for both inserts. Ignore very quiet
+// bass in Reverb's reading (stereo RMS below -42 dBFS in a 400 ms window).
+function balance({ dry, wet, mix, base, rate, volume }, minimum = 0) {
+  const loud = (x) => power(x.map((ch) => weighted(ch, rate)));
+  const before = loud(dry), after = loud(wet);
+  const b = lows(base, rate), floor = Math.max(...b) * 0.01;
+  const changes = lows(mix, rate).map((v, i) => b[i] > floor && v >= minimum ? db(v / b[i]) : -Infinity).filter(Number.isFinite).sort((a, b) => a - b);
+  const peak = peakOf({ mix, volume }), beforePeak = peakOf({ mix: base, volume });
+  return {
+    peak, beforePeak,
+    gain: before && after ? Math.min(4, Math.sqrt(after / before)) : 1,
+    bass: changes[Math.floor(changes.length * 0.9)] || 0,
+  };
+}
+
+export const room = (data) => balance(data, 0.8 * data.rate * 10 ** -4.2 / data.volume ** 2);
 
 export function wave({ dry, edges }) {
   const peaks = new Float32Array(edges.length - 1);

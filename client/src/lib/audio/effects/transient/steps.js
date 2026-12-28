@@ -24,7 +24,8 @@ export function restore(at, { settings, presetId, presetName }, defaults = ENGIN
 export function step(at, before, defaults) {
   const after = memory(at);
   if (!before || !after || same(before, after)) return null;
-  const command = { insertId: at[1], execute: () => restore(at, after, defaults), undo: () => restore(at, before, defaults), getDescription: () => defaults ? 'Delay' : 'Transient' };
+  const name = defaults ? (effectAt(at)?.type === 'ModernReverb' ? 'Reverb' : 'Delay') : 'Transient';
+  const command = { insertId: at[1], execute: () => restore(at, after, defaults), undo: () => restore(at, before, defaults), getDescription: () => name };
   commandManager.history.push(command);
   if (commandManager.history.length > commandManager.maxHistorySize) commandManager.history.shift();
   commandManager.redoStack = [];

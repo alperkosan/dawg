@@ -48,7 +48,7 @@ export function setSpace(trackId, level, busName) {
     const id = addTrack('bus');
     setTrackName(id, busName);
     setActiveChannelId(activeChannelId);
-    setEffect(id, 'ModernReverb', { wet: 1, size: 0.72, decay: 2.2, preDelay: 0.022, lowCut: 220, highCut: 11000 });
+    setEffect(id, 'ModernReverb', { direct: 0, wet: 1 });
     bus = find(id);
   }
   if (bus.id === trackId) return;

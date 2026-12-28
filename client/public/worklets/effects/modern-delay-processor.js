@@ -1,3 +1,4 @@
+import { audition, compare } from '../audition.js';
 /**
  * MODERN DELAY PROCESSOR
  *
@@ -245,13 +246,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     this.place(options?.processorOptions?.sync);
     this.port.onmessage = ({ data: message }) => {
       this.receive(message);
-      if (message.type === 'before') {
-        this.listen = message.on ? 1 : 0;
-        if (message.on) {
-          this.goalGain = message.gain ?? 1;
-          if (!this.plain) this.match = this.goalGain;
-        }
-      }
+      if (message.type === 'before') audition(this, message);
       if (message.type === 'updateSettings') { Object.assign(this.settings, message.data); this.calm = null; }
       if (message.type === 'bypass') this.bypassed = Boolean(message.data?.bypassed ?? message.value);
       if (message.type === 'reset' || message.type === 'flush') {
@@ -336,19 +331,9 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     return this.seed / 2147483648;
   }
 
-  // Audition only. Keep the delay running underneath so its tail is there when we return.
   process(inputs, outputs, parameters) {
     const running = this.render(inputs, outputs, parameters);
-    if ((!this.listen && !this.plain) || !inputs[0][0]) return running;
-    const output = outputs[0], step = 1 / (0.01 * this.sr);
-    for (let i = 0; i < output[0].length; i++) {
-      this.match += Math.max(-step, Math.min(step, this.goalGain - this.match));
-      this.plain += Math.max(-step, Math.min(step, this.listen - this.plain));
-      for (let c = 0; c < output.length; c++) {
-        const dry = (inputs[0][c] || inputs[0][0])[i] * this.match;
-        output[c][i] += this.plain * (dry - output[c][i]);
-      }
-    }
+    compare(this, inputs, outputs, this.sr);
     return running;
   }
 

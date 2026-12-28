@@ -1,3 +1,4 @@
+import { audition, compare } from '../audition.js';
 /**
  * REVERB ("Aether")
  *
@@ -120,6 +121,8 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     const sr = globalThis.sampleRate || 48000;
     this.sampleRate = sr;
     this.bypassed = false;
+    this.plain = this.listen = 0;
+    this.match = this.goalGain = 1;
 
     this.preLength = powerOfTwo(0.5 * sr + 256);
     this.preL = new Float32Array(this.preLength);
@@ -163,7 +166,10 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     this.port.onmessage = (event) => {
       const { type, data } = event.data;
-      if (type === 'notes') {
+      if (type === 'before') audition(this, event.data);
+      else if (type === 'roomMeter') {
+        this.meter = event.data.on ? { power: 0, frames: 0 } : null;
+      } else if (type === 'notes') {
         (this.gate ||= new NoteGate(sr)).know(event.data.turns);
         this.port.postMessage({ type: 'heard' });
       } else if (type === 'clock') {
@@ -214,6 +220,12 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
   }
 
   process(inputs, outputs, parameters) {
+    const running = this.render(inputs, outputs, parameters);
+    if (this.listen || this.plain) compare(this, inputs, outputs, this.sampleRate);
+    return running;
+  }
+
+  render(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
     if (!input?.[0] || !output?.[0]) return true;
@@ -237,7 +249,12 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       const song = this.gate?.song;
       // Keep counting through a loop, just as when its repetitions are rendered in sequence.
       const origin = song?.clock ? Math.round(song.clock.frame - song.secondsTo(song.clock.beats) * sr) : null;
+      const meter = room.meter = this.meter;
       room.process(input, output, parameters, origin);
+      if (meter && (meter.frames += frames) >= sr / 30) {
+        this.port.postMessage({ type: 'roomLevel', rms: Math.sqrt(meter.power / (2 * meter.frames)) });
+        meter.power = meter.frames = 0;
+      }
       return true;
     }
     if (this.room?.used) this.room.reset();
