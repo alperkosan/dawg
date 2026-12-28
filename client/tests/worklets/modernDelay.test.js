@@ -53,7 +53,31 @@ const clock = (beats = 0, time = 0, end = null) => ({ type: 'clock', clock: { bp
 const notes = (...beats) => ({ type: 'notes', turns: beats.map((beat, i) => ({ beat, open: !(i % 2) })) });
 const tone = Float32Array.from({ length: rate }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 100 * i / rate));
 
+describe('monitoring a Delay', () => {
+  it.each([0, 1])('matches the dry input and returns to the uninterrupted tail on engine %i', (engine) => {
+    const settings = { ...clean, engine, feedbackLeft: 0.6 };
+    const normal = play(settings, tone);
+    const compared = play(settings, tone, { atBlock(at, tell) {
+      if (at === 1280) tell({ type: 'before', on: true, gain: 0.8 });
+      if (at === 12800) tell({ type: 'before', on: false });
+    } });
+    expect(compared.subarray(1800, 12800).every((v, i) => Math.abs(v - tone[1800 + i] * 0.8) < 1e-7)).toBe(true);
+    expect(compared.subarray(13300).every((v, i) => Object.is(v, normal[13300 + i]))).toBe(true);
+  });
+});
+
 describe('the second Delay', () => {
+  it('keeps the ducking meter continuous across a loop outside its 16-sample grid', () => {
+    const sync = (time) => ({ type: 'sync', beats: 0, time });
+    const settings = { ...clean, duck: 0.3 };
+    const input = tone.map((v, i) => (i % 22050 < 3300 ? v : v * 0.05));
+    const file = play(settings, input, { messages: [sync(0)] });
+    const live = play(settings, input, { messages: [sync(0)], atBlock(at, tell) {
+      if (at === 22272) tell(sync(0.5));
+    } });
+    expect(live.every((v, i) => v === file[i])).toBe(true);
+  });
+
   it.each([0, 1])('keeps the first engine sample-identical without engine, timing %i', (timing) => {
     const settings = { ...clean, timing, engine: 0, delayModel: 1, feedbackLeft: 0.6, timeRight: 0.05 };
     const a = play({ ...settings, engine: undefined }, tone);

@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { memory, put, step } from '@/lib/audio/effects/transient/steps';
+import { ENGINE, upgrade } from '@/lib/audio/effects/delay/rules';
 import { pluginRegistry } from '@/config/pluginConfig';
 import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -29,7 +32,35 @@ it('keeps old Delay timing and engine, and saves a note choice and character thr
   const [old, chosen] = save().tracks.find((t) => t.id === 't').insertEffects;
   expect(old.settings).toMatchObject({ wet: 0.4, timing: 0, engine: 0, lowCut: 0, duck: 0 });
   expect(chosen.settings).toMatchObject(settings);
-  expect(pluginRegistry[type].defaultSettings.engine ?? 0).toBe(0);
+  expect(pluginRegistry[type].defaultSettings.engine).toBe(1);
+});
+
+it('restores a sparse legacy Delay exactly after a single upgrade', async () => {
+  const at = ['master', 'legacy'];
+  await ProjectSerializer.deserializeMixer({ master: { id: 'master', type: 'master', insertEffects: [
+    { id: at[1], type: 'ModernDelay', settings: { timeLeft: 0.34, timeRight: 0.55, feedbackRight: 0.43 } },
+  ] } });
+  vi.spyOn(EffectService, 'updateEffectParam').mockImplementation(() => {});
+  const old = memory(at);
+  put(at, upgrade({ ...ENGINE, ...old.settings }));
+  const command = step(at, old, ENGINE);
+  expect(memory(at).settings.engine).toBe(1);
+  command.undo();
+  expect(memory(at)).toEqual(old);
+});
+
+it('copies selected echo keys when duplicating a pattern', async () => {
+  const note = { patternId: 'p', instrumentId: 'i', noteId: 'n' };
+  vi.spyOn(EffectService, 'updateEffectParam').mockImplementation(() => {});
+  useMixerStore.setState({ mixerTracks: [{ id: 't', insertEffects: [
+    { type: 'ModernDelay', id: 'delay', settings: { engine: 1, only: { notes: [note] } } },
+  ] }] });
+  const state = useArrangementStore.getState();
+  try {
+    useArrangementStore.setState({ patterns: { p: { id: 'p', name: 'One', data: { i: [{ id: 'n', time: 0 }] } } } });
+    const id = state.duplicatePattern('p');
+    await vi.waitFor(() => expect(memory(['t', 'delay']).settings.only.notes).toEqual([note, { ...note, patternId: id }]));
+  } finally { useArrangementStore.setState(state); }
 });
 
 describe.each([

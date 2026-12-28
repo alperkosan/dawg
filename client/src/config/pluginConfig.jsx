@@ -14,7 +14,8 @@ import OTTUI_V2 from '@/components/plugins/effects/OTTUI_V2'; // ✨ v2.0
 import { AdvancedEQUI } from '@/components/plugins/effects/AdvancedEQUI.jsx';
 import MultiBandEQUI_V2 from '@/components/plugins/effects/MultiBandEQUI_V2.jsx'; // ✨ v2.0
 import ModernReverbUI_V2 from '@/components/plugins/effects/ModernReverbUI_V2'; // ✨ v2.0
-import ModernDelayUI_V2 from '@/components/plugins/effects/ModernDelayUI_V2'; // ✨ v2.0
+import DelayUI from '@/components/plugins/delay/DelayUI';
+import { DEFAULTS as DELAY_DEFAULTS } from '@/lib/audio/effects/delay/rules';
 
 // Presets
 import { EQ_FACTORY_PRESETS } from '@/config/presets/eqPresets.js';
@@ -448,37 +449,16 @@ export const pluginRegistry = {
   },
   'ModernDelay': {
     type: 'ModernDelay',
-    name: 'Modern Delay',
+    name: 'Delay',
     description: 'Professional multi-tap stereo delay engine',
     category: 'The Spacetime Chamber',
     story: 'Multi-tap stereo delay - Ping-pong, filtre ve saturasyon',
     toneNode: 'ModernDelay',
-    uiComponent: ModernDelayUI_V2, // ✨ v2.0
+    uiComponent: DelayUI,
     plate: true,
-    initialSize: { width: 880, height: 510 },
-    minSize: { width: 850, height: 440 },
-    defaultSettings: {
-      timing: 1,
-      timeLeft: 0.375,     // 3/8 note (dotted eighth @ 120 BPM)
-      timeRight: 0.5,      // Quarter note @ 120 BPM
-      feedbackLeft: 0.4,   // Moderate feedback
-      feedbackRight: 0.4,
-      pingPong: 0,         // No ping-pong by default
-      wet: 0.35,           // Conservative mix
-      filterFreq: 8000,
-      saturation: 0.0,     // Off by default
-      diffusion: 0.0,      // Off by default
-      wobble: 0,
-      flutter: 0,
-      width: 1.0,          // 0 = mono, 1 = as is, 2 = extra wide
-      // ✅ NEW: Delay model, tempo sync, and note division
-      delayModel: 0,       // Digital by default
-      tempoSync: 0,        // Off by default
-      noteDivision: 3,     // 1/4 note by default
-      bpm: 120             // Default BPM
-    },
-    // ✨ v2.0: Factory presets managed by PresetManager
-    // See: @/config/presets/delayPresets.js
+    initialSize: { width: 760, height: 450 },
+    minSize: { width: 380, height: 320 },
+    defaultSettings: { ...DELAY_DEFAULTS },
     presets: delayPresets
   },
   'HalfTime': {

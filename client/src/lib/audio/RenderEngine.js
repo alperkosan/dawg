@@ -54,6 +54,16 @@ import { scheduleFades } from '@/lib/audio/clipFades.js';
 /** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
 const inStereo = (node) => Object.assign(node, { channelCount: 2, channelCountMode: 'explicit' });
 
+// The sender may be disposed first. Release sidechain taps while both ends still exist.
+function disposeBuses(buses) {
+  for (const { ghost } of buses.values()) {
+    for (const id of ghost?.sidechainConnections?.keys() || []) ghost.updateSidechainSource(id, null);
+  }
+  for (const bus of buses.values()) {
+    try { bus?.ghost?.dispose?.(); } catch { /* keep releasing the remaining channels */ }
+  }
+}
+
 const BLOCK = 128; // samples
 const PLUGGED_AHEAD = 0.15; // seconds before it sounds that the studio connects a recording: the lookahead of ContinuousScheduler
 
@@ -435,9 +445,7 @@ export class RenderEngine {
       ghostInstruments.forEach(g => {
         try { g?.instrument?.dispose?.(); } catch { /* ignore */ }
       });
-      offlineBuses.forEach(b => {
-        try { b?.ghost?.dispose?.(); } catch { /* ignore */ }
-      });
+      disposeBuses(offlineBuses);
 
       const result = {
         audioBuffer: renderedBuffer,
@@ -2263,9 +2271,7 @@ export class RenderEngine {
       ghostInstruments.forEach(g => {
         try { g?.instrument?.dispose?.(); } catch { /* ignore */ }
       });
-      offlineBuses.forEach(b => {
-        try { b?.ghost?.dispose?.(); } catch { /* ignore */ }
-      });
+      disposeBuses(offlineBuses);
     }
   }
 

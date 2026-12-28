@@ -47,7 +47,7 @@ it('marks a new effect until it is on a channel', () => {
   open();
   const row = () => screen.getByText('Crate').closest('button');
   expect(marked(row())).toBe(true);
-  expect(marked(screen.getByText('Chrono').closest('button'))).toBe(false);
+  expect(marked(screen.getByText('Delay').closest('button'))).toBe(false);
   fireEvent.click(row());
   open();
   expect(marked(row())).toBe(false);

@@ -94,10 +94,33 @@ export class Listening {
       playInto(tracks, id).forEach((from) => open.add(from));
       for (let bus = outputBusOf(tracks[id]); bus && tracks[bus] && !open.has(bus); bus = outputBusOf(tracks[bus])) open.add(bus);
     }
+    // Keep post-fader send taps alive. Silence only the parallel path from their output to the master.
+    const keep = new Set();
+    const inserts = AudioEngineGlobal.get()?.mixerInserts;
+    const direct = new Set(open);
+    for (const track of mixerTracks) {
+      if (open.has(track.id) || !track.sends?.some((s) => s.level > 0 && direct.has(s.busId))) continue;
+      const gain = inserts?.get(track.id)?.output?.gain;
+      if (!gain) continue;
+      keep.add(gain);
+      if (!this.outputs?.has(gain)) {
+        (this.outputs ||= new Map()).set(gain, gain.value);
+        gain.setTargetAtTime(0, inserts.get(track.id).audioContext.currentTime, 0.003);
+      }
+      playInto(tracks, track.id).forEach((from) => open.add(from));
+    }
+    this._returnOutputs(keep);
     // A channel that is muted by hand stays mute; a solo in the mixer waits until this is over
     for (const [id, insert] of AudioEngineGlobal.get()?.mixerInserts || []) insert?.setSoloMute?.(!open.has(id));
   }
-  _loud() { const { soloedChannels, mutedChannels } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels); }
+  _returnOutputs(keep) {
+    for (const [gain, value] of this.outputs || []) if (!keep?.has(gain)) {
+      gain.setTargetAtTime(value, AudioEngineGlobal.get()?.audioContext?.currentTime || 0, 0.003);
+      this.outputs.delete(gain);
+    }
+  }
+
+  _loud() { this._returnOutputs(); const { soloedChannels, mutedChannels } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels); }
 
   _rest() { if (this.old || this.trial || this.alone) return; this.stops?.forEach((stop) => stop()); this.stops = null; if (current === this) current = null; }
 

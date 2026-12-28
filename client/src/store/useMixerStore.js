@@ -397,6 +397,17 @@ export const useMixerStore = create((set, get) => ({
     EffectService.toggleBypass(trackId, effectId, !currentBypass);
   },
 
+  copyDelayPicks: (from, to) => {
+    for (const track of get().mixerTracks) for (const fx of track.insertEffects || []) {
+      const notes = fx.type === 'ModernDelay' && fx.settings?.only?.notes;
+      if (!Array.isArray(notes)) continue;
+      const picks = notes.filter((n) => n.patternId === from);
+      if (picks.length) get().handleMixerEffectChange(track.id, fx.id, 'only', {
+        notes: [...notes, ...picks.map((n) => ({ ...n, patternId: to }))],
+      });
+    }
+  },
+
   handleMixerEffectChange: (trackId, effectId, paramOrSettings, value, options = {}) => {
     let needsRebuild = false;
 
@@ -449,7 +460,8 @@ export const useMixerStore = create((set, get) => ({
                       ? deepCloneSettings(val)
                       : val;
                   });
-                  newFx.settings = { ...newFx.settings, ...updates };
+                  // During undo the node needs fallback values, while the project gets its original sparse settings back.
+                  newFx.settings = options.restoreSettings ?? { ...newFx.settings, ...updates };
                 }
                 return newFx;
               }
@@ -608,11 +620,6 @@ export const useMixerStore = create((set, get) => ({
     }
 
     // Remove sends to this track from all other tracks
-    const tracksWithSends = mixerTracks.filter(t => {
-      const sends = t.sends || [];
-      return sends.some(s => s.busId === trackId);
-    });
-
     set(state => {
       const newTracks = state.mixerTracks
         .filter(t => t.id !== trackId)

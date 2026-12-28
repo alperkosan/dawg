@@ -7,17 +7,20 @@ import { songNow } from '../bugu/live.js';
 
 const PATIENCE = 60; // ms: a note that is dragged arrives in one piece
 
-export function follow(effect, routes = false) {
+export function follow(effect, routes = false, listen = false) {
   let timer = null;
   const look = () => { timer = null; effect.hear(songNow()); }, later = () => { clearTimeout(timer); timer = setTimeout(look, PATIENCE); };
   const when = (store, pick) => store.subscribe((state, old) => { if (pick(state).some((v, i) => v !== pick(old)[i])) later(); });
   const stops = [
     when(useArrangementStore, (s) => [s.patterns, s.activePatternId, s.arrangementClips, s.arrangementTracks]),
-    when(usePlaybackStore, (s) => [s.playbackMode]),
+    when(usePlaybackStore, (s) => [s.playbackMode, s.bpm]),
     when(useInstrumentsStore, (s) => [s.instruments]),
   ];
   if (routes) {
-    const path = (state) => JSON.stringify(state.mixerTracks.map((t) => [t.id, t.output, t.muted, t.sends?.map((s) => [s.busId, s.level > 0])]));
+    const path = (state) => JSON.stringify(state.mixerTracks.map((t) => [
+      t.id, t.output, t.muted, t.sends?.map((s) => [s.busId, listen ? s.level : s.level > 0]),
+      listen && [t.volume, t.pan, t.insertEffects?.map((fx) => fx.id === effect.at[1] ? fx.id : fx)],
+    ]));
     stops.push(useMixerStore.subscribe((s, old) => {
       if (s.mutedChannels !== old.mutedChannels || (s.mixerTracks !== old.mixerTracks && path(s) !== path(old))) later();
     }));

@@ -9,8 +9,6 @@ import { inOrder } from '@/lib/utils/markers';
 import { activeLoopRegion } from '@/lib/core/loopRange';
 import { automationPlan, isAutomation, positionOf } from '@/lib/automation/songAutomation';
 import { tempoMapOf } from '@/lib/automation/tempoMap';
-// ✅ Empty project - no initial data
-import { AudioContextService } from '@/lib/services/AudioContextService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { storeManager } from './StoreManager';
 import { usePlaybackStore } from './usePlaybackStore';
@@ -110,12 +108,6 @@ const createLoopRegion = (startTime, endTime, label, color) => ({
   color: color || '#22c55e'
 });
 
-// ✅ Empty project - no initial tracks
-const initialTracks = [];
-
-// ✅ Empty project - start with no arrangement tracks
-const initialArrangementTracks = [];
-
 /**
  * ⚡ OPTIMIZED: Throttled orchestrator to prevent excessive heavy operations
  * Zustand store'ları arasında iletişimi sağlayan bir "orkestra şefi".
@@ -125,7 +117,6 @@ const arrangementStoreOrchestrator = (config) => (set, get, api) => {
 
   // Throttling for heavy operations
   let updateLoopLengthTimeout = null;
-  let rescheduleTimeout = null;
 
   const throttledUpdateLoopLength = () => {
     if (updateLoopLengthTimeout) return; // Already scheduled
@@ -134,14 +125,6 @@ const arrangementStoreOrchestrator = (config) => (set, get, api) => {
       storeManager.updateLoopLength();
       updateLoopLengthTimeout = null;
     }, 50); // 50ms throttle
-  };
-
-  const throttledReschedule = () => {
-    if (rescheduleTimeout) return; // Already scheduled
-    rescheduleTimeout = setTimeout(() => {
-      AudioContextService.reschedule();
-      rescheduleTimeout = null;
-    }, 100); // 100ms throttle
   };
 
   // ✅ CRITICAL FIX: Disable automatic reschedule on pattern note updates
@@ -190,7 +173,6 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   activePatternId: null, // ✅ Start with no active pattern (will be set by deserializer)
   songLength: 128, // bar cinsinden
   zoomX: 1,
-  nextPatternNumber: 5,
 
   // ========================================================
   // === ARRANGEMENT PANEL STATE (New - from useArrangementV2Store) ===
@@ -635,6 +617,12 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     }));
     Object.keys(newPattern.data).forEach((id) => getAutomationManager().copyLanes(sourcePatternId, id, newPatternId));
 
+    // The copy keeps its note ids. Give its echoes independent pattern keys too.
+    const mixer = storeManager.stores.mixer;
+    if (mixer) mixer.getState().copyDelayPicks(sourcePatternId, newPatternId);
+    else import('./useMixerStore').then(({ useMixerStore }) => {
+      if (get().patterns[newPatternId] === newPattern) useMixerStore.getState().copyDelayPicks(sourcePatternId, newPatternId);
+    }).catch(() => {});
     import('@/lib/audio/effects/bugu/live').then(({ wipeLike }) => wipeLike(sourcePatternId, newPatternId)).catch(() => {});
     return newPatternId;
   },

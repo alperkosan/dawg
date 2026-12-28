@@ -6,8 +6,8 @@ import { phrasesOf, strokesOf } from '../bugu/reading.js';
 import { listOf } from '../bugu/song.js';
 import { channelsInto, soundId } from '../transient/sounds.js';
 
-const valid = (id) => Number.isFinite(id) || (typeof id === 'string' && id.trim().length > 0);
-const key = ({ patternId, instrumentId, noteId }) => JSON.stringify([patternId, instrumentId, noteId]);
+export const valid = (id) => Number.isFinite(id) || (typeof id === 'string' && id.trim().length > 0);
+export const key = ({ patternId, instrumentId, noteId }) => JSON.stringify([patternId, instrumentId, noteId]);
 
 /** only: null | { notes: [{ patternId, instrumentId, noteId }] }. Shortcuts also return this, never a rule. */
 export function cleanOnly(only) {
@@ -20,7 +20,9 @@ export function cleanOnly(only) {
 }
 
 function players(song, trackId) {
-  const into = channelsInto(song.tracks, trackId);
+  const into = trackId === 'master'
+    ? new Set(listOf(song.tracks).filter((t) => !t.mute && !t.muted).map((t) => t.id))
+    : channelsInto(song.tracks, trackId);
   return listOf(song.instruments).filter((i) => into.has(i.mixerTrackId || 'master') && !i.muted && !i.mute && !i.isMuted);
 }
 
@@ -74,15 +76,19 @@ export function turnsOf(song, only, trackId) {
     && song.patterns[patternId]?.data?.[instrumentId]?.some((n) => n?.id === noteId && !n.isMuted)) ? turns : null;
 }
 
-export function hitsOf(song, trackId, sound) {
-  return cleanOnly({ notes: notesIn(song, trackId).filter((note) => note.sound === sound) });
+export function hitsOf(song, trackId, sound, score = notesIn(song, trackId)) {
+  return cleanOnly({ notes: score.filter((note) => note.sound === sound) });
 }
 
 /** The stroke before each new phrase, including the whole chord. The last stroke ends the song. */
-export function phraseEnds(song, trackId) {
-  const bpm = song.bpm || 120, strokes = strokesOf(notesIn(song, trackId).map((n) => ({ ...n, t: n.beat })), bpm);
+export function phraseEnds(song, trackId, score = notesIn(song, trackId)) {
+  const bpm = song.bpm || 120, strokes = strokesOf(score.map((n) => ({ ...n, t: n.beat })), bpm);
   if (!strokes.length) return null;
   const beats = Math.max(...song.clips.map((c) => (Number(c.startTime) || 0) + (Number(c.duration) || 0)), strokes.at(-1).t + 0.25);
   const starts = new Set(phrasesOf(strokes, bpm, beats));
-  return cleanOnly({ notes: strokes.flatMap((stroke, i) => i === strokes.length - 1 || starts.has(strokes[i + 1].t) ? stroke.notes : []) });
+  const duration = (stroke) => Math.max(...stroke.notes.map((n) => n.t + n.d - stroke.t));
+  return cleanOnly({ notes: strokes.flatMap((stroke, i) => {
+    const held = duration(stroke) >= 1.5 && duration(stroke) >= duration(strokes.at(i - 1)) * 1.5;
+    return held || i === strokes.length - 1 || starts.has(strokes[i + 1].t) ? stroke.notes : [];
+  }) });
 }

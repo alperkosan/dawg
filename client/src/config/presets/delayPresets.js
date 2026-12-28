@@ -1,11 +1,7 @@
-/**
- * MODERN DELAY FACTORY PRESETS
- *
- * Professional delay presets covering common use cases
- * Based on classic hardware and modern digital delay units
- */
+import { fresh } from '@/lib/audio/effects/delay/rules';
+import { olderSettings } from '@/lib/audio/effects/olderSettings';
 
-export const delayPresets = [
+const original = [
   {
     id: 'slapback',
     name: 'Slapback',
@@ -204,6 +200,14 @@ export const delayPresets = [
       width: 1.0
     }
   }
+];
+
+export const delayPresets = [
+  { id: 'clear', name: 'Clear eighths', settings: fresh(3, 0.35) },
+  { id: 'bounce', name: 'Tape bounce', settings: fresh(4, 0.28, { delayModel: 1, noteDivision: 6, pingPong: 1 }) },
+  { id: 'shade', name: 'Dark quarter', settings: fresh(5, 0.27, { delayModel: 3, noteDivision: 3, duck: 0.6 }) },
+  { id: 'mist', name: 'Soft triplets', settings: fresh(3, 0.32, { delayModel: 4, noteDivision: 8 }) },
+  ...original.map((preset) => ({ ...preset, category: 'Legacy', settings: { ...olderSettings('ModernDelay'), ...preset.settings } })),
 ];
 
 /**

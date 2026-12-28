@@ -125,6 +125,7 @@ export class Echo {
     this.now = null; // the settings as they stand, null before the first block
     this.power = 0; // of the sound that comes in
     this.crest = 0;
+    this.aligned = false;
     this.held = 1; // what ducking leaves
     this.slope = this.sum = this.part = this.before = 0;
     this.stop = 0;
@@ -145,6 +146,10 @@ export class Echo {
     const frame = Math.round(seconds * this.rate);
     this.song = seconds;
     this.before = max(0, -frame);
+    // A loop moves the tape head, but the level detector is still listening to the
+    // same stream. Keep even the unfinished window, as in an unrolled export.
+    if (this.aligned) return;
+    this.aligned = true;
     this.part = ((frame % STEP) + STEP) % STEP;
     this.sum = 0;
   }

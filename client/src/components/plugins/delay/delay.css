@@ -1,0 +1,168 @@
+.delay * { box-sizing:border-box }
+.delay { font:14px 'Archivo Variable',sans-serif; color:#fff3da; --p:#ffab83; --soft:#d6bcab; --line:#dfb69a30; color-scheme:dark }
+.delay button { font:inherit; color:inherit; font-weight:560; border:none; cursor:pointer; border-radius:4px; background:none; display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 10px; min-height:27px; white-space:nowrap }
+.delay button:hover:enabled { background-color:#fff1da15 }
+.delay button:disabled { cursor:default; color:#af998a }
+.delay :focus-visible { outline:2px solid #ffe39d; outline-offset:1px }
+.delay [hidden] { display:none!important }
+.delay button svg { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; width:17px; height:17px; flex:none }
+.delay { --pad:20px; --row:34px; background:#3b281f; display:flex; flex-direction:column; user-select:none; position:relative; border-radius:9px; box-shadow:0 12px 38px #0003 }
+.delay header, .delay footer, .delay .summary, .delay .legend, .delay .choice, .delay .spacing, .delay .character, .delay .warning, .delay .ab, .delay .models, .delay .divisions { display:flex; align-items:center }
+.delay header, .delay footer, .delay .summary, .delay .choice, .delay .spacing, .delay .character { padding:0 var(--pad); gap:8px; flex:none }
+.delay header { height:46px; background:linear-gradient(105deg,#654737,#472f25); border-radius:9px 9px 0 0 }
+.delay h1 { font-size:26px; font-weight:750; letter-spacing:-1px; margin:0 8px 0 0 }
+.delay .about { color:#f0dac7; font-size:.96em }
+.delay .undo { margin-left:auto }
+.delay header button, .delay .choice button, .delay .solo, .delay .upgrade, .delay .fix { background:#fff3da12; border:1px solid #ffbc9266; color:#ffdfc8; min-height:25px; padding:0 8px }
+.delay header button:disabled { border-color:var(--line); background:transparent }
+.delay .summary { height:31px; background:#2d1e18; padding-top:4px }
+.delay .result { font-size:1.08em; font-weight:540; letter-spacing:-.15px }
+.delay .legend { gap:6px; color:var(--soft); font-size:13px; margin-left:auto }
+.delay i { height:7px; width:17px; background:#fff3da; border-radius:2px; margin-left:10px }
+.delay i+i { background:#fe875a; height:5px }
+.delay .main { flex:1; display:flex; flex-direction:column; min-height:0 }
+.delay .stage { position:relative; flex:1; min-height:0; background:linear-gradient(#2d1e18,#241711); overflow:hidden; isolation:isolate }
+.delay .canvas, .delay .notes, .delay .empty { position:absolute; inset:0; width:100%; height:100% }
+.delay .notes button, .delay .grip, .delay .hint, .delay .line { position:absolute; left:0; top:0; min-height:0; padding:0 }
+.delay .notes button { border-radius:3px }
+.delay .notes button:hover { outline:2px solid var(--p) }
+.delay .grip { background:#ffac7c; color:#361e16; cursor:move; touch-action:none; width:27px; height:27px; border-radius:50%; box-shadow:0 1px 5px #170d0655 }
+.delay .last { cursor:ew-resize; background:#f68460 }
+.delay .grip:hover:enabled, .delay .grip:active { background:#ffebcc }
+.delay .hint { pointer-events:none; display:grid; gap:2px; white-space:nowrap; text-shadow:0 1px 3px #251610,0 0 6px #251610; color:#ffc49e; line-height:1.1 }
+.delay .hint b { font-size:1.07em; font-weight:660 }
+.delay .hint strong { font-weight:650; margin-right:5px; font-variant-numeric:tabular-nums }
+.delay .hint small { font-size:12px; color:#eed4bf }
+.delay .line { height:100%; width:2px; pointer-events:none; background:#ffdf93; z-index:-1 }
+.delay .line:before { content:''; position:absolute; left:-4px; border:5px solid transparent; border-top:7px solid #ffdf93 }
+.delay .empty { display:grid; place-content:center; text-align:center; gap:5px; background:#2d1e18bb }
+.delay .empty b { font-size:19px }
+.delay .choice, .delay .spacing, .delay .character { height:var(--row); font-size:14px }
+.delay .choice { background:#34221a; gap:6px }
+.delay .clue { margin-right:auto }
+.delay .preview { color:#ffd1af; font-weight:600; margin-right:auto }
+.delay .preview:not([hidden])~.clue { display:none }
+.delay .grip.used:not(:hover, :focus-visible)+.hint small { visibility:hidden }
+.delay.mini .hint { gap:1px; line-height:1 }
+.delay .firstHint span { display:flex; align-items:baseline }
+.delay .firstHint strong { display:block }
+.delay .first.used:not(:hover, :focus-visible)+.hint small { display:none }
+.delay.mini .hint b { font-size:12px }
+.delay .spacing, .delay .character, .delay footer { color:var(--soft); gap:4px }
+.delay .spacing>b, .delay .character>b, .delay footer>b { min-width:66px; font-weight:570; color:#fff0dc }
+.delay .divisions button, .delay .models button, .delay .ab button { min-height:25px; padding:0 8px }
+.delay .divisions [aria-pressed=true], .delay .choice [aria-pressed=true], .delay .models [aria-pressed=true], .delay .ab [aria-pressed=true], .delay .solo[aria-pressed=true] { background:#f9ceaa; color:#382118; font-weight:680 }
+.delay .divisions, .delay .models { gap:3px }
+.delay .meaning, .delay .says { margin-left:auto; color:#f1d7bd }
+.delay .warning { color:#ffc29c; margin-left:auto; white-space:nowrap; font-size:13px; gap:8px }
+.delay .summary:has(.warning:not([hidden])) .legend { display:none }
+.delay footer { height:41px; border-top:1px solid var(--line); font-size:14px }
+.delay .meaning, .delay .says { font-size:13px }
+.delay .choice button { font-size:13px }
+.delay.large .meaning, .delay.large .says, .delay.large .choice button { font-size:16px }
+.delay.mini .choice button, .delay.mini .meaning { font-size:12px }
+.delay .solo { margin-left:auto }
+.delay .controls { flex:1; display:grid; grid-template-columns:1fr 1fr; grid-template-rows:repeat(3,1fr); gap:0 28px; background:#2d1e18; padding:0 var(--pad) }
+.delay .control { display:grid; grid-template-columns:1fr auto; align-content:center; gap:6px 10px; border-bottom:1px solid var(--line) }
+.delay .control:nth-last-child(-n+2) { border:0 }
+.delay .control b { font-size:1.07em }
+.delay .control small { grid-column:1/3; font-size:13px; color:var(--soft) }
+.delay .control output { font-variant-numeric:tabular-nums; color:var(--p); font-weight:600 }
+.delay input[type=range] { margin:0; grid-column:1/3; width:100%; height:17px; accent-color:var(--p); cursor:pointer }
+.delay .filterFreq { appearance:none; background:linear-gradient(to left,var(--p) var(--cut),#504842 var(--cut)) center/100% 7px no-repeat }
+.delay .filterFreq::-webkit-slider-runnable-track { height:8px; border:1px solid #918782; border-radius:4px }
+.delay .filterFreq::-webkit-slider-thumb { appearance:none; margin-top:-4.5px; width:15px; height:15px; border-radius:50%; background:var(--p) }
+.delay input[type=checkbox] { width:17px; height:17px; accent-color:var(--p); margin:0; cursor:pointer }
+.delay.large { --pad:28px; --row:47px; font-size:17px }
+.delay.large header, .delay.large footer { height:59px; gap:14px }
+.delay.large h1 { font-size:32px }
+.delay.large .summary { height:43px }
+.delay.large .choice, .delay.large .spacing, .delay.large .character, .delay.large footer { font-size:16px; gap:14px }
+.delay.large .models, .delay.large .divisions { gap:9px }
+.delay.large small, .delay.large .legend, .delay.large .warning { font-size:15px }
+.delay.large .grip { width:32px; height:32px }
+.delay.mini { --pad:8px; --row:25px; font-size:12px }
+.delay.mini header, .delay.mini footer { height:30px; gap:3px }
+.delay.mini button { min-height:22px; padding:0 5px; gap:3px }
+.delay.mini h1 { font-size:19px; letter-spacing:-.6px; margin-right:4px }
+.delay.mini .details { padding-left:7px }
+.delay.mini .choice button { padding:0 3px }
+.delay.mini .clue { font-stretch:92% }
+.delay.mini .about, .delay.mini .legend, .delay.mini .undo span, .delay.mini .meaning, .delay.mini .says, .delay.mini .spacing>b { display:none }
+.delay.mini .summary { height:24px; padding-top:2px }
+.delay.mini .result { font-size:12px }
+.delay.mini .choice, .delay.mini .spacing, .delay.mini .character, .delay.mini footer, .delay.mini .warning { font-size:12px; gap:3px }
+.delay.mini .divisions button, .delay.mini .models button, .delay.mini .ab button { min-height:21px; padding:0 5px }
+.delay.mini .divisions, .delay.mini .models { justify-content:space-between; flex:1 }
+.delay.mini .divisions button { padding:0 3px }
+.delay.mini .spacing:has(.upgrade:not([hidden])) .meaning { display:block; margin:0 auto 0 0 }
+.delay.mini .spacing:has(.upgrade:not([hidden])) .divisions { flex:none }
+.delay.mini footer>b { min-width:41px }
+.delay.mini .warning { position:absolute; top:3px; left:65px; height:24px }
+.delay.mini .grip { width:21px; height:21px; min-height:0; padding:0 }
+.delay.mini .grip svg { width:15px }
+.delay.mini .controls { gap:0 10px }
+.delay.mini .control { gap:3px 0 }
+.delay.mini .control small { font-size:12px; line-height:13px }
+.delay.mini input[type=range] { height:14px }
+.delay.mini .notes button { min-height:0; padding:0 }
+.delay.mini .clue { white-space:nowrap }
+.delay.mini .fix { min-height:21px }
+.delay.mini .choice { height:26px }
+.delay.mini .divisions { font-stretch:93%; gap:0 }
+.delay { width: 100%; height: 100%; overflow: hidden; outline: none; line-height: 1.2; }
+.delay h1 { color: inherit; line-height: 1; }
+.delay header { padding: 0 10px; gap: 5px; }
+.delay header .icon { padding: 0; width: 24px; background: none; border-color: transparent; }
+.delay header button:disabled { opacity: .5; }
+.delay header .power[aria-pressed=false] { opacity: .55; }
+.delay .about, .delay .result, .delay .says, .delay .meaning, .delay .clue, .delay .preset span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.delay .preset { max-width: 145px; }
+.delay .preset span { flex: 1; }
+.delay .summary { gap: 5px; }
+.delay .legend, .delay .pages { flex: none; }
+.delay .pages { display: flex; align-items: center; font-variant-numeric: tabular-nums; font-size: 12px; color: #ffd1af; }
+.delay .pages button { padding: 0 2px; min-height: 20px; }
+.delay .pages:first-of-type { margin-left: auto; }
+.delay .scroll { flex: 1; overflow-y: auto; min-height: 0; background: #251711; }
+.delay .stage { height: 100%; }
+.delay .controls { overflow-y: auto; grid-auto-rows: max-content; }
+.delay .control { min-height: 74px; }
+.delay .control input { min-width: 0; }
+.delay .legacy { grid-column: 1/-1; color: #ffd1af; padding: 5px 0; line-height: 1.45; }
+.delay .moved { color: #ffd27e; }
+.delay .notice { margin-left: auto; color: #ffca94; }
+.delay .repeat { padding: 3px var(--pad); background: #34221a; font-size: 12px; color: #ffd1af; }
+.delay .status { width: 6px; height: 6px; border-radius: 50%; background: #e5b595; }
+.delay.mini .preset { padding: 0 3px; }
+.delay.mini .preset span, .delay.mini .status { display: none; }
+.delay.mini .details { font-size: 11px; }
+.delay.mini .control { min-height: 65px; }
+.delay.mini .repeat { font-size: 11px; padding-block: 1px; }
+.delay.mini .choice { height: auto; min-height: 26px; }
+.delay.mini .clue { white-space: normal; font-size: 11px; }
+.delay.mini .warning { position: static; height: auto; white-space: nowrap; }
+.delay .stage .notes button { background: transparent; border: none; padding: 0; }
+.delay .stage .notes button:disabled { pointer-events: none; }
+.delay .stage .hint { pointer-events: none; }
+.delay .stage .line { z-index: 1; }
+.delay .stage .grip { z-index: 2; }
+.delay .ab { flex: none; }
+.delay .character .models, .delay .spacing .divisions { flex-shrink: 0; }
+.delay .spacing .upgrade { flex-shrink: 0; }
+.delay .spacing.old .meaning { display: inline; margin-left: 0; }
+.delay .spacing.old .upgrade { margin-left: auto; }
+.delay .spacing.old .divisions { display: none; }
+.delay footer { gap: 3px; }
+.delay .choice .preview { white-space: nowrap; }
+.delay .warning button { flex: none; }
+.delay.mini .summary:has(.warning) .result { display: none; }
+.delay.mini .summary:has(.warning) .warning { margin: 0 auto 0 0; }
+.delay.mini .summary .pages { margin-left: auto; }
+.delay .summary:has(.warning) .legend { display: none; }
+.delay.large header { gap: 9px; }
+.delay.large .preset { max-width: 220px; }
+.delay button.notice { color: #ffd297; border: 1px solid #ffbc9266; margin-left: auto; }
+.delay.mini footer:has(.notice) > b { display: none; }
+.delay.mini .notice { font-size: 11px; }
+.delay .summary .legend { white-space: nowrap; }
