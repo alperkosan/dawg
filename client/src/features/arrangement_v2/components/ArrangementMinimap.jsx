@@ -2,16 +2,16 @@
 
 import React, { useCallback } from 'react';
 import { ViewBar } from '@/components/timeline/ViewBar';
-import { songSpan } from '@/lib/ui/viewRange';
+import { leastShown, songSpan } from '@/lib/ui/viewRange';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ArrangementMinimap.css';
 import { lift } from '@/lib/rendering/themeInk';
 
-export function ArrangementMinimap({ tracks = [], clips = [], markers = [], loopRegions = [], range, pixelsPerBeat = 48, onRange }) {
+export function ArrangementMinimap({ tracks = [], clips = [], markers = [], loopRegions = [], range, visible, closest, pixelsPerBeat = 48, onRange }) {
   const t = useArrangementTexts();
 
   const songEnd = Math.max(0, ...clips.map((c) => (c.startTime || 0) + (c.duration || 4)));
-  const totalBeats = songSpan(songEnd);
+  const total = songSpan(songEnd) * pixelsPerBeat;
 
   const paint = useCallback((ctx, w, h, span) => {
     const totalBeats = span / pixelsPerBeat;
@@ -71,7 +71,8 @@ export function ArrangementMinimap({ tracks = [], clips = [], markers = [], loop
     <ViewBar
       className="arr-v2-minimap"
       range={range}
-      total={totalBeats * pixelsPerBeat}
+      total={total}
+      least={leastShown(total, visible, closest)}
       onRange={onRange}
       paint={paint}
       title={t.minimap}

@@ -3,6 +3,8 @@
  * A view is `{ scrollX, scrollY, zoomX, zoomY }` with a `target…` twin for each; content grows with its zoom.
  */
 
+import { leastShown } from './viewRange';
+
 const GLIDE = 30; // ms in which about two thirds of the way are made, on a slow screen as on a fast one
 const AXES = {
   x: { zoom: 'zoomX', scroll: 'scrollX', targetZoom: 'targetZoomX', targetScroll: 'targetScrollX' },
@@ -20,28 +22,47 @@ export const wheelZoom = (e) => Math.exp(-clamp(wheelTurn(e), -180, 180) * 0.002
 export const wheelAxis = (e) => (e.shiftKey || e.altKey ? 'y' : 'x');
 
 /**
- * Starts towards a zoom; what lies under `at` (pixels from the edge of the content's window) stays there, unless
- * that would show what is before the start, or more of what is behind `all` than is on screen already.
+ * Starts towards a zoom; what lies under `at` (pixels from the edge of the content's window) stays there. Two things
+ * go before that. Before the start there is nothing to show. And behind `all` there is only empty timeline: where the
+ * view hangs over that end, the end stays in its place and not the emptiness under the pointer, or one notch would
+ * take what is left of the content off the screen. Zooming out, the view comes back from there step by step, so that
+ * as far out as it goes it shows all there is.
  * @param {{min: number, max: number, size: number, visible: number, all?: number}} limits `size` of all content
- *   at zoom 1, `all` where it ends for the bar (zoomOutTo)
+ *   at zoom 1, `all` where it ends for the bar (zoomSpan)
  */
 export function zoomTo(view, axis, zoom, at, { min, max, size, visible, all = size }) {
   const a = AXES[axis];
+  const now = view[a.zoom];
   // The bar can show more than the wheel would: from there it goes on, it does not jump back
-  const next = clamp(zoom, Math.min(min, view[a.zoom]), max);
-  const point = (view[a.scroll] + at) / view[a.zoom];
-  const last = Math.min(size, Math.max(all, (view[a.scroll] + visible) / view[a.zoom]));
-  const from = clamp(point - at / next, 0, last - visible / next);
+  const next = clamp(zoom, Math.min(min, now), max);
+  const start = view[a.scroll] / now;
+  const end = start + visible / now;
+  const under = start + at / now;
+  const point = start < all && all < end ? Math.min(under, all) : under;
+
+  const length = visible / next;
+  let to = point - ((point - start) * now) / next + length;
+  if (next < now) {
+    const over = Math.max(0, to - all);
+    const back = end <= all || now <= min ? 0 : (1 - min / next) / (1 - min / now);
+    if (over) to = all + over * Math.max(0, back);
+  }
+  const from = clamp(to - length, 0, size - length);
   view[a.targetZoom] = next;
   view[a.targetScroll] = from * next;
-  view.held = { ...view.held, [axis]: { range: { from, to: from + visible / next }, visible } };
+  view.held = { ...view.held, [axis]: { range: { from, to: from + length }, visible } };
 }
 
 /**
- * The limits of a view that goes back until all of `all` (at zoom 1) is seen, and no further: beyond that the bar
- * beside it could not tell any more what is on screen.
+ * The limits of a view whose bar stands for `all` (at zoom 1): from all of it, where the frame fills the bar, to as
+ * little as makes the frame its smallest (leastShown). `max` is how close one gets in any case.
  */
-export const zoomOutTo = (all, limits) => ({ ...limits, all, min: Math.min(limits.max, limits.visible / Math.max(1, all)) });
+export const zoomSpan = (all, limits) => ({
+  ...limits,
+  all,
+  min: limits.visible / Math.max(1, all),
+  max: limits.visible / leastShown(all, limits.visible, limits.max)
+});
 
 /** Moves on by one frame. @returns {boolean} whether there is anything new to draw */
 export function moveView(view, elapsed = 1000 / 60) {

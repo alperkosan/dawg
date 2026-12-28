@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
-import { BASE_STEP_WIDTH, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
+import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 // import { useNoteInteractionsV2 } from './hooks/useNoteInteractionsV2'; // ✅ V2 DEPRECATED
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
@@ -7,7 +7,7 @@ import { snapSteps } from './utils/gridLines';
 import { MarkerEditor } from '@/components/timeline/MarkerEditor';
 import { ViewBar } from '@/components/timeline/ViewBar';
 import { ScaleCorner } from '@/components/timeline/ScaleCorner';
-import { patternSpan, visibleRange } from '@/lib/ui/viewRange';
+import { leastShown, patternSpan, visibleRange } from '@/lib/ui/viewRange';
 import { ink } from '@/lib/rendering/themeInk';
 import { neighbourMarker, newMarker, patternMarkers } from '@/lib/utils/markers';
 import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
@@ -1907,6 +1907,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onWheel={wheelBeside}
                 range={rangeX}
                 total={mapSteps * BASE_STEP_WIDTH}
+                least={leastShown(mapSteps * BASE_STEP_WIDTH, Math.max(1, gridViewportWidth), MAX_ZOOM_X)}
                 onRange={(range, edge) => showViewRange('x', range, edge)}
                 paint={paintNotes}
                 title={timelineTexts.noteMap}

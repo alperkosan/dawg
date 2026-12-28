@@ -9,7 +9,7 @@
  */
 
 import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
-import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
+import { useArrangementCanvas, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
@@ -3744,6 +3744,8 @@ export function ArrangementPanelV2() {
           markers={markers}
           loopRegions={loopRegions}
           range={visibleRange(viewport.scrollX, viewport.zoomX, visibleWidth)}
+          visible={visibleWidth}
+          closest={MAX_ZOOM_X}
           pixelsPerBeat={constants.PIXELS_PER_BEAT}
           onRange={(range, edge) => showViewRange('x', range, edge, visibleWidth)}
         />
