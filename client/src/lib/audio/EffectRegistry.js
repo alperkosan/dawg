@@ -429,6 +429,28 @@ export class EffectRegistry {
       ]
     });
 
+    // Scratcher - Physical Turntable & Battle Crossfader
+    this.register('Scratcher', {
+      workletPath: '/worklets/effects/scratcher-processor.js',
+      processorName: 'scratcher-processor',
+      parameters: [
+        { name: 'mode', defaultValue: 3, minValue: 0, maxValue: 6 },
+        { name: 'source', defaultValue: 1, minValue: 0, maxValue: 3 },
+        { name: 'position', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'fader', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'triggerMode', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'cycle', defaultValue: 2, minValue: 0.5, maxValue: 8 },
+        { name: 'range', defaultValue: 550, minValue: 150, maxValue: 1500 },
+        { name: 'inertia', defaultValue: 4.5, minValue: 1, maxValue: 15 },
+        { name: 'faderCut', defaultValue: 1.8, minValue: 0.8, maxValue: 20 },
+        { name: 'stylus', defaultValue: 85, minValue: 0, maxValue: 100 },
+        { name: 'pitch', defaultValue: 0, minValue: -12, maxValue: 12 },
+        { name: 'wet', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'bpm', defaultValue: 95, minValue: 20, maxValue: 300 },
+        { name: 'tempoSync', defaultValue: 1, minValue: 0, maxValue: 1 }
+      ]
+    });
+
     // Maximizer - Loudness Maximizer (Master Chain)
     this.register('Maximizer', {
       workletPath: '/worklets/effects/maximizer-processor.js',
@@ -829,6 +851,13 @@ export class EffectRegistry {
         features: ['Rhythmic Gating', 'Swing', 'Glitch', 'Tape Speed'],
         complexity: 'advanced',
         cpuUsage: 'medium'
+      },
+      'Scratcher': {
+        category: 'creative-workshop',
+        version: '1.0',
+        features: ['Bidirectional Platter Scrubbing', 'Battle Crossfader', 'Built-in Vinyl Platters', 'Live Capture'],
+        complexity: 'advanced',
+        cpuUsage: 'low'
       }
     };
 

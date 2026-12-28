@@ -282,6 +282,7 @@ export class EffectFactory {
     'limiter': 'limiter',
     'clipper': 'clipper',
     'rhythmfx': 'rhythm-fx',
+    'scratcher': 'scratcher',
     'sidechaincompressor': 'sidechain-compressor',
     'maximizer': 'maximizer',
     'imager': 'imager',
