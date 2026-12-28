@@ -1,10 +1,5 @@
 /* What only the title bar of the arrangement has; the rest is in components/layout/TitleBar.css */
 
-.arr-v2-value {
-  text-align: center;
-  font-weight: 500;
-}
-
 /* A narrower window first gives up words, then takes a second line */
 @container bar (max-width: 1180px) {
   .arr-v2-tool-name {

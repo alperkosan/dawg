@@ -19,6 +19,7 @@
  * - Hover detection
  */
 
+import { HANDLES_FROM, clipHeightIn, clipInset } from '../clipBox';
 import { useState, useCallback, useRef, useEffect } from 'react';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -167,8 +168,8 @@ export function useClipInteraction(
 
     // Check if Y is within clip area
     const trackY = trackIndex * dimensions.trackHeight;
-    const clipAreaY = trackY + 4;
-    const clipAreaHeight = dimensions.trackHeight - 8;
+    const clipAreaY = trackY + clipInset(dimensions.trackHeight);
+    const clipAreaHeight = clipHeightIn(dimensions.trackHeight);
     if (canvasY < clipAreaY || canvasY > clipAreaY + clipAreaHeight) return null;
 
     // Find clip in this track (topmost visually rendered clip wins!)
@@ -188,7 +189,7 @@ export function useClipInteraction(
       const handleW = Math.min(RESIZE_HANDLE_WIDTH, Math.max(4, clipWidth * 0.25));
 
       // A fade handle in the corner goes before the edge it lies on
-      if (clip.type === 'audio' && clipWidth >= FADE_MIN_WIDTH && fadeHandleAt(clip, { x: clipStartX, y: clipAreaY, width: clipWidth }, constants.PIXELS_PER_BEAT * zoomX, canvasX, canvasY)) continue;
+      if (clip.type === 'audio' && clipAreaHeight >= HANDLES_FROM && clipWidth >= FADE_MIN_WIDTH && fadeHandleAt(clip, { x: clipStartX, y: clipAreaY, width: clipWidth }, constants.PIXELS_PER_BEAT * zoomX, canvasX, canvasY)) continue;
 
       // Check left handle
       if (canvasX >= clipStartX - 2 && canvasX <= clipStartX + handleW) {
@@ -216,7 +217,8 @@ export function useClipInteraction(
     if (!track) return null;
 
     const trackY = trackIndex * dimensions.trackHeight;
-    const clipAreaY = trackY + 4;
+    const clipAreaY = trackY + clipInset(dimensions.trackHeight);
+    if (clipHeightIn(dimensions.trackHeight) < HANDLES_FROM) return null;
 
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
     const pxPerBeat = constants.PIXELS_PER_BEAT * zoomX;
@@ -249,10 +251,11 @@ export function useClipInteraction(
     if (!track) return null;
 
     const trackY = trackIndex * dimensions.trackHeight;
-    const clipAreaY = trackY + 4;
-    const clipAreaHeight = dimensions.trackHeight - 8;
+    const clipAreaY = trackY + clipInset(dimensions.trackHeight);
+    const clipAreaHeight = clipHeightIn(dimensions.trackHeight);
 
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
+    if (clipAreaHeight < HANDLES_FROM) return null;
     const handleRadius = Math.max(GAIN_HANDLE_MIN_RADIUS, GAIN_HANDLE_BASE_RADIUS * Math.sqrt(zoomX));
 
     for (let i = clips.length - 1; i >= 0; i--) {
@@ -290,8 +293,8 @@ export function useClipInteraction(
     if (!track) return null;
 
     const trackY = trackIndex * dimensions.trackHeight;
-    const clipAreaY = trackY + 4;
-    const clipAreaHeight = dimensions.trackHeight - 8;
+    const clipAreaY = trackY + clipInset(dimensions.trackHeight);
+    const clipAreaHeight = clipHeightIn(dimensions.trackHeight);
     if (canvasY < clipAreaY || canvasY > clipAreaY + clipAreaHeight) return null;
 
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -322,9 +325,9 @@ export function useClipInteraction(
       if (trackIndex < 0) return;
 
       const clipX = clip.startTime * constants.PIXELS_PER_BEAT * zoomX;
-      const clipY = trackIndex * dimensions.trackHeight + 4;
+      const clipY = trackIndex * dimensions.trackHeight + clipInset(dimensions.trackHeight);
       const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * zoomX;
-      const clipHeight = dimensions.trackHeight - 8;
+      const clipHeight = clipHeightIn(dimensions.trackHeight);
 
       if (
         clipX < box.x + box.width &&

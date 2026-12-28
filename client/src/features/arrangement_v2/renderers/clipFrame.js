@@ -56,15 +56,38 @@ function drawKind(ctx, kind, x, y) {
   } else [[0, 0, 5], [3, 3.5, 6], [1, 7, 5]].forEach(([dx, dy, w]) => ctx.fillRect(x + dx, y + dy, w, 2));
 }
 
-function drawHeader(ctx, { clip, x, y, width, colors, isSelected, kind, visibleLeft }) {
+const shortened = new Map();
+
+/**
+ * A name that does not fit loses its middle: names differ at their ends ('Pattern 1', 'Pattern 2').
+ * Expects the font to be set, always the same one.
+ */
+export function shortName(ctx, name, room) {
+  const key = `${Math.floor(room)}|${name}`;
+  let short = shortened.get(key);
+  if (short !== undefined) return short;
+  const fits = (text) => ctx.measureText(text).width <= room;
+  short = name;
+  if (!fits(name)) {
+    const tail = /\S{1,3}$/.exec(name.trim())?.[0].slice(-3) || '';
+    let head = Math.max(0, name.length - tail.length);
+    do short = `${name.slice(0, head).trimEnd()}..${tail}`; while (!fits(short) && --head > 0);
+    if (head <= 0) short = fits(name.slice(0, 2)) ? name.slice(0, 2) : '';
+  }
+  if (shortened.size > 2000) shortened.clear();
+  shortened.set(key, short);
+  return short;
+}
+
+function drawHeader(ctx, { clip, x, y, width, header, colors, isSelected, kind, visibleLeft }) {
   ctx.fillStyle = isSelected ? colors.headerSelected : colors.header;
-  ctx.fillRect(x, y, width, HEADER);
-  if (width < 16) return;
+  ctx.fillRect(x, y, width, header);
+  if (width < 16 || header < 10) return;
 
   // Scrolled past its start, a long clip still says its name
   const left = Math.min(Math.max(x, visibleLeft), x + width - 60);
   const from = Math.max(x, left) + 5;
-  drawKind(ctx, kind, from, y + 5);
+  drawKind(ctx, kind, from, y + (header - 9) / 2 + 0.5);
 
   const badges = [
     clip.loopCount > 1 && `×${clip.loopCount}`,
@@ -77,22 +100,17 @@ function drawHeader(ctx, { clip, x, y, width, colors, isSelected, kind, visibleL
     ctx.textAlign = 'right';
     ctx.fillStyle = ink(0.75);
     for (const badge of badges) {
-      ctx.fillText(badge, right, y + HEADER / 2 + 1);
+      ctx.fillText(badge, right, y + header / 2 + 1);
       right -= ctx.measureText(badge).width + 8;
     }
   }
 
   const room = right - from - 14;
   if (room < 14) return;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(from + 14, y, room, HEADER);
-  ctx.clip();
   ctx.font = `500 11px ${FONT}`;
   ctx.textAlign = 'left';
   ctx.fillStyle = ink(0.96);
-  ctx.fillText(clip.name || '', from + 14, y + HEADER / 2 + 1);
-  ctx.restore();
+  ctx.fillText(shortName(ctx, clip.name || '', room), from + 14, y + header / 2 + 1);
 }
 
 /**
@@ -122,7 +140,9 @@ export function drawClipFrame(ctx, { clip, kind, colors, isSelected, isHovered, 
   }
 
   // The song's bars run on through the clip, so its notes can be counted
-  const area = { x, y: y + HEADER, width, height: height - HEADER };
+  // In a low row the name bar is all there is
+  const header = height < HEADER + 6 ? height : HEADER;
+  const area = { x, y: y + header, width, height: height - header };
   const firstBeat = clip.startTime + Math.max(0, -x) / pixelsPerBeat;
   const lastBeat = clip.startTime + Math.min(width, visibleWidth - x) / pixelsPerBeat;
   for (const { ink: strength, at } of timeLines(firstBeat, lastBeat, pixelsPerBeat)) {
@@ -130,7 +150,7 @@ export function drawClipFrame(ctx, { clip, kind, colors, isSelected, isHovered, 
     verticals(ctx, inside.map((beat) => box.x + (beat - clip.startTime) * pixelsPerBeat), area.y, area.height, groove(strength * 0.7));
   }
   if (area.height > 6) content(area);
-  drawHeader(ctx, { clip, x, y, width, colors, isSelected, kind, visibleLeft: 0 });
+  drawHeader(ctx, { clip, x, y, width, header, colors, isSelected, kind, visibleLeft: 0 });
 
   if (clip.muted) {
     ctx.strokeStyle = lift(0.3);

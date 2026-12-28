@@ -4,6 +4,7 @@
 
 /* ✅ PHASE 2: Design Consistency - Using Zenith theme variables with alternating backgrounds */
 .arr-v2-track-header {
+  container: arr-track / size; /* its controls fold with its height, see the end of this file */
   position: relative;
   display: flex;
   border-bottom: 1px solid var(--zenith-border-medium);
@@ -167,7 +168,6 @@
 
 /* Track name */
 .arr-v2-track-name-container {
-  flex: 1;
   min-width: 0;
 }
 
@@ -272,7 +272,6 @@
   gap: var(--spacing-1);
   font-size: var(--font-size-xs);
   min-width: 0;
-  flex: 1;
 }
 
 /* ✅ PHASE 2: Component library slider integration */
@@ -299,4 +298,46 @@
   text-align: right;
   font-size: var(--font-size-xs);
   font-family: var(--font-mono);
+}
+
+/* A track is 40 to 240 pixels high. Lower than all four rows need, the volume moves beside the buttons;
+   lower still, the pan goes and the rest closes up. No row is ever cut through. */
+@container arr-track (max-height: 104px) {
+  .arr-v2-track-content {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-content: center;
+    align-items: center;
+    gap: 2px 8px;
+    padding-block: 4px;
+  }
+
+  .arr-v2-track-name-container,
+  .arr-v2-track-control--pan { grid-column: 1 / -1; }
+
+  .arr-v2-track-control--volume .arr-v2-track-control-label { display: none; }
+}
+
+@container arr-track (max-height: 73px) {
+  .arr-v2-track-control--pan { display: none; }
+}
+
+@container arr-track (max-height: 52px) {
+  .arr-v2-track-content { row-gap: 0; padding-block: 0; }
+  .arr-v2-track-name { padding-block: 0; line-height: 18px; }
+  .arr-v2-track-name-input { height: 18px; }
+  .arr-v2-track-name-row { height: 20px; }
+  .arr-v2-track-btn { height: 18px !important; min-height: 18px !important; }
+}
+
+/* One row: the name, what silences the track, and the handle to move it by */
+@container arr-track (max-height: 37px) {
+  .arr-v2-track-content { grid-template-columns: minmax(0, 1fr) auto; column-gap: 4px; padding-block: 0; }
+  .arr-v2-track-name-container { grid-column: 1; }
+  .arr-v2-track-name { font-size: 11px; line-height: 14px; }
+  .arr-v2-track-name-row { height: auto; }
+  .arr-v2-track-micro-btn, .arr-v2-track-drag-handle, .arr-v2-track-control--volume { display: none; }
+  .arr-v2-track-buttons { gap: 2px; }
+  .arr-v2-track-btn { width: 20px !important; min-width: 20px !important; height: min(18px, 100cqh - 2px) !important; min-height: 0 !important; border-color: transparent !important; }
+  .arr-v2-track-btn svg { width: 11px; height: 11px; }
 }

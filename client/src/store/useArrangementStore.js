@@ -2,6 +2,7 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { laneOf } from '@/lib/ui/lanes';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
@@ -38,6 +39,19 @@ const createArrangementTrack = (name, index, color) => ({
   locked: false,
   collapsed: false
 });
+
+/** The track with this id. An empty lane becomes one now, and so do the lanes above it: a track is known by its place. */
+const trackOnLane = (id, get, set) => {
+  const lane = laneOf(id);
+  if (lane < 0) return id;
+  const tracks = [...get().arrangementTracks];
+  if (lane >= tracks.length) {
+    while (tracks.length <= lane) tracks.push(createArrangementTrack(null, tracks.length));
+    set({ arrangementTracks: tracks });
+    if (get()._audioEngine || AudioEngineGlobal.get()) get()._syncArrangementTracksToAudioEngine();
+  }
+  return tracks[lane].id;
+};
 
 /** The loop that is played follows what was set; which one that is depends on the mode (lib/core/loopRange). */
 const syncLoop = ({ switchOn = false } = {}) => {
@@ -792,6 +806,16 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     return newTrack.id;
   },
 
+  /** Makes a track of an empty lane, and of the ones above it */
+  takeArrangementLane: (laneId) => {
+    const prevSnapshot = cloneArrangementSnapshot(get());
+    const trackId = trackOnLane(laneId, get, set);
+    if (get().arrangementTracks.length > prevSnapshot.arrangementTracks.length) {
+      get().pushHistory({ type: 'ADD_ARRANGEMENT_TRACK', trackId, snapshot: prevSnapshot });
+    }
+    return trackId;
+  },
+
   duplicateArrangementTrack: async (trackId) => {
     const prevSnapshot = cloneArrangementSnapshot(get());
     const tracks = get().arrangementTracks;
@@ -941,7 +965,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   addArrangementClip: (clip) => {
     const prevSnapshot = cloneArrangementSnapshot(get());
-    const newClip = { ...clip, id: clip.id || `clip-${nanoid(8)}` };
+    const newClip = { ...clip, id: clip.id || `clip-${nanoid(8)}`, trackId: trackOnLane(clip.trackId, get, set) };
 
     // Increment asset reference count for audio clips
     if (newClip.type === 'audio' && newClip.assetId) {
@@ -1043,6 +1067,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const prevSnapshot = cloneArrangementSnapshot(get());
     const oldClip = get().arrangementClips.find(c => c.id === clipId);
     let updatedClip = null;
+    if (updates.trackId) updates = { ...updates, trackId: trackOnLane(updates.trackId, get, set) };
 
     set({
       arrangementClips: get().arrangementClips.map(c => {

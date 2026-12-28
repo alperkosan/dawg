@@ -1,10 +1,14 @@
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
-import { usePianoRollEngine } from './usePianoRollEngine';
+import { BASE_STEP_WIDTH, MAX_ZOOM_Y, MIN_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 // import { useNoteInteractionsV2 } from './hooks/useNoteInteractionsV2'; // ✅ V2 DEPRECATED
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
 import { snapSteps } from './utils/gridLines';
 import { MarkerEditor } from '@/components/timeline/MarkerEditor';
+import { ViewBar } from '@/components/timeline/ViewBar';
+import { ScaleCorner } from '@/components/timeline/ScaleCorner';
+import { PATTERN_ROOM, roomFor, visibleRange } from '@/lib/ui/viewRange';
+import { ink } from '@/lib/rendering/themeInk';
 import { neighbourMarker, newMarker, patternMarkers } from '@/lib/utils/markers';
 import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
 import { drawPianoRollBackground, drawPianoRollForeground, drawPlayhead } from './renderer';
@@ -39,7 +43,7 @@ import { useMidiRecording } from './hooks/useMidiRecording';
 import { useTypedNotes } from '@/hooks/useTypedNotes';
 import { MIDIRecorder } from '@/lib/midi/MIDIRecorder';
 import { CountInOverlay } from '@/components/midi/CountInOverlay';
-import { CURSORS, getCursorCssValue, setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { CURSORS, getCursorCssValue } from '@/lib/ui/cursorSystem';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 // ✅ REMOVED: Complex cursor manager - using simple CSS cursors now
 // ✅ NEW TIMELINE SYSTEM
@@ -281,11 +285,13 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const initialPrefs = initialPrefsRef.current;
 
     // Pass transport position setter + saved snap/zoom to engine
+    const contentEndRef = useRef(0);
     const { snapValue, setSnapValue: setEngineSnapValue, ...engine } = usePianoRollEngine(containerRef, {
         setTransportPosition,
         initialSnapValue: initialPrefs.snapValue,
         initialZoomX: initialPrefs.zoomX,
         initialZoomY: initialPrefs.zoomY,
+        contentEndRef,
     });
 
     const setSnapValue = useCallback((nextSnap) => {
@@ -588,6 +594,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ PHASE 1: Follow Playhead Mode - Auto-scroll during playback
     const userInteractionRef = useRef(false);
+    const holdFollowRef = useRef(null);
 
     useEffect(() => {
         // Early exits - only follow playhead in pattern mode
@@ -634,6 +641,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 userInteractionRef.current = false;
             }, 2000);
         };
+
+        holdFollowRef.current = handleUserScroll;
 
         const container = containerRef.current;
         if (container) {
@@ -1231,22 +1240,32 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     const gridViewportWidth = Math.max(0, (engine.viewport?.width || 0) - KEYBOARD_WIDTH);
     const gridViewportHeight = Math.max(0, (engine.viewport?.height || 0) - RULER_HEIGHT);
-    const contentWidth = Math.max(gridViewportWidth, engine.dimensions?.totalWidth || gridViewportWidth);
-    const contentHeight = Math.max(gridViewportHeight, engine.dimensions?.totalHeight || gridViewportHeight);
-    const maxScrollX = Math.max(0, contentWidth - gridViewportWidth);
-    const maxScrollY = Math.max(0, contentHeight - gridViewportHeight);
-    const horizontalScroll = Math.min(maxScrollX, Math.max(0, engine.viewport?.scrollX || 0));
-    const verticalScroll = Math.min(maxScrollY, Math.max(0, engine.viewport?.scrollY || 0));
-
-    const handleHorizontalScrollbarScroll = useCallback((nextScrollX) => {
-        const clamped = Math.max(0, Math.min(maxScrollX, nextScrollX));
-        requestViewportUpdate({ scrollX: clamped, smooth: false });
-    }, [maxScrollX, requestViewportUpdate]);
-
-    const handleVerticalScrollbarScroll = useCallback((nextScrollY) => {
-        const clamped = Math.max(0, Math.min(maxScrollY, nextScrollY));
-        requestViewportUpdate({ scrollY: clamped, smooth: false });
-    }, [maxScrollY, requestViewportUpdate]);
+    // Notes added, moved or removed redraw the map; dragging one is shown by the roll itself
+    const rollNotes = noteInteractions.notes;
+    const paintNotes = useCallback((ctx, width, height, span) => {
+        ctx.clearRect(-20, 0, width + 40, height);
+        if (!rollNotes?.length) return;
+        const pitches = rollNotes.map((note) => note.pitch);
+        // At least an octave, or a single line would fill the bar
+        const top = Math.max(Math.max(...pitches), Math.min(...pitches) + 11);
+        const row = (height - 4) / (top - Math.min(...pitches) + 1);
+        const scale = (width / span) * BASE_STEP_WIDTH;
+        ctx.fillStyle = currentInstrument?.color || ink(0.7);
+        for (const note of rollNotes) {
+            const length = note.visualLength ?? note.length ?? 1;
+            ctx.fillRect(note.startTime * scale, 2 + (top - note.pitch) * row, Math.max(1.5, length * scale - 0.5), Math.max(1.5, row));
+        }
+    }, [rollNotes, currentInstrument?.color]);
+    const { scrollX = 0, scrollY = 0, zoomX = 1, zoomY = 1 } = engine.viewport || {};
+    const rangeX = visibleRange(scrollX, zoomX, Math.max(1, gridViewportWidth));
+    const rangeY = visibleRange(scrollY, zoomY, Math.max(1, gridViewportHeight));
+    const notesEnd = useMemo(() => (rollNotes || []).reduce((end, note) => Math.max(end, note.startTime + (note.visualLength ?? note.length ?? 1)), 0), [rollNotes]);
+    contentEndRef.current = notesEnd;
+    const mapSteps = roomFor(Math.ceil(notesEnd / 16) * 16, PATTERN_ROOM, 128);
+    const showViewRange = (axis, range, edge) => {
+        holdFollowRef.current?.();
+        return engine.eventHandlers.onRange(axis, range, edge);
+    };
 
     // ✅ REGISTER PIANO ROLL TIMELINE with TimelineController
     // Note: engineRef is defined later in the file and used here via closure
@@ -1418,17 +1437,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         getToolManager().setActiveTool(tool);
         setActiveTool(tool);
     }, []);
-
-    const handleZoomChange = useCallback((newZoom) => {
-        const clamped = Math.max(0.15, Math.min(6.0, Number(newZoom) || 1.0));
-        requestViewportUpdate({ zoomX: clamped });
-        savePianoRollPrefs({ zoomX: clamped });
-    }, [requestViewportUpdate]);
-
-    const handleResetZoom = useCallback(() => {
-        requestViewportUpdate({ zoomX: 1.0, zoomY: 1.0 });
-        savePianoRollPrefs({ zoomX: 1.0, zoomY: 1.0 });
-    }, [requestViewportUpdate]);
 
     const handleFitToNotes = useCallback(() => {
         const currentEngine = engineRef.current;
@@ -1822,9 +1830,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onSnapChange={setSnapValue}
                 activeTool={activeTool}
                 onToolChange={handleToolChange}
-                zoom={engine.viewport?.zoomX || 1.0}
-                onZoomChange={handleZoomChange}
-                onResetZoom={handleResetZoom}
                 onFitToNotes={handleFitToNotes}
                 selectedCount={selectedNoteIds.size}
                 canUndo={historyInfo.canUndo}
@@ -1864,6 +1869,25 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onGlueSelected={noteInteractions.glueSelection}
                 onToggleShortcuts={() => setShowShortcuts(prev => !prev)}
             />
+            <div className="prv5-map-row">
+            <ViewBar
+                className="prv5-map"
+                onWheel={engine.eventHandlers.onMapWheel}
+                range={rangeX}
+                total={mapSteps * BASE_STEP_WIDTH}
+                onRange={(range, edge) => showViewRange('x', range, edge)}
+                paint={paintNotes}
+                title={timelineTexts.noteMap}
+            />
+            <ScaleCorner
+                scale={zoomY}
+                min={MIN_ZOOM_Y}
+                max={MAX_ZOOM_Y}
+                onScale={(scale) => showViewRange('y', { from: rangeY.from, to: rangeY.from + gridViewportHeight / scale }, 'end')}
+                title={timelineTexts.keyCorner}
+            />
+            </div>
+            <div className="prv5-stage">
             <div
                 ref={containerRef}
                 className="prv5-canvas-container"
@@ -2021,29 +2045,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 <canvas ref={notesCanvasRef} className="prv5-canvas prv5-canvas-notes" />
                 <canvas ref={playheadCanvasRef} className="prv5-canvas prv5-canvas-playhead" />
 
-                <PianoRollScrollbar
-                    orientation="horizontal"
-                    viewportSize={gridViewportWidth}
-                    contentSize={contentWidth}
-                    scrollOffset={horizontalScroll}
-                    onScroll={handleHorizontalScrollbarScroll}
-                    style={{
-                        left: KEYBOARD_WIDTH + 12,
-                        bottom: 10
-                    }}
-                />
-                <PianoRollScrollbar
-                    orientation="vertical"
-                    viewportSize={gridViewportHeight}
-                    contentSize={contentHeight}
-                    scrollOffset={verticalScroll}
-                    onScroll={handleVerticalScrollbarScroll}
-                    style={{
-                        top: RULER_HEIGHT + 12,
-                        right: 12
-                    }}
-                />
-
                 {markers.filter((m) => m.id === editedMarker?.id).map((marker) => (
                     <MarkerEditor
                         key={marker.id}
@@ -2092,6 +2093,16 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         <div>Min: {Math.round(performanceMonitor.metrics.minFps)} | Max: {Math.round(performanceMonitor.metrics.maxFps)} | Drop: {performanceMonitor.metrics.droppedFrames}</div>
                     </div>
                 )}
+            </div>
+            <ViewBar
+                orientation="vertical"
+                className="prv5-height-bar"
+                onWheel={engine.eventHandlers.onMapWheel}
+                range={rangeY}
+                total={engine.dimensions.totalHeight / zoomY}
+                onRange={(range, edge) => showViewRange('y', range, edge)}
+                title={timelineTexts.keyBar}
+            />
             </div>
 
             {/* The lanes scroll among themselves, so the status bar and the grid always stay */}
@@ -2173,120 +2184,3 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 }
 
 export default PianoRoll;
-
-const PianoRollScrollbar = ({
-    orientation,
-    viewportSize,
-    contentSize,
-    scrollOffset,
-    onScroll,
-    style
-}) => {
-    const trackRef = useRef(null);
-    const dragHandlersRef = useRef(null);
-    const isHorizontal = orientation === 'horizontal';
-
-    const trackLength = Math.max(0, viewportSize);
-    const shouldRenderScrollbar = trackLength > 0 && contentSize > viewportSize + 1 && Number.isFinite(contentSize);
-
-    const scrollRange = Math.max(1, contentSize - viewportSize);
-    const thumbRatio = viewportSize / contentSize;
-    const thumbLength = Math.max(24, trackLength * thumbRatio);
-    const maxThumbOffset = Math.max(0, trackLength - thumbLength);
-    const clampedScroll = Math.max(0, Math.min(scrollRange, scrollOffset));
-    const thumbOffset = maxThumbOffset === 0 ? 0 : (clampedScroll / scrollRange) * maxThumbOffset;
-
-    const emitScroll = useCallback((thumbPos) => {
-        const clampedThumb = Math.max(0, Math.min(maxThumbOffset, thumbPos));
-        const ratio = maxThumbOffset === 0 ? 0 : clampedThumb / maxThumbOffset;
-        const nextScroll = ratio * scrollRange;
-        onScroll(nextScroll);
-    }, [maxThumbOffset, onScroll, scrollRange]);
-
-    const cleanupDrag = useCallback(() => {
-        if (dragHandlersRef.current) {
-            window.removeEventListener('pointermove', dragHandlersRef.current.move);
-            window.removeEventListener('pointerup', dragHandlersRef.current.up);
-            dragHandlersRef.current = null;
-            clearGlobalCursor();
-        }
-    }, []);
-
-    useEffect(() => cleanupDrag, [cleanupDrag]);
-
-    const startDrag = useCallback((initialClientPos, initialThumb) => {
-        setGlobalCursor('grabbing');
-        const handlePointerMove = (moveEvent) => {
-            const pointerPos = isHorizontal ? moveEvent.clientX : moveEvent.clientY;
-            const delta = pointerPos - initialClientPos;
-            emitScroll(initialThumb + delta);
-        };
-
-        const handlePointerUp = () => {
-            cleanupDrag();
-        };
-
-        dragHandlersRef.current = {
-            move: handlePointerMove,
-            up: handlePointerUp
-        };
-
-        window.addEventListener('pointermove', handlePointerMove);
-        window.addEventListener('pointerup', handlePointerUp);
-    }, [emitScroll, cleanupDrag, isHorizontal]);
-
-    const handleThumbPointerDown = useCallback((event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const pointerPos = isHorizontal ? event.clientX : event.clientY;
-        startDrag(pointerPos, thumbOffset);
-    }, [isHorizontal, startDrag, thumbOffset]);
-
-    const handleTrackPointerDown = useCallback((event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        const trackRect = trackRef.current?.getBoundingClientRect();
-        if (!trackRect) return;
-
-        const pointerInTrack = isHorizontal
-            ? event.clientX - trackRect.left
-            : event.clientY - trackRect.top;
-
-        const newThumbStart = Math.max(0, Math.min(pointerInTrack - thumbLength / 2, maxThumbOffset));
-        emitScroll(newThumbStart);
-        const pointerPos = isHorizontal ? event.clientX : event.clientY;
-        startDrag(pointerPos, newThumbStart);
-    }, [emitScroll, isHorizontal, maxThumbOffset, startDrag, thumbLength]);
-
-    const containerStyle = {
-        ...style,
-        width: isHorizontal ? `${viewportSize}px` : (style?.width || '12px'),
-        height: isHorizontal ? (style?.height || '12px') : `${viewportSize}px`
-    };
-
-    if (!shouldRenderScrollbar) {
-        return null;
-    }
-
-    return (
-        <div
-            className={`prv5-scrollbar prv5-scrollbar--${orientation}`}
-            style={containerStyle}
-        >
-            <div
-                ref={trackRef}
-                className="prv5-scrollbar__track"
-                onPointerDown={handleTrackPointerDown}
-            >
-                <div
-                    className="prv5-scrollbar__thumb"
-                    onPointerDown={handleThumbPointerDown}
-                    style={isHorizontal
-                        ? { width: `${thumbLength}px`, left: `${thumbOffset}px`, height: '100%' }
-                        : { height: `${thumbLength}px`, top: `${thumbOffset}px`, width: '100%' }
-                    }
-                />
-            </div>
-        </div>
-    );
-};

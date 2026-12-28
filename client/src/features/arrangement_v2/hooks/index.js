@@ -4,5 +4,5 @@
  * Export all hooks for easy importing
  */
 
-export { useArrangementCanvas, MIN_ZOOM_X } from './useArrangementCanvas';
+export { useArrangementCanvas, MIN_ZOOM_Y, MAX_ZOOM_Y } from './useArrangementCanvas';
 export { useClipInteraction } from './useClipInteraction';

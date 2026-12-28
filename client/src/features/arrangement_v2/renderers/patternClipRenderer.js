@@ -24,6 +24,49 @@ export function clipLayout({ melody, drums, lanes }) {
   return { drumsFrom, low: low - extra / 2, span: high - low + extra };
 }
 
+const heard = new WeakMap();
+
+/** The notes that play before the pattern starts over; a pattern can hold far more than its length */
+function within(shown, lengthBeats) {
+  let known = heard.get(shown);
+  if (known?.lengthBeats !== lengthBeats) {
+    const inside = (note) => note.time < lengthBeats;
+    known = { lengthBeats, shown: { ...shown, melody: shown.melody.filter(inside), drums: shown.drums.filter(inside) } };
+    heard.set(shown, known);
+  }
+  return known.shown;
+}
+
+const pictures = new Map();
+const PICTURES = 240;
+const WIDEST = 2048; // device pixels; what is longer is drawn directly, and only where it is seen
+let numbered = 0;
+const numbers = new WeakMap();
+const numberOf = (shown) => numbers.get(shown) ?? (numbers.set(shown, ++numbered), numbered);
+
+/** A pattern is mostly there many times: its notes are drawn once for each size and colour, then only copied. */
+function placeNotes(ctx, shown, clip, lengthBeats, area, options) {
+  const { scale, colors, pixelsPerBeat } = options;
+  const width = Math.round(area.width * scale);
+  const height = Math.round(area.height * scale);
+  if (typeof OffscreenCanvas === 'undefined' || width > WIDEST || width < 1 || height < 1) {
+    drawNotes(ctx, shown, clip, lengthBeats, area, options);
+    return;
+  }
+  const key = [numberOf(shown), lengthBeats, clip.patternOffset || 0, clip.duration, pixelsPerBeat, width, height, scale, colors.content(1), ink(0.35)].join('|');
+  let picture = pictures.get(key);
+  if (picture) pictures.delete(key); // back to the end: the oldest one goes first
+  else {
+    picture = new OffscreenCanvas(width, height);
+    const own = picture.getContext('2d');
+    own.setTransform(scale, 0, 0, scale, 0, 0);
+    drawNotes(own, shown, clip, lengthBeats, { x: 0, y: 0, width: area.width, height: area.height }, { ...options, visibleWidth: area.width });
+    if (pictures.size >= PICTURES) pictures.delete(pictures.keys().next().value);
+  }
+  pictures.set(key, picture);
+  ctx.drawImage(picture, area.x, snap(area.y, scale), width / scale, height / scale);
+}
+
 function drawNotes(ctx, shown, clip, lengthBeats, area, { pixelsPerBeat, colors, visibleWidth, scale }) {
   const { melody, drums, lanes } = shown;
   const { drumsFrom, low, span } = clipLayout(shown);
@@ -72,7 +115,8 @@ export function renderPatternClip(ctx, shown, lengthBeats, clip, box, options) {
   const empty = !shown?.melody.length && !shown?.drums.length;
   drawClipFrame(ctx, { ...options, clip, kind: 'pattern', colors, scale }, box, (area) => {
     if (!empty) {
-      drawNotes(ctx, shown, clip, Math.max(0.25, lengthBeats), area, { ...options, colors, scale });
+      const length = Math.max(0.25, lengthBeats);
+      placeNotes(ctx, within(shown, length), clip, length, area, { ...options, colors, scale });
     } else if (options.emptyLabel && area.width > 70) {
       ctx.fillStyle = lift(0.45);
       ctx.font = '11px Archivo, Inter, system-ui, sans-serif';

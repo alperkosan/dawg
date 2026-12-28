@@ -19,6 +19,7 @@ import EventBus from '@/lib/core/EventBus';
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
 import { Copy, X, Download, Snowflake } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
+import { RackRows, RackSteps } from './RackBars';
 import InstrumentRow from './InstrumentRow';
 import TimelineCanvas from './TimelineCanvas'; // ⚡ PERFORMANCE: Canvas-based timeline (replaces DOM nodes)
 import UnifiedGridContainer from './UnifiedGridContainer'; // 🚀 REVOLUTIONARY: Single canvas for all instruments
@@ -142,7 +143,6 @@ function ChannelRackComponent() {
   } = useSampleDrop();
 
   // ⚡ PERFORMANCE: Track scroll position for timeline + legacy mini views
-  const [scrollX, setScrollX] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(1000);
 
   // Refs
@@ -295,21 +295,14 @@ function ChannelRackComponent() {
     };
     updateViewport();
 
-    // Track scroll position
-    const handleScroll = () => {
-      setScrollX(mainGrid.scrollLeft);
-    };
-
     // ✅ FIX: Use ResizeObserver instead of window resize (for panel resize)
     const resizeObserver = new ResizeObserver(() => {
       updateViewport();
     });
 
-    mainGrid.addEventListener('scroll', handleScroll, { passive: true });
     resizeObserver.observe(mainGrid);
 
     return () => {
-      mainGrid.removeEventListener('scroll', handleScroll);
       resizeObserver.disconnect();
     };
   }, [isChannelRackVisible]);
@@ -390,6 +383,8 @@ function ChannelRackComponent() {
   }, [isPlaying, followPlayheadMode, playbackMode, viewportWidth, isChannelRackVisible]);
 
 
+  const pauseFollowingRef = useRef(null);
+
   // Following the playhead waits until two seconds after the user's last scroll or press
   useEffect(() => {
     const boxes = [scrollContainerRef.current, instrumentListRef.current].filter(Boolean);
@@ -399,6 +394,7 @@ function ChannelRackComponent() {
       clearTimeout(timer);
       timer = setTimeout(() => { userInteractionRef.current = false; }, 2000);
     };
+    pauseFollowingRef.current = pauseFollowing; // the bar under the steps
     for (const box of boxes) for (const type of ['wheel', 'mousedown']) box.addEventListener(type, pauseFollowing, { passive: true });
     return () => {
       clearTimeout(timer);
@@ -786,7 +782,6 @@ function ChannelRackComponent() {
           currentPosition={displayPosition}
           onPositionChange={null} // ✅ TimelineController handles store updates now
           height={32} // Timeline height in pixels
-          scrollX={scrollX}
           scrollContainerRef={scrollContainerRef} // ✅ PERFORMANCE: Direct scroll access for low-latency sync
           viewportWidth={viewportWidth}
           activePattern={activePattern} // ✅ For note preview on seek
@@ -815,6 +810,10 @@ function ChannelRackComponent() {
           onExtendSteps={handleExtendVirtualSteps}
         />
       </div>
+
+      <div className="channel-rack-layout__map-corner" />
+      <RackSteps gridRef={scrollContainerRef} patternLength={audioLoopLength} onMove={() => pauseFollowingRef.current?.()} />
+      <RackRows gridRef={scrollContainerRef} />
 
       {/* ✅ FIX: Panels moved to App.jsx level to avoid Channel Rack overflow issues */}
       {/* Audio Export Panel and Instrument Picker are now rendered at App level */}

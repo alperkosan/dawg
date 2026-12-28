@@ -3,7 +3,8 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager.js';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
-import { isTrackpad, moveView, settleZoom, wheelAxis, wheelZoom, zoomTo } from '@/lib/ui/viewMotion';
+import { PATTERN_ROOM } from '@/lib/ui/viewRange';
+import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -11,19 +12,20 @@ const RULER_HEIGHT = 30;
 const KEYBOARD_WIDTH = 80;
 const TOTAL_KEYS = 128;
 const STEPS_PER_BAR = 16;
-const TOTAL_BARS = 1000;
-const BASE_STEP_WIDTH = 20; // 100% zoom = 320px/bar (~3-4 bars comfortably visible)
+const TOTAL_BARS = 1000; // where scrolling ends; the bar and the zoom go by the notes there are
+export const BASE_STEP_WIDTH = 20; // 100% zoom = 320px/bar (~3-4 bars comfortably visible)
 const BASE_KEY_HEIGHT = 20; // 100% vertical zoom = 20px/key (~1.5-2 octaves visible)
-const MIN_ZOOM_X = 0.15;    // ~20 bars visible without collapsing notes to dust
+const MIN_ZOOM_X = 0.15;    // ~20 bars, or as many as the pattern needs
 const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
-const MIN_ZOOM_Y = 0.6;     // 12px/key compact overview
-const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
+export const MIN_ZOOM_Y = 0.3;     // 6px/key: every octave on one screen
+export const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const {
         initialSnapValue = 4,
         initialZoomX = 1.0,
         initialZoomY = 1.0,
+        contentEndRef = null, // in steps
     } = playbackControls;
 
     const clampedInitialZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, initialZoomX || 1.0));
@@ -82,10 +84,10 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         // Subscribe to UIUpdateManager for smooth viewport animations
         const unsubscribe = uiUpdateManager.subscribe(
             'piano-roll-viewport-animation',
-            () => {
-                if (moveView(viewportRef.current)) setRenderTrigger(n => n + 1);
+            (now, elapsed) => {
+                if (moveView(viewportRef.current, elapsed)) setRenderTrigger(n => n + 1);
             },
-            UPDATE_PRIORITIES.LOW, // Can defer if frame budget exceeded
+            UPDATE_PRIORITIES.HIGH, // the hand is on it: skipped, the view stood still
             UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget protects
         );
 
@@ -96,9 +98,9 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     }, []);
 
     const zoomLimits = useCallback((axis) => (axis === 'x'
-        ? { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) }
+        ? zoomOutTo(((contentEndRef?.current || 0) + PATTERN_ROOM) * BASE_STEP_WIDTH, { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) })
         : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: TOTAL_KEYS * BASE_KEY_HEIGHT, visible: Math.max(1, viewportSize.height - RULER_HEIGHT) }
-    ), [viewportSize.width, viewportSize.height]);
+    ), [viewportSize.width, viewportSize.height, contentEndRef]);
 
     const handleWheel = useCallback((e) => {
         // Ctrl + wheel zooms the time, with Shift or Alt the key height: as in the arrangement (viewMotion)
@@ -377,6 +379,11 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
     }, [viewportSize, zoomLimits]);
 
+    // The bars at the edges (ViewBar)
+    const onRange = useCallback((axis, range, edge) => {
+        return showRange(viewportRef.current, axis, range, edge, zoomLimits(axis));
+    }, [zoomLimits]);
+
     // Attach non-passive listeners for touch
     useEffect(() => {
         const container = containerRef.current;
@@ -406,7 +413,9 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             // Touch events are attached via ref/effect, but we can expose them if needed 
             // via React props if we prefer that over addEventListener
             // But addEventListener { passive: false } is required for e.preventDefault()
-            updateViewport
+            updateViewport,
+            onRange,
+            onMapWheel: handleWheel
         }
     };
 }

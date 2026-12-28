@@ -1,13 +1,13 @@
 /**
  * The title bar of the arrangement: tools, undo, marker and loop on the left,
- * grid, track height and zoom on the right.
+ * the grid and a view of everything on the right. The bars beside the song zoom it.
  */
 
 import React, { forwardRef } from 'react';
 import {
   MousePointer, Scissors, Trash2, Pencil,
-  ZoomIn, ZoomOut, RotateCcw, Maximize2, Magnet, ChevronDown,
-  Undo2, Redo2, PanelLeft, Flag, Repeat, ChevronsDownUp, ChevronsUpDown
+  Maximize2, Magnet, ChevronDown,
+  Undo2, Redo2, PanelLeft, Flag, Repeat
 } from 'lucide-react';
 import { TitleBar } from '@/components/layout/TitleBar';
 import { useLocale } from '@/store/useLocaleStore';
@@ -32,9 +32,6 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
   snapSize,
   onSnapToggle,
   onSnapSizeChange,
-  zoomX,
-  zoomY,
-  onZoomChange,
   onFitToView,
   canUndo = false,
   canRedo = false,
@@ -102,17 +99,7 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
           </label>
         </div>
 
-        <div className="tb-group fp-nodrag" title={t.heightHint}>
-          <IconButton icon={ChevronsDownUp} onClick={() => onZoomChange(zoomX, Math.max(0.5, zoomY * 0.85))} title={t.shorter} />
-          <span className="tb-value arr-v2-value" title={t.height}>{Math.round((zoomY || 1) * 100)}%</span>
-          <IconButton icon={ChevronsUpDown} onClick={() => onZoomChange(zoomX, Math.min(2.5, zoomY * 1.18))} title={t.taller} />
-        </div>
-
         <div className="tb-group fp-nodrag">
-          <IconButton icon={ZoomOut} onClick={() => onZoomChange(zoomX * 0.8, zoomY)} title={t.zoomOut} />
-          <span className="tb-value arr-v2-value" title={t.zoom}>{(zoomX * 100).toFixed(0)}%</span>
-          <IconButton icon={ZoomIn} onClick={() => onZoomChange(zoomX * 1.25, zoomY)} title={t.zoomIn} />
-          <IconButton icon={RotateCcw} onClick={() => onZoomChange(1.0, 1.0)} title={t.zoomReset} />
           <IconButton icon={Maximize2} onClick={onFitToView} title={t.fit} />
         </div>
       </div>

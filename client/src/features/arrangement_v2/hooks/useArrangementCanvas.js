@@ -11,7 +11,9 @@
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
-import { isTrackpad, moveView, settleZoom, wheelAxis, wheelZoom, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
+import { LANES } from '@/lib/ui/lanes';
+import { SONG_ROOM } from '@/lib/ui/viewRange';
 import { isKnownSong, recallView, rememberView } from '../viewMemory';
 
 // ============================================================================
@@ -21,11 +23,11 @@ import { isKnownSong, recallView, rememberView } from '../viewMemory';
 const TIMELINE_HEIGHT = 40;
 const TRACK_HEADER_WIDTH = 200;
 const PIXELS_PER_BEAT = 48; // Base pixels per beat at zoom = 1
-export const MIN_ZOOM_X = 0.02; // a 200 bar song still fits a laptop
+const MIN_ZOOM_X = 0.02; // or less, if that is what it takes to see the whole song
 const MAX_ZOOM_X = 10.0;
-const MIN_ZOOM_Y = 0.5;
-const MAX_ZOOM_Y = 3.0;
-const SONG_BEATS = 3996; // 999 bars
+export const MIN_ZOOM_Y = 0.2; // 16 pixels: a name and what is on the track
+export const MAX_ZOOM_Y = 3.0;
+const SONG_BEATS = 4 * 9999; // far enough that nobody arrives; the bars and the zoom go by what is in the song
 const DEFAULT_TRACK_HEIGHT = 80;
 
 // ============================================================================
@@ -35,7 +37,7 @@ const DEFAULT_TRACK_HEIGHT = 80;
 /**
  * Main canvas hook for arrangement panel
  */
-export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRACK_HEADER_WIDTH) {
+export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRACK_HEADER_WIDTH, songEnd = 0) {
   const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
   const [, setRenderTrigger] = useState(0);
   // The view lives in a ref that is read while rendering. A state set to the value it has makes React render and
@@ -77,7 +79,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const totalBeats = SONG_BEATS;
     const totalWidth = totalBeats * pixelsPerBeat;
 
-    const trackCount = Math.max(tracks.length + 2, 8); // Real tracks + 2 comfortable padding rows
+    const trackCount = Math.max(tracks.length, LANES);
     const trackHeight = DEFAULT_TRACK_HEIGHT * vp.zoomY;
     const totalHeight = trackCount * trackHeight;
 
@@ -151,10 +153,10 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   useEffect(() => {
     const unsubscribe = uiUpdateManager.subscribe(
       'arrangement-v2-viewport-animation',
-      () => {
-        if (moveView(viewportRef.current)) redraw();
+      (now, elapsed) => {
+        if (moveView(viewportRef.current, elapsed)) redraw();
       },
-      UPDATE_PRIORITIES.LOW, // Can be skipped if frame budget exceeded
+      UPDATE_PRIORITIES.HIGH, // the hand is on it: skipped, the view stood still
       UPDATE_FREQUENCIES.REALTIME // 60fps attempt - frame budget decides
     );
 
@@ -166,9 +168,9 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   // ============================================================================
 
   const zoomLimits = useCallback((axis) => (axis === 'x'
-    ? { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) }
+    ? zoomOutTo((songEnd + SONG_ROOM) * PIXELS_PER_BEAT, { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
     : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: dimensions.trackCount * DEFAULT_TRACK_HEIGHT, visible: Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84) }
-  ), [dimensions.trackCount, viewportSize]);
+  ), [dimensions.trackCount, viewportSize, songEnd]);
 
   // Ctrl + wheel zooms (viewMotion), Shift + wheel scrolls sideways, the bare wheel up and down
   const handleWheel = useCallback((e, canvas) => {
@@ -254,6 +256,11 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     if (newZoomY !== vp.targetZoomY) zoomTo(vp, 'y', newZoomY, y.visible / 2, y);
   }, [zoomLimits]);
 
+  // The bars at the edges (ViewBar); `visible` as measured, the height of the panel's own rows varies
+  const handleRange = useCallback((axis, range, edge, visible) => {
+    return showRange(viewportRef.current, axis, range, edge, { ...zoomLimits(axis), visible });
+  }, [zoomLimits]);
+
   // ============================================================================
   // CANVAS SETUP HELPER
   // ============================================================================
@@ -325,22 +332,25 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
       onMouseUp: handleMouseUp,
       onMouseLeave: handleMouseLeave,
       onZoom: handleZoom,
+      onRange: handleRange,
       // ✅ PHASE 1: Follow Playhead Mode - Programmatic viewport control
       updateViewport: useCallback(({ scrollX, scrollY }) => {
         const vp = viewportRef.current;
         settleZoom(vp);
         if (scrollX !== undefined) {
-          const maxScrollX = Math.max(0, SONG_BEATS * PIXELS_PER_BEAT * vp.zoomX - (viewportSize.width - TRACK_HEADER_WIDTH));
+          const { size, visible } = zoomLimits('x');
+          const maxScrollX = Math.max(0, size * vp.zoomX - visible);
           vp.targetScrollX = Math.max(0, Math.min(maxScrollX, scrollX));
           vp.scrollX = vp.targetScrollX; // Immediate update for follow mode
         }
         if (scrollY !== undefined) {
-          const maxScrollY = Math.max(0, dimensions.totalHeight - (viewportSize.height - TIMELINE_HEIGHT));
+          const { size, visible } = zoomLimits('y');
+          const maxScrollY = Math.max(0, size * vp.zoomY - visible);
           vp.targetScrollY = Math.max(0, Math.min(maxScrollY, scrollY));
           vp.scrollY = vp.targetScrollY; // Immediate update for follow mode
         }
         redraw();
-      }, [dimensions, viewportSize])
+      }, [zoomLimits, redraw])
     },
 
     // Utilities

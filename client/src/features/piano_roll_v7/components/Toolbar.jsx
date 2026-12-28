@@ -21,8 +21,6 @@ import {
   EyeOff,
   Undo2,
   Redo2,
-  ZoomIn,
-  ZoomOut,
   Maximize2,
   Wand2,
   Magnet,
@@ -83,9 +81,6 @@ function Toolbar({
   onSnapChange,
   activeTool = 'paintBrush',
   onToolChange,
-  zoom = 1.0,
-  onZoomChange,
-  onResetZoom = null,
   onFitToNotes = null,
   selectedCount = 0,
   canUndo = false,
@@ -150,7 +145,6 @@ function Toolbar({
   const currentScale = scaleHighlight?.getScale?.();
   const mixerTracks = useMixerStore((state) => state.mixerTracks);
   const colorOf = (inst) => mixerTracks?.find((track) => track.id === inst.mixerTrackId)?.color || inst.color;
-  const zoomPercent = Math.round((zoom || 1) * 100);
 
   return (
     <TitleBar ref={toolbarRef} icon="piano-roll" title={t('toolbar.pianoRoll')} className="prv7-bar">
@@ -491,34 +485,10 @@ function Toolbar({
         </div>
       </div>
 
-      {/* RIGHT ZONE: Zoom, Panels, Musical Typing, Record, Shortcuts */}
+      {/* RIGHT ZONE: View, Panels, Musical Typing, Record, Shortcuts */}
       <div className="tb-side prv7-bar-end">
-        {/* Zoom Controls */}
+        {/* The bars beside the notes zoom them */}
         <div className="tb-group fp-nodrag">
-          <button
-            type="button"
-            className="tb-btn"
-            onClick={() => onZoomChange?.(Math.max(0.15, Number((zoom / 1.25).toFixed(2))))}
-            title={t('pr.zoomOut')}
-          >
-            <ZoomOut size={13} />
-          </button>
-          <button
-            type="button"
-            className="tb-btn tb-value"
-            onClick={() => (onResetZoom ? onResetZoom() : onZoomChange?.(1.0))}
-            title={t('pr.zoomReset')}
-          >
-            {zoomPercent}%
-          </button>
-          <button
-            type="button"
-            className="tb-btn"
-            onClick={() => onZoomChange?.(Math.min(6.0, Number((zoom * 1.25).toFixed(2))))}
-            title={t('pr.zoomIn')}
-          >
-            <ZoomIn size={13} />
-          </button>
           {onFitToNotes && (
             <button
               type="button"

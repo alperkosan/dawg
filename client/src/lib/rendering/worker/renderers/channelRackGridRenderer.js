@@ -34,6 +34,16 @@ const DEFAULT_PALETTE = {
   shadeRgb: '0, 0, 0'
 };
 
+const padRows = new WeakMap();
+
+/** The answer for a list of notes stays the same until the list is another one, and it is asked on every frame */
+const isPadRow = (notes, instrument) => {
+  const key = `${Boolean(instrument.kit)}|${Boolean(instrument.holds)}`;
+  let known = padRows.get(notes);
+  if (known?.key !== key) padRows.set(notes, known = { key, pads: showsAsPads(notes, instrument) });
+  return known.pads;
+};
+
 export const channelRackGridRenderer = {
   create(initialState = {}) {
     let state = {
@@ -193,7 +203,7 @@ function drawHardwareStepPads(ctx, state, bounds, styles) {
     const instrument = instruments[row];
     if (!instrument) continue;
     const notes = notesData[instrument.id] || [];
-    if (!showsAsPads(notes, instrument)) continue;
+    if (!isPadRow(notes, instrument)) continue;
 
     const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
 
@@ -225,7 +235,7 @@ function drawNotesLayer(ctx, state, bounds, styles) {
     const padColor = instrument.color || styles.accentCool;
     const isMuted = Boolean(instrument.isMuted);
 
-    if (showsAsPads(notes, instrument)) {
+    if (isPadRow(notes, instrument)) {
       drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewportWidth, padColor, isMuted);
     } else {
       drawMiniPreviewNotes(ctx, notes, rowY, scrollX, viewportWidth, startStep, endStep, padColor, isMuted, styles, instrument.kit);
@@ -381,7 +391,7 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   if (!instrument) return;
 
   const notes = state.notesData[instrumentId] || [];
-  if (!showsAsPads(notes, instrument)) return;
+  if (!isPadRow(notes, instrument)) return;
 
   const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
   const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
