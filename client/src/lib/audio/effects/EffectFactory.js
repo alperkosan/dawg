@@ -237,6 +237,7 @@ export class EffectFactory {
       workletName: 'modern-delay-processor',
       displayName: 'Modern Delay',
       params: {
+        direct: { label: 'Direct', defaultValue: 1, min: 0, max: 1, unit: '' },
         engine: { label: 'Engine', defaultValue: 0, min: 0, max: 1, unit: '' },
         lowCut: { label: 'Low Cut', defaultValue: 0, min: 0, max: 1000, unit: 'Hz' },
         duck: { label: 'Duck', defaultValue: 0, min: 0, max: 1, unit: '' },
@@ -250,7 +251,7 @@ export class EffectFactory {
         feedbackLeft: { label: 'FB Left', defaultValue: 0.4, min: 0.0, max: 1.0, unit: '' },
         feedbackRight: { label: 'FB Right', defaultValue: 0.4, min: 0.0, max: 1.0, unit: '' },
         pingPong: { label: 'Ping-Pong', defaultValue: 0.0, min: 0.0, max: 1.0, unit: '' },
-        wet: { label: 'Mix', defaultValue: 0.35, min: 0.0, max: 1.0, unit: '' },
+        wet: { label: 'Echo level', defaultValue: 0.35, min: 0.0, max: 1.0, unit: '' },
         filterFreq: { label: 'Filter Freq', defaultValue: 8000, min: 100, max: 20000, unit: 'Hz' },
         saturation: { label: 'Saturation', defaultValue: 0.0, min: 0.0, max: 1.0, unit: '' },
         diffusion: { label: 'Diffusion', defaultValue: 0.0, min: 0.0, max: 1.0, unit: '' },

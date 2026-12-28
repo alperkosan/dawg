@@ -13,6 +13,7 @@ export const controls = {
   filterFreq: { min: 100, max: 20000, unit: U.hz, step: 100 },
   duck: { min: 0, max: 1, unit: U.pct, step: 0.01 },
   pingPong: { min: 0, max: 1, step: 1 },
+  direct: { min: 0, max: 1, step: 1 },
 };
 
 function useMoving(target, own, moves, beat) {
@@ -24,13 +25,18 @@ function useMoving(target, own, moves, beat) {
 export function useValues(p, own, moves, beat, t) {
   const targets = {};
   for (const [key, control] of Object.entries(controls)) {
-    targets[key] = targetOf(p.place(key), { ...control, label: t(key), ...(key === 'feedbackLeft' && !own.engine && { max: 1 }) });
+    if (key === 'direct') continue;
+    targets[key] = targetOf(p.place(key), { ...control, label: key === 'wet' && !own.engine ? 'Mix' : t(key), ...(key === 'feedbackLeft' && !own.engine && { max: 1 }) });
   }
+  targets.direct = targetOf(p.place('direct'), {
+    label: t('direct'), options: [1, 0].map((value) => ({ value, label: t(value ? 'off' : 'on') })),
+  });
   targets.noteDivision = targetOf(p.place('noteDivision'), {
     label: t('space'), options: divisions.map((value) => ({ value, label: nameOf(value, t) })),
   });
   const a = {
     ...own,
+    direct: useMoving(targets.direct, own.direct, moves, beat),
     wet: useMoving(targets.wet, own.wet, moves, beat),
     feedbackLeft: useMoving(targets.feedbackLeft, own.feedbackLeft, moves, beat),
     noteDivision: useMoving(targets.noteDivision, own.noteDivision, moves, beat),

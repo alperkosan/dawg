@@ -1,10 +1,11 @@
-import { BEATS, MOST, countOf, feedbackFor, stepOf } from '../../../../../public/worklets/delay/rules.js';
+import { BEATS, MOST, countOf, mixOf, feedbackFor, stepOf } from '../../../../../public/worklets/delay/rules.js';
+import { overBy } from '../transient/rules.js';
 import { olderSettings } from '../olderSettings.js';
 
-export { MOST, countOf, OPEN, stepOf } from '../../../../../public/worklets/delay/rules.js';
+export { MOST, countOf, mixOf, OPEN, stepOf } from '../../../../../public/worklets/delay/rules.js';
 
 export const fresh = (count, wet, extra = {}) => ({
-  timing: 1, engine: 1, tempoSync: 1, noteDivision: 2, delayModel: 0, wet, feedbackLeft: feedbackFor(count, wet),
+  timing: 1, engine: 1, direct: 1, tempoSync: 1, noteDivision: 2, delayModel: 0, wet, feedbackLeft: feedbackFor(count, wet),
   lowCut: 200, filterFreq: 20000, duck: 0.3, ...extra,
 });
 
@@ -19,16 +20,20 @@ export const closest = (v) => divisions.reduce((a, b) => Math.abs(BEATS[a] - v) 
 export const repeats = (n, a) => feedbackFor(clamp(n, 1, countOf({ ...a, feedbackLeft: MOST })), a.wet);
 export const seconds = (a) => !a.engine && !a.tempoSync ? a.timeLeft : stepOf(a, a.bpm);
 export const beats = (a) => seconds(a) * a.bpm / 60;
-export const upgrade = (a) => ({
-  engine: 1, tempoSync: 1, lowCut: 200, duck: 0.3, delayModel: a.delayModel === 2 ? 3 : a.delayModel,
-  noteDivision: a.tempoSync ? a.noteDivision : closest(beats(a)), feedbackLeft: Math.min(a.feedbackLeft, MOST),
-});
+export function upgrade(a) {
+  const { dry, wet } = mixOf(a);
+  return {
+    engine: 1, direct: dry ? 1 : 0, wet: dry ? Math.min(1, wet / dry) : 1,
+    tempoSync: 1, lowCut: 200, duck: 0.3, delayModel: a.delayModel === 2 ? 3 : a.delayModel,
+    noteDivision: a.tempoSync ? a.noteDivision : closest(beats(a)), feedbackLeft: Math.min(a.feedbackLeft, MOST),
+  };
+}
 
 export function warning(m, a, send) {
   if (!m || !a.wet) return null;
   const less = ['less', { feedbackLeft: Math.min(a.feedbackLeft * 0.7, repeats(3, a)) }];
   const quieter = send && a.feedbackLeft ? less : ['quieter', { wet: a.wet * 0.7 }];
-  if (m.peak > 0) return ['over', ...quieter];
+  if (overBy(m.peak, m.beforePeak)) return m.safeWet == null ? ['over'] : ['over', 'quieter', { wet: m.safeWet }];
   if (m.rise >= 5 && m.echo > -12) return ['build', ...less];
   if (m.bass >= 1.8 && a.engine) return ['bass', ...(a.lowCut < 1000 ? ['cut', { lowCut: clamp(a.lowCut * 2, 200, 1000) }] : quieter)];
   return null;

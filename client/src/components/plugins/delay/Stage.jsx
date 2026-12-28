@@ -58,7 +58,7 @@ export function Stage({ view, playing, toggle, menu, begin, change, settle }) {
         onContextMenu={menu(first ? 'wet' : 'feedbackLeft')}>{first ? <Move /> : <MoveHorizontal />}</button>
       {first ? <div className="hint firstHint">
         <b>{count ? t('after', { value: interval(a, t) }) : t('open')}</b>
-        <span><strong>{t('volume', { v: Math.round(a.wet * 100) })}</strong><small>{t(!count ? 'lift' : mini ? 'axes' : 'pull')}</small></span>
+        <span><strong>{t(a.engine ? 'volume' : 'mix', { v: Math.round(a.wet * 100) })}</strong><small>{t(!count ? 'lift' : mini ? 'axes' : 'pull')}</small></span>
       </div> : <div className="hint"><b>{count > 12 ? t('lastOne') : t('nth', { n: count })}</b><small>{t('more')}</small></div>}
     </React.Fragment>;
   };

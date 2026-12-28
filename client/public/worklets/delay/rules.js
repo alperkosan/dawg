@@ -9,6 +9,7 @@ export const LONGEST = 6; // seconds between two echoes
 export const SHORTEST = 0.02;
 export const MOST = 0.97; // more feedback would never end
 export const OPEN = 19900; // Hz: a high cut up there takes nothing away
+export const GLIDE = 0.004; // seconds to open or close the note gate
 export const DUCKED = 18; // dB an echo steps back at most
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -47,17 +48,21 @@ export function stepOf(settings, bpm) {
   return clamp(time, SHORTEST, LONGEST);
 }
 export const feedbackOf = (settings) => clamp(settings.feedbackLeft ?? 0.4, 0, MOST);
-/** Factor of the sound itself and of its first echo. Up to a mix of a half the sound stays as it is. */
-export const mixOf = (wet) => ({ dry: Math.min(1, 2 * (1 - wet)), wet });
+/** Gain of the original and its first repeat. Only the two historical laws fade the original with Mix. */
+export function mixOf({ engine = 1, direct = 1, wet = 0.35, timing = 1 }) {
+  if (engine >= 0.5) return { dry: direct >= 0.5 ? 1 : 0, wet: clamp(wet, 0, 1) };
+  if (timing) return { dry: Math.min(1, 2 * (1 - wet)), wet };
+  const level = 1 / Math.hypot(1 - wet, wet);
+  return { dry: (1 - wet) * level, wet: wet * level };
+}
 
 const inDb = (v) => 20 * Math.log10(Math.max(1e-6, v));
 export const HEARD = -30; // dB beside the sound: where an echo counts as gone, see countOf
 /** Level of echo number k (1, 2, ...) beside the sound itself, in dB */
-export const levelOf = (settings, k) => inDb(settings.wet) + (k - 1) * inDb(feedbackOf(settings));
+export const levelOf = (settings, k) => inDb(mixOf(settings).wet) + (k - 1) * inDb(feedbackOf(settings));
 /** How many echoes are heard */
 export function countOf(settings) {
-  if (!(settings.wet > 0)) return 0;
-  const first = inDb(settings.wet), fall = -inDb(feedbackOf(settings));
+  const first = inDb(mixOf(settings).wet), fall = -inDb(feedbackOf(settings));
   return first < HEARD ? 0 : Math.min(99, 1 + Math.floor((first - HEARD) / fall + 1e-6));
 }
 /** The feedback that makes it `count` echoes: the last of them lies halfway between heard and not */
@@ -67,6 +72,7 @@ export function feedbackFor(count, wet) {
 }
 /** Allow the last repeat to fall below the file trim (-72 dBFS), even with ping-pong gain. */
 export function tailOf(settings, bpm) {
+  if (!mixOf(settings).wet) return 0;
   const step = stepOf(settings, bpm), fb = feedbackOf(settings);
   return step * (fb > 0 ? 1 + Math.ceil(-3.8 / Math.log10(fb)) : 1);
 }

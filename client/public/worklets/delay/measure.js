@@ -1,5 +1,6 @@
 import { weighted } from '../bugu/measure.js';
-import { mixOf } from './rules.js';
+import { Echo } from './echo.js';
+import { HEARD, mixOf, stepOf } from './rules.js';
 
 const db = (p) => 10 * Math.log10(Math.max(1e-14, p));
 const power = (channels) => {
@@ -28,20 +29,60 @@ function lows(channels, rate) {
   return windows;
 }
 
-export function measure({ dry, wet, first, mix, base, rate, volume, settings }) {
-  const gain = settings.engine || settings.timing ? mixOf(settings.wet).dry :
-    (1 - settings.wet) / Math.hypot(1 - settings.wet, settings.wet);
-  const echoes = (x) => power(x.map((ch, c) => ch.map((v, i) => v - gain * dry[c][i])));
+export function peakOf({ mix, volume }) {
+  let peak = 0;
+  for (const ch of mix) for (const x of ch) peak = Math.max(peak, Math.abs(x));
+  return db((peak * volume) ** 2);
+}
+
+// Bound every sample on the line from the unprocessed mix to the current mix.
+// A processor downstream may be nonlinear, so the caller renders the proposed setting again.
+function quieter(base, mix, volume, before, wet) {
+  const limit = 10 ** (Math.max(0, before + 0.1) / 20);
+  let fraction = 1;
+  for (let c = 0; c < mix.length; c++) {
+    for (let i = 0; i < mix[c].length; i++) {
+      const x = mix[c][i] * volume;
+      if (Math.abs(x) <= limit) continue;
+      const b = base[c][i] * volume;
+      fraction = Math.min(fraction, (Math.sign(x) * limit - b) / (x - b));
+    }
+  }
+  return Math.max(0, Math.floor(wet * fraction * 98) / 100);
+}
+
+/** Unselected voices alone through the same gate and first repeat, compared to the original channel. */
+function ringOf({ voices, turns, bpm }, rate, settings, reference) {
+  const engine = new Echo(rate), out = voices.map((ch) => new Float32Array(ch.length));
+  engine.setGate(false, true);
+  for (const { frame, open } of turns) {
+    if (frame <= 0) engine.setGate(open, true);
+    else engine.turn(open, frame);
+  }
+  const params = { ...settings, direct: 0, feedback: 0, model: settings.delayModel, highCut: settings.filterFreq, time: stepOf(settings, bpm) };
+  for (let i = 0; i < voices[0].length; i += 128) {
+    const block = (ch) => ch.subarray(i, i + 128);
+    engine.process(voices.map(block), out.map(block), params);
+  }
+  return db(power(out) / Math.max(1e-10, reference));
+}
+
+export function measure({ dry, original, wet, first, mix, base, rate, volume, settings, spill }) {
+  const gain = mixOf(settings).dry;
+  const echoes = (x) => power(x.map((ch, c) => ch.map((v, i) => v - (original ? original[c][i] : gain * dry[c][i]))));
   const loud = (x) => power(x.map((ch) => weighted(ch, rate)));
   const before = loud(dry), after = loud(wet), all = echoes(wet), once = echoes(first);
   const b = lows(base, rate), floor = Math.max(...b) * 0.01;
   const changes = lows(mix, rate).map((v, i) => b[i] > floor ? db(v / b[i]) : -Infinity).filter(Number.isFinite).sort((a, b) => a - b);
-  let peak = 0;
-  for (const ch of mix) for (const x of ch) peak = Math.max(peak, Math.abs(x));
+  const peak = peakOf({ mix, volume }), beforePeak = peakOf({ mix: base, volume });
+  const reference = power(dry);
+  const ring = spill ? ringOf(spill, rate, settings, reference) : -Infinity;
   return {
+    peak, beforePeak, ring, ringing: ring >= HEARD,
+    safeWet: peak > Math.max(0, beforePeak) ? quieter(base, mix, volume, beforePeak, settings.wet) : null,
     gain: before && after ? Math.min(4, Math.sqrt(after / before)) : 1,
-    bass: changes[Math.floor(changes.length * 0.9)] || 0, peak: db((peak * volume) ** 2),
-    rise: all > 1e-7 ? db(all / Math.max(1e-12, once)) : 0, echo: db(all / Math.max(1e-10, power(dry))),
+    bass: changes[Math.floor(changes.length * 0.9)] || 0,
+    rise: all > 1e-7 ? db(all / Math.max(1e-12, once)) : 0, echo: db(all / Math.max(1e-10, reference)),
   };
 }
 

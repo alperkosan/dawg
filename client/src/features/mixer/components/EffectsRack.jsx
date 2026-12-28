@@ -90,9 +90,10 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
   const defaults = pluginRegistry[effect.type]?.defaultSettings;
   const blend = mixOf(defaults);
   const mix = blend ? effect.settings?.[blend.key] ?? defaults[blend.key] : 1;
+  const mixLabel = effect.type === 'ModernDelay' && effect.settings?.engine >= 0.5 ? t('delay.wet') : 'Mix';
   const target = blend && targetOf(
     { kind: 'effect', channelId: track.id, effectId: effect.id, key: blend.key, owner: plate.name },
-    { label: 'Mix', min: 0, max: blend.max, unit: blend.max === 1 ? U.pct : U.pct100 }
+    { label: mixLabel, min: 0, max: blend.max, unit: blend.max === 1 ? U.pct : U.pct100 }
   );
   const heardMix = useHeard(target, mix);
   const mixPercent = blend ? Math.round((heardMix / blend.max) * 100) : 100;
@@ -158,7 +159,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
         onMouseDown={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <span className="effects-rack__mix-label">Mix</span>
+        <span className="effects-rack__mix-label">{mixLabel}</span>
         <input
           type="range"
           min="0"
@@ -170,7 +171,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           onChange={(e) => handleWetDryChange(parseFloat(e.target.value))}
           className="effects-rack__mix-slider"
           style={{ '--mix-pct': `${mixPercent}%` }}
-          aria-label={`${t(`fxkind.${effect.type}`)} mix`}
+          aria-label={`${t(`fxkind.${effect.type}`)} ${mixLabel}`}
         />
         <span className="effects-rack__mix-value">{mixPercent}%</span>
       </div>}

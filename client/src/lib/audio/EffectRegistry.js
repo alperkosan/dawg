@@ -321,6 +321,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/modern-delay-processor.js',
       processorName: 'modern-delay-processor',
       parameters: [
+        { name: 'direct', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'lowCut', defaultValue: 0, minValue: 0, maxValue: 1000 },
         { name: 'duck', defaultValue: 0, minValue: 0, maxValue: 1 },

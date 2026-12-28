@@ -8,7 +8,7 @@
  * Everything is worked out in blocks: no echo comes sooner than SHORTEST, so what a block reads was written before it.
  */
 import { fastTanh } from '../fast-tanh.js';
-import { DUCKED, LONGEST, OPEN, characterOf, feedbackOf, mixOf, topOf } from './rules.js';
+import { DUCKED, GLIDE, LONGEST, OPEN, characterOf, feedbackOf, mixOf, topOf } from './rules.js';
 
 const { abs, exp, floor, max, min, sin, PI, tan } = Math;
 const TAU = 2 * PI;
@@ -155,7 +155,7 @@ export class Echo {
   }
 
   aim(s) {
-    const { rate } = this, character = characterOf(s.model), seconds = s.time, mix = mixOf(s.wet), top = topOf(character, seconds);
+    const { rate } = this, character = characterOf(s.model), seconds = s.time, mix = mixOf(s), top = topOf(character, seconds);
     const pole = (hz) => (hz > 0 ? 1 - exp((-TAU * hz) / rate) : 0), warp = (hz) => tan((PI * min(hz, 0.45 * rate)) / rate);
     return {
       dry: mix.dry, wet: mix.wet, width: (1 - s.width) / 2, ping: s.pingPong, fb: feedbackOf({ feedbackLeft: s.feedback }),
@@ -218,7 +218,7 @@ export class Echo {
     return true;
   }
 
-  /** @param s { time seconds, model, feedback, pingPong, wet, highCut, lowCut, duck, width } */
+  /** @param s { time seconds, model, feedback, pingPong, wet, direct, highCut, lowCut, duck, width } */
   process(input, output, s) {
     const [inL, inR = inL] = input, [outL, outR] = output, frames = inL.length, { rate, lines } = this;
     const goal = this.goalOf(s), v = this.now ? this.toward(this.now, goal, 1 - exp(-frames / (0.012 * rate))) : goal, p = this.now || v;
@@ -380,6 +380,6 @@ export class Echo {
 }
 
 const SLOW = 0.7, FAST = [6.3, 10.1]; // Hz at which a tape wanders
-const GLIDE = 0.004; // seconds in which the way in opens and closes: it is done when the note begins
+
 /** Feedback stays below full scale, and rounds off instead of breaking */
 const held = (x) => (x > 0.8 ? 0.8 + 0.18 * fastTanh((x - 0.8) / 0.18) : x < -0.8 ? -0.8 - 0.18 * fastTanh((-x - 0.8) / 0.18) : x);

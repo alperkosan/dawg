@@ -12,6 +12,7 @@ import { pluginRegistry } from '@/config/pluginConfig';
 import { storeManager } from './StoreManager';
 import { connect as listenCompressor, fresh } from '@/components/plugins/kit/result/session';
 import { startingSound } from '@/lib/audio/effects/bugu/start';
+import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
@@ -195,6 +196,9 @@ export const useMixerStore = create((set, get) => ({
     }
 
     if (effectType === 'Bugu' && !settings?.sound) settings = { ...settings, sound: startingSound(trackId) };
+    if (effectType === 'ModernDelay' && routeOf(trackId, get().mixerTracks).send) {
+      settings = { direct: 0, wet: 1, ...settings };
+    }
     // A Crate that comes with settings of its own keeps them
     const chosen = effectType === 'Vinyl' && !Object.keys(settings || {}).length;
     if (chosen) settings = startingRecord(trackId, get().mixerTracks);

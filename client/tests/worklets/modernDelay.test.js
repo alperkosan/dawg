@@ -48,7 +48,7 @@ function play(settings, input, { messages = [], atBlock, length = rate } = {}) {
   }
   return out;
 }
-const clean = { engine: 1, timeLeft: 0.1, wet: 1, filterFreq: 20000, feedbackLeft: 0 };
+const clean = { engine: 1, direct: 0, timeLeft: 0.1, wet: 1, filterFreq: 20000, feedbackLeft: 0 };
 const clock = (beats = 0, time = 0, end = null) => ({ type: 'clock', clock: { bpm: 120, beats, time, start: 0, end } });
 const notes = (...beats) => ({ type: 'notes', turns: beats.map((beat, i) => ({ beat, open: !(i % 2) })) });
 const tone = Float32Array.from({ length: rate }, (_, i) => 0.1 * Math.sin(2 * Math.PI * 100 * i / rate));
@@ -67,6 +67,27 @@ describe('monitoring a Delay', () => {
 });
 
 describe('the second Delay', () => {
+  it('keeps the attack sample and level for every percent and sends only the echo when direct is off', () => {
+    const input = new Float32Array(256);
+    input[157] = 0.25;
+    for (let i = 0; i <= 100; i++) {
+      const wet = i / 100;
+      for (const direct of [0, 1]) {
+        const y = play({ ...clean, wet, direct }, input, { length: step + 256 });
+        expect(y.findIndex((x) => x !== 0)).toBe(direct ? 157 : wet ? step + 157 : -1);
+        expect(y[157]).toBe(direct * input[157]);
+        expect(y[step + 157]).toBeCloseTo(wet * input[157], 7);
+      }
+    }
+  });
+
+  it('leaves the original untouched while the echo level moves between its extremes', () => {
+    const y = play({ ...clean, direct: 1 }, tone, {
+      length: step, atBlock(at, _, params) { params.wet[0] = (at / 128) % 2; },
+    });
+    expect(y.every((x, i) => x === tone[i])).toBe(true);
+  });
+
   it('keeps the ducking meter continuous across a loop outside its 16-sample grid', () => {
     const sync = (time) => ({ type: 'sync', beats: 0, time });
     const settings = { ...clean, duck: 0.3 };
@@ -81,7 +102,7 @@ describe('the second Delay', () => {
   it.each([0, 1])('keeps the first engine sample-identical without engine, timing %i', (timing) => {
     const settings = { ...clean, timing, engine: 0, delayModel: 1, feedbackLeft: 0.6, timeRight: 0.05 };
     const a = play({ ...settings, engine: undefined }, tone);
-    const b = play({ ...settings, lowCut: 600, duck: 1 }, tone, { messages: [clock(), notes(1)] });
+    const b = play({ ...settings, direct: 1, lowCut: 600, duck: 1 }, tone, { messages: [clock(), notes(1)] });
     expect(a.some((x) => x !== 0)).toBe(true);
     expect(a.every((x, i) => Object.is(x, b[i]))).toBe(true);
   });
@@ -89,7 +110,7 @@ describe('the second Delay', () => {
   it('leaves the dry note untouched, follows one time and lets feedback ring on after the gate closes', () => {
     const x = new Float32Array(128);
     x[0] = 0.25;
-    const y = play({ ...clean, wet: 0.5, feedbackLeft: 0.5, timeRight: 1 }, x, { messages: [clock(), notes(0, 0.1)] });
+    const y = play({ ...clean, direct: 1, wet: 0.5, feedbackLeft: 0.5, timeRight: 1 }, x, { messages: [clock(), notes(0, 0.1)] });
     expect(y[0]).toBe(0.25);
     expect(y[step]).toBe(0.125);
     expect(y[step * 3]).toBe(0.03125);

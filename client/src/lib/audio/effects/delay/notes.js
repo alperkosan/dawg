@@ -1,4 +1,5 @@
 /** A choice belongs to the note in its pattern, wherever the clip plays. Never guess an id from pitch or position. */
+import { GLIDE } from '../../../../../public/worklets/delay/rules.js';
 import { patternSteps } from '@/lib/automation/automationValues';
 import { padAt } from '../../instruments/sample/pads.js';
 import { toMidi } from '../../noteExpression.js';
@@ -32,6 +33,8 @@ export function notesIn(song, trackId) {
   for (const clip of song.clips) {
     const { patternId } = clip, pattern = song.patterns[patternId];
     if (!pattern || clip.muted || clip.type === 'audio' || clip.type === 'automation') continue;
+    // Open patterns come from songNow / RenderEngine with calculatePatternLoopLength.
+    // Arrangement clips keep their saved period until setPatternData changes the end.
     const length = clip.loop ? Number(clip.duration) : patternSteps(pattern) / 4, start = Number(clip.startTime) || 0;
     const end = start + (Number(clip.duration) || length), offset = Number(clip.patternOffset || clip.offset || 0) / 4;
     if (!(length > 0) || !Number.isFinite(end - offset)) continue;
@@ -53,7 +56,15 @@ export function notesIn(song, trackId) {
       }
     }
   }
-  return score.sort((a, b) => a.beat - b.beat);
+  // Within one gate fade the second hit would cut off the first. Keep their actual times for drawing.
+  score.sort((a, b) => a.beat - b.beat);
+  let onset;
+  for (const note of score) {
+    const gap = onset == null ? Infinity : song.tempo?.secondsBetween(onset, note.beat) ?? (note.beat - onset) * 60 / (song.bpm || 120);
+    if (gap > GLIDE) onset = note.beat;
+    note.onset = onset;
+  }
+  return score;
 }
 
 /** One mixed signal: any chosen note at an onset opens it, even if another strikes with it. */
@@ -64,9 +75,9 @@ export function turnsOf(song, only, trackId) {
   if (!score.length) return null;
   const wanted = new Set(choice.notes.map(key)), turns = [];
   for (let i = 0; i < score.length;) {
-    const beat = score[i].beat;
+    const beat = score[i].onset;
     let open = false;
-    do { if (wanted.has(key(score[i]))) open = true; i++; } while (i < score.length && score[i].beat - beat < 1e-9);
+    do { if (wanted.has(key(score[i]))) open = true; i++; } while (i < score.length && score[i].onset === beat);
     if (open !== turns.at(-1)?.open) turns.push({ beat, open });
   }
   if (turns.some((turn) => turn.open)) return turns;

@@ -7,7 +7,9 @@ import { TempoMap } from '@/lib/automation/tempoMap';
 import { movedBy, hear, RATE } from '../transient/listen.js';
 import { partFor } from '../limiter/listen.js';
 import { soundsIn } from '../transient/sounds.js';
-import { cleanOnly, hitsOf, key, notesIn, phraseEnds, valid } from './notes.js';
+import { overBy } from '../transient/rules.js';
+import { routeOf } from './route.js';
+import { cleanOnly, hitsOf, key, notesIn, phraseEnds, turnsOf, valid } from './notes.js';
 
 export const PAGE = 8;
 export const pageAt = (beat) => Math.max(0, Math.floor(beat / PAGE) * PAGE);
@@ -23,7 +25,7 @@ export function scoreOf(live, at) {
     beats: clips.reduce((end, c) => Math.max(end, (+c.startTime || 0) + (+c.duration || 4)), 0),
   };
   const part = partFor(song, at), audio = part.clips.filter((c) => c.type === 'audio');
-  const send = id !== 'master' && live.tracks.some((t) => t.sends?.some((s) => s.busId === id));
+  const { own, send } = routeOf(id, live.tracks);
   const sounds = new Map(soundsIn(song, id).map((s) => [s.id, s]));
   const names = new Map(live.instruments.map((i) => [i.id, i.name]));
   const score = notesIn(song, id).map((n) => ({
@@ -37,7 +39,7 @@ export function scoreOf(live, at) {
   const counts = new Map();
   for (const n of score) counts.set(n.key, (counts.get(n.key) || 0) + 1);
   const first = Math.min(score[0]?.beat ?? Infinity, ...audio.map((c) => +c.startTime || 0));
-  return { song, part, score, counts, audio, send, many, kit, shortcut, moves: movedBy(song, at),
+  return { song, part, score, counts, audio, own, send, many, kit, shortcut, moves: movedBy(song, at),
     first: Number.isFinite(first) ? pageAt(first) : 0, last: pageAt(song.beats - 1e-6) };
 }
 
@@ -77,19 +79,71 @@ export async function waveform({ song, part }, from, worker) {
   return worker('wave', { dry, edges });
 }
 
-export async function sample({ song, part }, at, from, settings, run, left) {
+// Keep all onsets for the gate but remove the entire selected strokes from the audio we test for spill.
+async function spillOf(source, id, from, settings) {
+  const { song, part, score } = source;
+  const wanted = selection(source, settings.only);
+  const hits = new Set(score.filter((n) => wanted.has(n.key)).map((n) => n.onset));
+  const last = score.findLast((n) => hits.has(n.onset) && n.beat < from + PAGE);
+  if (!last || !score.some((n) => !hits.has(n.onset) && n.onset < last.onset)) return null;
+  const omit = new Set(score.filter((n) => hits.has(n.onset)).map((n) => n.key));
+  const patterns = {};
+  for (const [patternId, pattern] of Object.entries(part.options.patterns)) {
+    const data = {};
+    for (const [instrumentId, notes] of Object.entries(pattern.data || {})) {
+      if (!Array.isArray(notes)) continue;
+      data[instrumentId] = notes.filter((n) => n && !omit.has(key({ patternId, instrumentId, noteId: n.id })));
+    }
+    patterns[patternId] = { ...pattern, data };
+  }
+  const voices = await excerpt(song, { ...part, options: { ...part.options, patterns } }, from);
+  // The render includes a ring-out. Do not report spill from a pick on the next page.
+  const turns = turnsOf(song, settings.only, id).filter(({ beat }) => beat < from + PAGE).map(({ beat, open }) => ({ frame: Math.round(song.map.secondsBetween(from, beat) * RATE), open }));
+  turns.push({ frame: Math.round(song.map.secondsBetween(from, from + PAGE) * RATE), open: false });
+  return { voices, turns, bpm: song.map.bpmAt(from) };
+}
+
+export async function sample(source, at, from, settings, run, left) {
+  const { song, part, send, moves } = source;
   const read = (path) => excerpt(song, path, from);
   const dry = await read(part);
   if (left()) return null;
+  // With an automated switch, subtract the actual direct path (including its fades) in the meter.
+  let original;
+  if (settings.engine && moves.has('direct')) {
+    const plan = new Map([...song.plan].filter(([, { target }]) => target.effectId !== at[1] || target.key !== 'wet'));
+    original = await read(through({ ...song, plan }, at, { ...settings, wet: 0 }, false));
+    if (left()) return null;
+  }
   const wet = await read(through(song, at, settings, false));
   if (left()) return null;
   // Keep automation on the other controls, but the reference must not regenerate.
   const plan = new Map([...song.plan].filter(([, { target }]) => target.effectId !== at[1] || !['feedbackLeft', 'feedbackRight'].includes(target.key)));
   const first = await read(through({ ...song, plan }, at, { ...settings, feedbackLeft: 0, feedbackRight: 0 }, false));
   if (left()) return null;
-  const base = await read(through(song, at, null, true));
+  // The parallel path already carries the original. Its reference is a silent return.
+  const reference = send ? { ...settings, engine: 1, direct: 0, wet: 0 } : null;
+  const bare = { ...song, plan: new Map([...song.plan].filter(([, { target }]) => target.effectId !== at[1])) };
+  const base = await read(through(bare, at, reference, true));
   if (left()) return null;
   const mix = await read(through(song, at, settings, true));
   if (left()) return null;
-  return run('measure', { rate: RATE, dry, wet, first, base, mix, volume: song.tracks.master?.gain ?? 1, settings });
+  const volume = song.tracks.master?.gain ?? 1;
+  const spill = settings.engine && settings.only && settings.wet && !source.audio.length && !moves.size
+    ? await spillOf(source, at[0], from, settings) : null;
+  if (left()) return null;
+  const result = await run('measure', { rate: RATE, dry, original, wet, first, base, mix, volume, settings, spill });
+  if (!overBy(result.peak, result.beforePeak)) return result;
+  let wetLevel = result.safeWet;
+  result.safeWet = null;
+  if (moves.has('wet') || (send && settings.engine && settings.direct)) return result;
+  for (let trial = 0; trial < 4 && !left(); trial++) {
+    const check = await read(through(song, at, { ...settings, wet: wetLevel }, true));
+    if (left()) return null;
+    const peak = await run('peak', { mix: check, volume });
+    if (!overBy(peak, result.beforePeak)) { result.safeWet = wetLevel; break; }
+    if (!wetLevel) break;
+    wetLevel = trial === 2 ? 0 : Math.floor(wetLevel * 50) / 100;
+  }
+  return result;
 }

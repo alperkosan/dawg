@@ -1,4 +1,4 @@
-import { countOf, levelOf, HEARD } from '../../../../public/worklets/delay/rules.js';
+import { countOf, mixOf, levelOf, HEARD } from '../../../../public/worklets/delay/rules.js';
 import { beats, seconds, clamp } from '@/lib/audio/effects/delay/rules';
 export function draw(area, {
   q,
@@ -35,6 +35,7 @@ export function draw(area, {
     last = el('last'),
     notes = q.notes,
     holder = el('notes');
+  const direct = off || mixOf(a).dry > 0;
   const active = i => !picked.size || picked.has(notes[i]?.key);
   const N = countOf(a),
     step = beats(a),
@@ -49,10 +50,12 @@ export function draw(area, {
   const length = n => Math.min(n.len, q.beats - n.beat);
   const when = (beat, k) => a.tempoSync ? beat + k * step : q.map.beatAfter(q.from + beat, k * seconds(a)) - q.from;
   const lastEnd = record ? q.beats : Math.max(0, ...notes.map(n => n.beat + length(n)));
-  const limit = show ? Math.max(q.beats, when(lastEnd, Math.max(N, 1))) : q.beats;
+  // Leave space for the loudest repeat train. A vertical drag must never move the score.
+  const roomFor = a.engine ? countOf({ ...a, wet: 1 }) : Math.max(N, 1);
+  const limit = show ? Math.max(q.beats, when(lastEnd, roomFor)) : q.beats;
   // İlk üç tekrarın ve iki ölçünün ölçeği ortak. Yalnız çok uzun kuyruk daralır.
-  const split = Math.min(limit, Math.max(q.beats, when(origin, Math.min(3, N))));
-  const span = N <= 12 ? limit : Math.min(limit, Math.max(q.beats + 6, split + Math.max(3, N * (mini ? .15 : .085))));
+  const split = Math.min(limit, Math.max(q.beats, when(origin, Math.min(3, roomFor))));
+  const span = roomFor <= 12 ? limit : Math.min(limit, Math.max(q.beats + 6, split + Math.max(3, roomFor * (mini ? .15 : .085))));
   const unit = (w - left - right) / span,
     tail = limit > split ? unit * (span - split) / (limit - split) : unit;
   const at = t => left + Math.min(split, t) * unit + Math.max(0, t - split) * tail;
@@ -116,7 +119,12 @@ export function draw(area, {
     if (kit) {
       ctx.textAlign = 'right';
       ctx.fillStyle = '#f7d4bc';
-      ctx.fillText(notes.find(n => n.lane === name).name.slice(0, mini ? 9 : 14), left - 8, y, left - 12);
+      let label = notes.find(n => n.lane === name).name;
+      if (ctx.measureText(label).width > left - 12) {
+        while (label && ctx.measureText(label + '…').width > left - 12) label = label.slice(0, -1).trimEnd();
+        label += '…';
+      }
+      ctx.fillText(label, left - 8, y);
     }
   });
   const geometry = n => ({
@@ -234,7 +242,7 @@ export function draw(area, {
     ctx.fillStyle = color;
     ctx.fillRect(snap(x), snap(y - t / 2), head, t);
   }
-  if (record) wave(left, noteY, unit * q.beats, thickness, '#fff0d5');
+  if (record) wave(left, noteY, unit * q.beats, thickness, direct ? '#fff0d5' : '#fff0d54d');
   notes.forEach((n, i) => {
     const {
         x,
@@ -245,17 +253,19 @@ export function draw(area, {
     if (lit) {
       ctx.shadowColor = '#ff985c';
       ctx.shadowBlur = 10;
-      shape(x - 1, y, width + 2, thickness + 1, '#ff9d50');
+      shape(x - 1, y, width + 2, thickness + 1, null, '#ff9d50');
       ctx.shadowBlur = 0;
     }
-    if (extra.includes(i) && !lit) {
+    if (!direct) {
+      shape(x, y, width, thickness, null, extra.includes(i) ? '#ff815e' : active(i) ? '#fff3d8' : '#b5998577');
+    } else if (extra.includes(i) && !lit) {
       shape(x, y, width, thickness, null, '#ff815e');
       ctx.save();
       ctx.clip();
       ctx.fillStyle = '#e66c4f';
       ctx.fillRect(x, y, width, thickness / 2);
       ctx.restore();
-    } else shape(x, y, width, thickness, lit ? '#fffde4' : active(i) ? preview.length ? '#ad9582' : '#fff3d8' : null, active(i) ? '#2c1b14' : '#b59985bb');
+    } else shape(x, y, width, thickness, lit ? '#fffde4' : off || active(i) ? preview.length ? '#ad9582' : '#fff3d8' : '#ad9582', active(i) ? '#2c1b14' : '#b59985bb');
   });
   notes.forEach((n, i) => {
     const b = holder.children[i],

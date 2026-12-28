@@ -38,6 +38,14 @@ describe('chosen echoes', () => {
     expect(turnsOf(song({ clips: [{ patternId: 'p', muted: true }] }), pick('a'), id)).toBeNull();
   });
 
+  it('keeps humanized hits in one gate fade together, without merging later notes', () => {
+    const k = [hit('early', 3.99, 42), hit('snare', 4), hit('late', 4.02, 42), hit('next', 4.04, 42)];
+    const s = song({ bpm: 120, patterns: { p: { ...pattern, data: { k } } } });
+    expect(notesIn(s, 't').map((x) => x.onset)).toEqual([3.99 / 4, 3.99 / 4, 3.99 / 4, 1.01]);
+    expect(turnsOf(s, pick('snare'), 't')).toEqual([on(3.99 / 4), off(1.01)]);
+    expect(turnsOf({ ...s, tempo: new TempoMap(60) }, pick('snare'), 't')).toEqual([on(3.99 / 4), off(4.02 / 4)]);
+  });
+
   it('never transfers a pick to a different player or a copy of the pattern', () => {
     const s = song({ instruments: [kit, { ...kit, id: 'b' }], patterns: { p: { ...pattern, data: { ...pattern.data, b: [hit('b', 10)] } }, q: pattern },
       clips: [{ patternId: 'q', duration: 4 }, { patternId: 'p', startTime: 4, duration: 4 }] });

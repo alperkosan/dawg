@@ -23,7 +23,7 @@ afterEach(() => {
 
 it('keeps old Delay timing and engine, and saves a note choice and character through a round trip', async () => {
   const type = 'ModernDelay', only = { notes: [{ patternId: 'p', instrumentId: 'keys', noteId: 'a' }] };
-  const settings = { engine: 1, timing: 1, delayModel: 4, duck: 0.5, lowCut: 180, only };
+  const settings = { engine: 1, direct: 0, wet: 0.78, timing: 1, delayModel: 4, duck: 0.5, lowCut: 180, only };
   await ProjectSerializer.deserializeMixer({ tracks: [{ id: 't', type: 'track', insertEffects: [
     { type, id: 'old', parameters: { wet: 0.4 } }, { type, id: 'chosen', settings },
   ] }] });
@@ -38,13 +38,13 @@ it('keeps old Delay timing and engine, and saves a note choice and character thr
 it('restores a sparse legacy Delay exactly after a single upgrade', async () => {
   const at = ['master', 'legacy'];
   await ProjectSerializer.deserializeMixer({ master: { id: 'master', type: 'master', insertEffects: [
-    { id: at[1], type: 'ModernDelay', settings: { timeLeft: 0.34, timeRight: 0.55, feedbackRight: 0.43 } },
+    { id: at[1], type: 'ModernDelay', settings: { wet: 1, timeLeft: 0.34, timeRight: 0.55, feedbackRight: 0.43 } },
   ] } });
   vi.spyOn(EffectService, 'updateEffectParam').mockImplementation(() => {});
   const old = memory(at);
   put(at, upgrade({ ...ENGINE, ...old.settings }));
   const command = step(at, old, ENGINE);
-  expect(memory(at).settings.engine).toBe(1);
+  expect(memory(at).settings).toMatchObject({ engine: 1, direct: 0, wet: 1 });
   command.undo();
   expect(memory(at)).toEqual(old);
 });

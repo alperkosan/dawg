@@ -13,7 +13,7 @@
  */
 import { Echo } from '../delay/echo.js';
 import { NoteGate } from '../delay/gate.js';
-import { stepOf } from '../delay/rules.js';
+import { mixOf, stepOf } from '../delay/rules.js';
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
@@ -215,6 +215,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
       { name: 'noteDivision', defaultValue: 3, minValue: 0, maxValue: 9 },
       // BPM (for tempo sync calculation)
       { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 },
+      { name: 'direct', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
       // Engine 1: Hz below which nothing echoes (0: everything does), and how far an echo steps back while a note is struck
       { name: 'lowCut', defaultValue: 0, minValue: 0, maxValue: 1000 },
@@ -311,6 +312,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const s = this.values ??= {};
     s.time = stepOf({ tempoSync: p('tempoSync'), noteDivision: p('noteDivision'), timeLeft: p('timeLeft') }, bpm);
     s.model = Math.round(p('delayModel')); s.feedback = p('feedbackLeft'); s.pingPong = p('pingPong'); s.wet = p('wet'); s.width = p('width');
+    s.direct = parameters.direct?.[0] ?? 1;
     s.highCut = p('filterFreq'); s.lowCut = p('lowCut'); s.duck = p('duck');
     // A tempo step can fall anywhere in a block. Live blocks and file blocks seldom start on the same sample.
     const tempos = parameters.bpm, last = tempos[tempos.length - 1];
@@ -410,8 +412,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     left.setTime(Math.min(6, syncTime || p('timeLeft')) * sr, glide, diffusion > 0, legacy);
     right.setTime(Math.min(6, syncTime || p('timeRight')) * sr, glide, diffusion > 0, legacy);
 
-    const wet = p('wet');
-    const level = legacy ? 1 / Math.hypot(1 - wet, wet) : 1;
+    const mix = mixOf({ engine: 0, timing: this.timing, wet: p('wet') });
     const colour = [0, 1.5, 1.2, 0][this.model];
     const cutoff = Math.min(p('filterFreq'), [20000, 5000, 8000, 6000][this.model]);
     const sat = p('saturation');
@@ -423,8 +424,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
     const drive = 1 + 30 * (legacy ? sat : sat * sat);
     const warm = this.current && !this.satReady && sat > 0.0001;
     const target = {
-      dry: legacy ? (1 - wet) * level : Math.min(1, 2 * (1 - wet)),
-      wet: wet * level, width: (1 - p('width')) / 2, ping: p('pingPong'),
+      dry: mix.dry, wet: mix.wet, width: (1 - p('width')) / 2, ping: p('pingPong'),
       fbL: p('feedbackLeft'), fbR: p('feedbackRight'),
       pole: Math.exp(-TAU * cutoff / sr), colour,
       noise: this.model === 3 ? 0.0001 : 0,
@@ -717,7 +717,7 @@ class ModernDelayProcessor extends AudioWorkletProcessor {
   }
 }
 
-const NAMES = ModernDelayProcessor.parameterDescriptors.map(p => p.name);
+const NAMES = ModernDelayProcessor.parameterDescriptors.map(p => p.name).filter(name => name !== 'direct');
 const DEFAULTS = Object.fromEntries(ModernDelayProcessor.parameterDescriptors.map(p => [p.name, p.defaultValue]));
 
 registerProcessor('modern-delay-processor', gated(ModernDelayProcessor, { hold: 7 }));

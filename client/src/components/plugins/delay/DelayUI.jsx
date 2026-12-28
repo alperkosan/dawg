@@ -9,7 +9,7 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { bringBack, canTakeBack, memory, put, step, takeBack } from '@/lib/audio/effects/transient/steps';
 import { key, cleanOnly } from '@/lib/audio/effects/delay/notes';
-import { ENGINE, divisions, nudge, upgrade, warning, stepOf } from '@/lib/audio/effects/delay/rules';
+import { ENGINE, divisions, mixOf, nudge, upgrade, warning, stepOf } from '@/lib/audio/effects/delay/rules';
 import { PAGE, pageAt, pageOf, selection } from '@/lib/audio/effects/delay/listen';
 import { useScore, useStudy } from '@/lib/audio/effects/delay/study';
 import { usePlugin } from '../kit';
@@ -130,7 +130,8 @@ export default function DelayUI(props) {
     once({ only: source.score.every((v) => next.has(v.key)) ? null : cleanOnly({ notes }) });
   };
   const factory = p.presets.factory.map((x) => ({
-    ...x, name: x.settings.engine ? t(x.id) : x.name, category: t(x.settings.engine ? 'new' : 'old'),
+    ...x, settings: source?.send && x.settings.engine ? { ...x.settings, direct: 0, wet: 1 } : x.settings,
+    name: x.settings.engine ? t(x.id) : x.name, category: t(x.settings.engine ? 'new' : 'old'),
   }));
   const title = factory.find((x) => x.id === effect.presetId)?.name || effect.presetName || tr('plate.presets');
   const loadPreset = (preset) => { begin(); p.loadPreset(preset); settle(); };
@@ -145,18 +146,22 @@ export default function DelayUI(props) {
   </header>;
 
   const main = () => {
-    const { send, moves, shortcut, kit } = source, { text, clue, extra, repeat } = words({ a, q, source, picked, off, bypass: p.bypass, t, locale });
-    const fix = !off && !measured?.failed && warning(measured, a, send);
+    const { send, moves, shortcut, kit } = source;
+    const ringing = measured?.from === from && measured.ringing;
+    const { text, clue, extra } = words({ a, q, source, picked, off, bypass: p.bypass, ringing, t, locale });
+    const direct = mixOf(a).dry > 0;
+    const misplaced = !off && a.engine && !moves.has('direct') && (send ? direct : source.own && !direct);
+    const fix = !misplaced && !off && !measured?.failed && warning(measured, a, send);
     const targets = new Set(shortcut?.notes.map(key)), canPick = Boolean(a.engine && q.notes.some((v) => v.selectable));
     const previewed = preview ? q.notes.flatMap((v, i) => targets.has(v.key) ? [i] : []) : [];
     const view = { q, blank: !source.score.length && !source.audio.length, off, mini, a: hint == null ? a : { ...a, noteDivision: hint }, focus, picked, extra, preview: previewed, peaks, t, locale };
-    const info = fix ? ['lows', 'rise', 'peak'].map((k, i) => t(k) + ' ' + [measured.bass, measured.rise, measured.peak][i].toFixed(1) + ' dB').join(' · ') : '';
+    const info = fix ? ['lows', 'rise', 'beforePeak', 'peak'].map((k, i) => t(k) + ' ' + [measured.bass, measured.rise, measured.beforePeak, measured.peak][i].toFixed(1) + ' dB').join(' · ') : '';
     const label = interval(a, t), synced = a.tempoSync && a.engine;
     return <>
       <div className="summary">
         <strong className="result" title={text} aria-live="polite">{text}</strong>
-        {!details && !q.empty && <div className="legend"><i />{t(q.record ? 'record' : 'note')}{!off && <><i />{t('echo')}</>}</div>}
-        {fix && <div className="warning" role="status" title={info}><span>{t(fix[0])}</span><button className="fix" onClick={() => once(fix[2])}>{t(fix[1])}</button></div>}
+        {!details && !q.empty && <div className={'legend' + (off || direct ? '' : ' hollow')}><i />{t(q.record ? 'record' : 'note')}{!off && <><i />{t('echo')}</>}</div>}
+        {fix && <div className="warning" role="status" title={info}><span>{t(!fix[1] && moves.has('wet') ? 'automated' : fix[0])}</span>{fix[1] && <button className="fix" onClick={() => once(fix[2])}>{t(fix[1])}</button>}</div>}
         {(source.last > 0 || from > 0) && <div className="pages">
           <button title={t('prev')} disabled={playing || from <= 0} onClick={() => show(from - PAGE)}><ChevronLeft /></button>
           {from / 4 + 1}–{from / 4 + 2}
@@ -173,7 +178,6 @@ export default function DelayUI(props) {
               onClick={() => { once({ only: shortcut }); setFocus(q.notes.findIndex((n) => targets.has(n.key))); }}>{t(kit ? 'snares' : mini ? 'short' : 'ends')}</button>}
           {a.engine > 0 && (canPick || picked.size > 0) && <button className="all" aria-pressed={!picked.size} title={t('all')} onClick={() => { setFocus(0); once({ only: null }); }}>{t(mini ? 'allShort' : 'all')}</button>}
         </div>
-        {picked.size > 0 && !q.empty && <div className="repeat"> {repeat && t('repeat')} {!mini && t('tails')}</div>}
         <div className={'spacing' + (synced ? '' : ' old')} onContextMenu={a.tempoSync ? menu('noteDivision') : undefined}>
           <b>{t('space')}{moves.has('noteDivision') && ' ↗'}</b>
           {synced ? <div className="divisions" role="group" aria-label={t('space')}>
@@ -190,12 +194,14 @@ export default function DelayUI(props) {
           </div><span className="says">{t('desc' + a.delayModel)}</span></> : <span>{model(a)} · {t('legacy')}</span>}
         </div>
       </section>}
+      {!!misplaced && <div className="routing" role="status">
+        {t(send ? 'send' : 'channel')}
+        <button className="notice" onClick={() => once({ direct: send ? 0 : 1 })}>{t(send ? 'fixSend' : 'fixChannel')}</button>
+      </div>}
       <footer><b>{t('listen')}</b><div className="ab">
         <button disabled={p.bypass} aria-pressed={off} onClick={() => setPlain(true)}>{t('before')}</button>
         <button disabled={p.bypass} aria-pressed={!off} onClick={() => setPlain(false)}>{t('with')}</button>
       </div>
-      {send && a.wet < 1 && <button className="notice" title={t('send')} onClick={() => once({ wet: 1 })}>{t('fixSend')}</button>}
-      {!q.empty && !p.bypass && (!measured || measured.failed) && <span className="status" title={t(measured ? 'failed' : 'waiting')} />}
       {trackId !== 'master' && <button className="solo" aria-pressed={alone} onClick={() => setAlone(!alone)}>{t('solo')}</button>}
       </footer>
     </>;
