@@ -13,6 +13,7 @@ import { isAutomation } from '@/lib/automation/songAutomation';
 import { textAt } from '@/lib/automation/targets';
 import { bendTo, curveHit, curveView, dragPoint, dropPoint, insertPoint, straighten, toggleHold } from '@/lib/automation/curveGestures';
 import { CLIP_HEADER } from '../renderers/fades';
+import { clipHeightIn, clipInset } from '../clipBox';
 
 const DOUBLE = 320; // ms
 const START = 3; // px before a press becomes a drag
@@ -27,8 +28,8 @@ export function useCurveEditing({ viewport, tracks, pixelsPerBeat, trackHeight, 
   const bodyOf = useCallback((clip) => {
     const row = tracks.findIndex((track) => track.id === clip.trackId);
     return {
-      x: clip.startTime * pixelsPerBeat, y: row * trackHeight + 4 + CLIP_HEADER,
-      width: clip.duration * pixelsPerBeat, height: trackHeight - 8 - CLIP_HEADER,
+      x: clip.startTime * pixelsPerBeat, y: row * trackHeight + clipInset(trackHeight) + CLIP_HEADER,
+      width: clip.duration * pixelsPerBeat, height: clipHeightIn(trackHeight) - CLIP_HEADER,
     };
   }, [tracks, pixelsPerBeat, trackHeight]);
 

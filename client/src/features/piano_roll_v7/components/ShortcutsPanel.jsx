@@ -103,6 +103,8 @@ const SHORTCUTS_BY_LOCALE = {
             { keys: ['Shift', 'Wheel'], description: 'Horizontal scroll (timeline)' },
             { keys: ['Ctrl', 'Wheel'], description: 'Horizontal zoom in / out around cursor (time axis)' },
             { keys: ['Ctrl', 'Shift', 'Wheel'], description: 'Vertical zoom in / out (piano key row height)' },
+            { keys: ['+', '/', '-'], description: 'Zoom the time in / out (Shift: the key height)' },
+            { keys: ['Ctrl', '0'], description: 'Zoom as it was' },
             { keys: ['Middle Drag'], description: 'Pan canvas freely' },
             { keys: ['Ctrl', 'Shift', 'D'], description: 'Toggle developer FPS/LOD performance HUD' },
             { keys: ['?', '/', 'H'], description: 'Toggle this shortcuts guide' },

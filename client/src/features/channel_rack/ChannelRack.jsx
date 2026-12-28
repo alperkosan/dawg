@@ -19,6 +19,8 @@ import EventBus from '@/lib/core/EventBus';
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
 import { Copy, X, Download, Snowflake } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
+import { RackRows, RackSteps } from './RackBars';
+import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import InstrumentRow from './InstrumentRow';
 import TimelineCanvas from './TimelineCanvas'; // ⚡ PERFORMANCE: Canvas-based timeline (replaces DOM nodes)
 import UnifiedGridContainer from './UnifiedGridContainer'; // 🚀 REVOLUTIONARY: Single canvas for all instruments
@@ -91,8 +93,7 @@ function ChannelRackComponent() {
     createPattern,
     duplicatePattern,
     deletePattern,
-    renamePattern,
-    setPatternLength
+    renamePattern
   } = arrangementData;
 
   const {
@@ -142,7 +143,6 @@ function ChannelRackComponent() {
   } = useSampleDrop();
 
   // ⚡ PERFORMANCE: Track scroll position for timeline + legacy mini views
-  const [scrollX, setScrollX] = useState(0);
   const [viewportWidth, setViewportWidth] = useState(1000);
 
   // Refs
@@ -189,34 +189,8 @@ function ChannelRackComponent() {
   // ✅ Memoize expensive calculations
   const activePattern = useMemo(() => patterns[activePatternId], [patterns, activePatternId]);
 
-  // ⚡ DYNAMIC PATTERN LENGTH: Use pattern.length if defined, otherwise calculate
-  const audioLoopLength = useMemo(() => {
-    if (!activePattern) return 64;
-
-    // ✅ Use explicit pattern length if defined
-    if (activePattern.length && typeof activePattern.length === 'number') {
-      return activePattern.length;
-    }
-
-    // Fallback: Calculate based on note data
-    if (!activePattern.data) return 64;
-
-    let maxNoteTime = 0;
-    Object.values(activePattern.data).forEach(notes => {
-      if (!Array.isArray(notes)) return;
-      notes.forEach(note => {
-        if (note.time > maxNoteTime) {
-          maxNoteTime = note.time;
-        }
-      });
-    });
-
-    // Round up to next bar (16 steps)
-    const minLength = 64; // Minimum 4 bars
-    const roundedLength = Math.ceil((maxNoteTime + 1) / 16) * 16; // +1 to include last note
-
-    return Math.max(minLength, roundedLength);
-  }, [activePattern]);
+  // As long as its notes are: the same count the pattern is played by
+  const audioLoopLength = useMemo(() => calculatePatternLoopLength(activePattern), [activePattern]);
 
   const [virtualSteps, setVirtualSteps] = useState(() =>
     Math.max(audioLoopLength + VIRTUAL_STEPS_BUFFER, 256)
@@ -295,21 +269,14 @@ function ChannelRackComponent() {
     };
     updateViewport();
 
-    // Track scroll position
-    const handleScroll = () => {
-      setScrollX(mainGrid.scrollLeft);
-    };
-
     // ✅ FIX: Use ResizeObserver instead of window resize (for panel resize)
     const resizeObserver = new ResizeObserver(() => {
       updateViewport();
     });
 
-    mainGrid.addEventListener('scroll', handleScroll, { passive: true });
     resizeObserver.observe(mainGrid);
 
     return () => {
-      mainGrid.removeEventListener('scroll', handleScroll);
       resizeObserver.disconnect();
     };
   }, [isChannelRackVisible]);
@@ -390,6 +357,8 @@ function ChannelRackComponent() {
   }, [isPlaying, followPlayheadMode, playbackMode, viewportWidth, isChannelRackVisible]);
 
 
+  const pauseFollowingRef = useRef(null);
+
   // Following the playhead waits until two seconds after the user's last scroll or press
   useEffect(() => {
     const boxes = [scrollContainerRef.current, instrumentListRef.current].filter(Boolean);
@@ -399,6 +368,7 @@ function ChannelRackComponent() {
       clearTimeout(timer);
       timer = setTimeout(() => { userInteractionRef.current = false; }, 2000);
     };
+    pauseFollowingRef.current = pauseFollowing; // the bar under the steps
     for (const box of boxes) for (const type of ['wheel', 'mousedown']) box.addEventListener(type, pauseFollowing, { passive: true });
     return () => {
       clearTimeout(timer);
@@ -420,17 +390,12 @@ function ChannelRackComponent() {
       } else {
         commandManager.execute(new AddNoteCommand(instrumentId, step));
 
-        const projectedLength = Math.ceil((step + 1) / 16) * 16;
-        const currentLength = livePattern.length || audioLoopLength;
-        if (projectedLength > currentLength) {
-          setPatternLength(state.activePatternId, projectedLength);
-        }
-        handleExtendVirtualSteps(projectedLength);
+        handleExtendVirtualSteps(step + 1);
       }
     } catch (error) {
       console.error('Error toggling note:', error);
     }
-  }, [audioLoopLength, handleExtendVirtualSteps, setPatternLength]);
+  }, [handleExtendVirtualSteps]);
 
   // Direct paint/erase setter for smooth left-drag paint & right-drag batch erase
   const handleSetStepNote = useCallback((instrumentId, step, shouldExist) => {
@@ -446,13 +411,7 @@ function ChannelRackComponent() {
       if (shouldExist) {
         if (existingNotes.length > 0) return;
         commandManager.execute(new AddNoteCommand(instrumentId, step));
-
-        const projectedLength = Math.ceil((step + 1) / 16) * 16;
-        const currentLength = livePattern.length || audioLoopLength;
-        if (projectedLength > currentLength) {
-          setPatternLength(livePatternId, projectedLength);
-        }
-        handleExtendVirtualSteps(projectedLength);
+        handleExtendVirtualSteps(step + 1);
       } else {
         if (existingNotes.length === 0) return;
         existingNotes.forEach(note => {
@@ -462,18 +421,7 @@ function ChannelRackComponent() {
     } catch (error) {
       console.error('Error setting step note:', error);
     }
-  }, [audioLoopLength, handleExtendVirtualSteps, setPatternLength]);
-
-  const handleCyclePatternBars = useCallback((direction = 1) => {
-    const barPresets = [1, 2, 4, 8, 16];
-    const currentBars = Math.max(1, Math.round(audioLoopLength / 16));
-    const idx = barPresets.findIndex(b => b >= currentBars);
-    const baseIdx = idx === -1 ? barPresets.length - 1 : idx;
-    const nextIdx = (baseIdx + direction + barPresets.length) % barPresets.length;
-    const nextSteps = barPresets[nextIdx] * 16;
-    setPatternLength(activePatternId, nextSteps);
-    handleExtendVirtualSteps(nextSteps);
-  }, [audioLoopLength, activePatternId, setPatternLength, handleExtendVirtualSteps]);
+  }, [handleExtendVirtualSteps]);
 
   const mixerTracks = useMixerStore(state => state.mixerTracks);
 
@@ -711,18 +659,6 @@ function ChannelRackComponent() {
         <div className="channel-rack-layout__corner-right">
           <button
             type="button"
-            className="channel-rack-layout__length-pill"
-            onClick={() => handleCyclePatternBars(1)}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              handleCyclePatternBars(-1);
-            }}
-            title="Pattern uzunluğu (Sol tık: artır • Sağ tık: azalt)"
-          >
-            {Math.max(1, Math.round(audioLoopLength / 16))} bar
-          </button>
-          <button
-            type="button"
             className="channel-rack-layout__mgmt-btn"
             onClick={handleQuickRenderActivePattern}
             disabled={isRenderingPatternAudio}
@@ -786,7 +722,6 @@ function ChannelRackComponent() {
           currentPosition={displayPosition}
           onPositionChange={null} // ✅ TimelineController handles store updates now
           height={32} // Timeline height in pixels
-          scrollX={scrollX}
           scrollContainerRef={scrollContainerRef} // ✅ PERFORMANCE: Direct scroll access for low-latency sync
           viewportWidth={viewportWidth}
           activePattern={activePattern} // ✅ For note preview on seek
@@ -815,6 +750,10 @@ function ChannelRackComponent() {
           onExtendSteps={handleExtendVirtualSteps}
         />
       </div>
+
+      <div className="channel-rack-layout__map-corner" />
+      <RackSteps gridRef={scrollContainerRef} patternLength={audioLoopLength} onMove={() => pauseFollowingRef.current?.()} />
+      <RackRows gridRef={scrollContainerRef} />
 
       {/* ✅ FIX: Panels moved to App.jsx level to avoid Channel Rack overflow issues */}
       {/* Audio Export Panel and Instrument Picker are now rendered at App level */}

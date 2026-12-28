@@ -58,18 +58,18 @@ describe('Music Production Bug Fixes Regression Suite', () => {
     });
 
     describe('Pattern & Arrangement loop length calculations', () => {
-        it('respects explicit pattern.length and supports >256 steps', () => {
+        it('goes by the notes, not by a length that was set, and supports >256 steps', () => {
             const emptyCustom = { id: 'p1', length: 128, data: {} };
-            expect(calculatePatternLoopLength(emptyCustom)).toBe(128);
+            expect(calculatePatternLoopLength(emptyCustom)).toBe(16);
 
             const longPattern = {
                 id: 'p2',
-                length: 320,
+                length: 640,
                 data: {
                     'kick-1': [{ time: 280, length: 1, pitch: 'C5' }]
                 }
             };
-            expect(calculatePatternLoopLength(longPattern)).toBe(320);
+            expect(calculatePatternLoopLength(longPattern)).toBe(288);
         });
 
         it('converts Arrangement V2 clips in beats to steps (*4) instead of bars (*16)', () => {
@@ -156,7 +156,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
             const newId = useArrangementStore.getState().duplicatePattern('pattern-1');
             expect(newId).toBe('pattern-2');
             const copy = useArrangementStore.getState().patterns[newId!];
-            expect(copy.length).toBe(32);
+            expect(copy.settings.length).toBe(32);
             expect(useArrangementStore.getState().patterns['pattern-1']).toBeDefined();
         });
     });
@@ -254,7 +254,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
         it('PlaybackService._getPatternLength reads real pattern length instead of hardcoding 64', () => {
             useArrangementStore.setState({
                 patterns: {
-                    'pattern-1': { id: 'pattern-1', name: '2-Bar Groove', length: 32, data: { 'kick-1': [{ id: 'n1', time: 0, pitch: 'C4' }] }, settings: {} }
+                    'pattern-1': { id: 'pattern-1', name: '2-Bar Groove', length: 32, data: { 'kick-1': [{ id: 'n1', time: 20, pitch: 'C4' }] }, settings: {} }
                 },
                 activePatternId: 'pattern-1'
             });

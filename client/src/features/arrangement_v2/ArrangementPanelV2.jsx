@@ -8,8 +8,8 @@
  * - Zenith theme styling
  */
 
-import React, { useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
-import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_X } from './hooks';
+import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
+import { useArrangementCanvas, useClipInteraction, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
@@ -23,7 +23,6 @@ import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 // ✅ PHASE 2: Design Consistency - Using component library
-import { Button } from '@/components/controls/base/Button';
 import { drawGrid, renderAudioClip, renderPatternClip } from './renderers';
 import { firstFreeStart, instrumentsInClip } from './clipPlacement';
 import { arrangementTexts, useArrangementTexts } from './arrangementTexts';
@@ -40,6 +39,12 @@ import { TrackHeader } from './components/TrackHeader';
 import { ClipContextMenu } from './components/ClipContextMenu';
 import { ArrangementToolbar } from './components/ArrangementToolbar';
 import { ArrangementMinimap } from './components/ArrangementMinimap';
+import { ViewBar } from '@/components/timeline/ViewBar';
+import { ScaleCorner } from '@/components/timeline/ScaleCorner';
+import { BAR_WIDTH, visibleRange } from '@/lib/ui/viewRange';
+import { withLanes } from '@/lib/ui/lanes';
+import { HANDLES_FROM, clipHeightIn, clipInset } from './clipBox';
+import { EmptyLane } from './components/EmptyLane';
 import { ClipInspectorBar } from './components/ClipInspectorBar';
 import { PatternBrowser } from './components/PatternBrowser';
 import { ConsolidateModal } from './components/ConsolidateModal';
@@ -189,7 +194,10 @@ export function ArrangementPanelV2() {
   const LEFT_OFFSET = PATTERN_BROWSER_WIDTH + TRACK_HEADER_W;
 
   // Canvas engine
-  const engine = useArrangementCanvas(containerRef, tracks, LEFT_OFFSET);
+  const songEnd = useMemo(() => clips.reduce((end, clip) => Math.max(end, clip.startTime + clip.duration), 0), [clips]);
+  const engine = useArrangementCanvas(containerRef, tracks, LEFT_OFFSET + BAR_WIDTH, songEnd);
+  // What can be put on a track can be put on any lane: the store makes a track of it
+  const lanes = useMemo(() => withLanes(tracks), [tracks]);
   const { viewport, dimensions, eventHandlers, setupCanvas, constants } = engine;
   const instruments = useInstrumentsStore((state) => state.instruments);
   const t = useArrangementTexts();
@@ -227,18 +235,18 @@ export function ArrangementPanelV2() {
   }, [eventHandlers?.updateViewport]);
 
   // Track user interaction to pause follow mode temporarily
-  useEffect(() => {
-    const handleUserScroll = () => {
-      userInteractionRef.current = true;
-      if (resumeFollowTimerRef.current) {
-        clearTimeout(resumeFollowTimerRef.current);
-      }
-      resumeFollowTimerRef.current = setTimeout(() => {
-        userInteractionRef.current = false;
-        resumeFollowTimerRef.current = null;
-      }, 2000);
-    };
+  const handleUserScroll = useCallback(() => {
+    userInteractionRef.current = true;
+    if (resumeFollowTimerRef.current) {
+      clearTimeout(resumeFollowTimerRef.current);
+    }
+    resumeFollowTimerRef.current = setTimeout(() => {
+      userInteractionRef.current = false;
+      resumeFollowTimerRef.current = null;
+    }, 2000);
+  }, []);
 
+  useEffect(() => {
     const container = containerRef.current;
     if (container) {
       container.addEventListener('wheel', handleUserScroll, { passive: true });
@@ -318,7 +326,7 @@ export function ArrangementPanelV2() {
   // Clip interaction (pass containerRef for window-tracked continuous drag/resize/fade/gain/lasso!)
   const clipInteraction = useClipInteraction(
     viewport,
-    tracks,
+    lanes,
     clips,
     constants,
     dimensions,
@@ -446,9 +454,9 @@ export function ArrangementPanelV2() {
         const cardAlpha = Math.pow(1 - t, 1.3);
 
         const rawX = item.startTime * pxPerBeat - vp.scrollX;
-        const rawY = item.trackIndex * trackHeight - vp.scrollY + 4;
+        const rawY = item.trackIndex * trackHeight - vp.scrollY + clipInset(trackHeight);
         const rawW = Math.max(4, item.duration * pxPerBeat);
-        const rawH = Math.max(16, trackHeight - 8);
+        const rawH = clipHeightIn(trackHeight);
 
         // Viewport cull
         if (rawX + rawW < -32 || rawX > logicalW + 32 || rawY + rawH < -32 || rawY > logicalH + 32) {
@@ -789,7 +797,7 @@ export function ArrangementPanelV2() {
     if (!track) return null;
 
     const trackY = trackIndex * trackHeight;
-    if (canvasY < trackY + 4 || canvasY > trackY + trackHeight - 4) return null;
+    if (canvasY < trackY + clipInset(trackHeight) || canvasY > trackY + trackHeight - clipInset(trackHeight)) return null;
 
     const zoomX = Number.isFinite(vp.zoomX) && vp.zoomX > 0 ? vp.zoomX : 1;
     const pxPerBeat = pixelsPerBeatConstRef.current * zoomX;
@@ -1062,9 +1070,9 @@ export function ArrangementPanelV2() {
     });
 
     const totalBeats = Math.max(4, maxTime - minTime);
-    const availableWidth = Math.max(240, viewport.width - LEFT_OFFSET - 32);
+    const availableWidth = Math.max(240, viewport.width - LEFT_OFFSET - BAR_WIDTH - 32);
     const pixelsPerBeat = availableWidth / totalBeats;
-    const newZoomX = Math.max(MIN_ZOOM_X, Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT));
+    const newZoomX = Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT);
 
     eventHandlers.onZoom(newZoomX, viewport.zoomY);
     eventHandlers.updateViewport?.({ scrollX: Math.max(0, minTime * constants.PIXELS_PER_BEAT * newZoomX) });
@@ -1291,11 +1299,11 @@ export function ArrangementPanelV2() {
       offsetY: viewport.scrollY,
       pixelsPerBeat: constants.PIXELS_PER_BEAT * viewport.zoomX,
       trackHeight: dimensions.trackHeight,
-      tracks,
+      tracks: lanes,
       isSilent: (track) => silent.has(track.id),
       snapSize
     });
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks, snapSize, dimensions?.trackHeight, themeVersion, LEFT_OFFSET, setupCanvas, constants.PIXELS_PER_BEAT]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks, lanes, snapSize, dimensions?.trackHeight, themeVersion, LEFT_OFFSET, setupCanvas, constants.PIXELS_PER_BEAT]);
 
   // Clips canvas (middle layer) - render clips
   useEffect(() => {
@@ -1351,7 +1359,7 @@ export function ArrangementPanelV2() {
       const height = dimensions.trackHeight;
 
       const x = worldX - viewport.scrollX;
-      const box = { x, y: worldY - viewport.scrollY + 4, width, height: height - 8 };
+      const box = { x, y: worldY - viewport.scrollY + clipInset(height), width, height: clipHeightIn(height) };
 
       const isSelected = selectedClipIds.includes(clip.id);
       const isHovered = !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts && !marqueeBox && hoveredClipId === clip.id;
@@ -1508,9 +1516,9 @@ export function ArrangementPanelV2() {
           const trIdx = tracks.findIndex(t => t.id === c.trackId);
           if (trIdx < 0) return;
           const cx = c.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
-          const cy = trIdx * dimensions.trackHeight - viewport.scrollY + 4;
+          const cy = trIdx * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
           const cw = c.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const ch = dimensions.trackHeight - 8;
+          const ch = clipHeightIn(dimensions.trackHeight);
 
           ctx.save();
           ctx.fillStyle = `rgba(${lassoRgb}, 0.14)`;
@@ -1616,9 +1624,9 @@ export function ArrangementPanelV2() {
 
       dragGhosts.forEach((ghost, idx) => {
         const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
+        const y = ghost.y - viewport.scrollY + clipInset(ghost.height);
         const width = ghost.width;
-        const height = ghost.height - 8;
+        const height = clipHeightIn(ghost.height);
 
         ctx.fillStyle = `rgba(${accentRgb}, 0.22)`;
         traceGhostRect(x, y, width, height, 5);
@@ -1685,9 +1693,9 @@ export function ArrangementPanelV2() {
 
       resizeGhosts.forEach((ghost, idx) => {
         const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
+        const y = ghost.y - viewport.scrollY + clipInset(ghost.height);
         const width = ghost.width;
-        const height = ghost.height - 8;
+        const height = clipHeightIn(ghost.height);
 
         ctx.fillStyle = `rgba(${warmRgb}, 0.18)`;
         traceGhostRect(x, y, width, height, 5);
@@ -1725,7 +1733,7 @@ export function ArrangementPanelV2() {
 
     fadeGhosts?.forEach((ghost, idx) => {
       const clip = { ...ghost.clip, fadeIn: ghost.newFadeIn, fadeOut: ghost.newFadeOut };
-      const box = { x: ghost.x - viewport.scrollX, y: ghost.y - viewport.scrollY + 4, width: ghost.width, height: ghost.height - 8 };
+      const box = { x: ghost.x - viewport.scrollX, y: ghost.y - viewport.scrollY + clipInset(ghost.height), width: ghost.width, height: clipHeightIn(ghost.height) };
       const label = ghost.handle === 'fadeIn' ? t.canvas.fades(ghost.newFadeIn, 0) : t.canvas.fades(0, ghost.newFadeOut);
       drawActiveFade(clip, box, ghost.handle, idx === 0 && label);
     });
@@ -1737,9 +1745,9 @@ export function ArrangementPanelV2() {
     if (gainGhosts && gainGhosts.length > 0) {
       gainGhosts.forEach((ghost, idx) => {
         const x = ghost.x - viewport.scrollX;
-        const y = ghost.y - viewport.scrollY + 4;
+        const y = ghost.y - viewport.scrollY + clipInset(ghost.height);
         const width = ghost.width;
-        const height = ghost.height - 8;
+        const height = clipHeightIn(ghost.height);
         const gainRgb = ghost.newGain >= 6 ? hotRgb : ghost.newGain < 0 ? infoRgb : successRgb;
 
         ctx.fillStyle = `rgba(${gainRgb}, 0.14)`;
@@ -1801,9 +1809,9 @@ export function ArrangementPanelV2() {
         if (track?.locked || clip.locked) return;
 
         const x = clip.startTime * pxPerBeat - viewport.scrollX;
-        const y = trIdx * dimensions.trackHeight - viewport.scrollY + 4;
+        const y = trIdx * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
         const width = clip.duration * pxPerBeat;
-        const clipHeight = dimensions.trackHeight - 8;
+        const clipHeight = clipHeightIn(dimensions.trackHeight);
         if (x + width < -10 || x > viewport.width + 10) return;
 
         const isLeftHot = hoveredHandle?.clipId === cid && hoveredHandle.handle === 'left';
@@ -1845,7 +1853,7 @@ export function ArrangementPanelV2() {
         }
 
         // Audio only: fade handles and the gain capsule
-        if (clip.type === 'audio' && width >= FADE_MIN_WIDTH) {
+        if (clip.type === 'audio' && width >= FADE_MIN_WIDTH && clipHeight >= HANDLES_FROM) {
           const box = { x, y, width, height: clipHeight };
           const at = fadeHandles(clip, box, pxPerBeat);
           if (!isFadeInHot) drawFadeHandle(ctx, at.fadeIn, at.y, { hot: false });
@@ -1901,9 +1909,9 @@ export function ArrangementPanelV2() {
         const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
         if (trackIndex >= 0) {
           const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
-          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + 4;
+          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
           const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const clipHeight = dimensions.trackHeight - 8;
+          const clipHeight = clipHeightIn(dimensions.trackHeight);
 
           ctx.fillStyle = `rgba(${hotRgb}, 0.12)`;
           traceGhostRect(clipX, clipY, width, clipHeight, 5);
@@ -1942,9 +1950,9 @@ export function ArrangementPanelV2() {
         const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
         if (trackIndex >= 0) {
           const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
-          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + 4;
+          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
           const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const clipHeight = dimensions.trackHeight - 8;
+          const clipHeight = clipHeightIn(dimensions.trackHeight);
 
           ctx.strokeStyle = `rgba(${hotRgb}, 0.85)`;
           ctx.lineWidth = 1.5;
@@ -1959,9 +1967,9 @@ export function ArrangementPanelV2() {
     // Draw ghost clip (subtle hover preview before click, brighter solid ghost while dragging)
     if (drawGhost) {
       const x = drawGhost.x - viewport.scrollX;
-      const y = drawGhost.y - viewport.scrollY + 4;
+      const y = drawGhost.y - viewport.scrollY + clipInset(drawGhost.height);
       const width = drawGhost.width;
-      const height = drawGhost.height - 8;
+      const height = clipHeightIn(drawGhost.height);
       const isHover = Boolean(drawGhost.isHoverPreview);
 
       ctx.fillStyle = isHover ? `rgba(${successRgb}, 0.11)` : `rgba(${successRgb}, 0.24)`;
@@ -1987,9 +1995,9 @@ export function ArrangementPanelV2() {
     // Draw pattern drag preview
     if (patternDragPreview) {
       const x = patternDragPreview.x - viewport.scrollX;
-      const y = patternDragPreview.y - viewport.scrollY + 4;
+      const y = patternDragPreview.y - viewport.scrollY + clipInset(patternDragPreview.height);
       const width = patternDragPreview.width;
-      const height = patternDragPreview.height - 8;
+      const height = clipHeightIn(patternDragPreview.height);
 
       ctx.fillStyle = `rgba(${infoRgb}, 0.24)`;
       traceGhostRect(x, y, width, height, 5);
@@ -2319,8 +2327,8 @@ export function ArrangementPanelV2() {
               if (!c || c.locked) return;
               const curIdx = tracks.findIndex(t => t.id === c.trackId);
               const nextIdx = curIdx + dir;
-              if (nextIdx >= 0 && nextIdx < tracks.length && !tracks[nextIdx]?.locked) {
-                updateClip(cid, { trackId: tracks[nextIdx].id });
+              if (nextIdx >= 0 && nextIdx < lanes.length && !lanes[nextIdx].locked) {
+                updateClip(cid, { trackId: lanes[nextIdx].id });
               }
             }));
             return true;
@@ -2333,12 +2341,10 @@ export function ArrangementPanelV2() {
       if (key === '=' || key === '+') {
         e.preventDefault();
         if (e.shiftKey && !hasCtrl) {
-          const nextY = Math.min(2.5, viewport.zoomY * 1.18);
-          eventHandlers.onZoom(viewport.zoomX, nextY);
+          const nextY = eventHandlers.zoomBy('y', 1.18);
           showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
-          const nextX = Math.min(4, viewport.zoomX * 1.25);
-          eventHandlers.onZoom(nextX, viewport.zoomY);
+          const nextX = eventHandlers.zoomBy('x', 1.25);
           showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
@@ -2347,12 +2353,10 @@ export function ArrangementPanelV2() {
       if (key === '-' || key === '_') {
         e.preventDefault();
         if (e.shiftKey && !hasCtrl) {
-          const nextY = Math.max(0.5, viewport.zoomY * 0.85);
-          eventHandlers.onZoom(viewport.zoomX, nextY);
+          const nextY = eventHandlers.zoomBy('y', 1 / 1.18);
           showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
-          const nextX = Math.max(MIN_ZOOM_X, viewport.zoomX * 0.8);
-          eventHandlers.onZoom(nextX, viewport.zoomY);
+          const nextX = eventHandlers.zoomBy('x', 1 / 1.25);
           showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
@@ -2446,7 +2450,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -2685,7 +2689,7 @@ export function ArrangementPanelV2() {
           if (isDoubleEmpty) {
             emptyLaneClickRef.current = { time: 0, x: 0, y: 0 };
             const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-            const track = tracks[trackIndex];
+            const track = lanes[trackIndex];
             if (track && !track.locked) {
               let startTime = canvasX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
               if (snapEnabled && !e.shiftKey) {
@@ -2856,8 +2860,8 @@ export function ArrangementPanelV2() {
 
         // Find which track we're drawing on
         const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-        if (trackIndex >= 0 && trackIndex < tracks.length) {
-          const track = tracks[trackIndex];
+        if (trackIndex >= 0 && trackIndex < lanes.length) {
+          const track = lanes[trackIndex];
           if (track.locked) return;
 
           // Calculate start time snapped cleanly to grid cell (Shift temporarily bypasses snap)
@@ -2958,7 +2962,6 @@ export function ArrangementPanelV2() {
       curve.point(x < 0 || y < 0 ? null : x + viewport.scrollX, y + viewport.scrollY);
     }
     handleMouseMove(e);
-    eventHandlers.onMouseMove(e);
 
     // Split preview logic - snaps directly onto the grid when Snap is ON (Alt temporarily bypasses snap)
     if (activeTool === 'split') {
@@ -3068,7 +3071,7 @@ export function ArrangementPanelV2() {
         } else {
           // Hover preview: show snapped grid cell where clicking will stamp the active pattern!
           const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-          const track = tracks[trackIndex];
+          const track = lanes[trackIndex];
           const existingClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
           if (track && !track.locked && !existingClip) {
             let startTime = canvasX / pxPerBeat;
@@ -3139,13 +3142,11 @@ export function ArrangementPanelV2() {
     }
 
     handleMouseUp(e);
-    eventHandlers.onMouseUp(e);
   };
 
   const handleCombinedMouseLeave = (e) => {
     curve.point(null);
     handleMouseLeave(e);
-    eventHandlers.onMouseLeave(e);
   };
 
   // Helper: Get container rectangle for drop calculations
@@ -3177,26 +3178,12 @@ export function ArrangementPanelV2() {
     const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
     const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
 
-    // Find track (auto-create a new track if dropped below existing tracks!)
+    // Find track (an empty lane becomes one)
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
     if (trackIndex < 0) return;
 
-    let track = tracks[trackIndex];
-    if (!track) {
-      const addTrackFn = useArrangementStore.getState().addArrangementTrack;
-      addTrackFn().then((newTrackId) => {
-        if (!newTrackId) return;
-        const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
-        let st = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
-        if (snapEnabled) st = Math.round(st / snapSize) * snapSize;
-        st = Math.max(0, st);
-        const pat = patterns[patternId];
-        const steps = pat?.settings?.length || pat?.length || 64;
-        addPatternClip(newTrackId, st, patternId, steps / 4, 'default-instrument', pat?.name || `Pattern ${patternId}`);
-      });
-      return;
-    }
-    if (track.locked) return;
+    const track = lanes[trackIndex];
+    if (!track || track.locked) return;
 
     // Calculate start time
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -3225,7 +3212,7 @@ export function ArrangementPanelV2() {
     );
 
     console.log(`🎹 Added pattern "${patterns[patternId]?.name}" at ${startTime.toFixed(2)} beats on track ${track.name}`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
+  }, [viewport, lanes, dimensions.trackHeight, snapEnabled, snapSize, addPatternClip, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   // Handle project audio drop (from Audio tab - frozen patterns, stems, etc.)
   const handleProjectAudioDrop = useCallback((e, audioAssetId) => {
@@ -3246,32 +3233,12 @@ export function ArrangementPanelV2() {
     const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
     const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
 
-    // Find track (auto-create a new track if dropped below existing tracks!)
+    // Find track (an empty lane becomes one)
     const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
     if (trackIndex < 0) return;
 
-    let track = tracks[trackIndex];
-    if (!track) {
-      const audioSamples = useProjectAudioStore.getState().samples;
-      const sample = audioSamples.find(s => s.assetId === audioAssetId);
-      if (!sample) {
-        console.error(`❌ Audio sample not found: ${audioAssetId}`);
-        return;
-      }
-      const addTrackFn = useArrangementStore.getState().addArrangementTrack;
-      addTrackFn().then((newTrackId) => {
-        if (!newTrackId) return;
-        const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
-        let st = canvasX / (constants.PIXELS_PER_BEAT * zoomX);
-        if (snapEnabled) st = Math.round(st / snapSize) * snapSize;
-        st = Math.max(0, st);
-        const addAudioClip = useArrangementStore.getState().addArrangementAudioClip;
-        const duration = beatsInSong(songTempoMap(), st, sample.durationSeconds, sample.durationBeats || 16);
-        addAudioClip(newTrackId, st, audioAssetId, duration, sample.name || 'Audio Clip');
-      });
-      return;
-    }
-    if (track.locked) return;
+    const track = lanes[trackIndex];
+    if (!track || track.locked) return;
 
     // Calculate start time
     const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -3300,7 +3267,7 @@ export function ArrangementPanelV2() {
     addAudioClip(track.id, startTime, audioAssetId, duration, name);
 
     console.log(`🔊 Added audio clip "${name}" at ${startTime.toFixed(2)} beats on track ${track.name} (${duration.toFixed(2)} beats)`);
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
+  }, [viewport, lanes, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   // Handle audio file and pattern drop
   const handleDrop = useCallback(async (e) => {
@@ -3371,18 +3338,7 @@ export function ArrangementPanelV2() {
         const fileNodes = draggedNode ? [draggedNode] : await useFileBrowserStore.getState().uploadFiles(files);
         if (!fileNodes.length) return;
 
-        // Get target track or create new
-        const currentTracks = useArrangementStore.getState().arrangementTracks;
-        let targetTrackId;
-
-        if (trackIndex < currentTracks.length && trackIndex >= 0) {
-          targetTrackId = currentTracks[trackIndex].id;
-        } else {
-          // Create new track(s) if dropped below
-          // Automatically expand tracks
-          const newTrackId = await useArrangementStore.getState().addArrangementTrack(`Audio Track ${currentTracks.length + 1}`);
-          targetTrackId = newTrackId;
-        }
+        let targetTrackId = (lanes[trackIndex] || lanes[0]).id;
 
         // Load Asset
         const assetManager = audioAssetManager;
@@ -3472,9 +3428,7 @@ export function ArrangementPanelV2() {
 
       // Find track
       const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-      if (trackIndex < 0 || trackIndex >= tracks.length) return;
-
-      const track = tracks[trackIndex];
+      const track = lanes[trackIndex];
       if (!track) return;
 
       // Calculate start time
@@ -3533,7 +3487,7 @@ export function ArrangementPanelV2() {
     } catch (err) {
       console.error('Failed to handle drop:', err);
     }
-  }, [handlePatternDrop, handleProjectAudioDrop, viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
+  }, [handlePatternDrop, handleProjectAudioDrop, viewport, lanes, dimensions.trackHeight, snapEnabled, snapSize, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   const handleDragOver = useCallback((e) => {
     e.preventDefault();
@@ -3578,8 +3532,8 @@ export function ArrangementPanelV2() {
 
       // Find track
       const trackIndex = Math.floor(canvasY / dimensions.trackHeight);
-      if (trackIndex >= 0 && trackIndex < tracks.length) {
-        const track = tracks[trackIndex];
+      if (trackIndex >= 0 && trackIndex < lanes.length) {
+        const track = lanes[trackIndex];
 
         // Calculate start time
         const zoomX = isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1;
@@ -3618,7 +3572,7 @@ export function ArrangementPanelV2() {
     } else {
       setPatternDragPreview(null);
     }
-  }, [viewport, tracks, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
+  }, [viewport, lanes, dimensions.trackHeight, snapEnabled, snapSize, patterns, getContainerRect, constants, TOOLBAR_HEIGHT, LEFT_OFFSET]);
 
   const handleDragLeave = useCallback((e) => {
     // Clear preview when leaving the drop zone
@@ -3636,7 +3590,7 @@ export function ArrangementPanelV2() {
 
     const wheelHandler = (e) => {
       // Allow PatternBrowser list to scroll vertically when hovering over it
-      if (e.target?.closest?.('.pattern-browser-list')) {
+      if (e.target?.closest?.('.pattern-browser-list') && !e.ctrlKey && !e.metaKey) {
         return;
       }
       eventHandlers.onWheel(e, canvasContainerRef.current);
@@ -3696,6 +3650,19 @@ export function ArrangementPanelV2() {
     };
   }, [handleDragOver, handleDrop]);
 
+  const heardClips = useMemo(() => {
+    const byTrack = new Map();
+    for (const clip of clips) if (!clip.muted) byTrack.set(clip.trackId, [...(byTrack.get(clip.trackId) || []), clip]);
+    return byTrack;
+  }, [clips]);
+
+  const visibleWidth = Math.max(200, viewport.width - LEFT_OFFSET - BAR_WIDTH);
+  const visibleHeight = Math.max(100, canvasContainerRef.current?.clientHeight || viewport.height - TOOLBAR_HEIGHT - constants.TIMELINE_HEIGHT);
+  const showViewRange = (axis, range, edge, visible) => {
+    handleUserScroll();
+    return eventHandlers.onRange(axis, range, edge, visible);
+  };
+
   return (
     <div
       ref={containerRef}
@@ -3717,11 +3684,6 @@ export function ArrangementPanelV2() {
         snapSize={snapSize}
         onSnapToggle={() => setSnapEnabled(!snapEnabled)}
         onSnapSizeChange={setSnapSize}
-        zoomX={viewport.zoomX}
-        zoomY={viewport.zoomY}
-        onZoomChange={(zoomX, zoomY) => {
-          eventHandlers.onZoom(zoomX, zoomY);
-        }}
         canUndo={canUndo}
         canRedo={canRedo}
         onUndo={undoArrangement}
@@ -3781,12 +3743,19 @@ export function ArrangementPanelV2() {
           clips={clips}
           markers={markers}
           loopRegions={loopRegions}
-          viewport={viewport}
-          canvasWidth={Math.max(200, viewport.width - LEFT_OFFSET)}
+          range={visibleRange(viewport.scrollX, viewport.zoomX, visibleWidth)}
           pixelsPerBeat={constants.PIXELS_PER_BEAT}
-          onScrollX={(nextScrollX) => {
-            eventHandlers.updateViewport?.({ scrollX: nextScrollX });
+          onRange={(range, edge) => showViewRange('x', range, edge, visibleWidth)}
+        />
+        <ScaleCorner
+          scale={viewport.zoomY}
+          min={MIN_ZOOM_Y}
+          max={MAX_ZOOM_Y}
+          onScale={(scale) => {
+            const from = viewport.scrollY / viewport.zoomY;
+            showViewRange('y', { from, to: from + visibleHeight / scale }, 'end', visibleHeight);
           }}
+          title={t.heightCorner}
         />
       </div>
 
@@ -3795,7 +3764,8 @@ export function ArrangementPanelV2() {
         className="arr-v2-timeline-container"
         style={{
           height: `${constants.TIMELINE_HEIGHT}px`,
-          marginLeft: `${LEFT_OFFSET}px`
+          marginLeft: `${LEFT_OFFSET}px`,
+          marginRight: `${BAR_WIDTH}px`
         }}
       >
         <TimelineRuler
@@ -3869,11 +3839,16 @@ export function ArrangementPanelV2() {
           className="arr-v2-track-headers"
           style={{
             width: `${constants.TRACK_HEADER_WIDTH}px`,
-            transform: `translateY(${-viewport.scrollY}px)`
+            transform: `translateY(${viewport.visibleTracks.start * dimensions.trackHeight - viewport.scrollY}px)`
           }}
         >
-          {tracks.map((track, index) => {
-            const trackClips = clips.filter(c => c.trackId === track.id && !c.muted);
+          {/* Only the rows on screen: the rest of the lanes is empty air above and below */}
+          {lanes.slice(viewport.visibleTracks.start, viewport.visibleTracks.end).map((track, at) => {
+            const index = viewport.visibleTracks.start + at;
+            if (track.empty) {
+              return <EmptyLane key={track.id} name={track.name} height={dimensions.trackHeight} title={t.corner.take} onTake={() => useArrangementStore.getState().takeArrangementLane(track.id)} />;
+            }
+            const trackClips = heardClips.get(track.id) || [];
             const frozenTrackClips = trackClips.filter(c => c.isFrozen && c.frozenSource);
             const isTrackFrozen = trackClips.length > 0 && frozenTrackClips.length === trackClips.length;
             return (
@@ -3901,20 +3876,6 @@ export function ArrangementPanelV2() {
             );
           })}
 
-          {/* Add Track Button */}
-          <Button
-            onClick={() => {
-              const addTrack = useArrangementStore.getState().addArrangementTrack;
-              addTrack();
-            }}
-            variant="default"
-            size="sm"
-            className="arr-v2-add-track-btn"
-            title="Add new track"
-          >
-            <span className="arr-v2-add-track-icon">+</span>
-            <span className="arr-v2-add-track-label">{t.corner.add}</span>
-          </Button>
         </div>
 
         {/* Canvas layers */}
@@ -3974,6 +3935,16 @@ export function ArrangementPanelV2() {
             </div>
           )}
         </div>
+        <ViewBar
+          orientation="vertical"
+          className="arr-v2-height-bar"
+          zooms={false}
+          inside
+          range={visibleRange(viewport.scrollY, viewport.zoomY, visibleHeight)}
+          total={dimensions.totalHeight / viewport.zoomY}
+          onRange={(range, edge) => showViewRange('y', range, edge, visibleHeight)}
+          title={t.heightBar}
+        />
       </div>
 
       {/* Docked Bottom Clip Inspector & Status Bar */}

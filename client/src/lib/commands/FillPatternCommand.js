@@ -30,9 +30,7 @@ export class FillPatternCommand extends Command {
 
         // Determine pattern length
         const patternLengthInSteps =
-            (typeof activePattern.length === 'number' && activePattern.length > 0)
-                ? activePattern.length
-                : (calculatePatternLoopLength(activePattern) || 64);
+            calculatePatternLoopLength(activePattern);
 
         // Determine default pitch and velocity from existing notes or defaults
         const pads = useInstrumentsStore.getState().instruments.find((inst) => inst.id === this.instrumentId)?.pads;

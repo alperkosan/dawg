@@ -37,6 +37,8 @@ export class IdleDetector {
       'mousedown',
       'keydown',
       'scroll',
+      'wheel', // a canvas that scrolls itself never sends 'scroll'
+      'pointermove',
       'touchstart',
       'click'
     ];

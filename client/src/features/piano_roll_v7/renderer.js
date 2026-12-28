@@ -85,7 +85,7 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     };
 
     // ✅ Scale highlighting rows depend ONLY on vertical keyHeight (never vanish on horizontal zoom out!)
-    if (scaleHighlight && scaleHighlight.getScale() && keyHeight >= 8) {
+    if (scaleHighlight && scaleHighlight.getScale() && keyHeight >= 4) {
         const { startKey, endKey } = viewport.visibleKeys;
 
         for (let i = startKey; i <= endKey; i++) {
@@ -97,7 +97,7 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     }
 
     // Draw black key rows (piano key colors) — vertical keyHeight-driven
-    if (keyHeight >= 8 && !scaleHighlight) {
+    if (keyHeight >= 4 && !scaleHighlight) {
         const bgSecondary = globalStyleCache.get('--zenith-bg-secondary');
         ctx.fillStyle = bgSecondary || '#202229';
         ctx.globalAlpha = 1.0;
@@ -112,10 +112,10 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     }
 
     // Rows depend only on the vertical zoom
-    if (keyHeight >= 8) {
+    if (keyHeight >= 4) {
         const { rows, octaves } = rowLines(viewport.visibleKeys);
         const toY = (key) => key * keyHeight;
-        horizontals(ctx, rows.map(toY), 0, dimensions.totalWidth, groove(GRID_INK.row));
+        if (keyHeight >= 8) horizontals(ctx, rows.map(toY), 0, dimensions.totalWidth, groove(GRID_INK.row));
         horizontals(ctx, octaves.map(toY), 0, dimensions.totalWidth, groove(GRID_INK.octave));
     }
 
@@ -175,8 +175,9 @@ function drawGhostNotes(ctx, { viewport, dimensions, ghosts }) {
     for (const { color, notes } of ghosts) {
         ctx.fillStyle = css(mix(neutral, parseHex(color) || fallback, 0.3), 0.13);
         for (const note of notes) {
+            if (!isInView(note, viewport, dimensions.stepWidth)) continue;
             const place = `${note.pitch}:${note.startTime}`;
-            if (drawn.has(place) || !isInView(note, viewport, dimensions.stepWidth)) continue;
+            if (drawn.has(place)) continue;
             drawn.add(place);
             const { x, y, width, height } = noteBox(note, dimensions, scale);
             ctx.fillRect(x, y, width, height);

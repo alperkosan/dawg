@@ -97,6 +97,7 @@
 /* Song Overview Minimap row */
 .arr-v2-minimap-row {
   position: relative;
+  display: flex;
   height: 22px;
   flex-shrink: 0;
   background: var(--zenith-bg-secondary);
@@ -143,56 +144,43 @@
   pointer-events: auto;
 }
 
-/* Add Track Button - ✅ PHASE 2: Using Zenith theme variables and Button component */
-.arr-v2-add-track-btn {
-  width: 100% !important;
-  height: 40px !important;
-  display: flex !important;
+/* An empty lane: there, but behind everything that is in use */
+.arr-v2-lane {
+  display: flex;
   align-items: center;
-  justify-content: center;
-  gap: var(--spacing-2);
-  background: var(--zenith-overlay-light) !important;
-  border: 1px dashed var(--zenith-border-medium) !important;
-  border-radius: var(--border-radius-md) !important;
-  margin: var(--spacing-2) 0;
-  color: var(--zenith-text-secondary) !important;
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: all var(--zenith-duration-normal) var(--zenith-ease-in-out);
-  padding: 0 !important; /* Override Button component padding */
-  box-shadow: none !important; /* Override Button component shadow */
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 12px 0 17px;
+  border: 0;
+  border-bottom: 1px solid var(--zenith-border-subtle);
+  box-sizing: border-box;
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-tertiary);
+  font: 500 11px/1 var(--font-body);
+  overflow: hidden;
+  cursor: var(--dawg-cursor-pointer, pointer);
 }
 
-.arr-v2-add-track-btn:hover {
-  background: var(--zenith-overlay-medium) !important;
-  border-color: var(--zenith-accent-cool) !important;
-  color: var(--zenith-text-primary) !important;
-  transform: translateY(-1px);
-  box-shadow: none !important;
-}
-
-.arr-v2-add-track-btn:active {
-  transform: translateY(0);
-  background: var(--zenith-overlay-strong) !important;
-  box-shadow: none !important;
-}
-
-.arr-v2-add-track-icon {
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.arr-v2-add-track-label {
-  user-select: none;
-}
+.arr-v2-lane svg { opacity: 0; }
+.arr-v2-lane:hover { background: var(--zenith-bg-hover); color: var(--zenith-text-secondary); }
+.arr-v2-lane:hover svg, .arr-v2-lane:focus-visible svg { opacity: 1; }
 
 /* Canvas container */
 .arr-v2-canvas-container {
   position: relative;
   flex: 1;
+  margin-right: 18px; /* the bar at the right (BAR_WIDTH) */
   overflow: hidden;
+}
+
+.arr-v2-height-bar {
+  position: absolute !important;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 18px;
+  z-index: 12;
+  background: var(--zenith-bg-secondary);
 }
 
 /* Canvas layers */

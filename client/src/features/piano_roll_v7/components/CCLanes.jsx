@@ -22,7 +22,7 @@ function CCLanes({ patternId, instrumentId, dimensions, viewport, activeTool, sn
     : getAutomationManager().getPresetByCC(id)?.name || `CC${id}`);
 
   return (
-    <div className="cc-lanes" onWheel={(e) => onScroll?.(e.deltaX, e.deltaY)}>
+    <div className="cc-lanes" onWheel={(e) => { if (!e.defaultPrevented) onScroll?.(e.deltaX, e.deltaY); }}>
       <div className="cc-lanes-header" role="group" aria-label={t('auto.title')}>
         <span className="cc-lanes-label">{t('auto.title')}</span>
         {lanes.map((id) => (

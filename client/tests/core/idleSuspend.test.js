@@ -15,6 +15,16 @@ describe('IdleDetector', () => {
     return { detector, idle };
   };
 
+  it('takes the wheel for a sign of life: canvases that scroll themselves send nothing else', () => {
+    const { detector, idle } = started();
+    for (let s = 0; s < 12; s++) {
+      window.dispatchEvent(new Event('wheel'));
+      vi.advanceTimersByTime(1000);
+    }
+    expect(idle).not.toHaveBeenCalled();
+    detector.stop();
+  });
+
   it('counts the idle time from the moment nothing keeps it awake any more', () => {
     const { detector, idle } = started();
     let busy = true;

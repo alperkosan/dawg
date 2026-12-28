@@ -264,7 +264,7 @@ export function TrackHeader({
         </div>
 
         {/* Volume control - ✅ PHASE 2: Using component library Slider */}
-        <div className="arr-v2-track-control">
+        <div className="arr-v2-track-control arr-v2-track-control--volume">
           <label className="arr-v2-track-control-label">{t.volume}</label>
           <Slider
             value={track.volume}
@@ -274,6 +274,7 @@ export function TrackHeader({
             onChange={(value) => onUpdate?.({ volume: value })}
             width={60}
             showValue={false}
+            wheel={false}
             precision={0}
             variant="default"
             className="arr-v2-track-volume-slider"
@@ -284,7 +285,7 @@ export function TrackHeader({
         </div>
 
         {/* Pan control - ✅ PHASE 2: Using component library Slider (bipolar) */}
-        <div className="arr-v2-track-control">
+        <div className="arr-v2-track-control arr-v2-track-control--pan">
           <label className="arr-v2-track-control-label">{t.pan}</label>
           <Slider
             value={track.pan}
@@ -295,6 +296,7 @@ export function TrackHeader({
             onChange={(value) => onUpdate?.({ pan: value })}
             width={60}
             showValue={false}
+            wheel={false}
             precision={0}
             variant="default"
             className="arr-v2-track-pan-slider"

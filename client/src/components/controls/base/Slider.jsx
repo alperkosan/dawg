@@ -43,6 +43,7 @@ export const Slider = ({
   variant = 'default',
   disabled = false,
   showValue = true,
+  wheel = true, // false in a list that scrolls: the wheel would turn what happens to pass under the pointer
   unit = '',
   precision = 0,
   className = '',
@@ -192,15 +193,14 @@ export const Slider = ({
 
   const handleWheel = useCallback(
     (e) => {
-      if (disabled) return;
-      e.preventDefault();
+      if (disabled || !wheel || e.ctrlKey || e.metaKey) return;
       const currentPos = valueToPosition(value);
       const deltaPct = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 2.5);
       const nextVal = positionToValue(Math.max(0, Math.min(100, currentPos + deltaPct)));
       onChange?.(nextVal);
       onChangeEnd?.();
     },
-    [disabled, value, valueToPosition, positionToValue, onChange, onChangeEnd]
+    [disabled, wheel, value, valueToPosition, positionToValue, onChange, onChangeEnd]
   );
 
   const formatDisplay = useCallback(

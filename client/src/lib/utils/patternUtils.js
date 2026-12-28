@@ -13,79 +13,81 @@ const countedEnd = (start, length) => {
   return start < bar && end - bar <= BAR_OVERHANG ? bar : end;
 };
 
-/**
- * Bir pattern'ın loop uzunluğunu hesaplar (step cinsinden)
- * @param {Object} pattern - Pattern objesi
- * @param {number} defaultBPM - Varsayılan BPM
- * @returns {number} - Loop uzunluğu (step cinsinden)
- */
-export const calculatePatternLoopLength = (pattern, defaultBPM = 120) => {
-  if (!pattern || !pattern.data) {
-    return 64; // Varsayılan uzunluk
-  }
+const numberOr = (...values) => values.find((value) => typeof value === 'number' && !Number.isNaN(value)) ?? 0;
 
-  let maxStep = 0;
-  let noteCount = 0;
-
-  // Tüm enstrümanların notalarını kontrol et
-  const getNoteStart = (note) => {
-    if (typeof note?.startTime === 'number' && !Number.isNaN(note.startTime)) {
-      return note.startTime;
-    }
-    if (typeof note?.time === 'number' && !Number.isNaN(note.time)) {
-      return note.time;
-    }
-    return 0;
-  };
-
-  const getNoteLength = (note) => {
-    if (typeof note?.visualLength === 'number' && note.visualLength > 0) {
-      return note.visualLength;
-    }
-    if (typeof note?.length === 'number' && note.length > 0) {
-      return note.length;
-    }
-    if (note?.duration) {
-      try {
-        const durationInSeconds = NativeTimeUtils.parseTime(note.duration, defaultBPM);
-        const sixteenthNoteSeconds = NativeTimeUtils.parseTime('16n', defaultBPM);
-        return durationInSeconds / sixteenthNoteSeconds;
-      } catch (error) {
-        return 1;
-      }
-    }
+const lengthOf = (note, bpm) => {
+  if (note?.visualLength > 0) return note.visualLength;
+  if (note?.length > 0) return note.length;
+  if (!note?.duration) return 1;
+  try {
+    return NativeTimeUtils.parseTime(note.duration, bpm) / NativeTimeUtils.parseTime('16n', bpm);
+  } catch {
     return 1;
-  };
-
-  Object.values(pattern.data).forEach(notes => {
-    if (Array.isArray(notes)) {
-      noteCount += notes.length;
-      
-      notes.forEach(note => {
-        const startStep = getNoteStart(note);
-        const lengthInSteps = getNoteLength(note);
-        maxStep = Math.max(maxStep, countedEnd(startStep, lengthInSteps));
-      });
-    }
-  });
-
-  // Eğer hiç nota yoksa, explicit pattern.length veya varsayılan uzunluk döndür
-  if (noteCount === 0) {
-    return (typeof pattern.length === 'number' && pattern.length >= 16) ? pattern.length : 64;
   }
-
-  // En yakın 16'nın katına yuvarla (1 bar = 16 step)
-  const contentLength = Math.ceil(maxStep / 16) * 16;
-
-  // Explicit pattern.length ayarlandıysa (64'ten farklı veya notalardan büyükse) saygı göster;
-  // 256 step üst sınırını kaldır (uzun pattern'lar 8192 step'e kadar desteklenir)
-  const explicitLength = (typeof pattern.length === 'number' && pattern.length >= 16) ? pattern.length : 0;
-  const targetLength = explicitLength > 0 && explicitLength !== 64
-    ? Math.max(explicitLength, contentLength)
-    : contentLength;
-
-  return Math.max(16, Math.min(8192, targetLength));
 };
+
+/** A hit of the step sequencer sounds as long as it likes and counts as its step, also when the groove has it late. */
+const isHit = (note) => note.visualLength === 1 && note.length !== undefined && note.length !== 1;
+
+const known = new WeakMap();
+
+/** Where the last note of a pattern ends, in whole bars (steps); 0 without any note. */
+function notesEnd(data, bpm) {
+  if (!data) return 0;
+  if (known.has(data)) return known.get(data);
+  let last = 0;
+  for (const notes of Object.values(data)) {
+    if (!Array.isArray(notes)) continue;
+    for (const note of notes) {
+      if (!note) continue;
+      const start = numberOr(note.startTime, note.time);
+      last = Math.max(last, isHit(note) ? Math.floor(start) + 1 : countedEnd(start, lengthOf(note, bpm)));
+    }
+  }
+  const end = Math.min(8192, Math.ceil(last / 16) * 16);
+  known.set(data, end);
+  return end;
+}
+
+/**
+ * How long a pattern is, in steps: up to the bar in which its last note ends, one bar when there is none. Nobody
+ * sets it. The rack shows this, the pattern repeats after it, and `settings.length` follows it for the song.
+ */
+export const calculatePatternLoopLength = (pattern, defaultBPM = 120) => Math.max(16, notesEnd(pattern?.data, defaultBPM));
+
+/**
+ * The pattern with other notes. Its length follows them. One that the song uses keeps the length it was saved with
+ * for as long as its end stays where it is: older patterns were longer or shorter by hand, and the song counts on it.
+ */
+export function withNotes(pattern, data, usedInSong = false) {
+  const next = { ...pattern, data };
+  const [before, after] = [notesEnd(pattern.data), notesEnd(data)];
+  if (usedInSong && before && before === after) return next;
+  delete next.length;
+  next.settings = { ...pattern.settings, length: Math.max(16, after) };
+  return next;
+}
+
+/**
+ * The clips of a pattern whose length has changed. A clip that showed the whole pattern still does; one that was
+ * cut stays as it is, and so does one that would grow over its neighbour.
+ */
+export function clipsAfterLength(clips, patternId, before, after) {
+  if (before === after) return clips;
+  const [was, is] = [before / 4, after / 4];
+  let changed = false;
+  const next = clips.map((clip) => {
+    const whole = clip.type === 'pattern' && clip.patternId === patternId && !clip.patternOffset && Math.abs(clip.duration - was) < 1e-6;
+    if (!whole) return clip;
+    const end = clip.startTime + is;
+    const blocked = is > was && clips.some((other) => other !== clip && other.trackId === clip.trackId
+      && other.startTime >= clip.startTime + was - 1e-6 && other.startTime < end - 1e-6);
+    if (blocked) return clip;
+    changed = true;
+    return { ...clip, duration: is };
+  });
+  return changed ? next : clips;
+}
 
 /**
  * Arrangement'taki kliplere göre song uzunluğunu hesaplar

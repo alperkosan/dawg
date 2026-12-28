@@ -1,3 +1,4 @@
+import { wheelTurn } from '@/lib/ui/viewMotion';
 import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocale } from '@/store/useLocaleStore';
 import { CURSORS } from '@/lib/ui/cursorSystem';
@@ -451,7 +452,7 @@ function VelocityLane({
                 e.preventDefault();
                 e.stopPropagation();
                 
-                const delta = -e.deltaY; // Positive = scroll up = increase
+                const delta = -wheelTurn(e); // Positive = scroll up = increase
                 const step = e.shiftKey ? 1 : 5; // Shift = fine adjustment (1), normal (5)
                 const change = delta > 0 ? step : -step;
                 

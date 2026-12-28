@@ -60,16 +60,6 @@ describe('useArrangementStore', () => {
         expect(state.patterns[patternId].name).toBe('New Name');
     });
 
-    it('should set pattern length', () => {
-        const { createPattern, setPatternLength } = useArrangementStore.getState();
-        const patternId = createPattern('Test');
-
-        useArrangementStore.getState().setPatternLength(patternId, 128);
-
-        const state = useArrangementStore.getState();
-        expect(state.patterns[patternId].length).toBe(128);
-    });
-
     it('should have arrangement track actions', () => {
         const state = useArrangementStore.getState();
         expect(typeof state.addArrangementTrack).toBe('function');

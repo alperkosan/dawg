@@ -29,6 +29,7 @@
  * ```
  */
 
+import { calculatePatternLoopLength } from '@/lib/utils/patternUtils.js';
 import { NativeTimeUtils } from '../utils/NativeTimeUtils.js';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -2207,7 +2208,7 @@ export class PlaybackManager {
                 const arrangementStore = useArrangementStore.getState();
                 const activePattern = arrangementStore.patterns[arrangementStore.activePatternId];
                 if (activePattern) {
-                    const patternLengthInSteps = activePattern.length || 64;
+                    const patternLengthInSteps = calculatePatternLoopLength(activePattern);
                     const noteStartStep = noteTimeInSteps;
                     const remainingSteps = Math.max(1, patternLengthInSteps - noteStartStep);
                     noteDuration = this.transport.stepsToSeconds(remainingSteps);
@@ -2932,7 +2933,7 @@ export class PlaybackManager {
                     const arrangementStore = useArrangementStore.getState();
                     const activePattern = arrangementStore.patterns[arrangementStore.activePatternId];
                     if (activePattern) {
-                        const patternLengthInSteps = activePattern.length || 64;
+                        const patternLengthInSteps = calculatePatternLoopLength(activePattern);
                         const noteStartStep = noteTimeInSteps;
                         const remainingSteps = Math.max(1, patternLengthInSteps - noteStartStep);
                         noteDuration = this.transport.stepsToSeconds(remainingSteps);
