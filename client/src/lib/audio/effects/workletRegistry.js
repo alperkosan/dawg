@@ -61,6 +61,7 @@ const EFFECT_WORKLET_PATHS = {
   'rhythm-fx-processor': '/worklets/effects/rhythm-fx-processor.js',
   'sample-morph-processor': '/worklets/effects/sample-morph-processor.js',
   'saturator-processor': '/worklets/effects/saturator-processor.js',
+  'scratcher-processor': '/worklets/effects/scratcher-processor.js',
   'sidechain-compressor-processor': '/worklets/effects/sidechain-compressor-processor.js',
   'stardust-chorus-processor': '/worklets/effects/stardust-chorus-processor.js',
   'tidal-filter-processor': '/worklets/effects/tidal-filter-processor.js',
