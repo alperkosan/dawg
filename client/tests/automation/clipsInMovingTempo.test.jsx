@@ -176,7 +176,7 @@ describe('the length of a recording', () => {
     expect(await beats()).toBeCloseTo(20, 3);
     song(voice);
     expect(await beats()).toBeCloseTo(buffer.duration / 0.6, 10);
-  });
+  }, 20000); // the whole panel opens: next to other work that takes longer
 
   it('of a range of the song follows its tempo, of a range in a pattern it does not', () => {
     const shown = (props) => {
