@@ -1,5 +1,6 @@
 import { effectRegistry } from '../EffectRegistry';
 import { EffectFactory } from './EffectFactory';
+import { ensureScratcherPlatters } from './scratcher/platterBank.js';
 
 /**
  * Central registry for AudioWorklet modules used by DAWG effects.
@@ -179,6 +180,11 @@ export async function ensureEffectWorkletsLoaded(audioContext, effectTypes = [],
         }
       })
     );
+  }
+
+  // Preload Scratcher's real recorded vinyl vocal platters so offline renders get them at sample 0
+  if (modules.some(m => m.processor === 'scratcher-processor')) {
+    await ensureScratcherPlatters(audioContext);
   }
 }
 

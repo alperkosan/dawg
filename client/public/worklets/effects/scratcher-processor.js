@@ -190,17 +190,17 @@ const PATTERNS = {
       [0.75, 1], [0.85, 1], [0.862, 0], [0.99, 0],
     ],
   },
-  // 3: Boom-Bap Hook ('FİK! FİK! FİK-UUU-OOĞVV!' — chirp, chirp, push+tear+slow drag-back!)
+  // 3: Boom-Bap Hook ('FİK! FİK! FİK-UUU-OOĞVV!' — snappy wrist chirps + expressive slow reverse pull-back!)
   [HOOK]: {
     pos: [
-      [0.00, 0.01], [0.095, 0.35], [0.19, 0.01],
-      [0.20, 0.01], [0.285, 0.40], [0.385, 0.01],
-      [0.40, 0.01], [0.485, 0.34], [0.61, 0.68], [0.71, 0.44], [0.79, 0.54], [0.99, 0.02],
+      [0.00, 0.005], [0.115, 0.36], [0.20, 0.005],
+      [0.21, 0.005], [0.325, 0.40], [0.41, 0.005],
+      [0.42, 0.005], [0.56, 0.68], [0.69, 0.82], [0.96, 0.04], [1.00, 0.01],
     ],
     fad: [
-      [0.00, 1], [0.088, 1], [0.098, 0], [0.194, 0],
-      [0.20, 1], [0.278, 1], [0.288, 0], [0.392, 0],
-      [0.40, 1], [0.975, 1], [0.995, 0],
+      [0.00, 1], [0.105, 1], [0.116, 0], [0.202, 0],
+      [0.21, 1], [0.315, 1], [0.326, 0], [0.412, 0],
+      [0.42, 1], [0.955, 1], [0.975, 0], [1.00, 0],
     ],
   },
   // 4: Battle Transformer ('ch-ch-ch-ch-Wİİİ-OOO!' — 4 fader stabs + long pull)
@@ -276,12 +276,13 @@ class ScratcherProcessor extends AudioWorkletProcessor {
     this.liveL = new Float32Array(this.liveSize);
     this.liveR = new Float32Array(this.liveSize);
 
-    // Pre-build 3 deterministic royalty-free vinyl vocal platters (~2ms startup total)
+    // Pre-build deterministic fallback vinyl vocal platters; replace immediately with real recorded FLAC platters if preloaded
     this.platters = {
       [SRC_FRESH]: buildVinylBuffer(this.sr, 'fresh'),
       [SRC_CHIRP]: buildVinylBuffer(this.sr, 'chirp'),
       [SRC_AHH]: buildVinylBuffer(this.sr, 'ahh'),
     };
+    this._applyExternalPlatters(options?.processorOptions?.platters);
 
     this.sync = options?.processorOptions?.sync || null;
     this.coming = new Coming(options);
@@ -310,6 +311,9 @@ class ScratcherProcessor extends AudioWorkletProcessor {
           if (Number.isFinite(d.position)) this.uiPos = Math.max(0, Math.min(1, d.position));
           if (Number.isFinite(d.fader)) this.uiFader = Math.max(0, Math.min(1, d.fader));
           break;
+        case 'platters':
+          this._applyExternalPlatters(d.platters || m.platters);
+          break;
         case 'bypass': this.bypassed = Boolean(d.bypassed ?? d.value); break;
         case 'reset':
         case 'flush': this.reset(); break;
@@ -318,10 +322,20 @@ class ScratcherProcessor extends AudioWorkletProcessor {
     };
   }
 
+  _applyExternalPlatters(map) {
+    if (!map || typeof map !== 'object') return;
+    for (const slot of [SRC_FRESH, SRC_CHIRP, SRC_AHH]) {
+      const pcm = map[slot] || map[String(slot)];
+      if (pcm && pcm.length >= 64) {
+        this.platters[slot] = pcm instanceof Float32Array ? pcm : new Float32Array(pcm);
+      }
+    }
+  }
+
   _initStylusFilters() {
-    // 1-pole HP at 310 Hz & 1-pole LP at 5800 Hz for authentic DJ mixer / vinyl cartridge tone
-    this.hpCoeff = Math.exp((-2 * Math.PI * 310) / this.sr);
-    this.lpCoeff = 1 - Math.exp((-2 * Math.PI * 5800) / this.sr);
+    // 1-pole HP at 250 Hz & 1-pole LP at 4300 Hz for authentic 1995 hip-hop DJ mixer / phono cartridge tone
+    this.hpCoeff = Math.exp((-2 * Math.PI * 250) / this.sr);
+    this.lpCoeff = 1 - Math.exp((-2 * Math.PI * 4300) / this.sr);
     this.hpX1L = this.hpY1L = this.lpY1L = 0;
     this.hpX1R = this.hpY1R = this.lpY1R = 0;
   }
