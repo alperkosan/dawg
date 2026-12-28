@@ -316,7 +316,7 @@ export class EffectRegistry {
         { name: 'lowCut', defaultValue: 180, minValue: 20, maxValue: 1000 },     // 🎯 NEW: High-pass filter
         { name: 'highCut', defaultValue: 14000, minValue: 2000, maxValue: 20000 }, // ✅ NEW: Low-pass filter
         { name: 'shimmer', defaultValue: 0, minValue: 0.0, maxValue: 1.0 },     // 🎯 NEW: Pitch shift amount
-        { name: 'reverbAlgorithm', defaultValue: 4, minValue: 0, maxValue: 4 }     // ✅ NEW: Reverb algorithm (0=Room, 1=Hall, 2=Plate, 3=Spring, 4=Chamber)
+        { name: 'reverbAlgorithm', defaultValue: 4, minValue: 0, maxValue: 5 }
       ]
     });
 

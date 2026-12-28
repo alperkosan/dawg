@@ -111,7 +111,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       { name: 'lowCut', defaultValue: 180, minValue: 20, maxValue: 1000 },
       { name: 'highCut', defaultValue: 14000, minValue: 2000, maxValue: 20000 },
       { name: 'shimmer', defaultValue: 0, minValue: 0, maxValue: 1 },
-      { name: 'reverbAlgorithm', defaultValue: 4, minValue: 0, maxValue: 4 }, // Room, Hall, Plate, Spring, Chamber
+      { name: 'reverbAlgorithm', defaultValue: 4, minValue: 0, maxValue: 5 }, // Grand (5) is available in engine 1
     ];
   }
 
@@ -234,7 +234,10 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
       if (this.used) this.reset();
       const room = this.room ||= new Room(sr, hadamard4);
       this.gate?.tell(room, globalThis.currentFrame || 0, frames);
-      room.process(input, output, parameters);
+      const song = this.gate?.song;
+      // Keep counting through a loop, just as when its repetitions are rendered in sequence.
+      const origin = song?.clock ? Math.round(song.clock.frame - song.secondsTo(song.clock.beats) * sr) : null;
+      room.process(input, output, parameters, origin);
       return true;
     }
     if (this.room?.used) this.room.reset();
@@ -246,7 +249,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
     const P = (name) => parameters[name][0];
 
     // --- The room ---
-    const choice = P('reverbAlgorithm');
+    const choice = Math.min(4, P('reverbAlgorithm'));
     const which = Number.isInteger(choice) ? choice : Math.max(0, this.space);
     const scale = 0.32 + 0.68 * P('size');
     // Move read points in the same live network. Clearing it here loses the tail.

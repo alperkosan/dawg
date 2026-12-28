@@ -1,4 +1,5 @@
 import React, { useMemo, useRef } from 'react';
+import { selectPlace } from '../../../../public/worklets/reverb/rules.js';
 import { D, Dial, Faceplate, Group, Screen, Segments, Stack, U, clamp, usePlugin, useSignal } from '../kit';
 
 const SPACES = [
@@ -9,6 +10,7 @@ const SPACES = [
   { value: 4, label: 'Chamber', title: 'Between room and hall' },
 ];
 
+const PLACES = [...SPACES, { value: 5, label: 'Grand', title: 'Distant walls, very long and dark' }];
 const ROWS = 26;
 const ROW_HZ = Array.from({ length: ROWS }, (_, i) => 60 * (12000 / 60) ** (i / (ROWS - 1))); // front row = lowest
 const MARKS = [0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20];
@@ -148,7 +150,9 @@ export default function ModernReverbUI(props) {
                 <Dial label="Pre-delay" min={0} max={0.5} unit={U.sec} {...p.bind('preDelay')} />
                 <Dial label="Width" min={0} max={2} unit={U.pct} {...p.bind('width')} />
               </Group>
-              <Stack><Segments label="Type" options={SPACES} {...p.bind('reverbAlgorithm')} /></Stack>
+              <Stack>{v.engine >= 0.5
+                ? <Segments label="Type" options={PLACES} value={v.reverbAlgorithm} onChange={(id) => p.set(selectPlace(id))} />
+                : <Segments label="Type" options={SPACES} {...p.bind('reverbAlgorithm')} />}</Stack>
               <Group end><Dial size="l" label="Mix" min={0} max={1} unit={U.pct} {...p.bind('wet')} /></Group>
             </>
           ),

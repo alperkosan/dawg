@@ -234,7 +234,7 @@ export class EffectFactory {
         lowCut: { label: 'Low Cut', defaultValue: 180, min: 20, max: 1000, unit: 'Hz' },
         shimmer: { label: 'Shimmer', defaultValue: 0, min: 0.0, max: 1.0, unit: '' },
         highCut: { label: 'High Cut', defaultValue: 14000, min: 2000, max: 20000, unit: 'Hz' },
-        reverbAlgorithm: { label: 'Type', defaultValue: 4, min: 0, max: 4, unit: '' }
+        reverbAlgorithm: { label: 'Type', defaultValue: 4, min: 0, max: 5, unit: '' }
       }
     },
     'modern-delay': {

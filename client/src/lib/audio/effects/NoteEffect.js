@@ -1,4 +1,4 @@
-/** An insert follows the score only while notes are picked. The sound itself always goes through the same insert. */
+/** Only picked notes need the score. The moving reverb also needs the transport position. */
 import { WorkletEffect } from './WorkletEffect.js';
 import { followInsert, isOffline, movingTempo, renderSong, songTiming } from './songTempo.js';
 import { cleanOnly, turnsOf } from './delay/notes.js';
@@ -26,6 +26,11 @@ export class NoteEffect extends WorkletEffect {
   get choice() {
     const { engine, only } = this.values;
     return (engine?.value ?? engine) >= 0.5 ? cleanOnly(only?.value ?? only) : null;
+  }
+
+  get movingRoom() {
+    const { engine } = this.values;
+    return this.workletName === 'modern-reverb-processor' && (engine?.value ?? engine) >= 0.5;
   }
 
   updateParameter(name, value) {
@@ -65,13 +70,19 @@ export class NoteEffect extends WorkletEffect {
     queueMicrotask(async () => {
       try {
         if (!this.choice) {
-          if (this.unlink) this.port?.postMessage({ type: 'notes', turns: null });
-          this._leave();
+          if (this.unlink) {
+            this.port?.postMessage({ type: 'notes', turns: null });
+            this.unlink();
+            this.unlink = this.song = undefined;
+          }
+          if (!this.movingRoom) { this._leave(); return; }
         } else if (this.song) this.hear(this.song);
         else {
           const { follow } = await import('./transient/live.js');
           if (this.gone || !this.choice) return;
           this.unlink = follow(this, true);
+        }
+        if (!this.unfollow) {
           this.unfollow = followInsert(this, (clock) => {
             const tempo = movingTempo();
             this.port?.postMessage({ type: 'clock', clock, ...(this.map !== tempo && { tempo }) });
@@ -90,11 +101,11 @@ export class NoteEffect extends WorkletEffect {
 
   async prepare(song) {
     const { port, at, choice } = this;
-    if (!choice || !song || !at || !port) return;
-    const turns = turnsOf(song, choice, at[0]);
-    if (!turns) return;
+    if (!at || !port) return;
+    const turns = choice && song ? turnsOf(song, choice, at[0]) : null;
+    if (!turns && !this.movingRoom) return;
     const { bpm, sync } = songTiming(this.context, at);
-    port.postMessage({ type: 'clock', clock: { beats: sync.beats, time: sync.time, bpm, start: 0, end: null }, tempo: song.tempo || null });
+    if (bpm) port.postMessage({ type: 'clock', clock: { beats: sync.beats, time: sync.time, bpm, start: 0, end: null }, tempo: song?.tempo || null });
     await new Promise((resolve, reject) => {
       const finish = () => { clearTimeout(timer); port.removeEventListener('message', listen); };
       const listen = ({ data }) => { if (data.type === 'heard') { finish(); resolve(); } };
