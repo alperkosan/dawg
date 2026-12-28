@@ -2,7 +2,7 @@
 
 import React, { useCallback } from 'react';
 import { ViewBar } from '@/components/timeline/ViewBar';
-import { SONG_ROOM, roomFor } from '@/lib/ui/viewRange';
+import { songSpan } from '@/lib/ui/viewRange';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ArrangementMinimap.css';
 import { lift } from '@/lib/rendering/themeInk';
@@ -10,13 +10,8 @@ import { lift } from '@/lib/rendering/themeInk';
 export function ArrangementMinimap({ tracks = [], clips = [], markers = [], loopRegions = [], range, pixelsPerBeat = 48, onRange }) {
   const t = useArrangementTexts();
 
-  const songEnd = Math.max(
-    0,
-    ...clips.map((c) => (c.startTime || 0) + (c.duration || 4)),
-    ...loopRegions.map((r) => r.endTime || 0),
-    ...markers.map((m) => m.time || 0)
-  );
-  const totalBeats = roomFor(songEnd, SONG_ROOM, 64);
+  const songEnd = Math.max(0, ...clips.map((c) => (c.startTime || 0) + (c.duration || 4)));
+  const totalBeats = songSpan(songEnd);
 
   const paint = useCallback((ctx, w, h, span) => {
     const totalBeats = span / pixelsPerBeat;

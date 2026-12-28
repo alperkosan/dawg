@@ -6,6 +6,7 @@
  * @version 3.0.0
  */
 
+import { wheelTurn } from '@/lib/ui/viewMotion';
 import { useReducer, useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import { loadPianoRollPrefs, savePianoRollPrefs } from '@/features/piano_roll_v7/lib/pianoRollPrefs';
 import {
@@ -2796,19 +2797,8 @@ export function useNoteInteractionsV3({
                 return true;
             }
 
-            // Notes and pattern.length are BOTH in steps!
-            const pattern = patterns[activePatternId];
-            let patternLengthBeats;
-
-            if (pattern?.length && typeof pattern.length === 'number') {
-                patternLengthBeats = pattern.length;
-            } else {
-                const maxEndTime = Math.max(...allNotes.map(note =>
-                    (note.startTime || 0) + (note.length || 1)
-                ), 0);
-                const STEPS_PER_BAR = 16;
-                patternLengthBeats = Math.max(16, Math.ceil(maxEndTime / STEPS_PER_BAR) * STEPS_PER_BAR);
-            }
+            const maxEndTime = Math.max(...allNotes.map(note => (note.startTime || 0) + (note.length || 1)), 0);
+            const patternLengthBeats = Math.max(16, Math.ceil(maxEndTime / 16) * 16); // in steps
 
             // Group notes by pitch
             const notesByPitch = new Map();
@@ -3225,7 +3215,7 @@ export function useNoteInteractionsV3({
                 const foundNote = findNoteAtPosition(coords);
 
                 if (foundNote || state.selection.size > 0) {
-                    const delta = -e.deltaY; // Positive = scroll up = increase
+                    const delta = -wheelTurn(e); // Positive = scroll up = increase
                     const step = 0.25; // 1/16th step increment
                     const change = delta > 0 ? step : -step;
 
@@ -3262,7 +3252,7 @@ export function useNoteInteractionsV3({
             // Alt + wheel: Change volume of selected notes
             // Note: preventDefault() is called in parent component (PianoRoll.jsx) using manual event listener
             if (e.altKey && state.selection.size > 0) {
-                const delta = -e.deltaY; // Positive = scroll up = increase
+                const delta = -wheelTurn(e); // Positive = scroll up = increase
                 const step = e.shiftKey ? 1 : 5; // Shift = fine adjustment (1), normal (5)
                 const change = delta > 0 ? step : -step;
 

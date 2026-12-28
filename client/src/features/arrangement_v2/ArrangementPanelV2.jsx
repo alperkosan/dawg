@@ -2341,12 +2341,10 @@ export function ArrangementPanelV2() {
       if (key === '=' || key === '+') {
         e.preventDefault();
         if (e.shiftKey && !hasCtrl) {
-          const nextY = Math.min(3, viewport.zoomY * 1.18);
-          eventHandlers.onZoom(viewport.zoomX, nextY);
+          const nextY = eventHandlers.zoomBy('y', 1.18);
           showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
-          const nextX = Math.min(4, viewport.zoomX * 1.25);
-          eventHandlers.onZoom(nextX, viewport.zoomY);
+          const nextX = eventHandlers.zoomBy('x', 1.25);
           showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
@@ -2355,12 +2353,10 @@ export function ArrangementPanelV2() {
       if (key === '-' || key === '_') {
         e.preventDefault();
         if (e.shiftKey && !hasCtrl) {
-          const nextY = Math.max(0.2, viewport.zoomY * 0.85);
-          eventHandlers.onZoom(viewport.zoomX, nextY);
+          const nextY = eventHandlers.zoomBy('y', 1 / 1.18);
           showHud((hud) => hud.height(Math.round(nextY * 100)));
         } else {
-          const nextX = viewport.zoomX * 0.8;
-          eventHandlers.onZoom(nextX, viewport.zoomY);
+          const nextX = eventHandlers.zoomBy('x', 1 / 1.25);
           showHud((hud) => hud.zoom(Math.round(nextX * 100)));
         }
         return true;
@@ -2966,7 +2962,6 @@ export function ArrangementPanelV2() {
       curve.point(x < 0 || y < 0 ? null : x + viewport.scrollX, y + viewport.scrollY);
     }
     handleMouseMove(e);
-    eventHandlers.onMouseMove(e);
 
     // Split preview logic - snaps directly onto the grid when Snap is ON (Alt temporarily bypasses snap)
     if (activeTool === 'split') {
@@ -3147,13 +3142,11 @@ export function ArrangementPanelV2() {
     }
 
     handleMouseUp(e);
-    eventHandlers.onMouseUp(e);
   };
 
   const handleCombinedMouseLeave = (e) => {
     curve.point(null);
     handleMouseLeave(e);
-    eventHandlers.onMouseLeave(e);
   };
 
   // Helper: Get container rectangle for drop calculations
@@ -3597,7 +3590,7 @@ export function ArrangementPanelV2() {
 
     const wheelHandler = (e) => {
       // Allow PatternBrowser list to scroll vertically when hovering over it
-      if (e.target?.closest?.('.pattern-browser-list')) {
+      if (e.target?.closest?.('.pattern-browser-list') && !e.ctrlKey && !e.metaKey) {
         return;
       }
       eventHandlers.onWheel(e, canvasContainerRef.current);

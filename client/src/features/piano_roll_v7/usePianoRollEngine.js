@@ -2,8 +2,9 @@
 // src/features/piano_roll_v5/usePianoRollEngine.js
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager.js';
-import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
-import { PATTERN_ROOM } from '@/lib/ui/viewRange';
+import { setGlobalCursor } from '@/lib/ui/cursorSystem';
+import { usePan } from '@/lib/ui/usePan';
+import { patternSpan } from '@/lib/ui/viewRange';
 import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
 
 
@@ -15,10 +16,15 @@ const STEPS_PER_BAR = 16;
 const TOTAL_BARS = 1000; // where scrolling ends; the bar and the zoom go by the notes there are
 export const BASE_STEP_WIDTH = 20; // 100% zoom = 320px/bar (~3-4 bars comfortably visible)
 const BASE_KEY_HEIGHT = 20; // 100% vertical zoom = 20px/key (~1.5-2 octaves visible)
-const MIN_ZOOM_X = 0.15;    // ~20 bars, or as many as the pattern needs
 const MAX_ZOOM_X = 6.0;     // 120px/step for surgical 1/64 editing
 export const MIN_ZOOM_Y = 0.3;     // 6px/key: every octave on one screen
 export const MAX_ZOOM_Y = 2.2;     // 44px/key detailed view
+
+/** In a high window the lowest keys are higher: under the last one there is nothing to show */
+const keyLimits = (visible) => {
+    const size = TOTAL_KEYS * BASE_KEY_HEIGHT;
+    return { min: Math.min(MAX_ZOOM_Y, Math.max(MIN_ZOOM_Y, visible / size)), max: MAX_ZOOM_Y, size, visible };
+};
 
 export function usePianoRollEngine(containerRef, playbackControls = {}) {
     const {
@@ -28,7 +34,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         contentEndRef = null, // in steps
     } = playbackControls;
 
-    const clampedInitialZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, initialZoomX || 1.0));
+    const clampedInitialZoomX = Math.max(0.01, Math.min(MAX_ZOOM_X, initialZoomX || 1.0));
     const clampedInitialZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, initialZoomY || 1.0));
 
     const [viewportSize, setViewportSize] = useState({ width: 0, height: 0 });
@@ -98,8 +104,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
     }, []);
 
     const zoomLimits = useCallback((axis) => (axis === 'x'
-        ? zoomOutTo(((contentEndRef?.current || 0) + PATTERN_ROOM) * BASE_STEP_WIDTH, { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) })
-        : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: TOTAL_KEYS * BASE_KEY_HEIGHT, visible: Math.max(1, viewportSize.height - RULER_HEIGHT) }
+        ? zoomOutTo(patternSpan(contentEndRef?.current || 0) * BASE_STEP_WIDTH, { max: MAX_ZOOM_X, size: TOTAL_BARS * STEPS_PER_BAR * BASE_STEP_WIDTH, visible: Math.max(1, viewportSize.width - KEYBOARD_WIDTH) })
+        : keyLimits(Math.max(1, viewportSize.height - RULER_HEIGHT))
     ), [viewportSize.width, viewportSize.height, contentEndRef]);
 
     const handleWheel = useCallback((e) => {
@@ -111,7 +117,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             const rect = containerRef.current.getBoundingClientRect();
             const at = axis === 'x' ? e.clientX - rect.left - KEYBOARD_WIDTH : e.clientY - rect.top - RULER_HEIGHT;
             const zoom = (axis === 'x' ? vp.targetZoomX : vp.targetZoomY) * wheelZoom(e);
-            zoomTo(vp, axis, zoom, Math.max(0, at), zoomLimits(axis));
+            const limits = zoomLimits(axis);
+            zoomTo(vp, axis, zoom, Math.max(0, Math.min(limits.visible, at)), limits);
             return;
         }
 
@@ -159,9 +166,10 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
     }, []);
 
-    const handleMouseMove = useCallback((e) => {
+    const pan = useCallback((e) => {
         const vp = viewportRef.current;
-        if (isPanningRef.current) {
+        {
+            delete vp.held;
             const deltaX = e.clientX - lastMousePosRef.current.x;
             const deltaY = e.clientY - lastMousePosRef.current.y;
             lastMousePosRef.current = { x: e.clientX, y: e.clientY };
@@ -181,19 +189,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
     }, [viewportSize.width, viewportSize.height]);
 
-    const handleMouseUp = useCallback((e) => {
-        if (e?.button === 1 || isPanningRef.current) {
-            isPanningRef.current = false;
-            clearGlobalCursor();
-        }
-    }, []);
-
-    useEffect(() => () => {
-        if (isPanningRef.current) {
-            isPanningRef.current = false;
-            clearGlobalCursor();
-        }
-    }, []);
+    usePan(isPanningRef, pan);
 
     useEffect(() => {
         const container = containerRef.current;
@@ -326,7 +322,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         let nextZoomY = vp.targetZoomY;
 
         if (zoomX !== undefined && Number.isFinite(zoomX)) {
-            nextZoomX = Math.max(MIN_ZOOM_X, Math.min(MAX_ZOOM_X, zoomX));
+            nextZoomX = Math.max(zoomLimits('x').min, Math.min(MAX_ZOOM_X, zoomX));
             if (smooth) {
                 vp.targetZoomX = nextZoomX;
             } else {
@@ -336,7 +332,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             }
         }
         if (zoomY !== undefined && Number.isFinite(zoomY)) {
-            nextZoomY = Math.max(MIN_ZOOM_Y, Math.min(MAX_ZOOM_Y, zoomY));
+            nextZoomY = Math.max(zoomLimits('y').min, Math.min(MAX_ZOOM_Y, zoomY));
             if (smooth) {
                 vp.targetZoomY = nextZoomY;
             } else {
@@ -379,6 +375,14 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
     }, [viewportSize, zoomLimits]);
 
+    // Shortcuts: from where a running zoom is going, not from where it is
+    const zoomBy = useCallback((axis, factor) => {
+        const vp = viewportRef.current;
+        const limits = zoomLimits(axis);
+        const goal = axis === 'x' ? 'targetZoomX' : 'targetZoomY';
+        zoomTo(vp, axis, vp[goal] * factor, limits.visible / 2, limits);
+    }, [zoomLimits]);
+
     // The bars at the edges (ViewBar)
     const onRange = useCallback((axis, range, edge) => {
         return showRange(viewportRef.current, axis, range, edge, zoomLimits(axis));
@@ -407,9 +411,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         setSnapValue,
         eventHandlers: {
             onMouseDown: handleMouseDown,
-            onMouseMove: handleMouseMove,
-            onMouseUp: handleMouseUp,
-            onMouseLeave: handleMouseUp,
+            zoomBy,
+            limitsOf: zoomLimits,
             // Touch events are attached via ref/effect, but we can expose them if needed 
             // via React props if we prefer that over addEventListener
             // But addEventListener { passive: false } is required for e.preventDefault()

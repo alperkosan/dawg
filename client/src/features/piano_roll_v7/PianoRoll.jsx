@@ -1,5 +1,5 @@
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
-import { BASE_STEP_WIDTH, MAX_ZOOM_Y, MIN_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
+import { BASE_STEP_WIDTH, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 // import { useNoteInteractionsV2 } from './hooks/useNoteInteractionsV2'; // ✅ V2 DEPRECATED
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
@@ -7,7 +7,7 @@ import { snapSteps } from './utils/gridLines';
 import { MarkerEditor } from '@/components/timeline/MarkerEditor';
 import { ViewBar } from '@/components/timeline/ViewBar';
 import { ScaleCorner } from '@/components/timeline/ScaleCorner';
-import { PATTERN_ROOM, roomFor, visibleRange } from '@/lib/ui/viewRange';
+import { patternSpan, visibleRange } from '@/lib/ui/viewRange';
 import { ink } from '@/lib/rendering/themeInk';
 import { neighbourMarker, newMarker, patternMarkers } from '@/lib/utils/markers';
 import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
@@ -942,6 +942,22 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 return true;
             }
 
+            // The same keys as in the arrangement: + and - for the time, with Shift for the key height, Ctrl+0 as it was
+            const view = engineRef.current?.eventHandlers;
+            if (view && !e.altKey && ['+', '=', '-', '_'].includes(e.key)) {
+                e.preventDefault();
+                const closer = e.key === '+' || e.key === '=';
+                const tall = e.shiftKey && !e.ctrlKey && !e.metaKey;
+                holdFollowRef.current?.();
+                view.zoomBy(tall ? 'y' : 'x', (tall ? 1.18 : 1.25) ** (closer ? 1 : -1));
+                return true;
+            }
+            if (view && (e.ctrlKey || e.metaKey) && e.key === '0') {
+                e.preventDefault();
+                view.updateViewport({ zoomX: 1, zoomY: 1 });
+                return true;
+            }
+
             // ? or H key: Toggle shortcuts panel
             if ((e.key === '?' || e.key === 'h' || e.key === 'H') && !e.ctrlKey && !e.metaKey && !e.altKey) {
                 setShowShortcuts(prev => !prev);
@@ -1261,7 +1277,23 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const rangeY = visibleRange(scrollY, zoomY, Math.max(1, gridViewportHeight));
     const notesEnd = useMemo(() => (rollNotes || []).reduce((end, note) => Math.max(end, note.startTime + (note.visualLength ?? note.length ?? 1)), 0), [rollNotes]);
     contentEndRef.current = notesEnd;
-    const mapSteps = roomFor(Math.ceil(notesEnd / 16) * 16, PATTERN_ROOM, 128);
+    const mapSteps = patternSpan(notesEnd);
+    // The wheel over the bars and the lanes under the notes means the notes
+    const wheelBeside = useCallback((e) => {
+        holdFollowRef.current?.();
+        engineRef.current?.eventHandlers.onMapWheel(e);
+    }, []);
+    const lanesRef = useRef(null);
+    useEffect(() => {
+        const lanes = lanesRef.current;
+        if (!lanes) return undefined;
+        const onWheel = (e) => {
+            if (e.defaultPrevented || e.altKey) return; // Alt changes the velocity
+            if (e.ctrlKey || e.metaKey || e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) wheelBeside(e);
+        };
+        lanes.addEventListener('wheel', onWheel, { passive: false });
+        return () => lanes.removeEventListener('wheel', onWheel);
+    }, [wheelBeside]);
     const showViewRange = (axis, range, edge) => {
         holdFollowRef.current?.();
         return engine.eventHandlers.onRange(axis, range, edge);
@@ -1872,7 +1904,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             <div className="prv5-map-row">
             <ViewBar
                 className="prv5-map"
-                onWheel={engine.eventHandlers.onMapWheel}
+                onWheel={wheelBeside}
                 range={rangeX}
                 total={mapSteps * BASE_STEP_WIDTH}
                 onRange={(range, edge) => showViewRange('x', range, edge)}
@@ -1881,7 +1913,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             />
             <ScaleCorner
                 scale={zoomY}
-                min={MIN_ZOOM_Y}
+                min={engine.eventHandlers.limitsOf('y').min}
                 max={MAX_ZOOM_Y}
                 onScale={(scale) => showViewRange('y', { from: rangeY.from, to: rangeY.from + gridViewportHeight / scale }, 'end')}
                 title={timelineTexts.keyCorner}
@@ -1998,7 +2030,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     }
                 }}
                 onMouseMove={(e) => {
-                    engine.eventHandlers.onMouseMove?.(e);
                     const rect = e.currentTarget.getBoundingClientRect();
                     const y = e.clientY - rect.top;
                     const isInRuler = y <= 30;
@@ -2014,13 +2045,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     // ✅ Stop keyboard preview note if active
                     handleKeyboardMouseUp();
                     noteInteractions.handleMouseUp(e);
-                    engine.eventHandlers.onMouseUp?.(e);
                 }}
                 onMouseLeave={(e) => {
                     // ✅ Stop keyboard preview note if mouse leaves canvas
                     handleKeyboardMouseUp();
                     noteInteractions.handleMouseUp(e);
-                    engine.eventHandlers.onMouseLeave?.(e);
                 }}
                 onKeyDown={(e) => {
                     // Delegate all keyboard shortcuts to noteInteractions handler
@@ -2099,7 +2128,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 className="prv5-height-bar"
                 zooms={false}
                 inside
-                onWheel={engine.eventHandlers.onMapWheel}
+                onWheel={wheelBeside}
                 range={rangeY}
                 total={engine.dimensions.totalHeight / zoomY}
                 onRange={(range, edge) => showViewRange('y', range, edge)}
@@ -2108,7 +2137,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             </div>
 
             {/* The lanes scroll among themselves, so the status bar and the grid always stay */}
-            <div className="prv7-lanes">
+            <div className="prv7-lanes" ref={lanesRef}>
             {/* ✅ VELOCITY LANE (toggleable, persisted) */}
             {showVelocityLane && (
                 <VelocityLane

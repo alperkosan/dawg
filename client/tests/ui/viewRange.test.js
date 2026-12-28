@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { moveView, showRange, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
+import { moveView, showRange, wheelTurn, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
 import { FRAME_LEAST, SONG_ROOM, frameOf, pullRange, roomFor, visibleRange } from '@/lib/ui/viewRange';
 
 const BAR = 800;
@@ -159,8 +159,24 @@ describe('the bar that moves and zooms a timeline', () => {
     expect(roomFor(124, SONG_ROOM, 64)).toBe(188); // 31 bars and 16 more
   });
 
-  it('can always go back far enough to show the whole song', () => {
-    expect(zoomOutTo(500, limits).min).toBe(0.05);
-    expect(zoomOutTo(50000, limits).min).toBeCloseTo(0.02);
+  it('goes back until all is seen, and there the frame fills the bar', () => {
+    const whole = zoomOutTo(TOTAL, limits);
+    const v = view(3000, 6000);
+    for (let i = 0; i < 60; i++) zoomTo(v, 'x', v.targetZoomX * 0.8, 400, whole);
+    rest(v);
+    expect(seen(v)).toEqual({ from: 0, to: expect.closeTo(TOTAL, 3) });
+    expect(frame(seen(v))).toEqual({ start: 0, end: expect.closeTo(BAR, 3) });
+  });
+
+  it('counts quick presses from where the zoom is going', () => {
+    const v = view(3000, 6000);
+    for (let i = 0; i < 5; i++) { zoomTo(v, 'x', v.targetZoomX * 1.25, 500, limits); moveView(v, 8); }
+    rest(v);
+    expect(v.zoomX).toBeCloseTo((1 / 3) * 1.25 ** 5, 4);
+  });
+
+  it('reads the wheel also where Shift has turned it sideways', () => {
+    expect(wheelTurn({ deltaX: 100, deltaY: 0 })).toBe(100);
+    expect(wheelTurn({ deltaX: 0, deltaY: -100 })).toBe(-100);
   });
 });

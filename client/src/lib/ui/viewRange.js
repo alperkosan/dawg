@@ -15,6 +15,10 @@ export const PATTERN_ROOM = 64;
 /** How much of an endless timeline the bar stands for: all there is, with room to go on */
 export const roomFor = (end, room, least) => Math.max(least, Math.ceil(end) + room);
 
+/** The bar and the zoom ask here, so that zoomed out as far as it goes the frame fills the bar exactly */
+export const songSpan = (endBeat) => roomFor(endBeat, SONG_ROOM, 128);
+export const patternSpan = (endStep) => roomFor(Math.ceil(endStep / 16) * 16, PATTERN_ROOM, 128);
+
 /** The frame is this much longer than what it stands for, so that it can be held however little is on screen */
 export const FRAME_LEAST = 18;
 

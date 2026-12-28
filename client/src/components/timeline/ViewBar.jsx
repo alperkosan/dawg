@@ -99,9 +99,16 @@ export function ViewBar({ orientation = 'horizontal', range, total, inside = fal
     arrival.current = setTimeout(() => setAsked(null), 250);
   };
 
-  // Once the wheel or a key moves the view, the frame goes with it
+  // Once it has arrived, or the wheel or a key leads it elsewhere, the frame goes with the view
+  const gap = useRef(Infinity);
   useEffect(() => {
-    if (!asked || dragRef.current) return;
+    if (!asked || dragRef.current) {
+      gap.current = Infinity;
+      return;
+    }
+    const left = Math.abs(asked.from - range.from) + Math.abs(asked.to - range.to);
+    if (left > gap.current) setAsked(null);
+    gap.current = left;
     const near = 1 / pixelsPer(total, Math.max(1, length));
     if (Math.abs(asked.from - range.from) < near && Math.abs(asked.to - range.to) < near) setAsked(null);
   }, [asked, range.from, range.to, total, length]);

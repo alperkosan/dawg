@@ -274,6 +274,7 @@ export function TrackHeader({
             onChange={(value) => onUpdate?.({ volume: value })}
             width={60}
             showValue={false}
+            wheel={false}
             precision={0}
             variant="default"
             className="arr-v2-track-volume-slider"
@@ -295,6 +296,7 @@ export function TrackHeader({
             onChange={(value) => onUpdate?.({ pan: value })}
             width={60}
             showValue={false}
+            wheel={false}
             precision={0}
             variant="default"
             className="arr-v2-track-pan-slider"

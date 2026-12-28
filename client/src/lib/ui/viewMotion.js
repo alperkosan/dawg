@@ -10,28 +10,38 @@ const AXES = {
 };
 const clamp = (value, min, max) => Math.max(min, Math.min(Math.max(min, max), value));
 
+/** How far the wheel was turned: with Shift held the browser reports it as sideways */
+export const wheelTurn = ({ deltaX = 0, deltaY = 0 }) => deltaY || deltaX;
+
 /** One notch in and one out lead back to where they began */
-export const wheelZoom = ({ deltaX, deltaY }) => Math.exp(-clamp(deltaY || deltaX, -180, 180) * 0.0022);
+export const wheelZoom = (e) => Math.exp(-clamp(wheelTurn(e), -180, 180) * 0.0022);
 
 /** Ctrl + wheel zooms the time, with Shift or Alt the height */
 export const wheelAxis = (e) => (e.shiftKey || e.altKey ? 'y' : 'x');
 
 /**
- * Starts towards a zoom; what lies under `at` (pixels from the edge of the content's window) stays there.
- * @param {{min: number, max: number, size: number, visible: number}} limits `size` of all content at zoom 1
+ * Starts towards a zoom; what lies under `at` (pixels from the edge of the content's window) stays there, unless
+ * that would show what is before the start, or more of what is behind `all` than is on screen already.
+ * @param {{min: number, max: number, size: number, visible: number, all?: number}} limits `size` of all content
+ *   at zoom 1, `all` where it ends for the bar (zoomOutTo)
  */
-export function zoomTo(view, axis, zoom, at, { min, max, size, visible }) {
+export function zoomTo(view, axis, zoom, at, { min, max, size, visible, all = size }) {
   const a = AXES[axis];
   // The bar can show more than the wheel would: from there it goes on, it does not jump back
   const next = clamp(zoom, Math.min(min, view[a.zoom]), max);
   const point = (view[a.scroll] + at) / view[a.zoom];
+  const last = Math.min(size, Math.max(all, (view[a.scroll] + visible) / view[a.zoom]));
+  const from = clamp(point - at / next, 0, last - visible / next);
   view[a.targetZoom] = next;
-  view[a.targetScroll] = clamp(point * next - at, 0, size * next - visible);
-  view.held = { ...view.held, [axis]: { point, at } };
+  view[a.targetScroll] = from * next;
+  view.held = { ...view.held, [axis]: { range: { from, to: from + visible / next }, visible } };
 }
 
-/** The limits of a view that can always go back far enough to show all of `size` at once (at zoom 1) */
-export const zoomOutTo = (all, limits) => ({ ...limits, min: Math.min(limits.min, limits.visible / Math.max(1, all)) });
+/**
+ * The limits of a view that goes back until all of `all` (at zoom 1) is seen, and no further: beyond that the bar
+ * beside it could not tell any more what is on screen.
+ */
+export const zoomOutTo = (all, limits) => ({ ...limits, all, min: Math.min(limits.max, limits.visible / Math.max(1, all)) });
 
 /** Moves on by one frame. @returns {boolean} whether there is anything new to draw */
 export function moveView(view, elapsed = 1000 / 60) {
@@ -41,20 +51,15 @@ export function moveView(view, elapsed = 1000 / 60) {
     const before = view[a.zoom];
     const scrolled = view[a.scroll];
     const held = view.held?.[axis];
-    if (held?.range) {
+    if (held) {
       if (glide(view, axis, held, ease)) moved = true;
       continue;
     }
     const ratio = view[a.targetZoom] / before;
     // In equal ratios, as the eye reads sizes
     view[a.zoom] = Math.abs(ratio - 1) > 0.003 ? before * ratio ** ease : view[a.targetZoom];
-    if (held && view[a.zoom] !== view[a.targetZoom]) {
-      view[a.scroll] = Math.max(0, held.point * view[a.zoom] - held.at);
-    } else {
-      const left = view[a.targetScroll] - scrolled;
-      view[a.scroll] = held || Math.abs(left) <= 0.5 ? view[a.targetScroll] : scrolled + left * ease;
-      if (held) delete view.held[axis];
-    }
+    const left = view[a.targetScroll] - scrolled;
+    view[a.scroll] = Math.abs(left) <= 0.5 ? view[a.targetScroll] : scrolled + left * ease;
     if (view[a.zoom] !== before || view[a.scroll] !== scrolled) moved = true;
   }
   return moved;

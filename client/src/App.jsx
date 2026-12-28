@@ -68,6 +68,13 @@ if (import.meta.env.DEV) {
 
 // DAW Component
 function DAWApp() {
+  // Ctrl + wheel zooms the timelines; where there is none the browser would zoom the whole studio out of its windows
+  useEffect(() => {
+    const keep = (e) => { if (e.ctrlKey || e.metaKey) e.preventDefault(); };
+    window.addEventListener('wheel', keep, { passive: false });
+    return () => window.removeEventListener('wheel', keep);
+  }, []);
+
   const location = useLocation();
 
   // ✅ SYSTEM BOOT HOOK

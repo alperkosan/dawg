@@ -10,10 +10,11 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
-import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
+import { setGlobalCursor } from '@/lib/ui/cursorSystem';
+import { usePan } from '@/lib/ui/usePan';
 import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomOutTo, zoomTo } from '@/lib/ui/viewMotion';
 import { LANES } from '@/lib/ui/lanes';
-import { SONG_ROOM } from '@/lib/ui/viewRange';
+import { songSpan } from '@/lib/ui/viewRange';
 import { isKnownSong, recallView, rememberView } from '../viewMemory';
 
 // ============================================================================
@@ -23,10 +24,10 @@ import { isKnownSong, recallView, rememberView } from '../viewMemory';
 const TIMELINE_HEIGHT = 40;
 const TRACK_HEADER_WIDTH = 200;
 const PIXELS_PER_BEAT = 48; // Base pixels per beat at zoom = 1
-const MIN_ZOOM_X = 0.02; // or less, if that is what it takes to see the whole song
 const MAX_ZOOM_X = 10.0;
 export const MIN_ZOOM_Y = 0.2; // 16 pixels: a name and what is on the track
 export const MAX_ZOOM_Y = 3.0;
+const clampAt = (at, visible) => Math.max(0, Math.min(visible, at));
 const SONG_BEATS = 4 * 9999; // far enough that nobody arrives; the bars and the zoom go by what is in the song
 const DEFAULT_TRACK_HEIGHT = 80;
 
@@ -168,7 +169,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   // ============================================================================
 
   const zoomLimits = useCallback((axis) => (axis === 'x'
-    ? zoomOutTo((songEnd + SONG_ROOM) * PIXELS_PER_BEAT, { min: MIN_ZOOM_X, max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
+    ? zoomOutTo(songSpan(songEnd) * PIXELS_PER_BEAT, { max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
     : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: dimensions.trackCount * DEFAULT_TRACK_HEIGHT, visible: Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84) }
   ), [dimensions.trackCount, viewportSize, songEnd]);
 
@@ -180,9 +181,10 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     if (e.ctrlKey || e.metaKey) {
       const axis = wheelAxis(e);
       const rect = canvas.getBoundingClientRect();
-      const at = axis === 'x' ? e.clientX - rect.left : e.clientY - rect.top;
+      const limits = { ...zoomLimits(axis), ...(axis === 'y' && { visible: canvas.clientHeight }) };
+      const at = clampAt(axis === 'x' ? e.clientX - rect.left : e.clientY - rect.top, limits.visible);
       const zoom = (axis === 'x' ? vp.targetZoomX : vp.targetZoomY) * wheelZoom(e);
-      zoomTo(vp, axis, zoom, Math.max(0, at), zoomLimits(axis));
+      zoomTo(vp, axis, zoom, at, limits);
       return;
     }
 
@@ -210,42 +212,27 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     }
   }, []);
 
-  // Mouse move handler
-  const handleMouseMove = useCallback((e) => {
-    if (isPanningRef.current) {
-      const vp = viewportRef.current;
-      const deltaX = e.clientX - lastMousePosRef.current.x;
-      const deltaY = e.clientY - lastMousePosRef.current.y;
+  // The song stays under the hand; the hand may leave the panel while it pulls
+  const pan = useCallback((e) => {
+    const vp = viewportRef.current;
+    const x = zoomLimits('x');
+    const y = zoomLimits('y');
+    delete vp.held;
+    vp.scrollX = vp.targetScrollX = Math.max(0, Math.min(x.size * vp.targetZoomX - x.visible, vp.targetScrollX - (e.clientX - lastMousePosRef.current.x)));
+    vp.scrollY = vp.targetScrollY = Math.max(0, Math.min(Math.max(0, y.size * vp.targetZoomY - y.visible), vp.targetScrollY - (e.clientY - lastMousePosRef.current.y)));
+    lastMousePosRef.current = { x: e.clientX, y: e.clientY };
+    redraw();
+  }, [zoomLimits, redraw]);
+  usePan(isPanningRef, pan);
 
-      lastMousePosRef.current = { x: e.clientX, y: e.clientY };
-
-      vp.targetScrollX -= deltaX;
-      vp.targetScrollY -= deltaY;
-
-      // Clamp scroll bounds using dynamic leftOffset
-      const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
-      const maxScrollX = Math.max(0, dimensions.totalWidth - canvasWidth);
-      const maxScrollY = Math.max(0, dimensions.totalHeight - Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84));
-      vp.targetScrollX = Math.max(0, Math.min(maxScrollX, vp.targetScrollX));
-      vp.targetScrollY = Math.max(0, Math.min(maxScrollY, vp.targetScrollY));
-    }
-  }, [dimensions, viewportSize]);
-
-  // Mouse up handler
-  const handleMouseUp = useCallback((e) => {
-    if (isPanningRef.current && (e.button === 1 || e.button === 0)) {
-      isPanningRef.current = false;
-      clearGlobalCursor();
-    }
-  }, []);
-
-  // Mouse leave handler
-  const handleMouseLeave = useCallback(() => {
-    if (isPanningRef.current) {
-      isPanningRef.current = false;
-      clearGlobalCursor();
-    }
-  }, []);
+  // Shortcuts: towards the middle of what is on screen, and from where a running zoom is going, not from where it is
+  const zoomBy = useCallback((axis, factor) => {
+    const vp = viewportRef.current;
+    const limits = zoomLimits(axis);
+    const goal = axis === 'x' ? 'targetZoomX' : 'targetZoomY';
+    zoomTo(vp, axis, vp[goal] * factor, limits.visible / 2, limits);
+    return vp[goal];
+  }, [zoomLimits]);
 
   // Toolbar and shortcuts: towards the middle of what is on screen
   const handleZoom = useCallback((newZoomX, newZoomY) => {
@@ -328,9 +315,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     eventHandlers: {
       onWheel: handleWheel,
       onMouseDown: handleMouseDown,
-      onMouseMove: handleMouseMove,
-      onMouseUp: handleMouseUp,
-      onMouseLeave: handleMouseLeave,
+      zoomBy,
       onZoom: handleZoom,
       onRange: handleRange,
       // ✅ PHASE 1: Follow Playhead Mode - Programmatic viewport control

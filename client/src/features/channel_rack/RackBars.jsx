@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ViewBar } from '@/components/timeline/ViewBar';
 import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
@@ -90,6 +90,11 @@ export function RackSteps({ gridRef, patternLength, onMove }) {
     onMove?.();
     grid.scrollLeft = toStep(x);
   };
+  const wheel = useCallback((e) => {
+    if (e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    gridRef.current.scrollLeft += Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+  }, [gridRef]);
   return (
     <div className="channel-rack-layout__steps">
       <Arrow icon={ChevronLeft} title={t.rackBack} onStep={() => go(gridRef.current.scrollLeft - BAR)} />
@@ -98,6 +103,7 @@ export function RackSteps({ gridRef, patternLength, onMove }) {
         range={{ from: at, to: at + seen }}
         total={roomFor(patternLength, PATTERN_ROOM, 64) * STEP_WIDTH}
         onRange={({ from }) => go(from)}
+        onWheel={wheel}
         zooms={false}
         title={t.rackBar}
       />
