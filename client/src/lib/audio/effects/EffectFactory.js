@@ -7,7 +7,7 @@
 
 import { WaveshaperEffect } from './WaveshaperEffect.js';
 import { DelayEffect as LegacyDelay } from './DelayEffect.js';
-import { DelayEffect } from './delay/DelayEffect.js';
+import { NoteEffect } from './NoteEffect.js';
 import { ReverbEffect } from './ReverbEffect.js';
 import { WorkletEffect } from './WorkletEffect.js';
 import { ModernReverbEffect } from './ModernReverbEffect.js';
@@ -217,6 +217,10 @@ export class EffectFactory {
       workletName: 'modern-reverb-processor',
       displayName: 'Modern Reverb',
       params: {
+        direct: { label: 'Direct', defaultValue: 1, min: 0, max: 1, unit: '' },
+        engine: { label: 'Engine', defaultValue: 0, min: 0, max: 1, unit: '' },
+        distance: { label: 'Distance', defaultValue: 0.5, min: 0, max: 1, unit: '' },
+        duck: { label: 'Duck', defaultValue: 0, min: 0, max: 1, unit: '' },
         size: { label: 'Room Size', defaultValue: 0.6, min: 0.1, max: 1.0, unit: '' },
         decay: { label: 'Decay Time', defaultValue: 1.9, min: 0.1, max: 20.0, unit: 's' },
         damping: { label: 'High Damping', defaultValue: 0.4, min: 0.0, max: 1.0, unit: '' },
@@ -371,7 +375,7 @@ export class EffectFactory {
     // Check if it's a worklet effect in legacy static table
     const workletDef = this.workletEffects[normalizedType];
     if (workletDef) {
-      const Effect = normalizedType === 'modern-delay' ? DelayEffect : WorkletEffect;
+      const Effect = ['modern-delay', 'modern-reverb'].includes(normalizedType) ? NoteEffect : WorkletEffect;
       const effect = new Effect(
         context,
         normalizedType,
@@ -453,9 +457,9 @@ export class EffectFactory {
       );
     } else if (type === 'delay') {
       presets.push(
-        { name: 'Slapback', params: DelayEffect.presetSlapback() },
-        { name: 'Rhythmic', params: DelayEffect.presetRhythmic() },
-        { name: 'Janito Drop', params: DelayEffect.presetJanitoDrop() }
+        { name: 'Slapback', params: LegacyDelay.presetSlapback() },
+        { name: 'Rhythmic', params: LegacyDelay.presetRhythmic() },
+        { name: 'Janito Drop', params: LegacyDelay.presetJanitoDrop() }
       );
     } else if (type === 'reverb') {
       presets.push(

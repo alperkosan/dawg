@@ -14,6 +14,7 @@ const preset = (id, name, category, description, tags, space, settings) => ({
   tags,
   author: 'DAWG Audio',
   settings: {
+    engine: 0, direct: 1, distance: 0.5, duck: 0,
     reverbAlgorithm: SPACE[space],
     size: 0.6,
     decay: 1.9,

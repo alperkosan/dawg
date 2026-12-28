@@ -244,10 +244,11 @@ export function atTheirMost(tracks, plan) {
     const track = next[target.channelId], effect = track?.insertEffects?.find((fx) => fx.id === target.effectId);
     if (!effect) continue;
     const echo = effect.settings?.engine >= 0.5 && /^modern-?delay$/i.test(effect.type);
-    if (!['wet', 'mix'].includes(target.key) && !(echo && ['feedbackLeft', 'timeLeft', 'noteDivision'].includes(target.key))) continue;
+    const room = effect.settings?.engine >= 0.5 && /^modern-?reverb$/i.test(effect.type);
+    if (!['wet', 'mix'].includes(target.key) && !(room && target.key === 'decay') && !(echo && ['feedbackLeft', 'timeLeft', 'noteDivision'].includes(target.key))) continue;
     // Division numbers are not ordered by length. Allow a bar if the song turns that dial.
     const division = target.key === 'noteDivision';
-    const level = ({ value }) => echo ? valueOf(target, value) : target.min + (target.max - target.min) * value;
+    const level = ({ value }) => echo || room ? valueOf(target, value) : target.min + (target.max - target.min) * value;
     const most = division ? 5 : Math.max(...clips.flatMap((clip) => clip.points.map(level)));
     next = {
       ...next,

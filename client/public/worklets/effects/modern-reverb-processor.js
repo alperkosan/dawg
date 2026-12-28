@@ -11,6 +11,8 @@
  * - Left and right are different rooms: own diffusers, own reflections, opposite sums of the lines.
  * - Sixteen long lines, half of them drifting slowly, leave no single resonance to ring.
  */
+import { NoteGate } from '../delay/gate.js';
+import { Room } from '../reverb/room.js';
 import { gated } from '../idle-gate.js';
 
 const LINES = 16;
@@ -92,6 +94,10 @@ const CROSSED = Array.from({ length: LINES }, () => new Float32Array(BLOCK));
 class ModernReverbProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
+      { name: 'direct', defaultValue: 1, minValue: 0, maxValue: 1 },
+      { name: 'distance', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      { name: 'duck', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'size', defaultValue: 0.6, minValue: 0.1, maxValue: 1 },
       { name: 'decay', defaultValue: 1.9, minValue: 0.1, maxValue: 20 },
       { name: 'damping', defaultValue: 0.4, minValue: 0, maxValue: 1 },
@@ -157,8 +163,19 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     this.port.onmessage = (event) => {
       const { type, data } = event.data;
-      if (type === 'bypass') this.bypassed = Boolean(data?.bypassed ?? event.data.value);
-      else if (type === 'reset' || type === 'flush') {
+      if (type === 'notes') {
+        (this.gate ||= new NoteGate(sr)).know(event.data.turns);
+        this.port.postMessage({ type: 'heard' });
+      } else if (type === 'clock') {
+        (this.gate ||= new NoteGate(sr)).clock(event.data.clock, event.data.tempo, globalThis.currentFrame || 0);
+      } else if (type === 'bypass') {
+        this.bypassed = Boolean(data?.bypassed ?? event.data.value);
+        if (this.bypassed) this.room?.reset();
+      } else if (type === 'reset' || type === 'flush') {
+        if (this.room?.used) {
+          if (this.bypassed || this._quietFrames) this.room.reset();
+          else this.room.stop = 1;
+        }
         if (this.space < 0 || this.bypassed || this._quietFrames) this.reset();
         else this.stop = 1;
       }
@@ -213,6 +230,14 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
 
     const sr = this.sampleRate;
     const frames = inL.length;
+    if (parameters.engine?.[0] >= 0.5) {
+      if (this.used) this.reset();
+      const room = this.room ||= new Room(sr, hadamard4);
+      this.gate?.tell(room, globalThis.currentFrame || 0, frames);
+      room.process(input, output, parameters);
+      return true;
+    }
+    if (this.room?.used) this.room.reset();
     this.used = true;
     if (this._still(parameters) && frames === BLOCK && !this.stop && this.inputFade === 1 && this.shimmer.clear(this.steady.shimmer)) {
       this._steady(inL, inR, outL, outR);
@@ -688,7 +713,7 @@ class ModernReverbProcessor extends AudioWorkletProcessor {
   }
 }
 
-const PARAMETERS = ModernReverbProcessor.parameterDescriptors.map((p) => p.name);
+const PARAMETERS = ModernReverbProcessor.parameterDescriptors.filter((p) => !['engine', 'direct', 'duck', 'distance'].includes(p.name)).map((p) => p.name);
 
 /** Smears a sound without colouring it. */
 class Allpass {

@@ -4,6 +4,7 @@
  */
 const OLDER = {
   limiter: { hold: 0, attack: 0.1, release: 100, lookahead: 5, placed: true }, // `placed`: its window leaves it where it stands
+  modernreverb: { engine: 0 },
   moderndelay: { engine: 0, lowCut: 0, duck: 0, tempoSync: 0, noteDivision: 3, feedbackLeft: 0.4, filterFreq: 8000 },
   transientdesigner: { engine: 0 },
 };

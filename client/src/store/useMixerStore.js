@@ -196,7 +196,7 @@ export const useMixerStore = create((set, get) => ({
     }
 
     if (effectType === 'Bugu' && !settings?.sound) settings = { ...settings, sound: startingSound(trackId) };
-    if (effectType === 'ModernDelay' && routeOf(trackId, get().mixerTracks).send) {
+    if ((effectType === 'ModernDelay' || (effectType === 'ModernReverb' && settings?.engine >= 0.5)) && routeOf(trackId, get().mixerTracks).send) {
       settings = { direct: 0, wet: 1, ...settings };
     }
     // A Crate that comes with settings of its own keeps them
@@ -403,7 +403,7 @@ export const useMixerStore = create((set, get) => ({
 
   copyDelayPicks: (from, to) => {
     for (const track of get().mixerTracks) for (const fx of track.insertEffects || []) {
-      const notes = fx.type === 'ModernDelay' && fx.settings?.only?.notes;
+      const notes = (fx.type === 'ModernDelay' || fx.type === 'ModernReverb') && fx.settings?.only?.notes;
       if (!Array.isArray(notes)) continue;
       const picks = notes.filter((n) => n.patternId === from);
       if (picks.length) get().handleMixerEffectChange(track.id, fx.id, 'only', {

@@ -37,7 +37,8 @@ import { readyForRender } from './effects/bugu/BuguEffect.js';
 import { readyForRender as roomsReady } from './effects/make-room/MakeRoomEffect.js';
 import { readyForRender as hitsReady } from './effects/transient/TransientEffect.js';
 import { tailOf } from './effects/bugu/sounds.js';
-import { readyForRender as echoesReady } from './effects/delay/DelayEffect.js';
+import { readyForRender as notesReady } from './effects/NoteEffect.js';
+import { tailOf as roomTail } from '../../../public/worklets/reverb/rules.js';
 import { tailOf as echoTail } from '../../../public/worklets/delay/rules.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
@@ -98,17 +99,18 @@ const arrival = (tracks, rate, trim, master) => renderOffsets(master ? tracks : 
 
 const DELAY_BEATS = [0.125, 0.25, 0.5, 1, 2, 4, 0.75, 1.5, 1 / 3, 2 / 3];
 
-function insertTail(fx, bpm, delay) {
+function insertTail(fx, bpm, timed) {
   const values = fx.settings || fx.parameters || {};
   const p = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value?.value ?? value]));
   if (fx.bypass || fx.enabled === false || p.wet === 0) return 0;
   const type = (fx.type || fx.effectType || '').toLowerCase();
   if (type === 'bugu') return tailOf(values, bpm);
+  if (/^modern-?reverb$/.test(type) && p.engine >= 0.5) return timed(roomTail(p), true);
   if (type.includes('reverb') || type.includes('atmos')) {
     return (p.preDelay ?? 0.018) + (p.decay ?? 2.5) + 0.8;
   }
   if (!type.includes('delay')) return 0;
-  if (p.engine >= 0.5) return delay(p);
+  if (p.engine >= 0.5) return timed(echoTail(p, bpm));
 
   const sync = p.tempoSync ? (DELAY_BEATS[p.noteDivision] ?? 1) * 60 / bpm : 0;
   const late = p.timing === 0 && p.diffusion > 0;
@@ -126,12 +128,17 @@ function insertTail(fx, bpm, delay) {
 }
 
 // Inserts in series add time. Parallel paths only need the longest tail.
-function renderTail(tracks, ids, bpm, includeTracks, includeMaster, { release = 1.2, pattern = false } = {}) {
-  // The last release goes into the line too. Keep the old lengths for songs without the new Delay.
-  let echoes = false;
-  const delay = (settings) => { echoes = true; return echoTail(settings, bpm); };
+function renderTail(tracks, ids, bpm, includeTracks, includeMaster, { release = 1.2, pattern = false, wrap = false } = {}) {
+  // Include the release with either new engine. Keep the old lengths for other songs.
+  let includeRelease = false;
+  let longestRoom = 0;
+  const timed = (seconds, room = false) => {
+    includeRelease = true;
+    if (room) longestRoom = Math.max(longestRoom, seconds);
+    return seconds;
+  };
   const chain = track => (track?.insertEffects || track?.effects || [])
-    .reduce((seconds, fx) => seconds + insertTail(fx, bpm, delay), 0);
+    .reduce((seconds, fx) => seconds + insertTail(fx, bpm, timed), 0);
   const seen = new Set();
   const route = id => {
     if (!id) return 0;
@@ -148,8 +155,10 @@ function renderTail(tracks, ids, bpm, includeTracks, includeMaster, { release = 
   let seconds = 0;
   if (includeTracks) for (const id of ids) seconds = Math.max(seconds, route(id));
   if (includeMaster) seconds += chain(tracks.master);
-  if (pattern && !echoes) return 0;
-  return Math.min(20, seconds + (echoes ? release : 0));
+  if (pattern && !includeRelease) return 0;
+  if (wrap && !longestRoom) return 0;
+  // A 20 s room can still be above the file trim at the old ceiling.
+  return Math.min(Math.max(20, longestRoom + release), seconds + (includeRelease ? release : 0));
 }
 
 // In the order they sound; at the same moment a note ends before the next begins. Mono voices glide, hold and
@@ -175,7 +184,7 @@ const prepared = (entries) => Promise.all([...entries].map(({ instrument, events
 // Not what the live knob stands at: a file made right after Stop would be as quiet as the fade
 const masterLevelOf = (engine) => engine?.playbackFacade?.getPlaybackService?.()?.masterLevel ?? engine?.masterGain?.gain?.value ?? 0.8;
 
-const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context), hitsReady(context), echoesReady(context)]);
+const effectsReady = (context) => Promise.all([readyForRender(context), roomsReady(context), hitsReady(context), notesReady(context)]);
 
 async function renderAligned(context, trim) {
   await effectsReady(context);
@@ -1970,9 +1979,9 @@ export class RenderEngine {
       }
     }
 
-    if (tailMode === 'leave') {
-      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects, { release: tailSeconds });
-      tailSeconds = Math.min(20, options.maxTailSeconds ?? 20, Math.max(tailSeconds, tail));
+    if (tailMode === 'leave' || tailMode === 'wrap') {
+      const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects, { release: tailSeconds, wrap: tailMode === 'wrap' });
+      tailSeconds = Math.min(options.maxTailSeconds ?? Infinity, Math.max(tailSeconds, tail));
     }
 
     // Latency of every route in use, then the buses those tracks play through or send to

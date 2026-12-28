@@ -8,12 +8,12 @@
  * Everything is worked out in blocks: no echo comes sooner than SHORTEST, so what a block reads was written before it.
  */
 import { fastTanh } from '../fast-tanh.js';
-import { DUCKED, GLIDE, LONGEST, OPEN, characterOf, feedbackOf, mixOf, topOf } from './rules.js';
+import { Cut, NoteMix } from '../note-mix.js';
+import { DUCKED, LONGEST, OPEN, characterOf, feedbackOf, mixOf, topOf } from './rules.js';
 
 const { abs, exp, floor, max, min, sin, PI, tan } = Math;
 const TAU = 2 * PI;
 const BLOCK = 128;
-const STEP = 16; // samples between two looks at the levels
 const SPREAD = [0.0053, 0.0089, 0.0137, 0.0211]; // seconds of the four stages that spread a hit out
 const SHIFT = 1.07; // the other side: never the same
 const finite = (x) => (Number.isFinite(x) ? x : 0);
@@ -77,35 +77,14 @@ class Haze {
   }
 }
 
-/** Two poles without a peak: lows or highs. `soft`: 1.41 bends as late as it can, 2 soon and gently. Stays calm while it is moved. */
-class Cut {
-  constructor() { this.a = 0; this.b = 0; }
-
-  run(x, g0, g1, soft, high, frames) {
-    let { a, b } = this;
-    const step = (g1 - g0) / frames;
-    for (let i = 0; i < frames; i++) {
-      const g = g0 + (i + 1) * step, v = (x[i] - (soft + g) * a - b) / (1 + soft * g + g * g), band = g * v + a, low = g * band + b;
-      a = g * v + band;
-      b = g * band + low;
-      x[i] = high ? v : low;
-    }
-    this.a = abs(a) < 1e-20 ? 0 : a;
-    this.b = abs(b) < 1e-20 ? 0 : b;
-  }
-}
-
-export class Echo {
+export class Echo extends NoteMix {
   constructor(rate) {
-    this.rate = rate;
+    super(rate);
     this.lines = [new Line(rate), new Line(rate)];
     this.hazes = [new Haze(rate, 1), new Haze(rate, SHIFT)];
     this.entries = [new Cut(), new Cut()];
     this.tops = [new Cut(), new Cut()];
     this.used = 0;
-    this.gates = [];
-    this.gate = 1; // how far the way in is open
-    this.toGate = 1;
     this.reset();
   }
 
@@ -123,36 +102,12 @@ export class Echo {
     this.sway = 0;
     this.phase = [0, 0, 0];
     this.now = null; // the settings as they stand, null before the first block
-    this.power = 0; // of the sound that comes in
-    this.crest = 0;
-    this.aligned = false;
-    this.held = 1; // what ducking leaves
-    this.slope = this.sum = this.part = this.before = 0;
-    this.stop = 0;
-    this.lead = 1;
+    this.resetMix();
     this.quiet = false;
   }
 
   /** Stop: the echoes end within 10 ms, a sound that goes on starts new ones */
   end() { if (this.now) this.stop = 1; else this.reset(); }
-
-  /** The way in opens or closes: done at `frame` of this block or one of the next */
-  turn(open, frame) { this.gates.push([frame, open ? 1 : 0]); }
-  /** ... and stands like this from now on */
-  setGate(open, snap = false) { this.gates.length = 0; this.toGate = open ? 1 : 0; if (snap) this.gate = this.toGate; }
-
-  /** Where the tape of the song is, in seconds: it wanders the same way every time the song is played */
-  place(seconds) {
-    const frame = Math.round(seconds * this.rate);
-    this.song = seconds;
-    this.before = max(0, -frame);
-    // A loop moves the tape head, but the level detector is still listening to the
-    // same stream. Keep even the unfinished window, as in an unrolled export.
-    if (this.aligned) return;
-    this.aligned = true;
-    this.part = ((frame % STEP) + STEP) % STEP;
-    this.sum = 0;
-  }
 
   aim(s) {
     const { rate } = this, character = characterOf(s.model), seconds = s.time, mix = mixOf(s), top = topOf(character, seconds);
@@ -197,25 +152,6 @@ export class Echo {
     }
     this.sway = sway;
     for (let i = 0; i < 3; i++) phase[i] = (phase[i] + (frames * rates[i]) / rate) % 1;
-  }
-
-  /** The way in, sample by sample. Returns false when it is open all the time. */
-  open(frames) {
-    const { gates } = this, glide = Math.round(GLIDE * this.rate), step = 1 / glide;
-    if (!gates.length && this.gate === 1 && this.toGate === 1) return false;
-    for (let i = 0; i < frames; i++) {
-      // Even two onsets closer than the glide must each reach their own level.
-      if (gates.length && gates[0][0] - glide < i) {
-        const [frame, target] = gates[0];
-        if (frame <= i) { this.gate = this.toGate = target; gates.shift(); }
-        else this.gate += (target - this.gate) / (frame - i + 1);
-      } else if (this.gate !== this.toGate) {
-        this.gate = this.toGate ? min(1, this.gate + step) : max(0, this.gate - step);
-      }
-      GATE[i] = smooth(this.gate);
-    }
-    for (const gate of gates) gate[0] -= frames;
-    return true;
   }
 
   /** @param s { time seconds, model, feedback, pingPong, wet, direct, highCut, lowCut, duck, width } */
@@ -267,7 +203,7 @@ export class Echo {
     this.around(v, p, frames);
 
     // Into the lines: what the notes let in, without its lows
-    const gated = this.open(frames), a = INTO[0], b = INTO[1], fresh = this.lead < 1;
+    const gated = this.open(frames, GATE), a = INTO[0], b = INTO[1], fresh = this.lead < 1;
     for (let i = 0; i < frames; i++) {
       let g = gated ? GATE[i] : 1;
       if (fresh) { this.lead = min(1, this.lead + 1 / (0.01 * rate)); g *= this.lead; }
@@ -290,7 +226,7 @@ export class Echo {
       if (++at === n) at = 0;
     }
     this.at = at;
-    this.mix(inL, inR, outL, outR, v, p, frames);
+    this.mix(inL, inR, outL, outR, v, p, frames, X);
     if (!Number.isFinite(l[frames - 1] + r[frames - 1])) { this.used = n; this.reset(); }
   }
 
@@ -338,44 +274,6 @@ export class Echo {
         this.under[c] = abs(y) < 1e-20 ? 0 : y;
       } else this.under[c] = 0;
     }
-  }
-
-  mix(inL, inR, outL, outR, v, p, frames) {
-    const { rate } = this, [l, r] = X, ducks = v.duck > 1e-5 || p.duck > 1e-5;
-    const follow = (seconds) => 1 - exp(-STEP / (seconds * rate)), rise = follow(0.004), fall = follow(0.04), back = follow(0.012), out = follow(0.07), hold = 1 - follow(2.5);
-    // Meter in song samples, carrying unfinished windows across render blocks. Each window sets the next ramp.
-    let gain = this.held;
-    for (let from = 0; from < frames;) {
-      const to = min(frames, from + STEP - this.part), share = to / frames;
-      if (ducks) for (let i = from; i < to; i++) { const a = finite(inL[i]), b = finite(inR[i]); this.sum += a * a + b * b; }
-      this.part += to - from;
-      let goal = 1;
-      if (ducks && this.part === STEP) {
-        const now = this.sum / STEP;
-        this.power += (now - this.power) * (now > this.power ? rise : fall);
-        // How near the sound is to its last top: a note that is struck counts whole, one that rings out less and less
-        // At 3 dB below it is one half, at 8 dB next to nothing. Quiet or loud makes no difference.
-        this.crest = max(this.power, this.crest * hold);
-        const near = (this.power * 2) / (this.crest + 1e-9), up = near * near * near, much = up / (1 + up);
-        goal = exp(-(p.duck + (v.duck - p.duck) * share) * much);
-      }
-      for (let i = from; i < to; i++) {
-        gain += this.slope;
-        const k = (i + 1) / frames, dry = p.dry + (v.dry - p.dry) * k, width = p.width + (v.width - p.width) * k;
-        let wet = (p.wet + (v.wet - p.wet) * k) * gain;
-        if (this.stop > 0) { this.stop = max(1e-9, this.stop - 1 / (0.01 * rate)); wet *= smooth(this.stop); }
-        const cross = (r[i] - l[i]) * width;
-        outL[i] = finite(inL[i]) * dry + (l[i] + cross) * wet;
-        if (outR) outR[i] = finite(inR[i]) * dry + (r[i] - cross) * wet;
-      }
-      if (this.part === STEP) {
-        this.part = this.sum = 0;
-        this.slope = (goal - gain) * (ducks || gain < 0.9999 ? (goal < gain ? back : out) : 1) / STEP;
-      }
-      from = to;
-    }
-    this.held = gain;
-    if (this.stop > 0 && this.stop <= 1e-8) { const { gate, toGate, gates } = this; this.reset(); Object.assign(this, { gate, toGate, gates }); this.lead = 0; }
   }
 }
 

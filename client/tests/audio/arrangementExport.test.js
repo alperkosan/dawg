@@ -92,6 +92,16 @@ it('budgets the second Delay on a send by its left time alone, with the existing
   expect(await file(1)).toBe(20);
 });
 
+it('keeps a full length room on a send past the old ceiling, unless wet is zero', async () => {
+  const file = async (wet) => {
+    const fx = { ...room, settings: { engine: 1, decay: 20, wet } };
+    const tracks = { late: { ...track('late'), sends: [{ busId: 'aux', level: 1 }] }, aux: track('aux', [fx]), master: track('master') };
+    return (await render({}, tracks)).length / rate - 2;
+  };
+  expect(await file(1)).toBeGreaterThan(26);
+  expect(await file(0)).toBe(5);
+});
+
 it('uses song tempo and the longest active route through sends, groups and master', async () => {
   // 0.5 s x 11 echoes, a 7 s room and another 5.5 s of echoes.
   expect((await render({}, routing)).length).toBe((2 + 18) * rate);

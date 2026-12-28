@@ -21,6 +21,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it('keeps Reverb on the old engine unless explicitly selected and saves chosen notes', async () => {
+  const type = 'ModernReverb', only = { notes: [{ patternId: 'p', instrumentId: 'kit', noteId: 'snare' }] };
+  const settings = { engine: 1, direct: 0, wet: 1, distance: 0.73, duck: 0.3, only };
+  await ProjectSerializer.deserializeMixer({ tracks: [{ id: 't', type: 'track', insertEffects: [
+    { type, id: 'room', parameters: { wet: 0.9 } }, { type, id: 'pick', settings },
+  ] }] });
+  await ProjectSerializer.deserializeMixer(save());
+  const [old, chosen] = save().tracks.find((t) => t.id === 't').insertEffects;
+  expect(old.settings).toMatchObject({ wet: 0.9, engine: 0 });
+  expect(chosen.settings).toMatchObject(settings);
+  expect(pluginRegistry[type].defaultSettings.engine ?? 0).toBe(0);
+});
+
 it('keeps old Delay timing and engine, and saves a note choice and character through a round trip', async () => {
   const type = 'ModernDelay', only = { notes: [{ patternId: 'p', instrumentId: 'keys', noteId: 'a' }] };
   const settings = { engine: 1, direct: 0, wet: 0.78, timing: 1, delayModel: 4, duck: 0.5, lowCut: 180, only };

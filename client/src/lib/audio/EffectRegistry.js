@@ -299,6 +299,10 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/modern-reverb-processor.js',
       processorName: 'modern-reverb-processor',
       parameters: [
+        { name: 'engine', defaultValue: 0, minValue: 0, maxValue: 1 },
+        { name: 'direct', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'distance', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+        { name: 'duck', defaultValue: 0, minValue: 0, maxValue: 1 },
         { name: 'size', defaultValue: 0.6, minValue: 0.1, maxValue: 1.0 },
         { name: 'decay', defaultValue: 1.9, minValue: 0.1, maxValue: 20.0 },
         { name: 'damping', defaultValue: 0.4, minValue: 0.0, maxValue: 1.0 },
@@ -571,7 +575,7 @@ export class EffectRegistry {
       return new MakeRoomEffect(audioContext, settings);
     }
     // These follow the song beyond their AudioParams
-    if (effectType === 'Vinyl' || effectType === 'TransientDesigner' || effectType === 'ModernDelay') {
+    if (effectType === 'Vinyl' || effectType === 'TransientDesigner' || effectType === 'ModernDelay' || effectType === 'ModernReverb') {
       const { EffectFactory } = await import('./effects/EffectFactory.js');
       return EffectFactory.createEffect(audioContext, effectType, settings);
     }
