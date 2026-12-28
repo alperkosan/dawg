@@ -74,6 +74,17 @@ describe('the bar that moves and zooms a timeline', () => {
     expect(back.from).toBeGreaterThan(7000);
   });
 
+  it('stops as a whole at the end where it only scrolls', () => {
+    const start = { from: 6000, to: 8000 };
+    for (const by of line(3000)) {
+      const range = pullRange(start, null, by, TOTAL, BAR, true);
+      expect(range.to).toBeLessThanOrEqual(TOTAL);
+      expect(range.to - range.from).toBe(2000);
+    }
+    expect(pullRange(start, null, 3000, TOTAL, BAR, true).to).toBe(TOTAL);
+    expect(pullRange({ from: 0, to: 12000 }, null, 50, TOTAL, BAR, true).from).toBe(0);
+  });
+
   it('comes back from far behind the last clip without a jump', () => {
     for (const edge of [null, 'start', 'end']) {
       const v = view(60000, 62000);

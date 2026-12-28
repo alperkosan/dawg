@@ -3945,6 +3945,8 @@ export function ArrangementPanelV2() {
         <ViewBar
           orientation="vertical"
           className="arr-v2-height-bar"
+          zooms={false}
+          inside
           range={visibleRange(viewport.scrollY, viewport.zoomY, visibleHeight)}
           total={(tracks.length + 8) * (dimensions.trackHeight / viewport.zoomY)}
           onRange={(range, edge) => showViewRange('y', range, edge, visibleHeight)}

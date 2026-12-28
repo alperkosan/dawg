@@ -2097,6 +2097,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             <ViewBar
                 orientation="vertical"
                 className="prv5-height-bar"
+                zooms={false}
+                inside
                 onWheel={engine.eventHandlers.onMapWheel}
                 range={rangeY}
                 total={engine.dimensions.totalHeight / zoomY}

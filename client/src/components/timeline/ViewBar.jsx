@@ -12,12 +12,14 @@ import './ViewBar.css';
  * @param {number} total what the whole bar stands for, in the same measure
  * @param {(range: {from: number, to: number}, edge: 'start'|'end'|null) => ({from: number, to: number}|void)} onRange
  *   may tell how far it can really go
- * @param {boolean} [zooms] false where one size is all there is: the frame has no ends to pull
+ * @param {boolean} [zooms] false for a bar that only scrolls: the frame has no ends to pull
+ * @param {boolean} [inside] the frame stops as a whole at the end of the bar instead of leaving it; what the wheel
+ *   finds beyond is then added to the bar
  * @param {(event: WheelEvent) => void} [onWheel] where the wheel over the bar would not reach the timeline
  * @param {(ctx: CanvasRenderingContext2D, width: number, height: number, span: number) => void} [paint] draws the
  *   content in small; a new function draws anew
  */
-export function ViewBar({ orientation = 'horizontal', range, total, onRange, onWheel, paint, title, zooms = true, className = '' }) {
+export function ViewBar({ orientation = 'horizontal', range, total: content, inside = false, onRange, onWheel, paint, title, zooms = true, className = '' }) {
   const across = orientation === 'horizontal';
   const barRef = useRef(null);
   const canvasRef = useRef(null);
@@ -27,6 +29,8 @@ export function ViewBar({ orientation = 'horizontal', range, total, onRange, onW
   const [asked, setAsked] = useState(null);
   const arrival = useRef(0);
   const shown = asked || range;
+  // While the hand holds the frame the bar keeps its scale
+  const total = dragRef.current?.total ?? (inside ? Math.max(content, range.to) : content);
   const length = across ? size.width : size.height;
 
   useEffect(() => {
@@ -76,7 +80,7 @@ export function ViewBar({ orientation = 'horizontal', range, total, onRange, onW
     if (e.target === barRef.current) {
       const { left, top } = barRef.current.getBoundingClientRect();
       const { start: a, end: b } = frameOf(shown, total, length);
-      start = pullRange(shown, null, place(e) - (across ? left : top) - (a + b) / 2, total, length);
+      start = pullRange(shown, null, place(e) - (across ? left : top) - (a + b) / 2, total, length, inside);
       go(start, null);
     }
     barRef.current.setPointerCapture(e.pointerId);
@@ -87,7 +91,7 @@ export function ViewBar({ orientation = 'horizontal', range, total, onRange, onW
   const move = (e) => {
     const drag = dragRef.current;
     if (!drag) return;
-    go(pullRange(drag.start, drag.edge, place(e) - drag.at, drag.total, drag.length), drag.edge);
+    go(pullRange(drag.start, drag.edge, place(e) - drag.at, drag.total, drag.length, inside), drag.edge);
   };
 
   const release = () => {

@@ -33,8 +33,9 @@ const RETURN = 40;
 /**
  * The view after the hand has gone `by` pixels since it took hold of the frame (null), or of one of its ends.
  * The frame can be moved out of the bar until its start is at the end; an end can only be pulled along the bar.
+ * @param {boolean} [inside] the whole frame stays on the bar: for one that only scrolls
  */
-export function pullRange({ from, to }, edge, by, total, length) {
+export function pullRange({ from, to }, edge, by, total, length, inside = false) {
   const per = pixelsPer(total, length);
   const go = by / per;
   const back = (place) => (place <= total ? place + go : total + go + (place - total) * Math.exp(Math.min(0, by) / RETURN));
@@ -48,6 +49,7 @@ export function pullRange({ from, to }, edge, by, total, length) {
     if (room < RETURN) return { from, to: from + (to - from) * Math.max(0, Math.min(1, 1 + by / RETURN)) };
     return { from, to: Math.max(from, Math.min(last, back(to))) };
   }
-  const start = Math.max(0, Math.min(Math.max(from, total), back(from)));
+  const last = inside ? total - (to - from) : Math.max(from, total);
+  const start = Math.max(0, Math.min(last, back(from)));
   return { from: start, to: start + to - from };
 }
