@@ -19,6 +19,20 @@
   cursor: move;
 }
 
+/* The window's own buttons hold the top right corner at every width, whichever way the tools wrap */
+.tb-row:has(> .tb-window) {
+  padding-right: 80px;
+}
+
+.tb-row > .tb-window {
+  position: absolute;
+  top: 0;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  height: 38px;
+}
+
 .is-maximized .tb-row {
   cursor: default;
 }

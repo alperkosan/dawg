@@ -16,14 +16,6 @@
   .arr-v2-toolbar .tb-side--main {
     flex: 1 1 60%;
   }
-
-  .arr-v2-toolbar .tb-window {
-    order: 1;
-  }
-
-  .arr-v2-toolbar .arr-v2-view {
-    order: 2;
-  }
 }
 
 .workspace--compact .arr-v2-toolbar .tb-row {

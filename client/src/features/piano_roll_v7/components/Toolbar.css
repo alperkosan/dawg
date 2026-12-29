@@ -595,17 +595,8 @@
     flex: 1 1 calc(100% - 150px);
   }
 
-  .prv7-bar .tb-window {
-    order: 1;
-  }
-
   .prv7-bar-mid {
-    order: 2;
     flex: 1 1 auto;
-  }
-
-  .prv7-bar-end {
-    order: 3;
   }
 }
 

@@ -35,14 +35,6 @@
   .mixer-2__bar .tb-side--main {
     flex: 1 1 60%;
   }
-
-  .mixer-2__bar .tb-window {
-    order: 1;
-  }
-
-  .mixer-2__bar .mixer-2__bar-end {
-    order: 2;
-  }
 }
 
 .mixer-2__btn-caret {
