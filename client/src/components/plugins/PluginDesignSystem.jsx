@@ -100,7 +100,7 @@ export const PluginAnimations = {
 
 /**
  * CATEGORY PALETTE REGISTRY v3.0 (Single Source of Truth)
- * Shared by PluginContainerV2, TwoPanelLayout, ThreePanelLayout, useControlTheme, and all 20 plugins.
+ * Shared category palette consumed by useControlTheme and category lookup helpers.
  */
 export const CATEGORY_PALETTE = {
   'dynamics-forge': {

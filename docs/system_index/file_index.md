@@ -1,3 +1,5 @@
+> Navigation reviewed 2026-12-29. This is a directory map, not proof of runtime behavior; check the current implementation and [feature map](../FEATURES.md).
+
 # DAWG File Index & Relationship Map
 
 This document provides a categorized index of significant files in the DAWG repository and explains their roles and connections.
@@ -7,7 +9,7 @@ This document provides a categorized index of significant files in the DAWG repo
 | File | Role | Connections |
 | :--- | :--- | :--- |
 | `BUNNY_CDN_SETUP.md` | Deployment guide for asset delivery. | DevOps / Infrastructure |
-| `ARCHITECTURE.md` | Legacy architecture overview. | Baseline for this index. |
+| `docs/ARCHITECTURE.md` | Architecture overview (dated snapshot). | Baseline for this index. |
 | `package.json` | Project metadata and monorepo scripts. | NPM / Build system |
 
 ## 📦 Client-Side (`/dawg/client`)
@@ -18,7 +20,7 @@ This document provides a categorized index of significant files in the DAWG repo
 | :--- | :--- | :--- |
 | `core/NativeAudioEngine.js` | Main audio engine orchestration. | `AudioContext`, `PlaybackManager` |
 | `services/AudioContextService.js` | Singleton hub for UI interaction. | React components, `NativeAudioEngine` |
-| `core/PlaybackController.js` | Unified playback state management. | Redux stores, `TransportManager` |
+| `core/PlaybackController.js` | Unified playback state management. | Playback state and transport; verify current store integration. |
 | `wasm/dawg-audio-dsp/` | Rust source for high-performance DSP. | Wasm/Worklets |
 
 ### Feature Modules (`/src/features`)
@@ -26,7 +28,7 @@ This document provides a categorized index of significant files in the DAWG repo
 | Component | Role | File Link |
 | :--- | :--- | :--- |
 | **Channel Rack** | Step sequencing & instrument slots. | [ChannelRack.jsx](../../client/src/features/channel_rack/ChannelRack.jsx) |
-| **Piano Roll** | MIDI note editing. | [PianoRoll.jsx](../../client/src/features/piano_roll/PianoRoll.jsx) |
+| **Piano Roll** | MIDI note editing. | [PianoRoll.jsx](../../client/src/features/piano_roll_v7/PianoRoll.jsx) |
 | **Mixer** | Gain, panning, and effect chains. | [Mixer.jsx](../../client/src/features/mixer/Mixer.jsx) |
 
 ## ⚙️ Server-Side (`/dawg/server`)
@@ -38,7 +40,7 @@ This document provides a categorized index of significant files in the DAWG repo
 | `index.ts` | Fastify server entry point. | `routes/`, `plugins/`, `services/` |
 | `routes/projects.ts` | Project CRUD and metadata API. | Database (Postgres) |
 | `services/storage.ts` | Cloud storage (S3/Bunny) integration. | Audio blob storage |
-| `websocket.ts` | Real-time collaboration engine. | Client-side WS hooks |
+| `routes/websocket.ts` | Server WebSocket route. | Client-side WS hooks |
 
 ## ⚡ API Layer (`/dawg/api`)
 

@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/config/pluginConfig.jsx) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🔌 4 Modernized Plugin Analizi
 
 ## 🎯 Hedef

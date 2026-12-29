@@ -1,6 +1,6 @@
 # 📚 DAWG Documentation Hub
 
-Welcome to the DAWG documentation. This hub provides a structured navigation through all technical documents, organized from **General → Specific**.
+Start here for navigation. **For coding agents: the working revision's source and tests take precedence over earlier reports, migration checklists and plans.** Treat `docs/archive/` and any marked historical analysis as context, not implementation instructions. [Features](./FEATURES.md), [file index](./system_index/file_index.md) and [plugin kit](../client/src/components/plugins/kit/README.md) are current entry points. Verify actual integration and runtime behavior before declaring a capability missing or complete. Run `node scripts/check-doc-links.mjs` from the repository root after documentation changes; it checks inline relative file links in non-archive Markdown (not external URLs, heading anchors or reference-style links).
 
 ---
 
@@ -15,10 +15,10 @@ Welcome to the DAWG documentation. This hub provides a structured navigation thr
 | Document | Description |
 |:---|:---|
 | [🏗️ Architecture](./ARCHITECTURE.md) | High-level system design, layers, and design patterns. |
-| [🎵 Features](./FEATURES.md) | Complete feature list with implementation status. |
+| [🎵 Features](./FEATURES.md) | Code-backed feature navigation map; static evidence, not release status. |
 | [⚡ Optimizations](./OPTIMIZATIONS.md) | Performance analysis and optimization history. |
 | [🔬 Engineering Analysis](./ENGINEERING_ANALYSIS.md) | Critical review: what could be improved. |
-| [🛠️ Improvement Roadmap](./ARCHITECTURE_IMPROVEMENT_ROADMAP.md) | **NEW** 6-phase plan to fix identified issues. |
+| [🛠️ Improvement Roadmap](./ARCHITECTURE_IMPROVEMENT_ROADMAP.md) | Historical roadmap; revalidate against current source. |
 
 
 ### Level 3: Deep Dives
@@ -33,7 +33,7 @@ Welcome to the DAWG documentation. This hub provides a structured navigation thr
 | Document | Description |
 |:---|:---|
 | [UI Component System](./system_index/client/02_ui_component_system.md) | Props API for Knobs, Faders, and custom controls. |
-| [Piano Roll v7](../client/src/features/piano_roll_v7/interaction/README.md) | Piano Roll interaction system details. |
+| [Piano Roll v7](../client/src/features/piano_roll_v7/PianoRoll.jsx) | Current UI entry; [V3 interactions](../client/src/features/piano_roll_v7/hooks/useNoteInteractionsV3.js). |
 | [Controls Library](../client/src/components/controls/README.md) | Component usage and styling. |
 
 #### Backend (Server)
@@ -94,4 +94,4 @@ docs/
 
 ---
 
-**Last Updated:** 2025-12-25
+**Navigation reviewed:** 2026-12-29. Linked historical reports keep their own dates; this is not a blanket revalidation.

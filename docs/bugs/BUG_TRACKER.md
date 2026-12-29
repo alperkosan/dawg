@@ -19,7 +19,7 @@
 - **Severity:** 🔴 Critical
 - **Description:** Adding VortexPhaser killed all audio, even after removal
 - **Root Cause:** Missing parameters in EffectFactory + unstable all-pass filter
-- **Fix Details:** [VORTEX_PHASER_FIX.md](./VORTEX_PHASER_FIX.md)
+- **Fix Details:** [VORTEX_PHASER_FIX.md](../archive/VORTEX_PHASER_FIX.md)
 - **Files Modified:**
   - `client/src/lib/audio/effects/EffectFactory.js`
   - `client/public/worklets/effects/vortex-phaser-processor.js`
@@ -75,7 +75,7 @@
   - Effects on master don't affect all tracks
   - Bus channels need to be visible and active
 - **Root Cause:** Tracks bypassed master channel and connected directly to masterMixer worklet
-- **Fix Details:** [MASTER_CHANNEL_ROUTING_FIX.md](./MASTER_CHANNEL_ROUTING_FIX.md)
+- **Fix Details:** [MASTER_CHANNEL_ROUTING_FIX.md](../archive/MASTER_CHANNEL_ROUTING_FIX.md)
 - **Files Modified:**
   - `client/src/lib/core/NativeAudioEngine.js:548-566`
 - **Result:** All tracks now route through master channel, enabling full mastering workflow

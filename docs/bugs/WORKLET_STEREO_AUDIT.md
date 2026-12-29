@@ -463,8 +463,8 @@ function validateStereoWorklet(processor) {
 
 ## Related Documentation
 
-- [PAN_STEREO_FIX.md](./PAN_STEREO_FIX.md) - Instrument stereo configuration fixes
-- [MASTER_CHANNEL_ROUTING_FIX.md](./MASTER_CHANNEL_ROUTING_FIX.md) - Mixer routing fixes
+- [PAN_STEREO_FIX.md](../archive/PAN_STEREO_FIX.md) - Instrument stereo configuration fixes
+- [MASTER_CHANNEL_ROUTING_FIX.md](../archive/MASTER_CHANNEL_ROUTING_FIX.md) - Mixer routing fixes
 
 ---
 

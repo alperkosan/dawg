@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/features/piano_roll_v7/hooks/useNoteInteractionsV3.js) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🐛 UX Event Conflict Analysis
 
 **Tarih:** 2025-01-XX  

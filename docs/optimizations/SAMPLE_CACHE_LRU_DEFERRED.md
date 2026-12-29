@@ -217,8 +217,8 @@ When implementing, test:
 ---
 
 **Related Documents**:
-- [OPTIMIZATION_PLAN.md](../OPTIMIZATION_PLAN.md) - Original optimization roadmap
-- [OPTIMIZATION_RESULTS.md](../OPTIMIZATION_RESULTS.md) - Completed optimizations
-- [EFFECT_BYPASS_OPTIMIZATION_COMPLETE.md](../../EFFECT_BYPASS_OPTIMIZATION_COMPLETE.md) - Latest completed optimization
+- [OPTIMIZATION_PLAN.md](../archive/old_analysis/OPTIMIZATION_PLAN.md) - Original optimization roadmap
+- [OPTIMIZATION_RESULTS.md](../archive/old_analysis/OPTIMIZATION_RESULTS.md) - Completed optimizations
+- [EFFECT_BYPASS_OPTIMIZATION_COMPLETE.md](../archive/completed_features/EFFECT_BYPASS_OPTIMIZATION_COMPLETE.md) - Latest completed optimization
 
 **Status**: 📋 Tracked, ready to implement when needed

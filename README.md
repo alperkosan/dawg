@@ -4,7 +4,7 @@ DAWG is a high-performance, web-based Digital Audio Workstation designed for col
 
 ## 📚 Engineering Documentation
 
-Comprehensive technical documentation is available in the **[System Index](docs/system_index/index.md)**.
+Start with the **[documentation hub](docs/README.md)** and **[feature map](docs/FEATURES.md)**, then the **[System Index](docs/system_index/index.md)**. Historical reports and archived plans are context, not current implementation instructions; verify the working revision's source and tests before making changes.
 
 ### 🚀 Key Reports
 - **[Audio Engine Specs](docs/system_index/audio_engine_report.md)**: Deep dive into the Wasm DSP and threading consistency.

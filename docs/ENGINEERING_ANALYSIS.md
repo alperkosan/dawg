@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](FEATURES.md) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🔬 Engineering Architecture Analysis
 
 > A critical review of the DAWG system architecture from an engineering perspective.

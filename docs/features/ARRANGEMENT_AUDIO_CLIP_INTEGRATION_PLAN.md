@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/features/arrangement_v2/ArrangementPanelV2.jsx) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🎵 Arrangement Panel V2 - Audio Clip Integration & Improvement Plan
 
 **Date:** 2025-10-12
@@ -28,11 +30,11 @@ When double-clicking an audio clip in Arrangement Panel V2, **nothing happens**.
 
 | Component | Status | Details |
 |-----------|--------|---------|
-| `handleClipDoubleClick` handler | ✅ Defined | [ArrangementPanelV2.jsx:157-194](client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L157-L194) |
-| Handler passed to hook | ✅ Correct | [ArrangementPanelV2.jsx:197](client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L197) |
-| `useClipInteraction` hook | ✅ Receives callback | [useClipInteraction.js:47](client/src/features/arrangement_v2/hooks/useClipInteraction.js#L47) |
-| Double-click detection | ✅ Implemented | [useClipInteraction.js:1033-1043](client/src/features/arrangement_v2/hooks/useClipInteraction.js#L1033-L1043) |
-| Event handlers returned | ✅ Extracted | [ArrangementPanelV2.jsx:198-212](client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L198-L212) |
+| `handleClipDoubleClick` handler | ✅ Defined | [ArrangementPanelV2.jsx:157-194](../../client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L157-L194) |
+| Handler passed to hook | ✅ Correct | [ArrangementPanelV2.jsx:197](../../client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L197) |
+| `useClipInteraction` hook | ✅ Receives callback | [useClipInteraction.js:47](../../client/src/features/arrangement_v2/hooks/useClipInteraction.js#L47) |
+| Double-click detection | ✅ Implemented | [useClipInteraction.js:1033-1043](../../client/src/features/arrangement_v2/hooks/useClipInteraction.js#L1033-L1043) |
+| Event handlers returned | ✅ Extracted | [ArrangementPanelV2.jsx:198-212](../../client/src/features/arrangement_v2/ArrangementPanelV2.jsx#L198-L212) |
 | **Canvas event binding** | ❌ **MISSING** | No `onMouseDown`, `onMouseMove`, `onMouseUp` on canvas |
 
 #### **Root Cause: Missing Event Listeners**

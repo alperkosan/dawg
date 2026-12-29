@@ -1,6 +1,6 @@
 # 🎨 Theme Manager System (Zenith Design System)
 
-> 📚 [← Back to Client Architecture](./client_architecture.md) | [← Documentation Hub](../../README.md)
+> 📚 [← Back to Client Architecture](../client_architecture.md) | [← Documentation Hub](../../README.md)
 
 DAWG uses the **Zenith Design System** for theming. It provides dynamic color palettes, design tokens, and workspace textures that can be switched at runtime.
 

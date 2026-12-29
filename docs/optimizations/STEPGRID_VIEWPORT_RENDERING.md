@@ -289,11 +289,11 @@ This optimization complements:
    - Timeline uses full-width canvas (acceptable for single element)
    - StepGrid multiplied by instrument count (viewport critical)
 
-2. **StyleCache** ([STYLECACHE_IMPLEMENTATION_COMPLETE.md](./STYLECACHE_IMPLEMENTATION_COMPLETE.md))
+2. **StyleCache** ([STYLECACHE_IMPLEMENTATION_COMPLETE.md](../archive/STYLECACHE_IMPLEMENTATION_COMPLETE.md))
    - Reduces getComputedStyle() overhead in rendering
    - Combined effect: 80-85% total render CPU reduction
 
-3. **Voice Stealing** ([VOICE_STEALING_IMPLEMENTATION_COMPLETE.md](./VOICE_STEALING_IMPLEMENTATION_COMPLETE.md))
+3. **Voice Stealing** ([VOICE_STEALING_IMPLEMENTATION_COMPLETE.md](../archive/VOICE_STEALING_IMPLEMENTATION_COMPLETE.md))
    - Reduces audio engine overhead
    - Frees CPU for rendering optimizations
 
@@ -367,7 +367,7 @@ StepGrid is ideal for viewport rendering because:
 
 **Related Documents**:
 - [TIMELINE_CANVAS_OPTIMIZATION.md](./TIMELINE_CANVAS_OPTIMIZATION.md)
-- [STYLECACHE_IMPLEMENTATION_COMPLETE.md](./STYLECACHE_IMPLEMENTATION_COMPLETE.md)
-- [MEMORY_LEAK_FIXES_COMPLETE.md](./MEMORY_LEAK_FIXES_COMPLETE.md)
+- [STYLECACHE_IMPLEMENTATION_COMPLETE.md](../archive/STYLECACHE_IMPLEMENTATION_COMPLETE.md)
+- [MEMORY_LEAK_FIXES_COMPLETE.md](../archive/MEMORY_LEAK_FIXES_COMPLETE.md)
 
 **Status**: ✅ Implementation complete, ready for runtime testing
