@@ -5,7 +5,7 @@
 
 import { reportMissingSounds } from './missingSounds.js';
 import { fetchSound } from '@/lib/audio/fetchSound';
-import { useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
+import { syncClipReferences, useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
@@ -420,6 +420,7 @@ export class ProjectSerializer {
         nextPatternNumber: 1, // Reset pattern numbering
       });
 
+      syncClipReferences(useArrangementStore.getState().arrangementClips, []);
       // Clear arrangement tracks and clips
       // ✅ FIX: Use Zustand store's setState method (not from getState())
       useArrangementStore.setState({
@@ -897,6 +898,7 @@ export class ProjectSerializer {
         length: patternLength, // Pattern length in steps (for backward compatibility)
         settings: {
           length: patternLength,
+          ...(pattern.settings?.keepSilence && { keepSilence: true }),
           quantization: pattern.settings?.quantization || '16n',
           loop: patternLoop(pattern) || undefined, // what is repeated of it, in steps
           markers: savedMarkers(pattern)
@@ -933,6 +935,8 @@ export class ProjectSerializer {
       color: clip.color,
       assetId: clip.assetId,
       sampleOffset: clip.sampleOffset,
+      playbackRate: clip.playbackRate,
+      channelId: clip.channelId,
       ...(clip.takeGroup && { takeGroup: clip.takeGroup }),
       type: clip.type, // 'pattern' or 'audio'
       name: clip.name,
@@ -1267,6 +1271,7 @@ export class ProjectSerializer {
             data: {}, // Will be populated below
             settings: {
               length: pattern.length || pattern.settings?.length || 64,
+              ...(pattern.settings?.keepSilence && { keepSilence: true }),
               quantization: pattern.settings?.quantization || '16n',
               loop: patternLoop(pattern) || undefined,
               markers: savedMarkers(pattern)
@@ -1299,6 +1304,7 @@ export class ProjectSerializer {
                 settings: {
                   ...currentPattern.settings,
                   length: patternLength,
+                  ...(pattern.settings?.keepSilence && { keepSilence: true }),
                   quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n',
                   loop: patternLoop(pattern) || undefined,
                   markers: savedMarkers(pattern)
@@ -1476,6 +1482,8 @@ export class ProjectSerializer {
                 patternId: clip.patternId,
                 assetId: clip.assetId,
                 sampleOffset: clip.sampleOffset || 0,
+                playbackRate: clip.playbackRate,
+                channelId: clip.channelId,
                 ...(clip.takeGroup && { takeGroup: clip.takeGroup }),
                 patternOffset: clip.patternOffset || 0,
                 gain: clip.gain ?? 0,
@@ -1500,6 +1508,8 @@ export class ProjectSerializer {
           }
         });
       }
+
+      syncClipReferences([], store.arrangementClips);
 
       // Restore markers
       if (arrangement.markers && Array.isArray(arrangement.markers)) {

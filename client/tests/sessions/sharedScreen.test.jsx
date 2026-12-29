@@ -63,6 +63,17 @@ describe('DAWG Sessions · shared view', () => {
     expect(locatePointer({ panel: 'input', x: 0.5, y: 0.5 })).toBeNull();
   });
 
+  it('shares the opened occurrence only with the matching local pattern, apart from clip selection', () => {
+    useArrangementStore.setState({ arrangementClips: [{ id: 'b', type: 'pattern', patternId: 'song' }], selectedClipIds: [] });
+    usePanelsStore.getState().openPianoRollForInstrument({ id: 'kit' }, 'b');
+    const view = layout();
+    expect(view.clips).toEqual([]);
+    expect(layoutPatch(view, ...states()).windows.pianoRollClipId).toBe('b');
+    for (const change of [{ pianoClip: 'unknown' }, { pattern: 'next' }, { pianoClip: undefined }]) {
+      expect(layoutPatch({ ...view, ...change }, ...states()).windows.pianoRollClipId).toBeNull();
+    }
+  });
+
   it('restores the window stack across screen sizes, ignoring unrelated project IDs and stale frames', () => {
     const data = layout();
     data.panels = [{ id: 'piano-roll', w: 0.5, h: 0.5, x: 0.25, y: 0.25, hidden: false }];

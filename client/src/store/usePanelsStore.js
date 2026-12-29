@@ -50,6 +50,7 @@ export const usePanelsStore = create((set, get) => ({
   editorBuffer: null,      // Sample Editor için anlık AudioBuffer
   editorClipData: null, // Sample Editor için clip metadata (name, color, etc.)
   pianoRollInstrumentId: null,
+  pianoRollClipId: null,
 
   // ✅ NEW: Global modal states (rendered at App level to avoid overflow issues)
   isAudioExportPanelOpen: false,
@@ -147,7 +148,7 @@ export const usePanelsStore = create((set, get) => ({
       panels: { ...state.panels, [panelId]: { ...panel, isOpen: false, isMinimized: false, wasFullscreen: false } },
       behindFullscreen: without(state.behindFullscreen, panelId),
       // Panel kapanırsa, ilgili enstrüman ID'sini de temizle.
-      ...(panelId === PANEL_IDS.PIANO_ROLL && { pianoRollInstrumentId: null }),
+      ...(panelId === PANEL_IDS.PIANO_ROLL && { pianoRollInstrumentId: null, pianoRollClipId: null }),
       ...(panelId === PANEL_IDS.SAMPLE_EDITOR && { editingInstrumentId: null })
     }));
     get()._leaveFullscreen(panelId);
@@ -198,10 +199,10 @@ export const usePanelsStore = create((set, get) => ({
   },
 
   // Bir enstrüman için Piano Roll panelini açar.
-  openPianoRollForInstrument: (instrument) => {
-    if (!instrument) return;
-    set({ pianoRollInstrumentId: instrument.id });
-    get().openPanel(PANEL_IDS.PIANO_ROLL, { title: `Piano Roll: ${instrument.name}` });
+  openPianoRollForInstrument: (instrument, clipId = null) => {
+    if (!instrument && !clipId) return;
+    set({ pianoRollClipId: clipId, ...(instrument && { pianoRollInstrumentId: instrument.id }) });
+    get().openPanel(PANEL_IDS.PIANO_ROLL, instrument ? { title: 'Piano Roll: ' + instrument.name } : {});
   },
 
   // Plugin penceresini açar, öne getirir ya da kapatır (togglePanel ile aynı kural).

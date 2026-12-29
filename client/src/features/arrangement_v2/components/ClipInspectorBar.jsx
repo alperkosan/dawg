@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Snowflake, Flame, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Combine, Snowflake, Flame, Loader2, SlidersHorizontal } from 'lucide-react';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ClipInspectorBar.css';
 
@@ -38,6 +38,8 @@ export function ClipInspectorBar({
   onDuplicate,
   onDelete,
   onMakeUnique,
+  onJoin,
+  joinDisabled,
   onConsolidateQuick,
   onConsolidateOptions,
   onUnfreeze,
@@ -128,7 +130,16 @@ export function ClipInspectorBar({
             <Copy size={13} />
             <span>{texts.duplicate}</span>
           </button>
-          {(onConsolidateQuick || onConsolidateOptions) && (
+          <button
+            className="arr-v2-inspector-btn"
+            disabled={Boolean(joinDisabled) || isConsolidating}
+            title={joinDisabled || t.joinHint}
+            onClick={onJoin}
+          >
+            <Combine size={13} />
+            <span>{t.join}</span>
+          </button>
+          {selectedClips.some(c => c.type !== 'automation') && (onConsolidateQuick || onConsolidateOptions) && (
             <button
               className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
               disabled={isConsolidating}
@@ -139,10 +150,10 @@ export function ClipInspectorBar({
                   onConsolidateQuick?.(selectedClips.map(c => c.id));
                 }
               }}
-              title={t.joinHint}
+              title={t.toAudioHint}
             >
               {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
-              <span>{isConsolidating ? texts.rendering : t.join}</span>
+              <span>{isConsolidating ? texts.rendering : texts.toAudio}</span>
             </button>
           )}
           <button

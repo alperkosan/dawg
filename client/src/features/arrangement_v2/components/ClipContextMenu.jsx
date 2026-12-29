@@ -36,6 +36,7 @@ export function ClipContextMenu({
   onDuplicate,
   onToggleMute,
   onMakeUnique,
+  onJoin,
   onConsolidateQuick,
   onConsolidateOptions,
   onUnfreeze,
@@ -148,7 +149,7 @@ export function ClipContextMenu({
       </div>
 
       {/* Render / Consolidate / Unfreeze (FL Studio workflow) */}
-      {(onConsolidateQuick || onConsolidateOptions || (isSingleClip && canUnfreeze && onUnfreeze)) && (
+      {(onJoin || onConsolidateQuick || onConsolidateOptions || (isSingleClip && canUnfreeze && onUnfreeze)) && (
         <div className="arr-v2-context-menu-section">
           {isSingleClip && isFrozenClip && canUnfreeze && onUnfreeze && (
             <button
@@ -160,6 +161,17 @@ export function ClipContextMenu({
               <span className="arr-v2-context-menu-label">{texts.toPattern}</span>
             </button>
           )}
+          {onJoin && (
+            <button
+              className="arr-v2-context-menu-item"
+              onClick={() => handleAction(onJoin)}
+              disabled={isConsolidating}
+            >
+              <span className="arr-v2-context-menu-icon">🔗</span>
+              <span className="arr-v2-context-menu-label">{texts.inspector.join}</span>
+              <span className="arr-v2-context-menu-shortcut">Ctrl+J</span>
+            </button>
+          )}
           {onConsolidateQuick && (
             <button
               className="arr-v2-context-menu-item"
@@ -168,7 +180,7 @@ export function ClipContextMenu({
             >
               <span className="arr-v2-context-menu-icon">❄️</span>
               <span className="arr-v2-context-menu-label">
-                {isMultiClip ? t.join : texts.toAudio}
+                {isMultiClip ? t.oneAudio : texts.toAudio}
               </span>
             </button>
           )}

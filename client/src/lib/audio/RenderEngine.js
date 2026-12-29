@@ -44,6 +44,8 @@ import { tailOf } from './effects/bugu/sounds.js';
 import { readyForRender as notesReady } from './effects/NoteEffect.js';
 import { tailOf as roomTail } from '../../../public/worklets/reverb/rules.js';
 import { tailOf as echoTail } from '../../../public/worklets/delay/rules.js';
+import { noteStarts, noteSteps } from '../utils/clipNotes';
+import { patternSteps } from '../automation/automationValues';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import {
   ensureEffectWorkletsLoaded,
@@ -801,11 +803,7 @@ export class RenderEngine {
     timelineStartSeconds += options.adcDelay || 0;
 
     // Duration
-    const rawDuration = note.length ?? note.duration ?? 1;
-    const noteDurationBeats = typeof rawDuration === 'number'
-      ? stepsToBeat(rawDuration)
-      : this._durationToBeats(rawDuration);
-    const noteLength = beatsToSeconds(noteDurationBeats, bpm);
+    const noteLength = beatsToSeconds(stepsToBeat(noteSteps(note)), bpm);
 
     // Pitch
     const pitchValue = note.pitch ?? note.note;
@@ -1255,12 +1253,7 @@ export class RenderEngine {
         // NOTE: time is in STEPS, convert to beats using config
         const noteStartTimeSteps = note.startTime ?? note.time ?? 0;
         const noteStartTimeBeats = stepsToBeat(noteStartTimeSteps);
-        const rawDuration = note.length ?? note.duration ?? 1;
-
-        // ✅ FIX: Handle numeric duration as steps
-        const noteDuration = typeof rawDuration === 'number'
-          ? stepsToBeat(rawDuration)
-          : this._durationToBeats(rawDuration);
+        const noteDuration = stepsToBeat(noteSteps(note));
 
         const noteEndTimeBeats = noteStartTimeBeats + noteDuration;
         maxTimeBeats = Math.max(maxTimeBeats, noteEndTimeBeats);
@@ -1300,34 +1293,6 @@ export class RenderEngine {
     console.log(`🎬 Calculated from notes: ${finalBeats} beats (${finalBeats / BEATS_PER_BAR} bars) @ ${bpm} BPM = ${totalSeconds.toFixed(2)}s = ${lengthInSamples} samples`);
 
     return Math.max(lengthInSamples, 1);
-  }
-
-  /**
-   * Convert Tone.js duration notation to beats (e.g., '16n' -> 0.25, '4n' -> 1, '2n' -> 2)
-   * Also supports multiplication format like '4*16n' (4 times 16th note = 1 beat)
-   */
-  _durationToBeats(duration) {
-    if (typeof duration === 'number') return duration;
-    if (!duration || typeof duration !== 'string') return 1;
-
-    // ✅ FIX: Support multiplication format like '4*16n' (4 times 16th note)
-    const multiplicationMatch = duration.match(/^(\d+)\*(\d+)n$/);
-    if (multiplicationMatch) {
-      const [, multiplier, noteValue] = multiplicationMatch;
-      const singleNoteBeats = 4 / parseInt(noteValue);
-      return singleNoteBeats * parseInt(multiplier);
-    }
-
-    // Tone.js notation: '1n' = whole note = 4 beats, '2n' = half = 2 beats, '4n' = quarter = 1 beat, '8n' = eighth = 0.5, '16n' = sixteenth = 0.25
-    const match = duration.match(/^(\d+)n$/);
-    if (!match) {
-      console.warn(`🎬 Invalid duration notation: ${duration}, defaulting to 1 beat`);
-      return 1;
-    }
-
-    const division = parseInt(match[1]);
-    // whole note = 4 beats in 4/4 time
-    return 4 / division;
   }
 
   /**
@@ -1854,7 +1819,7 @@ export class RenderEngine {
         const clipStartBeats = Number(clip.startTime) || 0;
         const clipDurationBeats = Number(clip.duration) || ((pattern.settings?.length || pattern.length || 64) / 4);
         const clipEndBeats = clipStartBeats + clipDurationBeats;
-        const patternLenSteps = pattern.settings?.length || pattern.length || 64;
+        const patternLenSteps = patternSteps(pattern);
         const clipOffsetSteps = Number(clip.patternOffset || clip.offset || 0);
         const clipDurationSteps = clipDurationBeats * 4;
 
@@ -1881,10 +1846,7 @@ export class RenderEngine {
           for (const note of notes) {
             if (!note || note.isMuted) continue;
             const noteStep = Number(note.startTime ?? note.time ?? note.step ?? 0);
-            const rawDur = note.length ?? note.duration ?? 1;
-            const noteDurSteps = typeof rawDur === 'number'
-              ? rawDur
-              : this._durationToBeats(rawDur) * 4;
+            const noteDurSteps = noteSteps(note);
 
             // Pitch
             const pitchValue = note.pitch ?? note.note;
@@ -1902,9 +1864,7 @@ export class RenderEngine {
               : Math.max(1, Math.min(127, Math.round(rawVel * 127)));
 
             // Support repeating patterns when clip.duration > patternLenSteps
-            for (let rep = 0; rep * patternLenSteps < clipDurationSteps + clipOffsetSteps; rep++) {
-              const localStep = rep * patternLenSteps + noteStep - clipOffsetSteps;
-              if (localStep < 0 || localStep >= clipDurationSteps) continue;
+            for (const localStep of noteStarts(noteStep, patternLenSteps, clipOffsetSteps, clipDurationSteps)) {
 
               const songBeat = clipStartBeats + (localStep / 4);
               if (songBeat < startBeats - 1e-6 || songBeat >= endBeats - 1e-6) continue;

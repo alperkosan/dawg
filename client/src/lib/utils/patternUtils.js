@@ -64,18 +64,23 @@ function notesEnd(data, bpm) {
  * How long a pattern is, in steps: up to the bar in which its last note ends, one bar when there is none. Nobody
  * sets it. The rack shows this, the pattern repeats after it, and `settings.length` follows it for the song.
  */
-export const calculatePatternLoopLength = (pattern, defaultBPM = 120) => Math.max(16, notesEnd(pattern?.data, defaultBPM));
+export const calculatePatternLoopLength = (pattern, defaultBPM = 120) =>
+  Math.max(16, notesEnd(pattern?.data, defaultBPM), pattern?.settings?.keepSilence ? pattern.settings.length : 0);
 
 /**
  * The pattern with other notes. Its length follows them. One that the song uses keeps the length it was saved with
  * for as long as its end stays where it is: older patterns were longer or shorter by hand, and the song counts on it.
  */
-export function withNotes(pattern, data, usedInSong = false) {
+export function withNotes(pattern, data, usedInSong = false, span = 0) {
   const next = { ...pattern, data };
   const [before, after] = [notesEnd(pattern.data), notesEnd(data)];
   if (usedInSong && before && before === after) return next;
   delete next.length;
-  next.settings = { ...pattern.settings, length: Math.max(16, after) };
+  // A joined clip may end with empty bars. Save that initial song period just as for a loaded pattern.
+  const length = Math.max(16, after, Math.ceil(span / 16) * 16);
+  next.settings = { ...pattern.settings, length };
+  if (length > Math.max(16, after)) next.settings.keepSilence = true;
+  else delete next.settings.keepSilence;
   return next;
 }
 

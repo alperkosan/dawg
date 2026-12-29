@@ -62,6 +62,8 @@ export function drawPianoRollForeground(ctx, engine) {
 
     drawNotes(ctx, engine); // Premium note rendering
     drawSelectionArea(ctx, engine); // Selection area overlay
+    if (engine.slicePreview) drawSlicePreview(ctx, engine);
+    if (engine.sliceRange) drawSliceRange(ctx, engine);
 }
 
 function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null, activeKeyboardNote = null, pads = null }) {
@@ -573,6 +575,16 @@ function drawPlayhead(ctx, engine) {
     if (playheadScreenX < -5 || playheadScreenX > viewport.width - KEYBOARD_WIDTH + 5) {
         ctx.restore();
         return;
+    }
+
+    // A trim can straddle step zero. Only tint the parts this clip reaches.
+    const segment = playhead.segment;
+    if (segment && segment.end - segment.start < segment.length) {
+        const start = segment.offset % segment.length;
+        const end = start + (segment.end - segment.start);
+        ctx.fillStyle = ink(0.09);
+        ctx.fillRect(start * stepWidth, -RULER_HEIGHT, (Math.min(end, segment.length) - start) * stepWidth, RULER_HEIGHT);
+        if (end > segment.length) ctx.fillRect(0, -RULER_HEIGHT, (end - segment.length) * stepWidth, RULER_HEIGHT);
     }
 
     const isRecording = engine.isRecording || false;

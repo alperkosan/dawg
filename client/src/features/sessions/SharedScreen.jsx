@@ -127,14 +127,15 @@ function follow(epoch, cursor, stream) {
     const patch = layoutPatch(layout, windows, arrangement, instruments, mixer);
     if (!patch) return;
     const key = JSON.stringify([layout.panels, layout.full, layout.instrument, layout.piano, windows.workspace]);
-    if (key !== lastWindows || patch.windows.pianoRollInstrumentId !== windows.pianoRollInstrumentId
-        || patch.windows.instrumentEditorId !== windows.instrumentEditorId) {
-      lastWindows = key;
-      usePanelsStore.setState(patch.windows);
-    }
     if (arrangement.activePatternId !== patch.arrangement.activePatternId
       || !sameIds(arrangement.selectedClipIds, patch.arrangement.selectedClipIds)) {
       useArrangementStore.setState(patch.arrangement);
+    }
+    if (key !== lastWindows || patch.windows.pianoRollInstrumentId !== windows.pianoRollInstrumentId
+        || patch.windows.pianoRollClipId !== usePanelsStore.getState().pianoRollClipId
+        || patch.windows.instrumentEditorId !== windows.instrumentEditorId) {
+      lastWindows = key;
+      usePanelsStore.setState(patch.windows);
     }
     if (!sameIds(instruments.selectedChannels, patch.channels)) useInstrumentsStore.setState({ selectedChannels: patch.channels });
     if (mixer.activeChannelId !== patch.channel) useMixerStore.setState({ activeChannelId: patch.channel });
@@ -224,7 +225,7 @@ export default function SharedScreen() {
         sharingSession: false, panels, panelStack: [...own.panelStack, ...extra],
         fullscreenPanel: own.fullscreenPanel, behindFullscreen: own.behindFullscreen, fullscreenHistory: own.fullscreenHistory,
         minimizedPanels: Object.values(panels).filter(p => p.isMinimized),
-        pianoRollInstrumentId: own.pianoRollInstrumentId, instrumentEditorId: own.instrumentEditorId,
+        pianoRollInstrumentId: own.pianoRollInstrumentId, pianoRollClipId: own.pianoRollClipId, instrumentEditorId: own.instrumentEditorId,
       });
     };
   }, [id]);

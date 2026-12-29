@@ -2,6 +2,7 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { joinPlan, joinRow, sourceAt } from '@/lib/utils/joinClips';
 import { patternSteps } from '@/lib/automation/automationValues';
 import { clipsAfterLength, nextPatternName, withNotes } from '@/lib/utils/patternUtils.js';
 import { laneOf } from '@/lib/ui/lanes';
@@ -10,10 +11,12 @@ import { create } from 'zustand';
 import { nanoid } from 'nanoid';
 import { inOrder } from '@/lib/utils/markers';
 import { activeLoopRegion } from '@/lib/core/loopRange';
-import { automationPlan, isAutomation, positionOf } from '@/lib/automation/songAutomation';
-import { tempoMapOf } from '@/lib/automation/tempoMap';
+import { isAutomation, positionOf } from '@/lib/automation/songAutomation';
+import { songTempoMap } from '@/lib/automation/songTempoMap';
+import { getCurrentSampleRate } from '@/lib/audio/audioRenderConfig';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { storeManager } from './StoreManager';
+import { usePanelsStore } from './usePanelsStore';
 import { usePlaybackStore } from './usePlaybackStore';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 
@@ -61,6 +64,29 @@ const syncLoop = ({ switchOn = false } = {}) => {
     playback.updateLoopLength();
   } catch { /* no transport yet: it reads the loop when it starts */ }
 };
+
+function uniquePatternName(patterns, name) {
+  const base = name.replace(/\s+#\d+$/, '').replace(/\s+Copy$/i, '');
+  const names = new Set(Object.values(patterns).map(p => p.name));
+  let i = 2;
+  while (names.has(`${base} #${i}`)) i++;
+  return `${base} #${i}`;
+}
+
+// A snapshot replaces clips without going through add/remove. Avoid dropping metadata while an asset is still used.
+export function syncClipReferences(before, after) {
+  const counts = new Map();
+  for (const c of before) if (c.type === 'audio' && c.assetId) counts.set(c.assetId, 0);
+  for (const c of after) if (c.type === 'audio' && c.assetId) counts.set(c.assetId, (counts.get(c.assetId) || 0) + 1);
+  for (const [id, count] of counts) {
+    const delta = count - audioAssetManager.getAssetRefCount(id);
+    for (let i = 0; i < delta; i++) audioAssetManager.addAssetReference(id);
+    for (let i = 0; i > delta; i--) audioAssetManager.removeAssetReference(id);
+  }
+}
+
+export const sampleRateOf = clip => audioAssetManager.getAsset(clip.assetId)?.buffer?.sampleRate
+  || clip.audioBuffer?.sampleRate || getCurrentSampleRate();
 
 const cloneArrangementSnapshot = (state) => ({
   arrangementTracks: state.arrangementTracks.map(t => ({ ...t })),
@@ -279,14 +305,14 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
    * Other notes for patterns, by id. Their length follows, and with it the clips that show them whole.
    * Every way of writing or removing notes ends here.
    */
-  setPatternData: (changes) => {
+  setPatternData: (changes, spans = {}) => {
     const patterns = { ...get().patterns };
     const before = get().arrangementClips || [];
     let clips = before;
     for (const [id, data] of Object.entries(changes)) {
       const pattern = patterns[id];
       if (!pattern) continue;
-      const next = withNotes(pattern, data, before.some((clip) => clip.patternId === id));
+      const next = withNotes(pattern, data, before.some((clip) => clip.patternId === id), spans[id]);
       clips = clipsAfterLength(clips, id, patternSteps(pattern), patternSteps(next));
       patterns[id] = next;
     }
@@ -910,6 +936,35 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
   // =================== CLIPS ===================
 
+  joinArrangementClips: (ids = get().selectedClipIds) => get().asOneUndoStep(() => {
+    const state = get();
+    const { groups, reasons } = joinPlan(state, ids, songTempoMap(), sampleRateOf);
+    if (!groups.length) return { ids: [], reasons };
+
+    const snapshot = cloneArrangementSnapshot(state);
+    const removed = new Set(groups.flat());
+    const results = groups.map(row => joinRow(row, state.patterns, nanoid));
+    const changes = {}, spans = {};
+    for (const { clip, data } of results) {
+      clip.id = `clip-${nanoid(8)}`;
+      if (!data) continue;
+      clip.name = uniquePatternName(get().patterns, clip.name || state.patterns[clip.patternId].name || 'Pattern');
+      clip.patternId = get().createPattern(clip.name);
+      changes[clip.patternId] = data;
+      spans[clip.patternId] = clip.duration * 4;
+    }
+    if (Object.keys(changes).length) get().setPatternData(changes, spans);
+    const joined = results.map(r => r.clip);
+    const arrangementClips = [...state.arrangementClips.filter(c => !removed.has(c)), ...joined];
+    const selectedClipIds = joined.map(c => c.id);
+    syncClipReferences(state.arrangementClips, arrangementClips);
+    set({ arrangementClips, selectedClipIds });
+    get().pushHistory({ type: 'JOIN_CLIPS', snapshot, selectedClipIds, previousSelection: ids,
+      created: Object.keys(changes).map(id => get().patterns[id]) });
+    get()._notifyArrangementChanged({ type: 'joinClips', selectedClipIds });
+    return { ids: selectedClipIds, reasons };
+  }),
+
   addArrangementClip: (clip) => {
     const prevSnapshot = cloneArrangementSnapshot(get());
     const newClip = { ...clip, id: clip.id || `clip-${nanoid(8)}`, trackId: trackOnLane(clip.trackId, get, set) };
@@ -1092,16 +1147,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     const prevSnapshot = cloneArrangementSnapshot(state);
 
-    // Clean FL-style unique numbering: "Pattern 1 #2", "Pattern 1 #3", ...
-    const baseName = (sourcePattern.name || clip.name || 'Pattern').replace(/\s+#\d+$/, '').replace(/\s+Copy$/i, '');
-    const existingNames = new Set(Object.values(state.patterns).map(p => p?.name));
-    let suffix = 2;
-    let uniqueName = `${baseName} #${suffix}`;
-    while (existingNames.has(uniqueName)) {
-      suffix++;
-      uniqueName = `${baseName} #${suffix}`;
-    }
-
+    const uniqueName = uniquePatternName(state.patterns, sourcePattern.name || clip.name || 'Pattern');
     const newPatternId = get().duplicatePattern(clip.patternId, uniqueName);
     if (!newPatternId) return null;
 
@@ -1259,10 +1305,6 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     const prevSnapshot = cloneArrangementSnapshot(get());
 
-    // Get current BPM from usePlaybackStore / AudioEngine
-    const audioEngine = get()._audioEngine || AudioEngineGlobal.get();
-    const currentBPM = audioEngine?.transport?.bpm || usePlaybackStore.getState()?.bpm || 120;
-
     const leftClip = {
       ...clip,
       id: `clip-${nanoid(8)}`,
@@ -1280,9 +1322,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     // For audio clips, adjust sample offset for right clip
     if (clip.type === 'audio') {
-      const tempo = tempoMapOf(automationPlan(get().arrangementClips, get().arrangementTracks), currentBPM);
-      const splitTimeInSeconds = tempo.secondsBetween(clip.startTime, splitPosition);
-      rightClip.sampleOffset = (clip.sampleOffset || 0) + splitTimeInSeconds;
+      rightClip.sampleOffset = sourceAt(clip, splitPosition, songTempoMap());
 
       if (clip.assetId) {
         audioAssetManager.addAssetReference(clip.assetId); // Add 1 net reference (original removed, 2 created)
@@ -1564,7 +1604,21 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       nextState.arrangementClips = entry.snapshot.arrangementClips;
       nextState.arrangementMarkers = entry.snapshot.arrangementMarkers;
       nextState.arrangementLoopRegions = entry.snapshot.arrangementLoopRegions;
-      nextState.selectedClipIds = [];
+      nextState.selectedClipIds = entry.previousSelection || [];
+      syncClipReferences(get().arrangementClips, nextState.arrangementClips);
+    }
+
+    // The patterns a join made go with it, unless they were edited since
+    const { patterns, patternOrder, activePatternId } = get();
+    const unused = new Set(entry.created?.filter(p => patterns[p.id] === p
+      && !nextState.arrangementClips?.some(c => c.patternId === p.id)).map(p => p.id));
+    if (unused.size) {
+      nextState.patterns = Object.fromEntries(Object.entries(patterns).filter(([id]) => !unused.has(id)));
+      nextState.patternOrder = patternOrder.filter(id => !unused.has(id));
+      if (unused.has(activePatternId)) {
+        const source = nextState.arrangementClips.find(c => c.patternId && entry.previousSelection?.includes(c.id));
+        get().setActivePatternId(source?.patternId ?? nextState.patternOrder[0]);
+      }
     }
 
     set(nextState);
@@ -1592,7 +1646,14 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       nextState.arrangementClips = entry.redoSnapshot.arrangementClips;
       nextState.arrangementMarkers = entry.redoSnapshot.arrangementMarkers;
       nextState.arrangementLoopRegions = entry.redoSnapshot.arrangementLoopRegions;
-      nextState.selectedClipIds = [];
+      nextState.selectedClipIds = entry.selectedClipIds || [];
+      syncClipReferences(get().arrangementClips, nextState.arrangementClips);
+      // Undo took them away, or the user did
+      const missing = entry.created?.filter(p => !get().patterns[p.id]);
+      if (missing?.length) {
+        nextState.patterns = { ...get().patterns, ...Object.fromEntries(missing.map(p => [p.id, p])) };
+        nextState.patternOrder = [...get().patternOrder, ...missing.map(p => p.id)];
+      }
     }
 
     set(nextState);
@@ -1671,6 +1732,18 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   }
 
 })));
+
+// The window can be minimized during a delete, join, undo or room update.
+useArrangementStore.subscribe((state, previous) => {
+  const { activePatternId, arrangementClips } = state;
+  if (activePatternId === previous.activePatternId && arrangementClips === previous.arrangementClips
+      && state.patterns[activePatternId] === previous.patterns[activePatternId]) return;
+  const id = usePanelsStore.getState().pianoRollClipId;
+  if (id && (activePatternId !== previous.activePatternId || !state.patterns[activePatternId]
+    || !arrangementClips.some(c => c.id === id && c.patternId === activePatternId))) {
+    usePanelsStore.setState({ pianoRollClipId: null });
+  }
+});
 
 // ===== GLOBAL EXPOSURE FOR CONTINUOUS SCHEDULER =====
 // Expose store to window for synchronous access in scheduler

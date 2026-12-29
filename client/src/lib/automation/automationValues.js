@@ -47,20 +47,29 @@ export function patternPlan(patternId, pattern) {
   ]));
 }
 
+export function songSegment(clip, pattern) {
+  const length = patternSteps(pattern);
+  const start = (Number(clip.startTime) || 0) * 4;
+  return {
+    patternId: clip.patternId,
+    start,
+    end: start + (Number(clip.duration) * 4 || length),
+    offset: Number(clip.patternOffset || clip.offset || 0),
+    length
+  };
+}
+
+export function localStep(segment, step) {
+  const local = segment.offset + (step - segment.start);
+  return segment.length === Infinity ? local : local % segment.length;
+}
+
 export function songPlan(clips, patterns) {
   const plan = new Map();
   for (const clip of clips) {
     const pattern = clip.type === 'audio' ? null : patterns[clip.patternId];
     if (!pattern) continue;
-    const length = patternSteps(pattern);
-    const start = (Number(clip.startTime) || 0) * 4;
-    const segment = {
-      patternId: clip.patternId,
-      start,
-      end: start + (Number(clip.duration) * 4 || length),
-      offset: Number(clip.patternOffset || clip.offset || 0),
-      length
-    };
+    const segment = songSegment(clip, pattern);
     for (const [instrumentId, notes] of Object.entries(pattern.data || {})) {
       if (!notes?.length) continue;
       if (!plan.has(instrumentId)) plan.set(instrumentId, []);
@@ -78,9 +87,8 @@ function placeAt(segments, step) {
     if (next.start > step + 1e-6) break;
     segment = next;
   }
-  const into = Math.max(0, Math.min(step, segment.end - 0.001) - segment.start);
-  const local = segment.offset + into;
-  return { patternId: segment.patternId, step: segment.length === Infinity ? local : local % segment.length };
+  const held = Math.max(segment.start, Math.min(step, segment.end - 0.001));
+  return { patternId: segment.patternId, step: localStep(segment, held) };
 }
 
 /** @param getLanes (patternId, instrumentId) => AutomationLane[] */

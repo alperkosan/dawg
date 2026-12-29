@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
 import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 import { followsSession } from '@/features/sessions/useSessions';
 import { useSessionGrid } from '@/features/sessions/sharedView';
@@ -11,6 +11,7 @@ import { ScaleCorner } from '@/components/timeline/ScaleCorner';
 import { leastShown, patternSpan, visibleRange } from '@/lib/ui/viewRange';
 import { ink } from '@/lib/rendering/themeInk';
 import { neighbourMarker, newMarker, patternMarkers } from '@/lib/utils/markers';
+import { clipPlace, patternSegments, songStepAt } from '@/lib/utils/clipPlace';
 import { useArrangementTexts } from '@/features/arrangement_v2/arrangementTexts';
 import { drawPianoRollBackground, drawPianoRollForeground, drawPlayhead } from './renderer';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
@@ -51,25 +52,10 @@ import { AudioContextService } from '@/lib/services/AudioContextService';
 import { useTimelineStore } from '@/store/TimelineStore';
 import TimelineCoordinateSystem from '@/lib/timeline/TimelineCoordinateSystem';
 import TimelineRenderer from './renderers/timelineRenderer';
-import { STEPS_PER_BEAT } from '@/lib/audio/audioRenderConfig.js';
 import './PianoRoll_v5.css';
 
 const KEYBOARD_WIDTH = 80;
 const RULER_HEIGHT = 30;
-
-/**
- * Convert steps to BBT format (Bar:Beat:Tick)
- * @param {number} steps - Position in steps
- * @param {number} stepsPerBeat - Steps per beat (default: STEPS_PER_BEAT)
- * @returns {string} BBT format string (e.g., "1:2:120")
- */
-function stepsToBBT(steps, stepsPerBeat = STEPS_PER_BEAT) {
-    const beats = steps / stepsPerBeat;
-    const bar = Math.floor(beats / 4) + 1; // 4/4 time signature
-    const beat = (Math.floor(beats) % 4) + 1;
-    const tick = Math.floor((beats % 1) * 480); // 480 ticks per beat (PPQ * 4)
-    return `${bar}:${beat}:${tick}`;
-}
 
 const resizeCanvasToDisplay = (canvas, ctx) => {
     const dpr = window.devicePixelRatio || 1;
@@ -269,11 +255,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     }, []);
 
     // ✅ UNIFIED TRANSPORT SYSTEM - Get playback controls first
-    const togglePlayPause = usePlaybackStore(state => state.togglePlayPause);
     const playbackMode = usePlaybackStore(state => state.playbackMode);
     const isPlaying = usePlaybackStore(state => state.isPlaying);
-    const playbackState = usePlaybackStore(state => state.playbackState);
-    const currentStep = usePlaybackStore(state => state.currentStep);
+    const restingStep = usePlaybackStore(state => state.isPlaying ? null : state.currentStep);
     const setTransportPosition = usePlaybackStore(state => state.setTransportPosition);
     const followPlayheadMode = usePlaybackStore(state => state.followPlayheadMode);
     const bpm = usePlaybackStore(state => state.bpm);
@@ -302,7 +286,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ Store engine ref for avoiding stale closure (used by timeline and playhead)
     const engineRef = useRef(engine);
-    useEffect(() => {
+    useLayoutEffect(() => {
         engineRef.current = engine;
         markBackgroundDirty();
         markNotesDirty();
@@ -320,7 +304,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ PHASE 1: Velocity lane tool state
     const [velocityTool, setVelocityTool] = useState(VELOCITY_TOOL_TYPES.SELECT);
-    const [velocityBrushSize, setVelocityBrushSize] = useState(2); // Brush size in steps
+    const velocityBrushSize = 2; // Brush size in steps
     const [showVelocityLane, setShowVelocityLaneState] = useState(initialPrefs.showVelocityLane);
 
     // Performance monitoring (hidden by default; toggle with Ctrl+Shift+D)
@@ -458,15 +442,35 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const updateMarker = useCallback((id, changes) => {
         changeMarkers((list) => list.map((m) => (m.id === id ? { ...m, ...changes } : m)), 'Change marker');
     }, [changeMarkers]);
-    const patternPlace = () => (usePlaybackStore.getState().playbackMode === 'pattern' ? AudioContextService.getTransportController()?.currentStep ?? 0 : 0);
+    const openedClipId = usePanelsStore(state => state.pianoRollClipId);
+    const clips = useArrangementStore(state => playbackMode === 'song' ? state.arrangementClips : null);
+    const tracks = useArrangementStore(state => playbackMode === 'song' ? state.arrangementTracks : null);
+    const pattern = patterns[activePatternId];
+    const segments = useMemo(() => clips && patternSegments(clips, tracks, activePatternId, pattern),
+        [clips, tracks, activePatternId, pattern]);
+
+    // One clock for the canvas, follow and gestures. The store's playing tick is throttled to 10 Hz.
+    const patternPlace = useCallback(() => {
+        const live = window.audioEngine?.transport?.getCurrentStep?.();
+        const step = Number.isFinite(live) ? live : usePlaybackStore.getState().currentStep;
+        return segments ? clipPlace(segments, step, openedClipId) : { step };
+    }, [segments, openedClipId]);
+    const seekRuler = (step) => {
+        if (followsSession()) return;
+        const place = patternPlace();
+        const playback = usePlaybackStore.getState();
+        if (!place?.segment) return playback.seekPattern(step);
+        const target = songStepAt(place, step);
+        if (target !== null) return playback.seekSongClip(target);
+    };
     const markPlayhead = () => {
         const grid = snapSteps(snapValue);
-        const at = patternPlace();
+        const at = patternPlace()?.step ?? 0;
         addMarker(grid > 0 ? Math.round(at / grid) * grid : at);
     };
     const goToMarker = (forward) => {
-        const target = neighbourMarker(markers, patternPlace(), forward);
-        if (target) usePlaybackStore.getState().seekPattern(target.time);
+        const target = neighbourMarker(markers, patternPlace()?.step ?? 0, forward);
+        if (target) seekRuler(target.time);
     };
 
     // ✅ SHORTCUTS PANEL STATE
@@ -572,7 +576,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // ✅ TIMELINE SYSTEM STATE
     // timelineStore call removed as it's passed to constructors
-    const [timelineCoordinateSystem, setTimelineCoordinateSystem] = useState(null);
     const [timelineRenderer, setTimelineRenderer] = useState(null);
 
     // ✅ TIMELINE SYSTEM - Initialize timeline infrastructure
@@ -580,7 +583,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         const coordinateSystem = new TimelineCoordinateSystem(useTimelineStore);
         const renderer = new TimelineRenderer(useTimelineStore, coordinateSystem);
 
-        setTimelineCoordinateSystem(coordinateSystem);
         setTimelineRenderer(renderer);
 
         // Initialize with default time signature and tempo
@@ -598,40 +600,22 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const userInteractionRef = useRef(false);
     const holdFollowRef = useRef(null);
 
-    useEffect(() => {
-        // Early exits - only follow playhead in pattern mode
-        if (!isPlaying || followPlayheadMode === 'OFF' || playbackMode !== 'pattern') return;
-        if (userInteractionRef.current || followsSession()) return;
-        if (!engine.viewport || !engine.dimensions || !engine.eventHandlers?.updateViewport) return;
-
-        const playheadX = currentStep * engine.dimensions.stepWidth;
-        const threshold = engine.viewport.width * 0.8;
-
+    const follow = useCallback((step) => {
+        if (followPlayheadMode === 'OFF' || userInteractionRef.current || followsSession()) return;
+        const { viewport, dimensions, eventHandlers } = engineRef.current;
+        const width = viewport.width - KEYBOARD_WIDTH;
+        if (width <= 0) return;
+        const x = step * dimensions.stepWidth;
+        let scrollX = viewport.scrollX;
         if (followPlayheadMode === 'CONTINUOUS') {
-            // Keep playhead centered in viewport
-            const targetScrollX = playheadX - (engine.viewport.width / 2);
-            const diff = Math.abs(engine.viewport.scrollX - targetScrollX);
-
-            // Use instant scroll with higher threshold to reduce jitter
-            // Threshold of 100px gives smooth following without constant micro-adjustments
-            if (diff > 100) {
-                const newScrollX = Math.max(0, targetScrollX);
-                engine.eventHandlers.updateViewport({ scrollX: newScrollX, smooth: false });
-            }
-        } else if (followPlayheadMode === 'PAGE') {
-            // Jump to next page when playhead reaches 80% of viewport width
-            if (playheadX > engine.viewport.scrollX + threshold) {
-                const newScrollX = engine.viewport.scrollX + engine.viewport.width;
-                // Page jumps should be instant for clear visual feedback
-                engine.eventHandlers.updateViewport({ scrollX: newScrollX, smooth: false });
-            } else if (playheadX < engine.viewport.scrollX) {
-                // The loop began again
-                engine.eventHandlers.updateViewport({ scrollX: Math.max(0, playheadX - engine.viewport.width * 0.1), smooth: false });
-            }
+            const centered = Math.max(0, x - width / 2);
+            if (Math.abs(scrollX - centered) > 100) scrollX = centered;
+        } else if (followPlayheadMode === 'PAGE' && (x < scrollX || x > scrollX + width * 0.8)) {
+            // Jump straight to the sounding page even after a large offset or a loop wrap.
+            scrollX = Math.max(0, x - width * 0.1);
         }
-        // ✅ FIX: Only depend on values that should trigger scroll, not the entire engine objects
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentStep, isPlaying, playbackMode, followPlayheadMode]);
+        if (scrollX !== viewport.scrollX) eventHandlers.updateViewport({ scrollX, smooth: false });
+    }, [followPlayheadMode]);
 
     // Track user interaction to pause follow mode temporarily
     useEffect(() => {
@@ -697,11 +681,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return () => window.removeEventListener('ui-quality-change', handleQualityChange);
     }, []);
 
-    // Memoize position calculation to prevent re-renders
-    const position = useMemo(
-        () => playbackMode === 'pattern' ? currentStep : 0,
-        [playbackMode, currentStep]
-    );
 
     // ✅ Setup PreviewManager to use AudioEngine's instrument directly
     useEffect(() => {
@@ -811,11 +790,10 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const momentaryKeyRef = useRef(null);
     const keyDownTimeRef = useRef(0);
 
-    const seekPattern = usePlaybackStore(state => state.seekPattern);
     const ruler = usePatternRuler({ containerRef, engine, snap: snapSteps(snapValue), loop: loopRegion, onLoop: setLoopRegion, onLoopEnd: endLoopDrag,
         markers, unnamed: timelineTexts.marker.unnamed, onMarker: (id, time) => updateMarker(id, { time }),
         onMarkerMenu: (e, id, time) => setEditedMarker({ id: id ?? addMarker(time), x: e.clientX, y: e.clientY }),
-        onSeek: seekPattern });
+        onSeek: seekRuler });
     const rulerMarks = ruler.marks;
 
     // ✅ V3 Hook - Evolutionary design, zero race conditions
@@ -1317,7 +1295,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             // Calculate ruler element bounds (top 30px of container)
             // ✅ Custom position calculation for piano roll (accounts for scroll/zoom)
             // Use engineRef to always get the LATEST engine state (avoid stale closure)
-            const calculatePosition = (mouseX, mouseY, e) => {
+            const calculatePosition = (mouseX, mouseY) => {
                 const { viewport, dimensions } = engineRef.current;
 
                 // ✅ IGNORE RULER: If mouse is in ruler area (0-30px), return null
@@ -1373,103 +1351,28 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []); // Only register once on mount
 
-    // Playhead canvas - fast rendering via UIUpdateManager (uses engineRef from top of component)
-    // ✅ FIX: Also re-render when viewport changes (scroll/zoom) to update paused playhead position
-    const viewportScrollX = engine.viewport?.scrollX || 0;
-    const viewportWidth = engine.viewport?.width || 0;
-    const dimensionsStepWidth = engine.dimensions?.stepWidth || 16;
-
-    useEffect(() => {
+    const { width, height } = engine.viewport;
+    const { stepWidth } = engine.dimensions;
+    useLayoutEffect(() => {
         const canvas = playheadCanvasRef.current;
         const ctx = canvas?.getContext('2d');
-
-        // ✅ MODE ISOLATION: Hide Piano Roll playhead completely in Song mode
-        if (playbackMode !== 'pattern') {
-            if (ctx && canvas) {
-                const rect = canvas.getBoundingClientRect();
-                ctx.clearRect(0, 0, rect.width || canvas.width, rect.height || canvas.height);
-            }
-            return;
-        }
-
-        if (!isPlaying) {
-            if (ctx) {
-                // ✅ FIX: Don't just clear - redraw playhead at paused position
-                const dpr = window.devicePixelRatio || 1;
-                const rect = canvas.getBoundingClientRect();
-
-                if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-                    canvas.width = rect.width * dpr;
-                    canvas.height = rect.height * dpr;
-                    ctx.scale(dpr, dpr);
-                }
-
-                ctx.clearRect(0, 0, rect.width, rect.height);
-
-                // Draw playhead at current paused/stopped position
-                const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
-                const liveStep = transport?.getCurrentStep?.();
-                const currentPosition = Number.isFinite(liveStep) ? liveStep : usePlaybackStore.getState().currentStep;
-                const currentEngine = engineRef.current;
-
-                if (currentEngine?.viewport?.width) {
-                    drawPlayhead(ctx, {
-                        viewport: currentEngine.viewport,
-                        dimensions: currentEngine.dimensions,
-                        playhead: {
-                            position: currentPosition,
-                            isPlaying: false,
-                            playbackState: usePlaybackStore.getState().playbackState || 'stopped'
-                        },
-                        isRecording: false
-                    });
-                }
-            }
-            return;
-        }
-
-        const unsubscribe = uiUpdateManager.subscribe(
-            'piano-roll-playhead',
-            () => {
-                const canvas = playheadCanvasRef.current;
-                const ctx = canvas?.getContext('2d');
-                const currentEngine = engineRef.current; // ✅ Use ref to get latest engine
-                if (!ctx || !currentEngine.viewport.width) return;
-
-                const dpr = window.devicePixelRatio || 1;
-                const rect = canvas.getBoundingClientRect();
-
-                if (canvas.width !== rect.width * dpr || canvas.height !== rect.height * dpr) {
-                    canvas.width = rect.width * dpr;
-                    canvas.height = rect.height * dpr;
-                    ctx.scale(dpr, dpr);
-                }
-
-                ctx.clearRect(0, 0, rect.width, rect.height);
-
-                // ✅ Prefer continuous live audio transport step for smooth 60fps playhead
-                const transport = typeof window !== 'undefined' ? window.audioEngine?.transport : null;
-                const liveStep = transport?.getCurrentStep?.();
-                const currentPosition = Number.isFinite(liveStep) ? liveStep : usePlaybackStore.getState().currentStep;
-                const currentPlaybackState = usePlaybackStore.getState().playbackState;
-
-                drawPlayhead(ctx, {
-                    viewport: currentEngine.viewport, // ✅ Use latest viewport
-                    dimensions: currentEngine.dimensions, // ✅ Use latest dimensions
-                    playhead: {
-                        position: currentPosition,
-                        isPlaying: currentPlaybackState === 'playing',
-                        playbackState: currentPlaybackState
-                    },
-                    isRecording: isRecording // ✅ Pass recording state
-                });
-            },
-            UPDATE_PRIORITIES.CRITICAL, // ✅ FIX: Use CRITICAL for smooth 60fps playhead
-            UPDATE_FREQUENCIES.REALTIME // 60fps with frame budget protection
-        );
-
-        return unsubscribe;
-    }, [isPlaying, playbackMode, currentStep, viewportScrollX, viewportWidth, dimensionsStepWidth]); // Re-render paused playhead on external seek too!
+        if (!ctx) return;
+        const draw = () => {
+            const { width: w, height: h } = resizeCanvasToDisplay(canvas, ctx);
+            ctx.clearRect(0, 0, w, h);
+            const place = patternPlace();
+            if (!place || !w || !h) return;
+            const { viewport, dimensions } = engineRef.current;
+            drawPlayhead(ctx, {
+                viewport, dimensions, isRecording,
+                playhead: { position: place.step, segment: place.segment }
+            });
+            if (isPlaying) follow(place.step);
+        };
+        draw();
+        if (isPlaying) return uiUpdateManager.subscribe('piano-roll-playhead', draw,
+            UPDATE_PRIORITIES.CRITICAL, UPDATE_FREQUENCIES.REALTIME);
+    }, [patternPlace, isPlaying, isRecording, restingStep, follow, scrollX, width, height, stepWidth, isPianoRollVisible]);
 
     // Toolbar handlers
     const handleToolChange = useCallback((tool) => {
@@ -1586,7 +1489,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     const handleSelectInstrument = useCallback((inst) => {
         if (!inst) return;
-        usePanelsStore.getState().openPianoRollForInstrument(inst);
+        const panels = usePanelsStore.getState();
+        panels.openPianoRollForInstrument(inst, panels.pianoRollClipId);
         savePianoRollPrefs({ lastInstrumentId: inst.id });
     }, []);
 
@@ -2085,7 +1989,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                         place={`${Math.floor(marker.time / 16) + 1}:${Math.floor((marker.time % 16) / 4) + 1}`}
                         texts={timelineTexts}
                         onChange={(changes) => updateMarker(marker.id, changes)}
-                        onJump={() => seekPattern(marker.time)}
+                        onJump={() => seekRuler(marker.time)}
                         onRemove={() => changeMarkers((list) => list.filter((m) => m.id !== marker.id), 'Remove marker')}
                         onClose={() => setEditedMarker(null)}
                     />

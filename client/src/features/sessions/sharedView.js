@@ -98,7 +98,7 @@ export function readLayout(windows, arrangement, instruments, mixer) {
       };
     }),
     full: visible.includes(fullscreenPanel) ? fullscreenPanel : null,
-    piano: wireId(windows.pianoRollInstrumentId), instrument: wireId(windows.instrumentEditorId),
+    piano: wireId(windows.pianoRollInstrumentId), pianoClip: wireId(windows.pianoRollClipId), instrument: wireId(windows.instrumentEditorId),
     channel: wireId(mixer.activeChannelId), pattern: wireId(arrangement.activePatternId),
     clips: ids(arrangement.selectedClipIds), channels: ids(instruments.selectedChannels),
     ranges: Object.fromEntries(gridIds.filter(id => visible.includes(id)).map(id => [id, readRange(id)])),
@@ -132,13 +132,15 @@ export function layoutPatch(layout, windows, arrangement, instruments, mixer) {
   if (piano && panels['piano-roll']) panels['piano-roll'].title = 'Piano Roll: ' + piano.name;
   if (instrument && panels['instrument-editor']) panels['instrument-editor'].title = instrument.name;
   const clips = new Set(layout.clips?.length ? arrangement.arrangementClips.map(clip => clip.id) : []);
+  const pianoClip = isId(layout.pianoClip) && order.includes('piano-roll') && arrangement.arrangementClips.find(
+    clip => clip.id === layout.pianoClip && clip.patternId === layout.pattern && clip.type === 'pattern');
   const full = order.includes(layout.full) ? layout.full : null;
   return {
     windows: {
       panels, panelStack: [...windows.panelStack.filter(id => !SHARED_PANELS.includes(id)), ...order],
       behindFullscreen: full ? behind : [], fullscreenPanel: full, fullscreenHistory: [],
       minimizedPanels: windows.minimizedPanels.filter(p => !SHARED_PANELS.includes(p.id)),
-      pianoRollInstrumentId: piano?.id ?? null, instrumentEditorId: instrument?.id ?? null,
+      pianoRollInstrumentId: piano?.id ?? null, pianoRollClipId: pianoClip?.id ?? null, instrumentEditorId: instrument?.id ?? null,
     },
     arrangement: {
       activePatternId: isId(layout.pattern) && Object.hasOwn(arrangement.patterns, layout.pattern)

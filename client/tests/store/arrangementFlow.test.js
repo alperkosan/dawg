@@ -102,6 +102,13 @@ describe('a click on a timeline', () => {
     expect(await click({ playbackMode: 'pattern' })).toEqual([32]); // stopped: the arrangement brings its song
   });
 
+  it('keeps a paused or playing song in song mode for the ruler of a sounding clip', async () => {
+    for (const isPlaying of [false, true]) {
+      expect(await click({ playbackMode: 'song', isPlaying, _songByWindow: true }, 'piano-roll', 'seekSongClip')).toEqual([32]);
+      expect(usePlaybackStore.getState().playbackMode).toBe('song');
+    }
+  });
+
   it('of the piano roll moves the pattern and leaves a playing song alone', async () => {
     const roll = (state) => click(state, 'piano-roll', 'seekPattern');
     expect(await roll({ playbackMode: 'song', isPlaying: true })).toEqual([]);

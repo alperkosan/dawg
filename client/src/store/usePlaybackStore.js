@@ -360,12 +360,15 @@ export const usePlaybackStore = create((set, get) => ({
    */
   seekSong: (step) => get()._seekIn(PLAYBACK_MODES.SONG, step),
 
-  /** The piano roll's ruler: moves the pattern, and leaves a playing song alone. */
+  // A visible song occurrence belongs to the arrangement even with the piano roll in front.
+  seekSongClip: (step) => get()._seekIn(PLAYBACK_MODES.SONG, step, false),
+
+  /** A pattern ruler without a song occurrence keeps its normal window behaviour. */
   seekPattern: (step) => get()._seekIn(PLAYBACK_MODES.PATTERN, step),
 
   /** @returns whether the playhead went there */
-  _seekIn: async (mode, step) => {
-    if (!get().isPlaying) await get().matchModeToWindow();
+  _seekIn: async (mode, step, matchWindow = true) => {
+    if (matchWindow && !get().isPlaying) await get().matchModeToWindow();
     if (get().playbackMode !== mode) return false;
     const controller = get()._controller || await get()._initController();
     controller?.jumpToStep(step, { updateUI: true });

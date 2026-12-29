@@ -11,10 +11,12 @@
 import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
 import { useArrangementCanvas, songZoom, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
-import { useArrangementStore } from '@/store/useArrangementStore';
+import { joinPlan } from '@/lib/utils/joinClips';
+import { sampleRateOf, useArrangementStore } from '@/store/useArrangementStore';
 import { followsSession } from '@/features/sessions/useSessions';
 import { useSessionGrid } from '@/features/sessions/sharedView';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { silentTracks } from '@/lib/utils/clipPlace';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { activeLoopRegion } from '@/lib/core/loopRange';
 import { neighbourMarker } from '@/lib/utils/markers';
@@ -56,7 +58,6 @@ import { ConsolidateModal } from './components/ConsolidateModal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
-import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { beatsInSong, getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
 import { songTempoMap, useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { StyleCache } from '@/lib/rendering/StyleCache';
@@ -72,11 +73,6 @@ const clipsDialogTexts = (clips) => {
   };
 };
 
-/** As the scheduler does it: with a solo anywhere only solo tracks play, whatever is muted */
-function silentTracks(tracks) {
-  const solo = tracks.some((track) => track.solo);
-  return new Set(tracks.filter((track) => (solo ? !track.solo : track.muted)).map((track) => track.id));
-}
 
 /**
  * Main ArrangementPanelV2 component
@@ -213,9 +209,6 @@ export function ArrangementPanelV2() {
   const instruments = useInstrumentsStore((state) => state.instruments);
   const t = useArrangementTexts();
 
-  // Sample editor state
-  const [sampleEditorOpen, setSampleEditorOpen] = useState(false);
-
   // ✅ THEME-AWARE: Track theme version to trigger re-renders on theme change
   const [themeVersion, setThemeVersion] = useState(0);
   // Trigger clips canvas redraw whenever an async audio asset finishes hydrating (IndexedDB/URL/rehydrate)
@@ -305,7 +298,6 @@ export function ArrangementPanelV2() {
           // Open sample editor panel and bring to front
           usePanelsStore.getState().openPanel('sample-editor');
 
-          setSampleEditorOpen(true);
         } else {
           console.warn('⚠️ Audio buffer not found for assetId:', clip.assetId);
         }
@@ -329,8 +321,7 @@ export function ArrangementPanelV2() {
       const playing = instrumentsInClip(clip, useArrangementStore.getState().patterns[clip.patternId])
         .filter(id => instruments.some(i => i.id === id));
       const shown = playing.includes(panels.pianoRollInstrumentId) ? panels.pianoRollInstrumentId : playing[0];
-      if (shown) panels.openPianoRollForInstrument(instruments.find(i => i.id === shown));
-      else panels.openPanel('piano-roll');
+      panels.openPianoRollForInstrument(instruments.find(i => i.id === shown), clip.id);
     }
   }, [setActivePatternId]);
 
@@ -893,6 +884,23 @@ export function ArrangementPanelV2() {
 
   // ❄️ FL Studio-style 1:1 Consolidation / Freeze state & handlers
   const [isConsolidating, setIsConsolidating] = useState(false);
+  const joinDisabled = useMemo(() => {
+    if (selectedClipIds.length < 2) return null;
+    const { groups, reasons } = joinPlan(
+      { arrangementClips: clips, arrangementTracks: tracks, patterns }, selectedClipIds, tempo, sampleRateOf
+    );
+    return groups.length ? null : t.hud.join[reasons[0]];
+  }, [clips, tracks, patterns, tempo, selectedClipIds, t]);
+
+  const handleJoin = useCallback((ids) => {
+    if (isConsolidating) return;
+    const result = useArrangementStore.getState().joinArrangementClips(ids);
+    setContextMenu(null);
+    showHud(hud => [
+      result.ids.length && hud.joined(result.ids.length),
+      ...result.reasons.map(reason => hud.join[reason])
+    ].filter(Boolean).join('. '), 2400);
+  }, [isConsolidating, showHud]);
   const [consolidateProgress, setConsolidateProgress] = useState(0);
   const [consolidateError, setConsolidateError] = useState(null);
   const [renderingPatternId, setRenderingPatternId] = useState(null);
@@ -1121,13 +1129,8 @@ export function ArrangementPanelV2() {
   // Pattern drag state
   const [patternDragPreview, setPatternDragPreview] = useState(null); // { patternId, trackId, startTime, x, y, width, height } - pattern being dragged
 
-  // Loop region interaction state
-  const [loopDragStart, setLoopDragStart] = useState(null); // { regionId, startTime, initialX } - for creating/dragging loops
-  const [loopDragMode, setLoopDragMode] = useState(null); // 'create' | 'move' | 'resize-start' | 'resize-end'
-  const [hoveredLoop, setHoveredLoop] = useState(null); // { regionId, handle } - for hover feedback
-
   // Drag & Drop State for generic file nodes
-  const [isDragOver, setIsDragOver] = useState(false);
+  const [, setIsDragOver] = useState(false);
 
   // ✅ PHASE 1: Transport System Unification
   // TimelineController is initialized globally, no need for local initialization
@@ -2063,7 +2066,7 @@ export function ArrangementPanelV2() {
     };
 
     const handleKeyDown = (e) => {
-      if (e.target instanceof Element && e.target.matches('input, textarea, [contenteditable="true"]')) {
+      if (e.target instanceof Element && (e.target.isContentEditable || e.target.matches('input, textarea, select'))) {
         return false;
       }
 
@@ -2132,6 +2135,12 @@ export function ArrangementPanelV2() {
           showHud((hud) => hud.hand);
         }
         e.preventDefault();
+        return true;
+      }
+
+      if (hasCtrl && !e.shiftKey && !e.altKey && lower === 'j') {
+        e.preventDefault();
+        if (!e.repeat) handleJoin(selectedClipIds);
         return true;
       }
 
@@ -2466,7 +2475,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleJoin, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -3998,6 +4007,8 @@ export function ArrangementPanelV2() {
           const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
           showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
         }}
+        onJoin={() => handleJoin(selectedClipIds)}
+        joinDisabled={joinDisabled}
         onConsolidateQuick={(ids) => handleQuickConsolidateClips(ids)}
         onConsolidateOptions={(ids) => {
           const selClips = clips.filter(c => ids.includes(c.id) && !c.muted);
@@ -4048,6 +4059,7 @@ export function ArrangementPanelV2() {
               const newName = newPatId ? useArrangementStore.getState().patterns?.[newPatId]?.name : null;
               showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
             } : null}
+            onJoin={menuClips.length > 1 ? () => handleJoin(contextMenu.clipIds) : null}
             onConsolidateQuick={menuClips.some(c => c.type !== 'automation') ? () => handleQuickConsolidateClips(contextMenu.clipIds) : null}
             onConsolidateOptions={menuClips.some(c => c.type !== 'automation') && (() => handleOpenConsolidateModal({
               targetType: 'clips',

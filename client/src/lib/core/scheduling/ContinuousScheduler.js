@@ -26,9 +26,11 @@
  * - Predictable latency (max 25ms)
  * - Loop restart is natural (just position change)
  */
+import { silentTracks } from '../../utils/clipPlace';
+import { clippedSteps, noteStarts, noteSteps } from '../../utils/clipNotes';
 import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
-import { patternPlan, songPlan } from '@/lib/automation/automationValues';
+import { patternPlan, patternSteps, songPlan } from '@/lib/automation/automationValues';
 import { automationPlan } from '@/lib/automation/songAutomation';
 import { TEMPO_TARGET_ID, tempoMapOf } from '@/lib/automation/tempoMap';
 import { SongClipIndex } from './SongClipIndex.js';
@@ -162,7 +164,7 @@ export class ContinuousScheduler {
             const used = segments.some(({ patternId, start, end, offset, length }) =>
                 patterns?.[patternId]?.data?.[id]?.some(n => {
                     if (!n || n.isMuted) return false;
-                    const t = (n.time ?? n.step ?? 0) - offset;
+                    const t = (n.startTime ?? n.time ?? n.step ?? 0) - offset;
                     const first = t < 0 ? t + Math.ceil(-t / length) * length : t;
                     return first < end - start;
                 }));
@@ -685,7 +687,7 @@ export class ContinuousScheduler {
                 if (!note || note.isMuted) return;
 
                 // Get note step position (time = step position)
-                const noteStep = note.time ?? note.step ?? 0;
+                const noteStep = note.startTime ?? note.time ?? note.step ?? 0;
                 const noteStepTick = noteStep * this.transport.ticksPerStep;
 
                 // Compute all occurrences of this note in continuous tick window
@@ -704,7 +706,7 @@ export class ContinuousScheduler {
                         patternId: pattern.id,
                         pitch: note.pitch,
                         velocity: note.velocity ?? 100,
-                        duration: note.length ?? 1, // Oval nota: length includes sample tail (visualLength = gate)
+                        duration: noteSteps(note),
                         noteId: note.id,
                         note,
                         lane: { patternId: pattern.id, step: noteStep }
@@ -747,7 +749,7 @@ export class ContinuousScheduler {
                 const pattern = patterns[clip.patternId];
                 if (!pattern?.data) continue;
 
-                const patternLenSteps = pattern.settings?.length || pattern.length || 64;
+                const patternLenSteps = patternSteps(pattern);
                 const patternLenTicks = patternLenSteps * ticksPerStep;
                 // patternOffset is stored in 16th-note steps (splitArrangementClip: Math.floor(splitPoint * 4))
                 const clipOffsetTicks = (clip.patternOffset || clip.offset || 0) * ticksPerStep;
@@ -756,12 +758,10 @@ export class ContinuousScheduler {
                     if (!Array.isArray(instrumentNotes)) return;
                     instrumentNotes.forEach(note => {
                         if (!note || note.isMuted) return;
-                        const noteStep = note.time ?? note.step ?? 0;
+                        const noteStep = note.startTime ?? note.time ?? note.step ?? 0;
                         const noteStepTick = noteStep * ticksPerStep;
 
-                        for (let rep = 0; rep * patternLenTicks < clipDurationTicks + clipOffsetTicks; rep++) {
-                            const localTick = rep * patternLenTicks + noteStepTick - clipOffsetTicks;
-                            if (localTick < 0 || localTick >= clipDurationTicks) continue;
+                        for (const localTick of noteStarts(noteStepTick, patternLenTicks, clipOffsetTicks, clipDurationTicks)) {
 
                             const songTick = clipStartTick + localTick;
                             if (songTick >= clipEndTick) continue;
@@ -772,7 +772,7 @@ export class ContinuousScheduler {
 
                             occurrences.forEach(occurrenceTick => {
                                 const absoluteTime = this._continuousTickToAudioTime(occurrenceTick);
-                                const maxStepsLeft = Math.max(0.1, (clipEndTick - songTick) / ticksPerStep);
+                                const remaining = (clipEndTick - songTick) / ticksPerStep;
                                 const noteData = {
                                     tick: occurrenceTick,
                                     time: absoluteTime,
@@ -780,7 +780,7 @@ export class ContinuousScheduler {
                                     patternId: `clip_${clip.id}_${pattern.id}`,
                                     pitch: note.pitch,
                                     velocity: note.velocity ?? 100,
-                                    duration: Math.min(note.length ?? note.duration ?? 1, maxStepsLeft),
+                                    duration: clippedSteps(note, remaining),
                                     noteId: `${clip.id}_${note.id}`,
                                     note,
                                     lane: { patternId: clip.patternId, step: noteStep }
@@ -834,13 +834,8 @@ export class ContinuousScheduler {
     // decision for notes, audio, latency compensation and instrument automation.
     _audibleClips(clips, tracks) {
         if (this._clipPlan?.clips !== clips || this._clipPlan.tracks !== tracks) {
-            const byId = new Map(tracks.map(track => [track.id, track]));
-            const solo = tracks.some(track => track.solo);
-            const heard = clips.filter(clip => {
-                if (!clip || clip.muted) return false;
-                const track = byId.get(clip.trackId);
-                return !track || (solo ? track.solo : !track.muted);
-            });
+            const silent = silentTracks(tracks);
+            const heard = clips.filter(clip => clip && !clip.muted && !silent.has(clip.trackId));
             this._clipPlan = { clips, tracks, heard };
         }
         return this._clipPlan;
