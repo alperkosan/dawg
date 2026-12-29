@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { parseDraftChanges, studioProject } from '../services/studioDraft.js';
 import { getDatabase } from '../services/database.js';
 import { listStudioMessages, postStudioMessage } from '../services/studioMessages.js';
 import {
@@ -27,21 +28,14 @@ const messageInput = z.object({
   text: z.string().trim().min(1).max(2000).refine(s => !s.includes('\0') && [...s].length <= 1000,
     'Expected at most 1000 characters without null bytes'),
 }).strict();
-const snapshot = checkpoint.extend({
-  projectData: z.object({
-    metadata: z.object({
-      bpm: z.number().min(0.1).max(999).optional(),
-      time_signature: z.string().max(10).nullish(),
-      key_signature: z.string().max(10).nullish(),
-    }).passthrough().optional(),
-    patterns: z.array(z.record(z.unknown())),
-    instruments: z.array(z.record(z.unknown())),
-    arrangement: z.object({ tracks: z.array(z.unknown()), clips: z.array(z.unknown()) }).passthrough(),
-    mixer: z.object({ tracks: z.array(z.unknown()) }).passthrough(),
-  }).passthrough().refine(data =>
-    !!(data.patterns.length || data.instruments.length || data.mixer.tracks.length),
-  'The project has no instruments, patterns or mixer channels'),
+// An empty or malformed query is a cold read, never an implicit revision zero.
+const revisionNumber = z.string().regex(/^\d{1,10}$/).transform(Number).pipe(z.number().int().max(2147483647));
+const baseRevision = z.object({
+  fromSeq: revisionNumber,
+  fromEpoch: revisionNumber.refine(value => value > 0),
 });
+const snapshot = checkpoint.extend({ projectData: studioProject });
+const delta = checkpoint.extend({ changes: z.unknown().transform(parseDraftChanges) }).strict();
 
 export async function studioRoutes(server: FastifyInstance) {
   server.addHook('preHandler', server.authenticate);
@@ -66,7 +60,10 @@ export async function studioRoutes(server: FastifyInstance) {
   server.post('/invites/:id/decline', async req => dismissInvite(req.user.userId, params.parse(req.params).id, false));
   server.post('/invites/:id/cancel', async req => dismissInvite(req.user.userId, params.parse(req.params).id, true));
 
-  server.get('/sessions/:id', frequent, async req => studioSnapshot(req.user.userId, params.parse(req.params).id));
+  server.get('/sessions/:id', frequent, async req => {
+    const base = baseRevision.safeParse(req.query);
+    return studioSnapshot(req.user.userId, params.parse(req.params).id, base.success ? base.data : undefined);
+  });
   server.get('/sessions/:id/messages', frequent, async req => {
     const { afterId } = messageCursor.parse(req.query);
     return listStudioMessages(req.user.userId, params.parse(req.params).id, afterId);
@@ -98,7 +95,8 @@ export async function studioRoutes(server: FastifyInstance) {
     return endStudio(req.user.userId, params.parse(req.params).id, epoch, seq, save);
   });
   server.post('/sessions/:id/snapshot', frequent, async req => {
-    const { epoch, seq, projectData } = snapshot.parse(req.body);
-    return writeStudioSnapshot(req.user.userId, params.parse(req.params).id, epoch, seq, projectData);
+    const input = req.body && typeof req.body === 'object' && Object.hasOwn(req.body, 'changes')
+      ? delta.parse(req.body) : snapshot.parse(req.body);
+    return writeStudioSnapshot(req.user.userId, params.parse(req.params).id, input.epoch, input.seq, input);
   });
 }

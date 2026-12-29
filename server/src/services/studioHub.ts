@@ -1,0 +1,238 @@
+import type { FastifyInstance } from 'fastify';
+import type { WebSocket } from 'ws';
+import { z } from 'zod';
+import { config } from '../config/index.js';
+import { getDatabase } from './database.js';
+import { parsePlayback } from './studioPlayback.js';
+import { getStudioSession, studioPeerStates, type Session } from './studioSessions.js';
+import { frameSchema, pointSchema, readView, saveView, type ViewPacket } from './studioView.js';
+
+type Peer = {
+  socket: WebSocket;
+  user: string;
+  session: Session;
+  latest?: { packet: ViewPacket; time: number; persisted?: boolean };
+};
+type Room = {
+  peers: Set<Peer>;
+  timer: NodeJS.Timeout;
+  refreshing?: Promise<void>;
+  dirty: boolean;
+  lastLive?: { epoch: number; n: number };
+};
+const ticketSchema = z.object({ ticket: z.string().uuid() }).strict();
+
+function emit(socket: WebSocket, packet: object, essential = false) {
+  if (socket.readyState !== 1) return;
+  if (socket.bufferedAmount > 65536) {
+    // Drop transient cursor samples. A state update must either arrive or
+    // force a reconnect so a client cannot retain an obsolete control grant.
+    if (essential) socket.close(1013);
+    return;
+  }
+  socket.send(JSON.stringify(packet));
+}
+
+function installState(peer: Peer, session: Session | null) {
+  if (!session) { peer.socket.close(1008); return; }
+  if (session.epoch < peer.session.epoch || session.seq < peer.session.seq) return;
+  if (peer.session.epoch !== session.epoch) peer.latest = undefined;
+  peer.session = session;
+  emit(peer.socket, { session, livePlayback: true }, true);
+}
+
+// Both the all-in-one development API and the standalone gateway use the
+// same room policy. Only authenticated peers enter the map.
+export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: string) => boolean = () => true) {
+  const rooms = new Map<string, Room>();
+
+  // Coalesce notifications while a read is in flight. A second read after a
+  // concurrent commit prevents late query results from rolling state back.
+  function refresh(id: string): Promise<void> {
+    const room = rooms.get(id);
+    if (!room) return Promise.resolve();
+    if (room.refreshing) {
+      room.dirty = true;
+      return room.refreshing;
+    }
+    room.refreshing = (async () => {
+      do {
+        room.dirty = false;
+        const peers = Array.from(room.peers);
+        try {
+          const states = await studioPeerStates(id, peers.map(peer => peer.user));
+          for (const peer of peers) {
+            if (room.peers.has(peer)) installState(peer, states.get(peer.user) ?? null);
+          }
+        } catch {
+          for (const peer of peers) peer.socket.close(1011);
+        }
+      } while (room.dirty && rooms.get(id) === room);
+    })().finally(() => { room.refreshing = undefined; });
+    return room.refreshing;
+  }
+
+  function join(peer: Peer) {
+    const id = peer.session.id;
+    let room = rooms.get(id);
+    if (!room) {
+      // Membership, account disablement and missed notifications are checked
+      // even during a listener restart. No timer remains for an empty room.
+      const timer = setInterval(() => { void refresh(id); }, 5000);
+      timer.unref();
+      room = { peers: new Set(), timer, dirty: false };
+      rooms.set(id, room);
+    }
+    room.peers.add(peer);
+    installState(peer, peer.session);
+  }
+
+  function leave(peer: Peer) {
+    const room = rooms.get(peer.session.id);
+    if (!room || !room.peers.delete(peer) || room.peers.size) return;
+    clearInterval(room.timer);
+    rooms.delete(peer.session.id);
+  }
+
+  // The playhead must not wait for a disk flush. HTTP still commits the
+  // same sequence number for mixed rooms and reconnects. Re-read grants
+  // against the primary before forwarding a live, strictly typed sample.
+  async function livePlayback(peer: Peer, input: unknown) {
+    const { id, pilotId } = peer.session;
+    const room = rooms.get(id);
+    if (!room || pilotId !== peer.user) return;
+    const peers = [...room.peers];
+    if (!peers.some(other => other.user !== peer.user)) return;
+    let packet: ReturnType<typeof parsePlayback>;
+    try { packet = parsePlayback(input); } catch { return; }
+    const states = await studioPeerStates(id, peers.map(p => p.user));
+    const state = states.get(peer.user);
+    if (!state || !room.peers.has(peer) || state.pilotId !== peer.user ||
+        state.epoch !== packet.epoch || state.seq !== packet.seq ||
+        (state.playback && state.playback.n > packet.n) ||
+        (room.lastLive?.epoch === packet.epoch && room.lastLive.n >= packet.n)) return;
+    room.lastLive = { epoch: packet.epoch, n: packet.n };
+    for (const other of peers) {
+      if (other.user === peer.user || !states.has(other.user) || !room.peers.has(other) ||
+          other.session.epoch !== packet.epoch || other.session.seq !== packet.seq) continue;
+      emit(other.socket, { playback: packet });
+    }
+  }
+
+  function relay(peer: Peer, input: unknown) {
+    const { id, pilotId, epoch } = peer.session;
+    const pilot = peer.user === pilotId;
+    const msg = pilot ? frameSchema.safeParse(input) : pointSchema.safeParse((input as { point?: unknown })?.point);
+    if (!msg.success || msg.data.epoch !== epoch) return;
+    const packet: ViewPacket = 'v' in msg.data ? { frame: msg.data } : { point: msg.data };
+    for (const other of rooms.get(id)?.peers ?? []) {
+      if (other.user !== peer.user && other.session.epoch === epoch) emit(other.socket, packet);
+    }
+    // Keep the last complete layout for mixed HTTP/WS rooms. Pointer-only
+    // updates normally omit the layout and mustn't discard it.
+    const previous = peer.latest?.packet;
+    if ('frame' in packet && !packet.frame.layout && previous && 'frame' in previous) {
+      packet.frame.layout = previous.frame.layout;
+    }
+    peer.latest = { packet, time: Date.now() };
+  }
+
+  // An HTTP poll is a pull signal. Only when the other participant uses HTTP
+  // do we persist a coalesced socket sample at the slower polling cadence.
+  async function exchange(id: string, epoch: number, pilot: boolean) {
+    const room = rooms.get(id);
+    if (!room) return;
+    const recipients = [...room.peers].filter(p => p.session.epoch === epoch &&
+      (p.user === p.session.pilotId) !== pilot && p.socket.readyState === 1);
+    if (!recipients.length) return;
+    const from = recipients.filter(p => p.latest).sort((a, b) => b.latest!.time - a.latest!.time)[0];
+    const sample = from?.latest;
+    if (sample && !sample.persisted && Date.now() - sample.time < ('frame' in sample.packet ? 5000 : 1000)) {
+      await saveView(id, from.user, epoch, sample.packet);
+      sample.persisted = true;
+    }
+    const view = await readView(id, epoch);
+    const packet = pilot ? view?.frame && { frame: view.frame } : view?.point && { point: view.point };
+    if (!packet) return;
+    for (const peer of recipients) if (peer.session.epoch === epoch && room.peers.has(peer)) emit(peer.socket, packet);
+  }
+
+  server.get('/ws/studio', {
+    websocket: true,
+    config: { rateLimit: { max: 360, timeWindow: 60_000 } },
+  }, (socket, req) => {
+    const origin = req.headers.origin;
+    if (origin && !config.cors.origin.includes(origin) &&
+        !['https://', 'http://'].some(protocol => origin === protocol + req.headers.host)) {
+      socket.close(1008); return;
+    }
+    let alive = true;
+    const ping = setInterval(() => {
+      if (!alive) return socket.terminate();
+      alive = false;
+      if (socket.readyState === 1) socket.ping();
+    }, 15000);
+    ping.unref();
+    socket.on('pong', () => { alive = true; });
+    let peer: Peer | undefined;
+    let authenticating = false;
+    let start = Date.now(), count = 0, playCount = 0;
+    const timeout = setTimeout(() => socket.close(1008), 6000);
+    socket.on('close', () => {
+      clearTimeout(timeout);
+      clearInterval(ping);
+      if (peer) leave(peer);
+    });
+    socket.on('message', async (raw, binary) => {
+      if (socket.readyState !== 1) return;
+      if (Date.now() - start > 1000) { start = Date.now(); count = 0; playCount = 0; }
+      if (binary || ++count > 60 || Array.isArray(raw) || raw.byteLength > 16384) return socket.close(1008);
+      let input: unknown;
+      try { input = JSON.parse(raw.toString()); } catch { return socket.close(1008); }
+      if (peer) {
+        if (input && typeof input === 'object' && 'playback' in input) {
+          if (raw.byteLength <= 2048 && ++playCount <= 12) {
+            await livePlayback(peer, input.playback).catch(() => { /* HTTP remains authoritative */ });
+          }
+          return;
+        }
+        return relay(peer, input);
+      }
+      const auth = ticketSchema.safeParse(input);
+      if (authenticating || !auth.success) return socket.close(1008);
+      authenticating = true;
+      try {
+        const { rows: [grant] } = await getDatabase().query(
+          'DELETE FROM studio_socket_tickets WHERE id=$1 AND expires_at>now() RETURNING session_id,user_id',
+          [auth.data.ticket]);
+        if (!grant || socket.readyState !== 1) return socket.close(1008);
+        if (!acceptsRoom(grant.session_id)) return socket.close(1012);
+        const session = await getStudioSession(grant.user_id, grant.session_id);
+        if (!session || socket.readyState !== 1) return socket.close(1008);
+        if (!acceptsRoom(session.id)) return socket.close(1012);
+        clearTimeout(timeout);
+        peer = { user: grant.user_id, socket, session };
+        join(peer);
+      } catch { socket.close(1011); }
+    });
+  });
+
+  return {
+    has: (id: string) => rooms.has(id),
+    refresh,
+    exchange,
+    resync() { for (const id of rooms.keys()) void refresh(id); },
+    playback(id: string, user: string, playback: NonNullable<Session['playback']>) {
+      for (const peer of rooms.get(id)?.peers ?? []) {
+        if (peer.user !== user && peer.session.epoch === playback.epoch) emit(peer.socket, { playback });
+      }
+    },
+    drain() {
+      for (const room of rooms.values()) {
+        clearInterval(room.timer);
+        for (const peer of room.peers) peer.socket.close(1012);
+      }
+      rooms.clear();
+    },
+  };
+}

@@ -54,7 +54,8 @@ export const config = {
 
   // JWT
   jwt: {
-    secret: secret('JWT_SECRET'),
+    // The dedicated gateway spends one-use tickets and needs no API signing keys.
+    get secret() { return secret('JWT_SECRET'); },
     expiresIn: process.env.JWT_EXPIRES_IN || '24h', // Increased from 15m for better UX
   },
 
@@ -65,7 +66,7 @@ export const config = {
 
   // Cookie
   cookie: {
-    secret: secret('COOKIE_SECRET'),
+    get secret() { return secret('COOKIE_SECRET'); },
   },
 
   // Storage

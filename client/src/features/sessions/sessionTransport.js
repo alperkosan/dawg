@@ -1,5 +1,6 @@
 import { apiClient } from '@/services/api';
 import { playbackClock } from './playbackClock';
+import { studioSocket } from './studioSocket';
 
 export function studioRequest(path, body, signal) {
   return apiClient.request('/studio' + path, {
@@ -15,9 +16,9 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
   const controller = new AbortController();
   const { signal } = controller;
   const clock = playbackClock();
-  let ws, timer, connectTimeout, fallback = false;
+  let polling, timer;
   let inFlight = false, queued, retryPlayback;
-  let lastAudio;
+  let lastAudio, livePlayback = false;
 
   async function publish() {
     if (signal.aborted || inFlight || !queued || !isPilot()) return;
@@ -41,10 +42,10 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
     }
   }
   let last = null;
-  let dirty = false, point = null, authenticated = false;
+  let dirty = false, point = null;
   const accept = ({ session, frame, point, closed, playback }) => {
     if (signal.aborted) return;
-    if (closed) return onClose();
+    if (closed) return denied();
     if (session) onSession(session);
     const sample = playback || session?.playback;
     if (sample && !isPilot() && (!lastAudio || sample.epoch > lastAudio.epoch ||
@@ -57,94 +58,93 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
   };
   // Keep an audible background tab on the transport, without broadcasting
   // invisible pointer movements or keeping the foreground polling rate.
-  async function exchange() {
-    if (signal.aborted) return;
+  async function exchange(poll) {
+    if (poll.aborted) return;
     try {
       if (!document.hidden || !isPilot()) {
         const packet = document.hidden ? undefined : isPilot() ? (dirty && last ? last : undefined) : (point ? { point } : undefined);
         dirty = false;
         point = null;
         const sent = clock.now();
-        const result = await studioRequest(base + '/view', packet, AbortSignal.any([signal, AbortSignal.timeout(4500)]));
+        const result = await studioRequest(base + '/view', packet, AbortSignal.any([poll, AbortSignal.timeout(4500)]));
+        if (poll.aborted) return;
         clock.observe(sent, result.serverTime);
         accept(result);
       }
-    } catch { dirty = true; }
-    if (!signal.aborted) timer = setTimeout(exchange, document.hidden ? 1500 : 480);
+    } catch (error) {
+      if (poll.aborted) return;
+      if (error.status === 401 || error.status === 403) return denied();
+      dirty = true;
+    }
+    if (!poll.aborted) timer = setTimeout(() => exchange(poll), document.hidden ? 1500 : 480);
   }
-  function startFallback() {
-    if (signal.aborted || fallback) return;
-    fallback = true;
-    clearTimeout(connectTimeout);
-    ws?.close();
-    exchange();
+
+  function stopPolling() {
+    clearTimeout(timer);
+    polling?.abort();
+    polling = null;
   }
-  async function start() {
-    const endpoint = import.meta.env.VITE_STUDIO_WS_URL;
-    if (!endpoint && import.meta.env.PROD && apiClient.baseURL === '/api') return startFallback();
-    try {
+  function close() {
+    controller.abort();
+    clearTimeout(retryPlayback);
+    stopPolling();
+  }
+  function denied() {
+    if (signal.aborted) return;
+    close();
+    onClose?.();
+  }
+  const send = studioSocket({
+    id, apiBase: apiClient.baseURL, signal, onDenied: denied,
+    async ticket(pending) {
       const sent = clock.now();
-      const { ticket, serverTime } = await studioRequest(base + '/ticket', {}, signal);
-      clock.observe(sent, serverTime);
-      if (signal.aborted) return;
-      const url = new URL(endpoint || '/ws/studio', new URL(apiClient.baseURL, location.href));
-      if (url.protocol === 'http:') url.protocol = 'ws:';
-      if (url.protocol === 'https:') url.protocol = 'wss:';
-      ws = new WebSocket(url);
-      connectTimeout = setTimeout(startFallback, 4500);
-      ws.onopen = () => ws.send(JSON.stringify({ ticket }));
-      ws.onmessage = ({ data }) => {
-        if (fallback || signal.aborted) return;
-        clearTimeout(connectTimeout);
-        const msg = JSON.parse(data);
-        authenticated = true;
-        accept(msg);
-        if (msg.session && last && dirty && isPilot()) {
-          ws.send(JSON.stringify(last));
-          dirty = false;
-        }
-      };
-      ws.onclose = event => {
-        if (signal.aborted || fallback) return;
-        clearTimeout(connectTimeout);
-        if (!authenticated) return startFallback();
-        authenticated = false;
-        onClose();
-        if (event.code === 1008 || event.code === 1000) return;
-        // Reconnect to the same transport as the peer after a transient drop.
-        timer = setTimeout(start, 1600);
-      };
-    } catch { startFallback(); }
-  }
-  queueMicrotask(() => { if (!signal.aborted) start(); });
+      const response = await studioRequest(base + '/ticket', {}, pending);
+      if (!pending.aborted) clock.observe(sent, response.serverTime);
+      return response;
+    },
+    onFallback(wasConnected) {
+      livePlayback = false;
+      if (wasConnected) onClose?.();
+      if (signal.aborted || polling) return;
+      polling = new AbortController();
+      dirty = true;
+      exchange(polling.signal);
+    },
+    onPacket(msg, first) {
+      if (first) {
+        livePlayback = msg.livePlayback === true;
+        stopPolling();
+      }
+      accept(msg);
+      // A new gateway has no memory of the last layout already sent via HTTP.
+      if (msg.session && last && last.epoch === msg.session.epoch && (first || dirty) && isPilot()) {
+        dirty = !send(last);
+      }
+      if (first && point && point.epoch === msg.session.epoch && !isPilot()) send({ point });
+      if (first) point = null;
+    },
+  });
   return {
     playback(packet) {
       if (signal.aborted || !isPilot()) return;
       clearTimeout(retryPlayback);
       retryPlayback = null;
-      queued = { packet, time: clock.now(), retries: 0 };
+      const time = clock.now();
+      // Keep HTTP as the recovery point. Both deliveries carry the same
+      // monotonic n, so a delayed persisted copy cannot restart the song.
+      if (livePlayback) send({ playback: { ...packet, measuredAt: clock.at(time) } });
+      queued = { packet, time, retries: 0 };
       publish();
     },
     point(value) {
       if (signal.aborted || isPilot()) return;
-      if (fallback) point = value;
-      else if (authenticated && ws?.readyState === 1 && ws.bufferedAmount < 65536) ws.send(JSON.stringify({ point: value }));
+      point = send({ point: value }) ? null : value;
     },
     send(frame) {
       if (signal.aborted || !isPilot()) return;
       last = last?.epoch === frame.epoch ? { ...last, ...frame } : frame;
-      dirty = true;
-      if (!fallback && authenticated && ws?.readyState === 1 && ws.bufferedAmount < 65536) {
-        ws.send(JSON.stringify(frame));
-        dirty = false;
-      }
+      dirty = !send(dirty ? last : frame);
     },
-    close() {
-      controller.abort();
-      clearTimeout(retryPlayback);
-      clearTimeout(timer);
-      clearTimeout(connectTimeout);
-      ws?.close();
-    },
+    close,
   };
 }

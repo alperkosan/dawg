@@ -32,11 +32,52 @@ Proje sahibi **Projeler → Collab** ile projelerini süzebilir, kullanıcı ad�
 
 ## Sunucu ve istemci
 
-- Sunucu başlarken 010–015 SQL geçişlerini uygular. Yerel testte yalnız deneme veritabanına bağlı ayrı bir API kullanın. `TEST_API_URL` ve `DATABASE_URL` aynı yalıtılmış ortama işaret etmelidir. Medya bütünleşme testleri bu ortamda örnek Medya verisi gerektirir.
+- API başlarken 010–017 SQL geçişlerini uygular. Yerel testte yalnız deneme veritabanına bağlı ayrı bir API kullanın. `TEST_API_URL` ve `DATABASE_URL` aynı yalıtılmış ortama işaret etmelidir. Medya bütünleşme testleri bu ortamda örnek Medya verisi gerektirir.
 - `/api/studio` daveti, katılımcıları, taslağı ve kontrolü yönetir. `epoch` kontrol değiştiğinde, `seq` taslak kaydedildiğinde artar. Açık odada sıradan proje kayıtları engellenir. Oturum kaydı, açılıştaki proje sürümünü denetler.
 - `/ws/studio` için kimlik doğrulamalı HTTP çağrısı 30 saniyelik tek kullanımlık bilet üretir. İlk mesaj bileti taşır. Bağlantı panel konumları, seçimler, imleçler ve oda durumunu iletir. Proje taslağı HTTP üzerinden kaydedilir.
 - Oturumdaki `/playback` çağrısı her kontrol devri ve taslak sürümü için yalnızca son geçerli konumu tutar. Geç gelen eski konum bir durdurma işlemini geri alamaz. `/messages` çağrılarında sunucu göndereni doğrular ve oda içinde sıra numarası verir. Odaya son mesajın numarası bildirilir. Mesaj metni yalnızca üye denetiminden geçen HTTP okumasıyla alınır.
-- Üretimde göreli `/api` kullanan istemci, `VITE_STUDIO_WS_URL` ayarlanmamışsa görünümü HTTP ile yaklaşık 480 ms aralıklarla eşitler. Düşük gecikme için bu değişkeni kalıcı WebSocket sunucusunun tam `wss://…/ws/studio` adresine ayarlayın. İki eş aynı odanın aynı sunucu sürecine bağlanmalıdır. Mevcut bellek içi bağlantı listesi farklı sunucu süreçleri arasında imleç iletmez.
+- İstemci önce bir bilet ister. API odanın adresini `wsUrl` ile döndürür. Sunucu adresi tanımlanmamışsa üretimde göreli `/api` ile HTTP çalışmaya devam eder. Geliştirmede API’nin kendi WebSocket yolu kullanılabilir.
+
+## Kalıcı oda sunucusu
+
+API, taslaklar ve erişim izinleri için tek otoritedir. WebSocket hizmeti bağımsız bir Node sürecinde çalışır. İstemciler yalnızca izin verilen ekran bilgilerini ve çalma konumunu iletir. WebSocket üzerinden taslak, sohbet metni veya genel API erişim anahtarı gönderilmez.
+
+1. API ile aynı PostgreSQL veritabanını kullanın. Önce API geçişlerini tamamlayın. 016 oda ve mesaj değişikliklerini işlem tamamlandığında bildirir. 017 son taslak değişikliklerini saklar. WebSocket süreci kendi başına şemayı değiştirmez.
+2. Sunucunun paket dizininde `npm ci` ve `npm run build` çalıştırın. Hizmeti sürekli çalışan bir süreç olarak `npm run start:studio` ile başlatın. Yerel geliştirme komutu `npm run dev:studio`. Varsayılan adres `127.0.0.1:3010`. TLS sonlandıran ters vekil `/ws/studio` yükseltmesini bu sürece aktarmalıdır.
+3. `GET /health` sürecin çalıştığını, `GET /ready` PostgreSQL bildirimlerini dinleyebildiğini gösterir. İkinci uç 200 vermeden trafiği yönlendirmeyin. Dinleyici koparsa 503 döner. Mevcut bağlantılar 1012 ile kapanır ve istemciler HTTP’ye geçer.
+4. İstemcinin güvendiği adresleri derleme sırasında tanımlayın. API’de adres listesini açın. Her bir adres tek bir kalıcı sürece gitmelidir. Bir adresin arkasında rastgele süreç seçimi aynı odadaki katılımcıları birbirinden ayırır.
+
+| Ayar | Nerede | İşlev |
+| --- | --- | --- |
+| `DATABASE_URL` | API ve oda sunucusu | Aynı veritabanına sorgu bağlantısı |
+| `STUDIO_WS_DATABASE_URL` | Oda sunucusu | Kalıcı PostgreSQL oturumu ile LISTEN bağlantısı. Ana URL işlem bazlı havuz kullanıyorsa doğrudan bağlantı verin. Boşsa ana URL kullanılır. |
+| `STUDIO_WS_URLS` | API ve oda sunucuları | Virgülle ayrılmış aynı tam adresler. Örnek `wss://a.example/ws/studio,wss://b.example/ws/studio`. Yerelde `ws://127.0.0.1:3010/ws/studio` kullanılabilir. |
+| `STUDIO_WS_SELF_URL` | Her oda sunucusu | Birden fazla adres varsa bu sürecin listedeki tam adresi |
+| `STUDIO_WS_HOST`, `STUDIO_WS_PORT` | Oda sunucusu | Dinlenecek arayüz ve port |
+| `CORS_ORIGIN` | Oda sunucusu | Tarayıcıların geldiği tam ve güvenilir site adresleri, virgülle ayrılır |
+| `STUDIO_WS_TRUST_PROXY` | Oda sunucusu | Gerekiyorsa yalnız güvenilen vekil IP ve ağları. Varsayılan olarak yönlendirme başlıklarına güvenilmez. Dakikada IP başına 360 bağlantı açılışı sınırı vardır. |
+| `VITE_STUDIO_WS_ORIGINS` | İstemci | API’den farklı güvenilir kökenler, örneğin `wss://a.example,wss://b.example`. Yolu eklemeyin. |
+| `VITE_STUDIO_WS_URL` | İstemci | Önceden tanımlanmış tek sunuculu kurulumlar için tam adres |
+
+Birden fazla süreçte API oda kimliğine göre tutarlı adres seçer. Liste değişirken taşınacak odaların bağlantılarını kapatın ve biletleri yeni liste üzerinden yenileyin. İstemci yeni bağlantının ilk yetkili oda verisi gelene kadar HTTP yolunu korur. Sunucu yeniden başlarken istemci yeni biletle aralıklı deneme yapar. Yetki iptali 1008 ile sonlandırılır.
+
+Oda üyeliği, kontrol, çalma ve son mesaj numarası aynı sorguyla okunur. Her bağlantının yetkisi ayrıca denetlenir. İki taraf WebSocket kullanırken imleç hareketi veritabanına yazılmaz. Bir taraf HTTP’ye geçerse sorgu anında diğer tarafın son görünümü aktarılır. Arka planda her oda beş saniyede bir yeniden doğrulanır.
+
+### Çalma konumunun iletimi
+
+Bağlantı ilk oda yanıtında `livePlayback: true` döndürürse kontrolü elinde tutan istemci çalma konumunu WebSocket üzerinden de gönderir. Sunucu her örnekte oda üyeliğini, kontrolü, proje sürümünü ve sıra numarasını yeniden doğrular. Onaylanan konum karşı tarafa iletilir. Gelen paket bir projeyi değiştiremez.
+
+Aynı sıra numarasını taşıyan HTTP isteği son konumu kaydeder. Bu yol WebSocket kesilirse veya bir katılımcı HTTP kullanıyorsa dinlemeyi sürdürür. Her istemci eski ve yinelenen sıra numaralarını eler. WebSocket teslim süresi ses cihazlarının senkronunu veya kalıcı kaydın tamamlandığını göstermez.
+
+## Taslağın iki yönlü aktarımı
+
+İlk GET tam taslağı ve `snapshotDelta: 1` desteğini döndürür. Tek düzenleyici `epoch` ve `seq` ile birlikte ya tam `projectData` ya da küçük bir `changes` listesi gönderir. En çok 128 işlem, 16 seviye ve 256 KiB değişiklik kabul edilir. Sunucu değişiklikleri kilitli güncel sürüme uygular. Tam taslak şeması, dosya izinleri, katkı ve boyut kuralları her iki yolda da geçerlidir.
+
+İzleyicide tam olarak bir önceki sürüm varsa `?fromSeq=N&fromEpoch=E` ile son değişiklikler istenir. Eski istemci, sürüm atlama, kontrol devri veya tutarsız yanıt durumunda tam taslak kullanılır. Tam kayıt, kontrol devri, konuğun ayrılması veya odanın kapanması kayıtlı farkı temizler. Bu mekanizma sürüm geçmişi sağlamaz.
+
+## Yerel doğrulama
+
+Yalıtılmış PostgreSQL ve iki ayrı Node süreci kullanın. `TEST_API_URL` yerel API’ye, `TEST_STUDIO_WS_URL` API’nin döndürdüğü tam yerel WebSocket adresine işaret eder. Sunucu paketinde `npx vitest run src/__tests__/studio-gateway-e2e.test.ts` iki katılımcıyı, HTTP geçişini ve üyelik iptalini sınar. Gömülü bağlantı testlerini `STUDIO_WS_URLS` tanımlanmayan ayrı bir API ile çalıştırın. PostgreSQL bildirim testi için `STUDIO_EVENTS_TEST_SOCKET` değişkenine geçici yerel Unix soketi dizinini verin.
 
 ## Sınırlar
 

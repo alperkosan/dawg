@@ -5,6 +5,7 @@ import { projectFingerprint } from '@/lib/project/changeTracker';
 import { replaceWorkspace } from '@/lib/project/workspaceLifetime';
 import { connectView, studioRequest } from './sessionTransport';
 import { bindWorkspace, receiveFrame, receiveSession, sessionError, checkMembership, useSessions } from './useSessions';
+import { prepareStudioWrite, readStudioDraft } from './draftChanges';
 import { watchTransfer } from './autoPass';
 import { receivePointer } from './sessionPointer';
 import { startRoomChat } from './useRoomChat';
@@ -27,7 +28,8 @@ export async function applyRoomProject(previous, next) {
     const store = useArrangementStore.getState();
     if (next.patterns.every(p => store.patterns[p.id])) {
       const changes = next.patterns.filter((p, i) => JSON.stringify(p.data) !== JSON.stringify(previous.patterns[i].data));
-      if (changes.length) store.setPatternData(Object.fromEntries(changes.map(p => [p.id, p.data || {}])));
+      // The store may later mutate live notes. Keep the acknowledged source independent.
+      if (changes.length) store.setPatternData(Object.fromEntries(changes.map(p => [p.id, structuredClone(p.data || {})])));
       return;
     }
   }
@@ -43,6 +45,7 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
   const path = '/sessions/' + roomId;
   let baseline, source, seq = -1, epoch = -1;
   let pending, saving, loading, retry;
+  let supportsDelta = false;
   const here = () => !signal.aborted && state().session?.id === roomId;
   const isPilot = () => here() && state().session.pilotId === userId;
   const hasRevision = room => room.id === roomId && room.seq === seq && room.epoch === epoch;
@@ -65,12 +68,13 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
       patch({ saveState: 'saved' });
       return;
     }
-    const projectData = ProjectSerializer.serializeCurrentState();
-    if (ProjectSerializer.isLost(projectData)) throw new Error('Incomplete studio');
-    delete projectData.workspace;
-    delete projectData.active_pattern_id;
+    const serialized = ProjectSerializer.serializeCurrentState();
+    if (ProjectSerializer.isLost(serialized)) throw new Error('Incomplete studio');
+    delete serialized.workspace;
+    delete serialized.active_pattern_id;
+    const { projectData, payload } = prepareStudioWrite(source, serialized, supportsDelta);
     patch({ saveState: 'saving' });
-    const { session } = await studioRequest(path + '/snapshot', { projectData, epoch, seq }, signal);
+    const { session } = await studioRequest(path + '/snapshot', { ...payload, epoch, seq }, signal);
     if (!here() || session.epoch !== epoch) return;
     seq = session.seq;
     baseline = contents;
@@ -81,7 +85,7 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
 
   async function flush() {
     clearTimeout(pending);
-    if (saving) await saving;
+    while (saving) await saving;
     if (!isPilot()) return;
     const write = save();
     saving = write;
@@ -108,7 +112,9 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
   }
 
   async function load() {
-    const { session, projectData } = await studioRequest(path, undefined, signal);
+    const { session, projectData, snapshotDelta } = await readStudioDraft(
+      query => studioRequest(path + query, undefined, signal), () => state().session, source, epoch, seq, supportsDelta,
+    );
     if (signal.aborted) return;
     receiveSession(session);
     if (!here() || state().session.seq > session.seq || state().session.epoch > session.epoch) return;
@@ -121,6 +127,7 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
       if (!here()) return;
       source = projectData;
     }
+    supportsDelta = snapshotDelta === 1;
     baseline = projectFingerprint();
     seq = session.seq;
     epoch = session.epoch;

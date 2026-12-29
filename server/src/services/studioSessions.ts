@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { projectCreditsSql, withoutCredits } from './projects.js';
 import type { Pool, PoolClient } from 'pg';
+import { applyDraftChanges, encodeStudioDraft, type StudioWrite } from './studioDraft.js';
 import { getDatabase } from './database.js';
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 
@@ -10,6 +11,7 @@ type Person = { id: string; username: string; displayName: string; avatarUrl: st
 type Invite = { id: string; from: Person; to: Person; projectId: string; title: string; expiresAt: string };
 export type Session = {
   id: string; projectId: string; title: string; ownerId: string; pilotId: string;
+  messageId?: number; playback?: { epoch: number; seq: number; n: number; at: number } | null;
   epoch: number; seq: number; freeControl: boolean; requestedBy: string | null; members: Person[];
 };
 
@@ -42,8 +44,13 @@ const inviteSelect = `SELECT i.id, i.project_id AS "projectId", p.title,
   WHERE i.studio_version IS NOT NULL AND i.status='pending'
   AND i.expires_at > timezone('UTC', now()) AND p.deleted_at IS NULL`;
 
-// Fetch the large JSON draft only when opening a session, never on heartbeat or cursor events.
-const sessionSelect = (draft: boolean) => `SELECT s.id, p.title, s.project_id AS "projectId",
+// Both branches read membership, revision and payload in one database snapshot.
+// Never fetch either payload for presence, cursor or playback requests.
+const deltaMatches = `s.seq - 1 = $3 AND s.epoch = $4
+  AND s.last_delta->>'fromSeq' = $3::int::text AND s.last_delta->>'fromEpoch' = $4::int::text`;
+const snapshotColumns = `, CASE WHEN ${deltaMatches} THEN NULL ELSE s.draft END AS "projectData",
+    CASE WHEN ${deltaMatches} THEN s.last_delta END AS delta`;
+const sessionSelect = (scope: 'member' | 'draft' | 'room' = 'member') => `SELECT s.id, p.title, s.project_id AS "projectId",
   s.owner_id AS "ownerId", s.pilot_id AS "pilotId", s.requested_by AS "requestedBy", s.epoch, s.seq,
   s.free_control AS "freeControl",
   COALESCE((SELECT m.id FROM studio_messages m WHERE m.session_id=s.id ORDER BY id DESC LIMIT 1),0) AS "messageId",
@@ -51,15 +58,17 @@ const sessionSelect = (draft: boolean) => `SELECT s.id, p.title, s.project_id AS
     THEN s.playback END AS playback,
   CASE WHEN s.guest_left_at IS NULL THEN jsonb_build_array(${person('a')}, ${person('b')})
     ELSE jsonb_build_array(${person('a')}) END AS members
-  ${draft ? ', s.draft AS "projectData"' : ''}
+  ${scope === 'draft' ? snapshotColumns : ''}
+  ${scope === 'room' ? ', CASE WHEN b.is_active AND s.guest_left_at IS NULL THEN s.guest_id END AS "activeGuest"' : ''}
   FROM studio_sessions s JOIN projects p ON p.studio_session_id=s.id AND p.id=s.project_id
   JOIN users a ON a.id=s.owner_id JOIN users b ON b.id=s.guest_id
   WHERE s.ended_at IS NULL AND p.deleted_at IS NULL AND a.is_active
-  AND (s.owner_id=$1 OR (s.guest_id=$1 AND s.guest_left_at IS NULL AND b.is_active))`;
+  AND ${scope === 'room' ? 's.id=$1' :
+    '(s.owner_id=$1 OR (s.guest_id=$1 AND s.guest_left_at IS NULL AND b.is_active))'}`;
 
 async function sessionFor(db: Connection, userId: string, id?: string, lock = false): Promise<Session | null> {
   const result = await db.query<Session>(
-    sessionSelect(false) + (id ? ' AND s.id=$2' : '') + (lock ? ' FOR UPDATE OF s' : ''),
+    sessionSelect() + (id ? ' AND s.id=$2' : '') + (lock ? ' FOR UPDATE OF s' : ''),
     id ? [userId, id] : [userId]
   );
   return result.rows[0] ?? null;
@@ -69,18 +78,36 @@ export function getStudioSession(userId: string, sessionId: string) {
   return sessionFor(getDatabase(), userId, sessionId);
 }
 
+// Resolve the common, non-draft state and delivery rights in one database
+// snapshot. Never infer authorization from the visible members or presence.
+export async function studioPeerStates(id: string, users: Iterable<string>) {
+  const { rows: [row] } = await getDatabase().query<Session & { activeGuest: string | null }>(
+    sessionSelect('room'), [id]);
+  const states = new Map<string, Session>();
+  if (row) {
+    const { activeGuest, ...session } = row;
+    for (const user of users) {
+      if (user === session.ownerId || user === activeGuest) states.set(user, session);
+    }
+  }
+  return states;
+}
+
 const missing = () => new NotFoundError('Studio session not found', 'SESSION_NOT_FOUND');
 const unavailable = () => new ConflictError('Invitation is no longer available', 'INVITE_EXPIRED');
 const busy = () => new ConflictError('One participant already has a studio session', 'SESSION_BUSY');
 const changed = () => new ConflictError('The project has changed', 'PROJECT_VERSION_CONFLICT');
 
-export async function studioSnapshot(userId: string, sessionId: string) {
-  const { rows } = await getDatabase().query<Session & { projectData: ProjectData }>(
-    sessionSelect(true) + ' AND s.id=$2', [userId, sessionId]
-  );
+type BaseRevision = { fromSeq: number; fromEpoch: number };
+
+export async function studioSnapshot(userId: string, sessionId: string, base?: BaseRevision) {
+  const { rows } = await getDatabase().query<Session & {
+    projectData: ProjectData | null;
+    delta: (BaseRevision & { changes: unknown[] }) | null;
+  }>(sessionSelect('draft') + ' AND s.id=$2', [userId, sessionId, base?.fromSeq ?? null, base?.fromEpoch ?? null]);
   if (!rows[0]) throw missing();
-  const { projectData, ...session } = rows[0];
-  return { session, projectData };
+  const { projectData, delta, ...session } = rows[0];
+  return { session, snapshotDelta: 1, ...(delta ? { changes: delta.changes } : { projectData }) };
 }
 
 export async function studioProjects(userId: string) {
@@ -93,10 +120,17 @@ export async function studioProjects(userId: string) {
 
 export async function studioSync(userId: string, clientId: string, visible: string[], search: string) {
   const db = getDatabase();
-  // A row per tab, with bounded write frequency even when a client polls rapidly.
+  // Skip recent tabs before attempting the upsert. PostgreSQL locks the
+  // conflicting row even when DO UPDATE's WHERE condition rejects a write.
+  // The conflict guard still handles concurrent heartbeats for the same tab.
   await db.query(
-    `WITH stale AS (DELETE FROM studio_presence WHERE seen_at < now() - interval '5 minutes'
-                        AND (user_id,client_id) <> ($1::uuid,$2::uuid)),
+    `WITH stale AS (
+            DELETE FROM studio_presence WHERE (user_id,client_id) IN (
+              SELECT user_id,client_id FROM studio_presence
+              WHERE seen_at < now() - interval '5 minutes' AND (user_id,client_id) <> ($1::uuid,$2::uuid)
+              ORDER BY seen_at LIMIT 64 FOR UPDATE SKIP LOCKED
+            )
+          ),
           expired AS (
             UPDATE collaboration_requests SET status='expired', responded_at=now()
              WHERE studio_version IS NOT NULL AND status='pending' AND expires_at<=timezone('UTC',now())
@@ -105,7 +139,11 @@ export async function studioSync(userId: string, clientId: string, visible: stri
           ),
           dismissed AS (DELETE FROM notifications n USING expired e
                          WHERE n.type='studio_invite' AND n.data->>'inviteId'=e.id::text)
-     INSERT INTO studio_presence(user_id, client_id) VALUES ($1, $2)
+     INSERT INTO studio_presence(user_id, client_id)
+     SELECT $1::uuid, $2::uuid WHERE NOT EXISTS (
+       SELECT 1 FROM studio_presence WHERE user_id=$1 AND client_id=$2
+         AND seen_at >= now() - interval '10 seconds'
+     )
      ON CONFLICT (user_id, client_id) DO UPDATE SET seen_at=now()
      WHERE studio_presence.seen_at < now() - interval '10 seconds'`, [userId, clientId]);
   const [profiles, invites, session] = await Promise.all([
@@ -212,7 +250,7 @@ export function acceptStudioInvite(userId: string, id: string) {
          FROM collaboration_requests WHERE id=$1 AND to_user_id=$2 FOR UPDATE`, [id, userId]);
     if (i?.status === 'accepted') {
       // A second tab may acknowledge an already consumed invitation. Never reopen a closed room.
-      const { rows: [session] } = await db.query<Session>(sessionSelect(false) + ' AND s.invite_id=$2', [userId, id]);
+      const { rows: [session] } = await db.query<Session>(sessionSelect() + ' AND s.invite_id=$2', [userId, id]);
       if (session) return { session };
     }
     if (!i?.valid || i.status !== 'pending') throw unavailable();
@@ -293,7 +331,7 @@ export function handoffControl(userId: string, id: string, epoch: number, seq?: 
       }
     }
     if (!next?.online) throw new ConflictError('Other participant offline', 'USER_OFFLINE');
-    await db.query('UPDATE studio_sessions SET pilot_id=$2, requested_by=NULL, playback=NULL, epoch=epoch+1 WHERE id=$1', [id, next.id]);
+    await db.query('UPDATE studio_sessions SET pilot_id=$2, requested_by=NULL, playback=NULL, last_delta=NULL, epoch=epoch+1 WHERE id=$1', [id, next.id]);
     return { session: { ...session, pilotId: next.id, requestedBy: null, epoch: epoch+1 } };
   });
 }
@@ -302,7 +340,7 @@ export function leaveStudio(userId: string, id: string, epoch: number) {
   return transaction(async db => {
     const session = await lockedSession(db, userId, id, epoch);
     if (session.ownerId === userId) throw new ForbiddenError('The owner must end the session', 'OWNER_MUST_END');
-    await db.query(`UPDATE studio_sessions SET guest_left_at=now(), pilot_id=owner_id, playback=NULL,
+    await db.query(`UPDATE studio_sessions SET guest_left_at=now(), pilot_id=owner_id, playback=NULL, last_delta=NULL,
       requested_by=NULL, epoch=epoch+1 WHERE id=$1`, [id]);
     return { ok: true };
   });
@@ -333,7 +371,7 @@ export function endStudio(userId: string, id: string, epoch: number, seq: number
          ON CONFLICT (project_id, user_id) DO NOTHING`, [id]);
     }
     await db.query('DELETE FROM studio_messages WHERE session_id=$1', [id]);
-    await db.query('UPDATE studio_sessions SET ended_at=now(), draft=NULL, requested_by=NULL, playback=NULL WHERE id=$1', [id]);
+    await db.query('UPDATE studio_sessions SET ended_at=now(), draft=NULL, requested_by=NULL, playback=NULL, last_delta=NULL WHERE id=$1', [id]);
     return { ok: true };
   });
 }
@@ -375,15 +413,17 @@ function musicalContent(data: ProjectData) {
   };
 }
 
-export function writeStudioSnapshot(userId: string, id: string, epoch: number, seq: number, data: ProjectData) {
+export function writeStudioSnapshot(userId: string, id: string, epoch: number, seq: number, write: StudioWrite) {
   return transaction(async db => {
     const session = await lockedSession(db, userId, id, epoch, seq);
     if (session.pilotId !== userId) throw new ForbiddenError('Only the pilot may edit', 'NOT_PILOT');
     const { rows: [original] } = await db.query(
-      `SELECT p.project_data, CASE WHEN s.guest_id=$3 AND NOT s.guest_contributed THEN s.draft END AS previous
+      `SELECT p.project_data, s.guest_id=$3 AND NOT s.guest_contributed AS check_credit,
+              CASE WHEN $4::boolean OR (s.guest_id=$3 AND NOT s.guest_contributed) THEN s.draft END AS previous
          FROM projects p JOIN studio_sessions s ON s.id=p.studio_session_id
-         WHERE s.id=$1 AND p.id=$2`, [id, session.projectId, userId]);
+         WHERE s.id=$1 AND p.id=$2`, [id, session.projectId, userId, 'changes' in write]);
     if (!original) throw missing();
+    const data = 'changes' in write ? applyDraftChanges(original.previous, write.changes) : write.projectData;
     const draft = withoutCredits(data);
     for (const key of ['workspace', 'active_pattern_id']) {
       delete draft[key];
@@ -393,7 +433,7 @@ export function writeStudioSnapshot(userId: string, id: string, epoch: number, s
     for (const ref of externalReferences(draft)) {
       if (!approved.has(ref)) throw new BadRequestError('New resource URLs are not shared in this session', 'SESSION_ASSET');
     }
-    const json = JSON.stringify(draft);
+    const json = encodeStudioDraft(draft);
     const assetIds = json.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/ig);
     if (assetIds) {
       const { rowCount } = await db.query(
@@ -401,11 +441,12 @@ export function writeStudioSnapshot(userId: string, id: string, epoch: number, s
         [[...new Set(assetIds)], JSON.stringify(original.project_data)]);
       if (rowCount) throw new BadRequestError('Unshared audio file', 'SESSION_ASSET');
     }
-    const contributed = original.previous != null &&
+    const contributed = original.check_credit &&
       !isDeepStrictEqual(musicalContent(original.previous), musicalContent(draft));
+    const delta = 'changes' in write ? { fromSeq: seq, fromEpoch: epoch, changes: write.changes } : null;
     await db.query(
-      `UPDATE studio_sessions SET draft=$2, seq=seq+1, guest_contributed=guest_contributed OR $3 WHERE id=$1`,
-      [id, json, contributed]);
+      `UPDATE studio_sessions SET draft=$2, seq=seq+1, guest_contributed=guest_contributed OR $3, last_delta=$4 WHERE id=$1`,
+      [id, json, contributed, delta]);
     return { session: { ...session, seq: session.seq + 1 } };
   });
 }

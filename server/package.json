@@ -8,6 +8,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
+    "dev:studio": "tsx watch src/studioGateway.ts",
+    "start:studio": "node dist/studioGateway.js",
     "migrate": "tsx src/migrate.ts up",
     "migrate:down": "tsx src/migrate.ts down",
     "reset-test-projects": "tsx scripts/reset-test-projects.ts",

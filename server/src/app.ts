@@ -5,12 +5,15 @@
 
 import crypto from 'crypto';
 import Fastify, { FastifyInstance, FastifyServerOptions } from 'fastify';
+import { config } from './config/index.js';
 import { runMigrations } from './migrate.js';
 import { registerPlugins } from './plugins/index.js';
 import { registerRoutes } from './routes/index.js';
 import { testConnection } from './services/database.js';
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
+  // Validate API-only credentials before attempting migrations.
+  if (!config.jwt.secret || !config.cookie.secret) throw new Error('API signing keys are missing');
   if (!(await testConnection())) throw new Error('Database connection failed');
   await runMigrations();
 

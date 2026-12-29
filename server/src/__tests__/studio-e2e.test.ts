@@ -64,6 +64,21 @@ describe.runIf(isolated)('DAWG Sessions · private studio', () => {
     await closeDatabase();
   });
 
+  it('leaves fresh heartbeats untouched and renews the same tab after its write interval', async () => {
+    const db = getDatabase();
+    const read = async () => (await db.query(
+      'SELECT seen_at, xmax::text AS lock FROM studio_presence WHERE user_id=$1 AND client_id=$2',
+      [a.id, a.clientId])).rows[0];
+    const before = await read();
+    expect((await sync(a)).status).toBe(200);
+    expect(await read()).toEqual(before);
+    await db.query("UPDATE studio_presence SET seen_at=now()-interval '12 seconds' WHERE user_id=$1 AND client_id=$2",
+      [a.id, a.clientId]);
+    const old = await read();
+    expect((await sync(a)).status).toBe(200);
+    expect((await read()).seen_at.getTime()).toBeGreaterThan(old.seen_at.getTime());
+  });
+
   it('requires authentication, a private owned project and online recipient', async () => {
     const id = await project();
     const published = await project({ isPublic: true });

@@ -19,11 +19,15 @@ const position = z.object({
 
 // The playhead is ephemeral. Serialize only its latest sample, never a stream
 // of notes or a project edit. An in-flight seek must not overtake a later stop.
-export async function writePlayback(room: string, user: string, input: unknown) {
+export function parsePlayback(input: unknown) {
   const { measuredAt, ...packet } = position.parse(input);
   const now = Date.now();
   const at = Math.min(now, Math.max(now - 2000, measuredAt ?? now));
-  const playback = { ...packet, at };
+  return { ...packet, at };
+}
+
+export async function writePlayback(room: string, user: string, input: unknown) {
+  const playback = parsePlayback(input);
   const { rowCount } = await getDatabase().query(
     `UPDATE studio_sessions s SET playback=$3::jsonb
       FROM projects p, users u
@@ -32,11 +36,11 @@ export async function writePlayback(room: string, user: string, input: unknown) 
         AND s.ended_at IS NULL AND s.guest_left_at IS NULL AND s.epoch=$4 AND s.seq=$5
         AND (s.playback IS NULL OR (s.playback->>'epoch')::int <> $4
              OR (s.playback->>'n')::bigint < $6)`,
-    [room, user, playback, packet.epoch, packet.seq, packet.n]);
+    [room, user, playback, playback.epoch, playback.seq, playback.n]);
   if (rowCount) return playback;
   const session = await getStudioSession(user, room);
   if (!session) throw new NotFoundError('Session unavailable');
-  if (session.epoch === packet.epoch && session.pilotId !== user) {
+  if (session.epoch === playback.epoch && session.pilotId !== user) {
     throw new ForbiddenError('Only the pilot may move the shared playhead', 'NOT_PILOT');
   }
   // Packet superseded by a handoff, a newer position or a draft save.
