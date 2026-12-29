@@ -42,7 +42,7 @@ async function uploadPreview(projectId, { file, duration }) {
     await uploadFile(file, { type: UploadType.PROJECT_PREVIEW, projectId, duration });
 }
 
-export function useProjectManager(engineStatus, initializeAudioSystem) {
+export function useProjectManager(engineStatus) {
     const [searchParams] = useSearchParams();
     const { key: visit } = useLocation();
     const { showToast } = useToast();
@@ -149,9 +149,8 @@ export function useProjectManager(engineStatus, initializeAudioSystem) {
                 setLoadingProjectTitle(loadingTitle);
                 projectOpened(null);
                 tracker.close();
-                await ProjectSerializer.clearAll();
                 const template = ProjectSerializer.createEmptyProjectTemplate();
-                await ProjectSerializer.deserialize(template);
+                await ProjectSerializer.openInStudio(template);
                 nameProject(null, import.meta.env.DEV ? 'WUNNA Drip — Gunna Type (Dev)' : undefined);
                 setTemplateInitialized(true);
                 setSaveStatus('saved');

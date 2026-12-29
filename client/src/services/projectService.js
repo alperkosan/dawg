@@ -61,10 +61,6 @@ export const projectService = {
         }
       }
       
-      // ✅ FIX: Clear existing state BEFORE loading new project (to avoid stacking)
-      beforeReplacing?.();
-      await ProjectSerializer.clearAll();
-      
       // If projectData is null or undefined, create empty project template
       if (!projectData || typeof projectData !== 'object' || Object.keys(projectData).length === 0) {
         console.log('📋 Project data is empty, creating empty project template...');
@@ -72,8 +68,8 @@ export const projectService = {
         console.log('✅ Empty project template created with 4 instruments, 20 mixer channels, and 20 arrangement tracks');
       }
       
-      // Deserialize project data
-      await ProjectSerializer.deserialize(projectData);
+      beforeReplacing?.();
+      await ProjectSerializer.openInStudio(projectData);
       
       return {
         ...project,

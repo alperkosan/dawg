@@ -11,6 +11,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { PLAYBACK_MODES } from '@/config/constants';
 import { patternLoop } from '@/lib/core/loopRange';
 import { savedMarkers } from '@/lib/utils/markers';
 import { isAutomation } from '@/lib/automation/songAutomation';
@@ -475,6 +476,17 @@ export class ProjectSerializer {
       console.error('❌ Failed to clear project data:', error);
       throw error;
     }
+  }
+
+  /** Choose the initial transport mode only when opening the studio. Exports also deserialize projects. */
+  static async openInStudio(projectData) {
+    await this.clearAll();
+    await this.deserialize(projectData);
+
+    // Empty tracks, markers and automation alone have no music to play.
+    const { arrangementClips } = useArrangementStore.getState();
+    const arranged = arrangementClips.some(clip => clip.type === 'pattern' || clip.type === 'audio');
+    await usePlaybackStore.getState().setPlaybackMode(arranged ? PLAYBACK_MODES.SONG : PLAYBACK_MODES.PATTERN);
   }
 
   /**

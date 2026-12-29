@@ -1,0 +1,76 @@
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { apiClient } from '@/services/api';
+import { projectService } from '@/services/projectService';
+import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { usePanelsStore } from '@/store/usePanelsStore';
+import { uiUpdateManager } from '@/lib/core/UIUpdateManager';
+
+const playback = () => usePlaybackStore.getState();
+const snapshot = [usePlaybackStore, useArrangementStore, usePanelsStore].map(store => [store, store.getState()]);
+const pattern = { id: 'p', data: {}, length: 16 };
+const clip = { id: 'c', trackId: 't', startTime: 0, duration: 32 };
+const project = clips => ({
+  patterns: [pattern], active_pattern_id: 'p', pattern_order: ['p'],
+  arrangement: { tracks: [{ id: 't' }], clips },
+});
+
+const open = async data => {
+  vi.mocked(apiClient.getProject).mockResolvedValueOnce({ project: { id: 'song', projectData: data } });
+  await projectService.loadProject('song');
+};
+
+beforeEach(() => {
+  vi.spyOn(apiClient, 'getProject');
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  usePanelsStore.setState(s => ({
+    panelStack: ['channel-rack'],
+    panels: { ...s.panels, 'channel-rack': { ...s.panels['channel-rack'], isOpen: true, isMinimized: false } },
+  }));
+});
+afterEach(() => {
+  for (const [store, state] of snapshot) store.setState(state, true);
+  vi.restoreAllMocks();
+});
+afterAll(() => uiUpdateManager.stop());
+
+describe('playback when a studio project opens', () => {
+  it.each([
+    ['pattern', { type: 'pattern', patternId: 'p' }],
+    ['legacy pattern', { patternId: 'p' }],
+    ['audio', { type: 'audio' }],
+  ])('starts in Song with %s clips, even with the rack in front', async (_, content) => {
+    await open({ ...project([{ ...clip, ...content }]), workspace: { viewMode: 'pattern' } });
+    expect(playback().playbackMode).toBe('song');
+    expect(playback().isPlaying).toBe(false);
+    await playback().matchModeToWindow();
+    expect(playback().playbackMode).toBe('song');
+    await playback().setPlaybackMode('pattern');
+    await playback().matchModeToWindow();
+    expect(playback().playbackMode).toBe('pattern');
+  });
+
+  it('keeps Song on the next project even when the previous mode followed the arrangement window', async () => {
+    usePlaybackStore.setState({ playbackMode: 'song', _songByWindow: true });
+    await open(project([{ ...clip, type: 'pattern', patternId: 'p' }]));
+    await playback().matchModeToWindow();
+    expect(playback().playbackMode).toBe('song');
+  });
+
+  it('does not change the transport when restoring a snapshot for export', async () => {
+    await playback().setPlaybackMode('pattern');
+    await ProjectSerializer.deserialize(project([{ ...clip, type: 'pattern', patternId: 'p' }]));
+    expect(playback().playbackMode).toBe('pattern');
+  });
+
+  it.each([
+    ['only empty lanes', project([])],
+    ['only automation', project([{ ...clip, type: 'automation', target: { kind: 'channel', channelId: 'master', key: 'volume' } }])],
+    ['no arrangement', { patterns: [pattern] }],
+  ])('returns to Pattern for a project with %s', async (_, data) => {
+    await playback().setPlaybackMode('song');
+    await open(data);
+    expect(playback().playbackMode).toBe('pattern');
+  });
+});
