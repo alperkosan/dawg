@@ -362,8 +362,8 @@ if (mono > 0.5) {
 ## Related Documentation
 
 - [WORKLET_STEREO_AUDIT.md](./WORKLET_STEREO_AUDIT.md) - Complete worklet audit with all findings
-- [PAN_STEREO_FIX.md](./PAN_STEREO_FIX.md) - Instrument stereo configuration
-- [MASTER_CHANNEL_ROUTING_FIX.md](./MASTER_CHANNEL_ROUTING_FIX.md) - Mixer routing
+- [PAN_STEREO_FIX.md](../archive/PAN_STEREO_FIX.md) - Instrument stereo configuration
+- [MASTER_CHANNEL_ROUTING_FIX.md](../archive/MASTER_CHANNEL_ROUTING_FIX.md) - Mixer routing
 
 ---
 

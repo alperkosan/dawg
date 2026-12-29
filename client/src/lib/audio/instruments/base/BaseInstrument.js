@@ -388,7 +388,7 @@ export class BaseInstrument {
     }
 
     /**
-     * Dynamically update maximum polyphony limit (called by AudioQualitySettings / engine)
+     * Dynamically update maximum polyphony limit via engine settings and instrument services.
      * Subclasses with VoicePool or custom voice maps can override if needed.
      * @param {number} maxVoices
      */

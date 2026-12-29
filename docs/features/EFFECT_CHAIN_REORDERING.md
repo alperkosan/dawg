@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/lib/core/services/EffectService.js) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🎚️ Effect Chain Reordering Feature
 
 **Date**: 2025-10-17
@@ -321,19 +323,19 @@ The engine:
 
 ## Related Documentation
 
-- [Mixer Improvements Plan](../plans/MIXER_IMPROVEMENTS_PLAN.md)
-- [AudioContextService API](../api/AudioContextService.md)
-- [useMixerStore](../api/useMixerStore.md)
+- [Mixer Improvements Plan](../archive/MIXER_IMPROVEMENTS_PLAN.md)
+- AudioContextService API (historical reference; target no longer present)
+- useMixerStore (historical reference; target no longer present)
 
 ---
 
 ## Code References
 
-- SortableEffectItem: [EffectsRack.jsx:72-192](client/src/features/mixer/components/EffectsRack.jsx#L72-L192)
-- DndContext setup: [EffectsRack.jsx:304-332](client/src/features/mixer/components/EffectsRack.jsx#L304-L332)
-- reorderEffect action: [useMixerStore.js:275-297](client/src/store/useMixerStore.js#L275-L297)
-- rebuildSignalChain: [AudioContextService.js:834](client/src/lib/services/AudioContextService.js#L834)
-- Dragging styles: [EffectsRack.css:265-271](client/src/features/mixer/components/EffectsRack.css#L265-L271)
+- SortableEffectItem: [EffectsRack.jsx:72-192](../../client/src/features/mixer/components/EffectsRack.jsx#L72-L192)
+- DndContext setup: [EffectsRack.jsx:304-332](../../client/src/features/mixer/components/EffectsRack.jsx#L304-L332)
+- reorderEffect action: [useMixerStore.js:275-297](../../client/src/store/useMixerStore.js#L275-L297)
+- rebuildSignalChain: [AudioContextService.js:834](../../client/src/lib/services/AudioContextService.js#L834)
+- Dragging styles: [EffectsRack.css:265-271](../../client/src/features/mixer/components/EffectsRack.css#L265-L271)
 
 ---
 

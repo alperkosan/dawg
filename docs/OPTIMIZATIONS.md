@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](FEATURES.md) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # ⚡ DAWG Performance Optimizations
 
 > 📚 [← Back to Documentation Hub](./README.md)
@@ -299,15 +301,15 @@
 ### Detailed Documentation
 
 - **[Optimization Status](./optimizations/OPTIMIZATION_STATUS.md)** - Current optimization status
-- **[Memory Leak Fixes](./optimizations/MEMORY_LEAK_FIXES_COMPLETE.md)** - Memory leak fixes
+- **[Memory Leak Fixes](archive/MEMORY_LEAK_FIXES_COMPLETE.md)** - Memory leak fixes
 - **[Render Optimization](./optimizations/RENDER_OPTIMIZATION_PLAN.md)** - Render optimization plan
 - **[Canvas Optimization](./optimizations/UNIFIED_CANVAS_ARCHITECTURE.md)** - Canvas optimization
 
 ### Performance Reports
 
-- **[Performance Analysis](../../PERFORMANCE_ANALYSIS.md)** - Performance analysis
-- **[Performance Results](../../OPTIMIZATION_RESULTS.md)** - Optimization results
-- **[System Health Report](../../FINAL_SYSTEM_HEALTH_REPORT.md)** - System health report
+- **[Performance Analysis](archive/old_analysis/PERFORMANCE_ANALYSIS.md)** - Performance analysis
+- **[Performance Results](archive/old_analysis/OPTIMIZATION_RESULTS.md)** - Optimization results
+- **[System Health Report](archive/completed_features/FINAL_SYSTEM_HEALTH_REPORT.md)** - System health report
 
 ---
 

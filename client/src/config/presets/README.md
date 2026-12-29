@@ -1,101 +1,20 @@
-# DAWG Preset System
+# DAWG effect presets
 
-## 📁 Dosya Organizasyonu
+The old [mode/barrel-import guide](https://github.com/alperkosan/dawg/blob/ba32ec319f950b70e733b5b3f401dfef1b16eaf8/client/src/config/presets/README.md) is retired. There is no active `config/presets/index.js` barrel or old saturator/compressor mode preset file at the reviewed revision.
 
-```
-presets/
-├── index.js              # Central export point
-├── saturatorPresets.js   # Saturator mode presets
-├── README.md            # This file
-└── [future presets]     # compressorPresets.js, eqPresets.js, etc.
-```
+## Current contract
 
-## 🎯 Kullanım
+The [plugin registry](../pluginConfig.jsx) imports named preset arrays directly from individual files. For example:
 
-### Import Etme
+- [Compressor presets](./compressorPresets_simple.js) export `compressorPresets`.
+- [Saturator presets](./saturatorPresets_simple.js) export `saturatorPresets`.
+- [Delay presets](./delayPresets.js) use their own effect-specific rules and compatibility handling.
 
-```javascript
-// Method 1: Direct import
-import { SATURATOR_MODES, getModeParameters } from '@/config/presets/saturatorPresets';
+A typical direct-parameter preset carries `id`, `name`, `category`, `description`, `tags`, `author` and a `settings` object using the processor's actual parameter keys/units. Some effects use effect-specific rules, defaults or compatibility helpers; follow the existing effect instead of inventing a universal mode abstraction.
 
-// Method 2: Central import (recommended)
-import { SATURATOR_MODES, getModeParameters } from '@/config/presets';
-```
+## When adding or editing a preset
 
-### Mode Preset Yapısı
-
-Her preset aşağıdaki yapıyı takip etmelidir:
-
-```javascript
-{
-  id: 'mode-id',           // Unique identifier
-  name: 'Mode Name',       // Display name
-  icon: '🎤',              // Emoji icon
-  color: 'amber',          // Tailwind color
-  description: 'Brief description',
-  category: 'musical',     // Category for grouping
-
-  baseParams: {            // Fixed parameters
-    // Plugin-specific parameters
-  },
-
-  curves: {                // Amount-scalable parameters
-    paramName: {
-      min: 0,
-      max: 1.0,
-      curve: 'linear'      // linear, exponential, logarithmic
-    }
-  }
-}
-```
-
-## 📋 Preset Kategorileri
-
-### Saturator Kategorileri
-- **musical**: Warm, natural saturation
-- **aggressive**: Heavy, distorted tones
-- **vintage**: Analog, lo-fi character
-- **subtle**: Gentle enhancement
-
-## 🔄 Yeni Preset Ekleme
-
-1. Uygun dosyayı oluştur: `[pluginName]Presets.js`
-2. Preset object'leri tanımla
-3. Helper functions ekle (getModeParameters, vb.)
-4. `index.js`'e export ekle
-5. Plugin UI'da import et ve kullan
-
-## 🎨 Best Practices
-
-1. **Naming**: Açıklayıcı, kullanıcı dostu isimler kullan
-2. **Categories**: 4-6 kategoride sınırla
-3. **Modes**: Kategori başına 2-3 mode (toplam 8-12)
-4. **Icons**: Anlamlı emoji'ler seç
-5. **Descriptions**: Kısa ve öz (max 40 karakter)
-6. **Curves**: Doğal hareket için uygun curve tipi seç
-
-## 🔧 Plugin Integration
-
-Plugin UI'da kullanım:
-
-```javascript
-import { SATURATOR_MODES, getModeParameters } from '@/config/presets';
-
-// Mode değişimi
-const handleModeChange = (modeId) => {
-  setSelectedMode(modeId);
-};
-
-// Amount değişimi
-useEffect(() => {
-  const params = getModeParameters(selectedMode, amount);
-  // Apply params to plugin
-}, [selectedMode, amount]);
-```
-
-## 📝 Notlar
-
-- Her plugin kendi preset file'ına sahip olmalı
-- Preset'ler pluginConfig.jsx'ten ayrı tutulmalı
-- Mode-based design philosophy'ye uygun olmalı
-- Responsive tasarım için minSize/initialSize ayarları önemli
+1. Inspect the target definition in [pluginConfig.jsx](../pluginConfig.jsx), [EffectRegistry](../../lib/audio/EffectRegistry.js) and its processor.
+2. Match parameter names, ranges and units. Preserve explicit zero/false values; do not guess defaults.
+3. Add the preset to the existing effect-specific exported array and import that array directly if a new definition is needed. Do not recreate the removed barrel.
+4. Verify the UI preset selector, actual sound/control behavior, saved/reopened state, and export parity if affected. [Plugin kit](../../components/plugins/kit/README.md) provides the active UI/test guidance.

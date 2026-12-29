@@ -1,3 +1,5 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/features/arrangement_v2/ArrangementPanelV2.jsx) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # 🎯 Timeline Control Improvements - Comprehensive Roadmap
 
 **Status:** Planning Phase
@@ -973,7 +975,7 @@ export const TIMELINE_FEATURES = {
 ## 📚 References
 
 - [TIMELINE_CONTROL_REDESIGN.md](./TIMELINE_CONTROL_REDESIGN.md) - Original design doc
-- [Timeline Analysis Report](../conversation-summary.md) - Professional DAW comparison
+- Timeline Analysis Report (historical reference; target no longer present) - Professional DAW comparison
 - [TimelineController.js](../../client/src/lib/core/TimelineController.js) - Current implementation
 - [Ableton Live Timeline Behavior](https://www.ableton.com/en/manual/navigating-live/) - Reference
 - [FL Studio Playlist Timeline](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm) - Reference

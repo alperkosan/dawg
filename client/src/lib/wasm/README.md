@@ -59,8 +59,8 @@ window.audioBackendDemo.benchmark();
 
 ## 📚 Documentation
 
-- [RUST_WASM_SETUP.md](../../../../RUST_WASM_SETUP.md) - Complete setup guide
-- [WASM_OPTIMIZATION_ANALYSIS.md](../../../../WASM_OPTIMIZATION_ANALYSIS.md) - Performance analysis
+- [RUST_WASM_SETUP.md](../../../../docs/archive/completed_features/RUST_WASM_SETUP.md) - Complete setup guide
+- [WASM_OPTIMIZATION_ANALYSIS.md](../../../../docs/archive/completed_features/WASM_OPTIMIZATION_ANALYSIS.md) - Performance analysis
 
 ## 🎯 Status
 

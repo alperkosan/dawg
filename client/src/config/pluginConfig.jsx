@@ -1,10 +1,8 @@
 /**
  * DAWG Plugin Registry - Clean Architecture
  *
- * 14 Professional-Grade Plugins:
- * - Tier 1: Core Effects (Saturator, Compressor, OTT, EQ, Reverb, Delay)
- * - Tier 2: Creative Effects (Filter, Chorus, Phaser, Panner)
- * - Tier 3: Specialized (BitCrusher, PitchShifter, BassEnhancer, TransientDesigner)
+ * Current plugin definitions are the registry entries below.
+ * Each entry identifies its UI, defaults, presets and window sizes.
  */
 
 // Tier 1: Core Effects

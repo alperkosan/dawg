@@ -1,3 +1,5 @@
+> **Historical scheduler note.** The plan, status and test commands below are from an earlier revision; do not assume they still apply. Verify the [current PlaybackManager](client/src/lib/core/PlaybackManager.js), transport and tests first. See the [feature map](docs/FEATURES.md).
+
 # DAWG Geliştirme Planı
 **Tarih:** 24 Ocak 2026
 **Durum:** Kod Analizi Doğrulandı ✅

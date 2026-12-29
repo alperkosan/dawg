@@ -1,9 +1,11 @@
+> **Historical design/analysis — not an active implementation contract.** This document may mention retired code, old metrics or unverified plans. Check [current source/navigation](../../client/src/features/mixer/Mixer.jsx) and the working revision before using it as a development instruction. Status label reviewed 2026-12-29.
+
 # Send/Insert Routing System - Implementation
 
 **Date**: 2025-10-17
 **Status**: ✅ IMPLEMENTED
 **Phase**: Mixer Improvements Phase 1 & 2
-**Design Reference**: [MIXER_SEND_INSERT_DESIGN.md](../designs/MIXER_SEND_INSERT_DESIGN.md)
+**Design Reference**: [MIXER_SEND_INSERT_DESIGN.md](../archive/MIXER_SEND_INSERT_DESIGN.md)
 
 ---
 
@@ -372,7 +374,7 @@ reconnectOutput(destination) {
 - **Hover Menus**: 300ms delay, position above jack bar
 
 #### Implementation
-See [JackBar.jsx](../../client/src/features/mixer/components/JackBar.jsx) for complete code.
+See JackBar.jsx (historical reference; target no longer present) for complete code.
 
 **Key Features**:
 - Mouse enter/leave with delayed popup
@@ -591,8 +593,8 @@ track: {
 - Store actions: [useMixerStore.js:400-526](../../client/src/store/useMixerStore.js#L400-L526)
 - Audio engine methods: [NativeAudioEngine.js:609-694](../../client/src/lib/core/NativeAudioEngine.js#L609-L694)
 - Mixer channel methods: [NativeAudioEngine.js:1279-1351](../../client/src/lib/core/NativeAudioEngine.js#L1279-L1351)
-- JackBar component: [JackBar.jsx](../../client/src/features/mixer/components/JackBar.jsx)
-- JackBar styles: [JackBar.css](../../client/src/features/mixer/components/JackBar.css)
+- JackBar component: JackBar.jsx (historical reference; target no longer present)
+- JackBar styles: JackBar.css (historical reference; target no longer present)
 - MixerChannel integration: [MixerChannel.jsx:17,135](../../client/src/features/mixer/components/MixerChannel.jsx#L17)
 
 ---
