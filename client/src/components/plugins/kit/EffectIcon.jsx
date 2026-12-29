@@ -44,6 +44,7 @@ const DRAWINGS = {
   OrbitPanner: <>{line('M5 20c0-13 22-13 22 0', 2.2)}{line('M23.500 17.500l3.500 3.500 2.500-4.300', 2.2)}<circle cx="5" cy="22" r="3.500" /><circle cx="16" cy="25" r="2.200" opacity={FAINT} /></>,
   HalfTime: <><text x="16" y="24" textAnchor="middle" fontSize="24" fontWeight="800" fontFamily="inherit">½</text></>,
   // Open, shut, open, stutter
+  Scratcher: <><circle cx="13" cy="14" r="9" fill="none" stroke="currentColor" strokeWidth="3" /><circle cx="13" cy="14" r="2" /><path d="M25 4h4v12l-7 7-3-3 6-6zM4 26h23v2H4zM10 24h5v6h-5z" /></>,
   RhythmFX: <>{bar(3, 18, 25, 6)}{bar(12, 18, 25, 3, FAINT)}{bar(17, 18, 25, 3)}{bar(22, 18, 25, 2)}{bar(26, 18, 25, 2)}</>,
   PitchShifter: <><ellipse cx="9" cy="23" rx="4.500" ry="3.500" />{line('M13 23V6.500')}{line('M22 27V5m-4 4.500L22 5l4 4.500M18 22.500l4 4.500 4-4.500', 2.2)}</>,
 };

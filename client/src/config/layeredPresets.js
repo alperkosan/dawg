@@ -40,6 +40,8 @@ export const LAYERED_PRESETS = [
   ['smoke-ritual', 'Smoke Ritual', '#8a7f8c', 'choir-oh', 'nova:Dark Noir Atmos', 'line', [0.35, 0.69], [678, 72.4], fit(63, 1, 170, 0, 0.477, -4.7, -0.44)],
   ['jade-fog', 'Jade Fog', '#3f8f74', 'alto-flute', 'nova:Dark Noir Atmos', 'line', [0.3, 0.57], [540, 82.2], fit(66, 0, 210, 0, 0.418, -4.9, -0.79)],
   ['first-thaw', 'First Thaw', '#a3d9b1', 'flute', 'rec:choir-oh', 'slow', [0.35, 0.38], [556, 92.5], fit(76, -1, 220, 0, 0.479, -7.4, -0.07)],
+  ['after-hours', 'After Hours', '#ea907c', 'vocal-chop', 'rec:studio-strings', 'line', [0.22, 0.3], [520, 82], fit(60, 0, 185, -3, 0.18, -12, -0.5)],
+  ['short-bow', 'Short Bow', '#cc895e', 'spiccato-strings', 'rec:cello', 'arpeggio', [0.13, 0.24], [300, 48], fit(57, 0, 120, -2, 0.06, -13, -0.6)],
   ['grey-cathedral', 'Grey Cathedral', '#a3a9b5', 'studio-strings', 'rec:choir-ah', 'slow', [0.4, 0.32], [900, 94.7], fit(60, 0, 150, 0, 0.661, -9.2, -0.21)],
 ].map(([id, name, color, recording, behind, phrase, [at, amount], [decay, sustain], found]) => {
   const { multiSamples, envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release, releaseShape } = recordingById(recording);

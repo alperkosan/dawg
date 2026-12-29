@@ -9,24 +9,24 @@ const PLATTER_URLS = {
   1: '/audio/samples/effects/scratcher/fresh.flac',
   2: '/audio/samples/effects/scratcher/chirp.flac',
   3: '/audio/samples/effects/scratcher/ahh.flac',
+  4: '/audio/samples/effects/scratcher/grain.flac',
 };
 
-let cachedPlatters = null;
-let pendingLoad = null;
+const cache = new Map(), pending = new Map();
 
-export function getCachedScratcherPlatters() {
-  return cachedPlatters;
+export function getCachedScratcherPlatters(context) {
+  return cache.get(context?.sampleRate || 44100);
 }
 
 export async function ensureScratcherPlatters(audioContext) {
-  if (cachedPlatters) return cachedPlatters;
-  if (pendingLoad) return pendingLoad;
-
-  pendingLoad = (async () => {
+  const rate = audioContext?.sampleRate || 44100;
+  if (cache.has(rate)) return cache.get(rate);
+  if (pending.has(rate)) return pending.get(rate);
+  const pendingLoad = (async () => {
     const out = {};
     const decodeCtx = audioContext?.decodeAudioData
       ? audioContext
-      : (typeof OfflineAudioContext !== 'undefined' ? new OfflineAudioContext(1, 1, 44100) : null);
+      : (typeof OfflineAudioContext !== 'undefined' ? new OfflineAudioContext(1, 1, rate) : null);
 
     await Promise.all(
       Object.entries(PLATTER_URLS).map(async ([slot, url]) => {
@@ -53,14 +53,15 @@ export async function ensureScratcherPlatters(audioContext) {
     );
 
     if (Object.keys(out).length > 0) {
-      cachedPlatters = out;
+      cache.set(rate, out);
     }
-    return cachedPlatters;
+    return cache.get(rate);
   })();
 
+  pending.set(rate, pendingLoad);
   try {
     return await pendingLoad;
   } finally {
-    pendingLoad = null;
+    pending.delete(rate);
   }
 }

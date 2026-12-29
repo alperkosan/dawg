@@ -41,8 +41,8 @@ export class WorkletEffect extends BaseEffect {
       nodeOptions.processorOptions = {
         settings: listsOf(settings),
         sync,
-        ...(this.workletName === 'scratcher-processor' && getCachedScratcherPlatters()
-          ? { platters: getCachedScratcherPlatters() }
+        ...(this.workletName === 'scratcher-processor' && getCachedScratcherPlatters(context)
+          ? { platters: getCachedScratcherPlatters(context) }
           : {}),
       };
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);

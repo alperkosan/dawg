@@ -94,15 +94,17 @@ export class NoteEffect extends WorkletEffect {
     });
   }
 
+  scoreFor(song) { return turnsOf(song, this.choice, this.at[0]); }
+
   hear(song) {
     this.song = song;
-    this.port?.postMessage({ type: 'notes', turns: turnsOf(song, this.choice, this.at[0]) });
+    this.port?.postMessage({ type: 'notes', turns: this.scoreFor(song) });
   }
 
   async prepare(song) {
     const { port, at, choice } = this;
     if (!at || !port) return;
-    const turns = choice && song ? turnsOf(song, choice, at[0]) : null;
+    const turns = choice && song ? this.scoreFor(song) : null;
     if (!turns && !this.movingRoom) return;
     const { bpm, sync } = songTiming(this.context, at);
     if (bpm) port.postMessage({ type: 'clock', clock: { beats: sync.beats, time: sync.time, bpm, start: 0, end: null }, tempo: song?.tempo || null });

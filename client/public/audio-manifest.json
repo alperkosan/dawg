@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "generatedAt": "2026-12-23T15:03:14.898Z",
-  "totalFiles": 150,
+  "generatedAt": "2026-12-29T00:13:53.645Z",
+  "totalFiles": 154,
   "directories": [
     {
       "name": "drums",
@@ -418,6 +418,37 @@
           "name": "Trap_Snare.flac",
           "url": "/audio/samples/drums/trap/Trap_Snare.flac",
           "size": 22034,
+          "ext": "flac"
+        }
+      ]
+    },
+    {
+      "name": "scratcher",
+      "path": "effects/scratcher",
+      "fileCount": 4,
+      "files": [
+        {
+          "name": "ahh.flac",
+          "url": "/audio/samples/effects/scratcher/ahh.flac",
+          "size": 43944,
+          "ext": "flac"
+        },
+        {
+          "name": "chirp.flac",
+          "url": "/audio/samples/effects/scratcher/chirp.flac",
+          "size": 34688,
+          "ext": "flac"
+        },
+        {
+          "name": "fresh.flac",
+          "url": "/audio/samples/effects/scratcher/fresh.flac",
+          "size": 41209,
+          "ext": "flac"
+        },
+        {
+          "name": "grain.flac",
+          "url": "/audio/samples/effects/scratcher/grain.flac",
+          "size": 83600,
           "ext": "flac"
         }
       ]

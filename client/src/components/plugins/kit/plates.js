@@ -36,6 +36,7 @@ export const PLATES = {
   VortexPhaser: { name: 'Vortex', job: 'motion', find: 'faz', paint: '#6B4560', dark: true },
   OrbitPanner: { name: 'Orbit', job: 'motion', find: 'panner tremolo', paint: '#A6CBB3' },
   HalfTime: { name: 'Halftime', job: 'motion', find: 'yarım hız slow yavaş', paint: '#2E584C', dark: true },
+  Scratcher: { name: 'Scratcher', job: 'motion', find: 'scratch DJ pikap plak vinyl turntable crossfader fren transformer', paint: '#B44835', dark: true },
   RhythmFX: { name: 'Pulse', job: 'motion', find: 'kesik tekrar glitch', paint: '#C9CF62' },
   PitchShifter: { name: 'Formant', job: 'motion', find: 'perde formant oktav octave', paint: '#AD9CCB' },
 };

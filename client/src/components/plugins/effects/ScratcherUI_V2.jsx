@@ -35,6 +35,7 @@ const TRIGGERS = [
 export default function ScratcherUI(props) {
   const p = useSongPlugin(props);
   const { v } = p;
+  const gestures = props.effect.settings?.gestures;
   const live = useRef({ pos: 0, vel: 0, fader: 1, peak: 0, dragging: false });
 
   useNodeMessages(p.effectNode, (m) => {
@@ -124,6 +125,29 @@ export default function ScratcherUI(props) {
     sendScratch(isDown, u, isDown ? 1 : 0);
     if (v.mode === 0) p.set('position', u);
   };
+
+  if (Array.isArray(gestures) && gestures.length) {
+    return (
+      <Faceplate {...p.plate} title="Scratcher" subtitle="Recorded gestures">
+        <Stack gap={12}>
+          <Screen height={148} draw={draw} />
+          <Group title="Piano Roll · MIDI">
+            {gestures.map(({ pitch, name, source }, i) => (
+              <Stack key={i} gap={4}>
+                <strong>{pitch} · {name}</strong>
+                <span>{source}</span>
+              </Stack>
+            ))}
+          </Group>
+          <Group title="Crossfader & Mixer">
+            <Dial label="Cut" value={v.faderCut} min={0.8} max={20} onChange={(x) => p.set('faderCut', x)} unit={U.ms} />
+            {gestures.some(g => g.source !== 'live') && <Dial label="Stylus" value={v.stylus} min={0} max={100} onChange={(x) => p.set('stylus', x)} unit={U.pct100} />}
+            <Dial label="Mix" value={v.wet} min={0} max={1} onChange={(x) => p.set('wet', x)} unit={U.pct} />
+          </Group>
+        </Stack>
+      </Faceplate>
+    );
+  }
 
   return (
     <Faceplate {...p.plate} title="Scratcher" subtitle="Turntable & Crossfader">

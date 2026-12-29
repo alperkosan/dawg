@@ -10,9 +10,11 @@
  *   - Built-in royalty-free DSP vinyl vocal platters (Fresh, Chirp, Ahh) + Live track capture
  *   - 7 modes: Manual (a-rate position+fader automation / mouse platter) + 6 classic hip-hop routines
  *
+ * With settings.gestures, notes and clock replace the amplitude gate and pattern.
  * Messages in:  sync { beats, time }, scratch { position, fader, active }, bypass, reset/flush
  * Messages out: platter { pos, vel, fader, peak }
  */
+import { ScratchGestures } from './scratch-gestures.js';
 import { Coming, Selector, finite } from '../motion.js';
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
@@ -285,6 +287,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
     };
     this._applyExternalPlatters(options?.processorOptions?.platters);
 
+    this.gestures = new ScratchGestures(this.sr, options?.processorOptions?.settings?.gestures);
     this.sync = options?.processorOptions?.sync || null;
     this.coming = new Coming(options);
     this.modeSel = new Selector(HOOK);
@@ -307,6 +310,13 @@ class ScratcherProcessor extends AudioWorkletProcessor {
       const d = m.data || m;
       switch (m.type) {
         case 'sync': if (!this.coming.hear(m)) this.sync = m; break;
+        case 'gestures': this.gestures.configure(m.gestures); break;
+        case 'clock': this.gestures.clock(m.clock, m.tempo, globalThis.currentFrame || 0); break;
+        case 'notes':
+          this.gestures.notes = m.turns || [];
+          this.gestures.plan();
+          this.port.postMessage({ type: 'heard' });
+          break;
         case 'scratch':
           this.uiActive = Boolean(d.active);
           if (Number.isFinite(d.position)) this.uiPos = Math.max(0, Math.min(1, d.position));
@@ -317,7 +327,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
           break;
         case 'bypass': this.bypassed = Boolean(d.bypassed ?? d.value); break;
         case 'reset':
-        case 'flush': this.reset(); break;
+        case 'flush': this.reset(); this.gestures.clock(null, undefined, globalThis.currentFrame || 0); break;
         default: break;
       }
     };
@@ -325,7 +335,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
 
   _applyExternalPlatters(map) {
     if (!map || typeof map !== 'object') return;
-    for (const slot of [SRC_FRESH, SRC_CHIRP, SRC_AHH]) {
+    for (const slot of [SRC_FRESH, SRC_CHIRP, SRC_AHH, 4]) {
       const pcm = map[slot] || map[String(slot)];
       if (pcm && pcm.length >= 64) {
         this.platters[slot] = pcm instanceof Float32Array ? pcm : new Float32Array(pcm);
@@ -342,6 +352,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
   }
 
   reset() {
+    this.gestures.clear();
     this.liveL.fill(0);
     this.liveR.fill(0);
     this.w = 0;
@@ -408,6 +419,10 @@ class ScratcherProcessor extends AudioWorkletProcessor {
         if (outR) outR[i] = xr;
       }
       return true;
+    }
+
+    if (this.gestures.list.length && !this.uiActive) {
+      return this.gestures.process(this, inL, inR, outL, outR, parameters, globalThis.currentFrame || 0);
     }
 
     this.sync = this.coming.take() || this.sync;
