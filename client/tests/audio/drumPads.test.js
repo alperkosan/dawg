@@ -44,10 +44,10 @@ describe('a drum kit in one instrument', () => {
     expect(sources[2].until).toBeCloseTo(0.53, 1);
   });
 
-  it('plays the 808 in tune on the keys below the pads, one note at a time', async () => {
-    const kit = await open('trap');
-    [[41, 0], [24, 0.5], [27, 1]].forEach(([note, t]) => kit.noteOn(note, 100, t));
-    expect(drums()).toEqual(['808', '808', '808']);
+  it.each([['trap', 24, '808'], ['circuit-808', 31, 'Bass']])('%s plays its 808 in tune on the keys below the pads, one note at a time', async (id, root, sound) => {
+    const kit = await open(id);
+    [[41, 0], [root, 0.5], [root + 3, 1]].forEach(([note, t]) => kit.noteOn(note, 100, t));
+    expect(drums()).toEqual([sound, sound, sound]);
     [1, 1, 2 ** (3 / 12)].forEach((rate, i) => expect(sources[i].playbackRate.value).toBeCloseTo(rate, 5));
     expect(sources[0].until).toBeCloseTo(0.53, 1);
     expect(sources[1].until).toBeCloseTo(1.03, 1);
