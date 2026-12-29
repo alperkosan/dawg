@@ -70,6 +70,8 @@ export function TimelineRuler({
   const lastScrubBeatRef = useRef(null);
 
   const pixelsPerBeat = PIXELS_PER_BEAT * viewport.zoomX;
+  // Leave bar numbers legible when the marker names would overlap each other.
+  const compactTags = markers.length * 56 > width && pixelsPerBeat < 4;
   const rawBeatAt = (e) => (viewport.scrollX + e.clientX - canvasRef.current.getBoundingClientRect().left) / pixelsPerBeat;
   const beatAt = (e) => {
     const raw = rawBeatAt(e);
@@ -196,7 +198,7 @@ export function TimelineRuler({
     // Marker tags cover the numbers' row: a number under one would only show as a cut-off digit
     const tags = markers.map(marker => {
       const left = marker.time * pixelsPerBeat - viewport.scrollX;
-      return [left, left + tagWidth(marker.label || t.marker.unnamed)];
+      return [left, left + (compactTags ? 8 : tagWidth(marker.label || t.marker.unnamed))];
     });
 
     const numberEvery = barStepFor(pixelsPerBeat, 30) * BEATS_PER_BAR;
@@ -221,7 +223,7 @@ export function TimelineRuler({
       ctx.font = `${isPhrase ? 600 : 400} 11px Archivo, Inter, system-ui, sans-serif`;
       const textX = snap(x, dpr) + 5;
       const right = textX + ctx.measureText(number).width;
-      if (tags.some(([from, to]) => textX < to + 2 && right > from - 2)) continue;
+      if (right > rect.width - 2 || tags.some(([from, to]) => textX < to + 2 && right > from - 2)) continue;
       ctx.fillStyle = isPhrase ? textPrimary : textSecondary;
       ctx.fillText(number, textX, 6);
     }
@@ -310,7 +312,7 @@ export function TimelineRuler({
       const effectiveTime = isDraggingThis ? dragState.time : marker.time;
       const x = effectiveTime * pixelsPerBeat - viewport.scrollX;
       const isHovered = hoveredMarkerId === marker.id || isDraggingThis || editingMarker?.markerId === marker.id;
-      if (x >= -120 && x <= rect.width + 20) drawMarker(ctx, { x, height, label: marker.label || t.marker.unnamed, color: marker.color, lit: isHovered });
+      if (x >= -120 && x <= rect.width + 20) drawMarker(ctx, { x, height, label: marker.label || t.marker.unnamed, color: marker.color, lit: isHovered, compact: compactTags });
     });
 
     // ❌ REMOVED: Playhead is now rendered only in main canvas for unified timeline
@@ -359,7 +361,7 @@ export function TimelineRuler({
     ctx.moveTo(0, height - 0.5);
     ctx.lineTo(rect.width, height - 0.5);
     ctx.stroke();
-  }, [viewport, height, markers, loopRegions, hoveredRegion, hoveredMarkerId, editingMarker, dragState, themeVersion, t, width, playedLoopId, pixelsPerBeat]);
+  }, [viewport, height, markers, compactTags, loopRegions, hoveredRegion, hoveredMarkerId, editingMarker, dragState, themeVersion, t, width, playedLoopId, pixelsPerBeat]);
 
   const openMarkerEditor = (markerId, e) => setEditingMarker({ markerId, x: e.clientX, y: e.clientY });
 
@@ -374,7 +376,7 @@ export function TimelineRuler({
   };
   const markerUnder = (e) => {
     const rect = canvasRef.current.getBoundingClientRect();
-    return tagAt(markers, e.clientX - rect.left, e.clientY - rect.top, (m) => m.time * pixelsPerBeat - viewport.scrollX, t.marker.unnamed);
+    return tagAt(markers, e.clientX - rect.left, e.clientY - rect.top, (m) => m.time * pixelsPerBeat - viewport.scrollX, t.marker.unnamed, compactTags);
   };
 
   // A marker: edit it. A loop: remove it. Anywhere else: a new marker, to be named

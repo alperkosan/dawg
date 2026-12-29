@@ -9,7 +9,7 @@
  */
 
 import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallback } from 'react';
-import { useArrangementCanvas, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
+import { useArrangementCanvas, songZoom, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
@@ -19,6 +19,9 @@ import { neighbourMarker } from '@/lib/utils/markers';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { useCompactStudio, useShortScreen } from '@/hooks/useCompactStudio';
+import { useTimelineTouch } from './hooks/useTimelineTouch';
+import { PANEL_IDS } from '@/config/constants';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -168,11 +171,16 @@ export function ArrangementPanelV2() {
   const setCursorPosition = useCallback((beat) => usePlaybackStore.getState().seekSong(Math.max(0, beat) * 4), []);
 
   // Collapsible pattern/audio browser sidebar & inline rename trigger
-  const [browserOpen, setBrowserOpen] = useState(true);
+  const compact = useCompactStudio();
+  const [browserOpen, setBrowserOpen] = useState(!compact);
+  useLayoutEffect(() => {
+    if (compact) setBrowserOpen(false);
+  }, [compact]);
   const [focusRenameSignal, setFocusRenameSignal] = useState(0);
 
   // Layout constants (dynamic when browser collapses; includes 22px Overview Minimap)
-  const MINIMAP_HEIGHT = 22;
+  const shortScreen = useShortScreen();
+  const MINIMAP_HEIGHT = compact && shortScreen ? 0 : 22;
   // Every place under the pointer is counted from here, and the bar grows by a line in a narrow window
   const barRef = useRef(null);
   const [barHeight, setBarHeight] = useState(38);
@@ -189,8 +197,8 @@ export function ArrangementPanelV2() {
     return () => observer.disconnect();
   }, []);
   const TOOLBAR_HEIGHT = barHeight + MINIMAP_HEIGHT;
-  const PATTERN_BROWSER_WIDTH = browserOpen ? 250 : 0;
-  const TRACK_HEADER_W = 200;
+  const PATTERN_BROWSER_WIDTH = browserOpen && !compact ? 250 : 0;
+  const TRACK_HEADER_W = compact ? 100 : 200;
   const LEFT_OFFSET = PATTERN_BROWSER_WIDTH + TRACK_HEADER_W;
 
   // Canvas engine
@@ -1054,7 +1062,7 @@ export function ArrangementPanelV2() {
   };
 
   // Shared Fit-to-View helper (used by F, 0, middle double-click, and toolbar button)
-  const fitToView = useCallback(({ quiet = false } = {}) => {
+  const fitToView = useCallback(({ opening = false } = {}) => {
     if (clips.length === 0) {
       eventHandlers.onZoom(1.0, 1.0);
       eventHandlers.updateViewport?.({ scrollX: 0, scrollY: 0 });
@@ -1062,22 +1070,16 @@ export function ArrangementPanelV2() {
       return;
     }
 
-    let minTime = Infinity;
-    let maxTime = -Infinity;
-    clips.forEach(clip => {
-      minTime = Math.min(minTime, clip.startTime);
-      maxTime = Math.max(maxTime, clip.startTime + clip.duration);
-    });
-
-    const totalBeats = Math.max(4, maxTime - minTime);
-    const availableWidth = Math.max(240, viewport.width - LEFT_OFFSET - BAR_WIDTH - 32);
-    const pixelsPerBeat = availableWidth / totalBeats;
-    const newZoomX = Math.min(4, pixelsPerBeat / constants.PIXELS_PER_BEAT);
-
-    eventHandlers.onZoom(newZoomX, viewport.zoomY);
-    eventHandlers.updateViewport?.({ scrollX: Math.max(0, minTime * constants.PIXELS_PER_BEAT * newZoomX) });
-    if (!quiet) showHud((hud) => hud.fit);
-  }, [clips, eventHandlers, viewport.width, viewport.zoomY, LEFT_OFFSET, constants.PIXELS_PER_BEAT, showHud]);
+    const { clientWidth, clientHeight } = canvasContainerRef.current;
+    // Open from beat zero, including any lead-in. Manual fit keeps the current lane height.
+    const start = opening || compact ? 0 : clips.reduce((min, clip) => Math.min(min, clip.startTime), Infinity);
+    const { zoomX, zoomY } = songZoom(clientWidth, clientHeight, songEnd - start, tracks.length);
+    eventHandlers.onZoom(zoomX, opening || compact ? zoomY : viewport.zoomY);
+    eventHandlers.updateViewport(opening || compact
+      ? { scrollX: 0, scrollY: 0 }
+      : { scrollX: start * constants.PIXELS_PER_BEAT * zoomX });
+    if (!opening) showHud((hud) => hud.fit);
+  }, [clips, compact, eventHandlers, songEnd, tracks.length, viewport.zoomY, constants.PIXELS_PER_BEAT, showHud]);
 
   // A clip that was asked for from somewhere else, such as one just made for a dial
   const [askedClip, setAskedClip] = useState(clipToShow);
@@ -1098,12 +1100,20 @@ export function ArrangementPanelV2() {
     if (Object.keys(next).length) eventHandlers.updateViewport?.(next);
   }, [askedClip, clips, tracks, viewport, eventHandlers, dimensions.trackHeight, constants]);
 
-  // A song opened for the first time shows as a whole; an empty one stays as it is, also once clips come in
-  useEffect(() => {
-    if (!tracks.length || !viewport.width || isKnownSong(tracks)) return;
+  // A new project can reuse track IDs. Consume its request once, so restoring this window keeps manual zoom.
+  const fitOnOpen = usePanelsStore(state => state.panels[PANEL_IDS.ARRANGEMENT].fitOnOpen);
+  const lastWidth = useRef(0);
+  useLayoutEffect(() => {
+    if (!tracks.length || !viewport.width) return;
+    const rotated = compact && lastWidth.current && lastWidth.current !== viewport.width;
+    lastWidth.current = viewport.width;
+    if (!rotated && !fitOnOpen && isKnownSong(tracks)) return;
+    const canvas = canvasContainerRef.current;
+    if (!canvas?.clientWidth || !canvas.clientHeight) return;
     rememberView(tracks, viewport);
-    if (clips.length) fitToView({ quiet: true });
-  }, [tracks, clips.length, viewport, fitToView]);
+    if (clips.length) fitToView({ opening: true });
+    if (fitOnOpen) usePanelsStore.getState().updatePanelState(PANEL_IDS.ARRANGEMENT, { fitOnOpen: false });
+  }, [compact, fitOnOpen, tracks, clips.length, viewport, fitToView]);
 
   // Pattern drag state
   const [patternDragPreview, setPatternDragPreview] = useState(null); // { patternId, trackId, startTime, x, y, width, height } - pattern being dragged
@@ -2597,6 +2607,7 @@ export function ArrangementPanelV2() {
 
   // Combined mouse handlers (viewport + clip interaction + pro gestures)
   const handleCombinedMouseDown = (e) => {
+    if (e.target.closest('.pattern-browser')) return;
     // Close context menu on left click
     if (e.button === 0) {
       setContextMenu(null);
@@ -3656,7 +3667,9 @@ export function ArrangementPanelV2() {
     return byTrack;
   }, [clips]);
 
-  const visibleWidth = Math.max(200, viewport.width - LEFT_OFFSET - BAR_WIDTH);
+  const visibleWidth = Math.max(1, viewport.width - LEFT_OFFSET - BAR_WIDTH);
+  const touch = useTimelineTouch(viewport, eventHandlers, handleUserScroll,
+    songZoom(visibleWidth, viewport.height, songEnd, tracks.length).zoomX, MAX_ZOOM_X);
   const visibleHeight = Math.max(100, canvasContainerRef.current?.clientHeight || viewport.height - TOOLBAR_HEIGHT - constants.TIMELINE_HEIGHT);
   const showViewRange = (axis, range, edge, visible) => {
     handleUserScroll();
@@ -3701,6 +3714,7 @@ export function ArrangementPanelV2() {
           addLoopRegion(start, start + 16, t.marker.loop(loopRegions.length + 1));
         }}
         onFitToView={fitToView}
+        onZoomIn={compact ? () => { handleUserScroll(); eventHandlers.zoomBy('x', 1.6); } : undefined}
       />
 
       {/* Studio Top-Left Corner Header (aligns flush with Minimap + Timeline Ruler) */}
@@ -3712,7 +3726,7 @@ export function ArrangementPanelV2() {
           height: `${MINIMAP_HEIGHT + constants.TIMELINE_HEIGHT}px`
         }}
       >
-        {browserOpen && (
+        {PATTERN_BROWSER_WIDTH > 0 && (
           <div className="arr-v2-corner-browser" style={{ width: `${PATTERN_BROWSER_WIDTH}px` }}>
             <span className="arr-v2-corner-title">{t.corner.browser}</span>
             <span className="arr-v2-corner-sub">{t.corner.browserHint}</span>
@@ -3736,7 +3750,7 @@ export function ArrangementPanelV2() {
       {/* Song Overview Minimap (Ableton / FL Playlist style) */}
       <div
         className="arr-v2-minimap-row"
-        style={{ marginLeft: `${LEFT_OFFSET}px` }}
+        style={{ marginLeft: `${LEFT_OFFSET}px`, height: MINIMAP_HEIGHT }}
       >
         <ArrangementMinimap
           tracks={tracks}
@@ -3816,6 +3830,8 @@ export function ArrangementPanelV2() {
       {/* Main content area */}
       <div className="arr-v2-main-content">
         {/* Collapsible Pattern & Audio Browser (left sidebar) */}
+        {browserOpen && compact && <button className="arr-v2-drawer-shade" aria-label={t.toolbar.hideBrowser}
+          onMouseDown={e => e.stopPropagation()} onClick={() => setBrowserOpen(false)} />}
         {browserOpen && (
           <PatternBrowser
             onQuickInsertPattern={(patternId) => {
@@ -3840,7 +3856,7 @@ export function ArrangementPanelV2() {
         <div
           className="arr-v2-track-headers"
           style={{
-            width: `${constants.TRACK_HEADER_WIDTH}px`,
+            width: `${TRACK_HEADER_W}px`,
             transform: `translateY(${viewport.visibleTracks.start * dimensions.trackHeight - viewport.scrollY}px)`
           }}
         >
@@ -3884,6 +3900,7 @@ export function ArrangementPanelV2() {
         <div
           ref={canvasContainerRef}
           className="arr-v2-canvas-container"
+          {...touch}
           style={{
             cursor:
               isHandPanning ? CURSORS.grab :

@@ -5,7 +5,9 @@
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { LogOut, Piano } from 'lucide-react';
+import HeaderMenu from './HeaderMenu';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
+import { LogOut, Menu, Piano } from 'lucide-react';
 import { useAuthStore } from '../../store/useAuthStore';
 import { authService } from '../../services/authService';
 import { usePlaybackStore } from '../../store/usePlaybackStore';
@@ -25,11 +27,13 @@ export default function NavigationHeader({
   const { pathname } = useLocation();
   const { isAuthenticated, user, isGuest } = useAuthStore();
   const { t } = useLocale();
+  const volume = usePlaybackStore(s => s.listeningVolume);
   const typing = usePlaybackStore((s) => s.keyboardPianoMode);
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   const isMember = isAuthenticated && !isGuest;
   const inStudio = pathname.startsWith('/daw');
+  const compact = useCompactStudio() && inStudio;
   const userName = user?.displayName || user?.username || 'User';
   const places = [
     ['/daw', t('nav.daw')],
@@ -45,16 +49,40 @@ export default function NavigationHeader({
   };
 
   return (
-    <header className="app-header">
-      <Link to="/" className="app-header__brand" aria-label="DAWG">
-        <DawgLogo size={26} variant="icon" />
-        <span>DAWG</span>
-      </Link>
-      <nav className="app-header__places">
-        {places.map(([to, label]) => (
-          <Link key={to} to={to} aria-current={pathname.startsWith(to) ? 'page' : undefined}>{label}</Link>
-        ))}
-      </nav>
+    <header className={compact ? 'app-header app-header--compact' : 'app-header'}>
+      {compact ? (
+        <HeaderMenu className="app-header__icon" label={t('nav.menu')} button={<Menu size={20} />}>
+          {(close) => <nav className="header-menu__rows">
+            <Link className="header-menu__row" to="/" onClick={close}><DawgLogo size={20} variant="icon" /> DAWG</Link>
+            {places.map(([to, label]) => (
+              <Link className="header-menu__row" key={to} to={to} onClick={close}
+                aria-current={pathname.startsWith(to) ? 'page' : undefined}>{label}</Link>
+            ))}
+            <button className="header-menu__row" type="button" aria-pressed={typing}
+              onClick={() => { usePlaybackStore.getState().setKeyboardPianoMode(!typing); close(); }}>
+              <Piano size={18} />{t(typing ? 'header.typingOn' : 'header.typingOff')}
+            </button>
+            <label className="header-menu__row">
+              {t('dock.listen')}
+              <input type="range" min="0" max="100" value={volume} aria-label={t('dock.volume')}
+                onChange={e => usePlaybackStore.getState().setListeningVolume(Number(e.target.value))} />
+              <output>{volume}%</output>
+            </label>
+          </nav>}
+        </HeaderMenu>
+      ) : (
+        <>
+          <Link to="/" className="app-header__brand" aria-label="DAWG">
+            <DawgLogo size={26} variant="icon" />
+            <span>DAWG</span>
+          </Link>
+          <nav className="app-header__places">
+            {places.map(([to, label]) => (
+              <Link key={to} to={to} aria-current={pathname.startsWith(to) ? 'page' : undefined}>{label}</Link>
+            ))}
+          </nav>
+        </>
+      )}
 
       {inStudio && (
         <div className="app-header__work">
@@ -76,10 +104,10 @@ export default function NavigationHeader({
       <div className="app-header__end">
         {inStudio && (
           <>
-            <button type="button" className="app-header__icon" aria-pressed={typing} title={t(typing ? 'header.typingOn' : 'header.typingOff')}
+            {!compact && <button type="button" className="app-header__icon" aria-pressed={typing} title={t(typing ? 'header.typingOn' : 'header.typingOff')}
               aria-label={t('dock.typing')} onClick={() => usePlaybackStore.getState().setKeyboardPianoMode(!typing)}>
               <Piano size={18} />
-            </button>
+            </button>}
             <button type="button" className="app-header__icon" title={t('toolbar.save')} aria-label={t('toolbar.save')} disabled={saveStatus === 'saving'} onClick={onSave}>
               <BrandIcon name="save" size={18} />
             </button>

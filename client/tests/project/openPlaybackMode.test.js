@@ -47,6 +47,8 @@ describe('playback when a studio project opens', () => {
     expect(playback().playbackMode).toBe('song');
     expect(playback().isPlaying).toBe(false);
     expect(activePanel(panels())).toBe('arrangement-v2');
+    expect(panels().fullscreenPanel).toBe('arrangement-v2');
+    expect(panels().panels['arrangement-v2'].fitOnOpen).toBe(true);
     panels().openPanel('channel-rack');
     await playback().matchModeToWindow();
     expect(playback().playbackMode).toBe('song');
@@ -75,8 +77,12 @@ describe('playback when a studio project opens', () => {
     panels().openPanel('mixer');
     await open(song);
     expect(activePanel(panels())).toBe('arrangement-v2');
+    panels().updatePanelState('arrangement-v2', { fitOnOpen: false });
     await open(song);
     expect(activePanel(panels())).toBe('arrangement-v2');
+    expect(panels().fullscreenPanel).toBe('arrangement-v2');
+    expect(panels().panels['arrangement-v2'].fitOnOpen).toBe(true);
+    expect(panels().fullscreenHistory).toHaveLength(0);
     panels().handleMinimize('arrangement-v2', 'Arrangement');
     await open(song);
     expect(activePanel(panels())).toBe('arrangement-v2');
@@ -86,10 +92,23 @@ describe('playback when a studio project opens', () => {
     expect(isPanelVisible(panels(), 'arrangement-v2')).toBe(false);
   });
 
+  it('restores the previous layout and does not maximize again on a manual reopen', async () => {
+    panels().handleMaximize('channel-rack');
+    const size = panels().panels['arrangement-v2'].size;
+    await open(project([{ ...clip, type: 'audio' }]));
+    expect(isPanelVisible(panels(), 'channel-rack')).toBe(false);
+    panels().closePanel('arrangement-v2');
+    expect(panels().fullscreenPanel).toBe('channel-rack');
+    panels().openPanel('arrangement-v2');
+    expect(panels().fullscreenPanel).toBe('channel-rack');
+    expect(panels().panels['arrangement-v2'].size).toEqual(size);
+  });
+
   it('brings the rack back when switching from an arrangement to a pattern-only project', async () => {
     await open(project([{ ...clip, type: 'pattern', patternId: 'p' }]));
     await open(project([]));
     expect(activePanel(panels())).toBe('channel-rack');
+    expect(panels().fullscreenPanel).toBeNull();
     await playback().matchModeToWindow();
     expect(playback().playbackMode).toBe('pattern');
   });

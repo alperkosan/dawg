@@ -12,13 +12,13 @@ function WindowControls({ onMinimize, onMaximize, onClose, isMaximized }) {
       >
         <Minus size={16} />
       </button>
-      <button
+      {onMaximize && <button
         onClick={onMaximize}
         className="p-1 rounded-full transition-colors text-[var(--zenith-text-secondary)] hover:text-[var(--zenith-text-primary)] hover:bg-[var(--zenith-overlay-medium)]"
         title={isMaximized ? "Önceki Boyut" : "Tam Ekran"}
       >
         {isMaximized ? <Minimize2 size={16} /> : <Square size={16} />}
-      </button>
+      </button>}
       <button
         onClick={onClose}
         className="p-1 rounded-full transition-colors text-[var(--zenith-text-secondary)] hover:text-[var(--zenith-text-primary)] hover:bg-[var(--zenith-error)]"

@@ -6,7 +6,7 @@
 import React, { forwardRef } from 'react';
 import {
   MousePointer, Scissors, Trash2, Pencil,
-  Maximize2, Magnet, ChevronDown,
+  Maximize2, Magnet, ChevronDown, ZoomIn,
   Undo2, Redo2, PanelLeft, Flag, Repeat
 } from 'lucide-react';
 import { TitleBar } from '@/components/layout/TitleBar';
@@ -33,6 +33,7 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
   onSnapToggle,
   onSnapSizeChange,
   onFitToView,
+  onZoomIn,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -45,6 +46,24 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
   const { t: name } = useLocale();
   const texts = useArrangementTexts();
   const t = texts.toolbar;
+  const grid = (
+    <div className="tb-group fp-nodrag">
+      <IconButton icon={Magnet} className={`is-toggle ${snapEnabled ? 'is-on' : ''}`} onClick={onSnapToggle}
+        aria-pressed={snapEnabled} aria-label={t.snap} title={t.snapHint} />
+      <label className="tb-pick" title={t.snap}>
+        <select
+          aria-label={t.snap}
+          value={String(snapSize)}
+          disabled={!snapEnabled}
+          onChange={(e) => onSnapSizeChange(parseFloat(e.target.value))}
+        >
+          {/* Values in beats */}
+          {texts.snapSizes.map(([value, label]) => <option key={value} value={String(value)}>{label}</option>)}
+        </select>
+        <ChevronDown size={12} />
+      </label>
+    </div>
+  );
 
   return (
     <TitleBar ref={ref} icon="arrangement" title={name('toolbar.arrangement')} className="arr-v2-toolbar">
@@ -79,27 +98,13 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
           {onQuickAddMarker && <IconButton icon={Flag} onClick={onQuickAddMarker} title={t.marker} />}
           {onQuickAddLoop && <IconButton icon={Repeat} onClick={onQuickAddLoop} title={t.loop} />}
         </div>
+        {onZoomIn && grid}
       </div>
 
       <div className="tb-side arr-v2-view">
+        {!onZoomIn && grid}
         <div className="tb-group fp-nodrag">
-          <IconButton icon={Magnet} className={`is-toggle ${snapEnabled ? 'is-on' : ''}`} onClick={onSnapToggle}
-            aria-pressed={snapEnabled} aria-label={t.snap} title={t.snapHint} />
-          <label className="tb-pick" title={t.snap}>
-            <select
-              aria-label={t.snap}
-              value={String(snapSize)}
-              disabled={!snapEnabled}
-              onChange={(e) => onSnapSizeChange(parseFloat(e.target.value))}
-            >
-              {/* Values in beats */}
-              {texts.snapSizes.map(([value, label]) => <option key={value} value={String(value)}>{label}</option>)}
-            </select>
-            <ChevronDown size={12} />
-          </label>
-        </div>
-
-        <div className="tb-group fp-nodrag">
+          {onZoomIn && <IconButton icon={ZoomIn} onClick={onZoomIn} title={t.zoomIn} />}
           <IconButton icon={Maximize2} onClick={onFitToView} title={t.fit} />
         </div>
       </div>

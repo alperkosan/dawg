@@ -34,7 +34,7 @@ export const ARRANGEMENT_TEXTS = {
       marker: 'Çalma çizgisine işaret koy (Shift+M)', loop: 'Çalma çizgisinden 4 ölçülük döngü kur (L)',
       snap: 'Izgara', snapHint: 'Izgaraya oturt (G)',
      
-      fit: 'Parçayı sığdır (F)',
+      zoomIn: 'Yakınlaştır', fit: 'Parçayı sığdır (F)',
     },
     minimap: 'Parçanın tamamı: çerçeveyi sürükleyince gezinir, ucunu çekince yakınlaşır',
     heightBar: 'Sürükleyince kanallar arasında gezinir',
@@ -158,7 +158,7 @@ export const ARRANGEMENT_TEXTS = {
       marker: 'Add a marker at the playhead (Shift+M)', loop: 'Add a 4 bar loop at the playhead (L)',
       snap: 'Snap', snapHint: 'Snap to the grid (G)',
      
-      fit: 'Fit the song to view (F)',
+      zoomIn: 'Zoom in', fit: 'Fit the song to view (F)',
     },
     minimap: 'The whole song: drag the frame to move, pull an end to zoom',
     heightBar: 'Drag to move through the tracks',

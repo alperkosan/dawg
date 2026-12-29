@@ -11,6 +11,7 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense, lazy } from 'react';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -44,7 +45,8 @@ const Mixer = ({ isVisible = true }) => {
   const referenceText = useReferenceTexts();
   const [speaker, setSpeaker] = useListenAs(isVisible);
   const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' | 'reference'
-  const [showEffectsRack, setShowEffectsRack] = useState(true);
+  const isMobile = useCompactStudio();
+  const [showEffectsRack, setShowEffectsRack] = useState(!isMobile);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showActiveOnly, setShowActiveOnly] = useState(false);
   const [pendingDeleteTrack, setPendingDeleteTrack] = useState(null);
@@ -297,14 +299,6 @@ const Mixer = ({ isVisible = true }) => {
     addTrack('bus');
     setShowAddMenu(false);
   };
-
-  // Mobile support
-  const [isMobile, setIsMobile] = useState(window.innerWidth < 768);
-  useEffect(() => {
-    const handleResize = () => setIsMobile(window.innerWidth < 768);
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
 
   return (
     <div className={`mixer-2 ${isMobile ? 'mixer-2--mobile' : ''}`}>

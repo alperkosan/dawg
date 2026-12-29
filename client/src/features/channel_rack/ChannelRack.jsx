@@ -17,7 +17,8 @@ import { linkScroll } from '@/lib/utils/scrollSync';
 import EventBus from '@/lib/core/EventBus';
 
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
-import { Copy, X, Download, Snowflake } from 'lucide-react';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
+import { Copy, X, Download, Snowflake, SlidersHorizontal } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { RackRows, RackSteps } from './RackBars';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
@@ -69,6 +70,8 @@ const selectChannelRackVisibility = (state) => {
 
 function ChannelRackComponent() {
   const { t } = useLocale();
+  const compact = useCompactStudio();
+  const [showControls, setShowControls] = useState(false);
   // ✅ PERFORMANCE: Batched store subscriptions with shallow equality
   const instrumentsData = useInstrumentsStore(selectInstrumentsData, shallow);
 
@@ -566,6 +569,7 @@ function ChannelRackComponent() {
     <div
       ref={dropRef}
       style={{ '--rack-row': `${ROW_HEIGHT}px` }}
+      data-condensed={compact && !showControls || undefined}
       className={`channel-rack-layout no-select ${(isOver && canDrop) || isNativeDragOver ? 'channel-rack-layout--drop-active' : ''}`}
       onDragOver={handleNativeDragOver}
       onDragEnter={handleNativeDragEnter}
@@ -657,6 +661,11 @@ function ChannelRackComponent() {
           </div>
         </div>
         <div className="channel-rack-layout__corner-right">
+          {compact && <button type="button" className="channel-rack-layout__mgmt-btn rack-controls-toggle"
+            aria-pressed={showControls} title={t('dock.channelControls')} aria-label={t('dock.channelControls')}
+            onClick={() => setShowControls(value => !value)}>
+            <SlidersHorizontal size={17} />
+          </button>}
           <button
             type="button"
             className="channel-rack-layout__mgmt-btn"

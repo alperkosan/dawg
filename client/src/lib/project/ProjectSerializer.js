@@ -490,9 +490,10 @@ export class ProjectSerializer {
     const arranged = arrangementClips.some(clip => clip.type === 'pattern' || clip.type === 'audio');
     const panels = usePanelsStore.getState();
     if (arranged) {
-      panels.openPanel(PANEL_IDS.ARRANGEMENT);
+      panels.openPanel(PANEL_IDS.ARRANGEMENT, { fullscreen: true, fitOnOpen: true });
     } else if (activePanel(panels) === PANEL_IDS.ARRANGEMENT) {
       // Don't leave the previous song's empty timeline in front of a pattern-only project.
+      if (panels.fullscreenPanel === PANEL_IDS.ARRANGEMENT) panels.closePanel(PANEL_IDS.ARRANGEMENT);
       panels.openPanel(PANEL_IDS.CHANNEL_RACK);
     }
     await usePlaybackStore.getState().setPlaybackMode(arranged ? PLAYBACK_MODES.SONG : PLAYBACK_MODES.PATTERN);

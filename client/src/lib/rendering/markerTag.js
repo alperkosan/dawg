@@ -21,15 +21,15 @@ export function tagWidth(label) {
 }
 
 /** The topmost tag at a place on the ruler. @param xOf where a marker stands, in ruler pixels */
-export function tagAt(markers, x, y, xOf, unnamed) {
+export function tagAt(markers, x, y, xOf, unnamed, compact = false) {
   if (y < 0 || y > TOP + HEIGHT + 2) return null;
   return markers.findLast((marker) => {
     const left = xOf(marker);
-    return x >= left - 3 && x <= left + tagWidth(marker.label || unnamed) + 2;
+    return x >= left - 3 && x <= left + (compact ? 8 : tagWidth(marker.label || unnamed)) + 2;
   }) || null;
 }
 
-export function drawMarker(ctx, { x, height, label, color = FALLBACK_COLOR, lit = false }) {
+export function drawMarker(ctx, { x, height, label, color = FALLBACK_COLOR, lit = false, compact = false }) {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = lit ? 2.5 : 1.5;
@@ -43,7 +43,7 @@ export function drawMarker(ctx, { x, height, label, color = FALLBACK_COLOR, lit 
   ctx.fillStyle = color;
   ctx.globalAlpha = lit ? 1 : 0.88;
   ctx.beginPath();
-  ctx.roundRect(x, TOP, tagWidth(label), HEIGHT, [2, 5, 5, 2]);
+  ctx.roundRect(x, TOP, compact && !lit ? 8 : tagWidth(label), HEIGHT, [2, 5, 5, 2]);
   ctx.fill();
   if (lit) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
@@ -58,6 +58,6 @@ export function drawMarker(ctx, { x, height, label, color = FALLBACK_COLOR, lit 
   ctx.textBaseline = 'middle';
   ctx.shadowColor = 'rgba(0, 0, 0, 0.45)';
   ctx.shadowBlur = 2;
-  ctx.fillText(label, x + 7, TOP + HEIGHT / 2 + 0.5);
+  if (lit || !compact) ctx.fillText(label, x + 7, TOP + HEIGHT / 2 + 0.5);
   ctx.restore();
 }

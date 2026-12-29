@@ -25,3 +25,19 @@
     order: 2;
   }
 }
+
+.workspace--compact .arr-v2-toolbar .tb-row {
+  flex-wrap: nowrap;
+  gap: 4px;
+  padding: 3px 5px;
+}
+.workspace--compact .arr-v2-toolbar .window-title,
+.workspace--compact .arr-v2-toolbar .tb-window { display: none; }
+.workspace--compact .arr-v2-toolbar .tb-side--main {
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 6px;
+}
+.workspace--compact .arr-v2-toolbar .tb-btn { min-width: 38px; height: 38px; }
+.workspace--compact .arr-v2-view { gap: 2px; border-left: 1px solid var(--zenith-border-medium); padding-left: 3px; }
+.workspace--compact .arr-v2-view .tb-pick { max-width: 82px; }

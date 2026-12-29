@@ -1,5 +1,6 @@
 // src/store/useFileBrowserStore.js - Dynamic audio manifest loading + Backend integration
 import { create } from 'zustand';
+import { isCompactStudio } from '@/hooks/useCompactStudio';
 import { FILE_SYSTEM_TYPES } from '@/config/constants';
 import { apiClient } from '@/services/api.js';
 import { storageService } from '@/services/storage.js';
@@ -463,7 +464,7 @@ export const useFileBrowserStore = create((set, get) => ({
   userAssetsLoaded: false,
   userAssets: [], // Store user assets for tree building
   uploads: [], // { key, name, status: 'uploading' | 'success' | 'error', progress }
-  isBrowserVisible: true, // Default visible
+  isBrowserVisible: !isCompactStudio(),
 
   setSelectedNode: (node) => set({ selectedNode: node }),
   toggleBrowser: () => set(state => ({ isBrowserVisible: !state.isBrowserVisible })),

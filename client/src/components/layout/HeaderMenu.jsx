@@ -9,9 +9,17 @@ export default function HeaderMenu({ className = '', label, button, align = 'lef
 
   useLayoutEffect(() => {
     if (!isOpen) return;
-    const box = root.current.getBoundingClientRect();
-    const left = align === 'right' ? box.right - width : box.left;
-    setPlace({ top: box.bottom + 7, left: Math.max(8, Math.min(left, window.innerWidth - width - 8)), width });
+    const position = () => {
+      const box = root.current.getBoundingClientRect();
+      const size = Math.min(width, window.innerWidth - 16);
+      const left = align === 'right' ? box.right - size : box.left;
+      const top = box.bottom + 7;
+      setPlace({ top, left: Math.max(8, Math.min(left, window.innerWidth - size - 8)),
+        width: size, maxHeight: Math.max(80, window.innerHeight - top - 8), overflowY: 'auto' });
+    };
+    position();
+    window.addEventListener('resize', position);
+    return () => window.removeEventListener('resize', position);
   }, [isOpen, align, width]);
 
   useEffect(() => {

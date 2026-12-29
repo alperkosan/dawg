@@ -9,7 +9,8 @@ import { tempoTarget } from '@/lib/automation/tempoMap';
 import { BrandIcon } from '@/components/icons/BrandIcons';
 import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { keymap } from '@/config/keymapConfig';
-import { isPanelVisible } from '@/lib/utils/windowManager';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
+import { activePanel, isPanelVisible } from '@/lib/utils/windowManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
@@ -26,9 +27,10 @@ const formatPosition = (position) => {
   return `${Math.floor(step / 16) + 1}:${Math.floor((step % 16) / 4) + 1}:${(step % 4) + 1}`;
 };
 
-const Button = ({ icon, label, keys, open, className = '', ...rest }) => (
+const Button = ({ icon, label, caption, keys, open, className = '', ...rest }) => (
   <button type="button" className={`deck__button ${className}`} title={keys ? `${label} (${keys})` : label} aria-label={label} {...rest}>
     <BrandIcon name={icon} size={20} open={open} />
+    {caption && <span>{caption}</span>}
   </button>
 );
 
@@ -92,19 +94,26 @@ function TopToolbar() {
   } = usePlaybackStore.getState();
 
   const panels = usePanelsStore();
-  const { isBrowserVisible, toggleBrowser } = useFileBrowserStore();
+  const { isBrowserVisible, toggleBrowser, setBrowserVisible } = useFileBrowserStore();
+  const compact = useCompactStudio();
+  const active = activePanel(panels);
+  const choosePanel = (id) => {
+    if (!compact) return panels.togglePanel(id);
+    setBrowserVisible(false);
+    if (active !== id) panels.openPanel(id);
+  };
 
   const isPlaying = playbackState === PLAYBACK_STATES.PLAYING;
   const playLabel = t(isPlaying ? 'toolbar.pause' : playbackState === PLAYBACK_STATES.PAUSED ? 'toolbar.resume' : 'toolbar.play');
   const windows = [
     ['arrangement-v2', 'arrangement', t('toolbar.arrangement')],
-    ['channel-rack', 'channel-rack', t('toolbar.channelRack')],
+    ['channel-rack', 'channel-rack', t('toolbar.channelRack'), t('dock.channels')],
     ['piano-roll', 'piano-roll', t('toolbar.pianoRoll')],
     ['mixer', 'mixer', t('toolbar.mixer')],
   ];
 
   return (
-    <div className="deck">
+    <div className={compact ? "deck deck--compact" : "deck"}>
       <div className="deck__group">
         <Button icon={isPlaying ? 'pause' : 'play'} label={playLabel} className="deck__play" data-state={playbackState} onClick={togglePlayPause} />
         <Button icon="stop" label={t('toolbar.stop')} onClick={handleStop} />
@@ -119,11 +128,13 @@ function TopToolbar() {
         <Tempo t={t} />
       </div>
 
-      <div className="deck__group">
-        <Button icon="library" label={t('dock.library')} open={isBrowserVisible} aria-pressed={isBrowserVisible} onClick={toggleBrowser} />
-        {windows.map(([id, icon, label]) => {
-          const open = isPanelVisible(panels, id);
-          return <Button key={id} icon={icon} label={label} keys={SHORTCUTS[id]} open={open} aria-pressed={open} onClick={() => panels.togglePanel(id)} />;
+      <div className="deck__group deck__windows">
+        <Button icon="library" label={t('dock.library')} caption={compact && t('dock.library')}
+          open={isBrowserVisible} aria-pressed={isBrowserVisible} onClick={toggleBrowser} />
+        {windows.map(([id, icon, label, shortLabel]) => {
+          const open = compact ? !isBrowserVisible && active === id : isPanelVisible(panels, id);
+          return <Button key={id} icon={icon} label={label} caption={compact && (shortLabel || label)}
+            keys={SHORTCUTS[id]} open={open} aria-pressed={open} onClick={() => choosePanel(id)} />;
         })}
       </div>
 

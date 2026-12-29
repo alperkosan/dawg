@@ -133,9 +133,9 @@ export const usePanelsStore = create((set, get) => ({
     if (!state.panels[panelId]?.isOpen) {
       panel.position = freePosition(state, panelId, panel.position || centered(state.workspace, panel.size || undefined));
     }
-    const { wasFullscreen, ...rest } = panel;
+    const { wasFullscreen, fullscreen, ...rest } = panel;
     set({ panels: { ...state.panels, [panelId]: { ...rest, isOpen: true, isMinimized: false } } });
-    if (wasFullscreen) get()._enterFullscreen(panelId);
+    if (fullscreen || wasFullscreen) get()._enterFullscreen(panelId);
     else get().bringPanelToFront(panelId);
     get()._updateMinimizedPanels();
   },

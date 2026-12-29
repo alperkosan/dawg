@@ -31,6 +31,14 @@ const clampAt = (at, visible) => Math.max(0, Math.min(visible, at));
 const SONG_BEATS = 4 * 9999; // far enough that nobody arrives; the bars and the zoom go by what is in the song
 const DEFAULT_TRACK_HEIGHT = 80;
 
+/** Use the actual drawing area, excluding the browser, headers and scroll bars. */
+export function songZoom(width, height, beats, trackCount) {
+  return {
+    zoomX: Math.min(4, Math.max(1, width - 32) / (Math.max(4, beats) * PIXELS_PER_BEAT)),
+    zoomY: Math.max(MIN_ZOOM_Y, Math.min(1, Math.floor(height / Math.max(1, trackCount)) / DEFAULT_TRACK_HEIGHT))
+  };
+}
+
 // ============================================================================
 // HOOK
 // ============================================================================
@@ -110,7 +118,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
     const { pixelsPerBeat, trackHeight } = dimensions;
 
     // Calculate visible beat range
-    const canvasWidth = Math.max(200, viewportSize.width - leftOffsetRef.current);
+    const canvasWidth = Math.max(1, viewportSize.width - leftOffsetRef.current);
     const startBeat = Math.floor(vp.scrollX / pixelsPerBeat);
     const endBeat = Math.ceil((vp.scrollX + canvasWidth) / pixelsPerBeat) + 1;
 
@@ -169,7 +177,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
   // ============================================================================
 
   const zoomLimits = useCallback((axis) => (axis === 'x'
-    ? zoomSpan(songSpan(songEnd) * PIXELS_PER_BEAT, { max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(200, viewportSize.width - leftOffsetRef.current) })
+    ? zoomSpan(songSpan(songEnd) * PIXELS_PER_BEAT, { max: MAX_ZOOM_X, size: SONG_BEATS * PIXELS_PER_BEAT, visible: Math.max(1, viewportSize.width - leftOffsetRef.current) })
     : { min: MIN_ZOOM_Y, max: MAX_ZOOM_Y, size: dimensions.trackCount * DEFAULT_TRACK_HEIGHT, visible: Math.max(100, viewportSize.height - TIMELINE_HEIGHT - 84) }
   ), [dimensions.trackCount, viewportSize, songEnd]);
 

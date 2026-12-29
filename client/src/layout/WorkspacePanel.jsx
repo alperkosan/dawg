@@ -1,6 +1,7 @@
 // src/layout/WorkspacePanel.jsx
 
 import React, { Suspense } from 'react';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
 import DraggableWindow from '@/components/layout/DraggableWindow';
 import FileBrowserPanel from '@/features/file_browser/FileBrowserPanel';
 import CoProducerPanel from '@/features/co_producer/CoProducerPanel';
@@ -147,21 +148,19 @@ function WorkspacePanel() {
   const baseZIndex = 10;
 
   // Mobile & reduced-motion detection
-  const [isMobile, setIsMobile] = React.useState(window.innerWidth < 768);
+  const isMobile = useCompactStudio();
+  React.useEffect(() => {
+    if (isMobile) useFileBrowserStore.getState().setBrowserVisible(false);
+  }, [isMobile]);
   const [prefersReducedMotion, setPrefersReducedMotion] = React.useState(
     () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false
   );
 
   React.useEffect(() => {
-    const handleResize = () => {
-      setIsMobile(window.innerWidth < 768);
-    };
-    window.addEventListener('resize', handleResize);
     const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
     const handleMotion = (e) => setPrefersReducedMotion(e.matches);
     mq?.addEventListener?.('change', handleMotion);
     return () => {
-      window.removeEventListener('resize', handleResize);
       mq?.removeEventListener?.('change', handleMotion);
     };
   }, []);
@@ -215,7 +214,7 @@ function WorkspacePanel() {
 
   return (
     // 'workspace' sınıfı artık display: flex kullanıyor.
-    <div className="workspace">
+    <div className={isMobile ? "workspace workspace--compact" : "workspace"}>
       {isBrowserVisible && (
         <>
           {/* Mobile Backdrop */}
@@ -263,15 +262,9 @@ function WorkspacePanel() {
           {renderThemeEffect()}
         </div>
         {Object.values(panels).map(panel => {
-          // ✅ MOBILE: Force maximize if on mobile
-          const isMaximized = isMobile ? true : (fullscreenPanel === panel.id);
-
-          if (!panel.isOpen || panel.isMinimized) return null;
-          if (!isMobile && !isPanelVisible(panelsState, panel.id)) return null;
-
-          // Mobile: Only show the "topmost" or specifically active panel if multiple are open?
-          // For now, we rely on z-index or maybe we should only render the last touched one?
-          // Let's stick to DraggableWindow but forced to full size.
+          // Fullscreen desktop windows form a stack. A phone has room for just the active editor.
+          if (isMobile ? panel.id !== active : !isPanelVisible(panelsState, panel.id)) return null;
+          const isMaximized = isMobile || fullscreenPanel === panel.id;
 
           let PanelContent;
           let panelDef = panelDefinitions[panel.id];
@@ -374,10 +367,10 @@ function WorkspacePanel() {
               onFocus={() => bringPanelToFront(panel.id)}
               onClose={() => closePanel(panel.id)}
               onMinimize={() => handleMinimize(panel.id, panel.title)}
-              onMaximize={() => handleMaximize(panel.id)}
+              onMaximize={isMobile ? undefined : () => handleMaximize(panel.id)}
               isMaximized={isMaximized}
               size={isMaximized ? { width: '100%', height: '100%' } : shown.size}
-              minSize={isMobile && panelDef?.fitsPhone ? { width: 0, height: 0 } : panelDef?.minSize}
+              minSize={isMaximized ? { width: 0, height: 0 } : panelDef?.minSize}
               frameless={panelDef?.frameless}
               onContextMenu={(e) => e.preventDefault()}
               // ✅ MOBILE: Disable dragging on mobile
