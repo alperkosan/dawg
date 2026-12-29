@@ -1,16 +1,4 @@
-/* Audio Quality Settings Styles */
-
-.audio-quality-settings {
-    max-width: 900px;
-    margin: 0 auto;
-    padding: 24px;
-    background: var(--color-bg-primary);
-    border-radius: 12px;
-    border: 1px solid var(--color-border);
-    color: var(--color-text-primary);
-    max-height: calc(100vh - 100px);
-    overflow-y: auto;
-}
+/* Shared settings and preset controls. The current audio panel also uses AudioQualitySettings_v2.css. */
 
 .settings-header {
     display: flex;
@@ -57,23 +45,6 @@
     background: var(--zenith-accent-cool);
     border-color: var(--zenith-accent-cool);
     color: var(--zenith-on-accent-cool);
-}
-
-/* Loading State */
-.audio-quality-settings.loading {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 200px;
-}
-
-.audio-quality-settings .loading-spinner {
-    text-align: center;
-}
-
-.audio-quality-settings .loading-spinner p {
-    margin-top: 16px;
-    color: var(--color-text-secondary);
 }
 
 /* System Info */
@@ -496,10 +467,6 @@
 
 /* Responsive Design */
 @media (max-width: 768px) {
-    .audio-quality-settings {
-        padding: 16px;
-    }
-
     .settings-header {
         flex-direction: column;
         align-items: flex-start;
@@ -527,11 +494,6 @@
 }
 
 /* Dark theme adjustments */
-[data-theme="dark"] .audio-quality-settings {
-    background: #1a1a1a;
-    border-color: #333;
-}
-
 [data-theme="dark"] .system-info,
 [data-theme="dark"] .performance-impact,
 [data-theme="dark"] .advanced-settings,
@@ -551,11 +513,6 @@
 }
 
 /* Light theme adjustments */
-[data-theme="light"] .audio-quality-settings {
-    background: #ffffff;
-    border-color: #e5e7eb;
-}
-
 [data-theme="light"] .system-info,
 [data-theme="light"] .performance-impact,
 [data-theme="light"] .advanced-settings,

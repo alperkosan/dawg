@@ -113,7 +113,6 @@ export const pluginRegistry = {
       tapeSpeed: 1.0
     },
     // ✨ v2.0: Factory presets managed by PresetManager
-    // See: @/config/presets/saturatorPresets.js
     presets: saturatorPresets
   },
   'Compressor': {
@@ -153,7 +152,6 @@ export const pluginRegistry = {
       scListen: 0
     },
     // ✨ v2.0: Factory presets managed by PresetManager
-    // See: @/config/presets/compressorPresets.js
     presets: compressorPresets
   },
   'OTT': {

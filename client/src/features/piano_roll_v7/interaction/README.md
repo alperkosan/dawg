@@ -1,3 +1,5 @@
+> **Arşiv** — Bu dizindeki deneysel etkileşim sistemi kaldırıldı. Güncel Piano Roll, [useNoteInteractionsV3](../hooks/useNoteInteractionsV3.js) kullanıyor. Aşağıdaki örnekler eski tasarıma aittir.
+
 # 🎹 Piano Roll Interaction System
 
 **Professional-grade interaction system for piano roll editing with advanced UX patterns**
