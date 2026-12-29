@@ -1361,6 +1361,12 @@ export class PlaybackService {
         this._cancelPendingStopRestore();
         this._stopPositionTracking();
         this._unbindGlobalEvents();
+        this.schedulerAdapter?.dispose?.();
+        this.schedulerAdapter = null;
+        if (typeof window !== 'undefined' && window.schedulerDiag?.playbackService === this) {
+            if (window.schedulerDiag.isMonitoring) window.schedulerDiag.stopMonitoring();
+            delete window.schedulerDiag;
+        }
 
         // ✅ FIX #2: Cleanup loop listener on dispose (use stored bound reference)
         if (this.transport) {

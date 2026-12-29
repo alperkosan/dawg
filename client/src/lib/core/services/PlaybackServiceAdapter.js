@@ -30,14 +30,6 @@ export class PlaybackServiceAdapter {
         // ✅ FIX: Pass schedulerService directly to ensure single source of truth
         const schedulerService = this.playbackService.schedulerService;
 
-        // 🔍 DEBUG: Verify we're using the right SchedulerService instance
-        console.log('🔌 [PlaybackServiceAdapter] SchedulerService check:', {
-            hasSchedulerService: !!schedulerService,
-            fromPlaybackService: !!this.playbackService._schedulerService,
-            fromEngine: !!this.engine.schedulerService,
-            scheduledEventsMapSize: schedulerService?.scheduledEvents?.size || 0
-        });
-
         this.continuousScheduler = new ContinuousScheduler(
             this.engine.transport,
             this._getPatternStore(), // Pattern store wrapper
@@ -254,52 +246,33 @@ export class PlaybackServiceAdapter {
      * Bind to Zustand store changes for dirty flagging
      */
     _bindStoreEvents() {
-        // Listen to pattern change events
-        // ✅ CRITICAL: Listen to BOTH event formats for backward compatibility
+        // Both the editor and the command system publish changes.
+        const added = data => this.onNotesAdded(data.patternId, data.notes || [data.note]);
+        const removed = data => this.onNotesRemoved(data.patternId, data.noteIds || [data.noteId]);
+        const modified = data => this.onNotesModified(data.patternId, data.notes || [data.note]);
+        this._handlers = {
+            'pattern:notes-added': added,
+            NOTE_ADDED: added,
+            NOTES_ADDED: added,
+            'pattern:notes-removed': removed,
+            NOTE_REMOVED: removed,
+            'pattern:notes-modified': modified,
+            NOTE_MODIFIED: modified,
+            'pattern:changed': data => this.onPatternChange(data.patternId),
+            'arrangement:changed': () => this.continuousScheduler.markDirty('__song__')
+        };
+        for (const [event, handler] of Object.entries(this._handlers)) {
+            EventBus.on(event, handler);
+        }
+    }
 
-        // Format 1: "pattern:notes-added" (newer format)
-        EventBus.on('pattern:notes-added', (data) => {
-            this.onNotesAdded(data.patternId, data.notes || [data.note]);
-        });
-
-        // Format 2: "NOTE_ADDED" (current format from AddNoteCommand)
-        EventBus.on('NOTE_ADDED', (data) => {
-            this.onNotesAdded(data.patternId, data.notes || [data.note]);
-        });
-
-        // Bulk notes added (FillPatternCommand, paste, etc.)
-        EventBus.on('NOTES_ADDED', (data) => {
-            this.onNotesAdded(data.patternId, data.notes || [data.note]);
-        });
-
-        // Format 1: "pattern:notes-removed" (newer format)
-        EventBus.on('pattern:notes-removed', (data) => {
-            this.onNotesRemoved(data.patternId, data.noteIds || [data.noteId]);
-        });
-
-        // Format 2: "NOTE_REMOVED" (current format from RemoveNoteCommand)
-        EventBus.on('NOTE_REMOVED', (data) => {
-            this.onNotesRemoved(data.patternId, data.noteIds || [data.noteId]);
-        });
-
-        EventBus.on('pattern:notes-modified', (data) => {
-            this.onNotesModified(data.patternId, data.notes || [data.note]);
-        });
-
-        // Piano Roll emits NOTE_MODIFIED on move/resize/property edits
-        EventBus.on('NOTE_MODIFIED', (data) => {
-            this.onNotesModified(data.patternId, data.notes || [data.note]);
-        });
-
-        EventBus.on('pattern:changed', (data) => {
-            this.onPatternChange(data.patternId);
-        });
-
-        EventBus.on('arrangement:changed', () => {
-            this.continuousScheduler.markDirty('__song__');
-        });
-
-        console.log('📡 [PlaybackServiceAdapter] Bound to EventBus for pattern changes (NOTE_ADDED, NOTE_REMOVED)');
+    dispose() {
+        for (const [event, handler] of Object.entries(this._handlers)) {
+            EventBus.off(event, handler);
+        }
+        this._handlers = {};
+        this.continuousScheduler.stop();
+        this.continuousScheduler.clearAll();
     }
 
     // =================== STATS ===================

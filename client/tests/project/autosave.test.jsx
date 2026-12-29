@@ -280,3 +280,74 @@ it('pressing save twice on a project that is not stored yet makes one project', 
   expect(create).toHaveBeenCalledTimes(1);
   expect(result.current.currentProjectId).toBe('n1');
 });
+
+describe('concurrent project saves', () => {
+  it('uses the revision returned by the preceding save, including queued edits', async () => {
+    own.version = 7;
+    const { result } = await openStudio();
+    await edit('D4');
+    let release;
+    answer = () => new Promise(resolve => { release = resolve; });
+    await act(async () => { result.current.handleSave(); await vi.advanceTimersByTimeAsync(1); });
+    await edit('E4');
+    await act(async () => {
+      const queued = result.current.handleSave();
+      own.version = 8;
+      answer = async () => {};
+      release();
+      await queued;
+    });
+    expect(sent.map(item => [pitchOf(item), item.expectedVersion])).toEqual([['D4', 7], ['E4', 8]]);
+  });
+
+  it('protects a newer remote edit, stops retries and resumes on a private copy', async () => {
+    own.version = 3;
+    const { result } = await openStudio();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const create = vi.spyOn(apiClient, 'createProject').mockResolvedValue({ project: { id: 'copy', title: 'Copy', version: 1 } });
+    answer = async () => { throw Object.assign(new Error('conflict'), { status: 409, code: 'PROJECT_VERSION_CONFLICT' }); };
+    await edit('D4');
+    await wait(HALF_MINUTE);
+    expect(result.current.saveStatus).toBe('error');
+    expect(result.current.showCopyPrompt).toBe(true);
+    expect(result.current.saveConflict).toBe(true);
+    act(() => result.current.setShowCopyPrompt(false));
+    await edit('F4');
+    await wait(2 * HALF_MINUTE);
+    expect(sent).toHaveLength(1);
+    expect(create).not.toHaveBeenCalled();
+    await act(async () => { await result.current.handleSave(); });
+    expect(result.current.showCopyPrompt).toBe(true);
+    await act(async () => { await result.current.handleSaveCopy(); });
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0][0].isPublic).toBe(false);
+    expect(pitchOf(create.mock.calls[0][0])).toBe('F4');
+    expect(result.current.currentProjectId).toBe('copy');
+    expect(result.current.saveConflict).toBe(false);
+    answer = async () => {};
+    await edit('G4');
+    await wait(HALF_MINUTE);
+    expect(sent.at(-1)).toMatchObject({ id: 'copy', expectedVersion: 1 });
+  });
+});
+
+it.each(['success', 'failure'])('ignores a stale %s after a second project has opened', async outcome => {
+  const { result } = await openStudio();
+  let resolve, reject, first;
+  apiClient.getProject.mockImplementationOnce(() => new Promise((ok, fail) => { resolve = ok; reject = fail; }));
+  await act(async () => { first = result.current.handleProjectSelect('p2'); await vi.advanceTimersByTimeAsync(2); });
+  await act(async () => { await result.current.handleProjectSelect('p3'); });
+  expect(result.current.currentProjectId).toBe('p3');
+  const opens = ProjectSerializer.clearAll.mock.calls.length;
+  await act(async () => {
+    if (outcome === 'success') resolve({ project: { ...own, id: 'p2' } });
+    else reject(new Error('failed early request'));
+    await first;
+  });
+  expect(ProjectSerializer.clearAll).toHaveBeenCalledTimes(opens);
+  expect(result.current.currentProjectId).toBe('p3');
+  expect(result.current.isLoadingProject).toBe(false);
+  await edit('A4');
+  await wait(HALF_MINUTE);
+  expect(sent.at(-1).id).toBe('p3');
+});

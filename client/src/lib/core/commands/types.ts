@@ -29,7 +29,7 @@ export interface HistoryEntry {
 
 // =================== BASE COMMAND ===================
 
-export abstract class Command {
+export declare abstract class Command {
     name: string;
     timestamp: number;
 

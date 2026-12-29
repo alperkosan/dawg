@@ -5,6 +5,8 @@
  * Supports pattern-to-audio, batch processing, and file management
  */
 
+import { workspaceSignal } from '@/lib/project/workspaceLifetime';
+import { writeWavFile } from './wavWriter.js';
 import { busesFedBy } from './mixerRoutes.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
@@ -59,6 +61,15 @@ export const FL_PRESETS = {
     includeEffects: true
   }
 };
+
+export function arrangementFileName(template, name, ext = 'wav') {
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
+  const filename = (template || '{arrangementName}_{timestamp}')
+    .replace('{arrangementName}', name || 'arrangement')
+    .replace('{timestamp}', timestamp)
+    .replace('{format}', ext) || `arrangement_${Date.now()}`;
+  return filename.toLowerCase().endsWith(`.${ext}`) ? filename : `${filename}.${ext}`;
+}
 
 export class AudioExportManager {
   constructor() {
@@ -1325,6 +1336,7 @@ export class AudioExportManager {
       includeMasterEffects: includeEffects,
       applyMasterVolume: true,
       tailMode: 'leave',
+      pcmViewOnly: options.pcmViewOnly,
       rangeStartBeats: 0,
       onProgress: onProgress && (({ progress }) => onProgress(progress)),
     });
@@ -1334,8 +1346,8 @@ export class AudioExportManager {
   /** The song as a file to share. Its length is in seconds. */
   async exportSong() {
     const ceiling = await this._ceiling({ normalize: true }, true);
-    const audioBuffer = await this.renderSong();
-    const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, ceiling, fadeOut: true });
+    const audioBuffer = await this.renderSong(null, { pcmViewOnly: true });
+    const processed = await this.audioProcessor.processAudio(audioBuffer, { normalize: true, ceiling, fadeOut: true }, { takeOwnership: true });
     return { file: await this.audioProcessor.audioBufferToWav(processed, 16), duration: processed.duration };
   }
 
@@ -1348,26 +1360,30 @@ export class AudioExportManager {
     }
 
     const settings = { ...this.defaultSettings, ...options };
+    const handle = settings.wavFileHandle;
+    if (handle && (settings.format !== EXPORT_FORMATS.WAV || settings.addToProject || settings.download === false)) {
+      throw new Error('Direct WAV writing requires file-only WAV export.');
+    }
     this.isExporting = true;
+    const signal = workspaceSignal();
 
     try {
       const { useArrangementStore } = await import('../../store/useArrangementStore');
       const arrangementStore = useArrangementStore.getState();
       const clips = arrangementStore.arrangementClips || [];
 
-      // Get arrangement metadata
-      let arrangementName = 'Arrangement';
-      try {
-        const { useArrangementWorkspaceStore } = await import('@/store/useArrangementWorkspaceStore');
-        const workspaceStore = useArrangementWorkspaceStore.getState();
-        const arrangement = arrangementId
-          ? workspaceStore.arrangements[arrangementId]
-          : workspaceStore.getActiveArrangement();
-
-        if (arrangement) {
-          arrangementName = arrangement.name || 'Arrangement';
+      const { useArrangementWorkspaceStore } = await import('@/store/useArrangementWorkspaceStore');
+      const target = arrangementId ?? useArrangementWorkspaceStore.getState().activeArrangementId;
+      const assertActive = () => {
+        const workspace = useArrangementWorkspaceStore.getState();
+        if (signal.aborted || !target || target !== workspace.activeArrangementId || !workspace.arrangements[target]) {
+          const error = new Error('Export stopped because this arrangement is no longer active.');
+          error.messageTr = 'Aranjman artık etkin olmadığı için dışa aktarma durduruldu.';
+          throw error;
         }
-      } catch (err) { }
+      };
+      assertActive();
+      const arrangementName = useArrangementWorkspaceStore.getState().arrangements[target].name || 'Arrangement';
 
       if (!clips.some((clip) => !isAutomation(clip))) {
         throw new Error('Arrangement has no clips');
@@ -1378,12 +1394,15 @@ export class AudioExportManager {
       const { usePlaybackStore } = await import('../../store/usePlaybackStore');
       const bpm = usePlaybackStore.getState().bpm || 120; // what is heard; an arrangement's own `tempo` is never set by anybody
       const ceiling = await this._ceiling(settings, true);
+      assertActive();
       const audioBuffer = await this.renderSong(onProgress && ((share) => onProgress(Math.round(share * 60), 'rendering')), {
         sampleRate: settings.quality.sampleRate || 44100,
         includeEffects: settings.includeEffects,
+        pcmViewOnly: Boolean(handle),
         bpm
       });
 
+      assertActive();
       if (onProgress) onProgress(60, 'processing');
 
       // Process
@@ -1394,25 +1413,29 @@ export class AudioExportManager {
         fadeOut: settings.fadeOut,
         fadeInDuration: settings.fadeInDuration,
         fadeOutDuration: settings.fadeOutDuration
-      });
+      }, { takeOwnership: true });
 
       if (onProgress) onProgress(80, 'converting');
 
-      // Convert
-      const blob = await this._convertToFormat(processedBuffer, settings.format, settings.quality);
-
-      // Filename (always ensure valid file extension, and replace {format} with clean ext, not MIME!)
-      const ext = this._getFileExtension(settings.format);
-      const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
-      const filenameTemplate = settings.fileNameTemplate || '{arrangementName}_{timestamp}';
-      let filename = filenameTemplate
-        .replace('{arrangementName}', arrangementName || 'arrangement')
-        .replace('{timestamp}', timestamp)
-        .replace('{format}', ext) || `arrangement_${Date.now()}`;
-      if (!filename.toLowerCase().endsWith(`.${ext}`)) {
-        filename = `${filename}.${ext}`;
+      assertActive();
+      if (handle) {
+        const size = await writeWavFile(handle, processedBuffer, settings.quality.bitDepth, fraction => {
+          assertActive();
+          onProgress?.(80 + Math.floor(19 * fraction), 'writing');
+        });
+        onProgress?.(100, 'completed');
+        return {
+          arrangementId, filename: handle.name, size, format: settings.format,
+          duration: processedBuffer.duration, sampleRate: processedBuffer.sampleRate,
+          bitDepth: settings.quality.bitDepth, streamed: true
+        };
       }
 
+      const blob = await this._convertToFormat(processedBuffer, settings.format, settings.quality);
+      const ext = this._getFileExtension(settings.format);
+      const filename = arrangementFileName(settings.fileNameTemplate, arrangementName, ext);
+
+      assertActive();
       if (onProgress) onProgress(90, 'finalizing');
 
       // Download
@@ -1425,6 +1448,7 @@ export class AudioExportManager {
       if (settings.addToProject) {
         // The song is rendered from its first beat
         const { songTempoMap } = await import('@/lib/automation/songTempoMap');
+        assertActive();
         const durationBeats = songTempoMap().withBase(bpm).beatAfter(0, processedBuffer.duration);
         assetId = await this._createInstrumentFromExport({ buffer: processedBuffer }, arrangementName, durationBeats);
       }
@@ -1581,6 +1605,10 @@ export const audioExportManager = new Proxy({}, {
     // Only create instance when actually accessed
     const instance = getAudioExportManager();
     return instance[prop];
+  },
+  set(_target, prop, value) {
+    // Calls through the lazy proxy must lock the same instance as direct calls.
+    return Reflect.set(getAudioExportManager(), prop, value);
   }
 });
 

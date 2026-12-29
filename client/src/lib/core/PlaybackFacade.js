@@ -34,13 +34,10 @@ export class PlaybackFacade {
     constructor(audioEngine) {
         this.audioEngine = audioEngine;
 
-        // Initialize services
-        this._playbackService = new PlaybackService(audioEngine);
-        this._schedulerService = new SchedulerService(audioEngine);
-
-        // ✅ CRITICAL: Inject SchedulerService into engine to prevent lazy getter from creating a second instance
-        // This ensures only ONE SchedulerService instance exists in the entire system
-        audioEngine._schedulerService = this._schedulerService;
+        // Reuse services even when a consumer read the lazy getters before boot.
+        // A second PlaybackService would subscribe to every live edit again.
+        this._playbackService = audioEngine.playbackService ?? new PlaybackService(audioEngine);
+        this._schedulerService = audioEngine.schedulerService ?? new SchedulerService(audioEngine);
 
         // Link services together
         this._playbackService.schedulerService = this._schedulerService;
@@ -270,12 +267,22 @@ export class PlaybackFacade {
         return this._playbackService.isPlaying;
     }
 
-    /**
-     * Get current playback state
-     * @returns {string}
-     */
+    // Compatibility for PlaybackController, TimelineController and MIDIRecorder.
+    getCurrentMode() {
+        return this.getPlaybackMode();
+    }
+
+    get currentPosition() {
+        return this.getCurrentPosition();
+    }
+
+    getPlaybackStatus() {
+        return this._playbackService.getPlaybackStatus();
+    }
+
     get playbackState() {
-        return this._playbackService.playbackState;
+        if (this._playbackService.isPlaying) return 'playing';
+        return this._playbackService.isPaused ? 'paused' : 'stopped';
     }
 
     /**
@@ -302,8 +309,8 @@ export class PlaybackFacade {
     dispose() {
         logger.info(NAMESPACES.AUDIO, '🧹 Disposing PlaybackFacade...');
 
-        this._playbackService.dispose?.();
-        this._schedulerService.dispose?.();
+        this._playbackService?.dispose?.();
+        this._schedulerService?.dispose?.();
 
         this._playbackService = null;
         this._schedulerService = null;

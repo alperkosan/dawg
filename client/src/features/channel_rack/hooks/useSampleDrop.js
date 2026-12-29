@@ -1,3 +1,4 @@
+import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { useState, useCallback } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
@@ -27,6 +28,7 @@ export const useSampleDrop = () => {
     }, []);
 
     const handleNativeDrop = useCallback(async (e) => {
+        const signal = workspaceSignal();
         e.preventDefault();
         e.stopPropagation();
         setIsNativeDragOver(false);
@@ -34,6 +36,7 @@ export const useSampleDrop = () => {
         // Files from the computer go into the library first: the project then finds them again anywhere
         if (e.dataTransfer.files.length) {
             const sounds = await useFileBrowserStore.getState().uploadFiles(e.dataTransfer.files);
+            if (signal.aborted) return;
             sounds.forEach(({ name, url }) => handleAddNewInstrument({ name, url, type: 'sample' }));
             return;
         }
@@ -56,7 +59,8 @@ export const useSampleDrop = () => {
 
                 try {
                     const bufferManager = getProjectBufferManager();
-                    const audioBuffer = await bufferManager.getBuffer(fileData.url, audioEngine.audioContext);
+                    const audioBuffer = await bufferManager.getBuffer(fileData.url, audioEngine.audioContext, signal);
+                    if (signal.aborted) return;
 
                     console.log('✅ Audio buffer loaded:', audioBuffer.duration, 'seconds');
 
@@ -67,6 +71,7 @@ export const useSampleDrop = () => {
                         type: 'sample'
                     });
                 } catch (loadError) {
+                    if (signal.aborted) return;
                     console.error('Failed to load audio file:', loadError);
                     // Toast notification handling could be injected or imported if needed
                     // For now, logging error is sufficient as per original code, 

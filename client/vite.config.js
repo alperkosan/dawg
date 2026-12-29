@@ -127,23 +127,10 @@ export default defineConfig({
         manualChunks: {
           // Vendor chunks - separate large dependencies
           'react-vendor': ['react', 'react-dom', 'react-router-dom'],
-          'audio-vendor': [
-            // Large audio libraries can be split if needed
-          ],
-          // Feature-based chunks
-          'pages': [
-            './src/pages/AdminPanel',
-            './src/pages/ProjectsPage',
-            './src/pages/RenderPage',
-          ],
-          'media': [
-            './src/features/media_panel/MediaPanel',
-          ],
         },
-        // Chunk size warning limit (default: 500KB)
-        chunkSizeWarningLimit: 1000, // Increase to 1MB for audio apps
       },
     },
+    chunkSizeWarningLimit: 1000,
     // Target modern browsers for better tree-shaking
     target: 'esnext',
     // Minify options

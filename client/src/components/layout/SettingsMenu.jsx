@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { ChevronDown, Mic } from 'lucide-react';
 import HeaderMenu from './HeaderMenu';
 import { BrandIcon } from '@/components/icons/BrandIcons';
 import { useThemeStore, THEME_CATEGORIES } from '@/store/useThemeStore';
@@ -153,6 +153,11 @@ export default function SettingsMenu({ inStudio }) {
                   {row.keys && <kbd>{row.keys}</kbd>}
                 </button>
               ))}
+              <button type="button" className="header-menu__row" onClick={() => { EventBus.emit('ui:toggle-audio-recording'); close(); }}>
+                <Mic size={18} aria-hidden="true" />
+                <span>{t('header.recording')}</span>
+                <kbd>Ctrl+Alt+R</kbd>
+              </button>
               <button type="button" className="header-menu__row" onClick={() => { EventBus.emit('ui:toggle-performance-overlay'); close(); }}>
                 <BrandIcon name="sample-editor" size={18} />
                 <span>{t('header.performance')}</span>

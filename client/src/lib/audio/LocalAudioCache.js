@@ -99,7 +99,7 @@ class LocalAudioCache {
           updatedAt: Date.now()
         });
         tx.oncomplete = () => resolve(true);
-        tx.onerror = () => {
+        tx.onabort = tx.onerror = () => {
           console.warn(`⚠️ LocalAudioCache: Failed to save ${assetId}`);
           resolve(false);
         };

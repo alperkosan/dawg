@@ -41,9 +41,16 @@ export interface EngineStats {
         bpm: number;
     };
     performance: {
-        cpuUsage: number;
-        latency: number;
-        dropouts: number;
+        cpuUsage: number | null; // Render callback load, when exposed by the browser.
+        cpuPeak: number | null;
+        audioLatency: number;
+        dropouts: number | null;
+        dropoutDurationMs: number | null;
+        lateNotes: number | null;
+        missedNotes: number | null;
+        worstNoteDelayMs: number | null;
+        uiFrame: { averageMs: number; p95Ms: number; budgetMs: number } | null;
+        renderTiming: { elapsedMs: number; speed: number | null } | null;
     };
 }
 

@@ -17,9 +17,6 @@ export { PlaybackManager } from './PlaybackManager.js';
 export { TimelineController } from './TimelineController.js';
 export { TransportManager } from './TransportManager.js';
 
-// Singleton Wrappers
-
-
 // Services
 export {
   UIUpdateManager,
@@ -28,7 +25,7 @@ export {
   UPDATE_FREQUENCIES
 } from './UIUpdateManager.js';
 
-export { EventBus } from './EventBus.js';
+export { default as EventBus } from './EventBus.js';
 export { MeteringService } from './MeteringService.js';
 
 // Other Core Systems
@@ -39,12 +36,12 @@ export { NativeTransportSystem } from './NativeTransportSystem.js';
 
 // =================== AUDIO ENGINE ===================
 
-// ✅ RECOMMENDED: Audio Engine Facade (use this for all new code)
-export { NativeAudioEngineFacade, createAudioEngine } from './NativeAudioEngineFacade.js';
-
-// ⚠️ DEPRECATED: Old NativeAudioEngine - use NativeAudioEngineFacade instead
-// Kept for backward compatibility only
-export { NativeAudioEngine } from './NativeAudioEngine.js';
+export {
+  NativeAudioEngineFacade,
+  NativeAudioEngineFacade as NativeAudioEngine,
+  createAudioEngine
+} from './NativeAudioEngineFacade.js';
+export { PlaybackFacade, createPlaybackFacade } from './PlaybackFacade.js';
 
 // WASM Audio Engine
 export { wasmAudioEngine, WasmAudioEngine } from './WasmAudioEngine.js';

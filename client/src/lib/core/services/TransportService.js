@@ -10,8 +10,6 @@
  * @module lib/core/services/TransportService
  */
 
-import { logger, NAMESPACES } from '../../utils/debugLogger.js';
-
 export class TransportService {
     /**
      * @param {NativeAudioEngine} engine - Parent audio engine
@@ -80,16 +78,12 @@ export class TransportService {
      * @returns {this}
      */
     setBPM(bpm) {
-        if (this.transport) {
-            this.transport.setBPM(bpm);
+        if (this.engine.setBPM) {
+            this.engine.setBPM(bpm);
+        } else {
+            this.transport?.setBPM(bpm);
+            this.engine.instrumentService?.updateBPM(bpm);
         }
-        if (this.playbackManager) {
-            this.playbackManager._updateLoopSettings();
-        }
-
-        // Update all instruments that support BPM
-        this.engine.instrumentService?.updateBPM(bpm);
-
         return this;
     }
 
@@ -98,7 +92,7 @@ export class TransportService {
      * @returns {number}
      */
     getBPM() {
-        return this.transport?.getBPM() || 140;
+        return this.transport?.getBPM?.() ?? this.transport?.bpm ?? 140;
     }
 
     /**
@@ -217,27 +211,18 @@ export class TransportService {
      * @returns {this}
      */
     setActivePattern(patternId) {
-        this.engine.activePatternId = patternId;
-
-        if (this.playbackManager) {
-            this.playbackManager.activePatternId = patternId;
-            this.playbackManager._updateLoopSettings();
+        if (this.engine.setActivePattern) {
+            this.engine.setActivePattern(patternId);
+        } else {
+            this.engine.activePatternId = patternId;
+            if (this.playbackManager) this.playbackManager.activePatternId = patternId;
+            this.playbackManager?.reschedule?.('active-pattern-change');
         }
-
-        // Reschedule if playing
-        if (this.playbackManager?.isPlaying) {
-            this.engine.schedulePattern();
-        }
-
         return this;
     }
 
-    /**
-     * Schedule pattern for playback
-     * @param {Object|null} patternData 
-     */
     schedulePattern(patternData = null) {
-        if (!this.playbackManager) return;
-        this.playbackManager._scheduleContent(null, 'pattern-schedule', false);
+        if (this.engine.schedulePattern) return this.engine.schedulePattern(patternData);
+        return this.playbackManager?.reschedule?.('pattern-schedule');
     }
 }

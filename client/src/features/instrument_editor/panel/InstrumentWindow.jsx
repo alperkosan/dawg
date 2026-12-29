@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Faceplate, Keys } from '@/components/plugins/kit';
+import { Keys } from '@/components/plugins/kit';
+import { Faceplate } from '@/components/plugins/kit/Faceplate';
 import { canHaveBack } from '@/lib/audio/instruments/layer/back';
 import { isSynth } from '@/lib/audio/synth/synthPatch';
 import { getPreviewManager } from '@/lib/audio/preview';

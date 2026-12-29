@@ -58,6 +58,7 @@ export function useProjectManager(engineStatus) {
     const [currentProjectTitle, setCurrentProjectTitle] = useState('Untitled Project');
     // Set while somebody else's project is open that the user may look at but not save
     const [foreignProject, setForeignProject] = useState(null);
+    const [saveConflict, setSaveConflict] = useState(false);
     const [showCopyPrompt, setShowCopyPrompt] = useState(false);
     const [templateInitialized, setTemplateInitialized] = useState(false);
     const [isLoadingProject, setIsLoadingProject] = useState(false);
@@ -70,6 +71,9 @@ export function useProjectManager(engineStatus) {
     const projectIdRef = useRef(null);
     const titleRef = useRef('Untitled Project');
     const isForeignRef = useRef(false);
+    // A queue entry keeps the revision of its own editor session. Read its value
+    // when the request starts, after the previous save has advanced it.
+    const revisionRef = useRef({ version: undefined, conflict: false });
     const saveStatusRef = useRef(saveStatus);
     saveStatusRef.current = saveStatus;
     const savesUnderWayRef = useRef(0);
@@ -81,6 +85,14 @@ export function useProjectManager(engineStatus) {
 
     const authSessionRef = useRef(null);
     const loadInFlightRef = useRef(false);
+    // Request lifetime starts before the server answers. The existing workspace
+    // stays playable until a successful, still-current request replaces it.
+    const openingRef = useRef(null);
+    const beginOpening = useCallback(() => {
+        openingRef.current?.abort();
+        openingRef.current = new AbortController();
+        return openingRef.current.signal;
+    }, []);
 
     const toastRef = useRef(null);
     toastRef.current = (key, type, duration) => showToast(t(key), type, duration);
@@ -108,6 +120,8 @@ export function useProjectManager(engineStatus) {
     const projectOpened = useCallback((project) => {
         previewUpdaterRef.current.cancel();
         setShowCopyPrompt(false);
+        revisionRef.current = { version: project?.version, conflict: false };
+        setSaveConflict(false);
         isForeignRef.current = project?.canEdit === false;
         setForeignProject(
             project && project.canEdit === false
@@ -127,6 +141,7 @@ export function useProjectManager(engineStatus) {
     // ---------------------------------------------------------------------------
 
     const resetWorkspaceState = useCallback((reason = 'auth-change') => {
+        openingRef.current?.abort();
         console.log(`🔄 Resetting workspace state due to ${reason}`);
         setProjectLoadAttempted(false);
         setTemplateInitialized(false);
@@ -166,10 +181,12 @@ export function useProjectManager(engineStatus) {
     );
 
     const loadDefaultWorkspace = useCallback(async () => {
+        const signal = beginOpening();
         try {
             setIsLoadingProject(true);
             setLoadingProjectTitle('Çalışma alanı yükleniyor...');
-            const loadedProject = await projectService.loadOrCreateFirstProject();
+            const loadedProject = await projectService.loadOrCreateFirstProject({ signal });
+            if (signal.aborted) return;
             if (loadedProject?.id) {
                 nameProject(loadedProject.id, loadedProject.title);
                 projectOpened(loadedProject);
@@ -182,13 +199,16 @@ export function useProjectManager(engineStatus) {
             }
             await prepareEmptyWorkspace();
         } catch (error) {
+            if (signal.aborted || error.name === 'AbortError') return;
             console.error('❌ Failed to load default workspace:', error);
             await prepareEmptyWorkspace();
         } finally {
-            setIsLoadingProject(false);
-            setLoadingProjectTitle(null);
+            if (!signal.aborted) {
+                setIsLoadingProject(false);
+                setLoadingProjectTitle(null);
+            }
         }
-    }, [nameProject, prepareEmptyWorkspace, projectOpened, tracker]);
+    }, [beginOpening, nameProject, prepareEmptyWorkspace, projectOpened, tracker]);
 
     /** The open project is about to be replaced; stops that if its changes could not be saved. */
     const saveBeforeReplacing = useCallback(async () => {
@@ -199,6 +219,7 @@ export function useProjectManager(engineStatus) {
     }, [tracker]);
 
     const handleProjectSelect = useCallback(async (projectId) => {
+        const signal = beginOpening();
         try {
             console.log('📂 Loading project:', projectId);
             setIsLoadingProject(true);
@@ -210,13 +231,16 @@ export function useProjectManager(engineStatus) {
             });
 
             await saveBeforeReplacing();
+            if (signal.aborted) return;
             setTemplateInitialized(false);
             const project = await projectService.loadProject(projectId, {
+                signal,
                 beforeReplacing: () => {
                     tracker.close();
                     previewUpdaterRef.current.cancel();
                 },
             });
+            if (signal.aborted) return;
             projectOpened(project);
             nameProject(project.id, project.title);
             setLoadingProjectTitle(titleRef.current);
@@ -228,16 +252,19 @@ export function useProjectManager(engineStatus) {
 
             console.log('✅ Project loaded:', project.id);
         } catch (error) {
+            if (signal.aborted || error.name === 'AbortError') return;
             console.error('❌ Failed to load project:', error);
             // Keep projectLoadAttempted = true to prevent infinite retry loops (which trigger 429 rate limits!)
             if (tracker.isOpen()) setTemplateInitialized(true); // the project from before is still there, whole
             else await prepareEmptyWorkspace();
             throw error;
         } finally {
-            setIsLoadingProject(false);
-            setLoadingProjectTitle(null);
+            if (!signal.aborted) {
+                setIsLoadingProject(false);
+                setLoadingProjectTitle(null);
+            }
         }
-    }, [nameProject, prepareEmptyWorkspace, projectOpened, saveBeforeReplacing, tracker]);
+    }, [beginOpening, nameProject, prepareEmptyWorkspace, projectOpened, saveBeforeReplacing, tracker]);
 
     const handleDeleteProject = useCallback(async (projectId) => {
         // In the save queue: a save under way lands first, a later one sees it is gone
@@ -286,7 +313,12 @@ export function useProjectManager(engineStatus) {
     /** Stores what the studio holds at this moment, after the saves that are still under way. */
     const save = useCallback((isAutoSave, { suppressToasts = false } = {}) => {
         const session = tracker.session();
-        const stillOpen = () => tracker.session() === session;
+        const revision = revisionRef.current;
+        const stillOpen = () => tracker.session() === session && revisionRef.current === revision;
+        if (revision.conflict) {
+            if (!isAutoSave) setShowCopyPrompt(true);
+            return Promise.resolve();
+        }
         const contents = `${titleRef.current}\n${projectFingerprint()}`;
         const playback = usePlaybackStore.getState();
         const projectData = {
@@ -312,10 +344,10 @@ export function useProjectManager(engineStatus) {
                 // The save before this one may have been the project's first
                 if (!projectId && stillOpen()) projectId = projectIdRef.current;
                 // Queued while its project was being deleted
-                if (deletedRef.current.has(projectId)) return;
+                if (revision.conflict || deletedRef.current.has(projectId)) return;
                 let project;
                 if (projectId) {
-                    project = (await projectService.saveProject(projectId, projectData, { suppressToasts }))?.project;
+                    project = (await projectService.saveProject(projectId, projectData, { suppressToasts }, revision.version))?.project;
                 } else {
                     project = await projectService.createProject(projectData);
                     projectId = project.id;
@@ -325,6 +357,7 @@ export function useProjectManager(engineStatus) {
                         showInAddress(projectId);
                     }
                 }
+                if (Number.isInteger(project?.version)) revision.version = project.version;
                 if (!isAutoSave) showToast('Project saved successfully', 'success');
                 if (!stillOpen()) return;
 
@@ -339,6 +372,15 @@ export function useProjectManager(engineStatus) {
             } catch (error) {
                 console.error(`❌ Failed to ${isAutoSave ? 'auto-' : ''}save project:`, error);
                 if (stillOpen()) setSaveStatus('error');
+                if (error.code === 'PROJECT_VERSION_CONFLICT') {
+                    revision.conflict = true;
+                    if (stillOpen()) {
+                        previewUpdaterRef.current.cancel();
+                        setSaveConflict(true);
+                        setShowCopyPrompt(true);
+                    }
+                    return;
+                }
                 if (!isAutoSave) showToast(`Failed to save project: ${error.message}`, 'error');
             } finally {
                 savesUnderWayRef.current--;
@@ -382,10 +424,20 @@ export function useProjectManager(engineStatus) {
             ...ProjectSerializer.serializeCurrentState(),
         };
         try {
-            const copy = await projectService.saveAsCopy(currentProjectId, projectData);
+            if (ProjectSerializer.isLost(projectData)) {
+                toastRef.current('project.lost', 'error', 15000);
+                setSaveStatus('error');
+                return;
+            }
+            const copy = revisionRef.current.conflict
+                ? await projectService.createProject({
+                    ...projectData, title: (titleRef.current.slice(0, 244) + ' ' + t('project.copySuffix')).trim(),
+                    isPublic: false, isUnlisted: false,
+                })
+                : await projectService.saveAsCopy(currentProjectId, projectData);
             showToast(t('project.copySaved'), 'success');
             if (tracker.session() !== session) return;
-            projectOpened(null);
+            projectOpened(copy);
             nameProject(copy.id, copy.title);
             showInAddress(copy.id);
             tracker.markSaved(session, `${titleRef.current}\n${contents}`);
@@ -570,6 +622,7 @@ export function useProjectManager(engineStatus) {
         showLoginPrompt,
         showProjectTitleModal,
         foreignProject,
+        saveConflict,
         showCopyPrompt,
 
         // Actions

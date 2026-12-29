@@ -5,6 +5,7 @@
  * Supports normalization, effects, format conversion, and more
  */
 
+import { wavBlob } from './wavWriter.js';
 import { truePeakOf } from './exportLevel.js';
 
 export class AudioProcessor {
@@ -23,7 +24,7 @@ export class AudioProcessor {
    * @param {object} options - Processing options
    * @returns {Promise<AudioBuffer>} Processed audio buffer
    */
-  async processAudio(audioBuffer, options = {}) {
+  async processAudio(audioBuffer, options = {}, { takeOwnership = false } = {}) {
     const {
       normalize = false,
       ceiling = null, // { level, truePeak } a limiter holds the sound under, see exportLevel.js
@@ -40,8 +41,9 @@ export class AudioProcessor {
 
     console.log('🎛️ Processing audio:', options);
 
-    // Gain, normalization and fades share this private copy, even for long songs.
-    let processedBuffer = this._copyAudioBuffer(audioBuffer);
+    // The default protects shared samples. A private, freshly rendered mix may
+    // transfer ownership so normalization and fades can run on its PCM in place.
+    let processedBuffer = takeOwnership ? audioBuffer : this._copyAudioBuffer(audioBuffer);
 
     // Apply gain
     if (gain !== 1.0) {
@@ -111,7 +113,7 @@ export class AudioProcessor {
     return this._applyGain(audioBuffer, normalizationFactor);
   }
 
-  /** Only called on the working copy owned by processAudio. */
+  /** Only called on a buffer owned by processAudio. */
   _applyGain(audioBuffer, gainValue) {
     for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
       const samples = audioBuffer.getChannelData(channel);
@@ -317,74 +319,7 @@ export class AudioProcessor {
    * Convert AudioBuffer to WAV blob
    */
   async audioBufferToWav(audioBuffer, bitDepth = 16) {
-    const numberOfChannels = audioBuffer.numberOfChannels;
-    const length = audioBuffer.length;
-    const sampleRate = audioBuffer.sampleRate;
-    const bytesPerSample = bitDepth / 8;
-
-    // Calculate buffer size
-    const bufferLength = 44 + length * numberOfChannels * bytesPerSample;
-    const header = new ArrayBuffer(44);
-    const view = new DataView(header);
-
-    // WAV header
-    const writeString = (offset, string) => {
-      for (let i = 0; i < string.length; i++) {
-        view.setUint8(offset + i, string.charCodeAt(i));
-      }
-    };
-
-    let pos = 0;
-
-    // RIFF header
-    writeString(pos, 'RIFF'); pos += 4;
-    view.setUint32(pos, bufferLength - 8, true); pos += 4;
-    writeString(pos, 'WAVE'); pos += 4;
-
-    // fmt chunk (format tag: 3 = IEEE Float for 32-bit, 1 = PCM integer for 16/24-bit)
-    writeString(pos, 'fmt '); pos += 4;
-    view.setUint32(pos, 16, true); pos += 4; // chunk size
-    view.setUint16(pos, bitDepth === 32 ? 3 : 1, true); pos += 2;
-    view.setUint16(pos, numberOfChannels, true); pos += 2;
-    view.setUint32(pos, sampleRate, true); pos += 4;
-    view.setUint32(pos, sampleRate * numberOfChannels * bytesPerSample, true); pos += 4;
-    view.setUint16(pos, numberOfChannels * bytesPerSample, true); pos += 2;
-    view.setUint16(pos, bitDepth, true); pos += 2;
-
-    // data chunk
-    writeString(pos, 'data'); pos += 4;
-    view.setUint32(pos, length * numberOfChannels * bytesPerSample, true); pos += 4;
-
-    // Blob snapshots each block, so the encoder needs no song-sized scratch buffer.
-    const sides = Array.from({ length: numberOfChannels }, (_, c) => audioBuffer.getChannelData(c));
-    const parts = [header];
-    const blockFrames = 1 << 18;
-    const stride = numberOfChannels * bytesPerSample;
-    const block = new DataView(new ArrayBuffer(Math.min(length, blockFrames) * stride));
-    for (let start = 0; start < length; start += blockFrames) {
-      const end = Math.min(length, start + blockFrames);
-      let offset = 0;
-      for (let i = start; i < end; i++) {
-        for (let channel = 0; channel < numberOfChannels; channel++) {
-          const sample = sides[channel][i];
-          if (bitDepth === 32) {
-            block.setFloat32(offset, sample, true);
-          } else {
-            const clamped = Math.max(-1, Math.min(1, sample));
-            if (bitDepth === 16) {
-              block.setInt16(offset, Math.round(clamped * (clamped < 0 ? 0x8000 : 0x7FFF)), true);
-            } else if (bitDepth === 24) {
-              const pcm = Math.round(clamped * (clamped < 0 ? 0x800000 : 0x7FFFFF));
-              block.setUint16(offset, pcm & 0xFFFF, true);
-              block.setUint8(offset + 2, (pcm >> 16) & 0xFF);
-            }
-          }
-          offset += bytesPerSample;
-        }
-      }
-      parts.push(new Blob([new Uint8Array(block.buffer, 0, offset)]));
-    }
-    return new Blob(parts, { type: 'audio/wav' });
+    return wavBlob(audioBuffer, bitDepth);
   }
 
   // =================== UTILITY METHODS ===================

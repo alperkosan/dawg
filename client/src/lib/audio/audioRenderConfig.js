@@ -125,7 +125,19 @@ export function checkRenderSize(frames, sampleRate, channels = DEFAULT_CHANNELS)
   }
   const maxFrames = Math.floor(RENDER_CONFIG.MAX_BUFFER_BYTES / (channels * Float32Array.BYTES_PER_ELEMENT));
   if (frames > maxFrames) {
-    throw new RangeError(`Audio exceeds the buffer limit (${Math.floor(maxFrames / sampleRate)}s including tails at ${sampleRate} Hz). Choose a lower sample rate or a shorter range.`);
+    const seconds = frames / sampleRate;
+    const choices = Object.values(QUALITY_PRESETS).map(preset => preset.sampleRate)
+      .filter(rate => Math.ceil(seconds * rate) <= maxFrames).sort((a, b) => b - a);
+    const budgetMiB = RENDER_CONFIG.MAX_BUFFER_BYTES / 1048576;
+    const limit = Math.floor(maxFrames / sampleRate);
+    const rates = choices.join(', ');
+    const error = new RangeError(
+      `Audio exceeds the ${budgetMiB} MiB buffer limit (${Math.ceil(seconds)}s including tails, maximum ${limit}s at ${sampleRate} Hz). ` +
+      (rates ? `Try ${rates} Hz or a shorter range.` : 'Choose a shorter range.')
+    );
+    error.messageTr = `Efekt kuyruklarıyla ${Math.ceil(seconds)} sn. ${sampleRate} Hz için ${budgetMiB} MiB sınırı ${limit} sn. ` +
+      (rates ? `${rates} Hz veya daha kısa bir aralık seç.` : 'Daha kısa bir aralık seç.');
+    throw error;
   }
 }
 

@@ -1,13 +1,4 @@
-/**
- * PerformanceOverlay - Real-time Performance Monitor UI
- *
- * Displays live CPU, memory, active voices, instruments, effects,
- * real AudioContext latency, sample rate, and actionable warnings.
- *
- * Toggle by clicking the TopToolbar CPU meter or pressing Ctrl+Shift+M.
- */
-
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { Activity, AlertTriangle, RotateCcw, X } from 'lucide-react';
 import EventBus from '@/lib/core/EventBus';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -22,7 +13,7 @@ export function PerformanceOverlay({ performanceMonitor }) {
   const [metrics, setMetrics] = useState(null);
   const [warnings, setWarnings] = useState([]);
 
-  const readCurrentSnapshot = () => {
+  const readCurrentSnapshot = useCallback(() => {
     const monitor = performanceMonitor || AudioEngineGlobal.get()?.performanceService;
     if (monitor?.getMetrics) {
       setMetrics(monitor.getMetrics());
@@ -30,43 +21,27 @@ export function PerformanceOverlay({ performanceMonitor }) {
         setWarnings(monitor.getWarnings());
       }
     }
-  };
-
-  useEffect(() => {
-    const handleUpdate = (newMetrics) => {
-      setMetrics(newMetrics);
-    };
-
-    const handleWarnings = (newWarnings) => {
-      setWarnings(Array.isArray(newWarnings) ? newWarnings : []);
-    };
-
-    const handleToggle = () => {
-      setVisible((prev) => {
-        const next = !prev;
-        if (next) {
-          readCurrentSnapshot();
-        }
-        EventBus.emit('ui:performance-overlay-state', next);
-        return next;
-      });
-    };
-
-    EventBus.on('PERFORMANCE_UPDATE', handleUpdate);
-    EventBus.on('PERFORMANCE_WARNING', handleWarnings);
-    EventBus.on('ui:toggle-performance-overlay', handleToggle);
-
-    return () => {
-      EventBus.off('PERFORMANCE_UPDATE', handleUpdate);
-      EventBus.off('PERFORMANCE_WARNING', handleWarnings);
-      EventBus.off('ui:toggle-performance-overlay', handleToggle);
-    };
   }, [performanceMonitor]);
 
-  const handleClose = () => {
-    setVisible(false);
-    EventBus.emit('ui:performance-overlay-state', false);
-  };
+  useEffect(() => {
+    const toggle = () => setVisible(previous => !previous);
+    EventBus.on('ui:toggle-performance-overlay', toggle);
+    return () => EventBus.off('ui:toggle-performance-overlay', toggle);
+  }, []);
+
+  useEffect(() => {
+    EventBus.emit('ui:performance-overlay-state', visible);
+    if (!visible) return;
+    readCurrentSnapshot();
+    EventBus.on('PERFORMANCE_UPDATE', setMetrics);
+    EventBus.on('PERFORMANCE_WARNING', setWarnings);
+    return () => {
+      EventBus.off('PERFORMANCE_UPDATE', setMetrics);
+      EventBus.off('PERFORMANCE_WARNING', setWarnings);
+    };
+  }, [visible, readCurrentSnapshot]);
+
+  const handleClose = () => setVisible(false);
 
   const handleResetPeak = () => {
     const monitor = performanceMonitor || AudioEngineGlobal.get()?.performanceService;
@@ -79,9 +54,8 @@ export function PerformanceOverlay({ performanceMonitor }) {
   }
 
   const m = metrics || {
-    cpuUsage: 0,
-    cpuAverage: 0,
-    cpuPeak: 0,
+    cpuUsage: null,
+    cpuPeak: null,
     memoryUsed: 0,
     memoryTotal: 0,
     memoryPercent: 0,
@@ -92,11 +66,15 @@ export function PerformanceOverlay({ performanceMonitor }) {
     activeEffects: 0,
     bypassedEffects: 0,
     audioLatency: 0,
-    sampleRate: 48000,
+    sampleRate: null,
     contextState: 'suspended',
     sessionDuration: 0,
   };
 
+  const unavailable = isTr ? 'Desteklenmiyor' : 'Unsupported';
+  const dspAvailable = Number.isFinite(m.cpuUsage);
+  const render = m.renderTiming;
+  const ms = value => Number.isFinite(value) ? `${value.toFixed(1)} ms` : '—';
   const cpuStatus = getStatus(m.cpuUsage, 65, 85);
   const memoryStatus = getStatus(m.memoryPercent, 70, 85);
   const engineStateLabel = m.contextState === 'running'
@@ -131,41 +109,36 @@ export function PerformanceOverlay({ performanceMonitor }) {
       </div>
 
       <div className="performance-overlay__content">
-        {/* CPU */}
         <div className="performance-metric">
           <div className="performance-metric__row">
-            <span className="performance-metric__label">{isTr ? 'İşlemci (CPU)' : 'CPU Load'}</span>
+            <span className="performance-metric__label">{isTr ? 'Ses işleme (DSP)' : 'Audio render (DSP)'}</span>
             <span className="performance-metric__meta">
-              {isTr ? 'Ort' : 'Avg'}: {Math.round(m.cpuAverage || 0)}% · {isTr ? 'Tepe' : 'Peak'}: {Math.round(m.cpuPeak || 0)}%
+              {dspAvailable
+                ? `${isTr ? 'Tepe' : 'Peak'} ${m.cpuPeak == null ? '—' : Math.round(m.cpuPeak) + '%'}`
+                : (isTr ? 'Ölçüm yok' : 'Unavailable')}
             </span>
           </div>
-          <div className={`performance-bar performance-bar--${cpuStatus}`}>
-            <div
-              className="performance-bar__fill"
-              style={{ width: `${Math.min(100, Math.round(m.cpuUsage || 0))}%` }}
-            />
-            <span className="performance-bar__text">{Math.round(m.cpuUsage || 0)}%</span>
-          </div>
+          {dspAvailable && (
+            <div className={`performance-bar performance-bar--${cpuStatus}`}>
+              <div className="performance-bar__fill" style={{ width: `${Math.min(100, m.cpuUsage)}%` }} />
+              <span className="performance-bar__text">{Math.round(m.cpuUsage)}%</span>
+            </div>
+          )}
         </div>
 
-        {/* Memory */}
         <div className="performance-metric">
           <div className="performance-metric__row">
-            <span className="performance-metric__label">
-              {isTr ? 'Bellek (JS Heap)' : 'Memory (JS Heap)'}
-              {!m.memorySupported && (isTr ? ' · tahmini' : ' · est.')}
-            </span>
+            <span className="performance-metric__label">{isTr ? 'Bellek (JS Heap)' : 'Memory (JS Heap)'}</span>
             <span className="performance-metric__meta">
-              {m.memoryUsed} MB / {m.memoryTotal} MB
+              {m.memorySupported ? `${m.memoryUsed} / ${m.memoryTotal} MiB` : unavailable}
             </span>
           </div>
-          <div className={`performance-bar performance-bar--${memoryStatus}`}>
-            <div
-              className="performance-bar__fill"
-              style={{ width: `${Math.min(100, m.memoryPercent || 0)}%` }}
-            />
-            <span className="performance-bar__text">{m.memoryPercent || 0}%</span>
-          </div>
+          {m.memorySupported && (
+            <div className={`performance-bar performance-bar--${memoryStatus}`}>
+              <div className="performance-bar__fill" style={{ width: `${m.memoryPercent}%` }} />
+              <span className="performance-bar__text">{m.memoryPercent}%</span>
+            </div>
+          )}
         </div>
 
         {/* Activity Grid */}
@@ -193,12 +166,34 @@ export function PerformanceOverlay({ performanceMonitor }) {
         {/* Audio Hardware Info */}
         <div className="performance-audio">
           <div className="performance-audio__item">
-            <span>{isTr ? 'Donanım Gecikmesi' : 'Hardware Latency'}</span>
-            <strong>{m.audioLatency > 0 ? `${m.audioLatency.toFixed(1)} ms` : '—'}</strong>
+            <span>{isTr ? 'Çıkış kesintileri' : 'Output underruns'}</span>
+            <strong>{m.dropouts == null ? unavailable : `${m.dropouts} · ${ms(m.dropoutDurationMs)}`}</strong>
           </div>
           <div className="performance-audio__item">
-            <span>Sample Rate</span>
-            <strong>{(m.sampleRate / 1000).toFixed(1).replace('.0', '')} kHz</strong>
+            <span>{isTr ? 'Geç / atlanan nota' : 'Late / skipped notes'}</span>
+            <strong>{m.lateNotes == null ? '—' : `${m.lateNotes} / ${m.missedNotes}`}</strong>
+          </div>
+          <div className="performance-audio__item">
+            <span>{isTr ? 'En geç nota teslimi' : 'Worst note delay'}</span>
+            <strong>{ms(m.worstNoteDelayMs)}</strong>
+          </div>
+          <div className="performance-audio__item">
+            <span>{isTr ? 'Arayüz güncellemesi p95' : 'UI update p95'}</span>
+            <strong>{ms(m.uiFrame?.p95Ms)}</strong>
+          </div>
+          <div className="performance-audio__item">
+            <span>{isTr ? 'Son çevrimdışı render' : 'Last offline render'}</span>
+            <strong>{render ? ms(render.elapsedMs) + (render.speed ? ` · ${render.speed.toFixed(1)}×` : '') : '—'}</strong>
+          </div>
+          <div className="performance-audio__item">
+            <span>{m.averageLatencyMs != null
+              ? (isTr ? 'Ort. çıkış gecikmesi' : 'Mean output latency')
+              : (isTr ? 'Çıkış gecikmesi' : 'Output latency')}</span>
+            <strong>{ms(m.averageLatencyMs ?? (m.audioLatency > 0 ? m.audioLatency : null))}</strong>
+          </div>
+          <div className="performance-audio__item">
+            <span>{isTr ? 'Örnekleme hızı' : 'Sample rate'}</span>
+            <strong>{m.sampleRate ? (m.sampleRate / 1000).toFixed(1).replace('.0', '') + ' kHz' : '—'}</strong>
           </div>
           <div className="performance-audio__item">
             <span>{isTr ? 'Oturum Süresi' : 'Session Time'}</span>

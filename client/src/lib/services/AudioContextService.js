@@ -63,7 +63,6 @@ export class AudioContextService {
   }
 
   static async setAudioEngine(engine) {
-    const isNewEngine = this.audioEngine !== engine;
     this.audioEngine = engine;
 
     // Initialize AudioAssetManager with AudioContext
@@ -132,7 +131,6 @@ export class AudioContextService {
     // Initial sync
     const syncService = (await import('./EngineStateSyncService.js')).EngineStateSyncService.getInstance();
     await syncService.syncMixerTracks();
-    await syncService.syncInstrumentsToMixerInserts(true); // silent = true
 
     // Debounce timer for structural syncs
     let structuralSyncTimer = null;
@@ -174,239 +172,16 @@ export class AudioContextService {
     console.log('✅ Store subscriptions set up successfully');
   }
 
-  /**
-   * Normalize legacy send formats (object) into modern array structure
-   * @param {object} track
-   * @returns {Array<{busId: string, level: number, preFader: boolean}>}
-   */
-  static _normalizeTrackSends(track) {
-    if (!track) return [];
-    if (Array.isArray(track.sends)) {
-      return track.sends
-        .filter(send => send && send.busId)
-        .map(send => ({
-          busId: send.busId,
-          level: typeof send.level === 'number' ? Math.max(0, Math.min(1, send.level)) : 0,
-          preFader: !!send.preFader
-        }));
-    }
-    if (!track.sends || typeof track.sends !== 'object') return [];
-    return Object.entries(track.sends)
-      .filter(([key]) => key && !key.endsWith('_muted'))
-      .map(([busId, value]) => {
-        const numericValue = typeof value === 'number' ? value : 0;
-        const levelLinear = numericValue > 1 ? Math.pow(10, numericValue / 20) : numericValue;
-        return {
-          busId,
-          level: Math.max(0, Math.min(1, levelLinear)),
-          preFader: false
-        };
-      });
-  }
-
-  /**
-   * Sync mixer tracks from store to audio engine
-   */
+  // Legacy callers share the same in-flight mixer and instrument creation promises.
   static async _syncMixerTracksToAudioEngine() {
-    if (!this.audioEngine) {
-      console.warn('⚠️ Cannot sync mixer tracks: audio engine not ready');
-      this.pendingMixerSync = true;
-      return;
-    }
+    const { EngineStateSyncService } = await import('./EngineStateSyncService.js');
     this.pendingMixerSync = false;
-
-    try {
-      let mixerTracks = [];
-      try {
-        const { useMixerStore } = await import('@/store/useMixerStore');
-        const state = useMixerStore.getState();
-        mixerTracks = state.mixerTracks || [];
-      } catch (importError) {
-        if (typeof window !== 'undefined' && window.__DAWG_STORES__?.useMixerStore) {
-          const state = window.__DAWG_STORES__.useMixerStore.getState();
-          mixerTracks = state.mixerTracks || [];
-        } else {
-          console.warn('⚠️ Cannot access mixer store - mixer tracks may not be synced');
-          return;
-        }
-      }
-
-      console.log(`🎛️ Syncing ${mixerTracks.length} mixer tracks to audio engine...`);
-
-      const normalizedTracks = mixerTracks.map(track => ({
-        ...track,
-        sends: this._normalizeTrackSends(track)
-      }));
-
-      const trackMap = new Map(normalizedTracks.map(track => [track.id, track]));
-
-      const ensureInsertForTrack = (track) => {
-        if (!track) return null;
-        try {
-          // Loading an instrument may already have opened its insert, still at the default level
-          const insert = this.audioEngine.mixerInserts?.get(track.id)
-            || this.createMixerInsert(track.id, track.name || track.id);
-          if (insert) {
-            if (typeof track.volume === 'number') insert.setGain(Math.pow(10, track.volume / 20));
-            if (typeof track.pan === 'number') insert.setPan(track.pan);
-          }
-          return insert || null;
-        } catch (error) {
-          console.error(`❌ Failed to create mixer insert for track ${track.id}:`, error);
-          return null;
-        }
-      };
-
-      for (const track of normalizedTracks) {
-        const insert = ensureInsertForTrack(track);
-        if (!insert) continue;
-
-        if (track.insertEffects && Array.isArray(track.insertEffects) && track.insertEffects.length > 0) {
-          for (const effect of track.insertEffects) {
-            try {
-              const effectExists = insert.effects?.has(effect.id);
-              if (!effectExists) {
-                let mergedSettings = effect.settings || {};
-                if (effect.type === 'Compressor') {
-                  const { pluginConfig } = await import('@/config/pluginConfig.jsx');
-                  const compressorDefaults = pluginConfig?.Compressor?.defaultSettings || {};
-                  mergedSettings = { ...compressorDefaults, ...mergedSettings };
-                }
-                await this.audioEngine.addEffectToInsert(
-                  track.id,
-                  effect.type,
-                  mergedSettings,
-                  effect.id
-                );
-              }
-              if (insert.effects?.has(effect.id)) {
-                const bypassState = effect.bypass === true;
-                insert.setEffectBypass(effect.id, bypassState);
-              }
-            } catch (error) {
-              console.error(`❌ Failed to add effect ${effect.type} to insert ${track.id}:`, error);
-            }
-          }
-        }
-      }
-
-      this.audioEngine.mixerService?.connectSidechains(normalizedTracks);
-
-      for (const track of normalizedTracks) {
-        if (!track.sends.length) continue;
-        const sourceInsert = ensureInsertForTrack(track);
-        if (!sourceInsert) continue;
-
-        for (const send of track.sends) {
-          if (!send?.busId) continue;
-          let busInsert = this.audioEngine.mixerInserts?.get(send.busId);
-          if (!busInsert) {
-            const busTrackState = trackMap.get(send.busId);
-            busInsert = ensureInsertForTrack(busTrackState);
-          }
-          if (!busInsert) continue;
-
-          const level = typeof send.level === 'number' ? send.level : 0;
-          const hasSend = sourceInsert?.sends && typeof sourceInsert.sends.has === 'function'
-            ? sourceInsert.sends.has(send.busId)
-            : false;
-
-          if (hasSend) {
-            try { sourceInsert.setSendLevel(send.busId, level); } catch (e) { console.warn(e); }
-            continue;
-          }
-          try {
-            this.audioEngine.createSend(track.id, send.busId, level, !!send.preFader);
-          } catch (error) {
-            console.error(`❌ Failed to recreate send ${track.id} → ${send.busId}:`, error);
-          }
-        }
-      }
-
-      if (typeof this.audioEngine.refreshAllMixerConnections === 'function') {
-        this.audioEngine.refreshAllMixerConnections();
-      }
-
-      await this._syncInstrumentsToMixerInserts();
-    } catch (error) {
-      console.error('❌ Failed to sync mixer tracks:', error);
-    }
+    return EngineStateSyncService.getInstance().syncMixerTracks();
   }
 
-  /**
-   * Sync existing instruments to mixer inserts
-   */
   static async _syncInstrumentsToMixerInserts() {
-    if (!this.audioEngine) return;
-
-    try {
-      let instruments = [];
-      try {
-        const { useInstrumentsStore } = await import('@/store/useInstrumentsStore');
-        const state = useInstrumentsStore.getState();
-        instruments = state.instruments || [];
-      } catch (importError) {
-        if (typeof window !== 'undefined' && window.__DAWG_STORES__?.useInstrumentsStore) {
-          const state = window.__DAWG_STORES__.useInstrumentsStore.getState();
-          instruments = state.instruments || [];
-        } else return;
-      }
-
-      console.log(`🎵 Syncing ${instruments.length} instruments to mixer inserts...`);
-
-      for (const instrument of instruments) {
-        if (!instrument.mixerTrackId) continue;
-
-        let audioEngineInstrument = this.audioEngine.instruments?.get(instrument.id);
-
-        if (!audioEngineInstrument) {
-          try {
-            if (instrument.type === 'sample' && instrument.url && !instrument.audioBuffer) {
-              try {
-                await this.audioEngine.preloadSamples([instrument]);
-              } catch (e) {
-                // Ignore
-              }
-            }
-            await this.audioEngine.createInstrument(instrument);
-            audioEngineInstrument = this.audioEngine.instruments?.get(instrument.id);
-            if (audioEngineInstrument) continue;
-            else continue;
-          } catch (createError) {
-            console.error(`❌ Failed to create instrument ${instrument.id}:`, createError);
-            continue;
-          }
-        }
-
-        let mixerInsert = this.audioEngine.mixerInserts?.get(instrument.mixerTrackId);
-        if (!mixerInsert) {
-          try {
-            mixerInsert = this.createMixerInsert(instrument.mixerTrackId, instrument.mixerTrackId);
-            if (!mixerInsert) continue;
-            await new Promise(resolve => setTimeout(resolve, 10));
-          } catch (createError) {
-            continue;
-          }
-        }
-
-        const currentRoute = this.audioEngine.instrumentToInsert?.get(instrument.id);
-        let needsRouting = true;
-        if (currentRoute === instrument.mixerTrackId) {
-          const insert = this.audioEngine.mixerInserts?.get(instrument.mixerTrackId);
-          const audioInstrument = this.audioEngine.instruments?.get(instrument.id);
-          if (insert && audioInstrument?.output) {
-            const isConnected = insert.instruments?.has(instrument.id);
-            if (isConnected) needsRouting = true; // Force verify Wasm route
-          }
-        }
-
-        if (needsRouting) {
-          await this.routeInstrumentWithRetry(instrument.id, instrument.mixerTrackId, 5, 100);
-        }
-      }
-    } catch (error) {
-      console.error('❌ Failed to sync instruments:', error);
-    }
+    const { EngineStateSyncService } = await import('./EngineStateSyncService.js');
+    return EngineStateSyncService.getInstance().syncInstrumentsToMixerInserts();
   }
 
   // =================== BRIDGE METHODS ===================

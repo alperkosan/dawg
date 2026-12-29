@@ -5,6 +5,8 @@
  * Supports real-time and offline rendering of patterns and arrangements
  */
 
+import { wavBlob } from './wavWriter.js';
+import { measureRendering } from './renderTiming.js';
 import { mixInput } from './offlineMix.js';
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
@@ -191,7 +193,7 @@ const effectsReady = (context) => Promise.all([readyForRender(context), roomsRea
 
 async function renderAligned(context, trim) {
   await effectsReady(context);
-  const raw = await context.startRendering();
+  const raw = await measureRendering(context);
   if (!trim) return raw;
   const out = context.createBuffer(raw.numberOfChannels, raw.length - trim, raw.sampleRate);
   for (let ch = 0; ch < raw.numberOfChannels; ch++) out.getChannelData(ch).set(raw.getChannelData(ch).subarray(trim));
@@ -915,7 +917,7 @@ export class RenderEngine {
 
       // Render
       await effectsReady(offlineContext);
-      const renderedBuffer = await offlineContext.startRendering();
+      const renderedBuffer = await measureRendering(offlineContext);
 
       console.log(`🎬 Sample rendered: ${renderedBuffer.duration.toFixed(2)}s`);
       return renderedBuffer;
@@ -1008,7 +1010,7 @@ export class RenderEngine {
 
       // Render offline context
       await effectsReady(offlineContext);
-      let renderedBuffer = await offlineContext.startRendering();
+      let renderedBuffer = await measureRendering(offlineContext);
 
       // Normalize if requested
       if (normalize) {
@@ -1627,57 +1629,10 @@ export class RenderEngine {
   }
 
   /**
-   * Convert AudioBuffer to WAV Blob for download/storage (zero-alloc direct DataView write)
+   * The consolidation cache expects a synchronous 16-bit Blob.
    */
   audioBufferToWav(buffer) {
-    const numberOfChannels = buffer.numberOfChannels;
-    const sampleRate = buffer.sampleRate;
-    const length = buffer.length;
-    const format = 1; // PCM
-    const bitDepth = 16;
-
-    const bytesPerSample = bitDepth / 8;
-    const blockAlign = numberOfChannels * bytesPerSample;
-    const dataLength = length * blockAlign;
-    const arrayBuffer = new ArrayBuffer(44 + dataLength);
-    const view = new DataView(arrayBuffer);
-
-    const writeString = (offset, string) => {
-      for (let i = 0; i < string.length; i++) {
-        view.setUint8(offset + i, string.charCodeAt(i));
-      }
-    };
-
-    writeString(0, 'RIFF');
-    view.setUint32(4, 36 + dataLength, true);
-    writeString(8, 'WAVE');
-    writeString(12, 'fmt ');
-    view.setUint32(16, 16, true);
-    view.setUint16(20, format, true);
-    view.setUint16(22, numberOfChannels, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * blockAlign, true);
-    view.setUint16(32, blockAlign, true);
-    view.setUint16(34, bitDepth, true);
-    writeString(36, 'data');
-    view.setUint32(40, dataLength, true);
-
-    const channels = [];
-    for (let c = 0; c < numberOfChannels; c++) {
-      channels.push(buffer.getChannelData(c));
-    }
-
-    let offset = 44;
-    for (let i = 0; i < length; i++) {
-      for (let c = 0; c < numberOfChannels; c++) {
-        const s = channels[c][i];
-        const clamped = s > 1 ? 1 : s < -1 ? -1 : s;
-        view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7FFF, true);
-        offset += 2;
-      }
-    }
-
-    return new Blob([arrayBuffer], { type: 'audio/wav' });
+    return wavBlob(buffer, 16, true);
   }
 
   /**
@@ -2228,13 +2183,14 @@ export class RenderEngine {
       onProgress?.({ stage: 'rendering', progress: 0.45 });
       await effectsReady(offlineContext);
       mover.write(automation, beatAt, WINDOW + MARGIN); // some of them only exist now
-      const rawBuffer = await offlineContext.startRendering();
+      const rawBuffer = await measureRendering(offlineContext);
       const tRendered = performance.now();
       onProgress?.({ stage: 'postprocessing', progress: 0.85 });
 
       // Post-process: trim leading ADC latency + apply FL tailMode ('cut' | 'wrap' | 'leave')
       const finalBuffer = this._finalizeConsolidatedBuffer(rawBuffer, {
         adcTrimFrames: trim,
+        pcmViewOnly: options.pcmViewOnly,
         selectionFrames,
         tailMode,
         sampleRate
@@ -2279,7 +2235,7 @@ export class RenderEngine {
    * Trim ADC latency offset and apply FL Studio tail mode ('cut' | 'wrap' | 'leave')
    * @private
    */
-  _finalizeConsolidatedBuffer(rawBuffer, { adcTrimFrames = 0, selectionFrames, tailMode = 'leave', sampleRate }) {
+  _finalizeConsolidatedBuffer(rawBuffer, { adcTrimFrames = 0, selectionFrames, tailMode = 'leave', sampleRate, pcmViewOnly = false }) {
     const numChannels = rawBuffer.numberOfChannels;
     const rawLen = rawBuffer.length;
     const startFrame = Math.min(Math.max(0, adcTrimFrames), Math.max(0, rawLen - 1));
@@ -2350,15 +2306,22 @@ export class RenderEngine {
     const cushionFrames = lastActiveFrame > targetSelectionFrames ? Math.round(sampleRate * 0.03) : 0;
     const finalFrames = Math.min(availableFrames, Math.max(targetSelectionFrames, lastActiveFrame + cushionFrames));
 
-    const out = createBuffer(numChannels, finalFrames, sampleRate);
+    // Only file-only export may consume the private render result in place.
+    // Live playback, freeze, and previews still need an actual AudioBuffer.
+    const out = pcmViewOnly ? {
+      length: finalFrames,
+      numberOfChannels: numChannels,
+      sampleRate,
+      duration: finalFrames / sampleRate,
+      getChannelData: c => rawBuffer.getChannelData(c).subarray(startFrame, startFrame + finalFrames),
+    } : createBuffer(numChannels, finalFrames, sampleRate);
     // A sound that is still going when the render ends (vinyl noise) is faded over its tail, not chopped off
     const endless = lastActiveFrame > targetSelectionFrames && lastActiveFrame + cushionFrames >= availableFrames;
     const tailFade = endless ? Math.min(Math.round(sampleRate * 0.4), finalFrames - targetSelectionFrames) : 0;
     const fadeSamples = Math.min(Math.max(Math.round(sampleRate * 0.012), tailFade), finalFrames);
     for (let c = 0; c < numChannels; c++) {
-      const src = rawBuffer.getChannelData(c);
       const dst = out.getChannelData(c);
-      dst.set(src.subarray(startFrame, startFrame + finalFrames));
+      if (!pcmViewOnly) dst.set(rawBuffer.getChannelData(c).subarray(startFrame, startFrame + finalFrames));
       // At least 12ms of fade-out at the very end to guarantee zero end-of-buffer click
       for (let i = 0; i < fadeSamples; i++) {
         const idx = finalFrames - fadeSamples + i;

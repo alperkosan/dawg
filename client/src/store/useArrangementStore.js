@@ -930,6 +930,41 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     return get().addArrangementClip(clip);
   },
 
+  // A loop pass and its alternatives share one source. Keep every region, but
+  // play only the latest complete one unless the musician selects another.
+  addRecordingTakes: (trackId, assetId, name, regions) => {
+    const state = get();
+    if (!regions.length || !state.arrangementTracks.some(t => t.id === trackId && !t.locked)) return null;
+    const existing = state.arrangementClips.find(c => c.trackId === trackId && c.takeGroup &&
+      !c.locked && regions.some(r => Math.abs(c.startTime - r.startTime) < 1e-6));
+    const takeGroup = existing?.takeGroup || nanoid();
+    const active = regions.findLast(r => r.full) || regions.at(-1);
+    const takes = regions.map(r => {
+      audioAssetManager.addAssetReference(assetId);
+      return {
+        ...createAudioClip(trackId, r.startTime, assetId, r.duration, name),
+        takeGroup, sampleOffset: r.sampleOffset, muted: r !== active
+      };
+    });
+    const before = state.arrangementClips.map(c => c.takeGroup === takeGroup && c.trackId === trackId && !c.locked
+      ? { ...c, muted: true } : c);
+    set({ arrangementClips: [...before, ...takes] });
+    get().pushHistory({ type: 'RECORD_TAKES', snapshot: cloneArrangementSnapshot(state) });
+    get()._notifyArrangementChanged({ type: 'recordTakes', takeGroup });
+    return takes.find(c => !c.muted).id;
+  },
+
+  selectRecordingTake: (clipId) => {
+    const state = get();
+    const take = state.arrangementClips.find(c => c.id === clipId && !c.locked && c.takeGroup);
+    if (!take || !state.arrangementTracks.some(t => t.id === take.trackId && !t.locked)) return;
+    const clips = state.arrangementClips.map(c => c.trackId === take.trackId && c.takeGroup === take.takeGroup && !c.locked
+      ? { ...c, muted: c.id !== clipId } : c);
+    set({ arrangementClips: clips });
+    get().pushHistory({ type: 'SELECT_TAKE', snapshot: cloneArrangementSnapshot(state) });
+    get()._notifyArrangementChanged({ type: 'selectTake', clipId });
+  },
+
   addArrangementPatternClip: (trackId, startTime, patternId, duration, instrumentId, name) => {
     const clip = createPatternClip(trackId, startTime, patternId, duration, instrumentId, name);
     return get().addArrangementClip(clip);

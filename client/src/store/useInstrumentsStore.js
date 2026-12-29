@@ -1,5 +1,6 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
+import { getProjectBufferManager } from '@/lib/audio/ProjectBufferManager';
 import { isBass808, nameFromFile } from '@/config/instrumentNames';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
@@ -194,16 +195,8 @@ export const useInstrumentsStore = create((set, get) => ({
     // ✅ PERFORMANCE: Use StoreManager for all side effects
     storeManager.createInstrumentWithSideEffects(newInstrument, mixerTrackId, newName);
 
-    // ✅ NEW: Add buffer to ProjectBufferManager if available
     if (newInstrument.audioBuffer && newInstrument.url) {
-      // Async import to avoid circular dependencies
-      import('@/lib/audio/ProjectBufferManager.js').then(({ getProjectBufferManager }) => {
-        const bufferManager = getProjectBufferManager();
-        bufferManager.addBuffer(newInstrument.url, newInstrument.audioBuffer);
-      }).catch(err => {
-        // Non-critical, just log
-        console.debug('ProjectBufferManager not available:', err);
-      });
+      getProjectBufferManager().addBuffer(newInstrument.url, newInstrument.audioBuffer);
     }
 
     // ✅ NOTE: Instrument creation in AudioEngine is now handled automatically

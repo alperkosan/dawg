@@ -11,6 +11,7 @@
 
 import { create } from 'zustand';
 import { useArrangementStore } from './useArrangementStore';
+import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 
 const createInitialArrangement = (id, name) => ({
   id,
@@ -1003,48 +1004,13 @@ export const useArrangementWorkspaceStore = create((set, get) => ({
 
   // =================== INTERNAL HELPERS ===================
 
-  /**
-   * Notify PlaybackManager to reschedule when clips change
-   * @private
-   */
+  // The facade owns both the clip scheduler and its queue. A manual clear
+  // followed by a seek would silence and schedule the same window twice.
   _notifyPlaybackScheduleChange: (reason = 'clips-changed') => {
-    try {
-      import('../lib/core/AudioEngineGlobal').then(({ AudioEngineGlobal }) => {
-        const audioEngine = AudioEngineGlobal.get();
-        if (audioEngine?.playbackManager) {
-          const playbackManager = audioEngine.playbackManager;
-
-          // Only handle if in song mode
-          if (playbackManager.currentMode === 'song') {
-            if (playbackManager.isPlaying) {
-              // ✅ SMOOTH: Fade out active sources and reschedule from current position
-              console.log(`🔄 Clip ${reason} during playback - fast smooth transition`);
-
-              const currentPos = playbackManager.getCurrentPosition();
-
-              // ✅ OPTIMIZED: Fast fade for responsive editing (15ms fade)
-              playbackManager._clearScheduledEvents(true); // true = use fade
-
-              // Reschedule from current position with minimal lookahead
-              const audioContext = audioEngine.audioContext;
-              const fadeTime = 0.015; // Match optimized fade time (15ms)
-              const startTime = audioContext.currentTime + fadeTime + 0.005; // Wait for fade + 5ms buffer
-
-              // Force immediate scheduling from current position
-              playbackManager._scheduleContent(startTime, reason, true);
-
-              console.log(`✅ Rescheduled from step ${currentPos} (fast transition: ${fadeTime * 1000}ms)`);
-            } else {
-              // ✅ SAFE: Not playing, just clear for next play
-              console.log(`🔄 Clip ${reason} while stopped - cleared`);
-              playbackManager._clearScheduledEvents(false); // No fade when stopped
-            }
-          }
-        }
-      });
-    } catch (error) {
-      console.warn('Failed to notify PlaybackManager:', error);
-    }
+    const playback = AudioEngineGlobal.get()?.playbackFacade;
+    if (playback?.getPlaybackMode() !== 'song') return;
+    if (playback.isPlaying) return playback.reschedule(reason);
+    playback.clearSchedule();
   }
 }));
 

@@ -1,10 +1,12 @@
 // src/layout/WorkspacePanel.jsx
 
 import React, { Suspense } from 'react';
+import EventBus from '@/lib/core/EventBus';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import DraggableWindow from '@/components/layout/DraggableWindow';
 import FileBrowserPanel from '@/features/file_browser/FileBrowserPanel';
 import CoProducerPanel from '@/features/co_producer/CoProducerPanel';
+import { useShallow } from 'zustand/react/shallow';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -32,7 +34,14 @@ import AudioRecordingPanel from '@/components/audio/AudioRecordingPanel';
 
 function WorkspacePanel() {
   const { t } = useLocale();
-  const panelsState = usePanelsStore();
+  const panelsState = usePanelsStore(useShallow(state => ({
+    panels: state.panels, panelStack: state.panelStack, behindFullscreen: state.behindFullscreen,
+    fullscreenPanel: state.fullscreenPanel, workspace: state.workspace,
+    pianoRollInstrumentId: state.pianoRollInstrumentId, editingInstrumentId: state.editingInstrumentId,
+    bringPanelToFront: state.bringPanelToFront, closePanel: state.closePanel,
+    handleMinimize: state.handleMinimize, handleMaximize: state.handleMaximize,
+    updatePanelState: state.updatePanelState
+  })));
   const {
     panels, fullscreenPanel, workspace, pianoRollInstrumentId, editingInstrumentId,
     bringPanelToFront, closePanel, handleMinimize, handleMaximize, updatePanelState
@@ -57,19 +66,22 @@ function WorkspacePanel() {
   const [isResizingRight, setIsResizingRight] = React.useState(false);
   const [isAudioRecordingOpen, setIsAudioRecordingOpen] = React.useState(false);
 
-  // Keyboard shortcut for audio recording (Ctrl+Shift+R)
+  // Ctrl+Shift+R belongs to the browser (hard reload).
   React.useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.ctrlKey && e.shiftKey && e.key === 'R') {
-        e.preventDefault();
-        setIsAudioRecordingOpen(prev => !prev);
-      }
+    const toggle = () => setIsAudioRecordingOpen(open => !open);
+    const handleKeyDown = (event) => {
+      if (!event.ctrlKey || !event.altKey || event.metaKey || event.shiftKey || event.code !== 'KeyR') return;
+      if (event.repeat || event.target?.isContentEditable || event.target?.closest?.('input, textarea, select')) return;
+      event.preventDefault();
+      toggle();
     };
-
+    EventBus.on('ui:toggle-audio-recording', toggle);
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      EventBus.off('ui:toggle-audio-recording', toggle);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
-
 
   const handleMouseDown = (e) => {
     e.preventDefault();
@@ -132,11 +144,14 @@ function WorkspacePanel() {
     };
   }, [isResizingRight]);
 
-  const instruments = useInstrumentsStore(state => state.instruments);
-  const mixerTracks = useMixerStore(state => state.mixerTracks);
-  const { handleMixerEffectChange } = useMixerStore.getState();
-  const pianoRollInstrument = instruments.find(i => i.id === pianoRollInstrumentId);
-  const editingInstrument = instruments.find(i => i.id === editingInstrumentId);
+  const pianoRollInstrument = useInstrumentsStore(state =>
+    pianoRollInstrumentId && state.instruments.find(i => i.id === pianoRollInstrumentId));
+  const editingInstrument = useInstrumentsStore(state =>
+    editingInstrumentId && state.instruments.find(i => i.id === editingInstrumentId));
+  const hasPluginWindow = Object.values(panels).some(panel =>
+    panel.type === 'plugin' && isPanelVisible(panelsState, panel.id));
+  const mixerTracks = useMixerStore(state => hasPluginWindow ? state.mixerTracks : null);
+  const handleMixerEffectChange = useMixerStore(state => state.handleMixerEffectChange);
 
   // Get active theme & effects toggle for atmospheric effects
   const activeTheme = useThemeStore(state => {
@@ -348,7 +363,11 @@ function WorkspacePanel() {
               componentProps.instrument = editingInstrument;
             }
 
-            PanelContent = <PanelComponent {...componentProps} />;
+            PanelContent = (
+              <Suspense fallback={<span role="status">{t('project.loading')}</span>}>
+                <PanelComponent {...componentProps} />
+              </Suspense>
+            );
           }
 
           const shown = fitToWorkspace(panel.position, panel.size || panelDef.initialSize, workspace);

@@ -5,6 +5,7 @@
  * Extracts this complex logic from the legacy AudioContextService.
  */
 
+import { workspaceSignal } from '../project/workspaceLifetime.js';
 import { lacksRecordings, reportMissingSounds } from '../project/missingSounds.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { normalizeEffectParam, normalizeEffectSettings } from '../audio/effects/parameterMappings.js';
@@ -40,9 +41,8 @@ export class EngineStateSyncService {
         if (wasInBatchMode && !enabled) {
             this._pendingBatchSync = false;
             console.log('📦 Batch mode ended - performing final sync...');
-            this.syncMixerTracks();
-            // Critical: Also sync instruments to mixer inserts!
-            this.syncInstrumentsToMixerInserts();
+            // _runSyncMixerTracks finishes by awaiting instrument creation and routing.
+            return this.syncMixerTracks();
         }
     }
 
@@ -155,17 +155,21 @@ export class EngineStateSyncService {
             return this._syncMixerPromise;
         }
 
-        this._syncMixerPromise = this._runSyncMixerTracks().finally(() => {
-            this._syncMixerPromise = null;
-            if (this._resyncMixerAfterCurrent && !this._batchMode) {
-                this._resyncMixerAfterCurrent = false;
-                this.syncMixerTracks();
+        this._syncMixerPromise = (async () => {
+            try {
+                do {
+                    this._resyncMixerAfterCurrent = false;
+                    await this._runSyncMixerTracks();
+                } while (this._resyncMixerAfterCurrent && !this._batchMode);
+            } finally {
+                this._syncMixerPromise = null;
             }
-        });
+        })();
         return this._syncMixerPromise;
     }
 
     async _runSyncMixerTracks() {
+        const signal = workspaceSignal();
         const engine = AudioEngineGlobal.get();
         if (!engine) {
             console.warn('⚠️ Cannot sync mixer tracks: audio engine not ready');
@@ -194,6 +198,7 @@ export class EngineStateSyncService {
 
             console.log(`🎛️ Syncing ${mixerTracks.length} mixer tracks to audio engine...`);
 
+            if (signal.aborted) return;
             const normalizedTracks = mixerTracks.map(track => ({
                 ...track,
                 sends: this._normalizeTrackSends(track)
@@ -248,6 +253,7 @@ export class EngineStateSyncService {
                                     const compressorDefaults = pluginConfig?.Compressor?.defaultSettings || {};
                                     mergedSettings = { ...compressorDefaults, ...mergedSettings };
                                 }
+                                if (signal.aborted) return;
                                 await engine.addEffectToInsert(
                                     track.id,
                                     effect.type,
@@ -255,6 +261,7 @@ export class EngineStateSyncService {
                                     effect.id
                                 );
                             }
+                            if (signal.aborted) return;
                             if (insert.effects?.has(effect.id)) {
                                 const key = `${track.id}:${effect.id}`;
                                 const storeBypass = effect.bypass === true;
@@ -315,9 +322,26 @@ export class EngineStateSyncService {
                 engine.refreshAllMixerConnections();
             }
 
-            await this.syncInstrumentsToMixerInserts();
+            if (!signal.aborted) await this.syncInstrumentsToMixerInserts();
         } catch (error) {
             console.error('❌ Failed to sync mixer tracks:', error);
+        }
+    }
+
+    async _createInstrument(engine, instrument, signal) {
+        try {
+            if (instrument.type === 'sample' && instrument.url && !engine.sampleBuffers?.has(instrument.id)) {
+                await engine.preloadSamples?.([instrument]);
+            }
+            if (signal.aborted) return null;
+            const result = await engine.createInstrument(instrument);
+            if (signal.aborted) return null;
+            const created = engine.instruments?.get(instrument.id) || result;
+            if (lacksRecordings(created)) reportMissingSounds([instrument.name]);
+            return created;
+        } catch (error) {
+            if (!signal.aborted) console.error(`Failed to create instrument ${instrument.id}:`, error);
+            return null;
         }
     }
 
@@ -325,6 +349,7 @@ export class EngineStateSyncService {
      * Sync existing instruments to mixer inserts
      */
     async syncInstrumentsToMixerInserts(silent = false) {
+        const signal = workspaceSignal();
         // If in batch mode, skip (will be called after batch ends)
         if (this._batchMode) return;
 
@@ -348,67 +373,28 @@ export class EngineStateSyncService {
                 console.log(`🎵 Syncing ${instruments.length} instruments to mixer inserts...`);
             }
 
-            // ✅ Track pending instrument creations to prevent duplicates
-            if (!this._pendingInstrumentCreations) {
-                this._pendingInstrumentCreations = new Set();
+            if (signal.aborted) return;
+            // A second sync must wait for the same creation, not report readiness early.
+            // IDs can repeat in the next workspace or in a separate export engine.
+            if (this._creationSignal !== signal || this._creationEngine !== engine) {
+                this._creationSignal = signal;
+                this._creationEngine = engine;
+                this._pendingInstrumentCreations = new Map();
             }
-
-            // ✅ Track initialization promises to wait for completion
-            const initPromises = [];
-
+            const pending = this._pendingInstrumentCreations;
             for (const instrument of instruments) {
+                if (signal.aborted) return;
                 if (!instrument.mixerTrackId) continue;
-
                 let audioEngineInstrument = engine.instruments?.get(instrument.id);
-
-                // ✅ CRITICAL FIX: Check if instrument exists OR is being created
-                if (!audioEngineInstrument && !this._pendingInstrumentCreations.has(instrument.id)) {
-                    try {
-                        // Mark as pending to prevent duplicate creation
-                        this._pendingInstrumentCreations.add(instrument.id);
-
-                        // ✅ FIX: Preload samples even if audioBuffer exists
-                        // For newly added samples, audioBuffer is loaded in UI but needs to be transferred to WASM worklet
-                        // ✅ CRITICAL FIX: Also check for multiSamples (for multisampled instruments like Piano)
-                        if (instrument.type === 'sample' && (instrument.url || (instrument.multiSamples && instrument.multiSamples.length > 0))) {
-                            try {
-                                await engine.preloadSamples([instrument]);
-                            } catch (e) {
-                                console.warn(`Failed to preload sample for ${instrument.id}:`, e);
-                            }
-                        }
-
-                        // ✅ Create instrument and track initialization promise
-                        const creationPromise = engine.createInstrument(instrument)
-                            .then(() => {
-                                // Remove from pending after successful creation
-                                this._pendingInstrumentCreations.delete(instrument.id);
-                                const created = engine.instruments?.get(instrument.id);
-                                if (lacksRecordings(created)) reportMissingSounds([instrument.name]);
-                                return created;
-                            })
-                            .catch((createError) => {
-                                console.error(`❌ Failed to create instrument ${instrument.id}:`, createError);
-                                // Remove from pending even on error to allow retry
-                                this._pendingInstrumentCreations.delete(instrument.id);
-                                return null;
-                            });
-
-                        initPromises.push(creationPromise);
-                        audioEngineInstrument = await creationPromise;
-
-                        if (!audioEngineInstrument) continue;
-                    } catch (createError) {
-                        console.error(`❌ Failed to create instrument ${instrument.id}:`, createError);
-                        this._pendingInstrumentCreations.delete(instrument.id);
-                        continue;
+                if (!audioEngineInstrument) {
+                    if (!pending.has(instrument.id)) {
+                        const creation = this._createInstrument(engine, instrument, signal)
+                            .finally(() => pending.delete(instrument.id));
+                        pending.set(instrument.id, creation);
                     }
-                } else if (this._pendingInstrumentCreations.has(instrument.id)) {
-                    // Instrument is being created, skip for now
-                    if (!silent) {
-                        console.log(`⏳ Instrument ${instrument.id} is being created, skipping...`);
-                    }
-                    continue;
+                    audioEngineInstrument = await pending.get(instrument.id);
+                    if (signal.aborted) return;
+                    if (!audioEngineInstrument) continue;
                 }
 
                 let mixerInsert = engine.mixerInserts?.get(instrument.mixerTrackId);
@@ -437,6 +423,7 @@ export class EngineStateSyncService {
                     // Ported from routeInstrumentWithRetry logic
                     let success = false;
                     for (let attempt = 0; attempt < 5; attempt++) {
+                        if (signal.aborted) return;
                         const insert = engine.mixerInserts?.get(instrument.mixerTrackId);
                         if (audioEngineInstrument.output && insert) {
                             try {
@@ -460,13 +447,6 @@ export class EngineStateSyncService {
                 }
             }
 
-            // ✅ Wait for all instrument initializations to complete
-            if (initPromises.length > 0) {
-                await Promise.all(initPromises);
-                if (!silent) {
-                    console.log(`✅ All ${initPromises.length} instrument initializations completed`);
-                }
-            }
         } catch (error) {
             console.error('❌ Failed to sync instruments:', error);
         }

@@ -1,16 +1,7 @@
-/**
- * PerformanceService - Real-time Performance Tracking for NativeAudioEngineFacade
- *
- * Tracks and emits live DAW performance metrics via EventBus:
- * - Real UI/DSP CPU usage (RealCPUMonitor + active audio workload)
- * - JS Heap memory usage (with safe fallback when performance.memory is unavailable)
- * - Active voices, instruments, and insert effects
- * - Real hardware AudioContext latency, sample rate, and state
- * - Actionable warnings
- *
- * @module lib/core/services/PerformanceService
- */
-
+// Native playback, rendering, note handoff and UI measurements use independent clocks.
+// Missing browser counters remain null and never become synthetic CPU or heap readings.
+import { RenderLoad, readPlaybackStats } from './audioDiagnostics.js';
+import { lastRenderTiming } from '../../audio/renderTiming.js';
 import EventBus from '../EventBus.js';
 import { realCPUMonitor } from '../../utils/RealCPUMonitor.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
@@ -22,8 +13,8 @@ export class PerformanceService {
     constructor(engine) {
         this.engine = engine;
         this.sessionStartTime = Date.now();
-        this.cpuHistory = [];
-        this.maxHistoryLength = 60;
+        this.renderLoad = new RenderLoad();
+        this.lastContext = null;
         this.warnings = [];
 
         this.metrics = {
@@ -35,18 +26,25 @@ export class PerformanceService {
             activeInstruments: 0,
             activeEffects: 0,
             bypassedEffects: 0,
-            cpuUsage: 0,
-            cpuAverage: 0,
-            cpuPeak: 0,
-            memoryUsed: 0,
-            memoryTotal: 0,
-            memoryPercent: 0,
-            memorySupported: typeof performance !== 'undefined' && Boolean(performance.memory),
+            cpuUsage: null,
+            cpuPeak: null,
+            uiFrame: null,
+            renderTiming: null,
+            memoryUsed: null,
+            memoryTotal: null,
+            memoryPercent: null,
+            memorySupported: false,
             audioLatency: 0,
             sampleRate: 48000,
-            bufferSize: 128,
+            bufferSize: null,
             contextState: 'suspended',
-            dropouts: 0,
+            dropouts: null,
+            newDropouts: 0,
+            dropoutDurationMs: null,
+            averageLatencyMs: null,
+            lateNotes: null,
+            missedNotes: null,
+            worstNoteDelayMs: null,
             sessionDuration: 0,
             lastUpdateTime: 0,
         };
@@ -79,6 +77,7 @@ export class PerformanceService {
             this.monitoringInterval = null;
         }
         this.isMonitoring = false;
+        this.renderLoad.detach();
 
         logger.debug(NAMESPACES.PERFORMANCE, 'Performance monitoring stopped');
     }
@@ -91,41 +90,29 @@ export class PerformanceService {
         const audioLatency = this.getAudioLatency();
         const sampleRate = this.audioContext?.sampleRate || this.engine.settings?.sampleRate || 48000;
         const contextState = this.audioContext?.state || 'suspended';
-        const bufferSize = audioLatency > 0
-            ? Math.max(128, Math.round((audioLatency / 1000) * sampleRate))
-            : 128;
+        const bufferSize = this.audioContext?.renderQuantumSize ?? null;
+        if (this.isMonitoring) this.renderLoad.attach(this.audioContext);
+        const load = this.renderLoad.read(now);
+        const newContext = this.audioContext !== this.lastContext;
+        this.lastContext = this.audioContext;
+        const playback = readPlaybackStats(this.audioContext);
+        const dropouts = playback?.count ?? null;
+        const newDropouts = newContext || dropouts === null || this.metrics.dropouts === null
+            ? 0 : Math.max(0, dropouts - this.metrics.dropouts);
+        const timing = this.engine.schedulerService?.stats;
+        const uiFrame = realCPUMonitor.getFrameStats();
 
-        // Real UI frame CPU + lightweight audio DSP load estimate when AudioContext is active
-        const uiCpu = realCPUMonitor.getCPUUsage();
-        const isPlaying = Boolean(this.engine.playbackFacade?.isPlaying);
-        const dspEstimate = contextState === 'running'
-            ? (isPlaying ? 2 : 0.5) + (activeVoices * 0.7) + (activeEffects * 0.9)
-            : 0;
-        const cpuUsage = Math.min(100, Math.max(0, Number((uiCpu + dspEstimate).toFixed(1))));
+        // cpuUsage is a compatibility key. Only the browser's render load may populate it.
+        const cpuUsage = load?.average ?? null;
+        const cpuPeak = load ? Math.max(newContext ? 0 : (this.metrics.cpuPeak ?? 0), load.peak) : null;
 
-        const cpuPeak = Math.max(this.metrics.cpuPeak || 0, cpuUsage);
-        this.cpuHistory.push(cpuUsage);
-        if (this.cpuHistory.length > this.maxHistoryLength) {
-            this.cpuHistory.shift();
-        }
-        const cpuAverage = this.cpuHistory.reduce((sum, v) => sum + v, 0) / this.cpuHistory.length;
-
-        // Memory
-        let memoryUsed = 0;
-        let memoryTotal = 0;
-        let memoryPercent = 0;
-        const memorySupported = typeof performance !== 'undefined' && Boolean(performance.memory);
-
-        if (memorySupported) {
-            memoryUsed = Math.round(performance.memory.usedJSHeapSize / 1024 / 1024);
-            memoryTotal = Math.round(performance.memory.jsHeapSizeLimit / 1024 / 1024);
-            memoryPercent = memoryTotal > 0 ? Math.min(100, Math.round((memoryUsed / memoryTotal) * 100)) : 0;
-        } else {
-            const sampleCount = this.engine.sampleBuffers?.size || this.engine.sampleCache?.size || 0;
-            memoryUsed = Math.round(24 + activeInstruments * 3 + sampleCount * 4);
-            memoryTotal = 512;
-            memoryPercent = Math.min(100, Math.round((memoryUsed / memoryTotal) * 100));
-        }
+        const heap = performance.memory;
+        const memorySupported = Number.isFinite(heap?.usedJSHeapSize)
+            && Number.isFinite(heap?.jsHeapSizeLimit) && heap.jsHeapSizeLimit > 0;
+        const memoryUsed = memorySupported ? Math.round(heap.usedJSHeapSize / 1048576) : null;
+        const memoryTotal = memorySupported ? Math.round(heap.jsHeapSizeLimit / 1048576) : null;
+        const memoryPercent = memorySupported
+            ? Math.min(100, Math.round(heap.usedJSHeapSize / heap.jsHeapSizeLimit * 100)) : null;
 
         const sessionDuration = Math.floor((Date.now() - this.sessionStartTime) / 1000);
 
@@ -137,8 +124,16 @@ export class PerformanceService {
             activeEffects,
             bypassedEffects,
             cpuUsage,
-            cpuAverage,
             cpuPeak,
+            uiFrame,
+            renderTiming: lastRenderTiming(),
+            dropouts,
+            newDropouts,
+            dropoutDurationMs: playback?.durationMs ?? null,
+            averageLatencyMs: playback?.averageLatencyMs ?? null,
+            lateNotes: timing?.lateNotes ?? null,
+            missedNotes: timing?.missedNotes ?? null,
+            worstNoteDelayMs: timing?.worstNoteDelayMs ?? null,
             memoryUsed,
             memoryTotal,
             memoryPercent,
@@ -154,6 +149,7 @@ export class PerformanceService {
         // Keep parent engine metrics object in sync
         if (this.engine.metrics) {
             this.engine.metrics.cpuUsage = cpuUsage;
+            this.engine.metrics.dropouts = dropouts;
             this.engine.metrics.activeVoices = activeVoices;
             this.engine.metrics.audioLatency = audioLatency;
             this.engine.metrics.lastUpdateTime = now;
@@ -170,12 +166,23 @@ export class PerformanceService {
         const nextWarnings = [];
         const { cpuUsage, memoryPercent, activeVoices, maxVoices } = this.metrics;
 
+        if (this.metrics.newDropouts > 0) {
+            nextWarnings.push({
+                level: 'critical',
+                type: 'output',
+                messageTr: `Ses çıkışında ${this.metrics.newDropouts} yeni kesinti`,
+                messageEn: `${this.metrics.newDropouts} new audio output interruptions`,
+                tipTr: 'Ses ayarlarında daha yüksek gecikme seçmeyi dene.',
+                tipEn: 'Try a higher latency setting in Audio Settings.',
+            });
+        }
+
         if (cpuUsage >= 85) {
             nextWarnings.push({
                 level: 'critical',
                 type: 'cpu',
-                messageTr: `İşlemci yükü kritik seviyede (%${Math.round(cpuUsage)})`,
-                messageEn: `CPU load is critical (${Math.round(cpuUsage)}%)`,
+                messageTr: `Ses işleme yükü kritik seviyede (%${Math.round(cpuUsage)})`,
+                messageEn: `Audio render load is critical (${Math.round(cpuUsage)}%)`,
                 tipTr: 'Kullanmadığın efektleri bypass et veya Ses Ayarlarından polifoniyi düşür.',
                 tipEn: 'Bypass unused effects or lower max polyphony in Audio Settings.',
             });
@@ -183,8 +190,8 @@ export class PerformanceService {
             nextWarnings.push({
                 level: 'warning',
                 type: 'cpu',
-                messageTr: `İşlemci yükü yükseliyor (%${Math.round(cpuUsage)})`,
-                messageEn: `CPU load is elevated (${Math.round(cpuUsage)}%)`,
+                messageTr: `Ses işleme yükü yükseliyor (%${Math.round(cpuUsage)})`,
+                messageEn: `Audio render load is elevated (${Math.round(cpuUsage)}%)`,
                 tipTr: 'Gereksiz insert efektlerini kapatmak akıcılığı korur.',
                 tipEn: 'Bypassing unused insert effects helps keep playback smooth.',
             });
@@ -316,14 +323,11 @@ export class PerformanceService {
     }
 
     resetMetrics() {
-        this.cpuHistory = [];
         this.warnings = [];
         this.metrics = {
             ...this.metrics,
-            cpuUsage: 0,
-            cpuAverage: 0,
-            cpuPeak: 0,
-            dropouts: 0,
+            cpuPeak: null,
+            newDropouts: 0,
             lastUpdateTime: 0,
         };
     }

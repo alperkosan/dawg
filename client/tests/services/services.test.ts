@@ -371,7 +371,8 @@ describe('PerformanceService', () => {
 
     it('should initialize with default metrics', () => {
         expect(service.metrics.activeVoices).toBe(0);
-        expect(service.metrics.cpuUsage).toBe(0);
+        expect(service.metrics.cpuUsage).toBeNull();
+        expect(service.metrics.dropouts).toBeNull();
         expect(service.isMonitoring).toBe(false);
     });
 

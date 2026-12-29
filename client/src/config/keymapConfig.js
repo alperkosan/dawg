@@ -86,7 +86,7 @@ export const keymap = {
       AUDIO_RECORDING: {
         name: 'Ses Kayıt Paneli Aç / Kapat',
         nameEn: 'Toggle Audio Recording',
-        default: 'Ctrl + Shift + R',
+        default: 'Ctrl + Alt + R',
       },
       PERF_OVERLAY: {
         name: 'Canlı Performans Monitörü',

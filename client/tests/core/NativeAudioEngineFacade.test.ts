@@ -111,8 +111,7 @@ const createMockAudioContext = () => ({
 });
 
 // Mock global AudioContext
-global.AudioContext = vi.fn().mockImplementation(createMockAudioContext);
-global.window = { AudioContext: global.AudioContext };
+vi.stubGlobal('AudioContext', vi.fn().mockImplementation(createMockAudioContext));
 
 describe('NativeAudioEngineFacade', () => {
     let facade;

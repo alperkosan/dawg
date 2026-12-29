@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { D, Dial, Faceplate, Group, Pick, Screen, Switch, U, clamp } from '@/components/plugins/kit';
+import { D, Dial, Group, Pick, Screen, Switch, U, clamp } from '@/components/plugins/kit';
+import { Faceplate } from '@/components/plugins/kit/Faceplate';
 import { DRUM_SOUNDS, padRecordings } from '@/config/drumKits';
 import { FIRST_PAD, FULL_DECAY, PAD_COUNT, padAt } from '@/lib/audio/instruments/sample/pads';
 import { keyName } from '@/lib/audio/instruments/sample/slices';

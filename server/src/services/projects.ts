@@ -3,7 +3,7 @@
  */
 
 import { getDatabase } from './database.js';
-import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import type { Project } from '../types/index.js';
 import crypto from 'crypto';
@@ -125,6 +125,7 @@ export async function updateProject(
     keySignature?: string;
     timeSignature?: string;
     projectData?: Record<string, any>;
+    expectedVersion?: number;
     isPublic?: boolean;
     isUnlisted?: boolean;
     previewAudioUrl?: string;
@@ -241,12 +242,16 @@ export async function updateProject(
   }
 
   updates.push(`updated_at = NOW()`);
+  // Compare and increment in one UPDATE. A separate read races concurrent writers.
+  const guard = data.projectData !== undefined && data.expectedVersion !== undefined;
+  const versionClause = guard ? ` AND version = $${paramIndex++}` : '';
+  if (guard) values.push(data.expectedVersion);
   values.push(id);
 
   const result = await db.query<Project>(
     `UPDATE projects
      SET ${updates.join(', ')}
-     WHERE id = $${paramIndex} AND deleted_at IS NULL
+     WHERE id = $${paramIndex} AND deleted_at IS NULL${versionClause}
      RETURNING id, user_id, title, description, thumbnail_url, bpm, key_signature,
                time_signature, project_data, version, is_public, is_unlisted,
                share_token, play_count, like_count, remix_count, created_at,
@@ -256,6 +261,12 @@ export async function updateProject(
   );
 
   if (result.rows.length === 0) {
+    if (guard) {
+      const existing = await db.query('SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL', [id]);
+      if (existing.rows.length) {
+        throw new ConflictError('This project was saved elsewhere. Save your changes as a copy.', 'PROJECT_VERSION_CONFLICT');
+      }
+    }
     throw new NotFoundError('Project not found');
   }
 

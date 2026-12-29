@@ -11,7 +11,11 @@
 
 import React, { useState, useCallback, useMemo, useEffect } from 'react';
 import { Download, Settings, Play, Square, CheckCircle, XCircle, Loader, Save, FolderOpen, File, Clock, HardDrive, History } from 'lucide-react';
-import { audioExportManager, EXPORT_FORMATS as EXPORT_FORMAT, EXPORT_MODE, QUALITY_PRESETS as QUALITY_PRESET } from '@/lib/audio/AudioExportManager.js';
+import { audioExportManager, arrangementFileName, EXPORT_FORMATS as EXPORT_FORMAT, EXPORT_MODE, QUALITY_PRESETS as QUALITY_PRESET } from '@/lib/audio/AudioExportManager.js';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
+import { workspaceSignal } from '@/lib/project/workspaceLifetime';
+import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { TimeRangeSelector } from './TimeRangeSelector';
@@ -108,7 +112,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
     // State
     const [exportType, setExportType] = useState('channels'); // 'channels' or 'arrangement'
     const [selectedChannels, setSelectedChannels] = useState(new Set(['master']));
-    const [selectedArrangementId, setSelectedArrangementId] = useState(null);
+    const [selection, setSelectedArrangementId] = useState(null);
     const [exportSettings, setExportSettings] = useState({
         format: EXPORT_FORMAT.WAV,
         quality: 'HIGH',
@@ -133,6 +137,8 @@ export const ExportPanel = ({ isOpen, onClose }) => {
         mp3Quality: 2 // 0-9 for VBR
     });
     const [isExporting, setIsExporting] = useState(false);
+    const [directWav, setDirectWav] = useState(false);
+    const isTr = useLocale().locale === 'tr';
     const [exportProgress, setExportProgress] = useState(null);
     const [exportResults, setExportResults] = useState([]);
     // ✅ NEW: Export presets
@@ -147,34 +153,26 @@ export const ExportPanel = ({ isOpen, onClose }) => {
 
     // Store data
     const mixerTracks = useMixerStore(state => state.mixerTracks);
-    const isPlaying = usePlaybackStore(state => state.isPlaying);
-    const currentStep = usePlaybackStore(state => state.currentStep);
 
-    // ✅ NEW: Arrangement data
-    const [arrangements, setArrangements] = useState([]);
-    const [activeArrangementId, setActiveArrangementId] = useState(null);
+    // The workspace owns names and IDs. The live editor owns the actual clips.
+    const arrangementMap = useArrangementWorkspaceStore(state => state.arrangements);
+    const activeArrangementId = useArrangementWorkspaceStore(state => state.activeArrangementId);
+    const clipCount = useArrangementStore(state => state.arrangementClips.length);
+    const arrangements = useMemo(() => Object.values(arrangementMap), [arrangementMap]);
+    const selectedArrangementId = selection ?? activeArrangementId;
 
-    // Load arrangements on mount
+    const fileOnly = exportType === 'arrangement' && exportSettings.format === EXPORT_FORMAT.WAV
+        && exportSettings.download && !exportSettings.addToProject;
+    const canWriteDirectly = fileOnly && typeof window.showSaveFilePicker === 'function'
+        && selectedArrangementId === activeArrangementId;
+    const streamWav = canWriteDirectly && directWav;
+
+    // Never let a previous export or a cancelled picker clear a new job or its error.
     useEffect(() => {
-        const loadArrangements = async () => {
-            try {
-                const { useArrangementWorkspaceStore } = await import('@/store/useArrangementWorkspaceStore');
-                const workspaceStore = useArrangementWorkspaceStore.getState();
-                const arrangementsList = Object.values(workspaceStore.arrangements || {});
-                const activeId = workspaceStore.activeArrangementId;
-
-                setArrangements(arrangementsList);
-                setActiveArrangementId(activeId);
-                if (activeId && !selectedArrangementId) {
-                    setSelectedArrangementId(activeId);
-                }
-            } catch (error) {
-                console.warn('Failed to load arrangements:', error);
-            }
-        };
-
-        loadArrangements();
-    }, [selectedArrangementId]);
+        if (exportProgress?.status !== 'completed') return;
+        const timer = setTimeout(() => setExportProgress(null), 5000);
+        return () => clearTimeout(timer);
+    }, [exportProgress?.status]);
 
     // ✅ NEW: Load preset when selected
     useEffect(() => {
@@ -261,9 +259,15 @@ export const ExportPanel = ({ isOpen, onClose }) => {
 
     // =================== EXPORT OPERATIONS ===================
 
-    const handleExport = useCallback(async () => {
-        if (exportType === 'channels') {
-            if (selectedChannels.size === 0) {
+    const handleExport = useCallback(async (history = null) => {
+        // History replay must use the requested target immediately. Invoking an old
+        // callback after setState would render the previous channel or arrangement.
+        const type = history?.type ?? exportType;
+        const channelSet = history?.channelIds ? new Set(history.channelIds) : selectedChannels;
+        const arrangementId = history?.arrangementId ?? selectedArrangementId;
+        const settings = history?.settings ? { ...exportSettings, ...history.settings } : exportSettings;
+        if (type === 'channels') {
+            if (channelSet.size === 0) {
                 const { apiClient } = await import('@/services/api.js');
                 apiClient.showToast('Please select at least one channel to export', 'warning', 3000);
                 return;
@@ -274,15 +278,15 @@ export const ExportPanel = ({ isOpen, onClose }) => {
             setExportResults([]);
 
             try {
-                const channelIds = Array.from(selectedChannels);
-                const qualityPreset = QUALITY_PRESET[exportSettings.quality] || QUALITY_PRESET.STANDARD;
+                const channelIds = Array.from(channelSet);
+                const qualityPreset = QUALITY_PRESET[settings.quality] || QUALITY_PRESET.STANDARD;
 
                 const results = await audioExportManager.exportChannels(
                     channelIds,
                     {
-                        ...exportSettings,
+                        ...settings,
                         quality: qualityPreset,
-                        startTime: exportSettings.startTime ?? currentStep
+                        startTime: settings.startTime ?? usePlaybackStore.getState().currentStep
                     },
                     (channelId, progress, status) => {
                         setExportProgress({
@@ -308,7 +312,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                     if (result.success && result.file) {
                         addToExportHistory({
                             type: 'channels',
-                            settings: exportSettings,
+                            settings,
                             file: result.file,
                             channelIds: channelIds
                         });
@@ -329,18 +333,15 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                 setExportProgress({
                     overall: 0,
                     status: 'error',
-                    error: error.message
+                    error: (isTr && error.messageTr) || error.message
                 });
             } finally {
                 setIsExporting(false);
-                setTimeout(() => {
-                    setExportProgress(null);
-                }, 5000);
             }
-        } else if (exportType === 'arrangement') {
-            if (!selectedArrangementId) {
-                const { apiClient } = await import('@/services/api.js');
-                apiClient.showToast('Please select an arrangement to export', 'warning', 3000);
+        } else if (type === 'arrangement') {
+            if (!arrangementId || arrangementId !== activeArrangementId) {
+                setExportProgress({ overall: 0, status: 'error',
+                    error: isTr ? 'Yalnızca etkin aranjman dışa aktarılabilir.' : 'Only the active arrangement can be exported.' });
                 return;
             }
 
@@ -349,15 +350,34 @@ export const ExportPanel = ({ isOpen, onClose }) => {
             setExportResults([]);
 
             try {
-                const qualityPreset = QUALITY_PRESET[exportSettings.quality] || QUALITY_PRESET.STANDARD;
-                const selectedArrangement = arrangements.find(a => a.id === selectedArrangementId);
+                const qualityPreset = QUALITY_PRESET[settings.quality] || QUALITY_PRESET.STANDARD;
+                const selectedArrangement = arrangements.find(a => a.id === arrangementId);
 
+                const fileNameTemplate = settings.fileNameTemplate.replace('{channelName}', selectedArrangement?.name || 'arrangement');
+                // Open the picker before any async work while user activation is still valid.
+                let wavFileHandle;
+                const signal = workspaceSignal();
+                if (streamWav && !history) {
+                    try {
+                        wavFileHandle = await window.showSaveFilePicker({
+                            suggestedName: arrangementFileName(fileNameTemplate, selectedArrangement?.name).replace(/[\\/:*?"<>|]/g, '_'),
+                            types: [{ description: 'WAV', accept: { 'audio/wav': ['.wav'] } }]
+                        });
+                    } catch (error) {
+                        if (error?.name !== 'AbortError') throw error;
+                        setExportProgress(null);
+                        return;
+                    }
+                }
+                if (signal.aborted) throw new Error(isTr ? 'Proje değişti.' : 'The project changed.');
+                setPreviewAudioBuffer(null);
                 const result = await audioExportManager.exportArrangement(
-                    selectedArrangementId,
+                    arrangementId,
                     {
-                        ...exportSettings,
+                        ...settings,
                         quality: qualityPreset,
-                        fileNameTemplate: exportSettings.fileNameTemplate.replace('{channelName}', selectedArrangement?.name || 'arrangement')
+                        fileNameTemplate,
+                        wavFileHandle
                     },
                     (progress, status) => {
                         setExportProgress({
@@ -379,9 +399,9 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                 // ✅ NEW: Add to export history
                 addToExportHistory({
                     type: 'arrangement',
-                    settings: exportSettings,
+                    settings,
                     file: result,
-                    arrangementId: selectedArrangementId
+                    arrangementId
                 });
 
                 if (result.assetId) {
@@ -392,16 +412,13 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                 setExportProgress({
                     overall: 0,
                     status: 'error',
-                    error: error.message
+                    error: (isTr && error.messageTr) || error.message
                 });
             } finally {
                 setIsExporting(false);
-                setTimeout(() => {
-                    setExportProgress(null);
-                }, 5000);
             }
         }
-    }, [exportType, selectedChannels, selectedArrangementId, arrangements, exportSettings, currentStep, availableChannels]);
+    }, [exportType, selectedChannels, selectedArrangementId, arrangements, exportSettings, availableChannels, streamWav, isTr, activeArrangementId]);
 
     if (!isOpen) {
         return null;
@@ -510,16 +527,17 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                                     onChange={(e) => setSelectedArrangementId(e.target.value || null)}
                                     disabled={isExporting}
                                 >
-                                    <option value="">-- Select Arrangement --</option>
                                     {arrangements.map(arrangement => (
-                                        <option key={arrangement.id} value={arrangement.id}>
+                                        <option key={arrangement.id} value={arrangement.id} disabled={arrangement.id !== activeArrangementId}>
                                             {arrangement.name} {arrangement.id === activeArrangementId ? '(Active)' : ''}
                                         </option>
                                     ))}
                                 </select>
                                 {selectedArrangementId && (
                                     <small>
-                                        {arrangements.find(a => a.id === selectedArrangementId)?.clips?.length || 0} clips
+                                        {selectedArrangementId === activeArrangementId
+                                            ? `${clipCount} ${isTr ? 'klip' : 'clips'}`
+                                            : (isTr ? 'Etkin aranjmanı seç.' : 'Select the active arrangement.')}
                                     </small>
                                 )}
                             </div>
@@ -784,6 +802,18 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                                 />
                                 Download File
                             </label>
+                            {canWriteDirectly && (
+                                <label className="option-item">
+                                    <input type="checkbox" disabled={isExporting} checked={directWav}
+                                        onChange={event => setDirectWav(event.target.checked)} />
+                                    {isTr ? 'WAV dosyasını önizlemeden doğrudan diske yaz' : 'Write WAV directly to disk without preview'}
+                                </label>
+                            )}
+                            {fileOnly && !canWriteDirectly && (
+                                <small>{selectedArrangementId !== activeArrangementId
+                                    ? (isTr ? 'Doğrudan yazmak için etkin aranjmanı seç.' : 'Select the active arrangement to write directly.')
+                                    : (isTr ? 'Tarayıcı doğrudan yazmayı desteklemiyor. Normal indirme kullanılacak.' : 'Direct writing unavailable. Standard download will be used.')}</small>
+                            )}
                         </div>
 
                         {exportSettings.fadeIn && (
@@ -880,7 +910,7 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                                         </ul>
                                     </div>
                                     <button
-                                        onClick={handleExport}
+                                        onClick={() => handleExport()}
                                         className="link-button"
                                         style={{ marginTop: '8px', padding: '6px 12px', background: 'var(--zenith-accent-cool, #4ECDC4)', color: 'var(--zenith-text-inverse, #0A0E1A)', borderRadius: '4px', border: 'none', cursor: 'pointer' }}
                                     >
@@ -993,11 +1023,11 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                     <div className="export-actions">
                         <button
                             className="export-button primary"
-                            onClick={handleExport}
+                            onClick={() => handleExport()}
                             disabled={
                                 isExporting ||
                                 (exportType === 'channels' && selectedChannels.size === 0) ||
-                                (exportType === 'arrangement' && !selectedArrangementId)
+                                (exportType === 'arrangement' && (!selectedArrangementId || selectedArrangementId !== activeArrangementId))
                             }
                         >
                             <Download className="icon" />
@@ -1025,6 +1055,11 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                 onClose={() => setShowHistory(false)}
                 onReExport={(item) => {
                     setShowHistory(false);
+                    if (item.type === 'arrangement' && item.arrangementId !== activeArrangementId) {
+                        setExportProgress({ overall: 0, status: 'error',
+                            error: isTr ? 'Bu aranjman etkin değil.' : 'This arrangement is not active.' });
+                        return;
+                    }
                     // Load settings from history item
                     if (item.settings) {
                         setExportSettings(prev => ({ ...prev, ...item.settings }));
@@ -1037,10 +1072,8 @@ export const ExportPanel = ({ isOpen, onClose }) => {
                         setExportType('channels');
                         setSelectedChannels(new Set(item.channelIds));
                     }
-                    // Trigger export after a short delay to allow state updates
-                    setTimeout(() => {
-                        handleExport();
-                    }, 100);
+                    setDirectWav(false);
+                    handleExport(item);
                 }}
                 onLoadSettings={(item) => {
                     if (item.settings) {

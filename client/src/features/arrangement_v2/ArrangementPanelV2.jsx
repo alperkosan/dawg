@@ -1294,6 +1294,12 @@ export function ArrangementPanelV2() {
   // CANVAS RENDERING
   // ============================================================================
 
+  // Reuse lookup tables across pointer moves, zooms and selection previews.
+  const trackIndexes = useMemo(() => new Map(tracks.map((track, i) => [track.id, i])), [tracks]);
+  const clipsById = useMemo(() => new Map(clips.map(clip => [clip.id, clip])), [clips]);
+  const selectedIds = useMemo(() => new Set(selectedClipIds), [selectedClipIds]);
+  const silent = useMemo(() => silentTracks(tracks), [tracks]);
+
   // Grid canvas (background) - static render
   useEffect(() => {
     const canvas = gridCanvasRef.current;
@@ -1301,7 +1307,6 @@ export function ArrangementPanelV2() {
     if (!ctx) return;
 
     const { width, height } = canvas.getBoundingClientRect();
-    const silent = silentTracks(tracks);
     drawGrid(ctx, {
       width,
       height,
@@ -1313,7 +1318,7 @@ export function ArrangementPanelV2() {
       isSilent: (track) => silent.has(track.id),
       snapSize
     });
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, tracks, lanes, snapSize, dimensions?.trackHeight, themeVersion, LEFT_OFFSET, setupCanvas, constants.PIXELS_PER_BEAT]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.zoomY, silent, lanes, snapSize, dimensions?.trackHeight, themeVersion, LEFT_OFFSET, setupCanvas, constants.PIXELS_PER_BEAT]);
 
   // Clips canvas (middle layer) - render clips
   useEffect(() => {
@@ -1336,8 +1341,6 @@ export function ArrangementPanelV2() {
       ? new Set(dragGhosts.map(g => g.clipId))
       : null;
 
-    const trackIndexes = new Map(tracks.map((track, i) => [track.id, i]));
-    const silent = silentTracks(tracks);
     const pixelsPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
     const visibleWidth = canvas.getBoundingClientRect().width;
 
@@ -1371,7 +1374,7 @@ export function ArrangementPanelV2() {
       const x = worldX - viewport.scrollX;
       const box = { x, y: worldY - viewport.scrollY + clipInset(height), width, height: clipHeightIn(height) };
 
-      const isSelected = selectedClipIds.includes(clip.id);
+      const isSelected = selectedIds.has(clip.id);
       const isHovered = !dragGhosts && !resizeGhosts && !fadeGhosts && !gainGhosts && !marqueeBox && hoveredClipId === clip.id;
       const isDraggingOrigin = Boolean(draggingMoveIds?.has(clip.id));
       const renderOptions = { track, isSelected, isHovered, isDraggingOrigin, silent: silent.has(track.id), pixelsPerBeat, visibleWidth };
@@ -1399,7 +1402,7 @@ export function ArrangementPanelV2() {
     });
 
     ctx.restore();
-  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedClipIds, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, curve.draft, curve.hover, dimensions?.trackHeight, patterns, instruments, tempo, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
+  }, [viewport.width, viewport.height, viewport.scrollX, viewport.scrollY, viewport.zoomX, viewport.visibleBeats, viewport.visibleTracks, clips, tracks, selectedIds, trackIndexes, silent, hoveredClipId, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, marqueeBox, curve.draft, curve.hover, dimensions?.trackHeight, patterns, instruments, tempo, themeVersion, audioAssetVersion, LEFT_OFFSET, t]);
 
   // ✅ THEME-AWARE: Create StyleCache instance for dynamic theme color reading
   const styleCacheRef = useRef(null);
@@ -1521,9 +1524,9 @@ export function ArrangementPanelV2() {
       // Highlight matched clips live with subtle rounded selection rings before release
       if (Array.isArray(marqueeBox.matchedIds) && marqueeBox.matchedIds.length > 0) {
         marqueeBox.matchedIds.forEach(cid => {
-          const c = clips.find(cl => cl.id === cid);
+          const c = clipsById.get(cid);
           if (!c) return;
-          const trIdx = tracks.findIndex(t => t.id === c.trackId);
+          const trIdx = trackIndexes.get(c.trackId) ?? -1;
           if (trIdx < 0) return;
           const cx = c.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
           const cy = trIdx * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
@@ -1811,9 +1814,9 @@ export function ArrangementPanelV2() {
       if (selectedClipIds.length === 1) handleTargetIds.add(selectedClipIds[0]);
 
       handleTargetIds.forEach((cid) => {
-        const clip = clips.find(c => c.id === cid);
+        const clip = clipsById.get(cid);
         if (!clip) return;
-        const trIdx = tracks.findIndex(t => t.id === clip.trackId);
+        const trIdx = trackIndexes.get(clip.trackId) ?? -1;
         if (trIdx < 0) return;
         const track = tracks[trIdx];
         if (track?.locked || clip.locked) return;
@@ -1916,7 +1919,7 @@ export function ArrangementPanelV2() {
 
       // Highlight affected clips with smooth rounded corners
       splitPreview.clips.forEach(clip => {
-        const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
+        const trackIndex = trackIndexes.get(clip.trackId) ?? -1;
         if (trackIndex >= 0) {
           const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
           const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
@@ -1957,7 +1960,7 @@ export function ArrangementPanelV2() {
       ctx.stroke();
 
       splitRange.clips.forEach(clip => {
-        const trackIndex = tracks.findIndex(t => t.id === clip.trackId);
+        const trackIndex = trackIndexes.get(clip.trackId) ?? -1;
         if (trackIndex >= 0) {
           const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
           const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
@@ -2027,7 +2030,7 @@ export function ArrangementPanelV2() {
     // so playback never triggers React re-renders or canvas redraws here.
 
     ctx.restore();
-  }, [t, viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clips, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
+  }, [t, viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clipsById, trackIndexes, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
 
   // ============================================================================
   // GLOBAL KEYBOARD SHORTCUTS & SPRING-LOADED TOOL GESTURES

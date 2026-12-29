@@ -1,7 +1,9 @@
 /**
- * Real CPU Monitor - Actual browser CPU measurement
- * Uses performance.now() to measure actual execution time
+ * UI update work in a 60 Hz frame budget. This does not measure process CPU.
+ * The legacy API uses percentages relative to a 60 Hz budget.
  */
+
+const FRAME_MS = 1000 / 60;
 
 export class RealCPUMonitor {
     constructor() {
@@ -59,11 +61,11 @@ export class RealCPUMonitor {
     measureFrame(frameStartTime) {
         if (!this.isEnabled) return 0;
 
-        const frameDuration = performance.now() - frameStartTime;
-        const idealFrameTime = 16.67; // 60fps
+        const now = performance.now();
+        const frameDuration = now - frameStartTime;
+        if (now - this.lastMeasurementTime > 1500) this.measurements.length = 0;
 
-        // CPU usage = (actual time / ideal time) * 100
-        const cpuUsage = (frameDuration / idealFrameTime) * 100;
+        const cpuUsage = (frameDuration / FRAME_MS) * 100;
 
         this.measurements.push(cpuUsage);
 
@@ -74,7 +76,7 @@ export class RealCPUMonitor {
 
         this.totalCPUTime += frameDuration;
         this.frameCount++;
-        this.lastMeasurementTime = performance.now();
+        this.lastMeasurementTime = now;
 
         return cpuUsage;
     }
@@ -86,12 +88,23 @@ export class RealCPUMonitor {
      */
     getCPUUsage() {
         if (this.measurements.length === 0) return 0;
-        if (this.lastMeasurementTime > 0 && performance.now() - this.lastMeasurementTime > 1500) {
+        if (performance.now() - this.lastMeasurementTime > 1500) {
             return 0;
         }
 
         const sum = this.measurements.reduce((a, b) => a + b, 0);
         return sum / this.measurements.length;
+    }
+
+    // Called by PerformanceService at ~1 Hz, never inside the animation loop.
+    getFrameStats() {
+        if (!this.measurements.length || performance.now() - this.lastMeasurementTime > 1500) return null;
+        const samples = [...this.measurements].sort((a, b) => a - b);
+        return {
+            averageMs: this.getCPUUsage() * FRAME_MS / 100,
+            p95Ms: samples[Math.ceil(samples.length * 0.95) - 1] * FRAME_MS / 100,
+            budgetMs: FRAME_MS,
+        };
     }
 
     /**
@@ -123,10 +136,9 @@ export class RealCPUMonitor {
      */
     getReport() {
         return {
-            cpuUsage: this.getCPUUsage().toFixed(1) + '%',
-            peakCPU: this.getPeakCPU().toFixed(1) + '%',
-            avgFrameTime: (this.totalCPUTime / this.frameCount).toFixed(2) + 'ms',
-            fps: (1000 / (this.totalCPUTime / this.frameCount)).toFixed(1),
+            uiBudgetUsed: this.getCPUUsage().toFixed(1) + '%',
+            peakUiBudget: this.getPeakCPU().toFixed(1) + '%',
+            averageUpdateMs: this.frameCount ? this.totalCPUTime / this.frameCount : null,
             operations: this.getOperationStats()
         };
     }
@@ -156,7 +168,7 @@ export const realCPUMonitor = new RealCPUMonitor();
 if (typeof window !== 'undefined') {
     window.getCPUReport = () => {
         const report = realCPUMonitor.getReport();
-        console.log('🔥 REAL CPU REPORT:', JSON.stringify(report, null, 2));
+        console.log('UI update report', JSON.stringify(report, null, 2));
         return report;
     };
 
@@ -165,5 +177,5 @@ if (typeof window !== 'undefined') {
         console.log('✅ CPU Monitor reset');
     };
 
-    console.log('💡 Use window.getCPUReport() to see real CPU usage');
+    console.log('💡 Use window.getCPUReport() to see UI update time');
 }

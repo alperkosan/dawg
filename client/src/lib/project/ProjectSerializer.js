@@ -11,6 +11,8 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { replaceWorkspace, workspaceSignal } from './workspaceLifetime';
+import { getProjectBufferManager } from '../audio/ProjectBufferManager.js';
 import { PANEL_IDS, PLAYBACK_MODES } from '@/config/constants';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { activePanel } from '@/lib/utils/windowManager';
@@ -331,6 +333,8 @@ export class ProjectSerializer {
    * Clear all project data from stores (before loading new project)
    */
   static async clearAll() {
+    replaceWorkspace();
+    getProjectBufferManager().clear();
     console.log('🧹 Clearing all project data from stores...');
 
     getAutomationManager().clearAllLanes();
@@ -340,20 +344,6 @@ export class ProjectSerializer {
     getScaleSystem().clearScale();
 
     try {
-      // ✅ FIX: Get active instrument URLs for buffer cleanup
-      const instrumentsStore = useInstrumentsStore.getState();
-      const activeUrls = new Set();
-      const instruments = instrumentsStore.instruments || [];
-
-      instruments.forEach(inst => {
-        if (inst.url) activeUrls.add(inst.url);
-        if (inst.multiSamples) {
-          inst.multiSamples.forEach(sample => {
-            if (sample.url) activeUrls.add(sample.url);
-          });
-        }
-      });
-
       // Clear audio engine instruments and buffers FIRST
       const engine = AudioEngineGlobal.get();
       if (engine) {
@@ -378,9 +368,7 @@ export class ProjectSerializer {
           console.log('🧹 Cleared all sample buffers from audio engine');
         }
 
-        // ✅ FIX: Clear ALL cache in SampleLoader when switching projects
-        const { SampleLoader } = await import('../audio/instruments/loaders/SampleLoader.js');
-        SampleLoader.clearCache();
+        engine.sampleCache?.clear();
       }
 
       // Clear instruments from store (direct state update)
@@ -482,8 +470,12 @@ export class ProjectSerializer {
 
   /** Choose the editor and transport mode only when opening the studio. Exports also deserialize projects. */
   static async openInStudio(projectData) {
-    await this.clearAll();
-    await this.deserialize(projectData);
+    const clearing = this.clearAll();
+    const signal = workspaceSignal();
+    await clearing;
+    signal.throwIfAborted();
+    await this.deserialize(projectData, { workspace: signal });
+    signal.throwIfAborted();
 
     // Empty tracks, markers and automation alone have no music to play.
     const { arrangementClips } = useArrangementStore.getState();
@@ -503,11 +495,23 @@ export class ProjectSerializer {
    * Deserialize project data and restore to stores
    * Uses batch mode to prevent redundant sync operations
    */
-  static async deserialize(projectData) {
+  static async deserialize(projectData, options) {
+    let signal = options?.workspace;
     if (!projectData || typeof projectData !== 'object') {
       throw new Error('Invalid project data');
     }
 
+    // openInStudio already invalidated the old workspace. Export restores enter directly.
+    if (!signal) {
+      replaceWorkspace();
+      getProjectBufferManager().clear();
+      const engine = AudioEngineGlobal.get();
+      engine?.sampleBuffers?.clear();
+      engine?.sampleCache?.clear();
+      signal = workspaceSignal();
+    }
+    signal.throwIfAborted();
+    this._restoreOwner = signal;
     // ✅ OPTIMIZATION: Enable batch mode to suppress redundant syncs
     // All sync requests during restore will be queued and executed once at the end
     const syncService = EngineStateSyncService.getInstance();
@@ -523,6 +527,7 @@ export class ProjectSerializer {
 
       if (projectData.mixer) {
         await this.deserializeMixer(projectData.mixer);
+        signal.throwIfAborted();
       }
 
       if (projectData.audio_assets) {
@@ -531,7 +536,8 @@ export class ProjectSerializer {
 
       // ✅ CRITICAL: Preload samples BEFORE creating instruments
       if (projectData.instruments) {
-        await this._preloadProjectSamples(projectData);
+        await this._preloadProjectSamples(projectData, signal);
+        signal.throwIfAborted();
       }
 
       if (projectData.instruments) {
@@ -590,17 +596,22 @@ export class ProjectSerializer {
 
     } finally {
       // ✅ OPTIMIZATION: Disable batch mode - triggers single sync for all queued operations
-      syncService.setBatchMode(false);
+      if (this._restoreOwner === signal) {
+        this._restoreOwner = null;
+        await syncService.setBatchMode(false);
+      }
     }
 
+    signal.throwIfAborted();
     // Ensure arrangement track inserts exist & hydrate audio clip buffers
     // (IndexedDB cache awaited immediately; URL / legacy frozenSource rehydrated right after!)
     try {
-      await this._hydrateProjectAudioAssets();
+      await this._hydrateProjectAudioAssets(signal);
     } catch (err) {
       console.warn('⚠️ Project audio asset hydration warning:', err);
     }
 
+    signal.throwIfAborted();
     return projectData;
   }
 
@@ -612,7 +623,7 @@ export class ProjectSerializer {
    *                      for cross-device loads or projects saved prior to IndexedDB caching.
    * @private
    */
-  static async _hydrateProjectAudioAssets() {
+  static async _hydrateProjectAudioAssets(signal = workspaceSignal()) {
     const arrangementStore = useArrangementStore.getState();
     const projectAudioStore = useProjectAudioStore.getState();
     const audioClips = (arrangementStore.arrangementClips || []).filter(c => c && c.type === 'audio' && c.assetId);
@@ -661,19 +672,23 @@ export class ProjectSerializer {
 
     // Tier 1: Fast IndexedDB restore (awaited so waveforms show on first frame!)
     for (const assetId of allAssetIds) {
+      if (signal.aborted) return;
       if (audioAssetManager.isLoaded(assetId)) continue;
       try {
         const cached = await localAudioCache.loadAudioAsset(assetId);
+        if (signal.aborted) return;
         if (cached?.arrayBuffer) {
           const decodedBuffer = await audioContext.decodeAudioData(cached.arrayBuffer);
+          if (signal.aborted) return;
           const sample = sampleByAssetId.get(assetId);
           const clip = clipByAssetId.get(assetId);
+          const type = sample?.type || (cached.metadata?.recorded ? 'recording' : 'frozen');
           await audioAssetManager.addAsset({
             id: assetId,
             name: sample?.name || clip?.name || cached.metadata?.name || 'Frozen Audio',
             buffer: decodedBuffer,
             url: sample?.url || null,
-            type: sample?.type || 'frozen',
+            type,
             metadata: {
               ...(cached.metadata || {}),
               ...(sample?.metadata || {}),
@@ -681,7 +696,7 @@ export class ProjectSerializer {
               duration: decodedBuffer.duration,
               sampleRate: decodedBuffer.sampleRate,
               numberOfChannels: decodedBuffer.numberOfChannels,
-              isFrozen: true
+              isFrozen: type === 'frozen' || Boolean(clip?.isFrozen || sample?.metadata?.isFrozen || cached.metadata?.isFrozen)
             }
           });
           console.log(`⚡ Hydrated audio asset from IndexedDB: ${assetId}`);
@@ -693,7 +708,7 @@ export class ProjectSerializer {
       missingForFallback.push(assetId);
     }
 
-    if (missingForFallback.length === 0) {
+    if (signal.aborted || missingForFallback.length === 0) {
       return;
     }
 
@@ -703,6 +718,7 @@ export class ProjectSerializer {
       const expectedInstCount = (useInstrumentsStore.getState().instruments || []).length;
       const waitDeadline = Date.now() + 4000;
       while (Date.now() < waitDeadline) {
+        if (signal.aborted) return;
         const currentEngine = AudioEngineGlobal.get();
         if (currentEngine?.instruments && currentEngine.instruments.size >= expectedInstCount) {
           break;
@@ -716,16 +732,18 @@ export class ProjectSerializer {
 
       // Tier 2: Fetch from URL / CDN if available
       for (const assetId of missingForFallback) {
+        if (signal.aborted) return;
         if (audioAssetManager.isLoaded(assetId)) continue;
         const sample = sampleByAssetId.get(assetId);
         const remoteUrl = sample?.url || (sample?.storageKey ? storageService.getCDNUrl(sample.storageKey, assetId) : null);
         if (remoteUrl && !remoteUrl.startsWith('blob:')) {
           try {
-            const resp = await fetchSound(remoteUrl);
+            const resp = await fetchSound(remoteUrl, { signal });
             if (resp.ok) {
               const arrayBuffer = await resp.arrayBuffer();
               const bufferForCache = arrayBuffer.slice(0);
               const decodedBuffer = await audioContext.decodeAudioData(arrayBuffer);
+              if (signal.aborted) return;
               await audioAssetManager.addAsset({
                 id: assetId,
                 name: sample?.name || 'Audio Asset',
@@ -738,11 +756,13 @@ export class ProjectSerializer {
                   duration: decodedBuffer.duration
                 }
               });
+              if (signal.aborted) return;
               await localAudioCache.saveAudioAsset(assetId, bufferForCache, { name: sample?.name });
               console.log(`☁️ Hydrated audio asset from URL: ${assetId}`);
               continue;
             }
           } catch (err) {
+            if (signal.aborted) return;
             console.warn(`⚠️ Remote fetch failed for ${assetId}:`, err);
           }
         }
@@ -755,6 +775,7 @@ export class ProjectSerializer {
       try {
         const { consolidationService } = await import('../audio/ConsolidationService.js');
         for (const assetId of stillMissingForRehydrate) {
+          if (signal.aborted) return;
           if (audioAssetManager.isLoaded(assetId)) continue;
           const clip = clipByAssetId.get(assetId);
           if (clip && (clip.isFrozen || clip.frozenSource || clip.originalPattern)) {
@@ -770,99 +791,32 @@ export class ProjectSerializer {
         console.warn('⚠️ Background frozen clip rehydration failed:', err);
       }
 
+      if (signal.aborted) return;
       reportMissingSounds(stillMissingForRehydrate
         .filter((assetId) => clipByAssetId.has(assetId) && !audioAssetManager.isLoaded(assetId))
         .map((assetId) => sampleByAssetId.get(assetId)?.name || clipByAssetId.get(assetId).name || 'Audio'));
     })();
   }
 
-  /**
-   * Preload and buffer all samples used in the project
-   * ✅ NEW: Uses ProjectBufferManager for efficient buffer management
-   * @private
-   */
-  static async _preloadProjectSamples(projectData) {
-    try {
-      const instruments = projectData.instruments || [];
-      if (instruments.length === 0) {
-        return;
-      }
+  static async _preloadProjectSamples(projectData, signal = workspaceSignal()) {
+    const instruments = projectData.instruments || [];
+    const engine = AudioEngineGlobal.get();
+    if (!engine?.audioContext || !instruments.length) return;
 
-      const engine = AudioEngineGlobal.get();
-      if (!engine || !engine.audioContext) {
-        console.warn('⚠️ Cannot preload samples: audio engine not ready');
-        return;
-      }
+    const { missing, buffers } = await getProjectBufferManager()
+      .preloadProjectSamples(projectData, engine.audioContext, null, signal);
+    signal.throwIfAborted();
+    reportMissingSounds(instruments
+      .filter(inst => missing.has(inst.url) || inst.multiSamples?.some(sample => missing.has(sample.url)))
+      .map(inst => inst.name));
 
-      // ✅ NEW: Use ProjectBufferManager for efficient buffer management
-      const { getProjectBufferManager } = await import('../audio/ProjectBufferManager.js');
-      const bufferManager = getProjectBufferManager();
-
-      console.log(`📦 Preloading samples for ${instruments.length} instruments...`);
-
-      // Collect all sample URLs
-      const sampleUrls = new Set();
-      instruments.forEach(inst => {
-        if (inst.url) sampleUrls.add(inst.url);
-        if (inst.multiSamples) {
-          inst.multiSamples.forEach(sample => {
-            if (sample.url) sampleUrls.add(sample.url);
-          });
-        }
-      });
-
-      const missing = new Set();
-
-      // ✅ NEW: Preload using ProjectBufferManager (checks cache first)
-      const preloadPromises = Array.from(sampleUrls).map(async (url) => {
-        try {
-          // ProjectBufferManager checks cache first, only loads if needed
-          const buffer = await bufferManager.getBuffer(url, engine.audioContext);
-
-          // ✅ FIX: SampleLoader.cache no longer exists - SampleLoader now uses AudioBufferPool internally
-          // ProjectBufferManager already handles caching via AudioBufferPool, no need to manually cache
-
-          return buffer;
-        } catch (error) {
-          console.warn(`⚠️ Failed to preload sample ${url}:`, error);
-          missing.add(url);
-          return null;
-        }
-      });
-
-      await Promise.allSettled(preloadPromises);
-      reportMissingSounds(instruments
-        .filter((inst) => missing.has(inst.url) || inst.multiSamples?.some((sample) => missing.has(sample.url)))
-        .map((inst) => inst.name));
-
-      // Preload samples in audio engine for instruments
-      const sampleInstruments = instruments.filter(inst => inst.type === 'sample' && (inst.url || inst.multiSamples));
-      if (sampleInstruments.length > 0 && engine.preloadSamples) {
-        await engine.preloadSamples(sampleInstruments);
-      }
-
-      // ✅ CRITICAL FIX: Update existing instrument buffers after preloading
-      // This ensures that instruments created before sample loading get their buffers
-      sampleInstruments.forEach(inst => {
-        try {
-          const instrument = engine.instruments?.get(inst.id);
-          if (instrument && engine.sampleBuffers?.has(inst.id)) {
-            const buffer = engine.sampleBuffers.get(inst.id);
-            if (instrument.buffer !== buffer) {
-              instrument.buffer = buffer;
-              console.log(`✅ Updated buffer for instrument ${inst.id} (${inst.name})`);
-            }
-          }
-        } catch (error) {
-          console.warn(`⚠️ Failed to update buffer for instrument ${inst.id}:`, error);
-        }
-      });
-
-      const stats = bufferManager.getStats();
-      console.log(`✅ Preloaded ${sampleUrls.size} samples for project (${stats.totalMB}MB cached)`);
-    } catch (error) {
-      console.error('❌ Failed to preload project samples:', error);
-      // Don't throw - sample loading can happen lazily
+    const samples = instruments.filter(inst => inst.type === 'sample' && inst.url && !missing.has(inst.url));
+    if (samples.length) await engine.preloadSamples?.(samples, buffers);
+    signal.throwIfAborted();
+    for (const inst of samples) {
+      const instrument = engine.instruments?.get(inst.id);
+      const buffer = engine.sampleBuffers?.get(inst.id);
+      if (instrument && buffer && instrument.buffer !== buffer) instrument.buffer = buffer;
     }
   }
 
@@ -977,6 +931,7 @@ export class ProjectSerializer {
       color: clip.color,
       assetId: clip.assetId,
       sampleOffset: clip.sampleOffset,
+      ...(clip.takeGroup && { takeGroup: clip.takeGroup }),
       type: clip.type, // 'pattern' or 'audio'
       name: clip.name,
       muted: clip.muted,
@@ -1086,6 +1041,7 @@ export class ProjectSerializer {
   // =================== DESERIALIZATION HELPERS ===================
 
   static deserializeInstruments(instruments) {
+    const signal = workspaceSignal();
     const store = useInstrumentsStore.getState();
     const mixerStore = useMixerStore.getState();
     const projectAudioStore = useProjectAudioStore.getState();
@@ -1266,6 +1222,7 @@ export class ProjectSerializer {
           import('../services/InstrumentService.js').then(({ InstrumentService }) => {
             // Wait a bit for instrument to be fully created in audio engine
             setTimeout(() => {
+              if (signal.aborted) return;
               InstrumentService.setMute(instrumentData.id, savedMuteState);
               console.log(`🔇 Restored mute state for instrument ${instrumentData.name}: ${savedMuteState}`);
             }, 100);
@@ -1517,6 +1474,7 @@ export class ProjectSerializer {
                 patternId: clip.patternId,
                 assetId: clip.assetId,
                 sampleOffset: clip.sampleOffset || 0,
+                ...(clip.takeGroup && { takeGroup: clip.takeGroup }),
                 patternOffset: clip.patternOffset || 0,
                 gain: clip.gain ?? 0,
                 fadeIn: clip.fadeIn ?? 0,

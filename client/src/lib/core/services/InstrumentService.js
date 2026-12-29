@@ -10,7 +10,8 @@
  * @module lib/core/services/InstrumentService
  */
 
-import { fetchSound } from '@/lib/audio/fetchSound';
+import { getProjectBufferManager } from '../../audio/ProjectBufferManager.js';
+import { workspaceSignal } from '../../project/workspaceLifetime.js';
 import { tempo } from '../../audio/synth/LFO.js';
 import { InstrumentFactory } from '../../audio/instruments/index.js';
 import { logger, NAMESPACES } from '../../utils/debugLogger.js';
@@ -43,6 +44,7 @@ export class InstrumentService {
      * @returns {Promise<Object>} Created instrument instance
      */
     async createInstrument(instrumentData) {
+        const signal = workspaceSignal();
         try {
             // Use InstrumentFactory for centralized creation
             const existingBuffer = instrumentData.audioBuffer || this.sampleBuffers.get(instrumentData.id);
@@ -60,6 +62,10 @@ export class InstrumentService {
                 throw new Error(`InstrumentFactory returned null for ${instrumentData.name}`);
             }
 
+            if (signal.aborted) {
+                instrument.dispose?.();
+                signal.throwIfAborted();
+            }
             this.instruments.set(instrumentData.id, instrument);
             this.metrics.instrumentsCreated++;
             prepareNotes([[instrumentData.id, instrument]]);
@@ -110,6 +116,7 @@ export class InstrumentService {
             // Remove from maps
             this.instruments.delete(instrumentId);
             this.sampleBuffers.delete(instrumentId);
+            this._pruneSampleCache();
 
             logger.info(NAMESPACES.AUDIO, `Instrument removed: ${instrumentId}`);
             return true;
@@ -227,40 +234,38 @@ export class InstrumentService {
             this.sampleBuffers.delete(id);
         });
 
+        this._pruneSampleCache();
         if (toRemove.length > 0) {
             logger.debug(NAMESPACES.AUDIO, `Cleaned ${toRemove.length} unused sample buffers`);
         }
     }
 
-    /**
-     * Preload samples for instruments
-     * @param {Array<Object>} instrumentDataList 
-     */
-    async preloadSamples(instrumentDataList) {
-        const activeIds = new Set(instrumentDataList.map(inst => inst.id));
-        this.cleanUnusedBuffers(activeIds);
+    _pruneSampleCache() {
+        const active = new Set(this.sampleBuffers.values());
+        for (const [url, buffer] of this.sampleCache) {
+            if (!active.has(buffer)) this.sampleCache.delete(url);
+        }
+    }
 
-        const samplePromises = instrumentDataList
-            .filter(inst => inst.type === 'sample' && inst.url)
-            .map(async (inst) => {
-                try {
-                    if (this.sampleCache.has(inst.url)) {
-                        this.sampleBuffers.set(inst.id, this.sampleCache.get(inst.url));
-                        return;
-                    }
-
-                    const response = await fetchSound(inst.url);
-                    const arrayBuffer = await response.arrayBuffer();
-                    const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
-
-                    this.sampleCache.set(inst.url, audioBuffer);
-                    this.sampleBuffers.set(inst.id, audioBuffer);
-                } catch (error) {
-                    logger.warn(NAMESPACES.AUDIO, `Failed to preload sample for ${inst.id}:`, error);
-                }
-            });
-
-        await Promise.allSettled(samplePromises);
+    // Callers also preload a single newly added channel. Other channels remain active.
+    async preloadSamples(instrumentDataList, preloaded = null) {
+        const signal = workspaceSignal();
+        const manager = getProjectBufferManager();
+        await Promise.all(instrumentDataList.map(async inst => {
+            if (inst.type !== 'sample' || !inst.url) return;
+            try {
+                const provided = inst.audioBuffer?.numberOfChannels ? inst.audioBuffer : null;
+                const buffer = provided || preloaded?.get(inst.url) || this.sampleCache.get(inst.url)
+                    || await manager.getBuffer(inst.url, this.audioContext, signal);
+                signal.throwIfAborted();
+                this.sampleCache.set(inst.url, buffer);
+                this.sampleBuffers.set(inst.id, buffer);
+            } catch (error) {
+                signal.throwIfAborted();
+                logger.warn(NAMESPACES.AUDIO, `Failed to preload sample for ${inst.id}:`, error);
+            }
+        }));
+        this._pruneSampleCache();
     }
 
     /**

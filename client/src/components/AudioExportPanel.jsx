@@ -119,7 +119,8 @@ const AudioExportPanel = ({ isOpen, onClose }) => {
   }, [selectedPreset, presets]);
 
   // Store data
-  const { patterns, activePatternId } = useArrangementStore();
+  const patterns = useArrangementStore(state => state.patterns);
+  const activePatternId = useArrangementStore(state => state.activePatternId);
 
   // Available patterns for export
   const availablePatterns = useMemo(() => {

@@ -42,10 +42,12 @@ export const projectService = {
    * @param {Function} [options.beforeReplacing] Called when the project has arrived and
    *   the one in the studio is about to be cleared; until then that one is untouched
    */
-  async loadProject(projectId, { beforeReplacing } = {}) {
+  async loadProject(projectId, { beforeReplacing, signal } = {}) {
     try {
       await savesDone();
+      signal?.throwIfAborted();
       const response = await apiClient.getProject(projectId);
+      signal?.throwIfAborted();
       
       // Backend returns { project: { projectData, ... } }
       const project = response.project || response;
@@ -70,13 +72,14 @@ export const projectService = {
       
       beforeReplacing?.();
       await ProjectSerializer.openInStudio(projectData);
+      signal?.throwIfAborted();
       
       return {
         ...project,
         projectData,
       };
     } catch (error) {
-      console.error('Failed to load project:', error);
+      if (!signal?.aborted && error.name !== 'AbortError') console.error('Failed to load project:', error);
       throw error;
     }
   },
@@ -84,11 +87,12 @@ export const projectService = {
   /**
    * Save/Update project
    */
-  async saveProject(projectId, projectData, options) {
+  async saveProject(projectId, projectData, options, expectedVersion) {
     try {
       const serialized = ProjectSerializer.serialize(projectData);
       
       const response = await apiClient.updateProject(projectId, {
+        expectedVersion,
         title: projectData.title,
         description: projectData.description,
         bpm: projectData.bpm,
@@ -113,11 +117,11 @@ export const projectService = {
     const { remixProject, isNew } = await apiClient.createRemix(projectId);
     const { id, title } = remixProject;
     if (isNew) {
-      await this.saveProject(id, { ...projectData, title });
-      return { id, title };
+      const result = await this.saveProject(id, { ...projectData, title }, undefined, remixProject.version);
+      return { id, title, version: result.project?.version };
     }
     const copy = await this.createProject({ ...projectData, title });
-    return { id: copy.id, title: copy.title };
+    return { id: copy.id, title: copy.title, version: copy.version };
   },
 
   /**
@@ -170,7 +174,7 @@ export const projectService = {
    * Load user's first project or create a new one
    * ✅ FIX: Load first existing project instead of always creating test project
    */
-  async loadOrCreateFirstProject() {
+  async loadOrCreateFirstProject({ signal } = {}) {
     try {
       // List user's projects (sorted by updated_at desc)
       // Without the user's id the server also lists everybody's published projects
@@ -181,16 +185,18 @@ export const projectService = {
         limit: 1,
       });
       
+      signal?.throwIfAborted();
       if (projectsResponse.projects && projectsResponse.projects.length > 0) {
         // Load first (most recent) project
         const firstProject = projectsResponse.projects[0];
         console.log('📂 Found existing project, loading:', firstProject.id);
-        return await this.loadProject(firstProject.id);
+        return await this.loadProject(firstProject.id, { signal });
       }
 
       // No projects exist, create new empty project
       console.log('📝 No projects found, creating new project...');
       const { ProjectSerializer } = await import('../lib/project/ProjectSerializer.js');
+      signal?.throwIfAborted();
       const emptyTemplate = ProjectSerializer.createEmptyProjectTemplate();
       
       const newProject = await this.createProject({
@@ -199,9 +205,9 @@ export const projectService = {
       });
       
       console.log('✅ New project created:', newProject.id);
-      return await this.loadProject(newProject.id);
+      return await this.loadProject(newProject.id, { signal });
     } catch (error) {
-      console.error('Failed to load or create first project:', error);
+      if (!signal?.aborted && error.name !== 'AbortError') console.error('Failed to load or create first project:', error);
       throw error;
     }
   },

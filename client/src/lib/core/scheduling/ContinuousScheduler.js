@@ -31,6 +31,7 @@ import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
 import { automationPlan } from '@/lib/automation/songAutomation';
 import { TEMPO_TARGET_ID, tempoMapOf } from '@/lib/automation/tempoMap';
+import { SongClipIndex } from './SongClipIndex.js';
 import { AutomationScheduler } from './AutomationScheduler.js';
 import { LatencyCompensator } from '../utils/LatencyCompensator.js';
 import { setLiveTiming, syncEffects } from '../../audio/effects/songTempo.js';
@@ -60,7 +61,6 @@ export class ContinuousScheduler {
         // ===== SCHEDULING PARAMETERS =====
         this.lookaheadTime = 0.250; // keep one quarter second queued even during UI work
         this.tickInterval = 25; // 25ms per tick (40fps)
-        this.scheduleAheadBuffer = 0.020; // 20ms safety buffer
         this.safetyWindow = 0.010; // 10ms - don't touch events within this window
 
         // ===== STATE =====
@@ -83,7 +83,6 @@ export class ContinuousScheduler {
         this.stats = {
             tickCount: 0,
             eventsScheduled: 0,
-            eventsExecuted: 0,
             eventsGCd: 0,
             lastTickDuration: 0,
             avgTickDuration: 0
@@ -323,6 +322,11 @@ export class ContinuousScheduler {
      */
     markDirty(patternId) {
         this._projectPlan = null;
+        if (patternId === '__song__') {
+            this._clipPlan = null;
+            this._plan = null;
+            this._lanes = null;
+        }
         this.dirtyPatterns.add(patternId);
         if (this._isVerbose()) {
             console.log(`🏷️ [ContinuousScheduler] Marked pattern ${patternId} dirty`);
@@ -333,6 +337,7 @@ export class ContinuousScheduler {
      * Clear all scheduled events (used on stop)
      */
     clearAll() {
+        this._clipPlan = null;
         this.scheduledEvents.clear();
         this.dirtyPatterns.clear();
         this.lastScheduledTick = -1;
@@ -718,35 +723,26 @@ export class ContinuousScheduler {
         const arrangementState = this._getArrangementState();
         if (!arrangementState) return;
 
-        const clips = arrangementState.arrangementClips || [];
-        const tracks = arrangementState.arrangementTracks || [];
+        const clips = arrangementState.arrangementClips || EMPTY;
+        const tracks = arrangementState.arrangementTracks || EMPTY;
         const patterns = arrangementState.patterns || this.patternStore.patterns || {};
         if (clips.length === 0) return;
 
         const ticksPerStep = this.transport.ticksPerStep || 24;
         const ticksPerBeat = ticksPerStep * 4;
 
-        const hasSoloTrack = tracks.some(t => t.solo);
-        const trackMap = new Map(tracks.map(t => [t.id, t]));
+        const plan = this._audibleClips(clips, tracks);
+        if (plan.index?.ticksPerBeat !== ticksPerBeat) {
+            plan.index = new SongClipIndex(plan.heard, ticksPerBeat);
+        }
 
         const loopEnabled = this.transport.loop ?? true;
         const loopStartTick = this.transport.loopStartTick ?? 0;
         const loopEndTick = this.transport.loopEndTick ?? (256 * ticksPerStep);
         const loopLength = Math.max(ticksPerStep, loopEndTick - loopStartTick);
 
-        for (const clip of clips) {
-            if (!clip || clip.muted) continue;
-            const track = trackMap.get(clip.trackId);
-            if (track) {
-                if (hasSoloTrack && !track.solo) continue;
-                if (!hasSoloTrack && track.muted) continue;
-            }
-
-            const clipStartTick = (clip.startTime || 0) * ticksPerBeat;
-            const clipDurationBeats = clip.duration || 4;
-            const clipDurationTicks = clipDurationBeats * ticksPerBeat;
-            const clipEndTick = clipStartTick + clipDurationTicks;
-
+        const candidates = plan.index.overlapping(fillStart, fillEnd, loopStartTick, loopEnabled ? loopLength : 0);
+        for (const { clip, start: clipStartTick, duration: clipDurationTicks, end: clipEndTick } of candidates) {
             if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
                 const pattern = patterns[clip.patternId];
                 if (!pattern?.data) continue;
@@ -834,6 +830,22 @@ export class ContinuousScheduler {
         }
     }
 
+    // The arrangement store replaces arrays on edit. Reuse the same solo/mute
+    // decision for notes, audio, latency compensation and instrument automation.
+    _audibleClips(clips, tracks) {
+        if (this._clipPlan?.clips !== clips || this._clipPlan.tracks !== tracks) {
+            const byId = new Map(tracks.map(track => [track.id, track]));
+            const solo = tracks.some(track => track.solo);
+            const heard = clips.filter(clip => {
+                if (!clip || clip.muted) return false;
+                const track = byId.get(clip.trackId);
+                return !track || (solo ? track.solo : !track.muted);
+            });
+            this._clipPlan = { clips, tracks, heard };
+        }
+        return this._clipPlan;
+    }
+
     /** Where each instrument plays which pattern: the clips that can be heard, or the open pattern. */
     _automationPlan() {
         const song = this._getPlaybackMode() === 'song' ? this._getArrangementState() : null;
@@ -845,12 +857,7 @@ export class ContinuousScheduler {
         }
         const { arrangementClips: clips = EMPTY, arrangementTracks: tracks = EMPTY, patterns = this.patternStore.patterns } = song;
         if (this._plan?.clips !== clips || this._plan.tracks !== tracks || this._plan.patterns !== patterns || this._plan.automation !== song.automation) {
-            const byId = new Map(tracks.map((track) => [track.id, track]));
-            const solo = tracks.some((track) => track.solo);
-            const heard = clips.filter((clip) => {
-                const track = byId.get(clip?.trackId);
-                return clip && !clip.muted && (!track || (solo ? track.solo : !track.muted));
-            });
+            const { heard } = this._audibleClips(clips, tracks);
             this._plan = { clips, tracks, patterns, heard, automation: song.automation, map: songPlan(heard, patterns) };
         }
         return this._plan.map;
@@ -1140,42 +1147,6 @@ export class ContinuousScheduler {
     }
 
     /**
-     * Convert tick to time
-     */
-    _tickToTime(tick) {
-        if (this.transport?.tickToTime) {
-            return this.transport.tickToTime(tick);
-        }
-
-        // Fallback calculation
-        const bpm = this.transport?.bpm || 120;
-        const ppq = this.transport?.ppq || 96;
-        const ticksPerBeat = ppq / 4;
-        const beatsPerSecond = bpm / 60;
-        const secondsPerTick = 1 / (ticksPerBeat * beatsPerSecond);
-
-        return tick * secondsPerTick;
-    }
-
-    /**
-     * Convert time to tick
-     */
-    _timeToTick(time) {
-        if (this.transport?.timeToTick) {
-            return this.transport.timeToTick(time);
-        }
-
-        // Fallback calculation
-        const bpm = this.transport?.bpm || 120;
-        const ppq = this.transport?.ppq || 96;
-        const ticksPerBeat = ppq / 4;
-        const beatsPerSecond = bpm / 60;
-        const ticksPerSecond = ticksPerBeat * beatsPerSecond;
-
-        return time * ticksPerSecond;
-    }
-
-    /**
      * Start ticker loop
      */
     _startTicker() {
@@ -1198,6 +1169,7 @@ export class ContinuousScheduler {
     getStats() {
         return {
             ...this.stats,
+            eventsExecuted: this.schedulerService?.stats?.eventsExecuted ?? 0,
             isRunning: this.isRunning,
             scheduledEventCount: this.scheduledEvents.size,
             dirtyPatternCount: this.dirtyPatterns.size

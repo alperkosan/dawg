@@ -75,7 +75,10 @@ export class SchedulerService {
         this.stats = {
             eventsScheduled: 0,
             eventsCancelled: 0,
-            eventsExecuted: 0
+            eventsExecuted: 0,
+            lateNotes: 0,
+            missedNotes: 0,
+            worstNoteDelayMs: 0
         };
 
         // Scheduler loop
@@ -622,8 +625,15 @@ export class SchedulerService {
             if (!off) continue;
             const key = instrumentId + ':' + pitch;
             const following = next.get(key) ?? Infinity;
+            // Count deadlines before recovery changes timestamps or discards expired attacks.
+            // A late handoff is separate from a device output underrun.
+            if (on.time < now) {
+                this.stats.lateNotes++;
+                this.stats.worstNoteDelayMs = Math.max(this.stats.worstNoteDelayMs, (now - on.time) * 1000);
+            }
             const expired = off.time <= now && now - on.time > 2 * this.tickInterval / 1000;
             if (on.time < now && (following <= now || expired)) {
+                this.stats.missedNotes++;
                 on.cancelled = off.cancelled = true;
                 this.cancelPending(on.id);
                 continue;

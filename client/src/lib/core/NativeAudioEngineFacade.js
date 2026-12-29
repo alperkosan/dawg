@@ -592,8 +592,8 @@ export class NativeAudioEngineFacade {
         return this.mixerService.disconnectInstrumentFromTrack(instrumentId, trackId);
     }
 
-    async preloadSamples(instrumentData) {
-        return this.instrumentService.preloadSamples(instrumentData);
+    async preloadSamples(instrumentData, preloaded) {
+        return this.instrumentService.preloadSamples(instrumentData, preloaded);
     }
 
     cleanUnusedBuffers(activeIds) {
@@ -640,6 +640,11 @@ export class NativeAudioEngineFacade {
 
     routeInstrumentToInsert(instrumentId, insertId) {
         return this.mixerService.routeInstrumentToInsert(instrumentId, insertId);
+    }
+
+    // The sample editor can replace an instrument's output when its FX chain changes.
+    reconnectInstrumentToTrack(instrumentId, trackId) {
+        return this.routeInstrumentToInsert(instrumentId, trackId);
     }
 
     setChannelVolume(channelId, volume) {
@@ -697,28 +702,21 @@ export class NativeAudioEngineFacade {
 
     // =================== PATTERN MANAGEMENT ===================
 
-    setActivePattern(patternId) {
+    setActivePattern(patternId, { reschedule = true } = {}) {
         this.activePatternId = patternId;
-
-        // ✅ MIGRATION: Use PlaybackFacade
-        if (this.playbackFacade) {
-            this.playbackFacade.activePatternId = patternId;
-            const playbackService = this.playbackFacade.getPlaybackService();
-            if (playbackService) {
-                playbackService.activePatternId = patternId;
-                playbackService._updateLoopSettings?.();
-                playbackService.schedulerAdapter?.onPatternChange?.(patternId);
-            }
-        }
-
-        if (this.playbackFacade?.isPlaying) {
-            this.schedulePattern();
-        }
-
+        const playback = this.playbackFacade;
+        if (!playback) return this;
+        playback.activePatternId = patternId;
+        // Browsing patterns must leave the song loop and current notes alone.
+        if (playback.getPlaybackMode() === 'song') return this;
+        const service = playback.getPlaybackService();
+        service.schedulerAdapter?.onPatternChange?.(patternId);
+        if (reschedule && playback.isPlaying) playback.reschedule('active-pattern-change');
+        else service._updateLoopSettings();
         return this;
     }
 
-    schedulePattern(patternData = null) {
+    schedulePattern() {
         if (this.playbackFacade) {
             this.playbackFacade.reschedule('pattern-schedule');
         }
@@ -926,9 +924,17 @@ export class NativeAudioEngineFacade {
         this.performanceService.dispose();
         mixerInsertManager.stopGlobalMonitor();
 
-        // ✅ MIGRATION: Stop playback via facade
-        this.playbackFacade?.stop();
-        this.playbackFacade?.dispose();
+        // PlaybackService.dispose() already stops playback. A caller may also
+        // have read lazy services before initialization finished.
+        if (this.playbackFacade) {
+            this.playbackFacade.dispose();
+        } else {
+            this._playbackService?.dispose();
+            this._schedulerService?.dispose();
+        }
+        this.playbackFacade = null;
+        this._playbackService = null;
+        this._schedulerService = null;
 
         // Dispose transport
         this.transport?.dispose();
@@ -954,7 +960,7 @@ export class NativeAudioEngineFacade {
         this.masterGain?.disconnect();
 
         // Close AudioContext
-        if (this.audioContext?.state !== 'closed') {
+        if (this.audioContext && this.audioContext.state !== 'closed') {
             this.audioContext.close();
         }
 

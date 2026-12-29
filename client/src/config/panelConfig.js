@@ -1,31 +1,24 @@
+import { lazy } from 'react';
 import ChannelRack from '@/features/channel_rack/ChannelRack';
-import Mixer from '@/features/mixer/Mixer'; // FL Studio style mixer with cable routing
-import SampleEditorV2 from '@/features/sample_editor_v3/SampleEditorV3';
-import PianoRoll from '@/features/piano_roll_v7/PianoRoll';
 import { ArrangementPanelV2 } from '@/features/arrangement_v2';
-import KeybindingsPanel from '@/features/key_bindings/KeybindingsPanel';
-import { ThemeEditor } from '@/features/theme_editor/ThemeEditor';
-import { InstrumentWindow } from '@/features/instrument_editor/panel/InstrumentWindow';
-import { ForgeSynthUI } from '@/features/instrument_editor/ForgeSynthUI';
-import AudioQualitySettings_v2 from '@/components/AudioQualitySettings_v2';
 import FileBrowserPanel from '@/features/file_browser/FileBrowserPanel';
-import { AIInstrumentPanel } from '@/features/ai_instrument/AIInstrumentPanel';
-import MediaPanel from '@/features/media_panel/MediaPanel';
 
+// The studio starts in either the channel rack or the arrangement. Keep the other
+// editors out of the startup graph and load each inside its own window.
 export const panelRegistry = {
   'channel-rack': ChannelRack,
-  'mixer': Mixer, // ✅ Now uses Mixer_2 (FL Studio style)
-  'sample-editor': SampleEditorV2,
-  'piano-roll': PianoRoll,
-  'file-browser': FileBrowserPanel,
-  'keybindings': KeybindingsPanel,
   'arrangement-v2': ArrangementPanelV2,
-  'theme-editor': ThemeEditor,
-  'instrument-editor': InstrumentWindow,
-  'instrument-editor-forgesynth': ForgeSynthUI,
-  'audio-quality-settings': AudioQualitySettings_v2, // ✅ V2 with modern design
-  'ai-instrument': AIInstrumentPanel, // ✨ AI Instrument Generator
-  'media-panel': MediaPanel, // 📱 Media Panel (Feed, Interactions, Notifications)
+  'file-browser': FileBrowserPanel,
+  'mixer': lazy(() => import('@/features/mixer/Mixer')),
+  'sample-editor': lazy(() => import('@/features/sample_editor_v3/SampleEditorV3')),
+  'piano-roll': lazy(() => import('@/features/piano_roll_v7/PianoRoll')),
+  'keybindings': lazy(() => import('@/features/key_bindings/KeybindingsPanel')),
+  'theme-editor': lazy(() => import('@/features/theme_editor/ThemeEditor').then(m => ({ default: m.ThemeEditor }))),
+  'instrument-editor': lazy(() => import('@/features/instrument_editor/panel/InstrumentWindow').then(m => ({ default: m.InstrumentWindow }))),
+  'instrument-editor-forgesynth': lazy(() => import('@/features/instrument_editor/ForgeSynthUI').then(m => ({ default: m.ForgeSynthUI }))),
+  'audio-quality-settings': lazy(() => import('@/components/AudioQualitySettings_v2')),
+  'ai-instrument': lazy(() => import('@/features/ai_instrument/AIInstrumentPanel').then(m => ({ default: m.AIInstrumentPanel }))),
+  'media-panel': lazy(() => import('@/features/media_panel/MediaPanel')),
 };
 
 export { panelDefinitions } from './panelDefinitions';

@@ -28,8 +28,6 @@ import { CURSORS } from '@/lib/ui/cursorSystem';
 import Taskbar from './features/taskbar/Taskbar';
 import { PerformanceOverlay } from './components/debug/PerformanceOverlay';
 import ApiLogOverlay from './components/debug/ApiLogOverlay';
-import ExportPanel from './components/ExportPanel';
-import AudioExportPanel from './components/AudioExportPanel';
 import { InstrumentPickerWrapper } from './components/InstrumentPickerWrapper';
 import AuthScreen from './components/auth/AuthScreen';
 import LoginPrompt from './components/common/LoginPrompt';
@@ -38,17 +36,26 @@ import WelcomeScreen from './components/common/WelcomeScreen';
 import NavigationHeader from './components/layout/NavigationHeader';
 import ProjectLoadingScreen from './components/common/ProjectLoadingScreen';
 import ProjectTitleModal from './components/common/ProjectTitleModal';
-import PresetLibraryPanel from './features/preset_library/PresetLibraryPanel';
-import PerformanceTestPanel from './components/PerformanceTestPanel';
 
 // Styles
 import './components/common/WelcomeScreen.css';
-import './pages/AdminPanel.css';
-import './pages/ProjectsPage.css';
 import './components/common/QuickAuthModal.css';
 import './components/media/MediaApp.css';
 
+// Keep each export dialog mounted after its first use to preserve the settings
+// and progress when it is hidden during a render.
+function ExportDialog({ panel: Panel, isOpen, onClose }) {
+  const [opened, setOpened] = useState(false);
+  useEffect(() => { if (isOpen) setOpened(true); }, [isOpen]);
+  if (!opened && !isOpen) return null;
+  return <Suspense fallback={null}>{React.createElement(Panel, { isOpen, onClose })}</Suspense>;
+}
+
 // Lazy Components
+const ExportPanel = lazy(() => import('./components/ExportPanel'));
+const AudioExportPanel = lazy(() => import('./components/AudioExportPanel'));
+const PresetLibraryPanel = lazy(() => import('./features/preset_library/PresetLibraryPanel'));
+const PerformanceTestPanel = lazy(() => import('./components/PerformanceTestPanel'));
 const AdminPanel = lazy(() => import('./pages/AdminPanel'));
 const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const MediaPanel = lazy(() => import('./features/media_panel/MediaPanel'));
@@ -91,6 +98,7 @@ function DAWApp() {
     showLoginPrompt,
     showProjectTitleModal,
     foreignProject,
+    saveConflict,
     showCopyPrompt,
     handleProjectSelect,
     handleNewProject,
@@ -291,15 +299,15 @@ function DAWApp() {
             />
             <ConfirmationModal
               isOpen={showCopyPrompt}
-              title={t('project.copyTitle')}
-              message={t('project.copyMessage').replace('{author}', foreignProject?.author || '')}
+              title={t(saveConflict ? 'project.conflictTitle' : 'project.copyTitle')}
+              message={saveConflict ? t('project.conflictMessage') : t('project.copyMessage').replace('{author}', foreignProject?.author || '')}
               confirmText={t('project.copySave')}
               cancelText={t('projects.cancel')}
               onConfirm={handleSaveCopy}
               onCancel={() => setShowCopyPrompt(false)}
             />
-            <ExportPanel isOpen={isExportPanelOpen} onClose={() => setIsExportPanelOpen(false)} />
-            <AudioExportPanel
+            <ExportDialog panel={ExportPanel} isOpen={isExportPanelOpen} onClose={() => setIsExportPanelOpen(false)} />
+            <ExportDialog panel={AudioExportPanel}
               isOpen={isAudioExportPanelOpen}
               onClose={() => setAudioExportPanelOpen(false)}
             />
@@ -309,7 +317,7 @@ function DAWApp() {
               onClose={() => setShowLoginPrompt(false)}
               onLogin={() => setShowLoginPrompt(false)}
             />
-            {isPresetLibraryOpen && <PresetLibraryPanel />}
+            {isPresetLibraryOpen && <Suspense fallback={null}><PresetLibraryPanel /></Suspense>}
 
             {/* Performance Test Panel - Ctrl+Shift+P */}
             {isPerformanceTestOpen && (
@@ -335,10 +343,12 @@ function DAWApp() {
                   borderRadius: '12px',
                   boxShadow: '0 20px 60px rgba(0, 0, 0, 0.5)'
                 }}>
-                  <PerformanceTestPanel
-                    audioEngine={audioEngineRef.current}
-                    onClose={() => setPerformanceTestOpen(false)}
-                  />
+                  <Suspense fallback={<span role="status">{t('project.loading')}</span>}>
+                    <PerformanceTestPanel
+                      audioEngine={audioEngineRef.current}
+                      onClose={() => setPerformanceTestOpen(false)}
+                    />
+                  </Suspense>
                 </div>
               </div>
             )}
@@ -371,7 +381,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
+  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
   return <>{renderContent()}</>;
 }

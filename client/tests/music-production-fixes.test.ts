@@ -241,7 +241,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
                 }
             };
 
-            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext, {}, mockSchedulerService);
+            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext as AudioContext, {}, mockSchedulerService);
             cs.isRunning = true;
             cs.lastScheduledTick = 1520;
             cs.tick();
@@ -261,7 +261,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
             (window as any).__stores = { ...(window as any).__stores, useArrangementStore };
 
             const ps = new PlaybackService({ audioContext: { currentTime: 0 }, transport: { ticksPerStep: 24, loopEndTick: 768 } } as any);
-            expect(ps._getPatternLength()).toBe(32);
+            expect(ps['_getPatternLength']()).toBe(32);
         });
 
         it('ContinuousScheduler.handleSeek schedules a note sitting directly on the sought step (e.g. Beat 3 / Step 8) even if audioTime advanced slightly', () => {
@@ -311,7 +311,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
                 }
             };
 
-            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext, {}, mockSchedulerService);
+            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext as AudioContext, {}, mockSchedulerService);
             cs.isRunning = true;
             cs.handleSeek(8, 'jumpToStep');
 
@@ -447,7 +447,7 @@ describe('Music Production Bug Fixes Regression Suite', () => {
             });
             (window as any).__stores = { ...(window as any).__stores, useArrangementStore };
 
-            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext, {}, mockSchedulerService);
+            const cs = new ContinuousScheduler(mockTransport, mockPatternStore, mockAudioContext as AudioContext, {}, mockSchedulerService);
             cs.playbackService = { playbackMode: 'song' };
             const stopAllSpy = vi.spyOn(cs.audioClipScheduler, 'stopAll');
             cs.isRunning = true;

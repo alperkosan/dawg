@@ -192,13 +192,14 @@ export class NativeTransportSystem {
 
     // YENİ: Tüm olay dinleyicilerini tek bir yerden yönetelim.
     _setupEventListeners() {
-        EventBus.on('PLAY_REQUESTED', () => this.play());
-        EventBus.on('STOP_REQUESTED', () => this.stop());
-        EventBus.on('TEMPO_CHANGED', (payload) => {
-            this.setBPM(payload.tempo); // ✅ FAZ 1: Use setBPM which updates schedule ahead time
-        });
-        // Gelecekte eklenebilecek diğer dinleyiciler:
-        // EventBus.on('SEEK_REQUESTED', (payload) => this.seek(payload.tick));
+        this._eventHandlers = {
+            PLAY_REQUESTED: () => this.start(),
+            STOP_REQUESTED: () => this.stop(),
+            TEMPO_CHANGED: payload => this.setBPM(payload.tempo)
+        };
+        for (const [event, handler] of Object.entries(this._eventHandlers)) {
+            EventBus.on(event, handler);
+        }
     }
 
     // ✅ FAZ 1: Alias for setBPM (for compatibility)
@@ -1214,7 +1215,10 @@ export class NativeTransportSystem {
     }
 
     dispose() {
-        // ✅ LEAK FIX: Comprehensive cleanup
+        for (const [event, handler] of Object.entries(this._eventHandlers)) {
+            EventBus.off(event, handler);
+        }
+        this._eventHandlers = {};
         this.stop();
 
         // Cleanup worker timer

@@ -10,11 +10,14 @@
  *
  * Architecture:
  * - Event-driven
- * - MediaRecorder API
+ * - PCM in AudioWorklet, MediaRecorder on older hosts
  * - Web Audio API for monitoring
  */
 
-import { audioAssetManager } from './AudioAssetManager';
+import { createPcmCapture } from './PcmCapture';
+import { recordingAnchor, storeRecording } from './recordingTakes';
+import { AudioProcessor } from './AudioProcessor';
+import { workspaceSignal } from '../project/workspaceLifetime';
 import { AudioContextService } from '../services/AudioContextService';
 import { idleDetector } from '../utils/IdleDetector.js';
 import { speakers } from '@/lib/audio/speakers';
@@ -25,6 +28,7 @@ import { speakers } from '@/lib/audio/speakers';
 
 export const RECORDING_STATE = {
     IDLE: 'idle',
+    STARTING: 'starting',
     RECORDING: 'recording',
     PAUSED: 'paused',
     STOPPING: 'stopping'
@@ -101,10 +105,7 @@ export class AudioRecorder {
             // Get available audio devices
             await this.updateDeviceList();
 
-            // Auto-select first device if available
-            if (this.state.availableDevices.length > 0) {
-                this.state.selectedDeviceId = this.state.availableDevices[0].deviceId;
-            }
+            if (!this.state.selectedDeviceId) throw new Error('noDevice');
 
             console.log('🎙️ AudioRecorder initialized successfully');
             this.emit('initialized', { devices: this.state.availableDevices });
@@ -131,6 +132,9 @@ export class AudioRecorder {
                     groupId: device.groupId
                 }));
 
+            if (!this.state.availableDevices.some(device => device.deviceId === this.state.selectedDeviceId)) {
+                this.state.selectedDeviceId = this.state.availableDevices[0]?.deviceId || null;
+            }
             console.log(`🎙️ Found ${this.state.availableDevices.length} audio input devices`);
             this.emit('devicesUpdated', { devices: this.state.availableDevices });
 
@@ -150,10 +154,7 @@ export class AudioRecorder {
             return false;
         }
 
-        // Stop current stream if active
-        if (this.state.mediaStream) {
-            this.stopMediaStream();
-        }
+        if (this.state.currentState !== RECORDING_STATE.IDLE) return false;
 
         this.state.selectedDeviceId = deviceId;
         console.log(`🎙️ Selected device: ${deviceId}`);
@@ -186,231 +187,153 @@ export class AudioRecorder {
      * Start recording
      */
     async startRecording(options = {}) {
-        if (this.state.currentState !== RECORDING_STATE.IDLE) {
-            console.warn('🎙️ Already recording or in invalid state');
-            return false;
-        }
-
-        if (!this.state.selectedDeviceId) {
-            console.error('🎙️ No device selected');
-            this.emit('error', { type: 'noDevice', message: 'Please select an audio input device' });
-            return false;
-        }
-
+        if (this.state.currentState !== RECORDING_STATE.IDLE || !this.state.selectedDeviceId) return false;
+        const signal = workspaceSignal();
+        const session = { signal };
+        this.session = session;
+        const cancelled = () => signal.aborted || this.session !== session;
+        session.abort = () => {
+            if (this.session === session) this.fail('projectChanged');
+        };
+        signal.addEventListener('abort', session.abort, { once: true });
+        this.state.currentState = RECORDING_STATE.STARTING;
+        this.emit('recordingStarting');
         try {
-            // Get media stream from selected device
-            const constraints = {
-                audio: {
-                    deviceId: { exact: this.state.selectedDeviceId },
-                    sampleRate: options.sampleRate || this.state.sampleRate,
-                    channelCount: options.channelCount || this.state.channelCount,
-                    echoCancellation: options.echoCancellation ?? true,
-                    noiseSuppression: options.noiseSuppression ?? true,
-                    autoGainControl: options.autoGainControl ?? false
-                }
-            };
-
-            this.state.mediaStream = await navigator.mediaDevices.getUserMedia(constraints);
-
-            // Setup audio monitoring (Web Audio API)
+            const context = AudioContextService.getAudioContext();
+            if (!context) throw new Error('noContext');
+            if (context.state === 'suspended') await context.resume();
+            if (cancelled()) return false;
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: {
+                deviceId: { exact: this.state.selectedDeviceId },
+                sampleRate: context.sampleRate,
+                channelCount: options.channelCount || this.state.channelCount,
+                echoCancellation: options.echoCancellation ?? false,
+                noiseSuppression: options.noiseSuppression ?? false,
+                autoGainControl: options.autoGainControl ?? false
+            } });
+            if (cancelled()) {
+                stream.getTracks().forEach(track => track.stop());
+                return false;
+            }
+            this.state.mediaStream = stream;
             await this.setupAudioMonitoring();
-
-            // Determine best supported MIME type
-            const mimeType = this.getBestMimeType();
-            this.state.mimeType = mimeType;
-
-            // Create MediaRecorder
-            const recorderOptions = {
-                mimeType: mimeType,
-                audioBitsPerSecond: options.audioBitsPerSecond || 128000
-            };
-
-            this.state.mediaRecorder = new MediaRecorder(this.state.mediaStream, recorderOptions);
-            this.state.recordedChunks = [];
-
-            // MediaRecorder event handlers
-            this.state.mediaRecorder.ondataavailable = (event) => {
-                if (event.data && event.data.size > 0) {
-                    this.state.recordedChunks.push(event.data);
-                }
-            };
-
-            this.state.mediaRecorder.onstop = async () => {
-                await this.handleRecordingStop();
-            };
-
-            this.state.mediaRecorder.onerror = (event) => {
-                console.error('🎙️ MediaRecorder error:', event.error);
-                this.emit('error', { type: 'recording', error: event.error });
-            };
-
-            // Start recording
-            this.state.mediaRecorder.start(100); // Collect data every 100ms
+            if (cancelled()) return false;
+            let capture;
+            try {
+                capture = await createPcmCapture(context, error => {
+                    if (!cancelled()) this.fail('captureFailed', error);
+                });
+            } catch (error) {
+                console.warn('PCM capture unavailable, trying browser recording', error);
+            }
+            if (cancelled()) {
+                capture?.dispose();
+                return false;
+            }
+            this.capture = capture;
+            session.anchor = recordingAnchor(AudioContextService.getAudioEngine()?.transport, context, stream, options);
+            if (capture) {
+                this.state.mimeType = 'audio/pcm';
+                capture.start(this.state.sourceNode);
+            } else {
+                if (typeof MediaRecorder !== 'function') throw new Error('captureFailed');
+                const mimeType = this.getBestMimeType();
+                const recorder = new MediaRecorder(stream, {
+                    ...(mimeType && { mimeType }), audioBitsPerSecond: options.audioBitsPerSecond || 256000
+                });
+                this.state.mediaRecorder = recorder;
+                this.state.mimeType = recorder.mimeType || mimeType;
+                recorder.ondataavailable = ({ data }) => {
+                    if (!cancelled() && data?.size) this.state.recordedChunks.push(data);
+                };
+                recorder.onerror = event => { if (!cancelled()) this.fail('captureFailed', event.error); };
+                recorder.onstop = () => {
+                    if (cancelled()) return;
+                    this.stopDurationTracking();
+                    this.state.currentState = RECORDING_STATE.STOPPING;
+                    this.emit('recordingStopping');
+                    this.handleRecordingStop(session);
+                };
+                recorder.start(250);
+            }
+            stream.getAudioTracks()[0]?.addEventListener('ended', () => {
+                if (!cancelled()) this.stopRecording();
+            }, { once: true });
             this.state.recordingStartTime = performance.now();
             this.state.currentState = RECORDING_STATE.RECORDING;
-
-            console.log('🎙️ Recording started', { mimeType, constraints });
-            this.emit('recordingStarted', {
-                deviceId: this.state.selectedDeviceId,
-                mimeType: this.state.mimeType
-            });
-
-            // Start duration tracking
+            this.emit('recordingStarted', { mimeType: this.state.mimeType });
             this.startDurationTracking();
-
             return true;
         } catch (error) {
-            console.error('🎙️ Failed to start recording:', error);
-            this.emit('error', { type: 'startRecording', error });
-            this.cleanup();
+            if (!cancelled()) this.fail(error.message, error);
             return false;
         }
     }
 
-    /**
-     * Stop recording
-     */
     async stopRecording() {
-        if (this.state.currentState !== RECORDING_STATE.RECORDING &&
-            this.state.currentState !== RECORDING_STATE.PAUSED) {
-            console.warn('🎙️ Not recording');
-            return null;
-        }
-
+        if (![RECORDING_STATE.RECORDING, RECORDING_STATE.PAUSED].includes(this.state.currentState)) return false;
+        this.state.currentState = RECORDING_STATE.STOPPING;
+        this.stopDurationTracking();
+        this.emit('recordingStopping');
         try {
-            this.state.currentState = RECORDING_STATE.STOPPING;
-
-            // Stop MediaRecorder (will trigger onstop event)
-            if (this.state.mediaRecorder && this.state.mediaRecorder.state !== 'inactive') {
-                this.state.mediaRecorder.stop();
-            }
-
-            // Stop duration tracking
-            this.stopDurationTracking();
-
-            // Note: Actual processing happens in handleRecordingStop()
-            // which is called by MediaRecorder's onstop event
-
+            if (this.capture) return await this.handleRecordingStop(this.session);
+            this.state.mediaRecorder.stop();
             return true;
         } catch (error) {
-            console.error('🎙️ Failed to stop recording:', error);
-            this.emit('error', { type: 'stopRecording', error });
-            this.cleanup();
-            return null;
+            this.fail('captureFailed', error);
+            return false;
         }
     }
 
-    /**
-     * Pause recording
-     */
     async pauseRecording() {
-        if (this.state.currentState !== RECORDING_STATE.RECORDING) {
-            console.warn('🎙️ Not recording');
-            return false;
-        }
-
-        try {
-            if (this.state.mediaRecorder && this.state.mediaRecorder.state === 'recording') {
-                this.state.mediaRecorder.pause();
-                this.state.currentState = RECORDING_STATE.PAUSED;
-
-                console.log('🎙️ Recording paused');
-                this.emit('recordingPaused');
-
-                return true;
-            }
-            return false;
-        } catch (error) {
-            console.error('🎙️ Failed to pause recording:', error);
-            this.emit('error', { type: 'pauseRecording', error });
-            return false;
-        }
+        if (this.state.currentState !== RECORDING_STATE.RECORDING) return false;
+        (this.capture || this.state.mediaRecorder).pause();
+        this.pausedAt = performance.now();
+        this.stopDurationTracking();
+        this.state.currentState = RECORDING_STATE.PAUSED;
+        this.emit('recordingPaused');
+        return true;
     }
 
-    /**
-     * Resume recording
-     */
     async resumeRecording() {
-        if (this.state.currentState !== RECORDING_STATE.PAUSED) {
-            console.warn('🎙️ Not paused');
-            return false;
-        }
-
-        try {
-            if (this.state.mediaRecorder && this.state.mediaRecorder.state === 'paused') {
-                this.state.mediaRecorder.resume();
-                this.state.currentState = RECORDING_STATE.RECORDING;
-
-                console.log('🎙️ Recording resumed');
-                this.emit('recordingResumed');
-
-                return true;
-            }
-            return false;
-        } catch (error) {
-            console.error('🎙️ Failed to resume recording:', error);
-            this.emit('error', { type: 'resumeRecording', error });
-            return false;
-        }
+        if (this.state.currentState !== RECORDING_STATE.PAUSED) return false;
+        (this.capture || this.state.mediaRecorder).resume();
+        this.state.recordingStartTime += performance.now() - this.pausedAt;
+        this.state.currentState = RECORDING_STATE.RECORDING;
+        this.startDurationTracking();
+        this.emit('recordingResumed');
+        return true;
     }
 
-    /**
-     * Handle recording stop (called by MediaRecorder onstop event)
-     */
-    async handleRecordingStop() {
+    fail(type, error, blob) {
+        this.cleanup();
+        this.emit('error', { type, error, blob });
+    }
+
+    async handleRecordingStop(session) {
+        let blob;
         try {
-            // Create blob from recorded chunks
-            const blob = new Blob(this.state.recordedChunks, { type: this.state.mimeType });
-            const duration = (performance.now() - this.state.recordingStartTime) / 1000;
-
-            console.log(`🎙️ Recording stopped: ${duration.toFixed(2)}s, ${(blob.size / 1024).toFixed(2)}KB`);
-
-            // Convert to AudioBuffer
-            const audioBuffer = await this.blobToAudioBuffer(blob);
-
-            // Generate filename
-            const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, -5);
-            const filename = `Recording_${timestamp}`;
-
-            // Add to audio asset manager
-            const assetId = await audioAssetManager.addAsset({
-                id: `audio-recording-${Date.now()}`,
-                name: filename,
-                buffer: audioBuffer,
-                type: 'audio',
-                metadata: {
-                    recorded: true,
-                    recordedAt: Date.now(),
-                    duration: audioBuffer.duration,
-                    sampleRate: audioBuffer.sampleRate,
-                    numberOfChannels: audioBuffer.numberOfChannels,
-                    mimeType: this.state.mimeType
-                }
-            });
-
-            // Update stats
+            const result = this.capture ? await this.capture.stop() : {
+                firstTime: session.anchor.time,
+                buffer: await this.blobToAudioBuffer(new Blob(this.state.recordedChunks, { type: this.state.mimeType }))
+            };
+            if (session !== this.session) return false;
+            this.stopMediaStream();
+            this.state.recordedChunks = [];
+            blob = await new AudioProcessor().audioBufferToWav(result.buffer, 32);
+            if (session !== this.session) return false;
+            const saved = await storeRecording({ ...session, ...result, blob });
+            if (session !== this.session) return false;
             this.stats.totalRecordings++;
-            this.stats.totalDuration += duration;
-
-            // Emit completion event
+            this.stats.totalDuration += result.buffer.duration;
+            this.cleanup();
             this.emit('recordingStopped', {
-                assetId,
-                filename,
-                duration,
-                audioBuffer,
-                blob,
-                size: blob.size
+                ...saved, audioBuffer: result.buffer, duration: result.buffer.duration, blob, size: blob.size
             });
-
-            // Cleanup
-            this.cleanup();
-
-            return { assetId, filename, audioBuffer, blob };
+            return true;
         } catch (error) {
-            console.error('🎙️ Failed to process recording:', error);
-            this.emit('error', { type: 'processRecording', error });
-            this.cleanup();
-            return null;
+            if (session === this.session) this.fail(error.message, error, blob);
+            return false;
         }
     }
 
@@ -519,13 +442,12 @@ export class AudioRecorder {
         ];
 
         for (const type of types) {
-            if (MediaRecorder.isTypeSupported(type)) {
+            if (MediaRecorder.isTypeSupported?.(type)) {
                 return type;
             }
         }
 
-        // Fallback to default
-        return 'audio/webm';
+        return '';
     }
 
     /**
@@ -576,6 +498,10 @@ export class AudioRecorder {
      * Cleanup resources
      */
     cleanup() {
+        this.session?.signal.removeEventListener('abort', this.session.abort);
+        this.session = null;
+        this.capture?.dispose();
+        this.capture = null;
         // Stop duration tracking
         this.stopDurationTracking();
 
@@ -610,6 +536,11 @@ export class AudioRecorder {
     // ═══════════════════════════════════════════════════════════
     // STATE & INFO
     // ═══════════════════════════════════════════════════════════
+
+    closePanel() {
+        if (this.state.currentState === RECORDING_STATE.STARTING) this.cleanup();
+        else if (this.state.currentState !== RECORDING_STATE.STOPPING) this.stopRecording();
+    }
 
     /**
      * Get current state

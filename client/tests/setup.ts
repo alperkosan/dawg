@@ -1,4 +1,5 @@
 import '@testing-library/jest-dom';
+import { afterAll, vi } from 'vitest';
 
 // Mock Web Audio API for tests
 class MockAudioContext {
@@ -19,21 +20,19 @@ class MockAudioContext {
     }
 }
 
-// @ts-ignore
-global.AudioContext = MockAudioContext;
-// @ts-ignore
-global.webkitAudioContext = MockAudioContext;
+vi.stubGlobal('AudioContext', MockAudioContext);
+vi.stubGlobal('webkitAudioContext', MockAudioContext);
 
 // Mock requestAnimationFrame. A drawing loop asks for its next frame for ever; after the
 // last test of a file there is no page left to draw on.
 const frames = new Set();
-global.requestAnimationFrame = (cb) => {
+globalThis.requestAnimationFrame = (cb) => {
     const id = setTimeout(() => { frames.delete(id); cb(performance.now()); }, 16);
     frames.add(id);
     return id as unknown as number;
 };
-global.cancelAnimationFrame = (id) => { frames.delete(id); clearTimeout(id); };
+globalThis.cancelAnimationFrame = (id) => { frames.delete(id); clearTimeout(id); };
 afterAll(() => {
-    global.requestAnimationFrame = () => 0;
+    globalThis.requestAnimationFrame = () => 0;
     frames.forEach((id) => clearTimeout(id as number));
 });

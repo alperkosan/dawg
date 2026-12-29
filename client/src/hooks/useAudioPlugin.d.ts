@@ -139,7 +139,6 @@ export declare function useAudioPlugin(
  *         value={value}
  *         onChange={(e) => onChange(parseFloat(e.target.value))}
  *       />
- *       {/* Show ghost indicator */}
  *       <div
  *         style={{
  *           left: `${ghostValue * 100}%`,

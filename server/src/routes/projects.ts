@@ -17,7 +17,7 @@ import {
 import { findUserById, isAdmin } from '../services/auth.js';
 import { assembleChunks, MAX_PREVIEW_SIZE, saveChunk } from '../services/chunkedUpload.js';
 import { storageService } from '../services/storage.js';
-import { NotFoundError, ForbiddenError, BadRequestError } from '../utils/errors.js';
+import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
 import { acceptChunks, queryBoolean, readUpload, sendAudio } from '../utils/http.js';
 import { currentUserId } from '../middleware/auth.js';
@@ -37,6 +37,7 @@ const CreateProjectSchema = z.object({
 });
 
 const UpdateProjectSchema = CreateProjectSchema.partial().extend({
+  expectedVersion: z.number().int().nonnegative().optional(),
   // ✅ FIX: Add preview audio fields for client-side upload
   previewAudioUrl: z.string().url().or(z.string().startsWith('/api/')).optional(),
   previewAudioDuration: z.number().int().nonnegative().optional(),
@@ -299,6 +300,7 @@ export async function projectRoutes(server: FastifyInstance) {
         keySignature: body.keySignature,
         timeSignature: body.timeSignature,
         projectData: body.projectData,
+        expectedVersion: body.expectedVersion,
         isPublic: body.isPublic,
         isUnlisted: body.isUnlisted,
         // ✅ FIX: Include preview audio fields from client-side upload
@@ -334,7 +336,7 @@ export async function projectRoutes(server: FastifyInstance) {
       if (error instanceof z.ZodError) {
         throw new BadRequestError('Validation failed', JSON.stringify(error.errors));
       }
-      if (error instanceof BadRequestError || error instanceof ForbiddenError || error instanceof NotFoundError) {
+      if (error instanceof ConflictError || error instanceof BadRequestError || error instanceof ForbiddenError || error instanceof NotFoundError) {
         throw error;
       }
       // Re-throw as internal server error for unexpected errors

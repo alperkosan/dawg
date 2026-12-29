@@ -567,3 +567,25 @@ describe('a member\'s own sounds', () => {
     expect((await uses()).data.projects).toEqual([]);
   });
 });
+
+describe('project revisions', () => {
+  it('accepts one of two concurrent saves and preserves the winning edit', async () => {
+    const { data: { project } } = await call('POST', '/projects', owner.token, {
+      title: 'Concurrent save', projectData: { take: 0 },
+    });
+    const path = `/projects/${project.id}`;
+    const saves = await Promise.all([1, 2].map(take =>
+      call('PUT', path, owner.token, { title: `Take ${take}`, projectData: { take }, expectedVersion: project.version })
+    ));
+    expect(saves.map(save => save.status).sort()).toEqual([200, 409]);
+    const winner = saves.findIndex(save => save.status === 200) + 1;
+    expect(saves.find(save => save.status === 409)?.data.error.code).toBe('PROJECT_VERSION_CONFLICT');
+    const next = project.version + 1;
+    const current = (await call('GET', path, owner.token)).data.project;
+    expect(current).toMatchObject({ version: next, title: `Take ${winner}`, projectData: { take: winner } });
+    expect((await call('PUT', path, owner.token, { expectedVersion: -1, projectData: {} })).status).toBe(400);
+    expect((await call('PUT', path, owner.token, { description: 'notes' })).data.project.version).toBe(next);
+    const retry = await call('PUT', path, owner.token, { expectedVersion: next, projectData: { take: 3 } });
+    expect(retry.data.project.version).toBe(next + 1);
+  });
+});

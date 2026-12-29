@@ -376,11 +376,11 @@ export class UIUpdateManager {
 
     // Log heavy frames and frame budget status
     if (this.metrics.frameCount % 300 === 0) { // Every 5 seconds at 60fps
-      console.log(`📊 Frame Budget: ${this.frameBudget.spent.toFixed(2)}/${this.frameBudget.target}ms, Exceeded: ${this.frameBudget.exceeded}, CPU: ${cpuUsage.toFixed(1)}%`);
+      console.log(`📊 Frame Budget: ${this.frameBudget.spent.toFixed(2)}/${this.frameBudget.target}ms, Exceeded: ${this.frameBudget.exceeded}, UI at 60 Hz: ${cpuUsage.toFixed(1)}%`);
     }
 
     if (cpuUsage > 80 && this.metrics.frameCount % 60 === 0) {
-      console.warn(`🔥 Heavy UI frame: ${cpuUsage.toFixed(1)}% CPU, ${frameDuration.toFixed(2)}ms, Budget: ${this.frameBudget.spent.toFixed(2)}ms`, realCPUMonitor.getReport());
+      console.warn(`🔥 Heavy UI frame: ${cpuUsage.toFixed(1)}% of 60 Hz budget, ${frameDuration.toFixed(2)}ms, Budget: ${this.frameBudget.spent.toFixed(2)}ms`, realCPUMonitor.getReport());
     }
 
     // Schedule next frame

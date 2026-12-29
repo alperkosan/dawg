@@ -52,12 +52,6 @@ export class PatternService {
       engine.setActivePattern(patternId);
     }
 
-    // Reschedule if this is the active pattern and we're playing
-    if (patternId === useArrangementStore.getState().activePatternId &&
-      usePlaybackStore.getState().playbackState === 'playing') {
-      engine?.reschedule();
-    }
-
     console.log(`🧹 Pattern cleared: ${patternId}`);
     return true;
   }
@@ -117,12 +111,6 @@ export class PatternService {
     const engine = AudioEngineGlobal.get();
     if (engine) {
       engine.setActivePattern(patternId);
-    }
-
-    // Reschedule if needed
-    if (patternId === useArrangementStore.getState().activePatternId &&
-      usePlaybackStore.getState().playbackState === 'playing') {
-      engine?.reschedule();
     }
 
     console.log(`📐 Pattern quantized: ${patternId} to ${gridValue} (${strength * 100}% strength)`);
@@ -617,7 +605,7 @@ export class PatternService {
 
     // 2. Update audio engine pattern data
     if (engine) {
-      engine.setActivePattern(activePatternId);
+      engine.setActivePattern(activePatternId, { reschedule: shouldReschedule });
     }
 
     // 3. Update loop settings if pattern length changed
@@ -625,13 +613,6 @@ export class PatternService {
     if (playbackStore.isAutoLoop) {
       playbackStore.updateLoopLength();
     }
-
-    // 4. Reschedule if playing and requested
-    if (shouldReschedule && playbackStore.playbackState === 'playing') {
-      engine?.reschedule();
-    }
-
-    console.log(`🎵 Notes updated for instrument ${instrumentId} in pattern ${activePatternId}`);
   }
 
   /**
