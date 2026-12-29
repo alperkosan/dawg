@@ -1,7 +1,7 @@
 import { SongClock } from '../song-clock.js';
 import { finite } from '../motion.js';
 
-const sources = { live: 0, fresh: 1, chirp: 2, ahh: 3, grain: 4 };
+const sources = { live: 0, fresh: 1, chirp: 2, ahh: 3, grain: 4, voice: 5 };
 const clamp = x => Math.min(1, Math.max(0, x));
 const ease = x => x * x * (3 - 2 * x);
 
@@ -69,7 +69,7 @@ export class ScratchGestures {
     if (!this.song.clock) return;
     for (const { index, beat, level } of this.notes) {
       const g = this.list[index], slot = sources[g?.source] ?? g?.source;
-      if (!Number.isInteger(slot) || slot < 0 || slot > 4 || !Number.isFinite(beat)) continue;
+      if (!Number.isInteger(slot) || slot < 0 || slot > sources.voice || !Number.isFinite(beat)) continue;
       const start = this.song.secondsTo(beat);
       const speed = curve(g.speed, this.song, beat, start, 6);
       const fader = curve(g.fader, this.song, beat, start, 1);

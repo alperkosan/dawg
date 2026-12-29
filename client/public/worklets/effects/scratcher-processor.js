@@ -335,7 +335,7 @@ class ScratcherProcessor extends AudioWorkletProcessor {
 
   _applyExternalPlatters(map) {
     if (!map || typeof map !== 'object') return;
-    for (const slot of [SRC_FRESH, SRC_CHIRP, SRC_AHH, 4]) {
+    for (const slot of [SRC_FRESH, SRC_CHIRP, SRC_AHH, 4, 5]) {
       const pcm = map[slot] || map[String(slot)];
       if (pcm && pcm.length >= 64) {
         this.platters[slot] = pcm instanceof Float32Array ? pcm : new Float32Array(pcm);

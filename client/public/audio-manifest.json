@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "generatedAt": "2026-12-29T00:13:53.645Z",
-  "totalFiles": 154,
+  "totalFiles": 155,
   "directories": [
     {
       "name": "drums",
@@ -425,7 +425,7 @@
     {
       "name": "scratcher",
       "path": "effects/scratcher",
-      "fileCount": 4,
+      "fileCount": 5,
       "files": [
         {
           "name": "ahh.flac",
@@ -449,6 +449,12 @@
           "name": "grain.flac",
           "url": "/audio/samples/effects/scratcher/grain.flac",
           "size": 83600,
+          "ext": "flac"
+        },
+        {
+          "name": "voice.flac",
+          "url": "/audio/samples/effects/scratcher/voice.flac",
+          "size": 81023,
           "ext": "flac"
         }
       ]

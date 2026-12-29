@@ -10,6 +10,7 @@ const PLATTER_URLS = {
   2: '/audio/samples/effects/scratcher/chirp.flac',
   3: '/audio/samples/effects/scratcher/ahh.flac',
   4: '/audio/samples/effects/scratcher/grain.flac',
+  5: '/audio/samples/effects/scratcher/voice.flac',
 };
 
 const cache = new Map(), pending = new Map();

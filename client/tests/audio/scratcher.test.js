@@ -44,6 +44,14 @@ it('keeps the original manual and six routine PCM fingerprints', () => {
   expect(sums).toEqual([502783624, 1032268707, 272985331, 4034001881, 3509865426, 727472206, 1823806506]);
 });
 
+it('keeps Grain and Voice independent when loading recorded gestures', () => {
+  const node = create([{ ...gesture, source: 'voice' }]);
+  send(node, 'platters', { platters: { 4: new Float32Array(rate).fill(-1), 5: new Float32Array(rate).fill(0.75) } });
+  expect(play(node, 1024)[900]).toBeCloseTo(0.375);
+  send(node, 'gestures', { gestures: [{ ...gesture, source: 'grain' }] });
+  expect(play(node, 256)[100]).toBeCloseTo(-0.5);
+});
+
 it('reads the requested instrument through a group and uses pitch and velocity, without audio', () => {
   const song = {
     tracks: [{ id: 'a', output: 'bus' }, { id: 'bus', type: 'bus' }],
