@@ -7,6 +7,7 @@ import React, { useMemo, useRef } from 'react';
 import { ArrowUpRight, RefreshCw, Disc3 } from 'lucide-react';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
+import CollabCredits from '../User/CollabCredits';
 import FollowButton from '../User/FollowButton';
 import { useRailTop } from '../../hooks/useRailTop';
 import './FeedSidebar.css';
@@ -45,6 +46,7 @@ export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }
       id: project.id,
       index: String(idx + 1).padStart(2, '0'),
       title: project.title,
+      collaborators: project.collaborators,
       artist: project.author?.displayName || project.author?.username || '—',
       plays: project.stats?.views || 0,
       bpm: project.bpm || null,
@@ -147,22 +149,24 @@ export default function FeedSidebar({ projects = [], onRefresh, onResetFilters }
         ) : (
           <div className="feed-sidebar__ledger">
             {latestProjects.map((item) => (
-              <button
-                type="button"
-                key={item.id}
-                className="feed-sidebar__ledger-row"
-                onClick={() => openStudio(item.id)}
-                title={t('media.openInDaw')}
-              >
-                <span className="feed-sidebar__ledger-idx">{item.index}</span>
-                <div className="feed-sidebar__ledger-info">
-                  <strong>{item.title}</strong>
-                  <small>
-                    {item.artist} · {item.plays} {t('media.plays')}
-                  </small>
-                </div>
-                <Disc3 size={14} className="feed-sidebar__ledger-icon" />
-              </button>
+              <React.Fragment key={item.id}>
+                <button
+                  type="button"
+                  className="feed-sidebar__ledger-row"
+                  onClick={() => openStudio(item.id)}
+                  title={t('media.openInDaw')}
+                >
+                  <span className="feed-sidebar__ledger-idx">{item.index}</span>
+                  <div className="feed-sidebar__ledger-info">
+                    <strong>{item.title}</strong>
+                    <small>
+                      {item.artist} · {item.plays} {t('media.plays')}
+                    </small>
+                  </div>
+                  <Disc3 size={14} className="feed-sidebar__ledger-icon" />
+                </button>
+                <CollabCredits compact collaborators={item.collaborators} />
+              </React.Fragment>
             ))}
           </div>
         )}

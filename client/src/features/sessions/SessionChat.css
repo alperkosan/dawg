@@ -1,0 +1,182 @@
+.app-header .session-chat-toggle {
+  position: relative;
+  width: 32px;
+  padding: 0;
+}
+.session-chat-toggle[aria-expanded=true] {
+  background: var(--zenith-lit);
+  color: var(--zenith-lit-text);
+  border-color: var(--zenith-lit-border);
+}
+.session-chat-toggle > span {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  padding-inline: 3px;
+  border-radius: 9px;
+  min-width: 15px;
+  background: var(--zenith-accent-hot, #d9462f);
+  box-shadow: 0 0 0 2px var(--zenith-bg-primary, #111);
+  color: var(--zenith-on-accent-hot, #fff);
+  font: 700 10px/15px var(--brand-font, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+
+.session-chat {
+  position: fixed;
+  z-index: 999; /* Above the shared editing surface, below the header menus. */
+  top: calc(var(--app-header, 44px) + 8px);
+  right: 10px;
+  display: flex;
+  flex-direction: column;
+  width: min(344px, calc(100vw - 20px));
+  height: min(430px, calc(100dvh - var(--app-header, 44px) - 18px));
+  box-sizing: border-box;
+  color: var(--zenith-text-primary, #f2efea);
+  background: var(--zenith-bg-secondary, #1d1c1a);
+  font: 500 13px/1.42 var(--brand-font, system-ui, sans-serif);
+  border-radius: 12px;
+  border: 1px solid var(--zenith-border-medium);
+  box-shadow: 0 14px 46px rgb(0 0 0 / calc(.4 * var(--zenith-shade, 1)));
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+  touch-action: pan-y;
+}
+.session-chat button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 5px;
+  padding: 0;
+  min-width: 30px;
+  min-height: 30px;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  font: 600 12px/1.2 var(--brand-font, system-ui, sans-serif);
+}
+.session-chat button:enabled:hover { background: var(--zenith-overlay-medium); }
+.session-chat button:disabled { opacity: .45; cursor: default; }
+.session-chat p, .session-chat h2 { margin: 0; }
+.session-chat > header, .session-chat > footer { flex: none; padding: 12px 14px; }
+.session-chat > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  border-bottom: 1px solid var(--zenith-border-subtle);
+}
+.session-chat h2 { font-size: 15px; font-weight: 700; }
+.session-chat > header p, .session-chat > footer p,
+.session-chat__byline, .session-chat__delivery, .session-chat__help, .session-chat__empty {
+  color: var(--zenith-text-secondary, #b6b1a9);
+  font-size: 12px;
+}
+.session-chat > header p { margin-top: 3px; }
+.session-chat__history { position: relative; min-height: 0; flex: 1; }
+.session-chat__log {
+  height: 100%;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  user-select: text;
+  scrollbar-width: thin;
+}
+.session-chat__log:focus-visible { outline: 1px solid var(--zenith-accent-cool); outline-offset: -2px; }
+.session-chat__empty {
+  height: 100%;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 9px;
+}
+.session-chat__message { display: grid; justify-items: start; }
+.session-chat__message + .session-chat__message { margin-top: 14px; }
+.session-chat__message[data-mine=true] { justify-items: end; }
+.session-chat__byline, .session-chat__delivery, .session-chat__help {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.session-chat__byline { margin-bottom: 4px; max-width: 100%; min-width: 0; }
+.session-chat__byline strong { color: var(--zenith-text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-chat__byline time { flex: none; }
+.session-chat__message p {
+  min-width: 0;
+  max-width: 92%;
+  padding: 8px 11px;
+  white-space: pre-wrap;
+  border-radius: 3px 10px 10px 10px;
+  background: var(--zenith-bg-tertiary);
+}
+.session-chat__message[data-mine=true] p {
+  border-radius: 10px 3px 10px 10px;
+  background: var(--zenith-lit);
+  color: var(--zenith-lit-text);
+}
+.session-chat__delivery { margin-top: 4px; }
+.session-chat__delivery button { text-decoration: underline; text-underline-offset: 3px; }
+.session-chat__message[data-state=failed] .session-chat__delivery, .session-chat p[role=alert] { color: var(--zenith-warning); }
+.session-chat .session-chat__latest {
+  position: absolute;
+  inset: auto auto 8px 50%;
+  transform: translateX(-50%);
+  background: var(--zenith-bg-elevated);
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: 16px;
+  box-shadow: 0 3px 10px #0003;
+  white-space: nowrap;
+  padding: 0 10px;
+}
+.session-chat .session-chat__latest:hover:enabled { background: var(--zenith-bg-hover); }
+.session-chat > footer { border-top: 1px solid var(--zenith-border-subtle); }
+.session-chat p[role=alert] { margin-bottom: 7px; }
+.session-chat__composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  border-radius: 8px;
+  background: var(--zenith-bg-primary);
+  border: 1px solid var(--zenith-border-medium);
+  padding: 5px 5px 5px 10px;
+}
+.session-chat__composer:focus-within { border-color: var(--zenith-lit-border); }
+.session-chat__composer textarea {
+  min-width: 0;
+  flex: 1;
+  field-sizing: content;
+  min-height: 30px;
+  max-height: min(88px, 20dvh);
+  padding: 6px 0;
+  resize: none;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  outline: none;
+  user-select: text;
+}
+.session-chat__composer textarea::placeholder { color: var(--zenith-text-secondary); }
+.session-chat__composer button, .session-chat__composer button:enabled:hover {
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-on-accent-cool);
+}
+.session-chat__composer button:enabled:hover { filter: brightness(1.1); }
+.session-chat__help { margin-top: 7px; justify-content: space-between; font-size: 11px; }
+.session-chat__help span + span { flex: none; }
+
+@media (max-height: 365px) {
+  .session-chat > header, .session-chat > footer { padding: 7px 10px; }
+  .session-chat__help { display: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .session-chat { animation: session-chat-open .14s ease-out; }
+  @keyframes session-chat-open { from { opacity: .1; transform: translateY(-4px); } }
+}

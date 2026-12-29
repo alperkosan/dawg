@@ -9,6 +9,8 @@ import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
 import CommentModal from './CommentModal';
 import QuickActions from './QuickActions';
+import { SessionInvite } from '@/features/sessions/SessionsUI';
+import CollabCredits from '../User/CollabCredits';
 import FollowButton from '../User/FollowButton';
 import { AudioPreview } from '@/components/audio/AudioPreview';
 import './ProjectCard.css';
@@ -102,6 +104,7 @@ export default function ProjectCard({ project }) {
               <p className="project-card__author-name">{authorName}</p>
               {formattedDate && <p className="project-card__timestamp">{formattedDate}</p>}
             </div>
+            {project.author?.id && <SessionInvite person={project.author} />}
           </div>
 
           <div className="project-card__top-right">
@@ -124,6 +127,7 @@ export default function ProjectCard({ project }) {
         <div className="project-card__body">
           <div className="project-card__heading">
             <h3 className="project-card__title">{project.title}</h3>
+            <CollabCredits collaborators={project.collaborators} />
             {project.description && (
               <p className="project-card__description">{project.description}</p>
             )}

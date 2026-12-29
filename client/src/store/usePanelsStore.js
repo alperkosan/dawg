@@ -224,8 +224,10 @@ export const usePanelsStore = create((set, get) => ({
 // Yer ve boyutları sakla (plugin pencereleri projeye ait olduğu için hariç)
 let layoutTimer = null;
 usePanelsStore.subscribe((state, previous) => {
-  if (state.panels === previous.panels) return;
+  if (state.panels === previous.panels && state.sharingSession === previous.sharingSession) return;
   clearTimeout(layoutTimer);
+  // The other studio's layout must not replace this browser's saved window geometry.
+  if (state.sharingSession || previous.sharingSession) return;
   layoutTimer = setTimeout(() => {
     const layout = {};
     for (const id of Object.keys(panelDefinitions)) {

@@ -1,22 +1,21 @@
-import React, { useState, useEffect, useRef, Suspense, useCallback, useMemo, lazy, startTransition } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
+import React, { useState, useEffect, Suspense, useCallback, lazy, startTransition } from 'react';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 
 // Core Systems
+import SessionsUI from './features/sessions/SessionsUI';
+import SharedScreen from './features/sessions/SharedScreen';
+import { SessionAccount, SessionRuntime } from './features/sessions/SessionRuntime';
+import { useSessions } from './features/sessions/useSessions';
 import { useSystemBoot } from './hooks/useSystemBoot';
 import { useProjectManager } from './hooks/useProjectManager';
 
 // Stores
-import { usePlaybackStore } from './store/usePlaybackStore';
-import { useArrangementStore } from './store/useArrangementStore';
-import { useInstrumentsStore } from './store/useInstrumentsStore';
-import { useMixerStore } from './store/useMixerStore';
 import { useAuthStore } from './store/useAuthStore';
 import { usePanelsStore } from './store/usePanelsStore';
 import { useLocale } from './store/useLocaleStore';
 
 // Providers
 import { SystemProvider } from './providers/SystemProvider';
-import { useToast } from './providers/ToastProvider';
 
 // UI Components
 import StartupScreen from './components/StartUpScreen';
@@ -65,7 +64,6 @@ const AudioPerformanceTest = lazy(() => import('./pages/AudioPerformanceTest'));
 
 // Services
 import { authService } from './services/authService';
-import { projectService } from './services/projectService';
 import ShortcutManager, { SHORTCUT_PRIORITY } from './lib/core/ShortcutManager';
 
 // Development Helpers
@@ -83,6 +81,9 @@ function DAWApp() {
   }, []);
 
   const location = useLocation();
+
+  const roomId = new URLSearchParams(location.search).get('session');
+  const roomReady = useSessions(s => !roomId || (s.session?.id === roomId && s.ready));
 
   // ✅ SYSTEM BOOT HOOK
   const { engineStatus, engineError, initializeAudioSystem, audioEngineRef } = useSystemBoot();
@@ -117,7 +118,6 @@ function DAWApp() {
   const isAudioExportPanelOpen = usePanelsStore(state => state.isAudioExportPanelOpen);
   const setAudioExportPanelOpen = usePanelsStore(state => state.setAudioExportPanelOpen);
   const isPresetLibraryOpen = usePanelsStore(state => state.isPresetLibraryOpen);
-  const setPresetLibraryOpen = usePanelsStore(state => state.setPresetLibraryOpen);
   const isPerformanceTestOpen = usePanelsStore(state => state.isPerformanceTestOpen);
   const setPerformanceTestOpen = usePanelsStore(state => state.setPerformanceTestOpen);
 
@@ -203,7 +203,7 @@ function DAWApp() {
     });
 
     return () => ShortcutManager.unregisterContext('GLOBAL');
-  }, [handleSave]);
+  }, [handleSave, setPerformanceTestOpen]);
 
   // Resume On Return Effect
   useEffect(() => {
@@ -275,7 +275,9 @@ function DAWApp() {
       case 'ready':
         return (
           <>
-            {isLoadingProject && (
+            {roomId && <SessionRuntime engineStatus={engineStatus} />}
+            {roomId && <SharedScreen />}
+            {(isLoadingProject || !roomReady) && (
               <ProjectLoadingScreen projectTitle={loadingProjectTitle} />
             )}
             <NavigationHeader
@@ -354,6 +356,7 @@ function DAWApp() {
             )}
 
             <div
+              data-session-workspace=""
               className="app-container"
               style={{
                 marginTop: 'var(--app-header)',
@@ -381,7 +384,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
+  }, [roomId, roomReady, engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
   return <>{renderContent()}</>;
 }
@@ -451,6 +454,8 @@ function AppRouter() {
   }
 
   return (
+    <>
+    {isAuthenticated && <><SessionAccount /><SessionsUI /></>}
     <Routes>
       <Route path="/auth" element={
         isAuthenticated ? <Navigate to="/" replace /> :
@@ -475,7 +480,7 @@ function AppRouter() {
         })() : isGuest ? <Navigate to="/daw" replace /> : <Navigate to="/auth" replace />
       } />
 
-      <Route path="/daw" element={<ProtectedRoute><DAWApp /></ProtectedRoute>} />
+      <Route path="/daw" element={<ProtectedRoute requireAuth={new URLSearchParams(search).has('session')}><DAWApp key={new URLSearchParams(search).get('session') || 'solo'} /></ProtectedRoute>} />
       <Route path="/media" element={<ProtectedRoute><MediaApp /></ProtectedRoute>} />
 
       <Route path="/admin" element={
@@ -514,6 +519,7 @@ function AppRouter() {
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }
 

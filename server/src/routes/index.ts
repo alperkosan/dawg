@@ -11,6 +11,8 @@ import { systemAssetsRoutes } from './systemAssets.js';
 import { feedRoutes } from './feed.js';
 import { interactionRoutes } from './interactions.js';
 import { notificationRoutes } from './notifications.js';
+import { studioRoutes } from './studio.js';
+import { registerStudioSocket } from './studioSocket.js';
 import { registerWebSocketRoutes } from './websocket.js';
 import { presetRoutes } from './presets.js';
 import { playlistRoutes } from './playlists.js';
@@ -42,7 +44,10 @@ export async function registerRoutes(server: FastifyInstance) {
   // Co-Producer routes
   await server.register(coProducerRoutes, { prefix: '/api/co-producer' });
 
+  await server.register(studioRoutes, { prefix: '/api/studio' });
+
   // WebSocket routes
   await registerWebSocketRoutes(server);
+  await registerStudioSocket(server);
 }
 

@@ -108,6 +108,7 @@ export async function projectRoutes(server: FastifyInstance) {
         projects: result.projects.map((p: any) => ({
           id: p.id,
           userId: p.user_id,
+          collaborators: p.collaborators,
           authorUsername: p.author_username || null,
           authorDisplayName: p.author_display_name || p.author_username || null,
           title: p.title,
@@ -178,6 +179,7 @@ export async function projectRoutes(server: FastifyInstance) {
         project: {
           id: project.id,
           userId: project.user_id,
+          collaborators: project.collaborators,
           title: project.title,
           description: project.description,
           thumbnailUrl: project.thumbnail_url,
@@ -227,6 +229,7 @@ export async function projectRoutes(server: FastifyInstance) {
         project: {
           id: project.id,
           userId: project.user_id,
+          collaborators: project.collaborators,
           title: project.title,
           description: project.description,
           thumbnailUrl: project.thumbnail_url,
@@ -314,6 +317,7 @@ export async function projectRoutes(server: FastifyInstance) {
         project: {
           id: project.id,
           userId: project.user_id,
+          collaborators: project.collaborators,
           title: project.title,
           description: project.description,
           thumbnailUrl: project.thumbnail_url,
@@ -490,6 +494,7 @@ export async function projectRoutes(server: FastifyInstance) {
         project: {
           id: newProject.id,
           userId: newProject.user_id,
+          collaborators: newProject.collaborators,
           title: newProject.title,
           description: newProject.description,
           thumbnailUrl: newProject.thumbnail_url,

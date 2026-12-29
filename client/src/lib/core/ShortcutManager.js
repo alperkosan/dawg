@@ -88,6 +88,9 @@ class ShortcutManager {
      * Core Event Loop
      */
     handleKeyDown(e) {
+        if (e.target?.closest?.('[data-session-chat]')) return;
+        if (document.querySelector('[data-session-workspace][inert]')) return;
+        if (e.target?.closest?.('[data-session-ui]') && [' ', 'Enter'].includes(e.key)) return;
         // A question is on screen: Space or Delete answers that, it must not reach the song behind it
         if (document.querySelector('[role="alertdialog"]')) return;
 
@@ -117,11 +120,13 @@ class ShortcutManager {
     }
 
     handleKeyUp(e) {
+        const following = document.querySelector('[data-session-workspace][inert]') || e.target?.closest?.('[data-session-chat]');
         // Also while text is written: the key may belong to a note that started before
         const sortedContexts = this._contextsFor(e.target);
 
         for (const ctx of sortedContexts) {
-            if (ctx.onKeyUp) {
+            // A note held across a control handoff must still receive its release.
+            if (ctx.onKeyUp && (!following || ctx.holds?.(e.code))) {
                 const handled = ctx.onKeyUp(e);
                 if (handled) {
                     e.stopPropagation();

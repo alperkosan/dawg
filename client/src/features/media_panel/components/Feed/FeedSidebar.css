@@ -199,6 +199,11 @@
   gap: 2px;
 }
 
+.feed-sidebar__ledger > .collab-credits {
+  margin: -6px 8px 6px 37px;
+  font-size: 11px;
+}
+
 .feed-sidebar__ledger-row {
   display: flex;
   align-items: center;

@@ -6,6 +6,7 @@ import { ChevronDown, Trash2 } from 'lucide-react';
 import HeaderMenu from '../layout/HeaderMenu';
 import ConfirmationModal from './ConfirmationModal';
 import { useToast } from '../../providers/ToastProvider';
+import { collaboratorHandles, matchesCollaborator } from '../../lib/project/collaborators';
 import { useLocale } from '../../store/useLocaleStore';
 
 export default function ProjectSelector({ currentProjectId, title, onProjectSelect, onNewProject, onRename, onDeleteProject }) {
@@ -87,7 +88,8 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
   const query = searchQuery.toLowerCase();
   // The open project may have been renamed since the list arrived
   const listed = projects.map((p) => (p.id === currentProjectId && title ? { ...p, title } : p));
-  const shown = listed.filter((p) => [p.title, p.description].some((text) => text?.toLowerCase().includes(query)) || !query);
+  const shown = listed.filter(p => !query || matchesCollaborator(p, query) ||
+    [p.title, p.description].some(text => text?.toLowerCase().includes(query)));
   const note = error ? t(error)
     : isLoading && !projects.length ? t('project.loading')
       : !shown.length ? t(query ? 'project.noMatch' : 'project.empty') : null;
@@ -113,7 +115,7 @@ export default function ProjectSelector({ currentProjectId, title, onProjectSele
                     disabled={isOpening} onClick={() => openProject(project.id, close)}>
                     <span>{nameOf(project)}</span>
                     <small>
-                      {[project.bpm && `${project.bpm} BPM`, project.updatedAt && changedAt(project.updatedAt)].filter(Boolean).join(', ')}
+                      {[collaboratorHandles(project), project.bpm && `${project.bpm} BPM`, project.updatedAt && changedAt(project.updatedAt)].filter(Boolean).join(', ')}
                     </small>
                   </button>
                   <button type="button" className="header-menu__delete" disabled={isOpening}

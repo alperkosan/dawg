@@ -42,6 +42,7 @@
 @media (max-width: 1060px) {
   .feed-view__body {
     flex-direction: column;
+    align-items: stretch;
   }
 
   .feed-view__body > .feed-sidebar {

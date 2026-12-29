@@ -293,6 +293,10 @@ export const assetsService = {
              AND (p.is_public OR EXISTS (
                SELECT 1 FROM project_collaborators c
                WHERE c.project_id = p.id AND c.user_id = $2::uuid AND c.is_active
+             ) OR EXISTS (
+               SELECT 1 FROM studio_sessions s JOIN users u ON u.id=s.guest_id AND u.is_active
+               WHERE s.id=p.studio_session_id AND s.project_id=p.id AND s.owner_id=p.user_id
+                 AND s.guest_id=$2::uuid AND s.guest_left_at IS NULL AND s.ended_at IS NULL
              ))
              AND strpos(p.project_data::text, a.id::text) > 0
          )

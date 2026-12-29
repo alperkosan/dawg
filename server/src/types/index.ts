@@ -25,8 +25,16 @@ export interface User {
   settings?: Record<string, any>;
 }
 
+export interface ProjectCredit {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string | null;
+}
+
 export interface Project {
   id: string;
+  collaborators: ProjectCredit[];
   user_id: string;
   userId?: string; // Alias
   title: string;

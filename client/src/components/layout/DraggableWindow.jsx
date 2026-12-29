@@ -19,7 +19,7 @@ const HANDLES = {
 };
 
 function DraggableWindow({
-  title, icon, children, position, size, onPositionChange, onSizeChange,
+  id, title, icon, children, position, size, onPositionChange, onSizeChange,
   minSize = { width: 200, height: 150 },
   zIndex = 'auto', onFocus, onClose, onMinimize, onMaximize, isMaximized, isActive,
   onContextMenu,
@@ -70,6 +70,7 @@ function DraggableWindow({
 
   return (
     <Rnd
+      data-session-panel={id}
       className={`window-base-new ${isDragging ? 'is-dragging' : ''} ${isActive ? 'is-active' : ''} ${isMaximized ? 'is-maximized' : ''}`}
       style={rndStyle}
       size={isMaximized ? { width: '100%', height: '100%' } : size}

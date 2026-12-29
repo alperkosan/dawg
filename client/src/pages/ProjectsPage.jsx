@@ -34,6 +34,8 @@ import {
   RefreshCw,
   CheckCircle2,
 } from 'lucide-react';
+import CollabCredits from '../features/media_panel/components/User/CollabCredits';
+import { matchesCollaborator } from '../lib/project/collaborators';
 import './ProjectsPage.css';
 
 // MAX_PREVIEW_SIZE in server/src/services/chunkedUpload.ts
@@ -47,7 +49,7 @@ export default function ProjectsPage() {
   const [projects, setProjects] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibilityFilter, setVisibilityFilter] = useState('all'); // 'all' | 'public' | 'private'
+  const [visibilityFilter, setVisibilityFilter] = useState('all');
   const [selectedProject, setSelectedProject] = useState(null);
   const [selectedProjects, setSelectedProjects] = useState(new Set());
   const [showEditModal, setShowEditModal] = useState(false);
@@ -103,8 +105,10 @@ export default function ProjectsPage() {
     return projects.filter((project) => {
       if (visibilityFilter === 'public' && !project.isPublic) return false;
       if (visibilityFilter === 'private' && project.isPublic) return false;
+      if (visibilityFilter === 'collab' && !project.collaborators?.length) return false;
       if (!q) return true;
       return (
+        matchesCollaborator(project, q) ||
         project.title?.toLowerCase().includes(q) ||
         project.description?.toLowerCase().includes(q) ||
         project.keySignature?.toLowerCase().includes(q) ||
@@ -423,11 +427,13 @@ export default function ProjectsPage() {
               { id: 'all', label: t('projects.filterAll') },
               { id: 'public', label: t('projects.filterPublic') },
               { id: 'private', label: t('projects.filterPrivate') },
+              { id: 'collab', label: 'Collab' },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 className={`projects-page__filter-btn ${visibilityFilter === item.id ? 'active' : ''}`}
+                aria-pressed={visibilityFilter === item.id}
                 onClick={() => setVisibilityFilter(item.id)}
               >
                 {item.label}
@@ -589,6 +595,7 @@ export default function ProjectsPage() {
                     <h3 className="projects-page__card-title">
                       {project.title || t('projects.untitled')}
                     </h3>
+                    <CollabCredits collaborators={project.collaborators} />
                     {project.description && (
                       <p className="projects-page__card-description">{project.description}</p>
                     )}
@@ -921,6 +928,7 @@ function PublishModal({ project, progress, onClose, onPublish, onPublishDirect, 
           )}
         </div>
         <div className="projects-modal__body">
+          <CollabCredits collaborators={project.collaborators} />
           <div className="projects-publish-progress">
             <div className="projects-publish-progress__bar">
               <div
@@ -1008,6 +1016,7 @@ function ShareProjectModal({ project, onClose, onCopyUrl, onTogglePublic, onRefr
           </button>
         </div>
         <div className="projects-modal__body">
+          <CollabCredits collaborators={project.collaborators} />
           <div className="projects-modal__share-url">
             <input type="text" value={shareUrl} readOnly className="projects-modal__url-input" />
             <button

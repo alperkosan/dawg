@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
+import { useSessionGrid } from '@/features/sessions/sharedView';
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
 import { snapSteps } from './utils/gridLines';
@@ -369,7 +370,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         if (pianoRollInstrumentId !== currentInstrument.id) {
             usePanelsStore.setState({ pianoRollInstrumentId: currentInstrument.id });
         }
-        savePianoRollPrefs({ lastInstrumentId: currentInstrument.id });
+        if (!usePanelsStore.getState().sharingSession) savePianoRollPrefs({ lastInstrumentId: currentInstrument.id });
     }, [currentInstrument, pianoRollInstrumentId]);
 
     // Subscribe to CommandStack for live Undo / Redo toolbar state
@@ -384,6 +385,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const liveZoomY = engine.viewport?.zoomY || 1.0;
     useEffect(() => {
         const timer = setTimeout(() => {
+            if (usePanelsStore.getState().sharingSession) return;
             savePianoRollPrefs({
                 zoomX: Number(liveZoomX.toFixed(2)),
                 zoomY: Number(liveZoomY.toFixed(2)),
@@ -843,6 +845,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         dragState: rawDragState,
         resizeState: rawResizeState
     } = noteInteractions;
+
+    useSessionGrid('piano-roll', {
+        surface: containerRef, engine, left: KEYBOARD_WIDTH, top: RULER_HEIGHT,
+        selection: selectedNoteIds, notes, select: noteInteractions.selectNote,
+    });
 
     // Pointing at a velocity stem lights up its note in the grid
     const [laneHoveredNoteId, setLaneHoveredNoteId] = useState(null);

@@ -5,6 +5,8 @@
 
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { SessionBar } from '@/features/sessions/SessionsUI';
+import { useSessions } from '@/features/sessions/useSessions';
 import HeaderMenu from './HeaderMenu';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { LogOut, Menu, Piano } from 'lucide-react';
@@ -24,7 +26,8 @@ export default function NavigationHeader({
   currentProjectId, currentProjectTitle, onProjectSelect, onNewProject, onDeleteProject, onEditTitle, onSave, onExport, saveStatus = 'saved',
   foreignAuthor = null, // name of the owner while somebody else's project is open
 }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
+  const session = useSessions(s => s.session);
   const { isAuthenticated, user, isGuest } = useAuthStore();
   const { t } = useLocale();
   const volume = usePlaybackStore(s => s.listeningVolume);
@@ -47,6 +50,13 @@ export default function NavigationHeader({
     sessionStorage.removeItem('user-has-chosen');
     window.location.href = '/';
   };
+
+  if (inStudio && session && new URLSearchParams(search).get('session') === session.id) {
+    return <header className="app-header app-header--session" data-session-ui>
+      <SessionBar session={session} key={session.id} />
+      <SettingsMenu inStudio={false} />
+    </header>;
+  }
 
   return (
     <header className={compact ? 'app-header app-header--compact' : 'app-header'}>

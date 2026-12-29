@@ -3,7 +3,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Heart, MessageCircle, Share2, GitBranch, ListMusic, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { Heart, Users, MessageCircle, Share2, GitBranch, ListMusic, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
 import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from '../Feed/ProjectCard';
@@ -12,6 +12,7 @@ import './InteractionsView.css';
 
 const TABS = {
   LIKES: 'likes',
+  COLLABS: 'collabs',
   COMMENTS: 'comments',
   SHARES: 'shares',
   REMIXES: 'remixes',
@@ -20,6 +21,7 @@ const TABS = {
 
 const API_KIND = {
   [TABS.LIKES]: 'liked',
+  [TABS.COLLABS]: 'collabs',
   [TABS.COMMENTS]: 'commented',
   [TABS.SHARES]: 'shared',
   [TABS.REMIXES]: 'remixes',
@@ -119,6 +121,8 @@ export default function InteractionsView() {
     switch (tab) {
       case TABS.LIKES:
         return <Heart size={14} />;
+      case TABS.COLLABS:
+        return <Users size={14} />;
       case TABS.COMMENTS:
         return <MessageCircle size={14} />;
       case TABS.SHARES:
@@ -136,6 +140,8 @@ export default function InteractionsView() {
     switch (tab) {
       case TABS.LIKES:
         return t('media.tabLikes');
+      case TABS.COLLABS:
+        return 'Collab';
       case TABS.COMMENTS:
         return t('media.tabComments');
       case TABS.SHARES:
@@ -159,6 +165,7 @@ export default function InteractionsView() {
               type="button"
               key={tab}
               className={`interactions-view__tab ${activeTab === tab ? 'active' : ''}`}
+              aria-pressed={activeTab === tab}
               onClick={() => setActiveTab(tab)}
             >
               {getTabIcon(tab)}
@@ -193,7 +200,7 @@ export default function InteractionsView() {
           ) : projects.length === 0 ? (
             <div className="interactions-view__state">
               {getTabIcon(activeTab)}
-              <p>{t('media.interactionsEmpty')}</p>
+              <p>{t(activeTab === TABS.COLLABS ? 'media.collabsEmpty' : 'media.interactionsEmpty')}</p>
             </div>
           ) : (
             <div className="interactions-view__list">

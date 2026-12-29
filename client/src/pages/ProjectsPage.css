@@ -175,6 +175,7 @@
 
 .projects-page__filters {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 4px;
 }
 

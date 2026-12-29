@@ -12,6 +12,7 @@ import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallba
 import { useArrangementCanvas, songZoom, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { useSessionGrid } from '@/features/sessions/sharedView';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { activeLoopRegion } from '@/lib/core/loopRange';
@@ -207,6 +208,7 @@ export function ArrangementPanelV2() {
   // What can be put on a track can be put on any lane: the store makes a track of it
   const lanes = useMemo(() => withLanes(tracks), [tracks]);
   const { viewport, dimensions, eventHandlers, setupCanvas, constants } = engine;
+  useSessionGrid('arrangement-v2', { surface: canvasContainerRef, engine });
   const instruments = useInstrumentsStore((state) => state.instruments);
   const t = useArrangementTexts();
 

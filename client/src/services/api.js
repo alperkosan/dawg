@@ -203,9 +203,6 @@ class ApiClient {
           // Check if response has a success message from backend
           if (data.message) {
             this._showToast(data.message, 'success', 3000);
-          } else if (data.success === true && data.message) {
-            // Some endpoints return { success: true, message: "..." }
-            this._showToast(data.message, 'success', 3000);
           }
           // If no message, don't show toast (silent success)
         }
@@ -213,6 +210,11 @@ class ApiClient {
         return data;
       })
       .catch((error) => {
+        // Leaving a room or changing projects intentionally cancels in-flight reads.
+        if (config.signal?.aborted && error?.name === 'AbortError') {
+          finishApiRequest(telemetryHandle, { status: 'CANCELLED' });
+          throw error;
+        }
         if (telemetryHandle?.entry?.status === 'PENDING') {
           finishApiRequest(telemetryHandle, {
             status: error?.status || 'NET_ERR',
@@ -417,7 +419,7 @@ class ApiClient {
   // System Assets (DAWG Library) - passive background discovery should not spam error toasts when offline
   async listSystemAssets(params = {}) {
     const cleanParams = Object.fromEntries(
-      Object.entries(params).filter(([_, value]) => value !== undefined && value !== null)
+      Object.entries(params).filter(([, value]) => value !== undefined && value !== null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
     return this.request(`/assets/system?${queryString}`, {
@@ -436,7 +438,7 @@ class ApiClient {
     const queryParams = { ...params };
     delete queryParams.isActive;
     const cleanParams = Object.fromEntries(
-      Object.entries(queryParams).filter(([_, value]) => value !== undefined && value !== null)
+      Object.entries(queryParams).filter(([, value]) => value !== undefined && value !== null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
     return this.request(`/assets/system/packs?${queryString}`, {
@@ -704,7 +706,7 @@ class ApiClient {
   async getPresets(params = {}) {
     // Filter out undefined/null values
     const cleanParams = Object.fromEntries(
-      Object.entries(params).filter(([_, v]) => v != null)
+      Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
     return this.request(`${ENDPOINTS.PRESETS.LIST}${queryString ? `?${queryString}` : ''}`);
@@ -713,7 +715,7 @@ class ApiClient {
   async getMyDownloads(params = {}) {
     // Filter out undefined/null values
     const cleanParams = Object.fromEntries(
-      Object.entries(params).filter(([_, v]) => v != null)
+      Object.entries(params).filter(([, v]) => v != null)
     );
     const queryString = new URLSearchParams(cleanParams).toString();
     return this.request(`${ENDPOINTS.PRESETS.MY_DOWNLOADS}${queryString ? `?${queryString}` : ''}`);

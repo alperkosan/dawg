@@ -14,7 +14,7 @@ import { findUserById } from '../services/auth.js';
 import { getDatabase } from '../services/database.js';
 import { ActivityKind, getActivity, getVisibleProject } from '../services/media.js';
 import { createNotification, createNotificationOnce } from '../services/notifications.js';
-import { duplicateProject } from '../services/projects.js';
+import { duplicateProject, projectCreditsSql } from '../services/projects.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 
 const Id = z.string().uuid('Invalid id');
@@ -225,15 +225,15 @@ export async function interactionRoutes(server: FastifyInstance) {
     const { userId } = request.user;
     const db = getDatabase();
     const original = await getVisibleProject(projectId, userId);
-    const answer = (remixProject: { id: string; title: string }, isNew: boolean) => ({
+    const answer = (remixProject: { id: string; title: string; collaborators: typeof original.collaborators }, isNew: boolean) => ({
       remixProject,
-      originalProject: { id: original.id, title: original.title, user_id: original.user_id },
+      originalProject: { id: original.id, title: original.title, user_id: original.user_id, collaborators: original.collaborators },
       isNew,
     });
 
     // A remix the user has deleted since then does not count
     const existing = await db.query(
-      `SELECT p.id, p.title FROM project_remixes r JOIN projects p ON p.id = r.remix_project_id
+      `SELECT p.id, p.title, ${projectCreditsSql} FROM project_remixes r JOIN projects p ON p.id = r.remix_project_id
        WHERE r.original_project_id = $1 AND r.user_id = $2 AND p.deleted_at IS NULL
        ORDER BY r.created_at DESC LIMIT 1`,
       [projectId, userId]
@@ -260,7 +260,7 @@ export async function interactionRoutes(server: FastifyInstance) {
         },
       });
     }
-    return answer({ id: remix.id, title: remix.title }, true);
+    return answer({ id: remix.id, title: remix.title, collaborators: remix.collaborators }, true);
   });
 
   server.post('/projects/:projectId/report', signedIn, async (request) => {
@@ -302,7 +302,7 @@ export async function interactionRoutes(server: FastifyInstance) {
   });
 
   // The user's own activity
-  const kinds: ActivityKind[] = ['liked', 'commented', 'shared', 'remixes', 'playlisted'];
+  const kinds: ActivityKind[] = ['liked', 'commented', 'shared', 'remixes', 'playlisted', 'collabs'];
   for (const kind of kinds) {
     server.get(`/${kind}`, signedIn, async (request) => {
       const { page, limit } = pageQuery(20).parse(request.query);

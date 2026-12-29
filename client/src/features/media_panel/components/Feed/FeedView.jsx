@@ -8,6 +8,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiClient } from '@/services/api.js';
+import { matchesCollaborator } from '@/lib/project/collaborators';
 import { useLocale } from '@/store/useLocaleStore';
 import FeedHeader from './FeedHeader';
 import FeedContent from './FeedContent';
@@ -97,13 +98,13 @@ export default function FeedView() {
         p.genre,
         p.keySignature,
         p.bpm ? `${p.bpm} bpm` : '',
-        p.author?.username,
+        p.author?.username && '@' + p.author.username,
         p.author?.displayName,
       ]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
-      return hay.includes(q);
+      return hay.includes(q) || matchesCollaborator(p, q) || (q === 'collab' && p.collaborators?.length);
     });
   }, [projects, searchQuery]);
 

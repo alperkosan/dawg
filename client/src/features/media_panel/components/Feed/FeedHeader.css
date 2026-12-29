@@ -185,8 +185,12 @@
 }
 
 @media (max-width: 768px) {
+  .feed-header__tools:empty { display: none; }
+
+  .feed-header__filters { flex-wrap: wrap; }
+
   .feed-header__tools {
-    width: 100%;
+    flex-basis: 100%;
     justify-content: space-between;
   }
 
@@ -194,5 +198,12 @@
     flex: 1;
     width: auto;
     min-width: 180px;
+  }
+}
+
+@media (max-width: 375px) {
+  .feed-header__filter-btn, .feed-header__sort-btn {
+    gap: 4px;
+    padding-inline: 6px;
   }
 }

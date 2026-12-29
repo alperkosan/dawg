@@ -5,7 +5,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { getMediaPlayer } from '@/lib/media/MediaPlayer';
-import { LayoutGrid, Heart, Bell, ArrowUpRight } from 'lucide-react';
+import { LayoutGrid, Heart, Bell, ArrowUpRight, Radio } from 'lucide-react';
+import { useAuthStore } from '@/store/useAuthStore';
+import SessionDirectory from './components/User/SessionDirectory';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
 import DawgLogo from '@/components/common/DawgLogo';
@@ -16,12 +18,14 @@ import './MediaPanel.css';
 
 const TABS = {
   FEED: 'feed',
+  SESSIONS: 'sessions',
   INTERACTIONS: 'interactions',
   NOTIFICATIONS: 'notifications',
 };
 
 export default function MediaPanel() {
   const { t } = useLocale();
+  const member = useAuthStore(s => !!s.user && !s.isGuest);
   const openStudio = useOpenStudio();
   const [activeTab, setActiveTab] = useState(TABS.FEED);
 
@@ -69,6 +73,12 @@ export default function MediaPanel() {
                 <LayoutGrid size={14} />
                 <span>{t('media.feed')}</span>
               </button>
+              {member && <button type="button" role="tab" aria-selected={activeTab === TABS.SESSIONS}
+                className={`media-panel__tab ${activeTab === TABS.SESSIONS ? 'active' : ''}`}
+                onClick={() => setActiveTab(TABS.SESSIONS)}>
+                <Radio size={14} />
+                <span>Sessions</span>
+              </button>}
               <button
                 type="button"
                 role="tab"
@@ -107,7 +117,8 @@ export default function MediaPanel() {
 
       {/* Active View */}
       <div className="media-panel__content">
-        {activeTab === TABS.FEED && <FeedView />}
+        {(activeTab === TABS.FEED || (!member && activeTab === TABS.SESSIONS)) && <FeedView />}
+        {member && activeTab === TABS.SESSIONS && <SessionDirectory />}
         {activeTab === TABS.INTERACTIONS && <InteractionsView />}
         {activeTab === TABS.NOTIFICATIONS && <NotificationsView />}
       </div>

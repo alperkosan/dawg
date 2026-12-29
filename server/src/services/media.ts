@@ -4,11 +4,11 @@
  */
 
 import { getDatabase } from './database.js';
-import { canAccessProject, findProjectById } from './projects.js';
+import { canAccessProject, findProjectById, projectCreditsSql } from './projects.js';
 import { NotFoundError } from '../utils/errors.js';
 import type { Project } from '../types/index.js';
 
-export type ActivityKind = 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted';
+export type ActivityKind = 'liked' | 'commented' | 'shared' | 'remixes' | 'playlisted' | 'collabs';
 export type FeedSort = 'recent' | 'popular' | 'trending';
 export type TrendingPeriod = '24h' | '7d' | '30d' | 'all';
 
@@ -16,6 +16,11 @@ const PERIOD_HOURS: Record<TrendingPeriod, number> = { '24h': 24, '7d': 168, '30
 
 /** $1 is always the viewer (null for a visitor). */
 const ACTIVITY_SOURCE: Record<ActivityKind, string> = {
+  collabs: `SELECT c.project_id, MAX(c.credited_at) AS at
+    FROM project_credits c JOIN projects song ON song.id = c.project_id
+    JOIN users musician ON musician.id = c.user_id AND musician.is_active
+    WHERE song.is_public AND (c.user_id = $1 OR song.user_id = $1)
+    GROUP BY c.project_id`,
   liked: 'SELECT project_id, created_at AS at FROM project_likes WHERE user_id = $1',
   commented:
     'SELECT project_id, MAX(created_at) AS at FROM project_comments WHERE user_id = $1 AND is_deleted = false GROUP BY project_id',
@@ -45,7 +50,7 @@ async function queryCards(options: CardQuery): Promise<{ projects: ReturnType<ty
 
   const [cards, count] = await Promise.all([
     db.query(
-      `SELECT * FROM (
+      `SELECT p.*, ${projectCreditsSql} FROM (
          SELECT p.id, p.title, p.description, p.thumbnail_url, p.bpm, p.key_signature, p.time_signature,
                 p.is_public, p.is_unlisted, p.play_count, p.created_at, p.updated_at,
                 p.preview_audio_url, p.preview_audio_duration, p.preview_audio_status,
@@ -60,7 +65,7 @@ async function queryCards(options: CardQuery): Promise<{ projects: ReturnType<ty
                 (${recent('project_likes', 'project_id')} * 2 + ${recent('project_comments', 'project_id')} * 3 +
                  ${recent('project_remixes', 'original_project_id')} * 4 + ${recent('project_views', 'project_id')} * 0.5)::float AS trending_score
          ${from}
-       ) card
+       ) p
        ORDER BY ${options.orderBy}, id
        LIMIT $3 OFFSET $4`,
       [options.viewerId, options.periodHours ?? 24, options.limit, options.offset]
@@ -74,6 +79,7 @@ async function queryCards(options: CardQuery): Promise<{ projects: ReturnType<ty
 function toCard(row: any) {
   return {
     id: row.id,
+    collaborators: row.collaborators,
     title: row.title,
     description: row.description,
     thumbnailUrl: row.thumbnail_url,

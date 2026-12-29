@@ -9,6 +9,7 @@ import {
   MessageCircle,
   GitBranch,
   UserPlus,
+  Radio,
   X,
   Check,
   Filter,
@@ -17,6 +18,8 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { CreditNotice } from '@/features/sessions/SessionsUI';
+import { useSessions } from '@/features/sessions/useSessions';
 import { useLocale } from '@/store/useLocaleStore';
 import { useOpenStudio } from '@/hooks/useOpenStudio';
 import './NotificationsView.css';
@@ -27,6 +30,7 @@ const NOTIFICATION_TYPES = {
   COMMENT_REPLIED: 'comment_replied',
   PROJECT_REMIXED: 'project_remixed',
   USER_FOLLOWED: 'user_followed',
+  STUDIO_INVITE: 'studio_invite',
 };
 
 const TYPE_ICONS = {
@@ -36,7 +40,24 @@ const TYPE_ICONS = {
   [NOTIFICATION_TYPES.PROJECT_REMIXED]: GitBranch,
   [NOTIFICATION_TYPES.USER_FOLLOWED]: UserPlus,
   new_follower: UserPlus,
+  [NOTIFICATION_TYPES.STUDIO_INVITE]: Radio,
 };
+
+function InviteActions({ inviteId, locale }) {
+  const active = useSessions(s => s.incoming.some(invite => invite.id === inviteId));
+  const disabled = useSessions(s => s.busy || !s.connected);
+  const tr = locale === 'tr';
+  if (!active) return <span>{tr ? 'Davet kapandı' : 'Invite closed'}</span>;
+  return <>
+    <CreditNotice />
+    <span className="session-actions" data-session-ui onClick={e => e.stopPropagation()}>
+      <button type="button" className="session-button" disabled={disabled}
+        onClick={() => useSessions.getState().decline(inviteId)}>{tr ? 'Reddet' : 'Decline'}</button>
+      <button type="button" className="session-button session-button--primary" disabled={disabled}
+        onClick={() => useSessions.getState().accept(inviteId)}>{tr ? 'Katıl' : 'Join'}</button>
+    </span>
+  </>;
+}
 
 function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, locale, t }) {
   const Icon = TYPE_ICONS[notification.type] || Bell;
@@ -46,7 +67,7 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
     if (!isRead) {
       onMarkRead(notification.id);
     }
-    if (onNavigate && notification.data?.projectId) {
+    if (notification.type !== NOTIFICATION_TYPES.STUDIO_INVITE && onNavigate && notification.data?.projectId) {
       onNavigate(notification.data.projectId);
     }
   };
@@ -80,6 +101,12 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
     const fallbackTitle = locale === 'tr' ? 'İsimsiz' : 'Untitled';
 
     switch (notification.type) {
+      case NOTIFICATION_TYPES.STUDIO_INVITE:
+        return <>
+          <strong>{data.fromUsername || fallbackUser}</strong>
+          {locale === 'tr' ? ' seni stüdyoya davet etti · ' : ' invited you to the studio · '}
+          <strong>{data.projectTitle || fallbackTitle}</strong>
+        </>;
       case NOTIFICATION_TYPES.PROJECT_LIKED:
         return (
           <>
@@ -130,6 +157,8 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
       <div className="notification-item__content">
         <p className="notification-item__message">{getNotificationMessage()}</p>
         <span className="notification-item__time">{formatTime(notification.createdAt)}</span>
+        {notification.type === NOTIFICATION_TYPES.STUDIO_INVITE &&
+          <InviteActions inviteId={notification.data?.inviteId} locale={locale} />}
       </div>
       <div className="notification-item__actions">
         {!isRead && (
@@ -164,6 +193,7 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
 export default function NotificationsView() {
   const { locale, t } = useLocale();
   const openStudio = useOpenStudio();
+  const pending = useSessions(s => s.incoming.map(invite => invite.id).join(','));
   const [notifications, setNotifications] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -184,6 +214,7 @@ export default function NotificationsView() {
     { value: NOTIFICATION_TYPES.COMMENT_REPLIED, label: t('media.reply') },
     { value: NOTIFICATION_TYPES.PROJECT_REMIXED, label: t('media.tabRemixes') },
     { value: NOTIFICATION_TYPES.USER_FOLLOWED, label: t('media.follow') },
+    { value: NOTIFICATION_TYPES.STUDIO_INVITE, label: 'DAWG Sessions' },
   ];
 
   const loadNotifications = useCallback(async (page = 1, append = false) => {
@@ -227,7 +258,7 @@ export default function NotificationsView() {
     setCurrentPage(1);
     setNotifications([]);
     loadNotifications(1, false);
-  }, [filters, loadNotifications]);
+  }, [filters, loadNotifications, pending]);
 
   const handleMarkRead = async (notificationId) => {
     try {

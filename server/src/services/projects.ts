@@ -8,6 +8,24 @@ import { logger } from '../utils/logger.js';
 import type { Project } from '../types/index.js';
 import crypto from 'crypto';
 
+// Shared by the project, activity and Media queries. Attribution is read from
+// relational data only, never the client's document or the access-control table.
+export const projectCreditsSql = `COALESCE((
+  SELECT jsonb_agg(jsonb_build_object(
+      'id', musician.id, 'username', musician.username,
+      'displayName', COALESCE(NULLIF(musician.display_name,''), musician.username),
+      'avatarUrl', musician.avatar_url
+    ) ORDER BY c.credited_at, c.user_id)
+    FROM project_credits c JOIN users musician ON musician.id=c.user_id
+   WHERE c.project_id=p.id AND c.user_id<>p.user_id AND musician.is_active
+), '[]'::jsonb) AS collaborators`;
+
+export function withoutCredits(data: Record<string, unknown>) {
+  const copy = { ...data };
+  delete copy.collaborators;
+  return copy;
+}
+
 /**
  * Generate share token
  */
@@ -39,7 +57,7 @@ export async function createProject(data: {
     RETURNING id, user_id, title, description, thumbnail_url, bpm, key_signature,
               time_signature, project_data, version, is_public, is_unlisted,
               share_token, play_count, like_count, remix_count, created_at,
-              updated_at, published_at, deleted_at`,
+              updated_at, published_at, deleted_at, '[]'::jsonb AS collaborators`,
     [
       data.userId,
       data.title,
@@ -48,7 +66,7 @@ export async function createProject(data: {
       data.bpm || 120,
       data.keySignature || null,
       data.timeSignature || '4/4',
-      JSON.stringify(data.projectData),
+      JSON.stringify(withoutCredits(data.projectData)),
       1,
       false,
       false,
@@ -79,8 +97,8 @@ export async function findProjectById(id: string, includeDeleted: boolean = fals
            time_signature, project_data, version, is_public, is_unlisted,
            share_token, play_count, like_count, remix_count, created_at,
            updated_at, published_at, deleted_at, preview_audio_url,
-           preview_audio_duration, preview_audio_rendered_at, preview_audio_status
-    FROM projects
+           preview_audio_duration, preview_audio_rendered_at, preview_audio_status, ${projectCreditsSql}
+    FROM projects p
     WHERE id = $1
   `;
 
@@ -103,8 +121,8 @@ export async function findProjectByShareToken(token: string): Promise<Project | 
             time_signature, project_data, version, is_public, is_unlisted,
             share_token, play_count, like_count, remix_count, created_at,
             updated_at, published_at, deleted_at, preview_audio_url,
-            preview_audio_duration, preview_audio_rendered_at, preview_audio_status
-     FROM projects
+            preview_audio_duration, preview_audio_rendered_at, preview_audio_status, ${projectCreditsSql}
+     FROM projects p
      WHERE share_token = $1 AND deleted_at IS NULL`,
     [token]
   );
@@ -166,7 +184,7 @@ export async function updateProject(
   }
   if (data.projectData !== undefined) {
     updates.push(`project_data = $${paramIndex++}`);
-    values.push(JSON.stringify(data.projectData));
+    values.push(JSON.stringify(withoutCredits(data.projectData)));
     updates.push(`version = version + 1`);
     // The published audio no longer matches the music
     if (data.previewAudioStatus === undefined) {
@@ -244,30 +262,25 @@ export async function updateProject(
   updates.push(`updated_at = NOW()`);
   // Compare and increment in one UPDATE. A separate read races concurrent writers.
   const guard = data.projectData !== undefined && data.expectedVersion !== undefined;
-  const versionClause = guard ? ` AND version = $${paramIndex++}` : '';
+  const versionClause = guard ? ` AND version = $${paramIndex++}`
+    : data.projectData !== undefined ? ' AND NOT studio_versioned' : '';
   if (guard) values.push(data.expectedVersion);
   values.push(id);
 
   const result = await db.query<Project>(
-    `UPDATE projects
+    `UPDATE projects p
      SET ${updates.join(', ')}
-     WHERE id = $${paramIndex} AND deleted_at IS NULL${versionClause}
+     WHERE id = $${paramIndex} AND deleted_at IS NULL AND studio_session_id IS NULL${versionClause}
      RETURNING id, user_id, title, description, thumbnail_url, bpm, key_signature,
                time_signature, project_data, version, is_public, is_unlisted,
                share_token, play_count, like_count, remix_count, created_at,
                updated_at, published_at, deleted_at, preview_audio_url,
-               preview_audio_duration, preview_audio_rendered_at, preview_audio_status`,
+               preview_audio_duration, preview_audio_rendered_at, preview_audio_status, ${projectCreditsSql}`,
     values
   );
 
   if (result.rows.length === 0) {
-    if (guard) {
-      const existing = await db.query('SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL', [id]);
-      if (existing.rows.length) {
-        throw new ConflictError('This project was saved elsewhere. Save your changes as a copy.', 'PROJECT_VERSION_CONFLICT');
-      }
-    }
-    throw new NotFoundError('Project not found');
+    await explainBlockedWrite(id);
   }
 
   const updatedProject = result.rows[0];
@@ -369,6 +382,14 @@ export async function updateProject(
   return updatedProject;
 }
 
+async function explainBlockedWrite(id: string): Promise<never> {
+  const { rows: [project] } = await getDatabase().query(
+    'SELECT studio_session_id FROM projects WHERE id=$1 AND deleted_at IS NULL', [id]);
+  if (!project) throw new NotFoundError('Project not found');
+  if (project.studio_session_id) throw new ConflictError('The project is in DAWG Sessions', 'SESSION_ACTIVE');
+  throw new ConflictError('This project was saved elsewhere. Save your changes as a copy.', 'PROJECT_VERSION_CONFLICT');
+}
+
 /**
  * Delete project (soft delete)
  */
@@ -378,13 +399,11 @@ export async function deleteProject(id: string): Promise<void> {
   const result = await db.query(
     `UPDATE projects
      SET deleted_at = NOW()
-     WHERE id = $1 AND deleted_at IS NULL`,
+     WHERE id = $1 AND deleted_at IS NULL AND studio_session_id IS NULL`,
     [id]
   );
 
-  if (result.rowCount === 0) {
-    throw new NotFoundError('Project not found');
-  }
+  if (result.rowCount === 0) await explainBlockedWrite(id);
 }
 
 /**
@@ -460,6 +479,7 @@ export async function listProjects(options: {
             p.share_token, p.play_count, p.created_at,
             p.updated_at, p.published_at, p.deleted_at, p.preview_audio_url,
             p.preview_audio_duration, p.preview_audio_rendered_at, p.preview_audio_status,
+            ${projectCreditsSql},
             u.username as author_username,
             u.display_name as author_display_name,
             GREATEST(COALESCE(p.like_count, 0), (SELECT COUNT(*) FROM project_likes pl WHERE pl.project_id = p.id)::int) as like_count,

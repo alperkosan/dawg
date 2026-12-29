@@ -9,6 +9,7 @@ import { createChangeTracker, projectFingerprint } from '../lib/project/changeTr
 import { enqueueSave, savesDone, setUnsavedWork } from '../lib/project/pendingSaves';
 import { ProjectSerializer } from '../lib/project/ProjectSerializer';
 import { useLocale } from '../store/useLocaleStore';
+import { protectCurrentProject, useSessions } from '../features/sessions/useSessions';
 import { NEW_PROJECT } from './useOpenStudio';
 
 const AUTOSAVE_MS = 30000;
@@ -44,6 +45,7 @@ async function uploadPreview(projectId, { file, duration }) {
 
 export function useProjectManager(engineStatus) {
     const [searchParams] = useSearchParams();
+    const roomId = searchParams.get('session');
     const { key: visit } = useLocation();
     const { showToast } = useToast();
     const { isGuest, isAuthenticated, user } = useAuthStore();
@@ -82,6 +84,13 @@ export function useProjectManager(engineStatus) {
     const trackerRef = useRef(null);
     trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
     const tracker = trackerRef.current;
+
+    // SessionRuntime owns a separate draft. The normal project tracker must
+    // remain closed so neither autosave nor route cleanup can write that draft.
+    useEffect(() => {
+        if (roomId) return;
+        return protectCurrentProject(() => !loadInFlightRef.current && !isLoadingProject && !tracker.changed());
+    }, [roomId, isLoadingProject, tracker]);
 
     const authSessionRef = useRef(null);
     const loadInFlightRef = useRef(false);
@@ -389,11 +398,12 @@ export function useProjectManager(engineStatus) {
     }, [showToast, tracker]);
 
     const handleSave = useCallback(async () => {
+        if (roomId) return useSessions.getState().saveDraft();
         if (isGuest) return setShowLoginPrompt(true);
         if (!tracker.isOpen()) return; // still loading: there is no whole project to save
         if (isForeignRef.current) return setShowCopyPrompt(true);
         await save(false);
-    }, [isGuest, save, tracker]);
+    }, [roomId, isGuest, save, tracker]);
 
     const handleTitleSave = useCallback(async (newTitle) => {
         titleRef.current = newTitle;
@@ -455,6 +465,7 @@ export function useProjectManager(engineStatus) {
 
     // Handle Default/URL Project Loading (guarded by ref lock so failed loads NEVER loop!)
     useEffect(() => {
+        if (roomId) return;
         if (engineStatus === 'ready' && !templateInitialized && !projectLoadAttempted && !isLoadingProject && !loadInFlightRef.current) {
             loadInFlightRef.current = true;
 
@@ -500,17 +511,17 @@ export function useProjectManager(engineStatus) {
                 loadInFlightRef.current = false;
             }
         }
-    }, [engineStatus, isAuthenticated, isGuest, templateInitialized, projectLoadAttempted, isLoadingProject, currentProjectId, searchParams, handleProjectSelect, handleNewProject, loadDefaultWorkspace, prepareEmptyWorkspace, tracker]);
+    }, [roomId, engineStatus, isAuthenticated, isGuest, templateInitialized, projectLoadAttempted, isLoadingProject, currentProjectId, searchParams, handleProjectSelect, handleNewProject, loadDefaultWorkspace, prepareEmptyWorkspace, tracker]);
 
     // A link followed inside the open studio, such as a song in its media panel
     const openedVisitRef = useRef(visit);
     useEffect(() => {
-        if (openedVisitRef.current === visit) return;
+        if (roomId || openedVisitRef.current === visit) return;
         openedVisitRef.current = visit;
         const linked = searchParams.get('project');
         if (!linked || linked === projectIdRef.current || !tracker.isOpen()) return;
         handleProjectSelect(linked).catch(() => toastRef.current('project.openFailed', 'error'));
-    }, [visit, searchParams, handleProjectSelect, tracker]);
+    }, [roomId, visit, searchParams, handleProjectSelect, tracker]);
 
     // Auth/Session Management
     useEffect(() => {
