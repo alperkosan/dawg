@@ -161,6 +161,22 @@ export const DRUM_KITS = [
       ['crash', 'Cymbal', 'Cymbal', 1, 3, -11.8, -0.12],
     ],
   },
+  {
+    id: 'open-shell',
+    name: 'Open Shell',
+    color: '#4f8f8b',
+    added: '2026-12-30',
+    effects: [grit(0.2, 0.4), glue(-14, 2)],
+    pads: [
+      ['kick', 'Kick', 'Kick', 4, 4, 0.9, 0],
+      ['rim', 'Side_Stick', 'Side Stick', 2, 4, -5.1, -0.05],
+      ['snare', 'Main', 'Snare', 3, 6, 1.3, 0],
+      ['clap', 'Ring', 'Ringing Snare', 3, 6, 0.4, 0],
+      ['ghost', 'Ghost', 'Ghost Snare', 1, 8, -3.7, -0.05],
+      ['hat', 'Hat', 'Hat', 4, 4, -8.0, 0.08],
+      ['openHat', 'Open_Hat', 'Open Hat', 3, 4, -9.3, 0.08],
+    ],
+  },
 ].map((kit) => ({
   ...kit,
   preview: `/audio/samples/drums/kits/${kit.id}/preview.mp3`,
