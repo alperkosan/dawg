@@ -36,11 +36,17 @@ export const BACK_GROUPS = ['fits', 'choir', 'strings', 'pad', 'air', 'low'];
 export const BACKS = [
   recorded('choir-ah', 'choir'),
   recorded('choir-oh', 'choir'),
+  recorded('balkan-choir', 'choir'),
+  recorded('balkan-drone', 'choir'),
+  recorded('dark-male-choir', 'choir'),
+  recorded('choir-mm', 'choir'),
   recorded('vocal-chop', 'choir'),
   nova('Angelic Choir Pad', 'choir'),
   nova('Rising Choir', 'choir'),
   nova('Prism Vocal Cloud', 'choir'),
   recorded('studio-strings', 'strings'),
+  recorded('string-section', 'strings'),
+  recorded('ice-strings', 'strings'),
   recorded('cello', 'strings'),
   nova('Lush Horizon Strings', 'strings'),
   nova('Amber Bow Lead', 'strings'),
@@ -53,11 +59,14 @@ export const BACKS = [
   nova('Sidechain Pump Pad', 'pad'),
   recorded('flute', 'air'),
   recorded('alto-flute', 'air'),
+  recorded('reed-flute', 'air'),
+  recorded('noir-horns', 'air'),
   nova('Ethereal Glass Pad', 'air'),
   nova('Glass Tide', 'air'),
   nova('Airline Pad', 'air'),
   nova('Phantom Notch Pad', 'air'),
   nova('Spinz 808 Sub', 'low'),
+  recorded('grit-strings', 'low'),
   nova('Dark Neuro Reese', 'low'),
 ];
 const BY_ID = new Map(BACKS.map((back) => [back.id, back]));
@@ -73,6 +82,18 @@ export function backOf(id) {
 
 /** Best first: heard and measured in a phrase of the recording. What the ready made sounds use is among them. */
 const FITS = {
+  'balkan-choir': ['rec:string-section', 'rec:balkan-drone', 'rec:dark-male-choir', 'rec:ice-strings'],
+  'balkan-drone': ['rec:dark-male-choir', 'rec:cello', 'rec:reed-flute', 'rec:string-section'],
+  'dark-male-choir': ['rec:grit-strings', 'rec:string-section', 'rec:noir-horns', 'rec:choir-mm'],
+  'choir-mm': ['rec:reed-flute', 'rec:cello', 'rec:ice-strings', 'rec:noir-horns'],
+  'choir-stab': ['rec:dark-male-choir', 'rec:grit-strings', 'rec:noir-horns', 'rec:string-section'],
+  'string-section': ['rec:balkan-choir', 'rec:choir-mm', 'rec:dark-male-choir', 'rec:reed-flute'],
+  'grit-strings': ['rec:dark-male-choir', 'rec:noir-horns', 'rec:choir-mm', 'rec:studio-strings'],
+  'ice-strings': ['rec:choir-mm', 'rec:balkan-drone', 'rec:cello', 'rec:reed-flute'],
+  'noir-horns': ['rec:string-section', 'rec:choir-mm', 'rec:grit-strings', 'rec:dark-male-choir'],
+  'reverse-choir': ['rec:ice-strings', 'rec:choir-mm', 'rec:balkan-drone', 'rec:string-section'],
+  'reed-flute': ['rec:balkan-drone', 'rec:choir-mm', 'rec:string-section', 'rec:cello'],
+  'tine-piano': ['rec:noir-horns', 'rec:choir-mm', 'rec:ice-strings', 'rec:dark-male-choir'],
   'concert-grand-piano': ['rec:cello', 'rec:choir-oh', 'nova:Juno Dream Pad', 'nova:Dark Noir Atmos', 'nova:Angelic Choir Pad', 'rec:studio-strings'],
   'rhodes-mk1': ['rec:alto-flute', 'rec:cello', 'nova:Juno Dream Pad', 'rec:choir-oh', 'nova:Ethereal Glass Pad', 'nova:Solar Drift Pad'],
   wurlitzer: ['rec:choir-oh', 'rec:cello', 'rec:alto-flute', 'nova:Airline Pad', 'nova:Juno Dream Pad', 'rec:studio-strings'],
@@ -88,7 +109,7 @@ const FITS = {
   'alto-flute': ['nova:Dark Noir Atmos', 'rec:cello', 'rec:studio-strings', 'rec:choir-oh', 'nova:Juno Dream Pad'],
   vibraphone: ['rec:alto-flute', 'nova:Angelic Choir Pad', 'nova:Lush Horizon Strings', 'rec:cello', 'nova:Ethereal Glass Pad', 'rec:choir-oh'],
   cello: ['rec:choir-ah', 'rec:alto-flute', 'rec:choir-oh', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'rec:studio-strings'],
-  'spiccato-strings': ['rec:cello', 'nova:Dark Noir Atmos', 'rec:choir-ah', 'rec:studio-strings', 'nova:Obsidian Tension Pad'],
+  'spiccato-strings': ['rec:cello', 'rec:balkan-choir', 'nova:Dark Noir Atmos', 'rec:choir-ah', 'rec:studio-strings', 'nova:Obsidian Tension Pad'],
   'studio-strings': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Ethereal Glass Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh'],
 };
 const ALIKE = { 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };

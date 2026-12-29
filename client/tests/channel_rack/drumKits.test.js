@@ -48,7 +48,34 @@ describe.each(DRUM_KITS)('$name', (kit) => {
 });
 
 it('keeps the main drums on the same pads, so a beat fits every kit', () => {
-  for (const [note, name] of [[36, 'Kick'], [42, 'Hat'], [46, 'Open Hat']]) DRUM_KITS.forEach((kit) => expect(kit.pads.find((p) => p.note === note)?.name).toBe(name));
+  for (const { id, pads } of DRUM_KITS) {
+    const downbeat = { plugg: 'Round 808', 'terror-plugg': 'Shred 808' }[id] ?? 'Kick';
+    for (const [note, name] of [[36, downbeat], [42, 'Hat'], [46, 'Open Hat']]) {
+      expect(pads.find((p) => p.note === note)?.name).toBe(name);
+    }
+  }
+});
+
+it.each([
+  'balkan', 'brush-rap', 'drill', 'phonk', 'cinematic', 'objects',
+  'jerk', 'plugg', 'terror-plugg', 'krush-club', 'warehouse-uk', 'bruxaria',
+])('%s has a full beat and rotates distinct hits at every dynamic', (id) => {
+  const { pads } = DRUM_KITS.find((kit) => kit.id === id);
+  const notes = pads.map((pad) => pad.note);
+  expect(notes).toEqual(expect.arrayContaining([36, 38, 42, 45, 46]));
+  expect(notes.includes(37) || notes.includes(39)).toBe(true);
+  for (const pad of pads) {
+    const recordings = padRecordings([pad]);
+    const layers = new Set(recordings.map((r) => r.velocityRange.min));
+    expect(layers.size).toBeGreaterThan(1);
+    for (const min of layers) {
+      const takes = recordings.filter((r) => r.velocityRange.min === min);
+      expect(takes.map((r) => r.roundRobinIndex)).toEqual(takes.map((_, i) => i));
+      // FLAC STREAMINFO contains the checksum of the decoded PCM at bytes 26..41.
+      const checksums = takes.map(({ url }) => fs.readFileSync(path.join(path.resolve('public'), url)).toString('hex', 26, 42));
+      expect(new Set(checksums).size, pad.sound).toBe(takes.length);
+    }
+  }
 });
 
 it('shows kits only to kits', () => {

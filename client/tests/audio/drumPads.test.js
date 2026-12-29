@@ -32,22 +32,32 @@ describe('a drum kit in one instrument', () => {
     sources.forEach((s) => expect(s.playbackRate.value).toBe(1));
   });
 
-  it('lets the closed hat end the open one, also when an export writes it first, and leaves the other drums alone', async () => {
-    const kit = await open('boom-bap');
-    kit.noteOn(46, 100, 0); kit.noteOn(38, 100, 0); kit.noteOn(42, 100, 0.5);
+  it.each(DRUM_KITS)('$name closes the open hat in either scheduling order and leaves the kick alone', async ({ id }) => {
+    const kit = await open(id);
+    kit.noteOn(46, 100, 0); kit.noteOn(36, 100, 0); kit.noteOn(42, 100, 0.5);
     expect(sources[0].until).toBeCloseTo(0.53, 1);
     expect(sources[1].until).toBeGreaterThanOrEqual(2);
     sources = [];
-    const other = await open('boom-bap');
+    const other = await open(id);
     [0.9, 0.5].forEach((t) => other.noteOn(42, 100, t));
     other.noteOn(46, 100, 0);
     expect(sources[2].until).toBeCloseTo(0.53, 1);
   });
 
-  it('plays the 808 in tune on the keys below the pads, one note at a time', async () => {
-    const kit = await open('trap');
-    [[41, 0], [24, 0.5], [27, 1]].forEach(([note, t]) => kit.noteOn(note, 100, t));
-    expect(drums()).toEqual(['808', '808', '808']);
+  it.each([
+    ['trap', 41, 24, '808'],
+    ['drill', 41, 24, 'Dive'],
+    ['phonk', 45, 72, 'Bell'],
+    ['jerk', 41, 24, 'Pure'],
+    ['plugg', 36, 24, 'Round'],
+    ['terror-plugg', 36, 24, 'Shred'],
+    ['krush-club', 41, 24, 'Jump'],
+    ['warehouse-uk', 41, 24, 'Steel'],
+    ['bruxaria', 41, 24, 'Burst'],
+  ])('%s plays its tuned pad one note at a time', async (id, pad, root, sound) => {
+    const kit = await open(id);
+    [[pad, 0], [root, 0.5], [root + 3, 1]].forEach(([note, t]) => kit.noteOn(note, 100, t));
+    expect(drums()).toEqual([sound, sound, sound]);
     [1, 1, 2 ** (3 / 12)].forEach((rate, i) => expect(sources[i].playbackRate.value).toBeCloseTo(rate, 5));
     expect(sources[0].until).toBeCloseTo(0.53, 1);
     expect(sources[1].until).toBeCloseTo(1.03, 1);
