@@ -8,7 +8,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'boombap', 'hook', 'chirp'],
     author: 'DAWG Factory',
     settings: {
-      mode: 3, source: 1, triggerMode: 0, cycle: 2, range: 550,
+      mode: 3, source: 1, triggerMode: 1, cycle: 2, range: 550,
       inertia: 4.5, faderCut: 1.8, stylus: 85, pitch: 0, wet: 1, fader: 1,
     },
   },
@@ -20,7 +20,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'chirp', 'battle'],
     author: 'DAWG Factory',
     settings: {
-      mode: 2, source: 2, triggerMode: 0, cycle: 2, range: 460,
+      mode: 2, source: 2, triggerMode: 1, cycle: 2, range: 460,
       inertia: 3.5, faderCut: 1.4, stylus: 88, pitch: 2, wet: 1, fader: 1,
     },
   },
@@ -32,7 +32,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'transformer', 'cuts'],
     author: 'DAWG Factory',
     settings: {
-      mode: 4, source: 1, triggerMode: 0, cycle: 2, range: 600,
+      mode: 4, source: 1, triggerMode: 1, cycle: 2, range: 600,
       inertia: 4.2, faderCut: 1.5, stylus: 85, pitch: 0, wet: 1, fader: 1,
     },
   },
@@ -44,7 +44,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'flare', 'crab'],
     author: 'DAWG Factory',
     settings: {
-      mode: 5, source: 2, triggerMode: 0, cycle: 2, range: 520,
+      mode: 5, source: 2, triggerMode: 1, cycle: 2, range: 520,
       inertia: 3.2, faderCut: 1.3, stylus: 90, pitch: 1, wet: 1, fader: 1,
     },
   },
@@ -56,7 +56,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'baby', 'oldschool'],
     author: 'DAWG Factory',
     settings: {
-      mode: 1, source: 3, triggerMode: 0, cycle: 2, range: 540,
+      mode: 1, source: 3, triggerMode: 1, cycle: 2, range: 540,
       inertia: 5.5, faderCut: 3.0, stylus: 80, pitch: -2, wet: 1, fader: 1,
     },
   },
@@ -68,7 +68,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'tear', 'turnaround'],
     author: 'DAWG Factory',
     settings: {
-      mode: 6, source: 1, triggerMode: 0, cycle: 2, range: 640,
+      mode: 6, source: 1, triggerMode: 1, cycle: 2, range: 640,
       inertia: 5.8, faderCut: 2.0, stylus: 86, pitch: -1, wet: 1, fader: 1,
     },
   },
@@ -80,7 +80,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'live', 'remix'],
     author: 'DAWG Factory',
     settings: {
-      mode: 3, source: 0, triggerMode: 0, cycle: 2, range: 650,
+      mode: 3, source: 0, triggerMode: 1, cycle: 2, range: 650,
       inertia: 4.5, faderCut: 1.8, stylus: 70, pitch: 0, wet: 1, fader: 1,
     },
   },
@@ -92,7 +92,7 @@ export const scratcherPresets = [
     tags: ['scratch', 'manual', 'automation'],
     author: 'DAWG Factory',
     settings: {
-      mode: 0, source: 1, triggerMode: 0, cycle: 2, range: 600,
+      mode: 0, source: 1, triggerMode: 1, cycle: 2, range: 600,
       inertia: 4.0, faderCut: 1.6, stylus: 85, pitch: 0, wet: 1, fader: 1,
     },
   },

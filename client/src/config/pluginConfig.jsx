@@ -557,7 +557,7 @@ export const pluginRegistry = {
       source: 1,
       position: 0,
       fader: 1,
-      triggerMode: 0,
+      triggerMode: 1,
       cycle: 2,
       range: 550,
       inertia: 4.5,

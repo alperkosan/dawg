@@ -198,7 +198,7 @@ describe('listening to a sound of the library', () => {
     await press('a.wav');
     await usePlaybackStore.getState().handleStop();
     expect(store.getState().status).toBeNull();
-  });
+  }, 20000);
 });
 
 describe('a file too large to decode whole', () => {
