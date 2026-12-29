@@ -7,7 +7,7 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useSessions, onSessionView } from './useSessions';
 import {
-  SHARED_PANELS, readLayout, readPointer, layoutPatch, applyGridRanges, locatePointer, resetSharedRanges,
+  SHARED_PANELS, readLayout, readPointer, layoutPatch, applyGridRanges, locatePointer,
 } from './sharedView';
 import FreeControl from './FreeControl';
 import { availableEditors, isSessionPilot } from './sessionRoles';
@@ -172,7 +172,6 @@ function follow(epoch, cursor, stream) {
     clearInterval(interval);
     cancelAnimationFrame(frame);
     cursor.hidden = true;
-    resetSharedRanges();
   };
 }
 
@@ -184,6 +183,7 @@ function lockStudio() {
   const inert = workspace.hasAttribute('inert');
   workspace.setAttribute('inert', '');
   const key = event => {
+    if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'l') return;
     if (event.target?.closest?.('[data-session-chat], [data-session-ui] input, [data-session-ui] textarea')) return;
     if (event.target?.closest?.('[data-session-ui], .app-header')
         && ['Enter', ' ', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;

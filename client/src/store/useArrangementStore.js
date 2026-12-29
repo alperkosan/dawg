@@ -3,7 +3,7 @@
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
 import { patternSteps } from '@/lib/automation/automationValues';
-import { clipsAfterLength, withNotes } from '@/lib/utils/patternUtils.js';
+import { clipsAfterLength, nextPatternName, withNotes } from '@/lib/utils/patternUtils.js';
 import { laneOf } from '@/lib/ui/lanes';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
@@ -543,7 +543,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     // Ensure the pattern ID doesn't already exist (double-check)
     let newPatternId = `pattern-${nextNumber}`;
 
-    const patternName = name || newPatternId;
+    const patternName = name || nextPatternName(state.patterns);
 
     // FL Studio Style: Patterns only contain note data
     const newPattern = {

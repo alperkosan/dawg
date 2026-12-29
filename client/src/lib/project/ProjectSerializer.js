@@ -469,13 +469,15 @@ export class ProjectSerializer {
   }
 
   /** Choose the editor and transport mode only when opening the studio. Exports also deserialize projects. */
-  static async openInStudio(projectData) {
+  static async openInStudio(projectData, { keepView = false } = {}) {
     const clearing = this.clearAll();
     const signal = workspaceSignal();
     await clearing;
     signal.throwIfAborted();
     await this.deserialize(projectData, { workspace: signal });
     signal.throwIfAborted();
+
+    if (keepView) return; // A session draft updates the current song. Its pilot owns the view and mode.
 
     // Empty tracks, markers and automation alone have no music to play.
     const { arrangementClips } = useArrangementStore.getState();

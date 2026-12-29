@@ -37,7 +37,10 @@ export async function applyRoomProject(previous, next) {
   // Never open another user's personal windows or device preferences.
   const copy = structuredClone(next);
   delete copy.workspace;
-  await ProjectSerializer.openInStudio(copy);
+  // Active pattern travels with the view, not the draft. A handoff may arrive
+  // with this revision, before the previous pilot can send another frame.
+  if (previous) copy.active_pattern_id = useArrangementStore.getState().activePatternId;
+  await ProjectSerializer.openInStudio(copy, { keepView: Boolean(previous) });
 }
 
 export function openSessionWorkspace(roomId, userId, onUnavailable) {

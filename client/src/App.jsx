@@ -528,8 +528,7 @@ function App() {
   return (
     <SystemProvider>
       <BrowserRouter>
-        <AppRouter />
-        <ApiLogOverlay />
+        <ApiLogOverlay><AppRouter /></ApiLogOverlay>
       </BrowserRouter>
     </SystemProvider>
   );

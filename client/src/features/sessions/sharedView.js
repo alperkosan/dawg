@@ -38,15 +38,18 @@ function gridMetrics(panel) {
   return { grid, node, viewport, width, height, left, top, dx, dy };
 }
 
-function readRange(panel) {
-  const metrics = gridMetrics(panel);
-  if (!metrics) return undefined;
-  const { grid, viewport, width, height, dx, dy } = metrics;
+function visibleRange({ viewport, width, height, dx, dy }) {
   return {
     x: round(viewport.scrollX / dx), y: round(viewport.scrollY / dy),
     w: round(width / dx), h: round(height / dy),
-    ...(grid.selection && { notes: ids([...grid.selection]) }),
   };
+}
+
+function readRange(panel) {
+  const metrics = gridMetrics(panel);
+  if (!metrics) return undefined;
+  const { selection } = metrics.grid;
+  return { ...visibleRange(metrics), ...(selection && { notes: ids([...selection]) }) };
 }
 
 // Time is expressed in beats (arrangement) or steps (piano roll). Vertical units are lanes or keys.
@@ -57,16 +60,17 @@ export function applyGridRanges(ranges) {
     const metrics = gridMetrics(panel);
     if (!metrics) continue;
     const { grid, viewport, width, height, dx, dy } = metrics;
-    const key = [width, height, range.x, range.y, range.w, range.h].join('/');
-    const editor = editors.get(panel);
-    if (editor.lastRange !== key) {
-      editor.lastRange = key;
-      const zoomX = width / range.w * viewport.zoomX / dx;
-      const zoomY = height / range.h * viewport.zoomY / dy;
-      const { eventHandlers } = grid.engine;
-      if (panel === 'arrangement-v2') eventHandlers.onZoom(zoomX, zoomY);
-      eventHandlers.updateViewport({
-        zoomX, zoomY, scrollX: width * range.x / range.w, scrollY: height * range.y / range.h, smooth: false,
+    // A resize, playback or a new draft can move the editor without a new packet.
+    // Compare the actual musical range, including the precision used on the wire.
+    const { dimensions } = grid.engine;
+    if (range.w > (dimensions.totalSteps ?? dimensions.totalBeats)
+        || range.h > (dimensions.totalKeys ?? dimensions.trackCount)) continue;
+    const local = visibleRange(metrics);
+    if (local.x !== range.x || local.y !== range.y || local.w !== range.w || local.h !== range.h) {
+      grid.engine.eventHandlers.setSharedView({
+        zoomX: width / range.w * viewport.zoomX / dx,
+        zoomY: height / range.h * viewport.zoomY / dy,
+        scrollX: width * range.x / range.w, scrollY: height * range.y / range.h,
       });
     }
     if (grid.selection && Array.isArray(range.notes)) {
@@ -77,10 +81,6 @@ export function applyGridRanges(ranges) {
       if (!same(next, [...grid.selection])) grid.select(next);
     }
   }
-}
-
-export function resetSharedRanges() {
-  for (const editor of editors.values()) delete editor.lastRange;
 }
 
 export function readLayout(windows, arrangement, instruments, mixer) {

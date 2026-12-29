@@ -353,3 +353,32 @@ it('allows a new request if the previous requester goes offline and responds to 
   rerender(<SessionBar session={{ ...room, freeControl: true }} />);
   expect(button('Kontrolü al')).toBeEnabled();
 });
+
+it.each([false, true])('requests control in the dialog and waits for the draft (free=%s)', async freeControl => {
+  const room = { ...session, freeControl, pilotId: peer.id };
+  const ui = render(<SessionBar session={room} />);
+  await click(button('Oturumu bitir'));
+  await click(button('Kontrolü geri al'));
+  expect(state().requestControl).toHaveBeenCalledOnce();
+  ui.rerender(<SessionBar session={{ ...room, requestedBy: owner.id }} />);
+  expect(button('Kontrolü geri al')).toBeDisabled();
+  expect(button('Kaydet ve bitir')).toBeDisabled();
+  update({ blocked: true });
+  ui.rerender(<SessionBar session={session} />);
+  expect(button('Kaydet ve bitir')).toBeDisabled();
+  update({ blocked: false });
+  await click(button('Kaydet ve bitir'));
+  expect(state().end).toHaveBeenCalledWith(true);
+});
+
+it('reclaims an offline editor directly from the end dialog', async () => {
+  useLocaleStore.setState({ locale: 'en' });
+  render(<SessionBar session={{ ...session, pilotId: offline.id, members: [owner, offline] }} />);
+  await click(button('End session'));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText(/last synced draft/)).toBeInTheDocument();
+  await click(dialog.getByRole('button', { name: 'Take back control' }));
+  expect(state().handoff).toHaveBeenCalledWith(owner.id);
+  expect(state().requestControl).not.toHaveBeenCalled();
+  expect(button('Save and end')).toBeDisabled();
+});

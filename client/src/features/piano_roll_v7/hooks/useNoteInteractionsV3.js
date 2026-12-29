@@ -1279,6 +1279,59 @@ export function useNoteInteractionsV3({
     // MOUSE DOWN - Main entry point for mouse interactions
     // ===================================================================
 
+    // ✅ INTERNAL: Update note without command (for undo/redo)
+    const _updateNote = useCallback((noteId, updates) => {
+        if (!activePatternId || !currentInstrument) return;
+        // ✅ FIX: Get fresh notes from store to avoid stale closure
+        const currentPattern = useArrangementStore.getState().patterns[activePatternId];
+        const currentNotes = currentPattern?.data?.[currentInstrument.id] || [];
+        const updated = currentNotes.map(n =>
+            n.id === noteId ? { ...n, ...updates } : n
+        );
+        updatePatternNotes(activePatternId, currentInstrument.id, updated);
+
+        // EventBus notification
+        const modifiedNote = updated.find(n => n.id === noteId);
+        if (modifiedNote) {
+            EventBus.emit('NOTE_MODIFIED', {
+                patternId: activePatternId,
+                instrumentId: currentInstrument.id,
+                note: modifiedNote
+            });
+        }
+    }, [activePatternId, currentInstrument, updatePatternNotes]);
+
+    // Live edits and a completed slide use the same note properties and undo path.
+    const changeSettings = useCallback((id, updates, before) => {
+        if (!before) return _updateNote(id, updates);
+        getCommandStack().execute({
+            execute: () => _updateNote(id, updates),
+            undo: () => _updateNote(id, before),
+            getDescription: () => 'Note settings'
+        });
+    }, [_updateNote]);
+
+    const slideStart = useRef(null);
+    useEffect(() => {
+        slideStart.current = null;
+    }, [activeTool, activePatternId, currentInstrument?.id]);
+
+    const handleSlide = useCallback(note => {
+        const source = notes.find(n => n.id === slideStart.current && state.selection.has(n.id));
+        slideStart.current = null;
+        if (!note) return clearSelection();
+        if (!source || source.id === note.id) {
+            slideStart.current = note.id;
+            return select(note.id);
+        }
+        changeSettings(source.id, {
+            slideEnabled: true, slideTargetPitch: note.pitch, slideDuration: source.slideDuration ?? 1
+        }, {
+            slideEnabled: source.slideEnabled ?? false, slideTargetPitch: source.slideTargetPitch ?? null,
+            slideDuration: source.slideDuration ?? null
+        });
+    }, [notes, state.selection, clearSelection, select, changeSettings]);
+
     const handleMouseDown = useCallback((e) => {
 
         // ✅ RECORDING: Disable note editing during recording
@@ -1325,8 +1378,10 @@ export function useNoteInteractionsV3({
             handleEraserTool(e, coords, foundNote);
         } else if (activeTool === TOOL_TYPES.CHOPPER) {
             handleChopperTool(e, coords, foundNote);
+        } else if (activeTool === TOOL_TYPES.SLIDE) {
+            handleSlide(foundNote);
         }
-    }, [activeTool, getCoordinatesFromEvent, findNoteAtPosition, handleSelectTool, handlePaintTool, handleEraserTool, handleChopperTool, deleteNotesFromPattern, isRecording, dispatch, getPreviewManager]);
+    }, [activeTool, getCoordinatesFromEvent, findNoteAtPosition, handleSelectTool, handlePaintTool, handleEraserTool, handleChopperTool, handleSlide, deleteNotesFromPattern, isRecording, dispatch, getPreviewManager]);
 
     // ===================================================================
     // FINALIZE & CURSOR - Must be defined before mouse handlers
@@ -2187,28 +2242,6 @@ export function useNoteInteractionsV3({
     // ===================================================================
     // STUB METHODS - For compatibility with PianoRoll
     // ===================================================================
-
-    // ✅ INTERNAL: Update note without command (for undo/redo)
-    const _updateNote = useCallback((noteId, updates) => {
-        if (!activePatternId || !currentInstrument) return;
-        // ✅ FIX: Get fresh notes from store to avoid stale closure
-        const currentPattern = useArrangementStore.getState().patterns[activePatternId];
-        const currentNotes = currentPattern?.data?.[currentInstrument.id] || [];
-        const updated = currentNotes.map(n =>
-            n.id === noteId ? { ...n, ...updates } : n
-        );
-        updatePatternNotes(activePatternId, currentInstrument.id, updated);
-
-        // EventBus notification
-        const modifiedNote = updated.find(n => n.id === noteId);
-        if (modifiedNote) {
-            EventBus.emit('NOTE_MODIFIED', {
-                patternId: activePatternId,
-                instrumentId: currentInstrument.id,
-                note: modifiedNote
-            });
-        }
-    }, [activePatternId, currentInstrument, updatePatternNotes]);
 
     // ✅ INTERNAL: Batch update multiple notes without command (for undo/redo)
     const _updateNotes = useCallback((updatesMap) => {
@@ -3267,6 +3300,7 @@ export function useNoteInteractionsV3({
         }, [state.selection, updateNotesVelocity, getCoordinatesFromEvent, findNoteAtPosition, notes, _updateNote, _updateNotes, rememberNoteIntent]),
 
         // Selection
+        changeSettings,
         selectNote: select,
         deselectAll: clearSelection,
         brushNoteTemplate,

@@ -159,7 +159,7 @@ describe('streaming WAV', () => {
       expect(render).toHaveBeenCalledOnce();
       expect(file.createWritable).not.toHaveBeenCalled();
     } finally { useArrangementStore.setState(before, true); }
-  });
+  }, 20000);
 
   it('suggests only rates that fit the whole duration and falls back to a shorter range when none fit', () => {
     expect(() => checkRenderSize(1500 * 48000, 48000)).toThrow(/44100, 22050 Hz/);

@@ -12,6 +12,7 @@ import React, { useMemo, useRef, useEffect, useLayoutEffect, useState, useCallba
 import { useArrangementCanvas, songZoom, useClipInteraction, MAX_ZOOM_X, MIN_ZOOM_Y, MAX_ZOOM_Y } from './hooks';
 // ✅ PHASE 1: Store Consolidation - Use unified store
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { followsSession } from '@/features/sessions/useSessions';
 import { useSessionGrid } from '@/features/sessions/sharedView';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
@@ -1113,7 +1114,7 @@ export function ArrangementPanelV2() {
     const canvas = canvasContainerRef.current;
     if (!canvas?.clientWidth || !canvas.clientHeight) return;
     rememberView(tracks, viewport);
-    if (clips.length) fitToView({ opening: true });
+    if (clips.length && !followsSession()) fitToView({ opening: true });
     if (fitOnOpen) usePanelsStore.getState().updatePanelState(PANEL_IDS.ARRANGEMENT, { fitOnOpen: false });
   }, [compact, fitOnOpen, tracks, clips.length, viewport, fitToView]);
 
@@ -1214,7 +1215,7 @@ export function ArrangementPanelV2() {
         metrics &&
         metrics.visibleWidth > 0 &&
         followPlayheadModeRef.current !== 'OFF' &&
-        !userInteractionRef.current &&
+        !userInteractionRef.current && !followsSession() &&
         updateViewportRef.current
       ) {
         const { worldX, visibleWidth, scrollX } = metrics;
@@ -3162,6 +3163,11 @@ export function ArrangementPanelV2() {
 
   const handleCombinedMouseLeave = (e) => {
     curve.point(null);
+    // Draw has its own gesture, separate from clip drag/resize. Leaving cancels
+    // it before an outside release can strand a preview or stamp on re-entry.
+    drawStartRef.current = null;
+    setDrawStart(null);
+    setDrawGhost(null);
     handleMouseLeave(e);
   };
 

@@ -91,6 +91,8 @@ class ShortcutManager {
         if (e.target?.closest?.('[data-session-chat]')) return;
         if (document.querySelector('[data-session-workspace][inert]')) return;
         if (e.target?.closest?.('[data-session-ui]') && [' ', 'Enter'].includes(e.key)) return;
+        // A keyboard-focused transport button owns Space. Pointer clicks release focus.
+        if (e.key === ' ' && e.target?.closest?.('[data-transport] button')) return;
         // A question is on screen: Space or Delete answers that, it must not reach the song behind it
         if (document.querySelector('[role="alertdialog"]')) return;
 

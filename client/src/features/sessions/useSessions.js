@@ -37,6 +37,10 @@ export function protectCurrentProject(fn) {
   guard = fn;
   return () => { if (guard === fn) guard = null; };
 }
+export function followsSession() {
+  const { session, ready, blocked } = current();
+  return Boolean(workspace && ((ready && blocked) || !isSessionPilot(session, workspace.userId)));
+}
 export function bindWorkspace(editor) {
   workspace = editor;
   return () => { if (workspace === editor) workspace = null; };
@@ -75,11 +79,13 @@ export function checkMembership() {
   patch({ connected: false });
   account?.schedule(0);
 }
-function exitRoom() {
+function exitRoom(remote = true) {
   if (account) account.generation++;
   const wasOpen = new URLSearchParams(location.search).has('session');
   const roomId = current().session?.id;
   patch({ session: null, ready: false, blocked: false, saveState: 'saved',
+    // A missing membership can also mean removal. Only announce what we know.
+    error: remote && wasOpen ? localized('Oturumun sona erdi. Medya’ya döndün.', 'Your session ended. You’re back in Media.') : null,
     outgoing: current().outgoing.filter(invite => !roomId || invite.sessionId !== roomId) });
   if (wasOpen) account?.navigate('/media', { replace: true });
 }
@@ -155,7 +161,7 @@ async function control(command, body = {}) {
   }, client.signal);
   if (client !== account || current().session?.id !== session.id) return;
   if (res.session) receiveSession(res.session);
-  else if (command === 'leave' || command === 'end') exitRoom();
+  else if (command === 'leave' || command === 'end') exitRoom(false);
 }
 
 function changeMember(userId, command, role) {

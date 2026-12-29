@@ -202,3 +202,18 @@ it('ignores an old directory response that predates the current membership', asy
   await vi.advanceTimersByTimeAsync(0);
   expect(state().session).toEqual(renewed);
 });
+
+it('explains an unexpected return to Media when membership ends', async () => {
+  history.replaceState(null, '', '/daw?session=r');
+  try {
+    start(first.id);
+    studioRequest.mockResolvedValueOnce({ session: null });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(navigate).toHaveBeenCalledWith('/media', { replace: true });
+    expect(state().error).toMatch(/Medya|Media/);
+    state().clearError();
+    expect(state().error).toBeNull();
+  } finally {
+    history.replaceState(null, '', '/');
+  }
+});

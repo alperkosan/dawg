@@ -1,8 +1,5 @@
 .api-log-pill {
-  position: fixed;
-  right: 14px;
-  bottom: 46px;
-  z-index: 12000;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -19,6 +16,11 @@
   backdrop-filter: blur(8px);
   box-shadow: 0 4px 14px rgb(0 0 0 / calc(0.4 * var(--zenith-shade, 1)));
   transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+@media (max-width: 1100px) {
+  .api-log-pill span { display: none; }
+  .api-log-pill { padding: 0 6px; }
 }
 
 .api-log-pill:hover {

@@ -6,7 +6,7 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { AudioContextService } from './AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { NativeTimeUtils } from '../utils/NativeTimeUtils';
-import { calculatePatternLoopLength, analyzePatternDensity } from '../utils/patternUtils';
+import { calculatePatternLoopLength, analyzePatternDensity, nextPatternName } from '../utils/patternUtils';
 import { v4 as uuidv4 } from 'uuid';
 
 /**
@@ -380,7 +380,7 @@ export class PatternService {
    * @param {string} name - Name for imported pattern
    * @returns {Object|null} - Imported pattern or null if failed
    */
-  static importPattern(patternData, name = 'Imported Pattern') {
+  static importPattern(patternData, name = null) {
     try {
       // Validate pattern data structure
       if (!patternData || typeof patternData !== 'object') {
@@ -388,7 +388,7 @@ export class PatternService {
       }
 
       // Create new pattern
-      const importedPattern = this.createNewPattern(name);
+      const importedPattern = this.createNewPattern(name || patternData.name);
 
       // Update with imported data
       if (patternData.data) {
@@ -621,11 +621,12 @@ export class PatternService {
    * @param {number} length - Pattern length in steps (optional)
    * @returns {Object} - Created pattern object
    */
-  static createNewPattern(name = 'New Pattern', length = 64) {
+  static createNewPattern(name = null, length = 64) {
     const patternId = `pattern-${uuidv4()}`;
+    const { patterns, patternOrder } = useArrangementStore.getState();
     const newPattern = {
       id: patternId,
-      name: name,
+      name: name || nextPatternName(patterns),
       data: {}, // Empty instrument data
       length: length,
       created: Date.now(),
@@ -633,7 +634,6 @@ export class PatternService {
     };
 
     // Add to arrangement store
-    const { patterns, patternOrder } = useArrangementStore.getState();
     useArrangementStore.setState({
       patterns: {
         ...patterns,

@@ -185,26 +185,36 @@ function InviteNotice({ invite, received }) {
   </div>;
 }
 
-function EndSession({ owner, pilot, listener, onClose }) {
+function EndSession({ owner, pilot, listener, onClose, transfer, waiting, unavailable, requested, reclaim }) {
   const tr = useTurkish();
   const busy = useSessions(s => s.busy);
   const [discarding, setDiscarding] = useState(false);
   const waitForControl = owner && !pilot && !discarding;
+  const disabled = busy || (owner && !discarding && (waitForControl || unavailable));
   const confirm = async () => {
-    if (busy || waitForControl) return;
+    if (disabled) return;
     const { end, leave } = useSessions.getState();
     if (await (owner ? end(!discarding) : leave())) onClose();
   };
   return <SessionDialog busy={busy} onClose={onClose} title={owner
     ? (tr ? 'Oturumu bitir' : 'End session') : (tr ? 'Oturumdan ayrıl' : 'Leave session')}>
     <p>{owner
-      ? waitForControl
+      ? waitForControl && reclaim
+        ? (tr ? 'Diğer müzisyen çevrimdışı. Kontrolü geri aldığında son aktarılan taslağı kaydedebilirsin.' : 'The other musician is offline. Take back control to save the last synced draft.')
+        : waitForControl && requested
+        ? (tr ? 'Kontrol isteğin gönderildi. Son düzenlemelerin aktarılmasını bekle.' : 'Control requested. Wait for the last edits to sync.')
+        : waitForControl
         ? (tr ? 'Kaydetmeden önce kontrolü geri al. Böylece diğer müzisyenin son düzenlemeleri de aktarılır.' : 'Take back control before saving so the other musician’s last edits can sync.')
         : discarding
         ? (tr ? 'Bu oturumdaki değişiklikler silinecek. Projenin oturumdan önceki hali korunacak.' : 'This session’s edits will be discarded. The original project will be kept.')
         : (tr ? 'Ortak düzenlemeleri projene kaydedip oturumu herkes için bitirebilirsin.' : 'Save the shared edits to your project and end this session for everyone.')
       : listener ? (tr ? 'Ayrıldığında ortak dinleme ve oda sohbeti senin için kapanacak.' : 'Leaving will close shared listening and room chat for you.')
       : (tr ? 'Düzenlemelerin oturumda kalacak. Projeyi sahibi kaydedebilir.' : 'Your edits will stay in the session. The project owner can save them.')}</p>
+    {waitForControl && <div className="session-actions">
+      <button type="button" className="session-button session-button--primary" disabled={waiting} onClick={transfer}>
+        <ArrowRightLeft size={15} />{tr ? 'Kontrolü geri al' : 'Take back control'}
+      </button>
+    </div>}
     {!discarding && !listener && <CreditNotice owner={owner} />}
     <SessionError />
     <div className="session-actions">
@@ -212,7 +222,7 @@ function EndSession({ owner, pilot, listener, onClose }) {
       {owner && !discarding && <button type="button" className="session-button" disabled={busy} onClick={() => setDiscarding(true)}>
         {tr ? 'Kaydetmeden bitir…' : 'End without saving…'}</button>}
       <button type="button" className={'session-button ' + (discarding ? 'session-button--danger' : 'session-button--primary')}
-        disabled={busy || waitForControl} onClick={confirm}>
+        disabled={disabled} onClick={confirm}>
         {owner ? discarding ? (tr ? 'Değişiklikleri sil' : 'Discard edits') : (tr ? 'Kaydet ve bitir' : 'Save and end')
           : tr ? 'Ayrıl' : 'Leave'}
       </button>
@@ -368,7 +378,8 @@ export function SessionBar({ session }) {
       <SessionError />
       <RoomMembers session={session} me={me} disabled={unavailable} onClose={() => setMembersOpen(false)} />
     </SessionDialog>}
-    {ending && <EndSession owner={owner} pilot={pilot} listener={listener} onClose={() => setEnding(false)} />}
+    {ending && <EndSession owner={owner} pilot={pilot} listener={listener} transfer={transfer}
+      waiting={waiting} unavailable={unavailable} requested={requested} reclaim={reclaim} onClose={() => setEnding(false)} />}
   </section>;
 }
 

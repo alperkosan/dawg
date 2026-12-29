@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
+import { followsSession } from '@/features/sessions/useSessions';
 import { useSessionGrid } from '@/features/sessions/sharedView';
 import { useNoteInteractionsV3 } from './hooks/useNoteInteractionsV3'; // ✅ V3 ACTIVE
 import { usePatternRuler } from './hooks/usePatternRuler';
@@ -600,7 +601,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     useEffect(() => {
         // Early exits - only follow playhead in pattern mode
         if (!isPlaying || followPlayheadMode === 'OFF' || playbackMode !== 'pattern') return;
-        if (userInteractionRef.current) return;
+        if (userInteractionRef.current || followsSession()) return;
         if (!engine.viewport || !engine.dimensions || !engine.eventHandlers?.updateViewport) return;
 
         const playheadX = currentStep * engine.dimensions.stepWidth;
@@ -1549,6 +1550,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     }, []);
     useEffect(() => {
         const instId = currentInstrument?.id;
+        if (followsSession()) {
+            lastCenteredInstRef.current = instId;
+            viewTouchedRef.current = true;
+            return;
+        }
         if (!instId || (instId === lastCenteredInstRef.current && viewTouchedRef.current)) return;
         const currentEngine = engineRef.current;
         if (!currentEngine?.viewport?.height || !currentEngine?.dimensions?.keyHeight) return;
@@ -1625,21 +1631,11 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         return null;
     })();
 
-    const { updateNote } = noteInteractions;
+    const { changeSettings } = noteInteractions;
     const selectedNoteId = selectedNote?.id;
-    /** Without `before` the hand is still moving: heard and seen, but not yet a step for undo. */
     const handleNoteSettings = useCallback((updates, before) => {
-        const apply = (values) => updateNote(selectedNoteId, values, true);
-        if (!before) {
-            apply(updates);
-            return;
-        }
-        getCommandStack().execute({
-            execute: () => apply(updates),
-            undo: () => apply(before),
-            getDescription: () => 'Note settings'
-        });
-    }, [updateNote, selectedNoteId]);
+        changeSettings(selectedNoteId, updates, before);
+    }, [changeSettings, selectedNoteId]);
     const liveInstrument = currentInstrument && AudioContextService.getAudioEngine()?.instruments?.get(currentInstrument.id);
 
     // ✅ REMOVED: Cursor manager cleanup - using simple CSS cursors now

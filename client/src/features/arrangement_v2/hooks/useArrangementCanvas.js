@@ -12,7 +12,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/core/UIUpdateManager';
 import { setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { usePan } from '@/lib/ui/usePan';
-import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, setSharedView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
 import { LANES } from '@/lib/ui/lanes';
 import { songSpan } from '@/lib/ui/viewRange';
 import { isKnownSong, recallView, rememberView } from '../viewMemory';
@@ -321,6 +321,7 @@ export function useArrangementCanvas(containerRef, tracks = [], leftOffset = TRA
 
     // Event handlers
     eventHandlers: {
+      setSharedView: frame => { setSharedView(viewportRef.current, frame); redraw(); },
       onWheel: handleWheel,
       onMouseDown: handleMouseDown,
       zoomBy,

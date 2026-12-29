@@ -5,7 +5,7 @@ import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/co
 import { setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { usePan } from '@/lib/ui/usePan';
 import { patternSpan } from '@/lib/ui/viewRange';
-import { isTrackpad, moveView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, setSharedView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -410,6 +410,7 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         snapValue,
         setSnapValue,
         eventHandlers: {
+            setSharedView: frame => { setSharedView(viewportRef.current, frame); setRenderTrigger(n => n + 1); },
             onMouseDown: handleMouseDown,
             zoomBy,
             limitsOf: zoomLimits,

@@ -31,6 +31,7 @@ import {
   Info,
   Check
 } from 'lucide-react';
+import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getToolManager, TOOL_TYPES } from '@/features/piano_roll_v7/lib/tools';
 import { SCALES, NOTE_NAMES } from '@/lib/music/ScaleSystem';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
@@ -119,18 +120,21 @@ function Toolbar({
   useEffect(() => {
     if (!openMenu) return;
     const handleClickOutside = (e) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target)) {
+      const anchor = toolbarRef.current?.querySelector('.prv7-popover')?.parentElement;
+      if (!anchor?.contains(e.target)) setOpenMenu(null);
+    };
+    ShortcutManager.registerContext('PIANO_ROLL_MENU', SHORTCUT_PRIORITY.SYSTEM, {
+      onKeyDown(e) {
+        if (e.key !== 'Escape') return false;
+        e.preventDefault();
         setOpenMenu(null);
-      }
-    };
-    const handleKey = (e) => {
-      if (e.key === 'Escape') setOpenMenu(null);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKey);
+        return true;
+      },
+    });
+    document.addEventListener('pointerdown', handleClickOutside, true);
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKey);
+      document.removeEventListener('pointerdown', handleClickOutside, true);
+      ShortcutManager.unregisterContext('PIANO_ROLL_MENU');
     };
   }, [openMenu]);
 

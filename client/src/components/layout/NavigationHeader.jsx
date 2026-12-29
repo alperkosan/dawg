@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { SessionBar } from '@/features/sessions/SessionsUI';
 import { useSessions } from '@/features/sessions/useSessions';
+import { ApiLogBadge } from '../debug/ApiLogOverlay';
 import HeaderMenu from './HeaderMenu';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { LogOut, Menu, Piano } from 'lucide-react';
@@ -54,6 +55,7 @@ export default function NavigationHeader({
   if (inStudio && session && new URLSearchParams(search).get('session') === session.id) {
     return <header className="app-header app-header--session" data-session-ui>
       <SessionBar session={session} key={session.id} />
+      <ApiLogBadge />
       <SettingsMenu inStudio={false} />
     </header>;
   }
@@ -112,6 +114,7 @@ export default function NavigationHeader({
       )}
 
       <div className="app-header__end">
+        <ApiLogBadge />
         {inStudio && (
           <>
             {!compact && <button type="button" className="app-header__icon" aria-pressed={typing} title={t(typing ? 'header.typingOn' : 'header.typingOff')}

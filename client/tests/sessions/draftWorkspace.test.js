@@ -144,3 +144,17 @@ it('closes on authorization loss without repeatedly reloading the draft', async 
   expect(studioRequest).toHaveBeenCalledOnce();
   expect(connectView.mock.results[0].value.close).toHaveBeenCalledOnce();
 });
+
+it('keeps the active pattern and view when a handoff includes a new clip', async () => {
+  await open('guest', 1);
+  useArrangementStore.getState().activePatternId = 'verse';
+  const next = { ...session, seq: 1, epoch: 2, pilotId: 'guest' };
+  draft.arrangement.clips.push({ id: 'intro' });
+  studioRequest.mockResolvedValueOnce({ session: next, projectData: draft });
+  receiveSession(next);
+  expect(state().blocked).toBe(true);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(ProjectSerializer.openInStudio).toHaveBeenLastCalledWith(
+    expect.objectContaining({ active_pattern_id: 'verse' }), { keepView: true });
+  expect(state().blocked).toBe(false);
+});

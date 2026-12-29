@@ -5,6 +5,7 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { moveView, setSharedView as applyFrame } from '@/lib/ui/viewMotion';
 import ShortcutManager from '@/lib/core/ShortcutManager';
 import { useSessions, receiveFrame } from '@/features/sessions/useSessions';
 import SharedScreen from '@/features/sessions/SharedScreen';
@@ -180,7 +181,7 @@ describe('DAWG Sessions · shared view', () => {
       selection: new Set(['note']), notes: [{ id: 'note' }, { id: 'other' }], select,
       engine: { dimensions: { stepWidth: dx, keyHeight: dy },
         viewport: { width: 880, height: 430, zoomX: dx / 20, zoomY: dy / 20, scrollX: 40, scrollY: 800 },
-        eventHandlers: { updateViewport: apply } },
+        eventHandlers: { setSharedView: apply } },
     });
     const editor = renderHook(grid => useSessionGrid('piano-roll', grid), { initialProps: makeGrid(20, 20) });
     const range = layout().ranges['piano-roll'];
@@ -190,7 +191,7 @@ describe('DAWG Sessions · shared view', () => {
     editor.rerender(makeGrid(40, 20));
     expect(locatePointer(pointer)).toEqual({ x: 540, y: 240 });
     act(() => applyGridRanges({ 'piano-roll': { ...range, notes: ['other', 'foreign'] } }));
-    expect(apply).toHaveBeenCalledWith({ zoomX: 1, zoomY: 1, scrollX: 40, scrollY: 800, smooth: false });
+    expect(apply).toHaveBeenCalledWith({ zoomX: 1, zoomY: 1, scrollX: 40, scrollY: 800 });
     expect(select).toHaveBeenCalledWith(['other']);
   });
 });
@@ -345,4 +346,27 @@ describe('DAWG Sessions · free control', () => {
     expect(sendPointer).toHaveBeenCalledOnce();
     expect(sent).not.toHaveBeenCalled();
   });
+});
+
+it.each(['piano-roll', 'arrangement-v2'])('reapplies an unchanged packet after %s drifts', panel => {
+  const node = { clientWidth: 1430, clientHeight: 364 };
+  const setSharedView = vi.fn();
+  const engine = {
+    dimensions: { pixelsPerBeat: 48, trackHeight: 80 },
+    viewport: { width: 1430, height: 364, zoomX: 1, zoomY: 1, scrollX: 0, scrollY: 0 },
+    eventHandlers: { setSharedView },
+  };
+  renderHook(() => useSessionGrid(panel, { surface: { current: node }, engine }));
+  const ranges = { [panel]: { x: 48, y: 0, w: 250, h: 4.55 } };
+  applyGridRanges(ranges);
+  expect(setSharedView).toHaveBeenCalledWith({ zoomX: 1430 / 250 / 48, zoomY: 1, scrollX: 1430 * 48 / 250, scrollY: 0 });
+  engine.viewport.held = { x: {} };
+  applyFrame(engine.viewport, setSharedView.mock.calls[0][0]);
+  expect(moveView(engine.viewport)).toBe(false);
+  engine.dimensions.pixelsPerBeat = 1430 / 250;
+  applyGridRanges(ranges);
+  expect(setSharedView).toHaveBeenCalledOnce();
+  engine.viewport.scrollX = 0;
+  applyGridRanges(ranges);
+  expect(setSharedView).toHaveBeenCalledTimes(2);
 });

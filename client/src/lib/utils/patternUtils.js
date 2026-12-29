@@ -3,6 +3,17 @@
 
 import { NativeTimeUtils } from './NativeTimeUtils.js';
 
+/** Display numbers are independent of IDs and of the next ID after a deletion. */
+export function nextPatternName(patterns) {
+  const used = new Set(Object.values(patterns).map(pattern => {
+    const match = /^pattern[ -](\d+)$/i.exec(String(pattern?.name).trim());
+    return match && Number(match[1]);
+  }));
+  let number = 1;
+  while (used.has(number)) number++;
+  return 'Pattern ' + number;
+}
+
 /** A note may hang over the bar line by this much (in steps) without opening a new bar: too short to hear, easy to leave behind when cutting by hand. */
 const BAR_OVERHANG = 0.125;
 

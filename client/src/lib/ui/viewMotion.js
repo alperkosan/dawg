@@ -86,6 +86,16 @@ export function moveView(view, elapsed = 1000 / 60) {
   return moved;
 }
 
+/** A remote frame is already zoomed and scrolled. Local wheel limits depend on
+ * window size and the last clip, which may still be arriving with the draft. */
+export function setSharedView(view, { zoomX, zoomY, scrollX, scrollY }) {
+  view.targetZoomX = zoomX;
+  view.targetZoomY = zoomY;
+  view.scrollX = view.targetScrollX = scrollX;
+  view.scrollY = view.targetScrollY = scrollY;
+  settleZoom(view);
+}
+
 /** Ends a running zoom at once, for whoever sets the scroll position themselves */
 export function settleZoom(view) {
   view.zoomX = view.targetZoomX;

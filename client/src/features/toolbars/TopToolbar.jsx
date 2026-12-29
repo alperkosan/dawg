@@ -114,7 +114,9 @@ function TopToolbar() {
 
   return (
     <div className={compact ? "deck deck--compact" : "deck"}>
-      <div className="deck__group">
+      <div className="deck__group" data-transport onClick={e => {
+        if (e.detail > 0) e.target.closest('.deck__button, .app-switch button')?.blur();
+      }}>
         <Button icon={isPlaying ? 'pause' : 'play'} label={playLabel} className="deck__play" data-state={playbackState} onClick={togglePlayPause} />
         <Button icon="stop" label={t('toolbar.stop')} onClick={handleStop} />
         <Button icon="loop" label={t(loopEnabled ? 'toolbar.loopOn' : 'toolbar.loopOff')} aria-pressed={loopEnabled}
