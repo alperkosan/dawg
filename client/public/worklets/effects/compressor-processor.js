@@ -18,6 +18,8 @@ import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { Lookahead } from '../lookahead.js';
 import { LevelMatch } from '../level-match.js';
+
+const SILENCE = new Float32Array(128);
 import { InputTap } from '../result/tap.js';
 
 const FET_BIAS = 0.06;
@@ -161,6 +163,9 @@ class CompressorProcessor extends AudioWorkletProcessor {
         this.preview = message.params && Object.fromEntries(Object.entries(message.params).map(([k, v]) => [k, [v]]));
         this.dryTarget = message.before ? 1 : 0;
         this.gainTarget = message.gain ?? 1;
+        break;
+      case 'sidechain':
+        this.keyed = Boolean(message.connected);
         break;
       case 'updateSettings':
         this.settings = { ...this.settings, ...data };
@@ -379,7 +384,8 @@ class CompressorProcessor extends AudioWorkletProcessor {
       let rawPeak = 0;
       let lowSt = filterState.lowState;
       let highSt = filterState.highState;
-      const scCh = (scEnable && scInput && scInput[channel]) ? scInput[channel] : null;
+      // A key that has gone quiet arrives with no channels. It is still the key: hear its silence, not ourselves.
+      const scCh = scEnable ? (scInput?.[channel] || (this.keyed ? SILENCE : null)) : null;
       const rmsBuf = detectionMode === 1 ? this.rmsBuf[channel] : null;
       let rmsIdx = detectionMode === 1 ? this.rmsIdx[channel] : 0;
       let sumSq = detectionMode === 1 ? this.rmsSumSq[channel] : 0;

@@ -806,6 +806,7 @@ export class MixerInsert {
       this.sidechainConnections.delete(effectId);
     }
 
+    let connected = false;
     const resolveInsert = getSourceInsert || ((id) => (typeof window !== 'undefined' ? window.audioEngine?.mixerInserts?.get(id) : null));
 
     // Connect new sidechain source if provided
@@ -814,6 +815,7 @@ export class MixerInsert {
       if (sourceInsert && sourceInsert.output) {
         try {
           sourceInsert.output.connect(targetNode, 0, 1);
+          connected = true;
           this.sidechainConnections.set(effectId, {
             sourceInsertId,
             sourceNode: sourceInsert.output
@@ -826,6 +828,9 @@ export class MixerInsert {
         console.warn(`⚠️ Source insert ${sourceInsertId} not found for sidechain`);
       }
     }
+
+    // The processor cannot tell a quiet key from no key at all
+    targetNode.port?.postMessage?.({ type: 'sidechain', connected });
   }
 
   /**

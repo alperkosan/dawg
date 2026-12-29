@@ -1716,9 +1716,11 @@ export class RenderEngine {
           }
         }
       }
+    }
 
-      // Sidechain keys, as NativeAudioEngine connects them live. Without the key a
-      // compressor falls back to its own signal and ducks the wrong thing.
+    // Pass 3: sidechain keys, as NativeAudioEngine connects them live. Only now: routing a channel cuts
+    // everything behind it, so a key that comes later in the mixer would lose its listeners again.
+    for (const [, { ghost, track }] of offlineBuses) {
       for (const fx of track.insertEffects || track.effects || []) {
         const source = fx.settings?.scSourceId;
         if (source) {
