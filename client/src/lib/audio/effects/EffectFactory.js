@@ -405,7 +405,7 @@ export class EffectFactory {
       return null;
     }
 
-    const effect = new EffectClass(context);
+    const effect = EffectClass === ReverbEffect ? new ReverbEffect(context, record) : new EffectClass(context);
 
     // Apply preset if provided
     if (preset) {

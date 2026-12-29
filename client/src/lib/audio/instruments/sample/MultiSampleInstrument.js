@@ -14,6 +14,8 @@
  * - Playing G4 (67) -> Uses C5 sample, pitch shifted -5 semitones
  */
 
+import { mixInput } from '../../offlineMix.js';
+import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { recordingCorrection } from '@/config/recordingCorrections.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { VoicePool } from '../base/VoicePool.js';
@@ -135,7 +137,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
             // Connect all voices to master
             this.voicePool.voices.forEach(voice => {
-                voice.output.connect(this.masterGain);
+                voice.output.connect(mixInput(this.masterGain));
             });
 
             // Wire dynamically expanded offline voices to masterGain as well
@@ -144,7 +146,7 @@ export class MultiSampleInstrument extends BaseInstrument {
                     voice.timeStretcher = this.timeStretcher;
                     voice.timeStretchEnabled = true;
                 }
-                voice.output.connect(this.masterGain);
+                voice.output.connect(mixInput(this.masterGain));
             };
 
             // Build sample map
@@ -313,7 +315,7 @@ export class MultiSampleInstrument extends BaseInstrument {
             return;
         }
 
-        const time = startTime !== null ? startTime : this.audioContext.currentTime;
+        const time = roundToSample(this.audioContext, startTime ?? this.audioContext.currentTime);
 
         // ✅ VELOCITY CURVE: Apply velocity curve
         const mappedVelocity = VelocityCurve.apply(velocity, this.velocityCurveType, this.velocityCurveOptions);

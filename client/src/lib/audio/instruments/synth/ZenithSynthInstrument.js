@@ -5,6 +5,7 @@
  * Provides unified interface for both playback and preview
  */
 
+import { mixInput, releaseMixInput } from '../../offlineMix.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
@@ -47,6 +48,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
         this._offlineVoices = this._offlineVoices.filter((voice) => {
             if (!(voice.stopsAt < time)) return true;
             voice.dispose();
+            voice.panner?.disconnect();
+            releaseMixInput(this.masterGain, voice.mixInput);
             return false;
         });
     }
@@ -245,7 +248,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             voice.panner.channelCountMode = 'explicit';
             voice.masterGain.disconnect();
             voice.masterGain.connect(voice.panner);
-            voice.panner.connect(this.masterGain);
+            voice.panner.connect(voice.mixInput ?? this.masterGain);
         }
         voice.panner?.pan.setValueAtTime(pan, time);
     }
@@ -305,7 +308,8 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     voice.number = this.noteCount++;
                     voice.lowLoadMode = false;
                     voice.loadPreset(this.preset);
-                    voice.masterGain.connect(this.masterGain);
+                    voice.mixInput = mixInput(this.masterGain);
+                    voice.masterGain.connect(voice.mixInput);
                     this._place(voice, extendedParams?.pan, time);
                     voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 

@@ -290,7 +290,7 @@ class LimiterProcessor extends AudioWorkletProcessor {
     // 🎯 NEW v2.0: TPDF Dither state (Triangular Probability Density Function)
     this.ditherState = {
       prev: [0, 0], // Previous random values for TPDF (per channel)
-      seed: Math.floor(Math.random() * 0xFFFFFF) // Random seed for deterministic noise
+      seed: options?.processorOptions?.renderSeed ?? Math.floor(Math.random() * 0xFFFFFF)
     };
 
     // 🎯 NEW v2.0: Transient detection state

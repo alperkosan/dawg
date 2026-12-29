@@ -23,7 +23,7 @@ export class SampleAccurateTime {
 
         const sampleRate = audioContext.sampleRate;
         const sampleCount = Math.floor(timeInSeconds * sampleRate);
-        return sampleCount / sampleRate; // Round to nearest sample
+        return sampleCount / sampleRate; // Never move a scheduling deadline forward
     }
 
     /**
@@ -158,7 +158,7 @@ export class SampleAccurateTime {
      * @returns {number} Rounded time in seconds
      */
     static roundToSample(audioContext, timeInSeconds) {
-        return this.toSampleAccurate(audioContext, timeInSeconds);
+        return roundToSample(audioContext, timeInSeconds);
     }
 
     /**
@@ -201,6 +201,16 @@ export class SampleAccurateTime {
         // Time is in the future, but ensure it's sample-accurate
         return this.toSampleAccurate(audioContext, scheduledTime);
     }
+}
+
+/**
+ * A fractional AudioBufferSource start interpolates neighbouring samples, so identical hits
+ * lose different amounts of treble. Round the absolute start once on the output clock.
+ * Keep transport deadlines (floored above), source offsets and playback rates independent.
+ */
+export function roundToSample(context, time) {
+    const rate = context?.sampleRate;
+    return rate ? Math.round(time * rate) / rate : time;
 }
 
 /**

@@ -13,6 +13,7 @@
  * - Sylenth1 unison
  */
 
+import { mixSignals } from '../offlineMix.js';
 import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
@@ -69,6 +70,15 @@ export class SupersawOscillator {
         // Apply unified voice-count gain compensation once on output (saves N GainNodes per unison layer)
         this.output.gain.setValueAtTime(Math.sqrt(1 / Math.max(1, this.voices)), startTime);
 
+        // Live voices connect immediately. Offline, collect each set of oscillators
+        // sharing an input so their order of addition is fixed before rendering.
+        const groups = this.context.startRendering ? new Map() : null;
+        const route = (source, target) => {
+            if (!groups) return source.connect(target);
+            if (!groups.has(target)) groups.set(target, []);
+            groups.get(target).push(source);
+        };
+
         // Create at most 2 shared stereo panners (Left + Right) instead of N-1 individual panners
         const spreadNorm = Math.max(0, Math.min(1, this.spread / 100));
         if (this.voices > 1 && spreadNorm > 0.01) {
@@ -77,20 +87,21 @@ export class SupersawOscillator {
 
             this._leftPanner = this.context.createStereoPanner();
             this._leftPanner.pan.setValueAtTime(-panMag, startTime);
-            this._leftPanner.connect(this.output);
+            route(this._leftPanner, this.output);
 
             this._rightPanner = this.context.createStereoPanner();
             this._rightPanner.pan.setValueAtTime(panMag, startTime);
-            this._rightPanner.connect(this.output);
+            route(this._rightPanner, this.output);
 
             this.panners.push(this._leftPanner, this._rightPanner);
         }
 
         // Create voices
         for (let i = 0; i < this.voices; i++) {
-            this._createVoice(i, startTime);
+            this._createVoice(i, startTime, route);
         }
 
+        groups?.forEach((sources, target) => mixSignals(sources, target));
         this.isStarted = true;
     }
 
@@ -98,7 +109,7 @@ export class SupersawOscillator {
      * Create a single voice
      * @private
      */
-    _createVoice(voiceIndex, time) {
+    _createVoice(voiceIndex, time, route) {
         // Create oscillator with requested waveform or custom wavetable
         const osc = this.context.createOscillator();
         const targetWave = this.waveform === 'supersaw' ? 'supersaw_bright' : this.waveform;
@@ -112,11 +123,11 @@ export class SupersawOscillator {
         // Route directly into shared Left/Right stereo bus or Center output (zero per-oscillator Gain/Panner overhead)
         const panAmount = this._calculatePan(voiceIndex);
         if (panAmount < -0.01 && this._leftPanner) {
-            osc.connect(this._leftPanner);
+            route(osc, this._leftPanner);
         } else if (panAmount > 0.01 && this._rightPanner) {
-            osc.connect(this._rightPanner);
+            route(osc, this._rightPanner);
         } else {
-            osc.connect(this.output);
+            route(osc, this.output);
         }
 
         // Start oscillator

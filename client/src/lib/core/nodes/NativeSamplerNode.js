@@ -1,5 +1,6 @@
 // src/lib/core/nodes/NativeSamplerNode.js - TONE.JS BAĞIMLILIĞI KALDIRILDI VE DÜZELTME
 
+import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { NativeTimeUtils } from '../../utils/NativeTimeUtils';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { EffectFactory } from '../../audio/effects';
@@ -131,7 +132,7 @@ export class NativeSamplerNode {
     }
 
     triggerNote(pitch, velocity, time, duration, extendedParams = null) {
-        const startTime = time || this.context.currentTime;
+        const startTime = roundToSample(this.context, time || this.context.currentTime);
         const normalizedVelocity = velocity ?? 1;
         const useChop = this._shouldUseSampleChop();
 

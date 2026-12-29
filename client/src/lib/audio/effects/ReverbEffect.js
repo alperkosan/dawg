@@ -6,10 +6,13 @@
  */
 
 import { BaseEffect } from './BaseEffect.js';
+import { renderSeed } from '../offlineMix.js';
+import { noteRandom } from '../synth/noteRandom.js';
 
 export class ReverbEffect extends BaseEffect {
-  constructor(context) {
+  constructor(context, insert = null) {
     super(context, 'reverb', 'Reverb');
+    this.roomSeed = renderSeed(this.type, insert);
 
     // Parameters
     this.parameters = {
@@ -82,6 +85,8 @@ export class ReverbEffect extends BaseEffect {
    * Generate impulse response based on room size and damping
    */
   _generateImpulseResponse() {
+    // Rebuild the same diffusion pattern when the room is edited or exported again.
+    const random = noteRandom(0, this.roomSeed);
     const roomSize = this.getParameter('roomSize');
     const damping = this.getParameter('damping');
     const sampleRate = this.context.sampleRate;
@@ -104,7 +109,7 @@ export class ReverbEffect extends BaseEffect {
       const dampedDecay = decay * Math.pow(dampingFactor, i / sampleRate);
 
       // Random noise for diffusion
-      const noise = (Math.random() * 2 - 1);
+      const noise = (random() * 2 - 1);
 
       // Stereo separation
       leftChannel[i] = noise * dampedDecay;

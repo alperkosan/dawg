@@ -6,10 +6,13 @@
  */
 
 import { BaseEffect } from './BaseEffect.js';
+import { renderSeed } from '../offlineMix.js';
+import { noteRandom } from '../synth/noteRandom.js';
 
 export class ConvolutionReverbEffect extends BaseEffect {
-    constructor(context) {
+    constructor(context, insert = null) {
         super(context, 'convolutionReverb', 'Convolution Reverb');
+        this.roomSeed = renderSeed(this.type, insert);
 
         this.parameters = {
             size: {
@@ -91,6 +94,8 @@ export class ConvolutionReverbEffect extends BaseEffect {
      * Creates realistic reverb without external files
      */
     _generateImpulseResponse() {
+        // Rebuild the same diffusion pattern when the room is edited or exported again.
+        const random = noteRandom(0, this.roomSeed);
         const size = this.getParameter('size');
         const decay = this.getParameter('decay');
         const roomType = this.getParameter('roomType');
@@ -130,8 +135,8 @@ export class ConvolutionReverbEffect extends BaseEffect {
             const envelope = Math.exp(-decayRate * t);
 
             // Random noise for diffusion
-            let noiseL = (Math.random() * 2 - 1) * envelope;
-            let noiseR = (Math.random() * 2 - 1) * envelope;
+            let noiseL = (random() * 2 - 1) * envelope;
+            let noiseR = (random() * 2 - 1) * envelope;
 
             // Add early reflections (first 50ms)
             if (t < 0.05) {
@@ -148,8 +153,8 @@ export class ConvolutionReverbEffect extends BaseEffect {
 
                     if (i === reflectionSample) {
                         const reflectionGain = 0.5 * Math.pow(0.7, r);
-                        noiseL += reflectionGain * (Math.random() * 2 - 1);
-                        noiseR += reflectionGain * (Math.random() * 2 - 1);
+                        noiseL += reflectionGain * (random() * 2 - 1);
+                        noiseR += reflectionGain * (random() * 2 - 1);
                     }
                 }
             }

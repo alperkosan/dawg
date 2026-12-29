@@ -18,7 +18,7 @@ const TEXTS = {
     noSound: 'Seçtiğin yerde ses yok. Şeridi sürükleyip dolu bir yer seç.',
     errors: {
       unreadable: 'Bu dosya açılamadı. MP3, WAV, FLAC, M4A veya OGG dene.', tooLong: 'Parça 12 dakikadan uzun. Daha kısa bir dosya seç.',
-      failed: 'Referans ölçülemedi. Yeniden dene.', renderFailed: 'Şarkın ölçülemedi. Şarkıda çalan bir şey olmalı ve şarkı 5 dakikayı geçmemeli.',
+      failed: 'Referans ölçülemedi. Yeniden dene.', renderFailed: 'Şarkın ölçülemedi. Ses veren bir klip olduğundan emin ol ve tekrar dene.',
     },
     names: { loud: 'Ses yüksekliği', width: 'Genişlik', punch: 'Vuruş canlılığı', sub: 'Dip', bass: 'Bas', warmth: 'Sıcaklık', mud: 'Boğukluk', body: 'Gövde', clarity: 'Netlik', bright: 'Parlaklık', air: 'Hava' },
     says: {
@@ -58,7 +58,7 @@ const TEXTS = {
     noSound: 'The chosen part is silent. Drag the strip to a fuller one.',
     errors: {
       unreadable: 'This file could not be opened. Try MP3, WAV, FLAC, M4A or OGG.', tooLong: 'The song is longer than 12 minutes. Choose a shorter file.',
-      failed: 'The reference could not be measured. Try again.', renderFailed: 'Your song could not be measured. Something in it has to play, and it can be up to 5 minutes long.',
+      failed: 'The reference could not be measured. Try again.', renderFailed: 'Your song could not be measured. Check that a clip is audible and try again.',
     },
     names: { loud: 'Loudness', width: 'Width', punch: 'Punch', sub: 'Sub', bass: 'Bass', warmth: 'Warmth', mud: 'Mud', body: 'Body', clarity: 'Clarity', bright: 'Brightness', air: 'Air' },
     says: {

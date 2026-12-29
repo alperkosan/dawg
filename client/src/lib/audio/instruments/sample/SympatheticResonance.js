@@ -4,6 +4,7 @@
  * Creates a more realistic and rich piano sound
  */
 
+import { timedMixInput } from '../../offlineMix.js';
 export class SympatheticResonance {
     constructor(audioContext, instrument) {
         this.audioContext = audioContext;
@@ -153,13 +154,13 @@ export class SympatheticResonance {
             // Connect nodes
             source.connect(filterNode);
             filterNode.connect(gainNode);
-            gainNode.connect(this.instrument.masterGain);
+            const stopTime = decayTime + 5.0;
+            gainNode.connect(timedMixInput(this.instrument.masterGain, startTime, stopTime));
 
             // Start playback
             source.start(startTime, mapping.startAt || 0);
 
             // Schedule stop after a reasonable time (don't let it play forever)
-            const stopTime = decayTime + 5.0; // 5 seconds after decay
             source.stop(stopTime);
 
             // Track this resonance

@@ -9,6 +9,7 @@
  * - Built-in effects (overdrive, delay)
  */
 
+import { mixSignals } from '../offlineMix.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { noteRandom } from './noteRandom.js';
 import { ADSREnvelope } from './ADSREnvelope.js';
@@ -305,19 +306,11 @@ export class VASynth {
             this.filterDrive.oversample = '4x'; // Reduce aliasing
 
             // Connect: Oscillators → Filter Drive → Filter → Amplitude Gain → Master Gain
-            this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) {
-                    oscGain.connect(this.filterDrive);
-                }
-            });
+            mixSignals(this.oscillatorGains, this.filterDrive);
             this.filterDrive.connect(this.filter);
         } else {
             // Connect: Oscillators → Filter → Amplitude Gain → Master Gain
-            this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) {
-                    oscGain.connect(this.filter);
-                }
-            });
+            mixSignals(this.oscillatorGains, this.filter);
         }
 
         // Connect: Filter → Amplitude Gain → Master Gain

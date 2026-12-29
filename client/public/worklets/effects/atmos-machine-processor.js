@@ -3,6 +3,8 @@
  * Atmospheric texture generator with granular processing
  */
 
+import { renderRandom } from '../beat-random.js';
+
 class AtmosMachineProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -16,6 +18,7 @@ class AtmosMachineProcessor extends AudioWorkletProcessor {
 
   constructor(options) {
     super();
+    this.random = renderRandom(options?.processorOptions?.renderSeed);
     this.sampleRate = globalThis.sampleRate || 48000;
     this.effectType = options?.processorOptions?.effectType || 'AtmosMachine';
     this.settings = options?.processorOptions?.settings || {};
@@ -61,11 +64,11 @@ class AtmosMachineProcessor extends AudioWorkletProcessor {
     const grains = [];
     for (let i = 0; i < count; i++) {
       grains.push({
-        position: Math.random(),
+        position: this.random(),
         phase: 0,
         active: false,
         duration: 0,
-        pan: Math.random() * 2 - 1
+        pan: this.random() * 2 - 1
       });
     }
     return grains;
@@ -113,12 +116,12 @@ class AtmosMachineProcessor extends AudioWorkletProcessor {
     state.grains.forEach((grain, i) => {
       if (!grain.active) {
         // Trigger new grain randomly based on density
-        if (Math.random() < 0.02) {
+        if (this.random() < 0.02) {
           grain.active = true;
           grain.phase = 0;
-          grain.position = Math.random();
+          grain.position = this.random();
           grain.duration = grainDuration;
-          grain.pan = (Math.random() * 2 - 1) * stereoWidth;
+          grain.pan = (this.random() * 2 - 1) * stereoWidth;
         }
       }
 
@@ -126,7 +129,7 @@ class AtmosMachineProcessor extends AudioWorkletProcessor {
         // Calculate read position with LFO modulation
         const lfoMod = Math.sin(this.lfoPhase + i * Math.PI / 2) * movement * 0.1;
         const readOffset = Math.floor((grain.position + lfoMod) * bufferLength);
-        const readPos = (state.writeIndex - readOffset + bufferLength) % bufferLength;
+        const readPos = (state.writeIndex - readOffset + 2 * bufferLength) % bufferLength;
 
         // Read sample
         let grainSample = buffer[readPos];

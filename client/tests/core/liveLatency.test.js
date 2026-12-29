@@ -475,3 +475,76 @@ it('tells a synced effect where the song is, a sixteenth at a time', async () =>
   expect(written).toBeGreaterThan(140);
   leaveSong(effect);
 });
+
+it.each(['pattern', 'song'])('primes the first %s beats and crosses UI stalls without losing the loop downbeat', async mode => {
+  for (const track of tracks.values()) track.effects.clear();
+  pattern.data.a = [0, 1, 2, 3].map(step => note(step));
+  if (mode === 'song') song();
+  transport.setLoopPoints(0, 4);
+  playback.getPlaybackService().loopSettings.auto = false;
+  transport.on('position', () => { clock.currentTime += 0.04; });
+  transport.on('start', () => { clock.currentTime += 0.044; });
+  await playback.play();
+  const anchor = transport._playbackStartTime;
+  expect(anchor).toBeCloseTo(0.07);
+  expect(times(inst('a').noteOn)).toEqual([70, 195]);
+  // The clock advances while JS is busy. First the UI starts, then it blocks again at wrap.
+  tick(anchor + 0.18);
+  run(anchor + 0.334);
+  tick(anchor + 0.529);
+  run(anchor + 1.4);
+  tick(anchor + 1.595);
+  run(anchor + 2.32);
+  tick(anchor + 2.515);
+  run(anchor + 2.6);
+  const attacks = times(inst('a').noteOn).filter(t => t <= 2570);
+  expect(attacks).toEqual(Array.from({ length: 21 }, (_, i) => 70 + 125 * i));
+});
+
+it('plays once on a transport that only accepts the start time, including resume', async () => {
+  const start = transport.start.bind(transport);
+  transport.start = time => start(time);
+  await playback.play();
+  expect(times(inst('a').noteOn)).toEqual([123]);
+  playback.pause();
+  await playback.resume();
+  expect(times(inst('a').noteOn)).toEqual([123, 123]);
+});
+
+it('recovers a hit just past the planning window, without duplicating a neighbour', async () => {
+  for (const track of tracks.values()) track.effects.clear();
+  pattern.data.a = [note(2), note(3)];
+  await playback.play();
+  tick(0.297); // 17 ms late for the attack on the half-open scheduling boundary
+  tick(0.327);
+  expect(times(inst('a').noteOn)).toEqual([297, 405]);
+  expect(times(inst('a').noteOff, 1)).toEqual([360, 468]);
+});
+
+it('retains a short overdue gate and its chord, dropping stale repeats and clearing pending notes on stop', () => {
+  const service = playback.getSchedulerService();
+  const add = (at, pitch) => service.scheduleNote('a', note(at, pitch), at, 0.008);
+  add(0.2, 60);
+  add(0.47, 61);
+  add(0.48, 61);
+  add(0.48, 62);
+  clock.currentTime = 0.5;
+  service._tick();
+  expect(inst('a').noteOn.mock.calls.map(call => call[0])).toEqual([61, 62]);
+  expect(times(inst('a').noteOn)).toEqual([500, 500]);
+  expect(times(inst('a').noteOff, 1)).toEqual([508, 508]);
+  add(0.501, 63);
+  service.stop();
+  service._tick();
+  expect(inst('a').noteOn).toHaveBeenCalledTimes(2);
+});
+
+it('queues a known tempo curve through a busy frame without delaying its next beat', async () => {
+  await playSong(tempoClip(0, 16, [0, 120], [16, 180]));
+  const map = tempoMapOf(automationPlan(state.arrangementClips), 120);
+  const beat = transport0 + map.secondsAt(3);
+  run(beat - 0.16);
+  tick(beat + 0.035);
+  run(beat + 0.25);
+  expect(inst('a').noteOn.mock.calls[3][2]).toBeCloseTo(beat, 5);
+});

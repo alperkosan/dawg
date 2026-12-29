@@ -7,7 +7,7 @@
  *
  * Professional DAW scheduling architecture:
  * - State-driven (not event-driven)
- * - Continuous lookahead (150ms sliding window)
+ * - Continuous lookahead with a smaller, editable handoff window
  * - Incremental scheduling (no cancelAll nuke)
  * - Loop-aware computation
  * - Garbage collection for past events only
@@ -15,7 +15,7 @@
  * Key principles:
  * 1. Scheduler ticks every 25ms (40fps)
  * 2. Reads current position from Transport
- * 3. Computes what SHOULD be in [now, now+150ms] window
+ * 3. Computes notes and clips over the planning window
  * 4. Schedules only MISSING notes (incremental)
  * 5. GC's past events (< currentTime - 100ms)
  * 6. Never touches events within safety window (currentTime + 10ms)
@@ -58,7 +58,7 @@ export class ContinuousScheduler {
         this.automation = new AutomationScheduler(transport, audioContext, audioEngine, () => this._automationPlan(), this.adc, () => this._songPlan());
 
         // ===== SCHEDULING PARAMETERS =====
-        this.lookaheadTime = 0.150; // 150ms lookahead window
+        this.lookaheadTime = 0.250; // keep one quarter second queued even during UI work
         this.tickInterval = 25; // 25ms per tick (40fps)
         this.scheduleAheadBuffer = 0.020; // 20ms safety buffer
         this.safetyWindow = 0.010; // 10ms - don't touch events within this window
@@ -273,6 +273,7 @@ export class ContinuousScheduler {
 
         this.isRunning = true;
         this.held = false;
+        this._firstWindowEnd = null;
         this.lastScheduledTick = -1; // Reset on start
         this._lastLoopEndTick = this.transport?.loopEndTick ?? null;
 
@@ -382,6 +383,22 @@ export class ContinuousScheduler {
 
     // =================== CORE SCHEDULING LOGIC ===================
 
+    // Handed-off notes can no longer follow edits. Prime the first batch before
+    // UI work, leave the rest of the opening window editable while routes settle,
+    // then keep one timer interval in reserve during steady playback.
+    _handoffTime(now, retimed) {
+        const interval = this.tickInterval / 1000;
+        const first = this._firstWindowEnd == null;
+        if (first) this._firstWindowEnd = now + this.lookaheadTime;
+        // A saved tempo curve is known ahead of time. Only an edit to that
+        // curve (reported by _updateTiming) needs the shorter handoff.
+        if (retimed || this.adc.settleAt != null || this.dirtyPatterns.size) {
+            return this.schedulerService?.lookAheadTime ?? 0.1;
+        }
+        const reserve = !first && now < this._firstWindowEnd ? 3 : 1;
+        return Math.max(interval, this.lookaheadTime - reserve * interval);
+    }
+
     /**
      * Main scheduler tick - runs every 25ms
      * This is the ONLY place scheduling happens
@@ -393,7 +410,8 @@ export class ContinuousScheduler {
         const tickStartTime = performance.now();
         const audioTime = this.audioContext.currentTime;
         const retimed = this._updateTiming(audioTime);
-        this.automation.advance();
+        const handoff = this._handoffTime(audioTime, retimed);
+        this.automation.advance(handoff);
 
         // Detect live loop length change so continuous tick coordinates stay aligned
         const currentLoopEndTick = this.transport.loopEndTick ?? null;
@@ -466,7 +484,7 @@ export class ContinuousScheduler {
                 windowEndTick = loopStartTick + lookaheadTicks;
             }
 
-            this.lastScheduledTick = windowStartTick - 1;
+            this.lastScheduledTick = windowStartTick;
         }
 
         // 4. Handle dirty patterns / arrangement edits
@@ -478,7 +496,7 @@ export class ContinuousScheduler {
                     this._playingClips = this.audioClipScheduler.reconcile(this._participants.audio);
                 }
                 this.dirtyPatterns.clear();
-                this.lastScheduledTick = windowStartTick - 1;
+                this.lastScheduledTick = windowStartTick;
             }
         } else {
             const activePatternId = this._getActivePatternId();
@@ -509,7 +527,7 @@ export class ContinuousScheduler {
         this._fillScheduleWindow(windowStartTick, windowEndTick);
         this._playingClips = null;
         // One clock: apply edits before handing the next batch to Web Audio.
-        this.schedulerService?._tick?.();
+        this.schedulerService?._tick?.(handoff);
 
         // 6. Update last scheduled position
         this.lastScheduledTick = windowEndTick;
@@ -578,7 +596,13 @@ export class ContinuousScheduler {
         }
 
         // Calculate fill range (NO clipping at loopEndTick — allows seamless lookahead across loop boundary!)
-        const fillStart = Math.max(windowStartTick, this.lastScheduledTick);
+        // A timer can wake just beyond the previous half-open window. Recover only
+        // the most recent two timer periods, never a backlog after a suspended tab.
+        let fillStart = Math.max(windowStartTick, this.lastScheduledTick);
+        if (this.lastScheduledTick < windowStartTick && this.transport.getExactCurrentTick) {
+            const recent = this._getContinuousCurrentTick(this.audioContext.currentTime - 2 * this.tickInterval / 1000);
+            fillStart = Math.max(this.lastScheduledTick, recent);
+        }
         const fillEnd = windowEndTick;
 
         // If nothing to fill, return

@@ -197,6 +197,27 @@ export class PlaybackService {
         this._schedulerService = value;
     }
 
+    _startTransport(position, delay, resume = false) {
+        const transport = this.transport;
+        transport?.off('loop', this._boundHandleLoopRestart);
+        transport?.on('loop', this._boundHandleLoopRestart);
+        transport?.setPosition?.(position);
+
+        // Position listeners can be expensive. Reserve the pre-roll only after they finish.
+        const when = this.audioContext.currentTime + delay;
+        let primed = false;
+        const prime = () => {
+            if (primed) return;
+            primed = true;
+            if (resume) this.schedulerAdapter?.onPlayResume();
+            else this.schedulerAdapter?.onPlayStart();
+        };
+        transport?.start(when, prime);
+        // Older transports only take the time and do not call the audio hook.
+        if (!primed) prime();
+        return when;
+    }
+
     /**
      * Start playback
      * @param {number} startStep - Step to start from (null = use current position)
@@ -265,29 +286,7 @@ export class PlaybackService {
 
             // ✅ PHASE 1.2: Calculate ADC pre-delay for plugin latency compensation
             const startDelay = this.getStartDelay();
-            const adjustedStartTime = this.audioContext.currentTime + startDelay;
-
-            logger.debug(NAMESPACES.AUDIO, 'ADC pre-delay:', {
-                preDelay: startDelay.toFixed(3),
-                startTime: adjustedStartTime.toFixed(3)
-            });
-
-            // Start transport with adjusted time (set position BEFORE start so pre-roll anchor is preserved!)
-            if (this.transport) {
-                // Use stored bound reference so .off() actually removes previous listener
-                this.transport.off('loop', this._boundHandleLoopRestart);
-                this.transport.on('loop', this._boundHandleLoopRestart);
-                logger.debug(NAMESPACES.AUDIO, '✅ Loop restart listener registered');
-
-                if (this.transport.setPosition) {
-                    this.transport.setPosition(playPosition);
-                }
-
-                this.transport.start(adjustedStartTime);
-            }
-
-            // ✅ CRITICAL FIX: Schedule notes for playback
-            // This was missing - PlaybackManager calls _scheduleContent() but facade didn't
+            const adjustedStartTime = this._startTransport(playPosition, startDelay);
 
             // ✅ CRITICAL: Skip old scheduling if ContinuousScheduler is active
             if (this.schedulerAdapter?.useContinuousScheduler) {
@@ -368,11 +367,6 @@ export class PlaybackService {
 
             // Start position tracking
             this._startPositionTracking();
-
-            // ===== NEW: START CONTINUOUS SCHEDULER =====
-            if (this.schedulerAdapter) {
-                this.schedulerAdapter.onPlayStart();
-            }
 
             // Emit event
             this._emit('play', { startStep: playPosition, time: this.startTime });
@@ -530,17 +524,7 @@ export class PlaybackService {
 
             // ✅ Calculate ADC pre-delay for latency compensation
             const startDelay = this.getStartDelay();
-            const adjustedStartTime = this.audioContext.currentTime + startDelay;
-
-            // Resume transport (set position BEFORE start so pre-roll anchor is preserved)
-            if (this.transport) {
-                this.transport.off('loop', this._boundHandleLoopRestart);
-                this.transport.on('loop', this._boundHandleLoopRestart);
-                if (this.transport.setPosition) {
-                    this.transport.setPosition(resumePosition);
-                }
-                this.transport.start(adjustedStartTime);
-            }
+            const adjustedStartTime = this._startTransport(resumePosition, startDelay, true);
 
             // ✅ UNIFIED: State now comes from SAB via getters
             this._fallbackIsPlaying = true;
@@ -615,11 +599,6 @@ export class PlaybackService {
 
             // Restart position tracking
             this._startPositionTracking();
-
-            // ===== NEW: RESUME CONTINUOUS SCHEDULER =====
-            if (this.schedulerAdapter) {
-                this.schedulerAdapter.onPlayResume();
-            }
 
             // Emit event
             this._emit('resume', { position: resumePosition });

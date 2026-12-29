@@ -1,0 +1,109 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>DAWG · WAV repeatability</title>
+<pre>Running…</pre>
+<script type="module">
+  // Open /tests/audio/wavRepeat.html on the client dev server in a fresh browser
+  // profile. This page runs the actual exportSong path without opening the studio.
+  import { AudioExportManager } from '/src/lib/audio/AudioExportManager.js';
+  import { useArrangementStore } from '/src/store/useArrangementStore.js';
+  import { useInstrumentsStore } from '/src/store/useInstrumentsStore.js';
+  import { useMixerStore } from '/src/store/useMixerStore.js';
+  import { usePlaybackStore } from '/src/store/usePlaybackStore.js';
+
+  const hit = new AudioBuffer({ length: 22050, numberOfChannels: 1, sampleRate: 44100 });
+  const samples = hit.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) samples[i] = Math.sin(0.031 * i) * Math.exp(-i / 8000) * 0.2;
+  const track = (id, extra) => ({ id, name: id, gain: 1, pan: 0, insertEffects: [], ...extra });
+  const instruments = Array.from({ length: 5 }, (_, i) => ({
+    id: 'hit' + i, type: 'sample', audioBuffer: hit, cutItself: false, mixerTrackId: 'channel' + i,
+  }));
+  const mixerTracks = instruments.map(({ mixerTrackId }, i) => track(mixerTrackId, {
+    gain: 0.21, pan: (i - 2) / 4, sends: [{ busId: 'aux', level: 0.2 }],
+  }));
+  const synth = { id: 'synth', type: 'zenith', presetName: 'Crystal FM Keys', mixerTrackId: 'channel0' };
+  const notes = (n, step) => Array.from({ length: n }, (_, i) => ({
+    pitch: 55 + (i % 4) * 3, startTime: step * i, length: 2, velocity: 80 + i % 20,
+  }));
+  const data = Object.fromEntries(instruments.map(({ id }) => [id, notes(30, 0.5)]));
+  const report = document.querySelector('pre');
+
+  async function check(name, players, pattern, effects) {
+    usePlaybackStore.setState({ bpm: 123 });
+    useInstrumentsStore.setState({ instruments: players });
+    useMixerStore.setState({ mixerTracks: [...mixerTracks, track('aux'), track('master', { insertEffects: effects })] });
+    useArrangementStore.setState({
+      arrangementTracks: [],
+      arrangementClips: [{ id: 'clip', type: 'pattern', startTime: 0, duration: 4, patternId: 'p' }],
+      patterns: { p: { id: 'p', settings: { length: 16 }, data: pattern } },
+    });
+
+    const manager = new AudioExportManager();
+    async function bounce() {
+      const { file } = await manager.exportSong();
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const pcm = new Int16Array(bytes.buffer, 44);
+      if (!pcm.some((x) => Math.abs(x) > 1000)) throw new Error(name + ' is silent');
+      return bytes;
+    }
+    const first = await bounce();
+    for (let i = 0; i < 2; i++) {
+      const other = await bounce();
+      const diff = first.reduce((n, b, index) => n + Number(b !== other[index]), 0);
+      if (diff || first.length !== other.length) throw new Error(name + ': ' + diff + ' different bytes, lengths ' + first.length + '/' + other.length);
+    }
+    return name + ': ' + first.length + ' bytes × 3, identical';
+  }
+
+  // Opt into the larger allocation with ?long. Check the last audible pulse
+  // in each file as well as the length: padding a truncated render must fail.
+  async function longSong() {
+    const rate = 44100, seconds = 310;
+    const pulse = new AudioBuffer({ length: 4410, sampleRate: rate, numberOfChannels: 1 });
+    pulse.getChannelData(0).fill(0.35, 10, 200);
+    usePlaybackStore.setState({ bpm: 120 });
+    useInstrumentsStore.setState({ instruments: [] });
+    useMixerStore.setState({ mixerTracks: [], soloedChannels: new Set() });
+    useArrangementStore.setState({
+      arrangementTracks: [{ id: 'track' }], patterns: {},
+      arrangementClips: [0, seconds - 0.5].map((at, i) => ({
+        id: 'pulse' + i, type: 'audio', audioBuffer: pulse, startTime: at * 2, duration: 1, trackId: 'track',
+      })),
+    });
+    const manager = new AudioExportManager();
+    for (const entry of ['exportSong', 'exportArrangement']) {
+      const { file, duration } = entry === 'exportSong'
+        ? await manager.exportSong()
+        : await manager.exportArrangement(null, { download: false, addToProject: false });
+      const header = new DataView(await file.slice(0, 44).arrayBuffer());
+      if (duration !== seconds || header.getUint32(24, true) !== rate ||
+          header.getUint32(40, true) !== rate * seconds * 4 || file.size !== 44 + rate * seconds * 4) {
+        throw new Error(entry + ': invalid WAV length or rate');
+      }
+      for (const time of [0, 2, seconds - 0.5]) {
+        const pos = 44 + 4 * (time * rate + 55);
+        const sample = new DataView(await file.slice(pos, pos + 2).arrayBuffer()).getInt16(0, true);
+        if (time === 2 ? sample !== 0 : sample < 1000) throw new Error(entry + ': wrong PCM at ' + time);
+      }
+    }
+    return '310 seconds: both WAV export paths preserve first and last pulse';
+  }
+
+  try {
+    const chord = { synth: notes(4, 0).map((note) => ({ ...note, length: 6 })) };
+    const results = [
+      await check('Zenith', [synth], chord, []),
+      await check('Overlapping samples + sends', instruments, data, []),
+      await check('Legacy room', [synth], chord, [{ id: 'room', type: 'Reverb', settings: { roomSize: 0.3, mix: 0.2 } }]),
+      await check('Combined + 16-bit dither', [...instruments, synth], { ...data, ...chord },
+        [{ id: 'lim', type: 'Limiter', settings: { dither: 1 } }]),
+    ];
+    if (new URLSearchParams(location.search).has('long')) results.push(await longSong());
+    report.textContent = results.join('\n');
+    report.dataset.result = 'pass';
+  } catch (error) {
+    report.textContent = error.stack;
+    report.dataset.result = 'fail';
+    throw error;
+  }
+</script>

@@ -3,6 +3,8 @@
  * Granular sample manipulation and morphing
  */
 
+import { renderRandom } from '../beat-random.js';
+
 class SampleMorphProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
@@ -16,6 +18,7 @@ class SampleMorphProcessor extends AudioWorkletProcessor {
 
   constructor(options) {
     super();
+    this.random = renderRandom(options?.processorOptions?.renderSeed);
     this.sampleRate = globalThis.sampleRate || 48000;
     this.effectType = options?.processorOptions?.effectType || 'SampleMorph';
     this.settings = options?.processorOptions?.settings || {};
@@ -85,12 +88,12 @@ class SampleMorphProcessor extends AudioWorkletProcessor {
       // Calculate grain start position with randomness
       let grainStart = state.grainPosition;
       if (randomness > 0) {
-        const randomOffset = (Math.random() * 2 - 1) * randomness * grainSizeSamples;
+        const randomOffset = Math.round((this.random() * 2 - 1) * randomness * grainSizeSamples);
         grainStart = (grainStart + randomOffset + bufferLength) % bufferLength;
       }
 
       // Retrigger: jump to recent audio
-      if (retrigger > Math.random()) {
+      if (retrigger > this.random()) {
         grainStart = (state.writeIndex - Math.floor(0.1 * this.sampleRate) + bufferLength) % bufferLength;
       }
 

@@ -1,3 +1,4 @@
+import { roundToSample } from '../../../core/utils/SampleAccurateTime.js';
 import { playedLevels, usable, VoiceModulation } from '../../synth/modulation/VoiceModulation.js';
 import { noteRandom } from '../../synth/noteRandom.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
@@ -56,7 +57,7 @@ class RecordedVoice extends ZenithSynth {
     source.playbackRate.setValueAtTime(speed, time);
     const gain = context.createGain();
     source.connect(gain);
-    source.start(time);
+    source.start(roundToSample(context, time));
     this.oscillators = [source, null, null, null];
     this.oscillatorGains = [gain];
     this.sound = this._tone();

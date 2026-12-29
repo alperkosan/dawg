@@ -99,8 +99,9 @@ export function secondsToBeats(seconds, bpm = null) {
 // =================== RENDER SETTINGS ===================
 
 export const RENDER_CONFIG = {
-  // Maximum render duration (seconds)
-  MAX_RENDER_TIME: 300,
+  // Budget for one offline Float32 mix, including the effect tail and latency.
+  // Output and WAV encoding need additional memory. Never truncate a mix to fit.
+  MAX_BUFFER_BYTES: 512 * 1024 * 1024,
 
   // Minimum render duration (seconds)
   MIN_RENDER_TIME: 2,
@@ -117,6 +118,16 @@ export const RENDER_CONFIG = {
   // Default pattern length (bars) when no notes
   DEFAULT_PATTERN_LENGTH_BARS: 4
 };
+
+export function checkRenderSize(frames, sampleRate, channels = DEFAULT_CHANNELS) {
+  if (!Number.isSafeInteger(frames) || frames <= 0 || !Number.isFinite(sampleRate) || sampleRate <= 0) {
+    throw new RangeError('Invalid audio render length or sample rate');
+  }
+  const maxFrames = Math.floor(RENDER_CONFIG.MAX_BUFFER_BYTES / (channels * Float32Array.BYTES_PER_ELEMENT));
+  if (frames > maxFrames) {
+    throw new RangeError(`Audio exceeds the buffer limit (${Math.floor(maxFrames / sampleRate)}s including tails at ${sampleRate} Hz). Choose a lower sample rate or a shorter range.`);
+  }
+}
 
 // =================== SYNTH RENDERING SETTINGS ===================
 

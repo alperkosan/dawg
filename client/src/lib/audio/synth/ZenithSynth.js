@@ -10,6 +10,7 @@
  * - Built-in Effects
  */
 
+import { mixSignals } from '../offlineMix.js';
 import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
 import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
@@ -510,14 +511,10 @@ export class ZenithSynth {
             // A routed drive pushes the sound harder into the same curve
             this.driveInput = driveRouted ? this.context.createGain() : null;
             this.driveInput?.connect(this.filterDrive);
-            this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) oscGain.connect(this.driveInput || this.filterDrive);
-            });
+            mixSignals(this.oscillatorGains, this.driveInput || this.filterDrive);
             this.filterDrive.connect(filter);
         } else {
-            this.oscillatorGains.forEach(oscGain => {
-                if (oscGain) oscGain.connect(filter);
-            });
+            mixSignals(this.oscillatorGains, filter);
         }
     }
 

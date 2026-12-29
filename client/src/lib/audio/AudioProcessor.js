@@ -40,7 +40,7 @@ export class AudioProcessor {
 
     console.log('🎛️ Processing audio:', options);
 
-    // Create a copy of the audio buffer
+    // Gain, normalization and fades share this private copy, even for long songs.
     let processedBuffer = this._copyAudioBuffer(audioBuffer);
 
     // Apply gain
@@ -93,15 +93,6 @@ export class AudioProcessor {
   async _normalize(audioBuffer, ceiling = null) {
     const numberOfChannels = audioBuffer.numberOfChannels;
     const length = audioBuffer.length;
-    const sampleRate = audioBuffer.sampleRate;
-
-    // Create new buffer
-    const normalizedBuffer = new AudioBuffer({
-      numberOfChannels,
-      length,
-      sampleRate
-    });
-
     // Find peak amplitude across all channels
     let peak = 0;
     for (let channel = 0; channel < numberOfChannels; channel++) {
@@ -116,43 +107,17 @@ export class AudioProcessor {
     // Apply normalization if peak > 0
     const normalizationFactor = peak > 0 ? (ceiling?.level ?? this.maxAmplitude) / peak : 1;
 
-    for (let channel = 0; channel < numberOfChannels; channel++) {
-      const inputData = audioBuffer.getChannelData(channel);
-      const outputData = normalizedBuffer.getChannelData(channel);
-
-      for (let i = 0; i < length; i++) {
-        outputData[i] = inputData[i] * normalizationFactor;
-      }
-    }
-
     console.log(`🎛️ Normalized audio, peak: ${peak.toFixed(3)}, factor: ${normalizationFactor.toFixed(3)}`);
-    return normalizedBuffer;
+    return this._applyGain(audioBuffer, normalizationFactor);
   }
 
-  /**
-   * Apply gain to audio buffer
-   */
-  async _applyGain(audioBuffer, gainValue) {
-    const numberOfChannels = audioBuffer.numberOfChannels;
-    const length = audioBuffer.length;
-    const sampleRate = audioBuffer.sampleRate;
-
-    const gainBuffer = new AudioBuffer({
-      numberOfChannels,
-      length,
-      sampleRate
-    });
-
-    for (let channel = 0; channel < numberOfChannels; channel++) {
-      const inputData = audioBuffer.getChannelData(channel);
-      const outputData = gainBuffer.getChannelData(channel);
-
-      for (let i = 0; i < length; i++) {
-        outputData[i] = inputData[i] * gainValue;
-      }
+  /** Only called on the working copy owned by processAudio. */
+  _applyGain(audioBuffer, gainValue) {
+    for (let channel = 0; channel < audioBuffer.numberOfChannels; channel++) {
+      const samples = audioBuffer.getChannelData(channel);
+      for (let i = 0; i < samples.length; i++) samples[i] *= gainValue;
     }
-
-    return gainBuffer;
+    return audioBuffer;
   }
 
   /**
@@ -163,10 +128,8 @@ export class AudioProcessor {
     const numberOfChannels = audioBuffer.numberOfChannels;
     const length = audioBuffer.length;
 
-    const fadedBuffer = this._copyAudioBuffer(audioBuffer);
-
     for (let channel = 0; channel < numberOfChannels; channel++) {
-      const channelData = fadedBuffer.getChannelData(channel);
+      const channelData = audioBuffer.getChannelData(channel);
 
       for (let i = 0; i < Math.min(fadeInSamples, length); i++) {
         const fadeMultiplier = i / fadeInSamples;
@@ -174,7 +137,7 @@ export class AudioProcessor {
       }
     }
 
-    return fadedBuffer;
+    return audioBuffer;
   }
 
   /**
@@ -185,10 +148,8 @@ export class AudioProcessor {
     const numberOfChannels = audioBuffer.numberOfChannels;
     const length = audioBuffer.length;
 
-    const fadedBuffer = this._copyAudioBuffer(audioBuffer);
-
     for (let channel = 0; channel < numberOfChannels; channel++) {
-      const channelData = fadedBuffer.getChannelData(channel);
+      const channelData = audioBuffer.getChannelData(channel);
 
       for (let i = Math.max(0, length - fadeOutSamples); i < length; i++) {
         const fadeMultiplier = (length - i) / fadeOutSamples;
@@ -196,7 +157,7 @@ export class AudioProcessor {
       }
     }
 
-    return fadedBuffer;
+    return audioBuffer;
   }
 
   /**
@@ -363,8 +324,8 @@ export class AudioProcessor {
 
     // Calculate buffer size
     const bufferLength = 44 + length * numberOfChannels * bytesPerSample;
-    const arrayBuffer = new ArrayBuffer(bufferLength);
-    const view = new DataView(arrayBuffer);
+    const header = new ArrayBuffer(44);
+    const view = new DataView(header);
 
     // WAV header
     const writeString = (offset, string) => {
@@ -394,40 +355,36 @@ export class AudioProcessor {
     writeString(pos, 'data'); pos += 4;
     view.setUint32(pos, length * numberOfChannels * bytesPerSample, true); pos += 4;
 
-    // Convert and write audio data (supports 16-bit PCM, 24-bit PCM, and 32-bit IEEE Float!)
-    if (bitDepth === 16) {
-      for (let i = 0; i < length; i++) {
+    // Blob snapshots each block, so the encoder needs no song-sized scratch buffer.
+    const sides = Array.from({ length: numberOfChannels }, (_, c) => audioBuffer.getChannelData(c));
+    const parts = [header];
+    const blockFrames = 1 << 18;
+    const stride = numberOfChannels * bytesPerSample;
+    const block = new DataView(new ArrayBuffer(Math.min(length, blockFrames) * stride));
+    for (let start = 0; start < length; start += blockFrames) {
+      const end = Math.min(length, start + blockFrames);
+      let offset = 0;
+      for (let i = start; i < end; i++) {
         for (let channel = 0; channel < numberOfChannels; channel++) {
-          const sample = audioBuffer.getChannelData(channel)[i];
-          const clamped = Math.max(-1, Math.min(1, sample));
-          const intSample = clamped < 0 ? Math.round(clamped * 0x8000) : Math.round(clamped * 0x7FFF);
-          view.setInt16(pos, intSample, true);
-          pos += 2;
+          const sample = sides[channel][i];
+          if (bitDepth === 32) {
+            block.setFloat32(offset, sample, true);
+          } else {
+            const clamped = Math.max(-1, Math.min(1, sample));
+            if (bitDepth === 16) {
+              block.setInt16(offset, Math.round(clamped * (clamped < 0 ? 0x8000 : 0x7FFF)), true);
+            } else if (bitDepth === 24) {
+              const pcm = Math.round(clamped * (clamped < 0 ? 0x800000 : 0x7FFFFF));
+              block.setUint16(offset, pcm & 0xFFFF, true);
+              block.setUint8(offset + 2, (pcm >> 16) & 0xFF);
+            }
+          }
+          offset += bytesPerSample;
         }
       }
-    } else if (bitDepth === 24) {
-      for (let i = 0; i < length; i++) {
-        for (let channel = 0; channel < numberOfChannels; channel++) {
-          const sample = audioBuffer.getChannelData(channel)[i];
-          const clamped = Math.max(-1, Math.min(1, sample));
-          const intSample = clamped < 0 ? Math.round(clamped * 0x800000) : Math.round(clamped * 0x7FFFFF);
-          view.setUint8(pos, intSample & 0xFF);
-          view.setUint8(pos + 1, (intSample >> 8) & 0xFF);
-          view.setUint8(pos + 2, (intSample >> 16) & 0xFF);
-          pos += 3;
-        }
-      }
-    } else if (bitDepth === 32) {
-      for (let i = 0; i < length; i++) {
-        for (let channel = 0; channel < numberOfChannels; channel++) {
-          const sample = audioBuffer.getChannelData(channel)[i];
-          view.setFloat32(pos, sample, true);
-          pos += 4;
-        }
-      }
+      parts.push(new Blob([new Uint8Array(block.buffer, 0, offset)]));
     }
-
-    return new Blob([arrayBuffer], { type: 'audio/wav' });
+    return new Blob(parts, { type: 'audio/wav' });
   }
 
   // =================== UTILITY METHODS ===================

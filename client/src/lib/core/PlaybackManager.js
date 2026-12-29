@@ -1938,6 +1938,7 @@ export class PlaybackManager {
     _playAudioBuffer(audioBuffer, time, clip = {}, resumeOffset = 0) {
 
         const context = this.audioEngine.audioContext;
+        time = SampleAccurateTime.roundToSample(context, time);
         const source = context.createBufferSource();
         source.buffer = audioBuffer;
         source.clipId = clip.id; // ✅ Associate source with clip for targeted clearing

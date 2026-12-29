@@ -11,6 +11,7 @@
  * - Voice stealing priority support
  */
 
+import { roundToSample } from '../../../core/utils/SampleAccurateTime.js';
 import { BaseVoice } from '../base/BaseVoice.js';
 import { bendSource } from '../voicePitch.js';
 import { holdParam, rampParam, resetParam } from '../../utils/paramRamp.js';
@@ -95,6 +96,8 @@ export class SampleVoice extends BaseVoice {
             console.warn('SampleVoice: No sample data provided');
             return;
         }
+
+        time = roundToSample(this.context, time);
 
         // Stop current source if playing
         this.stopCurrentSource();

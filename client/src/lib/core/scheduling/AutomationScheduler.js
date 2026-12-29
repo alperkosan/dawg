@@ -138,7 +138,8 @@ export class AutomationScheduler {
     }
 
     /** Call often while playing, before the notes of the same moment are started. */
-    advance() {
+    advance(handoff = 0) {
+        const ahead = Math.max(AHEAD, handoff);
         const now = this.audioContext.currentTime;
         const stages = this._stages();
         this.moving.forEach((_, stage) => { if (!stages.has(stage)) this._release(stage, now); });
@@ -149,16 +150,16 @@ export class AutomationScheduler {
                 stage.begin(valuesFor(now), now);
             }
             const from = known ? Math.max(now, this.moving.get(stage)) : now;
-            this.moving.set(stage, writeSpan(stage, valuesFor, from, now + AHEAD));
+            this.moving.set(stage, writeSpan(stage, valuesFor, from, now + ahead));
         });
         this.jumped = false;
-        this._advanceSong(now);
+        this._advanceSong(now, ahead);
     }
 
-    _advanceSong(now) {
+    _advanceSong(now, ahead) {
         const plan = this.getSong();
         const beatAt = (time) => this._stepAt(time) / 4;
-        this.song.write(plan, beatAt, now + AHEAD);
+        this.song.write(plan, beatAt, now + ahead);
         this.song.turn(plan, beatAt);
         const beat = beatAt(now);
         this._tempoOfInstruments(this.transport.tempoMap?.moves ? moveTempo() : this.transport.bpm);

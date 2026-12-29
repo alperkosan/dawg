@@ -208,7 +208,7 @@ export class NativeTransportSystem {
 
     // =================== BASIC TRANSPORT CONTROLS ===================
 
-    start(when = null) {
+    start(when = null, primeAudio = null) {
         if (this.isPlaying) return;
 
         const startTime = when || this.audioContext.currentTime;
@@ -233,6 +233,8 @@ export class NativeTransportSystem {
         // Start Sync Loop with exact scheduled startTime (preserves pre-roll delay for Beat 1!)
         this.loopEpoch = 0;
         this._startSyncLoop(startTime);
+        // Schedule Web Audio before synchronous UI listeners can consume the pre-roll.
+        if (typeof primeAudio === 'function') primeAudio();
 
         this.triggerCallback('start', { time: startTime, position: this.currentTick });
         return this;

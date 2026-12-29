@@ -14,6 +14,8 @@
  * - Filter (lowpass/highpass/bandpass)
  */
 
+import { mixInput, timedMixInput } from '../../offlineMix.js';
+import { roundToSample } from '../../../core/utils/SampleAccurateTime.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
 import { FIRST_SLICE_NOTE, sliceWindows } from './slices.js';
@@ -207,7 +209,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             return;
         }
 
-        const when = startTime !== null ? startTime : this.audioContext.currentTime;
+        const when = roundToSample(this.audioContext, startTime ?? this.audioContext.currentTime);
 
         const isVerbose = import.meta.env.DEV && typeof window !== 'undefined' && Boolean(window.verboseLogging);
         const useChop = this._shouldUseSampleChop();
@@ -311,7 +313,8 @@ export class SingleSampleInstrument extends BaseInstrument {
             // How far that carried the wave depended on where in the block it fell, so no two hits had the same phase
             source.playbackRate.value = playbackRate;
             source.playbackRate.setValueAtTime(playbackRate, when);
-            bendSource(this.audioContext, source, when, this._voiceParams(extendedParams));
+            const params = this._voiceParams(extendedParams);
+            bendSource(this.audioContext, source, when, params);
 
             // Create gain node for velocity + instrument gain
             const gainNode = this.audioContext.createGain();
@@ -402,11 +405,11 @@ export class SingleSampleInstrument extends BaseInstrument {
             }
 
             // Connect: source -> gain (-> envelope) (-> pan) (-> filter) -> master
-            lastNode.connect(this.masterGain);
-
             const { offset, length } = slice
                 ? this._window(slice.start, slice.end, playbackBuffer.duration)
                 : this._getTrimWindow(playbackBuffer.duration);
+            const endAt = source.loop || params?.slide || params?.wheel ? Infinity : when + length / playbackRate;
+            lastNode.connect(timedMixInput(this.masterGain, when, endAt));
             const cutShort = !source.loop && offset + length < playbackBuffer.duration - 1e-6;
             if (slice || cutShort) {
                 // The cut may fall in the middle of a wave: fade the last few milliseconds.
@@ -894,7 +897,7 @@ export class SingleSampleInstrument extends BaseInstrument {
         }
 
         source.connect(gainNode);
-        gainNode.connect(this.masterGain);
+        gainNode.connect(mixInput(this.masterGain));
 
         this._currentChopSource = source;
         this._currentChopGain = gainNode;

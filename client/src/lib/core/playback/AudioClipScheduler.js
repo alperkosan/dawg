@@ -9,6 +9,7 @@
  * Extracted from PlaybackManager for better modularity
  */
 
+import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { audioAssetManager } from '../../audio/AudioAssetManager.js';
 import { useArrangementStore } from '../../../store/useArrangementStore.js';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
@@ -128,6 +129,7 @@ export class AudioClipScheduler {
             absoluteStartTime,
             (scheduledTime) => {
                 try {
+                    scheduledTime = roundToSample(this.transport.audioContext, scheduledTime);
                     const source = this.transport.audioContext.createBufferSource();
                     source.buffer = audioBuffer;
 
@@ -242,7 +244,7 @@ export class AudioClipScheduler {
             // clip.gain is stored in dB (0 dB = unity linear gain 1.0)
             const gainDb = typeof clip.gain === 'number' && Number.isFinite(clip.gain) ? clip.gain : 0;
             const baseGain = gainDb <= -60 ? 0.0001 : Math.min(4.0, Math.pow(10, gainDb / 20));
-            const safeTime = Math.max(ctx.currentTime, scheduledTime);
+            const safeTime = roundToSample(ctx, Math.max(ctx.currentTime, scheduledTime));
             // The offset counts from the start of the recording, the fades from the start of the clip
             const elapsed = Math.max(0, (startOffset - (clip.sampleOffset || clip.offset || 0)) / rate);
             scheduleFades(clipGainNode.gain, safeTime, {

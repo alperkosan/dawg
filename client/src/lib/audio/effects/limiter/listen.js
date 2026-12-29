@@ -11,7 +11,6 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { audioAssetManager } from '../../AudioAssetManager.js';
-import { RENDER_CONFIG } from '../../audioRenderConfig.js';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
 import { padAt } from '../../instruments/sample/pads.js';
 import { playInto } from '../../keyTracks.js';
@@ -84,7 +83,8 @@ export const isLoading = ({ clips, players }) => clips.some((c) => c.type === 'a
 export const isSilent = ({ clips, players, options, master }) => !clips.some((clip) => clip.type === 'audio' || players.some((i) => (master || options.mixerTracks[i.mixerTrackId || 'master']) && isOpen(options.mixerTracks[i.mixerTrackId] || {}) && options.patterns[clip.patternId]?.data?.[i.id]?.some((note) => note && !note.isMuted)));
 export const secondsOf = (song) => song.map.secondsBetween(0, song.beats);
 export const isShort = (song) => secondsOf(song) < SHORTEST;
-export const isLong = (song) => secondsOf(song) > RENDER_CONFIG.MAX_RENDER_TIME - 20; // room for the last reverb
+// Bound automatic background analysis independently of user-initiated exports.
+export const isLong = (song) => secondsOf(song) > 280;
 
 /** [left, right], from the first beat of the song to the end of its last tail */
 export async function render(song, part, onShare = null) {

@@ -5,6 +5,7 @@
  * Provides unified interface for both playback and preview
  */
 
+import { mixInput, releaseMixInput } from '../../offlineMix.js';
 import { VASynth } from '../../synth/VASynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
@@ -70,6 +71,8 @@ export class VASynthInstrument extends BaseInstrument {
         this._offlineVoices = this._offlineVoices.filter((voice) => {
             if (!(voice.stopsAt < time)) return true;
             voice.dispose();
+            voice.panner?.disconnect();
+            releaseMixInput(this.masterGain, voice.mixInput);
             return false;
         });
     }
@@ -269,13 +272,15 @@ export class VASynthInstrument extends BaseInstrument {
                     if (this.modulationMatrix.length > 0) {
                         voice.updateParameters({ modulationMatrix: this.modulationMatrix });
                     }
+                    voice.mixInput = mixInput(this.masterGain);
                     if (extendedParams?.pan !== undefined && extendedParams.pan !== 0) {
                         const panner = this.audioContext.createStereoPanner();
+                        voice.panner = panner;
                         panner.pan.setValueAtTime(extendedParams.pan, time);
                         voice.masterGain.connect(panner);
-                        panner.connect(this.masterGain);
+                        panner.connect(voice.mixInput);
                     } else {
-                        voice.masterGain.connect(this.masterGain);
+                        voice.masterGain.connect(voice.mixInput);
                     }
                     voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
                     this._offlineVoices.push(voice);

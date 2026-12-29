@@ -5,6 +5,7 @@
  * Supports real-time and offline rendering of patterns and arrangements
  */
 
+import { mixInput } from './offlineMix.js';
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
 import { STEP, SongMover, atTheirMost, movedSends } from '@/lib/automation/SongMover';
@@ -22,6 +23,7 @@ import {
   STEPS_PER_BEAT,
   BEATS_PER_BAR,
   RENDER_CONFIG,
+  checkRenderSize,
   SYNTH_CONFIG,
   DEFAULT_BIT_DEPTH
 } from './audioRenderConfig';
@@ -50,6 +52,7 @@ import { UnifiedMixerNode } from '../core/UnifiedMixerNode'; // ✅ NEW: Import 
 import { SampleLoader } from './instruments/loaders/SampleLoader';
 import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
+import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
 
 /** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
@@ -202,7 +205,6 @@ export class RenderEngine {
     // ✅ SYNC: Auto-sync sample rate with real-time audio engine
     // Try to get sample rate immediately, fallback to default if audio engine not ready
     this.sampleRate = this._getSyncedSampleRate();
-    this.maxRenderTime = RENDER_CONFIG.MAX_RENDER_TIME;
 
     // ✅ SYNC: Auto-update sample rate when audio engine becomes available
     this._setupSampleRateSync();
@@ -332,19 +334,7 @@ export class RenderEngine {
         console.log('🚀 Using UnifiedMixerNode (Wasm) for offline rendering');
       }
 
-      if (renderDuration > this.maxRenderTime) {
-        throw new Error(`Render time too long: ${renderDuration}s (max: ${this.maxRenderTime}s)`);
-      }
-
-      // Create offline audio context for rendering with final validation
-      console.log(`🎬 DEBUG: About to create OfflineAudioContext with: channels=2, length=${renderLength}, sampleRate=${sampleRate}`);
-
-      // ULTIMATE SAFETY CHECK
-      if (!renderLength || renderLength <= 0 || !Number.isFinite(renderLength)) {
-        console.error(`🎬 FATAL: Invalid renderLength: ${renderLength}, using emergency fallback`);
-        renderLength = sampleRate * RENDER_CONFIG.DEFAULT_PATTERN_LENGTH_BARS; // Default pattern length emergency fallback
-      }
-
+      checkRenderSize(renderLength + adc.trim, sampleRate);
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
       setRenderPosition(offlineContext, getCurrentBPM(), 0, arrival(mixerTracks, sampleRate, adc.trim, includeMasterEffects), {
         clips: [{ patternId: patternData.id, startTime: 0, duration: calculatePatternLoopLength(patternData) / 4, loop: true }],
@@ -616,6 +606,7 @@ export class RenderEngine {
       // 3. CREATE OFFLINE CONTEXT
       const allIds = Array.from(allInstruments.values(), inst => inst.mixerTrackId || 'master');
       const adc = delays(tracks, allIds, sampleRate, includeEffects, includeEffects, allInstruments.values());
+      checkRenderSize(renderLength + adc.trim, sampleRate);
       const offlineContext = new OfflineAudioContext(2, renderLength + adc.trim, sampleRate);
       setRenderPosition(offlineContext, bpm, 0, arrival(tracks, sampleRate, adc.trim, includeEffects), {
         clips: patternSequence.map(({ patternData, startTime, duration }) => ({ patternId: patternData.id, startTime, duration })),
@@ -662,7 +653,7 @@ export class RenderEngine {
             const instrumentConfig = instrumentStore || { type: 'sample' };
             const instrument = await this._createGhostInstrument(offlineContext, instrumentConfig);
             if (instrument) {
-              instrument.output.connect(destination);
+              instrument.output.connect(mixInput(destination));
               ghostInstruments.set(instrumentId, instrument);
               automateOffline(instrument.instrument, plan.get(instrumentId), instrumentId, (time) => Math.max(0, time - adcDelay) / secondsPerStep)(renderDurationSeconds + adcDelay);
             }
@@ -982,7 +973,7 @@ export class RenderEngine {
         if (clip.startTime + clip.duration < startTime) continue;
         if (clip.startTime > trackEndTime) continue;
 
-        const clipStartSeconds = ((clip.startTime - startTime) * 60) / bpm;
+        const clipStartSeconds = roundToSample(offlineContext, ((clip.startTime - startTime) * 60) / bpm);
 
         if (clip.type === 'audio') {
           // Render audio clip
@@ -1086,7 +1077,7 @@ export class RenderEngine {
             // Connect to correct mixer channel or bus
             const ghostInsert = options.getBusChannel ? options.getBusChannel(mixerTrackId) : null;
             const destination = ghostInsert ? ghostInsert.input : masterBusNode;
-            ghost.output.connect(destination);
+            ghost.output.connect(mixInput(destination));
             ghostInstruments.set(instrumentId, ghost);
 
             // 🎯 DEBUG: Log where instrument connects to
@@ -1757,8 +1748,8 @@ export class RenderEngine {
       const exclusiveTarget = track.output && track.output !== 'master'
         ? offlineBuses.get(track.output)
         : null;
-      if (exclusiveTarget) ghost._playInto(exclusiveTarget.input);
-      else if (!track.silent) ghost._playInto(masterBus);
+      if (exclusiveTarget) ghost._playInto(mixInput(exclusiveTarget.input));
+      else if (!track.silent) ghost._playInto(mixInput(masterBus));
 
       if (includeTrackEffects && Array.isArray(track.sends) && track.sends.length > 0) {
         ghost.sends.clear();
@@ -1766,7 +1757,7 @@ export class RenderEngine {
           if (!send?.busId || !(send.level > 0 || options.movedSends?.has(`${track.id}>${send.busId}`))) continue;
           const targetBus = offlineBuses.get(send.busId);
           if (targetBus) {
-            ghost.addSend(send.busId, targetBus.input, send.level, Boolean(send.preFader));
+            ghost.addSend(send.busId, mixInput(targetBus.input), send.level, Boolean(send.preFader));
           }
         }
       }
@@ -1843,6 +1834,9 @@ export class RenderEngine {
     const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
     const secondsAt = (beat) => map.secondsBetween(startBeats, beat); // in the file, before latency
     const selectionDurationSec = secondsAt(startBeats + selectionDurationBeats);
+    // Reject an oversized timeline before expanding repeating notes into events.
+    const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
+    checkRenderSize(selectionFrames, sampleRate);
 
     // Preserve the existing wrap window. Leave also follows the selected mixer routes below.
     let tailSeconds = 0;
@@ -1995,13 +1989,10 @@ export class RenderEngine {
       });
     }
 
-    const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
     const tailFrames = Math.ceil(tailSeconds * sampleRate);
     const totalRenderFrames = selectionFrames + tailFrames + trim;
 
-    if (totalRenderFrames / sampleRate > this.maxRenderTime) {
-      throw new Error(`Consolidation duration ${(totalRenderFrames / sampleRate).toFixed(1)}s exceeds max ${this.maxRenderTime}s`);
-    }
+    checkRenderSize(totalRenderFrames, sampleRate);
 
     const audioEngine = AudioEngineGlobal.get();
     const ghostInstruments = [];
@@ -2061,7 +2052,7 @@ export class RenderEngine {
 
         const mixerTrackId = instConfig.mixerTrackId || 'master';
         const ghostInsert = offlineBuses.get(mixerTrackId);
-        ghost.output.connect(ghostInsert ? ghostInsert.input : masterBus);
+        ghost.output.connect(mixInput(ghostInsert ? ghostInsert.input : masterBus));
 
         const adcDelaySec = (globalMaxLatencySamples - delayOf(instConfig)) / sampleRate;
 
@@ -2179,7 +2170,7 @@ export class RenderEngine {
         const ghostInsert = (includeTrackEffects || !olderLevels) ? offlineBuses.get(mixerTrackId) : null;
         const trackLat = ghostInsert ? (trackLatencies.get(mixerTrackId) || 0) : 0;
         const adcDelaySec = (globalMaxLatencySamples - trackLat) / sampleRate;
-        const whenSec = Math.max(0, secondsAt(overlapStart) + adcDelaySec);
+        const whenSec = roundToSample(offlineContext, Math.max(0, secondsAt(overlapStart) + adcDelaySec));
 
         const source = offlineContext.createBufferSource();
         source.buffer = srcBuffer;
@@ -2197,7 +2188,7 @@ export class RenderEngine {
         });
 
         source.connect(gainNode);
-        const plug = () => gainNode.connect(ghostInsert ? ghostInsert.input : masterBus);
+        const plug = () => gainNode.connect(mixInput(ghostInsert ? ghostInsert.input : masterBus));
         // A stereo recording makes its channel stereo from the moment it is plugged in, and a mono one beside it louder
         if (ghostInsert && srcBuffer.numberOfChannels > 1 && !olderLevels && !stereo.has(mixerTrackId)) pauseAt(whenSec - PLUGGED_AHEAD, plug);
         else plug();

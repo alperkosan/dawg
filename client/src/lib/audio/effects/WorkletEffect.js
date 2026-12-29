@@ -4,8 +4,9 @@
  * Generic wrapper for AudioWorklet-based effects
  */
 
+import { renderSeed } from '../offlineMix.js';
 import { BaseEffect } from './BaseEffect.js';
-import { leaveSong, songTiming } from './songTempo.js';
+import { isOffline, leaveSong, songTiming } from './songTempo.js';
 import { getCachedScratcherPlatters } from './scratcher/platterBank.js';
 
 // Lists such as EQ bands or a step pattern; plain numbers go through AudioParams
@@ -45,6 +46,10 @@ export class WorkletEffect extends BaseEffect {
           ? { platters: getCachedScratcherPlatters(context) }
           : {}),
       };
+      // A fresh stream per insert, repeatable across bounces. Leave live randomness alone.
+      if (isOffline(context) && ['limiter-processor', 'atmos-machine-processor', 'sample-morph-processor'].includes(workletName)) {
+        nodeOptions.processorOptions.renderSeed = renderSeed(workletName, insert);
+      }
       this.workletNode = new AudioWorkletNode(this.context, this.workletName, nodeOptions);
       this.workletNode.__dawgEffectType = effectType;
 

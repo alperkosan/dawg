@@ -38,6 +38,13 @@ class ScheduledEvent {
     }
 }
 
+function eventOrder(a, b) {
+    const dt = a.time - b.time;
+    if (Math.abs(dt) > 1e-6) return dt;
+    if (a.type === b.type) return 0;
+    return a.type === ScheduledEventType.NOTE_OFF ? -1 : 1;
+}
+
 export class SchedulerService {
     /**
      * @param {NativeAudioEngine} engine - Parent audio engine
@@ -128,8 +135,9 @@ export class SchedulerService {
             this._tickInterval = null;
         }
 
-        // Cancel all pending events
-        this.cancelAll();
+        // Nothing pending may leak into the next play, including events that
+        // became overdue while the main thread was busy.
+        this.cancelAll(true, true);
 
         logger.debug(NAMESPACES.AUDIO, 'Scheduler stopped');
     }
@@ -520,7 +528,7 @@ export class SchedulerService {
      * Scheduler tick - process pending events
      * @private
      */
-    _tick() {
+    _tick(ahead = this.lookAheadTime) {
         // 🔍 CRITICAL DEBUG: Log first 3 ticks to verify ticker is running
         if (!this._tickCount) this._tickCount = 0;
         this._tickCount++;
@@ -544,7 +552,7 @@ export class SchedulerService {
         }
 
         const currentTime = this.audioContext.currentTime;
-        const lookAheadEnd = currentTime + this.lookAheadTime;
+        const lookAheadEnd = currentTime + ahead;
 
         if (verbose && ((this.stats.eventsExecuted < 5 && this.scheduledEvents.size > 0) ||
             (this.scheduledEvents.size > 0 && this.stats.eventsExecuted === 0))) {
@@ -588,21 +596,46 @@ export class SchedulerService {
             }
         });
 
-        if (dueEvents.length > 1) {
-            dueEvents.sort((a, b) => {
-                const dt = a.time - b.time;
-                if (Math.abs(dt) > 1e-6) return dt;
-                if (a.type === b.type) return 0;
-                return a.type === ScheduledEventType.NOTE_OFF ? -1 : 1;
-            });
+        if (dueEvents.length > 1) dueEvents.sort(eventOrder);
+        if (dueEvents[0]?.time < currentTime && this._recoverLateNotes(dueEvents, currentTime)) {
+            dueEvents.sort(eventOrder);
         }
-
-        for (let i = 0; i < dueEvents.length; i++) {
-            this._executeEvent(dueEvents[i]);
+        for (const event of dueEvents) {
+            if (!event.cancelled && event.time <= lookAheadEnd) this._executeEvent(event);
         }
 
         // Cleanup old events
         this._cleanup(currentTime - 1); // Remove events older than 1 second
+    }
+
+    // A blocked timer may deliver both edges of a short hit in the same batch.
+    // Keep the most recent attack per key (chords survive) and give a late hit
+    // its gate instead of starting and releasing it on the same sample.
+    _recoverLateNotes(events, now) {
+        const next = new Map();
+        let moved = false;
+        for (let i = events.length - 1; i >= 0; --i) {
+            const on = events[i];
+            if (on.type !== ScheduledEventType.NOTE_ON) continue;
+            const { noteOffId, instrumentId, pitch } = on.data;
+            const off = this.scheduledEvents.get(noteOffId);
+            if (!off) continue;
+            const key = instrumentId + ':' + pitch;
+            const following = next.get(key) ?? Infinity;
+            const expired = off.time <= now && now - on.time > 2 * this.tickInterval / 1000;
+            if (on.time < now && (following <= now || expired)) {
+                on.cancelled = off.cancelled = true;
+                this.cancelPending(on.id);
+                continue;
+            }
+            if (on.time < now && off.time <= now) {
+                this.retimeNote(on.id, now);
+                off.time = Math.min(off.time, following);
+                moved = true;
+            }
+            next.set(key, on.time);
+        }
+        return moved;
     }
 
     /**
