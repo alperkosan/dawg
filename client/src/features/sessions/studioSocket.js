@@ -1,8 +1,8 @@
 // A ticket can be spent exactly once. A discovered endpoint must belong to
 // the API or an explicitly trusted gateway, even if the response is malformed.
-function gatewayUrl(discovered, apiBase) {
+function gatewayUrl(discovered, apiBase, sameOriginWs) {
   const configured = import.meta.env.VITE_STUDIO_WS_URL;
-  if (!discovered && !configured && import.meta.env.PROD && apiBase === '/api') return null;
+  if (!discovered && !configured && sameOriginWs !== true && import.meta.env.PROD && apiBase === '/api') return null;
 
   const base = new URL(apiBase, location.href);
   const socketUrl = value => {
@@ -69,7 +69,7 @@ export function studioSocket({ id, apiBase, signal, ticket, onFallback, onPacket
       const data = await ticket(attempt.pending.signal);
       if (current !== attempt) return;
       let url;
-      try { url = gatewayUrl(data.wsUrl, apiBase); } catch { /* invalid configuration */ }
+      try { url = gatewayUrl(data.wsUrl, apiBase, data.sameOriginWs); } catch { /* invalid configuration */ }
       if (!url || !data.ticket || !globalThis.WebSocket) return failed(attempt, false);
       const ws = new WebSocket(url);
       attempt.socket = ws;

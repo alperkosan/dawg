@@ -1,9 +1,12 @@
 {
+  "fluid": true,
   "functions": {
+    "api/studio-ws.ts": {
+      "maxDuration": 300
+    },
     "api/index.ts": {
       "includeFiles": "server/migrations/*.sql",
-      "maxDuration": 30,
-      "memory": 1024
+      "maxDuration": 30
     }
   },
   "buildCommand": "cd client && npm install && npm run build",
@@ -11,6 +14,14 @@
   "installCommand": "npm install && cd server && npm install && cd ..",
   "framework": null,
   "rewrites": [
+    {
+      "source": "/ws/studio",
+      "destination": "/api/studio-ws"
+    },
+    {
+      "source": "/ready",
+      "destination": "/api/studio-ws"
+    },
     {
       "source": "/api/(.*)",
       "destination": "/api/index"

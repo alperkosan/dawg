@@ -51,9 +51,10 @@ function wait(check: () => boolean) {
   return vi.waitFor(() => expect(check()).toBe(true), { timeout: 3000, interval: 25 });
 }
 async function connect(user: Member, room: string) {
-  const { ticket, wsUrl } = await call(user, room + '/ticket', {});
-  expect(wsUrl || undefined).toBe(gateway);
-  const socket = new WebSocket(wsUrl || api!.replace('http:', 'ws:') + '/ws/studio');
+  const { ticket, wsUrl, sameOriginWs } = await call(user, room + '/ticket', {});
+  if (sameOriginWs) expect(wsUrl).toBeUndefined();
+  else expect(wsUrl || undefined).toBe(gateway);
+  const socket = new WebSocket(wsUrl || (sameOriginWs && gateway) || api!.replace('http:', 'ws:') + '/ws/studio');
   sockets.push(socket);
   const packets: any[] = [];
   socket.onopen = () => socket.send(JSON.stringify({ ticket }));

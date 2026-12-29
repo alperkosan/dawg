@@ -25,7 +25,7 @@ export type ViewPacket = { frame: z.infer<typeof frameSchema> } | { point: z.inf
 
 // A second membership check at write time prevents a late packet from
 // restoring a previous pilot's view after handoff or departure.
-export async function saveView(room: string, user: string, epoch: number, packet: ViewPacket) {
+export async function saveView(room: string, user: string, epoch: number, packet: ViewPacket, broadcast = false) {
   await getDatabase().query(`
     WITH stale AS (DELETE FROM studio_views WHERE sent_at < now()-interval '2 minutes' AND session_id<>$1)
     INSERT INTO studio_views(session_id,epoch,frame)
@@ -37,8 +37,10 @@ export async function saveView(room: string, user: string, epoch: number, packet
     ON CONFLICT (session_id) DO UPDATE SET epoch=EXCLUDED.epoch,
       frame=CASE WHEN studio_views.epoch=EXCLUDED.epoch THEN studio_views.frame || EXCLUDED.frame
             ELSE EXCLUDED.frame END, sent_at=now()
-    WHERE studio_views.epoch <= EXCLUDED.epoch`,
-  [room, epoch, packet, user, 'frame' in packet]);
+    WHERE studio_views.epoch <= EXCLUDED.epoch
+    RETURNING CASE WHEN $6::text IS NOT NULL THEN pg_notify('dawg_studio_view', $6) END`,
+  [room, epoch, packet, user, 'frame' in packet,
+    broadcast ? room + ':' + epoch + ('frame' in packet ? ':pilot' : ':guest') : null]);
 }
 
 // A poll can ask a remote gateway for its latest cursor. This SELECT also

@@ -17,9 +17,10 @@ const sessionId = (params: unknown) => {
 
 export async function registerStudioSocket(server: FastifyInstance) {
   const endpoints = studioGateways();
+  const sameOriginWs = process.env.VERCEL === '1' && !endpoints.length;
   // When a dedicated gateway is configured, a legacy same-origin socket
   // must fall back to HTTP instead of forming a second isolated room.
-  const hub = createStudioHub(server, () => !endpoints.length);
+  const hub = createStudioHub(server, () => !endpoints.length && !sameOriginWs);
   // HTTP clients poll only if the host does not offer WebSocket upgrades.
   const auth = { preHandler: [server.authenticate], config: { rateLimit: { max: 360, timeWindow: 60000 } } };
   server.post(route + '/ticket', auth, async (req, reply) => {
@@ -34,7 +35,9 @@ export async function registerStudioSocket(server: FastifyInstance) {
        SELECT id,$2 FROM studio_sessions WHERE id=$1 AND ended_at IS NULL AND roster_version=$3
        FOR SHARE RETURNING id`, [room, req.user.userId, session.rosterVersion]);
     if (!rows.length) throw new ConflictError('Session changed', 'SESSION_CHANGED');
-    return reply.header('cache-control', 'no-store').send({ ticket: rows[0].id, serverTime: Date.now(), wsUrl: gatewayForRoom(room, endpoints) });
+    return reply.header('cache-control', 'no-store').send({
+      ticket: rows[0].id, serverTime: Date.now(), wsUrl: gatewayForRoom(room, endpoints), sameOriginWs,
+    });
   });
   // Coalesce the two directions in one row. A following editor can update their
   // pointer, never overwrite the pilot's layout or authorize a room transition.
@@ -55,7 +58,7 @@ export async function registerStudioSocket(server: FastifyInstance) {
       await saveView(room, user, session.epoch, packet.data);
     }
     if (hub.has(room)) await hub.exchange(room, session.epoch, pilot);
-    const view = await readView(room, session.epoch, endpoints.length ? pilot : undefined);
+    const view = await readView(room, session.epoch, endpoints.length || sameOriginWs ? pilot : undefined);
     return { session, serverTime: Date.now(), ...(pilot ? { point: pointForPilot(view, session.members.length) } : { frame: view?.frame }) };
   }
   server.post(route + '/view', { ...auth, bodyLimit: 16384 }, async (req, reply) =>

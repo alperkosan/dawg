@@ -44,7 +44,15 @@ Proje sahibi **Projeler → Collab** ile projelerini süzebilir, kullanıcı ad�
 - `/api/studio` daveti, katılımcıları, taslağı ve kontrolü yönetir. `epoch` kontrol değiştiğinde, `seq` taslak kaydedildiğinde artar. `rosterVersion` katılımcılar, roller, kontrol isteği veya kontrol modu değiştiğinde artar. Bu sayede geç gelen yanıtlar eski yetkileri geri getirmez. Aynı odaya yeni bir davetle giren üyenin `joinedAt` değeri değişir ve eski bağlantısı kapanır. Açık odada sıradan proje kayıtları engellenir. Oturum kaydı, açılıştaki proje sürümünü denetler.
 - `/ws/studio` için kimlik doğrulamalı HTTP çağrısı 30 saniyelik tek kullanımlık bilet üretir. İlk mesaj bileti taşır. Bağlantı panel konumları, seçimler, imleçler ve oda durumunu iletir. Proje taslağı HTTP üzerinden kaydedilir.
 - Oturumdaki `/playback` çağrısı her kontrol devri ve taslak sürümü için yalnızca son geçerli konumu tutar. Geç gelen eski konum bir durdurma işlemini geri alamaz. `/messages` çağrılarında sunucu göndereni doğrular ve oda içinde sıra numarası verir. Odaya son mesajın numarası bildirilir. Mesaj metni yalnızca üye denetiminden geçen HTTP okumasıyla alınır.
-- İstemci önce bir bilet ister. API odanın adresini `wsUrl` ile döndürür. Sunucu adresi tanımlanmamışsa üretimde göreli `/api` ile HTTP çalışmaya devam eder. Geliştirmede API’nin kendi WebSocket yolu kullanılabilir.
+- İstemci önce bir bilet ister. API özel sunucu için `wsUrl`, Vercel üzerinde aynı adrese bağlanmak için `sameOriginWs: true` döndürür. İkisi de yoksa üretimde göreli `/api` ile HTTP çalışmaya devam eder.
+
+## Vercel üzerinde aynı adresten bağlantı
+
+[Fluid compute](https://vercel.com/docs/functions/websockets) açıkken `/ws/studio` ve `/ready` isteklerini `api/studio-ws.ts` karşılar. API geçişleri 018’e ulaşmış olmalıdır. Sorgular uygulamanın bağlantı havuzunu, PostgreSQL LISTEN ise doğrudan bağlantıyı kullanır. Özel `STUDIO_WS_DATABASE_URL` yoksa `DATABASE_URL_UNPOOLED` veya DAWG Neon entegrasyonunun `dawg_DATABASE_URL_UNPOOLED` adresi kullanılır. Adresler aynı veritabanına ait olmalıdır. `STUDIO_WS_URLS` tanımlıysa özel oda sunucuları önceliklidir.
+
+Her işlev örneği eşzamanlı bağlantılar arasında bir dinleyici paylaşır ve son bağlantı kapanınca dinlemeyi bırakır. İşlevin 300 saniyelik sınırında istemci yeniden bilet alır. İlk yetkili oda yanıtı gelene kadar HTTP kullanır. Farklı örneklerdeki katılımcılar için ekran örnekleri birleştirilir, gönderen başına en fazla 100 ms’de bir son görünüm kaydedilir. PostgreSQL bildirimi yalnız oda kimliği, kontrol dönemi ve yön taşır. Çalma konumu ve sohbetin son sıra numarası kayıt tamamlandığında diğer örneklerdeki üyelere ulaşır.
+
+Yerel denemede API’yi `VERCEL=1` ve deneme anahtarlarıyla başlatın. İki farklı yerel portta `api/studio-ws.ts` dosyasının varsayılan HTTP sunucusunu çalıştırın. `TEST_STUDIO_WS_URL` ve `TEST_STUDIO_WS_SECOND_URL` bu süreçlerin tam `ws://127.0.0.1:<port>/ws/studio` adresleriyken aşağıdaki oda testlerini çalıştırın.
 
 ## Kalıcı oda sunucusu
 
