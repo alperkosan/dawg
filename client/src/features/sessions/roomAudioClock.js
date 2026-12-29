@@ -5,6 +5,7 @@ const step = n => Number.isFinite(n) && n >= 0 && n <= 1e6;
 export function validClock(p) {
   return !!p && index(p.epoch) && index(p.n) && index(p.seq)
     && ['pattern', 'song'].includes(p.mode) && ['playing', 'paused', 'stopped'].includes(p.state)
+    && (p.outputDelayMs === undefined || (Number.isFinite(p.outputDelayMs) && p.outputDelayMs >= 0 && p.outputDelayMs <= 1000))
     && step(p.step) && Number.isFinite(p.bpm) && p.bpm >= 1 && p.bpm <= 999
     && (p.patternId === null || (typeof p.patternId === 'string' && p.patternId.length > 0 && p.patternId.length <= 160))
     && (p.loop === null || (step(p.loop?.start) && step(p.loop?.end) && p.loop.end - p.loop.start >= 1));
@@ -42,4 +43,23 @@ export function driftMs(local, target, { loop, bpm }, tempoMap) {
     return Math.min(distance, duration(loop.start, loop.end) - distance);
   }
   return distance;
+}
+
+// The output clock maps a rendered frame to the instant it reaches the device.
+// Reading both clocks together also covers the render buffer; adding baseLatency
+// or outputLatency again would count some of that path twice.
+export function outputDelayMs(controller, now = performance.now()) {
+  const ctx = controller.audioEngine?.audioContext;
+  if (ctx?.state !== 'running' || !ctx.getOutputTimestamp) return undefined;
+  const stamp = ctx.getOutputTimestamp();
+  const time = ctx.currentTime;
+  if (!(stamp?.contextTime > 0) || !(stamp.performanceTime > 0)
+      || stamp.contextTime > time || Math.abs(stamp.performanceTime - now) > 500) return undefined;
+  // At start/seek the transport can still be holding the first step during
+  // pre-roll. Its scheduled instant is then later than the current render tick.
+  const t = controller.transport;
+  const scheduled = controller.isPlaying && t?.getExactCurrentTick && t.tickToAudioTime
+    ? t.tickToAudioTime(t.getExactCurrentTick(time)) : time;
+  const ms = (Math.max(time, scheduled) - stamp.contextTime) * 1000 + stamp.performanceTime - now;
+  return Number.isFinite(ms) && ms >= 0 && ms <= 1000 ? ms : undefined;
 }

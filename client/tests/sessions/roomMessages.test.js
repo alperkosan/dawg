@@ -90,3 +90,38 @@ it('prevents empty, oversized and read-only submissions without a round trip', (
   expect(state().send('too late')).toBe(false);
   expect(studioRequest).not.toHaveBeenCalled();
 });
+
+it('preserves the first visible message when a new listener joins behind a private history boundary', async () => {
+  const read = Promise.withResolvers();
+  studioRequest.mockReturnValueOnce(read.promise).mockResolvedValueOnce({ messages: [{ ...other, id: 8 }] });
+  const members = [{ id: 'me', role: 'listener' }, { id: 'them', role: 'owner' }, { id: 'third', role: 'editor' }];
+  useSessions.setState({ session: { ...room, members, messageId: 7 } });
+  useSessions.setState({ session: { ...room, members, messageId: 8 } });
+  read.resolve({ messages: [] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(studioRequest.mock.calls[1][0]).toBe('/sessions/first/messages?afterId=7');
+  expect(state().messages).toEqual([{ ...other, id: 8 }]);
+  studioRequest.mockResolvedValueOnce({ message: { ...other, userId: 'me', id: 9 } });
+  expect(state().send('Merhaba')).toBe(true);
+  useSessions.setState({ session: { ...room, members: members.slice(1) } });
+  expect(state().send('Ayrıldım')).toBe(false);
+});
+
+it('clears an earlier membership and ignores stale replies even when the same user rejoins the same room', async () => {
+  const read = Promise.withResolvers();
+  const join = (joinedAt, messageId, role) => useSessions.setState({ session: {
+    ...room, members: [{ id: 'me', joinedAt, role }, { id: 'them', role: 'owner' }], messageId,
+  } });
+  studioRequest.mockResolvedValueOnce({ messages: [other] }).mockReturnValueOnce(read.promise)
+    .mockResolvedValueOnce({ messages: [] });
+  join('old', 1, 'editor');
+  await vi.advanceTimersByTimeAsync(0);
+  join('old', 2, 'listener');
+  expect(state().messages).toEqual([other]);
+  join('new', 2, 'listener');
+  expect(studioRequest.mock.calls[1][2].aborted).toBe(true);
+  expect(state()).toMatchObject({ messages: [], unread: 0 });
+  read.resolve({ messages: [{ ...other, id: 2 }] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state()).toMatchObject({ messages: [], unread: 0 });
+});

@@ -11,7 +11,7 @@ export function studioRequest(path, body, signal) {
 
 // The short-lived ticket is sent only in the first frame. Both transports carry
 // the same allowlisted panel geometry. Project contents have a separate revision.
-export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isPilot, onClose }) {
+export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isPilot, canPoint = () => !isPilot(), onClose }) {
   const base = '/sessions/' + id;
   const controller = new AbortController();
   const { signal } = controller;
@@ -43,17 +43,18 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
   }
   let last = null;
   let dirty = false, point = null;
-  const accept = ({ session, frame, point, closed, playback }) => {
+  const accept = ({ session, frame, point: incomingPoint, closed, playback }) => {
     if (signal.aborted) return;
     if (closed) return denied();
-    if (session) onSession(session);
+    if (session && onSession(session) === false) return false;
+    if (session && !canPoint()) point = null;
     const sample = playback || session?.playback;
     if (sample && !isPilot() && (!lastAudio || sample.epoch > lastAudio.epoch ||
         (sample.epoch === lastAudio.epoch && sample.n > lastAudio.n))) {
       lastAudio = sample;
       onPlayback?.(sample, clock.age(sample.at));
     }
-    if (point && isPilot()) onPointer(point);
+    if (incomingPoint && isPilot()) onPointer(incomingPoint);
     if (frame && !isPilot()) onFrame(frame);
   };
   // Keep an audible background tab on the transport, without broadcasting
@@ -62,7 +63,7 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
     if (poll.aborted) return;
     try {
       if (!document.hidden || !isPilot()) {
-        const packet = document.hidden ? undefined : isPilot() ? (dirty && last ? last : undefined) : (point ? { point } : undefined);
+        const packet = document.hidden ? undefined : isPilot() ? (dirty && last ? last : undefined) : (point && canPoint() ? { point } : undefined);
         dirty = false;
         point = null;
         const sent = clock.now();
@@ -73,7 +74,7 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
       }
     } catch (error) {
       if (poll.aborted) return;
-      if (error.status === 401 || error.status === 403) return denied();
+      if (error.status === 401 || (error.status === 403 && error.code !== 'LISTENER_ONLY')) return denied();
       dirty = true;
     }
     if (!poll.aborted) timer = setTimeout(() => exchange(poll), document.hidden ? 1500 : 480);
@@ -115,12 +116,12 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
         livePlayback = msg.livePlayback === true;
         stopPolling();
       }
-      accept(msg);
+      if (accept(msg) === false) return;
       // A new gateway has no memory of the last layout already sent via HTTP.
       if (msg.session && last && last.epoch === msg.session.epoch && (first || dirty) && isPilot()) {
         dirty = !send(last);
       }
-      if (first && point && point.epoch === msg.session.epoch && !isPilot()) send({ point });
+      if (first && point && point.epoch === msg.session.epoch && canPoint()) send({ point });
       if (first) point = null;
     },
   });
@@ -137,7 +138,7 @@ export function connectView(id, { onSession, onFrame, onPointer, onPlayback, isP
       publish();
     },
     point(value) {
-      if (signal.aborted || isPilot()) return;
+      if (signal.aborted || !canPoint()) return;
       point = send({ point: value }) ? null : value;
     },
     send(frame) {

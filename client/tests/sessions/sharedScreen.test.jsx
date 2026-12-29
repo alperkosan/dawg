@@ -16,7 +16,9 @@ import {
 const stores = [usePanelsStore, useArrangementStore, useInstrumentsStore, useMixerStore];
 const states = () => stores.map(store => store.getState());
 const layout = () => readLayout(...states());
-const session = { id: 'room', pilotId: 'pilot', epoch: 3, members: [{ id: 'pilot', displayName: 'Ada' }] };
+const session = { id: 'room', pilotId: 'pilot', epoch: 3, members: [
+  { id: 'pilot', displayName: 'Ada' }, { id: 'guest', displayName: 'Efe' },
+] };
 const sent = vi.fn();
 const frame = (n, data) => ({ v: 1, n, epoch: 3, ...data });
 
@@ -195,7 +197,7 @@ describe('DAWG Sessions · shared view', () => {
 
 const bounds = { left: 100, top: 60, width: 900, height: 600 };
 function freeRoom({ freeControl = true, user = 'guest' } = {}) {
-  const room = { ...session, freeControl, members: [...session.members, { id: 'guest', displayName: 'Efe' }] };
+  const room = { ...session, freeControl };
   const requestControl = vi.fn(() => true);
   const sendPointer = vi.fn();
   useAuthStore.setState({ user: { id: user } });
@@ -222,6 +224,43 @@ function gesture(button, x, y, { drag = 0, touch = false, cancel = false } = {})
 }
 
 describe('DAWG Sessions · free control', () => {
+  it('locks listeners out of gestures and pointer publishing even in free control', () => {
+    const { room, surface, sendPointer, requestControl } = freeRoom();
+    const members = [{ ...room.members[0], role: 'owner' }, { ...room.members[1], role: 'listener' }];
+    act(() => useSessions.setState({ session: { ...room, members } }));
+    expect(document.querySelector('.session-takeover')).toBeNull();
+    expect(document.querySelector('[data-session-workspace]')).toHaveAttribute('inert');
+    fireEvent(surface, new MouseEvent('pointermove', { bubbles: true, clientX: 550, clientY: 360 }));
+    act(() => vi.advanceTimersByTime(100));
+    expect(sendPointer).not.toHaveBeenCalled();
+    expect(requestControl).not.toHaveBeenCalled();
+    act(() => useSessions.setState({ session: room }));
+    expect(document.querySelector('.session-takeover')).not.toBeNull();
+    act(() => useSessions.setState({ session: { ...room, members: [...members.slice(0, 1), room.members[1],
+      { id: 'other', role: 'editor' }], requestedBy: 'other' } }));
+    expect(document.querySelector('.session-takeover')).toBeNull();
+  });
+
+  it('shows separate named pointers for editors and never attributes a listener or ambiguous point', () => {
+    const { room } = freeRoom({ user: 'pilot' });
+    const members = [...room.members, { id: 'two', role: 'editor', displayName: 'Ali' },
+      { id: 'listener', role: 'listener', displayName: 'Ece' }];
+    act(() => useSessions.setState({ session: { ...room, members } }));
+    const pointers = [...document.querySelectorAll('.session-pointer')];
+    expect(pointers.map(el => el.textContent)).toEqual(['Efe', 'Ali']);
+    const point = { epoch: 3, x: 0.25, y: 0.5 };
+    receivePointer(point);
+    receivePointer({ ...point, userId: 'listener' });
+    expect(pointers.every(el => el.hidden)).toBe(true);
+    receivePointer({ ...point, userId: 'two' });
+    expect(pointers.map(el => el.hidden)).toEqual([true, false]);
+    receivePointer({ ...point, userId: 'guest' });
+    expect(pointers.map(el => el.hidden)).toEqual([false, false]);
+    act(() => useSessions.setState({ session: { ...room, members, pilotId: 'two', epoch: 4 } }));
+    expect(document.querySelectorAll('.session-pointer')).toHaveLength(1);
+    expect(document.querySelector('.session-pointer')).toHaveTextContent('Ali');
+  });
+
   it('only the first tap requests a handoff, nothing is replayed into the editor', async () => {
     const { button, room, requestControl, surface } = freeRoom();
     const editorClick = vi.fn();

@@ -117,3 +117,31 @@ it('enables blocked audio through a user gesture, mutes locally and follows the 
   expect(screen.getByRole('group', { name: 'Ortak dinleme' })).toBeInTheDocument();
   expect(useSessions.getState().requestControl).not.toHaveBeenCalled();
 });
+
+it('keeps listener chat writable and identifies multiple authors after one editor leaves', () => {
+  const guest = { id: 'c', displayName: 'Can', role: 'listener', online: true };
+  const group = { ...room, members: [owner, peer, guest] };
+  useAuthStore.setState({ user: guest });
+  useSessions.setState({ session: group });
+  useRoomChat.setState({ open: true, messages: [message, { ...message, id: 2, userId: owner.id, text: 'Tamam' }] });
+  const { rerender } = render(<SessionBar session={group} />);
+  const log = within(screen.getByRole('log'));
+  expect(log.getByText('efe')).toBeInTheDocument();
+  expect(log.getByText('Ada')).toBeInTheDocument();
+  rerender(<SessionBar session={{ ...group, members: [owner, guest] }} />);
+  fireEvent.change(input(), { target: { value: 'Dinliyorum' } });
+  fireEvent.click(button('Gönder'));
+  expect(chat().send).toHaveBeenCalledWith('Dinliyorum');
+  expect(useSessions.getState().requestControl).not.toHaveBeenCalled();
+});
+
+it('preserves drafts across role changes but clears them on rejoining the same room', () => {
+  useRoomChat.setState({ open: true });
+  const sameRoom = (joinedAt, role) => ({ ...room, members: [owner, { ...peer, joinedAt, role }] });
+  const { rerender } = render(<SessionBar session={sameRoom('2026-12-29T12:00:00Z', 'editor')} />);
+  fireEvent.change(input(), { target: { value: 'Özel not' } });
+  rerender(<SessionBar session={sameRoom('2026-12-29T12:00:00Z', 'listener')} />);
+  expect(input()).toHaveValue('Özel not');
+  rerender(<SessionBar session={sameRoom('2026-12-29T13:00:00Z', 'listener')} />);
+  expect(input()).toHaveValue('');
+});

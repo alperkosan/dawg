@@ -5,9 +5,13 @@ import { getDatabase } from '../services/database.js';
 import { listStudioMessages, postStudioMessage } from '../services/studioMessages.js';
 import {
   acceptStudioInvite, dismissInvite, endStudio, handoffControl, inviteToStudio,
-  leaveStudio, requestControl, setControlMode, studioProjects, studioSnapshot, studioSync, writeStudioSnapshot,
+  leaveStudio, moderateStudioMember, requestControl, setControlMode, studioProjects, studioSnapshot, studioSync, writeStudioSnapshot,
 } from '../services/studioSessions.js';
 import { ForbiddenError } from '../utils/errors.js';
+
+declare module 'fastify' {
+  interface FastifyRequest { studioSessionId?: string }
+}
 
 const uuid = z.string().uuid().transform(s => s.toLowerCase());
 const params = z.object({ id: uuid });
@@ -16,7 +20,9 @@ const heartbeat = z.object({
   visibleUserIds: z.array(uuid).max(250).default([]),
   search: z.string().trim().max(100).default(''),
 });
-const invite = z.object({ toUserId: uuid, projectId: uuid });
+const role = z.enum(['editor', 'listener']);
+const invite = z.object({ toUserId: uuid, projectId: uuid, role: role.optional(), sessionId: uuid.optional() }).strict();
+const memberParams = params.extend({ userId: uuid });
 const control = z.object({ epoch: z.number().int().positive() });
 const checkpoint = control.extend({ seq: z.number().int().nonnegative() });
 const transfer = checkpoint.partial({ seq: true });
@@ -53,10 +59,14 @@ export async function studioRoutes(server: FastifyInstance) {
   server.get('/projects', async req => studioProjects(req.user.userId));
 
   server.post('/invites', { config: { rateLimit: { max: 120, timeWindow: 60_000 } } }, async req => {
-    const { projectId, toUserId } = invite.parse(req.body);
-    return inviteToStudio(req.user.userId, toUserId, projectId);
+    const { projectId, toUserId, role, sessionId } = invite.parse(req.body);
+    return inviteToStudio(req.user.userId, toUserId, projectId, role, sessionId);
   });
-  server.post('/invites/:id/accept', async req => acceptStudioInvite(req.user.userId, params.parse(req.params).id));
+  server.post('/invites/:id/accept', async req => {
+    const result = await acceptStudioInvite(req.user.userId, params.parse(req.params).id);
+    req.studioSessionId = result.session.id;
+    return result;
+  });
   server.post('/invites/:id/decline', async req => dismissInvite(req.user.userId, params.parse(req.params).id, false));
   server.post('/invites/:id/cancel', async req => dismissInvite(req.user.userId, params.parse(req.params).id, true));
 
@@ -81,12 +91,21 @@ export async function studioRoutes(server: FastifyInstance) {
   server.post('/sessions/:id/request', frequent, async req =>
     requestControl(req.user.userId, params.parse(req.params).id, control.strict().parse(req.body).epoch));
   server.post('/sessions/:id/handoff', frequent, async req => {
-    const { epoch, seq } = transfer.strict().parse(req.body);
-    return handoffControl(req.user.userId, params.parse(req.params).id, epoch, seq);
+    const { epoch, seq, toUserId } = transfer.extend({ toUserId: uuid.optional() }).strict().parse(req.body);
+    return handoffControl(req.user.userId, params.parse(req.params).id, epoch, seq, false, toUserId);
   });
   server.post('/sessions/:id/pass', frequent, async req => {
-    const { epoch, seq } = checkpoint.strict().parse(req.body);
-    return handoffControl(req.user.userId, params.parse(req.params).id, epoch, seq, true);
+    const { epoch, seq, toUserId } = checkpoint.extend({ toUserId: uuid.optional() }).strict().parse(req.body);
+    return handoffControl(req.user.userId, params.parse(req.params).id, epoch, seq, true, toUserId);
+  });
+  server.post('/sessions/:id/members/:userId/role', async req => {
+    const { id, userId } = memberParams.parse(req.params);
+    const input = control.extend({ role }).strict().parse(req.body);
+    return moderateStudioMember(req.user.userId, id, input.epoch, userId, input.role);
+  });
+  server.post('/sessions/:id/members/:userId/remove', async req => {
+    const { id, userId } = memberParams.parse(req.params);
+    return moderateStudioMember(req.user.userId, id, control.strict().parse(req.body).epoch, userId);
   });
   server.post('/sessions/:id/leave', async req =>
     leaveStudio(req.user.userId, params.parse(req.params).id, control.parse(req.body).epoch));

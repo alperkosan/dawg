@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { idleDetector } from '@/lib/utils/IdleDetector';
 import { NativeTransportSystem } from '@/lib/core/NativeTransportSystem';
 import { TempoMap } from '@/lib/automation/tempoMap';
 import { TransportController } from '@/lib/core/TransportController';
@@ -6,7 +7,7 @@ import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useSessions } from '@/features/sessions/useSessions';
 import { startRoomAudio, useRoomAudio } from '@/features/sessions/useRoomAudio';
-import { driftMs, projectedStep, validClock } from '@/features/sessions/roomAudioClock';
+import { driftMs, outputDelayMs, projectedStep, validClock } from '@/features/sessions/roomAudioClock';
 import { watchTransfer } from '@/features/sessions/autoPass';
 
 const session = { id: 'room', pilotId: 'pilot', epoch: 3, seq: 4 };
@@ -16,6 +17,20 @@ const packet = (n, changes) => ({
 });
 
 describe('Sessions · room clock', () => {
+  it('maps a scheduled first step to the device clock and rejects stale timestamps', () => {
+    const ctx = { state: 'running', currentTime: 5, baseLatency: 0.02, outputLatency: 0.08,
+      getOutputTimestamp: () => ({ contextTime: 4.9, performanceTime: 990 }) };
+    const controller = { audioEngine: { audioContext: ctx }, isPlaying: true,
+      transport: { getExactCurrentTick: () => 0, tickToAudioTime: () => 5.02 } };
+    expect(outputDelayMs(controller, 1000)).toBeCloseTo(110);
+    expect(outputDelayMs(controller, 1900)).toBeUndefined();
+    ctx.getOutputTimestamp = () => ({ contextTime: 0, performanceTime: 0 });
+    expect(outputDelayMs(controller, 100)).toBeUndefined();
+    expect(validClock(packet(1, { outputDelayMs: -1 }))).toBe(false);
+    expect(validClock(packet(1, { outputDelayMs: 1001 }))).toBe(false);
+    expect(validClock(packet(1, { outputDelayMs: NaN }))).toBe(false);
+  });
+
   it('allows a lead-in, and measures through a loop seam in both directions', () => {
     const data = packet(1, { loop: { start: 16, end: 32 } });
     expect(projectedStep(data, 250)).toBe(10);
@@ -203,6 +218,22 @@ describe('Sessions · local TransportController', () => {
     expect(engine.playbackFacade.play).toHaveBeenCalledOnce();
   });
 
+  it('keeps listening through role and roster changes without republishing or restarting', async () => {
+    const owner = { id: 'pilot', role: 'owner' };
+    const listener = { id: 'guest', role: 'listener' };
+    room({ members: [owner, listener] });
+    const { receive } = open();
+    receive(packet(1));
+    await wait();
+    room({ members: [owner, listener, { id: 'other', role: 'editor' }], rosterVersion: 2 });
+    room({ members: [owner, { ...listener, role: 'editor' }], rosterVersion: 3 });
+    room({ members: [owner, listener], rosterVersion: 4 });
+    await wait(1200);
+    expect(c.isPlaying).toBe(true);
+    expect(engine.playbackFacade.play).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+  });
+
   it('retains a moving playhead across both handoffs and ignores the old pilot', async () => {
     const { receive } = open();
     receive(packet(1));
@@ -221,6 +252,76 @@ describe('Sessions · local TransportController', () => {
     expect(engine.playbackFacade.play).toHaveBeenCalledOnce();
     expect(engine.playbackFacade.jumpToStep).not.toHaveBeenCalled();
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it('projects a shared play command to the local output time, including pre-roll only on start', async () => {
+    await wait(1000);
+    engine.audioContext.currentTime = 2;
+    engine.audioContext.getOutputTimestamp = () => ({ contextTime: 1.96, performanceTime: performance.now() });
+    engine.playbackService = { getStartDelay: vi.fn(() => 0.020) };
+    const { receive } = open();
+    receive(packet(1, { outputDelayMs: 90 }), 130);
+    await wait();
+    // 130 ms in flight, 40 ms local queue, 20 ms pre-roll, 90 ms pilot queue.
+    expect(engine.playbackFacade.play.mock.calls[0][0]).toBeCloseTo(8.8);
+    receive(packet(2, { outputDelayMs: 90 }), 150);
+    await wait();
+    expect(engine.playbackService.getStartDelay).toHaveBeenCalledOnce();
+    expect(engine.playbackFacade.jumpToStep).not.toHaveBeenCalled();
+  });
+
+  it('waits for a slower pilot output and cancels an obsolete pending start', async () => {
+    await wait(1000);
+    engine.audioContext.currentTime = 5;
+    engine.audioContext.getOutputTimestamp = () => ({ contextTime: 4.98, performanceTime: performance.now() });
+    const { receive } = open();
+    receive(packet(1, { outputDelayMs: 120 }));
+    await wait(50);
+    expect(c.isPlaying).toBe(false);
+    receive(packet(2, { state: 'stopped' }));
+    await wait(200);
+    expect(engine.playbackFacade.play).not.toHaveBeenCalled();
+    receive(packet(3, { outputDelayMs: 120 }));
+    await wait(110);
+    expect(c.isPlaying).toBe(true);
+    expect(c.getCurrentStep()).toBeCloseTo(8, 1);
+  });
+
+  it('wakes an idle listener on shared play and ignores a delayed wake after mute', async () => {
+    const ctx = engine.audioContext;
+    const events = new EventTarget();
+    ctx.addEventListener = events.addEventListener.bind(events);
+    ctx.removeEventListener = events.removeEventListener.bind(events);
+    const { receive } = open();
+    const wake = vi.spyOn(idleDetector, 'markActive').mockImplementation(() => { idleDetector.isIdle = false; });
+    const wasIdle = idleDetector.isIdle;
+    try {
+      idleDetector.isIdle = true;
+      ctx.state = 'suspended';
+      receive(packet(1));
+      await wait();
+      expect(wake).toHaveBeenCalledOnce();
+      expect(c.isPlaying).toBe(false);
+      ctx.state = 'running';
+      events.dispatchEvent(new Event('statechange'));
+      await wait();
+      expect(c.isPlaying).toBe(true);
+
+      receive(packet(2, { state: 'stopped' }));
+      await wait();
+      ctx.state = 'suspended';
+      idleDetector.isIdle = true;
+      receive(packet(3));
+      await wait();
+      useRoomAudio.getState().setListening(false);
+      ctx.state = 'running';
+      events.dispatchEvent(new Event('statechange'));
+      await wait();
+      expect(c.isPlaying).toBe(false);
+    } finally {
+      idleDetector.isIdle = wasIdle;
+      wake.mockRestore();
+    }
   });
 
   it('keeps listening local, unlocks browser audio on a gesture and catches up when re-enabled', async () => {

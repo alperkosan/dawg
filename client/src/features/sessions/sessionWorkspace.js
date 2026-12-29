@@ -7,6 +7,7 @@ import { connectView, studioRequest } from './sessionTransport';
 import { bindWorkspace, receiveFrame, receiveSession, sessionError, checkMembership, useSessions } from './useSessions';
 import { prepareStudioWrite, readStudioDraft } from './draftChanges';
 import { watchTransfer } from './autoPass';
+import { canEditSession, isSessionPilot } from './sessionRoles';
 import { receivePointer } from './sessionPointer';
 import { startRoomChat } from './useRoomChat';
 import { startRoomAudio } from './useRoomAudio';
@@ -47,10 +48,13 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
   let pending, saving, loading, retry;
   let supportsDelta = false;
   const here = () => !signal.aborted && state().session?.id === roomId;
-  const isPilot = () => here() && state().session.pilotId === userId;
+  const isPilot = () => here() && isSessionPilot(state().session, userId);
   const hasRevision = room => room.id === roomId && room.seq === seq && room.epoch === epoch;
   const transport = connectView(roomId, {
-    isPilot, onFrame: receiveFrame, onSession: receiveSession,
+    isPilot,
+    canPoint: () => here() && canEditSession(state().session, userId) && !isPilot(),
+    onFrame: frame => { if (here()) receiveFrame(frame); },
+    onSession: session => !signal.aborted && session.id === roomId && receiveSession(session),
     onPlayback: (packet, ageMs) => audio.receive(packet, ageMs),
     onPointer: point => { if (here() && point.epoch === state().session.epoch) receivePointer(point); },
     onClose: () => { if (here()) checkMembership(); },
@@ -146,7 +150,11 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
     load().catch(error => {
       if (signal.aborted) return;
       report(error);
-      if (error.status === 404 || error.status === 403) return onUnavailable();
+      if (error.status === 404 || error.status === 403) {
+        close();
+        checkMembership();
+        return onUnavailable();
+      }
       retry = setTimeout(() => { retry = null; reconcile(); }, 3000);
     }).finally(() => {
       loading = false;
@@ -157,10 +165,11 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
   patch({ blocked: true, ready: false });
   const stopChat = startRoomChat({ roomId, userId });
   const audio = startRoomAudio({ roomId, userId, send: transport.playback });
-  const unbind = bindWorkspace({ hasRevision, flush, send: transport.send, point: transport.point });
+  const unbind = bindWorkspace({ userId, hasRevision, flush, send: transport.send, point: transport.point });
   const stopPass = watchTransfer(useSessions, userId, roomId, () => state().passControl());
   const stop = useSessions.subscribe((next, prev) => {
-    if (next.session && next.session !== prev.session && next.session.id === roomId) reconcile();
+    if (prev.session?.id === roomId && next.session?.id !== roomId) close();
+    else if (next.session && next.session !== prev.session && next.session.id === roomId) reconcile();
   });
   const changes = ['pointerup', 'keyup', 'drop', 'change', 'wheel', 'input'];
   for (const key of changes) window.addEventListener(key, edited, { capture: true, passive: true });
@@ -170,7 +179,12 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
   });
   window.addEventListener('beforeunload', beforeUnload);
   reconcile();
-  return () => {
+  return close;
+
+  // Membership can end before React unmounts the workspace. Drop outstanding
+  // reads and the old socket immediately so neither can reopen a departed room.
+  function close() {
+    if (signal.aborted) return;
     clearTimeout(pending);
     clearTimeout(retry);
     controller.abort();
@@ -186,5 +200,5 @@ export function openSessionWorkspace(roomId, userId, onUnavailable) {
     replaceWorkspace();
     if (usePlaybackStore.getState().isPlaying) usePlaybackStore.getState().handleStop();
     patch({ ready: false, blocked: false });
-  };
+  }
 }

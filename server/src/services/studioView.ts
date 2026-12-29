@@ -30,9 +30,10 @@ export async function saveView(room: string, user: string, epoch: number, packet
     WITH stale AS (DELETE FROM studio_views WHERE sent_at < now()-interval '2 minutes' AND session_id<>$1)
     INSERT INTO studio_views(session_id,epoch,frame)
     SELECT id,epoch,$3::jsonb || CASE WHEN $5 THEN '{}'::jsonb
-      ELSE jsonb_build_object('pointAt', now()) END FROM studio_sessions
-    WHERE id=$1 AND epoch=$2 AND ended_at IS NULL AND (pilot_id=$4)=$5
-      AND (owner_id=$4 OR (guest_id=$4 AND guest_left_at IS NULL))
+      ELSE jsonb_build_object('pointAt', now(), 'pointUserId', $4::uuid) END FROM studio_sessions s
+    WHERE s.id=$1 AND s.epoch=$2 AND s.ended_at IS NULL AND (s.pilot_id=$4)=$5
+      AND EXISTS (SELECT 1 FROM studio_session_members m JOIN users u ON u.id=m.user_id AND u.is_active
+                  WHERE m.session_id=s.id AND m.user_id=$4 AND m.left_at IS NULL AND m.role IN ('owner','editor'))
     ON CONFLICT (session_id) DO UPDATE SET epoch=EXCLUDED.epoch,
       frame=CASE WHEN studio_views.epoch=EXCLUDED.epoch THEN studio_views.frame || EXCLUDED.frame
             ELSE EXCLUDED.frame END, sent_at=now()
@@ -45,9 +46,17 @@ export async function saveView(room: string, user: string, epoch: number, packet
 export async function readView(room: string, epoch: number, notifyPilot?: boolean) {
   const { rows } = await getDatabase().query(
     `SELECT (SELECT CASE WHEN (frame->>'pointAt')::timestamptz > now()-interval '1 second'
+       AND EXISTS (SELECT 1 FROM studio_session_members m WHERE m.session_id=$1 AND m.left_at IS NULL
+                   AND m.role IN ('owner','editor') AND m.user_id=(frame->>'pointUserId')::uuid)
        THEN frame ELSE frame - 'point' END FROM studio_views
        WHERE session_id=$1 AND epoch=$2 AND sent_at > now()-interval '10 seconds') AS frame,
        CASE WHEN $3::text IS NOT NULL THEN pg_notify('dawg_studio_view', $3) END`,
     [room, epoch, notifyPilot == null ? null : room + ':' + epoch + (notifyPilot ? ':pilot' : ':guest')]);
-  return rows[0]?.frame as { frame?: z.infer<typeof frameSchema>; point?: z.infer<typeof pointSchema> } | undefined;
+  return rows[0]?.frame as { pointUserId?: string; frame?: z.infer<typeof frameSchema>; point?: z.infer<typeof pointSchema> } | undefined;
+}
+
+// Two-person clients expect the original point shape. With several editors,
+// identify the sender from the authenticated connection, never from input.
+export function pointForPilot(view: { point?: z.infer<typeof pointSchema>; pointUserId?: string } | undefined, size: number) {
+  return view?.point && size > 2 && view.pointUserId ? { ...view.point, userId: view.pointUserId } : view?.point;
 }

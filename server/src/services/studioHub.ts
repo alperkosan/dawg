@@ -5,7 +5,7 @@ import { config } from '../config/index.js';
 import { getDatabase } from './database.js';
 import { parsePlayback } from './studioPlayback.js';
 import { getStudioSession, studioPeerStates, type Session } from './studioSessions.js';
-import { frameSchema, pointSchema, readView, saveView, type ViewPacket } from './studioView.js';
+import { frameSchema, pointForPilot, pointSchema, readView, saveView, type ViewPacket } from './studioView.js';
 
 type Peer = {
   socket: WebSocket;
@@ -33,10 +33,22 @@ function emit(socket: WebSocket, packet: object, essential = false) {
   socket.send(JSON.stringify(packet));
 }
 
+function canPublish(session: Session, user: string) {
+  return session.members.some(m => m.id === user && (m.role === 'owner' || m.role === 'editor'));
+}
+
 function installState(peer: Peer, session: Session | null) {
   if (!session) { peer.socket.close(1008); return; }
-  if (session.epoch < peer.session.epoch || session.seq < peer.session.seq) return;
-  if (peer.session.epoch !== session.epoch) peer.latest = undefined;
+  if (session.epoch < peer.session.epoch || session.seq < peer.session.seq ||
+      session.rosterVersion < peer.session.rosterVersion) return;
+  // A quick removal and re-invite can collapse into a single refresh.
+  // The previous socket may not survive into the new membership.
+  if (session.members.find(m => m.id === peer.user)?.joinedAt !==
+      peer.session.members.find(m => m.id === peer.user)?.joinedAt) {
+    peer.socket.close(1008);
+    return;
+  }
+  if (peer.session.epoch !== session.epoch || peer.session.rosterVersion !== session.rosterVersion) peer.latest = undefined;
   peer.session = session;
   emit(peer.socket, { session, livePlayback: true }, true);
 }
@@ -107,7 +119,7 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
     try { packet = parsePlayback(input); } catch { return; }
     const states = await studioPeerStates(id, peers.map(p => p.user));
     const state = states.get(peer.user);
-    if (!state || !room.peers.has(peer) || state.pilotId !== peer.user ||
+    if (!state || !canPublish(state, peer.user) || !room.peers.has(peer) || state.pilotId !== peer.user ||
         state.epoch !== packet.epoch || state.seq !== packet.seq ||
         (state.playback && state.playback.n > packet.n) ||
         (room.lastLive?.epoch === packet.epoch && room.lastLive.n >= packet.n)) return;
@@ -121,12 +133,17 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
 
   function relay(peer: Peer, input: unknown) {
     const { id, pilotId, epoch } = peer.session;
+    if (!canPublish(peer.session, peer.user)) return;
     const pilot = peer.user === pilotId;
     const msg = pilot ? frameSchema.safeParse(input) : pointSchema.safeParse((input as { point?: unknown })?.point);
     if (!msg.success || msg.data.epoch !== epoch) return;
     const packet: ViewPacket = 'v' in msg.data ? { frame: msg.data } : { point: msg.data };
+    const outgoing = 'point' in packet
+      ? { point: pointForPilot({ point: packet.point, pointUserId: peer.user }, peer.session.members.length) }
+      : packet;
     for (const other of rooms.get(id)?.peers ?? []) {
-      if (other.user !== peer.user && other.session.epoch === epoch) emit(other.socket, packet);
+      if (other.user === peer.user || other.session.epoch !== epoch || (!pilot && other.user !== pilotId)) continue;
+      emit(other.socket, outgoing);
     }
     // Keep the last complete layout for mixed HTTP/WS rooms. Pointer-only
     // updates normally omit the layout and mustn't discard it.
@@ -145,16 +162,18 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
     const recipients = [...room.peers].filter(p => p.session.epoch === epoch &&
       (p.user === p.session.pilotId) !== pilot && p.socket.readyState === 1);
     if (!recipients.length) return;
-    const from = recipients.filter(p => p.latest).sort((a, b) => b.latest!.time - a.latest!.time)[0];
+    const from = recipients.filter(p => p.latest && canPublish(p.session, p.user)).sort((a, b) => b.latest!.time - a.latest!.time)[0];
     const sample = from?.latest;
     if (sample && !sample.persisted && Date.now() - sample.time < ('frame' in sample.packet ? 5000 : 1000)) {
       await saveView(id, from.user, epoch, sample.packet);
       sample.persisted = true;
     }
     const view = await readView(id, epoch);
-    const packet = pilot ? view?.frame && { frame: view.frame } : view?.point && { point: view.point };
-    if (!packet) return;
-    for (const peer of recipients) if (peer.session.epoch === epoch && room.peers.has(peer)) emit(peer.socket, packet);
+    if (pilot ? !view?.frame : !view?.point) return;
+    for (const peer of recipients) {
+      if (peer.session.epoch !== epoch || !room.peers.has(peer)) continue;
+      emit(peer.socket, pilot ? { frame: view?.frame } : { point: pointForPilot(view, peer.session.members.length) });
+    }
   }
 
   server.get('/ws/studio', {

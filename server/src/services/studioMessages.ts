@@ -13,15 +13,15 @@ const asMessage = (row: MessageRow): StudioMessage => ({ ...row, createdAt: row.
 const columns = 'id, client_id AS "clientId", user_id AS "userId", text, created_at AS "createdAt"';
 const missing = () => new NotFoundError('Studio session not found', 'SESSION_NOT_FOUND');
 
-// Also used from the socket transport, independently of Fastify's authentication hook.
-// A departed guest loses access immediately. The host can read until the room ends.
-const memberRoom = `SELECT s.id
+// A new invitation never exposes a private conversation from before that
+// membership, including when a former member rejoins the same room.
+const memberRoom = `SELECT s.id, member.joined_after_message_id AS boundary
   FROM studio_sessions s
   JOIN projects p ON p.id=s.project_id AND p.studio_session_id=s.id
   JOIN users host ON host.id=s.owner_id AND host.is_active
-  JOIN users guest ON guest.id=s.guest_id
-  WHERE s.id=$2 AND s.ended_at IS NULL AND p.deleted_at IS NULL
-    AND (s.owner_id=$1 OR (s.guest_id=$1 AND s.guest_left_at IS NULL AND guest.is_active))`;
+  JOIN studio_session_members member ON member.session_id=s.id AND member.user_id=$1 AND member.left_at IS NULL
+  JOIN users account ON account.id=member.user_id AND account.is_active
+  WHERE s.id=$2 AND s.ended_at IS NULL AND p.deleted_at IS NULL`;
 
 export async function listStudioMessages(userId: string, roomId: string, afterId = 0) {
   // A single snapshot checks access and reads messages. LEFT JOIN distinguishes
@@ -31,7 +31,7 @@ export async function listStudioMessages(userId: string, roomId: string, afterId
      SELECT m.* FROM room
        LEFT JOIN LATERAL (
          SELECT ${columns} FROM studio_messages
-         WHERE session_id=room.id AND id>$3 ORDER BY id DESC LIMIT 100
+         WHERE session_id=room.id AND id>GREATEST($3, room.boundary) ORDER BY id DESC LIMIT 100
        ) m ON true ORDER BY m.id`, [userId, roomId, afterId]);
   if (!rows.length) throw missing();
   return { messages: rows.flatMap(row => row.id === null ? [] : [asMessage(row)]) };
@@ -43,13 +43,18 @@ export async function postStudioMessage(userId: string, roomId: string, clientId
     await db.query('BEGIN');
     // Match the lock used by leave/end. Allocate a number only after acquiring
     // it, so another tab cannot see message n+1 ahead of message n.
-    const room = await db.query(memberRoom + ' AND s.guest_left_at IS NULL AND guest.is_active FOR UPDATE OF s',
-      [userId, roomId]);
+    const lock = await db.query(memberRoom + ' FOR UPDATE OF s', [userId, roomId]);
+    if (!lock.rowCount) throw missing();
+    // A removal may have committed while this transaction waited for the
+    // session lock. Re-read membership from a fresh statement snapshot.
+    const room = await db.query(memberRoom + ` AND EXISTS (
+      SELECT 1 FROM studio_session_members other JOIN users u ON u.id=other.user_id AND u.is_active
+      WHERE other.session_id=s.id AND other.user_id<>$1 AND other.left_at IS NULL)`, [userId, roomId]);
     if (!room.rowCount) throw missing();
     const { rows: [existing] } = await db.query<MessageRow>(
       `SELECT ${columns} FROM studio_messages WHERE session_id=$1 AND user_id=$2 AND client_id=$3`,
       [roomId, userId, clientId]);
-    if (existing && existing.text !== text) {
+    if (existing && (existing.id <= room.rows[0].boundary || existing.text !== text)) {
       throw new ConflictError('Message id already used', 'MESSAGE_ID_CONFLICT');
     }
     let message = existing;

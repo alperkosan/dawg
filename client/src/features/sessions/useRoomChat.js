@@ -18,6 +18,29 @@ const copy = (tr, en) => useLocaleStore.getState().locale === 'tr' ? tr : en;
 // The socket/heartbeat announces only the room's latest number. Reading the
 // messages in one ordered batch also heals gaps after sleep or reconnect.
 export function startRoomChat({ roomId, userId }) {
+  let conversation, joinedAt;
+  function sync({ session }) {
+    const member = session?.id === roomId && session.members?.find(person => person.id === userId);
+    // An eviction followed by a quick re-invite can land in one roster
+    // refresh. Abort old reads and clear local history even when the ID matches.
+    if (!member || joinedAt !== member.joinedAt) {
+      conversation?.close();
+      conversation = null;
+    }
+    if (!member) return;
+    joinedAt = member.joinedAt;
+    conversation ??= openConversation(roomId, userId);
+    conversation.sync(session.messageId);
+  }
+  const stop = useSessions.subscribe(sync);
+  sync(useSessions.getState());
+  return () => {
+    stop();
+    conversation?.close();
+  };
+}
+
+function openConversation(roomId, userId) {
   const controller = new AbortController();
   const { signal } = controller;
   const path = '/sessions/' + roomId + '/messages';
@@ -41,13 +64,16 @@ export function startRoomChat({ roomId, userId }) {
   async function read() {
     if (!here() || fetching || timer || latest <= cursor) return;
     fetching = true;
+    const announced = latest;
     try {
       const { messages } = await studioRequest(path + '?afterId=' + cursor, undefined, timeout());
       if (!here()) return;
       confirm(messages);
       // A POST acknowledgement can arrive ahead of someone else's message.
       // Advance the read cursor only from an ordered list, never from a POST.
-      cursor = messages.at(-1)?.id ?? latest;
+      // A new participant cannot read earlier messages. An empty response
+      // covers only what was announced before the request began.
+      cursor = messages.at(-1)?.id ?? announced;
     } catch (error) {
       if (!here() || error.status === 403 || error.status === 404) return;
       useRoomChat.setState({ error: copy('Mesajlar alınamadı. Yeniden deneniyor…', 'Retrying message delivery…') });
@@ -55,12 +81,6 @@ export function startRoomChat({ roomId, userId }) {
       return;
     } finally { fetching = false; }
     if (latest > cursor) read();
-  }
-
-  function sync({ session }) {
-    if (session?.id !== roomId) return;
-    latest = Math.max(latest, session.messageId || 0);
-    read();
   }
 
   function send(raw, clientId = crypto.randomUUID()) {
@@ -90,15 +110,18 @@ export function startRoomChat({ roomId, userId }) {
   };
   active = chat;
   useRoomChat.setState(idle);
-  const stop = useSessions.subscribe(sync);
-  sync(useSessions.getState());
-  return () => {
-    controller.abort();
-    clearTimeout(timer);
-    stop();
-    if (active === chat) {
-      active = null;
-      useRoomChat.setState(idle);
-    }
+  return {
+    sync(messageId) {
+      latest = Math.max(latest, messageId || 0);
+      read();
+    },
+    close() {
+      controller.abort();
+      clearTimeout(timer);
+      if (active === chat) {
+        active = null;
+        useRoomChat.setState(idle);
+      }
+    },
   };
 }

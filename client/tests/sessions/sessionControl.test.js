@@ -47,6 +47,23 @@ describe('hands-free control transfer', () => {
       await tick();
       expect(transfer).not.toHaveBeenCalled();
     });
+  it('withdraws the automatic grant if the requester becomes a listener', async () => {
+    next({ requestedBy: 'guest' });
+    next({ members: [{ id: 'me', role: 'owner' }, { id: 'guest', role: 'listener' }] });
+    await tick();
+    expect(transfer).not.toHaveBeenCalled();
+  });
+
+  it('gives each new requester a separate gesture delay', async () => {
+    next({ requestedBy: 'guest' });
+    await vi.advanceTimersByTimeAsync(20);
+    next({ requestedBy: 'second' });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(transfer).not.toHaveBeenCalled();
+    await tick();
+    expect(transfer).toHaveBeenCalledOnce();
+  });
+
   it('cancels the pending gesture on unmount', async () => {
     next({ requestedBy: 'guest' });
     stop();

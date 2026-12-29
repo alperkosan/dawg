@@ -1,8 +1,10 @@
 import { create } from 'zustand';
+import { idleDetector } from '@/lib/utils/IdleDetector';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useSessions } from './useSessions';
-import { driftMs, projectedStep, validClock } from './roomAudioClock';
+import { isSessionPilot } from './sessionRoles';
+import { driftMs, outputDelayMs, projectedStep, validClock } from './roomAudioClock';
 
 const playback = () => usePlaybackStore.getState();
 const arrangement = () => useArrangementStore.getState();
@@ -32,12 +34,12 @@ function matchSettings(c, packet) {
 
 export function startRoomAudio({ roomId, userId, send }) {
   let closed = false, applying = false, pending = false;
-  let latest, lastSent, unsubscribeController, throttle, starting, expiry;
+  let latest, lastSent, unsubscribeController, throttle, starting, expiry, delayedStart;
   let lastAt = -Infinity, n = 0, moderateDrift = false;
   const session = () => room().session;
   const here = () => !closed && session()?.id === roomId;
   const ready = () => here() && room().ready && room().connected && !room().blocked;
-  const pilot = () => session()?.pilotId === userId;
+  const pilot = () => isSessionPilot(session(), userId);
   const listening = () => useRoomAudio.getState().listening;
   const status = value => {
     if (!closed && useRoomAudio.getState().status !== value) useRoomAudio.setState({ status: value });
@@ -63,6 +65,10 @@ export function startRoomAudio({ roomId, userId, send }) {
       patternId: arrangement().activePatternId ?? null,
       loop: c.loopEnabled ? { start: c.loopStart, end: c.loopEnd } : null,
     };
+    if (state === 'playing') {
+      const delay = outputDelayMs(c);
+      if (delay !== undefined) packet.outputDelayMs = delay;
+    }
     if (!validClock(packet)) return;
     lastSent = packet;
     lastAt = now;
@@ -87,7 +93,16 @@ export function startRoomAudio({ roomId, userId, send }) {
       if (!current()) return;
     }
     matchSettings(c, packet);
-    const position = () => projectedStep(packet, performance.now() - frame.at, c.transport?.tempoMap);
+    const elapsed = (starting = false) => {
+      const now = performance.now();
+      const age = now - frame.at;
+      if (packet.outputDelayMs === undefined) return age;
+      const local = outputDelayMs(c, now);
+      if (local === undefined) return age;
+      const preRoll = starting ? (c.audioEngine.playbackService?.getStartDelay?.() ?? 0) * 1000 : 0;
+      return age + local + preRoll - packet.outputDelayMs;
+    };
+    const position = ms => projectedStep(packet, ms, c.transport?.tempoMap);
     if (state !== 'playing') {
       moderateDrift = false;
       if (state === 'stopped' && (c.isPlaying || c.isPaused)) await c.stop();
@@ -97,17 +112,27 @@ export function startRoomAudio({ roomId, userId, send }) {
       if (Math.abs(c.getCurrentStep() - packet.step) > 0.001) await c.jumpToStep(packet.step);
     } else {
       const ctx = c.audioEngine?.audioContext;
+      // A remote play command is activity too. Wake the local idle manager
+      // without repeatedly trying to unlock a browser-blocked AudioContext.
+      if (ctx?.state === 'suspended' && idleDetector.isIdle) idleDetector.markActive();
       if (ctx && ctx.state !== 'running') return status(ctx.state === 'closed' ? 'error' : 'blocked');
       if (!c.isPlaying) {
         status('syncing');
+        const start = elapsed(true);
+        // A faster device may need to wait for the pilot's first audible frame.
+        // Re-evaluate the latest packet on wake so stop, mute and handoff win.
+        if (start < -3) {
+          delayedStart = setTimeout(sync, -start);
+          return;
+        }
         starting = c;
-        try { await c.play(position()); } finally { starting = null; }
+        try { await c.play(position(start)); } finally { starting = null; }
         if (!current()) return;
         if (!c.isPlaying) return status('error');
         // The playback service recalculates its automatic range when starting.
         matchSettings(c, packet);
       }
-      const target = position();
+      const target = position(elapsed());
       const distance = driftMs(c.getCurrentStep(), target, packet, c.transport?.tempoMap);
       if (distance > 110 || (distance > 50 && moderateDrift)) {
         await c.jumpToStep(target);
@@ -148,6 +173,7 @@ export function startRoomAudio({ roomId, userId, send }) {
 
   // Only the newest frame survives a slow mode switch, instrument warm-up or live seek.
   async function sync() {
+    clearTimeout(delayedStart);
     if (!here()) return;
     if (applying) { pending = true; return; }
     if (!ready()) return status('syncing');
@@ -187,7 +213,17 @@ export function startRoomAudio({ roomId, userId, send }) {
 
   function bindController() {
     unsubscribeController?.();
-    unsubscribeController = playback()._controller?.subscribe(publish);
+    const controller = playback()._controller;
+    const unsubscribe = controller?.subscribe(publish);
+    const ctx = controller?.audioEngine?.audioContext;
+    const resume = () => {
+      if (ctx.state === 'running' && useRoomAudio.getState().status === 'blocked' && !pilot()) sync();
+    };
+    ctx?.addEventListener?.('statechange', resume);
+    unsubscribeController = () => {
+      unsubscribe?.();
+      ctx?.removeEventListener?.('statechange', resume);
+    };
     sync();
   }
   changeListening = listen;
@@ -222,6 +258,7 @@ export function startRoomAudio({ roomId, userId, send }) {
     receive,
     close() {
       closed = true;
+      clearTimeout(delayedStart);
       clearInterval(heartbeat);
       clearTimeout(expiry);
       clearTimeout(throttle);

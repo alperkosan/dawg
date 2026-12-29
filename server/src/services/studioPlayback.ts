@@ -14,6 +14,7 @@ const position = z.object({
   bpm: z.number().finite().min(1).max(999),
   patternId: z.string().min(1).max(160).nullable(),
   loop: z.object({ start: step, end: step }).strict().refine(r => r.end - r.start >= 1).nullable(),
+  outputDelayMs: z.number().finite().min(0).max(1000).optional(),
   measuredAt: z.number().int().nonnegative().safe().optional(),
 }).strict();
 
@@ -30,10 +31,13 @@ export async function writePlayback(room: string, user: string, input: unknown) 
   const playback = parsePlayback(input);
   const { rowCount } = await getDatabase().query(
     `UPDATE studio_sessions s SET playback=$3::jsonb
-      FROM projects p, users u
+      FROM projects p, users u, users host, studio_session_members sm
       WHERE s.id=$1 AND s.pilot_id=$2 AND u.id=$2 AND u.is_active
         AND p.id=s.project_id AND p.studio_session_id=s.id AND p.deleted_at IS NULL
-        AND s.ended_at IS NULL AND s.guest_left_at IS NULL AND s.epoch=$4 AND s.seq=$5
+        AND s.ended_at IS NULL AND host.id=s.owner_id AND host.is_active AND s.epoch=$4 AND s.seq=$5
+        AND sm.session_id=s.id AND sm.user_id=$2 AND sm.left_at IS NULL AND sm.role IN ('owner','editor')
+        AND EXISTS (SELECT 1 FROM studio_session_members other JOIN users account ON account.id=other.user_id
+                    WHERE other.session_id=s.id AND other.left_at IS NULL AND other.user_id<>$2 AND account.is_active)
         AND (s.playback IS NULL OR (s.playback->>'epoch')::int <> $4
              OR (s.playback->>'n')::bigint < $6)`,
     [room, user, playback, playback.epoch, playback.seq, playback.n]);

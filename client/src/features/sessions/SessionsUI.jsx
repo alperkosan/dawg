@@ -1,19 +1,21 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation } from 'react-router-dom';
-import { ArrowRightLeft, Crown, DoorOpen, Headphones, LoaderCircle, Monitor, MonitorPlay, MousePointerClick, Radio, ShieldCheck, UserPlus, Users, VolumeX, X } from 'lucide-react';
+import { ArrowRightLeft, DoorOpen, Headphones, LoaderCircle, Monitor, MonitorPlay, MousePointerClick, Radio, ShieldCheck, UserPlus, Users, VolumeX, X } from 'lucide-react';
 import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { useSessions } from './useSessions';
 import { useRoomAudio } from './useRoomAudio';
 import SessionChat from './SessionChat';
+import { MemberGroup, RolePicker, RoomMembers } from './RoomMembers';
+import { activeRequester, availableEditors, canEditSession, isSessionPilot } from './sessionRoles';
 import { collaboratorHandles } from '@/lib/project/collaborators';
 import './SessionsUI.css';
 
 const personName = person => person?.displayName || person?.username;
 const useTurkish = () => useLocale().locale === 'tr';
 
-export function SessionDialog({ title, children, onClose, busy }) {
+export function SessionDialog({ title, children, onClose, busy, className = '' }) {
   const tr = useTurkish();
   const ref = useRef(null);
   const id = useId();
@@ -28,7 +30,8 @@ export function SessionDialog({ title, children, onClose, busy }) {
     };
   }, []);
   return createPortal(
-    <dialog ref={ref} className="session-dialog" data-session-ui aria-labelledby={id}
+    <dialog ref={ref} className={'session-dialog ' + className} data-session-ui aria-labelledby={id}
+      onKeyDown={e => e.stopPropagation()} onKeyUp={e => e.stopPropagation()}
       onCancel={e => { e.preventDefault(); e.stopPropagation(); if (!busy) onClose(); }}>
       <div className="session-dialog__brand">
         <span><Radio size={16} /> DAWG Sessions</span>
@@ -57,6 +60,7 @@ function SessionError() {
 function InviteDialog({ recipient, online, onClose }) {
   const tr = useTurkish();
   const [project, setProject] = useState('new');
+  const [role, setRole] = useState('editor');
   const projects = useSessions(s => s.projects);
   const busy = useSessions(s => s.busy);
   const invite = useSessions(s => s.invite);
@@ -64,7 +68,9 @@ function InviteDialog({ recipient, online, onClose }) {
   useEffect(() => { loadProjects(); }, [loadProjects]);
   const submit = async e => {
     e.preventDefault();
-    if (!busy && online && await invite(recipient.id, project)) onClose();
+    if (busy || !online) return;
+    const sent = role === 'editor' ? await invite(recipient.id, project) : await invite(recipient.id, project, role);
+    if (sent) onClose();
   };
   return <SessionDialog title={tr ? 'Stüdyoya davet et' : 'Invite to studio'} busy={busy} onClose={onClose}>
     <form onSubmit={submit}>
@@ -78,9 +84,7 @@ function InviteDialog({ recipient, online, onClose }) {
           {projects.map(p => <option value={p.id} key={p.id}>{[p.title, collaboratorHandles(p)].filter(Boolean).join(' · ')}</option>)}
         </select>
       </label>
-      <p>{tr
-        ? 'Tek ekranla başlayacaksınız. Kontrolü istediğinde devredebilirsin. Davet yalnızca bu oturum için geçerli.'
-        : 'You’ll start with one shared view. You can hand over control at any time. Access lasts for this session only.'}</p>
+      <RolePicker role={role} onChange={setRole} disabled={busy} />
       <SessionError />
       <div className="session-actions">
         <button type="button" className="session-button" disabled={busy} onClick={onClose}>{tr ? 'Vazgeç' : 'Cancel'}</button>
@@ -130,8 +134,11 @@ export function SessionInvite({ person, directory = false }) {
   </div>;
 }
 
-export function CreditNotice({ owner = false }) {
+export function CreditNotice({ owner = false, role }) {
   const tr = useTurkish();
+  if (role === 'listener') return <small className="session-credit-notice">{tr
+    ? 'Dinleyici olarak ekranı izleyebilir, dinleyebilir ve sohbete katılabilirsin.'
+    : 'As a listener, you can watch the screen, listen and chat.'}</small>;
   return <small className="session-credit-notice">{owner
     ? (tr ? 'Projeyi Medya’da paylaştığında katkıda bulunanlar otomatik olarak etiketlenir.'
       : 'Contributors are tagged automatically when you share the project in Media.')
@@ -161,10 +168,12 @@ function InviteNotice({ invite, received }) {
       <strong>{invite.title}</strong>
       <p>{received ? (tr ? name + ' seni stüdyoya davet etti.' : name + ' invited you to the studio.')
         : (tr ? name + ' için davet gönderildi.' : 'Invite sent to ' + name + '.')}</p>
-      {received && <CreditNotice />}
+      {received && <CreditNotice role={invite.role} />}
     </div>
     <div className="session-actions">
-      <span className="session-mode"><Monitor size={14} />{tr ? 'Tek ekran' : 'Shared view'}</span>
+      <span className="session-mode">{invite.role === 'listener'
+        ? <><Headphones size={14} />{tr ? 'Dinleyici' : 'Listener'}</>
+        : <><MousePointerClick size={14} />{tr ? 'Editör' : 'Editor'}</>}</span>
       {received ? <>
         <button type="button" className="session-button" disabled={disabled}
           onClick={() => useSessions.getState().decline(invite.id)}>{tr ? 'Reddet' : 'Decline'}</button>
@@ -176,7 +185,7 @@ function InviteNotice({ invite, received }) {
   </div>;
 }
 
-function EndSession({ owner, pilot, onClose }) {
+function EndSession({ owner, pilot, listener, onClose }) {
   const tr = useTurkish();
   const busy = useSessions(s => s.busy);
   const [discarding, setDiscarding] = useState(false);
@@ -193,9 +202,10 @@ function EndSession({ owner, pilot, onClose }) {
         ? (tr ? 'Kaydetmeden önce kontrolü geri al. Böylece diğer müzisyenin son düzenlemeleri de aktarılır.' : 'Take back control before saving so the other musician’s last edits can sync.')
         : discarding
         ? (tr ? 'Bu oturumdaki değişiklikler silinecek. Projenin oturumdan önceki hali korunacak.' : 'This session’s edits will be discarded. The original project will be kept.')
-        : (tr ? 'Ortak düzenlemeleri projene kaydedip oturumu ikiniz için de bitirebilirsin.' : 'Save the shared edits to your project and end this session for both of you.')
+        : (tr ? 'Ortak düzenlemeleri projene kaydedip oturumu herkes için bitirebilirsin.' : 'Save the shared edits to your project and end this session for everyone.')
+      : listener ? (tr ? 'Ayrıldığında ortak dinleme ve oda sohbeti senin için kapanacak.' : 'Leaving will close shared listening and room chat for you.')
       : (tr ? 'Düzenlemelerin oturumda kalacak. Projeyi sahibi kaydedebilir.' : 'Your edits will stay in the session. The project owner can save them.')}</p>
-    {!discarding && <CreditNotice owner={owner} />}
+    {!discarding && !listener && <CreditNotice owner={owner} />}
     <SessionError />
     <div className="session-actions">
       <button className="session-button" type="button" onClick={onClose} disabled={busy}>{tr ? 'Vazgeç' : 'Cancel'}</button>
@@ -210,29 +220,12 @@ function EndSession({ owner, pilot, onClose }) {
   </SessionDialog>;
 }
 
-function Member({ person, moderator, pilot }) {
-  const tr = useTurkish();
-  const name = personName(person);
-  const label = [name, moderator && (tr ? 'Moderatör' : 'Moderator'),
-    !person.online ? (tr ? 'Çevrimdışı' : 'Offline') : pilot && (tr ? 'Kontrol sahibi' : 'In control')]
-    .filter(Boolean).join(' · ');
-  return <span className="session-member" data-pilot={pilot} data-online={person.online}
-    title={label} aria-label={label} role="img">
-    <span className="session-member__avatar" aria-hidden="true">
-      {name?.charAt(0).toLocaleUpperCase(tr ? 'tr' : 'en')}
-      {person.avatarUrl && <img key={person.avatarUrl} alt="" src={person.avatarUrl} onError={e => { e.currentTarget.hidden = true; }} />}
-      {moderator && <Crown size={13} strokeWidth={2.5} />}
-    </span>
-    <span className="session-member__name">{name}</span>
-  </span>;
-}
-
 function ControlPolicy({ owner, free, disabled }) {
   const tr = useTurkish();
   const label = tr ? 'Serbest kontrol' : 'Free control';
   const description = tr
-    ? 'Serbest kontrolde diğer müzisyen stüdyoya tıklayarak kontrolü alabilir.'
-    : 'With free control, the other musician can take over by clicking in the studio.';
+    ? 'Serbest kontrolde editörler stüdyoya tıklayarak kontrolü alabilir.'
+    : 'With free control, editors can take over by clicking in the studio.';
   const policy = free ? label : (tr ? 'Onaylı kontrol' : 'Moderated control');
   if (!owner) return <span className="session-policy session-policy--readonly" title={policy}>
     {free ? <MousePointerClick size={15} /> : <ShieldCheck size={15} />}
@@ -286,46 +279,58 @@ export function SessionBar({ session }) {
   const tr = useTurkish();
   const me = useAuthStore(s => s.user?.id);
   const [ending, setEnding] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const connected = useSessions(s => s.connected);
   const ready = useSessions(s => s.ready);
   const blocked = useSessions(s => s.blocked);
   const busy = useSessions(s => s.busy);
   const saved = useSessions(s => s.saveState);
-  const other = session.members.find(m => m.id !== me);
-  const name = personName(other);
   const owner = session.ownerId === me;
-  const pilot = session.pilotId === me;
+  const membershipKey = [session.id, me, session.members.find(m => m.id === me)?.joinedAt].join('/');
+  const listener = !canEditSession(session, me);
+  const pilot = isSessionPilot(session, me);
+  const pilotMember = session.members.find(m => m.id === session.pilotId);
+  const pilotName = personName(pilotMember);
+  const hasCompany = session.members.length > 1;
+  const targets = availableEditors(session, me);
+  const requestId = activeRequester(session);
+  const requester = targets.find(m => m.id === requestId);
   const free = session.freeControl === true;
-  const requested = session.requestedBy === me;
-  const reclaim = owner && !pilot && !other?.online;
-  const transferring = free && !!session.requestedBy && other?.online;
-  const requestReceived = pilot && !free && !!other?.online && session.requestedBy === other.id;
+  const requested = requestId === me;
+  const reclaim = owner && !pilot && !pilotMember?.online;
+  const transferring = free && !!requestId && !!pilotMember?.online;
+  const requestReceived = pilot && !free && !!requester;
   const status = !connected ? (tr ? 'Yeniden bağlanıyor…' : 'Reconnecting…')
     : !ready ? (tr ? 'Stüdyo hazırlanıyor…' : 'Preparing studio…')
     : saved === 'error' ? (tr ? 'Oturum kaydedilemedi' : 'Session not saved')
     : transferring ? (tr ? 'Kontrol geçiyor…' : 'Transferring control…')
-    : requestReceived ? (tr ? name + ' kontrol istiyor' : name + ' requested control')
-    : !other ? (tr ? 'Katılımcı ayrıldı · Kontrol sende' : 'Guest left · You have control')
-    : !other.online ? (tr ? name + ' çevrimdışı' : name + ' is offline')
+    : requestReceived ? (tr ? personName(requester) + ' kontrol istiyor' : personName(requester) + ' requested control')
+    : !hasCompany ? (tr ? 'Katılımcı ayrıldı · Kontrol sende' : 'Guest left · You have control')
+    : !pilotMember?.online ? (tr ? pilotName + ' çevrimdışı' : pilotName + ' is offline')
     : pilot ? (tr ? 'Kontrol sende' : 'You have control')
-    : (tr ? 'Kontrol · ' + name : name + ' has control');
+    : (tr ? 'Kontrol · ' + pilotName : pilotName + ' has control');
   const pending = saved === 'pending' || saved === 'saving';
-  const hint = pending ? (tr ? 'Kaydediliyor…' : 'Saving…')
-    : !free || !other?.online || transferring || !ready || !connected || saved === 'error' ? null
-    : pilot ? (tr ? 'Ortağın tıklayıp devralabilir' : 'Your partner can click to take over')
+  const hint = listener ? (tr ? 'Dinleyici' : 'Listener')
+    : pending ? (tr ? 'Kaydediliyor…' : 'Saving…')
+    : !ready || !connected || !pilotMember?.online || saved === 'error' ? null
+    : !pilot && !free && requester ? (tr ? personName(requester) + ' kontrol istiyor' : personName(requester) + ' requested control')
+    : !free || !targets.length || transferring ? null
+    : pilot ? (tr ? 'Editörler tıklayıp devralabilir' : 'Editors can click to take over')
     : (tr ? 'Devralmak için stüdyoya tıkla' : 'Click in the studio to take over');
-  const giveControl = pilot || reclaim;
   const label = reclaim ? (tr ? 'Kontrolü geri al' : 'Take back control')
     : pilot ? (tr ? 'Kontrolü devret' : 'Hand over control')
     : free ? (tr ? 'Kontrolü al' : 'Take control')
     : requested ? (tr ? 'İstek gönderildi' : 'Control requested') : (tr ? 'Kontrol iste' : 'Request control');
   const endLabel = owner ? (tr ? 'Oturumu bitir' : 'End session') : (tr ? 'Oturumdan ayrıl' : 'Leave session');
   const unavailable = !ready || busy || blocked || !connected;
-  const waiting = unavailable || (!reclaim && (!other?.online || requested || transferring));
+  const waiting = unavailable || (!reclaim && (transferring || (!pilot && (!pilotMember?.online || !!requestId))));
   const transfer = () => {
-    if (waiting) return;
-    if (giveControl) useSessions.getState().handoff();
-    else useSessions.getState().requestControl();
+    if (waiting || listener) return;
+    const { handoff, requestControl } = useSessions.getState();
+    if (reclaim) handoff(me);
+    else if (!pilot) requestControl();
+    else if (requester || targets.length === 1) handoff((requester || targets[0]).id);
+    else setMembersOpen(true);
   };
   return <section className="session-strip" data-session-ui aria-label="DAWG Sessions">
     <div className="session-strip__identity">
@@ -333,35 +338,37 @@ export function SessionBar({ session }) {
       <span className="session-strip__project" title={session.title}>{session.title}</span>
     </div>
     <span className="session-mode"><Monitor size={15} />{tr ? 'Tek ekran' : 'Shared view'}</span>
-    <div className="session-strip__members">
-      {session.members.map(person => <Member key={person.id} person={person}
-        moderator={person.id === session.ownerId} pilot={person.id === session.pilotId} />)}
-    </div>
+    <MemberGroup session={session} open={membersOpen} onOpen={() => setMembersOpen(true)} />
     <div className="session-strip__info" role="status" aria-atomic="true"
-      data-alert={!connected || saved === 'error' || !!requestReceived || !other?.online}>
+      data-alert={!connected || saved === 'error' || requestReceived || !pilotMember?.online}>
       <span className="session-strip__status" title={status}>
         {transferring && <LoaderCircle className="session-turn" size={14} />}{status}
       </span>
       {hint && <span className="session-strip__hint" title={hint}>{hint}</span>}
     </div>
-    {other && <>
+    {!listener && (pilot ? targets.length > 0 : hasCompany || reclaim) && <>
       <ControlPolicy owner={owner} free={free} disabled={unavailable || transferring} />
       <button type="button" className={'session-button session-control' + (requestReceived ? ' session-button--primary' : '')}
         aria-disabled={!!waiting} onMouseDown={e => e.preventDefault()} onClick={transfer}
         title={label} aria-label={label}>
-        {free && !giveControl ? <MousePointerClick size={15} /> : <ArrowRightLeft size={15} />}
+        {free && !pilot && !reclaim ? <MousePointerClick size={15} /> : <ArrowRightLeft size={15} />}
         <span>{label}</span>
       </button>
     </>}
     <div className="session-strip__tools">
-      {other && <RoomAudio pilot={pilot} />}
-      <SessionChat key={session.id} members={session.members} me={me} />
+      {hasCompany && <RoomAudio pilot={pilot} />}
+      <SessionChat key={membershipKey} members={session.members} me={me} />
     </div>
     <button type="button" className="session-button session-end" onClick={() => setEnding(true)}
       title={endLabel} aria-label={endLabel} disabled={busy}>
       <DoorOpen size={15} /><span>{endLabel}</span>
     </button>
-    {ending && <EndSession owner={owner} pilot={pilot} onClose={() => setEnding(false)} />}
+    {membersOpen && <SessionDialog key={membershipKey} className="session-dialog--members" busy={busy}
+      title={tr ? 'Katılımcılar' : 'Participants'} onClose={() => setMembersOpen(false)}>
+      <SessionError />
+      <RoomMembers session={session} me={me} disabled={unavailable} onClose={() => setMembersOpen(false)} />
+    </SessionDialog>}
+    {ending && <EndSession owner={owner} pilot={pilot} listener={listener} onClose={() => setEnding(false)} />}
   </section>;
 }
 

@@ -44,12 +44,12 @@ const TYPE_ICONS = {
 };
 
 function InviteActions({ inviteId, locale }) {
-  const active = useSessions(s => s.incoming.some(invite => invite.id === inviteId));
+  const active = useSessions(s => s.incoming.find(invite => invite.id === inviteId));
   const disabled = useSessions(s => s.busy || !s.connected);
   const tr = locale === 'tr';
   if (!active) return <span>{tr ? 'Davet kapandı' : 'Invite closed'}</span>;
   return <>
-    <CreditNotice />
+    <CreditNotice role={active.role} />
     <span className="session-actions" data-session-ui onClick={e => e.stopPropagation()}>
       <button type="button" className="session-button" disabled={disabled}
         onClick={() => useSessions.getState().decline(inviteId)}>{tr ? 'Reddet' : 'Decline'}</button>
@@ -104,7 +104,9 @@ function NotificationItem({ notification, onMarkRead, onDelete, onNavigate, loca
       case NOTIFICATION_TYPES.STUDIO_INVITE:
         return <>
           <strong>{data.fromUsername || fallbackUser}</strong>
-          {locale === 'tr' ? ' seni stüdyoya davet etti · ' : ' invited you to the studio · '}
+          {data.role === 'listener'
+            ? (locale === 'tr' ? ' seni dinleyici olarak davet etti · ' : ' invited you as a listener · ')
+            : (locale === 'tr' ? ' seni stüdyoya davet etti · ' : ' invited you to the studio · ')}
           <strong>{data.projectTitle || fallbackTitle}</strong>
         </>;
       case NOTIFICATION_TYPES.PROJECT_LIKED:

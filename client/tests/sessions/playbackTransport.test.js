@@ -69,3 +69,24 @@ it('recovers transport from the HTTP-only session, ignoring repeated and older p
   await vi.advanceTimersByTimeAsync(1000);
   expect(onSession).toHaveBeenCalledTimes(4);
 });
+
+it('drops stale HTTP media and a queued cursor after an editor becomes a listener', async () => {
+  vi.useFakeTimers();
+  const onPlayback = vi.fn(), onFrame = vi.fn();
+  let editor = true;
+  const onSession = vi.fn(() => false);
+  apiClient.request.mockImplementation(async path => {
+    if (path.endsWith('/ticket')) throw new Error('HTTP only');
+    return { session: { playback: { n: 2, epoch: 1, at: Date.now() } }, frame: { n: 1 }, serverTime: Date.now() };
+  });
+  transport = connectView('room', { isPilot: () => false, canPoint: () => editor, onPlayback, onSession, onFrame });
+  await vi.advanceTimersByTimeAsync(10);
+  transport.point({ epoch: 1, x: 0.4, y: 0.5 });
+  editor = false;
+  await vi.advanceTimersByTimeAsync(1000);
+  const views = apiClient.request.mock.calls.filter(([path]) => path.endsWith('/view'));
+  expect(views.length).toBeGreaterThan(1);
+  expect(views.every(([, options]) => options.method === 'GET')).toBe(true);
+  expect(onPlayback).not.toHaveBeenCalled();
+  expect(onFrame).not.toHaveBeenCalled();
+});

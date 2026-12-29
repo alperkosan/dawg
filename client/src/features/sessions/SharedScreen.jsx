@@ -10,6 +10,7 @@ import {
   SHARED_PANELS, readLayout, readPointer, layoutPatch, applyGridRanges, locatePointer, resetSharedRanges,
 } from './sharedView';
 import FreeControl from './FreeControl';
+import { availableEditors, isSessionPilot } from './sessionRoles';
 import { onSessionPointer } from './sessionPointer';
 import './SharedScreen.css';
 
@@ -32,10 +33,11 @@ function positionCursor(cursor, x, y) {
 }
 
 // Separate, ephemeral return channel. A follower can never send a layout or an edit here.
-function followPointer(epoch, cursor) {
+function followPointer(epoch, cursor, userId, pair) {
   let timeout;
   const stop = onSessionPointer(point => {
     if (point?.epoch !== epoch || ![point.x, point.y].every(n => Number.isFinite(n) && n >= 0 && n <= 1)) return;
+    if (point.userId !== userId && !(pair && point.userId == null)) return;
     const rect = document.querySelector('[data-session-workspace] .workspace__main-content')?.getBoundingClientRect();
     if (!rect?.width || !rect.height || document.querySelector('dialog[open], [aria-modal="true"]')) return;
     positionCursor(cursor, rect.left + point.x * rect.width, rect.top + point.y * rect.height);
@@ -47,6 +49,21 @@ function followPointer(epoch, cursor) {
     clearTimeout(timeout);
     cursor.hidden = true;
   };
+}
+
+function Cursor({ cursor, member, guest = false }) {
+  return <div ref={cursor} className="session-pointer" data-guest={guest} hidden aria-hidden="true">
+    <svg viewBox="0 0 22 24" width="22" height="24">
+      <path d="M2 2 20 15l-9 1-5 6Z" fill="currentColor" stroke="#101519" strokeWidth="1.5" strokeLinejoin="round" />
+    </svg>
+    <span>{member?.displayName || member?.username || 'DAWG'}</span>
+  </div>;
+}
+
+function EditorPointer({ member, epoch, pair }) {
+  const cursor = useRef(null);
+  useLayoutEffect(() => followPointer(epoch, cursor.current, member.id, pair), [member.id, epoch, pair]);
+  return <Cursor cursor={cursor} member={member} guest />;
 }
 
 function broadcast(epoch, send) {
@@ -167,7 +184,7 @@ function lockStudio() {
   const inert = workspace.hasAttribute('inert');
   workspace.setAttribute('inert', '');
   const key = event => {
-    if (event.target?.closest?.('[data-session-chat]')) return;
+    if (event.target?.closest?.('[data-session-chat], [data-session-ui] input, [data-session-ui] textarea')) return;
     if (event.target?.closest?.('[data-session-ui], .app-header')
         && ['Enter', ' ', 'Tab', 'Escape', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.stopImmediatePropagation();
@@ -189,8 +206,8 @@ export default function SharedScreen() {
   const cursor = useRef(null);
   const stream = useRef(null);
   const { id, pilotId, epoch } = session ?? {};
-  const pilot = !!userId && pilotId === userId;
-  const name = session?.members?.find(p => p.id !== userId);
+  const pilot = isSessionPilot(session, userId);
+  const leader = session?.members?.find(member => member.id === pilotId);
 
   useLayoutEffect(() => {
     if (!id) return;
@@ -218,11 +235,7 @@ export default function SharedScreen() {
 
   useLayoutEffect(() => {
     if (!id || !ready || !userId) return;
-    if (pilot) {
-      const stopSending = broadcast(epoch, packet => useSessions.getState().sendView(packet));
-      const stopPointer = followPointer(epoch, cursor.current);
-      return () => { stopSending(); stopPointer(); };
-    }
+    if (pilot) return broadcast(epoch, packet => useSessions.getState().sendView(packet));
     if (stream.current?.id !== id || stream.current?.epoch !== epoch || stream.current?.userId !== userId) {
       stream.current = { id, epoch, userId, n: -1 };
     }
@@ -233,12 +246,9 @@ export default function SharedScreen() {
   return <>
     <FreeControl key={id} session={session} userId={userId} pilot={pilot} ready={ready} />
     {ready && createPortal(
-      <div ref={cursor} className="session-pointer" data-guest={pilot} hidden aria-hidden="true">
-        <svg viewBox="0 0 22 24" width="22" height="24">
-          <path d="M2 2 20 15l-9 1-5 6Z" fill="currentColor" stroke="#101519" strokeWidth="1.5" strokeLinejoin="round" />
-        </svg>
-        <span>{name?.displayName || name?.username || 'DAWG'}</span>
-      </div>,
+      pilot ? availableEditors(session, userId).map(member =>
+        <EditorPointer key={member.id} member={member} epoch={epoch} pair={session.members.length === 2} />)
+        : <Cursor cursor={cursor} member={leader} />,
       document.body,
     )}
   </>;

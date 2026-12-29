@@ -44,7 +44,7 @@ export async function buildStudioGateway() {
   server.addHook('onReady', async () => {
     // Fail before taking traffic if the service and API schemas disagree.
     const result = await getDatabase().query(
-      "SELECT 1 FROM migrations WHERE version='016_studio_room_events'");
+      "SELECT 1 FROM migrations WHERE version='018_studio_members'");
     if (!result.rowCount) throw new Error('Apply DAWG API migrations before starting the studio gateway');
     await events.start();
   });
@@ -69,7 +69,7 @@ async function main() {
   process.once('SIGINT', shutdown);
   await server.listen({
     host: process.env.STUDIO_WS_HOST || '127.0.0.1',
-    port: Number(process.env.STUDIO_WS_PORT || 3010),
+    port: Number(process.env.STUDIO_WS_PORT || (process.env.NODE_ENV === 'production' && process.env.PORT) || 3010),
   });
   logger.info('Studio WebSocket gateway listening');
 }

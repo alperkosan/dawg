@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocale } from '@/store/useLocaleStore';
 import { SHARED_PANELS } from './sharedView';
 import { useSessions } from './useSessions';
+import { activeRequester, canEditSession } from './sessionRoles';
 
 const workspace = () => document.querySelector('[data-session-workspace] .workspace__main-content');
 const modalOpen = () => !!document.querySelector('dialog[open], [aria-modal="true"]:not([hidden]), [role="alertdialog"]:not([hidden])');
@@ -60,9 +61,11 @@ export default function FreeControl({ session, userId, pilot, ready }) {
   const button = useRef(null);
   const down = useRef(null);
   const inFlight = useRef(false);
-  const requested = session.requestedBy === userId;
-  const active = !pilot && ready && !!session.freeControl;
-  usePointing(!pilot && ready, session.epoch);
+  const requester = activeRequester(session);
+  const requested = requester === userId;
+  const editor = canEditSession(session, userId);
+  const active = editor && !pilot && ready && !!session.freeControl && (!requester || requested);
+  usePointing(editor && !pilot && ready, session.epoch);
 
   useLayoutEffect(() => {
     if (!active) return;
@@ -116,7 +119,7 @@ export default function FreeControl({ session, userId, pilot, ready }) {
     if ((!keyboard && !gesture) || !active || requested || inFlight.current || state.busy || modalOpen()
         || !state.connected || !state.ready || state.blocked || !state.session?.freeControl
         || state.session.id !== session.id || state.session.epoch !== session.epoch
-        || state.session.pilotId === userId || state.session.requestedBy === userId) return;
+        || !canEditSession(state.session, userId) || state.session.pilotId === userId || activeRequester(state.session)) return;
     const rect = button.current.getBoundingClientRect();
     setMark({ x: keyboard ? rect.left + rect.width / 2 : event.clientX,
       y: keyboard ? rect.top + rect.height / 2 : event.clientY, epoch: session.epoch });
@@ -133,7 +136,7 @@ export default function FreeControl({ session, userId, pilot, ready }) {
       onDrop={e => { e.preventDefault(); cancel(); }} onClick={take}>
       <span>{requested ? (tr ? 'Kontrol istendi' : 'Control requested') : label}</span>
     </button>}
-    {mark && (granted || (!pilot && session.freeControl && mark.epoch === session.epoch)) &&
+    {editor && mark && (granted || (active && mark.epoch === session.epoch)) &&
       <div className="session-handoff" data-granted={!!granted} role="status"
         style={{ left: mark.x, top: mark.y, '--label-shift': (Math.min(Math.max(mark.x, 88), window.innerWidth - 88) - mark.x) + 'px' }}>
       <span>{granted ? (tr ? 'Kontrol sende' : 'You have control')

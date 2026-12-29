@@ -2,12 +2,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { projectFingerprint } from '@/lib/project/changeTracker';
 import { useArrangementStore } from '@/store/useArrangementStore';
-import { studioRequest } from '@/features/sessions/sessionTransport';
+import { connectView, studioRequest } from '@/features/sessions/sessionTransport';
 import { openSessionWorkspace } from '@/features/sessions/sessionWorkspace';
 import { receiveSession, useSessions } from '@/features/sessions/useSessions';
 
 vi.mock('@/features/sessions/sessionTransport', () => ({
-  connectView: () => ({ close: vi.fn() }), studioRequest: vi.fn(),
+  connectView: vi.fn(() => ({ close: vi.fn() })), studioRequest: vi.fn(),
 }));
 vi.mock('@/features/sessions/useRoomChat', () => ({ startRoomChat: () => vi.fn() }));
 vi.mock('@/features/sessions/useRoomAudio', () => ({ startRoomAudio: () => ({ close: vi.fn() }) }));
@@ -100,4 +100,47 @@ it('keeps legacy saves complete and never retries a rejected revision as a full 
   expect(studioRequest).toHaveBeenCalledTimes(2);
   expect(state().session.seq).toBe(0);
   expect(state().saveState).toBe('error');
+});
+
+it('cancels the pending project read on removal and never restores a departed workspace', async () => {
+  const read = Promise.withResolvers();
+  studioRequest.mockReturnValueOnce(read.promise);
+  useSessions.setState({ session });
+  stop = openSessionWorkspace(session.id, 'guest', vi.fn());
+  useSessions.setState({ session: null });
+  expect(studioRequest.mock.calls[0][2].aborted).toBe(true);
+  read.resolve({ session, projectData: structuredClone(draft) });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(state().session).toBeNull();
+  expect(ProjectSerializer.openInStudio).not.toHaveBeenCalled();
+});
+
+it('rechecks queued points and drops stale greetings after demotion, handoff and exit', async () => {
+  await open('guest', 1);
+  const { canPoint, onSession, isPilot } = connectView.mock.calls[0][1];
+  const guest = role => [{ id: 'owner', role: 'owner' }, { id: 'guest', role }];
+  const editor = { ...session, members: guest('editor'), rosterVersion: 2 };
+  expect(onSession(editor)).toBe(true);
+  expect(canPoint()).toBe(true);
+  expect(onSession({ ...session, members: guest('listener'), rosterVersion: 3 })).toBe(true);
+  expect(onSession(editor)).toBe(false);
+  expect(canPoint()).toBe(false);
+  expect(isPilot()).toBe(false);
+  expect(onSession({ ...editor, pilotId: 'guest', epoch: 2, rosterVersion: 4 })).toBe(true);
+  expect(isPilot()).toBe(true);
+  expect(canPoint()).toBe(false);
+  stop();
+  expect(onSession({ ...editor, epoch: 3, rosterVersion: 5 })).toBe(false);
+  expect(canPoint()).toBe(false);
+});
+
+it('closes on authorization loss without repeatedly reloading the draft', async () => {
+  const unavailable = vi.fn();
+  studioRequest.mockRejectedValueOnce(Object.assign(new Error('Removed'), { status: 403 }));
+  useSessions.setState({ session });
+  stop = openSessionWorkspace(session.id, 'guest', unavailable);
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(unavailable).toHaveBeenCalledOnce();
+  expect(studioRequest).toHaveBeenCalledOnce();
+  expect(connectView.mock.results[0].value.close).toHaveBeenCalledOnce();
 });

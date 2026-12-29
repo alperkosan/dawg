@@ -1,6 +1,7 @@
 {
   "functions": {
     "api/index.ts": {
+      "includeFiles": "server/migrations/*.sql",
       "maxDuration": 30,
       "memory": 1024
     }

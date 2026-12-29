@@ -8,11 +8,14 @@ import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from '.
 type Connection = Pool | PoolClient;
 type ProjectData = Record<string, unknown>;
 type Person = { id: string; username: string; displayName: string; avatarUrl: string | null; online: boolean };
-type Invite = { id: string; from: Person; to: Person; projectId: string; title: string; expiresAt: string };
+const capacity = 8;
+type Role = 'editor' | 'listener';
+type Invite = { id: string; role: Role; sessionId: string | null; from: Person; to: Person; projectId: string; title: string; expiresAt: string };
 export type Session = {
   id: string; projectId: string; title: string; ownerId: string; pilotId: string;
   messageId?: number; playback?: { epoch: number; seq: number; n: number; at: number } | null;
-  epoch: number; seq: number; freeControl: boolean; requestedBy: string | null; members: Person[];
+  epoch: number; seq: number; freeControl: boolean; requestedBy: string | null; capacity: number; rosterVersion: number;
+  members: (Person & { role: 'owner' | Role; joinedAt: string })[];
 };
 
 async function transaction<T>(work: (db: PoolClient) => Promise<T>): Promise<T> {
@@ -37,7 +40,7 @@ const person = (alias: string) => `jsonb_build_object(
   'displayName', COALESCE(${alias}.display_name, ${alias}.username),
   'avatarUrl', ${alias}.avatar_url, 'online', ${online(alias)})`;
 
-const inviteSelect = `SELECT i.id, i.project_id AS "projectId", p.title,
+const inviteSelect = `SELECT i.id, i.studio_session_id AS "sessionId", i.studio_role AS role, i.project_id AS "projectId", p.title,
   i.expires_at AT TIME ZONE 'UTC' AS "expiresAt", ${person('a')} AS "from", ${person('b')} AS "to"
   FROM collaboration_requests i JOIN projects p ON p.id=i.project_id
   JOIN users a ON a.id=i.from_user_id JOIN users b ON b.id=i.to_user_id
@@ -56,20 +59,36 @@ const sessionSelect = (scope: 'member' | 'draft' | 'room' = 'member') => `SELECT
   COALESCE((SELECT m.id FROM studio_messages m WHERE m.session_id=s.id ORDER BY id DESC LIMIT 1),0) AS "messageId",
   CASE WHEN (s.playback->>'epoch')::int=s.epoch AND (s.playback->>'seq')::int=s.seq
     THEN s.playback END AS playback,
-  CASE WHEN s.guest_left_at IS NULL THEN jsonb_build_array(${person('a')}, ${person('b')})
-    ELSE jsonb_build_array(${person('a')}) END AS members
+  s.roster_version AS "rosterVersion", ${capacity} AS capacity, roster.members
   ${scope === 'draft' ? snapshotColumns : ''}
-  ${scope === 'room' ? ', CASE WHEN b.is_active AND s.guest_left_at IS NULL THEN s.guest_id END AS "activeGuest"' : ''}
+  ${scope === 'room' ? ', roster.authorized' : ''}
   FROM studio_sessions s JOIN projects p ON p.studio_session_id=s.id AND p.id=s.project_id
-  JOIN users a ON a.id=s.owner_id JOIN users b ON b.id=s.guest_id
+  JOIN users a ON a.id=s.owner_id
+  ${scope === 'room' ? '' : `JOIN studio_session_members caller ON caller.session_id=s.id
+    AND caller.user_id=$1 AND caller.left_at IS NULL
+    JOIN users account ON account.id=caller.user_id AND account.is_active`}
+  CROSS JOIN LATERAL (
+    SELECT jsonb_agg(${person('u')} || jsonb_build_object('role',m.role,
+               'joinedAt',to_char(m.joined_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'))
+             ORDER BY m.role='owner' DESC, m.joined_at, m.user_id) AS members,
+           array_agg(m.user_id) FILTER (WHERE u.is_active) AS authorized
+      FROM studio_session_members m JOIN users u ON u.id=m.user_id
+      WHERE m.session_id=s.id AND m.left_at IS NULL
+  ) roster
   WHERE s.ended_at IS NULL AND p.deleted_at IS NULL AND a.is_active
-  AND ${scope === 'room' ? 's.id=$1' :
-    '(s.owner_id=$1 OR (s.guest_id=$1 AND s.guest_left_at IS NULL AND b.is_active))'}`;
+  ${scope === 'room' ? 'AND s.id=$1' : ''}`;
 
 async function sessionFor(db: Connection, userId: string, id?: string, lock = false): Promise<Session | null> {
+  if (id && lock) {
+    // Read membership in a fresh statement after the lock. An UPDATE waiting
+    // for this row can otherwise see the preceding roster at READ COMMITTED.
+    const locked = await db.query(`SELECT s.id FROM studio_sessions s
+      JOIN studio_session_members m ON m.session_id=s.id AND m.user_id=$1 AND m.left_at IS NULL
+      WHERE s.id=$2 AND s.ended_at IS NULL FOR UPDATE OF s`, [userId, id]);
+    if (!locked.rowCount) return null;
+  }
   const result = await db.query<Session>(
-    sessionSelect() + (id ? ' AND s.id=$2' : '') + (lock ? ' FOR UPDATE OF s' : ''),
-    id ? [userId, id] : [userId]
+    sessionSelect() + (id ? ' AND s.id=$2' : ''), id ? [userId, id] : [userId]
   );
   return result.rows[0] ?? null;
 }
@@ -81,13 +100,13 @@ export function getStudioSession(userId: string, sessionId: string) {
 // Resolve the common, non-draft state and delivery rights in one database
 // snapshot. Never infer authorization from the visible members or presence.
 export async function studioPeerStates(id: string, users: Iterable<string>) {
-  const { rows: [row] } = await getDatabase().query<Session & { activeGuest: string | null }>(
+  const { rows: [row] } = await getDatabase().query<Session & { authorized: string[] }>(
     sessionSelect('room'), [id]);
   const states = new Map<string, Session>();
   if (row) {
-    const { activeGuest, ...session } = row;
+    const { authorized, ...session } = row;
     for (const user of users) {
-      if (user === session.ownerId || user === activeGuest) states.set(user, session);
+      if (authorized.includes(user)) states.set(user, session);
     }
   }
   return states;
@@ -96,6 +115,8 @@ export async function studioPeerStates(id: string, users: Iterable<string>) {
 const missing = () => new NotFoundError('Studio session not found', 'SESSION_NOT_FOUND');
 const unavailable = () => new ConflictError('Invitation is no longer available', 'INVITE_EXPIRED');
 const busy = () => new ConflictError('One participant already has a studio session', 'SESSION_BUSY');
+const notOwner = () => new ForbiddenError('Only the room owner may manage members', 'NOT_OWNER');
+const listener = () => new ForbiddenError('Listeners cannot control the studio', 'LISTENER_ONLY');
 const changed = () => new ConflictError('The project has changed', 'PROJECT_VERSION_CONFLICT');
 
 type BaseRevision = { fromSeq: number; fromEpoch: number };
@@ -171,50 +192,64 @@ export async function studioSync(userId: string, clientId: string, visible: stri
   };
 }
 
-// Lock people in the same order for concurrent, crossed invitations. The partial
-// indexes protect each role; this critical section also covers a host joining as a guest.
+// Lock users in a stable order before locking rooms and then invitations.
 async function lockParticipants(db: PoolClient, a: string, b: string) {
   const { rows } = await db.query<{ id: string; online: boolean }>(
     `SELECT u.id, ${online('u')} AS online FROM users u WHERE u.id=ANY($1::uuid[]) AND u.is_active
-      ORDER BY u.id FOR UPDATE OF u`, [[a, b]]);
+      ORDER BY u.id FOR NO KEY UPDATE OF u`, [[a, b]]);
   if (rows.length !== 2) throw new NotFoundError('User not available', 'USER_UNAVAILABLE');
   return rows;
 }
 
-async function checkFree(db: PoolClient, a: string, b: string) {
+async function checkFree(db: PoolClient, users: string[]) {
   const { rowCount } = await db.query(
-    `SELECT 1 FROM studio_sessions WHERE ended_at IS NULL
-       AND (owner_id=ANY($1::uuid[]) OR (guest_left_at IS NULL AND guest_id=ANY($1::uuid[])))`, [[a, b]]);
+    'SELECT 1 FROM studio_session_members WHERE left_at IS NULL AND user_id=ANY($1::uuid[])', [users]);
   if (rowCount) throw busy();
 }
 
-export function inviteToStudio(sender: string, recipient: string, projectId: string) {
+function requireSpace(session: Session) {
+  if (session.members.length >= capacity) throw new ConflictError('Studio session full', 'SESSION_FULL');
+}
+
+export function inviteToStudio(sender: string, recipient: string, projectId: string,
+    role: Role = 'editor', sessionId?: string) {
   if (sender === recipient) throw new BadRequestError('Choose another musician');
   return transaction(async db => {
     const users = await lockParticipants(db, sender, recipient);
+    if (sessionId) {
+      const room = await sessionFor(db, sender, sessionId, true);
+      if (!room || room.projectId !== projectId) throw missing();
+      if (room.ownerId !== sender) throw notOwner();
+      requireSpace(room);
+    }
     if (!users.find(u => u.id === recipient)?.online) throw new ConflictError('User offline', 'USER_OFFLINE');
-    await checkFree(db, sender, recipient);
+    await checkFree(db, sessionId ? [recipient] : [sender, recipient]);
     const { rows: [project] } = await db.query(
       `SELECT title, version FROM projects WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL
-        AND NOT is_public AND NOT is_unlisted AND studio_session_id IS NULL FOR UPDATE`, [projectId, sender]);
+        AND NOT is_public AND NOT is_unlisted AND studio_session_id IS NOT DISTINCT FROM $3::uuid FOR UPDATE`,
+      [projectId, sender, sessionId]);
     if (!project) throw new NotFoundError('Private project not found', 'PRIVATE_PROJECT_REQUIRED');
     const existing = await db.query<Invite>(
-      inviteSelect + ' AND i.from_user_id=$1 AND i.to_user_id=$2 AND i.project_id=$3 AND i.studio_version=$4',
-      [sender, recipient, projectId, project.version]);
-    if (existing.rows[0]) return { invite: existing.rows[0] };
+      inviteSelect + ` AND i.from_user_id=$1 AND i.to_user_id=$2 AND i.project_id=$3 AND i.studio_version=$4
+        AND i.studio_session_id IS NOT DISTINCT FROM $5::uuid`,
+      [sender, recipient, projectId, project.version, sessionId]);
+    if (existing.rows[0]) {
+      if (existing.rows[0].role !== role) throw new ConflictError('Cancel the pending invitation first', 'INVITE_ROLE_CONFLICT');
+      return { invite: existing.rows[0] };
+    }
     // This limit follows the authenticated sender across IPs and application instances.
     const count = await db.query(
       `SELECT 1 FROM collaboration_requests WHERE from_user_id=$1 AND studio_version IS NOT NULL
          AND created_at > now()-interval '1 minute' OFFSET 9 LIMIT 1`, [sender]);
     if (count.rowCount) throw new ConflictError('Wait before inviting more musicians', 'INVITE_LIMIT');
     const { rows: [created] } = await db.query(
-      `INSERT INTO collaboration_requests (project_id,from_user_id,to_user_id,requested_role,studio_version,expires_at)
-        VALUES ($1,$2,$3,'session',$4,timezone('UTC',now())+interval '90 seconds') RETURNING id`,
-      [projectId, sender, recipient, project.version]);
+      `INSERT INTO collaboration_requests (project_id,from_user_id,to_user_id,requested_role,studio_version,studio_role,studio_session_id,expires_at)
+        VALUES ($1,$2,$3,'session',$4,$5,$6,timezone('UTC',now())+interval '90 seconds') RETURNING id`,
+      [projectId, sender, recipient, project.version, role, sessionId]);
     const { rows: [invite] } = await db.query<Invite>(inviteSelect + ' AND i.id=$1', [created.id]);
     await db.query(`INSERT INTO notifications(user_id,type,data) VALUES($1,'studio_invite',$2)`,
       [recipient, JSON.stringify({ inviteId: created.id, fromUserId: sender, fromUsername: invite.from.username,
-        projectTitle: project.title, expiresAt: invite.expiresAt })]);
+        projectTitle: project.title, role, sessionId: invite.sessionId, expiresAt: invite.expiresAt })]);
     return { invite };
   });
 }
@@ -237,48 +272,80 @@ export function dismissInvite(userId: string, id: string, cancel: boolean) {
   });
 }
 
+async function cancelPending(db: PoolClient, users: string[], sessionId?: string) {
+  await db.query(
+    `WITH superseded AS (
+       UPDATE collaboration_requests SET status='cancelled', responded_at=now()
+        WHERE id IN (SELECT id FROM collaboration_requests WHERE studio_version IS NOT NULL
+          AND status='pending' AND (from_user_id=ANY($1::uuid[]) OR to_user_id=ANY($1::uuid[]) OR studio_session_id=$2)
+          ORDER BY id FOR UPDATE)
+        RETURNING id
+     )
+     DELETE FROM notifications n USING superseded i
+      WHERE n.type='studio_invite' AND n.data->>'inviteId'=i.id::text`, [users, sessionId]);
+}
+
 export function acceptStudioInvite(userId: string, id: string) {
   return transaction(async db => {
     const { rows: [sender] } = await db.query(
-      'SELECT from_user_id FROM collaboration_requests WHERE id=$1 AND to_user_id=$2 AND studio_version IS NOT NULL',
-      [id, userId]);
+      `SELECT from_user_id, studio_session_id FROM collaboration_requests
+       WHERE id=$1 AND to_user_id=$2 AND studio_version IS NOT NULL`, [id, userId]);
     if (!sender) throw new NotFoundError('Invite not found');
     const owner = sender.from_user_id;
     const people = await lockParticipants(db, owner, userId);
+    const existingId: string | null = sender.studio_session_id;
+    const room = existingId ? await sessionFor(db, owner, existingId, true) : null;
     const { rows: [i] } = await db.query(
-      `SELECT project_id, status, studio_version, expires_at > timezone('UTC',clock_timestamp()) AS valid
+      `SELECT project_id, status, studio_version, studio_role, expires_at > timezone('UTC',clock_timestamp()) AS valid
          FROM collaboration_requests WHERE id=$1 AND to_user_id=$2 FOR UPDATE`, [id, userId]);
     if (i?.status === 'accepted') {
-      // A second tab may acknowledge an already consumed invitation. Never reopen a closed room.
-      const { rows: [session] } = await db.query<Session>(sessionSelect() + ' AND s.invite_id=$2', [userId, id]);
+      // Idempotent only for this exact, still-active membership.
+      const { rows: [session] } = await db.query<Session>(sessionSelect() + ' AND caller.invite_id=$2', [userId, id]);
       if (session) return { session };
     }
     if (!i?.valid || i.status !== 'pending') throw unavailable();
+    if (existingId && (!room || room.ownerId !== owner || room.projectId !== i.project_id)) throw unavailable();
+    if (room) requireSpace(room);
     if (!people.find(u => u.id === owner)?.online) throw new ConflictError('Host offline', 'USER_OFFLINE');
-    await checkFree(db, owner, userId);
+    const joining = room ? [userId] : [owner, userId];
+    await checkFree(db, joining);
     const { rows: [project] } = await db.query(
       `SELECT version FROM projects WHERE id=$1 AND user_id=$2 AND deleted_at IS NULL AND
-       NOT is_public AND NOT is_unlisted AND studio_session_id IS NULL FOR UPDATE`, [i.project_id, owner]);
+       NOT is_public AND NOT is_unlisted AND studio_session_id IS NOT DISTINCT FROM $3::uuid FOR UPDATE`,
+      [i.project_id, owner, existingId]);
     if (!project || project.version !== i.studio_version) throw changed();
-    const { rows: [opened] } = await db.query(
-      `INSERT INTO studio_sessions(invite_id,project_id,owner_id,guest_id,pilot_id,base_version,draft)
-       SELECT $1, id, user_id, $2, user_id, version, project_data FROM projects WHERE id=$3 RETURNING id`,
-      [id, userId, i.project_id]);
-    await db.query('UPDATE projects SET studio_session_id=$1 WHERE id=$2', [opened.id, i.project_id]);
-    await closeInvite(db, id, 'accepted');
-    // Once either musician joins, an older pending offer must not unexpectedly open
-    // a second room after this one ends. Also retire its Media action.
+    let sessionId: string;
+    if (room) {
+      sessionId = room.id;
+      await db.query('DELETE FROM studio_socket_tickets WHERE session_id=$1 AND user_id=$2', [sessionId, userId]);
+      await db.query(
+        `UPDATE studio_sessions SET roster_version=roster_version+1,
+           guest_left_at=CASE WHEN guest_id=$2 THEN NULL ELSE guest_left_at END WHERE id=$1`,
+        [sessionId, userId]);
+    } else {
+      const { rows: [opened] } = await db.query(
+        `INSERT INTO studio_sessions(invite_id,project_id,owner_id,guest_id,pilot_id,base_version,draft)
+         SELECT $1, id, user_id, $2, user_id, version, project_data FROM projects WHERE id=$3 RETURNING id`,
+        [id, userId, i.project_id]);
+      sessionId = opened.id;
+      await db.query('UPDATE projects SET studio_session_id=$1 WHERE id=$2', [sessionId, i.project_id]);
+      await db.query("INSERT INTO studio_session_members(session_id,user_id,role) VALUES ($1,$2,'owner')", [sessionId, owner]);
+    }
+    // The same room lock guards message numbering. A rejoin keeps earned credit
+    // but starts a new, private message window and consumes a fresh invitation.
     await db.query(
-      `WITH superseded AS (
-         UPDATE collaboration_requests SET status='cancelled', responded_at=now()
-          WHERE id IN (SELECT id FROM collaboration_requests WHERE studio_version IS NOT NULL
-            AND status='pending' AND (from_user_id=ANY($1::uuid[]) OR to_user_id=ANY($1::uuid[]))
-            ORDER BY id FOR UPDATE)
-          RETURNING id
-       )
-       DELETE FROM notifications n USING superseded i
-        WHERE n.type='studio_invite' AND n.data->>'inviteId'=i.id::text`, [[owner, userId]]);
-    return { session: await sessionFor(db, userId, opened.id) };
+      `INSERT INTO studio_session_members(session_id,user_id,role,invite_id,joined_after_message_id)
+       VALUES ($1,$2,$3,$4,COALESCE((SELECT max(id) FROM studio_messages WHERE session_id=$1),0))
+       ON CONFLICT (session_id,user_id) DO UPDATE SET
+         role=excluded.role, invite_id=excluded.invite_id, joined_at=excluded.joined_at,
+         joined_after_message_id=excluded.joined_after_message_id, left_at=NULL`,
+      [sessionId, userId, i.studio_role, id]);
+    await closeInvite(db, id, 'accepted');
+    // Preserve the host's other room invitations when an additional participant joins.
+    await cancelPending(db, joining);
+    const session = await sessionFor(db, userId, sessionId);
+    if (!session) throw missing();
+    return { session };
   });
 }
 
@@ -300,48 +367,97 @@ export function setControlMode(userId: string, id: string, epoch: number, freeCo
     if (userId !== session.ownerId) throw new ForbiddenError('Only the owner may change control mode', 'NOT_OWNER');
     // Mode is independent of the current gesture. Invalidate pending requests,
     // but don't invalidate a snapshot that the current pilot is still sending.
-    await db.query('UPDATE studio_sessions SET free_control=$2, requested_by=NULL WHERE id=$1', [id, freeControl]);
-    return { session: { ...session, freeControl, requestedBy: null } };
+    await db.query('UPDATE studio_sessions SET free_control=$2, requested_by=NULL, roster_version=roster_version+1 WHERE id=$1', [id, freeControl]);
+    return { session: { ...session, freeControl, requestedBy: null, rosterVersion: session.rosterVersion + 1 } };
   });
 }
 
 export function requestControl(userId: string, id: string, epoch: number) {
   return transaction(async db => {
     const session = await lockedSession(db, userId, id, epoch);
+    if (session.members.find(m => m.id === userId)?.role === 'listener') throw listener();
     if (session.pilotId === userId) throw new ConflictError('Already in control', 'ALREADY_PILOT');
     if (session.requestedBy === userId) return { session };
-    await db.query('UPDATE studio_sessions SET requested_by=$2 WHERE id=$1', [id, userId]);
-    return { session: { ...session, requestedBy: userId } };
+    if (session.members.some(m => m.id === session.requestedBy && m.online)) {
+      throw new ConflictError('Another control request is pending', 'CONTROL_PENDING');
+    }
+    await db.query('UPDATE studio_sessions SET requested_by=$2, roster_version=roster_version+1 WHERE id=$1', [id, userId]);
+    return { session: { ...session, requestedBy: userId, rosterVersion: session.rosterVersion + 1 } };
   });
 }
 
-export function handoffControl(userId: string, id: string, epoch: number, seq?: number, automatic = false) {
+export function handoffControl(userId: string, id: string, epoch: number, seq?: number, automatic = false, toUserId?: string) {
   return transaction(async db => {
     const session = await lockedSession(db, userId, id, epoch, seq);
-    const next = session.members.find(u => u.id !== session.pilotId);
+    const recovering = session.pilotId !== userId;
     if (automatic) {
-      if (session.pilotId !== userId) throw new ForbiddenError('Only the pilot may pass control', 'NOT_PILOT');
-      if (!session.freeControl || !next || session.requestedBy !== next.id) {
+      if (recovering) throw new ForbiddenError('Only the pilot may pass control', 'NOT_PILOT');
+      if (!session.freeControl || !session.requestedBy || (toUserId && toUserId !== session.requestedBy)) {
         throw new ConflictError('Automatic handoff is no longer requested', 'NO_CONTROL_REQUEST');
       }
-    } else if (session.pilotId !== userId) {
-      // A host can recover a room after the previous pilot's final heartbeat has expired.
-      if (session.ownerId !== userId || session.members.find(u => u.id === session.pilotId)?.online) {
+    } else if (recovering) {
+      // An offline pilot can only be recovered by the host, to the host.
+      if (session.ownerId !== userId || session.members.find(u => u.id === session.pilotId)?.online ||
+          (toUserId && toUserId !== userId)) {
         throw new ForbiddenError('Only the pilot can transfer control', 'NOT_PILOT');
       }
     }
+    const eligible = session.members.filter(m => m.id !== session.pilotId && m.role !== 'listener');
+    const target = recovering ? userId : toUserId ?? session.requestedBy ?? (eligible.length === 1 ? eligible[0].id : null);
+    if (!target) throw new ConflictError('Select an editor to take control', 'HANDOFF_TARGET_REQUIRED');
+    if (target === session.pilotId) throw new ConflictError('Already in control', 'ALREADY_PILOT');
+    const next = session.members.find(m => m.id === target);
+    if (next?.role === 'listener') throw listener();
     if (!next?.online) throw new ConflictError('Other participant offline', 'USER_OFFLINE');
     await db.query('UPDATE studio_sessions SET pilot_id=$2, requested_by=NULL, playback=NULL, last_delta=NULL, epoch=epoch+1 WHERE id=$1', [id, next.id]);
-    return { session: { ...session, pilotId: next.id, requestedBy: null, epoch: epoch+1 } };
+    return { session: { ...session, pilotId: next.id, requestedBy: null, playback: null, epoch: epoch+1 } };
+  });
+}
+
+// A role change must not invalidate the pilot's in-flight edits. Only a control
+// recovery or the last guest leaving closes the existing playback epoch.
+async function updateMember(db: PoolClient, session: Session, targetId: string, role?: Role) {
+  const member = session.members.find(m => m.id === targetId);
+  if (!member) throw missing();
+  if (member.role === 'owner') throw new ForbiddenError('The owner must end the session', 'OWNER_MUST_END');
+  if (role === member.role) return session;
+  const reset = member.id === session.pilotId || (!role && session.members.length === 2);
+  if (role) {
+    await db.query('UPDATE studio_session_members SET role=$3 WHERE session_id=$1 AND user_id=$2', [session.id, targetId, role]);
+  } else {
+    await db.query('UPDATE studio_session_members SET left_at=clock_timestamp() WHERE session_id=$1 AND user_id=$2', [session.id, targetId]);
+    await db.query('DELETE FROM studio_socket_tickets WHERE session_id=$1 AND user_id=$2', [session.id, targetId]);
+  }
+  await db.query(
+    `UPDATE studio_sessions SET roster_version=roster_version+1,
+       guest_left_at=CASE WHEN guest_id=$2 AND $3 THEN clock_timestamp() ELSE guest_left_at END,
+       pilot_id=CASE WHEN $4 THEN owner_id ELSE pilot_id END,
+       playback=CASE WHEN $4 THEN NULL ELSE playback END,
+       last_delta=CASE WHEN $4 THEN NULL ELSE last_delta END,
+       requested_by=CASE WHEN $4 OR requested_by=$2 THEN NULL ELSE requested_by END,
+       epoch=epoch+CASE WHEN $4 THEN 1 ELSE 0 END
+     WHERE id=$1`, [session.id, targetId, !role, reset]);
+  const current = await sessionFor(db, session.ownerId, session.id);
+  if (!current) throw missing();
+  return current;
+}
+
+export function moderateStudioMember(userId: string, id: string, epoch: number, targetId: string, role?: Role) {
+  return transaction(async db => {
+    const session = await lockedSession(db, userId, id, epoch);
+    if (session.ownerId !== userId) throw notOwner();
+    if (targetId !== userId && targetId === session.pilotId && role !== 'editor' &&
+        session.members.find(m => m.id === targetId)?.online) {
+      throw new ConflictError('Take back control before removing the pilot', 'PILOT_ACTIVE');
+    }
+    return { session: await updateMember(db, session, targetId, role) };
   });
 }
 
 export function leaveStudio(userId: string, id: string, epoch: number) {
   return transaction(async db => {
     const session = await lockedSession(db, userId, id, epoch);
-    if (session.ownerId === userId) throw new ForbiddenError('The owner must end the session', 'OWNER_MUST_END');
-    await db.query(`UPDATE studio_sessions SET guest_left_at=now(), pilot_id=owner_id, playback=NULL, last_delta=NULL,
-      requested_by=NULL, epoch=epoch+1 WHERE id=$1`, [id]);
+    await updateMember(db, session, userId);
     return { ok: true };
   });
 }
@@ -367,11 +483,16 @@ export function endStudio(userId: string, id: string, epoch: number, seq: number
     if (save) {
       await db.query(
         `INSERT INTO project_credits(project_id, user_id, session_id)
-         SELECT project_id, guest_id, id FROM studio_sessions WHERE id=$1 AND guest_contributed
+         SELECT s.project_id, m.user_id, s.id FROM studio_sessions s
+         JOIN studio_session_members m ON m.session_id=s.id
+         WHERE s.id=$1 AND m.user_id<>s.owner_id AND m.contributed
          ON CONFLICT (project_id, user_id) DO NOTHING`, [id]);
     }
+    await cancelPending(db, [], id);
+    await db.query('UPDATE studio_session_members SET left_at=clock_timestamp() WHERE session_id=$1 AND left_at IS NULL', [id]);
+    await db.query('DELETE FROM studio_socket_tickets WHERE session_id=$1', [id]);
     await db.query('DELETE FROM studio_messages WHERE session_id=$1', [id]);
-    await db.query('UPDATE studio_sessions SET ended_at=now(), draft=NULL, requested_by=NULL, playback=NULL, last_delta=NULL WHERE id=$1', [id]);
+    await db.query('UPDATE studio_sessions SET ended_at=clock_timestamp(), draft=NULL, pilot_id=owner_id, requested_by=NULL, playback=NULL, last_delta=NULL WHERE id=$1', [id]);
     return { ok: true };
   });
 }
@@ -418,10 +539,11 @@ export function writeStudioSnapshot(userId: string, id: string, epoch: number, s
     const session = await lockedSession(db, userId, id, epoch, seq);
     if (session.pilotId !== userId) throw new ForbiddenError('Only the pilot may edit', 'NOT_PILOT');
     const { rows: [original] } = await db.query(
-      `SELECT p.project_data, s.guest_id=$3 AND NOT s.guest_contributed AS check_credit,
-              CASE WHEN $4::boolean OR (s.guest_id=$3 AND NOT s.guest_contributed) THEN s.draft END AS previous
+      `SELECT p.project_data, m.role='editor' AND NOT m.contributed AS check_credit,
+              CASE WHEN $4::boolean OR (m.role='editor' AND NOT m.contributed) THEN s.draft END AS previous
          FROM projects p JOIN studio_sessions s ON s.id=p.studio_session_id
-         WHERE s.id=$1 AND p.id=$2`, [id, session.projectId, userId, 'changes' in write]);
+         JOIN studio_session_members m ON m.session_id=s.id AND m.user_id=$3 AND m.left_at IS NULL
+         WHERE s.id=$1 AND p.id=$2 AND m.role IN ('owner','editor')`, [id, session.projectId, userId, 'changes' in write]);
     if (!original) throw missing();
     const data = 'changes' in write ? applyDraftChanges(original.previous, write.changes) : write.projectData;
     const draft = withoutCredits(data);
@@ -444,9 +566,13 @@ export function writeStudioSnapshot(userId: string, id: string, epoch: number, s
     const contributed = original.check_credit &&
       !isDeepStrictEqual(musicalContent(original.previous), musicalContent(draft));
     const delta = 'changes' in write ? { fromSeq: seq, fromEpoch: epoch, changes: write.changes } : null;
+    if (contributed) {
+      await db.query('UPDATE studio_session_members SET contributed=true WHERE session_id=$1 AND user_id=$2', [id, userId]);
+    }
     await db.query(
-      `UPDATE studio_sessions SET draft=$2, seq=seq+1, guest_contributed=guest_contributed OR $3, last_delta=$4 WHERE id=$1`,
-      [id, json, contributed, delta]);
+      `UPDATE studio_sessions SET draft=$2, seq=seq+1,
+         guest_contributed=guest_contributed OR ($3 AND guest_id IS NOT DISTINCT FROM $5::uuid), last_delta=$4 WHERE id=$1`,
+      [id, json, contributed, delta, userId]);
     return { session: { ...session, seq: session.seq + 1 } };
   });
 }

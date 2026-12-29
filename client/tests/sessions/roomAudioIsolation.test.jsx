@@ -7,7 +7,7 @@ import { receivePointer } from '@/features/sessions/sessionPointer';
 import SharedScreen from '@/features/sessions/SharedScreen';
 
 const sendPointer = vi.fn(), sendView = vi.fn(), requestControl = vi.fn();
-const session = { id: 'test', epoch: 5, pilotId: 'pilot', freeControl: true };
+const session = { id: 'test', epoch: 5, pilotId: 'pilot', freeControl: true, members: [{ id: 'pilot' }, { id: 'editor' }] };
 const bounds = { left: 0, top: 0, width: 900, height: 600, right: 900, bottom: 600 };
 
 function mount(user) {
@@ -37,8 +37,8 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-it('lets the listener write in chat while keys, pointing and takeover stay isolated from the studio', () => {
-  const { keys, input } = mount('listener');
+it('lets a following editor write in chat while keys, pointing and takeover stay isolated from the studio', () => {
+  const { keys, input } = mount('editor');
   for (const key of ['s', 'ğ', ' ', 'Enter']) expect(fireEvent.keyDown(input, { key })).toBe(true);
   expect(keys).toHaveBeenCalledTimes(4);
   const point = { bubbles: true, clientX: 400, clientY: 200, button: 0, detail: 1 };
