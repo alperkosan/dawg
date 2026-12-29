@@ -151,18 +151,6 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'cello', name: 'Cello', added: '2026-12-26', color: '#b45309', multiSamples: STUDIO_RECORDINGS.cello, ...dieAway(650) },
       { id: 'spiccato-strings', name: 'Spiccato Strings', added: '2026-12-29', color: '#dc2626', multiSamples: STUDIO_RECORDINGS['spiccato-strings'], ...dieAway(420) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
-      { id: 'balkan-choir', name: 'Balkan Choir', added: '2026-12-29', color: '#bf647f', multiSamples: STUDIO_RECORDINGS['balkan-choir'], ...dieAway(800) },
-      { id: 'balkan-drone', name: 'Balkan Drone', added: '2026-12-29', color: '#a5729f', multiSamples: STUDIO_RECORDINGS['balkan-drone'], ...dieAway(950) },
-      { id: 'dark-male-choir', name: 'Dark Male Choir', added: '2026-12-29', color: '#714879', multiSamples: STUDIO_RECORDINGS['dark-male-choir'], ...dieAway(1100) },
-      { id: 'choir-mm', name: 'Choir Mm Blend', added: '2026-12-29', color: '#857caa', multiSamples: STUDIO_RECORDINGS['choir-mm'], ...dieAway(1200) },
-      { id: 'choir-stab', name: 'Choir Stab', added: '2026-12-29', color: '#d35f70', multiSamples: STUDIO_RECORDINGS['choir-stab'], ...dieAway(460) },
-      { id: 'string-section', name: 'String Section', added: '2026-12-29', color: '#c88846', multiSamples: STUDIO_RECORDINGS['string-section'], ...dieAway(1100) },
-      { id: 'grit-strings', name: 'Grit Strings', added: '2026-12-29', color: '#966047', multiSamples: STUDIO_RECORDINGS['grit-strings'], ...dieAway(760) },
-      { id: 'ice-strings', name: 'Ice Strings', added: '2026-12-29', color: '#89b7da', multiSamples: STUDIO_RECORDINGS['ice-strings'], ...dieAway(1200) },
-      { id: 'noir-horns', name: 'Noir Horns', added: '2026-12-29', color: '#b6794f', multiSamples: STUDIO_RECORDINGS['noir-horns'], ...dieAway(700) },
-      { id: 'reverse-choir', name: 'Reverse Choir', added: '2026-12-29', color: '#937dcd', multiSamples: STUDIO_RECORDINGS['reverse-choir'], ...dieAway(550) },
-      { id: 'reed-flute', name: 'Reed Flute Blend', added: '2026-12-29', color: '#408b85', multiSamples: STUDIO_RECORDINGS['reed-flute'], ...dieAway(750) },
-      { id: 'tine-piano', name: 'Tine Piano Blend', added: '2026-12-29', color: '#c69862', multiSamples: STUDIO_RECORDINGS['tine-piano'], ...dieAway(640) },
       // The first generation stays for the ones who like it
       {
         id: 'velvet-rhodes-mk1',
@@ -206,10 +194,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-glitch-candy-keys', name: 'Glitch Candy', presetName: 'Glitch Candy Keys', color: '#7dd3fc' },
       { id: 'nova-ping-pulse-keys', name: 'Ping Pulse', presetName: 'Ping Pulse Keys', color: '#22d3ee' },
       { id: 'nova-telephone-keys', name: 'Telephone', presetName: 'Telephone Keys', color: '#f59e0b' },
-      { id: 'nova-plugg-tines', name: 'Plugg Tines', presetName: 'Plugg Tines', added: '2026-12-29', color: '#9f94fa' },
-      { id: 'nova-dusk-bell', name: 'Dusk Bell', presetName: 'Dusk Bell', added: '2026-12-29', color: '#6472aa' },
-      { id: 'nova-sigil-bell', name: 'Sigil Bell', presetName: 'Sigil Bell', added: '2026-12-29', color: '#c78bdc' },
-      { id: 'nova-clash-stab', name: 'Clash Stab', presetName: 'Clash Stab', added: '2026-12-29', color: '#6bb3ce' },
     ],
   },
   pluck: {
@@ -224,9 +208,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-satin-arp-pluck', name: 'Satin Pluck', presetName: 'Satin Arp Pluck', color: '#34d399' },
       { id: 'nova-hyper-bubble-pluck', name: 'Hyper Pluck', presetName: 'Hyper Bubble Pluck', color: '#2dd4bf' },
       { id: 'nova-paper-harp', name: 'Paper Harp', presetName: 'Paper Harp', color: '#a7f3d0' },
-      { id: 'nova-pocket-chip', name: 'Pocket Chip', presetName: 'Pocket Chip', added: '2026-12-29', color: '#56dace' },
-      { id: 'nova-wood-keys', name: 'Wood Keys', presetName: 'Wood Keys', added: '2026-12-29', color: '#dc9d69' },
-      { id: 'nova-jerk-orbit', name: 'Jerk Orbit', presetName: 'Jerk Orbit', added: '2026-12-29', color: '#e35b81' },
     ],
   },
   lead: {
@@ -246,9 +227,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-vowel-band-lead', name: 'Vowel Lead', presetName: 'Vowel Band Lead', color: '#e879f9' },
       { id: 'nova-pressure-brass', name: 'Pressure Brass', presetName: 'Pressure Brass', color: '#fbbf24' },
       { id: 'nova-breath-reed-lead', name: 'Breath Reed', presetName: 'Breath Reed Lead', color: '#fdba74' },
-      { id: 'nova-rage-saw', name: 'Rage Saw', presetName: 'Rage Saw', added: '2026-12-29', color: '#fc7147' },
-      { id: 'nova-rage-clip', name: 'Rage Clip', presetName: 'Rage Clip', added: '2026-12-29', color: '#d64055' },
-      { id: 'nova-baile-whistle', name: 'Baile Whistle', presetName: 'Baile Whistle', added: '2026-12-29', color: '#ea9c34' },
     ],
   },
   pad: {
@@ -269,8 +247,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-airline-pad', name: 'Airline Pad', presetName: 'Airline Pad', color: '#bae6fd' },
       { id: 'nova-phantom-notch-pad', name: 'Phantom Notch', presetName: 'Phantom Notch Pad', color: '#94a3b8' },
       { id: 'nova-rising-choir', name: 'Rising Choir', presetName: 'Rising Choir', color: '#d8b4fe' },
-      { id: 'nova-plugg-veil', name: 'Plugg Veil', presetName: 'Plugg Veil', added: '2026-12-29', color: '#8f9ae9' },
-      { id: 'nova-sigil-haze', name: 'Sigil Haze', presetName: 'Sigil Haze', added: '2026-12-29', color: '#b36ddb' },
     ],
   },
   bass: {
@@ -287,9 +263,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-drill-glide-bass', name: 'Drill Glide', presetName: 'Drill Glide Bass', color: '#dc2626' },
       { id: 'nova-half-time-wobble', name: 'Wobble', presetName: 'Half Time Wobble', color: '#84cc16' },
       { id: 'nova-sixteenth-pulse-bass', name: 'Pulse Bass', presetName: 'Sixteenth Pulse Bass', color: '#f43f5e' },
-      { id: 'nova-clash-bass', name: 'Clash Bass', presetName: 'Clash Bass', added: '2026-12-29', color: '#62abba' },
-      { id: 'nova-slide-clip-808', name: 'Slide Clip 808', presetName: 'Slide Clip 808', added: '2026-12-29', color: '#d45359' },
-      { id: 'nova-long-808', name: 'Long 808', presetName: 'Long 808', added: '2026-12-29', color: '#f17d51' },
     ],
   },
   fx: {
@@ -302,7 +275,6 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-siren-sweep', name: 'Siren', presetName: 'Siren Sweep', color: '#facc15' },
       { id: 'nova-laser-zap', name: 'Laser Zap', presetName: 'Laser Zap', color: '#22d3ee' },
       { id: 'nova-reverse-swell', name: 'Reverse Swell', presetName: 'Reverse Swell', color: '#c084fc' },
-      { id: 'nova-pitch-fold', name: 'Pitch Fold', presetName: 'Pitch Fold', added: '2026-12-29', color: '#ad90e2' },
     ],
   },
 };

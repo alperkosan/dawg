@@ -74,22 +74,6 @@ export const NOVA_TRIMS = {
   'Siren Sweep': 4.9,
   'Laser Zap': 5.4,
   'Reverse Swell': 3.9,
-  'Plugg Tines': -8.5,
-  'Dusk Bell': -9.1,
-  'Sigil Bell': -1.4,
-  'Clash Stab': 0.8,
-  'Pocket Chip': -3.2,
-  'Wood Keys': -7.6,
-  'Jerk Orbit': -5.9,
-  'Rage Saw': 2,
-  'Rage Clip': -10.3,
-  'Baile Whistle': 4.9,
-  'Plugg Veil': -8.5,
-  'Sigil Haze': -4.9,
-  'Clash Bass': 3.3,
-  'Slide Clip 808': -4.3,
-  'Long 808': -1.2,
-  'Pitch Fold': 0.8,
 };
 
 export const VOLT_TRIMS = {

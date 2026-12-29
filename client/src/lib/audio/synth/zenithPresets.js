@@ -12,7 +12,6 @@
 
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
-import { UNDERGROUND, UNDERGROUND_PRESETS } from './undergroundPresets.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
 import { NOVA_TRIMS } from './presetTrims.js';
@@ -59,7 +58,6 @@ const env = (attack, decay, sustain, release, velocitySensitivity = 0.65) => ({
 export const ZENITH_PRESETS = {
   ...STUDIO_PRESETS,
   ...MOTION_PRESETS,
-  ...UNDERGROUND_PRESETS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -944,30 +942,25 @@ export function getZenithPresetsByCategory() {
       'Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys',
       'Velvet Reed Keys', 'Neon Poly Keys', 'Dusty Cassette Keys', 'Glitch Candy Keys',
       'Ping Pulse Keys', 'Telephone Keys',
-      ...Object.keys(UNDERGROUND.Keys),
     ],
     Pluck: [
       'Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck',
       'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck', 'Paper Harp',
-      ...Object.keys(UNDERGROUND.Pluck),
     ],
     Lead: [
       'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',
       'Outrun Sync Lead', 'Silk Flute Lead', 'Pixel Glitch Lead', 'Amber Bow Lead',
       'Stutter Lead', 'Vowel Band Lead', 'Pressure Brass', 'Breath Reed Lead',
-      ...Object.keys(UNDERGROUND.Lead),
     ],
     Pad: [
       'Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide',
       'Solar Drift Pad', 'Obsidian Tension Pad', 'Pulse Horizon Pad', 'Prism Vocal Cloud',
       'Trance Gate Pad', 'Sidechain Pump Pad', 'Airline Pad', 'Phantom Notch Pad', 'Rising Choir',
-      ...Object.keys(UNDERGROUND.Pad),
     ],
     Bass: [
       'Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass',
       'Amapiano Log Drum', 'Chrome Arp Bass', 'Garage Organ Bass', 'Drill Glide Bass', 'Half Time Wobble', 'Sixteenth Pulse Bass',
-      ...Object.keys(UNDERGROUND.Bass),
     ],
-    FX: ['Cinematic Impact', 'Noise Riser', 'Downlifter', 'Sub Drop', 'Siren Sweep', 'Laser Zap', 'Reverse Swell', ...Object.keys(UNDERGROUND.FX)],
+    FX: ['Cinematic Impact', 'Noise Riser', 'Downlifter', 'Sub Drop', 'Siren Sweep', 'Laser Zap', 'Reverse Swell'],
   };
 }

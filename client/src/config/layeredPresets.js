@@ -43,28 +43,12 @@ export const LAYERED_PRESETS = [
   ['after-hours', 'After Hours', '#ea907c', 'vocal-chop', 'rec:studio-strings', 'line', [0.22, 0.3], [520, 82], fit(60, 0, 185, -3, 0.18, -12, -0.5)],
   ['short-bow', 'Short Bow', '#cc895e', 'spiccato-strings', 'rec:cello', 'arpeggio', [0.13, 0.24], [300, 48], fit(57, 0, 120, -2, 0.06, -13, -0.6)],
   ['grey-cathedral', 'Grey Cathedral', '#a3a9b5', 'studio-strings', 'rec:choir-ah', 'slow', [0.4, 0.32], [900, 94.7], fit(60, 0, 150, 0, 0.661, -9.2, -0.21)],
-  ['blue-hour', 'Blue Hour', '#728ba5', 'choir-mm', 'rec:reed-flute', 'slow', [0.39, 0.37], [611, 92.9], fit(59, 0, 140, -5, 0.539, -6.7, -0.09), '2026-12-29'],
-  ['burial-vault', 'Burial Vault', '#554362', 'dark-male-choir', 'rec:grit-strings', 'line', [0.35, 0.76], [595, 65], fit(54, -1, 120, 0, 0.497, 1.3, -0.07), '2026-12-29'],
-  ['copper-rain', 'Copper Rain', '#c78052', 'tine-piano', 'rec:noir-horns', 'arpeggio', [0.16, 0.46], [544, 88.8], fit(59, 0, 140, 0, 0.217, -7.3, -0.6), '2026-12-29'],
-  ['crossing', 'Crossing', '#be5f45', 'spiccato-strings', 'rec:balkan-choir', 'arpeggio', [0.11, 0.3], [355, 95.4], fit(60, 0, 150, 0, 0.028, -6.8, -0.55), '2026-12-29'],
-  ['frozen-lake', 'Frozen Lake', '#8dc9db', 'ice-strings', 'rec:choir-mm', 'slow', [0.38, 0.35], [728, 93.7], fit(69, -1, 220, 0, 0.505, -7.4, -0.15), '2026-12-29'],
-  ['last-word', 'Last Word', '#cd565f', 'choir-stab', 'rec:dark-male-choir', 'line', [0.1, 0.53], [340, 84.8], fit(61, -1, 160, 0, 0.151, -7.3, -0.97), '2026-12-29'],
-  ['low-light', 'Low Light', '#bb8253', 'noir-horns', 'rec:string-section', 'line', [0.32, 0.77], [600, 63.8], fit(61, 0, 160, -3, 0.409, -1.7, 0.04), '2026-12-29'],
-  ['mountain-pass', 'Mountain Pass', '#cc9349', 'string-section', 'rec:balkan-choir', 'slow', [0.36, 0.34], [810, 94], fit(60, 0, 150, 0, 0.473, -10.5, -0.17), '2026-12-29'],
-  ['night-watch', 'Night Watch', '#7f7b91', 'string-section', 'rec:dark-male-choir', 'line', [0.28, 0.79], [862, 61.3], fit(60, 0, 150, 0, 0.424, -4.3, -0.1), '2026-12-29'],
-  ['red-valley', 'Red Valley', '#a84653', 'balkan-choir', 'rec:string-section', 'line', [0.28, 0.8], [658, 60], fit(66, 0, 210, 0, 0.436, -1, 0.11), '2026-12-29'],
-  ['salt-wind', 'Salt Wind', '#568d8f', 'reed-flute', 'rec:balkan-drone', 'line', [0.25, 0.8], [506, 60], fit(60, 0, 150, -2, 0.322, -3.9, 0.48), '2026-12-29'],
-  ['soft-knock', 'Soft Knock', '#d9a465', 'tine-piano', 'rec:choir-mm', 'chords', [0.21, 0.36], [714, 93.3], fit(59, 0, 140, 0, 0.347, -11.7, 1.27), '2026-12-29'],
-  ['still-water', 'Still Water', '#8799cc', 'balkan-choir', 'rec:balkan-drone', 'line', [0.26, 0.8], [561, 60], fit(66, 0, 210, 0, 0.352, -2.8, 0.21), '2026-12-29'],
-  ['stone-circle', 'Stone Circle', '#a07665', 'balkan-drone', 'rec:dark-male-choir', 'line', [0.42, 0.8], [1428, 60], fit(64, -1, 180, 0, 0.568, -3, -0.01), '2026-12-29'],
-  ['underpass', 'Underpass', '#714936', 'grit-strings', 'rec:dark-male-choir', 'bass', [0.18, 0.76], [413, 65], fit(42, 0, 0, 0, 0.235, -3.7, 0.08), '2026-12-29'],
-  ['undertow', 'Undertow', '#996ba8', 'reverse-choir', 'rec:ice-strings', 'chords', [0.46, 0.8], [1564, 60], fit(59, 0, 140, -7, 0.657, -7.7, 2.79), '2026-12-29'],
-].map(([id, name, color, recording, behind, phrase, [at, amount], [decay, sustain], found, added = '2026-12-26']) => {
+].map(([id, name, color, recording, behind, phrase, [at, amount], [decay, sustain], found]) => {
   const { multiSamples, envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release, releaseShape } = recordingById(recording);
   const { sound } = backOf(behind);
   const front = { envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release };
   return {
-    id, name, color, phrase, multiSamples, front: recording, back: behind, added,
+    id, name, color, phrase, multiSamples, front: recording, back: behind, added: '2026-12-26',
     patch: { recording, ...front, releaseShape, decay, sustain, cutItself: false, back: { ...sound, at, amount, start: { at, amount }, front, fit: found } },
   };
 });
