@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { ChevronDown } from 'lucide-react';
 import HeaderMenu from './HeaderMenu';
 import { BrandIcon } from '@/components/icons/BrandIcons';
@@ -7,6 +7,7 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { pickMidiTarget, useMidiInputStore } from '@/store/useMidiInputStore';
+import { useAudioOutputStore } from '@/store/useAudioOutputStore';
 import EventBus from '@/lib/core/EventBus';
 import { useLocale } from '@/store/useLocaleStore';
 
@@ -25,6 +26,35 @@ export default function SettingsMenu({ inStudio }) {
   const midiPlays = midiInputs.length > 0 && midiTarget && `${midiInputs.join(', ')} → ${midiTarget}`;
   const midiNote = midi === 'off' ? null : midi === 'on' ? midiPlays || t('midi.none') : t(`midi.${midi}`);
 
+  const {
+    status: outputStatus,
+    devices: outputDevices,
+    defaultLabel: defaultOutputLabel,
+    selectedId: selectedOutputId,
+    busy: outputBusy,
+    error: outputError,
+    selectDevice: selectOutputDevice,
+    unlockAndRefresh: unlockOutputDevices,
+  } = useAudioOutputStore();
+
+  useEffect(() => {
+    void useAudioOutputStore.getState().restore();
+  }, []);
+
+  const outputNote =
+    outputStatus === 'blocked'
+      ? t('output.blocked')
+      : outputStatus === 'no-mic'
+        ? t('output.noMic')
+        : outputStatus === 'unsupported'
+          ? t('output.unsupported')
+          : outputError
+            ? t('output.failed')
+            : null;
+  const outputDefaultOption = defaultOutputLabel
+    ? t('output.defaultWithName', { name: defaultOutputLabel })
+    : t('output.default');
+
   const groups = useMemo(() => THEME_CATEGORIES.filter((c) => c.id !== 'all').map((c) => ({
     id: c.id,
     label: locale === 'tr' ? c.labelTr : c.labelEn,
@@ -39,6 +69,7 @@ export default function SettingsMenu({ inStudio }) {
 
   return (
     <HeaderMenu className="app-header__icon" label={t('header.settings')} align="right" width={330}
+      onOpen={() => void useAudioOutputStore.getState().refresh({ silent: true })}
       button={(open) => <BrandIcon name="settings" size={18} open={open} />}>
       {(close) => (
         <>
@@ -62,6 +93,37 @@ export default function SettingsMenu({ inStudio }) {
               <button type="button" aria-pressed={locale === 'en'} onClick={() => setLocale('en')}>English</button>
             </span>
           </div>
+          <div className="header-menu__field">
+            <span>{t('output.label')}</span>
+            {outputStatus === 'ready' ? (
+              <span className="header-menu__select">
+                <select
+                  aria-label={t('output.label')}
+                  value={selectedOutputId}
+                  disabled={outputBusy}
+                  onChange={(e) => void selectOutputDevice(e.target.value)}
+                >
+                  <option value="">{outputDefaultOption}</option>
+                  {outputDevices.map((d) => (
+                    <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+                  ))}
+                </select>
+                <ChevronDown size={14} aria-hidden="true" />
+              </span>
+            ) : outputStatus === 'unsupported' ? (
+              <span className="header-menu__value">{t('output.default')}</span>
+            ) : (
+              <button
+                type="button"
+                className="header-menu__action"
+                disabled={outputBusy}
+                onClick={() => void unlockOutputDevices()}
+              >
+                {t('output.listDevices')}
+              </button>
+            )}
+          </div>
+          {outputNote && <p className="header-menu__note" role="status">{outputNote}</p>}
           {inStudio && (
             <>
               <div className="header-menu__field">

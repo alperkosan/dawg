@@ -9,6 +9,7 @@ import { usePlaybackStore } from '../store/usePlaybackStore';
 import { useMixerStore } from '../store/useMixerStore';
 import { useAuthStore } from '../store/useAuthStore';
 import { startTypingKeyboard, useMidiInputStore } from '../store/useMidiInputStore';
+import { useAudioOutputStore } from '../store/useAudioOutputStore';
 import { InterfaceService } from '../lib/services/InterfaceService';
 import { IdleOptimizationManager } from '../lib/audio/IdleOptimizationManager';
 import { WasmModuleCache } from '../lib/core/WasmModuleCache.js';
@@ -68,6 +69,8 @@ export const useSystemBoot = () => {
                 await EngineStateSyncService.getInstance().syncMixerTracks();
             } catch (e) { console.warn(e); }
 
+            void useAudioOutputStore.getState().restore();
+
             setEngineStatus('ready');
             sessionStorage.setItem('dawg_engine_status', 'ready');
             return;
@@ -113,6 +116,7 @@ export const useSystemBoot = () => {
 
             startTypingKeyboard();
             void useMidiInputStore.getState().restore();
+            void useAudioOutputStore.getState().restore();
 
             setEngineStatus('ready');
             sessionStorage.setItem('dawg_engine_status', 'ready');

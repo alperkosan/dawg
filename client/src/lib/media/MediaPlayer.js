@@ -4,7 +4,7 @@
  * Ensures only one audio plays at a time across the entire application
  */
 
-import { onListeningLevel } from '@/lib/audio/speakers';
+import { onListeningLevel, onOutputDevice } from '@/lib/audio/speakers';
 
 class MediaPlayer {
   constructor() {
@@ -20,6 +20,7 @@ class MediaPlayer {
     this.currentTime = 0;
     this.volume = 1;
     this.level = 1;
+    this.sinkId = '';
     this.isMuted = false;
     
     // Create audio element
@@ -28,11 +29,22 @@ class MediaPlayer {
       this.level = level;
       this._applyVolume();
     });
+    this._stopFollowingOutput = onOutputDevice((sinkId) => {
+      this.sinkId = sinkId || '';
+      this._applySinkId();
+    });
   }
 
   /** The player's own volume, at the studio's listening level */
   _applyVolume() {
     if (this.audioElement) this.audioElement.volume = this.volume * this.level;
+  }
+
+  /** Route HTMLAudioElement output to the studio's chosen audio output device */
+  _applySinkId() {
+    if (typeof this.audioElement?.setSinkId === 'function') {
+      this.audioElement.setSinkId(this.sinkId || '').catch(() => {});
+    }
   }
 
   _createAudioElement() {
@@ -49,6 +61,7 @@ class MediaPlayer {
     this.audioElement = new Audio();
     this.audioElement.preload = 'metadata';
     this.audioElement.crossOrigin = 'anonymous';
+    this._applySinkId();
     
     // Bind handlers
     this._handlePlay = () => {
@@ -355,6 +368,7 @@ class MediaPlayer {
    */
   destroy() {
     this._stopFollowingLevel();
+    this._stopFollowingOutput();
     this.stop();
     if (this.audioElement) {
       this.audioElement.removeEventListener('play', this._handlePlay);

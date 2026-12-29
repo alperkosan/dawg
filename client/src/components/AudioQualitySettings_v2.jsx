@@ -17,6 +17,7 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useLocale } from '@/store/useLocaleStore';
 import { useToast } from '@/providers/ToastProvider';
 import { speakers } from '@/lib/audio/speakers';
+import { useAudioOutputStore } from '@/store/useAudioOutputStore';
 
 const PRESETS = [
   {
@@ -86,9 +87,47 @@ const PRESETS = [
 ];
 
 const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
-  const { locale } = useLocale();
+  const { locale, t } = useLocale();
   const isTr = locale === 'tr';
   const { showToast } = useToast();
+
+  const {
+    supported: outputSupported,
+    status: outputStatus,
+    devices: outputDevices,
+    defaultLabel: defaultOutputLabel,
+    selectedId: selectedOutputId,
+    busy: outputBusy,
+    error: outputError,
+    refresh: refreshOutputDevices,
+    unlockAndRefresh: unlockOutputDevices,
+    selectDevice: selectOutputDevice,
+  } = useAudioOutputStore();
+
+  useEffect(() => {
+    void useAudioOutputStore.getState().refresh({ silent: true });
+  }, []);
+
+  const outputDefaultLabel = defaultOutputLabel
+    ? t('output.defaultWithName', { name: defaultOutputLabel })
+    : t('output.default');
+
+  const selectedOutputName = useMemo(() => {
+    if (!selectedOutputId) return outputDefaultLabel;
+    return outputDevices.find((d) => d.deviceId === selectedOutputId)?.label || outputDefaultLabel;
+  }, [selectedOutputId, outputDevices, outputDefaultLabel]);
+
+  const handleOutputDeviceChange = useCallback(async (nextId) => {
+    const ok = await selectOutputDevice(nextId);
+    if (ok) {
+      const name = !nextId
+        ? outputDefaultLabel
+        : outputDevices.find((d) => d.deviceId === nextId)?.label || outputDefaultLabel;
+      showToast(t('output.switched', { name }), 'success', 2800);
+    } else {
+      showToast(t('output.failed'), 'error', 3600);
+    }
+  }, [selectOutputDevice, outputDefaultLabel, outputDevices, showToast, t]);
 
   const audioEngine =
     currentEngine ||
@@ -239,12 +278,13 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
   const copySettings = useCallback(() => {
     const payload = {
       settings: draft,
+      outputDevice: selectedOutputName,
       hardware: liveStats,
       timestamp: new Date().toISOString(),
     };
     navigator.clipboard?.writeText(JSON.stringify(payload, null, 2));
     showToast(isTr ? 'Ses ayarları panoya kopyalandı.' : 'Audio settings copied to clipboard.', 'success', 2600);
-  }, [draft, liveStats, isTr, showToast]);
+  }, [draft, selectedOutputName, liveStats, isTr, showToast]);
 
   const cpuCores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
   const deviceRam = typeof navigator !== 'undefined' && navigator.deviceMemory ? `${navigator.deviceMemory} GB` : null;
@@ -316,6 +356,79 @@ const AudioQualitySettings_v2 = ({ currentEngine = null }) => {
           <div className="system-bar__item">
             <span>{isTr ? 'Aktif PPQ' : 'Active PPQ'}: <strong>{liveStats.ppq}</strong></span>
           </div>
+        </div>
+
+        {/* Audio Output Device (Live setSinkId) */}
+        <div className="output-device-section-v2">
+          <div className="output-device-header">
+            <div className="output-device-title">
+              <Headphones size={14} />
+              <h3>{isTr ? 'Ses Çıkış Cihazı' : 'Audio Output Device'}</h3>
+            </div>
+            <span className="setting-badge live">{isTr ? 'Anlık' : 'Live'}</span>
+          </div>
+
+          <div className="output-device-controls">
+            <select
+              aria-label={t('output.label')}
+              className="setting-select output-device-select"
+              value={selectedOutputId}
+              disabled={!outputSupported || outputBusy || outputStatus !== 'ready'}
+              onChange={(e) => void handleOutputDeviceChange(e.target.value)}
+            >
+              <option value="">{outputDefaultLabel}</option>
+              {outputDevices.map((d) => (
+                <option key={d.deviceId} value={d.deviceId}>{d.label}</option>
+              ))}
+            </select>
+
+            {outputSupported && (
+              <button
+                type="button"
+                className="output-device-btn"
+                disabled={outputBusy}
+                onClick={() => void (outputStatus === 'ready' ? refreshOutputDevices() : unlockOutputDevices())}
+              >
+                <RefreshCw size={13} className={outputBusy ? 'spinning' : ''} />
+                <span>
+                  {outputStatus === 'ready'
+                    ? t('output.refresh')
+                    : t('output.listDevices')}
+                </span>
+              </button>
+            )}
+          </div>
+
+          {outputStatus === 'ready' && (
+            <small className="output-device-hint">
+              {isTr
+                ? 'Değişiklik sayfa yenilenmeden miks, önizleme, metronom ve test sesine anında uygulanır.'
+                : 'Applies immediately to the studio mix, previews, metronome, and test tone without reloading.'}
+            </small>
+          )}
+
+          {(outputStatus === 'idle' || outputStatus === 'needs-permission') && (
+            <small className="output-device-hint">
+              {isTr
+                ? 'Hoparlör ve kulaklık isimlerini görmek için “Cihazları listele” düğmesine bas; tarayıcı tek seferlik ses cihazı izni ister.'
+                : 'Click “List devices” to reveal speaker and headphone names; your browser requests one-time audio device access.'}
+            </small>
+          )}
+
+          {(outputStatus === 'blocked' || outputStatus === 'no-mic' || outputStatus === 'unsupported' || outputError) && (
+            <div className="validation-message warning">
+              <Info size={15} />
+              <span>
+                {outputStatus === 'blocked'
+                  ? t('output.blocked')
+                  : outputStatus === 'no-mic'
+                    ? t('output.noMic')
+                    : outputStatus === 'unsupported'
+                      ? t('output.unsupported')
+                      : outputError}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Reload notice when sampleRate / latencyHint differs from live AudioContext */}
