@@ -11,8 +11,9 @@ import { logger } from './utils/logger.js';
 
 // Migrations belong to the API deploy. This service only consumes existing
 // grants and listens for committed changes, it never hosts the project API.
-export async function buildStudioGateway() {
+export async function buildStudioGateway({ fluid = false } = {}) {
   const endpoints = studioGateways();
+  if (fluid && endpoints.length) throw new Error('A dedicated studio gateway is configured');
   const own = studioGateways(process.env.STUDIO_WS_SELF_URL ?? '');
   const self = own[0] ?? endpoints[0];
   if (own.length > 1 || (endpoints.length > 1 && !own.length) ||
@@ -26,9 +27,11 @@ export async function buildStudioGateway() {
   function acceptsRoom(id: string): boolean {
     return events.isReady() && (!endpoints.length || gatewayForRoom(id, endpoints) === self);
   }
-  const hub = createStudioHub(server, acceptsRoom);
+  const hub = createStudioHub(server, acceptsRoom, fluid);
+  const direct = process.env.DATABASE_URL_UNPOOLED ||
+    (!process.env.DATABASE_URL && !process.env.NEON_DATABASE_URL ? process.env.dawg_DATABASE_URL_UNPOOLED : undefined);
   const events = createStudioRoomEvents({
-    connectionString: process.env.STUDIO_WS_DATABASE_URL || config.database.url,
+    connectionString: (process.env.STUDIO_WS_DATABASE_URL || (fluid && direct) || config.database.url).trim(),
     onRoom: hub.refresh,
     onView: hub.exchange,
     onResync: hub.resync,

@@ -95,6 +95,24 @@ it('accepts same-origin secure upgrades and explicitly allowed local gateways', 
   expect(sockets[1].url).toBe('ws://127.0.0.1:3102/ws/studio');
 });
 
+it('uses the API origin on Fluid, then gets a new ticket after the invocation ends', async () => {
+  issue.mockResolvedValueOnce({ ticket: 'first', sameOriginWs: true })
+    .mockResolvedValueOnce({ ticket: 'second', sameOriginWs: true });
+  await join();
+  expect(sockets[0].url).toBe('wss://studio.example/ws/studio');
+  sockets[0].open();
+  sockets[0].message({ session });
+  sockets[0].close(1012);
+  expect(view).toHaveBeenCalledOnce();
+  await tick(1600);
+  sockets[1].open();
+  expect(sockets[1].sent).toEqual([{ ticket: 'second' }]);
+  sockets[1].message({ session });
+  const polls = view.mock.calls.length;
+  await tick(1000);
+  expect(view).toHaveBeenCalledTimes(polls);
+});
+
 it('keeps an HTTP-only deployment on HTTP after one discovery request', async () => {
   issue.mockResolvedValue({ ticket: 'only-once' });
   await join();

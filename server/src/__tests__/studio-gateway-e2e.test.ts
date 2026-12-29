@@ -5,6 +5,7 @@ import { closeDatabase, getDatabase } from '../services/database.js';
 
 const api = process.env.TEST_API_URL;
 const ws = process.env.TEST_STUDIO_WS_URL;
+const second = process.env.TEST_STUDIO_WS_SECOND_URL;
 const local = (url?: string) => !!url && ['127.0.0.1', 'localhost'].includes(new URL(url).hostname);
 type Member = { id: string; token: string };
 const users: Member[] = [];
@@ -30,8 +31,11 @@ async function member() {
   return user;
 }
 async function connect(user: Member, room: string, target = ws, reused?: string) {
-  const { ticket, wsUrl } = reused ? { ticket: reused, wsUrl: ws } : await call(user, room + '/ticket', {});
-  expect(wsUrl).toBe(ws);
+  const { ticket, wsUrl, sameOriginWs } = reused ? { ticket: reused } : await call(user, room + '/ticket', {});
+  if (!reused && second) {
+    expect(sameOriginWs).toBe(true);
+    expect(wsUrl).toBeUndefined();
+  } else if (!reused) expect(wsUrl).toBe(ws);
   const socket = new WebSocket(target!);
   sockets.push(socket);
   const packets: any[] = [];
@@ -59,7 +63,7 @@ async function openRoom() {
   return { a, b, room, session };
 }
 
-describe.runIf(local(api) && local(ws) && local(process.env.DATABASE_URL))('dedicated studio gateway', () => {
+describe.runIf(local(api) && local(ws) && (!second || local(second)) && local(process.env.DATABASE_URL))('studio gateway', () => {
   afterAll(async () => {
     for (const socket of sockets) socket.close();
     await getDatabase().query('DELETE FROM users WHERE id=ANY($1::uuid[])', [users.map(u => u.id)]);
@@ -112,6 +116,32 @@ describe.runIf(local(api) && local(ws) && local(process.env.DATABASE_URL))('dedi
     await wait(() => second.packets.some(p => p.point?.epoch === 2));
     await call(a, room + '/end', { epoch: 2, seq: 0, save: false });
     await wait(() => second.closed() === 1008);
+  }, 20000);
+
+  it.runIf(second)('bridges two Fluid instances, including reconnect, handoff and revocation', async () => {
+    const { a, b, room } = await openRoom();
+    const owner = await connect(a, room);
+    const guest = await connect(b, room, second);
+    const frame = { v: 1, n: 1, epoch: 1, pointer: { panel: 'mixer', x: 12, y: 17 } };
+    for (let n = 1; n <= 20; n++) owner.socket.send(JSON.stringify({ ...frame, n }));
+    await wait(() => guest.packets.some(p => p.frame?.n === 20));
+    guest.socket.send(JSON.stringify({ point: { epoch: 1, x: 0.75, y: 0.5 } }));
+    await wait(() => owner.packets.some(p => p.point?.x === 0.75));
+    await call(a, room + '/playback', {
+      epoch: 1, seq: 0, n: 9, state: 'playing', mode: 'pattern', step: 4, bpm: 116, patternId: 'pat', loop: null,
+    });
+    await wait(() => guest.packets.some(p => p.session?.playback?.n === 9));
+    guest.socket.close();
+    await wait(() => !!guest.closed());
+    expect((await connect(b, room, second, guest.ticket)).closed()).toBe(1008);
+    const back = await connect(b, room, second);
+    expect(back.packets[0].session.playback.n).toBe(9);
+    await call(a, room + '/handoff', { epoch: 1, seq: 0 });
+    await wait(() => [owner, back].every(p => p.packets.some(msg => msg.session?.pilotId === b.id)));
+    back.socket.send(JSON.stringify({ ...frame, epoch: 2, n: 21 }));
+    await wait(() => owner.packets.some(p => p.frame?.n === 21));
+    await call(a, room + '/end', { epoch: 2, seq: 0, save: false });
+    await wait(() => [owner, back].every(p => p.closed() === 1008));
   }, 20000);
 
   it('revokes only the disabled guest when re-reading a shared room', async () => {

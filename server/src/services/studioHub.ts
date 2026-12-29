@@ -12,6 +12,7 @@ type Peer = {
   user: string;
   session: Session;
   latest?: { packet: ViewPacket; time: number; persisted?: boolean };
+  publishing?: boolean;
 };
 type Room = {
   peers: Set<Peer>;
@@ -55,7 +56,7 @@ function installState(peer: Peer, session: Session | null) {
 
 // Both the all-in-one development API and the standalone gateway use the
 // same room policy. Only authenticated peers enter the map.
-export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: string) => boolean = () => true) {
+export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: string) => boolean = () => true, distributed = false) {
   const rooms = new Map<string, Room>();
 
   // Coalesce notifications while a read is in flight. A second read after a
@@ -131,6 +132,27 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
     }
   }
 
+  // Fluid can put peers on different instances. Keep at most one write in
+  // flight per sender and coalesce pointer bursts into the latest full frame.
+  async function publishView(peer: Peer) {
+    const sample = peer.latest;
+    if (peer.publishing || !sample || sample.persisted || peer.socket.readyState !== 1) return;
+    peer.publishing = true;
+    try {
+      await saveView(peer.session.id, peer.user, peer.session.epoch, sample.packet, true);
+      sample.persisted = true;
+    } catch {
+      peer.socket.close(1011);
+      return;
+    } finally {
+      const timer = setTimeout(() => {
+        peer.publishing = false;
+        if (peer.latest !== sample) void publishView(peer);
+      }, 100);
+      timer.unref();
+    }
+  }
+
   function relay(peer: Peer, input: unknown) {
     const { id, pilotId, epoch } = peer.session;
     if (!canPublish(peer.session, peer.user)) return;
@@ -141,17 +163,24 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
     const outgoing = 'point' in packet
       ? { point: pointForPilot({ point: packet.point, pointUserId: peer.user }, peer.session.members.length) }
       : packet;
-    for (const other of rooms.get(id)?.peers ?? []) {
-      if (other.user === peer.user || other.session.epoch !== epoch || (!pilot && other.user !== pilotId)) continue;
-      emit(other.socket, outgoing);
-    }
     // Keep the last complete layout for mixed HTTP/WS rooms. Pointer-only
     // updates normally omit the layout and mustn't discard it.
     const previous = peer.latest?.packet;
-    if ('frame' in packet && !packet.frame.layout && previous && 'frame' in previous) {
-      packet.frame.layout = previous.frame.layout;
+    const latest = 'frame' in packet && !packet.frame.layout && previous && 'frame' in previous && previous.frame.layout
+      ? { frame: { ...packet.frame, layout: previous.frame.layout } } : packet;
+    peer.latest = { packet: latest, time: Date.now() };
+    const room = rooms.get(id);
+    if (!room) return;
+    const local = distributed && new Set([...room.peers].map(p => p.user));
+    if (local && peer.session.members.some(m => !local.has(m.id))) {
+      // The committed view wakes all instances, including local recipients.
+      void publishView(peer);
+      return;
     }
-    peer.latest = { packet, time: Date.now() };
+    for (const other of room.peers) {
+      if (other.user === peer.user || other.session.epoch !== epoch || (!pilot && other.user !== pilotId)) continue;
+      emit(other.socket, outgoing);
+    }
   }
 
   // An HTTP poll is a pull signal. Only when the other participant uses HTTP
@@ -164,7 +193,7 @@ export function createStudioHub(server: FastifyInstance, acceptsRoom: (id: strin
     if (!recipients.length) return;
     const from = recipients.filter(p => p.latest && canPublish(p.session, p.user)).sort((a, b) => b.latest!.time - a.latest!.time)[0];
     const sample = from?.latest;
-    if (sample && !sample.persisted && Date.now() - sample.time < ('frame' in sample.packet ? 5000 : 1000)) {
+    if (sample && !from.publishing && !sample.persisted && Date.now() - sample.time < ('frame' in sample.packet ? 5000 : 1000)) {
       await saveView(id, from.user, epoch, sample.packet);
       sample.persisted = true;
     }
