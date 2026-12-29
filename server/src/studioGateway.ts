@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 import { config } from './config/index.js';
 import { closeDatabase, getDatabase } from './services/database.js';
 import { createStudioHub } from './services/studioHub.js';
-import { gatewayForRoom, studioGateways } from './services/studioGateways.js';
+import { gatewayForRoom, studioGateways, studioListenerUrl } from './services/studioGateways.js';
 import { createStudioRoomEvents } from './services/studioRoomEvents.js';
 import { logger } from './utils/logger.js';
 
@@ -28,10 +28,10 @@ export async function buildStudioGateway({ fluid = false } = {}) {
     return events.isReady() && (!endpoints.length || gatewayForRoom(id, endpoints) === self);
   }
   const hub = createStudioHub(server, acceptsRoom, fluid);
-  const direct = process.env.DATABASE_URL_UNPOOLED ||
-    (!process.env.DATABASE_URL && !process.env.NEON_DATABASE_URL ? process.env.dawg_DATABASE_URL_UNPOOLED : undefined);
   const events = createStudioRoomEvents({
-    connectionString: (process.env.STUDIO_WS_DATABASE_URL || (fluid && direct) || config.database.url).trim(),
+    connectionString: process.env.STUDIO_WS_DATABASE_URL?.trim() || (fluid
+      ? studioListenerUrl(config.database.url, process.env.DATABASE_URL_UNPOOLED) : config.database.url),
+    probe: fluid ? token => getDatabase().query("SELECT pg_notify('dawg_studio_rooms', $1)", [token]) : undefined,
     onRoom: hub.refresh,
     onView: hub.exchange,
     onResync: hub.resync,

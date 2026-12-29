@@ -41,6 +41,30 @@ afterEach(async () => {
 });
 
 describe('PostgreSQL room listener', () => {
+  it('requires the writer probe on the right channel and never relays it as room data', async () => {
+    events = createStudioRoomEvents({ ...options, probe: async token => {
+      expect(events.isReady()).toBe(false);
+      notify(token);
+    } });
+    await events.start();
+    expect(events.isReady()).toBe(true);
+    expect(options.onRoom).not.toHaveBeenCalled();
+    expect(options.onResync).toHaveBeenCalledOnce();
+  });
+
+  it('stays unavailable when LISTEN is registered but the writer cannot reach it', async () => {
+    events = createStudioRoomEvents({ ...options, probe: async token => {
+      notify(token, 'dawg_studio_view');
+      notify(room);
+    } });
+    const starting = events.start();
+    await vi.advanceTimersByTimeAsync(2501);
+    await starting;
+    expect(events.isReady()).toBe(false);
+    expect(options.onResync).not.toHaveBeenCalled();
+    expect(db.end).toHaveBeenCalledOnce();
+  });
+
   it('subscribes once and accepts only UUIDs and well-formed HTTP view hints', async () => {
     await Promise.all([events.start(), events.start()]);
     expect(db.clients).toHaveLength(1);

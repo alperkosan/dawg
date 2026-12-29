@@ -1,5 +1,16 @@
 import { createHash } from 'node:crypto';
 
+// A Vercel project can have multiple Neon integrations, including stale
+// unpooled URLs. Use the endpoint selected by the writer, without PgBouncer.
+export function studioListenerUrl(writer: string, direct?: string) {
+  const url = new URL(writer.trim());
+  if (url.hostname.endsWith('.neon.tech')) {
+    url.hostname = url.hostname.replace(/-pooler\./, '.');
+    return url.href;
+  }
+  return direct?.trim() || writer.trim();
+}
+
 // An endpoint names one long-lived room process. Never choose a destination
 // from request headers, cookies or client input.
 export function studioGateways(raw = process.env.STUDIO_WS_URLS ?? '') {

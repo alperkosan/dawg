@@ -1,5 +1,14 @@
 import { expect, it } from 'vitest';
-import { gatewayForRoom, studioGateways } from '../services/studioGateways.js';
+import { gatewayForRoom, studioGateways, studioListenerUrl } from '../services/studioGateways.js';
+
+it('uses the writer’s direct Neon endpoint even with an unrelated unpooled integration', () => {
+  const writer = 'postgresql://ep-studio-pooler.eu.neon.tech/dawg?sslmode=require';
+  const direct = 'postgresql://ep-studio.eu.neon.tech/dawg?sslmode=require';
+  expect(studioListenerUrl(writer, 'postgresql://other.example/db')).toBe(direct);
+  expect(studioListenerUrl(direct)).toBe(direct);
+  expect(studioListenerUrl('postgresql://app-pooler.example/db')).toBe('postgresql://app-pooler.example/db');
+  expect(studioListenerUrl('postgresql://app.example/db', 'postgresql://primary.example/db')).toBe('postgresql://primary.example/db');
+});
 
 it('maps a room to one endpoint, independently of order, duplicate hosts and UUID case', () => {
   const a = 'wss://a.example/ws/studio', b = 'wss://b.example/ws/studio', c = 'wss://c.example/ws/studio';

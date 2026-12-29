@@ -1,4 +1,5 @@
 import pg from 'pg';
+import { randomUUID } from 'node:crypto';
 import { logger } from '../utils/logger.js';
 
 const channel = 'dawg_studio_rooms';
@@ -8,6 +9,8 @@ const roomId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 type RoomEventsOptions = {
   /** A direct, session-persistent PostgreSQL connection, not a transaction pool. */
   connectionString: string;
+  /** Confirm that the application writer can reach this exact listener. */
+  probe?: (payload: string) => Promise<unknown>;
   onRoom: (id: string) => void;
   onResync: () => void;
   onDisconnect?: () => void;
@@ -16,7 +19,7 @@ type RoomEventsOptions = {
 
 // The HTTP process is stateless. One dedicated LISTEN connection per gateway
 // wakes only its own rooms. Notifications are hints, not proof of membership.
-export function createStudioRoomEvents({ connectionString, onRoom, onResync, onView, onDisconnect }: RoomEventsOptions) {
+export function createStudioRoomEvents({ connectionString, onRoom, onResync, onView, onDisconnect, probe }: RoomEventsOptions) {
   const channels = onView ? [channel, viewChannel] : [channel];
   let current: pg.Client | undefined;
   let retry: NodeJS.Timeout | undefined;
@@ -105,6 +108,31 @@ export function createStudioRoomEvents({ connectionString, onRoom, onResync, onV
       }
       await check();
       if (current !== client) return;
+      // A transaction pool may report both LISTENs on one backend, then
+      // release that backend. A stale integration URL can point elsewhere.
+      // Require a real round trip from the primary before admitting peers.
+      if (probe) {
+        const token = 'probe:' + randomUUID();
+        let confirm!: () => void;
+        const received = new Promise<void>(resolve => { confirm = resolve; });
+        const verify = (msg: pg.Notification) => {
+          if (msg.channel === channel && msg.payload === token) confirm();
+        };
+        client.on('notification', verify);
+        let timeout: NodeJS.Timeout | undefined;
+        try {
+          await Promise.race([
+            Promise.all([probe(token), received]),
+            new Promise<never>((_, reject) => {
+              timeout = setTimeout(() => reject(new Error('Studio notification probe timed out')), 2500);
+            }),
+          ]);
+        } finally {
+          clearTimeout(timeout);
+          client.off('notification', verify);
+        }
+        if (current !== client) return;
+      }
       attempts = 0;
       ready = true;
       heartbeat = setInterval(() => { void check().catch(lost); }, 30_000);
