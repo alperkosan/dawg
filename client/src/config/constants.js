@@ -67,7 +67,7 @@ export const DND_TYPES = Object.freeze({
 
 // --- Panel ID'leri ---
 export const PANEL_IDS = Object.freeze({
-  ARRANGEMENT: 'arrangement',
+  ARRANGEMENT: 'arrangement-v2',
   CHANNEL_RACK: 'channel-rack',
   MIXER: 'mixer',
   MIXER_2: 'mixer-2', // NEW: FL Studio style mixer with cable overlay

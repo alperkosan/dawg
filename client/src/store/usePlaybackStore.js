@@ -1,6 +1,6 @@
 // src/store/usePlaybackStore.js
 import { create } from 'zustand';
-import { PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
+import { PANEL_IDS, PLAYBACK_MODES, PLAYBACK_STATES } from '@/config/constants';
 import { usePreviewPlayerStore } from './usePreviewPlayerStore.js';
 import { useSoundPreviewStore } from './useSoundPreviewStore';
 import { usePanelsStore } from './usePanelsStore';
@@ -51,13 +51,13 @@ const saved = savedSettings();
 const savedVolume = saved.listeningVolume || 100;
 setListeningVolume(savedVolume);
 
-const ARRANGEMENT = 'arrangement-v2';
+const { ARRANGEMENT, CHANNEL_RACK, PIANO_ROLL } = PANEL_IDS;
 
 /** Of the windows that edit something playable, the one in front. The mixer and the rest have no say. */
 const frontEditor = () => {
   const panels = usePanelsStore.getState();
   return [...panels.panelStack].reverse()
-    .find((id) => [ARRANGEMENT, 'channel-rack', 'piano-roll'].includes(id) && isPanelVisible(panels, id));
+    .find((id) => [ARRANGEMENT, CHANNEL_RACK, PIANO_ROLL].includes(id) && isPanelVisible(panels, id));
 };
 
 export const usePlaybackStore = create((set, get) => ({
@@ -326,7 +326,7 @@ export const usePlaybackStore = create((set, get) => ({
   },
 
 
-  setPlaybackState: (state) => {
+  setPlaybackState: () => {
     // Silently handled by PlaybackController
   },
 

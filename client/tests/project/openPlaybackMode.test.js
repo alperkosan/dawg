@@ -5,9 +5,11 @@ import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { activePanel, isPanelVisible } from '@/lib/utils/windowManager';
 import { uiUpdateManager } from '@/lib/core/UIUpdateManager';
 
 const playback = () => usePlaybackStore.getState();
+const panels = () => usePanelsStore.getState();
 const snapshot = [usePlaybackStore, useArrangementStore, usePanelsStore].map(store => [store, store.getState()]);
 const pattern = { id: 'p', data: {}, length: 16 };
 const clip = { id: 'c', trackId: 't', startTime: 0, duration: 32 };
@@ -40,10 +42,12 @@ describe('playback when a studio project opens', () => {
     ['pattern', { type: 'pattern', patternId: 'p' }],
     ['legacy pattern', { patternId: 'p' }],
     ['audio', { type: 'audio' }],
-  ])('starts in Song with %s clips, even with the rack in front', async (_, content) => {
+  ])('opens the arrangement in Song mode for %s clips', async (_, content) => {
     await open({ ...project([{ ...clip, ...content }]), workspace: { viewMode: 'pattern' } });
     expect(playback().playbackMode).toBe('song');
     expect(playback().isPlaying).toBe(false);
+    expect(activePanel(panels())).toBe('arrangement-v2');
+    panels().openPanel('channel-rack');
     await playback().matchModeToWindow();
     expect(playback().playbackMode).toBe('song');
     await playback().setPlaybackMode('pattern');
@@ -62,6 +66,38 @@ describe('playback when a studio project opens', () => {
     await playback().setPlaybackMode('pattern');
     await ProjectSerializer.deserialize(project([{ ...clip, type: 'pattern', patternId: 'p' }]));
     expect(playback().playbackMode).toBe('pattern');
+    expect(isPanelVisible(panels(), 'arrangement-v2')).toBe(false);
+  });
+
+  it('raises an open or minimized arrangement without toggling it closed', async () => {
+    const song = project([{ ...clip, type: 'pattern', patternId: 'p' }]);
+    panels().openPanel('arrangement-v2');
+    panels().openPanel('mixer');
+    await open(song);
+    expect(activePanel(panels())).toBe('arrangement-v2');
+    await open(song);
+    expect(activePanel(panels())).toBe('arrangement-v2');
+    panels().handleMinimize('arrangement-v2', 'Arrangement');
+    await open(song);
+    expect(activePanel(panels())).toBe('arrangement-v2');
+    expect(panels().minimizedPanels).toHaveLength(0);
+    panels().closePanel('arrangement-v2');
+    await playback().matchModeToWindow();
+    expect(isPanelVisible(panels(), 'arrangement-v2')).toBe(false);
+  });
+
+  it('brings the rack back when switching from an arrangement to a pattern-only project', async () => {
+    await open(project([{ ...clip, type: 'pattern', patternId: 'p' }]));
+    await open(project([]));
+    expect(activePanel(panels())).toBe('channel-rack');
+    await playback().matchModeToWindow();
+    expect(playback().playbackMode).toBe('pattern');
+  });
+
+  it('leaves other windows alone when there is no arrangement', async () => {
+    panels().openPanel('mixer');
+    await open(project([]));
+    expect(activePanel(panels())).toBe('mixer');
   });
 
   it.each([
@@ -71,6 +107,7 @@ describe('playback when a studio project opens', () => {
   ])('returns to Pattern for a project with %s', async (_, data) => {
     await playback().setPlaybackMode('song');
     await open(data);
+    expect(isPanelVisible(panels(), 'arrangement-v2')).toBe(false);
     expect(playback().playbackMode).toBe('pattern');
   });
 });

@@ -11,7 +11,9 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
-import { PLAYBACK_MODES } from '@/config/constants';
+import { PANEL_IDS, PLAYBACK_MODES } from '@/config/constants';
+import { usePanelsStore } from '@/store/usePanelsStore';
+import { activePanel } from '@/lib/utils/windowManager';
 import { patternLoop } from '@/lib/core/loopRange';
 import { savedMarkers } from '@/lib/utils/markers';
 import { isAutomation } from '@/lib/automation/songAutomation';
@@ -478,7 +480,7 @@ export class ProjectSerializer {
     }
   }
 
-  /** Choose the initial transport mode only when opening the studio. Exports also deserialize projects. */
+  /** Choose the editor and transport mode only when opening the studio. Exports also deserialize projects. */
   static async openInStudio(projectData) {
     await this.clearAll();
     await this.deserialize(projectData);
@@ -486,6 +488,13 @@ export class ProjectSerializer {
     // Empty tracks, markers and automation alone have no music to play.
     const { arrangementClips } = useArrangementStore.getState();
     const arranged = arrangementClips.some(clip => clip.type === 'pattern' || clip.type === 'audio');
+    const panels = usePanelsStore.getState();
+    if (arranged) {
+      panels.openPanel(PANEL_IDS.ARRANGEMENT);
+    } else if (activePanel(panels) === PANEL_IDS.ARRANGEMENT) {
+      // Don't leave the previous song's empty timeline in front of a pattern-only project.
+      panels.openPanel(PANEL_IDS.CHANNEL_RACK);
+    }
     await usePlaybackStore.getState().setPlaybackMode(arranged ? PLAYBACK_MODES.SONG : PLAYBACK_MODES.PATTERN);
   }
 
