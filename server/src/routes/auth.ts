@@ -5,6 +5,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { config } from '../config/index.js';
+import type { User } from '../types/index.js';
 import {
   createUser,
   findUserByEmail,
@@ -42,6 +43,13 @@ const LoginSchema = z.object({
 });
 
 export async function authRoutes(server: FastifyInstance) {
+  function issueAccessToken({ id, email, username }: Pick<User, 'id' | 'email' | 'username'>) {
+    const accessToken = server.jwt.sign({ userId: id, email, username, type: 'access' });
+    // Both JWT timestamps are in seconds, including the signer's rounding.
+    const { exp, iat } = server.jwt.verify(accessToken);
+    return { accessToken, expiresIn: exp - iat };
+  }
+
   // Register
   server.post('/register', async (request: FastifyRequest, reply: FastifyReply) => {
     try {
@@ -66,12 +74,7 @@ export async function authRoutes(server: FastifyInstance) {
       });
       
       // Generate tokens
-      const accessToken = server.jwt.sign({
-        userId: user.id,
-        email: user.email,
-        username: user.username,
-        type: 'access',
-      });
+      const token = issueAccessToken(user);
       
       const refreshToken = generateRefreshToken();
       const expiresAt = new Date();
@@ -108,8 +111,7 @@ export async function authRoutes(server: FastifyInstance) {
           isAdmin: await isAdmin(user.id),
           createdAt: user.created_at || user.createdAt,
         },
-        accessToken,
-        expiresIn: 900, // 15 minutes in seconds
+        ...token,
       };
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -158,12 +160,7 @@ export async function authRoutes(server: FastifyInstance) {
       await updateUserLastLogin(user.id);
       
       // Generate tokens
-      const accessToken = server.jwt.sign({
-        userId: user.id,
-        email: user.email,
-        username: user.username,
-        type: 'access',
-      });
+      const token = issueAccessToken(user);
       
       const refreshToken = generateRefreshToken();
       const expiresAt = new Date();
@@ -199,8 +196,7 @@ export async function authRoutes(server: FastifyInstance) {
           isVerified: user.is_verified || user.isVerified || false,
           isAdmin: await isAdmin(user.id),
         },
-        accessToken,
-        expiresIn: 900, // 15 minutes in seconds
+        ...token,
       };
     } catch (error: any) {
       if (error instanceof z.ZodError) {
@@ -243,12 +239,7 @@ export async function authRoutes(server: FastifyInstance) {
       await updateSessionLastUsed(session.id);
       
       // Generate new tokens
-      const accessToken = server.jwt.sign({
-        userId: user.id,
-        email: user.email,
-        username: user.username,
-        type: 'access',
-      });
+      const token = issueAccessToken(user);
       
       // Rotate refresh token (optional - for security)
       const newRefreshToken = generateRefreshToken();
@@ -278,10 +269,7 @@ export async function authRoutes(server: FastifyInstance) {
         path: '/api/auth',
       });
       
-      return {
-        accessToken,
-        expiresIn: 900,
-      };
+      return token;
     } catch (error: any) {
       throw error;
     }
