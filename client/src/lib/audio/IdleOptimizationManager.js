@@ -1,4 +1,5 @@
 import { idleDetector } from '../utils/IdleDetector.js';
+import { isStudioOpening } from './studioOpening.js';
 
 // The window is longer than the pause between two looks, so no echo slips through
 const LISTEN_WINDOW = 32768;
@@ -30,6 +31,9 @@ export class IdleOptimizationManager {
         // Periodically check route (fallback)
         const interval = setInterval(checkRoute, 1000);
         this.cleanupFns.push(() => clearInterval(interval));
+
+        // Effects built while the audio sleeps would run their cold first blocks on the first Play
+        this.cleanupFns.push(idleDetector.keepAwake(isStudioOpening));
 
         this._listenForSound();
 

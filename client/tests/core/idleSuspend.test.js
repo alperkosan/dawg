@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { IdleDetector, idleDetector } from '../../src/lib/utils/IdleDetector.js';
 import { IdleOptimizationManager } from '../../src/lib/audio/IdleOptimizationManager.js';
+import { setStudioOpening } from '../../src/lib/audio/studioOpening.js';
 import { MIDIDeviceManager } from '../../src/lib/midi/MIDIDeviceManager.js';
 
 beforeEach(() => vi.useFakeTimers());
@@ -80,6 +81,17 @@ describe('IdleOptimizationManager', () => {
   it('still suspends when only inaudible noise is left', () => {
     level = 0.0001; // -80 dB
     vi.advanceTimersByTime(7000);
+    expect(context.suspend).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays awake while a project is opened, however long that takes', () => {
+    setStudioOpening(true);
+    vi.advanceTimersByTime(30000);
+    expect(context.suspend).not.toHaveBeenCalled();
+    setStudioOpening(false);
+    vi.advanceTimersByTime(4000); // the effects get to run before it sleeps
+    expect(context.suspend).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(3000);
     expect(context.suspend).toHaveBeenCalledTimes(1);
   });
 

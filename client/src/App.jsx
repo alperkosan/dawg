@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense, useCallback, lazy, startTransition } from 'react';
+import React, { useState, useEffect, useLayoutEffect, Suspense, useCallback, lazy, startTransition } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 
 // Core Systems
@@ -64,6 +64,7 @@ const AudioPerformanceTest = lazy(() => import('./pages/AudioPerformanceTest'));
 // Services
 import { authService } from './services/authService';
 import ShortcutManager, { SHORTCUT_PRIORITY } from './lib/core/ShortcutManager';
+import { setStudioOpening } from './lib/audio/studioOpening.js';
 
 // Development Helpers
 if (import.meta.env.DEV) {
@@ -391,6 +392,11 @@ function DAWApp() {
 
   // One screen from the door to the studio. Changing projects inside the studio brings it back when that takes a moment.
   const opening = engineStatus !== 'ready' || isOpening || !roomReady;
+  const entered = engineStatus !== 'idle';
+  useLayoutEffect(() => {
+    setStudioOpening(entered && opening);
+    return () => setStudioOpening(false);
+  }, [entered, opening]);
   const [atDoor, setAtDoor] = useState(true);
   useEffect(() => {
     if (!opening || atDoor) return;
@@ -403,7 +409,7 @@ function DAWApp() {
     <>
       {renderContent()}
       {atDoor && engineStatus !== 'error' && (
-        <StartupScreen onStart={initializeAudioSystem} onApproach={prepareOpening} entered={engineStatus !== 'idle'} opening={opening} onOpen={studioOpened} />
+        <StartupScreen onStart={initializeAudioSystem} onApproach={prepareOpening} entered={entered} opening={opening} onOpen={studioOpened} />
       )}
     </>
   );

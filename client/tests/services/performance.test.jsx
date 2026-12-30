@@ -7,6 +7,8 @@ import { PerformanceService } from '@/lib/core/services/PerformanceService';
 import { SchedulerService } from '@/lib/core/services/SchedulerService';
 import { readPlaybackStats } from '@/lib/core/services/audioDiagnostics';
 import { realCPUMonitor } from '@/lib/utils/RealCPUMonitor';
+import { setStudioOpening } from '@/lib/audio/studioOpening';
+import { idleDetector } from '@/lib/utils/IdleDetector';
 import { measureRendering } from '@/lib/audio/renderTiming';
 import { PerformanceOverlay } from '@/components/debug/PerformanceOverlay';
 import CPUMonitor from '@/components/monitors/CPUMonitor';
@@ -77,6 +79,27 @@ describe('measured studio performance', () => {
     engine.audioContext = { playbackStats: { underrunEvents: 9, underrunDuration: 0.01 } };
     service.updateMetrics();
     expect(service.metrics.newDropouts).toBe(0);
+  });
+
+  it('does not count what the output misses while a project is opened', () => {
+    vi.useFakeTimers({ now: 0 }); // long ago for the tests after this one
+    const stats = { underrunEvents: 1, underrunDuration: 0.02 };
+    const service = new PerformanceService({ audioContext: { playbackStats: stats } });
+    const miss = (n) => { stats.underrunEvents += n; stats.underrunDuration += n * 0.02; service.updateMetrics(); return service.metrics.newDropouts; };
+    service.updateMetrics();
+    setStudioOpening(true);
+    expect(miss(2)).toBe(0);
+    setStudioOpening(false);
+    vi.advanceTimersByTime(900);
+    expect(miss(1)).toBe(0); // the counters come in late
+    idleDetector.isPlaying = true;
+    expect(miss(1)).toBe(1); // this one is heard
+    idleDetector.isPlaying = false;
+    vi.advanceTimersByTime(2000);
+    expect(miss(3)).toBe(3);
+    expect(service.metrics.dropouts).toBe(5);
+    expect(service.metrics.dropoutDurationMs).toBeCloseTo(100);
+    vi.useRealTimers();
   });
 
   it('receives real render ratios only while running and releases listeners on replacement and disposal', () => {

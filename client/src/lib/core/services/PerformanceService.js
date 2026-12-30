@@ -1,6 +1,8 @@
 // Native playback, rendering, note handoff and UI measurements use independent clocks.
 // Missing browser counters remain null and never become synthetic CPU or heap readings.
 import { RenderLoad, readPlaybackStats } from './audioDiagnostics.js';
+import { isStudioOpening, openingStillReported } from '../../audio/studioOpening.js';
+import { idleDetector } from '../../utils/IdleDetector.js';
 import { lastRenderTiming } from '../../audio/renderTiming.js';
 import EventBus from '../EventBus.js';
 import { realCPUMonitor } from '../../utils/RealCPUMonitor.js';
@@ -15,6 +17,8 @@ export class PerformanceService {
         this.sessionStartTime = Date.now();
         this.renderLoad = new RenderLoad();
         this.lastContext = null;
+        this.lastPlayback = null;
+        this.unheard = { count: 0, durationMs: 0 };
         this.warnings = [];
 
         this.metrics = {
@@ -96,7 +100,17 @@ export class PerformanceService {
         const newContext = this.audioContext !== this.lastContext;
         this.lastContext = this.audioContext;
         const playback = readPlaybackStats(this.audioContext);
-        const dropouts = playback?.count ?? null;
+        if (newContext) {
+            this.unheard = { count: 0, durationMs: 0 };
+            this.lastPlayback = null;
+        }
+        // Once something plays, a dropout is heard, however shortly after the opening
+        if (playback && (isStudioOpening() || (openingStillReported() && !idleDetector.isPlaying))) {
+            this.unheard.count += playback.count - (this.lastPlayback?.count ?? 0);
+            this.unheard.durationMs += playback.durationMs - (this.lastPlayback?.durationMs ?? 0);
+        }
+        this.lastPlayback = playback ?? this.lastPlayback;
+        const dropouts = playback ? playback.count - this.unheard.count : null;
         const newDropouts = newContext || dropouts === null || this.metrics.dropouts === null
             ? 0 : Math.max(0, dropouts - this.metrics.dropouts);
         const timing = this.engine.schedulerService?.stats;
@@ -129,7 +143,7 @@ export class PerformanceService {
             renderTiming: lastRenderTiming(),
             dropouts,
             newDropouts,
-            dropoutDurationMs: playback?.durationMs ?? null,
+            dropoutDurationMs: playback ? Math.max(0, playback.durationMs - this.unheard.durationMs) : null,
             averageLatencyMs: playback?.averageLatencyMs ?? null,
             lateNotes: timing?.lateNotes ?? null,
             missedNotes: timing?.missedNotes ?? null,
