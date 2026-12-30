@@ -17,6 +17,7 @@ import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from 
 import { MorphOscillator } from './MorphOscillator.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
+import { novaStartTime } from './novaTime.js';
 import { noteRandom } from './noteRandom.js';
 import { DRIVE_DELAY, driveCurve, drivenBy, oversampled } from './novaDrive.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
@@ -191,7 +192,7 @@ export class ZenithSynth {
      * Start playing a note
      */
     noteOn(midiNote, velocity = 100, startTime = null, extendedParams = null) {
-        const time = startTime !== null ? startTime : this.context.currentTime;
+        const time = novaStartTime(startTime ?? this.context.currentTime, this.context.sampleRate);
         this._cancelCleanupTimer();
 
         const levels = noteLevels(velocity, extendedParams || {});
@@ -767,7 +768,7 @@ export class ZenithSynth {
         if (!tCfg?.enabled || !(tCfg.level > 0.005)) return;
         // It goes around the drive, so it waits as long as the drive holds the rest of the note back
         const late = !this.lowLoadMode && oversampled(drivenBy(this.filterSettings.drive, usable(this.modSlots).some((s) => s.destination === 'filter.drive')), this.voicing);
-        const time = noteTime + (late ? DRIVE_DELAY / this.context.sampleRate : 0);
+        const time = late ? novaStartTime(noteTime + DRIVE_DELAY / this.context.sampleRate, this.context.sampleRate) : noteTime;
         const noiseBuf = getCachedNoiseBuffer(this.context, tCfg.type === 'breath' ? 'pink' : 'white');
         const src = this.context.createBufferSource();
         src.buffer = noiseBuf;

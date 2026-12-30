@@ -1,0 +1,54 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Nova · Başlangıç zamanına göre akor testi</title>
+<pre>Ölçülüyor…</pre>
+<script type="module">
+  // Open on the Vite dev server. Isolate source timing from the master effects,
+  // transport jitter and device load. See novaSongParity.html for the full path.
+  import { ZenithSynthInstrument } from '/src/lib/audio/instruments/synth/ZenithSynthInstrument.js';
+
+  const rate = 48000;
+  const chord = [60, 64, 67];
+  const report = document.querySelector('pre');
+
+  async function render(presetName, blocks) {
+    const offset = blocks * 128;
+    const from = offset + 2.75 * rate;
+    const ctx = new OfflineAudioContext(2, from + rate / 2, rate);
+    const inst = new ZenithSynthInstrument({ type: 'zenith', presetName, voicing: 1 }, ctx);
+    try {
+      await inst.initialize();
+      inst.masterGain.connect(ctx.destination);
+      // The 128-frame drive and the 6 ms limiter are compensated in song mode.
+      const latency = (128 + 288) / rate;
+      const clock = offset / rate + latency;
+      const when = clock + 2.75 - latency;
+      chord.forEach((pitch, i) => inst.noteOn(pitch, [90, 80, 84][i], when));
+      const buffer = await ctx.startRendering();
+      return [0, 1].map(c => buffer.getChannelData(c).slice(from));
+    } finally {
+      inst.dispose();
+    }
+  }
+
+  try {
+    const results = [];
+    for (const preset of ['Neon Poly Keys', 'Velvet Reed Keys']) {
+      const ref = await render(preset, 0);
+      for (const blocks of [143, 271]) {
+        const shifted = await render(preset, blocks);
+        let peak = 0, error = 0;
+        for (let c = 0; c < 2; c++) {
+          ref[c].forEach((x, i) => {
+            peak = Math.max(peak, Math.abs(x));
+            error = Math.max(error, Math.abs(x - shifted[c][i]));
+          });
+        }
+        results.push({ preset, blocks, peak, error, pass: peak > 0.001 && error < 0.00001 });
+      }
+    }
+    report.textContent = JSON.stringify({ pass: results.every(r => r.pass), results }, null, 2);
+  } catch (error) {
+    report.textContent = JSON.stringify({ pass: false, error: String(error) });
+  }
+</script>

@@ -6,6 +6,7 @@
  */
 
 import { mixInput, releaseMixInput } from '../../offlineMix.js';
+import { novaStartTime } from '../../synth/novaTime.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
@@ -125,7 +126,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
     // A fresh song pass must not inherit the note variations or chorus phase of an audition.
     startSongAt(time) {
         this.noteCount = 0;
-        this.effects?.restartChorus(time);
+        this.effects?.restartChorus(novaStartTime(time, this.audioContext.sampleRate));
     }
 
     _hasWideUnison() {
