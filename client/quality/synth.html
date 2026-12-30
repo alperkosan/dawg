@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DAWG / Synth QA</title>
+  <style>
+    body{margin:32px auto;max-width:860px;padding:0 20px;font:15px system-ui,sans-serif;background:#111318;color:#e6e8eb}
+    h1{font-size:24px} button{background:#e6e8eb;border:0;border-radius:6px;padding:10px 14px;font:inherit;cursor:pointer}
+    button:disabled{opacity:.5} progress{display:block;width:100%;margin:18px 0}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;font:12px ui-monospace,monospace;background:#1c2027;padding:16px;border-radius:8px}
+  </style>
+</head>
+<body>
+  <h1>Synth QA / PCM smoke</h1>
+  <p>Real instrument offline render. No listening score or release decision is produced.</p>
+  <button id="run">Render selected presets</button>
+  <button id="save" disabled>Save report JSON</button>
+  <progress id="progress" max="1" value="0"></progress>
+  <p id="status" role="status">Ready</p>
+  <pre id="output"></pre>
+  <script type="module" src="/quality/synthPage.js"></script>
+</body>
+</html>
