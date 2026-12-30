@@ -7,12 +7,13 @@
  * - Supports both instrument samples and arrangement audio clips
  * - Extensible for future export/import features
  */
+import { workspaceSignal } from '../project/workspaceLifetime';
 import { fetchSound } from '@/lib/audio/fetchSound';
 
 class AudioAssetManager {
   constructor() {
     this.assets = new Map(); // Map<assetId, { buffer, url, metadata }>
-    this.loadingPromises = new Map(); // Map<assetId, Promise>
+    this.loadingPromises = new Map(); // Map<assetId, { signal, promise }>
     this.audioContext = null;
     this.listeners = new Set(); // Set of callback functions
 
@@ -31,7 +32,11 @@ class AudioAssetManager {
    * Generate consistent asset ID from URL
    */
   generateAssetId(url) {
-    return `asset-${url.replace(/[^a-zA-Z0-9]/g, '-')}`;
+    // Reuse old project references only when the complete URL matches.
+    // Replacing punctuation with '-' aliased e.g. /a/b.wav and /a-b.wav.
+    const legacy = `asset-${url.replace(/[^a-zA-Z0-9]/g, '-')}`;
+    if (this.assets.get(legacy)?.url === url) return legacy;
+    return `asset-url-${encodeURIComponent(url)}`;
   }
 
   /**
@@ -44,7 +49,7 @@ class AudioAssetManager {
     const assetId = this.generateAssetId(url);
 
     // Return cached asset if available
-    if (this.assets.has(assetId)) {
+    if (this.assets.get(assetId)?.url === url) {
       const cachedAsset = this.assets.get(assetId);
 
       // If loading from file browser but not yet added to instruments, add it now
@@ -55,29 +60,30 @@ class AudioAssetManager {
       return cachedAsset.buffer;
     }
 
-    // Return ongoing loading promise if already loading
-    if (this.loadingPromises.has(assetId)) {
-      return this.loadingPromises.get(assetId);
-    }
+    const signal = workspaceSignal();
+    const pending = this.loadingPromises.get(assetId);
+    if (pending?.signal === signal) return pending.promise;
 
-    // Start loading
-    const loadingPromise = this._loadAudioFile(url, assetId, metadata);
-    this.loadingPromises.set(assetId, loadingPromise);
-
+    const promise = this._loadAudioFile(url, assetId, metadata, signal);
+    this.loadingPromises.set(assetId, { signal, promise });
     try {
-      const buffer = await loadingPromise;
-      this.loadingPromises.delete(assetId);
-      return buffer;
-    } catch (error) {
-      this.loadingPromises.delete(assetId);
-      throw error;
+      return await promise;
+    } finally {
+      if (this.loadingPromises.get(assetId)?.promise === promise) this.loadingPromises.delete(assetId);
+    }
+  }
+
+  /** Remove stale buffers before the next workspace exposes its clips. */
+  retainProjectSources(sources) {
+    for (const [id, asset] of this.assets) {
+      if ((asset.url || null) !== (sources.get(id) || null)) this.clearAsset(id);
     }
   }
 
   /**
    * Internal: Load and decode audio file
    */
-  async _loadAudioFile(url, assetId, metadata) {
+  async _loadAudioFile(url, assetId, metadata, signal) {
     // If AudioContext not set, try to get it from AudioEngineGlobal
     if (!this.audioContext) {
       const { AudioEngineGlobal } = await import('../core/AudioEngineGlobal');
@@ -91,7 +97,7 @@ class AudioAssetManager {
     }
 
     try {
-      const response = await fetchSound(url);
+      const response = await fetchSound(url, { signal });
       if (!response.ok) {
         throw new Error(`Failed to fetch audio: ${response.statusText}`);
       }
@@ -99,6 +105,7 @@ class AudioAssetManager {
       const arrayBuffer = await response.arrayBuffer();
       const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
 
+      signal.throwIfAborted();
       // Cache the asset
       this.assets.set(assetId, {
         buffer: audioBuffer,
@@ -126,7 +133,7 @@ class AudioAssetManager {
 
       return audioBuffer;
     } catch (error) {
-      console.error(`❌ Failed to load audio asset: ${url}`, error);
+      if (!signal.aborted) console.error('Failed to load audio asset', error);
       throw error;
     }
   }
@@ -178,7 +185,8 @@ class AudioAssetManager {
    */
   getAssetByUrl(url) {
     const assetId = this.generateAssetId(url);
-    return this.assets.get(assetId);
+    const asset = this.assets.get(assetId);
+    return asset?.url === url ? asset : undefined;
   }
 
   /**
@@ -334,14 +342,16 @@ class AudioAssetManager {
    */
   async _addToInstrumentsStore(assetId, audioBuffer, metadata) {
     try {
+      const signal = workspaceSignal();
       // Dynamically import to avoid circular dependencies
       const { useInstrumentsStore } = await import('../../store/useInstrumentsStore');
 
+      if (signal.aborted) return;
       const store = useInstrumentsStore.getState();
 
       // Check if already exists by assetId or URL
       const asset = this.getAsset(assetId);
-      if (!asset) {
+      if (asset?.buffer !== audioBuffer) {
         console.warn(`🎹 Asset ${assetId} not found in cache`);
         return;
       }

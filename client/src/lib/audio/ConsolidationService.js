@@ -15,6 +15,7 @@
 
 import { getRenderEngine } from './RenderEngine.js';
 import { audioAssetManager } from './AudioAssetManager.js';
+import { workspaceSignal } from '../project/workspaceLifetime';
 import { localAudioCache } from './LocalAudioCache.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
@@ -323,7 +324,7 @@ async function ensureTrackAudioRoutingReady() {
 class ConsolidationService {
   constructor() {
     this.isConsolidating = false;
-    this._rehydratingIds = new Set();
+    this._rehydratingIds = new Map();
   }
 
   /**
@@ -704,7 +705,8 @@ class ConsolidationService {
     if (audioAssetManager.isLoaded(clip.assetId)) {
       return audioAssetManager.getAsset(clip.assetId)?.buffer || null;
     }
-    if (this._rehydratingIds.has(clip.assetId)) {
+    const signal = workspaceSignal();
+    if (this._rehydratingIds.get(clip.assetId) === signal) {
       return null;
     }
 
@@ -734,7 +736,7 @@ class ConsolidationService {
       return null;
     }
 
-    this._rehydratingIds.add(clip.assetId);
+    this._rehydratingIds.set(clip.assetId, signal);
     try {
       const bpm = frozenSource?.bpm || usePlaybackStore.getState().bpm || 120;
       const audioEngine = AudioEngineGlobal.get();
@@ -761,7 +763,7 @@ class ConsolidationService {
         tailMode
       });
 
-      if (!renderResult?.audioBuffer) return null;
+      if (signal.aborted || !renderResult?.audioBuffer) return null;
 
       await persistAudioBufferToLocalCache(clip.assetId, renderResult.audioBuffer, {
         name: clip.name || 'Frozen Audio',
@@ -770,6 +772,7 @@ class ConsolidationService {
         originalPattern: clip.originalPattern || null
       });
 
+      if (signal.aborted) return null;
       await audioAssetManager.addAsset({
         id: clip.assetId,
         name: clip.name || 'Frozen Audio',
@@ -795,7 +798,7 @@ class ConsolidationService {
       console.warn(`⚠️ Failed to rehydrate frozen clip "${clip.name}" (${clip.assetId}):`, err);
       return null;
     } finally {
-      this._rehydratingIds.delete(clip.assetId);
+      if (this._rehydratingIds.get(clip.assetId) === signal) this._rehydratingIds.delete(clip.assetId);
     }
   }
 

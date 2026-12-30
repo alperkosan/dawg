@@ -4,6 +4,9 @@
  */
 
 import { reportMissingSounds } from './missingSounds.js';
+import { audioAssetManager } from '../audio/AudioAssetManager.js';
+import { localAudioCache } from '../audio/LocalAudioCache.js';
+import { audioCacheKey, audioSource } from './projectAudioSource.js';
 import { fetchSound } from '@/lib/audio/fetchSound';
 import { syncClipReferences, useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
@@ -514,6 +517,12 @@ export class ProjectSerializer {
       signal = workspaceSignal();
     }
     signal.throwIfAborted();
+    // Invalidate incompatible buffers before the incoming clips can be drawn,
+    // played or exported. Keep matching buffers for session updates and reopens.
+    const sources = new Map((projectData.audio_assets || []).filter(Boolean).map(sample => [
+      sample.assetId || sample.id, audioSource(sample)
+    ]));
+    audioAssetManager.retainProjectSources(sources);
     this._restoreOwner = signal;
     // ✅ OPTIMIZATION: Enable batch mode to suppress redundant syncs
     // All sync requests during restore will be queued and executed once at the end
@@ -533,9 +542,7 @@ export class ProjectSerializer {
         signal.throwIfAborted();
       }
 
-      if (projectData.audio_assets) {
-        this.deserializeAudioAssets(projectData.audio_assets);
-      }
+      this.deserializeAudioAssets(projectData.audio_assets || []);
 
       // ✅ CRITICAL: Preload samples BEFORE creating instruments
       if (projectData.instruments) {
@@ -607,7 +614,7 @@ export class ProjectSerializer {
 
     signal.throwIfAborted();
     // Ensure arrangement track inserts exist & hydrate audio clip buffers
-    // (IndexedDB cache awaited immediately; URL / legacy frozenSource rehydrated right after!)
+    // Embedded audio and local takes must be ready for the first transport start.
     try {
       await this._hydrateProjectAudioAssets(signal);
     } catch (err) {
@@ -620,7 +627,7 @@ export class ProjectSerializer {
 
   /**
    * Hydrate audio buffers for restored arrangement audio clips & frozen project samples.
-   * Tier 1 (awaited, <20ms): Local IndexedDB binary cache (`localAudioCache`).
+   * Tier 1 (awaited): Embedded files and source-matched IndexedDB entries.
    * Tier 2 (background): Remote URL / CDN (`sample.url` / `storageKey`) + cache locally.
    * Tier 3 (background): Automatic 1:1 re-render from `clip.frozenSource` / `originalPattern`
    *                      for cross-device loads or projects saved prior to IndexedDB caching.
@@ -645,11 +652,6 @@ export class ProjectSerializer {
       return;
     }
 
-    const [{ audioAssetManager }, { localAudioCache }] = await Promise.all([
-      import('../audio/AudioAssetManager.js'),
-      import('../audio/LocalAudioCache.js')
-    ]);
-
     const engine = AudioEngineGlobal.get();
     const audioContext = engine?.audioContext || audioAssetManager.audioContext;
     if (!audioContext) {
@@ -673,40 +675,52 @@ export class ProjectSerializer {
     const allAssetIds = new Set([...sampleByAssetId.keys(), ...clipByAssetId.keys()]);
     const missingForFallback = [];
 
-    // Tier 1: Fast IndexedDB restore (awaited so waveforms show on first frame!)
+    // Resolve local bytes before the first play. Only URL downloads and
+    // reconstructing a missing freeze need to wait for background work.
+    const keys = new Map();
+    const restore = async (assetId, bytes, metadata = {}) => {
+      if (signal.aborted) return;
+      const buffer = await audioContext.decodeAudioData(bytes);
+      if (signal.aborted) return;
+      const sample = sampleByAssetId.get(assetId);
+      const clip = clipByAssetId.get(assetId);
+      const type = sample?.type || (metadata.recorded ? 'recording' : 'frozen');
+      await audioAssetManager.addAsset({
+        id: assetId,
+        name: sample?.name || clip?.name || metadata.name || 'Audio Asset',
+        buffer, url: audioSource(sample), type,
+        metadata: {
+          ...metadata, ...sample?.metadata, addToInstruments: false,
+          duration: buffer.duration, sampleRate: buffer.sampleRate, numberOfChannels: buffer.numberOfChannels,
+          isFrozen: type === 'frozen' || Boolean(clip?.isFrozen || sample?.metadata?.isFrozen || metadata.isFrozen)
+        }
+      });
+    };
+
     for (const assetId of allAssetIds) {
       if (signal.aborted) return;
       if (audioAssetManager.isLoaded(assetId)) continue;
+      const url = audioSource(sampleByAssetId.get(assetId));
       try {
-        const cached = await localAudioCache.loadAudioAsset(assetId);
-        if (signal.aborted) return;
-        if (cached?.arrayBuffer) {
-          const decodedBuffer = await audioContext.decodeAudioData(cached.arrayBuffer);
+        if (url?.startsWith('data:')) {
+          const response = await fetchSound(url, { signal });
+          if (response.ok) {
+            await restore(assetId, await response.arrayBuffer());
+            continue;
+          }
+        } else {
+          const key = await audioCacheKey(assetId, url);
+          keys.set(assetId, key);
+          const cached = key && await localAudioCache.loadAudioAsset(key);
           if (signal.aborted) return;
-          const sample = sampleByAssetId.get(assetId);
-          const clip = clipByAssetId.get(assetId);
-          const type = sample?.type || (cached.metadata?.recorded ? 'recording' : 'frozen');
-          await audioAssetManager.addAsset({
-            id: assetId,
-            name: sample?.name || clip?.name || cached.metadata?.name || 'Frozen Audio',
-            buffer: decodedBuffer,
-            url: sample?.url || null,
-            type,
-            metadata: {
-              ...(cached.metadata || {}),
-              ...(sample?.metadata || {}),
-              addToInstruments: false,
-              duration: decodedBuffer.duration,
-              sampleRate: decodedBuffer.sampleRate,
-              numberOfChannels: decodedBuffer.numberOfChannels,
-              isFrozen: type === 'frozen' || Boolean(clip?.isFrozen || sample?.metadata?.isFrozen || cached.metadata?.isFrozen)
-            }
-          });
-          console.log(`⚡ Hydrated audio asset from IndexedDB: ${assetId}`);
-          continue;
+          if (cached?.arrayBuffer) {
+            await restore(assetId, cached.arrayBuffer, cached.metadata);
+            continue;
+          }
         }
       } catch (err) {
-        console.warn(`⚠️ IndexedDB decode failed for ${assetId}:`, err);
+        if (signal.aborted) return;
+        console.warn(`Unable to restore local audio for ${assetId}:`, err);
       }
       missingForFallback.push(assetId);
     }
@@ -738,30 +752,17 @@ export class ProjectSerializer {
         if (signal.aborted) return;
         if (audioAssetManager.isLoaded(assetId)) continue;
         const sample = sampleByAssetId.get(assetId);
-        const remoteUrl = sample?.url || (sample?.storageKey ? storageService.getCDNUrl(sample.storageKey, assetId) : null);
-        if (remoteUrl && !remoteUrl.startsWith('blob:')) {
+        const remoteUrl = audioSource(sample);
+        if (remoteUrl && !remoteUrl.startsWith('data:')) {
           try {
             const resp = await fetchSound(remoteUrl, { signal });
             if (resp.ok) {
-              const arrayBuffer = await resp.arrayBuffer();
-              const bufferForCache = arrayBuffer.slice(0);
-              const decodedBuffer = await audioContext.decodeAudioData(arrayBuffer);
+              const bytes = await resp.arrayBuffer();
+              const key = keys.get(assetId);
+              // decodeAudioData detaches its argument.
+              await restore(assetId, key ? bytes.slice(0) : bytes);
               if (signal.aborted) return;
-              await audioAssetManager.addAsset({
-                id: assetId,
-                name: sample?.name || 'Audio Asset',
-                buffer: decodedBuffer,
-                url: remoteUrl,
-                type: sample?.type || 'audio',
-                metadata: {
-                  ...(sample?.metadata || {}),
-                  addToInstruments: false,
-                  duration: decodedBuffer.duration
-                }
-              });
-              if (signal.aborted) return;
-              await localAudioCache.saveAudioAsset(assetId, bufferForCache, { name: sample?.name });
-              console.log(`☁️ Hydrated audio asset from URL: ${assetId}`);
+              if (key) await localAudioCache.saveAudioAsset(key, bytes, { name: sample?.name });
               continue;
             }
           } catch (err) {
