@@ -35,7 +35,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it('limits simultaneous loads to four, including previews alongside a large kit', async () => {
+it('decodes four at a time, including previews alongside a large kit', async () => {
   const gate = deferred();
   const urls = Array.from({ length: 100 }, (_, index) => String(index));
   let peak = 0, loading = 0;
@@ -48,11 +48,32 @@ it('limits simultaneous loads to four, including previews alongside a large kit'
   const kit = manager.preloadProjectSamples({ instruments: [{ multiSamples: urls.map(url => ({ url })) }] }, engine.audioContext);
   const preview = SampleLoader.load('preview', engine.audioContext);
   await vi.waitFor(() => expect(peak).toBe(4));
-  expect(fetchSound).toHaveBeenCalledTimes(4);
+  expect(fetchSound).toHaveBeenCalledTimes(16); // the network is asked for more than are decoded
   gate.resolve();
   await Promise.all([kit, preview]);
   expect(fetchSound).toHaveBeenCalledTimes(101);
   expect(peak).toBe(4);
+});
+
+it('takes sixteen small files into memory while they wait, but only four large ones', async () => {
+  const peakOf = async (length, name) => {
+    const gate = deferred();
+    let bodies = 0;
+    fetchSound.mockImplementation(async url => ({
+      ok: true, headers: new Headers(length ? { 'content-length': String(length) } : {}), arrayBuffer: async () => { bodies++; return url; },
+    }));
+    engine.audioContext.decodeAudioData.mockImplementation(async url => { await gate.promise; return pcm(url); });
+    const kit = manager.preloadProjectSamples({ instruments: [{ multiSamples: Array.from({ length: 40 }, (_, i) => ({ url: name + i })) }] }, engine.audioContext);
+    await new Promise(resolve => { setTimeout(resolve, 20); });
+    const held = bodies;
+    gate.resolve();
+    await kit;
+    expect(bodies).toBe(40);
+    return held;
+  };
+  expect(await peakOf(60_000, 'small')).toBe(16);
+  expect(await peakOf(50e6, 'large')).toBe(4);
+  expect(await peakOf(null, 'unknown')).toBe(4);
 });
 
 it('hands one shared decode to the engine and multisample loader, keeping other channels alive', async () => {
@@ -95,7 +116,7 @@ it('aborts queued work and active fetches without starting the rest of an old ki
   const old = manager.preloadProjectSamples({ instruments: Array.from({ length: 20 }, (_, i) => sample(String(i))) }, engine.audioContext);
   manager.clear();
   await expect(old).rejects.toMatchObject({ name: 'AbortError' });
-  expect(fetchSound).toHaveBeenCalledTimes(4);
+  expect(fetchSound).toHaveBeenCalledTimes(16);
   expect(manager.getStats().count).toBe(0);
 });
 

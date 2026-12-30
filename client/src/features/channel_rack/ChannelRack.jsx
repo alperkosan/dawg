@@ -18,7 +18,7 @@ import EventBus from '@/lib/core/EventBus';
 
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
 import { useCompactStudio } from '@/hooks/useCompactStudio';
-import { Copy, X, Download, Snowflake, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Copy, X, Download, Plus, Snowflake, SlidersHorizontal, Upload } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { RackRows, RackSteps } from './RackBars';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
@@ -31,24 +31,6 @@ import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
 import { notesInCell } from '@/lib/utils/stepCells';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
-
-// ✅ PERFORMANCE: Lazy-loaded icons to reduce initial bundle size
-const Icon = memo(({ name, size = 20, ...props }) => {
-  const [IconComponent, setIconComponent] = useState(null);
-
-  useEffect(() => {
-    import('lucide-react').then((icons) => {
-      setIconComponent(() => icons[name]);
-    });
-  }, [name]);
-
-  if (!IconComponent) {
-    // Placeholder while loading
-    return <div className="icon-placeholder" style={{ width: size, height: size }} />;
-  }
-
-  return <IconComponent size={size} {...props} />;
-});
 
 const VIRTUAL_STEPS_BUFFER = 64;
 
@@ -580,7 +562,7 @@ function ChannelRackComponent() {
       {((isOver && canDrop) || isNativeDragOver) && (
         <div className="channel-rack-layout__drop-overlay">
           <div className="channel-rack-layout__drop-indicator">
-            <Icon name="Upload" size={48} />
+            <Upload size={48} />
             <h3>{t('rack.dropTitle')}</h3>
             <p>{t('rack.dropSub')}</p>
           </div>
@@ -595,7 +577,7 @@ function ChannelRackComponent() {
               onClick={() => setIsPatternDropdownOpen(!isPatternDropdownOpen)}
             >
               <span>{activePattern?.name || '...'}</span>
-              <Icon name="ChevronDown" size={14} />
+              <ChevronDown size={14} />
             </button>
 
             {isPatternDropdownOpen && (
@@ -618,7 +600,7 @@ function ChannelRackComponent() {
                     onClick={handleCreatePattern}
                     title={t('rack.newPattern')}
                   >
-                    <Icon name="Plus" size={14} />
+                    <Plus size={14} />
                     {t('rack.new')}
                   </button>
                   <button
@@ -681,7 +663,7 @@ function ChannelRackComponent() {
             onClick={handleCreatePattern}
             title={t('rack.newPattern')}
           >
-            <Icon name="Plus" size={14} />
+            <Plus size={14} />
           </button>
         </div>
       </div>
@@ -720,7 +702,7 @@ function ChannelRackComponent() {
               }
             }}
           >
-            <Icon name="Plus" size={20} />
+            <Plus size={20} />
             <span>{t('picker.title')}</span>
           </div>
         </div>

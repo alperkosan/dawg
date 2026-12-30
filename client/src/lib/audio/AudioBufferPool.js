@@ -9,8 +9,11 @@ import { fetchSound } from '@/lib/audio/fetchSound';
  * say so. What was asked for last is kept in any case: whoever tries sounds goes back to the one before.
  */
 const KEPT_BYTES = 96e6;
-// Bound the compressed files and decoded PCM in flight across all requesters.
-const LOAD_LIMIT = 4;
+// Bound the compressed files and decoded PCM in flight across all requesters. A kit is many small files that wait for
+// the network, so those come in side by side; decoding, and any large file as a whole, keeps to the few.
+const LOAD_LIMIT = 16;
+const DECODE_LIMIT = 4;
+const SMALL_FILE = 2e6;
 
 const bytesOf = (buffer) => buffer.numberOfChannels * buffer.length * 4;
 const shortName = (url = '') => (url.startsWith('data:') ? 'data URL' : url.split('/').pop() || url);
@@ -23,6 +26,8 @@ class AudioBufferPool {
         this.loading = new Map(); // url -> Promise
         this.queue = [];
         this.running = 0;
+        this.decoding = 0;
+        this.waiting = []; // for a turn to decode
         this.lifetime = new AbortController();
         this.stats = { hits: 0, misses: 0, evictions: 0, totalLoaded: 0 };
     }
@@ -69,6 +74,18 @@ class AudioBufferPool {
         }
     }
 
+    async _inTurn(decode) {
+        if (this.decoding < DECODE_LIMIT) this.decoding++;
+        else await new Promise((resolve) => { this.waiting.push(resolve); }); // the turn is handed over
+        try {
+            return await decode();
+        } finally {
+            const next = this.waiting.shift();
+            if (next) next();
+            else this.decoding--;
+        }
+    }
+
     remember(url, buffer) {
         this.known.set(url, new WeakRef(buffer));
         this._keep(url, buffer);
@@ -78,9 +95,14 @@ class AudioBufferPool {
         try {
             const response = await fetchSound(url, { signal });
             if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            const encoded = await response.arrayBuffer();
-            signal.throwIfAborted();
-            const buffer = await audioContext.decodeAudioData(encoded);
+            const small = Number(response.headers?.get('content-length') || Infinity) <= SMALL_FILE;
+            let encoded = small ? await response.arrayBuffer() : null;
+            const buffer = await this._inTurn(async () => {
+                signal.throwIfAborted();
+                encoded ??= await response.arrayBuffer();
+                signal.throwIfAborted();
+                return audioContext.decodeAudioData(encoded);
+            });
             // decodeAudioData cannot be cancelled. Its late result belongs to the old project.
             signal.throwIfAborted();
             this.stats.totalLoaded++;
