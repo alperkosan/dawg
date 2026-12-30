@@ -27,6 +27,11 @@
     "zod": "^4.1.12"
   },
   "devDependencies": {
-    "@vercel/node": "^3.2.29"
+    "@types/node": "20.19.25",
+    "@vercel/node": "^3.2.29",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
   }
 }

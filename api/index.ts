@@ -158,10 +158,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           // Parse the request
           const [fields, files] = await form.parse(req as any);
 
-          // Convert fields to simple object
+          // Keep the first value, including an explicit empty string. Absent fields stay absent.
           for (const [key, value] of Object.entries(fields)) {
-            parsedData.fields[key] = Array.isArray(value) ? value[0] : value;
-            console.log(`📝 [MULTIPART] Field: ${key} = ${parsedData.fields[key].substring(0, 50)}...`);
+            const first = Array.isArray(value) ? value[0] : value;
+            if (typeof first === 'string') parsedData.fields[key] = first;
           }
 
           // Convert files to buffers

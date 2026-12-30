@@ -96,6 +96,28 @@ describe('admin endpoints', () => {
     }
   });
 
+  it('accepts a direct multipart asset with optional fields omitted and preserves its bytes', async () => {
+    const path = '/admin/system/assets';
+    const bytes = wav(4000);
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(bytes)], { type: 'audio/wav' }), 'kick.wav');
+    expect((await call('POST', path, admin.token, form)).status).toBe(400);
+
+    form.set('name', `Kick ${run}`);
+    form.set('description', '');
+    form.set('bpm', '112');
+    form.set('isActive', 'false');
+    const { status, data } = await call('POST', path, admin.token, form);
+    expect(status).toBe(200);
+    try {
+      expect(data).toMatchObject({ name: `Kick ${run}`, bpm: 112, isActive: false });
+      const file = await call('GET', `/assets/system/${data.id}/file`);
+      expect(file.bytes.equals(bytes)).toBe(true);
+    } finally {
+      await call('DELETE', `${path}/${data.id}`, admin.token);
+    }
+  });
+
   it('works for an admin, never exposes the storage key, and stops when the role is taken away', async () => {
     const bytes = Buffer.alloc(CHUNK + 1000, 7);
     const asked = await call('POST', '/admin/system/assets/upload/request', admin.token, {
@@ -203,6 +225,15 @@ describe('uploads', () => {
 });
 
 describe('media', () => {
+  it('rejects missing or empty preview duration before publishing', async () => {
+    const form = new FormData();
+    form.append('file', new Blob([new Uint8Array(4000)], { type: 'audio/wav' }), 'p.wav');
+    const upload = () => call('POST', `/projects/${publicId}/upload-preview`, owner.token, form);
+    expect((await upload()).status).toBe(400);
+    form.set('duration', '');
+    expect((await upload()).status).toBe(400);
+  });
+
   it('a published preview plays for everyone and can be seeked; a private one does not', async () => {
     const upload = async (id: string, token: string) => {
       const form = new FormData();
