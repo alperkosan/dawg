@@ -18,7 +18,6 @@ import {
 import { canAccessProject, canEditProject } from '../services/projects.js';
 import { findUserById } from '../services/auth.js';
 import { logger } from '../utils/logger.js';
-import { JWTPayload } from '../middleware/auth.js';
 
 interface WebSocketMessage {
   type: string;
@@ -51,7 +50,7 @@ export async function registerWebSocketRoutes(server: FastifyInstance) {
           }
           
           try {
-            const claims = server.jwt.verify<JWTPayload>(token);
+            const claims = server.jwt.verify(token);
             const requestedProject = msg.data?.projectId;
             const refuse = (message: string) => {
               socket.send(JSON.stringify({ type: 'error', data: { message } }));

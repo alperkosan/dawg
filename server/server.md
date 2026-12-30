@@ -4,12 +4,12 @@
 
 ## 1. Technology Stack
 
-*   **Runtime**: Node.js 18+
+*   **Runtime**: Node.js 20+
 *   **Framework**: Fastify (Performance-focused)
 *   **Language**: TypeScript
 *   **Database**: PostgreSQL 14+ (using `pg` driver directly, native queries)
 *   **Validation**: Zod (Schema validation)
-*   **Authentication**: JWT (`@fastify/jwt`)
+*   **Authentication**: JWT (`fast-jwt`, HS256)
 *   **Storage**: MinIO / S3 Compatible (BunnyCDN integration visible in code)
 
 ## 2. Directory Structure

@@ -5,6 +5,7 @@
 
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { currentUserId } from '../middleware/auth.js';
 import {
     createPreset,
     findPresetById,
@@ -161,7 +162,7 @@ export async function presetRoutes(server: FastifyInstance) {
     });
 
     // Get preset by ID
-    server.get('/:id', async (request: FastifyRequest) => {
+    server.get('/:id', { preHandler: [server.optionalAuth] }, async (request: FastifyRequest) => {
         try {
             const { id } = request.params as { id: string };
 
@@ -171,19 +172,8 @@ export async function presetRoutes(server: FastifyInstance) {
             }
 
             // Only public presets or owner can view
-            if (!preset.is_public) {
-                const authHeader = request.headers.authorization;
-                if (!authHeader || !authHeader.startsWith('Bearer ')) {
-                    throw new ForbiddenError('Access denied');
-                }
-
-                const token = authHeader.substring(7);
-                const decoded = await server.jwt.verify(token);
-                const userId = (decoded as any).userId;
-
-                if (preset.user_id !== userId) {
-                    throw new ForbiddenError('Access denied');
-                }
+            if (!preset.is_public && preset.user_id !== currentUserId(request)) {
+                throw new ForbiddenError('Access denied');
             }
 
             return {

@@ -7,29 +7,33 @@
  */
 
 import { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import '@fastify/jwt';
+import { createSigner, createVerifier } from 'fast-jwt';
+import { z } from 'zod';
 import { isAdmin } from '../services/auth.js';
 
-export interface JWTPayload {
-  userId: string;
-  email: string;
-  username: string;
-  type?: string;
-  iat?: number;
-  exp?: number;
-}
+const accessClaims = z.object({
+  userId: z.string().min(1),
+  email: z.string(),
+  username: z.string(),
+  type: z.literal('access'),
+  iat: z.number(),
+  exp: z.number(),
+});
 
-declare module '@fastify/jwt' {
-  interface FastifyJWT {
-    payload: Omit<JWTPayload, 'iat' | 'exp'>;
-    user: JWTPayload;
-  }
-}
+type JWTPayload = z.infer<typeof accessClaims>;
+type AccessIdentity = Omit<JWTPayload, 'iat' | 'exp'>;
 
 type Guard = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
 
 declare module 'fastify' {
+  interface FastifyRequest {
+    user: JWTPayload;
+  }
   interface FastifyInstance {
+    jwt: {
+      sign: (identity: AccessIdentity) => string;
+      verify: (token: string) => JWTPayload;
+    };
     authenticate: Guard;
     optionalAuth: Guard;
     requireAdmin: Guard;
@@ -41,13 +45,24 @@ export function currentUserId(request: FastifyRequest): string | null {
   return (request.user as JWTPayload | null | undefined)?.userId ?? null;
 }
 
-export async function registerAuthMiddleware(server: FastifyInstance) {
+export async function registerAuthMiddleware(
+  server: FastifyInstance,
+  { secret, expiresIn }: { secret: string; expiresIn: string }
+) {
+  // Keep the algorithm and lifetime of access tokens issued by the previous plugin.
+  const sign = createSigner<AccessIdentity>({ key: secret, algorithm: 'HS256', expiresIn });
+  const verify = createVerifier({ key: secret, algorithms: ['HS256'] });
+  server.decorate('jwt', {
+    sign,
+    verify: (token: string) => accessClaims.parse(verify(token)),
+  });
+  server.decorateRequest('user', null);
+
   const readUser = async (request: FastifyRequest): Promise<JWTPayload | null> => {
     const header = request.headers.authorization;
     if (!header?.startsWith('Bearer ')) return null;
     try {
-      const payload = server.jwt.verify<JWTPayload>(header.substring(7));
-      return payload?.userId ? payload : null;
+      return server.jwt.verify(header.substring(7));
     } catch {
       return null;
     }

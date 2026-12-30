@@ -5,7 +5,6 @@
 import { FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
 import cookie from '@fastify/cookie';
-import jwt from '@fastify/jwt';
 import rateLimit from '@fastify/rate-limit';
 import websocket from '@fastify/websocket';
 import fastifyMultipart from '@fastify/multipart';
@@ -30,14 +29,6 @@ export async function registerPlugins(server: FastifyInstance) {
     parseOptions: {},
   });
   
-  // JWT
-  await server.register(jwt, {
-    secret: config.jwt.secret,
-    sign: {
-      expiresIn: config.jwt.expiresIn,
-    },
-  });
-  
   // Rate Limiting
   await server.register(rateLimit, {
     max: config.rateLimit.max,
@@ -54,6 +45,6 @@ export async function registerPlugins(server: FastifyInstance) {
   });
   
   // Auth middleware
-  await registerAuthMiddleware(server);
+  await registerAuthMiddleware(server, config.jwt);
 }
 
