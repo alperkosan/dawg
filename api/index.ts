@@ -6,6 +6,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import type { FastifyInstance } from 'fastify';
 import formidable from 'formidable';
+import { Readable } from 'node:stream';
+import { finished } from 'node:stream/promises';
 
 // ✅ FIX: Disable Vercel's bodyParser for multipart requests
 // This allows Fastify's multipart plugin to handle the raw stream
@@ -334,7 +336,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     // Send response
     // ✅ FIX: Use rawPayload (Buffer) to prevent binary data corruption
     // fastify-inject converts Buffer to string in .payload, which corrupts binary files (WAV, etc.)
-    res.send(response.rawPayload);
+    // A whole answer may not exceed 4.5 MB either, a streamed one may: a large project has to open again
+    if (response.rawPayload.length > 4_000_000) {
+      res.removeHeader('content-length');
+      const piece = 1024 * 1024;
+      const { rawPayload } = response;
+      Readable.from((function* () {
+        for (let at = 0; at < rawPayload.length; at += piece) yield rawPayload.subarray(at, at + piece);
+      })()).pipe(res);
+      await finished(res);
+    } else {
+      res.send(response.rawPayload);
+    }
   } catch (error) {
     // ✅ Enhanced error logging (console.log for visibility)
     console.error('❌ Serverless function error:', error);

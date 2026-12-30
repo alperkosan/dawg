@@ -101,6 +101,8 @@ function DAWApp() {
     foreignProject,
     saveConflict,
     showCopyPrompt,
+    showLeavePrompt,
+    answerLeave,
     handleProjectSelect,
     handleNewProject,
     handleDeleteProject,
@@ -300,13 +302,23 @@ function DAWApp() {
               onSave={handleTitleSave}
             />
             <ConfirmationModal
-              isOpen={showCopyPrompt}
+              isOpen={showCopyPrompt && !showLeavePrompt}
               title={t(saveConflict ? 'project.conflictTitle' : 'project.copyTitle')}
               message={saveConflict ? t('project.conflictMessage') : t('project.copyMessage').replace('{author}', foreignProject?.author || '')}
               confirmText={t('project.copySave')}
               cancelText={t('projects.cancel')}
               onConfirm={handleSaveCopy}
               onCancel={() => setShowCopyPrompt(false)}
+            />
+            <ConfirmationModal
+              isOpen={showLeavePrompt}
+              variant="danger"
+              title={t('project.leaveTitle')}
+              message={t('project.leaveMessage').replace('{name}', currentProjectTitle)}
+              confirmText={t('project.leaveConfirm')}
+              cancelText={t('project.leaveStay')}
+              onConfirm={() => answerLeave(true)}
+              onCancel={() => answerLeave(false)}
             />
             <ExportDialog panel={ExportPanel} isOpen={isExportPanelOpen} onClose={() => setIsExportPanelOpen(false)} />
             <ExportDialog panel={AudioExportPanel}
@@ -384,7 +396,7 @@ function DAWApp() {
         // Handle persisted idle state
         return <StartupScreen onStart={initializeAudioSystem} />;
     }
-  }, [roomId, roomReady, engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
+  }, [roomId, roomReady, engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, showLeavePrompt, answerLeave, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
   return <>{renderContent()}</>;
 }

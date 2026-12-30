@@ -80,13 +80,13 @@ export async function uploadFile(file, options = {}) {
 }
 
 /** Must not exceed CHUNK_SIZE in server/src/services/chunkedUpload.ts */
-const CHUNK_SIZE = 4 * 1024 * 1024;
+export const CHUNK_SIZE = 4 * 1024 * 1024;
 
 /**
  * Send a file in pieces, so no request is above the 4.5 MB serverless limit.
  * @param {string} path - Address of the pieces, e.g. "/assets/upload/{id}/chunks"
  */
-async function uploadInChunks(file, path, onProgress) {
+export async function uploadInChunks(file, path, onProgress) {
   const api = await getApiClient();
   for (let index = 0, start = 0; start < file.size; index++, start += CHUNK_SIZE) {
     const chunk = file.slice(start, start + CHUNK_SIZE);

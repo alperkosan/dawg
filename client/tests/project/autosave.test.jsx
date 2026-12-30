@@ -194,18 +194,69 @@ describe('leaving with unsaved work', () => {
   it('stays with the open project when that cannot be saved or the other one cannot be opened', async () => {
     const { result } = await openStudio();
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    const open = (id) => act(async () => { await expect(result.current.handleProjectSelect(id)).rejects.toThrow(); });
     answer = async () => { throw new Error('no connection'); };
     await edit('D4');
-    await open('p2');
+    let opening;
+    await act(async () => { opening = result.current.handleProjectSelect('p2'); await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.showLeavePrompt).toBe(true);
+    expect(result.current.isLoadingProject).toBe(false); // the question is not behind the loading screen
+    await act(async () => { result.current.answerLeave(false); await opening; });
+    expect(result.current.showLeavePrompt).toBe(false);
+    expect(result.current.currentProjectId).toBe('p1');
     answer = async () => {};
     apiClient.getProject.mockRejectedValueOnce(new Error('gone'));
-    await open('p2');
+    await act(async () => { await expect(result.current.handleProjectSelect('p2')).rejects.toThrow(); });
     expect(result.current.currentProjectId).toBe('p1');
     await edit('E4');
     await wait(HALF_MINUTE);
     expect(pitchOf(sent.at(-1))).toBe('E4');
     expect(sent.at(-1).id).toBe('p1');
+  });
+
+  it('goes to the other project without saving when the user says so', async () => {
+    const { result } = await openStudio();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = async () => { throw new Error('too large'); };
+    await edit('D4');
+    let opening;
+    await act(async () => { opening = result.current.handleProjectSelect('p2'); await vi.advanceTimersByTimeAsync(10); });
+    const tries = sent.length;
+    await act(async () => { result.current.answerLeave(true); await opening; });
+    expect(result.current.currentProjectId).toBe('p2');
+    expect(sent).toHaveLength(tries); // not tried once more on the way
+    answer = async () => {};
+    await edit('E4');
+    await wait(HALF_MINUTE);
+    expect([sent.at(-1).id, pitchOf(sent.at(-1))]).toEqual(['p2', 'E4']);
+  });
+
+  it('goes to the other project unsaved, but keeps saving the open one when that cannot be opened', async () => {
+    const { result } = await openStudio();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    answer = async () => { throw new Error('too large'); };
+    await edit('D4');
+    apiClient.getProject.mockRejectedValueOnce(new Error('gone'));
+    let opening;
+    await act(async () => { opening = result.current.handleProjectSelect('p2').catch(() => {}); await vi.advanceTimersByTimeAsync(10); });
+    await act(async () => { result.current.answerLeave(true); await opening; });
+    expect(result.current.currentProjectId).toBe('p1');
+    answer = async () => {};
+    await wait(HALF_MINUTE);
+    expect([sent.at(-1).id, pitchOf(sent.at(-1))]).toEqual(['p1', 'D4']);
+  });
+
+  it('asks once before a new project', async () => {
+    const { result } = await openStudio();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(apiClient, 'createProject').mockResolvedValue({ project: { id: 'p3' } });
+    answer = async () => { throw new Error('too large'); };
+    await edit('D4');
+    let making;
+    await act(async () => { making = result.current.handleNewProject(); await vi.advanceTimersByTimeAsync(10); });
+    expect(apiClient.createProject).not.toHaveBeenCalled();
+    await act(async () => { result.current.answerLeave(true); await making; });
+    expect(result.current.showLeavePrompt).toBe(false);
+    expect(result.current.currentProjectId).toBe('p3');
   });
 
   it('saves before signing out, while the server still knows the user', async () => {

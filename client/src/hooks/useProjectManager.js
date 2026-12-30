@@ -62,6 +62,7 @@ export function useProjectManager(engineStatus) {
     const [foreignProject, setForeignProject] = useState(null);
     const [saveConflict, setSaveConflict] = useState(false);
     const [showCopyPrompt, setShowCopyPrompt] = useState(false);
+    const [showLeavePrompt, setShowLeavePrompt] = useState(false);
     const [templateInitialized, setTemplateInitialized] = useState(false);
     const [isLoadingProject, setIsLoadingProject] = useState(false);
     const [loadingProjectTitle, setLoadingProjectTitle] = useState(null);
@@ -80,6 +81,8 @@ export function useProjectManager(engineStatus) {
     saveStatusRef.current = saveStatus;
     const savesUnderWayRef = useRef(0);
     const deletedRef = useRef(new Set());
+    const leaveAnswerRef = useRef(null); // whoever waits for the user's answer
+    const givenUpRef = useRef(null); // the session whose unsaved changes the user leaves behind
     const lossToldRef = useRef(null); // the session whose lost project the user already knows about
     const trackerRef = useRef(null);
     trackerRef.current ||= createChangeTracker(() => `${titleRef.current}\n${projectFingerprint()}`);
@@ -219,15 +222,34 @@ export function useProjectManager(engineStatus) {
         }
     }, [beginOpening, nameProject, prepareEmptyWorkspace, projectOpened, tracker]);
 
-    /** The open project is about to be replaced; stops that if its changes could not be saved. */
+    const answerLeave = useCallback((leave) => {
+        setShowLeavePrompt(false);
+        leaveAnswerRef.current?.(leave);
+        leaveAnswerRef.current = null;
+    }, []);
+
+    /**
+     * The open project is about to be replaced. When its changes cannot be saved the user decides:
+     * nothing is lost unasked, and nobody is locked into a project that does not save.
+     * @returns {Promise<boolean>} false: the user stays
+     */
     const saveBeforeReplacing = useCallback(async () => {
         await savesDone();
-        if (!isForeignRef.current && !useAuthStore.getState().isGuest && tracker.changed() && !ProjectSerializer.isLost()) {
-            throw new Error('The open project could not be saved');
+        if (isForeignRef.current || useAuthStore.getState().isGuest || !tracker.changed() || ProjectSerializer.isLost()) return true;
+        setIsLoadingProject(false); // the question needs the screen
+        const leave = await new Promise((resolve) => {
+            leaveAnswerRef.current?.(false);
+            leaveAnswerRef.current = resolve;
+            setShowLeavePrompt(true);
+        });
+        if (leave) {
+            givenUpRef.current = tracker.session();
+            setIsLoadingProject(true);
         }
+        return leave;
     }, [tracker]);
 
-    const handleProjectSelect = useCallback(async (projectId) => {
+    const handleProjectSelect = useCallback(async (projectId, { settled = false } = {}) => {
         const signal = beginOpening();
         try {
             console.log('📂 Loading project:', projectId);
@@ -239,7 +261,7 @@ export function useProjectManager(engineStatus) {
                 return prev;
             });
 
-            await saveBeforeReplacing();
+            if (!settled && !(await saveBeforeReplacing())) return;
             if (signal.aborted) return;
             setTemplateInitialized(false);
             const project = await projectService.loadProject(projectId, {
@@ -269,6 +291,7 @@ export function useProjectManager(engineStatus) {
             throw error;
         } finally {
             if (!signal.aborted) {
+                givenUpRef.current = null;
                 setIsLoadingProject(false);
                 setLoadingProjectTitle(null);
             }
@@ -297,7 +320,10 @@ export function useProjectManager(engineStatus) {
             console.log('📝 Creating new project...');
             setIsLoadingProject(true);
             setLoadingProjectTitle('Yeni Proje Oluşturuluyor...');
-            await saveBeforeReplacing();
+            if (!(await saveBeforeReplacing())) {
+                setLoadingProjectTitle(null);
+                return;
+            }
 
             const template = ProjectSerializer.createEmptyProjectTemplate({ forceEmpty: true });
 
@@ -311,9 +337,10 @@ export function useProjectManager(engineStatus) {
             }
 
             console.log('✅ New project created:', newProject.id);
-            await handleProjectSelect(newProject.id);
+            await handleProjectSelect(newProject.id, { settled: true });
         } catch (error) {
             console.error('❌ Failed to create new project:', error);
+            givenUpRef.current = null;
             setIsLoadingProject(false);
             setLoadingProjectTitle(null);
         }
@@ -416,6 +443,7 @@ export function useProjectManager(engineStatus) {
     const saveChanges = useCallback((options) => {
         const { isGuest: guest, isAuthenticated: signedIn } = useAuthStore.getState();
         if (guest || !signedIn || isForeignRef.current || !tracker.changed()) return;
+        if (givenUpRef.current !== null && givenUpRef.current === tracker.session()) return;
         save(true, options);
     }, [save, tracker]);
 
@@ -635,6 +663,7 @@ export function useProjectManager(engineStatus) {
         foreignProject,
         saveConflict,
         showCopyPrompt,
+        showLeavePrompt,
 
         // Actions
         handleProjectSelect,
@@ -642,6 +671,7 @@ export function useProjectManager(engineStatus) {
         handleDeleteProject,
         handleSave,
         handleSaveCopy,
+        answerLeave,
         handleEditTitle,
         handleTitleSave,
 

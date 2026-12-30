@@ -13,6 +13,7 @@ import { BadRequestError } from '../utils/errors.js';
 export const CHUNK_SIZE = 4 * 1024 * 1024;
 export const MAX_UPLOAD_SIZE = 200 * 1024 * 1024;
 export const MAX_PREVIEW_SIZE = 100 * 1024 * 1024;
+export const MAX_PROJECT_SIZE = 64 * 1024 * 1024;
 
 const partKey = (uploadId: string, index: number) => `upload-parts/${uploadId}/${index}`;
 export const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_SIZE));
@@ -42,6 +43,16 @@ export async function discardChunks(uploadId: string, size: number): Promise<voi
   await inBatches(chunkCount(size), (index) => storageService.deleteFile(partKey(uploadId, index)));
 }
 
+/** Joins the pieces and checks the size. */
+export async function joinChunks(uploadId: string, size: number): Promise<Buffer> {
+  const parts = await inBatches(chunkCount(size), (index) => storageService.getFile(partKey(uploadId, index)));
+  const file = Buffer.concat(parts);
+  if (file.length !== size) {
+    throw new BadRequestError(`Upload is incomplete: ${file.length} of ${size} bytes`);
+  }
+  return file;
+}
+
 /** Joins the pieces, checks the size and stores the file under storageKey. `check` may refuse it before that. */
 export async function assembleChunks(
   uploadId: string,
@@ -49,12 +60,7 @@ export async function assembleChunks(
   storageKey: string,
   check?: (file: Buffer) => void
 ): Promise<void> {
-  const count = chunkCount(size);
-  const parts = await inBatches(count, (index) => storageService.getFile(partKey(uploadId, index)));
-  const file = Buffer.concat(parts);
-  if (file.length !== size) {
-    throw new BadRequestError(`Upload is incomplete: ${file.length} of ${size} bytes`);
-  }
+  const file = await joinChunks(uploadId, size);
   check?.(file);
   await storageService.putFile(storageKey, file);
   await discardChunks(uploadId, size);

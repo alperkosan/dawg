@@ -5,6 +5,7 @@
 
 import { apiClient } from './api.js';
 import { ProjectSerializer } from '../lib/project/ProjectSerializer.js';
+import { soundsOutside } from '../lib/project/projectSounds.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { savesDone } from '../lib/project/pendingSaves.js';
 
@@ -14,7 +15,7 @@ export const projectService = {
    */
   async createProject(projectData) {
     try {
-      const serialized = ProjectSerializer.serialize(projectData);
+      const serialized = await soundsOutside(ProjectSerializer.serialize(projectData));
       
       const response = await apiClient.createProject({
         title: projectData.title || 'Untitled Project',
@@ -89,7 +90,7 @@ export const projectService = {
    */
   async saveProject(projectId, projectData, options, expectedVersion) {
     try {
-      const serialized = ProjectSerializer.serialize(projectData);
+      const serialized = await soundsOutside(ProjectSerializer.serialize(projectData));
       
       const response = await apiClient.updateProject(projectId, {
         expectedVersion,

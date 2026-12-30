@@ -15,7 +15,7 @@ import {
   duplicateProject,
 } from '../services/projects.js';
 import { findUserById, isAdmin } from '../services/auth.js';
-import { assembleChunks, MAX_PREVIEW_SIZE, saveChunk } from '../services/chunkedUpload.js';
+import { assembleChunks, discardChunks, joinChunks, MAX_PREVIEW_SIZE, MAX_PROJECT_SIZE, saveChunk } from '../services/chunkedUpload.js';
 import { storageService } from '../services/storage.js';
 import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -47,6 +47,27 @@ const UpdateProjectSchema = CreateProjectSchema.partial().extend({
   ]).optional(),
   previewAudioStatus: z.enum(['pending', 'rendering', 'ready', 'failed']).optional(),
 });
+
+/** A project that was too large for one request: its pieces came before, see `data/:uploadId/chunks`. */
+const DataUploadSchema = z.object({
+  dataUpload: z.object({ id: z.string().uuid(), size: z.number().int().positive().max(MAX_PROJECT_SIZE) }),
+});
+// Under the user's own name: nobody can save the pieces of somebody else
+const projectPieces = (userId: string, uploadId: string) => `project-${userId}-${uploadId}`;
+
+async function withUploadedData(body: unknown, userId: string): Promise<{ body: unknown; large: boolean }> {
+  if (!body || typeof body !== 'object' || !('dataUpload' in body)) return { body, large: false };
+  const { dataUpload: { id, size } } = DataUploadSchema.parse(body);
+  const pieces = projectPieces(userId, id);
+  const { dataUpload: _sent, ...rest } = body as Record<string, unknown>;
+  const text = (await joinChunks(pieces, size)).toString('utf8');
+  await discardChunks(pieces, size).catch((error) => logger.warn('Project pieces were not removed:', error));
+  try {
+    return { body: { ...rest, projectData: JSON.parse(text) }, large: true };
+  } catch {
+    throw new BadRequestError('Invalid project data');
+  }
+}
 
 const ListProjectsSchema = z.object({
   userId: z.string().uuid().optional(),
@@ -152,7 +173,8 @@ export async function projectRoutes(server: FastifyInstance) {
         throw new ForbiddenError('Authentication required');
       }
 
-      const body = CreateProjectSchema.parse(request.body);
+      const { body: sent } = await withUploadedData(request.body, request.user.userId);
+      const body = CreateProjectSchema.parse(sent);
 
       const project = await createProject({
         userId: request.user.userId,
@@ -268,22 +290,24 @@ export async function projectRoutes(server: FastifyInstance) {
 
       const { id } = ProjectParams.parse(request.params);
 
+      // Check if user can edit
+      const canEdit = await canEditProject(request.user.userId, id);
+      if (!canEdit) {
+        throw new ForbiddenError('You do not have permission to edit this project');
+      }
+
       // ✅ FIX: Better error handling for validation
-      let body;
+      let body, large;
       try {
-        body = UpdateProjectSchema.parse(request.body);
+        const sent = await withUploadedData(request.body, request.user.userId);
+        large = sent.large;
+        body = UpdateProjectSchema.parse(sent.body);
       } catch (validationError) {
         logger.error(`❌ [UPDATE_PROJECT] Validation error for project ${id}:`, validationError);
         if (validationError instanceof z.ZodError) {
           throw new BadRequestError('Validation failed', JSON.stringify(validationError.errors));
         }
         throw validationError;
-      }
-
-      // Check if user can edit
-      const canEdit = await canEditProject(request.user.userId, id);
-      if (!canEdit) {
-        throw new ForbiddenError('You do not have permission to edit this project');
       }
 
       // ✅ FIX: Convert previewAudioRenderedAt string to Date if needed
@@ -324,7 +348,7 @@ export async function projectRoutes(server: FastifyInstance) {
           bpm: project.bpm,
           keySignature: project.key_signature,
           timeSignature: project.time_signature,
-          projectData: project.project_data,
+          ...(!large && { projectData: project.project_data }), // it has just come from there
           version: project.version,
           isPublic: project.is_public,
           isUnlisted: project.is_unlisted,
@@ -443,6 +467,13 @@ export async function projectRoutes(server: FastifyInstance) {
     const { duration } = PreviewSchema.parse({ size: file.buffer.length, duration: fields.duration });
     await storageService.putFile(previewKey(id), file.buffer);
     return publishPreview(id, duration);
+  });
+
+  // A project of any size: send the pieces of its data, then create or update it with `dataUpload`
+  server.put('/data/:uploadId/chunks/:index', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
+    const { uploadId, index } = z.object({ uploadId: z.string().uuid(), index: z.string() }).parse(request.params);
+    await saveChunk(projectPieces(request.user.userId, uploadId), index, MAX_PROJECT_SIZE, request.body);
+    return { success: true };
   });
 
   // Preview audio, any size: send the pieces, then complete

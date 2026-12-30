@@ -68,6 +68,8 @@ export const ENDPOINTS = {
   }
 };
 
+const LARGE_PROJECT = 4 * 1000 * 1000; // bytes; the server takes 4.5 MB in one request
+
 // ✅ Toast notification handler (will be set by App.jsx)
 let toastHandler = null;
 
@@ -282,7 +284,7 @@ class ApiClient {
   async createProject(projectData) {
     return this.request(ENDPOINTS.PROJECTS.CREATE, {
       method: 'POST',
-      body: JSON.stringify(projectData),
+      body: await this._projectBody(projectData),
     });
   }
 
@@ -290,8 +292,20 @@ class ApiClient {
     return this.request(ENDPOINTS.PROJECTS.UPDATE(id), {
       method: 'PUT',
       suppressToasts,
-      body: JSON.stringify(projectData),
+      body: await this._projectBody(projectData),
     });
+  }
+
+  /** A project of any size: one that is too large for a request goes ahead in pieces, and the request only names it. */
+  async _projectBody(project) {
+    const body = JSON.stringify(project);
+    if (!project.projectData || body.length < LARGE_PROJECT / 3) return body; // a letter is three bytes at most
+    if (new Blob([body]).size < LARGE_PROJECT) return body;
+    const { projectData, ...rest } = project;
+    const file = new Blob([JSON.stringify(projectData)]), id = crypto.randomUUID();
+    const { uploadInChunks } = await import('../lib/services/uploadService.js');
+    await uploadInChunks(file, `/projects/data/${id}/chunks`);
+    return JSON.stringify({ ...rest, dataUpload: { id, size: file.size } });
   }
 
   /**
