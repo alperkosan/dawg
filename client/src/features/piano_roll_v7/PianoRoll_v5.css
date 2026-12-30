@@ -19,6 +19,7 @@
 }
 
 .prv5-canvas-container {
+  touch-action: none;
   flex: 1;
   min-width: 0;
   margin-right: 18px; /* the bar at the right (BAR_WIDTH) */

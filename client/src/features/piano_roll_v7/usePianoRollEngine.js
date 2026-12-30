@@ -5,7 +5,7 @@ import { uiUpdateManager, UPDATE_PRIORITIES, UPDATE_FREQUENCIES } from '@/lib/co
 import { setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { usePan } from '@/lib/ui/usePan';
 import { patternSpan } from '@/lib/ui/viewRange';
-import { isTrackpad, moveView, setSharedView, settleZoom, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
+import { isTrackpad, moveView, setSharedView, showRange, wheelAxis, wheelZoom, zoomSpan, zoomTo } from '@/lib/ui/viewMotion';
 
 
 // --- SABİTLER VE LİMİTLER ---
@@ -157,9 +157,8 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         }
     }, [containerRef, zoomLimits, viewportSize.width, viewportSize.height]);
 
-    const handleMouseDown = useCallback((e) => {
-        const { button } = e;
-        if (button === 1) {
+    const handleMouseDown = useCallback((e, forcePan = false) => {
+        if (forcePan || e.button === 1) {
             isPanningRef.current = true;
             lastMousePosRef.current = { x: e.clientX, y: e.clientY };
             setGlobalCursor('grabbing');
@@ -246,65 +245,6 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         };
     }, [viewportData.scrollY, viewportSize.height, dimensions.keyHeight, dimensions.totalKeys]);
 
-    // --- Touch handling for 2-finger zoom/pan ---
-    const lastTouchRef = useRef({ dist: 0, x: 0, y: 0 });
-
-    const handleTouchStart = useCallback((e) => {
-        if (e.touches.length === 2) {
-            e.preventDefault();
-            const t1 = e.touches[0];
-            const t2 = e.touches[1];
-            const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-            const cx = (t1.clientX + t2.clientX) / 2;
-            const cy = (t1.clientY + t2.clientY) / 2;
-            lastTouchRef.current = { dist, x: cx, y: cy };
-        }
-    }, []);
-
-    const handleTouchMove = useCallback((e) => {
-        // Prevent default scrolling for all touch events in canvas
-        if (e.cancelable) e.preventDefault();
-
-        if (e.touches.length === 2) {
-            const vp = viewportRef.current;
-            const t1 = e.touches[0];
-            const t2 = e.touches[1];
-
-            const dist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
-            const cx = (t1.clientX + t2.clientX) / 2;
-            const cy = (t1.clientY + t2.clientY) / 2;
-
-            // Pan
-            const dx = cx - lastTouchRef.current.x;
-            const dy = cy - lastTouchRef.current.y;
-
-            // Apply pan
-            settleZoom(vp);
-            vp.scrollX = vp.targetScrollX = Math.max(0, vp.targetScrollX - dx);
-            vp.scrollY = vp.targetScrollY = Math.max(0, vp.targetScrollY - dy);
-
-            // Zoom
-            if (lastTouchRef.current.dist > 0) {
-                const scale = dist / lastTouchRef.current.dist;
-
-                // Limit zoom speed
-                const smoothedScale = 1 + (scale - 1) * 0.8;
-
-                // What lies between the fingers stays between them
-                const rect = containerRef.current.getBoundingClientRect();
-                zoomTo(vp, 'x', vp.targetZoomX * smoothedScale, Math.max(0, cx - rect.left - KEYBOARD_WIDTH), zoomLimits('x'));
-                zoomTo(vp, 'y', vp.targetZoomY * smoothedScale, Math.max(0, cy - rect.top - RULER_HEIGHT), zoomLimits('y'));
-            }
-
-            lastTouchRef.current = { dist, x: cx, y: cy };
-            setRenderTrigger(n => n + 1);
-        }
-    }, [containerRef, zoomLimits]);
-
-    const handleTouchEnd = useCallback((e) => {
-        // Cleanup if needed
-    }, []);
-
     // ✅ Programmatic viewport control (scroll + zoom + fit-to-notes)
     const updateViewport = useCallback(({ scrollX, scrollY, zoomX, zoomY, smooth = true }) => {
         const vp = viewportRef.current;
@@ -388,21 +328,6 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
         return showRange(viewportRef.current, axis, range, edge, zoomLimits(axis));
     }, [zoomLimits]);
 
-    // Attach non-passive listeners for touch
-    useEffect(() => {
-        const container = containerRef.current;
-        if (container) {
-            container.addEventListener('touchstart', handleTouchStart, { passive: false });
-            container.addEventListener('touchmove', handleTouchMove, { passive: false });
-            container.addEventListener('touchend', handleTouchEnd);
-            return () => {
-                container.removeEventListener('touchstart', handleTouchStart);
-                container.removeEventListener('touchmove', handleTouchMove);
-                container.removeEventListener('touchend', handleTouchEnd);
-            };
-        }
-    }, [containerRef, handleTouchStart, handleTouchMove, handleTouchEnd]);
-
     return {
         viewport: { ...viewportData, width: viewportSize.width, height: viewportSize.height, visibleSteps, visibleKeys },
         dimensions,
@@ -414,9 +339,6 @@ export function usePianoRollEngine(containerRef, playbackControls = {}) {
             onMouseDown: handleMouseDown,
             zoomBy,
             limitsOf: zoomLimits,
-            // Touch events are attached via ref/effect, but we can expose them if needed 
-            // via React props if we prefer that over addEventListener
-            // But addEventListener { passive: false } is required for e.preventDefault()
             updateViewport,
             onRange,
             onMapWheel: handleWheel

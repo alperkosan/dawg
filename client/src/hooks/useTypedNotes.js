@@ -4,8 +4,8 @@ import { useEffect, useState } from 'react';
 export function useTypedNotes(instrumentId) {
   const [held, setHeld] = useState([]);
   useEffect(() => {
-    const on = ({ detail }) => { if (detail.instrumentId === instrumentId) setHeld((all) => [...all, detail.pitch]); };
-    const off = ({ detail }) => setHeld((all) => (all.includes(detail.pitch) ? all.filter((pitch) => pitch !== detail.pitch) : all));
+    const on = ({ detail }) => { if (detail.instrumentId === instrumentId) setHeld((all) => all.includes(detail.pitch) ? all : [...all, detail.pitch]); };
+    const off = ({ detail }) => detail.instrumentId === instrumentId && setHeld((all) => (all.includes(detail.pitch) ? all.filter((pitch) => pitch !== detail.pitch) : all));
     window.addEventListener('midi:keyboardNoteOn', on);
     window.addEventListener('midi:keyboardNoteOff', off);
     return () => {

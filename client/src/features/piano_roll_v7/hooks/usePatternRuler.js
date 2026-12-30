@@ -137,12 +137,14 @@ export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onLo
     window.addEventListener('mousemove', move, true);
     window.addEventListener('mouseup', end, true);
     window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
     window.addEventListener('blur', end);
     return () => {
       scroller.stop();
       window.removeEventListener('mousemove', move, true);
       window.removeEventListener('mouseup', end, true);
       window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
       window.removeEventListener('blur', end);
     };
   }, [isDragging, containerRef]);

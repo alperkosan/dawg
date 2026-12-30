@@ -606,3 +606,34 @@
     right: -150px;
   }
 }
+
+.prv7-touch-tools {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  flex: none;
+  gap: 4px;
+  padding: 3px 6px 5px;
+  background: var(--zenith-bg-secondary);
+}
+.prv7-touch-tools button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 2px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: var(--zenith-overlay-light);
+  color: var(--zenith-text-secondary);
+  font-size: 12px;
+  touch-action: manipulation;
+}
+.prv7-touch-tools button[aria-pressed="true"] {
+  background: var(--zenith-accent-cool);
+  color: var(--zenith-bg-primary);
+  font-weight: 650;
+}
+@media (max-width: 440px) {
+  .prv7-touch-tools button { flex-direction: column; gap: 1px; font-size: 11px; }
+}

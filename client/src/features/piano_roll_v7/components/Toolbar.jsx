@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   MousePointer,
+  Hand,
   Edit3,
   Eraser,
   Scissors,
@@ -81,6 +82,7 @@ function Toolbar({
   snapValue = 4,
   onSnapChange,
   activeTool = 'paintBrush',
+  compact = false, touchPan = false, onTouchPan,
   onToolChange,
   onFitToNotes = null,
   selectedCount = 0,
@@ -144,6 +146,23 @@ function Toolbar({
     onToolChange?.(toolId);
   };
 
+  const tools = (
+    <div className={compact ? 'prv7-touch-tools fp-nodrag' : 'tb-group fp-nodrag'} role="toolbar" aria-label={t('toolbar.pianoRoll')}>
+      {compact && <button type="button" aria-pressed={touchPan} onClick={onTouchPan}>
+        <Hand size={16} />{t('pr.tool.pan')}
+      </button>}
+      {CORE_TOOL_ITEMS.map(({ id, icon: Icon, labelKey, descKey, hotkey }) => {
+        const active = (!compact || !touchPan) && activeTool === id;
+        return (
+          <button key={id} type="button" aria-label={t(labelKey)} aria-pressed={active}
+            className={compact ? undefined : `tb-btn ${active ? 'is-active' : ''}`}
+            onClick={() => selectTool(id)} title={`${t(labelKey)} (${hotkey}) — ${t(descKey)}`}>
+            {React.createElement(Icon, { size: compact ? 16 : 15 })}{compact && <span>{t(labelKey)}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
   const activeTransformItem = TRANSFORM_TOOL_ITEMS.find((item) => item.id === activeTool);
   const scaleInfo = scaleHighlight?.getScaleInfo?.();
   const currentScale = scaleHighlight?.getScale?.();
@@ -151,6 +170,7 @@ function Toolbar({
   const colorOf = (inst) => mixerTracks?.find((track) => track.id === inst.mixerTrackId)?.color || inst.color;
 
   return (
+    <>
     <TitleBar ref={toolbarRef} icon="piano-roll" title={t('toolbar.pianoRoll')} className="prv7-bar">
       {/* LEFT ZONE: Instrument Context + Core Tools + Transform Tools */}
       <div className="tb-side tb-side--main">
@@ -219,24 +239,7 @@ function Toolbar({
           )}
         </div>
 
-        {/* Core 4 Daily-Driver Tools */}
-        <div className="tb-group fp-nodrag" role="toolbar" aria-label="Core Piano Roll Tools">
-          {CORE_TOOL_ITEMS.map((tool) => {
-            const Icon = tool.icon;
-            const isActive = activeTool === tool.id;
-            return (
-              <button
-                key={tool.id}
-                type="button"
-                className={`tb-btn ${isActive ? 'is-active' : ''}`}
-                onClick={() => selectTool(tool.id)}
-                title={`${t(tool.labelKey)} (${tool.hotkey}) — ${t(tool.descKey)}`}
-              >
-                <Icon size={15} />
-              </button>
-            );
-          })}
-        </div>
+        {!compact && tools}
 
         {/* Contextual Transform Tools Menu */}
         <div className="prv7-popover-anchor fp-nodrag">
@@ -640,6 +643,8 @@ function Toolbar({
         </div>
       </div>
     </TitleBar>
+    {compact && tools}
+    </>
   );
 }
 

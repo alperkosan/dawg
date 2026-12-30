@@ -66,7 +66,7 @@ export function drawPianoRollForeground(ctx, engine) {
     if (engine.sliceRange) drawSliceRange(ctx, engine);
 }
 
-function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null, activeKeyboardNote = null, pads = null }) {
+function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null, activeKeyboardNotes = [], pads = null }) {
     // On a drum kit the rows that stand out are the ones with a drum
     if (pads) scaleHighlight = { getScale: () => pads, isNoteInScale: (note) => Boolean(padAt(pads, note)) };
 
@@ -126,7 +126,7 @@ function drawGrid(ctx, { viewport, dimensions, snapValue, scaleHighlight = null,
     }
 
     // ✅ KEYBOARD PREVIEW HIGHLIGHT: Show which note is being previewed
-    if (activeKeyboardNote !== null && activeKeyboardNote !== undefined) {
+    for (const activeKeyboardNote of activeKeyboardNotes) {
         const previewKey = 127 - activeKeyboardNote;
         const previewY = previewKey * keyHeight;
 
@@ -360,7 +360,7 @@ const KEY_GAP = 'rgba(5, 5, 7, 0.28)';
 const BLACK_KEYS = new Set([1, 3, 6, 8, 10]);
 const BLACK_KEY_LENGTH = 48;
 
-function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote, pads }) {
+function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNotes, pads }) {
     // ✅ Keyboard rendering & labels depend ONLY on vertical keyHeight — NEVER on horizontal zoom/LOD!
     ctx.save();
     ctx.translate(0, RULER_HEIGHT);
@@ -387,7 +387,7 @@ function drawKeyboard(ctx, { viewport, dimensions, activeKeyboardNote, pads }) {
         const y = key * keyHeight;
         const midiNote = 127 - key;
         const pitchClass = midiNote % 12;
-        const isActive = midiNote === activeKeyboardNote;
+        const isActive = activeKeyboardNotes?.has(midiNote);
 
         // A drum kit: a named key for each drum, nothing where no drum is. Keys that play an 808 in tune stay a piano
         const pad = padAt(pads, midiNote);

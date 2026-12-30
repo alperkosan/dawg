@@ -35,6 +35,8 @@ import { getCommandStack, ReplaceCommand, SetLoopCommand } from './lib/tools/Com
 import { loadPianoRollPrefs, savePianoRollPrefs } from './lib/pianoRollPrefs';
 import { ghostChannels } from './utils/ghostNotes';
 import { useLocale } from '@/store/useLocaleStore';
+import { useRollTouch } from './hooks/useRollTouch';
+import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { Plus } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { getScaleSystem } from '@/lib/music/ScaleSystem';
@@ -721,8 +723,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const activeKeyboardNoteRef = useRef(null);
     const [activeKeyboardNote, setActiveKeyboardNote] = useState(null);
     const typedNotes = useTypedNotes(currentInstrument?.id);
-    const typedNote = typedNotes.at(-1) ?? null;
-    useEffect(() => setActiveKeyboardNote(typedNote), [typedNote]);
+    const compact = useCompactStudio();
+    const [touchPan, setTouchPan] = useState(true);
+    const panMode = compact && touchPan;
 
 
     // ✅ KEYBOARD PREVIEW - Start note when mouse down on keyboard
@@ -778,13 +781,6 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }
     }, []);
 
-    // ✅ KEYBOARD PREVIEW - Trigger background repaint when active key changes
-    useEffect(() => {
-        if (backgroundDirtyRef.current !== undefined) {
-            backgroundDirtyRef.current = true;
-        }
-    }, [activeKeyboardNote]);
-
     // ✅ MOMENTARY TOOLS (FL Studio style: hold key to switch tool temporarily)
     const previousToolRef = useRef(null);
     const momentaryKeyRef = useRef(null);
@@ -811,6 +807,18 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         isRecording: isRecording || isCountingIn,
         onRecordToggle: toggleRecording
     });
+
+    const touchNotes = useRollTouch(containerRef, {
+        instrumentId: currentInstrument?.id, visible: isPianoRollVisible,
+        engine, notes: noteInteractions, ruler, pan: panMode,
+        left: KEYBOARD_WIDTH, top: RULER_HEIGHT,
+    });
+    const activeKeyboardNotes = useMemo(() => {
+        const pitches = new Set([...typedNotes, ...touchNotes]);
+        if (activeKeyboardNote !== null) pitches.add(activeKeyboardNote);
+        return pitches;
+    }, [typedNotes, touchNotes, activeKeyboardNote]);
+    useEffect(() => { backgroundDirtyRef.current = true; }, [activeKeyboardNotes]);
 
     const {
         notes,
@@ -1055,14 +1063,14 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             loopRegion,
             loopEnabled,
             markers: rulerMarks,
-            activeKeyboardNote,  // ✅ Add for keyboard preview highlight
+            activeKeyboardNotes,  // ✅ Add for keyboard preview highlight
         };
 
         drawPianoRollBackground(ctx, payload);
         if (timelineRenderer) {
             timelineRenderer.render(ctx, payload);
         }
-    }, [pads, ghosts, loopRegion, loopEnabled, rulerMarks, activeKeyboardNote, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer]);
+    }, [pads, ghosts, loopRegion, loopEnabled, rulerMarks, activeKeyboardNotes, scaleVersion, scaleHighlightEnabled, snapValue, timelineRenderer]);
 
     const paintNotesLayer = useCallback((clipRect) => {
         const canvas = notesCanvasRef.current;
@@ -1092,7 +1100,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             dragState: rendererDragState,
             scaleHighlight: scaleHighlightEnabled ? scaleSystem : null,
             pads,
-            activeKeyboardNote
+            activeKeyboardNotes
         };
 
         if (clipRect && clipRect.width > 0 && clipRect.height > 0) {
@@ -1109,7 +1117,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         }
     }, [
         pads,
-        activeKeyboardNote,
+        activeKeyboardNotes,
         activeTool,
         ghostPosition,
         isSelectingArea,
@@ -1173,7 +1181,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
         scaleVersion,
         activeTool,
         loopRegion,
-        activeKeyboardNote,
+        activeKeyboardNotes,
         ghostPosition,
         noteColor,
         qualityLevel,
@@ -1376,6 +1384,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
     // Toolbar handlers
     const handleToolChange = useCallback((tool) => {
+        setTouchPan(false);
         getToolManager().setActiveTool(tool);
         setActiveTool(tool);
     }, []);
@@ -1768,6 +1777,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                 onSnapChange={setSnapValue}
                 activeTool={activeTool}
                 onToolChange={handleToolChange}
+                compact={compact}
+                touchPan={touchPan}
+                onTouchPan={() => setTouchPan(true)}
                 onFitToNotes={handleFitToNotes}
                 selectedCount={selectedNoteIds.size}
                 canUndo={historyInfo.canUndo}
@@ -1830,89 +1842,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             <div
                 ref={containerRef}
                 className="prv5-canvas-container"
-                data-tool={activeTool}
-                style={{ cursor: ruler.cursor || currentCursor }}
+                data-tool={panMode ? 'pan' : activeTool}
+                style={{ cursor: ruler.cursor || (panMode ? CURSORS.grab : currentCursor) }}
                 tabIndex={0}
-                // ✅ TOUCH HANDLING - 1-finger edit, 2-finger pan/zoom (handled by engine)
-                onTouchStart={(e) => {
-                    if (e.touches.length !== 1) return;
-
-                    // Create mock mouse event
-                    const touch = e.touches[0];
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const mockEvent = {
-                        clientX: touch.clientX,
-                        clientY: touch.clientY,
-                        currentTarget: e.currentTarget,
-                        target: e.target,
-                        button: 0,
-                        buttons: 1,
-                        stopPropagation: () => e.stopPropagation(),
-                        preventDefault: () => { if (e.cancelable) e.preventDefault(); }
-                    };
-
-                    const x = mockEvent.clientX - rect.left;
-                    const y = mockEvent.clientY - rect.top;
-                    const isInRuler = y <= 30;
-                    const isInKeyboard = x <= 80 && y > 30;
-                    const isInGrid = x > 80 && y > 30;
-
-                    if (isInRuler) {
-                        e.stopPropagation();
-                        ruler.press(mockEvent);
-                    } else if (isInKeyboard) {
-                        handleKeyboardMouseDown(mockEvent);
-                    } else if (isInGrid) {
-                        noteInteractions.handleMouseDown(mockEvent);
-                    }
-                }}
-                onTouchMove={(e) => {
-                    if (e.touches.length !== 1) return;
-
-                    const touch = e.touches[0];
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    const mockEvent = {
-                        clientX: touch.clientX,
-                        clientY: touch.clientY,
-                        currentTarget: e.currentTarget,
-                        target: e.target,
-                        button: 0,
-                        buttons: 1,
-                        stopPropagation: () => e.stopPropagation(),
-                        preventDefault: () => { if (e.cancelable) e.preventDefault(); }
-                    };
-
-                    const x = mockEvent.clientX - rect.left;
-                    const y = mockEvent.clientY - rect.top;
-                    const isInRuler = y <= 30;
-                    const isInGrid = x > 80 && y > 30;
-
-                    if (ruler.isDragging) {
-                        ruler.follow(mockEvent);
-                    } else if (isInRuler || isInGrid) {
-                        noteInteractions.handleMouseMove(mockEvent);
-                    }
-                }}
-                onTouchEnd={(e) => {
-                    // Start of touch end - if 1 finger was active
-                    // Note: e.touches is empty if last finger lifted
-                    // Use changedTouches
-
-                    const mockEvent = {
-                        // Use last known position if needed, or just trigger up
-                        clientX: 0, clientY: 0, // MouseUp usually doesn't need precise coords for end logic depending on implementation
-                        currentTarget: e.currentTarget,
-                        target: e.target,
-                        button: 0,
-                        buttons: 0,
-                        stopPropagation: () => e.stopPropagation(),
-                        preventDefault: () => { if (e.cancelable) e.preventDefault(); }
-                    };
-
-                    handleKeyboardMouseUp(); // Stop sound
-                    noteInteractions.handleMouseUp(mockEvent);
-                    engine.eventHandlers.onMouseUp?.(mockEvent);
-                }}
                 onMouseDown={(e) => {
                     if (e.button === 1) {
                         e.preventDefault();
@@ -1932,6 +1864,9 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     } else if (isInKeyboard) {
                         // ✅ Keyboard preview - start playing note on mouse down
                         handleKeyboardMouseDown(e);
+                    } else if (isInGrid && panMode && e.button === 0) {
+                        e.preventDefault();
+                        engine.eventHandlers.onMouseDown(e, true);
                     } else if (isInGrid) {
                         noteInteractions.handleMouseDown(e);
                     }
@@ -1946,7 +1881,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
                     }
                     ruler.hover(e);
                     // The ruler has its own pointer; the keys and the grid share the tools'
-                    if (!isInRuler && !ruler.isDragging) noteInteractions.handleMouseMove(e);
+                    if (!panMode && !isInRuler && !ruler.isDragging) noteInteractions.handleMouseMove(e);
                 }}
                 onMouseUp={(e) => {
                     // ✅ Stop keyboard preview note if active
