@@ -14,6 +14,7 @@
  */
 
 const irCacheByContext = new WeakMap();
+const DEFAULT_CHORUS_RATE = 0.65;
 
 function getCachedImpulseResponse(ctx, roomType = 'hall') {
   let cache = irCacheByContext.get(ctx);
@@ -170,7 +171,8 @@ export class SynthMasterFX {
     this.chorusPanR.pan.value = 0.82;
     this.chorusLfo = context.createOscillator();
     this.chorusLfo.type = 'sine';
-    this.chorusLfo.frequency.value = 0.65;
+    this.chorusRate = DEFAULT_CHORUS_RATE;
+    this.chorusLfo.frequency.value = this.chorusRate;
     this.chorusDepthL = context.createGain();
     this.chorusDepthR = context.createGain();
     this.chorusDepthL.gain.value = 0.0028;
@@ -257,6 +259,20 @@ export class SynthMasterFX {
       try { this.driveWet.disconnect(this.driveSum); } catch {}
       this._driveConnected = false;
     }
+  }
+
+  /** Match the oscillator that starts at frame zero in an offline render, including its rate ramp. */
+  restartChorus(time) {
+    if (this._disposed || !this._chorusConnected) return;
+    this.chorusLfo.stop();
+    this.chorusLfo.disconnect();
+    const lfo = this.context.createOscillator();
+    lfo.frequency.value = DEFAULT_CHORUS_RATE;
+    lfo.frequency.setTargetAtTime(this.chorusRate, time, 0.02);
+    lfo.connect(this.chorusDepthL);
+    lfo.connect(this.chorusDepthR);
+    lfo.start(time);
+    this.chorusLfo = lfo;
   }
 
   _setChorusConnected(active) {
@@ -465,8 +481,9 @@ export class SynthMasterFX {
       const active = mix > 0.001;
       this._setChorusConnected(active);
       if (active) {
-        const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? 0.65));
+        const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? DEFAULT_CHORUS_RATE));
         const depth = Math.max(0, Math.min(0.008, fx.chorus.depth ?? 0.0028));
+        this.chorusRate = rate;
         this.chorusLfo.frequency.setTargetAtTime(rate, now, 0.02);
         this.chorusDepthL.gain.setTargetAtTime(depth, now, 0.02);
         this.chorusDepthR.gain.setTargetAtTime(-depth, now, 0.02);

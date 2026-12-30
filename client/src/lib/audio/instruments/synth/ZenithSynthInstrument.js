@@ -122,12 +122,18 @@ export class ZenithSynthInstrument extends BaseInstrument {
         }
     }
 
+    // A fresh song pass must not inherit the note variations or chorus phase of an audition.
+    startSongAt(time) {
+        this.noteCount = 0;
+        this.effects?.restartChorus(time);
+    }
+
+    _hasWideUnison() {
+        return this.preset?.oscillators?.some(osc => osc?.enabled && osc.unisonVoices >= 5);
+    }
+
     _isHeavyLongReleasePad() {
-        const maxUnison = Array.isArray(this.preset?.oscillators)
-            ? this.preset.oscillators.reduce((m, o) => Math.max(m, o?.unisonVoices || 1), 1)
-            : 1;
-        const releaseSec = this.preset?.amplitudeEnvelope?.release || 0.5;
-        return maxUnison >= 5 && releaseSec >= 1.5;
+        return this._hasWideUnison() && this.preset?.amplitudeEnvelope?.release >= 1.5;
     }
 
     _computeEffectiveMaxVoices(limit) {
@@ -344,30 +350,27 @@ export class ZenithSynthInstrument extends BaseInstrument {
                         this._releasingVoices.add(oldVoice);
                         const futureOffset = Math.max(0, time - this.audioContext.currentTime);
 
-                        if (wasReleasing && typeof oldVoice.fastStop === 'function') {
-                            // Already-releasing duplicate pitch: quick click-free crossfade (120ms) instead of 1.5s hang
+                        // An earlier note of this pitch may still be ringing into the next chord.
+                        // Keep its scheduled release, as in export, unless the voice budget is exhausted.
+                        let disposeAfter;
+                        if (wasReleasing && Number.isFinite(oldVoice.stopsAt)
+                            && !this.lowLoadMode && this._releasingVoices.size <= this.maxVoices) {
+                            disposeAfter = Math.max(0, oldVoice.stopsAt - this.audioContext.currentTime);
+                        } else if (wasReleasing && typeof oldVoice.fastStop === 'function') {
                             const fadeSec = 0.12;
                             oldVoice.fastStop(time, fadeSec);
-                            const timeoutKey = `retrigger_${midiNote}_${Date.now()}_${Math.random()}`;
-                            const timeoutId = setTimeout(() => {
-                                this._releasingVoices.delete(oldVoice);
-                                oldVoice.dispose();
-                                this.voiceTimeouts.delete(timeoutKey);
-                            }, (futureOffset + fadeSec + 0.08) * 1000);
-                            this.voiceTimeouts.set(timeoutKey, timeoutId);
+                            disposeAfter = futureOffset + fadeSec + 0.08;
                         } else {
-                            // Release old active voice cleanly
                             oldVoice.noteOff(time);
                             const presetRelease = this.preset?.amplitudeEnvelope?.release || 1.0;
-                            const releaseTime = Math.min(1.5, oldVoice.amplitudeEnvelope?.releaseTime || presetRelease);
-                            const timeoutKey = `retrigger_${midiNote}_${Date.now()}_${Math.random()}`;
-                            const timeoutId = setTimeout(() => {
-                                this._releasingVoices.delete(oldVoice);
-                                oldVoice.dispose();
-                                this.voiceTimeouts.delete(timeoutKey);
-                            }, (futureOffset + releaseTime + 0.1) * 1000);
-                            this.voiceTimeouts.set(timeoutKey, timeoutId);
+                            disposeAfter = futureOffset + Math.min(1.5, oldVoice.amplitudeEnvelope?.releaseTime || presetRelease) + 0.1;
                         }
+                        // Key by voice, as several tails may now share the same pitch.
+                        this.voiceTimeouts.set(oldVoice, setTimeout(() => {
+                            this._releasingVoices.delete(oldVoice);
+                            oldVoice.dispose();
+                            this.voiceTimeouts.delete(oldVoice);
+                        }, disposeAfter * 1000));
                     }
 
                     this.voices.delete(midiNote);

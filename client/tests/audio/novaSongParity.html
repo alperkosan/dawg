@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<title>DAWG · Nova akor testi</title>
+<h1>Nova · Parça modu ve WAV</h1>
+<p>Testi boş bir tarayıcı profilinde çalıştır. Her ölçüm için sayfayı yenile.</p>
+<select aria-label="Ses"><option>Neon Poly Keys</option><option>Velvet Reed Keys</option></select>
+<label><input type="checkbox"> Chorus kapalı</label>
+<button>Testi çalıştır</button>
+<pre aria-live="polite"></pre>
+<script type="module">
+  // Open /tests/audio/novaSongParity.html on the Vite dev server. A real AudioContext is
+  // essential here: an offline-only test never prepares the realtime instrument's note bank.
+  import { NativeAudioEngineFacade } from '/src/lib/core/NativeAudioEngineFacade.js';
+  import { AudioEngineGlobal } from '/src/lib/core/AudioEngineGlobal.js';
+  import { exportManager } from '/src/lib/audio/AudioExportManager.js';
+  import { useArrangementWorkspaceStore } from '/src/store/useArrangementWorkspaceStore.js';
+  import { useArrangementStore } from '/src/store/useArrangementStore.js';
+  import { useInstrumentsStore } from '/src/store/useInstrumentsStore.js';
+  import { useMixerStore } from '/src/store/useMixerStore.js';
+  import { usePlaybackStore } from '/src/store/usePlaybackStore.js';
+
+  const rate = 48000, bpm = 96, start = 2.75, end = 4.625;
+  const button = document.querySelector('button'), status = document.querySelector('pre');
+  const steps = seconds => seconds * bpm / 15;
+  const notes = [
+    [60, 60], [64, 92], [67, 115], [64, 80], [60, 90], [64, 80], [67, 84]
+  ].map(([pitch, velocity], i) => ({
+    id: 'n' + i, pitch, velocity, time: steps(i < 4 ? 0.25 + i * 0.625 : start),
+    length: steps(i < 4 ? 0.3125 : end - start)
+  }));
+
+  function project(presetName, dry) {
+    const instrument = {
+      id: 'probe', type: 'zenith', name: presetName, presetName, voicing: 1,
+      mixerTrackId: 'bus', mixerChannelId: 'bus', volume: 1, pan: 0,
+      ...(dry && { effects: { chorus: { mix: 0 } } })
+    };
+    useArrangementWorkspaceStore.setState({ activeArrangementId: 'qa', arrangements: { qa: { id: 'qa', name: 'QA' } } });
+    usePlaybackStore.setState({ bpm });
+    useInstrumentsStore.setState({ instruments: [instrument] });
+    useMixerStore.setState({ mixerTracks: [
+      { id: 'bus', name: 'Bus', type: 'track', volume: 0, pan: 0, output: 'master', sends: [], insertEffects: [] },
+      { id: 'master', name: 'Master', type: 'master', volume: 0, pan: 0, insertEffects: [] }
+    ] });
+    useArrangementStore.setState({
+      patterns: { p: { id: 'p', name: 'QA', data: { probe: notes }, length: 66 } },
+      arrangementTracks: [{ id: 'lane', name: 'QA' }],
+      arrangementClips: [{ id: 'clip', type: 'pattern', patternId: 'p', trackId: 'lane', startTime: 0, duration: 66 / 4 }]
+    });
+    return instrument;
+  }
+
+  async function capture(engine) {
+    const ctx = engine.audioContext;
+    await ctx.audioWorklet.addModule(new URL('./novaCapture.js', location.href));
+    const tap = new AudioWorkletNode(ctx, 'nova-capture');
+    const recording = new Promise((resolve, reject) => {
+      tap.port.onmessage = e => resolve(e.data);
+      tap.onprocessorerror = () => reject(new Error('Ses yakalanamadı.'));
+    });
+    engine.masterAnalyzer.connect(tap);
+    tap.connect(ctx.destination);
+    let timeout;
+    try {
+      await engine.play(0);
+      // Use the transport clock, never a best-fit waveform shift that could hide a timing regression.
+      const origin = Math.round(engine.transport._playbackStartTime * rate);
+      tap.port.postMessage({ from: origin + start * rate, length: (end - start) * rate });
+      return await Promise.race([recording, new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error('Ses yakalama zaman aşımı')), 15000);
+      })]);
+    } finally {
+      clearTimeout(timeout);
+      engine.stop();
+      engine.masterAnalyzer.disconnect(tap);
+      tap.disconnect();
+    }
+  }
+
+  function compare(live, wav) {
+    let aa = 0, bb = 0, ab = 0, peak = 0;
+    for (let c = 0; c < 2; c++) {
+      const samples = wav.getChannelData(c);
+      for (let i = 0; i < live[c].length; i++) {
+        const a = live[c][i], b = samples[start * rate + i];
+        aa += a * a;
+        bb += b * b;
+        ab += a * b;
+        peak = Math.max(peak, Math.abs(a), Math.abs(b));
+      }
+    }
+    const correlation = ab / Math.sqrt(aa * bb), rmsDb = 10 * Math.log10(aa / bb);
+    const pass = correlation > 0.999 && Math.abs(rmsDb) < 0.05 && peak < 1;
+    return { pass, correlation, rmsDb, peak };
+  }
+
+  button.onclick = async () => {
+    button.disabled = true;
+    status.textContent = 'Ölçülüyor…';
+    const presetName = document.querySelector('select').value, dry = document.querySelector('input').checked;
+    const engine = new NativeAudioEngineFacade();
+    try {
+      const instrument = project(presetName, dry);
+      engine.settings.sampleRate = rate;
+      await engine.initialize();
+      AudioEngineGlobal.set(engine);
+      await engine.audioContext.resume();
+      engine.mixerService.monitor.gain.value = 0;
+      engine.setBPM(bpm);
+      engine.setPlaybackMode('song');
+      engine.setLoopEnabled(false);
+      await engine.createMixerInsert('bus', 'Bus');
+      engine.setChannelVolume('bus', 1);
+      engine.setChannelVolume('master', 1);
+      await engine.createInstrument(instrument);
+      const live = await capture(engine);
+      const { blob } = await exportManager.exportArrangement('qa', {
+        normalize: false, fadeIn: false, fadeOut: false, includeEffects: true,
+        quality: { sampleRate: rate, bitDepth: 32 }, download: false, addToProject: false
+      });
+      const wav = await engine.audioContext.decodeAudioData(await blob.arrayBuffer());
+      status.textContent = JSON.stringify({ presetName, dry, ...compare(live, wav) }, null, 2);
+    } catch (error) {
+      status.textContent = JSON.stringify({ pass: false, error: String(error) });
+    } finally {
+      engine.dispose();
+      AudioEngineGlobal.set(null);
+    }
+  };
+</script>
+</html>

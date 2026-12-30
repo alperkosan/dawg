@@ -204,7 +204,10 @@ export class PlaybackService {
         transport?.setPosition?.(position);
 
         // Position listeners can be expensive. Reserve the pre-roll only after they finish.
-        const when = this.audioContext.currentTime + delay;
+        const earliest = this.audioContext.currentTime + delay;
+        const when = !resume && position === 0 && this.playbackMode === 'song'
+            ? this.schedulerAdapter?.continuousScheduler?.alignSongStart?.(earliest) ?? earliest
+            : earliest;
         let primed = false;
         const prime = () => {
             if (primed) return;

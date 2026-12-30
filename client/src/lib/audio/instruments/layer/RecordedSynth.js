@@ -187,14 +187,22 @@ class RecordedVoice extends ZenithSynth {
 
 /**
  * Nova, played from recordings wherever there is one, and live wherever there is none: while they are being made, while
- * a dial that is in them is turning, and for the sounds noteBank.js leaves alone. What is heard is the same.
+ * a dial that is in them is turning, and for the sounds noteBank.js leaves alone.
  */
 export class RecordedSynth extends ZenithSynthInstrument {
   notes = [];
 
   /** Is it worth it for this sound? */
   _records() {
-    return canRecord(this.preset) && oscillatorsOf(this.preset) >= WORTH && !this._isOfflineContext();
+    // A loop groups nearby keys and velocities and rounds unison frequencies to close the seam.
+    // Reserve that approximation for the expensive wide unison stacks and explicit low-load playback.
+    return (this.lowLoadMode || this._hasWideUnison()) && !this._isOfflineContext()
+      && canRecord(this.preset) && oscillatorsOf(this.preset) >= WORTH;
+  }
+
+  setLowLoadMode(enabled) {
+    super.setLowLoadMode(enabled);
+    this._changed();
   }
 
   /** Which notes the channel plays: keys, or [key, velocity]. Resolves when they will be played from recordings. */

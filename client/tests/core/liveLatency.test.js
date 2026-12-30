@@ -92,6 +92,33 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('starts the song on the same render block as export, preserving relative mixer delays', async () => {
+  song();
+  inst('a').startSongAt = vi.fn();
+  await playback.play(0);
+  const origin = inst('a').startSongAt.mock.calls[0][0];
+  expect(origin * rate / 128).toBeCloseTo(Math.ceil(0.030 * rate / 128), 8);
+  expect(transport._playbackStartTime).toBeCloseTo(origin + 0.098, 8);
+  run(0.3);
+  for (const [id, delay] of [['a', 0.093], ['b', 0.079], ['c', 0]]) {
+    expect(inst(id).noteOn.mock.calls[0][2]).toBeCloseTo(origin + delay, 8);
+  }
+  playback.pause();
+  await playback.resume();
+  expect(inst('a').startSongAt).toHaveBeenCalledOnce();
+});
+
+it('leaves the pattern clock and unused instruments alone', async () => {
+  inst('a').startSongAt = vi.fn();
+  await playback.play(0);
+  expect(inst('a').startSongAt).not.toHaveBeenCalled();
+  playback.stop();
+  song();
+  delete pattern.data.a;
+  await playback.play(0);
+  expect(inst('a').startSongAt).not.toHaveBeenCalled();
+});
+
 it('hears all routes at 128 ms, with releases and slides relative to the attack', async () => {
   Object.assign(pattern.data.b[0], { slideEnabled: true, slideTargetPitch: 67, slideDuration: 1 });
   await playback.play();

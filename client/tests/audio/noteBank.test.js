@@ -193,6 +193,73 @@ describe('recording a sound', () => {
   });
 });
 
+describe('Nova song playback', () => {
+  it('keeps the original unison, tuning and velocity of a prepared chord', async () => {
+    const chord = [[60, 90], [64, 80], [67, 84]];
+    const { instrument } = await recorded(chord, 'Neon Poly Keys');
+    expect(renders).toHaveLength(0);
+    for (const [key, velocity] of chord) instrument.noteOn(key, velocity, 2);
+    const voices = [...instrument.voices.values()];
+    expect(voices.map(v => v.number)).toEqual([0, 1, 2]);
+    expect(voices.map(v => v.currentVelocity)).toEqual([90, 80, 84]);
+    for (const voice of voices) {
+      expect(voice.recording).toBeUndefined();
+      expect(voice.oscillators[0].voices).toBe(3);
+    }
+    instrument.dispose();
+  });
+
+  it('retains the cheaper recording in low-load mode and drops it on return to full quality', async () => {
+    const { instrument } = await pad('Neon Poly Keys');
+    instrument.setLowLoadMode(true);
+    instrument.prepare([[60, 90], [64, 80]]);
+    await finish();
+    instrument.noteOn(60, 90, 2);
+    expect(instrument.voices.get(60).recording).toBeTruthy();
+    instrument.setLowLoadMode(false);
+    instrument.noteOn(64, 80, 2);
+    expect(instrument.voices.get(64).recording).toBeUndefined();
+    instrument.dispose();
+  });
+
+  it('lets a released key ring into a new chord and cleans up only the old voice', async () => {
+    const { instrument } = await pad('Velvet Reed Keys');
+    instrument.noteOn(64, 80, 1);
+    const old = instrument.voices.get(64);
+    const cut = vi.spyOn(old, 'fastStop');
+    instrument.noteOff(64, 1.25);
+    expect(old.stopsAt).toBeGreaterThan(1.5);
+    instrument.noteOn(64, 80, 1.5);
+    const next = instrument.voices.get(64);
+    expect(cut).not.toHaveBeenCalled();
+    expect(instrument._releasingVoices.has(old)).toBe(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(instrument._releasingVoices.has(old)).toBe(false);
+    expect(instrument.voices.get(64)).toBe(next);
+    instrument.dispose();
+  });
+
+  it('starts the chorus and note sequence afresh without leaving the old LFO connected', async () => {
+    const { instrument } = await pad('Velvet Reed Keys');
+    instrument.noteOn(60, 90, 1);
+    const fx = instrument.effects;
+    const old = fx.chorusLfo;
+    instrument.startSongAt(3);
+    expect(old.stopped).toBeDefined();
+    expect(old.outputs.size).toBe(0);
+    expect(fx.chorusLfo.started).toBe(3);
+    expect(fx.chorusLfo.frequency.events.at(-1)).toEqual(['target', instrument.preset.effects.chorus.rate, 3]);
+    expect(fx.chorusLfo.outputs).toEqual(new Set([fx.chorusDepthL, fx.chorusDepthR]));
+    instrument.noteOn(67, 90, 3.25);
+    expect(instrument.voices.get(67).number).toBe(0);
+    fx.update({ chorus: { mix: 0 } });
+    const disconnected = fx.chorusLfo;
+    instrument.startSongAt(4);
+    expect(fx.chorusLfo).toBe(disconnected);
+    instrument.dispose();
+  });
+});
+
 describe('a pad', () => {
   it('plays live until the recording is there, then from it, through its own filter, envelope, slide and place', async () => {
     const { instrument, context } = await pad();

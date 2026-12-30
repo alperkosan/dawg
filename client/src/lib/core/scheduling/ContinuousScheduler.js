@@ -191,6 +191,22 @@ export class ContinuousScheduler {
         return this.adc.longest;
     }
 
+    // The offline graph starts on a render quantum, before the mixer latency is trimmed.
+    // Keep the entire song on one clock: moving Nova alone would offset it from other tracks.
+    alignSongStart(when) {
+        const synths = [];
+        for (const id of this._participants?.instruments ?? []) {
+            const instrument = this.audioEngine.instruments.get(id);
+            if (instrument?.startSongAt) synths.push(instrument);
+        }
+        if (!synths.length) return when;
+        const { sampleRate, renderQuantumSize = 128 } = this.audioContext;
+        const block = renderQuantumSize / sampleRate;
+        const origin = Math.ceil((when - this.adc.longest) / block) * block;
+        for (const synth of synths) synth.startSongAt(origin);
+        return origin + this.adc.longest;
+    }
+
     _updateTiming(now) {
         const previous = this.adc.longest;
         const changed = this.adc.refresh(this.audioEngine, this._project());
