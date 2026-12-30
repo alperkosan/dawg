@@ -7,7 +7,7 @@ import { getProjectBufferManager } from '@/lib/audio/ProjectBufferManager';
 const urlsOf = (instrument) => [instrument?.url, ...(instrument?.multiSamples || []).map((sample) => sample?.url)].filter(Boolean);
 export const assetKey = (assetId) => `asset:${assetId}`;
 
-/** Rows of the arrangement; for a project that is one pattern, its instruments and their notes. */
+/** Rows of the arrangement; for a project without one, its instruments and the patterns they play in. */
 export function songOf(project, title = null) {
     const instruments = new Map((project.instruments || []).filter(Boolean).map((x) => [x.id, x]));
     const patterns = new Map(Object.entries(project.patterns || {}).map(([key, x]) => [x?.id || key, x]));
@@ -28,12 +28,19 @@ export function songOf(project, title = null) {
 
     const arranged = bars.length > 0;
     if (!arranged) {
-        const pattern = patterns.get(project.active_pattern_id) || patterns.values().next().value;
-        const played = Object.entries(pattern?.data || {}).filter(([, notes]) => notes?.length);
-        rows = played.map(([id]) => ({ id, color: instruments.get(id)?.color, needs: new Set(urlsOf(instruments.get(id))) }));
-        bars = played.flatMap(([, notes], row) => notes.map((note) => ({
-            row, start: note.startTime ?? note.time ?? 0, length: Math.max(1, note.visualLength || note.length || 1),
-        })));
+        // Every instrument that plays somewhere is a row; the patterns stand one after another, each as a clip
+        const played = [...patterns.values()].map((pattern) => ({
+            length: pattern?.length > 0 ? pattern.length : 64,
+            ids: Object.entries(pattern?.data || {}).filter(([id, notes]) => notes?.length && instruments.has(id)).map(([id]) => id),
+        })).filter(({ ids }) => ids.length);
+        rows = [...instruments.values()].filter(({ id }) => played.some(({ ids }) => ids.includes(id)))
+            .map((instrument) => ({ id: instrument.id, color: instrument.color, needs: new Set(urlsOf(instrument)) }));
+        bars = [];
+        let start = 0;
+        for (const { length, ids } of played) {
+            for (const id of ids) bars.push({ row: rows.findIndex((row) => row.id === id), start, length });
+            start += length;
+        }
     }
 
     const all = getProjectBufferManager().collectProjectSampleUrls(project);

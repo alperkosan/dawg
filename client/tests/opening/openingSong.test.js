@@ -37,10 +37,10 @@ it('counts for each track the sounds that it plays', () => {
   expect(() => openingSong.arrived('late')).not.toThrow();
 });
 
-it('shows the notes of a project that has no arrangement, and nothing for an empty one', () => {
-  const beat = songOf({ ...project, arrangement: { tracks: [{ id: 'a' }], clips: [] }, active_pattern_id: 'beat' });
-  expect(beat).toMatchObject({ arranged: false, end: 4, bars: [{ row: 0, start: 0, length: 4 }] });
-  expect(beat.rows).toHaveLength(1);
+it('shows the instruments of a project that has no arrangement, and nothing for an empty one', () => {
+  const beat = songOf({ ...project, patterns: [{ ...project.patterns[0], length: 16 }, { ...project.patterns[1], length: 32 }], arrangement: { tracks: [{ id: 'a' }], clips: [] } });
+  expect(beat).toMatchObject({ arranged: false, end: 48, bars: [{ row: 0, start: 0, length: 16 }, { row: 1, start: 16, length: 32 }] });
+  expect(beat.rows.map((row) => [row.id, row.color, row.needs.size])).toEqual([['kit', '#f00', 2], ['synth', '#0f0', 0]]); // 'spare' plays nowhere
   const empty = songOf({});
   expect(empty.bars).toEqual([]);
   expect(arrivedPart(empty)).toBe(1);
