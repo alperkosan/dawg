@@ -187,6 +187,8 @@ it('says why it cannot say anything', async () => {
   clips({ ...clip, duration: 1 });
   expect(await state()).toBe('short');
   clips({ ...clip, startTime: 900 });
+  expect(await state()).toBe('ready'); // seven and a half minutes are a song
+  clips({ ...clip, startTime: 1800 });
   expect(await state()).toBe('long');
   jobs.fail = true;
   clips({ ...clip, duration: 8 });

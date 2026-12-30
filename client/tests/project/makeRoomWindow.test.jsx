@@ -195,6 +195,15 @@ describe('the words', () => {
     expect(rows(loud, { can: { shorten: true, fader: false } }).song.job).toBeUndefined(); // automation moves that fader
   });
 
+  it('does not raise a bass that another channel carries with it', () => {
+    const weak = found('quiet', 0, { raise: { by: 6 } });
+    expect(rows(weak).song.job.by).toBe(6);
+    const { song: shared } = rows(weak, { other: 'Sub' });
+    expect(shared.job).toBeUndefined();
+    for (const locale of ['tr', 'en']) { useLocaleStore.setState({ locale }); expect(translate(...shared.text[0])).toMatch(/Sub/); }
+    expect(rows(found('room', 6, { lower: { by: 1 } }), { other: 'Sub' }).song.job.by).toBe(-1);
+  });
+
   it('puts the way back beside what caused it', () => {
     const far = rows(found('room', 6), { own: true, now: heard(12, 200), settings: { ...found('room', 6).settings, depth: 15 }, steps: { kick: kickStep, first: kickStep }, first: kickStep.made.was });
     expect(far.hit.text[0][0]).toBe('room.at.late'); // the control has gone too far, and its row says so

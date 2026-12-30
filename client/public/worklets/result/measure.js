@@ -87,7 +87,8 @@ function highpass(x, f) {
   return y;
 }
 
-export function analyze(x, { bpm, channels } = {}) {
+// sound: what the channel is known to play, 'drums', 'note' or 'sound'. Only without it the spectrum has to guess.
+export function analyze(x, { bpm, channels, sound } = {}) {
   const t = spectrum(x), n = Math.floor(x.length / BLOCK), duration = x.length / SR;
   const total = band(t, 20, 20000), lowDb = band(t, 20, 150) - total;
   const spread = lowDb > -1.5 ? 6 : lowDb > -5 ? 3 : 0;
@@ -123,10 +124,13 @@ export function analyze(x, { bpm, channels } = {}) {
     const b = windowed(v.k * BLOCK), previous = windowed(v.k * BLOCK - 2300);
     b.g = b.g.map((g, j) => Math.max(0, g - previous.g[j]));
     const T = band(b, 20, 20000), low = band(b, 20, 160) - T, high = band(b, 4000, 20000) - T;
-    v.kind = lowDb > -0.6 ? 'bass' : high > -1.5 ? 'hat' : high > -14 ? 'snare' : low > -3.5 ? 'kick' : 'note';
+    const drum = high > -1.5 ? 'hat' : high > -14 ? 'snare' : low > -3.5 ? 'kick' : null;
+    v.kind = sound === 'drums' ? drum || 'hit' : lowDb > -0.6 ? 'bass' : drum === 'hat' ? drum : sound || drum || 'note';
     v.peakDb = peak(x, v);
   });
   const main = hits.filter((v) => v.kind !== 'hat');
+  // An S is still no hit to work on, but it is no hat either
+  if (sound && sound !== 'drums') hits.forEach((v) => { if (v.kind === 'hat') v.kind = sound; });
   return { duration, bpm, spread, lowDb, envelope: z, topDb, lufs: lufs(...channels), hits, main: main.length ? main : hits };
 }
 // Stop before the next hit.

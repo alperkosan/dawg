@@ -54,6 +54,14 @@
 @container (max-width: 800px) {
   .pressure .pull-before span { display: none; }
 }
+@container (max-width: 560px) {
+  .pressure .fp-head { gap: 4px 6px; height: auto; padding: 6px 8px; }
+  .pressure .pull-choices { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .pressure .pull-choices button { grid-column: span 2; }
+  .pressure .pull-choices button:nth-child(n + 4) { grid-column: span 3; }
+  .pressure .pull-choices button:nth-child(n + 4) small { min-height: 0; }
+  .pressure .pull-handle span { width: max-content; max-width: calc(45cqw - 36px); white-space: normal; text-align: left; line-height: 1.2; }
+}
 @media (prefers-reduced-motion: reduce) {
   .pressure .fp > * { transition: none; }
 }

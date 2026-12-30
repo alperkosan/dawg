@@ -1,5 +1,6 @@
 import commandManager from '@/lib/commands/CommandManager';
 import { tapInput } from './capture';
+import { soundOn } from './sound';
 
 // Only the settings object created by a bare Add can still be waiting for its first sound.
 // Loading, duplicating, resetting or even editing back to the defaults creates another object.
@@ -194,6 +195,7 @@ export function connect(store, track, id, node, view) {
       if (!audio.complete && old?.complete && (!audio.last || audio.channels[0].length < old.channels[0].length)) return;
       audio.complete ||= audio.last;
       if (!view && !audio.complete) return;
+      audio.sound = soundOn(store.getState().mixerTracks, track);
       latest = audio;
       run();
     }, track === 'lab');

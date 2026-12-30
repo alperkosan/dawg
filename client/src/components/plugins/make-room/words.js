@@ -23,9 +23,10 @@ export function placeWords({ settings, now, found }) {
  * The rows under the picture: { hit, after, song }, each { mark: done | job | info, text, job: { does, title, by }, back }.
  * found: the solver's answer; now, dry: measured with these settings and without the effect; settings; own: set by hand;
  * steps: what was changed from here and still stands; can: { shorten, fader }; first: the answer before those steps;
+ * other: the name of another channel that carries the bass too: then this one is not too weak by itself;
  * old: the song as it was is heard, the rows speak of that; compressor: another one is pushed down by the same kick.
  */
-export function rowsFor({ found, now, dry, settings, own, steps = {}, can, first = null, old = false, compressor = false, locale }) {
+export function rowsFor({ found, now, dry, settings, own, steps = {}, can, first = null, old = false, compressor = false, other = null, locale }) {
   const { advice } = found, { depth } = settings, was = first || { found, dry }, eased = Math.max(0, dry.eaten - now.eaten), rows = {};
   const weak = settings.align && eased ? [['room.hit.weak', { count: eased }]] : [];
   if (old) rows.hit = { mark: 'info', text: [[was.dry.over < UNDER ? 'room.old.under' : was.found.settings.align && was.dry.eaten > 0 ? 'room.old.weak' : 'room.old.clear']] };
@@ -46,6 +47,7 @@ export function rowsFor({ found, now, dry, settings, own, steps = {}, can, first
 
   const by = advice.raise?.by || (advice.lower ? -advice.lower.by : 0), way = (v) => (v > 0 ? 'raise' : 'lower');
   if (steps.fader) { const { after, before } = steps.fader.made.fader, moved = after - before; rows.song = { mark: old ? 'info' : 'done', text: [[old ? `room.song.${way(moved)}` : `room.song.${way(moved)}d`, { by: (Math.round(Math.abs(moved) * 10) / 10).toLocaleString(locale) }]], back: 'fader' }; }
+  else if (by > 0 && other) rows.song = { mark: 'info', text: [['room.song.shared', { name: other }]] };
   else if (by) rows.song = { mark: can.fader && !old ? 'job' : 'info', text: [[`room.song.${way(by)}`], ...(can.fader ? [] : [['room.song.moves']])], ...(can.fader && { job: { does: 'fader', by, title: [`room.${way(by)}`, { by: half(by, locale) }] } }) };
   return rows;
 }

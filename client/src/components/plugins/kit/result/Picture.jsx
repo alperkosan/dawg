@@ -125,7 +125,7 @@ export function Handles({ result, send, fitted }) {
   }, []);
   const current = moving || goal;
   const hit = a.hits[current.hit], after = a.hits[current.after];
-  const bass = a.lowDb > -0.6;
+  const bass = hit.kind === 'bass';
   const label = (key, v) => t('pressure.' + key, { hit: t('pressure.' + v.kind), where: locationOf(result, v.index, t) });
   const drop = moving ? current.drop : result.drop;
   // A sustained sound has little room to fill: the handle stops where the sound stops.

@@ -83,8 +83,8 @@ export const isLoading = ({ clips, players }) => clips.some((c) => c.type === 'a
 export const isSilent = ({ clips, players, options, master }) => !clips.some((clip) => clip.type === 'audio' || players.some((i) => (master || options.mixerTracks[i.mixerTrackId || 'master']) && isOpen(options.mixerTracks[i.mixerTrackId] || {}) && options.patterns[clip.patternId]?.data?.[i.id]?.some((note) => note && !note.isMuted)));
 export const secondsOf = (song) => song.map.secondsBetween(0, song.beats);
 export const isShort = (song) => secondsOf(song) < SHORTEST;
-// Bound automatic background analysis independently of user-initiated exports.
-export const isLong = (song) => secondsOf(song) > 280;
+// Nobody asked for this render, so it stays well inside the budget of an export (RENDER_CONFIG): ten minutes are 200 MB.
+export const isLong = (song) => secondsOf(song) > 600;
 
 /** [left, right], from the first beat of the song to the end of its last tail */
 export async function render(song, part, onShare = null) {

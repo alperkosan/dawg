@@ -95,7 +95,7 @@
 .limiter-fine { flex: none; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 26px; padding: 7px 16px 5px; border-top: 1px solid var(--line); background: var(--deep); }
 .limiter-fine-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; height: 28px; }
 .limiter-fine-top b { flex: 1; font-size: 14.5px; font-weight: 680; }
-.limiter-dial { display: grid; grid-template: 20px 18px / 62px 1fr 48px; align-items: center; gap: 0 6px; height: 42px; }
+.limiter-dial { display: grid; grid-template: 20px 18px / minmax(62px, max-content) 1fr minmax(48px, max-content); align-items: center; gap: 0 6px; height: 42px; }
 .limiter-dial label { font-weight: 660; white-space: nowrap; }
 .limiter-dial output { font-size: 12.5px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .limiter-dial small { grid-column: 1 / 3; color: var(--quiet); font-size: 12px; white-space: nowrap; }
@@ -170,7 +170,7 @@
 .limiter[data-size=large] .limiter-fine { gap: 0 50px; padding: 14px 22px 10px; font-size: 15px; }
 .limiter[data-size=large] .limiter-fine-top { height: 36px; }
 .limiter[data-size=large] .limiter-fine-top b { font-size: 17px; }
-.limiter[data-size=large] .limiter-dial { grid-template: 24px 21px / 90px 1fr 64px; height: 54px; }
+.limiter[data-size=large] .limiter-dial { grid-template: 24px 21px / minmax(90px, max-content) 1fr minmax(64px, max-content); height: 54px; }
 .limiter[data-size=large] :is(.limiter-dial small, .limiter-dial output, .limiter-auto) { font-size: 14px; }
 .limiter[data-size=large] .limiter-blank b { font-size: 26px; }
 .limiter[data-size=large] .limiter-blank p { font-size: 17px; }

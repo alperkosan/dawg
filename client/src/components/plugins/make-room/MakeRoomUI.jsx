@@ -101,7 +101,7 @@ export default function MakeRoomUI(props) {
   const reason = reasonFor(status, p.bypass), rows = useMemo(() => {
     if (!now || !dry) return null;
     const both = status.compressor && status.kicks.includes(status.compressor.source);
-    return rowsFor({ found, now, dry, settings: shown, own: settings.own || moving, steps, can: { shorten: status.shorter !== null && canShorten(status.place), fader: !faderMoves }, first, old, compressor: both, locale });
+    return rowsFor({ found, now, dry, settings: shown, own: settings.own || moving, steps, can: { shorten: status.shorter !== null && canShorten(status.place), fader: !faderMoves }, first, old, compressor: both, other: status.basses?.[0]?.name, locale });
   }, [found, now, dry, shown, settings.own, moving, steps, status, faderMoves, first, old, locale]);
   const jobs = Object.values(rows || {}).filter((row) => row.job).length, open = !reason && Boolean(rows);
   latest.current = { settings, status, take, trial, steps, old, now, open, small };

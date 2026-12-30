@@ -9,6 +9,7 @@ export const GOAL = {
   head: 6.5, // dB the first 80 ms of the kick stand above the bass
   tail: 1, // dB the ring of the kick (90-220 ms) may still stand above it
   quiet: 9, // a bass this far under the head of the kick is simply too quiet
+  raise: 6, // dB. The most a fader is asked to move up in one step
   far: 12, // dB. More than this and the bass would be gone, not aside
 };
 /** What still counts as good: a hit may miss the goal by this much. */
@@ -272,7 +273,7 @@ export function solve(a) {
   Object.assign(facts, { eaten: turn.before.eaten, wobble: turn.before.wobble, eatenNow: turn.after.eaten, wobbleNow: turn.after.wobble, clean: clean(a, a.low, pushes(a, a.B)), cleanNow: clean(a, f.low, turn.after) });
   if (!turn.on && ph.sum < -1.2 && ph.against > 0.7) advice.flip = { lost: -ph.sum, back: db(2 - pow(ph.sum)) - ph.sum };
   if (f.settings.depth >= GOAL.far && facts.cleanNow < 0.8 && GOAL.head - f.reached >= 0.5) advice.lower = { by: Math.round(2 * clamp(GOAL.head - f.reached, 1, 6)) / 2 };
-  if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, 12)) / 2 };
+  if (level > GOAL.quiet) advice.raise = { by: Math.round(2 * clamp(level - GOAL.head, 1, GOAL.raise)) / 2 };
   const bass = f.low, raise = advice.raise?.by || 0, rings = over(a, a.kick, bass, 'tail');
   facts.rings = rings;
   if (rings - raise > GOAL.tail + 0.75 || covered(a, a.kick, bass.map((q) => ({ ...q, tail: q.tail + raise }))) > 0.3) advice.shorten = length(a, bass, raise);
