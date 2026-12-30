@@ -63,6 +63,7 @@ import { songTempoMap, useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { StyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { announceTimeline } from '@/features/opening/timelinePlace';
+import { knifeCuts, knifeSpan } from './knife';
 import './ArrangementPanelV2.css';
 import { ink } from '@/lib/rendering/themeInk';
 
@@ -391,9 +392,10 @@ export function ArrangementPanelV2() {
   const fxRafRef = useRef(null);
   const emptyLaneClickRef = useRef({ time: 0, x: 0, y: 0 });
   const middleClickTimeRef = useRef(0);
-  const [splitPreview, setSplitPreview] = useState(null); // { x, y, clips } - preview line position and affected clips
-  const [splitStart, setSplitStart] = useState(null); // { x, screenX } - first point when shift+click
-  const [splitRange, setSplitRange] = useState(null); // { startX, endX, clips } - range between two points
+  // The split tool: over a clip, or `pressed` and dragged over the rows. The ref is read when the button comes up.
+  const [knife, setKnifeState] = useState(null);
+  const knifeRef = useRef(null);
+  const setKnife = useCallback((next) => { knifeRef.current = next; setKnifeState(next); }, []);
   const [drawGhost, setDrawGhost] = useState(null); // { trackId, startTime, endTime, x, y, width, height } - preview of clip being drawn
   const [drawStart, setDrawStart] = useState(null); // { x, y, trackId, startTime } - where drawing started
   const drawStartRef = useRef(null);
@@ -1921,77 +1923,44 @@ export function ArrangementPanelV2() {
       });
     }
 
-    // Draw split preview line
-    if (splitPreview && splitPreview.clips.length > 0) {
-      const x = splitPreview.screenX;
+    const cuts = knife ? knifeCuts(knife, { tracks, clips, height: dimensions.trackHeight, grid: knife.grid }) : [];
+    if (cuts.length || knife?.pressed) {
+      const pxPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
+      const xOf = (beat) => beat * pxPerBeat - viewport.scrollX;
+      const topOf = (row) => row * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
+      const clipHeight = clipHeightIn(dimensions.trackHeight);
 
-      ctx.strokeStyle = `rgba(${hotRgb}, 0.92)`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, viewport.height);
-      ctx.stroke();
-      ctx.setLineDash([]);
+      for (const { clip, row } of cuts) {
+        ctx.fillStyle = `rgba(${hotRgb}, 0.12)`;
+        traceGhostRect(xOf(clip.startTime), topOf(row), clip.duration * pxPerBeat, clipHeight, 5);
+        ctx.fill();
+      }
 
-      // Highlight affected clips with smooth rounded corners
-      splitPreview.clips.forEach(clip => {
-        const trackIndex = trackIndexes.get(clip.trackId) ?? -1;
-        if (trackIndex >= 0) {
-          const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
-          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
-          const width = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const clipHeight = clipHeightIn(dimensions.trackHeight);
-
-          ctx.fillStyle = `rgba(${hotRgb}, 0.12)`;
-          traceGhostRect(clipX, clipY, width, clipHeight, 5);
-          ctx.fill();
-
-          ctx.strokeStyle = `rgba(${hotRgb}, 0.72)`;
-          ctx.lineWidth = 1.5;
-          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, width - 1.5), Math.max(0, clipHeight - 1.5), 5);
-          ctx.stroke();
-        }
-      });
-
-      const splitBeat = splitPreview.x / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-      drawStudioPill(t.canvas.split(formatBeatPos(splitBeat)), x, 8, hotRgb, 'center');
-    }
-
-    // Draw split range (rectangular area between two vertical lines)
-    if (splitRange && splitRange.clips.length > 0) {
-      const startX = splitRange.startScreenX;
-      const endX = splitRange.endScreenX;
-      const width = endX - startX;
-
-      ctx.fillStyle = `rgba(${hotRgb}, 0.14)`;
-      ctx.fillRect(startX, 0, width, viewport.height);
-
+      // The way of the knife, and over it the cuts it makes
+      if (knife.pressed) {
+        const { from, to, slanted } = knife;
+        const straight = knife.grid ? Math.round(from.beat / knife.grid) * knife.grid : from.beat;
+        const [top, bottom] = slanted ? [from.y, to.y] : knifeSpan(knife, dimensions.trackHeight);
+        ctx.strokeStyle = `rgba(${hotRgb}, 0.5)`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(xOf(slanted ? from.beat : straight), top - viewport.scrollY);
+        ctx.lineTo(xOf(slanted ? to.beat : straight), bottom - viewport.scrollY);
+        ctx.stroke();
+      }
       ctx.strokeStyle = `rgba(${hotRgb}, 0.95)`;
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(startX, 0);
-      ctx.lineTo(startX, viewport.height);
-      ctx.moveTo(endX, 0);
-      ctx.lineTo(endX, viewport.height);
+      for (const { row, beat } of cuts) {
+        ctx.moveTo(xOf(beat), topOf(row));
+        ctx.lineTo(xOf(beat), topOf(row) + clipHeight);
+      }
       ctx.stroke();
 
-      splitRange.clips.forEach(clip => {
-        const trackIndex = trackIndexes.get(clip.trackId) ?? -1;
-        if (trackIndex >= 0) {
-          const clipX = clip.startTime * constants.PIXELS_PER_BEAT * viewport.zoomX - viewport.scrollX;
-          const clipY = trackIndex * dimensions.trackHeight - viewport.scrollY + clipInset(dimensions.trackHeight);
-          const clipWidth = clip.duration * constants.PIXELS_PER_BEAT * viewport.zoomX;
-          const clipHeight = clipHeightIn(dimensions.trackHeight);
-
-          ctx.strokeStyle = `rgba(${hotRgb}, 0.85)`;
-          ctx.lineWidth = 1.5;
-          traceGhostRect(clipX + 0.75, clipY + 0.75, Math.max(0, clipWidth - 1.5), Math.max(0, clipHeight - 1.5), 5);
-          ctx.stroke();
-        }
-      });
-
-      drawStudioPill(t.canvas.cutRange(splitRange.clips.length), (startX + endX) / 2, 10, hotRgb, 'center');
+      if (cuts.length) {
+        const [{ row, beat }] = cuts;
+        drawStudioPill(t.canvas.split(formatBeatPos(beat), cuts.length), xOf(beat), topOf(row) - 22, hotRgb, 'center');
+      }
     }
 
     // Draw ghost clip (subtle hover preview before click, brighter solid ghost while dragging)
@@ -2047,7 +2016,7 @@ export function ArrangementPanelV2() {
     // so playback never triggers React re-renders or canvas redraws here.
 
     ctx.restore();
-  }, [t, viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clipsById, trackIndexes, tracks, selectedClipIds, constants, dimensions, splitPreview, splitRange, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
+  }, [t, viewport, setupCanvas, marqueeBox, hoveredClipId, hoveredHandle, dragGhosts, resizeGhosts, fadeGhosts, gainGhosts, clipsById, trackIndexes, tracks, selectedClipIds, constants, dimensions, knife, clips, drawGhost, patternDragPreview, activeTool, themeVersion, LEFT_OFFSET]);
 
   // ============================================================================
   // GLOBAL KEYBOARD SHORTCUTS & SPRING-LOADED TOOL GESTURES
@@ -2069,9 +2038,7 @@ export function ArrangementPanelV2() {
         springToolRef.current = null;
       }
       setActiveTool(nextTool);
-      setSplitPreview(null);
-      setSplitStart(null);
-      setSplitRange(null);
+      setKnife(null);
       showHud((hud) => hud.tool(arrangementTexts().tools[nextTool]));
       return true;
     };
@@ -2115,10 +2082,8 @@ export function ArrangementPanelV2() {
           setDrawGhost(null);
           cancelledOp = true;
         }
-        if (splitStart || splitRange || splitPreview) {
-          setSplitStart(null);
-          setSplitRange(null);
-          setSplitPreview(null);
+        if (knifeRef.current) {
+          setKnife(null);
           cancelledOp = true;
         }
         if (deletionMode) {
@@ -2459,9 +2424,7 @@ export function ArrangementPanelV2() {
         const heldMs = performance.now() - spring.pressedAt;
         if (spring.acted || heldMs >= 220) {
           setActiveTool(spring.prevTool);
-          setSplitPreview(null);
-          setSplitStart(null);
-          setSplitRange(null);
+          setKnife(null);
           showHud((hud) => hud.tool(arrangementTexts().tools[spring.prevTool]));
         }
         springToolRef.current = null;
@@ -2486,7 +2449,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, splitStart, splitRange, splitPreview, setSplitStart, setSplitRange, addMarker, addLoopRegion, fitToView, showHud, handleJoin, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, setKnife, addMarker, addLoopRegion, fitToView, showHud, handleJoin, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -2758,130 +2721,10 @@ export function ArrangementPanelV2() {
       }
     }
 
-    // If in split mode and clicking
     if (activeTool === 'split' && e.button === 0) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const screenX = e.clientX - rect.left;
-      const screenY = e.clientY - rect.top;
-
-      const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
-      if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
-        const canvasX = screenX - LEFT_OFFSET + viewport.scrollX;
-
-        // Standard Click: Instant single-line razor split (Shift+Click = 2-point range split; Alt bypasses snap)
-        if (!e.shiftKey) {
-          let splitTime = (splitPreview ? splitPreview.x : canvasX) / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-          if (snapEnabled && !e.altKey) {
-            splitTime = Math.round(splitTime / snapSize) * snapSize;
-          }
-
-          const canvasY = screenY - totalHeaderHeight + viewport.scrollY;
-          const clickedClip = clipInteraction.findClipAtPosition(canvasX, canvasY);
-          const candidateClips = clickedClip
-            ? [clickedClip]
-            : (splitPreview?.clips || clips.filter(c => splitTime > c.startTime && splitTime < c.startTime + c.duration));
-
-          let didSplit = false;
-          candidateClips.forEach(clip => {
-            const tr = tracks.find(t => t.id === clip.trackId);
-            if (tr?.locked || clip.locked) return;
-            if (splitTime > clip.startTime && splitTime < clip.startTime + clip.duration) {
-              splitClip(clip.id, splitTime);
-              didSplit = true;
-            }
-          });
-
-          if (didSplit && springToolRef.current) springToolRef.current.acted = true;
-          setSplitPreview(null);
-          return;
-        // Shift+Click: 2-point Range split (snapped to grid unless Alt held)
-        } else {
-          const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
-          const rawBeat = canvasX / pxPerBeat;
-          const snappedBeat = snapEnabled && !e.altKey ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
-          const snappedWorldX = Math.max(0, snappedBeat * pxPerBeat);
-
-          if (!splitStart) {
-            // First click: Set snapped start point
-            setSplitStart({
-              x: snappedWorldX,
-              screenX: snappedWorldX - viewport.scrollX
-            });
-            return;
-          } else if (splitRange && splitRange.clips.length > 0) {
-            // Second click: Execute range split
-            // ✅ FIX: Calculate split times from world coordinates (canvasX)
-            let startTime = splitRange.startX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-            let endTime = splitRange.endX / (constants.PIXELS_PER_BEAT * viewport.zoomX);
-
-            // ✅ FIX: Ensure endTime > startTime
-            if (endTime <= startTime) {
-              console.warn('⚠️ Range split: endTime must be greater than startTime');
-              setSplitStart(null);
-              setSplitRange(null);
-              return;
-            }
-
-            // ✅ SNAP: Apply snap if enabled
-            if (snapEnabled) {
-              startTime = Math.round(startTime / snapSize) * snapSize;
-              endTime = Math.round(endTime / snapSize) * snapSize;
-              // Re-check after snap
-              if (endTime <= startTime) {
-                console.warn('⚠️ Range split: endTime <= startTime after snap, aborting');
-                setSplitStart(null);
-                setSplitRange(null);
-                return;
-              }
-            }
-
-            let successCount = 0;
-            let failCount = 0;
-
-            // Split each affected clip at both boundaries
-            splitRange.clips.forEach(clip => {
-              const clipStart = clip.startTime;
-              const clipEnd = clip.startTime + clip.duration;
-
-              // ✅ FIX: Collect split points within this clip (strict bounds check)
-              const splitPoints = [];
-              if (startTime > clipStart && startTime < clipEnd) {
-                splitPoints.push(startTime);
-              }
-              if (endTime > clipStart && endTime < clipEnd && endTime !== startTime) {
-                splitPoints.push(endTime);
-              }
-
-              // ✅ FIX: Sort split points (ascending)
-              splitPoints.sort((a, b) => a - b);
-
-              // ✅ FIX: Execute splits from right to left (to maintain clip IDs)
-              // Reverse order prevents clip ID changes affecting subsequent splits
-              splitPoints.reverse().forEach(splitTime => {
-                const result = splitClip(clip.id, splitTime);
-                if (result) {
-                  successCount++;
-                } else {
-                  failCount++;
-                  console.warn(`⚠️ Failed to split clip ${clip.id} at ${splitTime.toFixed(2)} beats`);
-                }
-              });
-            });
-
-            if (successCount > 0) {
-              console.log(`✂️ Range split: ${successCount} cut${successCount > 1 ? 's' : ''} made between ${startTime.toFixed(2)} and ${endTime.toFixed(2)} beats`);
-            }
-            if (failCount > 0) {
-              console.warn(`⚠️ ${failCount} cut${failCount > 1 ? 's' : ''} could not be made`);
-            }
-
-            // Clear range split state
-            setSplitStart(null);
-            setSplitRange(null);
-            return;
-          }
-        }
-      }
+      const at = knifeAt(e);
+      if (at) setKnife({ from: at, to: at, slanted: false, pressed: true, grid: knifeGrid(e) });
+      return;
     }
 
     // If in draw mode and clicking on empty space, start drawing
@@ -3000,76 +2843,12 @@ export function ArrangementPanelV2() {
     }
     handleMouseMove(e);
 
-    // Split preview logic - snaps directly onto the grid when Snap is ON (Alt temporarily bypasses snap)
     if (activeTool === 'split') {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const screenX = e.clientX - rect.left;
-      const screenY = e.clientY - rect.top;
-
-      const totalHeaderHeight = TOOLBAR_HEIGHT + constants.TIMELINE_HEIGHT;
-
-      // Check if mouse is in valid canvas area
-      if (screenX >= LEFT_OFFSET && screenY >= totalHeaderHeight) {
-        const rawCanvasX = screenX - LEFT_OFFSET + viewport.scrollX;
-        const pxPerBeat = constants.PIXELS_PER_BEAT * (isFinite(viewport.zoomX) && viewport.zoomX > 0 ? viewport.zoomX : 1);
-        const rawBeat = rawCanvasX / pxPerBeat;
-        const snappedBeat = (snapEnabled && !e.altKey) ? Math.round(rawBeat / snapSize) * snapSize : rawBeat;
-        const snappedCanvasX = Math.max(0, snappedBeat * pxPerBeat);
-        const snappedScreenX = snappedCanvasX - viewport.scrollX;
-
-        // If we have a split start point, show snapped range preview
-        if (splitStart) {
-          const startX = Math.min(splitStart.x, snappedCanvasX);
-          const endX = Math.max(splitStart.x, snappedCanvasX);
-
-          const affectedClips = clips.filter(clip => {
-            const track = tracks.find(t => t.id === clip.trackId);
-            if (!track) return false;
-
-            const clipStartX = clip.startTime * pxPerBeat;
-            const clipEndX = clipStartX + (clip.duration * pxPerBeat);
-            return endX > clipStartX && startX < clipEndX;
-          });
-
-          setSplitRange({
-            startX,
-            endX,
-            startScreenX: Math.min(splitStart.screenX, snappedScreenX),
-            endScreenX: Math.max(splitStart.screenX, snappedScreenX),
-            clips: affectedClips
-          });
-          setSplitPreview(null);
-        } else {
-          // Single line snapped preview mode
-          const affectedClips = clips.filter(clip => {
-            const track = tracks.find(t => t.id === clip.trackId);
-            if (!track) return false;
-
-            const clipStartX = clip.startTime * pxPerBeat;
-            const clipEndX = clipStartX + (clip.duration * pxPerBeat);
-            return snappedCanvasX > clipStartX + 0.5 && snappedCanvasX < clipEndX - 0.5;
-          });
-
-          if (affectedClips.length > 0) {
-            setSplitPreview({
-              x: snappedCanvasX,
-              screenX: snappedScreenX,
-              clips: affectedClips
-            });
-          } else {
-            setSplitPreview(null);
-          }
-          setSplitRange(null);
-        }
-      } else {
-        setSplitPreview(null);
-        setSplitRange(null);
+      if (!knife?.pressed) { // pressed, the window follows it
+        const at = knifeAt(e);
+        setKnife(at && { from: at, to: at, slanted: false, pressed: false, grid: knifeGrid(e) });
       }
-    } else {
-      if (splitPreview) setSplitPreview(null);
-      if (splitRange) setSplitRange(null);
-      if (splitStart) setSplitStart(null);
-    }
+    } else if (knife) setKnife(null);
 
     // Draw mode - snapped drag ghost AND snapped hover ghost before clicking!
     if (activeTool === 'draw') {
@@ -3142,6 +2921,47 @@ export function ArrangementPanelV2() {
     }
   };
 
+  const knifeAt = (e, anywhere = false) => {
+    const rect = canvasContainerRef.current.getBoundingClientRect();
+    const [x, y] = [e.clientX - rect.left, e.clientY - rect.top];
+    if (!anywhere && (x < 0 || y < 0 || x > rect.width || y > rect.height)) return null;
+    return { beat: Math.max(0, (x + viewport.scrollX) / (constants.PIXELS_PER_BEAT * viewport.zoomX)), y: Math.max(0, y + viewport.scrollY) };
+  };
+  const knifeGrid = (e) => (snapEnabled && !e.altKey ? snapSize : 0);
+  const knifeHandlers = useRef({});
+  useLayoutEffect(() => {
+    knifeHandlers.current = {
+      follow: (e) => {
+        const { from } = knifeRef.current;
+        setKnife({ from, to: knifeAt(e, true), slanted: e.shiftKey, pressed: true, grid: knifeGrid(e) });
+      },
+      cut: () => {
+        const cuts = knifeCuts(knifeRef.current, { tracks, clips, height: dimensions.trackHeight, grid: knifeRef.current.grid });
+        setKnife(null);
+        if (!cuts.length) return;
+        if (springToolRef.current) springToolRef.current.acted = true;
+        const right = asOneUndoStep(() => cuts.map(({ clip, beat }) => splitClip(clip.id, beat)?.[1]));
+        useArrangementStore.getState().setArrangementSelection(right.filter(Boolean));
+      },
+    };
+  });
+  // The drag goes on wherever the pointer is
+  const isCutting = Boolean(knife?.pressed);
+  useEffect(() => {
+    if (!isCutting) return;
+    const follow = (e) => knifeRef.current && knifeHandlers.current.follow(e);
+    const cut = (e) => { if (e.button === 0 && knifeRef.current) knifeHandlers.current.cut(); };
+    const cancel = () => setKnife(null);
+    window.addEventListener('mousemove', follow);
+    window.addEventListener('mouseup', cut);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('mousemove', follow);
+      window.removeEventListener('mouseup', cut);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [isCutting, setKnife]);
+
   const handleCombinedMouseUp = (e) => {
     // Exit right-drag sweep-erase immediately on right-click release (never leaves delete mode stuck!)
     if (e.button === 2) {
@@ -3183,6 +3003,7 @@ export function ArrangementPanelV2() {
 
   const handleCombinedMouseLeave = (e) => {
     curve.point(null);
+    if (!knife?.pressed) setKnife(null);
     // Draw has its own gesture, separate from clip drag/resize. Leaving cancels
     // it before an outside release can strand a preview or stamp on re-entry.
     drawStartRef.current = null;

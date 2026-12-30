@@ -9,8 +9,8 @@ const MIN_LOOP = 1; // steps
 const GRIP = 7; // px around the edge of the loop
 
 /**
- * The ruler of the piano roll. Click or drag moves the playhead (Shift: off the grid). With Ctrl or Alt a drag
- * sets the loop, or moves it when it starts inside; its edges can always be dragged. Double or right click on
+ * The ruler of the piano roll. Click or drag moves the playhead, to the very place that is pointed at. Markers and the
+ * loop keep to the grid (Shift: off it). With Ctrl or Alt a drag sets the loop, or moves it when it starts inside; its edges can always be dragged. Double or right click on
  * the loop removes it. A marker is dragged, clicked to go there, and named with a double or right click; that
  * sets a new one where there is nothing. The arrangement's ruler works the same.
  *
@@ -38,7 +38,7 @@ export function usePatternRuler({ containerRef, engine, snap, loop, onLoop, onLo
   };
   const partAt = (e) => loopPart(loop, rawStepAt(e), GRIP / dimensions.stepWidth);
   const seek = (e) => {
-    const step = stepAt(e);
+    const step = Math.max(0, rawStepAt(e));
     if (step !== lastRef.current) onSeek(step);
     lastRef.current = step;
   };

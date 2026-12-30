@@ -1,6 +1,6 @@
 /**
  * The ruler of the arrangement: bars, markers and loops.
- * Click or drag moves the playhead (Shift: off the grid). With Ctrl or Alt a drag sets a loop, or moves the
+ * Click or drag moves the playhead, to the very place that is pointed at. Markers and loops keep to the grid (Shift: off it). With Ctrl or Alt a drag sets a loop, or moves the
  * one it starts in; the edges of a loop can always be dragged. The piano roll's ruler works the same.
  */
 
@@ -94,7 +94,7 @@ export function TimelineRuler({
 
   const followDrag = (e) => {
     if (!dragState || !canvasRef.current) return;
-    if (dragState.type === 'scrub') scrubTo(beatAt(e));
+    if (dragState.type === 'scrub') scrubTo(Math.max(0, rawBeatAt(e)));
     else if (dragState.type === 'marker') {
       const moved = dragState.moved || Math.abs(e.clientX - dragState.startX) > 3;
       setDragState({ ...dragState, moved, time: beatAt(e) });
@@ -420,7 +420,7 @@ export function TimelineRuler({
     const takes = loop && (loop.part !== 'body' || isLoopKey(e));
     setHoveredRegion(loop ? { regionId: loop.region.id, handle: loop.part, takes } : null);
     if (takes) onHoverBeat?.(null);
-    else if (onSeek) showPlace(beatAt(e), false);
+    else if (onSeek) showPlace(Math.max(0, rawBeatAt(e)), false);
   };
 
   const handleMouseDown = (e) => {
@@ -441,7 +441,7 @@ export function TimelineRuler({
       return;
     }
     if (onSeek) {
-      scrubTo(at);
+      scrubTo(Math.max(0, rawBeatAt(e)));
       setDragState({ type: 'scrub' });
     }
   };

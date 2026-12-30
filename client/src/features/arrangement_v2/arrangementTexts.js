@@ -26,7 +26,7 @@ export const ARRANGEMENT_TEXTS = {
       hints: {
         select: '',
         draw: 'tıkla yerleştir, sürükle boyunu belirle, tuşu basılı tut geçici kullan',
-        split: 'tıkla böl, Shift+tık aralığı kes, tuşu basılı tut geçici kullan',
+        split: 'tıkla böl, aşağı ya da yukarı sürükle geçtiğin satırları böl, Shift ile çapraz, Alt ile ızgarasız',
         delete: 'tıkla sil, ya da her araçta sağ tuşla sürükleyerek sil',
       },
       hideBrowser: 'Klip listesini gizle (B)', showBrowser: 'Klip listesini göster (B)',
@@ -115,7 +115,7 @@ export const ARRANGEMENT_TEXTS = {
       fades: (fadeIn, fadeOut) => [fadeIn > 0.01 && `Açılış ${trNum(fadeIn)} vuruş`, fadeOut > 0.01 && `Kapanış ${trNum(fadeOut)} vuruş`].filter(Boolean).join(', ') || 'Geçiş yok',
       fadeIn: (beats) => (beats > 0.01 ? `Açılış ${trNum(beats)} vuruş, çift tık sıfırlar` : 'Açılış için sürükle'),
       fadeOut: (beats) => (beats > 0.01 ? `Kapanış ${trNum(beats)} vuruş, çift tık sıfırlar` : 'Kapanış için sürükle'),
-      gain: (db) => `Gain ${signed(db).replace('.', ',')} dB`, split: (at) => `✂ Böl ${at}`, cutRange: (n) => `✂ Aralığı kes, ${n} klip`,
+      gain: (db) => `Gain ${signed(db).replace('.', ',')} dB`, split: (at, n) => `✂ Böl ${at}${n > 1 ? `, ${n} klip` : ''}`,
     },
     hud: {
       joined: n => `${n} satırda klipler birleşti`,
@@ -159,7 +159,7 @@ export const ARRANGEMENT_TEXTS = {
       hints: {
         select: '',
         draw: 'click to place, drag to set the length, hold the key to use it briefly',
-        split: 'click to cut, Shift+click cuts a range, hold the key to use it briefly',
+        split: 'click to cut, drag up or down to cut every row you pass, Shift for a slanted cut, Alt off the grid',
         delete: 'click to delete, or drag with the right button in any tool',
       },
       hideBrowser: 'Hide the clip browser (B)', showBrowser: 'Show the clip browser (B)',
@@ -246,7 +246,7 @@ export const ARRANGEMENT_TEXTS = {
       fades: (fadeIn, fadeOut) => [fadeIn > 0.01 && `Fade in ${enSpan(fadeIn)}`, fadeOut > 0.01 && `Fade out ${enSpan(fadeOut)}`].filter(Boolean).join(', ') || 'No fade',
       fadeIn: (beats) => (beats > 0.01 ? `Fade in ${enSpan(beats)}, double-click resets` : 'Drag to fade in'),
       fadeOut: (beats) => (beats > 0.01 ? `Fade out ${enSpan(beats)}, double-click resets` : 'Drag to fade out'),
-      gain: (db) => `Gain ${signed(db)} dB`, split: (at) => `✂ Split ${at}`, cutRange: (n) => `✂ Cut range, ${enCount(n, 'clip')}`,
+      gain: (db) => `Gain ${signed(db)} dB`, split: (at, n) => `✂ Split ${at}${n > 1 ? `, ${enCount(n, 'clip')}` : ''}`,
     },
     hud: {
       joined: n => `Joined clips on ${enCount(n, 'track')}`,
