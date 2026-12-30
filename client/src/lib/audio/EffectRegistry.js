@@ -110,6 +110,15 @@ export class EffectRegistry {
       ]
     });
 
+    this.register('DeEsser', {
+      workletPath: '/worklets/effects/deesser-processor.js',
+      processorName: 'deesser-processor',
+      parameters: [
+        { name: 'amount', defaultValue: 0.7, minValue: 0, maxValue: 1 },
+        { name: 'freq', defaultValue: 5500, minValue: 3000, maxValue: 10000 } // Hz, where an S begins
+      ]
+    });
+
     // Transient Designer
     this.register('TransientDesigner', {
       workletPath: '/worklets/effects/transient-designer-processor.js',
@@ -707,6 +716,13 @@ export class EffectRegistry {
         features: ['Multiband', 'Upward/Downward', '3-Band'],
         complexity: 'advanced',
         cpuUsage: 'high'
+      },
+      'DeEsser': {
+        category: 'dynamics-forge',
+        version: '1.0',
+        features: ['Follows the voice', 'No latency'],
+        complexity: 'simple',
+        cpuUsage: 'low'
       },
       'TransientDesigner': {
         category: 'dynamics-forge',

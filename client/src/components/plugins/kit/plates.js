@@ -18,6 +18,7 @@ export const PLATES = {
   Compressor: { name: 'Pressure', job: 'level', find: 'sıkıştırma dinamik', paint: '#6E97BF' },
   MakeRoom: { name: 'Dalgakıran', added: '2026-12-26', job: 'level', find: 'dalgakiran breakwater yer aç yer ac kick bas bass 808 sidechain yan zincir duck ducking room make faz phase çakışma', paint: '#D2502E' },
   Limiter: { name: 'Limiter', job: 'level', find: 'brickwall tavan ceiling true peak yükselt loud lufs master', paint: '#43203F', dark: true },
+  DeEsser: { name: 'De-esser', added: '2026-12-30', job: 'level', find: 'deesser desser sibilance s ş z ıslık tıslama cızırtı vokal vocal ses harsh', paint: '#C7D3B4' },
   TransientDesigner: { name: 'Transient', job: 'level', find: 'snap atak attack punch vuruş kuyruk tail sustain sert yumuşak', paint: '#BBD0D6' },
   Maximizer: { name: 'Apex', job: 'level', find: 'loudness gürlük master', paint: '#CBA64F' },
   Imager: { name: 'Horizon', job: 'space', find: 'stereo wide imager geniş', paint: '#DCC99E' },

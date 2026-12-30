@@ -273,6 +273,14 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'True-Peak Mastering Limiter',
     topology: '4X TRUE-PEAK',
   },
+  DeEsser: {
+    type: 'DeEsser',
+    brandName: 'DE-ESSER',
+    modelCode: 'DYN-04',
+    category: 'dynamics-forge',
+    tagline: 'Softens the S of a voice',
+    topology: 'VOICE RELATIVE',
+  },
   TransientDesigner: {
     type: 'TransientDesigner',
     brandName: 'SNAP SHAPER',

@@ -66,6 +66,7 @@ const EFFECT_WORKLET_PATHS = {
   'sidechain-compressor-processor': '/worklets/effects/sidechain-compressor-processor.js',
   'stardust-chorus-processor': '/worklets/effects/stardust-chorus-processor.js',
   'tidal-filter-processor': '/worklets/effects/tidal-filter-processor.js',
+  'deesser-processor': '/worklets/effects/deesser-processor.js',
   'transient-designer-processor': '/worklets/effects/transient-designer-processor.js',
   'vinyl-processor': '/worklets/effects/vinyl-processor.js',
   'vortex-phaser-processor': '/worklets/effects/vortex-phaser-processor.js'

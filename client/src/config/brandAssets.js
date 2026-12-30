@@ -30,6 +30,7 @@ const FX_ICON_MAP = {
   Compressor: '/brand/fx-compressor.jpg',
   OTT: '/brand/fx-compressor.jpg',
   SidechainCompressor: '/brand/fx-compressor.jpg',
+  DeEsser: '/brand/fx-compressor.jpg',
   TransientDesigner: '/brand/fx-compressor.jpg',
 
   // Limiting & Loudness

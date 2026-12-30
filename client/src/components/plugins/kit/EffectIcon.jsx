@@ -15,6 +15,8 @@ const DRAWINGS = {
   MakeRoom: <><path d="M11 27V9c0-3.500 2-5 3.500-5S18 6 19 10l3.500 17z" opacity={FAINT} />{line('M2 13h5c2.500 0 3 9.500 6 9.500 5 0 6-9.500 12-9.500h5', 3)}</>,
   // Nothing passes the ceiling
   Limiter: <>{line('M4 9h24', 3)}{bar(5, 9)}{bar(11, 15)}{bar(17, 15)}{bar(23, 11)}</>,
+  // The hiss between two vowels comes down
+  DeEsser: <>{line('M3 20c2-6 5-6 7 0M22 20c2-6 5-6 7 0', 2.8)}{line('M12 20l1-14 1.500 14L16 4l1.500 16L19 6l1 14', 1.8, FAINT)}{line('M12.500 20l1.200-5 1.200 5 1.200-5 1.200 5 1.200-5 1.200 5', 2)}</>,
   // The first instant of a hit
   TransientDesigner: <>{line('M4 26l4-21 3 13 4 3 5 2.500 8 2.500', 2.6)}</>,
   // Everything grows

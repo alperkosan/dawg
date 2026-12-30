@@ -30,6 +30,7 @@ import { arcadeCrusherPresets } from '@/config/presets/arcadeCrusherPresets.js';
 import { vinylPresets } from '@/config/presets/vinylPresets.js';
 import { pitchShifterPresets } from '@/config/presets/pitchShifterPresets.js';
 import { bassEnhancer808Presets } from '@/config/presets/bassEnhancer808Presets.js';
+import { deesserPresets } from '@/config/presets/deesserPresets.js';
 import { transientDesignerPresets } from '@/config/presets/transientDesignerPresets.js';
 import { halfTimePresets } from '@/config/presets/halfTimePresets.js';
 import { limiterPresets } from '@/config/presets/limiterPresets.js';
@@ -56,6 +57,7 @@ import { DEFAULTS as BUGU_DEFAULTS } from '@/lib/audio/effects/bugu/sounds';
 import { RAW_DEFAULTS as CRATE_DEFAULTS } from '@/lib/audio/effects/crate/discs';
 import PitchShifterUI_V2 from '@/components/plugins/effects/PitchShifterUI_V2'; // ✨ v2.0
 import BassEnhancer808UI_V2 from '@/components/plugins/effects/BassEnhancer808UI_V2'; // ✨ v2.0
+import DeEsserUI from '@/components/plugins/deesser/DeEsserUI';
 import TransientUI from '@/components/plugins/transient/TransientUI';
 import { DEFAULTS as TRANSIENT_DEFAULTS } from '@/lib/audio/effects/transient/rules';
 import HalfTimeUI_V2 from '@/components/plugins/effects/HalfTimeUI_V2'; // ✨ v2.0
@@ -400,6 +402,20 @@ export const pluginRegistry = {
       wet: 1.0
     },
     presets: bassEnhancer808Presets
+  },
+  'DeEsser': {
+    type: 'DeEsser',
+    name: 'De-esser',
+    description: 'Softens the S of a voice and leaves the rest alone',
+    category: 'The Dynamics Forge',
+    story: 'Every S against the voice it belongs to',
+    toneNode: 'DeEsser',
+    uiComponent: DeEsserUI,
+    plate: true,
+    initialSize: { width: 720, height: 430 },
+    minSize: { width: 360, height: 320 },
+    defaultSettings: { amount: 0.7, freq: 5500 },
+    presets: deesserPresets
   },
   'TransientDesigner': {
     type: 'TransientDesigner',
