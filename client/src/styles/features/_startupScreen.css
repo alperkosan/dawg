@@ -4,13 +4,9 @@
    ========================================================================== */
 
 .startup-screen {
-  position: relative;
-  width: 100vw;
-  height: 100dvh;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  background-color: rgb(var(--day-base, 5, 5, 7));
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
   color: rgb(var(--day-ink, 242, 239, 234));
   font-family: var(--font-body, 'Inter', system-ui, sans-serif);
   overflow: hidden;
@@ -26,32 +22,116 @@
   pointer-events: none;
 }
 
-/* Monumental background monolith — stays in obsidian shadow except the exact diagonal
-   slice where the opening studio light beam grazes across the letters. */
-.startup-monolith {
+/* The room is what goes away; the letters and their clips stand in front of it until they have arrived in the studio */
+.startup-room {
   position: absolute;
-  right: -0.04em;
-  bottom: -0.14em;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background-color: rgb(var(--day-base, 5, 5, 7));
+}
+
+.startup-letters {
+  position: absolute;
+  inset: 0;
   z-index: 1;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
   font-family: var(--font-display, 'Inter', sans-serif);
-  font-weight: 900;
-  font-size: clamp(14rem, 31vw, 34rem);
-  line-height: 0.78;
-  letter-spacing: -0.07em;
-  color: transparent;
-  -webkit-background-clip: text;
-  background-clip: text;
-  background-image:
-    linear-gradient(
-      var(--beam-deg, 76deg),
-      transparent calc(50% + var(--beam-offset, 140px) - var(--beam-half, 220px)),
-      rgba(var(--day-beam-edge, 212, 82, 46), calc(var(--beam-intensity, 0.015) * 0.45)) calc(50% + var(--beam-offset, 140px) - var(--beam-half, 220px) * 0.48),
-      rgba(var(--day-beam, 248, 158, 108), var(--beam-intensity, 0.015)) calc(50% + var(--beam-offset, 140px)),
-      rgba(var(--day-beam-edge, 212, 82, 46), calc(var(--beam-intensity, 0.015) * 0.5)) calc(50% + var(--beam-offset, 140px) + var(--beam-half, 220px) * 0.45),
-      transparent calc(50% + var(--beam-offset, 140px) + var(--beam-half, 220px))
-    ),
-    linear-gradient(0deg, rgba(var(--day-ink, 242, 239, 234), calc(0.028 * var(--day-k, 1))), rgba(var(--day-ink, 242, 239, 234), calc(0.028 * var(--day-k, 1))));
+}
+
+/* On the way in: what belongs to the entrance steps back */
+.startup-topbar__right,
+.startup-signal,
+.startup-entry,
+.startup-headline,
+.startup-footer {
+  transition: opacity 240ms ease;
+}
+
+.startup-screen.is-entered :is(.startup-topbar__right, .startup-signal, .startup-entry, .startup-footer),
+.startup-screen:is(.is-named, .is-over, .is-leaving) .startup-headline {
+  opacity: 0;
+}
+
+.startup-screen.is-over {
+  animation: startup-over 320ms ease;
+}
+
+@keyframes startup-over {
+  from { opacity: 0; }
+}
+
+/* The name of the project stands on the letters */
+.startup-song {
+  position: absolute;
+  z-index: 3;
+  left: clamp(28px, 5vw, 68px);
+  right: clamp(28px, 5vw, 68px);
+  bottom: calc(100% - var(--letters-top, 60%) + 14px);
+  opacity: 0;
+  transition: opacity 260ms ease;
+  pointer-events: none;
+}
+
+.startup-screen.is-named .startup-song {
+  opacity: 1;
+  transition-delay: 220ms; /* once the headline is gone */
+}
+
+.startup-song__title {
+  margin: 0;
+  font-family: var(--font-display, 'Inter', sans-serif);
+  font-size: clamp(2.4rem, 6.2vw, 5.4rem);
+  font-weight: 800;
+  line-height: 0.98;
+  letter-spacing: -0.045em;
+  text-wrap: balance;
+  color: rgb(var(--day-ink, 242, 239, 234));
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding-bottom: 0.14em;
+  overflow-wrap: anywhere;
+}
+
+.startup-song__line {
+  margin: 8px 0 0;
+  min-height: 22px;
+  font-size: 15px;
+  line-height: 22px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(var(--day-ink, 242, 239, 234), 0.86);
+}
+
+.startup-screen.is-leaving {
+  pointer-events: none;
+}
+
+.startup-brand {
+  transition: opacity 180ms ease;
+}
+
+/* The studio has its own name in the same corner */
+.startup-screen.is-leaving .startup-brand {
+  opacity: 0;
+}
+
+.startup-screen.is-leaving .startup-song {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.startup-screen.is-leaving .startup-room {
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+
+.startup-screen.is-leaving--fly .startup-room {
+  transition: opacity 360ms cubic-bezier(0.45, 0, 0.55, 1) 320ms;
 }
 
 /* Minimal Perimeter Top Bar */
@@ -132,8 +212,6 @@
   z-index: 2;
   flex: 1;
   width: 100%;
-  max-width: 1280px;
-  margin: 0 auto;
   padding: 0 clamp(28px, 5vw, 68px);
   display: flex;
   align-items: center;
@@ -346,8 +424,8 @@
     display: none;
   }
 
-  .startup-monolith {
-    font-size: 12rem;
-    bottom: 24px;
+  .startup-song {
+    left: 24px;
+    right: 24px;
   }
 }

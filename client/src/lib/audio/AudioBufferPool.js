@@ -16,6 +16,18 @@ const DECODE_LIMIT = 4;
 const SMALL_FILE = 2e6;
 
 const bytesOf = (buffer) => buffer.numberOfChannels * buffer.length * 4;
+/** Resolves when the connection is back; rejects when the project is gone before that. */
+const backOnline = (signal) => new Promise((resolve, reject) => {
+    const done = (settle, value) => () => {
+        window.removeEventListener('online', back);
+        signal.removeEventListener('abort', gone);
+        settle(value);
+    };
+    const back = done(resolve);
+    const gone = () => done(reject, signal.reason)();
+    window.addEventListener('online', back);
+    signal.addEventListener('abort', gone);
+});
 const shortName = (url = '') => (url.startsWith('data:') ? 'data URL' : url.split('/').pop() || url);
 
 class AudioBufferPool {
@@ -110,6 +122,10 @@ class AudioBufferPool {
             return buffer;
         } catch (error) {
             signal.throwIfAborted();
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+                await backOnline(signal);
+                return this._load(url, audioContext, signal);
+            }
             console.error(`❌ AudioBufferPool: Failed to load ${shortName(url)}:`, error);
             throw error;
         }

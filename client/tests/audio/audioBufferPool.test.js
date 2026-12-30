@@ -52,3 +52,25 @@ it('tries again after a failure', async () => {
   await expect(pool.getBuffer('gone', context)).rejects.toThrow('404');
   expect(fetchSound).toHaveBeenCalledTimes(2);
 });
+
+it('waits for the connection to come back instead of leaving the sound out, unless the project is gone', async () => {
+  const pool = new AudioBufferPool();
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  fetchSound.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const back = pool.getBuffer('a', context);
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  expect(fetchSound).toHaveBeenCalledTimes(1);
+  window.dispatchEvent(new Event('online')); // for a moment only
+  await vi.waitFor(() => expect(fetchSound).toHaveBeenCalledTimes(2));
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  online.mockReturnValue(true);
+  window.dispatchEvent(new Event('online'));
+  expect((await back).url).toBe('a');
+
+  online.mockReturnValue(false);
+  fetchSound.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const left = pool.getBuffer('b', context);
+  await new Promise((resolve) => { setTimeout(resolve, 5); });
+  pool.clear();
+  await expect(left).rejects.toMatchObject({ name: 'AbortError' });
+});

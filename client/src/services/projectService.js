@@ -72,7 +72,7 @@ export const projectService = {
       }
       
       beforeReplacing?.();
-      await ProjectSerializer.openInStudio(projectData);
+      await ProjectSerializer.openInStudio(projectData, { title: project.title });
       signal?.throwIfAborted();
       
       return {

@@ -62,6 +62,7 @@ import { beatsInSong, getAudioClipDurationBeats } from '@/lib/utils/audioDuratio
 import { songTempoMap, useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { StyleCache } from '@/lib/rendering/StyleCache';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { announceTimeline } from '@/features/opening/timelinePlace';
 import './ArrangementPanelV2.css';
 import { ink } from '@/lib/rendering/themeInk';
 
@@ -227,6 +228,16 @@ export function ArrangementPanelV2() {
   followPlayheadModeRef.current = followPlayheadMode;
   const pixelsPerBeatConstRef = useRef(constants.PIXELS_PER_BEAT);
   pixelsPerBeatConstRef.current = constants.PIXELS_PER_BEAT;
+
+  // The opening screen brings the clips here
+  useEffect(() => announceTimeline(() => {
+    const { zoomX, scrollX, scrollY } = viewportRef.current;
+    const box = canvasContainerRef.current;
+    return box && {
+      rect: box.getBoundingClientRect(), canvas: clipsCanvasRef.current,
+      beat: pixelsPerBeatConstRef.current * zoomX, row: dimensionsRef.current.trackHeight, scrollX, scrollY,
+    };
+  }), []);
 
   // ✅ Follow Playhead Mode: track manual user scrolling with proper timer cleanup
   const userInteractionRef = useRef(false);

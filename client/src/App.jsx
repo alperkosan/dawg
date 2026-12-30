@@ -33,7 +33,6 @@ import LoginPrompt from './components/common/LoginPrompt';
 import ConfirmationModal from './components/common/ConfirmationModal';
 import WelcomeScreen from './components/common/WelcomeScreen';
 import NavigationHeader from './components/layout/NavigationHeader';
-import ProjectLoadingScreen from './components/common/ProjectLoadingScreen';
 import ProjectTitleModal from './components/common/ProjectTitleModal';
 
 // Styles
@@ -94,7 +93,7 @@ function DAWApp() {
     currentProjectId,
     currentProjectTitle,
     isLoadingProject,
-    loadingProjectTitle,
+    isOpening,
     saveStatus,
     showLoginPrompt,
     showProjectTitleModal,
@@ -227,8 +226,6 @@ function DAWApp() {
 
   const renderContent = useCallback(() => {
     switch (engineStatus) {
-      case 'initializing':
-        return <LoadingScreen seamless />;
       case 'error':
         return (
           <div
@@ -279,9 +276,6 @@ function DAWApp() {
           <>
             {roomId && <SessionRuntime engineStatus={engineStatus} />}
             {roomId && <SharedScreen />}
-            {(isLoadingProject || !roomReady) && (
-              <ProjectLoadingScreen projectTitle={loadingProjectTitle} />
-            )}
             <NavigationHeader
               currentProjectId={currentProjectId}
               currentProjectTitle={currentProjectTitle}
@@ -373,9 +367,7 @@ function DAWApp() {
               style={{
                 marginTop: 'var(--app-header)',
                 height: 'calc(100dvh - var(--app-header))', // ✅ MOBILE FIX: Use dynamic viewport height
-                opacity: isLoadingProject ? 0.3 : 1,
                 pointerEvents: isLoadingProject ? 'none' : 'auto',
-                transition: 'opacity 0.3s ease-out',
                 overflow: 'hidden'
               }}
             >
@@ -391,14 +383,29 @@ function DAWApp() {
             </div>
           </>
         );
-      case 'idle':
       default:
-        // Handle persisted idle state
-        return <StartupScreen onStart={initializeAudioSystem} />;
+        return null; // the entrance stands in front
     }
-  }, [roomId, roomReady, engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, loadingProjectTitle, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, showLeavePrompt, answerLeave, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
+  }, [roomId, engineStatus, engineError, initializeAudioSystem, isExportPanelOpen, isAudioExportPanelOpen, setAudioExportPanelOpen, showLoginPrompt, showProjectTitleModal, handleSave, currentProjectId, handleProjectSelect, handleNewProject, handleDeleteProject, handleEditTitle, isLoadingProject, currentProjectTitle, saveStatus, audioEngineRef, handleTitleSave, setShowLoginPrompt, setShowProjectTitleModal, isPerformanceTestOpen, setPerformanceTestOpen, foreignProject, saveConflict, showCopyPrompt, showLeavePrompt, answerLeave, setShowCopyPrompt, handleSaveCopy, isPresetLibraryOpen, t]);
 
-  return <>{renderContent()}</>;
+  // One screen from the door to the studio. Changing projects inside the studio brings it back when that takes a moment.
+  const opening = engineStatus !== 'ready' || isOpening || !roomReady;
+  const [atDoor, setAtDoor] = useState(true);
+  useEffect(() => {
+    if (!opening || atDoor) return;
+    const timer = setTimeout(() => setAtDoor(true), 400);
+    return () => clearTimeout(timer);
+  }, [opening, atDoor]);
+  const studioOpened = useCallback(() => setAtDoor(false), []);
+
+  return (
+    <>
+      {renderContent()}
+      {atDoor && engineStatus !== 'error' && (
+        <StartupScreen onStart={initializeAudioSystem} entered={engineStatus !== 'idle'} opening={opening} onOpen={studioOpened} />
+      )}
+    </>
+  );
 }
 
 // Media Component

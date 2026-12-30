@@ -57,6 +57,15 @@ describe('playback when a studio project opens', () => {
     expect(playback().playbackMode).toBe('pattern');
   });
 
+  it('hands an open arrangement the whole song at once', async () => {
+    const seen = [];
+    const stop = useArrangementStore.subscribe(({ arrangementClips }) => seen.push([arrangementClips, arrangementClips.length]));
+    await open(project([clip, { ...clip, id: 'd', startTime: 32 }]));
+    stop();
+    expect(seen.at(-1)[1]).toBe(2);
+    for (const [clips, length] of seen) expect(clips).toHaveLength(length); // no list grew after it was shown
+  });
+
   it('keeps Song on the next project even when the previous mode followed the arrangement window', async () => {
     usePlaybackStore.setState({ playbackMode: 'song', _songByWindow: true });
     await open(project([{ ...clip, type: 'pattern', patternId: 'p' }]));

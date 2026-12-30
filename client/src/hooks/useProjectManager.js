@@ -65,7 +65,6 @@ export function useProjectManager(engineStatus) {
     const [showLeavePrompt, setShowLeavePrompt] = useState(false);
     const [templateInitialized, setTemplateInitialized] = useState(false);
     const [isLoadingProject, setIsLoadingProject] = useState(false);
-    const [loadingProjectTitle, setLoadingProjectTitle] = useState(null);
     const [projectLoadAttempted, setProjectLoadAttempted] = useState(false);
     const [saveStatus, setSaveStatus] = useState('saved');
     const [lastSavedAt, setLastSavedAt] = useState(null);
@@ -163,17 +162,15 @@ export function useProjectManager(engineStatus) {
         setSaveStatus('saved');
         setLastSavedAt(null);
         setIsLoadingProject(false);
-        setLoadingProjectTitle(null);
 
         ProjectSerializer.clearAll()
             .catch((error) => console.warn('⚠️ Failed to clear workspace state:', error));
     }, [nameProject, projectOpened, tracker]);
 
     const prepareEmptyWorkspace = useCallback(
-        async ({ loadingTitle = 'Yeni proje hazırlanıyor...' } = {}) => {
+        async () => {
             try {
                 setIsLoadingProject(true);
-                setLoadingProjectTitle(loadingTitle);
                 projectOpened(null);
                 tracker.close();
                 const template = ProjectSerializer.createEmptyProjectTemplate();
@@ -186,7 +183,6 @@ export function useProjectManager(engineStatus) {
                 console.error('❌ Failed to prepare empty workspace:', error);
             } finally {
                 setIsLoadingProject(false);
-                setLoadingProjectTitle(null);
             }
         },
         [nameProject, projectOpened, tracker]
@@ -196,7 +192,6 @@ export function useProjectManager(engineStatus) {
         const signal = beginOpening();
         try {
             setIsLoadingProject(true);
-            setLoadingProjectTitle('Çalışma alanı yükleniyor...');
             const loadedProject = await projectService.loadOrCreateFirstProject({ signal });
             if (signal.aborted) return;
             if (loadedProject?.id) {
@@ -217,7 +212,6 @@ export function useProjectManager(engineStatus) {
         } finally {
             if (!signal.aborted) {
                 setIsLoadingProject(false);
-                setLoadingProjectTitle(null);
             }
         }
     }, [beginOpening, nameProject, prepareEmptyWorkspace, projectOpened, tracker]);
@@ -254,7 +248,6 @@ export function useProjectManager(engineStatus) {
         try {
             console.log('📂 Loading project:', projectId);
             setIsLoadingProject(true);
-            setLoadingProjectTitle(null);
 
             setProjectLoadAttempted(prev => {
                 if (!prev) return true;
@@ -274,7 +267,6 @@ export function useProjectManager(engineStatus) {
             if (signal.aborted) return;
             projectOpened(project);
             nameProject(project.id, project.title);
-            setLoadingProjectTitle(titleRef.current);
             tracker.open();
             setTemplateInitialized(true);
             setSaveStatus('saved');
@@ -293,7 +285,6 @@ export function useProjectManager(engineStatus) {
             if (!signal.aborted) {
                 givenUpRef.current = null;
                 setIsLoadingProject(false);
-                setLoadingProjectTitle(null);
             }
         }
     }, [beginOpening, nameProject, prepareEmptyWorkspace, projectOpened, saveBeforeReplacing, tracker]);
@@ -319,11 +310,7 @@ export function useProjectManager(engineStatus) {
         try {
             console.log('📝 Creating new project...');
             setIsLoadingProject(true);
-            setLoadingProjectTitle('Yeni Proje Oluşturuluyor...');
-            if (!(await saveBeforeReplacing())) {
-                setLoadingProjectTitle(null);
-                return;
-            }
+            if (!(await saveBeforeReplacing())) return;
 
             const template = ProjectSerializer.createEmptyProjectTemplate({ forceEmpty: true });
 
@@ -342,7 +329,6 @@ export function useProjectManager(engineStatus) {
             console.error('❌ Failed to create new project:', error);
             givenUpRef.current = null;
             setIsLoadingProject(false);
-            setLoadingProjectTitle(null);
         }
     }, [handleProjectSelect, saveBeforeReplacing]);
 
@@ -650,12 +636,15 @@ export function useProjectManager(engineStatus) {
 
     // Ctrl+S is in App.jsx with the other shortcuts
 
+    // From the moment the engine runs until there is a project, also in the frames between the two
+    const isOpening = isLoadingProject || (!roomId && engineStatus === 'ready' && !templateInitialized && !projectLoadAttempted && (isGuest || isAuthenticated));
+
     return {
         // State
+        isOpening,
         currentProjectId,
         currentProjectTitle,
         isLoadingProject,
-        loadingProjectTitle,
         saveStatus,
         lastSavedAt,
         showLoginPrompt,

@@ -4,6 +4,7 @@
  */
 
 import { reportMissingSounds } from './missingSounds.js';
+import { assetKey, openingSong } from '@/features/opening/openingSong';
 import { audioAssetManager } from '../audio/AudioAssetManager.js';
 import { localAudioCache } from '../audio/LocalAudioCache.js';
 import { audioCacheKey, audioSource } from './projectAudioSource.js';
@@ -473,7 +474,8 @@ export class ProjectSerializer {
   }
 
   /** Choose the editor and transport mode only when opening the studio. Exports also deserialize projects. */
-  static async openInStudio(projectData, { keepView = false } = {}) {
+  static async openInStudio(projectData, { keepView = false, title = null } = {}) {
+    if (!keepView) openingSong.begin(projectData, title);
     const clearing = this.clearAll();
     const signal = workspaceSignal();
     await clearing;
@@ -699,7 +701,10 @@ export class ProjectSerializer {
 
     for (const assetId of allAssetIds) {
       if (signal.aborted) return;
-      if (audioAssetManager.isLoaded(assetId)) continue;
+      if (audioAssetManager.isLoaded(assetId)) {
+        openingSong.arrived(assetKey(assetId));
+        continue;
+      }
       const url = audioSource(sampleByAssetId.get(assetId));
       try {
         if (url?.startsWith('data:')) {
@@ -721,6 +726,8 @@ export class ProjectSerializer {
       } catch (err) {
         if (signal.aborted) return;
         console.warn(`Unable to restore local audio for ${assetId}:`, err);
+      } finally {
+        if (!signal.aborted) openingSong.arrived(assetKey(assetId)); // the rest comes while the studio is open
       }
       missingForFallback.push(assetId);
     }
@@ -808,7 +815,7 @@ export class ProjectSerializer {
     if (!engine?.audioContext || !instruments.length) return;
 
     const { missing, buffers } = await getProjectBufferManager()
-      .preloadProjectSamples(projectData, engine.audioContext, null, signal);
+      .preloadProjectSamples(projectData, engine.audioContext, openingSong.arrived, signal);
     signal.throwIfAborted();
     reportMissingSounds(instruments
       .filter(inst => missing.has(inst.url) || inst.multiSamples?.some(sample => missing.has(sample.url)))
@@ -1437,8 +1444,9 @@ export class ProjectSerializer {
     console.log(`📦 Restoring arrangement...`);
 
     try {
-      // Clear existing arrangement tracks first
-      store.arrangementTracks = [];
+      // In one piece: a screen that is open on the store never sees half a song, or a list that grows unnoticed
+      const tracks = [];
+      const clips = [...store.arrangementClips];
 
       // Restore arrangement tracks
       if (arrangement.tracks && Array.isArray(arrangement.tracks)) {
@@ -1458,7 +1466,7 @@ export class ProjectSerializer {
               collapsed: track.collapsed ?? false,
             };
 
-            store.arrangementTracks.push(newTrack);
+            tracks.push(newTrack);
             console.log(`✅ Restored arrangement track: ${track.name}`);
           } catch (error) {
             console.error(`❌ Failed to restore track ${track.id}:`, error);
@@ -1471,7 +1479,7 @@ export class ProjectSerializer {
         arrangement.clips.forEach(clip => {
           try {
             // Check if clip already exists
-            const existingClip = store.arrangementClips.find(c => c.id === clip.id);
+            const existingClip = clips.find(c => c.id === clip.id);
             if (!existingClip) {
               const newClip = {
                 id: clip.id,
@@ -1501,7 +1509,7 @@ export class ProjectSerializer {
                 ...(isAutomation(clip) && { offset: clip.offset || 0, target: clip.target, points: clip.points || [] }),
               };
 
-              store.arrangementClips.push(newClip);
+              clips.push(newClip);
               console.log(`✅ Restored arrangement clip: ${clip.id}`);
             }
           } catch (error) {
@@ -1510,7 +1518,8 @@ export class ProjectSerializer {
         });
       }
 
-      syncClipReferences([], store.arrangementClips);
+      useArrangementStore.setState({ arrangementTracks: tracks, arrangementClips: clips });
+      syncClipReferences([], clips);
 
       // Restore markers
       if (arrangement.markers && Array.isArray(arrangement.markers)) {
