@@ -277,8 +277,8 @@ class ApiClient {
     return this.request(`${ENDPOINTS.PROJECTS.LIST}?${queryString}`);
   }
 
-  async getProject(id) {
-    return this.request(ENDPOINTS.PROJECTS.GET(id));
+  async getProject(id, options) {
+    return this.request(ENDPOINTS.PROJECTS.GET(id), options);
   }
 
   async createProject(projectData) {

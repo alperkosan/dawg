@@ -8,6 +8,10 @@ import { ProjectSerializer } from '../lib/project/ProjectSerializer.js';
 import { soundsOutside } from '../lib/project/projectSounds.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { savesDone } from '../lib/project/pendingSaves.js';
+import { lookAhead, takeAhead } from './projectAhead.js';
+
+const MOST_RECENT = 'most recent';
+const aheadKey = (projectId) => `${useAuthStore.getState().user?.id}/${projectId || MOST_RECENT}`;
 
 export const projectService = {
   /**
@@ -38,16 +42,35 @@ export const projectService = {
     }
   },
 
+  /** Asks for the project already, for the loadProject or loadOrCreateFirstProject that is about to come. */
+  prepareProject(projectId = null) {
+    lookAhead(aheadKey(projectId), async () => {
+      const id = projectId || (await this._mostRecent())?.id;
+      return id ? { id, response: await apiClient.getProject(id, { suppressToasts: true }) } : null;
+    });
+  },
+
+  /** The user's own: without their id the server also lists everybody's published projects */
+  async _mostRecent() {
+    const { projects } = await this.listProjects({
+      userId: useAuthStore.getState().user?.id,
+      sortBy: 'updated_at',
+      sortOrder: 'desc',
+      limit: 1,
+    });
+    return projects?.[0];
+  },
+
   /**
    * Load project by ID
    * @param {Function} [options.beforeReplacing] Called when the project has arrived and
    *   the one in the studio is about to be cleared; until then that one is untouched
    */
-  async loadProject(projectId, { beforeReplacing, signal } = {}) {
+  async loadProject(projectId, { beforeReplacing, signal, response: known } = {}) {
     try {
       await savesDone();
       signal?.throwIfAborted();
-      const response = await apiClient.getProject(projectId);
+      const response = known || (await takeAhead(aheadKey(projectId)))?.response || await apiClient.getProject(projectId);
       signal?.throwIfAborted();
       
       // Backend returns { project: { projectData, ... } }
@@ -177,21 +200,15 @@ export const projectService = {
    */
   async loadOrCreateFirstProject({ signal } = {}) {
     try {
-      // List user's projects (sorted by updated_at desc)
-      // Without the user's id the server also lists everybody's published projects
-      const projectsResponse = await this.listProjects({
-        userId: useAuthStore.getState().user?.id,
-        sortBy: 'updated_at',
-        sortOrder: 'desc',
-        limit: 1,
-      });
-      
+      const early = await takeAhead(aheadKey(null));
       signal?.throwIfAborted();
-      if (projectsResponse.projects && projectsResponse.projects.length > 0) {
-        // Load first (most recent) project
-        const firstProject = projectsResponse.projects[0];
-        console.log('📂 Found existing project, loading:', firstProject.id);
-        return await this.loadProject(firstProject.id, { signal });
+      if (early) return await this.loadProject(early.id, { signal, response: early.response });
+
+      const mostRecent = await this._mostRecent();
+      signal?.throwIfAborted();
+      if (mostRecent) {
+        console.log('📂 Found existing project, loading:', mostRecent.id);
+        return await this.loadProject(mostRecent.id, { signal });
       }
 
       // No projects exist, create new empty project

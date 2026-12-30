@@ -8,6 +8,7 @@ import { arrivedPart } from './openingSong';
 const GREY = '#94a3b8';
 const FLIGHT_MS = 720;
 const FADE_MS = 340;
+const SWEEP_S = 1.5; // the light goes once through the letters
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const mix = (a, b, t) => a + (b - a) * t;
 const ease = (t) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
@@ -49,6 +50,7 @@ export function createLetterScene(canvas) {
     let place = null, box = null, size = '', scale = 1, w = 0, h = 0;
     let song = null, rows = [], shown = 0;
     let flight = null;
+    let awake = 0, sweep = 0;
 
     const write = (to) => {
         to.font = place.font;
@@ -140,7 +142,7 @@ export function createLetterScene(canvas) {
             if (flight?.place) flight.place.canvas.style.visibility = '';
             flight = null;
         },
-        draw(now, dt, { day, beam, wanted, whole }) {
+        draw(now, dt, { day, beam, wanted, whole, entered, still }) {
             measure();
             if (wanted !== song) {
                 song = wanted?.bars.length ? wanted : null;
@@ -161,9 +163,14 @@ export function createLetterScene(canvas) {
                 if (flight) rows = rows.map(() => 1);
             }
 
+            // Entered, the letters wake at once: a light goes through them until the song is there to fill them
+            awake = clamp(awake + (entered ? dt : -dt) / 0.3);
+            sweep = awake && !still ? sweep + dt / SWEEP_S : 0;
+            const lit = Math.max(shown, awake);
+
             // The letters themselves, warm where the light of the room falls on them
             ctx.globalAlpha = 1 - m;
-            ctx.fillStyle = `rgba(${ink}, ${0.028 * day.k + shown * (day.light ? 0.06 : 0.055)})`;
+            ctx.fillStyle = `rgba(${ink}, ${0.028 * day.k + lit * (day.light ? 0.06 : 0.055)})`;
             write(ctx);
             const glow = ctx.createLinearGradient(beam.x - beam.cos * beam.half, beam.y - beam.sin * beam.half, beam.x + beam.cos * beam.half, beam.y + beam.sin * beam.half);
             const [core, edge] = [day.beam.rgb.join(', '), day.beam.edge.join(', ')];
@@ -174,6 +181,17 @@ export function createLetterScene(canvas) {
             glow.addColorStop(1, `rgba(${edge}, 0)`);
             ctx.fillStyle = glow;
             write(ctx);
+            const passing = awake * (1 - shown) * (day.light ? 0.2 : 0.26);
+            if (sweep && passing > 0.002) {
+                const width = place.width * 0.34;
+                const x = place.x - width + ((sweep % 1) * (place.width + width * 2));
+                const light = ctx.createLinearGradient(x - width, 0, x + width, 0);
+                light.addColorStop(0, `rgba(${ink}, 0)`);
+                light.addColorStop(0.5, `rgba(${ink}, ${passing})`);
+                light.addColorStop(1, `rgba(${ink}, 0)`);
+                ctx.fillStyle = light;
+                write(ctx);
+            }
             ctx.globalAlpha = 1;
             if (!song) return;
 

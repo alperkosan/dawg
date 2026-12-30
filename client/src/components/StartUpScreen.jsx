@@ -24,9 +24,10 @@ function formatClock(date) {
  *
  * It stays until the studio behind it is ready: the project that is being opened fills the big letters, and its
  * clips then go from there to their places in the arrangement.
+ * `onApproach`: the pointer is on the door.
  * `entered`: the user is on the way in. `opening`: the studio is not ready yet. `onOpen`: this screen is gone.
  */
-function StartupScreen({ onStart, entered = false, opening = true, onOpen }) {
+function StartupScreen({ onStart, onApproach, entered = false, opening = true, onOpen }) {
   const [isReady, setIsReady] = useState(false);
   const [isHoveringDoor, setIsHoveringDoor] = useState(false);
   const [clock, setClock] = useState(() => formatClock(new Date()));
@@ -103,6 +104,7 @@ function StartupScreen({ onStart, entered = false, opening = true, onOpen }) {
     };
     refreshGrain();
 
+    const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)') || { matches: false };
     const scene = createLetterScene(lettersRef.current);
     sceneRef.current = scene;
     document.fonts?.ready?.then(scene.fontsChanged);
@@ -255,6 +257,8 @@ function StartupScreen({ onStart, entered = false, opening = true, onOpen }) {
         beam: { x: shaftX, y: shaftY, cos: Math.cos(shaftTheta), sin: Math.sin(shaftTheta), half: shaftHalfW * 0.78, light: beam.a + breath * 0.008 + door * 0.21 },
         wanted: namedRef.current ? openingSong.get() : null,
         whole: !openingRef.current,
+        entered: enteredRef.current,
+        still: calm.matches,
       });
       if (scene.top() !== lettersTop) {
         lettersTop = scene.top();
@@ -336,7 +340,7 @@ function StartupScreen({ onStart, entered = false, opening = true, onOpen }) {
             <button
               type="button"
               onClick={onStart}
-              onMouseEnter={() => setIsHoveringDoor(true)}
+              onMouseEnter={() => { setIsHoveringDoor(true); onApproach?.(); }}
               onMouseLeave={() => setIsHoveringDoor(false)}
               className="startup-door-btn"
             >

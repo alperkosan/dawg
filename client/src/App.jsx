@@ -94,6 +94,7 @@ function DAWApp() {
     currentProjectTitle,
     isLoadingProject,
     isOpening,
+    prepareOpening,
     saveStatus,
     showLoginPrompt,
     showProjectTitleModal,
@@ -402,7 +403,7 @@ function DAWApp() {
     <>
       {renderContent()}
       {atDoor && engineStatus !== 'error' && (
-        <StartupScreen onStart={initializeAudioSystem} entered={engineStatus !== 'idle'} opening={opening} onOpen={studioOpened} />
+        <StartupScreen onStart={initializeAudioSystem} onApproach={prepareOpening} entered={engineStatus !== 'idle'} opening={opening} onOpen={studioOpened} />
       )}
     </>
   );

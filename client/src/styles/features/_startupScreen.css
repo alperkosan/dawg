@@ -47,11 +47,12 @@
 .startup-signal,
 .startup-entry,
 .startup-headline,
+.startup-headline__shadow,
 .startup-footer {
   transition: opacity 240ms ease;
 }
 
-.startup-screen.is-entered :is(.startup-topbar__right, .startup-signal, .startup-entry, .startup-footer),
+.startup-screen.is-entered :is(.startup-topbar__right, .startup-signal, .startup-entry, .startup-headline__shadow, .startup-footer),
 .startup-screen:is(.is-named, .is-over, .is-leaving) .startup-headline {
   opacity: 0;
 }

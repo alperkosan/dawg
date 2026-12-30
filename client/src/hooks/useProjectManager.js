@@ -477,6 +477,16 @@ export function useProjectManager(engineStatus) {
     // 2. Effects & Listeners
     // ---------------------------------------------------------------------------
 
+    /** The user is at the door: what the studio opens with is asked for already. */
+    const prepareOpening = useCallback(() => {
+        const projectId = searchParams.get('project');
+        if (roomId || !isAuthenticated || projectId === NEW_PROJECT) return;
+        projectService.prepareProject(projectId);
+    }, [roomId, isAuthenticated, searchParams]);
+    useEffect(() => {
+        if (engineStatus === 'idle') prepareOpening();
+    }, [engineStatus, prepareOpening]);
+
     // Handle Default/URL Project Loading (guarded by ref lock so failed loads NEVER loop!)
     useEffect(() => {
         if (roomId) return;
@@ -642,6 +652,7 @@ export function useProjectManager(engineStatus) {
     return {
         // State
         isOpening,
+        prepareOpening,
         currentProjectId,
         currentProjectTitle,
         isLoadingProject,
