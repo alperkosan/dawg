@@ -179,3 +179,27 @@ describe('the loudness of factory sounds', () => {
     expect(synth.preset.voicing).toBe(0);
   });
 });
+
+describe('Volt factory headroom before the rack', () => {
+  it.each([
+    ['E. Piano', 3.5, -4.87],
+    ['Organ', 4.5, -3.99],
+    ['Warm Pad', 3.5, -4.71],
+  ])('%s leaves room for chords without changing saved levels', (presetName, reduction, trim) => {
+    const legacy = readPatch('vasynth', { presetName, voicing: 0 });
+    const current = readPatch('vasynth', { presetName, voicing: 1 });
+    expect(legacy.masterVolume).toBe(SYNTH_PRESETS[presetName].masterVolume);
+    expect(legacy.effects.trim).toBe(0);
+    expect(20 * Math.log10(legacy.masterVolume / current.masterVolume)).toBeCloseTo(reduction, 6);
+    expect(current.effects.trim).toBe(trim);
+    const own = { presetName, voicing: 1, masterVolume: 0.63, effects: { trim: -2 } };
+    expect(readPatch('vasynth', own)).toMatchObject({ masterVolume: 0.63, effects: { trim: -2 } });
+    expect(readPatch('vasynth', { presetName, ...current })).toEqual(current);
+  });
+
+  it('leaves other factory inputs untouched', () => {
+    for (const presetName of getPresetNames().filter(n => !['E. Piano', 'Organ', 'Warm Pad'].includes(n))) {
+      expect(readPatch('vasynth', { presetName }).masterVolume).toBe(SYNTH_PRESETS[presetName].masterVolume);
+    }
+  });
+});

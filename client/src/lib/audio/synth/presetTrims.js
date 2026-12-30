@@ -76,13 +76,17 @@ export const NOVA_TRIMS = {
   'Reverse Swell': 3.9,
 };
 
+// Current factory poly patches reserve space before nonlinear processing.
+// Output trims compensate the measured change after the rack, not the raw input gain.
+export const VOLT_HEADROOM_DB = { 'E. Piano': 3.5, Organ: 4.5, 'Warm Pad': 3.5 };
+
 export const VOLT_TRIMS = {
-  'E. Piano': -8.1,
-  'Organ': -7.8,
+  'E. Piano': -4.87,
+  'Organ': -3.99,
   'Pluck': -1.3,
   'Classic Lead': -0.7,
   'Acid Lead': -6.9,
-  'Warm Pad': -8.1,
+  'Warm Pad': -4.71,
   'Strings': -5.8,
   'Sub Bass': -5.2,
   '808 Bass': -5.5,

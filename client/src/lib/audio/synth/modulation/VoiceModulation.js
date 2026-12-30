@@ -1,3 +1,4 @@
+import { mixSignals } from '../../offlineMix.js';
 import { ADSREnvelope } from '../ADSREnvelope.js';
 
 export const usable = (slots) => (Array.isArray(slots) ? slots : []).filter((s) => s?.enabled && s.source && s.destination);
@@ -67,6 +68,7 @@ export class VoiceModulation {
     const list = usable(slots);
     for (const { source } of list) if (!this.sources.has(source)) this._addSource(source, { time, lfos, envelopes, levels, velocity });
 
+    const routes = new Map();
     this.amounts = list.map((slot) => {
       const source = this.sources.get(slot.source);
       const rate = slot.destination.match(/^lfo\.(\d)\.rate$/);
@@ -89,10 +91,26 @@ export class VoiceModulation {
       const depth = context.createGain();
       depth.gain.value = target.depth;
       out.connect(depth);
-      target.params.forEach((param) => depth.connect(param));
+      for (const param of target.params) {
+        if (!routes.has(param)) routes.set(param, []);
+        routes.get(param).push(depth);
+      }
       this.nodes.push(depth);
       return amount;
     });
+
+    // AudioParam sums its automated base value and connected signals. Even two
+    // routes can round differently. Give it one ordered sum during export.
+    for (const [param, inputs] of routes) {
+      if (inputs.length > 1 && typeof context.startRendering === 'function') {
+        const sum = context.createGain();
+        this.nodes.push(sum);
+        mixSignals(inputs, sum);
+        sum.connect(param);
+      } else {
+        for (const input of inputs) input.connect(param);
+      }
+    }
   }
 
   _addSource(name, { time, lfos, envelopes, levels, velocity }) {
