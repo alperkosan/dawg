@@ -1,6 +1,6 @@
 import React, { useRef, useEffect, useCallback, useState, memo, useMemo } from 'react';
 import { useDrop } from 'react-dnd';
-import { openDrumKit } from '@/services/drumKits';
+import { openDrumKit, openWithEffects } from '@/services/drumKits';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
@@ -481,6 +481,7 @@ function ChannelRackComponent() {
       console.log('🎹 InstrumentPicker: Instrument selected via EventBus', instrumentData);
       channelsBeforeAdd.current = useInstrumentsStore.getState().instruments.length;
       if (instrumentData.kit) openDrumKit(instrumentData.kit, instrumentData.name).then(usePanelsStore.getState().handleEditInstrument);
+      else if (instrumentData.rig) openWithEffects(instrumentData.rig, instrumentData.effects).then(usePanelsStore.getState().handleEditInstrument);
       else handleAddNewInstrument(instrumentData);
     };
 

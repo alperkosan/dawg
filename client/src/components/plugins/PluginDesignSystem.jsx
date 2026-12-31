@@ -273,6 +273,14 @@ export const PLUGIN_BRAND_REGISTRY = {
     tagline: 'True-Peak Mastering Limiter',
     topology: '4X TRUE-PEAK',
   },
+  Pedalboard: {
+    type: 'Pedalboard',
+    brandName: 'PEDALBOARD',
+    modelCode: 'TEX-07',
+    category: 'texture-lab',
+    tagline: 'Guitar pedals and an amp, in any order',
+    topology: 'SERIAL CHAIN',
+  },
   DeEsser: {
     type: 'DeEsser',
     brandName: 'DE-ESSER',

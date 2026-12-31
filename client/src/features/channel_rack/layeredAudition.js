@@ -1,6 +1,7 @@
 import { InstrumentFactory } from '@/lib/audio/instruments/InstrumentFactory';
 import { homeOf } from '@/lib/audio/instruments/layer/measure';
 import { PHRASES, placed } from '@/lib/audio/instruments/layer/phrases';
+import { effectRegistry } from '@/lib/audio/EffectRegistry';
 import { speakers } from '@/lib/audio/speakers';
 
 const SECONDS = 4.2;
@@ -14,13 +15,14 @@ export function recordingsFor(multiSamples, notes) {
 }
 
 /** Plays the start of the sound's own phrase on the real instrument, note by note as the studio would. */
-export async function playLayered(ctx, { data, phrase }) {
+export async function playLayered(ctx, { data, phrase, effects = [] }) {
   const home = data.back?.fit.home ?? homeOf(data.multiSamples);
   const notes = placed(PHRASES[phrase || (home < 48 ? 'bass' : 'slow')], home).notes.filter(({ t }) => t < SECONDS - 0.8);
   const instrument = await InstrumentFactory.createPreviewInstrument({ ...data, multiSamples: recordingsFor(data.multiSamples, notes) }, ctx, { notes: notes.map(({ n }) => n) });
   const out = ctx.createGain();
   out.gain.value = 0.9;
-  instrument.connect(out);
+  const nodes = await Promise.all(effects.map(([type, settings]) => effectRegistry.createEffectNode(type, ctx, settings)));
+  [instrument, ...nodes].reduce((from, to) => { from.connect(to); return to; }).connect(out);
   out.connect(speakers(ctx));
 
   const start = ctx.currentTime + 0.06;
@@ -41,6 +43,7 @@ export async function playLayered(ctx, { data, phrase }) {
     out.gain.setTargetAtTime(0, ctx.currentTime, 0.02);
     setTimeout(() => {
       instrument.dispose();
+      nodes.forEach((node) => node.disconnect());
       out.disconnect();
     }, 150);
   };

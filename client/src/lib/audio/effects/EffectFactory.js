@@ -547,6 +547,9 @@ export class EffectFactory {
     // latencyOf() of public/worklets/transient/shaper.js; what older projects play has none
     if (normalizedType === 'transient-designer') return (settings.engine?.value ?? settings.engine ?? 0) >= 0.5 ? Math.round(0.0036 * sampleRate) : 0;
 
+    // LATENCY of public/worklets/pedalboard/board.js: four pedals that clip, on or off
+    if (normalizedType === 'pedalboard') return 4 * oversampled(8);
+
     // 2. Saturation (linear-phase oversampling)
     if (normalizedType === 'saturator') return oversampled(Number(settings.oversampling ?? 2));
     if (normalizedType === 'tidal-filter' || normalizedType === 'tidalfilter') return oversampled(2);

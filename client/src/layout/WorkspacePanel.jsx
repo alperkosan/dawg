@@ -318,7 +318,7 @@ function WorkspacePanel() {
             const effectNode = EffectService.getEffectNode(track.id, effect.id);
 
             // These plugins render their own controls without the shared PluginContainer.
-            const usesV2Container = ['MultiBandEQ', 'ModernDelay', 'OTT', 'ModernReverb', 'Compressor', 'Saturator', 'TidalFilter', 'StardustChorus', 'VortexPhaser', 'OrbitPanner', 'ArcadeCrusher', 'Vinyl', 'Bugu', 'MakeRoom', 'PitchShifter', 'BassEnhancer808', 'TransientDesigner', 'DeEsser', 'HalfTime', 'Limiter', 'Clipper', 'RhythmFX', 'Scratcher', 'Maximizer', 'Imager'].includes(effect.type);
+            const usesV2Container = ['MultiBandEQ', 'ModernDelay', 'OTT', 'ModernReverb', 'Compressor', 'Saturator', 'TidalFilter', 'StardustChorus', 'VortexPhaser', 'OrbitPanner', 'ArcadeCrusher', 'Vinyl', 'Bugu', 'MakeRoom', 'PitchShifter', 'BassEnhancer808', 'TransientDesigner', 'DeEsser', 'Pedalboard', 'HalfTime', 'Limiter', 'Clipper', 'RhythmFX', 'Scratcher', 'Maximizer', 'Imager'].includes(effect.type);
 
             PanelContent = usesV2Container ? (
               // v2.0: Plugin has its own container

@@ -27,6 +27,7 @@ export const PLATES = {
   TidalFilter: { name: 'Tidal', job: 'tone', find: 'filter cutoff low pass high pass wah', paint: '#5DA59E' },
   BassEnhancer808: { name: 'Subforge', job: 'tone', find: 'bass bas enhancer', paint: '#26231F', dark: true },
   Saturator: { name: 'Ember', job: 'texture', find: 'satürasyon distortion tüp tube bant tape', paint: '#CC8250' },
+  Pedalboard: { name: 'Pedalboard', added: '2027-01-01', job: 'texture', find: 'gitar guitar amp amfi pedal stompbox overdrive distortion fuzz wah chorus phaser tremolo spring kabin cabinet rig', paint: '#332B25', dark: true },
   Clipper: { name: 'Shear', job: 'level', find: 'kırpma soft hard', paint: '#ABADA8' },
   ArcadeCrusher: { name: 'Bitforge', job: 'texture', find: 'lofi bit crush', paint: '#B3BE86' },
   Vinyl: { name: 'Crate', added: '2026-12-25', job: 'texture', find: 'vinyl plak pikap lofi lo-fi toz dust crackle çıtırtı cızırtı eski old record', paint: '#6A4406', dark: true },

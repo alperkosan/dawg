@@ -4,6 +4,7 @@
  * Central registry for all effect worklet processors
  * Handles dynamic loading and parameter mapping
  */
+import { PARAMS } from './effects/pedalboard/pedals.js';
 
 export class EffectRegistry {
   constructor() {
@@ -108,6 +109,15 @@ export class EffectRegistry {
         { name: 'lowCrossover', defaultValue: 250, minValue: 80, maxValue: 800 },
         { name: 'highCrossover', defaultValue: 2500, minValue: 1000, maxValue: 8000 },
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 }
+      ]
+    });
+
+    this.register('Pedalboard', {
+      workletPath: '/worklets/effects/pedalboard-processor.js',
+      processorName: 'pedalboard-processor',
+      parameters: [
+        ...PARAMS.map(([name, defaultValue, minValue, maxValue]) => ({ name, defaultValue, minValue, maxValue })),
+        { name: 'bpm', defaultValue: 120, minValue: 20, maxValue: 400 }
       ]
     });
 
@@ -721,6 +731,13 @@ export class EffectRegistry {
         category: 'dynamics-forge',
         version: '1.0',
         features: ['Multiband', 'Upward/Downward', '3-Band'],
+        complexity: 'advanced',
+        cpuUsage: 'high'
+      },
+      'Pedalboard': {
+        category: 'texture-lab',
+        version: '1.0',
+        features: ['Twelve pedals in any order', 'Amp and speaker', '8x oversampling', 'Follows the tempo'],
         complexity: 'advanced',
         cpuUsage: 'high'
       },

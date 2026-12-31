@@ -1,0 +1,136 @@
+/* A pedalboard from above, lit from the upper left. It has materials of its own; only the frame of the window is the kit's. */
+.pb-floor, .pb-shelf, .pb-levels {
+  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 1.1 -.28'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.pb-floor { flex: 1 1 0; min-height: 0; overflow: auto hidden; background: #171412; color: var(--bone); scrollbar-width: thin; scrollbar-color: rgba(242, 239, 234, .3) transparent; }
+.pb-run { position: relative; display: flex; width: max-content; min-width: 100%; height: 100%; min-height: 398px; padding: 92px 40px 16px 46px; box-sizing: border-box; isolation: isolate; }
+/* The rails the pedals stand on, and the dark between them */
+.pb-run::before { content: ""; position: absolute; inset: 0; z-index: -1; background:
+  var(--grain),
+  linear-gradient(transparent 112px, #4B443C 112px 113px, #37312B 114px 150px, #0B0908 151px 158px, transparent 159px),
+  linear-gradient(transparent 206px, #453E37 206px 207px, #322C27 208px 244px, #0B0908 245px 252px, transparent 253px),
+  linear-gradient(transparent 300px, #3F3932 300px 301px, #2C2723 302px 338px, #0B0908 339px 346px, transparent 347px),
+  linear-gradient(#211C19, #120F0D); background-blend-mode: soft-light, normal, normal, normal, normal; }
+.pb-run > .fp-screen { position: absolute; inset: 0 0 auto; height: 100px; min-height: 0; background: none; pointer-events: none; z-index: 1; }
+.pb-empty { margin: auto; font-size: 14px; color: rgba(242, 239, 234, .75); }
+
+/* A cast box: paint with a grain, a worn bright edge above, a dark one below, and it stands on the floor */
+.pb-pedal { position: relative; display: flex; flex-direction: column; align-items: center; flex: none; width: 148px; height: 286px; box-sizing: border-box; padding: 16px 10px 12px; border-radius: 13px; color: var(--print); cursor: grab; touch-action: pan-x;
+  background: var(--grain), linear-gradient(158deg, color-mix(in srgb, white 24%, var(--paint)), var(--paint) 34%, color-mix(in srgb, black 24%, var(--paint))); background-blend-mode: soft-light, normal;
+  box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, .42), inset -2px -3px 3px rgba(0, 0, 0, .42), inset 0 0 0 1px rgba(0, 0, 0, .25), 0 2px 2px rgba(0, 0, 0, .5), 7px 14px 18px rgba(0, 0, 0, .55); }
+.pb-pedal:not([data-held]) { transition: transform .16s ease-out; }
+.pb-pedal[data-held] { z-index: 3; cursor: grabbing; filter: brightness(1.06); box-shadow: inset 1.5px 1.5px 1px rgba(255, 255, 255, .42), inset -2px -3px 3px rgba(0, 0, 0, .42), 16px 30px 34px rgba(0, 0, 0, .6); }
+.fp .pb-away { position: absolute; z-index: 2; top: -7px; right: -7px; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: #F0E6D0; color: #1D1712; box-shadow: 0 2px 5px rgba(0, 0, 0, .6); opacity: 0; transition: opacity .12s; }
+.fp .pb-away::before { content: ""; position: absolute; inset: -8px; }
+.pb-pedal:hover .pb-away, .fp .pb-away:focus-visible { opacity: 1; }
+@media (hover: none) { .fp .pb-away { opacity: .85; } }
+
+/* Knobs: a fluted cap over its skirt, with a line */
+.pb-knobs { display: flex; justify-content: center; gap: 4px; width: 100%; }
+.pb-knobs[data-count="2"] { gap: 14px; }
+.pb-knob { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 42px; }
+.pb-knob__cap { position: relative; width: var(--size); height: var(--size); border-radius: 50%; cursor: ns-resize; touch-action: none; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, .35), 3px 6px 7px rgba(0, 0, 0, .55); background: radial-gradient(circle at 34% 26%, #5B5650, #1B1917 62%, #0C0B0A); }
+.pb-knob__cap::before { content: ""; position: absolute; inset: 9%; border-radius: 50%; background: repeating-conic-gradient(#0F0E0D 0 6deg, #3B3733 6deg 12deg); transform: rotate(var(--turn)); }
+.pb-knob__cap::after { content: ""; position: absolute; inset: 20%; border-radius: 50%; background: linear-gradient(145deg, #4C4742, #1D1B19 65%); box-shadow: inset 1px 1px 1px rgba(255, 255, 255, .25); }
+.pb-knob__cap i { position: absolute; z-index: 1; inset: 3% calc(50% - 1.5px) 52%; border-radius: 2px; background: #F6EEDC; transform: rotate(var(--turn)); transform-origin: 50% 100%; }
+.pb-knob__name, .pb-knob__value { margin-top: 7px; font-size: 12px; font-weight: 700; font-stretch: 92%; line-height: 14px; white-space: nowrap; }
+.pb-knob__value { position: absolute; bottom: 0; padding: 0 5px; border-radius: 4px; background: #F0E6D0; color: #1D1712; opacity: 0; pointer-events: none; }
+.pb-knob:is(:hover, [data-active], :focus-within) .pb-knob__value { opacity: 1; }
+
+/* Cream caps, bare metal, and black ones, as they came */
+:is(.pb-pedal--fuzz, .pb-pedal--dist, .pb-pedal--delay, .pb-pedal--amp) .pb-knob__cap { background: radial-gradient(circle at 34% 26%, #FFF9EA, #DCCFB2 60%, #9C8E72); }
+:is(.pb-pedal--fuzz, .pb-pedal--dist, .pb-pedal--delay, .pb-pedal--amp) .pb-knob__cap::before { background: repeating-conic-gradient(#B5A88B 0 6deg, #F0E5CB 6deg 12deg); }
+:is(.pb-pedal--fuzz, .pb-pedal--dist, .pb-pedal--delay, .pb-pedal--amp) .pb-knob__cap::after { background: linear-gradient(145deg, #FFFAEC, #D3C6A8 75%); }
+:is(.pb-pedal--fuzz, .pb-pedal--dist, .pb-pedal--delay, .pb-pedal--amp) .pb-knob__cap i { background: #241C15; }
+:is(.pb-pedal--comp, .pb-pedal--chorus, .pb-pedal--gate, .pb-levels) .pb-knob__cap { background: conic-gradient(from 20deg, #F3F1EC, #8C8983 60deg, #D9D6CF 110deg, #77746E 170deg, #EFECE6 230deg, #96938C 290deg, #F3F1EC); }
+:is(.pb-pedal--comp, .pb-pedal--chorus, .pb-pedal--gate, .pb-levels) .pb-knob__cap::before { background: repeating-conic-gradient(#5E5B56 0 5deg, #C9C6BF 5deg 10deg); }
+:is(.pb-pedal--comp, .pb-pedal--chorus, .pb-pedal--gate, .pb-levels) .pb-knob__cap::after { background: conic-gradient(from 40deg, #FBFAF7, #A9A69F 70deg, #E9E6E0 130deg, #9A978F 200deg, #F4F2ED 260deg, #B3B0A8 320deg, #FBFAF7); }
+:is(.pb-pedal--comp, .pb-pedal--chorus, .pb-pedal--gate, .pb-levels) .pb-knob__cap i { background: #1D1712; }
+
+/* The print, and the name in the pedal's own hand */
+.pb-art { flex: 1; min-height: 0; width: 118px; margin: 8px 0 2px; overflow: hidden; opacity: .92; }
+.pb-doors { opacity: calc(1 - .8 * var(--light, 1)); }
+.pb-slide { transform: translateX(calc((var(--light, 1) - .5) * -26px)); }
+.fp .pb-name { flex: none; font-size: 21px; font-weight: 900; font-stretch: 100%; letter-spacing: -.03em; line-height: 24px; color: inherit; cursor: inherit; white-space: nowrap; }
+.pb-pedal--gate .pb-name { font-stretch: 125%; }
+.pb-pedal--comp .pb-name { font-stretch: 125%; font-size: 26px; }
+.pb-pedal--drive .pb-name { font-stretch: 84%; font-style: italic; font-size: 24px; }
+.pb-pedal--dist .pb-name { font-stretch: 70%; font-size: 27px; }
+.pb-pedal--fuzz .pb-name { font-stretch: 125%; font-size: 31px; letter-spacing: -.06em; }
+.pb-pedal--chorus .pb-name { font-weight: 500; font-stretch: 118%; }
+.pb-pedal--phaser .pb-name { font-stretch: 125%; letter-spacing: -.05em; }
+.pb-pedal--trem .pb-name { font-stretch: 74%; font-size: 26px; font-weight: 700; }
+.pb-pedal--delay .pb-name { font-weight: 300; font-stretch: 125%; font-size: 24px; }
+.pb-pedal--reverb .pb-name { font-stretch: 88%; font-weight: 600; font-size: 25px; }
+
+/* Lamp and footswitch */
+.pb-lamp { position: absolute; left: 22px; bottom: 32px; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid #B9B4AA; box-shadow: 0 1px 2px rgba(0, 0, 0, .6), 0 0 calc(16px * var(--light, 1)) calc(3px * var(--light, 1)) rgba(255, 74, 40, .75);
+  background: radial-gradient(circle at 38% 32%, #FFE3D2, #FF4A28 45%, #B81D08); background-color: #400; }
+.pb-pedal[data-off] .pb-lamp { box-shadow: 0 1px 2px rgba(0, 0, 0, .6); background: radial-gradient(circle at 38% 32%, #8A4A40, #3B0F0A 60%); }
+.pb-pedal:not([data-off]) .pb-lamp { filter: brightness(calc(.35 + .65 * var(--light, 1))); }
+.fp .pb-switch { flex: none; display: grid; place-items: center; width: 56px; height: 54px; margin-top: 6px; border-radius: 50%; }
+.pb-switch b { position: relative; width: 44px; height: 44px; background: conic-gradient(from 10deg, #F2EFE9, #8D8A84 50deg, #D8D5CE 100deg, #6F6C67 160deg, #E6E3DC 220deg, #8A8781 280deg, #F2EFE9); clip-path: polygon(25% 4%, 75% 4%, 100% 50%, 75% 96%, 25% 96%, 0 50%); }
+.pb-switch { filter: drop-shadow(3px 5px 4px rgba(0, 0, 0, .55)); }
+.pb-switch b::before { content: ""; position: absolute; inset: 6px; border-radius: 50%; background: #2A2724; }
+.pb-switch b::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; background: radial-gradient(circle at 36% 28%, #FFF, #C9C5BD 32%, #7E7A73 70%, #B9B5AC); }
+.pb-switch:active b::after { inset: 9.5px; filter: brightness(.86); }
+.pb-pedal[data-off] :is(.pb-art, .pb-name) { opacity: .5; }
+
+/* The wah is a plate for the whole foot */
+.pb-pedal--wah { width: 132px; padding-top: 10px; border-radius: 16px 16px 22px 22px; }
+.pb-treadle { width: 104px; height: 158px; perspective: 420px; margin-bottom: 8px; }
+.pb-treadle > div { display: grid; place-items: end center; width: 100%; height: 100%; box-sizing: border-box; padding-bottom: 12px; border-radius: 14px 14px 9px 9px; cursor: ns-resize; touch-action: none; transform: rotateX(calc((.45 - var(--live, var(--pos))) * 46deg)); background: linear-gradient(transparent 118px, #2B2825 118px), repeating-linear-gradient(#0B0A0A 0 5px, #423D38 5px 6px, #2B2825 6px 12px); box-shadow: inset 0 1px 1px rgba(255, 255, 255, .35), inset 0 0 0 4px #2B2825, 0 calc(4px + 14px * (1 - var(--live, var(--pos)))) 14px rgba(0, 0, 0, .75); }
+.pb-treadle b { font-size: 25px; font-weight: 900; font-stretch: 125%; letter-spacing: -.05em; line-height: 20px; }
+.pb-pedal--wah > .pb-name { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+.pb-pedal--wah { flex-flow: row wrap; justify-content: space-between; align-content: flex-start; padding-inline: 14px; }
+.pb-pedal--wah .pb-knobs { width: auto; order: 1; }
+.pb-pedal--wah .pb-lamp { left: 60px; bottom: 16px; }
+.pb-pedal--wah .pb-switch { order: 2; margin-top: 14px; transform: scale(.86); }
+
+/* The amp: a wooden cabinet in black cloth, a brass panel, the speakers behind the weave */
+.pb-pedal--amp { width: 348px; padding: 12px; border-radius: 10px; background-size: 60px, auto; }
+.pb-panel { display: flex; align-items: center; gap: 8px; width: 100%; box-sizing: border-box; padding: 10px 10px 7px; border-radius: 4px; color: #241A10; background: linear-gradient(100deg, #B98F45, #E9CC87 28%, #C79D50 55%, #EBD193 78%, #B08639); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .55), inset 0 -1px 1px rgba(0, 0, 0, .4), 0 1px 3px rgba(0, 0, 0, .7); }
+.pb-panel .pb-knobs { flex: 1; gap: 0; justify-content: space-between; }
+.pb-keys { display: flex; }
+.pb-panel .pb-keys { flex-direction: column; gap: 3px; }
+.fp .pb-panel .pb-keys button { height: 21px; padding: 0 7px; border-radius: 3px; text-align: left; font-size: 12px; font-weight: 700; }
+.fp .pb-panel .pb-keys button[aria-checked=true] { background: #241A10; color: #F3DDA6; }
+.pb-grille { position: relative; flex: 1; width: 100%; margin-top: 10px; border-radius: 5px; overflow: hidden; background: #0D0B0A; box-shadow: inset 0 0 0 2px #8B6A34, inset 0 6px 16px #000; }
+.pb-grille::after { content: ""; position: absolute; inset: 2px; border-radius: 4px; pointer-events: none; background: repeating-linear-gradient(45deg, rgba(196, 160, 98, .26) 0 1px, transparent 1px 4px), repeating-linear-gradient(-45deg, rgba(120, 92, 52, .3) 0 1px, transparent 1px 4px); }
+.pb-cab { display: flex; justify-content: center; align-items: center; }
+.pb-grille > .pb-cab { position: absolute; inset: 0; gap: 16px; }
+.pb-grille > .pb-cab i { flex: none; width: 118px; height: 118px; border-radius: 50%; transform: scale(calc(1 + .045 * var(--push, 0))); background: radial-gradient(circle, #A2968A 0 4%, #5E554C 17%, #1B1815 19%, #4B443C 21% 46%, #2B2621 63%, #756B5F 66% 68%, #332D28 70% 84%, #AEA291 87% 90%, #3A342E 94%); }
+.pb-grille > .pb-cab[data-count="4"] { display: grid; grid-template-columns: repeat(2, auto); gap: 1px 66px; place-content: center; }
+.pb-grille > .pb-cab[data-count="4"] i { width: 62px; height: 62px; }
+.pb-cabs { position: absolute; z-index: 1; right: 7px; bottom: 7px; padding: 2px; border-radius: 5px; background: rgba(13, 11, 10, .88); }
+.fp .pb-cabs button { display: grid; place-items: center; width: 27px; height: 25px; border-radius: 4px; color: #E9CC87; opacity: .65; }
+.fp .pb-cabs button:hover { opacity: 1; }
+.fp .pb-cabs button[aria-checked=true] { opacity: 1; background: #E9CC87; color: #1D1712; }
+.pb-cabs .pb-cab { flex-wrap: wrap; gap: 1.5px; width: 18px; }
+.pb-cabs .pb-cab i { width: 7.5px; height: 7.5px; border-radius: 50%; box-shadow: inset 0 0 0 1.6px currentColor; }
+.pb-cabs .pb-cab[data-count="1"] i { width: 13px; height: 13px; }
+.pb-pedal--amp .pb-name { align-self: flex-start; margin: 8px 0 0 4px; font-size: 24px; font-style: italic; font-stretch: 110%; color: #E9CC87; }
+.pb-pedal--amp .pb-switch { position: absolute; right: 14px; bottom: 5px; width: 40px; height: 34px; margin: 0; transform: scale(.72); }
+.pb-pedal--amp .pb-lamp { left: auto; right: 66px; bottom: 15px; }
+.pb-pedal[data-off].pb-pedal--amp .pb-cab { opacity: .6; }
+
+/* The shelf: what is not on the board, at a size to pick from */
+.fp-deck:has(.pb-shelf) { padding: 8px 14px 10px; }
+.fp-deck__row:has(> .pb-shelf) { min-height: 0; align-items: center; gap: 14px; flex-wrap: nowrap; }
+.pb-shelf { display: flex; gap: 6px; flex: 1; min-width: 0; min-height: 92px; overflow-x: auto; scrollbar-width: none; }
+.fp .pb-small { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; min-width: 58px; padding: 6px 4px 3px; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--bone); }
+.fp .pb-small:hover { background: rgba(242, 239, 234, .09); }
+.pb-small__box { display: flex; flex-direction: column; align-items: center; justify-content: space-between; width: 38px; height: 62px; box-sizing: border-box; padding: 5px 3px 4px; border-radius: 5px; color: var(--print); background: linear-gradient(158deg, color-mix(in srgb, white 24%, var(--paint)), var(--paint) 40%, color-mix(in srgb, black 24%, var(--paint))); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .35), inset -1px -1px 1px rgba(0, 0, 0, .4), 3px 5px 7px rgba(0, 0, 0, .5); transition: transform .12s; }
+.pb-small:hover .pb-small__box { transform: translateY(-3px); }
+.pb-small__box span { display: flex; gap: 2px; }
+.pb-small__box i { width: 8px; height: 8px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #5B5650, #121110 70%); }
+.pb-small__box svg { width: 30px; height: 15px; overflow: hidden; }
+.pb-small__box b { width: 12px; height: 12px; border-radius: 50%; background: radial-gradient(circle at 36% 28%, #FFF, #A9A59D 45%, #6F6B65); }
+.pb-small__box[data-kind=amp] { width: 74px; }
+.pb-small__box[data-kind=wah] { border-radius: 6px 6px 9px 9px; }
+.pb-levels { display: flex; gap: 12px; flex: none; padding-left: 14px; border-left: 1px solid rgba(242, 239, 234, .14); color: var(--bone); }
+.pb-levels .pb-knob { min-width: 52px; }
+
+.fp:has(> .pb-floor) { overflow: hidden auto; }
+@container (max-width: 560px) { .fp .pb-floor { flex: 1 0 398px; } }
+@media (prefers-reduced-motion: reduce) { .pb-pedal:not([data-held]), .pb-small__box { transition: none; } }

@@ -15,15 +15,18 @@ function freeTrack() {
 }
 
 /** Opens a kit: one channel whose keys are the drums, on a mixer track with the kit's effects. */
-export async function openDrumKit(kit, name = kit.name) {
+export const openDrumKit = (kit, name = kit.name) => openWithEffects({
+  type: 'sample', name, color: kit.color, presetId: `factory:${kit.id}`,
+  pads: kit.pads, multiSamples: padRecordings(kit.pads), oneShot: true, cutItself: false, pianoRoll: true,
+}, kit.effects);
+
+/** Opens an instrument on a mixer track of its own with effects on it: [[type, settings], ...] */
+export async function openWithEffects(instrument, effects) {
   const id = `inst-${uuidv4()}`;
   const track = freeTrack();
-  useInstrumentsStore.getState().handleAddNewInstrument({
-    id, type: 'sample', name, color: kit.color, mixerTrackId: track, presetId: `factory:${kit.id}`,
-    pads: kit.pads, multiSamples: padRecordings(kit.pads), oneShot: true, cutItself: false, pianoRoll: true,
-  });
-  useMixerStore.getState().setTrackColor(track, kit.color);
-  for (const [i, effect] of kit.effects.entries()) {
+  useInstrumentsStore.getState().handleAddNewInstrument({ ...instrument, id, mixerTrackId: track });
+  useMixerStore.getState().setTrackColor(track, instrument.color);
+  for (const [i, effect] of effects.entries()) {
     if (i) await wait(BETWEEN_EFFECTS_MS);
     useMixerStore.getState().handleMixerEffectAdd(track, ...effect);
   }

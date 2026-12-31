@@ -4,6 +4,7 @@ import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { NewMark } from '@/components/common/NewMark';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
 import { DRUM_KITS } from '@/config/drumKits';
+import { GUITAR_RIGS, riggedInstrument } from '@/config/guitarRigs';
 import { instrumentKind } from '@/config/instrumentNames';
 import { recordingById, recordingOf } from '@/config/layers';
 import { LAYERED_PRESETS, layeredInstrument } from '@/config/layeredPresets';
@@ -25,6 +26,7 @@ const GROUPS = {
   all: { icon: 'sampler', en: 'All', tr: 'Tümü' },
   own: { icon: 'synth', en: 'Yours', tr: 'Senin seslerin' },
   kits: { icon: 'drum', en: 'Drum Kits', tr: 'Davul Kitleri' },
+  guitar: { icon: 'guitar', en: 'Guitar Rigs', tr: 'Pedallı Gitar' },
   layered: { icon: 'pad', en: 'Layered', tr: 'Katmanlı' },
   acoustic: { icon: 'guitar', en: 'Acoustic', tr: 'Akustik' },
   keys: { icon: 'keys', en: 'Keys', tr: 'Tuşlu' },
@@ -45,6 +47,13 @@ const kitItems = DRUM_KITS.map((kit) => ({
   make: (name) => ({ kit, name }),
 }));
 
+// A guitar with its amp and pedals: the made line says which recording it is
+const rigItems = GUITAR_RIGS.map((rig) => ({
+  key: `rig:${rig.id}`, group: 'guitar', name: rig.name, color: rig.color, added: rig.added, made: recordingById(rig.recording).name, icon: 'guitar',
+  played: { data: riggedInstrument(rig), phrase: rig.phrase, effects: rig.effects },
+  make: (name) => ({ rig: riggedInstrument(rig, name), effects: rig.effects }),
+}));
+
 const layeredItems = LAYERED_PRESETS.map((preset) => ({
   key: `layered:${preset.id}`, group: 'layered', name: preset.name, color: preset.color, added: preset.added,
   made: layerNames(recordingOf(preset), preset.patch.back), played: { data: layeredInstrument(preset), phrase: preset.phrase },
@@ -54,6 +63,7 @@ const layeredItems = LAYERED_PRESETS.map((preset) => ({
 
 const FACTORY = [
   ...kitItems,
+  ...rigItems,
   ...layeredItems,
   ...factoryItems(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, 'sample', MULTI_SAMPLER_PRESETS),
   ...factoryItems(INSTRUMENT_CATEGORIES.ZENITH_SYNTH, 'zenith', ZENITH_SYNTH_PRESETS),

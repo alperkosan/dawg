@@ -15,8 +15,8 @@
 .instrument-picker__close { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 5px; color: var(--zenith-text-secondary); }
 .instrument-picker__close:hover { background: var(--zenith-bg-tertiary); color: var(--zenith-text-primary); }
 
-.instrument-picker__rail { display: flex; flex-direction: column; gap: 2px; min-height: 0; padding: 4px 10px 10px; overflow-y: auto; }
-.instrument-picker__rail button { display: flex; flex: none; align-items: center; gap: 12px; height: 38px; padding: 0 10px; border-radius: 5px; color: var(--zenith-text-secondary); text-align: left; }
+.instrument-picker__rail { display: flex; flex-direction: column; gap: 1px; min-height: 0; padding: 4px 10px 10px; overflow-y: auto; }
+.instrument-picker__rail button { display: flex; flex: none; align-items: center; gap: 12px; height: 35px; padding: 0 10px; border-radius: 5px; color: var(--zenith-text-secondary); text-align: left; white-space: nowrap; }
 .instrument-picker__rail button:hover { color: var(--zenith-text-primary); }
 .instrument-picker__rail button[aria-pressed="true"] { background: var(--zenith-bg-tertiary); color: var(--zenith-text-primary); font-weight: 700; }
 .instrument-picker__rail .instrument-picker__ai { margin-top: auto; }
