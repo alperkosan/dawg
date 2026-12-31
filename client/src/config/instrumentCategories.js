@@ -151,6 +151,9 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'cello', name: 'Cello', added: '2026-12-26', color: '#b45309', multiSamples: STUDIO_RECORDINGS.cello, ...dieAway(650) },
       { id: 'spiccato-strings', name: 'Spiccato Strings', added: '2026-12-29', color: '#dc2626', multiSamples: STUDIO_RECORDINGS['spiccato-strings'], ...dieAway(420) },
       { id: 'studio-strings', name: 'Studio Strings', color: '#ec4899', multiSamples: STUDIO_RECORDINGS['strings-studio'], ...ringOut(650) },
+      // In front of a layered sound only: by themselves they are not yet as good as the others
+      { id: 'harp', name: 'Harp', added: '2026-12-31', color: '#a3e635', multiSamples: STUDIO_RECORDINGS.harp, ...dieAway(2200), layeredOnly: true },
+      { id: 'marimba', name: 'Marimba', added: '2026-12-31', color: '#ea580c', multiSamples: STUDIO_RECORDINGS.marimba, ...dieAway(900), layeredOnly: true },
       // The first generation stays for the ones who like it
       {
         id: 'velvet-rhodes-mk1',

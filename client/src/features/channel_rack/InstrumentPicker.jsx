@@ -34,7 +34,7 @@ const GROUPS = {
   fx: { icon: 'fx', en: 'FX', tr: 'Efekt' },
 };
 
-const factoryItems = (category, type, groups) => Object.entries(groups).flatMap(([group, { presets }]) => presets.map((preset) => ({
+const factoryItems = (category, type, groups) => Object.entries(groups).flatMap(([group, { presets }]) => presets.filter(({ layeredOnly }) => !layeredOnly).map((preset) => ({
   key: `${category}:${preset.id}`, group, type, name: preset.name, color: preset.color, presetName: preset.presetName, multiSamples: preset.multiSamples, added: preset.added,
   make: (name) => createInstrumentFromPreset(category, preset, { customName: name }),
 })));

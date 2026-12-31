@@ -89,6 +89,8 @@ const FITS = {
   vibraphone: ['rec:alto-flute', 'nova:Angelic Choir Pad', 'nova:Lush Horizon Strings', 'rec:cello', 'nova:Ethereal Glass Pad', 'rec:choir-oh'],
   cello: ['rec:choir-ah', 'rec:alto-flute', 'rec:choir-oh', 'nova:Obsidian Tension Pad', 'nova:Dark Noir Atmos', 'rec:studio-strings'],
   'spiccato-strings': ['rec:cello', 'nova:Dark Noir Atmos', 'rec:choir-ah', 'rec:studio-strings', 'nova:Obsidian Tension Pad'],
+  harp: ['nova:Glass Tide', 'nova:Dark Noir Atmos', 'rec:studio-strings', 'nova:Airline Pad', 'nova:Solar Drift Pad', 'nova:Ethereal Glass Pad'],
+  marimba: ['nova:Dark Noir Atmos', 'nova:Glass Tide', 'nova:Solar Drift Pad', 'nova:Airline Pad', 'nova:Juno Dream Pad', 'nova:Lush Horizon Strings'],
   'studio-strings': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Ethereal Glass Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh'],
 };
 const ALIKE = { 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };

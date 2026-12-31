@@ -7,7 +7,7 @@ import { backOf, recordingById } from './layers';
  */
 const fit = (home, octave, cut, dark, attack, level, gain) => ({ home, octave, cut, dark, attack, level, gain });
 
-// id, name, colour, recording in front, sound behind it (see layers.js), phrase, [at, amount], [decay, sustain] of the recording, fit
+// id, name, colour, recording in front, sound behind it (see layers.js), phrase, [at, amount], [decay, sustain] of the recording, fit, { tone: Hz above which the recording is softer, added }
 export const LAYERED_PRESETS = [
   ['midnight-grand', 'Midnight Grand', '#6d7fd1', 'concert-grand-piano', 'nova:Juno Dream Pad', 'arpeggio', [0.2, 0.46], [680, 88.8], fit(65, 0, 200, 0, 0.235, -11, -0.78)],
   ['chapel-keys', 'Chapel Keys', '#c9a45c', 'concert-grand-piano', 'nova:Angelic Choir Pad', 'slow', [0.3, 0.26], [1020, 96.6], fit(65, 0, 200, -6, 0.391, -18.4, 0.14)],
@@ -43,13 +43,25 @@ export const LAYERED_PRESETS = [
   ['after-hours', 'After Hours', '#ea907c', 'vocal-chop', 'rec:studio-strings', 'line', [0.22, 0.3], [520, 82], fit(60, 0, 185, -3, 0.18, -12, -0.5)],
   ['short-bow', 'Short Bow', '#cc895e', 'spiccato-strings', 'rec:cello', 'arpeggio', [0.13, 0.24], [300, 48], fit(57, 0, 120, -2, 0.06, -13, -0.6)],
   ['grey-cathedral', 'Grey Cathedral', '#a3a9b5', 'studio-strings', 'rec:choir-ah', 'slow', [0.4, 0.32], [900, 94.7], fit(60, 0, 150, 0, 0.661, -9.2, -0.21)],
-].map(([id, name, color, recording, behind, phrase, [at, amount], [decay, sustain], found]) => {
+  ['moon-current', 'Moon Current', '#8fb8de', 'harp', 'nova:Glass Tide', 'arpeggio', [0.3, 0.5], [1020, 86.6], fit(66, 0, 210, -11, 0.49, -5.9, -0.72), { tone: 4500, added: '2026-12-31' }],
+  ['velvet-bramble', 'Velvet Bramble', '#7a4a6b', 'harp', 'nova:Dark Noir Atmos', 'arpeggio', [0.25, 0.39], [850, 92.1], fit(66, 0, 210, -1, 0.345, -8.1, -0.76), { tone: 4500, added: '2026-12-31' }],
+  ['ivory-stair', 'Ivory Stair', '#d8cdb4', 'harp', 'rec:studio-strings', 'slow', [0.35, 0.31], [1190, 95.1], fit(66, 0, 210, -12, 0.488, -10.5, -0.04), { tone: 4500, added: '2026-12-31' }],
+  ['high-cirrus', 'High Cirrus', '#b5d3dc', 'harp', 'nova:Airline Pad', 'arpeggio', [0.25, 0.44], [850, 89.8], fit(66, 0, 210, -13, 0.326, -7.9, -0.73), { tone: 4500, added: '2026-12-31' }],
+  ['amber-veil', 'Amber Veil', '#d9a24a', 'harp', 'nova:Solar Drift Pad', 'arpeggio', [0.25, 0.44], [850, 89.8], fit(66, 0, 210, -9, 0.372, -9.1, -0.75), { tone: 4500, added: '2026-12-31' }],
+  ['frozen-fountain', 'Frozen Fountain', '#86d0d6', 'harp', 'nova:Ethereal Glass Pad', 'arpeggio', [0.25, 0.4], [850, 91.7], fit(66, 0, 210, -11, 0.364, -8.3, -0.78), { tone: 4500, added: '2026-12-31' }],
+  ['driftwood-night', 'Driftwood Night', '#5a5f73', 'marimba', 'nova:Dark Noir Atmos', 'arpeggio', [0.25, 0.49], [850, 87.2], fit(69, 0, 220, -8, 0.326, -8.3, -0.5), { tone: 4500, added: '2026-12-31' }],
+  ['cedar-haze', 'Cedar Haze', '#a9764f', 'marimba', 'nova:Juno Dream Pad', 'arpeggio', [0.2, 0.44], [680, 89.8], fit(69, -1, 220, -12, 0.37, -3.9, -0.51), { tone: 4500, added: '2026-12-31' }],
+  ['hollow-reef', 'Hollow Reef', '#4a9c93', 'marimba', 'nova:Glass Tide', 'arpeggio', [0.25, 0.5], [850, 86.6], fit(69, -1, 220, -14, 0.405, -3.5, -0.48), { tone: 4500, added: '2026-12-31' }],
+  ['warm-timber', 'Warm Timber', '#cf7f45', 'marimba', 'nova:Solar Drift Pad', 'arpeggio', [0.25, 0.51], [850, 86], fit(69, -1, 220, -15, 0.348, -7.1, -0.48), { tone: 4500, added: '2026-12-31' }],
+  ['paper-canopy', 'Paper Canopy', '#c3cf9a', 'marimba', 'nova:Airline Pad', 'arpeggio', [0.25, 0.56], [850, 82.8], fit(69, -1, 220, -17, 0.322, -5.3, -0.43), { tone: 4500, added: '2026-12-31' }],
+  ['linen-shore', 'Linen Shore', '#e2cfa6', 'marimba', 'nova:Lush Horizon Strings', 'arpeggio', [0.25, 0.53], [850, 84.8], fit(69, -1, 220, -16, 0.372, -4.2, -0.46), { tone: 4500, added: '2026-12-31' }],
+].map(([id, name, color, recording, behind, phrase, [at, amount], [decay, sustain], found, { tone, added = '2026-12-26' } = {}]) => {
   const { multiSamples, envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release, releaseShape } = recordingById(recording);
   const { sound } = backOf(behind);
   const front = { envelopeEnabled, attack, decay: ownDecay, sustain: ownSustain, release };
   return {
-    id, name, color, phrase, multiSamples, front: recording, back: behind, added: '2026-12-26',
-    patch: { recording, ...front, releaseShape, decay, sustain, cutItself: false, back: { ...sound, at, amount, start: { at, amount }, front, fit: found } },
+    id, name, color, phrase, multiSamples, front: recording, back: behind, added,
+    patch: { recording, ...front, releaseShape, decay, sustain, cutItself: false, ...(tone && { filterCutoff: tone }), back: { ...sound, at, amount, start: { at, amount }, front, fit: found } },
   };
 });
 

@@ -20,5 +20,6 @@
 | `drums/kits/dry-room`, `open-shell` | Big Rusty Drums (https://github.com/sfzinstruments/karoryfer.big-rusty-drums) and Frankensnare (https://github.com/sfzinstruments/karoryfer.frankensnare), Karoryfer Samples | CC0, microphones mixed, tuned, equalized, saturated and placed in a small room |
 | `drums/kits/circuit-808` | Roland TR-808 recorded by Michael Fischer (https://github.com/tidalcycles/sounds-tr808-fischer) | CC0, tuned, saturated and placed in a small room; drums recorded once have slightly varied takes |
 | `instruments/studio/strings-studio`, `drums/trap` | synthesised for DAWG | own work |
+| `instruments/studio/harp`, `marimba` | Versilian Community Sample Library (https://github.com/sgossner/VCSL) | CC0, shortened, tuned, levelled, evened out between notes and placed in a small room |
 
 CC BY asks for credit where the sounds are distributed. Music made with them needs none.
