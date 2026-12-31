@@ -15,6 +15,7 @@ import { ControlDeck } from './components/ControlDeck';
 
 import './SampleEditorV3.css';
 import { speakers } from '@/lib/audio/speakers';
+import { channelFromSound } from '@/lib/audio/sampleChannel';
 
 // AudioClipControls: Mixer routing & preview for arrangement audio clips (shared/unique)
 const AudioClipControls = ({ editorClipData, isPlaying, onPreviewToggle }) => {
@@ -226,17 +227,11 @@ const SampleEditorV3 = ({ instrument }) => {
     }
   }, [instrumentBuffer, stopPreview]);
 
-  const makeChannel = useCallback((slices) => {
-    const asset = audioAssetManager.getAsset(editorClipData.assetId);
-    const store = useInstrumentsStore.getState();
-    const before = new Set(store.instruments.map((i) => i.id));
-    store.handleAddNewInstrument({
-      name: editorClipData.name, type: 'sample', url: asset?.url || editorClipData.assetId, assetId: editorClipData.assetId,
-      audioBuffer: instrumentBuffer?.get ? instrumentBuffer.get() : instrumentBuffer, slices, cutItself: true,
-    });
-    const added = useInstrumentsStore.getState().instruments.find((i) => !before.has(i.id));
-    if (added) usePanelsStore.getState().handleEditInstrument(added);
-  }, [editorClipData, instrumentBuffer]);
+  const makeChannel = useCallback((slices) => channelFromSound({
+    name: editorClipData.name, assetId: editorClipData.assetId, slices, cutItself: true,
+    url: audioAssetManager.getAsset(editorClipData.assetId)?.url,
+    buffer: instrumentBuffer?.get ? instrumentBuffer.get() : instrumentBuffer,
+  }), [editorClipData, instrumentBuffer]);
 
   const handlePreviewToggle = useCallback(() => {
     if (isPlaying) {

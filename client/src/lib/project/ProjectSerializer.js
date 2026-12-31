@@ -15,6 +15,7 @@ import { syncClipReferences, useArrangementStore, TRACK_COLORS } from '@/store/u
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
 import { VOICING } from '@/lib/audio/synth/voicing.js';
+import { withTheirSounds } from '@/lib/audio/sampleChannel.js';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { replaceWorkspace, workspaceSignal } from './workspaceLifetime';
@@ -550,6 +551,8 @@ export class ProjectSerializer {
 
       // ✅ CRITICAL: Preload samples BEFORE creating instruments
       if (projectData.instruments) {
+        projectData = { ...projectData, instruments: await withTheirSounds(projectData.instruments) };
+        signal.throwIfAborted();
         await this._preloadProjectSamples(projectData, signal);
         signal.throwIfAborted();
       }

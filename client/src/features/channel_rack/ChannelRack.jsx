@@ -18,8 +18,10 @@ import EventBus from '@/lib/core/EventBus';
 
 // ✅ PERFORMANCE: Local throttle utility removed - now using optimized scroll utilities
 import { useCompactStudio } from '@/hooks/useCompactStudio';
-import { ChevronDown, Copy, X, Download, Plus, Snowflake, SlidersHorizontal, Upload } from 'lucide-react';
+import { ChevronDown, Copy, X, Download, Plus, Snowflake, AudioWaveform, SlidersHorizontal, Upload } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
+import { channelFromSound } from '@/lib/audio/sampleChannel';
+import { apiClient } from '@/services/api.js';
 import { RackRows, RackSteps } from './RackBars';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import InstrumentRow from './InstrumentRow';
@@ -50,6 +52,12 @@ const selectChannelRackVisibility = (state) => {
   return true;
 };
 
+
+// The window cuts off what hangs out of it, so a long menu scrolls inside
+const fitMenu = (menu) => {
+  const rack = menu?.closest('.channel-rack-layout');
+  if (rack) menu.style.maxHeight = `${Math.max(160, rack.getBoundingClientRect().bottom - menu.getBoundingClientRect().top - 8)}px`;
+};
 
 function ChannelRackComponent() {
   const { t } = useLocale();
@@ -531,22 +539,29 @@ function ChannelRackComponent() {
     setIsPatternDropdownOpen(false);
   }, [renamePattern, activePatternId, patterns]);
 
-  const handleQuickRenderActivePattern = useCallback(async () => {
+  // The active pattern as sound: into the list of the arrangement, or as a Sampler channel of its own
+  const renderActivePattern = async (toSampler) => {
     if (!activePatternId || isRenderingPatternAudio) return;
     setIsPatternDropdownOpen(false);
+    const { data = {}, name = '' } = patterns[activePatternId] || {};
+    if (!Object.values(data).some((notes) => notes?.length)) {
+      apiClient.showToast(t('rack.renderEmpty'), 'info');
+      return;
+    }
     setIsRenderingPatternAudio(true);
     try {
-      await consolidationService.quickRenderPattern(activePatternId, {
-        tailMode: 'leave',
-        includeTrackEffects: true,
-        includeMasterEffects: false
-      });
+      const sound = await consolidationService.quickRenderPattern(activePatternId, { listed: !toSampler });
+      if (toSampler) {
+        channelsBeforeAdd.current = useInstrumentsStore.getState().instruments.length;
+        await channelFromSound({ name: sound.name, buffer: sound.audioBuffer });
+      } else apiClient.showToast(t('rack.rendered', { name: sound.name }), 'success');
     } catch (err) {
       console.error('❌ Quick pattern render failed:', err);
+      apiClient.showToast(t('rack.renderFailed', { name }), 'error', 6000);
     } finally {
       setIsRenderingPatternAudio(false);
     }
-  }, [activePatternId, isRenderingPatternAudio]);
+  };
 
   return (
     <div
@@ -582,7 +597,7 @@ function ChannelRackComponent() {
             </button>
 
             {isPatternDropdownOpen && (
-              <div className="channel-rack-layout__pattern-dropdown">
+              <div className="channel-rack-layout__pattern-dropdown" ref={fitMenu}>
                 <div className="channel-rack-layout__pattern-list">
                   {patternOrder.map((patternId) => (
                     <button
@@ -622,12 +637,21 @@ function ChannelRackComponent() {
                   </button>
                   <button
                     className="channel-rack-layout__pattern-action"
-                    onClick={handleQuickRenderActivePattern}
+                    onClick={() => renderActivePattern(true)}
                     disabled={isRenderingPatternAudio}
-                    title="Pattern'i 1:1 Audio Clip olarak render al (Arrangement → Audio sekmesine eklenir)"
+                    title={t('rack.toSamplerHint')}
+                  >
+                    <AudioWaveform size={14} />
+                    {t('rack.toSampler')}
+                  </button>
+                  <button
+                    className="channel-rack-layout__pattern-action"
+                    onClick={() => renderActivePattern(false)}
+                    disabled={isRenderingPatternAudio}
+                    title={t('rack.toClipHint')}
                   >
                     <Snowflake size={14} />
-                    {isRenderingPatternAudio ? 'Rendering...' : 'Audio Clip\'e Çevir'}
+                    {t('rack.toClip')}
                   </button>
                   {patternOrder.length > 1 && (
                     <button
@@ -653,9 +677,9 @@ function ChannelRackComponent() {
           <button
             type="button"
             className="channel-rack-layout__mgmt-btn"
-            onClick={handleQuickRenderActivePattern}
+            onClick={() => renderActivePattern(false)}
             disabled={isRenderingPatternAudio}
-            title="Aktif pattern'i 1:1 Audio Clip olarak render al"
+            title={t('rack.toClipHint')}
           >
             <Snowflake size={13} />
           </button>

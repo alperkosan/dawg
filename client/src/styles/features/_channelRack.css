@@ -133,7 +133,7 @@
   border-radius: var(--zenith-radius-md, 3px);
   box-shadow: var(--zenith-shadow-lg);
   min-width: 200px;
-  overflow: hidden;
+  overflow: hidden auto;
 }
 
 .channel-rack-layout__pattern-list {

@@ -9,9 +9,11 @@
  */
 
 import React, { useState } from 'react';
-import { Plus, Search, Snowflake, Loader2 } from 'lucide-react';
+import { AudioWaveform, Plus, Search, Snowflake, Loader2 } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { channelFromAsset } from '@/lib/audio/sampleChannel';
+import { apiClient } from '@/services/api.js';
 import { useArrangementTexts } from '../arrangementTexts';
 import './PatternBrowser.css';
 
@@ -65,6 +67,10 @@ export function PatternBrowser({
         durationBeats: sample.durationBeats || 4
       };
     }
+  };
+
+  const toSampler = async ({ assetId, name }) => {
+    if (!await channelFromAsset(assetId, { name })) apiClient.showToast(t.soundMissing, 'info');
   };
 
   const handleDragEnd = () => {
@@ -199,6 +205,16 @@ export function PatternBrowser({
                     {[sample.durationBeats > 0 && span(sample.durationBeats), t.kinds[sample.type]].filter(Boolean).join(', ')}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className="pattern-browser-render-btn"
+                  onClick={(e) => { e.stopPropagation(); toSampler(sample); }}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  title={t.toSampler}
+                  aria-label={t.toSampler}
+                >
+                  <AudioWaveform size={12} />
+                </button>
               </div>
             ))
           ) : (

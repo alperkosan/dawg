@@ -549,6 +549,7 @@ class ConsolidationService {
     const opts = {
       ...DEFAULT_CONSOLIDATION_OPTIONS,
       replaceInstances: false,
+      listed: true, // false: only the sound, for a channel of its own
       ...options
     };
 
@@ -607,6 +608,7 @@ class ConsolidationService {
         ? Math.max(patternDurationBeats, renderResult.renderedDurationBeats)
         : patternDurationBeats;
       const sampleName = opts.customName || `${pattern.name || patternId} (Audio)`;
+      if (!opts.listed) return { name: sampleName, patternId, audioBuffer: renderResult.audioBuffer };
 
       const { assetId } = await registerConsolidatedAsset(renderResult.audioBuffer, {
         name: sampleName,

@@ -1,6 +1,8 @@
 import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { useState, useCallback } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { channelFromAsset } from '@/lib/audio/sampleChannel';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 
 export const useSampleDrop = () => {
@@ -38,6 +40,14 @@ export const useSampleDrop = () => {
             const sounds = await useFileBrowserStore.getState().uploadFiles(e.dataTransfer.files);
             if (signal.aborted) return;
             sounds.forEach(({ name, url }) => handleAddNewInstrument({ name, url, type: 'sample' }));
+            return;
+        }
+
+        // A sound from the list of the arrangement
+        const assetId = e.dataTransfer.getData('application/x-dawg-audio');
+        if (assetId) {
+            const name = useProjectAudioStore.getState().samples.find((s) => s.assetId === assetId)?.name;
+            await channelFromAsset(assetId, { name });
             return;
         }
 
