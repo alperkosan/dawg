@@ -1,14 +1,12 @@
 /**
- * ❄️ CONSOLIDATE MODAL (FL Studio-Style Render & Replace Dialog)
- *
- * Compact, keyboard-friendly options dialog triggered via Ctrl+Alt+C
- * or "Consolidate Options..." for clips, tracks, and patterns.
+ * Asked before clips, a track or a pattern become audio: what goes into the sound. Where it goes was chosen in the menu.
+ * The answer is kept for the next time and for quick render.
  */
 
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Snowflake, X, Loader2 } from 'lucide-react';
-import { DEFAULT_CONSOLIDATION_OPTIONS } from '@/lib/audio/ConsolidationService';
+import { AudioWaveform, X, Loader2 } from 'lucide-react';
+import { renderSettings } from '@/lib/audio/renderSettings';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ConsolidateModal.css';
@@ -17,10 +15,8 @@ const TAIL_MODES = ['leave', 'cut', 'wrap'];
 
 export function ConsolidateModal({
   isOpen,
-  targetType = 'clips', // 'clips' | 'track' | 'pattern'
   title: givenTitle,
   subtitle = '',
-  defaultPlacement = 'replace',
   isRendering = false,
   progress = 0,
   error = null,
@@ -30,19 +26,9 @@ export function ConsolidateModal({
   const texts = useArrangementTexts();
   const t = texts.render;
   const title = givenTitle || t.title;
-  const [tailMode, setTailMode] = useState(DEFAULT_CONSOLIDATION_OPTIONS.tailMode);
-  const [includeTrackEffects, setIncludeTrackEffects] = useState(true);
-  const [includeMasterEffects, setIncludeMasterEffects] = useState(false);
-  const [placement, setPlacement] = useState(defaultPlacement);
-  const [rangeMode, setRangeMode] = useState('clips');
-  const [replaceInstances, setReplaceInstances] = useState(false);
-
-  useEffect(() => {
-    if (isOpen) {
-      setPlacement(defaultPlacement);
-    }
-  }, [isOpen, defaultPlacement]);
-
+  const [tailMode, setTailMode] = useState(() => renderSettings().tailMode);
+  const [includeTrackEffects, setIncludeTrackEffects] = useState(() => renderSettings().includeTrackEffects);
+  const [includeMasterEffects, setIncludeMasterEffects] = useState(() => renderSettings().includeMasterEffects);
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e) => {
@@ -57,10 +43,7 @@ export function ConsolidateModal({
         onConfirm?.({
           tailMode,
           includeTrackEffects,
-          includeMasterEffects,
-          placement,
-          rangeMode,
-          replaceInstances
+          includeMasterEffects
         });
         return true;
       }
@@ -72,7 +55,7 @@ export function ConsolidateModal({
     return () => {
       ShortcutManager.unregisterContext('CONSOLIDATE_MODAL');
     };
-  }, [isOpen, isRendering, tailMode, includeTrackEffects, includeMasterEffects, placement, rangeMode, replaceInstances, onConfirm, onClose]);
+  }, [isOpen, isRendering, tailMode, includeTrackEffects, includeMasterEffects, onConfirm, onClose]);
 
   if (!isOpen) return null;
 
@@ -81,10 +64,7 @@ export function ConsolidateModal({
     onConfirm?.({
       tailMode,
       includeTrackEffects,
-      includeMasterEffects,
-      placement,
-      rangeMode,
-      replaceInstances
+      includeMasterEffects
     });
   };
 
@@ -102,7 +82,7 @@ export function ConsolidateModal({
       <div className="consolidate-modal" role="dialog" aria-modal="true" aria-label={title}>
         <div className="consolidate-modal-header">
           <div className="consolidate-modal-title-wrap">
-            <Snowflake size={15} className="consolidate-modal-icon" />
+            <AudioWaveform size={15} className="consolidate-modal-icon" />
             <div>
               <h3 className="consolidate-modal-title">{title}</h3>
               {subtitle && <div className="consolidate-modal-subtitle">{subtitle}</div>}
@@ -139,56 +119,6 @@ export function ConsolidateModal({
             </div>
           </div>
 
-          {/* Placement (for clips / track) */}
-          {targetType !== 'pattern' && (
-            <div className="consolidate-field">
-              <label className="consolidate-label">{t.placement}</label>
-              <div className="consolidate-seg-row">
-                <button
-                  type="button"
-                  className={`consolidate-seg-btn ${placement === 'replace' ? 'active' : ''}`}
-                  onClick={() => setPlacement('replace')}
-                  disabled={isRendering}
-                >
-                  {t.replace}
-                </button>
-                <button
-                  type="button"
-                  className={`consolidate-seg-btn ${placement === 'mute_and_new_track' ? 'active' : ''}`}
-                  onClick={() => setPlacement('mute_and_new_track')}
-                  disabled={isRendering}
-                >
-                  {t.newTrack}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Track Start Range (for track consolidation) */}
-          {targetType === 'track' && (
-            <div className="consolidate-field">
-              <label className="consolidate-label">{t.range}</label>
-              <div className="consolidate-seg-row">
-                <button
-                  type="button"
-                  className={`consolidate-seg-btn ${rangeMode === 'clips' ? 'active' : ''}`}
-                  onClick={() => setRangeMode('clips')}
-                  disabled={isRendering}
-                >
-                  {t.fromClip}
-                </button>
-                <button
-                  type="button"
-                  className={`consolidate-seg-btn ${rangeMode === 'song_start' ? 'active' : ''}`}
-                  onClick={() => setRangeMode('song_start')}
-                  disabled={isRendering}
-                >
-                  {t.fromSong}
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* FX & Fidelity Checkboxes */}
           <div className="consolidate-field">
             <label className="consolidate-label">{t.sound}</label>
@@ -219,20 +149,6 @@ export function ConsolidateModal({
                 </span>
               </label>
 
-              {targetType === 'pattern' && (
-                <label className="consolidate-check">
-                  <input
-                    type="checkbox"
-                    checked={replaceInstances}
-                    onChange={(e) => setReplaceInstances(e.target.checked)}
-                    disabled={isRendering}
-                  />
-                  <span>
-                    <strong>{t.everywhere}</strong>
-                    <small>{t.everywhereHint}</small>
-                  </span>
-                </label>
-              )}
             </div>
           </div>
 
@@ -277,7 +193,6 @@ export function ConsolidateModal({
               </>
             ) : (
               <>
-                <Snowflake size={13} />
                 <span>{texts.toAudio}</span>
               </>
             )}

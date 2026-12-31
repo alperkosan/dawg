@@ -5,12 +5,10 @@
  * selections, and entire arrangement tracks into faithful 1:1 Audio Clips to
  * free CPU headroom while keeping everything 100% reversible (Unfreeze / Ctrl+Z).
  *
- * Workflows supported:
- * 1. consolidateClip(clipId, options)       — Single clip -> 1:1 Audio Clip (Replace or Mute)
- * 2. consolidateSelection(clipIds, options) — Multi-clip selection -> 1 merged Audio Clip (Ctrl+Alt+C)
- * 3. consolidateTrack(trackId, options)     — Entire track -> 1 seamless Audio Clip (FL "Consolidate this track")
- * 4. quickRenderPattern(patternId, options) — Pattern -> Audio tab (+ optional replace all instances)
- * 5. unfreezeClip(clipId)                   — 1-click non-destructive restore of original clip(s)
+ * As in FL Studio:
+ * 1. consolidateClips(clipIds, options)     : a selection becomes one audio clip on a free track, its clips are muted
+ * 2. consolidateTrack(trackId, options)     : the same for every clip of a track
+ * 3. quickRenderPattern(patternId, options) : a pattern goes to the Audio tab, or takes the place of its clips
  */
 
 import { getRenderEngine } from './RenderEngine.js';
@@ -37,8 +35,7 @@ export const DEFAULT_CONSOLIDATION_OPTIONS = {
   tailMode: 'leave',           // 'leave' | 'cut' | 'wrap'
   includeTrackEffects: true,   // Bake mixer insert FX + sends (1:1 sound!)
   includeMasterEffects: false, // NEVER double-apply Master FX/Limiter on consolidated clips!
-  placement: 'replace',        // 'replace' (in-place, reversible) | 'mute_and_new_track' (FL track style)
-  rangeMode: 'clips',          // 'clips' (from first clip) | 'song_start' (from Bar 1 / beat 0)
+  rangeMode: 'clips',          // 'clips' (from the first clip) | 'song_start' (from Bar 1 / beat 0)
   normalize: false             // Keep exact 1:1 mix levels by default
 };
 
@@ -324,23 +321,7 @@ class ConsolidationService {
   }
 
   /**
-   * 1. Consolidate a single clip (Pattern or Audio) into a 1:1 frozen Audio Clip.
-   */
-  async consolidateClip(clipId, options = {}) {
-    const arrangementStore = useArrangementStore.getState();
-    const clip = arrangementStore.arrangementClips.find(c => c.id === clipId);
-    if (!clip) {
-      throw new Error(`Clip ${clipId} not found`);
-    }
-    return this.consolidateClips([clipId], {
-      placement: 'replace',
-      ...options,
-      customName: options.customName || `${clip.name || 'Clip'} (Audio)`
-    });
-  }
-
-  /**
-   * 2. Consolidate one or more selected clips (FL Studio Ctrl+Alt+C).
+   * 1. Consolidate one or more selected clips (FL Studio Ctrl+Alt+C).
    */
   async consolidateClips(clipIds, options = {}) {
     if (this.isConsolidating) {
@@ -416,39 +397,8 @@ class ConsolidationService {
         }
       });
 
-      await ensureTrackAudioRoutingReady();
-
-      // Determine target track & placement mode:
-      // - If multiple tracks are selected with 'replace', mute originals & put consolidated clip on a new track
-      //   (or on top-most selected track if single track).
-      let targetTrackId = firstClip.trackId;
-      let effectivePlacement = opts.placement;
-      if (distinctTrackIds.length > 1 && effectivePlacement === 'replace') {
-        effectivePlacement = 'mute_and_new_track';
-      }
-
-      if (effectivePlacement === 'mute_and_new_track') {
-        const newTrackId = await useArrangementStore.getState().addArrangementTrack(
-          opts.newTrackName || `${clipName}`
-        );
-        targetTrackId = newTrackId || firstClip.trackId;
-      }
-
-      // Route consolidated clip cleanly:
-      // - When track FX are baked (default), set mixerChannelId = null so it passes through
-      //   the arrangement track's clean unity insert (TrackHeader Vol/Pan/Mute/Solo work, ZERO double FX!).
-      //   If the target track's TrackHeader volume/pan was non-default before replacement, route straight to 'master'
-      //   so level stays exact 1:1.
-      const targetTrackObj = useArrangementStore.getState().arrangementTracks.find(t => t.id === targetTrackId);
-      const isTrackUnity = !targetTrackObj || (
-        Math.abs((targetTrackObj.volume ?? 1) - 1) < 0.001 &&
-        Math.abs(targetTrackObj.pan ?? 0) < 0.001
-      );
-      const mixerChannelId = isTrackUnity ? null : 'master';
-
       const newClipData = {
-        type: 'audio',
-        trackId: targetTrackId,
+        type: 'audio', // its track is a free one with nothing set, so the effects and levels in it are heard once
         startTime: renderResult.rangeStartBeats,
         duration: clipDurationBeats,
         assetId,
@@ -456,7 +406,7 @@ class ConsolidationService {
         gain: 0,
         fadeIn: 0,
         fadeOut: 0,
-        mixerChannelId,
+        mixerChannelId: null,
         name: clipName,
         color: '#06b6d4', // Crisp frozen cyan (FL-inspired)
         muted: false,
@@ -465,13 +415,10 @@ class ConsolidationService {
         isFromExport: true,
         originalPattern: targetClips.length === 1 ? firstClip.patternId || null : null,
         frozenSource: {
-          mode: effectivePlacement === 'replace' ? 'replace' : 'mute',
-          originalClips: effectivePlacement === 'replace'
-            ? targetClips.map(c => JSON.parse(JSON.stringify(c)))
-            : [],
-          mutedClipIds: effectivePlacement !== 'replace'
-            ? targetClips.map(c => c.id)
-            : [],
+          mode: 'mute',
+          originalClips: [],
+          mutedClipIds: targetClips.map(c => c.id),
+          rangeMode: opts.rangeMode,
           tailMode: opts.tailMode,
           includeTrackEffects: opts.includeTrackEffects,
           includeMasterEffects: opts.includeMasterEffects,
@@ -485,8 +432,11 @@ class ConsolidationService {
       const newClipId = useArrangementStore.getState().applyConsolidatedClip({
         sourceClipIds: targetClips.map(c => c.id),
         newClip: newClipData,
-        mode: effectivePlacement === 'replace' ? 'replace' : 'mute'
+        mode: 'mute',
+        trackName: opts.trackName || clipName
       });
+      const { arrangementClips, arrangementTracks } = useArrangementStore.getState();
+      const placedOn = arrangementClips.find(c => c.id === newClipId)?.trackId;
 
       return {
         clipId: newClipId,
@@ -497,7 +447,7 @@ class ConsolidationService {
         selectionDurationBeats: renderResult.selectionDurationBeats,
         sampleRate: renderResult.sampleRate,
         sourceCount: targetClips.length,
-        mode: effectivePlacement,
+        trackName: arrangementTracks.find(t => t.id === placedOn)?.name || '',
         timingsMs: renderResult.timingsMs
       };
     } finally {
@@ -506,7 +456,7 @@ class ConsolidationService {
   }
 
   /**
-   * 3. Consolidate an entire Arrangement Track (FL Studio "Consolidate this track").
+   * 2. Consolidate an entire Arrangement Track (FL Studio "Consolidate this track").
    */
   async consolidateTrack(trackId, options = {}) {
     const arrangementStore = useArrangementStore.getState();
@@ -523,17 +473,14 @@ class ConsolidationService {
     return this.consolidateClips(
       trackClips.map(c => c.id),
       {
-        placement: 'replace',
-        rangeMode: 'clips',
         ...options,
-        customName: options.customName || `${track.name} (Frozen)`,
-        newTrackName: `${track.name} (Audio)`
+        customName: options.customName || `${track.name} (Audio)`
       }
     );
   }
 
   /**
-   * 4. Quick Render a Pattern into the Project Audio Library (FL Picker Panel "Quick render as audio clip").
+   * 3. Quick Render a Pattern into the Project Audio Library (FL Picker Panel "Quick render as audio clip").
    * Optionally replaces all instances of this pattern on the timeline with frozen audio clips
    * sharing the single rendered AudioBuffer (zero redundant rendering!).
    */
@@ -620,54 +567,9 @@ class ConsolidationService {
         }
       });
 
-      let replacedClipIds = [];
-      if (opts.replaceInstances) {
-        await ensureTrackAudioRoutingReady();
-        const matchingClips = useArrangementStore.getState().arrangementClips.filter(
-          c => c.type === 'pattern' && c.patternId === patternId && !c.muted
-        );
-
-        for (const srcClip of matchingClips) {
-          const clipDuration = opts.tailMode === 'leave'
-            ? Math.max(srcClip.duration || patternDurationBeats, renderedBeats)
-            : (srcClip.duration || patternDurationBeats);
-          const newId = useArrangementStore.getState().applyConsolidatedClip({
-            sourceClipIds: [srcClip.id],
-            mode: 'replace',
-            newClip: {
-              type: 'audio',
-              trackId: srcClip.trackId,
-              startTime: srcClip.startTime,
-              duration: clipDuration,
-              assetId,
-              sampleOffset: 0,
-              gain: 0,
-              fadeIn: 0,
-              fadeOut: 0,
-              mixerChannelId: null,
-              name: sampleName,
-              color: '#06b6d4',
-              muted: false,
-              locked: false,
-              isFrozen: true,
-              isFromExport: true,
-              originalPattern: patternId,
-              frozenSource: {
-                mode: 'replace',
-                originalClips: [JSON.parse(JSON.stringify(srcClip))],
-                mutedClipIds: [],
-                tailMode: opts.tailMode,
-                includeTrackEffects: opts.includeTrackEffects,
-                includeMasterEffects: opts.includeMasterEffects,
-                bpm,
-                sampleRate,
-                frozenAt: Date.now()
-              }
-            }
-          });
-          if (newId) replacedClipIds.push(newId);
-        }
-      }
+      const replacedClipIds = opts.replaceInstances
+        ? await this._replaceInstances(patternId, { assetId, renderedBeats, patternDurationBeats, sampleName, bpm, sampleRate, instruments, mixerTracks, opts })
+        : [];
 
       return {
         assetId,
@@ -683,6 +585,65 @@ class ConsolidationService {
     } finally {
       this.isConsolidating = false;
     }
+  }
+
+  /**
+   * Audio in the place of every clip of the pattern. A clip that was cut or stretched plays another part of it, so
+   * each such part is rendered as it stands; clips that play the same share one sound.
+   */
+  async _replaceInstances(patternId, { assetId, renderedBeats, patternDurationBeats, sampleName, bpm, sampleRate, instruments, mixerTracks, opts }) {
+    const { patterns, arrangementClips } = useArrangementStore.getState();
+    const partOf = (clip) => ({ patternOffset: Number(clip.patternOffset || clip.offset || 0), duration: clip.duration || patternDurationBeats });
+    const keyOf = (part) => `${part.patternOffset}|${part.duration}`;
+    const sources = arrangementClips.filter(c => c.type === 'pattern' && c.patternId === patternId && !c.muted);
+    const sounds = new Map([[keyOf({ patternOffset: 0, duration: patternDurationBeats }), { assetId, beats: renderedBeats, name: sampleName }]]);
+
+    for (const part of sources.map(partOf)) {
+      if (sounds.has(keyOf(part))) continue;
+      const result = await getRenderEngine().renderClipsToAudio([{ id: `__part_${patternId}`, type: 'pattern', patternId, startTime: 0, ...part, muted: false }], {
+        patterns, instruments, mixerTracks, bpm, sampleRate,
+        includeTrackEffects: opts.includeTrackEffects,
+        includeMasterEffects: opts.includeMasterEffects,
+        tailMode: opts.tailMode,
+        rangeStartBeats: 0,
+        rangeEndBeats: part.duration,
+        onProgress: opts.onProgress
+      });
+      const beats = opts.tailMode === 'leave' ? Math.max(part.duration, result.renderedDurationBeats) : part.duration;
+      const name = `${sampleName} ${sounds.size + 1}`;
+      const made = await registerConsolidatedAsset(result.audioBuffer, {
+        name, type: 'frozen', durationBeats: beats, originalPattern: patternId,
+        metadata: { bpm, patternId, tailMode: opts.tailMode, includeTrackEffects: opts.includeTrackEffects, includeMasterEffects: opts.includeMasterEffects }
+      });
+      sounds.set(keyOf(part), { assetId: made.assetId, beats, name });
+    }
+
+    await ensureTrackAudioRoutingReady();
+    const store = useArrangementStore.getState();
+    const now = new Map(store.arrangementClips.map(c => [c.id, c])); // one may have gone or changed meanwhile
+    const placed = [];
+    // The fader and pan of a track move recordings, not patterns: past them, or the sound would change its level
+    const plain = new Set(store.arrangementTracks.filter(t => Math.abs((t.volume ?? 1) - 1) < 0.001 && Math.abs(t.pan ?? 0) < 0.001).map(t => t.id));
+    store.asOneUndoStep(() => sources.forEach(({ id }) => {
+      const clip = now.get(id);
+      const sound = clip && !clip.muted && clip.patternId === patternId && sounds.get(keyOf(partOf(clip)));
+      if (!sound) return;
+      placed.push(store.applyConsolidatedClip({
+        sourceClipIds: [id],
+        mode: 'replace',
+        newClip: {
+          type: 'audio', trackId: clip.trackId, startTime: clip.startTime, duration: sound.beats, assetId: sound.assetId,
+          sampleOffset: 0, gain: 0, fadeIn: 0, fadeOut: 0, mixerChannelId: plain.has(clip.trackId) ? null : 'master', name: sound.name, color: '#06b6d4',
+          muted: false, locked: false, isFrozen: true, isFromExport: true, originalPattern: patternId,
+          frozenSource: {
+            mode: 'replace', originalClips: [JSON.parse(JSON.stringify(clip))], mutedClipIds: [],
+            tailMode: opts.tailMode, includeTrackEffects: opts.includeTrackEffects, includeMasterEffects: opts.includeMasterEffects,
+            bpm, sampleRate, frozenAt: Date.now()
+          }
+        }
+      }));
+    }));
+    return placed.filter(Boolean);
   }
 
   /**
@@ -715,6 +676,12 @@ class ConsolidationService {
     let sourceClips = Array.isArray(frozenSource?.originalClips) && frozenSource.originalClips.length > 0
       ? frozenSource.originalClips.map(c => ({ ...c, muted: false }))
       : null;
+
+    // Clips that were muted instead of taken away are still in the song
+    if (!sourceClips && frozenSource?.mutedClipIds?.length) {
+      const muted = arrangementStore.arrangementClips.filter(c => frozenSource.mutedClipIds.includes(c.id));
+      if (muted.length === frozenSource.mutedClipIds.length) sourceClips = muted.map(c => ({ ...c, muted: false }));
+    }
 
     if (!sourceClips && clip.originalPattern && patterns[clip.originalPattern]) {
       const pattern = patterns[clip.originalPattern];
@@ -758,7 +725,8 @@ class ConsolidationService {
         sampleRate,
         includeTrackEffects,
         includeMasterEffects,
-        tailMode
+        tailMode,
+        rangeStartBeats: frozenSource?.rangeMode === 'song_start' ? 0 : null
       });
 
       if (signal.aborted || !renderResult?.audioBuffer) return null;

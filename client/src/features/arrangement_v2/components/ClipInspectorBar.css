@@ -230,36 +230,6 @@
   color: var(--zenith-on-error, #ffffff);
 }
 
-.arr-v2-inspector-badge.frozen {
-  background: rgba(6, 182, 212, 0.18);
-  color: light-dark(#057685, #67e8f9);
-  border-color: rgba(34, 211, 238, 0.5);
-}
-
-.arr-v2-inspector-btn--freeze {
-  background: rgba(6, 182, 212, 0.14);
-  border-color: rgba(34, 211, 238, 0.48);
-  color: light-dark(#057685, #67e8f9);
-}
-
-.arr-v2-inspector-btn--freeze:hover:not(:disabled) {
-  background: #0891b2;
-  border-color: #22d3ee;
-  color: #ffffff;
-}
-
-.arr-v2-inspector-btn--unfreeze {
-  background: rgba(249, 115, 22, 0.14);
-  border-color: rgba(251, 146, 60, 0.5);
-  color: light-dark(#a35402, #fdba74);
-}
-
-.arr-v2-inspector-btn--unfreeze:hover:not(:disabled) {
-  background: #ea580c;
-  border-color: #fb923c;
-  color: #ffffff;
-}
-
 .arr-v2-inspector-btn:disabled {
   opacity: 0.55;
   cursor: wait;

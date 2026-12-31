@@ -17,7 +17,7 @@ import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
 import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
-import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2, Snowflake, Flame, Loader2 } from 'lucide-react';
+import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2 } from 'lucide-react';
 import { TRACK_COLORS } from '@/store/useArrangementStore';
 import { useArrangementTexts } from '../arrangementTexts';
 import './TrackHeader.css';
@@ -31,11 +31,7 @@ export function TrackHeader({
   onDelete,
   onDuplicate,
   onReorder,
-  onConsolidateTrack,
-  onUnfreezeTrack,
-  hasClips = false,
-  isTrackFrozen = false,
-  isConsolidating = false,
+  onMenu,
   canDelete = true,
   isSelected = false
 }) {
@@ -111,6 +107,12 @@ export function TrackHeader({
       className={`arr-v2-track-header ${trackClassName} ${isSelected ? 'selected' : ''} ${track.locked ? 'locked' : ''} ${isDragOver ? 'drag-over' : ''}`}
       style={{ height: `${height}px` }}
       onDoubleClick={onDoubleClick}
+      onContextMenu={(e) => {
+        if (isEditing || !onMenu) return; // the text field has its own
+        e.preventDefault();
+        e.stopPropagation();
+        onMenu(e, { rename: () => handleNameDoubleClick(e) });
+      }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('application/x-dawg-track-index')) {
           e.preventDefault();
@@ -168,30 +170,6 @@ export function TrackHeader({
 
             {!isEditing && (
               <div className="arr-v2-track-top-actions">
-                {isTrackFrozen && onUnfreezeTrack ? (
-                  <button
-                    type="button"
-                    className="arr-v2-track-micro-btn arr-v2-track-micro-btn--unfreeze"
-                    disabled={isConsolidating}
-                    onClick={(e) => { e.stopPropagation(); onUnfreezeTrack(); }}
-                    title={t.toPatterns}
-                  >
-                    <Flame size={11} />
-                  </button>
-                ) : hasClips && onConsolidateTrack ? (
-                  <button
-                    type="button"
-                    className="arr-v2-track-micro-btn arr-v2-track-micro-btn--freeze"
-                    disabled={isConsolidating}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onConsolidateTrack(e.shiftKey);
-                    }}
-                    title={t.toAudio}
-                  >
-                    {isConsolidating ? <Loader2 size={11} className="arr-v2-spin" /> : <Snowflake size={11} />}
-                  </button>
-                ) : null}
                 {onDuplicate && (
                   <button
                     type="button"

@@ -34,7 +34,8 @@ const useInsideWindow = (ref, sideOf) => {
         if (!box) return;
         const up = Math.min(Math.max(0, box.bottom + EDGE - window.innerHeight), Math.max(0, box.top - EDGE));
         const out = box.right + EDGE - window.innerWidth;
-        const left = out <= 0 ? 0 : sideOf ? box.width + sideOf(ref.current) : out;
+        // On a phone neither side has room: it then covers its parent rather than leave the window
+        const left = out <= 0 ? 0 : Math.min(sideOf ? box.width + sideOf(ref.current) : out, Math.max(out, box.left - EDGE));
         if (up || left) setStyle({ transform: `translate(${-left}px, ${-up}px)` });
     }, [ref, sideOf]);
     return style;
@@ -46,7 +47,7 @@ const SubMenu = ({ options, onClose }) => {
     const ref = useRef(null);
     const inside = useInsideWindow(ref, parentWidth);
     return (
-        <ul ref={ref} className="absolute left-full -top-1 w-48 p-1" style={{ ...menuPanelStyle, ...inside }}>
+        <ul ref={ref} className="absolute left-full -top-1 min-w-[12rem] w-max p-1 z-10" style={{ ...menuPanelStyle, ...inside }}>
             {options.map((option, index) => (
                 <MenuItem key={generateUniqueKey(option, index)} option={option} onClose={onClose} />
             ))}
@@ -57,12 +58,14 @@ const SubMenu = ({ options, onClose }) => {
 const MenuItem = ({ option, onClose }) => {
     const [isSubMenuOpen, setIsSubMenuOpen] = useState(false);
     const [isHovered, setIsHovered] = useState(false);
+    const byFinger = useRef(false);
 
     const handleMouseEnter = () => {
         setIsHovered(true);
-        if (option.children) setIsSubMenuOpen(true);
+        if (option.children && !option.disabled) setIsSubMenuOpen(true);
     };
     const handleMouseLeave = () => {
+        if (byFinger.current) return; // the browser can say so after a tap, wherever the mouse was last
         setIsHovered(false);
         if (option.children) setIsSubMenuOpen(false);
     };
@@ -72,19 +75,21 @@ const MenuItem = ({ option, onClose }) => {
     }
 
     return (
-        <li onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} className="relative">
+        <li onMouseEnter={handleMouseEnter} onMouseLeave={handleMouseLeave} onPointerDown={(e) => { byFinger.current = e.pointerType !== 'mouse'; }} className="relative">
             <button
+              disabled={option.disabled}
               onClick={() => {
                 if (option.action) {
                     option.action();
                     onClose();
-                }
+                } else if (option.children) setIsSubMenuOpen(true);
               }}
               className="w-full flex items-center justify-between text-left px-3 py-1.5 text-sm transition-colors"
               style={{
                 borderRadius: 'var(--zenith-radius-sm)',
-                backgroundColor: isHovered ? 'rgba(var(--zenith-accent-cool-rgb), 0.18)' : 'transparent',
-                color: isHovered ? 'var(--zenith-accent-cool)' : 'var(--zenith-text-primary)',
+                opacity: option.disabled ? 0.4 : 1,
+                backgroundColor: isHovered && !option.disabled ? 'rgba(var(--zenith-accent-cool-rgb), 0.18)' : 'transparent',
+                color: isHovered && !option.disabled ? 'var(--zenith-accent-cool)' : 'var(--zenith-text-primary)',
               }}
             >
               <div className="flex items-center gap-2">

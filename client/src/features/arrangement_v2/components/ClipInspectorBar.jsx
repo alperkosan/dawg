@@ -8,7 +8,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Combine, Snowflake, Flame, Loader2, SlidersHorizontal } from 'lucide-react';
+import { Volume2, VolumeX, Copy, Trash2, Sparkles, Edit3, Music, Combine, SlidersHorizontal } from 'lucide-react';
 import { useArrangementTexts } from '../arrangementTexts';
 import './ClipInspectorBar.css';
 
@@ -40,9 +40,6 @@ export function ClipInspectorBar({
   onMakeUnique,
   onJoin,
   joinDisabled,
-  onConsolidateQuick,
-  onConsolidateOptions,
-  onUnfreeze,
   onOpenEditor,
   onColorChange
 }) {
@@ -139,23 +136,6 @@ export function ClipInspectorBar({
             <Combine size={13} />
             <span>{t.join}</span>
           </button>
-          {selectedClips.some(c => c.type !== 'automation') && (onConsolidateQuick || onConsolidateOptions) && (
-            <button
-              className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
-              disabled={isConsolidating}
-              onClick={(e) => {
-                if (e.shiftKey && onConsolidateOptions) {
-                  onConsolidateOptions(selectedClips.map(c => c.id));
-                } else {
-                  onConsolidateQuick?.(selectedClips.map(c => c.id));
-                }
-              }}
-              title={t.toAudioHint}
-            >
-              {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
-              <span>{isConsolidating ? texts.rendering : texts.toAudio}</span>
-            </button>
-          )}
           <button
             className="arr-v2-inspector-btn arr-v2-inspector-btn--danger"
             onClick={() => onDelete?.()}
@@ -186,8 +166,6 @@ export function ClipInspectorBar({
   // Single clip selected
   const isAudio = singleClip.type === 'audio';
   const isAutomation = singleClip.type === 'automation';
-  const isFrozen = Boolean(singleClip.isFrozen);
-  const canUnfreeze = Boolean(isFrozen && singleClip.frozenSource);
   const gainVal = typeof singleClip.gain === 'number' ? singleClip.gain : 0;
 
   return (
@@ -197,8 +175,8 @@ export function ClipInspectorBar({
       onClick={(e) => e.stopPropagation()}
     >
       <div className="arr-v2-inspector-group">
-        <span className={`arr-v2-inspector-badge ${isFrozen ? 'frozen' : isAudio ? 'audio' : isAutomation ? 'automation' : 'pattern'}`}>
-          {isFrozen ? t.frozen : isAudio ? t.audio : isAutomation ? t.automation : t.pattern}
+        <span className={`arr-v2-inspector-badge ${isAudio ? 'audio' : isAutomation ? 'automation' : 'pattern'}`}>
+          {isAudio ? t.audio : isAutomation ? t.automation : t.pattern}
         </span>
 
         <input
@@ -274,34 +252,6 @@ export function ClipInspectorBar({
           >
             <Sparkles size={13} />
             <span>{texts.makeUnique}</span>
-          </button>
-        )}
-
-        {canUnfreeze && onUnfreeze ? (
-          <button
-            className="arr-v2-inspector-btn arr-v2-inspector-btn--unfreeze"
-            disabled={isConsolidating}
-            onClick={() => onUnfreeze(singleClip.id)}
-            title={t.toPatternHint}
-          >
-            <Flame size={13} />
-            <span>{texts.toPattern}</span>
-          </button>
-        ) : !isAutomation && (onConsolidateQuick || onConsolidateOptions) && (
-          <button
-            className="arr-v2-inspector-btn arr-v2-inspector-btn--freeze"
-            disabled={isConsolidating}
-            onClick={(e) => {
-              if (e.shiftKey && onConsolidateOptions) {
-                onConsolidateOptions([singleClip.id]);
-              } else {
-                onConsolidateQuick?.([singleClip.id]);
-              }
-            }}
-            title={t.toAudioHint}
-          >
-            {isConsolidating ? <Loader2 size={13} className="arr-v2-spin" /> : <Snowflake size={13} />}
-            <span>{isConsolidating ? texts.rendering : texts.toAudio}</span>
           </button>
         )}
 

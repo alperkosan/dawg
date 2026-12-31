@@ -99,7 +99,7 @@
 }
 
 /* Until the row is used, the name gets their room */
-.arr-v2-track-header:not(:hover):not(:focus-within) .arr-v2-track-micro-btn:not(.arr-v2-track-micro-btn--unfreeze) {
+.arr-v2-track-header:not(:hover):not(:focus-within) .arr-v2-track-micro-btn {
   width: 0;
   margin-right: -2px;
   border-width: 0;
@@ -116,29 +116,6 @@
   background: var(--zenith-error);
   border-color: var(--zenith-error);
   color: var(--zenith-on-error, #ffffff);
-}
-
-.arr-v2-track-micro-btn--freeze {
-  color: light-dark(#057685, #67e8f9);
-}
-
-.arr-v2-track-micro-btn--freeze:hover:not(:disabled) {
-  background: #0891b2;
-  border-color: #22d3ee;
-  color: #ffffff;
-}
-
-.arr-v2-track-micro-btn--unfreeze {
-  opacity: 0.92;
-  color: light-dark(#a54c03, #fb923c);
-  background: rgba(249, 115, 22, 0.14);
-  border-color: rgba(251, 146, 60, 0.4);
-}
-
-.arr-v2-track-micro-btn--unfreeze:hover:not(:disabled) {
-  background: #ea580c;
-  border-color: #fb923c;
-  color: #ffffff;
 }
 
 /* Drag handle */

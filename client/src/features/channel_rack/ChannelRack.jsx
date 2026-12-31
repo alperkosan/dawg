@@ -20,6 +20,7 @@ import EventBus from '@/lib/core/EventBus';
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { ChevronDown, Copy, X, Download, Plus, Snowflake, AudioWaveform, SlidersHorizontal, Upload } from 'lucide-react';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
+import { renderSettings } from '@/lib/audio/renderSettings';
 import { channelFromSound } from '@/lib/audio/sampleChannel';
 import { apiClient } from '@/services/api.js';
 import { RackRows, RackSteps } from './RackBars';
@@ -550,7 +551,7 @@ function ChannelRackComponent() {
     }
     setIsRenderingPatternAudio(true);
     try {
-      const sound = await consolidationService.quickRenderPattern(activePatternId, { listed: !toSampler });
+      const sound = await consolidationService.quickRenderPattern(activePatternId, { ...(toSampler ? {} : renderSettings()), listed: !toSampler });
       if (toSampler) {
         channelsBeforeAdd.current = useInstrumentsStore.getState().instruments.length;
         await channelFromSound({ name: sound.name, buffer: sound.audioBuffer });

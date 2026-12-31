@@ -141,35 +141,6 @@
   line-height: 1.25;
 }
 
-.consolidate-seg-row {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
-}
-
-.consolidate-seg-btn {
-  padding: 7px 10px;
-  border-radius: 5px;
-  border: 1px solid var(--zenith-border-medium, rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1));
-  background: var(--zenith-bg-primary, #0b0c10);
-  color: var(--zenith-text-secondary, #cbd5e1);
-  font-size: 11px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
-}
-
-.consolidate-seg-btn:hover:not(:disabled) {
-  border-color: rgba(34, 211, 238, 0.45);
-  color: #ffffff;
-}
-
-.consolidate-seg-btn.active {
-  background: rgba(6, 182, 212, 0.14);
-  border-color: #22d3ee;
-  color: #ffffff;
-}
-
 .consolidate-checks {
   display: flex;
   flex-direction: column;

@@ -8,19 +8,20 @@
  * - Tabbed interface: Patterns | Audio
  */
 
-import React, { useState } from 'react';
-import { AudioWaveform, Plus, Search, Snowflake, Loader2 } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { AudioWaveform, Plus, Search, Loader2 } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { channelFromAsset } from '@/lib/audio/sampleChannel';
 import { apiClient } from '@/services/api.js';
+import ChannelContextMenu from '@/components/ChannelContextMenu';
 import { useArrangementTexts } from '../arrangementTexts';
 import './PatternBrowser.css';
 
 export function PatternBrowser({
   onQuickInsertPattern,
   onQuickInsertAudio,
-  onQuickRenderPattern,
+  onRenderPattern,
   renderingPatternId = null,
   isConsolidating = false
 }) {
@@ -71,6 +72,21 @@ export function PatternBrowser({
 
   const toSampler = async ({ assetId, name }) => {
     if (!await channelFromAsset(assetId, { name })) apiClient.showToast(t.soundMissing, 'info');
+  };
+
+  // As in the picker of FL
+  const [menu, setMenu] = useState(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = (e, patternId, disabled) => {
+    if (!onRenderPattern) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const render = (how) => () => onRenderPattern(patternId, { ...how, onDone: () => setActiveTab('audio') });
+    setMenu({ x: e.clientX, y: e.clientY, options: [
+      { label: t.quickRender, disabled, action: render({}) },
+      { label: t.render, disabled, action: render({ ask: true }) },
+      { label: t.renderReplace, disabled, action: render({ ask: true, replace: true }) }
+    ] });
   };
 
   const handleDragEnd = () => {
@@ -155,7 +171,8 @@ export function PatternBrowser({
                 onDoubleClick={() => onQuickInsertPattern?.(patternId)}
                 onDragStart={(e) => handleDragStart(e, patternId)}
                 onDragEnd={handleDragEnd}
-                title={t.insertHint}
+                onContextMenu={(e) => openMenu(e, patternId, isConsolidating || noteCount === 0)}
+                title={`${t.insertHint}\n${t.menuHint}`}
               >
                 <div className="pattern-icon">🎹</div>
                 <div className="pattern-info">
@@ -164,23 +181,7 @@ export function PatternBrowser({
                     {t.patternInfo(noteCount, steps / 4)}
                   </div>
                 </div>
-                {onQuickRenderPattern && noteCount > 0 && (
-                  <button
-                    type="button"
-                    className={`pattern-browser-render-btn ${renderingPatternId === patternId ? 'rendering' : ''}`}
-                    disabled={isConsolidating}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onQuickRenderPattern(patternId, { openOptions: e.shiftKey, onDone: () => setActiveTab('audio') });
-                    }}
-                    onDoubleClick={(e) => e.stopPropagation()}
-                    title={t.renderHint}
-                  >
-                    {renderingPatternId === patternId
-                      ? <Loader2 size={12} className="pattern-browser-spin" />
-                      : <Snowflake size={12} />}
-                  </button>
-                )}
+                {renderingPatternId === patternId && <Loader2 size={12} className="pattern-browser-spin" />}
               </div>
             );
           })
@@ -197,7 +198,7 @@ export function PatternBrowser({
                 title={t.insertHint}
               >
                 <div className="pattern-icon">
-                  {sample.type === 'frozen' ? '❄️' : sample.type === 'stem' ? '🎚️' : '🔊'}
+                  {sample.type === 'stem' ? '🎚️' : '🔊'}
                 </div>
                 <div className="pattern-info">
                   <div className="pattern-name">{sample.name}</div>
@@ -225,6 +226,7 @@ export function PatternBrowser({
           )
         )}
       </div>
+      {menu && <ChannelContextMenu {...menu} onClose={closeMenu} />}
     </div>
   );
 }

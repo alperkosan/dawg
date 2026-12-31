@@ -57,6 +57,21 @@ const trackOnLane = (id, get, set) => {
   return tracks[lane].id;
 };
 
+/** The first track under these clips that holds nothing and changes nothing; made when there is none. */
+const freeTrackBelow = (clipIds, name, get, set) => {
+  const { arrangementTracks: tracks, arrangementClips: clips } = get();
+  const sources = new Set(clips.filter(c => clipIds.includes(c.id)).map(c => c.trackId));
+  const used = new Set(clips.map(c => c.trackId));
+  const lowest = tracks.findLastIndex(track => sources.has(track.id));
+  const free = tracks.slice(lowest + 1).find(({ id, muted, solo, locked, volume, pan }) =>
+    !used.has(id) && !muted && !solo && !locked && Math.abs((volume ?? 1) - 1) < 0.001 && Math.abs(pan ?? 0) < 0.001);
+  if (free) return free.id;
+  const made = createArrangementTrack(name, tracks.length);
+  set({ arrangementTracks: [...tracks, made] });
+  if (get()._audioEngine || AudioEngineGlobal.get()) get()._syncArrangementTracksToAudioEngine();
+  return made.id;
+};
+
 /** The loop that is played follows what was set; which one that is depends on the mode (lib/core/loopRange). */
 const syncLoop = ({ switchOn = false } = {}) => {
   try {
@@ -1140,6 +1155,17 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     get()._notifyArrangementChanged({ type: 'muteClips', clipIds: ids, muted: shouldMute });
   },
 
+  /** Every clip of a track, muted or not: also those a consolidated clip took over from. */
+  muteArrangementTrackClips: (trackId, muted) => {
+    const ids = get().arrangementClips.filter(c => c.trackId === trackId && Boolean(c.muted) !== muted).map(c => c.id);
+    if (!ids.length) return 0;
+    const prevSnapshot = cloneArrangementSnapshot(get());
+    set({ arrangementClips: get().arrangementClips.map(c => (ids.includes(c.id) ? { ...c, muted } : c)) });
+    get().pushHistory({ type: 'MUTE_TRACK_CLIPS', trackId, muted, snapshot: prevSnapshot });
+    get()._notifyArrangementChanged({ type: 'muteClips', clipIds: ids, muted });
+    return ids.length;
+  },
+
   makeArrangementClipUnique: (clipId) => {
     const state = get();
     const clip = state.arrangementClips.find(c => c.id === clipId);
@@ -1170,9 +1196,10 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   /**
    * ❄️ Atomically apply a consolidated/frozen audio clip onto the arrangement timeline.
    * Supports both 'replace' (in-place replacement with embedded restore backup) and
-   * 'mute' (FL Studio-style mute originals + place consolidated clip on a new track).
+   * 'mute': the originals stay where they are, muted, and the new clip goes to the first free track below them
+   * (`trackName` names it when it has to be made).
    */
-  applyConsolidatedClip: ({ sourceClipIds = [], newClip, mode = 'replace' }) => {
+  applyConsolidatedClip: ({ sourceClipIds = [], newClip, mode = 'replace', trackName = null }) => {
     if (!newClip) return null;
     const state = get();
     const prevSnapshot = cloneArrangementSnapshot(state);
@@ -1182,6 +1209,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       ...newClip,
       id: newClip.id || `clip-${nanoid(8)}`
     };
+    if (mode === 'mute' && !createdClip.trackId) createdClip.trackId = freeTrackBelow(sourceClipIds, trackName, get, set);
 
     if (createdClip.type === 'audio' && createdClip.assetId) {
       audioAssetManager.addAssetReference(createdClip.assetId);

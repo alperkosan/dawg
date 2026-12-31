@@ -58,6 +58,8 @@ import { ConsolidateModal } from './components/ConsolidateModal';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager.js';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 import { consolidationService } from '@/lib/audio/ConsolidationService';
+import { keepRenderSettings, renderSettings } from '@/lib/audio/renderSettings';
+import ChannelContextMenu from '@/components/ChannelContextMenu';
 import { beatsInSong, getAudioClipDurationBeats } from '@/lib/utils/audioDuration';
 import { songTempoMap, useSongTempoMap } from '@/lib/automation/songTempoMap';
 import { StyleCache } from '@/lib/rendering/StyleCache';
@@ -67,13 +69,6 @@ import { knifeCuts, knifeSpan } from './knife';
 import './ArrangementPanelV2.css';
 import { ink } from '@/lib/rendering/themeInk';
 
-const clipsDialogTexts = (clips) => {
-  const { render, canvas } = arrangementTexts();
-  return {
-    title: clips.length === 1 ? render.clipTitle(clips[0].name || canvas.clip) : render.clipsTitle(clips.length),
-    subtitle: render.clipSub
-  };
-};
 
 
 /**
@@ -124,6 +119,7 @@ export function ArrangementPanelV2() {
   const addPatternClip = useArrangementStore(state => state.addArrangementPatternClip);
   const updateClip = useArrangementStore(state => state.updateArrangementClip);
   const asOneUndoStep = useArrangementStore(state => state.asOneUndoStep);
+  const muteTrackClips = useArrangementStore(state => state.muteArrangementTrackClips);
   const toggleClipsMute = useArrangementStore(state => state.toggleArrangementClipsMute);
   const makeClipUnique = useArrangementStore(state => state.makeArrangementClipUnique);
   const addMarker = useArrangementStore(state => state.addArrangementMarker);
@@ -917,71 +913,52 @@ export function ArrangementPanelV2() {
   const [consolidateProgress, setConsolidateProgress] = useState(0);
   const [consolidateError, setConsolidateError] = useState(null);
   const [renderingPatternId, setRenderingPatternId] = useState(null);
-  const [consolidateModal, setConsolidateModal] = useState(null);
+  const [renderDialog, setRenderDialog] = useState(null); // { title, subtitle, run(options) }
 
-  const handleOpenConsolidateModal = useCallback((config) => {
+  const openRenderDialog = useCallback((dialog) => {
     setConsolidateError(null);
     setConsolidateProgress(0);
-    setConsolidateModal(config);
+    setRenderDialog(dialog);
   }, []);
 
-  const handleQuickConsolidateClips = useCallback(async (clipIds, options = {}) => {
-    const ids = Array.isArray(clipIds) ? clipIds : [clipIds];
-    if (ids.length === 0 || isConsolidating) return;
-    setIsConsolidating(true);
-    setConsolidateProgress(0.1);
-    showHud((hud) => hud.rendering, 10000);
-    try {
-      const result = await consolidationService.consolidateClips(ids, {
-        ...options,
-        onProgress: ({ progress }) => setConsolidateProgress(progress)
-      });
-      showHud((hud) => hud.rendered(result.name, result.durationBeats), 2600);
-    } catch (err) {
-      console.error('❌ Consolidation failed:', err);
-      showHud((hud) => hud.renderFailed(err.message), 2800);
-    } finally {
-      setIsConsolidating(false);
-      setConsolidateProgress(0);
+  // Clips are muted where they stand and the audio goes to a free track below, as in FL
+  const askConsolidateClips = useCallback((clipIds, rangeMode = 'clips') => {
+    const { arrangementClips } = useArrangementStore.getState();
+    const heard = arrangementClips.filter(c => clipIds.includes(c.id) && !c.muted && c.type !== 'automation');
+    const { render, canvas } = arrangementTexts();
+    if (!heard.length) {
+      showHud((hud) => hud.allMuted);
+      return;
     }
-  }, [isConsolidating, showHud]);
+    openRenderDialog({
+      title: heard.length === 1 ? render.clipTitle(heard[0].name || canvas.clip) : render.clipsTitle(heard.length),
+      subtitle: render.clipSub,
+      run: (options) => consolidationService.consolidateClips(heard.map(c => c.id), { ...options, rangeMode })
+    });
+  }, [openRenderDialog, showHud]);
 
-  const handleQuickConsolidateTrack = useCallback(async (trackId, openOptions = false) => {
-    const track = useArrangementStore.getState().arrangementTracks.find(t => t.id === trackId);
-    const trackClips = useArrangementStore.getState().arrangementClips.filter(c => c.trackId === trackId && !c.muted);
-    if (!track || trackClips.length === 0) {
+  const askConsolidateTrack = useCallback((trackId, rangeMode = 'clips') => {
+    const { arrangementTracks, arrangementClips } = useArrangementStore.getState();
+    const track = arrangementTracks.find(tr => tr.id === trackId);
+    const heard = arrangementClips.filter(c => c.trackId === trackId && !c.muted && c.type !== 'automation');
+    if (!track || !heard.length) {
       showHud((hud) => hud.noActiveClips);
       return;
     }
+    const { render } = arrangementTexts();
+    openRenderDialog({
+      title: render.trackTitle(track.name),
+      subtitle: render.clipSub,
+      run: (options) => consolidationService.consolidateTrack(trackId, { ...options, rangeMode })
+    });
+  }, [openRenderDialog, showHud]);
 
-    if (openOptions) {
-      handleOpenConsolidateModal({
-        targetType: 'track',
-        trackId,
-        title: arrangementTexts().render.trackTitle(track.name),
-        subtitle: arrangementTexts().render.trackSub(trackClips.length),
-        defaultPlacement: 'replace'
-      });
-      return;
-    }
-
-    if (isConsolidating) return;
-    setIsConsolidating(true);
-    setConsolidateProgress(0.1);
-    showHud((hud) => hud.renderingOne(track.name), 10000);
-    try {
-      const result = await consolidationService.consolidateTrack(trackId, {
-        onProgress: ({ progress }) => setConsolidateProgress(progress)
-      });
-      showHud((hud) => hud.rendered(track.name, result.durationBeats), 2600);
-    } catch (err) {
-      console.error('❌ Track consolidation failed:', err);
-      showHud((hud) => hud.renderFailed(err.message), 2800);
-    } finally {
-      setIsConsolidating(false);
-      setConsolidateProgress(0);
-    }
-  }, [isConsolidating, handleOpenConsolidateModal, showHud]);
+  /** The shortcut and the menu: the selected clips, or else the selected track. */
+  const askConsolidateSelection = useCallback((rangeMode) => {
+    if (selectedClipIds.length) askConsolidateClips(selectedClipIds, rangeMode);
+    else if (tracks[selectedTrackIndex]) askConsolidateTrack(tracks[selectedTrackIndex].id, rangeMode);
+    else showHud((hud) => hud.pickFirst);
+  }, [selectedClipIds, selectedTrackIndex, tracks, askConsolidateClips, askConsolidateTrack, showHud]);
 
   const handleUnfreezeClip = useCallback((clipId) => {
     const restored = consolidationService.unfreezeClip(clipId);
@@ -992,75 +969,91 @@ export function ArrangementPanelV2() {
     }
   }, [showHud]);
 
-  const handleQuickRenderPattern = useCallback(async (patternId, { openOptions = false, onDone = null } = {}) => {
+  const handleRenderPattern = useCallback(async (patternId, { ask = false, replace = false, onDone = null } = {}) => {
     const pat = useArrangementStore.getState().patterns?.[patternId];
-    if (!pat) return;
-
-    if (openOptions) {
-      handleOpenConsolidateModal({
-        targetType: 'pattern',
-        patternId,
-        title: arrangementTexts().render.patternTitle(pat.name || patternId),
-        subtitle: arrangementTexts().render.patternSub,
-        defaultPlacement: 'replace',
-        onDone
+    if (!pat || isConsolidating) return;
+    const run = async (options) => {
+      setRenderingPatternId(patternId);
+      try {
+        const result = await consolidationService.quickRenderPattern(patternId, { ...options, replaceInstances: replace });
+        onDone?.(result);
+        return result;
+      } finally {
+        setRenderingPatternId(null);
+      }
+    };
+    if (ask) {
+      const { render } = arrangementTexts();
+      openRenderDialog({
+        title: (replace ? render.replaceTitle : render.patternTitle)(pat.name || patternId),
+        subtitle: replace ? render.replaceSub : render.patternSub,
+        run
       });
       return;
     }
-
-    if (isConsolidating) return;
     setIsConsolidating(true);
-    setRenderingPatternId(patternId);
     showHud((hud) => hud.renderingOne(pat.name || patternId), 10000);
     try {
-      const result = await consolidationService.quickRenderPattern(patternId);
-      onDone?.(result);
+      const result = await run(renderSettings());
       showHud((hud) => hud.renderedPattern(result.name, result.durationBeats), 2500);
     } catch (err) {
       console.error('❌ Quick pattern render failed:', err);
       showHud((hud) => hud.renderFailed(err.message), 2800);
     } finally {
       setIsConsolidating(false);
-      setRenderingPatternId(null);
     }
-  }, [isConsolidating, handleOpenConsolidateModal, showHud]);
+  }, [isConsolidating, openRenderDialog, showHud]);
 
-  const handleConfirmConsolidateModal = useCallback(async (options) => {
-    if (!consolidateModal || isConsolidating) return;
+  const handleRenderDialog = useCallback(async (options) => {
+    if (!renderDialog || isConsolidating) return;
+    keepRenderSettings(options);
     setIsConsolidating(true);
     setConsolidateError(null);
     setConsolidateProgress(0.08);
     try {
-      let result;
-      if (consolidateModal.targetType === 'track') {
-        result = await consolidationService.consolidateTrack(consolidateModal.trackId, {
-          ...options,
-          onProgress: ({ progress }) => setConsolidateProgress(progress)
-        });
-      } else if (consolidateModal.targetType === 'pattern') {
-        setRenderingPatternId(consolidateModal.patternId);
-        result = await consolidationService.quickRenderPattern(consolidateModal.patternId, {
-          ...options,
-          onProgress: ({ progress }) => setConsolidateProgress(progress)
-        });
-        consolidateModal.onDone?.(result);
-      } else {
-        result = await consolidationService.consolidateClips(consolidateModal.clipIds, {
-          ...options,
-          onProgress: ({ progress }) => setConsolidateProgress(progress)
-        });
-      }
-      setConsolidateModal(null);
-      showHud((hud) => (consolidateModal.targetType === 'pattern' ? hud.renderedPattern : hud.rendered)(result.name, result.durationBeats), 2600);
+      const result = await renderDialog.run({ ...options, onProgress: ({ progress }) => setConsolidateProgress(progress) });
+      setRenderDialog(null);
+      if (result.clipId) setAskedClip(result.clipId); // its track can be out of sight
+      showHud((hud) => (result.clipId
+        ? hud.rendered(result.name, result.trackName)
+        : result.replacedCount ? hud.replaced(result.name, result.replacedCount) : hud.renderedPattern(result.name, result.durationBeats)), 3200);
     } catch (err) {
-      console.error('❌ Consolidation modal failed:', err);
+      console.error('❌ Render failed:', err);
       setConsolidateError(err.message || arrangementTexts().render.failed);
     } finally {
       setIsConsolidating(false);
-      setRenderingPatternId(null);
       setConsolidateProgress(0);
     }
-  }, [consolidateModal, isConsolidating, showHud]);
+  }, [renderDialog, isConsolidating, showHud]);
+
+  // Menus of the title bar and of the track names
+  const [menu, setMenu] = useState(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const fromWhere = (ask, disabled) => ({
+    disabled: disabled || isConsolidating,
+    children: [
+      { label: t.menu.fromFirst, shortcut: 'Ctrl+Alt+C', action: () => ask('clips') },
+      { label: t.menu.fromSong, shortcut: 'Ctrl+Alt+Shift+C', action: () => ask('song_start') }
+    ]
+  });
+  const openPanelMenu = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const picked = clips.some(c => selectedClipIds.includes(c.id) && !c.muted && c.type !== 'automation');
+    setMenu({ x: box.left, y: box.bottom + 4, options: [
+      { label: t.menu.consolidateSelection, ...fromWhere((from) => askConsolidateClips(selectedClipIds, from), !picked) }
+    ] });
+  };
+  const openTrackMenu = (e, track, { rename }) => {
+    const own = clips.filter(c => c.trackId === track.id);
+    setMenu({ x: e.clientX, y: e.clientY, options: [
+      { label: t.menu.rename, action: rename },
+      { type: 'separator' },
+      { label: t.menu.consolidateTrack, ...fromWhere((from) => askConsolidateTrack(track.id, from), !own.some(c => !c.muted && c.type !== 'automation')) },
+      { type: 'separator' },
+      { label: t.menu.muteAll, disabled: !own.some(c => !c.muted), action: () => muteTrackClips(track.id, true) },
+      { label: t.menu.unmuteAll, disabled: !own.some(c => c.muted), action: () => muteTrackClips(track.id, false) }
+    ] });
+  };
 
   // Double click in the browser: the clip goes to the playhead, or to the first free place after it.
   // Its length in beats can depend on the place: (start) => beats
@@ -1113,7 +1106,9 @@ export function ArrangementPanelV2() {
     const clip = clips.find(c => c.id === askedClip);
     setAskedClip(null);
     if (!clip) return;
-    useArrangementStore.getState().setArrangementSelection([clip.id]);
+    // The store renders at once, with the clip still asked for: selecting it again each time would never end
+    const { selectedClipIds: picked, setArrangementSelection } = useArrangementStore.getState();
+    if (picked.length !== 1 || picked[0] !== clip.id) setArrangementSelection([clip.id]);
     const pxPerBeat = constants.PIXELS_PER_BEAT * viewport.zoomX;
     const [left, right] = [clip.startTime * pxPerBeat, (clip.startTime + clip.duration) * pxPerBeat];
     const top = tracks.findIndex(track => track.id === clip.trackId) * dimensions.trackHeight;
@@ -2120,29 +2115,10 @@ export function ArrangementPanelV2() {
         return true;
       }
 
-      // FL Studio Consolidate Selection / Track shortcut (Ctrl+Alt+C / Cmd+Alt+C)
+      // Consolidate: from the first clip, or with Shift from the start of the song
       if (hasCtrl && e.altKey && lower === 'c') {
         e.preventDefault();
-        if (selectedClipIds.length > 0) {
-          const selClips = clips.filter(c => selectedClipIds.includes(c.id) && !c.muted);
-          if (selClips.length > 0) {
-            const distinctTracks = new Set(selClips.map(c => c.trackId));
-            handleOpenConsolidateModal({
-              targetType: 'clips',
-              clipIds: selClips.map(c => c.id),
-              ...clipsDialogTexts(selClips),
-              defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
-            });
-          } else {
-            showHud((hud) => hud.allMuted);
-          }
-          return true;
-        }
-        if (selectedTrackIndex !== null && tracks[selectedTrackIndex]) {
-          handleQuickConsolidateTrack(tracks[selectedTrackIndex].id, true);
-          return true;
-        }
-        showHud((hud) => hud.pickFirst);
+        if (!e.repeat && !isConsolidating) askConsolidateSelection(e.shiftKey ? 'song_start' : 'clips');
         return true;
       }
 
@@ -2449,7 +2425,7 @@ export function ArrangementPanelV2() {
       ShortcutManager.unregisterContext('ARRANGEMENT');
       window.removeEventListener('blur', handleWindowBlur);
     };
-  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, setKnife, addMarker, addLoopRegion, fitToView, showHud, handleJoin, handleOpenConsolidateModal, handleQuickConsolidateTrack]);
+  }, [activeTool, selectedClipIds, selectedTrackIndex, clipboard, getSongBeat, setCursorPosition, cancelDrag, cancelResize, cancelFade, cancelGain, cancelMarquee, copySelection, cutSelectionWithEffect, paste, duplicateClips, removeClipsWithEffect, endRightDragSweep, toggleClipsMute, makeClipUnique, updateClip, asOneUndoStep, undoArrangement, redoArrangement, setActiveTool, setSnapEnabled, setSnapSize, viewport, eventHandlers, clips, tracks, lanes, markers, loopRegions.length, snapEnabled, snapSize, LEFT_OFFSET, constants, t.marker, deletionMode, setDeletionMode, drawStart, drawGhost, setDrawStart, setDrawGhost, setKnife, addMarker, addLoopRegion, fitToView, showHud, handleJoin, isConsolidating, askConsolidateSelection]);
 
   // ============================================================================
   // EVENT HANDLERS
@@ -3513,11 +3489,6 @@ export function ArrangementPanelV2() {
     };
   }, [handleDragOver, handleDrop]);
 
-  const heardClips = useMemo(() => {
-    const byTrack = new Map();
-    for (const clip of clips) if (!clip.muted) byTrack.set(clip.trackId, [...(byTrack.get(clip.trackId) || []), clip]);
-    return byTrack;
-  }, [clips]);
 
   const visibleWidth = Math.max(1, viewport.width - LEFT_OFFSET - BAR_WIDTH);
   const touch = useTimelineTouch(viewport, eventHandlers, handleUserScroll,
@@ -3543,6 +3514,7 @@ export function ArrangementPanelV2() {
       {/* Toolbar */}
       <ArrangementToolbar
         ref={barRef}
+        onMenu={openPanelMenu}
         activeTool={activeTool}
         onToolChange={setActiveTool}
         snapEnabled={snapEnabled}
@@ -3698,7 +3670,7 @@ export function ArrangementPanelV2() {
               quickInsert(beats, sample.name || 'Audio Clip', (trackId, startTime) =>
                 useArrangementStore.getState().addArrangementAudioClip(trackId, startTime, sample.assetId, beats(startTime), sample.name || 'Audio Clip'));
             }}
-            onQuickRenderPattern={handleQuickRenderPattern}
+            onRenderPattern={handleRenderPattern}
             renderingPatternId={renderingPatternId}
             isConsolidating={isConsolidating}
           />
@@ -3718,9 +3690,6 @@ export function ArrangementPanelV2() {
             if (track.empty) {
               return <EmptyLane key={track.id} name={track.name} height={dimensions.trackHeight} title={t.corner.take} onTake={() => useArrangementStore.getState().takeArrangementLane(track.id)} />;
             }
-            const trackClips = heardClips.get(track.id) || [];
-            const frozenTrackClips = trackClips.filter(c => c.isFrozen && c.frozenSource);
-            const isTrackFrozen = trackClips.length > 0 && frozenTrackClips.length === trackClips.length;
             return (
             <React.Fragment key={track.id}>
               <TrackHeader
@@ -3732,13 +3701,7 @@ export function ArrangementPanelV2() {
                 onDelete={() => removeTrack(track.id)}
                 onDuplicate={() => duplicateTrack(track.id)}
                 onReorder={(fromIdx, toIdx) => reorderTracks(fromIdx, toIdx)}
-                hasClips={trackClips.length > 0}
-                isTrackFrozen={isTrackFrozen}
-                isConsolidating={isConsolidating}
-                onConsolidateTrack={(openOptions) => handleQuickConsolidateTrack(track.id, openOptions)}
-                onUnfreezeTrack={isTrackFrozen ? () => {
-                  frozenTrackClips.forEach(fc => handleUnfreezeClip(fc.id));
-                } : null}
+                onMenu={(e, actions) => openTrackMenu(e, track, actions)}
                 canDelete={tracks.length > 1}
                 isSelected={selectedTrackIndex === index}
               />
@@ -3841,19 +3804,6 @@ export function ArrangementPanelV2() {
         }}
         onJoin={() => handleJoin(selectedClipIds)}
         joinDisabled={joinDisabled}
-        onConsolidateQuick={(ids) => handleQuickConsolidateClips(ids)}
-        onConsolidateOptions={(ids) => {
-          const selClips = clips.filter(c => ids.includes(c.id) && !c.muted);
-          if (selClips.length === 0) return;
-          const distinctTracks = new Set(selClips.map(c => c.trackId));
-          handleOpenConsolidateModal({
-            targetType: 'clips',
-            clipIds: selClips.map(c => c.id),
-            ...clipsDialogTexts(selClips),
-            defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
-          });
-        }}
-        onUnfreeze={(clipId) => handleUnfreezeClip(clipId)}
         onOpenEditor={(clip) => handleClipDoubleClick(clip)}
         onColorChange={(color) => {
           asOneUndoStep(() => selectedClipIds.forEach(clipId => updateClip(clipId, { color })));
@@ -3864,7 +3814,6 @@ export function ArrangementPanelV2() {
       {contextMenu && (() => {
         const menuClips = clips.filter(c => contextMenu.clipIds.includes(c.id));
         const firstClip = menuClips[0];
-        const distinctTracks = new Set(menuClips.map(c => c.trackId));
         return (
           <ClipContextMenu
             x={contextMenu.x}
@@ -3872,8 +3821,6 @@ export function ArrangementPanelV2() {
             clipIds={contextMenu.clipIds}
             isPatternClip={firstClip?.type === 'pattern'}
             isAutomationClip={firstClip?.type === 'automation'}
-            isFrozenClip={Boolean(firstClip?.isFrozen)}
-            canUnfreeze={Boolean(firstClip?.isFrozen && firstClip?.frozenSource)}
             isMuted={menuClips.some(c => c.muted)}
             isConsolidating={isConsolidating}
             hasClipboard={clipboard && clipboard.length > 0}
@@ -3892,14 +3839,7 @@ export function ArrangementPanelV2() {
               showHud((hud) => (newName ? hud.unique(newName) : hud.uniqueDone));
             } : null}
             onJoin={menuClips.length > 1 ? () => handleJoin(contextMenu.clipIds) : null}
-            onConsolidateQuick={menuClips.some(c => c.type !== 'automation') ? () => handleQuickConsolidateClips(contextMenu.clipIds) : null}
-            onConsolidateOptions={menuClips.some(c => c.type !== 'automation') && (() => handleOpenConsolidateModal({
-              targetType: 'clips',
-              clipIds: contextMenu.clipIds,
-              ...clipsDialogTexts(menuClips),
-              defaultPlacement: distinctTracks.size > 1 ? 'mute_and_new_track' : 'replace'
-            }))}
-            onUnfreeze={firstClip?.isFrozen && firstClip?.frozenSource ? () => handleUnfreezeClip(firstClip.id) : null}
+            onUnfreeze={firstClip?.frozenSource?.mode === 'replace' ? () => handleUnfreezeClip(firstClip.id) : null}
             onOpenEditor={firstClip && firstClip.target?.kind !== 'song' ? () => handleClipDoubleClick(firstClip) : null}
             onRename={handleRenameClip}
             onColorChange={(color) => {
@@ -3910,19 +3850,18 @@ export function ArrangementPanelV2() {
         );
       })()}
 
-      {/* FL Studio-Style Consolidate Options Modal (Ctrl+Alt+C) */}
-      <ConsolidateModal
-        isOpen={Boolean(consolidateModal)}
-        targetType={consolidateModal?.targetType || 'clips'}
-        title={consolidateModal?.title}
-        subtitle={consolidateModal?.subtitle || ''}
-        defaultPlacement={consolidateModal?.defaultPlacement || 'replace'}
+      {menu && <ChannelContextMenu {...menu} onClose={closeMenu} />}
+
+      {renderDialog && <ConsolidateModal
+        isOpen
+        title={renderDialog.title}
+        subtitle={renderDialog.subtitle}
         isRendering={isConsolidating}
         progress={consolidateProgress}
         error={consolidateError}
-        onConfirm={handleConfirmConsolidateModal}
-        onClose={() => setConsolidateModal(null)}
-      />
+        onConfirm={handleRenderDialog}
+        onClose={() => setRenderDialog(null)}
+      />}
     </div>
   );
 }

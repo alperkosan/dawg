@@ -24,8 +24,6 @@ export function ClipContextMenu({
   clipIds,
   isPatternClip = false,
   isAutomationClip = false,
-  isFrozenClip = false,
-  canUnfreeze = false,
   isMuted = false,
   isConsolidating = false,
   hasClipboard,
@@ -37,8 +35,6 @@ export function ClipContextMenu({
   onToggleMute,
   onMakeUnique,
   onJoin,
-  onConsolidateQuick,
-  onConsolidateOptions,
   onUnfreeze,
   onOpenEditor,
   onRename,
@@ -148,16 +144,16 @@ export function ClipContextMenu({
         </button>
       </div>
 
-      {/* Render / Consolidate / Unfreeze (FL Studio workflow) */}
-      {(onJoin || onConsolidateQuick || onConsolidateOptions || (isSingleClip && canUnfreeze && onUnfreeze)) && (
+      {(onJoin || (isSingleClip && onUnfreeze)) && (
         <div className="arr-v2-context-menu-section">
-          {isSingleClip && isFrozenClip && canUnfreeze && onUnfreeze && (
+          {/* Only for clips whose pattern clip is gone from the song */}
+          {isSingleClip && onUnfreeze && (
             <button
               className="arr-v2-context-menu-item"
               onClick={() => handleAction(onUnfreeze)}
               disabled={isConsolidating}
             >
-              <span className="arr-v2-context-menu-icon">🔥</span>
+              <span className="arr-v2-context-menu-icon">🎹</span>
               <span className="arr-v2-context-menu-label">{texts.toPattern}</span>
             </button>
           )}
@@ -170,29 +166,6 @@ export function ClipContextMenu({
               <span className="arr-v2-context-menu-icon">🔗</span>
               <span className="arr-v2-context-menu-label">{texts.inspector.join}</span>
               <span className="arr-v2-context-menu-shortcut">Ctrl+J</span>
-            </button>
-          )}
-          {onConsolidateQuick && (
-            <button
-              className="arr-v2-context-menu-item"
-              onClick={() => handleAction(onConsolidateQuick)}
-              disabled={isConsolidating}
-            >
-              <span className="arr-v2-context-menu-icon">❄️</span>
-              <span className="arr-v2-context-menu-label">
-                {isMultiClip ? t.oneAudio : texts.toAudio}
-              </span>
-            </button>
-          )}
-          {onConsolidateOptions && (
-            <button
-              className="arr-v2-context-menu-item"
-              onClick={() => handleAction(onConsolidateOptions)}
-              disabled={isConsolidating}
-            >
-              <span className="arr-v2-context-menu-icon">⚙️</span>
-              <span className="arr-v2-context-menu-label">{t.options}</span>
-              <span className="arr-v2-context-menu-shortcut">Ctrl+Alt+C</span>
             </button>
           )}
         </div>

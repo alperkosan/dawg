@@ -6,7 +6,7 @@
 import React, { forwardRef } from 'react';
 import {
   MousePointer, Scissors, Trash2, Pencil,
-  Maximize2, Magnet, ChevronDown, ZoomIn,
+  Maximize2, Magnet, ChevronDown, ZoomIn, Menu,
   Undo2, Redo2, PanelLeft, Flag, Repeat
 } from 'lucide-react';
 import { TitleBar } from '@/components/layout/TitleBar';
@@ -41,7 +41,8 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
   browserOpen = true,
   onToggleBrowser,
   onQuickAddMarker,
-  onQuickAddLoop
+  onQuickAddLoop,
+  onMenu
 }, ref) {
   const { t: name } = useLocale();
   const texts = useArrangementTexts();
@@ -68,6 +69,7 @@ export const ArrangementToolbar = forwardRef(function ArrangementToolbar({
   return (
     <TitleBar ref={ref} icon="arrangement" title={name('toolbar.arrangement')} className="arr-v2-toolbar">
       <div className="tb-side tb-side--main">
+        {onMenu && <IconButton icon={Menu} className="fp-nodrag" onClick={onMenu} aria-haspopup="menu" aria-label={t.menu} title={t.menu} />}
         {onToggleBrowser && (
           <IconButton icon={PanelLeft} className={`is-toggle fp-nodrag ${browserOpen ? 'is-on' : ''}`} onClick={onToggleBrowser}
             aria-pressed={browserOpen} title={browserOpen ? t.hideBrowser : t.showBrowser} />
