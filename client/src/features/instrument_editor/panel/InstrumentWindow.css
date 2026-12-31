@@ -40,6 +40,7 @@
 
 /* Macros sit beside the page names, so they are at hand on every page */
 .inst .fp-pages .fp-pages { margin: 0; }
+.inst .fp-pages:has(.inst-macros) { flex-wrap: wrap; row-gap: 0; }
 .inst-macros { display: flex; align-items: center; gap: 18px; height: 56px; margin-left: auto; }
 .inst-macros p { order: -1; margin: 0 6px 0 0; color: var(--quiet); }
 .inst-macro { display: grid; grid-template-columns: auto minmax(64px, auto); column-gap: 5px; align-content: center; }
@@ -125,6 +126,21 @@
 @keyframes inst-play { to { transform: scale(1.16); } }
 @media (prefers-reduced-motion: reduce) { .inst-shelf .inst-icon { animation: none !important; } .inst-shelf [aria-busy=true] .inst-icon { opacity: .4; } }
 
+@container instrument (max-width: 880px) {
+  .inst .fp-deck__row { flex-wrap: wrap; }
+  /* The dials scroll between the screen and the keys: both stay in sight, and nothing is cut off below */
+  .inst .fp:not(:has(.inst-layer)) > .fp-deck { flex: 0 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+  .inst .fp > .inst-kit { min-height: 220px; }
+  .inst-macros { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px 10px; width: 100%; height: auto; min-height: 56px; margin: 4px 0 0; }
+  .inst-macro { grid-template-columns: auto minmax(0, 1fr); }
+  .inst-macros[data-aiming] { display: flex; }
+  .inst-macros[data-aiming] p { order: 1; margin: 0; }
+  .inst-osc { flex: 1 1 calc(50% - 26px); max-width: none; }
+  .inst-osc:nth-child(odd) { padding-left: 0; border-left: 0; }
+  .inst-move { grid-template-columns: minmax(0, 1fr); gap: 16px; height: auto; }
+  .inst-routes { padding: 12px 0 0; border: 0; border-top: 1px solid var(--soft); }
+}
+
 /* On a phone, where every window fills the screen: names first, tools in a row of their own, the sides above the shelf */
 @container instrument (max-width: 760px) {
   .inst .fp-head { flex-wrap: wrap; height: auto; padding: 8px 10px; }
@@ -155,6 +171,11 @@
   .fp .inst-layer__front { height: 52px; padding: 0 20px; }
 }
 @container instrument (max-width: 520px) {
+  .inst-macros { grid-template-columns: repeat(2, 1fr); min-height: 104px; }
+  .inst-osc { flex-basis: 100%; }
+  .inst-move__lfos { grid-template-columns: minmax(0, 1fr); }
+  .inst .inst-osc + .inst-osc { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--soft); }
+  .inst-fx, .inst-fx:has(> :nth-child(5)) { display: flex; flex-direction: column; gap: 14px; }
   .inst .fp-preset { gap: 1px; }
   .inst .fp-preset .fp-icon, .inst .fp-tools .fp-icon { width: 25px; }
   .inst .fp-preset__name { padding: 0 5px 0 8px; }
