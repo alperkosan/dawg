@@ -16,6 +16,7 @@ import { completeSounds, layerNames, listPresets, presetPatch } from '@/services
 import { useNewItems } from '@/hooks/useNewItems';
 import { useLocale } from '@/store/useLocaleStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { loadForListening } from '@/lib/audio/synth/recordedOsc';
 import { playLayered } from './layeredAudition';
 import './InstrumentPicker.css';
 import { speakers } from '@/lib/audio/speakers';
@@ -75,21 +76,13 @@ const ownItems = () => [...completeSounds('sample').map((preset) => {
 })];
 
 /** Plays a short phrase that suits the kind of sound, through the same synth and effects the project uses. */
-function playRealSynthAudition(ctx, item) {
+async function playRealSynthAudition(ctx, item) {
   const { type, patch, presetName } = item;
   const preset = patch ? patchToPreset(type, patch) : getZenithPreset(presetName);
   if (!preset) return { stop: () => {}, durationMs: 400 };
   const Synth = type === 'vasynth' ? VASynth : ZenithSynth;
 
-  const now = ctx.currentTime + 0.015;
   const group = item.group;
-  const fx = new SynthMasterFX(ctx);
-  const outGain = ctx.createGain();
-  outGain.gain.setValueAtTime(0.62, now);
-  fx.output.connect(outGain);
-  outGain.connect(speakers(ctx));
-  fx.update(preset);
-
   // Musical audition phrases (MIDI note, start offset sec, hold sec, velocity)
   let events;
   let tailHold = 0.75;
@@ -153,6 +146,16 @@ function playRealSynthAudition(ctx, item) {
     tailHold = 1.05;
   }
 
+  // The phrase begins once the recordings in the slots are here
+  const recordings = await loadForListening(preset.oscillators, ctx, events.map(({ note, vel }) => ({ note, vel })));
+  const now = ctx.currentTime + 0.015;
+  const fx = new SynthMasterFX(ctx);
+  const outGain = ctx.createGain();
+  outGain.gain.setValueAtTime(0.62, now);
+  fx.output.connect(outGain);
+  outGain.connect(speakers(ctx));
+  fx.update(preset);
+
   const voices = [];
   const timers = [];
   let disposed = false;
@@ -167,6 +170,7 @@ function playRealSynthAudition(ctx, item) {
     if (isMono) {
       if (!monoVoice) {
         monoVoice = new Synth(ctx);
+        monoVoice.recordings = recordings;
         monoVoice.loadPreset(preset);
         monoVoice.masterGain.connect(fx.input);
         voices.push(monoVoice);
@@ -184,6 +188,7 @@ function playRealSynthAudition(ctx, item) {
       }
     } else {
       const voice = new Synth(ctx);
+      voice.recordings = recordings;
       voice.loadPreset(preset);
       voice.masterGain.connect(fx.input);
       voice.noteOn(ev.note, ev.vel, startSec);
@@ -325,7 +330,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
       const ctx = context.current;
       if (ctx.state === 'suspended') await ctx.resume();
       const handle = item.played ? await playLayered(ctx, item.played) : item.preview ? await playRecordedAudition(ctx, item)
-        : item.multiSamples ? await playSampleAudition(ctx, item) : playRealSynthAudition(ctx, item);
+        : item.multiSamples ? await playSampleAudition(ctx, item) : await playRealSynthAudition(ctx, item);
       if (run !== sound.current.run) return handle.stop(); // another sound was chosen meanwhile
       sound.current.stop = handle.stop;
       sound.current.timer = setTimeout(() => setPlaying(null), handle.durationMs);

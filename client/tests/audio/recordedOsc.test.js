@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument.js';
 import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader.js';
 import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
-import { RecordedOsc, isRecorded, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
+import { PEAKS, RecordedOsc, isRecorded, loadForListening, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
 import { RECORDED_PRESETS } from '@/lib/audio/synth/recordedPresets.js';
 import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
 import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
@@ -66,6 +66,14 @@ describe('a recording in a slot of Nova', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await expect(loadRecordings([{ ...HARP, recording: 'cello' }], context)).resolves.toEqual([null]);
     expect(recordingNow('cello')).toBeNull();
+  });
+
+  it('brings only the keys of a phrase for a listen, at the level of the whole recording, and leaves nothing behind', async () => {
+    const load = vi.spyOn(SampleLoader, 'preloadInstrument').mockImplementation(strings);
+    const recordings = await loadForListening([{ ...HARP, recording: 'marimba', octave: 1 }], context, [{ note: 60, vel: 100 }, { note: 67, vel: 90 }]);
+    expect(load.mock.calls[0][0].multiSamples.length).toBeLessThanOrEqual(2);
+    expect(recordings.get('marimba').gain).toBeCloseTo(0.8 / PEAKS.marimba);
+    expect(recordingNow('marimba')).toBe(null);
   });
 
   it('is held by the instrument that plays it, and by nobody once it plays something else', async () => {

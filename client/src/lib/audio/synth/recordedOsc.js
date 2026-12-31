@@ -13,6 +13,13 @@ export const isRecorded = (osc) => osc?.waveform === RECORDING && Boolean(record
 
 const FULL = 0.8; // the loudest recording of an instrument peaks here, like a wave at full level
 const HELD = 0.16; // RMS of a held moment, whatever was left of the sound there
+// The loudest sample of each recording, for a listen with a few of its keys only; the whole recording is measured itself
+export const PEAKS = {
+  'concert-grand-piano': 0.445, 'rhodes-mk1': 0.84, 'spanish-guitar': 0.84, vibraphone: 0.821, 'electric-guitar': 0.864, 'distorted-guitar': 1,
+  'upright-bass': 0.84, 'finger-bass': 0.841, wurlitzer: 0.777, 'choir-ah': 0.63, 'choir-oh': 0.547, flute: 0.53, 'alto-flute': 0.587, cello: 0.632,
+  'vocal-chop': 0.496, 'spiccato-strings': 0.777, harp: 0.841, marimba: 0.841, 'studio-strings': 0.471, 'velvet-rhodes-mk1': 0.86,
+  'acoustic-nylon-guitar': 0.86, 'cinematic-ensemble-strings': 0.84,
+};
 const LOOP = 1.6; // seconds of a held moment
 const LAST = 0.9; // `start` at 100% still leaves this much of the way unplayed
 const AS_IT_IS = { pitch: 0, gain: 1, startAt: 0 };
@@ -40,15 +47,38 @@ export function loadRecordings(oscillators, context) {
   }));
 }
 
-async function fetchRecording(id, context) {
-  const { multiSamples } = recordingById(id);
+/**
+ * Only what `events` ([{ note, vel }]) need, to listen before a sound is taken: a whole piano takes seconds to arrive.
+ * @returns {Map} recording id -> recording, for `voice.recordings`
+ */
+export async function loadForListening(oscillators, context, events) {
+  const needed = new Map(); // id -> samples
+  for (const osc of (oscillators || []).filter((o) => o?.enabled && isRecorded(o))) {
+    const { multiSamples } = recordingById(osc.recording);
+    const samples = needed.get(osc.recording) || new Set();
+    events.forEach(({ note, vel }, number) => samples.add(sampleFor({ samples: multiSamples }, note + 12 * (osc.octave || 0) + (osc.semitone || 0), vel, number)));
+    needed.set(osc.recording, samples);
+  }
+  const loaded = await Promise.all([...needed].map(async ([id, samples]) => {
+    try {
+      return [id, recordingNow(id) || await fetchRecording(id, context, [...samples])];
+    } catch (error) {
+      console.error(`Recording ${id} could not be loaded:`, error);
+      return null;
+    }
+  }));
+  return new Map(loaded.filter(Boolean));
+}
+
+async function fetchRecording(id, context, some = null) {
+  const multiSamples = some || recordingById(id).multiSamples;
   const buffers = await SampleLoader.preloadInstrument({ name: id, multiSamples }, context);
   const samples = multiSamples.filter(({ url }) => buffers.get(url)).map((sample) => ({ ...sample, buffer: buffers.get(sample.url), put: recordingCorrection(sample.url) || AS_IT_IS }));
   if (!samples.length) throw new Error(`No recording of ${id} could be loaded`);
-  let peak = 0;
-  for (const { buffer } of samples) for (const x of buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
+  let peak = (some && PEAKS[id]) || 0;
+  if (!peak) for (const { buffer } of samples) for (const x of buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
   const recording = { samples, gain: FULL / Math.max(peak, 1e-3) };
-  decoded.set(id, new WeakRef(recording));
+  if (!some) decoded.set(id, new WeakRef(recording));
   return recording;
 }
 

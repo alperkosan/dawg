@@ -407,7 +407,7 @@ export class ZenithSynth {
             }
             // A recording; silent until it has been loaded
             else if (settings.waveform === RECORDING) {
-                const recording = recordingNow(settings.recording);
+                const recording = this.recordings?.get(settings.recording) || recordingNow(settings.recording);
                 if (!recording) return;
                 const recorded = new RecordedOsc(this.context, frequency, { ...settings, recording, velocity, detune: detuneWithDrift, number: this.number });
                 const oscGain = this.context.createGain();
