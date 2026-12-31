@@ -44,6 +44,18 @@ describe('sounds that lie in the project', () => {
     const full = project({ audio_assets: [{ id: 'a', url: sound('A') }] });
     expect((await soundsOutside(full)).audio_assets).toEqual(full.audio_assets);
   });
+
+  it('are not sent again with every save while the storage refuses them', async () => {
+    const ask = vi.spyOn(apiClient, 'requestUpload').mockRejectedValue(new Error('Internal server error'));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1e12);
+    const two = project({ audio_assets: [{ id: 'a', url: sound('A') }, { id: 'b', url: sound('B') }] });
+    expect((await soundsOutside(two)).audio_assets).toEqual(two.audio_assets);
+    await soundsOutside(two);
+    expect(ask).toHaveBeenCalledTimes(1);
+    now.mockReturnValue(1e12 + 11 * 60_000);
+    await soundsOutside(two);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('a project too large for one request', () => {

@@ -15,7 +15,8 @@ import {
   duplicateProject,
 } from '../services/projects.js';
 import { findUserById, isAdmin } from '../services/auth.js';
-import { assembleChunks, discardChunks, joinChunks, MAX_PREVIEW_SIZE, MAX_PROJECT_SIZE, saveChunk } from '../services/chunkedUpload.js';
+import { assembleChunks, MAX_PREVIEW_SIZE, MAX_PROJECT_SIZE, saveChunk } from '../services/chunkedUpload.js';
+import { savePiece, takePieces } from '../services/projectPieces.js';
 import { storageService } from '../services/storage.js';
 import { NotFoundError, ForbiddenError, BadRequestError, ConflictError } from '../utils/errors.js';
 import { logger } from '../utils/logger.js';
@@ -52,16 +53,12 @@ const UpdateProjectSchema = CreateProjectSchema.partial().extend({
 const DataUploadSchema = z.object({
   dataUpload: z.object({ id: z.string().uuid(), size: z.number().int().positive().max(MAX_PROJECT_SIZE) }),
 });
-// Under the user's own name: nobody can save the pieces of somebody else
-const projectPieces = (userId: string, uploadId: string) => `project-${userId}-${uploadId}`;
 
 async function withUploadedData(body: unknown, userId: string): Promise<{ body: unknown; large: boolean }> {
   if (!body || typeof body !== 'object' || !('dataUpload' in body)) return { body, large: false };
   const { dataUpload: { id, size } } = DataUploadSchema.parse(body);
-  const pieces = projectPieces(userId, id);
   const { dataUpload: _sent, ...rest } = body as Record<string, unknown>;
-  const text = (await joinChunks(pieces, size)).toString('utf8');
-  await discardChunks(pieces, size).catch((error) => logger.warn('Project pieces were not removed:', error));
+  const text = (await takePieces(userId, id, size)).toString('utf8');
   try {
     return { body: { ...rest, projectData: JSON.parse(text) }, large: true };
   } catch {
@@ -472,7 +469,7 @@ export async function projectRoutes(server: FastifyInstance) {
   // A project of any size: send the pieces of its data, then create or update it with `dataUpload`
   server.put('/data/:uploadId/chunks/:index', { preHandler: [server.authenticate] }, async (request: FastifyRequest) => {
     const { uploadId, index } = z.object({ uploadId: z.string().uuid(), index: z.string() }).parse(request.params);
-    await saveChunk(projectPieces(request.user.userId, uploadId), index, MAX_PROJECT_SIZE, request.body);
+    await savePiece(request.user.userId, uploadId, index, request.body);
     return { success: true };
   });
 

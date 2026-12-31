@@ -27,7 +27,7 @@ async function inBatches<T>(count: number, run: (index: number) => Promise<T>, b
   return results;
 }
 
-export async function saveChunk(uploadId: string, indexParam: string, totalSize: number, body: unknown): Promise<void> {
+export function checkedChunk(indexParam: string, totalSize: number, body: unknown): { index: number; chunk: Buffer } {
   const index = Number(indexParam);
   if (!Number.isInteger(index) || index < 0 || index >= chunkCount(totalSize)) {
     throw new BadRequestError('Invalid chunk index');
@@ -35,7 +35,12 @@ export async function saveChunk(uploadId: string, indexParam: string, totalSize:
   if (!Buffer.isBuffer(body) || body.length === 0 || body.length > CHUNK_SIZE) {
     throw new BadRequestError('Invalid chunk');
   }
-  await storageService.putFile(partKey(uploadId, index), body);
+  return { index, chunk: body };
+}
+
+export async function saveChunk(uploadId: string, indexParam: string, totalSize: number, body: unknown): Promise<void> {
+  const { index, chunk } = checkedChunk(indexParam, totalSize, body);
+  await storageService.putFile(partKey(uploadId, index), chunk);
 }
 
 /** Removes the pieces of an upload that will not be finished. */

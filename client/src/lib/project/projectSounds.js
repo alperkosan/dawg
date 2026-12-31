@@ -8,6 +8,8 @@ import { uploadFile } from '../services/uploadService.js';
 const SMALL = 64 * 1024; // characters: not worth a file of its own
 const TYPES = { 'audio/mpeg': 'mp3', 'audio/mp3': 'mp3', 'audio/ogg': 'ogg', 'audio/flac': 'flac', 'audio/mp4': 'm4a', 'audio/aac': 'aac' };
 const isInside = (url) => typeof url === 'string' && url.length > SMALL && url.startsWith('data:audio/');
+const REST = 10 * 60_000; // ms without another try after the storage refused a sound: else every save sends megabytes for nothing
+let refusedAt = -Infinity;
 const kept = new Map(); // the sound -> its address, for the next saves of the same studio
 
 function fileOf(url, name) {
@@ -30,10 +32,11 @@ async function store(url, name) {
 /** The same project with its sounds outside. One that cannot be stored stays where it is, so nothing is ever lost. */
 export async function soundsOutside(project) {
   const move = async (item, name) => {
-    if (!isInside(item?.url)) return item;
+    if (!isInside(item?.url) || (!kept.has(item.url) && Date.now() - refusedAt < REST)) return item;
     try {
       return { ...item, url: await store(item.url, item.name || name) };
     } catch (error) {
+      refusedAt = Date.now();
       console.warn('A sound stays in the project file:', error);
       return item;
     }
@@ -52,4 +55,4 @@ export async function soundsOutside(project) {
   return result;
 }
 
-export const forgetSounds = () => kept.clear();
+export const forgetSounds = () => { kept.clear(); refusedAt = -Infinity; };
