@@ -14,6 +14,7 @@
  * - Undo/redo support
  */
 
+import { swingAt, swingOf, unswung } from '@/lib/audio/swing';
 import { getMIDIDeviceManager, MIDI_MESSAGE_TYPE } from './MIDIDeviceManager';
 import { Metronome } from '@/lib/audio/Metronome.js';
 import { AudioContextService } from '../services/AudioContextService';
@@ -604,6 +605,9 @@ export class MIDIRecorder {
             currentStep = 0;
         }
 
+        // Playing along with a pattern that swings: the note is written where the swing brings it back to this moment
+        currentStep = this.writtenAt(currentStep, note);
+
         // Apply quantization
         const quantizedStep = this.quantizeStep(currentStep, this.state.quantizeStrength);
 
@@ -621,6 +625,13 @@ export class MIDIRecorder {
         } else {
             this.handleNoteOff(note, quantizedStep, timestamp);
         }
+    }
+
+    writtenAt(step, pitch) {
+        const { patterns, activePatternId } = useArrangementStore.getState(), pattern = patterns[activePatternId];
+        const id = this.activeInstrumentId || window.usePanelsStore?.getState().pianoRollInstrumentId;
+        const instrument = window.__stores?.useInstrumentsStore?.getState().instruments.find((x) => x.id === id);
+        return unswung(step, swingAt(pattern, instrument, { pitch }), swingOf(pattern).grid);
     }
 
     /**

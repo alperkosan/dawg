@@ -279,23 +279,6 @@ export class NativeTime {
         const quantizedSeconds = Math.round(currentSeconds / subdivisionSeconds) * subdivisionSeconds;
         return new NativeTime(quantizedSeconds, this.bpm);
     }
-
-    // Swing application
-    applySwing(swingAmount = 0, subdivision = '16n') {
-        if (swingAmount === 0) return this;
-
-        const subdivisionSeconds = new NativeTime(subdivision, this.bpm).toSeconds();
-        const currentSeconds = this.toSeconds();
-        const subdivisionPosition = currentSeconds % (subdivisionSeconds * 2);
-
-        // Apply swing to off-beat subdivisions
-        if (subdivisionPosition >= subdivisionSeconds) {
-            const swingDelay = subdivisionSeconds * swingAmount * 0.3;
-            return new NativeTime(currentSeconds + swingDelay, this.bpm);
-        }
-
-        return this;
-    }
 }
 
 // Export for compatibility

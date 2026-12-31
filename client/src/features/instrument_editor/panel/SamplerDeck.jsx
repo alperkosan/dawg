@@ -5,6 +5,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { cleanSlices, detectSlices, keyName, noteOfSlice, sliceAt, sliceNotes, sliceWindows } from '@/lib/audio/instruments/sample/slices';
 import { envelopeAt, recordingFor } from './recording';
+import { SwingDial } from './SwingDial';
 import { pan, semitones, useBuffer, usePeaks } from './sampleParts';
 
 export function SampleScreen({ p, instrument, played, onPlay, onStop }) {
@@ -130,6 +131,7 @@ export function SampleDeck({ p }) {
         <Dial size="l" label="Pitch" min={-24} max={24} step={0.1} unit={semitones} {...p.bind('pitch')} />
         <Dial label="Volume" min={0} max={2} unit={U.gainDb} {...p.bind('gain')} />
         <Dial label="Pan" min={-1} max={1} unit={pan} {...p.bind('pan')} />
+        <SwingDial p={p} />
         <Stack>
           <Switch label="Reverse" on={true} off={false} {...p.bind('reverse')} />
           <Switch label="Loop" on={true} off={false} {...p.bind('loop')} />
@@ -199,6 +201,7 @@ export function KeymapDeck({ p, children }) {
         <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...p.bind('gain')} />
         <Dial label="Pitch" min={-24} max={24} step={1} unit={semitones} {...p.bind('pitch')} />
         <Dial label="Tone" min={200} max={20000} curve="log" unit={U.hz} {...p.bind('filterCutoff')} />
+        <SwingDial p={p} />
       </Group>
       <Envelope p={p} size="m" />
       {children}

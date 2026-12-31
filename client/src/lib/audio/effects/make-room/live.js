@@ -6,6 +6,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { songTempoMap } from '@/lib/automation/songTempoMap';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
+import { heardPatterns } from '../../swing.js';
 import { connectKeys, mixerTiming } from '../../mixerRoutes.js';
 
 const PATIENCE = 200; // ms: a note being dragged is not a new song yet
@@ -22,7 +23,7 @@ export function wholeSong([trackId, effectId]) {
   const tempo = songTempoMap();
   const compressor = chain.find((fx) => fx.type === 'Compressor' && !fx.bypass && fx.id !== effectId && fx.settings?.scEnable && fx.settings.scSourceId);
   return {
-    clips, patterns, openId: activePatternId, instruments: Object.values(instruments), tracks: Object.values(mixerTracks).map((t) => ({ ...t, name: names.get(t.id) || t.name })), bpm: usePlaybackStore.getState().bpm || 120,
+    clips, patterns: heardPatterns(patterns, instruments), openId: activePatternId, instruments: Object.values(instruments), tracks: Object.values(mixerTracks).map((t) => ({ ...t, name: names.get(t.id) || t.name })), bpm: usePlaybackStore.getState().bpm || 120,
     tempo: tempo.moves ? tempo : null,
     compressor: compressor ? { id: compressor.id, source: compressor.settings.scSourceId } : null,
     // Its notes have become a recording with this effect in it

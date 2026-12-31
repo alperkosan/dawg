@@ -31,8 +31,10 @@ const PLATES = {
  */
 const read = (type, instrument) => ({
   ...readPatch(type, instrument),
+  swing: instrument.swing, // how this channel plays, not how it sounds: presets leave it alone, undo brings it back
   ...(canHaveBack(instrument) && { multiSamples: instrument.multiSamples, presetId: instrument.presetId }),
 });
+const NOT_HEARD = new Set(['multiSamples', 'swing']); // the engine gets these another way
 const soundsOf = (pads) => pads?.map((pad) => `${pad.note}:${pad.sound}`).join();
 
 const get = (source, path) => path.split('.').reduce((x, key) => x?.[key], source);
@@ -77,7 +79,7 @@ export function useInstrument(instrument, { onShare }) {
     const exchanged = recordings && !same(recordings, latest.current.multiSamples);
     latest.current = patch;
     setV(patch);
-    hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), exchanged ? [...new Set(['multiSamples', ...touched])] : touched.filter((key) => key !== 'multiSamples'));
+    hearPatch(id, type, aim.current === null ? patch : macroOpen(patch, aim.current), exchanged ? [...new Set(['multiSamples', ...touched])].filter((key) => key !== 'swing') : touched.filter((key) => !NOT_HEARD.has(key)));
     clearTimeout(pending.current?.timer);
     pending.current = { values: { ...pending.current?.values, ...values, ...(exchanged && { multiSamples: recordings }), ...extra }, timer: setTimeout(flush, 180) };
   }, [id, type, flush]);
@@ -127,13 +129,14 @@ export function useInstrument(instrument, { onShare }) {
   const current = all.find((x) => x.id === presetId);
   const whole = (preset) => ({
     ...presetPatch(type, preset),
+    swing: v.swing,
     ...(v.multiSamples && { recording: preset.multiSamples ? recordingOf(preset) : v.recording, multiSamples: preset.multiSamples || v.multiSamples, presetId: preset.id }),
   });
   const defaults = useMemo(() => {
-    if (current) return v.multiSamples ? whole(current) : presetPatch(type, current, v.voicing);
+    if (current) return v.multiSamples ? whole(current) : { ...presetPatch(type, current, v.voicing), swing: v.swing };
     // A recording of ours starts out with the envelope it was given
-    return v.multiSamples ? read(type, { ...(recordingById(recording) || { multiSamples: v.multiSamples }), presetId: v.presetId }) : readPatch(type, { presetName: instrument.presetName, voicing: v.voicing });
-  }, [type, current?.id, version, instrument.presetName, v.voicing, recording]); // eslint-disable-line react-hooks/exhaustive-deps
+    return v.multiSamples ? read(type, { ...(recordingById(recording) || { multiSamples: v.multiSamples }), presetId: v.presetId, swing: v.swing }) : { ...readPatch(type, { presetName: instrument.presetName, voicing: v.voicing }), swing: v.swing };
+  }, [v.swing, type, current?.id, version, instrument.presetName, v.voicing, recording]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const loadPreset = (preset) => replace(whole(preset), {
     presetId: preset.id,
@@ -145,7 +148,7 @@ export function useInstrument(instrument, { onShare }) {
     loadPreset(all[i < 0 ? (dir > 0 ? 0 : all.length - 1) : (i + dir + all.length) % all.length]);
   };
   const keep = async (name) => {
-    const { multiSamples, presetId: before, ...patch } = latest.current; // eslint-disable-line no-unused-vars
+    const { multiSamples, presetId: before, swing: _swing, ...patch } = latest.current; // eslint-disable-line no-unused-vars
     const saved = savePreset(type, name, type === 'sample' && !kit ? { ...patch, recording } : patch);
     setVersion((n) => n + 1);
     replace({ ...latest.current, ...(multiSamples && { presetId: saved.id }) }, { presetId: saved.id });
@@ -165,7 +168,7 @@ export function useInstrument(instrument, { onShare }) {
     },
     save: () => downloadPack(`DAWG ${engine}`, type, completeSounds(type)),
     share: type !== 'sample' && (() => {
-      if (useAuthStore.getState().accessToken) onShare(latest.current);
+      if (useAuthStore.getState().accessToken) onShare({ ...latest.current, swing: undefined });
       else apiClient.showToast(t('plate.login'), 'warning', 3000);
     }),
   };

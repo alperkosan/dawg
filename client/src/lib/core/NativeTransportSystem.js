@@ -1162,18 +1162,6 @@ export class NativeTransportSystem {
         return Math.max(...events.map(event => event.time + (event.data.duration || 0)));
     }
 
-    applySwing(time, position) {
-        if (this.swingFactor === 0) return time;
-
-        const sixteenthPosition = position % (this.ppq / 4);
-        if (sixteenthPosition === this.ppq / 8) { // Off-beat sixteenth
-            const swingDelay = (this.getSecondsPerTick() * 2) * this.swingFactor * 0.3;
-            return time + swingDelay;
-        }
-
-        return time;
-    }
-
     getStats() {
         return {
             isPlaying: this.isPlaying,

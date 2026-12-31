@@ -251,24 +251,29 @@ function drawSequencerNotes(ctx, notes, rowY, scrollX, startStep, endStep, viewp
     ctx.globalAlpha = 0.42;
   }
 
+  const swings = notes.some((note) => note.late);
+  const places = swings ? notes.map((note) => cellOf(note) + note.late).sort((a, b) => a - b) : null;
   for (const note of notes) {
     const step = cellOf(note);
     if (step < startStep || step > endStep) continue;
-    const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
-    if (padX + PAD_WIDTH < 0 || padX > viewportWidth) continue;
+    // With swing a hit stands where it is heard, and gives way to the next one
+    const place = step + (note.late || 0), next = places?.find((x) => x > place + 1e-6) ?? Infinity;
+    const padX = snap(place * STEP_WIDTH - scrollX + PAD_INSET_X, scale);
+    const width = Math.min(PAD_WIDTH, Math.max(4, (next - place) * STEP_WIDTH - PAD_INSET_X * 2));
+    if (padX + width < 0 || padX > viewportWidth) continue;
 
     // What a quiet hit leaves of its pad stays dim
-    traceRoundedRect(ctx, padX, padY, PAD_WIDTH, PAD_HEIGHT, PAD_RADIUS);
+    traceRoundedRect(ctx, padX, padY, width, PAD_HEIGHT, PAD_RADIUS);
     ctx.save();
     ctx.clip();
     ctx.fillStyle = withAlpha(padColor, 0.3);
-    ctx.fillRect(padX, padY, PAD_WIDTH, PAD_HEIGHT);
-    if (!note.isMuted) drawHit(ctx, padX, padY, PAD_WIDTH, note, padColor, scale);
+    ctx.fillRect(padX, padY, width, PAD_HEIGHT);
+    if (!note.isMuted) drawHit(ctx, padX, padY, width, note, padColor, scale);
     ctx.restore();
 
     // A hit that is muted in the piano roll is hollow here too
     if (note.isMuted) {
-      traceRoundedRect(ctx, padX + 0.75, padY + 0.75, PAD_WIDTH - 1.5, PAD_HEIGHT - 1.5, PAD_RADIUS);
+      traceRoundedRect(ctx, padX + 0.75, padY + 0.75, width - 1.5, PAD_HEIGHT - 1.5, PAD_RADIUS);
       ctx.strokeStyle = padColor;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -393,11 +398,12 @@ function drawHoveredCell(ctx, hoveredCell, bounds, styles, state) {
   const notes = state.notesData[instrumentId] || [];
   if (!isPadRow(notes, instrument)) return;
 
-  const padX = step * STEP_WIDTH - scrollX + PAD_INSET_X;
+  const there = notes.find((n) => cellOf(n) === step);
+  const padX = (step + (there?.late || 0)) * STEP_WIDTH - scrollX + PAD_INSET_X;
   const padY = row * ROW_HEIGHT - scrollY + PAD_Y_OFFSET;
   if (padX > viewportWidth || padY > viewportHeight) return;
 
-  const noteExists = notes.some(n => cellOf(n) === step);
+  const noteExists = Boolean(there);
   const padColor = instrument.color || styles.accentCool;
 
   ctx.save();
@@ -442,10 +448,12 @@ function drawPatternOverlay(ctx, patternLength, totalSteps, scrollX, width, heig
   }
 }
 
+/** Where the note is heard: what it is written at, and its swing */
 function getNoteStart(note) {
   if (!note) return 0;
-  if (typeof note.startTime === 'number') return note.startTime;
-  if (typeof note.time === 'number') return note.time;
+  const late = note.late || 0;
+  if (typeof note.startTime === 'number') return note.startTime + late;
+  if (typeof note.time === 'number') return note.time + late;
   return 0;
 }
 

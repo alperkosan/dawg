@@ -32,6 +32,7 @@ import {
 import { EffectFactory } from './effects';
 import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency, stereoChannels } from './mixerRoutes.js';
 import { complete, withKeys } from './keyTracks.js';
+import { heardPattern, heardPatterns } from './swing.js';
 import { originalOf } from './effects/make-room/settings.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
@@ -302,6 +303,7 @@ export class RenderEngine {
 
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
       patternData = complete(patternData);
+      patternData = heardPattern(patternData, patternData.instruments);
       const tracks = patternData.mixerTracks || {};
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
       const played = Object.keys(patternData.data || {}).map(id => patternData.instruments?.[id]).filter(Boolean);
@@ -552,6 +554,8 @@ export class RenderEngine {
     if (!patternSequence || patternSequence.length === 0) {
       throw new Error('Arrangement is empty');
     }
+
+    patternSequence = patternSequence.map((part) => ({ ...part, patternData: heardPattern(part.patternData, part.patternData.instruments) }));
 
     // 1. Pre-sync sample rate
     this.updateSampleRate();
@@ -824,7 +828,7 @@ export class RenderEngine {
     const { params, duration, releaseVelocity } = noteExpression(note, {
       secondsPerStep: beatsToSeconds(stepsToBeat(1), bpm),
       duration: noteLength,
-      aftertouch: pressureAt(options.patternId, options.instrumentId, noteLocalSteps)
+      aftertouch: pressureAt(options.patternId, options.instrumentId, note.written ?? noteLocalSteps)
     });
     ghostEntry.events ??= [];
     ghostEntry.events.push(
@@ -1729,10 +1733,11 @@ export class RenderEngine {
     const map = options.tempo || tempoMapOf(options.automation, bpm); // `tempo`: these clips are parts of a song, with its tempo at each of them
     // Normalize the maps
     const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
-    const { clips: activeClips, patterns, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
+    const { clips: activeClips, patterns: written, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
       patterns: options.patterns || {}, instruments: byId(options.instruments), mixerTracks: byId(options.mixerTracks),
       around: options.around?.filter(c => !isAutomation(c)), bpm, tempo: map
     });
+    const patterns = heardPatterns(written, instrumentMap);
 
     const {
       sampleRate = this.sampleRate,
@@ -1876,7 +1881,7 @@ export class RenderEngine {
               const { params, duration, releaseVelocity } = noteExpression(note, {
                 secondsPerStep: 60 / map.bpmAt(songBeat) / 4,
                 duration: Math.max(0.01, map.secondsBetween(songBeat, songBeat + clampedDurSteps / 4)),
-                aftertouch: pressureAt(clip.patternId, instrumentId, noteStep)
+                aftertouch: pressureAt(clip.patternId, instrumentId, note.written ?? noteStep)
               });
 
               events.push({ type: 'on', time: noteStartSec, midiNote, velocity: midiVelocity, params });

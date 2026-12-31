@@ -1,3 +1,4 @@
+import { SwingDial } from './SwingDial';
 import React, { useRef } from 'react';
 import { Plus, X } from 'lucide-react';
 import { Dial, Fader, Group, Pick, Segments, Stack, Switch, U } from '@/components/plugins/kit';
@@ -130,7 +131,10 @@ export const Amp = ({ p }) => (
       </Stack>
       <Dial label="Glide" min={0} max={1} unit={U.sec} disabled={p.v.voiceMode !== 'mono'} {...p.bind('portamento')} />
     </Group>
-    <Group end><Dial size="l" label="Volume" min={0} max={1} unit={U.pct} {...p.bind('masterVolume')} /></Group>
+    <Group end>
+      <SwingDial p={p} />
+      <Dial size="l" label="Volume" min={0} max={1} unit={U.pct} {...p.bind('masterVolume')} />
+    </Group>
   </>
 );
 

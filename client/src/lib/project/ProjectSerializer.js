@@ -3,6 +3,7 @@
  * Serializes and deserializes project state from Zustand stores
  */
 
+import { savedOwnSwing, savedSwing } from '@/lib/audio/swing';
 import { reportMissingSounds } from './missingSounds.js';
 import { assetKey, openingSong } from '@/features/opening/openingSong';
 import { audioAssetManager } from '../audio/AudioAssetManager.js';
@@ -868,6 +869,7 @@ export class ProjectSerializer {
         effectChain: instrumentChain(inst.effectChain, false),
         isMuted: inst.isMuted,
         cutItself: inst.cutItself,
+        swing: savedOwnSwing(inst.swing),
         pianoRoll: inst.pianoRoll,
         multiSamples: resolvedSamples,
         presetName: inst.presetName,
@@ -909,6 +911,7 @@ export class ProjectSerializer {
           ...(pattern.settings?.keepSilence && { keepSilence: true }),
           quantization: pattern.settings?.quantization || '16n',
           loop: patternLoop(pattern) || undefined, // what is repeated of it, in steps
+          swing: savedSwing(pattern.settings?.swing),
           markers: savedMarkers(pattern)
         },
         automation: Object.keys(automation).length > 0 ? automation : undefined // Only include if there's automation
@@ -1282,6 +1285,7 @@ export class ProjectSerializer {
               ...(pattern.settings?.keepSilence && { keepSilence: true }),
               quantization: pattern.settings?.quantization || '16n',
               loop: patternLoop(pattern) || undefined,
+              swing: savedSwing(pattern.settings?.swing),
               markers: savedMarkers(pattern)
             }
           };
@@ -1315,6 +1319,7 @@ export class ProjectSerializer {
                   ...(pattern.settings?.keepSilence && { keepSilence: true }),
                   quantization: pattern.settings?.quantization || currentPattern.settings?.quantization || '16n',
                   loop: patternLoop(pattern) || undefined,
+                  swing: savedSwing(pattern.settings?.swing),
                   markers: savedMarkers(pattern)
                 }
               }

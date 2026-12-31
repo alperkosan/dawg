@@ -12,6 +12,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { audioAssetManager } from '../../AudioAssetManager.js';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
+import { heardPatterns } from '../../swing.js';
 import { padAt } from '../../instruments/sample/pads.js';
 import { playInto } from '../../keyTracks.js';
 import { toMidi } from '../../noteExpression.js';
@@ -38,7 +39,7 @@ export function songNow() {
     : open ? [{ id: 'open', type: 'pattern', patternId: activePatternId, startTime: 0, duration: patternSteps(open) / 4 }] : [];
   const { instruments, mixerTracks } = buildLiveConsolidationSnapshot(), bpm = usePlaybackStore.getState().bpm || 120, plan = arranged ? automationPlan(arrangementClips, arrangementTracks) : new Map();
   Object.values(mixerTracks).forEach((track) => { track.mute = mutedChannels.has(track.id); });
-  return { line: arranged ? 'song' : activePatternId, clips, patterns, instruments: Object.values(instruments), tracks: mixerTracks, bpm, plan, map: tempoMapOf(plan, bpm), beats: Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4))) };
+  return { line: arranged ? 'song' : activePatternId, clips, patterns: heardPatterns(patterns, instruments), instruments: Object.values(instruments), tracks: mixerTracks, bpm, plan, map: tempoMapOf(plan, bpm), beats: Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4))) };
 }
 
 /** The part of the song that reaches the Limiter: the options of the renderer, and what tells two of them apart */

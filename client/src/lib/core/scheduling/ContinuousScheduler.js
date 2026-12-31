@@ -30,6 +30,7 @@ import { silentTracks } from '../../utils/clipPlace';
 import { clippedSteps, noteStarts, noteSteps } from '../../utils/clipNotes';
 import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
+import { heardPattern, swingWord } from '@/lib/audio/swing';
 import { patternPlan, patternSteps, songPlan } from '@/lib/automation/automationValues';
 import { automationPlan } from '@/lib/automation/songAutomation';
 import { TEMPO_TARGET_ID, tempoMapOf } from '@/lib/automation/tempoMap';
@@ -76,6 +77,7 @@ export class ContinuousScheduler {
         this.lastScheduledTick = -1;
         this._lastLoopEndTick = null;
         this._pendingSeekTick = null;
+        this._swungUntil = -1;
 
         // Ticker handle
         this.tickerHandle = null;
@@ -162,7 +164,7 @@ export class ContinuousScheduler {
         const patterns = this._plan.patterns || this.patternStore.patterns;
         for (const [id, segments] of plan) {
             const used = segments.some(({ patternId, start, end, offset, length }) =>
-                patterns?.[patternId]?.data?.[id]?.some(n => {
+                this._heard(patterns?.[patternId])?.data?.[id]?.some(n => {
                     if (!n || n.isMuted) return false;
                     const t = (n.startTime ?? n.time ?? n.step ?? 0) - offset;
                     const first = t < 0 ? t + Math.ceil(-t / length) * length : t;
@@ -512,6 +514,7 @@ export class ContinuousScheduler {
 
         // 4. Handle dirty patterns / arrangement edits
         const mode = this._getPlaybackMode();
+        this._noticeSwing(mode, audioTime);
         if (mode === 'song') {
             if (this.dirtyPatterns.size > 0) {
                 this._removeFutureEvents(null, audioTime);
@@ -576,7 +579,7 @@ export class ContinuousScheduler {
      * Only affects FUTURE events (not past/executing)
      */
     _refreshPatternSchedule(patternId, windowStartTick, windowEndTick, audioTime) {
-        const pattern = this.patternStore.patterns?.[patternId];
+        const pattern = this._heard(this.patternStore.patterns?.[patternId]);
         if (!pattern) {
             console.warn(`⚠️ [ContinuousScheduler] Pattern not found: ${patternId}`);
             return;
@@ -638,7 +641,7 @@ export class ContinuousScheduler {
         }
 
         const activePatternId = this._getActivePatternId();
-        const pattern = this.patternStore.patterns?.[activePatternId];
+        const pattern = this._heard(this.patternStore.patterns?.[activePatternId]);
 
         if (!pattern || !pattern.data) {
             return;
@@ -725,7 +728,7 @@ export class ContinuousScheduler {
                         duration: noteSteps(note),
                         noteId: note.id,
                         note,
-                        lane: { patternId: pattern.id, step: noteStep }
+                        lane: { patternId: pattern.id, step: note.written ?? noteStep }
                     });
                 });
             });
@@ -762,7 +765,7 @@ export class ContinuousScheduler {
         const candidates = plan.index.overlapping(fillStart, fillEnd, loopStartTick, loopEnabled ? loopLength : 0);
         for (const { clip, start: clipStartTick, duration: clipDurationTicks, end: clipEndTick } of candidates) {
             if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
-                const pattern = patterns[clip.patternId];
+                const pattern = this._heard(patterns[clip.patternId]);
                 if (!pattern?.data) continue;
 
                 const patternLenSteps = patternSteps(pattern);
@@ -799,7 +802,7 @@ export class ContinuousScheduler {
                                     duration: clippedSteps(note, remaining),
                                     noteId: `${clip.id}_${note.id}`,
                                     note,
-                                    lane: { patternId: clip.patternId, step: noteStep }
+                                    lane: { patternId: clip.patternId, step: note.written ?? noteStep }
                                 };
                                 const eventId = this._generateEventId(noteData);
                                 if (!this.scheduledEvents.has(eventId)) {
@@ -844,6 +847,47 @@ export class ContinuousScheduler {
                 }
             }
         }
+    }
+
+    _instruments() {
+        return (typeof window !== 'undefined' && window.__stores?.useInstrumentsStore?.getState().instruments) || EMPTY;
+    }
+
+    /** A pattern with its swing: what is played, not what is written. */
+    _heard(pattern) {
+        return heardPattern(pattern, this._instruments());
+    }
+
+    /**
+     * Swing that is turned while the music plays moves notes that are already queued. It can come from a dial, the
+     * pattern menu, an undo or another person in the session, so it is noticed here instead of being announced.
+     */
+    _noticeSwing(mode, audioTime) {
+        const song = mode === 'song', id = song ? '__song__' : this._getActivePatternId();
+        const patterns = (song && this._getArrangementState()?.patterns) || this.patternStore.patterns;
+        const instruments = this._instruments(), last = this._swing;
+        if (last?.id === id && last.patterns === patterns && last.instruments === instruments) return;
+        const word = swingWord(song ? Object.values(patterns || {}) : [patterns?.[id]], instruments);
+        this._swing = { id, patterns, instruments, word };
+        if (last?.id !== id || last.word === word) return;
+        this.dirtyPatterns.add(id);
+        this._swungUntil = audioTime + 0.5; // as long as played notes are remembered
+    }
+
+    /** What plays within the next step stays as it was queued: its new place may already be behind us. */
+    _handsOff(audioTime) {
+        return audioTime < this._swungUntil ? Math.max(this.safetyWindow, 15 / (this.transport.bpm || 120)) : this.safetyWindow;
+    }
+
+    /** A note that was just heard, or is about to be, is not played again because its swing moved it. */
+    _alreadyHeard({ noteId, instrumentId, patternId, tick, lane }) {
+        if (noteId == null || !(this.audioContext.currentTime < this._swungUntil)) return false;
+        const reach = (this.transport.ticksPerStep || 24) + 1e-6;
+        for (const event of this.scheduledEvents.values()) {
+            if (event.noteId === noteId && event.instrumentId === instrumentId && event.patternId === patternId &&
+                event.lane?.step === lane.step && Math.abs(event.tick - tick) <= reach) return true;
+        }
+        return false;
     }
 
     // The arrangement store replaces arrays on edit. Reuse the same solo/mute
@@ -969,7 +1013,7 @@ export class ContinuousScheduler {
     _removeFutureEvents(patternId, audioTime) {
         for (const [key, event] of this.scheduledEvents) {
             if (patternId !== null && event.patternId !== patternId) continue;
-            if (event.time <= audioTime + (event.source ? 0 : this.safetyWindow)) continue;
+            if (event.time <= audioTime + (event.source ? 0 : this._handsOff(audioTime))) continue;
             if (event.source) event.source.stop();
             else if (!this.schedulerService.cancelPending(event.schedulerEventId)) continue;
             this.scheduledEvents.delete(key);
@@ -980,6 +1024,7 @@ export class ContinuousScheduler {
      * Schedule a single note (low-level)
      */
     _scheduleNote(noteData) {
+        if (this._alreadyHeard(noteData)) return;
         const eventId = this._generateEventId(noteData);
 
         // Clamp to >= audioContext.currentTime so notes on an exact seek boundary trigger immediately

@@ -2,6 +2,7 @@
 import { songTempoMap } from '@/lib/automation/songTempoMap';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
+import { heardPatterns } from '../../swing.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -21,7 +22,7 @@ export function songNow() {
     clips = arrangementClips.filter((c) => { const t = tracks.get(c?.trackId); return c && !c.muted && (!t || (solo ? t.solo : !t.muted)); });
   } else clips = patterns[activePatternId] ? [{ patternId: activePatternId, startTime: 0, duration: calculatePatternLoopLength(patterns[activePatternId]) / 4, loop: true }] : [];
   const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
-  return { clips, patterns, instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120, tempo };
+  return { clips, patterns: heardPatterns(patterns, instruments), instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120, tempo };
 }
 
 export function follow(effect) {

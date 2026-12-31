@@ -8,6 +8,7 @@ import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { useRenderer } from '@/services/CanvasRenderManager';
 import { recordingFor } from './recording';
+import { SwingDial } from './SwingDial';
 import { pan, semitones, useBuffer, usePeaks } from './sampleParts';
 
 const NOTES = Array.from({ length: PAD_COUNT }, (_, i) => FIRST_PAD + 12 - 4 * Math.floor(i / 4) + (i % 4)); // lowest row at the bottom
@@ -146,12 +147,15 @@ export function DrumKit({ p, played, onPlay, onStop }) {
       <Group label={<Pick label="Sound" options={SOUNDS} value={pad?.sound ?? ''} onChange={choose} />}>
         <Switch label="Mute" on={true} off={false} {...bind('muted', false)} />
       </Group>
-      <Group>
-        <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...bind('gain', 1)} />
-        <Dial label="Pan" min={-1} max={1} unit={pan} {...bind('pan', 0)} />
-        <Dial label="Tune" min={-24} max={24} step={1} unit={semitones} {...bind('pitch', 0)} />
-        <Dial label="Decay" min={20} max={FULL_DECAY} curve="log" unit={decay} {...bind('decay', FULL_DECAY)} />
-      </Group>
+      <div className="inst-kit-dials">
+        <Group>
+          <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...bind('gain', 1)} />
+          <Dial label="Pan" min={-1} max={1} unit={pan} {...bind('pan', 0)} />
+          <Dial label="Tune" min={-24} max={24} step={1} unit={semitones} {...bind('pitch', 0)} />
+          <Dial label="Decay" min={20} max={FULL_DECAY} curve="log" unit={decay} {...bind('decay', FULL_DECAY)} />
+        </Group>
+        <Group><SwingDial p={p} pad={pad} /></Group>
+      </div>
       <Group end label="Whole kit">
         <Dial size="s" label="Volume" min={0} max={2} unit={U.gainDb} {...p.bind('gain')} />
         <Dial size="s" label="Tune" min={-12} max={12} step={1} unit={semitones} {...p.bind('pitch')} />

@@ -2,10 +2,12 @@ import { patternSteps } from '../automation/automationValues';
 import { targetId } from '../automation/songAutomation';
 import { joinCurves } from '../automation/joinCurves';
 import { clippedSteps, noteStarts } from './clipNotes';
+import { heardPattern, moveNote, placeOf, swingAt, swingOf, unswung } from '../audio/swing';
 
 const end = c => c.startTime + c.duration;
 const offset = c => c.sampleOffset || c.offset || 0;
 const rate = c => c.playbackRate || 1;
+const round = x => Math.round(x * 1e9) / 1e9;
 const channel = c => c.mixerChannelId || c.channelId;
 
 export const sourceAt = (clip, beat, tempo) =>
@@ -57,20 +59,22 @@ export function joinPlan({ arrangementClips, arrangementTracks, patterns }, ids,
   return { groups, reasons: [...reasons] };
 }
 
-function joinedNotes(row, patterns, muted, newId) {
-  const data = Object.create(null);
+/** The joined pattern has the swing of the first one. Its notes are written where they sound with it as they did before. */
+function joinedNotes(row, patterns, muted, newId, instruments) {
+  const data = Object.create(null), first = patterns[row[0].patternId], { grid } = swingOf(first);
   for (const clip of row) {
-    const pattern = patterns[clip.patternId];
+    const pattern = heardPattern(patterns[clip.patternId], instruments);
     const span = clip.duration * 4;
     const offset = clip.patternOffset || clip.offset || 0;
     for (const [instrument, notes] of Object.entries(pattern.data)) {
       if (!Array.isArray(notes)) continue;
+      const player = instruments.find((x) => x.id === instrument);
       for (const note of notes) {
         if (!note) continue;
-        const step = Number(note.startTime ?? note.time ?? note.step ?? 0);
+        const step = placeOf(note);
         for (const local of noteStarts(step, patternSteps(pattern), offset, span)) {
           const time = (clip.startTime - row[0].startTime) * 4 + local;
-          const copy = { ...structuredClone(note), id: newId(), time };
+          const { written: _written, ...kept } = structuredClone(note), copy = { ...kept, id: newId(), time };
           if ('startTime' in note) copy.startTime = time;
           if ('step' in note) copy.step = time;
           if (!muted && clip.muted) copy.isMuted = true;
@@ -78,7 +82,8 @@ function joinedNotes(row, patterns, muted, newId) {
           copy.length = clippedSteps(note, span - local);
           if ('duration' in note) copy.duration = copy.length;
           if (copy.visualLength > copy.length) copy.visualLength = copy.length;
-          (data[instrument] ??= []).push(copy);
+          const by = swingAt(first, player, note);
+          (data[instrument] ??= []).push(by ? moveNote(copy, round(unswung(time, by, grid)), unswung(time + copy.length, by, grid)) : copy);
         }
       }
     }
@@ -87,7 +92,7 @@ function joinedNotes(row, patterns, muted, newId) {
   return data;
 }
 
-export function joinRow(row, patterns, newId) {
+export function joinRow(row, patterns, newId, instruments = []) {
   const first = row[0];
   const clip = { ...first, duration: Math.max(...row.map(end)) - first.startTime, muted: row.every(c => c.muted) };
   if (clip.type === 'audio') {
@@ -104,5 +109,5 @@ export function joinRow(row, patterns, newId) {
   }
   if (clip.type !== 'pattern') return { clip };
   Object.assign(clip, { patternOffset: 0, offset: 0, loopCount: 1, isUnique: true });
-  return { clip, data: joinedNotes(row, patterns, clip.muted, newId) };
+  return { clip, data: joinedNotes(row, patterns, clip.muted, newId, instruments), swing: patterns[row[0].patternId].settings?.swing };
 }

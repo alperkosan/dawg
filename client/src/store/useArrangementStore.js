@@ -2,6 +2,7 @@
 // ✅ UNIFIED ARRANGEMENT STORE
 // NativeAudioEngine entegrasyonu için modernize edildi.
 // Phase 1: Store Consolidation - Merged useArrangementV2Store functionality
+import { savedSwing, swingOf } from '@/lib/audio/swing';
 import { joinPlan, joinRow, sourceAt } from '@/lib/utils/joinClips';
 import { patternSteps } from '@/lib/automation/automationValues';
 import { clipsAfterLength, nextPatternName, withNotes } from '@/lib/utils/patternUtils.js';
@@ -943,13 +944,15 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     const snapshot = cloneArrangementSnapshot(state);
     const removed = new Set(groups.flat());
-    const results = groups.map(row => joinRow(row, state.patterns, nanoid));
+    const instruments = storeManager.stores.instruments?.getState().instruments || [];
+    const results = groups.map(row => joinRow(row, state.patterns, nanoid, instruments));
     const changes = {}, spans = {};
-    for (const { clip, data } of results) {
+    for (const { clip, data, swing } of results) {
       clip.id = `clip-${nanoid(8)}`;
       if (!data) continue;
       clip.name = uniquePatternName(get().patterns, clip.name || state.patterns[clip.patternId].name || 'Pattern');
       clip.patternId = get().createPattern(clip.name);
+      if (swing) get().setPatternSwing(clip.patternId, swing);
       changes[clip.patternId] = data;
       spans[clip.patternId] = clip.duration * 4;
     }
@@ -1514,6 +1517,15 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     if (loop) settings.loop = { start: loop.start, end: loop.end };
     set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
     syncLoop({ switchOn: Boolean(loop) && !before });
+  },
+
+  /** How late the hits between the beats of a pattern come, see lib/audio/swing. `change`: { amount, grid }, or one of them */
+  setPatternSwing: (patternId, change) => {
+    const pattern = get().patterns[patternId];
+    if (!pattern) return;
+    const { swing: _before, ...settings } = pattern.settings || {}, swing = savedSwing({ ...swingOf(pattern), ...change });
+    if (swing) settings.swing = swing;
+    set({ patterns: { ...get().patterns, [patternId]: { ...pattern, settings } } });
   },
 
   /** Names for places in a pattern (lib/utils/markers), with their times in steps. */

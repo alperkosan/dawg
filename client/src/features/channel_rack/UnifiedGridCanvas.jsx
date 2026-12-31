@@ -27,6 +27,8 @@
  * - Efficient updates (dirty regions only)
  */
 
+import { heardPattern, placeOf } from '@/lib/audio/swing';
+import { useArrangementStore } from '@/store/useArrangementStore';
 import React, { useRef, useEffect, useCallback, useState, useMemo } from 'react';
 import { globalStyleCache } from '@/lib/rendering/StyleCache';
 import { cellOf, holdsNotes, showsAsPads } from '@/lib/utils/stepCells';
@@ -58,6 +60,9 @@ const UnifiedGridCanvas = React.memo(({
   viewportHeight = 600,
   isVisible = true,
 }) => {
+  // Hits are drawn where they sound, and stay where they are written
+  const swing = useArrangementStore((s) => s.patterns[s.activePatternId]?.settings?.swing);
+  const heardNotes = useMemo(() => heardPattern({ data: notesData, settings: { swing } }, instruments).data, [notesData, swing, instruments]);
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const [hoveredCell, setHoveredCell] = useState(null); // { row, step }
@@ -94,11 +99,11 @@ const UnifiedGridCanvas = React.memo(({
   const palette = useMemo(() => getPalette(), [themeVersion]);
   const instrumentsFingerprint = useMemo(() => buildInstrumentSignature(instruments), [instruments]);
   const notesDataFingerprint = useMemo(() => {
-    if (!notesData) return 'none';
-    const keys = Object.keys(notesData).sort();
-    const counts = keys.map((key) => (Array.isArray(notesData[key]) ? notesData[key].length : 0));
+    if (!heardNotes) return 'none';
+    const keys = Object.keys(heardNotes).sort();
+    const counts = keys.map((key) => (Array.isArray(heardNotes[key]) ? heardNotes[key].length : 0));
     return `${keys.join('|')}#${counts.join(',')}`;
-  }, [notesData]);
+  }, [heardNotes]);
 
   useEffect(() => {
     if (typeof window === 'undefined') {
@@ -227,12 +232,12 @@ const UnifiedGridCanvas = React.memo(({
       if (!instrumentId) {
         return;
       }
-      const instrumentNotes = Array.isArray(notesData[instrumentId]) ? notesData[instrumentId] : [];
+      const instrumentNotes = Array.isArray(heardNotes[instrumentId]) ? heardNotes[instrumentId] : [];
       const serialized = serializeNoteArray(instrumentNotes);
       serializedNotes[instrumentId] = serialized;
       nextNotesCache.set(instrumentId, { source: instrumentNotes, serialized });
     });
-    Object.entries(notesData || {}).forEach(([instrumentId, instrumentNotes]) => {
+    Object.entries(heardNotes || {}).forEach(([instrumentId, instrumentNotes]) => {
       if (nextNotesCache.has(instrumentId)) {
         return;
       }
@@ -266,7 +271,7 @@ const UnifiedGridCanvas = React.memo(({
     lastDevicePixelRatioSentRef.current = devicePixelRatio;
   }, [
     instruments,
-    notesData,
+    heardNotes,
     totalSteps,
     patternLength,
     viewportWidth,
@@ -414,7 +419,7 @@ const UnifiedGridCanvas = React.memo(({
     }
 
     const instrumentIds = instruments.map((inst) => inst?.id).filter(Boolean);
-    const { patches, removals } = computeNotesDiff(notesData, notesCacheRef, instrumentIds);
+    const { patches, removals } = computeNotesDiff(heardNotes, notesCacheRef, instrumentIds);
     if (patches && Object.keys(patches).length > 0) {
       updates.notesPatch = patches;
     }
@@ -429,7 +434,7 @@ const UnifiedGridCanvas = React.memo(({
     supportsOffscreenCanvas,
     isVisible,
     instruments,
-    notesData,
+    heardNotes,
     totalSteps,
     patternLength,
     viewportWidth,
@@ -491,7 +496,7 @@ const UnifiedGridCanvas = React.memo(({
     drawHereRef.current ||= channelRackGridRenderer.create();
     drawHereRef.current(canvas, ctx, [{
       instruments: instruments.map(serializeInstrument),
-      notesData: serializeNotes(notesData),
+      notesData: serializeNotes(heardNotes),
       totalSteps,
       patternLength,
       viewportWidth,
@@ -502,7 +507,7 @@ const UnifiedGridCanvas = React.memo(({
       hoveredCell,
       devicePixelRatio
     }]);
-  }, [instruments, notesData, totalSteps, patternLength, viewportWidth, viewportHeight, scrollXRef, scrollYRef, palette, hoveredCell, devicePixelRatio]);
+  }, [instruments, heardNotes, totalSteps, patternLength, viewportWidth, viewportHeight, scrollXRef, scrollYRef, palette, hoveredCell, devicePixelRatio]);
 
   // ✅ Store render function in ref for immediate theme change access
   useEffect(() => {
@@ -514,7 +519,7 @@ const UnifiedGridCanvas = React.memo(({
     markDirty();
   }, [
     instruments,
-    notesData,
+    heardNotes,
     totalSteps,
     patternLength,
     viewportWidth,
@@ -566,21 +571,28 @@ const UnifiedGridCanvas = React.memo(({
   }, [isVisible, supportsOffscreenCanvas, markDirty, scrollXRef, scrollYRef]);
 
   // 🎯 INTERACTION: Map mouse to row/step
+  const dragStrokeRef = useRef({ active: false, mode: null, visited: new Set(), lastCell: null });
   const getInteractionCell = useCallback((mouseX, mouseY) => {
     const scrollX = scrollXRef?.current || 0;
     const scrollY = scrollYRef?.current || 0;
     const row = Math.floor((mouseY + scrollY) / ROW_HEIGHT);
-    const step = Math.floor((mouseX + scrollX) / STEP_WIDTH);
+    const at = (mouseX + scrollX) / STEP_WIDTH;
+    // A hit that swings reaches into the next step. What you see is what you click, for as long as the button is held
+    const shown = (dragStrokeRef.current.shown || heardNotes)[instruments[row]?.id] || [];
+    const hit = shown.some((note) => note?.written !== undefined)
+      ? shown.filter((note) => { const late = placeOf(note) - (note.written ?? placeOf(note)), from = cellOf({ time: note.written ?? placeOf(note) }) + late; return at >= from && at < from + 1; })
+        .sort((x, y) => placeOf(x) - placeOf(y)).at(-1)
+      : null;
+    const step = hit ? cellOf({ time: hit.written ?? placeOf(hit) }) : Math.floor(at);
 
     if (row < 0 || row >= instruments.length || step < 0 || step >= totalSteps) {
       return null;
     }
 
     return { row, step, instrumentId: instruments[row]?.id };
-  }, [instruments, totalSteps, scrollXRef, scrollYRef]);
+  }, [instruments, heardNotes, totalSteps, scrollXRef, scrollYRef]);
 
   // FL Studio style drag-paint (Left) & right-click / right-drag batch sweep erase (Right)
-  const dragStrokeRef = useRef({ active: false, mode: null, visited: new Set(), lastCell: null });
 
   const applyCellAction = useCallback((cell, mode) => {
     if (!cell) return;
@@ -683,9 +695,9 @@ const UnifiedGridCanvas = React.memo(({
       mode = hasNote ? 'erase' : 'paint';
     }
 
-    dragStrokeRef.current = { active: true, mode, visited: new Set(), lastCell: cell };
+    dragStrokeRef.current = { active: true, mode, visited: new Set(), lastCell: cell, shown: heardNotes };
     applyCellAction(cell, mode);
-  }, [getInteractionCell, instruments, notesData, isStepSequencerMode, onInstrumentClick, applyCellAction]);
+  }, [getInteractionCell, instruments, notesData, heardNotes, isStepSequencerMode, onInstrumentClick, applyCellAction]);
 
   const handleContextMenu = useCallback((e) => {
     e.preventDefault();
@@ -749,7 +761,8 @@ function serializeNoteArray(notes = []) {
   }
   return notes.map(note => ({
     id: note?.id,
-    startTime: note?.startTime ?? note?.time ?? 0,
+    startTime: note?.written ?? note?.startTime ?? note?.time ?? 0,
+    late: note?.written === undefined ? 0 : (note.startTime ?? note.time ?? 0) - note.written, // its swing, in steps
     length: typeof note?.length === 'number' ? note.length : 1,
     visualLength: typeof note?.visualLength === 'number' ? note.visualLength : undefined,
     pitch: note?.pitch,
@@ -833,6 +846,7 @@ function areSerializedNotesEqual(nextNotes = [], prevNotes = []) {
     if (
       nextNote.id !== prevNote.id ||
       nextNote.startTime !== prevNote.startTime ||
+      nextNote.late !== prevNote.late ||
       nextNote.length !== prevNote.length ||
       nextNote.visualLength !== prevNote.visualLength ||
       nextNote.pitch !== prevNote.pitch ||

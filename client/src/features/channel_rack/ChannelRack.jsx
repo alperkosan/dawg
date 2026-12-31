@@ -23,6 +23,7 @@ import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { RackRows, RackSteps } from './RackBars';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import InstrumentRow from './InstrumentRow';
+import { PatternSwing } from './PatternSwing';
 import TimelineCanvas from './TimelineCanvas'; // ⚡ PERFORMANCE: Canvas-based timeline (replaces DOM nodes)
 import UnifiedGridContainer from './UnifiedGridContainer'; // 🚀 REVOLUTIONARY: Single canvas for all instruments
 import AudioExportPanel from '@/components/AudioExportPanel';
@@ -594,6 +595,7 @@ function ChannelRackComponent() {
                     </button>
                   ))}
                 </div>
+                {activePattern && <PatternSwing patternId={activePatternId} />}
                 <div className="channel-rack-layout__pattern-actions">
                   <button
                     className="channel-rack-layout__pattern-action"

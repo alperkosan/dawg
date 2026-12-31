@@ -1,5 +1,6 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
+import { savedOwnSwing } from '@/lib/audio/swing';
 import { getProjectBufferManager } from '@/lib/audio/ProjectBufferManager';
 import { isBass808, nameFromFile } from '@/config/instrumentNames';
 import { create } from 'zustand';
@@ -145,6 +146,7 @@ export const useInstrumentsStore = create((set, get) => ({
       pianoRoll: instrumentData.pianoRoll !== undefined ? instrumentData.pianoRoll : true,
       // The sound the instrument was saved with (see synthPatch.js)
       ...pickPatch(instrumentData.type || 'sample', instrumentData),
+      ...(savedOwnSwing(instrumentData.swing) !== undefined && { swing: savedOwnSwing(instrumentData.swing) }),
       ...(instrumentData.presetId && { presetId: instrumentData.presetId }),
       // Type-specific fields
       ...(instrumentData.url && { url: instrumentData.url }),
@@ -500,3 +502,8 @@ export const useInstrumentsStore = create((set, get) => ({
     }
   },
 }));
+
+// The scheduler reads the swing of a channel at the moment it queues its notes
+if (typeof window !== 'undefined') {
+  window.__stores = { ...window.__stores, useInstrumentsStore };
+}
