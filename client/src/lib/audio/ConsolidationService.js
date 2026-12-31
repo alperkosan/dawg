@@ -56,6 +56,17 @@ export function songOrder(heard, all = heard) {
   return order;
 }
 
+/** Are these the same recording? The difference stays 60 dB below it. */
+export function sameSound(a, b) {
+  if (!a || !b || a.sampleRate !== b.sampleRate || a.numberOfChannels !== b.numberOfChannels || Math.abs(a.length - b.length) > 64) return false;
+  let apart = 0, whole = 0;
+  for (let c = 0; c < a.numberOfChannels; c++) {
+    const x = a.getChannelData(c), y = b.getChannelData(c);
+    for (let i = Math.min(x.length, y.length) - 1; i >= 0; i--) { apart += (x[i] - y[i]) ** 2; whole += x[i] ** 2; }
+  }
+  return apart <= whole * 1e-6;
+}
+
 export const DEFAULT_CONSOLIDATION_OPTIONS = {
   tailMode: 'leave',           // 'leave' | 'cut' | 'wrap'
   includeTrackEffects: true,   // Bake mixer insert FX + sends (1:1 sound!)
@@ -671,6 +682,52 @@ class ConsolidationService {
       }));
     }));
     return placed.filter(Boolean);
+  }
+
+  /**
+   * The clips for a file with another sample rate than the studio. A sound that was made here is kept at the rate of the
+   * studio, and the browser is coarse when it brings it to the rate of the file. So it is made again at that rate, but
+   * only when its sources still make the very sound that is kept: what became audio does not follow later changes.
+   */
+  async clipsAtRate(clips, sampleRate, onProgress = null) {
+    const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
+    const wanted = new Map(); // sound -> a clip that plays it
+    for (const clip of clips) {
+      const source = clip.type === 'audio' && clip.assetId && !clip.audioBuffer && clip.frozenSource;
+      if (source?.counted && source.sampleRate !== sampleRate && !wanted.has(clip.assetId)) wanted.set(clip.assetId, clip);
+    }
+    const made = new Map();
+    let done = 0;
+    for (const [assetId, { frozenSource: source }] of wanted) {
+      onProgress?.(done++ / wanted.size);
+      const kept = audioAssetManager.getAsset(assetId)?.buffer;
+      const replaced = source.mode === 'replace';
+      const sources = replaced
+        ? source.originalClips.map((clip) => ({ ...clip, startTime: 0, muted: false }))
+        : arrangementClips.filter((clip) => source.mutedClipIds.includes(clip.id)).map((clip) => ({ ...clip, muted: false }));
+      if (!sources.length || kept?.sampleRate !== source.sampleRate || (!replaced && sources.length !== source.mutedClipIds.length)) continue;
+      const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
+      const heard = heardClips({ arrangementClips, arrangementTracks });
+      const again = async (rate) => (await getRenderEngine().renderClipsToAudio(await this.clipsAtRate(sources, rate), {
+        patterns, instruments, mixerTracks, bpm: source.bpm, sampleRate: rate,
+        includeTrackEffects: source.includeTrackEffects,
+        includeMasterEffects: source.includeMasterEffects,
+        tailMode: source.tailMode,
+        ...(replaced ? { rangeStartBeats: 0, rangeEndBeats: sources[0].duration } : {
+          automation: automationPlan(arrangementClips, arrangementTracks),
+          arrangementTracks: source.tracks,
+          around: heard,
+          counted: songOrder(heard, arrangementClips),
+          rangeStartBeats: source.rangeMode === 'song_start' ? 0 : null
+        })
+      })).audioBuffer;
+      try {
+        if (sameSound(kept, await again(source.sampleRate))) made.set(assetId, await again(sampleRate));
+      } catch (err) {
+        console.warn(`⚠️ "${assetId}" goes into the file as it was kept:`, err);
+      }
+    }
+    return made.size ? clips.map((clip) => (made.has(clip.assetId) && !clip.audioBuffer ? { ...clip, assetId: null, audioBuffer: made.get(clip.assetId) } : clip)) : clips;
   }
 
   /**

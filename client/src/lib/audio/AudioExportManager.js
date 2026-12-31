@@ -1320,11 +1320,13 @@ export class AudioExportManager {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
 
-    const { buildLiveConsolidationSnapshot, songOrder } = await import('./ConsolidationService');
+    const { buildLiveConsolidationSnapshot, consolidationService, songOrder } = await import('./ConsolidationService');
+    let before = 0; // the share of the progress that sounds take which are made again
+    const sounding = await consolidationService.clipsAtRate(clips, sampleRate, onProgress && ((share) => { before = 0.3; onProgress(share * before); }));
     const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
     const unheard = silentChannels();
     Object.values(mixerTracks).forEach((track) => { track.mute = unheard.has(track.id); });
-    const { audioBuffer } = await getRenderEngine().renderClipsToAudio(clips, {
+    const { audioBuffer } = await getRenderEngine().renderClipsToAudio(sounding, {
       instruments,
       mixerTracks,
       patterns,
@@ -1339,7 +1341,7 @@ export class AudioExportManager {
       tailMode: 'leave',
       pcmViewOnly: options.pcmViewOnly,
       rangeStartBeats: 0,
-      onProgress: onProgress && (({ progress }) => onProgress(progress)),
+      onProgress: onProgress && (({ progress }) => onProgress(before + (1 - before) * progress)),
     });
     return audioBuffer;
   }
