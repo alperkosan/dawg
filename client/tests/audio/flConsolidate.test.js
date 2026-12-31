@@ -80,16 +80,42 @@ describe('render and replace', () => {
     useArrangementStore.setState({ arrangementClips: [
       clip('whole', 't1', 0), clip('half', 't1', 4, { duration: 2, patternOffset: 8 }), clip('long', 't2', 0, { duration: 12 }), clip('again', 't2', 16), clip('faded', 'quiet', 0)
     ] });
-    const { replacedCount } = await consolidationService.quickRenderPattern('p', { replaceInstances: true });
+    const { replacedCount } = await consolidationService.quickRenderPattern('p', { replaceInstances: true, tailMode: 'wrap' });
     expect(replacedCount).toBe(5);
     expect(render.mock.calls.map(([[c]]) => [c.patternOffset, c.duration])).toEqual([[0, 4], [8, 2], [0, 12]]);
     const at = Object.fromEntries(store().arrangementClips.map((c) => [`${c.trackId}@${c.startTime}`, c]));
     expect(at['t1@0'].assetId).toBe(at['t2@16'].assetId);
     expect(new Set([at['t1@0'], at['t1@4'], at['t2@0']].map((c) => c.assetId)).size).toBe(3);
-    expect([at['t1@4'].duration, at['t2@0'].duration]).toEqual([3, 13]); // with the tail
+    expect([at['t1@4'].duration, at['t2@0'].duration]).toEqual([2, 12]);
     // The fader of a track does not reach patterns, so it must not reach what replaces them
     expect([at['t1@0'].mixerChannelId, at['quiet@0'].mixerChannelId]).toEqual([null, 'master']);
     expect(store().history.past).toHaveLength(1);
+  });
+
+  it('gives every clip the sound it has at its place in the song, one for those that sound alike', async () => {
+    // Every other time the drum plays its other take
+    render.mockImplementation(async ([{ startTime, duration }]) => ({ audioBuffer: { ...sound, getChannelData: () => new Float32Array(4).fill(startTime % 8 ? 0.2 : 0.5) }, rangeStartBeats: startTime, selectionDurationBeats: duration, renderedDurationBeats: duration + 1, duration: 3, sampleRate: 44100 }));
+    useArrangementStore.setState({ arrangementClips: [0, 4, 8, 12].map((at) => clip(`c${at}`, 't1', at)) });
+    await consolidationService.quickRenderPattern('p', { replaceInstances: true });
+    expect(render.mock.calls.slice(1).map(([[c], { counted }]) => [c.startTime, counted.length])).toEqual([[0, 4], [4, 4], [8, 4], [12, 4]]);
+    const clips = store().arrangementClips, ids = clips.map((c) => c.assetId);
+    expect([ids[0] === ids[2], ids[1] === ids[3], ids[0] === ids[1]]).toEqual([true, true, false]);
+    expect(clips.every((c) => c.duration === 5 && c.frozenSource.inSong && c.frozenSource.originalClips[0].startTime === c.startTime)).toBe(true);
+    // The list keeps one sound of the pattern
+    expect(useProjectAudioStore.getState().samples.filter((s) => !s.metadata.partOf && ids.includes(s.assetId))).toHaveLength(1);
+    store().undo();
+    expect(store().arrangementClips.map((c) => c.type)).toEqual(Array(4).fill('pattern'));
+  });
+
+  it('leaves a clip that was moved meanwhile', async () => {
+    let calls = 0;
+    const plain = render.getMockImplementation();
+    render.mockImplementation(async (...args) => {
+      if (++calls === 2) useArrangementStore.setState({ arrangementClips: store().arrangementClips.map((c) => (c.id === 'b' ? { ...c, startTime: 20 } : c)) });
+      return plain(...args);
+    });
+    expect((await consolidationService.quickRenderPattern('p', { replaceInstances: true })).replacedCount).toBe(2);
+    expect(store().arrangementClips.find((c) => c.id === 'b').type).toBe('pattern');
   });
 });
 

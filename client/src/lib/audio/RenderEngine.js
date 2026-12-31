@@ -59,7 +59,7 @@ import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
 import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
-import { playedParts } from './clipParts.js';
+import { passesEffects, playedParts } from './clipParts.js';
 
 /** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
 const inStereo = (node) => Object.assign(node, { channelCount: 2, channelCountMode: 'explicit' });
@@ -76,6 +76,7 @@ function disposeBuses(buses) {
 
 const BLOCK = 128; // samples
 const SETTLING = 20; // seconds: longer than any effect goes on by itself before it sleeps, see idle-gate.js
+const SETTLED = 1; // seconds, where there are no effects to wait for
 const PLUGGED_AHEAD = 0.15; // seconds before it sounds that the studio connects a recording: the lookahead of ContinuousScheduler
 
 /** A recording without a mixer channel plays through its track in the arrangement, as useArrangementStore sets it up live. */
@@ -1778,9 +1779,10 @@ export class RenderEngine {
     // the song was before that (`before`). All begins on a block of the song, and notes fall between its samples.
     const songFrames = options.counted ? map.secondsBetween(0, startBeats) * sampleRate : 0;
     // How far a sweep has come cannot be told from its speed where the song moves that: then it runs from the beginning
-    const paced = songFrames + selectionFrames + 60 * sampleRate < RENDER_CONFIG.MAX_BUFFER_BYTES / 8
+    const settles = !options.brief && (includeMasterEffects || (includeTrackEffects && passesEffects(activeClips, { patterns, instruments: instrumentMap, mixerTracks: mixerTrackMap }, take && open)));
+    const paced = settles && songFrames + selectionFrames + 60 * sampleRate < RENDER_CONFIG.MAX_BUFFER_BYTES / 8
       && [...automation.values()].some(({ target, clips: lanes }) => target.kind === 'effect' && /rate/i.test(target.key) && lanes[0].startTime < startBeats);
-    const originFrames = paced ? 0 : Math.max(0, Math.floor((songFrames - SETTLING * sampleRate) / BLOCK) * BLOCK);
+    const originFrames = paced ? 0 : Math.max(0, Math.floor((songFrames - (settles ? SETTLING : SETTLED) * sampleRate) / BLOCK) * BLOCK);
     const leadFrames = Math.round(songFrames) - originFrames;
     const origin = options.counted ? map.beatAfter(0, originFrames / sampleRate) : startBeats; // the beat the render begins with
     const secondsAt = options.counted

@@ -50,12 +50,13 @@ describe('a part of a song that is rendered alone', () => {
 
   const render = async (clips, options) => {
     const engine = new RenderEngine();
+    engine._loadEffectWorklets = async () => {};
     engine._createGhostInstrument = async (context) => ({
       output: context.createGain(),
       instrument: { noteOn: (note, velocity, time) => heard.push([note, time]), noteOff() {}, passNote: (note) => heard.push([note, 'passed']) }
     });
     const patterns = Object.fromEntries([['p', 36], ['q', 38], ['later', 40]].map(([id, pitch]) => [id, { id, length: 16, data: { kit: [{ id, startTime: 0, pitch, length: 1, velocity: 100 }] } }]));
-    ({ audioBuffer: { length: cut } } = await engine.renderClipsToAudio(clips, { patterns, instruments: { kit: { id: 'kit', type: 'sample' } }, mixerTracks: {}, bpm: 134, sampleRate: 44100, tailMode: 'cut', ...options }));
+    ({ audioBuffer: { length: cut } } = await engine.renderClipsToAudio(clips, { patterns, instruments: { kit: { id: 'kit', type: 'sample', mixerTrackId: 'm' } }, mixerTracks: { m: { id: 'm', output: 'master', insertEffects: [{ id: 'fx', type: 'Chorus', settings: {} }] } }, bpm: 134, sampleRate: 44100, tailMode: 'cut', ...options }));
     return heard;
   };
 
@@ -71,6 +72,17 @@ describe('a part of a song that is rendered alone', () => {
     expect(time * 44100).toBeCloseTo(begin - from, 5);
     expect(lengths[0]).toBe(Math.round(begin) - from + length);
     expect(cut).toBe(length);
+  });
+
+  it('begins a second before it where there are no effects to wait for', async () => {
+    const all = [clip('a', 0), clip('b', 80)], most = (4 * 60 / 134 + 1) * 44100 + 128;
+    for (const more of [{ mixerTracks: {} }, { includeTrackEffects: false }, { brief: true }]) {
+      lengths = [];
+      await render([all[1]], { counted: all, ...more });
+      expect(lengths[0]).toBeGreaterThan(cut + 44099);
+      expect(lengths[0]).toBeLessThanOrEqual(Math.ceil(most));
+      expect(cut).toBe(Math.round((4 * 60 / 134) * 44100));
+    }
   });
 
   it('begins with the song where that moves the speed of a sweep', async () => {

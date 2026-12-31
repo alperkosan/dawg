@@ -992,7 +992,7 @@ export function ArrangementPanelV2() {
       return;
     }
     setIsConsolidating(true);
-    showHud((hud) => hud.renderingOne(pat.name || patternId), 10000);
+    showHud((hud) => hud.renderingOne(pat.name || patternId), 600000); // until the next one says how it went
     try {
       const result = await run(renderSettings());
       showHud((hud) => hud.renderedPattern(result.name, result.durationBeats), 2500);

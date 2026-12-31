@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { leftOpen, playedParts, soundIdsOf } from '@/lib/audio/clipParts';
+import { leftOpen, passesEffects, playedParts, soundIdsOf } from '@/lib/audio/clipParts';
 
 const notes = (...ids) => ({ data: Object.fromEntries(ids.map((id) => [id, [{ startTime: 0, pitch: 60 }]])) });
 const fx = (type, more = {}) => ({ id: type, type, bypass: false, settings: {}, ...more });
@@ -27,6 +27,13 @@ describe('the effects that stay in the mixer', () => {
     expect(open([channel('drums', [fx('OTT')], { sends: [{ busId: 'hall', level: 0.5 }] }), ...plain.slice(1), hall], [clip('a', 'beat', 0)], [clip('b', 'more', 0)])).toEqual(['drums', 'hall']);
   });
 
+  it('are not waited for where a sound is taken before them', () => {
+    const song = { patterns, instruments, mixerTracks: Object.fromEntries([channel('drums', [fx('Compressor')]), channel('low'), channel('keys')]) };
+    expect([null, new Set(['drums'])].map((stays) => passesEffects([clip('a', 'beat', 0)], song, stays))).toEqual([true, false]);
+    expect(passesEffects([clip('b', 'line', 0)], song)).toBe(false);
+    expect(passesEffects([{ type: 'audio' }], song)).toBe(true);
+  });
+
   it('leave a channel that another one listens to', () => {
     const low = channel('low', [fx('Compressor', { settings: { scSourceId: 'drums' } })]);
     expect(open([channel('drums'), low, channel('keys')], [clip('a', 'more', 0)], [clip('b', 'line', 0)])).toEqual(['drums']);
@@ -44,6 +51,11 @@ describe('what a clip plays', () => {
     expect(new Set(parts.map(({ id }) => id)).size).toBe(2);
     expect(parts.flatMap((part) => playedParts(part, song))).toEqual(parts);
     expect(soundIdsOf(made)).toEqual(['all', 'dry', 'rest']);
+  });
+
+  it('goes past the fader of its track where the clip does', () => {
+    const past = { ...made, mixerChannelId: 'master' };
+    expect(playedParts(past, { ...song, tracks: [{ id: 't', volume: 0.5, pan: 0.3 }] }).map((c) => c.mixerChannelId)).toEqual(['drums', 'master']);
   });
 
   it.each([

@@ -40,6 +40,9 @@ export function leftOpen(clips, others, { patterns, instruments, mixerTracks, bp
   return open;
 }
 
+/** Do these clips play through an effect before they are where they go? A recording may, on its track. */
+export const passesEffects = (clips, song, open = null) => clips.some((clip) => clip.type === 'audio') || [...reached(clips, song)].some((id) => !open?.has(id) && effectsOf(song.mixerTracks[id]).length > 0);
+
 /** Every sound a clip needs, for those who keep or send them. */
 export const soundIdsOf = (clip) => [clip.assetId, ...(clip.frozenSource?.sound === clip.assetId ? clip.frozenSource.parts || [] : []).map(({ assetId }) => assetId)].filter(Boolean);
 
@@ -49,10 +52,10 @@ export const soundIdsOf = (clip) => [clip.assetId, ...(clip.frozenSource?.sound 
  * @param {object} song `tracks` of the arrangement, `has(channel)`: is it in the mixer, `loaded(assetId)`
  */
 export function playedParts(clip, { tracks = [], has, loaded }) {
-  const source = clip.type === 'audio' && clip.part === undefined && !channelOf(clip) && !clip.audioBuffer ? clip.frozenSource : null;
+  const source = clip.type === 'audio' && clip.part === undefined && (channelOf(clip) || 'master') === 'master' && !clip.audioBuffer ? clip.frozenSource : null;
   if (!source?.parts?.length || source.sound !== clip.assetId) return [clip];
   const { volume = 1, pan = 0 } = tracks.find(({ id }) => id === clip.trackId) || {};
-  if (Math.abs(volume - 1) > 0.001 || Math.abs(pan) > 0.001) return [clip];
+  if (!channelOf(clip) && (Math.abs(volume - 1) > 0.001 || Math.abs(pan) > 0.001)) return [clip];
   if (!source.parts.every(({ assetId, into }) => loaded(assetId) && (into === null || has(into)))) return [clip];
-  return source.parts.map(({ assetId, into }) => ({ ...clip, id: `${clip.id}>${into ?? ''}`, assetId, mixerChannelId: into, part: into }));
+  return source.parts.map(({ assetId, into }) => ({ ...clip, id: `${clip.id}>${into ?? ''}`, assetId, mixerChannelId: into ?? clip.mixerChannelId ?? null, part: into }));
 }
