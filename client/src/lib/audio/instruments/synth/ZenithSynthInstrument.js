@@ -260,6 +260,11 @@ export class ZenithSynthInstrument extends BaseInstrument {
         voice.panner?.pan.setValueAtTime(pan, time);
     }
 
+    /** A note of the song that is not part of this render: the next ones keep their number, see noteRandom. */
+    passNote() {
+        this.noteCount++;
+    }
+
     /** What sounds a note, see layer/RecordedSynth.js for another answer. Gets midiNote, velocity, extendedParams. */
     _newVoice() {
         return new ZenithSynth(this.audioContext);

@@ -407,6 +407,13 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
     }
 
+    /** A note of the song that is not part of this render: it only takes its turn between the takes. */
+    passNote(midiNote, velocity = 100) {
+        const pad = padAt(this.data.pads, midiNote);
+        if (this._shouldUseSampleChop() || (this.data.pads && (!pad || pad.muted))) return;
+        this._getSampleMapping(midiNote, VelocityCurve.apply(velocity, this.velocityCurveType, this.velocityCurveOptions));
+    }
+
     /** One drum of a kit: it rings out by itself, and pads that choke each other end where the next one sounds. */
     _hitPad(pad, midiNote, velocity, time, mapping, extendedParams) {
         const live = !this.voicePool.isOffline;

@@ -31,6 +31,31 @@ function heardClips({ arrangementClips = [], arrangementTracks = [] }) {
   return arrangementClips.filter((clip) => clip && !clip.muted && !muted.has(clip.trackId));
 }
 
+/**
+ * The pattern clips that take part in the counting of the song, in its order. A drum plays its takes in turn and a synth
+ * drifts with the number of the note, so a part only sounds as in the song when the other notes are counted with it.
+ * Clips that were turned into audio still count: the clips around them keep their takes.
+ * Sounds from before 31.12.2026 (no `counted`) were not made like this, their songs stay as they are.
+ */
+export function songOrder(heard, all = heard) {
+  const counts = new Set(heard.map((clip) => clip.id)), byId = new Map(all.map((clip) => [clip.id, clip])), order = [];
+  const sources = (clip) => {
+    if (!clip?.frozenSource?.counted) return;
+    for (const id of clip.frozenSource.mutedClipIds || []) {
+      if (counts.has(id)) continue;
+      counts.add(id);
+      sources(byId.get(id));
+    }
+  };
+  heard.forEach(sources);
+  const add = (clip) => {
+    if (clip.type === 'audio') { if (clip.frozenSource?.counted) (clip.frozenSource.originalClips || []).forEach(add); }
+    else if (!isAutomation(clip)) order.push(clip);
+  };
+  all.forEach((clip) => counts.has(clip.id) && add(clip));
+  return order;
+}
+
 export const DEFAULT_CONSOLIDATION_OPTIONS = {
   tailMode: 'leave',           // 'leave' | 'cut' | 'wrap'
   includeTrackEffects: true,   // Bake mixer insert FX + sends (1:1 sound!)
@@ -355,6 +380,7 @@ class ConsolidationService {
         instruments,
         mixerTracks,
         around: heardClips(arrangementStore),
+        counted: songOrder(heardClips(arrangementStore), arrangementStore.arrangementClips),
         bpm,
         sampleRate,
         includeTrackEffects: opts.includeTrackEffects,
@@ -416,6 +442,7 @@ class ConsolidationService {
         originalPattern: targetClips.length === 1 ? firstClip.patternId || null : null,
         frozenSource: {
           mode: 'mute',
+          counted: true,
           originalClips: [],
           mutedClipIds: targetClips.map(c => c.id),
           rangeMode: opts.rangeMode,
@@ -636,7 +663,7 @@ class ConsolidationService {
           sampleOffset: 0, gain: 0, fadeIn: 0, fadeOut: 0, mixerChannelId: plain.has(clip.trackId) ? null : 'master', name: sound.name, color: '#06b6d4',
           muted: false, locked: false, isFrozen: true, isFromExport: true, originalPattern: patternId,
           frozenSource: {
-            mode: 'replace', originalClips: [JSON.parse(JSON.stringify(clip))], mutedClipIds: [],
+            mode: 'replace', counted: true, originalClips: [JSON.parse(JSON.stringify(clip))], mutedClipIds: [],
             tailMode: opts.tailMode, includeTrackEffects: opts.includeTrackEffects, includeMasterEffects: opts.includeMasterEffects,
             bpm, sampleRate, frozenAt: Date.now()
           }
@@ -719,6 +746,7 @@ class ConsolidationService {
         instruments,
         mixerTracks,
         around: heardClips(arrangementStore),
+        counted: frozenSource?.counted && frozenSource.mode === 'mute' ? songOrder(heardClips(arrangementStore), arrangementStore.arrangementClips) : null,
         arrangementTracks: frozenSource?.tracks,
         olderLevels: !frozenSource?.tracks, // the song was balanced with the sound it had then
         bpm,

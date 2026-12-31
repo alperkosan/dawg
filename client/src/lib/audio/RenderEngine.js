@@ -174,19 +174,19 @@ function renderTail(tracks, ids, bpm, includeTracks, includeMaster, { release = 
 const inOrder = (events) => events.sort((a, b) => {
   const dt = a.time - b.time;
   if (Math.abs(dt) > 1e-6) return dt;
-  if (a.type === b.type) return 0;
-  return a.type === 'off' ? -1 : 1;
+  return (a.type === 'off' ? 0 : 1) - (b.type === 'off' ? 0 : 1);
 });
 
 function playEvent(instrument, { type, midiNote, velocity, params, releaseVelocity }, time) {
-  if (type === 'on') instrument.noteOn?.(midiNote, velocity, time, params);
+  if (type === 'pass') instrument.passNote?.(midiNote, velocity);
+  else if (type === 'on') instrument.noteOn?.(midiNote, velocity, time, params);
   else instrument.noteOff?.(midiNote, time, releaseVelocity);
 }
 
 const playNotes = ({ instrument, events = [] }) => inOrder(events).forEach((event) => playEvent(instrument, event, event.time));
 
 /** Some instruments play from recordings of their notes, which have to be there before the first one. */
-const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.map(({ midiNote }) => midiNote))])));
+const prepared = (entries) => Promise.all([...entries].map(({ instrument, events = [] }) => instrument.prepare?.([...new Set(events.filter(({ type }) => type !== 'pass').map(({ midiNote }) => midiNote))])));
 
 /** Effects that read the song get what they need before the first sample. */
 // Not what the live knob stands at: a file made right after Stop would be as quiet as the fade
@@ -1750,6 +1750,7 @@ export class RenderEngine {
       maxTailSeconds = 4.5,
       automation = new Map(), // what the automation clips of the song move, from `automationPlan`
       arrangementTracks = [], // their fader and pan reach the recordings that have no mixer channel
+      counted = null, // every pattern clip of the song, in its order: their notes take their turns too, without a sound, see songOrder
       olderLevels = false, // mono recordings as loud as in files made before 27.12.2026, for what was balanced with those
       onProgress = null
     } = options;
@@ -1759,8 +1760,11 @@ export class RenderEngine {
     const startBeats = rangeStartBeats !== null ? Math.min(rangeStartBeats, minClipStart) : minClipStart;
     const endBeats = rangeEndBeats !== null ? Math.max(rangeEndBeats, maxClipEnd) : maxClipEnd;
     const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
-    const secondsAt = (beat) => map.secondsBetween(startBeats, beat); // in the file, before latency
-    const selectionDurationSec = secondsAt(startBeats + selectionDurationBeats);
+    // The sound will begin on a sample of the song, its notes have to fall between them as they do there
+    const songStart = map.secondsBetween(0, startBeats) * sampleRate;
+    const between = options.counted ? (songStart - Math.round(songStart)) / sampleRate : 0;
+    const secondsAt = (beat) => map.secondsBetween(startBeats, beat) + between; // in the file, before latency
+    const selectionDurationSec = map.secondsBetween(startBeats, startBeats + selectionDurationBeats);
     // Reject an oversized timeline before expanding repeating notes into events.
     const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
     checkRenderSize(selectionFrames, sampleRate);
@@ -1816,7 +1820,10 @@ export class RenderEngine {
     };
     const patternNoteEventsByInst = new Map();
 
-    for (const clip of activeClips) {
+    const played = new Map(activeClips.map((clip) => [clip.id ?? clip, clip]));
+    const inTurn = counted ? [...new Set([...counted.map((clip) => played.get(clip.id) || clip), ...activeClips])] : activeClips;
+    for (const clip of inTurn) {
+      const silent = played.get(clip.id ?? clip) !== clip;
       if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
         const pattern = patterns[clip.patternId];
         if (!pattern?.data) continue;
@@ -1839,7 +1846,7 @@ export class RenderEngine {
           const isTrackMuted = Boolean(mixerTrack?.muted || mixerTrack?.mute);
           if (isInstMuted || isTrackMuted) continue;
 
-          if (mixerTrackId !== 'master') {
+          if (mixerTrackId !== 'master' && !silent) {
             participatingTrackIds.add(mixerTrackId);
           }
 
@@ -1872,7 +1879,12 @@ export class RenderEngine {
             for (const localStep of noteStarts(noteStep, patternLenSteps, clipOffsetSteps, clipDurationSteps)) {
 
               const songBeat = clipStartBeats + (localStep / 4);
-              if (songBeat < startBeats - 1e-6 || songBeat >= endBeats - 1e-6) continue;
+              if (songBeat >= endBeats - 1e-6) continue;
+              if (silent) {
+                events.push({ type: 'pass', time: secondsAt(songBeat), midiNote, velocity: midiVelocity });
+                continue;
+              }
+              if (songBeat < startBeats - 1e-6) continue;
 
               const maxStepsRemaining = Math.max(0.05, (Math.min(clipEndBeats, endBeats) - songBeat) * 4);
               const clampedDurSteps = Math.min(noteDurSteps, maxStepsRemaining);
@@ -1889,11 +1901,13 @@ export class RenderEngine {
             }
           }
         }
-      } else if (clip.type === 'audio') {
+      } else if (clip.type === 'audio' && !silent) {
         const trackId = channelOf(clip);
         if (mixerTrackMap[trackId]) participatingTrackIds.add(trackId);
       }
     }
+
+    for (const [id, events] of patternNoteEventsByInst) if (events.every(({ type }) => type === 'pass')) patternNoteEventsByInst.delete(id);
 
     if (tailMode === 'leave' || tailMode === 'wrap') {
       const tail = renderTail(atTheirMost(mixerTrackMap, automation), participatingTrackIds, map.bpmAt(endBeats), includeTrackEffects, includeMasterEffects, { release: tailSeconds, wrap: tailMode === 'wrap' });
@@ -1927,7 +1941,8 @@ export class RenderEngine {
 
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
       setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
-        clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap
+        clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap,
+        before: options.counted ? map.secondsBetween(0, startBeats) : 0
       }, map, map.beatAfter(startBeats, totalRenderFrames / sampleRate));
 
       // Build filtered mixer track map containing only tracks/buses needed for this render

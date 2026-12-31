@@ -236,6 +236,11 @@ export class LayeredInstrument extends BaseInstrument {
     if (this.back && this.settings.amount > 0) this._playBehind(midiNote, velocity, Math.max(now, time - this.lead), extendedParams);
   }
 
+  passNote(midiNote, velocity) {
+    this.front.passNote?.(midiNote, velocity);
+    if (this.back && this.settings.amount > 0) this.back.passNote?.(this._behind(midiNote), velocity);
+  }
+
   noteOff(midiNote = null, stopTime = null, releaseVelocity = null) {
     const now = this.audioContext.currentTime;
     const time = stopTime ?? now;

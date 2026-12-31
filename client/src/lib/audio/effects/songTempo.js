@@ -54,6 +54,9 @@ export function setRenderPosition(context, bpm, beats = 0, offset = null, song =
   renders.set(context, { bpm, beats, offset, song, map, steps });
 }
 
+/** Seconds of the song before a part of it that is rendered to stand in its place. */
+export const songBefore = (context) => renders.get(context)?.song?.before || 0;
+
 /** The song of a render. `tempo`: its map, only where the tempo moves. */
 export const renderSong = (context) => { const { song, bpm, map } = renders.get(context) || {}; return song && { ...song, bpm, ...(map?.moves && { tempo: map }) }; };
 

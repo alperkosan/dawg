@@ -1320,7 +1320,7 @@ export class AudioExportManager {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
 
-    const { buildLiveConsolidationSnapshot } = await import('./ConsolidationService');
+    const { buildLiveConsolidationSnapshot, songOrder } = await import('./ConsolidationService');
     const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
     const unheard = silentChannels();
     Object.values(mixerTracks).forEach((track) => { track.mute = unheard.has(track.id); });
@@ -1332,6 +1332,7 @@ export class AudioExportManager {
       sampleRate,
       automation: automationPlan(arrangementClips, arrangementTracks),
       arrangementTracks,
+      counted: songOrder(clips, arrangementClips),
       includeTrackEffects: includeEffects,
       includeMasterEffects: includeEffects,
       applyMasterVolume: true,

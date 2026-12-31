@@ -12,6 +12,7 @@
  * Impulse responses are cached per AudioContext so instantiating many synths
  * is instant with minimal CPU/RAM overhead.
  */
+import { songBefore } from '../effects/songTempo.js';
 
 const irCacheByContext = new WeakMap();
 const DEFAULT_CHORUS_RATE = 0.65;
@@ -290,6 +291,9 @@ export class SynthMasterFX {
       this.chorusDepthL.connect(this.chorusDelayL.delayTime);
       this.chorusDepthR.connect(this.chorusDelayR.delayTime);
       if (!this._chorusLfoStarted) {
+        // It turns since the start of the song, also in a part of it that becomes a clip
+        const turned = 2 * Math.PI * this.chorusRate * songBefore(this.context);
+        if (turned) this.chorusLfo.setPeriodicWave(this.context.createPeriodicWave([0, Math.sin(turned)], [0, Math.cos(turned)], { disableNormalization: true }));
         this.chorusLfo.start();
         this._chorusLfoStarted = true;
       }
@@ -479,11 +483,11 @@ export class SynthMasterFX {
     if (fx.chorus) {
       const mix = Math.max(0, Math.min(1, fx.chorus.mix ?? fx.chorus.wet ?? 0));
       const active = mix > 0.001;
+      const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? DEFAULT_CHORUS_RATE));
+      if (active) this.chorusRate = rate;
       this._setChorusConnected(active);
       if (active) {
-        const rate = Math.max(0.1, Math.min(8, fx.chorus.rate ?? DEFAULT_CHORUS_RATE));
         const depth = Math.max(0, Math.min(0.008, fx.chorus.depth ?? 0.0028));
-        this.chorusRate = rate;
         this.chorusLfo.frequency.setTargetAtTime(rate, now, 0.02);
         this.chorusDepthL.gain.setTargetAtTime(depth, now, 0.02);
         this.chorusDepthR.gain.setTargetAtTime(-depth, now, 0.02);

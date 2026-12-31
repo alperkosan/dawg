@@ -159,6 +159,11 @@ export class VASynthInstrument extends BaseInstrument {
         }
     }
 
+    /** A note of the song that is not part of this render: the next ones keep their number, see noteRandom. */
+    passNote() {
+        this.noteCount++;
+    }
+
     /**
      * Play a note (polyphonic or monophonic based on preset)
      */
