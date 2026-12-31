@@ -1,4 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument.js';
 import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader.js';
 import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
 import { RecordedOsc, isRecorded, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
@@ -30,26 +31,27 @@ const strings = async ({ multiSamples }) => new Map(multiSamples.map(({ url, mid
 }));
 
 describe('a recording in a slot of Nova', () => {
+  let harp;
   beforeAll(async () => {
     vi.spyOn(SampleLoader, 'preloadInstrument').mockImplementation(strings);
-    await loadRecordings([HARP], context);
+    [harp] = await loadRecordings([HARP], context);
   });
   afterEach(() => vi.restoreAllMocks());
 
   it('plays the nearest recorded key at the pitch of the note', () => {
-    const { midiNote, put } = sampleFor('harp', 61, 100);
-    const osc = new RecordedOsc(context, 440 * 2 ** ((61 - 69) / 12), { recording: 'harp' });
+    const { midiNote, put } = sampleFor(harp, 61, 100);
+    const osc = new RecordedOsc(context, 440 * 2 ** ((61 - 69) / 12), { recording: harp });
     expect(12 * Math.log2(osc.source.playbackRate.value)).toBeCloseTo(61 - midiNote + put.pitch, 5);
   });
 
   it('begins where it is told to, and never at the very end', () => {
-    const sample = sampleFor('harp', 60, 100);
+    const sample = sampleFor(harp, 60, 100);
     expect(startOf(sample, 0)).toBe(0);
     expect(startOf(sample, 1)).toBeLessThan(sample.buffer.duration);
   });
 
   it('holds a moment at one level although the string dies away', () => {
-    const { source } = new RecordedOsc(context, 261.6, { recording: 'harp', start: 0.2, hold: true });
+    const { source } = new RecordedOsc(context, 261.6, { recording: harp, start: 0.2, hold: true });
     const data = source.buffer.getChannelData(0);
     const loud = (from) => Math.sqrt(data.slice(from, from + 800).reduce((sum, x) => sum + x * x, 0) / 800);
     expect(source.loop).toBe(true);
@@ -61,8 +63,31 @@ describe('a recording in a slot of Nova', () => {
   it('leaves the other slots alone when it cannot be loaded', async () => {
     vi.spyOn(SampleLoader, 'preloadInstrument').mockRejectedValue(new Error('offline'));
     vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(loadRecordings([{ ...HARP, recording: 'cello' }], context)).resolves.toBeDefined();
+    await expect(loadRecordings([{ ...HARP, recording: 'cello' }], context)).resolves.toEqual([null]);
     expect(recordingNow('cello')).toBeNull();
+  });
+
+  it('is held by the instrument that plays it, and by nobody once it plays something else', async () => {
+    const nova = Object.assign(Object.create(ZenithSynthInstrument.prototype), { audioContext: context, voices: new Map(), _offlineVoices: [], preset: { oscillators: [HARP] } });
+    await nova._holdRecordings();
+    expect(nova.recordings).toEqual([harp]);
+    nova.updateParameters({ oscillatorSettings: [{ ...HARP, waveform: 'sine' }] });
+    await vi.waitFor(() => expect(nova.recordings).toEqual([]));
+  });
+
+  it('keeps only what was chosen last when two choices overlap', async () => {
+    let arrive;
+    vi.spyOn(SampleLoader, 'preloadInstrument').mockImplementation(async (wanted) => {
+      await new Promise((resolve) => { arrive = resolve; });
+      return strings(wanted);
+    });
+    const nova = Object.assign(Object.create(ZenithSynthInstrument.prototype), { audioContext: context, preset: { oscillators: [{ ...HARP, recording: 'marimba' }] } });
+    const slow = nova._holdRecordings();
+    nova.preset.oscillators = [HARP];
+    await nova._holdRecordings();
+    arrive();
+    await slow;
+    expect(nova.recordings).toEqual([harp]);
   });
 
   it('is kept by a project, and says nothing in a sound without one', () => {

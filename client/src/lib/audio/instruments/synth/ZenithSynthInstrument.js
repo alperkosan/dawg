@@ -119,7 +119,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             this._isInitialized = true;
 
             // Last, because a layered sound connects the output without waiting; an export waits for this
-            await loadRecordings(this.preset.oscillators, this.audioContext);
+            await this._holdRecordings();
 
         } catch (error) {
             console.error(`❌ Nova Synth init failed: ${this.name}:`, error);
@@ -223,6 +223,13 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 this.voiceTimeouts.set(xfadeKey, tid);
             }
         }
+    }
+
+    /** What the slots play stays in memory for as long as they play it. Until the new ones are there, the old ones stay. */
+    async _holdRecordings() {
+        const asked = this._asked = loadRecordings(this.preset.oscillators, this.audioContext);
+        const recordings = await asked;
+        if (this._asked === asked) this.recordings = recordings;
     }
 
     setMaxPolyphony(maxVoices) {
@@ -677,6 +684,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
 
         this.presetName = presetName;
         this.preset = newPreset;
+        this._holdRecordings();
 
         // Apply preset's built-in stereo FX
         if (this.effects) {
@@ -702,7 +710,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         // Update preset data
         if (updates.oscillatorSettings) {
             this.preset.oscillators = updates.oscillatorSettings;
-            loadRecordings(updates.oscillatorSettings, this.audioContext);
+            this._holdRecordings();
         }
         if (updates.filterSettings) {
             this.preset.filter = updates.filterSettings;
@@ -816,6 +824,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
      * Cleanup
      */
     dispose() {
+        this._asked = this.recordings = null;
         this.voiceTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
         this.voiceTimeouts.clear();
 

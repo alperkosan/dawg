@@ -33,7 +33,7 @@ export function StartStrip({ osc, start, hold, locale }) {
           start.onChange(step ? Math.round(clamp(at + step) * 100) / 100 : 0);
         }}>
         {bars ? bars.map((loud, i) => <i key={i} data-out={i / BARS < at || undefined} style={{ height: `${6 + loud * 94}%` }} />)
-          : <span>{tr ? 'Kayıt yükleniyor' : 'Loading the recording'}</span>}
+          : osc.enabled && <span>{tr ? 'Kayıt yükleniyor' : 'Loading the recording'}</span>}
         <b style={{ left: `${at * 100}%` }} />
       </div>
       <div className="inst-rec__foot">

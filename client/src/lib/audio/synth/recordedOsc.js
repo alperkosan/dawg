@@ -1,3 +1,4 @@
+/* global WeakRef */
 /**
  * A recording in place of a wave, in one of the four slots of Nova: `{ waveform: 'recording', recording: 'harp', start, hold }`.
  * It goes where an oscillator goes, so the filter, the envelopes, the routes and the glide work on it as on any other.
@@ -17,17 +18,24 @@ const LAST = 0.9; // `start` at 100% still leaves this much of the way unplayed
 const AS_IT_IS = { pitch: 0, gain: 1, startAt: 0 };
 const hz = (note) => 440 * 2 ** ((note - 69) / 12);
 
-const decoded = new Map(); // recording id -> { samples: [{ midiNote, buffer, ... }], gain }
+/*
+ * Like AudioBufferPool, this only remembers. Who plays a recording holds what `loadRecordings` gave; once nobody does,
+ * the recording leaves the memory by itself.
+ */
+const decoded = new Map(); // recording id -> WeakRef of { samples: [{ midiNote, buffer, ... }], gain }
 const loading = new Map();
 
-export const recordingNow = (id) => decoded.get(id) || null;
+export const recordingNow = (id) => decoded.get(id)?.deref() || null;
 
-/** The recordings a sound needs; resolves at once when they are there. Without one its slot is silent, the others play. */
+/** The recordings a sound needs, to be held as long as it plays. Without one its slot is silent, the others play. */
 export function loadRecordings(oscillators, context) {
   const ids = [...new Set((oscillators || []).filter((osc) => osc?.enabled && isRecorded(osc)).map(({ recording }) => recording))];
-  return Promise.all(ids.filter((id) => !decoded.has(id)).map((id) => {
+  return Promise.all(ids.map((id) => {
+    const there = recordingNow(id);
+    if (there) return there;
     if (!loading.has(id)) loading.set(id, fetchRecording(id, context)
-      .catch((error) => console.error(`Recording ${id} could not be loaded:`, error)).finally(() => loading.delete(id)));
+      .catch((error) => { console.error(`Recording ${id} could not be loaded:`, error); return null; })
+      .finally(() => loading.delete(id)));
     return loading.get(id);
   }));
 }
@@ -39,12 +47,13 @@ async function fetchRecording(id, context) {
   if (!samples.length) throw new Error(`No recording of ${id} could be loaded`);
   let peak = 0;
   for (const { buffer } of samples) for (const x of buffer.getChannelData(0)) peak = Math.max(peak, Math.abs(x));
-  decoded.set(id, { samples, gain: FULL / Math.max(peak, 1e-3) });
+  const recording = { samples, gain: FULL / Math.max(peak, 1e-3) };
+  decoded.set(id, new WeakRef(recording));
+  return recording;
 }
 
 /** The recording for a key: the nearest one, of those made with about this strength. Takes go round with `number`. */
-export function sampleFor(id, note, velocity, number = 0) {
-  const { samples } = decoded.get(id);
+export function sampleFor({ samples }, note, velocity, number = 0) {
   const fits = samples.filter(({ velocityRange: r }) => !r || (velocity >= r.min && velocity <= r.max));
   const from = fits.length ? fits : samples;
   const nearest = from.reduce((best, { midiNote }) => (Math.abs(midiNote - note) < Math.abs(best - note) ? midiNote : best), Infinity);
@@ -113,6 +122,7 @@ function heldMoment(context, sample, start) {
 }
 
 export class RecordedOsc {
+  /** @param recording what `recordingNow` gives */
   constructor(context, frequency, { recording, start = 0, hold = false, velocity = 100, detune = 0, number = 0 }) {
     const note = 69 + 12 * Math.log2(frequency / 440);
     const sample = sampleFor(recording, note, velocity, number);
@@ -123,7 +133,7 @@ export class RecordedOsc {
     this.source.playbackRate.value = frequency / this.pitch;
     this.source.detune.value = detune;
     this.output = context.createGain();
-    this.output.gain.value = hold ? 1 : decoded.get(recording).gain * sample.put.gain;
+    this.output.gain.value = hold ? 1 : recording.gain * sample.put.gain;
     this.source.connect(this.output);
     this.offset = hold ? 0 : Math.max(startOf(sample, start), sample.put.startAt);
     const loop = sample.sustainLoop;

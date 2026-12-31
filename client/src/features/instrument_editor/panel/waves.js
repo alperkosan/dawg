@@ -65,10 +65,11 @@ function period(name, width) {
 
 /** One period of a recording around middle C, from where it starts. */
 function recordedPeriod({ recording, start = 0 }) {
-  if (!recordingNow(recording)) return new Array(POINTS).fill(0);
   const key = `${REC}${recording}@${start.toFixed(2)}`;
   if (cache.has(key)) return cache.get(key);
-  const sample = sampleFor(recording, 60, 100);
+  const there = recordingNow(recording);
+  if (!there) return new Array(POINTS).fill(0);
+  const sample = sampleFor(there, 60, 100);
   const data = sample.buffer.getChannelData(0);
   const { sampleRate, length } = sample.buffer;
   const long = sampleRate / (440 * 2 ** ((sample.midiNote - 69) / 12));
@@ -80,10 +81,14 @@ function recordedPeriod({ recording, start = 0 }) {
   return cache.get(key);
 }
 
+const outlines = new Map(); // a slot that is off shows its recording without having it in memory
+
 /** How loud a recording is from its beginning to its end, 0..1. */
 export function outline(id, points) {
-  if (!recordingNow(id)) return null;
-  const data = sampleFor(id, 60, 100).buffer.getChannelData(0);
+  if (outlines.has(id)) return outlines.get(id);
+  const there = recordingNow(id);
+  if (!there) return null;
+  const data = sampleFor(there, 60, 100).buffer.getChannelData(0);
   const step = data.length / points;
   const loud = Array.from({ length: points }, (_, i) => {
     let most = 0;
@@ -91,7 +96,8 @@ export function outline(id, points) {
     return most;
   });
   const peak = Math.max(1e-6, ...loud);
-  return loud.map((x) => x / peak);
+  outlines.set(id, loud.map((x) => x / peak));
+  return outlines.get(id);
 }
 
 /** What the oscillators add up to over two periods of the played note. */
