@@ -14,7 +14,7 @@
  * - Playing G4 (67) -> Uses C5 sample, pitch shifted -5 semitones
  */
 
-import { mixInput } from '../../offlineMix.js';
+import { mixInput, releaseMixInput } from '../../offlineMix.js';
 import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { recordingCorrection } from '@/config/recordingCorrections.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
@@ -96,6 +96,20 @@ export class MultiSampleInstrument extends BaseInstrument {
         this._sampleChopReleaseTimeout = null;
     }
 
+    _plug(voice) {
+        voice.mixInput = mixInput(this.masterGain);
+        voice.output.connect(voice.mixInput);
+    }
+
+    /**
+     * Offline rendering: let go of voices that are silent before `time`. Every note has a voice of its own there,
+     * and kept until the end all of them would be processed for the whole song.
+     */
+    disposeFinishedVoices(time) {
+        this.voicePool?.disposeFinished(time, (voice) => releaseMixInput(this.masterGain, voice.mixInput));
+        this.hits = this.hits?.filter((hit) => hit.time > time - 1);
+    }
+
     /**
      * Initialize and build sample map
      */
@@ -137,7 +151,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
             // Connect all voices to master
             this.voicePool.voices.forEach(voice => {
-                voice.output.connect(mixInput(this.masterGain));
+                this._plug(voice);
             });
 
             // Wire dynamically expanded offline voices to masterGain as well
@@ -146,7 +160,7 @@ export class MultiSampleInstrument extends BaseInstrument {
                     voice.timeStretcher = this.timeStretcher;
                     voice.timeStretchEnabled = true;
                 }
-                voice.output.connect(mixInput(this.masterGain));
+                this._plug(voice);
             };
 
             // Build sample map

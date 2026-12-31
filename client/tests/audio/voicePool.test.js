@@ -75,3 +75,48 @@ it('gives a sampled instrument as many voices as the studio allows, never fewer 
   piano.setMaxPolyphony(8);
   expect(piano.maxPolyphony).toBe(16);
 });
+
+describe('a render lets go of what has faded out', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const offline = () => {
+    class Offline { currentTime = 0; }
+    vi.stubGlobal('OfflineAudioContext', Offline);
+    return new VoicePool(new Offline(), Voice, 1);
+  };
+
+  it('takes out finished voices only, and hands each back once', () => {
+    const pool = offline(), gone = [];
+    const first = play(pool, 60), held = play(pool, 62), rings = play(pool, 64);
+    rings.dynamicFilterNode = {}; // it rings on behind the envelope
+    pool.release(60, 1); // silent at 1.5
+    pool.release(64, 1);
+    pool.disposeFinished(1.5, (voice) => gone.push(voice));
+    expect(gone).toEqual([]);
+    pool.disposeFinished(2, (voice) => gone.push(voice));
+    expect(gone).toEqual([first]);
+    expect(first.gone).toBe(true);
+    pool.disposeFinished(100, (voice) => gone.push(voice));
+    expect(gone).toEqual([first, rings]);
+    expect(pool.voices).toEqual([held]);
+    expect(pool.releaseQueue).toEqual([]);
+  });
+
+  it('holds as many voices for a long song as for a short one', () => {
+    const pool = offline();
+    let most = 0;
+    for (let bar = 0; bar < 200; bar++) {
+      for (let i = 0; i < 4; i++) { play(pool, 60); pool.release(60, bar + i / 4); }
+      most = Math.max(most, pool.voices.length);
+      pool.disposeFinished(bar + 1);
+    }
+    expect(most).toBeLessThan(10);
+  });
+
+  it('leaves the voices of live playback in the pool', () => {
+    const pool = new VoicePool(context(), Voice, 1);
+    play(pool, 60);
+    pool.release(60, 0);
+    pool.disposeFinished(100);
+    expect(pool.voices).toHaveLength(1);
+  });
+});

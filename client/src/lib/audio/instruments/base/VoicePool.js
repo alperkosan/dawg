@@ -297,6 +297,24 @@ export class VoicePool {
         }, ((futureOffset + duration) * 1000) + 1000);
     }
 
+    /** Offline only: takes the voices that have faded out before `time` out of the graph. */
+    disposeFinished(time, onGone) {
+        if (!this.isOffline) return;
+        const gone = new Set();
+        this.releaseQueue = this.releaseQueue.filter(({ voice, endTime }) => {
+            // A filter behind the envelope rings on for a moment
+            if (!(endTime + (voice.dynamicFilterNode ? 1 : 0.05) < time)) return true;
+            gone.add(voice);
+            return false;
+        });
+        if (!gone.size) return;
+        this.voices = this.voices.filter((voice) => !gone.has(voice));
+        gone.forEach((voice) => {
+            voice.dispose();
+            onGone?.(voice);
+        });
+    }
+
     /** When the first of the notes that wait after `time` starts, or Infinity. */
     nextStart(time) {
         return Math.min(...[...this._sounding()].map(({ startTime }) => startTime).filter((start) => start > time));

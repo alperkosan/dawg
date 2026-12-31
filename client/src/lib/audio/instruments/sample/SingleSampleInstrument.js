@@ -14,7 +14,7 @@
  * - Filter (lowpass/highpass/bandpass)
  */
 
-import { mixInput, timedMixInput } from '../../offlineMix.js';
+import { mixInput, releaseMixInput, timedMixInput } from '../../offlineMix.js';
 import { roundToSample } from '../../../core/utils/SampleAccurateTime.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { clampValue, createDefaultSampleChopPattern } from './sampleChopUtils.js';
@@ -183,6 +183,7 @@ export class SingleSampleInstrument extends BaseInstrument {
             this.masterGain = this.audioContext.createGain();
             this.masterGain.gain.value = 0.8; // not scheduled: muting reads it back, maybe before anything has played
             this.output = this.masterGain;
+            this._slid = [];
 
             this._isInitialized = true;
 
@@ -192,6 +193,19 @@ export class SingleSampleInstrument extends BaseInstrument {
             console.error(`❌ SingleSample init failed: ${this.name}:`, error);
             throw error;
         }
+    }
+
+    /**
+     * Offline rendering: a note that slides has an input of its own, since its end is not known to the sample. Given
+     * back at a fixed moment of the song, not when the browser says it ended, so that two renders are the same.
+     */
+    disposeFinishedVoices(time) {
+        this._slid = this._slid.filter(({ node, input, end }) => {
+            if (!(end + 0.05 < time)) return true;
+            try { node.disconnect(); } catch { /* it has ended by itself */ }
+            releaseMixInput(this.masterGain, input);
+            return false;
+        });
     }
 
     /**
@@ -409,7 +423,13 @@ export class SingleSampleInstrument extends BaseInstrument {
                 ? this._window(slice.start, slice.end, playbackBuffer.duration)
                 : this._getTrimWindow(playbackBuffer.duration);
             const endAt = source.loop || params?.slide || params?.wheel ? Infinity : when + length / playbackRate;
-            lastNode.connect(timedMixInput(this.masterGain, when, endAt));
+            const input = timedMixInput(this.masterGain, when, endAt);
+            lastNode.connect(input);
+            if (params?.slide && !params.wheel && !source.loop && input !== this.masterGain) {
+                // A slide down plays the recording slower, for longer
+                const slowest = playbackRate * 2 ** (Math.min(0, params.slide.cents) / 1200);
+                this._slid.push({ node: lastNode, input, end: when + length / slowest });
+            }
             const cutShort = !source.loop && offset + length < playbackBuffer.duration - 1e-6;
             if (slice || cutShort) {
                 // The cut may fall in the middle of a wave: fade the last few milliseconds.

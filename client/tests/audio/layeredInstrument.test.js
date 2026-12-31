@@ -105,7 +105,9 @@ describe('playing', () => {
     instrument.updateBPM(90);
     instrument.onLoopRestart(1, 0);
     instrument.setLowLoadMode(true);
+    const recording = vi.spyOn(instrument.front, 'disposeFinishedVoices').mockImplementation(() => {});
     instrument.disposeFinishedVoices(2);
+    expect(recording).toHaveBeenCalledWith(2);
     Object.values(calls).forEach((call) => expect(call).toHaveBeenCalledTimes(1));
     expect(instrument.effects).toBe(synth.effects); // Stop flushes the tails of the synth
     expect(instrument.sampleBuffers.size).toBe(3);

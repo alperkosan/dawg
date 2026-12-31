@@ -279,7 +279,7 @@ export class LayeredInstrument extends BaseInstrument {
   setExpression(values) { this.back?.setExpression(values); }
   updateBPM(bpm) { [this, this.next].forEach((x) => x?.back?.updateBPM(bpm)); }
   onLoopRestart(time, step) { this.back?.onLoopRestart(time, step); }
-  disposeFinishedVoices(time) { this.back?.disposeFinishedVoices(time); }
+  disposeFinishedVoices(time) { [this.front, this.back].forEach((x) => x?.disposeFinishedVoices?.(time)); }
 
   /** The recording's own settings. A change of the back goes through `withBack`. */
   updateParameters(params) {

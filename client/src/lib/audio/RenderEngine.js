@@ -7,7 +7,7 @@
 
 import { wavBlob } from './wavWriter.js';
 import { measureRendering } from './renderTiming.js';
-import { mixInput } from './offlineMix.js';
+import { mixInput, timedMixInput } from './offlineMix.js';
 import { attachAutomation, automateOffline } from '@/lib/automation/AutomationStage';
 import { patternPlan, songPlan } from '@/lib/automation/automationValues';
 import { STEP, SongMover, atTheirMost, movedSends } from '@/lib/automation/SongMover';
@@ -2110,7 +2110,7 @@ export class RenderEngine {
         });
 
         source.connect(gainNode);
-        const plug = () => gainNode.connect(mixInput(ghostInsert ? ghostInsert.input : masterBus));
+        const plug = () => gainNode.connect(timedMixInput(ghostInsert ? ghostInsert.input : masterBus, whenSec, whenSec + playDurationSec));
         // A stereo recording makes its channel stereo from the moment it is plugged in, and a mono one beside it louder
         if (ghostInsert && srcBuffer.numberOfChannels > 1 && !olderLevels && !stereo.has(mixerTrackId)) pauseAt(whenSec - PLUGGED_AHEAD, plug);
         else plug();

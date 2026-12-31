@@ -126,5 +126,4 @@ export class SampledBack extends MultiSampleInstrument {
   setLowLoadMode() {}
   setExpression() {}
   updateBPM() {}
-  disposeFinishedVoices() {}
 }
