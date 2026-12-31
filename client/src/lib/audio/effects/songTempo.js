@@ -67,7 +67,7 @@ export function songTiming(context, effect = null) {
     const [first, ...rest] = render?.steps || [];
     return {
       bpm: first?.bpm ?? render?.bpm ?? transport?.bpm ?? null,
-      sync: { beats: render?.beats ?? 0, time, ...(rest.length && { later: rest.map(({ beat, seconds, bpm }) => ({ beats: beat, time: time + seconds, bpm })) }) }
+      sync: { beats: render?.beats ?? 0, time, ...(render?.song?.before && { before: render.song.before }), ...(rest.length && { later: rest.map(({ beat, seconds, bpm }) => ({ beats: beat, time: time + seconds, bpm })) }) }
     };
   }
   if (transport?.tempoMap?.moves) return movingTiming(downstream.get(effect) || 0, context.currentTime);

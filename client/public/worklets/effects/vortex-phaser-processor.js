@@ -3,7 +3,7 @@
  * Every two stages make one notch. Feedback sharpens the peaks between the notches.
  */
 import { gated } from '../idle-gate.js';
-import { bassPole, finite, glide, phaserDry, Selector } from '../motion.js';
+import { bassPole, finite, glide, phaserDry, secondsBefore, Selector } from '../motion.js';
 
 const STAGES = 12;
 const STEP = 16;
@@ -18,6 +18,8 @@ function coefficient(phase, depth) {
 class VortexPhaserProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 the sweep goes on while the channel is silent, so it has its place in the song. 0 it waits, as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'blend', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'rate', defaultValue: 0.5, minValue: 0.01, maxValue: 10 },
       { name: 'depth', defaultValue: 0.6, minValue: 0, maxValue: 1 },
@@ -29,8 +31,10 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
+    this.before = secondsBefore(options);
+    this.steady = new Selector(1);
     this.phase = 0;
     this.untilPost = 0;
     this.stages = new Selector(4);
@@ -53,7 +57,12 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
     };
   }
 
+  slept(seconds) {
+    if (this.steady.value) this.phase = (this.phase + this.rate * seconds * TWO_PI) % TWO_PI;
+  }
+
   process([input], [output], p) {
+    this.steady.read(p.steady);
     const size = input[0].length;
     const stages = this.stages.read(p.stages);
     this.tap ??= stages;
@@ -77,7 +86,10 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
     this.wet ??= wet;
     this.depth ??= p.depth[0];
     this.offset ??= p.stereoPhase[0];
-    this.rate ??= p.rate[0];
+    if (this.rate === undefined) {
+      this.rate = p.rate[0];
+      this.phase = (this.rate * this.before * TWO_PI) % TWO_PI;
+    }
     const depthChange = (p.depth[0] - this.depth) * ease;
     const offsetChange = (p.stereoPhase[0] - this.offset) * ease;
     this.rate += (p.rate[0] - this.rate) * ease;

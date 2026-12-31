@@ -10,6 +10,8 @@
  * hold    longest silence the effect can still break by itself: its longest delay, or the time its
  *         envelopes need to settle
  * sleeps  false for effects whose clock must keep running on the beat
+ *
+ * An effect with a `slept(seconds)` is told how long it was not run, right before it is run again.
  */
 const SILENCE = 1e-6; // -120 dBFS
 
@@ -27,6 +29,7 @@ function silent(ports) {
 export function gated(Base, { hold = 2, sleeps = true } = {}) {
   return class extends Base {
     _quietFrames = 0;
+    _asleep = 0; // frames
     _silence = [[new Float32Array(128), new Float32Array(128)], null];
 
     process(inputs, outputs, parameters) {
@@ -35,13 +38,20 @@ export function gated(Base, { hold = 2, sleeps = true } = {}) {
 
       if (quiet && sleeps) {
         const frames = outputs[0]?.[0]?.length || 128;
-        if (this._quietFrames >= hold * sampleRate) return true; // outputs arrive zeroed
+        if (this._quietFrames >= hold * sampleRate) {
+          this._asleep += frames;
+          return true; // outputs arrive zeroed
+        }
         super.process(empty ? this._padded(inputs, frames) : inputs, outputs, parameters);
         this._quietFrames = silent(outputs) ? this._quietFrames + frames : 0;
         return true;
       }
 
       this._quietFrames = 0;
+      if (this._asleep) {
+        this.slept?.(this._asleep / sampleRate);
+        this._asleep = 0;
+      }
       super.process(empty ? this._padded(inputs, outputs[0]?.[0]?.length || 128) : inputs, outputs, parameters);
       return true;
     }

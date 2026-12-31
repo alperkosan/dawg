@@ -17,6 +17,7 @@ export const stardustChorusPresets = [
     tags: ['subtle', 'thick', 'natural'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.8,
       delayTime: 4.5,
       depth: 0.3,
@@ -31,6 +32,7 @@ export const stardustChorusPresets = [
     tags: ['detune', 'width', 'gentle'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.5,
       delayTime: 3.0,
       depth: 0.25,
@@ -49,6 +51,7 @@ export const stardustChorusPresets = [
     tags: ['guitar', 'lush', 'flowing'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 2.2,
       delayTime: 2.8,
       depth: 0.8,
@@ -63,6 +66,7 @@ export const stardustChorusPresets = [
     tags: ['80s', 'synth', 'ensemble'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 1.5,
       delayTime: 3.5,
       depth: 0.7,
@@ -77,6 +81,7 @@ export const stardustChorusPresets = [
     tags: ['dreamy', 'shimmer', 'ethereal'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 1.1,
       delayTime: 5.0,
       depth: 0.7,
@@ -95,6 +100,7 @@ export const stardustChorusPresets = [
     tags: ['wide', 'stereo', 'spacious'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       stereoWidth: 1,
       rate: 0.8,
       delayTime: 6.0,
@@ -110,6 +116,7 @@ export const stardustChorusPresets = [
     tags: ['dimension', 'roland', 'width'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.35,
       delayTime: 8,
       depth: 0.15,
@@ -130,6 +137,7 @@ export const stardustChorusPresets = [
     tags: ['juno', 'vintage', 'analog'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.5,
       delayTime: 3.5,
       depth: 0.6,
@@ -146,6 +154,7 @@ export const stardustChorusPresets = [
     tags: ['analog', 'warm', 'vintage'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 1.0,
       delayTime: 5.5,
       depth: 0.6,
@@ -160,6 +169,7 @@ export const stardustChorusPresets = [
     tags: ['tape', 'vintage', 'lofi'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.7,
       delayTime: 8.0,
       depth: 0.5,
@@ -178,6 +188,7 @@ export const stardustChorusPresets = [
     tags: ['detune', 'dreamy', 'atmospheric'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 1.2,
       delayTime: 10.0,
       depth: 0.5,
@@ -192,6 +203,7 @@ export const stardustChorusPresets = [
     tags: ['vibrato', 'intense', 'fast'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       stereoWidth: 0,
       voices: 1,
       rate: 5.5,
@@ -208,6 +220,7 @@ export const stardustChorusPresets = [
     tags: ['space', 'cosmic', 'movement'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       rate: 0.3,
       delayTime: 12.0,
       depth: 0.85,

@@ -22,6 +22,9 @@ export class Selector {
   }
 }
 
+/** Seconds of the song before a part of it that is rendered to stand in its place: a free sweep has turned that long. */
+export const secondsBefore = (options) => options?.processorOptions?.sync?.before || 0;
+
 /** Places in the song that are told before they come: the one that counts now, or null. See songTempo.js. */
 export class Coming {
   constructor(options) { this.list = [...(options?.processorOptions?.sync?.later || [])]; }

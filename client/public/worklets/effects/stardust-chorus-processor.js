@@ -3,7 +3,7 @@
  * Lush chorus effect with multiple modulated delay lines
  */
 import { gated } from '../idle-gate.js';
-import { bassPole, finite, glide, Selector } from '../motion.js';
+import { bassPole, finite, glide, secondsBefore, Selector } from '../motion.js';
 
 function hermite(buffer, mask, position) {
   const i = position | 0;
@@ -18,6 +18,8 @@ function hermite(buffer, mask, position) {
 class StardustChorusProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 the sweep goes on while the channel is silent, so it has its place in the song. 0 it waits, as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'rate', defaultValue: 0.6, minValue: 0.1, maxValue: 10 },
       { name: 'delayTime', defaultValue: 8, minValue: 1, maxValue: 20 },
       { name: 'depth', defaultValue: 0.4, minValue: 0, maxValue: 1 },
@@ -27,8 +29,10 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
+    this.before = secondsBefore(options);
+    this.steady = new Selector(1);
     this.phase = 0;
     this.untilPost = 0;
     this.voices = new Selector(3);
@@ -48,8 +52,13 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     };
   }
 
+  slept(seconds) {
+    if (this.steady.value) this.phase = (this.phase + this.rate * seconds) % 1;
+  }
+
   process([input], [output], p) {
     const n = input[0].length;
+    this.steady.read(p.steady);
     const voices = this.voices.read(p.voices);
     const wet = this.bypassed ? 0 : p.wet[0];
     const level = 1 / Math.sqrt((1 - wet) ** 2 + 0.5 * wet * wet);
@@ -65,7 +74,10 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     this.base ??= p.delayTime[0];
     this.width ??= p.stereoWidth[0];
     this.depth ??= p.depth[0];
-    this.rate ??= p.rate[0];
+    if (this.rate === undefined) {
+      this.rate = p.rate[0];
+      this.phase = (this.rate * this.before) % 1;
+    }
     this.base += (p.delayTime[0] - this.base) * ease;
     this.width += (p.stereoWidth[0] - this.width) * ease;
     this.depth += (p.depth[0] - this.depth) * ease;

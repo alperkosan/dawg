@@ -44,21 +44,21 @@ import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 const insertModes = new Map([
   ['saturator', 'makeup'], ['compressor', 'makeup'], ['moderndelay', 'timing'], ['imager', 'split'],
-  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level'],
+  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend', 'steady'], ['stardustchorus', 'steady'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level'],
   ['pitchshifter', 'timing'], ['halftime', 'timing'], ['rhythmfx', 'timing']
-]);
-const insertMode = type => insertModes.get(type?.toLowerCase().replaceAll('-', ''));
+].map(([type, ...modes]) => [type, modes]));
+const modesOf = type => insertModes.get(type?.toLowerCase().replaceAll('-', '')) || [];
+const missingModes = (type, values, loading) => Object.fromEntries(modesOf(type).filter(mode => values[mode] === undefined).map(mode => [mode, loading ? 0 : 1]));
 
 // Resolve the mode before a window merges its defaults. Only old files can lack it on load.
 function mixerInsert(effect, loading) {
   const type = effect.type || effect.effectType;
-  const mode = insertMode(type);
   const older = olderSettings(type);
-  if (!mode && !older) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
+  if (!modesOf(type).length && !older) return { ...effect, settings: normalizeEffectSettings(type, effect.settings) };
   // Offline renders prefer parameters. Keep just one mixer bag so edits reach both paths.
   const { parameters, ...insert } = effect;
   const settings = normalizeEffectSettings(type, { ...parameters, ...effect.settings });
-  if (mode && settings[mode] === undefined) settings[mode] = loading ? 0 : 1;
+  Object.assign(settings, missingModes(type, settings, loading));
   for (const key in older) if (settings[key] === undefined) settings[key] = older[key];
   return { ...insert, type, settings };
 }
@@ -70,12 +70,10 @@ const saveInsert = effect => mixerInsert(effect, false);
 function instrumentChain(chain, loading) {
   if (!Array.isArray(chain)) return chain;
   return chain.map(effect => {
-    const mode = insertMode(effect?.type || effect?.effectType);
-    if (!mode) return effect;
-    const key = effect.parameters ? 'parameters' : 'settings';
-    const values = effect[key] || {};
-    if (values[mode] !== undefined) return effect;
-    return { ...effect, [key]: { ...values, [mode]: loading ? 0 : 1 } };
+    const key = effect?.parameters ? 'parameters' : 'settings';
+    const values = effect?.[key] || {};
+    const modes = missingModes(effect?.type || effect?.effectType, values, loading);
+    return Object.keys(modes).length ? { ...effect, [key]: { ...values, ...modes } } : effect;
   });
 }
 

@@ -247,6 +247,7 @@ export const pluginRegistry = {
     initialSize: { width: 840, height: 500 },
     minSize: { width: 720, height: 420 },
     defaultSettings: {
+      steady: 1,
       rate: 0.6,
       delayTime: 8,
       depth: 0.4,
@@ -269,6 +270,7 @@ export const pluginRegistry = {
     minSize: { width: 740, height: 420 },
     defaultSettings: {
       blend: 1,
+      steady: 1,
       rate: 0.5,
       depth: 0.6,
       stages: 4,

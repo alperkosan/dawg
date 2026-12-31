@@ -19,7 +19,7 @@
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
 import { BlockDelay, Oversampler } from '../oversampler.js';
-import { finite, glide, Selector, SweepClock, sweptHz } from '../motion.js';
+import { finite, glide, secondsBefore, Selector, SweepClock, sweptHz } from '../motion.js';
 
 const STEP = 16;
 
@@ -213,6 +213,7 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
     this.previous = new Filter();
     this.fade = 1;
     this.phase = 0;
+    this.before = secondsBefore(options);
     this.sincePost = 0;
     this.port.onmessage = ({ data }) => {
       if (data.type === 'sync' && !data.then) this.clock.sync = data; // the clock follows the tempo by itself
@@ -240,6 +241,7 @@ class TidalFilterProcessor extends AudioWorkletProcessor {
       this.fade = 0;
     }
     const syncRate = this.clock.advance(n, p.bpm[0], p.lfoTempoSync, p.lfoNoteDivision);
+    if (this.rate === undefined && p.lfoEnabled[0]) this.phase = (p.lfoRate[0] * this.before) % 1;
     if (syncRate) this.phase = this.clock.phase;
     const shape = this.shape.read(p.lfoShape);
     const enabled = this.enabled.read(p.lfoEnabled);

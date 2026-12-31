@@ -1,6 +1,6 @@
 /** Equal-power panning with a sine, triangle or square sweep. */
 import { gated } from '../idle-gate.js';
-import { bassPole, finite, glide, Selector, SweepClock } from '../motion.js';
+import { bassPole, finite, glide, secondsBefore, Selector, SweepClock } from '../motion.js';
 
 function wave(phase, shape) {
   const sine = Math.sin(phase * 2 * Math.PI);
@@ -29,6 +29,7 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     super();
     this.clock = new SweepClock(options);
     this.phase = 0;
+    this.before = secondsBefore(options);
     this.pan = null;
     this.lowL = this.lowR = 0;
     this.untilPost = 0;
@@ -43,6 +44,7 @@ class OrbitPannerProcessor extends AudioWorkletProcessor {
     const [left, right = left] = input;
     const n = left.length;
     const syncRate = this.clock.advance(n, p.bpm[0], p.tempoSync, p.noteDivision);
+    if (this.rate === undefined) this.phase = (p.rate[0] * this.before) % 1;
     let phase = syncRate ? this.clock.phase : this.phase;
     const pole = bassPole(sampleRate);
     const ease = glide(1);

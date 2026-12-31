@@ -190,6 +190,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/stardust-chorus-processor.js',
       processorName: 'stardust-chorus-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'rate', defaultValue: 0.6, minValue: 0.1, maxValue: 10 },
         { name: 'delayTime', defaultValue: 8, minValue: 1, maxValue: 20 },
         { name: 'depth', defaultValue: 0.4, minValue: 0, maxValue: 1 },
@@ -204,6 +205,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/vortex-phaser-processor.js',
       processorName: 'vortex-phaser-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'blend', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'rate', defaultValue: 0.5, minValue: 0.01, maxValue: 10 },
         { name: 'depth', defaultValue: 0.6, minValue: 0, maxValue: 1 },

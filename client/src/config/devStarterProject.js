@@ -687,6 +687,7 @@ export function createDevStarterProjectTemplate(version = '1.0.0') {
           ],
         }),
         makeEffect('gunna-fx-nylon-chorus', 'StardustChorus', {
+          steady: 1,
           rate: 0.65,
           delayTime: 3.8,
           depth: 0.34,

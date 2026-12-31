@@ -97,7 +97,7 @@ it('copies selected echo keys when duplicating a pattern', async () => {
 
 describe.each([
   ['ModernDelay', 'timing'], ['Imager', 'split'], ['TidalFilter', 'sweep'],
-  ['VortexPhaser', 'blend'], ['OrbitPanner', 'bass'], ['ArcadeCrusher', 'level'],
+  ['VortexPhaser', 'blend'], ['VortexPhaser', 'steady'], ['StardustChorus', 'steady'], ['OrbitPanner', 'bass'], ['ArcadeCrusher', 'level'],
   ['PitchShifter', 'timing'], ['HalfTime', 'timing'], ['RhythmFX', 'timing']
 ])('%s project mode', (type, key) => {
   const definition = pluginRegistry[type];
