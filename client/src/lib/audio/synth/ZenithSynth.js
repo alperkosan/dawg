@@ -19,7 +19,8 @@ import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
 import { novaStartTime } from './novaTime.js';
 import { noteRandom } from './noteRandom.js';
-import { DRIVE_DELAY, driveCurve, drivenBy, oversampled } from './novaDrive.js';
+import { DRIVE_DELAY, driveCurve, driveRoom, drivenBy, oversampled } from './novaDrive.js';
+import { VOICING } from './voicing.js';
 import { VoicePitch, releaseStretch } from '../instruments/voicePitch.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
@@ -50,7 +51,7 @@ export class ZenithSynth {
         this._levelSources = [];
         this._drift = 0;
         this.number = 0; // which note of the song this is, see noteRandom
-        this.voicing = 1; // see synthPatch.js
+        this.voicing = VOICING;
         this._noteCutoff = 2000;
         this._restCutoff = 2000;
 
@@ -510,8 +511,12 @@ export class ZenithSynth {
             this.filterDrive.oversample = oversampled(drive, this.voicing) ? '2x' : 'none';
 
             // A routed drive pushes the sound harder into the same curve
-            this.driveInput = driveRouted ? this.context.createGain() : null;
+            const room = driveRoom(this.voicing);
+            this.driveVoicing = this.voicing; // its input and its curve belong together, whatever sound is loaded meanwhile
+            this.driveInput = driveRouted || room > 1 ? this.context.createGain() : null;
+            this.driveInput?.gain.setValueAtTime(1 / room, 0);
             this.driveInput?.connect(this.filterDrive);
+            this.driveRouted = driveRouted;
             mixSignals(this.oscillatorGains, this.driveInput || this.filterDrive);
             this.filterDrive.connect(filter);
         } else {
@@ -842,7 +847,7 @@ export class ZenithSynth {
         const targets = {
             'filter.cutoff': { params: filters.map((f) => f.detune), depth: 4800 }, // four octaves
             'filter.resonance': { params: filters.map((f) => f.Q), depth: 15 },
-            'filter.drive': { params: this.driveInput ? [this.driveInput.gain] : [], depth: 3 }
+            'filter.drive': { params: this.driveInput ? [this.driveInput.gain] : [], depth: 3 / driveRoom(this.driveVoicing) }
         };
         this.oscillators.forEach((osc, i) => {
             if (!osc) return;
@@ -892,7 +897,7 @@ export class ZenithSynth {
             f.type = type.replace('24', '');
             if (resonance !== before.resonance) f.Q.setTargetAtTime(this.filter2 ? Math.max(0.5, resonance * 0.72) : resonance, now, SMOOTH);
         });
-        if (this.filterDrive && drive !== before.drive && !this.driveInput) this.filterDrive.curve = driveCurve(drive, this.voicing);
+        if (this.filterDrive && drive !== before.drive && !this.driveRouted) this.filterDrive.curve = driveCurve(drive, this.driveVoicing);
     }
 
     /**
@@ -959,7 +964,7 @@ export class ZenithSynth {
         }
     }
 
-    setVoicing(voicing = 1) {
+    setVoicing(voicing = VOICING) {
         if (voicing !== this.voicing) this.stale = true;
         this.voicing = this.filterEnvelope.voicing = voicing;
     }

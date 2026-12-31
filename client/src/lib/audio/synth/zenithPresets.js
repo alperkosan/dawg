@@ -10,6 +10,7 @@
  * - Built-in per-preset Studio Stereo FX (Analog Drive, EQ, Dimension Chorus, Ping-Pong Delay, Lush Convolver Reverb)
  */
 
+import { VOICING } from './voicing.js';
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { factoryMacros } from './zenithMacros.js';
@@ -915,7 +916,7 @@ function revoice(preset, name) {
  * Get preset by name (supports both new DAWG Nova presets and legacy Zenith aliases)
  * @param voicing 0 for the sound of old projects, see synthPatch.js
  */
-export function getZenithPreset(presetName, voicing = 1) {
+export function getZenithPreset(presetName, voicing = VOICING) {
   const resolved = ZENITH_PRESETS[presetName]
     ? presetName
     : (LEGACY_ZENITH_ALIASES[presetName] || 'Crystal FM Keys');

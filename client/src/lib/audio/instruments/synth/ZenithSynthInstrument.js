@@ -295,7 +295,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     monoVoice.loadPreset(this.preset);
                     monoVoice.masterGain.connect(this.masterGain);
                     this.voices.set('mono', monoVoice);
-                    if (before) handOver(before, monoVoice, time, this._releasingVoices);
+                    if (before) handOver(before, monoVoice, time, this.activeNotes.size > 0, this._releasingVoices);
                 }
 
                 this._place(monoVoice, extendedParams?.pan, time);

@@ -18,6 +18,10 @@ import { VoiceModulation, clampedValue, usable } from './modulation/VoiceModulat
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, startPitch } from './WavetableBank.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
+import { driveRoom } from './novaDrive.js';
+import { VOICING } from './voicing.js';
+
+const driveCurves = new Map();
 
 export class VASynth {
     constructor(audioContext, bpm = tempo.bpm) {
@@ -67,7 +71,7 @@ export class VASynth {
         this.lastPlayedFreq = null; // For portamento
         this.stale = false; // the next note needs new nodes
         this.number = 0; // which note of the song this is, see noteRandom
-        this.voicing = 1; // see synthPatch.js
+        this.voicing = VOICING;
 
         // Oscillator settings
         this.oscillatorSettings = [
@@ -302,11 +306,16 @@ export class VASynth {
         // ✅ FILTER DRIVE: Create drive node if drive > 0
         if (this.filterSettings.drive > 0.001) {
             this.filterDrive = this.context.createWaveShaper();
+            this.driveVoicing = this.voicing; // its input and its curve belong together, whatever sound is loaded meanwhile
             this.filterDrive.curve = this._createDriveCurve(this.filterSettings.drive);
             this.filterDrive.oversample = '4x'; // Reduce aliasing
 
             // Connect: Oscillators → Filter Drive → Filter → Amplitude Gain → Master Gain
-            mixSignals(this.oscillatorGains, this.filterDrive);
+            const room = driveRoom(this.voicing);
+            this.driveInput = room > 1 ? this.context.createGain() : null;
+            this.driveInput?.gain.setValueAtTime(1 / room, 0);
+            this.driveInput?.connect(this.filterDrive);
+            mixSignals(this.oscillatorGains, this.driveInput || this.filterDrive);
             this.filterDrive.connect(this.filter);
         } else {
             // Connect: Oscillators → Filter → Amplitude Gain → Master Gain
@@ -667,6 +676,8 @@ export class VASynth {
         this.filterEnvGain = null;
         this.amplitudeGain = null;
         this.filterDrive = null;
+        this.driveInput?.disconnect();
+        this.driveInput = null;
     }
 
     _cancelCleanupTimer() {
@@ -807,7 +818,7 @@ export class VASynth {
         };
     }
 
-    setVoicing(voicing = 1) {
+    setVoicing(voicing = VOICING) {
         if (voicing !== this.voicing) this.stale = true;
         this.voicing = this.filterEnvelope.voicing = voicing;
     }
@@ -1041,8 +1052,12 @@ export class VASynth {
      * @returns {Float32Array} WaveShaper curve
      */
     _createDriveCurve(drive) {
-        // Odd length ensures exact 0.0 input maps to center index 2048 (zero DC offset!)
-        const samples = 4097;
+        const key = `${driveRoom(this.driveVoicing)} ${drive}`;
+        if (driveCurves.has(key)) return driveCurves.get(key);
+
+        // Odd length ensures exact 0.0 input maps to the center index (zero DC offset!)
+        const room = driveRoom(this.driveVoicing); // see novaDrive.js
+        const samples = 4096 * room + 1;
         const curve = new Float32Array(samples);
         const mid = (samples - 1) >> 1;
 
@@ -1050,7 +1065,7 @@ export class VASynth {
         // Drive controls the amount of saturation
         // Higher drive = more distortion
         for (let i = 0; i < samples; i++) {
-            const x = (i * 2) / (samples - 1) - 1; // -1 to 1
+            const x = ((i * 2) / (samples - 1) - 1) * room;
             const driveAmount = drive * 3; // Scale drive (0-3)
 
             // Soft saturation using tanh
@@ -1063,6 +1078,8 @@ export class VASynth {
         }
         curve[mid] = 0;
 
+        if (driveCurves.size > 100) driveCurves.clear(); // a turned dial leaves one for every step
+        driveCurves.set(key, curve);
         return curve;
     }
 

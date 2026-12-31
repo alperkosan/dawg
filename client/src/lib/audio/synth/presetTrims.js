@@ -80,6 +80,9 @@ export const NOVA_TRIMS = {
 // Output trims compensate the measured change after the rack, not the raw input gain.
 export const VOLT_HEADROOM_DB = { 'E. Piano': 3.5, Organ: 4.5, 'Warm Pad': 3.5 };
 
+// What these gained behind the rack when the drive lost its wall (voicing 2); the others stayed within 0.2 dB
+export const VOLT_DRIVE_GAIN_DB = { '808 Bass': 0.37, 'Sub Bass': 0.27 };
+
 export const VOLT_TRIMS = {
   'E. Piano': -4.87,
   'Organ': -3.99,

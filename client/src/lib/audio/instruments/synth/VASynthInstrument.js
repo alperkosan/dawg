@@ -186,7 +186,7 @@ export class VASynthInstrument extends BaseInstrument {
                         monoVoice.updateParameters({ modulationMatrix: this.modulationMatrix });
                     }
                     this.voices.set('mono', monoVoice);
-                    if (before) handOver(before, monoVoice, time, this._releasingVoices);
+                    if (before) handOver(before, monoVoice, time, this.activeNotes.size > 0, this._releasingVoices);
                 } else {
                     // ✅ FIX: For existing mono voice, only disconnect if we need to change routing (pan)
                     // Don't disconnect on every noteOn - this was causing the connection to break

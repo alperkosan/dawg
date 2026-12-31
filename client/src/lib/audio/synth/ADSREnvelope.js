@@ -1,3 +1,4 @@
+import { VOICING } from './voicing.js';
 import { holdParam, rampParam } from '../utils/paramRamp.js';
 
 /**
@@ -19,7 +20,7 @@ export class ADSREnvelope {
 
         // Velocity sensitivity
         this.velocitySensitivity = 0.5; // 0 = no velocity, 1 = full velocity
-        this.voicing = 1; // 0: the filter envelope of old projects, see synthPatch.js
+        this.voicing = VOICING; // 0: the filter envelope of old projects, see synthPatch.js
 
         // ✅ ANALYTIC TRACKING: For JS modulation matrix polling
         this.triggerTime = null;

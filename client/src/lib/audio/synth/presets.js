@@ -6,7 +6,8 @@
  * and dialed-in built-in Studio Stereo FX (Drive, EQ, Dimension Chorus, Delay, Reverb).
  */
 
-import { VOLT_HEADROOM_DB, VOLT_TRIMS } from './presetTrims.js';
+import { VOICING, roomyDrive } from './voicing.js';
+import { VOLT_DRIVE_GAIN_DB, VOLT_HEADROOM_DB, VOLT_TRIMS } from './presetTrims.js';
 
 const osc = (overrides = {}) => ({
   enabled: true,
@@ -354,13 +355,13 @@ export function getPresetNames() {
  * Get preset by name (supports both active DAWG Volt presets and legacy aliases)
  * @param voicing 0 for the sound of old projects, see synthPatch.js
  */
-export function getPreset(name, voicing = 1) {
+export function getPreset(name, voicing = VOICING) {
   const resolved = SYNTH_PRESETS[name] ? name : (LEGACY_VA_ALIASES[name] || 'E. Piano');
   const preset = SYNTH_PRESETS[resolved];
   if (!preset) return null;
   const headroom = voicing === 0 ? 0 : VOLT_HEADROOM_DB[resolved] ?? 0;
   const masterVolume = preset.masterVolume * 10 ** (-headroom / 20);
-  const trim = voicing === 0 ? 0 : VOLT_TRIMS[resolved];
+  const trim = voicing === 0 ? 0 : VOLT_TRIMS[resolved] - (roomyDrive(voicing) ? VOLT_DRIVE_GAIN_DB[resolved] ?? 0 : 0);
   return JSON.parse(JSON.stringify({ ...preset, masterVolume, voicing, effects: { ...preset.effects, trim } }));
 }
 

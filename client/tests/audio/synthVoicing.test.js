@@ -3,12 +3,13 @@ import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
 import { patchToEngine, readPatch, savedPatch } from '@/lib/audio/synth/synthPatch';
-import { NOVA_TRIMS, VOLT_TRIMS } from '@/lib/audio/synth/presetTrims';
+import { NOVA_TRIMS, VOLT_DRIVE_GAIN_DB, VOLT_TRIMS } from '@/lib/audio/synth/presetTrims';
 import { SYNTH_PRESETS, getPresetNames } from '@/lib/audio/synth/presets';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
 import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
 import { ZENITH_PRESETS, getZenithPreset, getZenithPresetNames } from '@/lib/audio/synth/zenithPresets';
-import { driveCurve } from '@/lib/audio/synth/novaDrive';
+import { DRIVE_ROOM, driveCurve } from '@/lib/audio/synth/novaDrive';
+import { VOICING } from '@/lib/audio/synth/voicing';
 import { fakeContext } from './fakeAudio';
 
 const KEYS = 'Crystal FM Keys';
@@ -32,7 +33,12 @@ describe('which voicing a synth sound has', () => {
   it('a new instrument has the current one, also after saving', () => {
     useInstrumentsStore.setState({ instruments: [], channelOrder: [] });
     useInstrumentsStore.getState().handleAddNewInstrument({ id: 'x', name: 'X', type: 'zenith', presetName: KEYS, mixerTrackId: 'track-1' });
-    expect(readPatch('zenith', stored()).voicing).toBe(1);
+    expect(readPatch('zenith', stored()).voicing).toBe(VOICING);
+    expect(open(save()).voicing).toBe(VOICING);
+  });
+
+  it('a project made between two changes keeps the one it was made with', () => {
+    expect(open({ type: 'zenith', presetName: KEYS, voicing: 1 }).voicing).toBe(1);
     expect(open(save()).voicing).toBe(1);
   });
 
@@ -46,7 +52,7 @@ describe('which voicing a synth sound has', () => {
     savePreset('zenith', 'Before', before);
     savePreset('zenith', 'Now', readPatch('zenith', { presetName: KEYS }));
     const { user } = listPresets('zenith');
-    expect(user.map((preset) => presetPatch('zenith', preset).voicing)).toEqual([0, 1]);
+    expect(user.map((preset) => presetPatch('zenith', preset).voicing)).toEqual([0, VOICING]);
     localStorage.clear();
     importPack(JSON.stringify({ format: 'dawg-preset-pack', presets: [{ name: 'A', engine: 'zenith', patch: before }] }));
     expect(listPresets('zenith').user[0].patch.voicing).toBe(0);
@@ -106,6 +112,37 @@ describe('the drive in front of the filter', () => {
     expect(await level(0.01, 0) - await level(0, 0)).toBeCloseTo(-7.9, 0);
   });
 
+  it('goes on bending above full scale, where it used to be cut off flat', () => {
+    for (const drive of [0.02, 0.3, 1]) {
+      const [before, now] = [driveCurve(drive, 1), driveCurve(drive, 2)];
+      const middle = (now.length - 1) / 2;
+      expect(Array.from(now.slice(middle - 512, middle + 513))).toEqual(Array.from(before)); // up to 1 the same sound
+      for (let i = middle + 1; i < now.length; i++) expect(now[i]).toBeGreaterThan(now[i - 1]);
+      expect(now[middle + 512 * 2]).toBeGreaterThan(before.at(-1));
+    }
+  });
+
+  it.each([['zenith', ZenithSynthInstrument, KEYS], ['vasynth', VASynthInstrument, '808 Bass']])('a running %s keeps its input and its curve together', async (type, Instrument, presetName) => {
+    const instrument = new Instrument({ id: 'x', name: 'x', type, presetName, voicing: 1 }, fakeContext());
+    await instrument.initialize();
+    instrument.updateParameters({ filterSettings: { drive: 0.2 } });
+    instrument.noteOn(48, 100, 0.1);
+    const voice = instrument.voices.values().next().value;
+    const { length } = voice.filterDrive.curve;
+    voice.setVoicing(2);
+    voice.setFilter({ drive: 0.5 });
+    expect(voice.driveInput).toBeNull();
+    expect(voice.filterDrive.curve).toHaveLength(length);
+    instrument.noteOff(48, 0.2);
+    const fresh = new Instrument({ id: 'y', name: 'y', type, presetName }, fakeContext());
+    await fresh.initialize();
+    fresh.updateParameters({ filterSettings: { drive: 0.2 } });
+    fresh.noteOn(48, 100, 0.1);
+    const next = fresh.voices.values().next().value;
+    expect(next.driveInput.gain.value).toBe(1 / DRIVE_ROOM);
+    expect(next.filterDrive.curve).toHaveLength((length - 1) * DRIVE_ROOM + 1);
+  });
+
   it('leaves the factory sounds as loud as they were', () => {
     for (const name of getZenithPresetNames()) {
       const [now, before] = [getZenithPreset(name), getZenithPreset(name, 0)];
@@ -160,7 +197,7 @@ describe('the loudness of factory sounds', () => {
 
   it.each([
     ['zenith', ZenithSynthInstrument, 'Drill Glide Bass', ZENITH_PRESETS, NOVA_TRIMS],
-    ['vasynth', VASynthInstrument, '808 Bass', SYNTH_PRESETS, VOLT_TRIMS],
+    ['vasynth', VASynthInstrument, '808 Bass', SYNTH_PRESETS, { '808 Bass': VOLT_TRIMS['808 Bass'] - VOLT_DRIVE_GAIN_DB['808 Bass'] }],
   ])('an old %s, stored by the name of its sound, keeps volume, drive and strike', async (type, Instrument, presetName, factory, trims) => {
     const old = await made(Instrument, open({ type, presetName }));
     expect(old.preset).toMatchObject({ voicing: 0, masterVolume: factory[presetName].masterVolume, filter: factory[presetName].filter });

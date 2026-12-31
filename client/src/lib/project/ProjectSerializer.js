@@ -14,6 +14,7 @@ import { syncClipReferences, useArrangementStore, TRACK_COLORS } from '@/store/u
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { isSynth, pickPatch } from '@/lib/audio/synth/synthPatch';
+import { VOICING } from '@/lib/audio/synth/voicing.js';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { replaceWorkspace, workspaceSignal } from './workspaceLifetime';
@@ -89,7 +90,7 @@ function playedWithEnvelope({ multiSamples, envelopeEnabled, velocityCurveType, 
 }
 
 // The same for the sound of a synth, see synthPatch.js
-const voicing = ({ type, voicing: kept }, loading) => (isSynth(type) ? { voicing: kept ?? (loading ? 0 : 1) } : {});
+const voicing = ({ type, voicing: kept }, loading) => (isSynth(type) ? { voicing: kept ?? (loading ? 0 : VOICING) } : {});
 
 export class ProjectSerializer {
   static CURRENT_VERSION = '1.0.0';

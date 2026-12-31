@@ -5,10 +5,11 @@
 import { recordingOf } from '@/config/layers.js';
 import { getZenithPreset } from './zenithPresets.js';
 import { getPreset } from './presets.js';
+import { VOICING } from './voicing.js';
 import { applyMacros, cleanMacros } from './macros.js';
 
 // `voicing` is no dial. 0 keeps the sound of a project or preset from before the synths were revoiced; those carry
-// no value, so whoever reads them writes 0 (savedPatch, ProjectSerializer). Anything else is the current sound.
+// no value, so whoever reads them writes 0 (savedPatch, ProjectSerializer). See voicing.js for what the numbers mean.
 const SYNTH_KEYS = ['voicing', 'oscillators', 'filter', 'filterEnvelope', 'amplitudeEnvelope', 'effects', 'voiceMode', 'portamento', 'legato', 'masterVolume'];
 const SAMPLE_KEYS = [
   'gain', 'pan', 'pitch', 'reverse', 'cutItself',
@@ -86,7 +87,7 @@ export function readPatch(type, source = {}) {
     const recording = recordingOf(source);
     return { ...copy(SAMPLE), cutItself: !source?.multiSamples?.length, ...own, ...(recording && { recording }) };
   }
-  const { voicing = 1 } = own;
+  const { voicing = VOICING } = own;
   const base = (type === 'zenith' ? getZenithPreset : getPreset)(source.presetName, voicing) || {};
   const layer = (key, defaults) => ({ ...defaults, ...base[key], ...own[key] });
   const oscillators = own.oscillators?.length ? own.oscillators : base.oscillators || [];

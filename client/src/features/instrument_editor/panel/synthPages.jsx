@@ -118,25 +118,28 @@ export function Filter({ p }) {
   );
 }
 
-export const Amp = ({ p }) => (
-  <>
-    <Group label="Envelope">
-      <Envelope p={p} path="amplitudeEnvelope" size="m" />
-      <Dial label="Velocity" min={0} max={1} unit={U.pct} {...p.bind('amplitudeEnvelope.velocitySensitivity')} />
-    </Group>
-    <Group>
-      <Stack>
-        <Segments label="Voices" options={[{ value: 'poly', label: 'Poly' }, { value: 'mono', label: 'Mono' }]} {...p.bind('voiceMode')} />
-        <Switch label="Legato" on={true} off={false} disabled={p.v.voiceMode !== 'mono'} {...p.bind('legato')} />
-      </Stack>
-      <Dial label="Glide" min={0} max={1} unit={U.sec} disabled={p.v.voiceMode !== 'mono'} {...p.bind('portamento')} />
-    </Group>
-    <Group end>
-      <SwingDial p={p} />
-      <Dial size="l" label="Volume" min={0} max={1} unit={U.pct} {...p.bind('masterVolume')} />
-    </Group>
-  </>
-);
+export function Amp({ p }) {
+  const { t } = useLocale();
+  return (
+    <>
+      <Group label="Envelope">
+        <Envelope p={p} path="amplitudeEnvelope" size="m" />
+        <Dial label="Velocity" min={0} max={1} unit={U.pct} {...p.bind('amplitudeEnvelope.velocitySensitivity')} />
+      </Group>
+      <Group>
+        <Stack>
+          <Segments label="Voices" options={[{ value: 'poly', label: 'Poly' }, { value: 'mono', label: 'Mono' }]} {...p.bind('voiceMode')} />
+          <Switch label="Legato" title={t('plate.legatoHint')} on={true} off={false} disabled={p.v.voiceMode !== 'mono'} {...p.bind('legato')} />
+        </Stack>
+        <Dial label="Glide" min={0} max={1} unit={U.sec} disabled={p.v.voiceMode !== 'mono'} {...p.bind('portamento')} />
+      </Group>
+      <Group end>
+        <SwingDial p={p} />
+        <Dial size="l" label="Volume" min={0} max={1} unit={U.pct} {...p.bind('masterVolume')} />
+      </Group>
+    </>
+  );
+}
 
 const SHAPES = [{ value: 'sine', label: 'Sine' }, { value: 'triangle', label: 'Triangle' }, { value: 'sawtooth', label: 'Saw' }, { value: 'square', label: 'Square' }];
 const DIVISIONS = ['1/32', '1/16', '1/8', '1/4', '1/2', '1', '2', '4'].map((x) => ({ value: x, label: x }));

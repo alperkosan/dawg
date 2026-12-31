@@ -116,6 +116,19 @@ describe.each(SYNTHS)('a mono %s sound', (_, Instrument, type) => {
     expect(tones(0.8)).toEqual([]);
     for (const { frequency } of tones(0.5)) expect(frequency.events.at(-1)).toEqual(['curve', hz(43), 0.9]);
   });
+
+  it.each([[2, 'only between notes that overlap'], [1, 'from every note, as it was in saved projects']])('with Legato on and voicing %i glides %s', async (voicing) => {
+    const { instrument, tones } = await play(Instrument, type, { ...stack, portamento: 0.1, legato: true, voicing });
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOff(36, 0.4);
+    instrument.noteOn(39, 100, 0.4); // touches the one before
+    const from = voicing === 1 ? 36 : 39;
+    for (const { frequency } of tones(0.4)) expect(frequency.events[0]).toEqual(['value', hz(from)]);
+    instrument.noteOn(43, 100, 0.8); // while 39 is down
+    for (const { frequency } of tones(0.4)) expect(frequency.events.at(-1)).toEqual(['curve', hz(43), 0.9]);
+    instrument.noteOff(43, 1); // and back to it
+    for (const { frequency } of tones(0.4)) expect(frequency.events.at(-1)).toEqual(['curve', hz(39), 1.1]);
+  });
 });
 
 describe('a mono Volt voice', () => {
