@@ -10,6 +10,7 @@
 import { LFO, tempo } from '../../synth/LFO.js';
 import { noteLevels, usable } from '../../synth/modulation/VoiceModulation.js';
 
+import { isRecorded } from '../../synth/recordedOsc.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
 
 /** The strength notes are recorded with when nobody says how hard they are played. */
@@ -88,9 +89,10 @@ export function toneOf(preset) {
 
 /**
  * A mono sound is cheap and its notes glide into each other. An envelope that shapes the tone also lets go of it, and
- * that is not in a recording; a slow drift of the pitch would jump where the recording repeats. Those stay live.
+ * that is not in a recording; a slow drift of the pitch would jump where the recording repeats. Those stay live, and
+ * so does a slot that plays a recording already.
  */
-export const canRecord = (preset) => preset.voiceMode !== 'mono' && !movedBy(preset, /^env_/).length
+export const canRecord = (preset) => preset.voiceMode !== 'mono' && !preset.oscillators.some((osc) => osc.enabled && isRecorded(osc)) && !movedBy(preset, /^env_/).length
   && !toneRoutes(preset.modulation).some((slot) => !resting(slot) && slot.destination.startsWith('lfo.'))
   && !lfosOf(preset).some(({ slow, cents }) => slow && cents);
 

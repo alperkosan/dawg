@@ -1,0 +1,88 @@
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader.js';
+import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
+import { RecordedOsc, isRecorded, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
+import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
+import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
+
+const RATE = 8000;
+const bufferOf = (length, channels = 1, rate = RATE) => {
+  const data = Array.from({ length: channels }, () => new Float32Array(length));
+  return { length, sampleRate: rate, duration: length / rate, numberOfChannels: channels, getChannelData: (c) => data[c] };
+};
+const param = (value) => ({ value, setValueAtTime(x) { this.value = x; }, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {}, cancelScheduledValues() {}, setTargetAtTime() {} });
+const node = (more) => ({ connect: (to) => to, disconnect() {}, ...more });
+const context = {
+  currentTime: 0,
+  createGain: () => node({ gain: param(1) }),
+  createBufferSource: () => node({ playbackRate: param(1), detune: param(0), start: vi.fn(), stop: vi.fn() }),
+  createBuffer: (channels, length, rate) => bufferOf(length, channels, rate),
+};
+const HARP = { enabled: true, waveform: 'recording', recording: 'harp', level: 0.5 };
+
+/** A string: a sine at the pitch of its key that dies away. */
+const strings = async ({ multiSamples }) => new Map(multiSamples.map(({ url, midiNote }) => {
+  const buffer = bufferOf(RATE * 3);
+  const data = buffer.getChannelData(0);
+  const step = (2 * Math.PI * 440 * 2 ** ((midiNote - 69) / 12)) / RATE;
+  for (let i = 0; i < data.length; i++) data[i] = Math.sin(i * step) * Math.exp(-i / RATE);
+  return [url, buffer];
+}));
+
+describe('a recording in a slot of Nova', () => {
+  beforeAll(async () => {
+    vi.spyOn(SampleLoader, 'preloadInstrument').mockImplementation(strings);
+    await loadRecordings([HARP], context);
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('plays the nearest recorded key at the pitch of the note', () => {
+    const { midiNote, put } = sampleFor('harp', 61, 100);
+    const osc = new RecordedOsc(context, 440 * 2 ** ((61 - 69) / 12), { recording: 'harp' });
+    expect(12 * Math.log2(osc.source.playbackRate.value)).toBeCloseTo(61 - midiNote + put.pitch, 5);
+  });
+
+  it('begins where it is told to, and never at the very end', () => {
+    const sample = sampleFor('harp', 60, 100);
+    expect(startOf(sample, 0)).toBe(0);
+    expect(startOf(sample, 1)).toBeLessThan(sample.buffer.duration);
+  });
+
+  it('holds a moment at one level although the string dies away', () => {
+    const { source } = new RecordedOsc(context, 261.6, { recording: 'harp', start: 0.2, hold: true });
+    const data = source.buffer.getChannelData(0);
+    const loud = (from) => Math.sqrt(data.slice(from, from + 800).reduce((sum, x) => sum + x * x, 0) / 800);
+    expect(source.loop).toBe(true);
+    expect(Math.abs(20 * Math.log10(loud(100) / loud(data.length - 900)))).toBeLessThan(1);
+    const step = Math.max(...data.slice(1).map((x, i) => Math.abs(x - data[i])));
+    expect(Math.abs(data[0] - data[data.length - 1])).toBeLessThanOrEqual(step * 1.2); // no click where it repeats
+  });
+
+  it('leaves the other slots alone when it cannot be loaded', async () => {
+    vi.spyOn(SampleLoader, 'preloadInstrument').mockRejectedValue(new Error('offline'));
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(loadRecordings([{ ...HARP, recording: 'cello' }], context)).resolves.toBeDefined();
+    expect(recordingNow('cello')).toBeNull();
+  });
+
+  it('is kept by a project, and says nothing in a sound without one', () => {
+    const saved = readPatch('zenith', { presetName: 'Paper Harp', oscillators: [{ ...HARP, start: 0.3, hold: true }] });
+    expect(patchToPreset('zenith', JSON.parse(JSON.stringify(saved))).oscillators[0]).toMatchObject({ recording: 'harp', start: 0.3, hold: true });
+    expect(readPatch('zenith', { presetName: 'Paper Harp' }).oscillators.some((osc) => 'recording' in osc)).toBe(false);
+  });
+
+  it('is played live, never recorded once more', () => {
+    const preset = patchToPreset('zenith', { presetName: 'Paper Harp', modSlots: [], oscillators: [HARP] });
+    expect(canRecord(preset)).toBe(false);
+    preset.oscillators[0].enabled = false;
+    expect(canRecord(preset)).toBe(true);
+  });
+
+  it('can be chosen in Nova and not in Volt', () => {
+    const values = (recordings) => waveOptions('sine', { own: '', recordings }).map(({ value }) => value);
+    expect(values(true)).toContain(sourceOf(HARP));
+    expect(values(false).some(chosenRecording)).toBe(false);
+    expect(chosenRecording(sourceOf(HARP))).toBe('harp');
+    expect(isRecorded({ waveform: 'recording', recording: 'gone' })).toBe(false);
+  });
+});

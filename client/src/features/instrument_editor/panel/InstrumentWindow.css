@@ -38,6 +38,18 @@
 .inst-osc__morph .fp-pick select { width: 128px; }
 .inst-osc[data-off] .inst-osc__morph { opacity: .35; }
 
+/* A recording in a slot: where it starts takes the place of morph and unison */
+.inst-rec { display: flex; flex-direction: column; margin: -6px 0 10px; }
+.inst-osc[data-off] .inst-rec { opacity: .35; }
+.inst-rec__strip { position: relative; display: flex; align-items: center; gap: 1px; height: 95px; cursor: ew-resize; touch-action: none; }
+.inst-rec__strip i { flex: 1; min-width: 0; background: currentColor; border-radius: 1px; pointer-events: none; }
+.inst-rec__strip i[data-out], .inst-rec__strip[data-hold] i { opacity: .28; }
+.inst-rec__strip b { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; }
+.inst-rec__strip[data-hold] b { width: 12px; margin-left: 0; border-radius: 2px; opacity: .85; }
+.inst-rec__strip > span { margin: auto; color: var(--quiet); }
+.inst-rec__strip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: 3px; }
+.inst-rec__foot { display: flex; align-items: center; justify-content: space-between; height: 28px; margin-top: 4px; }
+
 /* Macros sit beside the page names, so they are at hand on every page */
 .inst .fp-pages .fp-pages { margin: 0; }
 .inst .fp-pages:has(.inst-macros) { flex-wrap: wrap; row-gap: 0; }
@@ -173,6 +185,7 @@
 @container instrument (max-width: 520px) {
   .inst-macros { grid-template-columns: repeat(2, 1fr); min-height: 104px; }
   .inst-osc { flex-basis: 100%; }
+  .inst-rec__strip { height: 64px; }
   .inst-move__lfos { grid-template-columns: minmax(0, 1fr); }
   .inst-routes > div { flex-wrap: wrap; height: auto; min-height: 38px; padding: 5px 0; }
   .inst .inst-osc + .inst-osc { padding: 14px 0 0; border-left: 0; border-top: 1px solid var(--soft); }

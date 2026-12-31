@@ -1,3 +1,5 @@
+import { RECORDINGS } from '@/config/layers';
+import { RECORDING, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc';
 import { WAVETABLE_NAMES, isCustomWavetable, isUserWave, userWaveName, waveHarmonics } from '@/lib/audio/synth/WavetableBank';
 
 const BASIC = [['sine', 'Sine'], ['triangle', 'Triangle'], ['sawtooth', 'Saw'], ['square', 'Square'], ['supersaw', 'Super saw']];
@@ -8,13 +10,18 @@ const NAMES = {
   glass_pad: 'Glass', hollow_wood: 'Hollow wood', reese_grit: 'Reese', sub_warm: 'Warm sub', lofi_tape: 'Tape',
 };
 export const OWN = 'own-file';
+const REC = 'rec:';
+/** The recording a choice stands for, or null when it is a wave. */
+export const chosenRecording = (value) => (value.startsWith(REC) ? value.slice(REC.length) : null);
+export const sourceOf = (osc) => (osc.waveform === RECORDING ? REC + osc.recording : osc.waveform);
 
 /** Everything an oscillator can play, for a Pick. A wave made from the user's own sound shows its file name. */
-export function waveOptions(current, { noise, own }) {
+export function waveOptions(current, { noise, own, recordings }) {
   return [
     ...(isUserWave(current) ? [{ value: current, label: userWaveName(current) }] : []),
     { value: OWN, label: own },
     ...[...BASIC, ...WAVETABLE_NAMES.map((n) => [n, NAMES[n] || n.replace(/_/g, ' ')]), ...(noise ? NOISE : [])].map(([value, label]) => ({ value, label })),
+    ...(recordings ? RECORDINGS.map(({ id, name }) => ({ value: REC + id, label: name, group: 'Recordings' })) : []),
   ];
 }
 
@@ -56,14 +63,45 @@ function period(name, width) {
   return wave;
 }
 
+/** One period of a recording around middle C, from where it starts. */
+function recordedPeriod({ recording, start = 0 }) {
+  if (!recordingNow(recording)) return new Array(POINTS).fill(0);
+  const key = `${REC}${recording}@${start.toFixed(2)}`;
+  if (cache.has(key)) return cache.get(key);
+  const sample = sampleFor(recording, 60, 100);
+  const data = sample.buffer.getChannelData(0);
+  const { sampleRate, length } = sample.buffer;
+  const long = sampleRate / (440 * 2 ** ((sample.midiNote - 69) / 12));
+  let from = Math.min(length - Math.ceil(long) * 2, Math.round((startOf(sample, start) + 0.12) * sampleRate));
+  for (let i = 0; i < long && !(data[from] <= 0 && data[from + 1] > 0); i++) from++;
+  const wave = Array.from({ length: POINTS }, (_, i) => data[from + Math.round((i / POINTS) * long)] || 0);
+  const peak = Math.max(1e-6, ...wave.map(Math.abs));
+  cache.set(key, wave.map((y) => y / peak));
+  return cache.get(key);
+}
+
+/** How loud a recording is from its beginning to its end, 0..1. */
+export function outline(id, points) {
+  if (!recordingNow(id)) return null;
+  const data = sampleFor(id, 60, 100).buffer.getChannelData(0);
+  const step = data.length / points;
+  const loud = Array.from({ length: points }, (_, i) => {
+    let most = 0;
+    for (let k = Math.floor(i * step); k < (i + 1) * step; k += 4) most = Math.max(most, Math.abs(data[k] || 0));
+    return most;
+  });
+  const peak = Math.max(1e-6, ...loud);
+  return loud.map((x) => x / peak);
+}
+
 /** What the oscillators add up to over two periods of the played note. */
 export function mixWave(oscillators, points = 320) {
   const on = oscillators.filter((o) => o.enabled && o.level > 0);
   const out = new Float32Array(points);
   let total = 0;
   for (const o of on) {
-    const a = period(o.waveform, o.pulseWidth ?? 0.5);
-    const m = o.waveformB && !o.waveform.includes('noise') ? o.morph || 0 : 0;
+    const a = o.waveform === RECORDING ? recordedPeriod(o) : period(o.waveform, o.pulseWidth ?? 0.5);
+    const m = o.waveformB && o.waveform !== RECORDING && !o.waveform.includes('noise') ? o.morph || 0 : 0;
     const b = m > 0 ? period(o.waveformB, o.pulseWidth ?? 0.5) : a;
     const speed = 2 ** ((o.octave || 0) + (o.semitone || 0) / 12);
     total += o.level;

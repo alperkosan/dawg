@@ -5,6 +5,7 @@
  * Provides unified interface for both playback and preview
  */
 
+import { loadRecordings } from '../../synth/recordedOsc.js';
 import { mixInput, releaseMixInput } from '../../offlineMix.js';
 import { novaStartTime } from '../../synth/novaTime.js';
 import { ZenithSynth } from '../../synth/ZenithSynth.js';
@@ -116,6 +117,9 @@ export class ZenithSynthInstrument extends BaseInstrument {
             }
 
             this._isInitialized = true;
+
+            // Last, because a layered sound connects the output without waiting; an export waits for this
+            await loadRecordings(this.preset.oscillators, this.audioContext);
 
         } catch (error) {
             console.error(`❌ Nova Synth init failed: ${this.name}:`, error);
@@ -698,6 +702,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         // Update preset data
         if (updates.oscillatorSettings) {
             this.preset.oscillators = updates.oscillatorSettings;
+            loadRecordings(updates.oscillatorSettings, this.audioContext);
         }
         if (updates.filterSettings) {
             this.preset.filter = updates.filterSettings;

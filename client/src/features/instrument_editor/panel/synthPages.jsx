@@ -6,7 +6,9 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { makeUserWave } from '@/lib/audio/synth/WavetableBank';
 import { apiClient } from '@/services/api';
 import { useLocale } from '@/store/useLocaleStore';
-import { OWN, waveOptions } from './waves';
+import { RECORDING } from '@/lib/audio/synth/recordedOsc';
+import { StartStrip } from './RecordedSlot';
+import { OWN, chosenRecording, sourceOf, waveOptions } from './waves';
 
 const own = (locale) => (locale === 'tr' ? 'Kendi sesin…' : 'Your own sound…');
 
@@ -27,10 +29,13 @@ function Oscillator({ p, index }) {
   const at = (key) => p.bind(`oscillators.${index}.${key}`);
   const put = (values) => p.set(Object.fromEntries(Object.entries(values).map(([k, x]) => [`oscillators.${index}.${k}`, x])));
   const noise = osc.waveform.includes('noise');
+  const recorded = osc.waveform === RECORDING;
   const choose = (which, wave) => {
     if (wave === OWN) {
       side.current = which;
       file.current.click();
+    } else if (chosenRecording(wave)) {
+      put({ waveform: RECORDING, recording: chosenRecording(wave), waveformB: '', enabled: true, ...(!recorded && { start: 0, hold: false }) });
     } else if (which === 'waveform') {
       put({ waveform: wave, enabled: true, ...(wave === 'supersaw' && osc.unisonVoices < 2 && { unisonVoices: 7, unisonDetune: 50, unisonSpread: 50 }) });
     } else put({ waveformB: wave, ...(wave && !osc.morph && { morph: 0.5 }) });
@@ -52,12 +57,13 @@ function Oscillator({ p, index }) {
       }}>
       <div className="inst-osc__head">
         <Switch label={String(index + 1)} on={true} off={false} {...at('enabled')} />
-        <Pick value={osc.waveform}
-          options={waveOptions(osc.waveform, { noise: p.type === 'zenith', own: own(locale) })}
+        <Pick value={sourceOf(osc)}
+          options={waveOptions(osc.waveform, { noise: p.type === 'zenith', own: own(locale), recordings: p.type === 'zenith' })}
           onChange={(wave) => choose('waveform', wave)} />
         <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => { load(e.target.files[0]); e.target.value = ''; }} />
       </div>
-      {p.type === 'zenith' && (
+      {recorded && <StartStrip osc={osc} start={at('start')} hold={at('hold')} locale={locale} />}
+      {p.type === 'zenith' && !recorded && (
         <div className="inst-osc__morph" title={locale === 'tr' ? 'İki dalga arasında gezin' : 'Glide between two waves'}>
           <Fader label="Morph" length={54} min={0} max={1} unit={U.pct} disabled={noise || !osc.waveformB} {...at('morph')} />
           <Pick value={osc.waveformB} disabled={noise} options={[{ value: '', label: 'Morph to' }, ...waveOptions(osc.waveformB, { own: own(locale) })]} onChange={(wave) => choose('waveformB', wave)} />
@@ -67,13 +73,13 @@ function Oscillator({ p, index }) {
         <Dial size="s" label="Level" min={0} max={1} unit={U.pct} {...at('level')} />
         <Dial size="s" label="Octave" min={-3} max={3} step={1} unit={octaves} disabled={noise} {...at('octave')} />
         <Dial size="s" label="Tune" min={-50} max={50} unit={cents} disabled={noise} {...at('detune')} />
-        <Dial size="s" label="Unison" min={1} max={8} step={1} unit={U.int} disabled={noise} {...at('unisonVoices')} />
+        {!recorded && <><Dial size="s" label="Unison" min={1} max={8} step={1} unit={U.int} disabled={noise} {...at('unisonVoices')} />
         {osc.waveform === 'square' && osc.unisonVoices < 2 ? (
           <Dial size="s" label="Width" min={0.05} max={0.95} unit={U.pct} {...at('pulseWidth')} />
         ) : (
           <Dial size="s" label="Detune" min={0} max={100} unit={U.pct100} disabled={noise || osc.unisonVoices < 2} {...at('unisonDetune')} />
         )}
-        <Dial size="s" label="Spread" min={0} max={100} unit={U.pct100} disabled={noise || osc.unisonVoices < 2} {...at('unisonSpread')} />
+        <Dial size="s" label="Spread" min={0} max={100} unit={U.pct100} disabled={noise || osc.unisonVoices < 2} {...at('unisonSpread')} /></>}
       </div>
     </section>
   );

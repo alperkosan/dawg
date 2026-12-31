@@ -15,6 +15,7 @@ import { ADSREnvelope } from './ADSREnvelope.js';
 import { LFO } from './LFO.js';
 import { noteLevels, playedLevels, VoiceModulation, clampedValue, usable } from './modulation/VoiceModulation.js';
 import { MorphOscillator } from './MorphOscillator.js';
+import { RecordedOsc, RECORDING, recordingNow } from './recordedOsc.js';
 import { SupersawOscillator } from './SupersawOscillator.js';
 import { applyWaveformToOscillator, getCachedNoiseBuffer, startPitch } from './WavetableBank.js';
 import { novaStartTime } from './novaTime.js';
@@ -28,7 +29,7 @@ import { holdParam, rampParam } from '../utils/paramRamp.js';
 const inside = (osc) => (Array.isArray(osc) ? osc : osc?.oscillators || (osc ? [osc] : []));
 const isNoise = (waveform) => waveform === 'noise' || waveform === 'pink_noise';
 // Changes to these need new nodes, so a held voice cannot follow them
-const BUILT_IN = ['enabled', 'waveform', 'waveformB', 'unisonVoices', 'unisonSpread', 'pulseWidth'];
+const BUILT_IN = ['enabled', 'waveform', 'waveformB', 'unisonVoices', 'unisonSpread', 'pulseWidth', 'recording', 'start', 'hold'];
 const SMOOTH = 0.015;
 
 export class ZenithSynth {
@@ -402,6 +403,18 @@ export class ZenithSynth {
                 noiseSource.start(time);
 
                 this.oscillators[i] = noiseSource;
+                this.oscillatorGains[i] = oscGain;
+            }
+            // A recording; silent until it has been loaded
+            else if (settings.waveform === RECORDING) {
+                if (!recordingNow(settings.recording)) return;
+                const recorded = new RecordedOsc(this.context, frequency, { ...settings, velocity, detune: detuneWithDrift, number: this.number });
+                const oscGain = this.context.createGain();
+                oscGain.gain.setValueAtTime(settings.level, time);
+                recorded.output.connect(oscGain);
+                recorded.start(time);
+
+                this.oscillators[i] = recorded;
                 this.oscillatorGains[i] = oscGain;
             }
             // Two waveforms with a position between them

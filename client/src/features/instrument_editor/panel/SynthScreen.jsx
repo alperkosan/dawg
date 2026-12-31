@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { D, Screen, U, clamp, fromPos, toPos } from '@/components/plugins/kit';
+import { useRecordings } from './useRecordings';
 import { mixWave } from './waves';
 
 // Three views on one screen: the wave, the filter, the loudness over time
@@ -35,7 +36,8 @@ export function SynthScreen({ p }) {
   const { filter, amplitudeEnvelope: env } = p.v;
   // The curves show what you hear, macros included; the handles stay on the dials' own values
   const { oscillators, filter: heard } = p.heard;
-  const wave = useMemo(() => mixWave(oscillators), [oscillators]);
+  const loaded = useRecordings(oscillators);
+  const wave = useMemo(() => mixWave(oscillators), [oscillators, loaded]); // eslint-disable-line react-hooks/exhaustive-deps
   const flat = filter.type.startsWith('band') || filter.type === 'notch';
 
   const a = wide(env.attack, 'attack');
