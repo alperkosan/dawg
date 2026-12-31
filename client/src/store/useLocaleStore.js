@@ -1412,6 +1412,7 @@ const DICT = {
     'browser.openProject': 'açık olan proje',
     'browser.folderNotEmpty': 'Klasör boş değil. Önce içindekileri taşı ya da sil.',
     'browser.cancel': 'Vazgeç',
+    'project.clipSoundsNotStored': 'Hesabına yüklenemeyen klip sesleri: {names}. Proje kaydedildi, bu bilgisayarda aynı çalar. Başka bilgisayarda farklı ya da sessiz olabilir. Hesabında yer olduğuna bak, sonra yeniden kaydet.',
     'project.missingSounds': 'Bazı sesler yüklenemedi: {names}. Sessiz kalır ya da eksik kayıtla çalarlar. Dosyaları silinmiş ya da bozuk olabilir.',
 
     // Mixer
@@ -3084,6 +3085,7 @@ const DICT = {
     'browser.openProject': 'the open project',
     'browser.folderNotEmpty': 'The folder is not empty. Move or delete what is in it first.',
     'browser.cancel': 'Cancel',
+    'project.clipSoundsNotStored': 'Clip sounds that could not be uploaded to your account: {names}. The project is saved and plays the same on this computer. On another one they may differ or stay silent. Check that your account has room, then save again.',
     'project.missingSounds': 'Some sounds could not be loaded: {names}. They stay silent or play with fewer recordings. Their files may be deleted or damaged.',
 
     // Mixer

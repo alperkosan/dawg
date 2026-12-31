@@ -781,6 +781,14 @@ export class ProjectSerializer {
             if (signal.aborted) return;
             console.warn(`⚠️ Remote fetch failed for ${assetId}:`, err);
           }
+          // A sound made here is still in the browser it was made in, also when its file is gone
+          if (['frozen', 'recording'].includes(sample?.type)) {
+            const own = await localAudioCache.loadAudioAsset(assetId);
+            if (signal.aborted) return;
+            if (own && !own.metadata.rehydrated) {
+              try { await restore(assetId, own.arrayBuffer, own.metadata); continue; } catch { /* made again below */ }
+            }
+          }
         }
         stillMissingForRehydrate.push(assetId);
       }

@@ -6,9 +6,10 @@ import { useToast } from '../providers/ToastProvider';
 import { projectService } from '../services/projectService';
 import { createPreviewUpdater } from '../lib/project/previewUpdater';
 import { createChangeTracker, projectFingerprint } from '../lib/project/changeTracker';
+import { soundsUnderWay, storeClipSounds } from '@/lib/project/clipSounds';
 import { enqueueSave, savesDone, setUnsavedWork } from '../lib/project/pendingSaves';
 import { ProjectSerializer } from '../lib/project/ProjectSerializer';
-import { useLocale } from '../store/useLocaleStore';
+import { translate, useLocale } from '../store/useLocaleStore';
 import { protectCurrentProject, useSessions } from '../features/sessions/useSessions';
 import { NEW_PROJECT } from './useOpenStudio';
 
@@ -332,6 +333,15 @@ export function useProjectManager(engineStatus) {
         }
     }, [handleProjectSelect, saveBeforeReplacing]);
 
+    const saveChangesRef = useRef(null);
+    /** Sounds that only this browser has become files; then the project is told where they are. */
+    const keepClipSounds = useCallback(async (again, stillOpen) => {
+        const { told, failed } = await storeClipSounds({ again });
+        if (!stillOpen()) return;
+        if (failed.length) showToast(translate('project.clipSoundsNotStored', { names: failed.join(', ') }), 'warning', 12000);
+        if (told) saveChangesRef.current({ suppressToasts: true });
+    }, [showToast]);
+
     /** Stores what the studio holds at this moment, after the saves that are still under way. */
     const save = useCallback((isAutoSave, { suppressToasts = false } = {}) => {
         const session = tracker.session();
@@ -386,6 +396,8 @@ export function useProjectManager(engineStatus) {
                 tracker.markSaved(session, contents);
                 setSaveStatus(tracker.changed() ? 'unsaved' : 'saved');
                 setLastSavedAt(new Date());
+                // Files belong to whoever sends them, and only the owner's are heard by everybody in the project
+                if (project && project.userId === useAuthStore.getState().user?.id) keepClipSounds(!isAutoSave, stillOpen);
                 // Listeners hear the published audio. It follows the saves the user makes,
                 // not every half finished idea that is saved on the way.
                 if (!isAutoSave && project?.isPublic && project.userId === useAuthStore.getState().user?.id) {
@@ -408,7 +420,7 @@ export function useProjectManager(engineStatus) {
                 savesUnderWayRef.current--;
             }
         });
-    }, [showToast, tracker]);
+    }, [showToast, tracker, keepClipSounds]);
 
     const handleSave = useCallback(async () => {
         if (roomId) return useSessions.getState().saveDraft();
@@ -618,7 +630,6 @@ export function useProjectManager(engineStatus) {
     }, [saveChanges]);
 
     // Another page of the site, another project, signing out: nothing asks there, so it is saved
-    const saveChangesRef = useRef(saveChanges);
     saveChangesRef.current = saveChanges;
     useEffect(() => {
         const leave = () => saveChangesRef.current();
@@ -636,7 +647,7 @@ export function useProjectManager(engineStatus) {
     // Before Unload
     useEffect(() => {
         const handleBeforeUnload = (e) => {
-            if (isGuest || !tracker.changed() || ProjectSerializer.isLost()) return;
+            if (isGuest || !(tracker.changed() || soundsUnderWay()) || ProjectSerializer.isLost()) return;
             e.preventDefault();
             e.returnValue = ''; // the browser shows its own text
         };

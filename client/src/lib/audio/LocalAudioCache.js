@@ -137,7 +137,8 @@ class LocalAudioCache {
           // Clone buffer so decodeAudioData detaching the ArrayBuffer never corrupts cached reads
           resolve({
             arrayBuffer: record.arrayBuffer.slice(0),
-            metadata: record.metadata || {}
+            metadata: record.metadata || {},
+            updatedAt: record.updatedAt
           });
         };
 

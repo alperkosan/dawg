@@ -9,7 +9,7 @@ import { usePanelsStore } from '@/store/usePanelsStore';
 import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { audioAssetManager } from './AudioAssetManager';
 import { localAudioCache } from './LocalAudioCache';
-import { wavBlob } from './wavWriter';
+import { lossless, wavBlob } from './wavWriter';
 
 const lasting = (url) => (url && !url.startsWith('blob:') && /^(https?:|data:|\/)/.test(url) ? url : null);
 
@@ -20,18 +20,10 @@ const asAddress = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-/** Without the master a mix may well be louder than full scale, and whole numbers would cut that off. */
-function depthFor(buffer) {
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    for (const x of buffer.getChannelData(c)) if (x > 1 || x < -1) return 32;
-  }
-  return 24;
-}
-
 /** @returns the new channel, or null when another project was opened meanwhile */
 export async function channelFromSound({ name, buffer, url = null, ...settings }) {
   const signal = workspaceSignal();
-  const address = lasting(url) || await asAddress(wavBlob(buffer, depthFor(buffer)));
+  const address = lasting(url) || await asAddress(wavBlob(buffer, lossless(buffer)));
   if (signal.aborted) return null;
   const store = useInstrumentsStore.getState();
   const before = new Set(store.instruments.map((i) => i.id));

@@ -13,8 +13,12 @@ import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { useProjectAudioStore } from '@/store/useProjectAudioStore';
+import { localAudioCache } from '@/lib/audio/LocalAudioCache';
+import { uploadFile } from '@/lib/services/uploadService.js';
 
 vi.mock('@/providers/ToastProvider', () => ({ useToast: () => ({ showToast: () => {} }) }));
+vi.mock('@/lib/services/uploadService.js', () => ({ uploadFile: vi.fn() }));
 
 afterAll(() => uiUpdateManager.stop());
 
@@ -95,6 +99,30 @@ describe('autosave', () => {
     expect(result.current.saveStatus).toBe('unsaved');
     await wait(HALF_MINUTE);
     expect(sent.map(pitchOf)).toEqual(['D4', 'E4']);
+  });
+
+  it('saves the project at once, and again when the sound of a clip has its file', async () => {
+    await openStudio();
+    let arrive;
+    uploadFile.mockImplementation(() => new Promise((resolve) => { arrive = resolve; }));
+    vi.spyOn(localAudioCache, 'loadAudioAsset').mockResolvedValue({ arrayBuffer: new ArrayBuffer(4), metadata: {}, updatedAt: 0 });
+    vi.spyOn(localAudioCache, 'saveAudioAsset').mockResolvedValue(true);
+    await act(async () => {
+      user('pointerdown');
+      useProjectAudioStore.getState().addSample({ id: 'loop', assetId: 'loop', name: 'Loop' });
+      useArrangementStore.setState({ arrangementClips: [{ id: 'c', type: 'audio', assetId: 'loop' }] });
+      user('pointerup');
+      await vi.advanceTimersByTimeAsync(1500);
+    });
+    await wait(HALF_MINUTE);
+    const urls = () => sent.map((save) => save.projectData.audio_assets[0].url);
+    expect(urls()).toEqual([null]);
+    await act(async () => { arrive({ id: 'f1' }); await vi.waitFor(() => expect(sent).toHaveLength(2)); });
+    expect(urls()).toEqual([null, expect.stringMatching(/f1\/file$/)]);
+    await wait(3 * HALF_MINUTE);
+    expect(sent).toHaveLength(2);
+    useProjectAudioStore.getState().clearAll();
+    useArrangementStore.setState({ arrangementClips: [] });
   });
 
   it('tries again after a save that failed', async () => {

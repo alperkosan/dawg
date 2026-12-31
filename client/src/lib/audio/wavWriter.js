@@ -91,3 +91,11 @@ export async function writeWavFile(handle, audio, bitDepth = 16, onProgress) {
     throw error;
   }
 }
+
+/** The bits that keep a sound whole. Without the master a mix may well be louder than full scale, and whole numbers would cut that off. */
+export function lossless(buffer) {
+  for (let c = 0; c < buffer.numberOfChannels; c++) {
+    for (const x of buffer.getChannelData(c)) if (x > 1 || x < -1) return 32;
+  }
+  return 24;
+}

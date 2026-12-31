@@ -17,6 +17,7 @@ import { getRenderEngine } from './RenderEngine.js';
 import { audioAssetManager } from './AudioAssetManager.js';
 import { workspaceSignal } from '../project/workspaceLifetime';
 import { localAudioCache } from './LocalAudioCache.js';
+import { lossless, wavBlob } from './wavWriter.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -208,12 +209,7 @@ async function persistAudioBufferToLocalCache(assetId, audioBuffer, metadata = {
     if (!assetId || !audioBuffer || typeof audioBuffer.getChannelData !== 'function') {
       return false;
     }
-    const renderEngine = getRenderEngine();
-    if (!renderEngine || typeof renderEngine.audioBufferToWav !== 'function') {
-      return false;
-    }
-    const wavBlob = renderEngine.audioBufferToWav(audioBuffer);
-    return await localAudioCache.saveAudioAsset(assetId, wavBlob, {
+    return await localAudioCache.saveAudioAsset(assetId, wavBlob(audioBuffer, lossless(audioBuffer)), {
       ...metadata,
       sampleRate: audioBuffer.sampleRate,
       numberOfChannels: audioBuffer.numberOfChannels,
@@ -771,7 +767,8 @@ class ConsolidationService {
         name: clip.name || 'Frozen Audio',
         type: 'frozen',
         durationBeats: clip.duration,
-        originalPattern: clip.originalPattern || null
+        originalPattern: clip.originalPattern || null,
+        rehydrated: true // not the sound as it was made, see clipSounds.js
       });
 
       if (signal.aborted) return null;
