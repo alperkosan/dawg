@@ -3,7 +3,7 @@
  * Bit crusher: holds samples, drives, rounds to few bits, then the small speaker (low and high cut, 12 dB per octave).
  */
 import { gated } from '../idle-gate.js';
-import { crusherDrive, crushSample, finite, glide, holdSamples, Selector } from '../motion.js';
+import { crusherDrive, crushSample, finite, glide, holdSamples, secondsBefore, Selector } from '../motion.js';
 
 // Butterworth, 12 dB/octave. Fade through bypass independently of cutoff movement.
 class Cut {
@@ -51,6 +51,8 @@ class Cut {
 class ArcadeCrusherProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 the steps go on counting while the channel is silent. 0: as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'level', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
       { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
@@ -61,8 +63,9 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
+    this.before = secondsBefore(options);
     this.level = new Selector(1);
     this.bits = new Selector(8);
     this.channels = [0, 1].map(() => ({
@@ -73,7 +76,12 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
     };
   }
 
+  slept(seconds) {
+    if (this.steady) for (const s of this.channels) s.count = (s.count + Math.round(seconds * sampleRate)) % this.hold;
+  }
+
   process([input], [output], p) {
+    this.steady = (p.steady?.[0] ?? 1) >= 0.5;
     const n = input[0].length;
     const level = this.level.read(p.level);
     const scale = 2 ** (this.bits.read(p.bitDepth) - 1);
@@ -93,7 +101,10 @@ class ArcadeCrusherProcessor extends AudioWorkletProcessor {
     this.drive ??= drive;
     this.shaped ??= Number(drive > 1);
     this.gain ??= gain;
-    this.hold ??= hold;
+    if (this.hold === undefined) {
+      this.hold = hold;
+      this.slept(this.before);
+    }
     this.wet ??= wet;
 
     for (let ch = 0; ch < output.length; ch++) {

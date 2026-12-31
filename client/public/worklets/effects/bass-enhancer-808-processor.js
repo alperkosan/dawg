@@ -10,12 +10,15 @@
  */
 import { fastTanh } from '../fast-tanh.js';
 import { gated } from '../idle-gate.js';
+import { secondsBefore } from '../motion.js';
 
 const CONTROLS = ['subBoost', 'saturation', 'punch', 'taste', 'texture', 'wet'];
 
 class BassEnhancer808Processor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 its sweep goes on while the channel is silent. 0: as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'subBoost', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'saturation', defaultValue: 0.5, minValue: 0, maxValue: 1 },
       { name: 'punch', defaultValue: 0.5, minValue: 0, maxValue: 1 },
@@ -25,8 +28,9 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
+    this.before = secondsBefore(options);
     this.sampleRate = globalThis.sampleRate || 48000;
     this.bypassed = false;
     this.lfoPhase = 0;
@@ -70,6 +74,10 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
     return 1 - Math.exp(-2 * Math.PI * freq / this.sampleRate);
   }
 
+  slept(seconds) {
+    if (this.steady) this.lfoPhase = (this.lfoPhase + 2 * Math.PI * 0.6 * seconds) % (2 * Math.PI);
+  }
+
   process(inputs, outputs, parameters) {
     const input = inputs[0];
     const output = outputs[0];
@@ -83,6 +91,8 @@ class BassEnhancer808Processor extends AudioWorkletProcessor {
       return true;
     }
 
+    this.steady = (parameters.steady?.[0] ?? 1) >= 0.5;
+    if (!this.ready) this.slept(this.before);
     const sr = this.sampleRate;
     const frames = input[0].length;
     const { start, delta, end } = this;

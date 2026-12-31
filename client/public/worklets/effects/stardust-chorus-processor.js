@@ -52,8 +52,15 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     };
   }
 
-  slept(seconds) {
-    if (this.steady.value) this.phase = (this.phase + this.rate * seconds) % 1;
+  rests(p, n) {
+    if (!this.steady.value) return;
+    this.rate += (p.rate[0] - this.rate) * glide(n);
+    this.phase = (this.phase + this.rate * n / sampleRate) % 1;
+  }
+
+  slept() {
+    if (!this.steady.value) return;
+    for (const c of this.channels) c.delay.fill(-1); // where the sweep is now
   }
 
   process([input], [output], p) {
@@ -76,7 +83,7 @@ class StardustChorusProcessor extends AudioWorkletProcessor {
     this.depth ??= p.depth[0];
     if (this.rate === undefined) {
       this.rate = p.rate[0];
-      this.phase = (this.rate * this.before) % 1;
+      if (this.steady.value) this.phase = (this.rate * this.before) % 1;
     }
     this.base += (p.delayTime[0] - this.base) * ease;
     this.width += (p.stereoWidth[0] - this.width) * ease;

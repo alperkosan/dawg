@@ -12,6 +12,7 @@ export const saturatorPresets = [
     tags: ['vocal', 'warm', 'subtle'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 0.12,
       wet: 0.7,
@@ -31,6 +32,7 @@ export const saturatorPresets = [
     tags: ['tape', 'vintage', 'warm'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 0.2,
       wet: 0.85,
@@ -54,6 +56,7 @@ export const saturatorPresets = [
     tags: ['tube', 'warm', 'drive'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 0.6,
       wet: 1.0,
@@ -73,6 +76,7 @@ export const saturatorPresets = [
     tags: ['aggressive', 'drums', 'bass'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 1.2,
       wet: 1.0,
@@ -92,6 +96,7 @@ export const saturatorPresets = [
     tags: ['bass', 'low-end', 'power'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 0.5,
       wet: 0.8,
@@ -111,6 +116,7 @@ export const saturatorPresets = [
     tags: ['vocal', 'presence', 'clarity'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       makeup: 1,
       distortion: 0.12,
       wet: 0.6,
@@ -131,6 +137,7 @@ export const saturatorPresets = [
     tags: ['mastering', 'multiband', 'balanced'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       distortion: 0.5,
       makeup: 1,
       multiband: 1,
@@ -153,6 +160,7 @@ export const saturatorPresets = [
     tags: ['drums', 'multiband', 'heavy'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       distortion: 0.6,
       makeup: 1,
       multiband: 1,
@@ -175,6 +183,7 @@ export const saturatorPresets = [
     tags: ['bass', 'multiband', 'growl'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       distortion: 0.5,
       makeup: 1,
       multiband: 1,
@@ -197,6 +206,7 @@ export const saturatorPresets = [
     tags: ['vocal', 'multiband', 'air'],
     author: 'DAWG',
     settings: {
+      steady: 1,
       tone: 1,
       distortion: 0.6,
       makeup: 1,

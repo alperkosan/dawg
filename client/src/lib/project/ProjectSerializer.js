@@ -43,9 +43,9 @@ import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
 
 const insertModes = new Map([
-  ['saturator', 'makeup'], ['compressor', 'makeup'], ['moderndelay', 'timing'], ['imager', 'split'],
-  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend', 'steady'], ['stardustchorus', 'steady'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level'],
-  ['pitchshifter', 'timing'], ['halftime', 'timing'], ['rhythmfx', 'timing']
+  ['saturator', 'makeup', 'steady'], ['compressor', 'makeup'], ['moderndelay', 'timing'], ['imager', 'split'],
+  ['tidalfilter', 'sweep'], ['vortexphaser', 'blend', 'steady'], ['stardustchorus', 'steady'], ['bassenhancer808', 'steady'], ['bassenhancer', 'steady'], ['vinyl', 'steady'], ['orbitpanner', 'bass'], ['arcadecrusher', 'level', 'steady'],
+  ['pitchshifter', 'timing', 'steady'], ['halftime', 'timing'], ['rhythmfx', 'timing']
 ].map(([type, ...modes]) => [type, modes]));
 const modesOf = type => insertModes.get(type?.toLowerCase().replaceAll('-', '')) || [];
 const missingModes = (type, values, loading) => Object.fromEntries(modesOf(type).filter(mode => values[mode] === undefined).map(mode => [mode, loading ? 0 : 1]));

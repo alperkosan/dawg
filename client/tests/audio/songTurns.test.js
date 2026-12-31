@@ -29,15 +29,19 @@ describe('the clips that count in a song', () => {
 });
 
 describe('a part of a song that is rendered alone', () => {
-  let heard;
+  let heard, lengths, cut;
   beforeEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
     heard = [];
+    lengths = [];
     globalThis.OfflineAudioContext = class {
       constructor(channels, length, sampleRate) {
         Object.assign(this, fakeContext(), { length, sampleRate });
         this.destination = this.createGain();
-        this.suspend = () => ({ then: () => {} });
+        this.suspend = () => ({ then: (work) => work() });
+        this.resume = () => {};
+        this.createBuffer = (numberOfChannels, size, rate) => ({ numberOfChannels, length: size, duration: size / rate, sampleRate: rate, getChannelData: () => new Float32Array(size) });
+        lengths.push(length);
         this.startRendering = async () => ({ numberOfChannels: 2, length, duration: length / sampleRate, sampleRate, getChannelData: () => new Float32Array(length) });
       }
     };
@@ -51,7 +55,7 @@ describe('a part of a song that is rendered alone', () => {
       instrument: { noteOn: (note, velocity, time) => heard.push([note, time]), noteOff() {}, passNote: (note) => heard.push([note, 'passed']) }
     });
     const patterns = Object.fromEntries([['p', 36], ['q', 38], ['later', 40]].map(([id, pitch]) => [id, { id, length: 16, data: { kit: [{ id, startTime: 0, pitch, length: 1, velocity: 100 }] } }]));
-    await engine.renderClipsToAudio(clips, { patterns, instruments: { kit: { id: 'kit', type: 'sample' } }, mixerTracks: {}, bpm: 134, sampleRate: 44100, tailMode: 'cut', ...options });
+    ({ audioBuffer: { length: cut } } = await engine.renderClipsToAudio(clips, { patterns, instruments: { kit: { id: 'kit', type: 'sample' } }, mixerTracks: {}, bpm: 134, sampleRate: 44100, tailMode: 'cut', ...options }));
     return heard;
   };
 
@@ -60,10 +64,29 @@ describe('a part of a song that is rendered alone', () => {
     expect((await render([all[1]], { counted: all })).map(([note, time]) => [note, typeof time === 'number' ? 'played' : time])).toEqual([[36, 'passed'], [38, 'played']]);
   });
 
-  it('puts its notes between the samples as they fall in the song', async () => {
+  it('begins 20 seconds before it on a block of the song, so that all is where the song has it, and is cut out', async () => {
+    const all = [clip('a', 0), clip('b', 80), clip('c', 8)], begin = (80 * 60 / 134) * 44100, from = Math.floor((begin - 20 * 44100) / 128) * 128, length = Math.round((4 * 60 / 134) * 44100);
+    const time = (await render([all[1]], { counted: all })).find(([, at]) => typeof at === 'number')[1];
+    expect(from).toBeGreaterThan(0);
+    expect(time * 44100).toBeCloseTo(begin - from, 5);
+    expect(lengths[0]).toBe(Math.round(begin) - from + length);
+    expect(cut).toBe(length);
+  });
+
+  it('begins with the song where that moves the speed of a sweep', async () => {
+    const all = [clip('a', 0), clip('b', 80)], target = { kind: 'effect', channelId: 'm', effectId: 'fx', key: 'lfoRate', min: 0, max: 1 };
+    const lane = (startTime) => new Map([['x', { id: 'x', target, clips: [{ startTime, duration: 8, points: [{ time: 0, value: 0.5 }] }] }]]);
+    await render([all[1]], { counted: all, automation: lane(4) });
+    await render([all[1]], { counted: all, automation: lane(90) });
+    expect(lengths[0]).toBeGreaterThan(80 * 60 / 134 * 44100);
+    expect(lengths[1]).toBeLessThan(25 * 44100);
+  });
+
+  it('begins with the song where that is nearer', async () => {
     const all = [clip('a', 0), clip('b', 8)], begin = (8 * 60 / 134) * 44100;
     const [, [, time]] = await render([all[1]], { counted: all });
-    expect(time * 44100).toBeCloseTo(Math.max(0, begin - Math.round(begin)), 6);
+    expect(time * 44100).toBeCloseTo(begin, 6);
+    expect(lengths[0]).toBe(Math.round(begin) + Math.round(begin / 2));
   });
 
   it('is as before without the song', async () => {

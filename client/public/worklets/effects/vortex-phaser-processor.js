@@ -57,8 +57,15 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
     };
   }
 
-  slept(seconds) {
-    if (this.steady.value) this.phase = (this.phase + this.rate * seconds * TWO_PI) % TWO_PI;
+  rests(p, n) {
+    if (!this.steady.value) return;
+    this.rate += (p.rate[0] - this.rate) * glide(n);
+    this.phase = (this.phase + this.rate * n / sampleRate * TWO_PI) % TWO_PI;
+  }
+
+  slept() {
+    if (!this.steady.value) return;
+    for (const c of this.channels) c.coefficient = null; // where the sweep is now
   }
 
   process([input], [output], p) {
@@ -88,7 +95,7 @@ class VortexPhaserProcessor extends AudioWorkletProcessor {
     this.offset ??= p.stereoPhase[0];
     if (this.rate === undefined) {
       this.rate = p.rate[0];
-      this.phase = (this.rate * this.before * TWO_PI) % TWO_PI;
+      if (this.steady.value) this.phase = (this.rate * this.before * TWO_PI) % TWO_PI;
     }
     const depthChange = (p.depth[0] - this.depth) * ease;
     const offsetChange = (p.stereoPhase[0] - this.offset) * ease;

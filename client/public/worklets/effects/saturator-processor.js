@@ -1,4 +1,5 @@
 import { gated } from '../idle-gate.js';
+import { secondsBefore } from '../motion.js';
 import { LevelMatch } from '../level-match.js';
 import { BlockDelay, Oversampler, oversamplingFactor } from '../oversampler.js';
 
@@ -75,14 +76,17 @@ class SaturatorProcessor extends AudioWorkletProcessor {
       { name: 'oversampling', defaultValue: 2, minValue: 1, maxValue: 8 },
       { name: 'driveCurve', defaultValue: 3, minValue: 0, maxValue: 4 },
       { name: 'tapeBias', defaultValue: 0.5, minValue: 0, maxValue: 1 },
+      // 1 the tape goes on while the channel is silent. 0: as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'tapeWow', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'tapeFlutter', defaultValue: 0, minValue: 0, maxValue: 1 },
       { name: 'tapeSpeed', defaultValue: 1.0, minValue: 0.5, maxValue: 2.0 }
     ];
   }
 
-  constructor() {
+  constructor(options) {
     super();
+    this.before = secondsBefore(options);
     this.rate = globalThis.sampleRate || 48000;
     this.saturationMode = 'toasty';
     this.frequencyMode = 'wide';
@@ -95,13 +99,23 @@ class SaturatorProcessor extends AudioWorkletProcessor {
     };
   }
 
+  slept(seconds) {
+    if (!this.steady) return;
+    for (const { tape } of this.path.channels) {
+      tape.wowPhase = (tape.wowPhase + 2 * Math.PI * 0.8 * seconds) % (2 * Math.PI);
+      tape.flutterPhase = (tape.flutterPhase + 2 * Math.PI * 9 * seconds) % (2 * Math.PI);
+    }
+  }
+
   process(inputs, outputs, p) {
+    this.steady = (p.steady?.[0] ?? 1) >= 0.5;
     const input = inputs[0], output = outputs[0];
     if (!input?.[0] || !output?.[0]) return true;
     const frames = input[0].length;
     const channels = Math.min(input.length, output.length, 2);
     if (!this.path || frames !== this.path.frames) {
       this.path = new SignalPath(p, this.rate, frames);
+      this.slept(this.before);
       this.previous = null;
       this.safe = [new Float32Array(frames), new Float32Array(frames)];
       this.tail = [new Float32Array(frames), new Float32Array(frames)];

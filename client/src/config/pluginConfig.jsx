@@ -87,6 +87,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 500 },
     minSize: { width: 850, height: 440 },
     defaultSettings: {
+      steady: 1,
       distortion: 0.25,  // More conservative starting point
       wet: 0.7,          // Blend for musicality instead of 100% wet
       autoGain: 1,
@@ -315,6 +316,7 @@ export const pluginRegistry = {
     initialSize: { width: 760, height: 480 },
     minSize: { width: 660, height: 430 },
     defaultSettings: {
+      steady: 1,
       level: 1,
       bitDepth: 8,
       sampleRateReduction: 2,
@@ -371,6 +373,7 @@ export const pluginRegistry = {
     initialSize: { width: 880, height: 490 },
     minSize: { width: 820, height: 420 },
     defaultSettings: {
+      steady: 1,
       timing: 1,
       pitch: 0,
       fineTune: 0,
@@ -396,6 +399,7 @@ export const pluginRegistry = {
     initialSize: { width: 800, height: 480 },
     minSize: { width: 700, height: 430 },
     defaultSettings: {
+      steady: 1,
       subBoost: 0.5,
       saturation: 0.5,
       punch: 0.5,

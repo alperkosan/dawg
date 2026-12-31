@@ -35,8 +35,8 @@ export const discOf = (id) => DISCS.find((d) => d.id === id) || null;
 /** The three parts of a record, and what each of them turns. */
 export const PARTS = { tone: ['wear', 'dark'], drift: ['wow', 'flutter'], dust: ['crackle', 'hiss'] };
 const NAMES = Object.keys(PARTS);
-export const RAW = ['wear', 'wow', 'flutter', 'crackle', 'hiss', 'follow', 'rpm', 'wet', 'dark', 'level'];
-export const RAW_DEFAULTS = { wear: 0.35, wow: 0.3, flutter: 0.2, crackle: 0.4, hiss: 0.3, follow: 0, rpm: 0, wet: 1, dark: 0, level: 0 };
+export const RAW = ['wear', 'wow', 'flutter', 'crackle', 'hiss', 'follow', 'rpm', 'wet', 'dark', 'level', 'steady'];
+export const RAW_DEFAULTS = { wear: 0.35, wow: 0.3, flutter: 0.2, crackle: 0.4, hiss: 0.3, follow: 0, rpm: 0, wet: 1, dark: 0, level: 0, steady: 1 };
 /** Everything else a project may keep of a Crate. */
 export const CHOICE = ['disc', 'age', 'hand', 'fine', 'off', 'fit', 'from', 'spared'];
 

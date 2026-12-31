@@ -41,6 +41,7 @@ export class WorkletEffect extends BaseEffect {
       const sync = 'beats' in place ? { ...place, ...(later && follows && { later }) } : null;
       nodeOptions.processorOptions = {
         settings: listsOf(settings),
+        ...(isOffline(context) && { offline: true }),
         sync,
         ...(this.workletName === 'scratcher-processor' && getCachedScratcherPlatters(context)
           ? { platters: getCachedScratcherPlatters(context) }

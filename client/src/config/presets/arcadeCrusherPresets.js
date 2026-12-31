@@ -17,6 +17,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'arcade', '8-bit', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       bitDepth: 4,
       sampleRateReduction: 4, // ~12kHz
@@ -32,6 +33,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'arcade', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       bitDepth: 8,
       sampleRateReduction: 2, // ~24kHz
@@ -47,6 +49,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'warm', 'digital'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       highCut: 8000,
       bitDepth: 12,
@@ -63,6 +66,7 @@ export const arcadeCrusherPresets = [
     tags: ['retro', 'crisp', 'gaming'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       highCut: 7000,
       bitDepth: 16,
@@ -83,6 +87,7 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'hip-hop', 'vintage', 'warm'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       lowCut: 23,
       highCut: 6000,
@@ -100,6 +105,7 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'tape', 'vintage', 'analog'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       lowCut: 25,
       highCut: 7000,
@@ -117,6 +123,7 @@ export const arcadeCrusherPresets = [
     tags: ['lo-fi', 'cassette', '90s', 'nostalgic'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       lowCut: 24,
       highCut: 9000,
@@ -138,6 +145,7 @@ export const arcadeCrusherPresets = [
     tags: ['telephone', 'lo-fi', 'creative', 'bandlimited'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       highCut: 3400,
       lowCut: 350,
@@ -155,6 +163,7 @@ export const arcadeCrusherPresets = [
     tags: ['radio', 'static', 'creative', 'extreme'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       highCut: 3000,
       lowCut: 450,
@@ -172,6 +181,7 @@ export const arcadeCrusherPresets = [
     tags: ['glitch', 'extreme', 'creative', 'destruction'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       bitDepth: 2,
       sampleRateReduction: 10, // ~4.8kHz
@@ -191,6 +201,7 @@ export const arcadeCrusherPresets = [
     tags: ['subtle', 'warm', 'gentle', 'texture'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       highCut: 11000,
       bitDepth: 12,
@@ -207,6 +218,7 @@ export const arcadeCrusherPresets = [
     tags: ['subtle', 'texture', 'light', 'crunch'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       level: 1,
       bitDepth: 6,
       sampleRateReduction: 3,

@@ -48,9 +48,9 @@ describe.each(['Saturator', 'Compressor'])('%s makeup', effectType => {
     expect(seen).not.toContain(undefined);
     expect(modes()).toEqual({ keys: 0, bus: 0, master: 0, send: 0, new: 1 });
     const first = save();
-    expect(first.send_channels[0].insertEffects[0]).toEqual({ id: 'fx', effectType, type: effectType, settings: { wet: 0.6, makeup: 0 } });
+    expect(first.send_channels[0].insertEffects[0]).toEqual({ id: 'fx', effectType, type: effectType, settings: { wet: 0.6, makeup: 0, ...(effectType === 'Saturator' && { steady: 0 }) } });
     expect(first.tracks[0].insertEffects[0].settings).toEqual(effectType === 'Saturator'
-      ? { distortion: 0.3, makeup: 0 } : { autoMakeup: 1, makeup: 0 });
+      ? { distortion: 0.3, makeup: 0, steady: 0 } : { autoMakeup: 1, makeup: 0 });
     await ProjectSerializer.deserializeMixer(first);
     expect(save()).toEqual(first);
     expect(modes().new).toBe(1);

@@ -11,7 +11,8 @@
  *         envelopes need to settle
  * sleeps  false for effects whose clock must keep running on the beat
  *
- * An effect with a `slept(seconds)` is told how long it was not run, right before it is run again.
+ * An effect with a `slept(seconds)` is told how long it was not run, right before it is run again. One with a
+ * `rests(parameters, frames)` hears of every block it is not run for, to follow a dial that moves meanwhile.
  */
 const SILENCE = 1e-6; // -120 dBFS
 
@@ -40,6 +41,7 @@ export function gated(Base, { hold = 2, sleeps = true } = {}) {
         const frames = outputs[0]?.[0]?.length || 128;
         if (this._quietFrames >= hold * sampleRate) {
           this._asleep += frames;
+          this.rests?.(parameters, frames);
           return true; // outputs arrive zeroed
         }
         super.process(empty ? this._padded(inputs, frames) : inputs, outputs, parameters);

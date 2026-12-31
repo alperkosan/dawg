@@ -9,7 +9,7 @@
  * partials stay whole instead of falling apart into grains. Left and right share one set of phase
  * rotations, which keeps the stereo image. Formants are moved by reshaping the smoothed spectrum.
  */
-import { Selector, finite } from '../motion.js';
+import { Selector, finite, secondsBefore } from '../motion.js';
 import { gated } from '../idle-gate.js';
 const TAU = 2 * Math.PI;
 const wrap = (x) => x - TAU * Math.round(x / TAU);
@@ -461,6 +461,8 @@ const stereo = n => [new Float32Array(n), new Float32Array(n)];
 class PitchShifterProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 after a silence it begins anew, on the grid of the song. 0: as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'pitch', defaultValue: 0, minValue: -24, maxValue: 24 }, // semitones
       { name: 'fineTune', defaultValue: 0, minValue: -100, maxValue: 100 }, // cents
@@ -487,7 +489,8 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
     this.engines = [[null, null, null], [null, null, null]];
     // They take 2 ms. Who begins with the fast method gets them when another one is chosen.
     if (options?.processorOptions?.settings?.pitchAlgorithm !== 0) for (const timing of [0, 1]) for (const mode of [1, 2]) this.engine(timing, mode);
-    this.start = 0;
+    this.start = this.quiet = 0;
+    this.before = secondsBefore(options);
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.data?.bypassed ?? data.value);
       if (data.type === 'reset' || data.type === 'flush') {
@@ -499,6 +502,24 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
         this.active = this.old = null;
       }
     };
+  }
+
+  slept(seconds) {
+    if (this.steady) this.start += Math.round(seconds * sampleRate);
+  }
+
+  /** What it still knows of the sound before a silence turns the phases of the next one */
+  begin(input) {
+    const silent = input.every((x) => x.every((v) => Math.abs(v) < 1e-6));
+    if (!silent && this.quiet > 0.25 * sampleRate + 2 * this.size) {
+      this.fast.reset();
+      for (const bank of this.engines) for (const engine of bank) {
+        engine?.reset();
+        engine?.nextTurn.fill(0); // a silent frame leaves it as it is, and it is the next one's `turn`
+      }
+      if (this.active) Object.assign(this.active, { gain: 1, hold: 0 });
+    }
+    this.quiet = silent ? this.quiet + input[0].length : 0;
   }
 
   engine(timing, mode) {
@@ -606,6 +627,11 @@ class PitchShifterProcessor extends AudioWorkletProcessor {
       this.previous = stereo(n);
     }
     const read = name => parameters[name][0];
+    this.steady = (parameters.steady?.[0] ?? 1) >= 0.5;
+    if (this.steady) {
+      if (!this.active) this.start = Math.round(this.before * sampleRate);
+      this.begin(inputs[0]);
+    }
     const pitch = read('pitch') + read('fineTune') / 100;
     const formants = (this.preserve.read(parameters.formantPreservation) ? 0 : pitch) + read('formantShift');
     const mode = this.method.read(parameters.pitchAlgorithm);

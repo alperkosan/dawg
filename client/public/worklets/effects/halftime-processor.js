@@ -9,7 +9,7 @@
  * Messages out: { type: 'time', phase, source, peak }  phase 0..1 in the cycle, source position
  *               being heard on the same scale, and the input peak since the last message
  */
-import { Coming, Selector, finite, glide } from '../motion.js';
+import { Coming, Selector, finite, glide, secondsBefore } from '../motion.js';
 import { beatRandom } from '../beat-random.js';
 import { gated } from '../idle-gate.js';
 const CLEAN = { flutter: 0, wowHz: 0, warmth: 0, lowpass: 0, glitch: 0 };
@@ -49,6 +49,7 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
     super(options);
     this.sync = options?.processorOptions?.sync || null; // where the song is right now
     this.coming = new Coming(options);
+    this.past = secondsBefore(options);
     this.sr = globalThis.sampleRate || 48000;
     this.size = 1 << Math.ceil(Math.log2(this.sr * 16)); // at least 16 s
     this.mask = this.size - 1;
@@ -344,6 +345,11 @@ class HalfTimeProcessor extends AudioWorkletProcessor {
       let wobble = 0;
       if (controls.flutter > 1e-5) {
         if (mode.wowHz) this.wowHz = mode.wowHz;
+        if (this.past) {
+          this.wow += 2 * Math.PI * this.wowHz * this.past;
+          this.flutterPhase += 2 * Math.PI * 7.3 * this.past;
+          this.past = 0;
+        }
         this.wow += 2 * Math.PI * this.wowHz / this.sr;
         this.flutterPhase += 2 * Math.PI * 7.3 / this.sr;
         wobble = controls.flutter * this.sr / 44100 *

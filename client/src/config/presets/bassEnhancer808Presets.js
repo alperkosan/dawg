@@ -17,6 +17,7 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'kick', 'deep', 'low-end'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.5,
       saturation: 0.2,
       punch: 0.5,
@@ -33,6 +34,7 @@ export const bassEnhancer808Presets = [
     tags: ['808', 'classic', 'authentic', 'trap'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.7,
       saturation: 0.4,
       punch: 0.6,
@@ -49,6 +51,7 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'warm', 'smooth', 'gentle'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.5,
       saturation: 0.3,
       punch: 0.3,
@@ -65,6 +68,7 @@ export const bassEnhancer808Presets = [
     tags: ['sub', 'deep', '808', 'extension'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.7,
       saturation: 0.2,
       punch: 0.2,
@@ -85,6 +89,7 @@ export const bassEnhancer808Presets = [
     tags: ['trap', 'modern', 'bass', 'contemporary'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.45,
       saturation: 0.6,
       punch: 0.5,
@@ -101,6 +106,7 @@ export const bassEnhancer808Presets = [
     tags: ['punch', 'tight', 'attack', 'fast'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.4,
       saturation: 0.5,
       punch: 0.9,
@@ -117,6 +123,7 @@ export const bassEnhancer808Presets = [
     tags: ['harmonics', 'rich', 'taste', 'texture'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.4,
       saturation: 0.5,
       punch: 0.5,
@@ -137,6 +144,7 @@ export const bassEnhancer808Presets = [
     tags: ['distorted', 'heavy', 'aggressive', 'saturated'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.5,
       saturation: 0.8,
       punch: 0.7,
@@ -153,6 +161,7 @@ export const bassEnhancer808Presets = [
     tags: ['crush', 'extreme', 'distortion', 'texture'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.6,
       saturation: 1.0,
       punch: 0.8,
@@ -169,6 +178,7 @@ export const bassEnhancer808Presets = [
     tags: ['dark', 'heavy', 'deep', 'aggressive'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.5,
       saturation: 0.7,
       punch: 0.6,
@@ -189,6 +199,7 @@ export const bassEnhancer808Presets = [
     tags: ['subtle', 'gentle', 'minimal', 'enhancement'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.3,
       saturation: 0.2,
       punch: 0.3,
@@ -205,6 +216,7 @@ export const bassEnhancer808Presets = [
     tags: ['warm', 'presence', 'subtle', 'gentle'],
     author: 'DAWG Factory',
     settings: {
+      steady: 1,
       subBoost: 0.4,
       saturation: 0.3,
       punch: 0.4,

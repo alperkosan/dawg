@@ -25,6 +25,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/saturator-processor.js',
       processorName: 'saturator-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'distortion', defaultValue: 0.25, minValue: 0, maxValue: 1.5 },
         { name: 'wet', defaultValue: 0.7, minValue: 0, maxValue: 1 },
         // v2.0 parameters
@@ -238,6 +239,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/arcade-crusher-processor.js',
       processorName: 'arcade-crusher-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'level', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'bitDepth', defaultValue: 8, minValue: 1, maxValue: 16 },
         { name: 'sampleRateReduction', defaultValue: 2, minValue: 1, maxValue: 50 },
@@ -253,6 +255,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/vinyl-processor.js',
       processorName: 'vinyl-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'wear', defaultValue: 0.35, minValue: 0, maxValue: 1 },
         { name: 'wow', defaultValue: 0.3, minValue: 0, maxValue: 1 },
         { name: 'flutter', defaultValue: 0.2, minValue: 0, maxValue: 1 },
@@ -272,6 +275,7 @@ export class EffectRegistry {
       processorName: 'pitch-shifter-processor',
       parameters: [
         { name: 'timing', defaultValue: 1, minValue: 0, maxValue: 1 },
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'pitch', defaultValue: 0, minValue: -24, maxValue: 24 },
         { name: 'fineTune', defaultValue: 0, minValue: -100, maxValue: 100 },
         { name: 'formantShift', defaultValue: 0, minValue: -24, maxValue: 24 },
@@ -294,6 +298,7 @@ export class EffectRegistry {
       workletPath: '/worklets/effects/bass-enhancer-808-processor.js',
       processorName: 'bass-enhancer-808-processor',
       parameters: [
+        { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
         { name: 'subBoost', defaultValue: 0.5, minValue: 0, maxValue: 1 },
         { name: 'saturation', defaultValue: 0.5, minValue: 0, maxValue: 1 },
         { name: 'punch', defaultValue: 0.5, minValue: 0, maxValue: 1 },

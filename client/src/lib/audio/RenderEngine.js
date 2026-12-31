@@ -74,6 +74,7 @@ function disposeBuses(buses) {
 }
 
 const BLOCK = 128; // samples
+const SETTLING = 20; // seconds: longer than any effect goes on by itself before it sleeps, see idle-gate.js
 const PLUGGED_AHEAD = 0.15; // seconds before it sounds that the studio connects a recording: the lookahead of ContinuousScheduler
 
 /** A recording without a mixer channel plays through its track in the arrangement, as useArrangementStore sets it up live. */
@@ -1760,14 +1761,23 @@ export class RenderEngine {
     const startBeats = rangeStartBeats !== null ? Math.min(rangeStartBeats, minClipStart) : minClipStart;
     const endBeats = rangeEndBeats !== null ? Math.max(rangeEndBeats, maxClipEnd) : maxClipEnd;
     const selectionDurationBeats = Math.max(0.25, endBeats - startBeats);
-    // The sound will begin on a sample of the song, its notes have to fall between them as they do there
-    const songStart = map.secondsBetween(0, startBeats) * sampleRate;
-    const between = options.counted ? (songStart - Math.round(songStart)) / sampleRate : 0;
-    const secondsAt = (beat) => map.secondsBetween(startBeats, beat) + between; // in the file, before latency
     const selectionDurationSec = map.secondsBetween(startBeats, startBeats + selectionDurationBeats);
     // Reject an oversized timeline before expanding repeating notes into events.
     const selectionFrames = Math.max(1, Math.round(selectionDurationSec * sampleRate));
     checkRenderSize(selectionFrames, sampleRate);
+    // A part that has to sound as it does in the song begins some seconds before it, and is cut out: by then effects are
+    // where the song has them after a silence, their envelopes, filters and grains. What goes on turning is told how long
+    // the song was before that (`before`). All begins on a block of the song, and notes fall between its samples.
+    const songFrames = options.counted ? map.secondsBetween(0, startBeats) * sampleRate : 0;
+    // How far a sweep has come cannot be told from its speed where the song moves that: then it runs from the beginning
+    const paced = songFrames + selectionFrames + 60 * sampleRate < RENDER_CONFIG.MAX_BUFFER_BYTES / 8
+      && [...automation.values()].some(({ target, clips: lanes }) => target.kind === 'effect' && /rate/i.test(target.key) && lanes[0].startTime < startBeats);
+    const originFrames = paced ? 0 : Math.max(0, Math.floor((songFrames - SETTLING * sampleRate) / BLOCK) * BLOCK);
+    const leadFrames = Math.round(songFrames) - originFrames;
+    const origin = options.counted ? map.beatAfter(0, originFrames / sampleRate) : startBeats; // the beat the render begins with
+    const secondsAt = options.counted
+      ? (beat) => map.secondsBetween(0, beat) - originFrames / sampleRate // in the render, before latency
+      : (beat) => map.secondsBetween(startBeats, beat);
 
     // Preserve the existing wrap window. Leave also follows the selected mixer routes below.
     let tailSeconds = 0;
@@ -1926,7 +1936,7 @@ export class RenderEngine {
     }
 
     const tailFrames = Math.ceil(tailSeconds * sampleRate);
-    const totalRenderFrames = selectionFrames + tailFrames + trim;
+    const totalRenderFrames = leadFrames + selectionFrames + tailFrames + trim;
 
     checkRenderSize(totalRenderFrames, sampleRate);
 
@@ -1940,10 +1950,10 @@ export class RenderEngine {
       onProgress?.({ stage: 'preparing', progress: 0.1 });
 
       const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
-      setRenderPosition(offlineContext, bpm, startBeats, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
+      setRenderPosition(offlineContext, bpm, origin, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
         clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap,
-        before: options.counted ? map.secondsBetween(0, startBeats) : 0
-      }, map, map.beatAfter(startBeats, totalRenderFrames / sampleRate));
+        before: originFrames / sampleRate
+      }, map, map.beatAfter(origin, totalRenderFrames / sampleRate));
 
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};
@@ -1983,7 +1993,7 @@ export class RenderEngine {
       for (const [instrumentId, events] of patternNoteEventsByInst.entries()) {
         if (events.length === 0) continue;
         const instConfig = instrumentMap[instrumentId];
-        const ghost = await this._createGhostInstrument(offlineContext, SongMover.beginning(instConfig, automation, startBeats));
+        const ghost = await this._createGhostInstrument(offlineContext, SongMover.beginning(instConfig, automation, origin));
         if (!ghost) continue;
         ghostInstruments.push(ghost);
 
@@ -1997,7 +2007,7 @@ export class RenderEngine {
 
         const automateUntil = automateOffline(
           ghost.instrument, plan.get(instrumentId), instrumentId,
-          (time) => (map.moves ? 4 * map.beatAfter(startBeats, time - adcDelaySec) : startBeats * 4 + (time - adcDelaySec) / (60 / bpm / 4))
+          (time) => (map.moves ? 4 * map.beatAfter(origin, time - adcDelaySec) : origin * 4 + (time - adcDelaySec) / (60 / bpm / 4))
         );
         noteQueues.push({ id: instrumentId, instrument: ghost.instrument, events, delay: adcDelaySec, next: 0, automateUntil });
       }
@@ -2026,7 +2036,7 @@ export class RenderEngine {
           ? (delayOf(instrumentMap[instrumentId]) + masterDelay) / sampleRate
           : (kind === 'effect' ? positions.get(effectId)?.seconds : faders.get(channelId)) || 0)
       });
-      const beatAt = (time) => map.beatAfter(startBeats, time - trim / sampleRate);
+      const beatAt = (time) => map.beatAfter(origin, time - trim / sampleRate);
 
       // Notes are created window by window while rendering, like live playback does.
       // Creating them all up front made every voice run for the whole song, so the
@@ -2041,10 +2051,10 @@ export class RenderEngine {
             const t = Math.max(0, ev.time + queue.delay);
             if (t >= until) break;
             // A synced LFO begins with the tempo of its note, and follows it from there
-            if (map.moves) tempo.bpm = map.bpmAt(map.beatAfter(startBeats, ev.time));
+            if (map.moves) tempo.bpm = map.bpmAt(map.beatAfter(origin, ev.time));
             playEvent(queue.instrument, ev, t);
           }
-          if (map.moves) queue.instrument.updateBPM?.(map.bpmAt(map.beatAfter(startBeats, offlineContext.currentTime - queue.delay)));
+          if (map.moves) queue.instrument.updateBPM?.(map.bpmAt(map.beatAfter(origin, offlineContext.currentTime - queue.delay)));
         }
         tempo.bpm = projectTempo;
       };
@@ -2171,7 +2181,7 @@ export class RenderEngine {
 
       // Post-process: trim leading ADC latency + apply FL tailMode ('cut' | 'wrap' | 'leave')
       const finalBuffer = this._finalizeConsolidatedBuffer(rawBuffer, {
-        adcTrimFrames: trim,
+        adcTrimFrames: leadFrames + trim,
         pcmViewOnly: options.pcmViewOnly,
         selectionFrames,
         tailMode,

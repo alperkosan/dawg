@@ -28,6 +28,7 @@
  * about 45 times a second while the needle is down; bend is how far the pitch is off, in cents.
  */
 import { gated } from '../idle-gate.js';
+import { secondsBefore } from '../motion.js';
 import { BlockDelay, Oversampler, oversamplingLatency } from '../oversampler.js';
 
 const TURNS = [100 / 3 / 60, 45 / 60, 78 / 60]; // per second
@@ -327,6 +328,8 @@ function playback(L, R, s, [a0, a1, a2], [b0, b1, b2]) {
 class VinylProcessor extends AudioWorkletProcessor {
   static get parameterDescriptors() {
     return [
+      // 1 the turntable runs from the beginning of the song, not from the first sound after a silence. Heard in files. 0: as before 31.12.2026
+      { name: 'steady', defaultValue: 1, minValue: 0, maxValue: 1 },
       { name: 'wear', defaultValue: 0.35, minValue: 0, maxValue: 1 },
       { name: 'wow', defaultValue: 0.3, minValue: 0, maxValue: 1 },
       { name: 'flutter', defaultValue: 0.2, minValue: 0, maxValue: 1 },
@@ -372,6 +375,8 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.ticks = [];
     // Offline gets both IDs at construction. Live inserts supply them when connected.
     this.record = options?.processorOptions?.settings?.record;
+    this.past = secondsBefore(options);
+    this.offline = Boolean(options?.processorOptions?.offline);
     this.rewind();
     this.port.onmessage = ({ data }) => {
       if (data.type === 'bypass') this.bypassed = Boolean(data.value);
@@ -490,6 +495,15 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.transition = Math.max(0, this.transition - dt);
     const limit = 0.0055 + 0.04 * Math.max(0, 1 - this.transition / 0.25);
     return Math.max(-limit, Math.min(limit, (target - this.delay) / n));
+  }
+
+  /** Where the turntable is now if it has run since the song began */
+  runTo(wow, flutter, wet, turns, n) {
+    for (let block = Math.round(((this.past + currentTime) * sampleRate) / n); block > 0; block--) {
+      this.pitch(wow, flutter, wet, turns, n);
+      this.angle = (this.angle + turns * n / sampleRate) % 1;
+    }
+    this.delay = null; // the needle comes down where the groove is
   }
 
   /** One bump. Widths in seconds; no narrower than the patch of vinyl the stylus rests on. */
@@ -752,7 +766,10 @@ class VinylProcessor extends AudioWorkletProcessor {
     this.quiet = peak > 3e-5 ? 0 : this.quiet + n;
     if (this.quiet > LIFT_AFTER * sampleRate) this.down = false;
     else if (peak > 3e-5 && !this.wait) {
-      if (this.needle === 0) this.rewind();
+      if (this.needle === 0) {
+        this.rewind();
+        if (this.offline && (parameters.steady?.[0] ?? 1) >= 0.5) this.runTo(P('wow'), P('flutter'), wet, turns, n);
+      }
       this.down = true;
     }
     const needleFrom = this.needle;
