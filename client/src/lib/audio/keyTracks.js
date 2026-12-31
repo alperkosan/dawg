@@ -15,6 +15,9 @@ const mark = (id) => `key:${id}`;
 const chainOf = (track) => track?.insertEffects || track?.effects || [];
 const listens = (fx) => (fx.bypass ? [] : [...keysOf(fx), ...(fx.settings?.scSourceId ? [fx.settings.scSourceId] : [])]);
 
+/** The whole channels an effect listens to. A kick by itself is found among the notes. */
+export const keysHeardBy = (fx) => listens(fx).filter((source) => partsOf(source).instrument === null).map((source) => partsOf(source).track ?? source);
+
 /** The tracks whose sound passes through `id`, itself included. */
 export function playInto(tracks, id) {
   const found = new Set([id]);

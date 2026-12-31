@@ -8,7 +8,7 @@
  * - Tabbed interface: Patterns | Audio
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { AudioWaveform, Plus, Search, Loader2 } from 'lucide-react';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
@@ -36,7 +36,8 @@ export function PatternBrowser({
   const createPattern = useArrangementStore(state => state.createPattern);
 
   // Samples are now stored as array - stable reference
-  const audioSamples = useProjectAudioStore(state => state.samples);
+  const allSamples = useProjectAudioStore(state => state.samples);
+  const audioSamples = useMemo(() => allSamples.filter(s => !s.metadata?.partOf), [allSamples]); // a part belongs to its clip
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
 

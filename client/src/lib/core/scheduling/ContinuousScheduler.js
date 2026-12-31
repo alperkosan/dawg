@@ -28,6 +28,8 @@
  */
 import { silentTracks } from '../../utils/clipPlace';
 import { clippedSteps, noteStarts, noteSteps } from '../../utils/clipNotes';
+import { audioAssetManager } from '../../audio/AudioAssetManager.js';
+import { playedParts } from '../../audio/clipParts.js';
 import { AudioClipScheduler } from '../playback/AudioClipScheduler.js';
 import { noteExpression, pressureAt } from '@/lib/audio/noteExpression';
 import { heardPattern, swingWord } from '@/lib/audio/swing';
@@ -895,7 +897,8 @@ export class ContinuousScheduler {
     _audibleClips(clips, tracks) {
         if (this._clipPlan?.clips !== clips || this._clipPlan.tracks !== tracks) {
             const silent = silentTracks(tracks);
-            const heard = clips.filter(clip => clip && !clip.muted && !silent.has(clip.trackId));
+            const heard = clips.filter(clip => clip && !clip.muted && !silent.has(clip.trackId))
+                .flatMap(clip => playedParts(clip, { tracks, has: id => this.audioEngine.mixerInserts?.has(id), loaded: id => audioAssetManager.getAsset(id)?.buffer }));
             this._clipPlan = { clips, tracks, heard };
         }
         return this._clipPlan;

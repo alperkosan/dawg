@@ -7,6 +7,7 @@
 import { apiClient } from '@/services/api.js';
 import { uploadFile } from '@/lib/services/uploadService.js';
 import { audioAssetManager } from '@/lib/audio/AudioAssetManager';
+import { soundIdsOf } from '@/lib/audio/clipParts';
 import { localAudioCache } from '@/lib/audio/LocalAudioCache';
 import { lossless, wavBlob } from '@/lib/audio/wavWriter';
 import { useArrangementStore } from '@/store/useArrangementStore';
@@ -27,7 +28,7 @@ const idOf = (sample) => sample.assetId || sample.id;
 
 /** The sounds the song plays that have no address yet */
 function withoutAddress() {
-  const played = new Set(useArrangementStore.getState().arrangementClips.filter((c) => c.type === 'audio').map((c) => c.assetId));
+  const played = new Set(useArrangementStore.getState().arrangementClips.filter((c) => c.type === 'audio').flatMap(soundIdsOf));
   return useProjectAudioStore.getState().samples.filter((s) => !audioSource(s) && (played.has(idOf(s)) || s.type === 'recording'));
 }
 

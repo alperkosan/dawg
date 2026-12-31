@@ -15,6 +15,7 @@ import { getRenderEngine } from './RenderEngine.js';
 import { audioAssetManager } from './AudioAssetManager.js';
 import { workspaceSignal } from '../project/workspaceLifetime';
 import { localAudioCache } from './LocalAudioCache.js';
+import { leftOpen, playedParts, soundIdsOf } from './clipParts.js';
 import { lossless, wavBlob } from './wavWriter.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
@@ -54,6 +55,33 @@ export function songOrder(heard, all = heard) {
   };
   all.forEach((clip) => counts.has(clip.id) && add(clip));
   return order;
+}
+
+/** The clips as they are played, see clipParts.js. */
+export const playedNow = (clips, tracks, mixerTracks) => clips.flatMap((clip) => playedParts(clip, {
+  tracks, has: (id) => Boolean(mixerTracks[id]), loaded: (id) => audioAssetManager.getAsset(id)?.buffer
+}));
+
+const PARTS_AT_MOST = 384 * 1024 * 1024; // bytes of memory
+
+/**
+ * What these clips play into every channel of `open`, and past them. Empty when nothing is left open, or when it would take
+ * too much memory: the whole sound is then heard with its effects in it.
+ * @returns {Promise<Array<{ into: string | null, audioBuffer: AudioBuffer }>>}
+ */
+async function renderParts(clips, song, open, seconds) {
+  const each = (seconds + 30) * song.sampleRate * 8, all = [null, ...open], parts = [];
+  if (!open.size || each * all.length > PARTS_AT_MOST) return parts;
+  try {
+    for (let i = 0; i < all.length; i += 15) { // an offline context has 32 channels at most
+      const made = await getRenderEngine().renderClipsToAudio(clips, { ...song, open, take: all.slice(i, i + 15) });
+      made.parts.forEach((audioBuffer, into) => audioBuffer && parts.push({ into, audioBuffer }));
+    }
+    return parts;
+  } catch (error) {
+    console.warn('The shared effects go into the sound:', error);
+    return [];
+  }
 }
 
 /** Are these the same recording? The difference stays 60 dB below it. */
@@ -293,7 +321,7 @@ async function registerConsolidatedAsset(audioBuffer, {
   const referencedAssetIds = new Set(
     (useArrangementStore.getState().arrangementClips || [])
       .filter(c => c && c.type === 'audio' && c.assetId)
-      .map(c => c.assetId)
+      .flatMap(soundIdsOf)
   );
   (audioStore.samples || []).forEach(existing => {
     if (
@@ -304,6 +332,7 @@ async function registerConsolidatedAsset(audioBuffer, {
       !referencedAssetIds.has(existing.assetId || existing.id)
     ) {
       audioStore.removeSample(existing.id);
+      for (const part of audioStore.samples) if (part.metadata?.partOf === existing.id) audioStore.removeSample(part.id);
     }
   });
 
@@ -384,22 +413,29 @@ class ConsolidationService {
       const renderEngine = getRenderEngine();
 
       const rangeStartBeats = opts.rangeMode === 'song_start' ? 0 : null;
-      const renderResult = await renderEngine.renderClipsToAudio(targetClips, {
+      const heard = heardClips(arrangementStore);
+      const song = {
         automation: automationPlan(arrangementStore.arrangementClips, arrangementStore.arrangementTracks),
         arrangementTracks: arrangementStore.arrangementTracks,
         patterns: arrangementStore.patterns,
         instruments,
         mixerTracks,
-        around: heardClips(arrangementStore),
-        counted: songOrder(heardClips(arrangementStore), arrangementStore.arrangementClips),
+        around: heard,
+        counted: songOrder(heard, arrangementStore.arrangementClips),
         bpm,
         sampleRate,
         includeTrackEffects: opts.includeTrackEffects,
         includeMasterEffects: opts.includeMasterEffects,
         tailMode: opts.tailMode,
-        rangeStartBeats,
-        onProgress: opts.onProgress
-      });
+        rangeStartBeats
+      };
+      const renderResult = await renderEngine.renderClipsToAudio(targetClips, { ...song, onProgress: opts.onProgress });
+      // With a level or an end of its own it is a sound to be used elsewhere, with everything in it
+      const asInSong = opts.tailMode === 'leave' && opts.includeTrackEffects && !opts.includeMasterEffects && !opts.normalize;
+      const open = asInSong
+        ? leftOpen(...[targetClips, heard.filter(c => !idSet.has(c.id) && !isAutomation(c))].map(list => playedNow(list, arrangementStore.arrangementTracks, mixerTracks)), { patterns: arrangementStore.patterns, instruments, mixerTracks, bpm })
+        : new Set();
+      const parts = await renderParts(targetClips, song, open, renderResult.duration);
 
       // Optionally normalize ONLY if user explicitly requested it (default false for 1:1 levels)
       if (opts.normalize) {
@@ -410,7 +446,7 @@ class ConsolidationService {
       // - 'leave' keeps the full rendered tail so reverb/delay rings out naturally!
       // - 'cut' & 'wrap' match the exact selection length on grid!
       const clipDurationBeats = opts.tailMode === 'leave'
-        ? Math.max(renderResult.selectionDurationBeats, renderResult.renderedDurationBeats)
+        ? Math.max(renderResult.selectionDurationBeats, renderResult.renderedDurationBeats, ...parts.map(({ audioBuffer }) => (audioBuffer.duration / renderResult.duration) * renderResult.renderedDurationBeats))
         : renderResult.selectionDurationBeats;
 
       const distinctTrackIds = [...new Set(targetClips.map(c => c.trackId))];
@@ -434,6 +470,14 @@ class ConsolidationService {
         }
       });
 
+      const kept = [];
+      for (const { into, audioBuffer } of parts) {
+        const made = await registerConsolidatedAsset(audioBuffer, {
+          name: `${clipName} > ${into ? mixerTracks[into]?.name || into : 'Master'}`, type: 'frozen', durationBeats: clipDurationBeats, metadata: { bpm, partOf: assetId }
+        });
+        kept.push({ assetId: made.assetId, into });
+      }
+
       const newClipData = {
         type: 'audio', // its track is a free one with nothing set, so the effects and levels in it are heard once
         startTime: renderResult.rangeStartBeats,
@@ -454,6 +498,7 @@ class ConsolidationService {
         frozenSource: {
           mode: 'mute',
           counted: true,
+          ...(kept.length && { sound: assetId, parts: kept, open: [...open] }),
           originalClips: [],
           mutedClipIds: targetClips.map(c => c.id),
           rangeMode: opts.rangeMode,
@@ -691,40 +736,50 @@ class ConsolidationService {
    */
   async clipsAtRate(clips, sampleRate, onProgress = null) {
     const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
-    const wanted = new Map(); // sound -> a clip that plays it
+    clips = playedNow(clips, arrangementTracks, buildLiveConsolidationSnapshot().mixerTracks);
+    const wanted = new Map(); // sound -> the clips that play it, or its parts
     for (const clip of clips) {
-      const source = clip.type === 'audio' && clip.assetId && !clip.audioBuffer && clip.frozenSource;
-      if (source?.counted && source.sampleRate !== sampleRate && !wanted.has(clip.assetId)) wanted.set(clip.assetId, clip);
+      const source = clip.type === 'audio' && clip.assetId && !clip.audioBuffer && clip.frozenSource, id = clip.part === undefined ? clip.assetId : source?.sound + '>';
+      if (source?.counted && source.sampleRate !== sampleRate) wanted.set(id, [...(wanted.get(id) || []), clip]);
     }
     const made = new Map();
     let done = 0;
-    for (const [assetId, { frozenSource: source }] of wanted) {
+    for (const same of wanted.values()) {
       onProgress?.(done++ / wanted.size);
-      const kept = audioAssetManager.getAsset(assetId)?.buffer;
+      const [{ frozenSource: source, part }] = same;
+      const kept = new Map(same.map((clip) => [clip.assetId, audioAssetManager.getAsset(clip.assetId)?.buffer]));
       const replaced = source.mode === 'replace';
       const sources = replaced
         ? source.originalClips.map((clip) => ({ ...clip, startTime: 0, muted: false }))
         : arrangementClips.filter((clip) => source.mutedClipIds.includes(clip.id)).map((clip) => ({ ...clip, muted: false }));
-      if (!sources.length || kept?.sampleRate !== source.sampleRate || (!replaced && sources.length !== source.mutedClipIds.length)) continue;
+      if (!sources.length || [...kept.values()].some((sound) => sound?.sampleRate !== source.sampleRate) || (!replaced && sources.length !== source.mutedClipIds.length)) continue;
       const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
       const heard = heardClips({ arrangementClips, arrangementTracks });
-      const again = async (rate) => (await getRenderEngine().renderClipsToAudio(await this.clipsAtRate(sources, rate), {
-        patterns, instruments, mixerTracks, bpm: source.bpm, sampleRate: rate,
-        includeTrackEffects: source.includeTrackEffects,
-        includeMasterEffects: source.includeMasterEffects,
-        tailMode: source.tailMode,
-        ...(replaced ? { rangeStartBeats: 0, rangeEndBeats: sources[0].duration } : {
-          automation: automationPlan(arrangementClips, arrangementTracks),
-          arrangementTracks: source.tracks,
-          around: heard,
-          counted: songOrder(heard, arrangementClips),
-          rangeStartBeats: source.rangeMode === 'song_start' ? 0 : null
-        })
-      })).audioBuffer;
+      const again = async (rate) => {
+        const from = await this.clipsAtRate(sources, rate), song = {
+          patterns, instruments, mixerTracks, bpm: source.bpm, sampleRate: rate,
+          includeTrackEffects: source.includeTrackEffects,
+          includeMasterEffects: source.includeMasterEffects,
+          tailMode: source.tailMode,
+          ...(replaced ? { rangeStartBeats: 0, rangeEndBeats: sources[0].duration } : {
+            automation: automationPlan(arrangementClips, arrangementTracks),
+            arrangementTracks: source.tracks,
+            around: heard,
+            counted: songOrder(heard, arrangementClips),
+            rangeStartBeats: source.rangeMode === 'song_start' ? 0 : null
+          })
+        };
+        if (part === undefined) return new Map([[same[0].assetId, (await getRenderEngine().renderClipsToAudio(from, song)).audioBuffer]]);
+        const parts = await renderParts(from, song, new Set(source.open), Math.max(...[...kept.values()].map((sound) => sound.duration)));
+        return new Map(source.parts.map(({ assetId, into }) => [assetId, parts.find((one) => one.into === into)?.audioBuffer]));
+      };
       try {
-        if (sameSound(kept, await again(source.sampleRate))) made.set(assetId, await again(sampleRate));
+        const check = await again(source.sampleRate);
+        if (![...kept].every(([id, sound]) => sameSound(sound, check.get(id)))) continue;
+        const now = await again(sampleRate);
+        if ([...kept.keys()].every((id) => now.get(id))) kept.forEach((_, id) => made.set(id, now.get(id)));
       } catch (err) {
-        console.warn(`⚠️ "${assetId}" goes into the file as it was kept:`, err);
+        console.warn(`⚠️ "${same[0].assetId}" goes into the file as it was kept:`, err);
       }
     }
     return made.size ? clips.map((clip) => (made.has(clip.assetId) && !clip.audioBuffer ? { ...clip, assetId: null, audioBuffer: made.get(clip.assetId) } : clip)) : clips;

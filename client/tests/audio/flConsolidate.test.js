@@ -7,6 +7,9 @@ vi.mock('@/lib/audio/LocalAudioCache.js', () => ({ localAudioCache: { saveAudioA
 import { consolidationService } from '@/lib/audio/ConsolidationService';
 import { keepRenderSettings, renderSettings } from '@/lib/audio/renderSettings';
 import { useArrangementStore } from '@/store/useArrangementStore';
+import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useMixerStore } from '@/store/useMixerStore';
+import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 
 const store = () => useArrangementStore.getState();
 const track = (id, more = {}) => ({ id, name: id, volume: 1, pan: 0, muted: false, solo: false, locked: false, ...more });
@@ -96,4 +99,35 @@ it('keeps the answers of the render dialog', () => {
   expect(renderSettings()).toEqual({ tailMode: 'cut', includeTrackEffects: false, includeMasterEffects: true });
   localStorage.setItem('dawg.renderSettings', '{"tailMode":"?"}');
   expect(renderSettings().tailMode).toBe('leave');
+});
+
+describe('a channel that others play into too', () => {
+  const setUp = (insertEffects) => {
+    useInstrumentsStore.setState({ instruments: [{ id: 'kick', type: 'sample', mixerTrackId: 'drums' }] });
+    useMixerStore.setState({ mixerTracks: [{ id: 'master', volume: 0 }, { id: 'drums', name: 'Drums', volume: 0, insertEffects }] });
+    render.mockImplementation(async (clips, { take, rangeStartBeats }) => (take
+      ? { parts: new Map(take.map((id) => [id, id ? { ...sound } : null])) }
+      : { audioBuffer: { ...sound }, rangeStartBeats: rangeStartBeats ?? 4, selectionDurationBeats: 4, renderedDurationBeats: 5, duration: 3, sampleRate: 44100 }));
+  };
+  const made = async (options) => {
+    const { clipId, assetId } = await consolidationService.consolidateClips(['a'], options);
+    return { assetId, clip: store().arrangementClips.find((c) => c.id === clipId) };
+  };
+
+  it('keeps its effects, and the clip has the sound that goes into it', async () => {
+    setUp([{ id: 'fx', type: 'Compressor', settings: {} }]);
+    const { assetId, clip: one } = await made();
+    expect(one).toMatchObject({ assetId, mixerChannelId: null, frozenSource: { sound: assetId, open: ['drums'], parts: [{ into: 'drums' }] } });
+    const samples = useProjectAudioStore.getState().samples, part = samples.find((s) => s.assetId === one.frozenSource.parts[0].assetId);
+    expect(part.metadata.partOf).toBe(assetId);
+    expect(store().arrangementClips.filter((c) => c.type === 'audio')).toHaveLength(1);
+  });
+
+  it('is not needed without effects, nor for a sound with a level or an end of its own', async () => {
+    setUp([]);
+    expect((await made()).clip.frozenSource.parts).toBeUndefined();
+    setUp([{ id: 'fx', type: 'Compressor', settings: {} }]);
+    store().undo();
+    expect((await made({ tailMode: 'cut' })).clip.frozenSource.parts).toBeUndefined();
+  });
 });

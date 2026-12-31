@@ -59,6 +59,7 @@ import { audioAssetManager } from './AudioAssetManager';
 import { MixerInsert } from '../core/MixerInsert';
 import { roundToSample } from '@/lib/core/utils/SampleAccurateTime.js';
 import { scheduleFades } from '@/lib/audio/clipFades.js';
+import { playedParts } from './clipParts.js';
 
 /** Two channels, also while only a mono sound plays: a panner in the centre takes 3 dB from one channel and nothing from two. */
 const inStereo = (node) => Object.assign(node, { channelCount: 2, channelCountMode: 'explicit' });
@@ -1664,11 +1665,14 @@ export class RenderEngine {
       }
     }
 
+    const inserts = new Map(offlineBuses);
+    for (const [id, input] of options.open || []) offlineBuses.set(id, { input }); // here the sound leaves the render
+
     // A silent copy follows the fader of its channel, wherever the song moves it
-    for (const [id, { ghost, track }] of offlineBuses) if (track.follows) offlineBuses.get(track.follows)?.ghost.echoes.set(id, ghost);
+    for (const [id, { ghost, track }] of inserts) if (track.follows) inserts.get(track.follows)?.ghost.echoes.set(id, ghost);
 
     // Pass 2: connect track outputs (exclusive submix or master) + auxiliary sends!
-    for (const [, entry] of offlineBuses) {
+    for (const [, entry] of inserts) {
       const { ghost, track } = entry;
       const exclusiveTarget = track.output && track.output !== 'master'
         ? offlineBuses.get(track.output)
@@ -1690,7 +1694,7 @@ export class RenderEngine {
 
     // Pass 3: sidechain keys, as NativeAudioEngine connects them live. Only now: routing a channel cuts
     // everything behind it, so a key that comes later in the mixer would lose its listeners again.
-    for (const [, { ghost, track }] of offlineBuses) {
+    for (const [, { ghost, track }] of inserts) {
       for (const fx of track.insertEffects || track.effects || []) {
         const source = fx.settings?.scSourceId;
         if (source) {
@@ -1701,7 +1705,7 @@ export class RenderEngine {
       }
     }
 
-    if (includeTrackEffects && options.timing) connectKeys(new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost])), options.timing, offlineContext.sampleRate);
+    if (includeTrackEffects && options.timing) connectKeys(new Map(Array.from(inserts, ([id, bus]) => [id, bus.ghost])), options.timing, offlineContext.sampleRate);
 
     return offlineBuses;
   }
@@ -1725,7 +1729,9 @@ export class RenderEngine {
   async renderClipsToAudio(clips, options = {}) {
     this.updateSampleRate();
 
-    const audible = (Array.isArray(clips) ? clips : []).filter(c => c && !c.muted && !isAutomation(c));
+    const channels = new Set((Array.isArray(options.mixerTracks) ? options.mixerTracks : Object.values(options.mixerTracks || {})).map((track) => track.id));
+    const played = (list) => list.flatMap((clip) => playedParts(clip, { tracks: options.arrangementTracks, has: (id) => channels.has(id), loaded: (id) => audioAssetManager.getAsset(id)?.buffer }));
+    const audible = played((Array.isArray(clips) ? clips : []).filter(c => c && !c.muted && !isAutomation(c)));
     if (audible.length === 0) {
       throw new Error('No unmuted clips to consolidate');
     }
@@ -1736,7 +1742,7 @@ export class RenderEngine {
     const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
     const { clips: activeClips, patterns: written, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
       patterns: options.patterns || {}, instruments: byId(options.instruments), mixerTracks: byId(options.mixerTracks),
-      around: options.around?.filter(c => !isAutomation(c)), bpm, tempo: map
+      around: options.around && played(options.around.filter(c => !isAutomation(c))), bpm, tempo: map
     });
     const patterns = heardPatterns(written, instrumentMap);
 
@@ -1751,6 +1757,8 @@ export class RenderEngine {
       maxTailSeconds = 4.5,
       automation = new Map(), // what the automation clips of the song move, from `automationPlan`
       arrangementTracks = [], // their fader and pan reach the recordings that have no mixer channel
+      open = null, // channels that stay in the mixer, from `leftOpen`: what goes into each of them is a sound of its own
+      take = open && [null, ...open], // the ones to give back, null: what passes them all
       counted = null, // every pattern clip of the song, in its order: their notes take their turns too, without a sound, see songOrder
       olderLevels = false, // mono recordings as loud as in files made before 27.12.2026, for what was balanced with those
       onProgress = null
@@ -1830,10 +1838,10 @@ export class RenderEngine {
     };
     const patternNoteEventsByInst = new Map();
 
-    const played = new Map(activeClips.map((clip) => [clip.id ?? clip, clip]));
-    const inTurn = counted ? [...new Set([...counted.map((clip) => played.get(clip.id) || clip), ...activeClips])] : activeClips;
+    const sounding = new Map(activeClips.map((clip) => [clip.id ?? clip, clip]));
+    const inTurn = counted ? [...new Set([...counted.map((clip) => sounding.get(clip.id) || clip), ...activeClips])] : activeClips;
     for (const clip of inTurn) {
-      const silent = played.get(clip.id ?? clip) !== clip;
+      const silent = sounding.get(clip.id ?? clip) !== clip;
       if (clip.type === 'pattern' || (!clip.type && clip.patternId)) {
         const pattern = patterns[clip.patternId];
         if (!pattern?.data) continue;
@@ -1938,7 +1946,7 @@ export class RenderEngine {
     const tailFrames = Math.ceil(tailSeconds * sampleRate);
     const totalRenderFrames = leadFrames + selectionFrames + tailFrames + trim;
 
-    checkRenderSize(totalRenderFrames, sampleRate);
+    checkRenderSize(totalRenderFrames, sampleRate, 2 * (take?.length || 1));
 
     const audioEngine = AudioEngineGlobal.get();
     const ghostInstruments = [];
@@ -1949,7 +1957,7 @@ export class RenderEngine {
       const tStart = performance.now();
       onProgress?.({ stage: 'preparing', progress: 0.1 });
 
-      const offlineContext = new OfflineAudioContext(2, totalRenderFrames, sampleRate);
+      const offlineContext = new OfflineAudioContext(2 * (take?.length || 1), totalRenderFrames, sampleRate);
       setRenderPosition(offlineContext, bpm, origin, arrival(mixerTrackMap, sampleRate, trim, includeMasterEffects), {
         clips: activeClips, patterns, instruments: instrumentMap, tracks: mixerTrackMap,
         before: originFrames / sampleRate
@@ -1958,11 +1966,11 @@ export class RenderEngine {
       // Build filtered mixer track map containing only tracks/buses needed for this render
       const neededTracks = {};
       participatingTrackIds.forEach(id => {
-        if (mixerTrackMap[id]) neededTracks[id] = mixerTrackMap[id];
+        if (mixerTrackMap[id] && !open?.has(id)) neededTracks[id] = mixerTrackMap[id];
       });
       for (const clip of activeClips) {
         const id = clip.type === 'audio' && channelOf(clip);
-        if (id && !neededTracks[id]) neededTracks[id] = throughTrack(clip.trackId, arrangementTracks.find((track) => track.id === clip.trackId));
+        if (id && !neededTracks[id] && !open?.has(id)) neededTracks[id] = throughTrack(clip.trackId, arrangementTracks.find((track) => track.id === clip.trackId));
       }
       if (includeMasterEffects && mixerTrackMap['master']) {
         neededTracks['master'] = mixerTrackMap['master'];
@@ -1983,7 +1991,9 @@ export class RenderEngine {
       masterBus.gain.setValueAtTime(1.0, 0);
 
       const stereo = olderLevels ? null : stereoChannels(instrumentMap, mixerTrackMap);
+      const doors = new Map([...open || []].map((id) => [id, stereo?.has(id) ? inStereo(offlineContext.createGain()) : offlineContext.createGain()]));
       offlineBuses = await this._createOfflineBuses(offlineContext, neededTracks, masterBus, {
+        open: doors,
         includeTrackEffects, stereo, movedSends: movedSends(automation), timing: mixerTiming(mixerTrackMap, sampleRate)
       });
 
@@ -2014,7 +2024,7 @@ export class RenderEngine {
 
       await prepared(noteQueues);
 
-      const running = new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost]));
+      const running = new Map(Array.from(offlineBuses, ([id, bus]) => [id, bus.ghost]).filter(([, ghost]) => ghost));
       const master = { effects: new Map() };
       if (includeMasterEffects) running.set('master', master);
       // A dial that is moved is moved on the silent copies too
@@ -2166,6 +2176,15 @@ export class RenderEngine {
           finalOutput = mg;
         }
       }
+      if (take) {
+        const merger = offlineContext.createChannelMerger(2 * take.length);
+        take.forEach((id, i) => {
+          const pair = inStereo(offlineContext.createGain()), splitter = offlineContext.createChannelSplitter(2);
+          (id === null ? finalOutput : doors.get(id)).connect(pair).connect(splitter);
+          for (const side of [0, 1]) splitter.connect(merger, side, 2 * i + side);
+        });
+        finalOutput = merger;
+      }
       finalOutput.connect(offlineContext.destination);
 
       // Give worklets a brief tick to process port.postMessage (e.g. MultiBandEQ bands)
@@ -2180,6 +2199,16 @@ export class RenderEngine {
       onProgress?.({ stage: 'postprocessing', progress: 0.85 });
 
       // Post-process: trim leading ADC latency + apply FL tailMode ('cut' | 'wrap' | 'leave')
+      if (take) {
+        // A clip in a channel starts as much earlier as that channel is late
+        const parts = new Map(take.map((id, i) => {
+          const mono = id !== null && !stereo?.has(id) && !activeClips.some((clip) => clip.type === 'audio' && channelOf(clip) === id && audioAssetManager.getAsset(clip.assetId)?.buffer?.numberOfChannels > 1);
+          const pair = { numberOfChannels: mono ? 1 : 2, length: rawBuffer.length, getChannelData: (c) => rawBuffer.getChannelData(2 * i + c) };
+          const heard = [0, 1].some((c) => rawBuffer.getChannelData(2 * i + c).some((v) => Math.abs(v) > 1e-6));
+          return [id, heard ? this._finalizeConsolidatedBuffer(pair, { adcTrimFrames: leadFrames + trim - (id === null || !includeTrackEffects ? 0 : routeLatency(id, mixerTrackMap, sampleRate, false)), selectionFrames, tailMode, sampleRate, floor: 1e-6 }) : null]; // effects make much of little
+        }));
+        return { parts };
+      }
       const finalBuffer = this._finalizeConsolidatedBuffer(rawBuffer, {
         adcTrimFrames: leadFrames + trim,
         pcmViewOnly: options.pcmViewOnly,
@@ -2227,7 +2256,7 @@ export class RenderEngine {
    * Trim ADC latency offset and apply FL Studio tail mode ('cut' | 'wrap' | 'leave')
    * @private
    */
-  _finalizeConsolidatedBuffer(rawBuffer, { adcTrimFrames = 0, selectionFrames, tailMode = 'leave', sampleRate, pcmViewOnly = false }) {
+  _finalizeConsolidatedBuffer(rawBuffer, { adcTrimFrames = 0, selectionFrames, tailMode = 'leave', sampleRate, pcmViewOnly = false, floor = 0.00025 }) {
     const numChannels = rawBuffer.numberOfChannels;
     const rawLen = rawBuffer.length;
     const startFrame = Math.min(Math.max(0, adcTrimFrames), Math.max(0, rawLen - 1));
@@ -2279,13 +2308,12 @@ export class RenderEngine {
     }
 
     // Default: 'leave' — preserve reverb/delay/release tail, auto-trim trailing silence below -72 dB
-    const SILENCE_THRESHOLD = 0.00025; // ~ -72 dBFS
     let lastActiveFrame = targetSelectionFrames;
 
     for (let c = 0; c < numChannels; c++) {
       const src = rawBuffer.getChannelData(c);
       for (let i = availableFrames - 1; i >= targetSelectionFrames; i--) {
-        if (Math.abs(src[startFrame + i]) > SILENCE_THRESHOLD) {
+        if (Math.abs(src[startFrame + i]) > floor) {
           if (i + 1 > lastActiveFrame) {
             lastActiveFrame = i + 1;
           }

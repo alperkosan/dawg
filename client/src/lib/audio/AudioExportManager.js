@@ -1300,9 +1300,10 @@ export class AudioExportManager {
     const silent = new Set(arrangementTracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id));
     // A solo in the mixer also silences recordings that play outside the mixer channels
     const mixerSolo = useMixerStore.getState().soloedChannels.size > 0;
-    const clips = arrangementClips.filter(
-      (clip) => !clip.muted && !silent.has(clip.trackId) && !(mixerSolo && clip.type === 'audio' && !clip.mixerChannelId)
-    );
+    const { buildLiveConsolidationSnapshot, consolidationService, playedNow, songOrder } = await import('./ConsolidationService');
+    const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
+    const audible = arrangementClips.filter((clip) => !clip.muted && !silent.has(clip.trackId));
+    const clips = playedNow(audible, arrangementTracks, mixerTracks).filter((clip) => !(mixerSolo && clip.type === 'audio' && !clip.mixerChannelId));
 
     if (!arrangementClips.some((clip) => !isAutomation(clip))) {
       const { audioBuffer } = await this.exportMaster(
@@ -1320,10 +1321,8 @@ export class AudioExportManager {
       await new Promise((resolve) => setTimeout(resolve, 200));
     }
 
-    const { buildLiveConsolidationSnapshot, consolidationService, songOrder } = await import('./ConsolidationService');
     let before = 0; // the share of the progress that sounds take which are made again
     const sounding = await consolidationService.clipsAtRate(clips, sampleRate, onProgress && ((share) => { before = 0.3; onProgress(share * before); }));
-    const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
     const unheard = silentChannels();
     Object.values(mixerTracks).forEach((track) => { track.mute = unheard.has(track.id); });
     const { audioBuffer } = await getRenderEngine().renderClipsToAudio(sounding, {
@@ -1334,7 +1333,7 @@ export class AudioExportManager {
       sampleRate,
       automation: automationPlan(arrangementClips, arrangementTracks),
       arrangementTracks,
-      counted: songOrder(clips, arrangementClips),
+      counted: songOrder(audible, arrangementClips),
       includeTrackEffects: includeEffects,
       includeMasterEffects: includeEffects,
       applyMasterVolume: true,
