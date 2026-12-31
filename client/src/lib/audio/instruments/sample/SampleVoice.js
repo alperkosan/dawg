@@ -13,7 +13,8 @@
 
 import { roundToSample } from '../../../core/utils/SampleAccurateTime.js';
 import { BaseVoice } from '../base/BaseVoice.js';
-import { bendSource } from '../voicePitch.js';
+import { bendSource, moveSource } from '../voicePitch.js';
+import { STEP } from './leadHand.js';
 import { holdParam, rampParam, resetParam } from '../../utils/paramRamp.js';
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
@@ -198,6 +199,7 @@ export class SampleVoice extends BaseVoice {
         this.currentSource.playbackRate.value = (isReverseSlice ? -1 : 1) * finalPlaybackRate; // see SingleSampleInstrument
         this.currentSource.playbackRate.setValueAtTime((isReverseSlice ? -1 : 1) * finalPlaybackRate, time);
         bendSource(this.context, this.currentSource, time, extendedParams);
+        if (extendedParams?.hand) moveSource(this.context, this.currentSource, time, extendedParams.hand.curve, STEP);
 
         // ✅ PHASE 2: Schedule pitch bend automation if present (non-slide pitch bend)
         if (!isReverseSlice && extendedParams?.pitchBend && Array.isArray(extendedParams.pitchBend) && extendedParams.pitchBend.length > 1) {
@@ -447,7 +449,7 @@ export class SampleVoice extends BaseVoice {
         }
 
         // The silence before the sound is never wanted, wherever the instrument starts
-        sampleStartOffset = Math.max(sampleStartOffset, sampleData.startAt || 0);
+        sampleStartOffset = Math.max(sampleStartOffset, sampleData.startAt || 0) + (extendedParams?.hand?.skip || 0);
 
         // Clamp offset to valid range
         const bufferDuration = sampleData.buffer.duration || 1;

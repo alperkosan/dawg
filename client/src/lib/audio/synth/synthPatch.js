@@ -18,6 +18,7 @@ const SAMPLE_KEYS = [
   'filterType', 'filterCutoff', 'filterResonance', 'filterKeyTracking',
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
+  'vibrato', 'legato', // the left hand of a lead: cents, and notes that slide into each other (see instruments/sample/leadHand.js)
   'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
   'pads', // a drum kit: what each key plays (see instruments/sample/pads.js)
   'back', // what sounds behind the recording (see instruments/layer/back.js)

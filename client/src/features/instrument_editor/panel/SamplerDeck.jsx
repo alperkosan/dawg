@@ -194,6 +194,8 @@ export function KeymapScreen({ p, instrument, played }) {
   return <Screen label="The recording behind the last note, with the part that plays" draw={draw} handles={handles} />;
 }
 
+const depth = { ...U.cents, show: (v) => `${Math.round(v)} ct` }; // up and down, so without a sign
+
 export function KeymapDeck({ p, children }) {
   return (
     <>
@@ -204,6 +206,11 @@ export function KeymapDeck({ p, children }) {
         <SwingDial p={p} />
       </Group>
       <Envelope p={p} size="m" />
+      {p.v.vibrato !== undefined && (
+        <Group label={<Switch label="Legato" on={true} off={false} {...p.bind('legato')} />}>
+          <Dial size="m" label="Vibrato" min={0} max={60} unit={depth} {...p.bind('vibrato')} />
+        </Group>
+      )}
       {children}
     </>
   );

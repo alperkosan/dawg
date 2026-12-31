@@ -6,8 +6,8 @@ import { lacksRecordings } from '@/lib/project/missingSounds';
 import { InstrumentService } from '@/lib/core/services/InstrumentService';
 import { readPatch } from '@/lib/audio/synth/synthPatch';
 
-const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn() });
-const node = () => ({ gain: param(), pan: param(), frequency: param(), Q: param(), playbackRate: param(), detune: param(), connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() });
+const param = () => ({ value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn(), setTargetAtTime: vi.fn(), cancelScheduledValues: vi.fn(), cancelAndHoldAtTime: vi.fn(), setValueCurveAtTime: vi.fn() });
+const node = () => ({ addEventListener: vi.fn(), offset: param(), gain: param(), pan: param(), frequency: param(), Q: param(), playbackRate: param(), detune: param(), connect: vi.fn(), disconnect: vi.fn(), start: vi.fn(), stop: vi.fn() });
 
 /** A sampler with two seconds of sound; `sources` are the notes in the order they were asked for. */
 const sampler = async (data) => {
@@ -219,5 +219,21 @@ describe('a channel that was silenced', () => {
     const { instrument, context } = await sampler({ gain: 1 }), { gain } = instrument.masterGain;
     service(instrument, context).setInstrumentMute('s', false);
     expect(gain.setTargetAtTime).not.toHaveBeenCalled();
+  });
+});
+
+describe('a lead', () => {
+  it('starts a slid note behind its pick, and leaves other channels as they were', async () => {
+    const play = async (data) => {
+      const { instrument, sources } = await keyboard(data);
+      instrument.noteOn(60, 100, 1);
+      instrument.noteOff(60, 1.5);
+      instrument.noteOn(62, 100, 1.5);
+      return sources.map((source) => source.start.mock.calls[0][1] ?? 0);
+    };
+    const [picked, slid] = await play({ vibrato: 18, legato: true });
+    expect(picked).toBe(0);
+    expect(slid).toBeGreaterThan(0.09);
+    expect(await play({})).toEqual([0, 0]);
   });
 });

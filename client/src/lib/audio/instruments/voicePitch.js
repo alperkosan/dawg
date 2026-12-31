@@ -61,5 +61,16 @@ export function bendSource(context, source, time, params) {
   source.addEventListener('ended', () => pitch.disconnect());
 }
 
+/** A movement of its own for one note: cents, `step` seconds apart. */
+export function moveSource(context, source, time, curve, step) {
+  if (!source.detune) return; // not in every browser
+  const hand = context.createConstantSource();
+  hand.offset.setValueAtTime(curve[0], 0);
+  hand.offset.setValueCurveAtTime(curve, time, (curve.length - 1) * step);
+  hand.connect(source.detune);
+  hand.start(time);
+  source.addEventListener('ended', () => { hand.stop(); hand.disconnect(); });
+}
+
 /** Note settings: letting go fast shortens the release, down to half of it. */
 export const releaseStretch = (velocity) => 1 - (Math.max(0, Math.min(127, velocity ?? 0)) / 127) * 0.5;

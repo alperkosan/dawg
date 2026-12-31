@@ -27,6 +27,7 @@ import { SympatheticResonance } from './SympatheticResonance.js';
 import { chokeOthers, forgetHits } from '../base/chokeGroups.js';
 import { SampleLoader } from '../loaders/SampleLoader.js';
 import { FULL_DECAY, padAt, padPitch } from './pads.js';
+import { LeadHand } from './leadHand.js';
 
 const CHOKE_FADE = 0.03; // a closing hi-hat is quick, but not a click
 const STOP_FADE = 0.05;
@@ -49,6 +50,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         // Playback settings
         this.ownPolyphony = instrumentData.pads ? 32 : 16; // a whole kit rings at once
         this.maxPolyphony = this.ownPolyphony;
+
+        this.hand = new LeadHand(); // for channels with vibrato or legato
 
         // What the pads played, and will play: [{ note, time, velocity }]
         this.hits = [];
@@ -388,7 +391,8 @@ export class MultiSampleInstrument extends BaseInstrument {
             const frequency = this.midiToFrequency(midiNote);
 
             // ✅ PHASE 2: Trigger voice with sample data and extended params
-            voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, this._voiceParams(extendedParams));
+            const hand = (this.data.vibrato || this.data.legato) && this.hand.play(midiNote, time, this.data);
+            voice.trigger(midiNote, mappedVelocity, frequency, time, mapping, this.data, this._voiceParams(hand ? { ...extendedParams, hand } : extendedParams));
 
             const cutAt = Math.min(next, chokeOthers(this, time) ?? Infinity);
             if (cutAt < Infinity) voice.stop(cutAt, CHOKE_FADE);
@@ -412,6 +416,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         const pad = padAt(this.data.pads, midiNote);
         if (this._shouldUseSampleChop() || (this.data.pads && (!pad || pad.muted))) return;
         this._getSampleMapping(midiNote, VelocityCurve.apply(velocity, this.velocityCurveType, this.velocityCurveOptions));
+        this.hand?.pass();
     }
 
     /** One drum of a kit: it rings out by itself, and pads that choke each other end where the next one sounds. */
@@ -531,6 +536,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         }
 
         const time = stopTime !== null ? stopTime : this.audioContext.currentTime;
+        this.hand.release(midiNote, time);
 
         // A struck drum rings on after the note ends; only a stop or a choke silences it
         if (this.data.oneShot) {
@@ -584,6 +590,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         if (!this._isInitialized) return;
         forgetHits(this);
         this.hits = [];
+        this.hand.stop();
 
         console.log(`🛑 MultiSample stopAll: ${this.name} (${this.voicePool.activeVoices.size} active)`);
 
