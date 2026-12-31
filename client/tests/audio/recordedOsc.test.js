@@ -3,6 +3,7 @@ import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynth
 import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader.js';
 import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
 import { RecordedOsc, isRecorded, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
+import { RECORDED_PRESETS } from '@/lib/audio/synth/recordedPresets.js';
 import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
 import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
 
@@ -109,5 +110,14 @@ describe('a recording in a slot of Nova', () => {
     expect(values(false).some(chosenRecording)).toBe(false);
     expect(chosenRecording(sourceOf(HARP))).toBe('harp');
     expect(isRecorded({ waveform: 'recording', recording: 'gone' })).toBe(false);
+  });
+
+  it.each(Object.entries(RECORDED_PRESETS))('is there for every slot of %s, and only the strikes are heard at once', (name, { oscillators, modulation }) => {
+    const slots = oscillators.filter((o) => o.enabled);
+    expect(slots.every(isRecorded)).toBe(true); // a mistyped id would only be silent
+    expect(slots.some((o) => !o.hold && o.start === 0)).toBe(true);
+    for (const { destination } of modulation.filter((m) => m.source === 'env_1')) {
+      expect(oscillators[Number(destination.split('.')[1]) - 1]).toMatchObject({ hold: true, level: 0.01 });
+    }
   });
 });

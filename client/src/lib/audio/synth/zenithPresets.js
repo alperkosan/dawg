@@ -13,6 +13,7 @@
 import { VOICING } from './voicing.js';
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
+import { RECORDED_PRESETS } from './recordedPresets.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
 import { NOVA_TRIMS } from './presetTrims.js';
@@ -59,6 +60,7 @@ const env = (attack, decay, sustain, release, velocitySensitivity = 0.65) => ({
 export const ZENITH_PRESETS = {
   ...STUDIO_PRESETS,
   ...MOTION_PRESETS,
+  ...RECORDED_PRESETS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -943,10 +945,13 @@ export function getZenithPresetsByCategory() {
       'Crystal FM Keys', 'Midnight Rhodes', 'Felt Lo-Fi Piano', 'Gospel B3 Organ', 'Nexus Glass Bell', 'Afro Kalimba', 'Shifting Keys',
       'Velvet Reed Keys', 'Neon Poly Keys', 'Dusty Cassette Keys', 'Glitch Candy Keys',
       'Ping Pulse Keys', 'Telephone Keys',
+      'Hushed Hour Piano', 'Ink And Wood Piano', 'Lantern Keys', 'Moth Wing Keys',
+      'Glasshouse Vibraphone', 'Candle Row Bells',
     ],
     Pluck: [
       'Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck',
       'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck', 'Paper Harp',
+      'Still Water Harp', 'Slow Rain Marimba', 'Moss And Bark Mallet', 'Cedar Step Mallet',
     ],
     Lead: [
       'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',

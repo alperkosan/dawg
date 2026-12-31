@@ -197,6 +197,12 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-glitch-candy-keys', name: 'Glitch Candy', presetName: 'Glitch Candy Keys', color: '#7dd3fc' },
       { id: 'nova-ping-pulse-keys', name: 'Ping Pulse', presetName: 'Ping Pulse Keys', color: '#22d3ee' },
       { id: 'nova-telephone-keys', name: 'Telephone', presetName: 'Telephone Keys', color: '#f59e0b' },
+      { id: 'nova-hushed-hour-piano', name: 'Hushed Piano', presetName: 'Hushed Hour Piano', added: '2027-01-01', color: '#b8a48c' },
+      { id: 'nova-ink-and-wood-piano', name: 'Ink Piano', presetName: 'Ink And Wood Piano', added: '2027-01-01', color: '#8a7f98' },
+      { id: 'nova-lantern-keys', name: 'Lantern Keys', presetName: 'Lantern Keys', added: '2027-01-01', color: '#e9b44c' },
+      { id: 'nova-moth-wing-keys', name: 'Moth Keys', presetName: 'Moth Wing Keys', added: '2027-01-01', color: '#c9b8a8' },
+      { id: 'nova-glasshouse-vibraphone', name: 'Glass Vibes', presetName: 'Glasshouse Vibraphone', added: '2027-01-01', color: '#7fd1c7' },
+      { id: 'nova-candle-row-bells', name: 'Candle Bells', presetName: 'Candle Row Bells', added: '2027-01-01', color: '#f0c987' },
     ],
   },
   pluck: {
@@ -211,6 +217,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-satin-arp-pluck', name: 'Satin Pluck', presetName: 'Satin Arp Pluck', color: '#34d399' },
       { id: 'nova-hyper-bubble-pluck', name: 'Hyper Pluck', presetName: 'Hyper Bubble Pluck', color: '#2dd4bf' },
       { id: 'nova-paper-harp', name: 'Paper Harp', presetName: 'Paper Harp', color: '#a7f3d0' },
+      { id: 'nova-still-water-harp', name: 'Still Harp', presetName: 'Still Water Harp', added: '2027-01-01', color: '#7aa7d9' },
+      { id: 'nova-slow-rain-marimba', name: 'Rain Marimba', presetName: 'Slow Rain Marimba', added: '2027-01-01', color: '#5f9ea8' },
+      { id: 'nova-moss-and-bark-mallet', name: 'Moss Mallet', presetName: 'Moss And Bark Mallet', added: '2027-01-01', color: '#7d9a5b' },
+      { id: 'nova-cedar-step-mallet', name: 'Cedar Mallet', presetName: 'Cedar Step Mallet', added: '2027-01-01', color: '#b0784f' },
     ],
   },
   lead: {
