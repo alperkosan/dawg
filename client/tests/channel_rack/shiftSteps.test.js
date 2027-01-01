@@ -62,6 +62,17 @@ it('a late hit stays as late, one that came early does not fall off the front', 
   expect(calculatePatternLoopLength(pattern())).toBe(16);
 });
 
+it('a late hit put on the last step counts as that step and opens no bar', () => {
+  load({ hat: [hit('a', 3.3), hit('b', 7.3), hit('c', 11.3)] });
+  commandManager.execute(new AddNoteCommand('hat', 15));
+  expect([times('hat').at(-1), calculatePatternLoopLength(pattern())]).toEqual([15.3, 16]);
+  shift(1, 'hat');
+  expect([times('hat').at(-1), calculatePatternLoopLength(pattern())]).toEqual([0.3, 16]);
+  load({ hat: [hit('a', 0)] });
+  commandManager.execute(new AddNoteCommand('hat', 15));
+  expect(pattern().data.hat.at(-1)).toMatchObject({ time: 15, length: 1, visualLength: 1 });
+});
+
 it('a hit written since stays when the shift is taken back', () => {
   load({ hat: [hit('a', 0)] });
   const command = new ShiftStepsCommand('p', ['hat'], 1);
