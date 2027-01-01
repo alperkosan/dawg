@@ -430,8 +430,13 @@
   color: var(--zenith-text-tertiary);
   opacity: 0.45;
   cursor: grab;
+  touch-action: none;
   flex-shrink: 0;
   transition: opacity 110ms ease, color 110ms ease;
+}
+
+@media (pointer: coarse) {
+  .effects-rack__drag-handle { width: 26px; height: 32px; }
 }
 
 .effects-rack__drag-handle:hover {

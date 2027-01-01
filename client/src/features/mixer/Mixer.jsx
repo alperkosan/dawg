@@ -344,14 +344,14 @@ const Mixer = ({ isVisible = true }) => {
         <div className="tb-side tb-side--main">
           {/* A/B View Mode Switch: 2D Console | 3D Spatial Stage */}
           {!isMobile && (
-            <div className="tb-group fp-nodrag" role="tablist" aria-label="Görünüm Modu (A/B)">
+            <div className="tb-group fp-nodrag" role="tablist" aria-label={t('mixer.viewGroup')}>
               <button
                 type="button"
                 role="tab"
                 aria-selected={viewMode === '2d'}
                 className={`tb-btn ${viewMode === '2d' ? 'is-active' : ''}`}
                 onClick={() => setViewMode('2d')}
-                title="2D Konsol (A)"
+                title={t('mixer.view2d')}
               >
                 <SlidersHorizontal size={14} />
                 <span>2D</span>
@@ -367,7 +367,7 @@ const Mixer = ({ isVisible = true }) => {
                     setShowActiveOnly(true);
                   }
                 }}
-                title="3D Sahne · Three.js (B)"
+                title={t('mixer.view3d')}
               >
                 <Box size={14} />
                 <span>3D</span>
@@ -397,7 +397,7 @@ const Mixer = ({ isVisible = true }) => {
 
           {/* Segmented Filter: All | Active */}
           {!isMobile && (
-            <div className="tb-group mixer-2__filter fp-nodrag" role="tablist" aria-label="Kanal Filtresi">
+            <div className="tb-group mixer-2__filter fp-nodrag" role="tablist" aria-label={t('mixer.filter')}>
               <button
                 type="button"
                 role="tab"
@@ -405,7 +405,7 @@ const Mixer = ({ isVisible = true }) => {
                 className={`tb-btn is-toggle ${!showActiveOnly ? 'is-on' : ''}`}
                 onClick={() => setShowActiveOnly(false)}
               >
-                <span>{t('fx.all') || 'Tümü'}</span>
+                <span>{t('fx.all')}</span>
                 <span className="tb-count">{regularTracks.length}</span>
               </button>
               <button
@@ -416,7 +416,7 @@ const Mixer = ({ isVisible = true }) => {
                 onClick={() => setShowActiveOnly(true)}
                 title={t('mixer.activeOnlyTitle')}
               >
-                <span>Aktif</span>
+                <span>{t('mixer.activeOnly')}</span>
                 <span className="tb-count">{activeRegularTracks.length}</span>
               </button>
             </div>
@@ -467,7 +467,7 @@ const Mixer = ({ isVisible = true }) => {
 
           {/* Active Channel Indicator Chip */}
           {activeTrack && !isMobile && (
-            <div className="mixer-2__active-chip" title={`Seçili kanal: ${activeTrack.name}`}>
+            <div className="mixer-2__active-chip" title={t('mixer.chosen', { name: activeTrack.name })}>
               <span
                 className="mixer-2__active-chip-dot"
                 style={{ backgroundColor: activeTrack.color || 'var(--zenith-accent-hot)' }}
@@ -533,7 +533,7 @@ const Mixer = ({ isVisible = true }) => {
           <Suspense
             fallback={
               <div className="mixer-2__3d-loading">
-                <span>3D Sahne hazırlanıyor…</span>
+                <span>{t('mixer.view3dLoading')}</span>
               </div>
             }
           >
@@ -607,7 +607,7 @@ const Mixer = ({ isVisible = true }) => {
                 {t('mixer.closeRack')}
               </button>
             )}
-            <EffectsRack track={activeTrack} />
+            <EffectsRack track={activeTrack} onRemoveTrack={setPendingDeleteTrack} />
           </div>
         )}
       </div>

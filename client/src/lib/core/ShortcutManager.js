@@ -96,6 +96,9 @@ class ShortcutManager {
         // A question is on screen: Space or Delete answers that, it must not reach the song behind it
         if (document.querySelector('[role="alertdialog"]')) return;
 
+        // A fader or knob that has the focus is turned by these, the window does not walk on with them
+        if (e.target?.closest?.('[role="slider"], [data-own-arrows]') && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return;
+
         // 1. Always ignore if typing in input
         if (isWriting(e.target)) {
             // A key still down from a note goes on repeating in the box that was clicked meanwhile

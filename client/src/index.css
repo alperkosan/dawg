@@ -81,3 +81,8 @@ body {
   /* Genişliği içeriğe göre ayarla, taşmayı sağla */
   border-bottom: 2px solid var(--color-background);
 }
+/* A finger needs more than the 6px of a slider */
+@media (pointer: coarse) {
+  [data-slider-track]::after { content: ''; position: absolute; inset: -12px 0; }
+  [data-slider-track='vertical']::after { inset: 0 -12px; }
+}

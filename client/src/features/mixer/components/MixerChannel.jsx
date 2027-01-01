@@ -164,7 +164,11 @@ const MixerChannelComponent = ({
           className="mixer-channel-2__color"
           style={{ backgroundColor: track.color || 'var(--zenith-accent-cool)' }}
           onClick={handleColorClick}
-          title="Kanal rengini değiştir"
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter') handleColorClick(e); }}
+          aria-label={t('mixer.color', { name: track.name })}
+          title={t('mixer.color', { name: track.name })}
         />
         <div className="mixer-channel-2__meta-row">
           <span className={`mixer-channel-2__index ${isMaster ? 'is-master' : ''}`}>
@@ -173,7 +177,7 @@ const MixerChannelComponent = ({
           {activeFxCount > 0 && (
             <span
               className="mixer-channel-2__fx-dot"
-              title={`${activeFxCount} aktif efekt`}
+              title={t('mixer.fxActive', { count: activeFxCount })}
             >
               {activeFxCount}
             </span>
@@ -195,7 +199,7 @@ const MixerChannelComponent = ({
             <div
               className="mixer-channel-2__name"
               onDoubleClick={handleNameDoubleClick}
-              title={`${track.name} — Yeniden adlandırmak için çift tıkla`}
+              title={t('mixer.rename', { name: track.name })}
             >
               {track.name}
             </div>
@@ -210,8 +214,8 @@ const MixerChannelComponent = ({
         onClick={handleFxSlotClick}
         title={
           effectsList.length > 0
-            ? `${effectsList.map(fx => t(`fxkind.${fx.type}`)).join(' → ')} (Efekt rafını aç)`
-            : 'Efekt ekle / Efekt rafını aç'
+            ? t('mixer.openFx', { list: effectsList.map(fx => t(`fxkind.${fx.type}`)).join(' → ') })
+            : t('mixer.openFxEmpty')
         }
       >
         {effectsList.length > 0 ? (
@@ -236,6 +240,7 @@ const MixerChannelComponent = ({
           size={28}
           variant="mixer"
           showValue={false}
+          aria-label={t('mixer.panOf', { name: track.name })}
         />
         <span className="mixer-channel-2__pan-label">{panLabel}</span>
       </div>
@@ -255,6 +260,7 @@ const MixerChannelComponent = ({
             showValue={false}
             unit="dB"
             precision={1}
+            aria-label={t('mixer.volumeOf', { name: track.name })}
           />
         </div>
         <FaderScale />
@@ -270,7 +276,7 @@ const MixerChannelComponent = ({
           e.stopPropagation();
           handleVolumeChange(0);
         }}
-        title="0.0 dB'ye sıfırlamak için çift tıkla"
+        title={t('mixer.toZero')}
       >
         {volume <= -59.5 ? '-∞' : `${volume > 0 ? '+' : ''}${volume.toFixed(1)}`}
       </div>
@@ -284,7 +290,9 @@ const MixerChannelComponent = ({
             e.stopPropagation();
             mixerStep({ what: 'mute', id: track.id }, () => toggleMute(track.id));
           }}
-          title="Sustur (M)"
+          aria-pressed={isMuted}
+          aria-label={t('mixer.muteOf', { name: track.name })}
+          title={`${t('mixer.mute')} (M)`}
         >
           M
         </button>
@@ -297,7 +305,9 @@ const MixerChannelComponent = ({
               e.stopPropagation();
               toggleSolo(track.id);
             }}
-            title="Solo (S)"
+            aria-pressed={isSolo}
+            aria-label={t('mixer.soloOf', { name: track.name })}
+            title={`${t('mixer.solo')} (S)`}
           >
             S
           </button>
@@ -310,16 +320,21 @@ const MixerChannelComponent = ({
             e.stopPropagation();
             mixerStep({ what: 'mono', id: track.id }, () => toggleMono(track.id));
           }}
-          title={isMono ? 'Mono aktif (Stereo için tıkla)' : 'Mono kontrol'}
+          aria-pressed={isMono}
+          aria-label={t('mixer.monoOf', { name: track.name })}
+          title={t(isMono ? 'mixer.stereoHint' : 'mixer.monoHint')}
         >
-          Ø
+          {/* One ring for mono, two for stereo. Ø stands for turned polarity, which this is not */}
+          <svg width="15" height="10" viewBox="0 0 15 10" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+            {isMono ? <circle cx="7.5" cy="5" r="4" /> : <><circle cx="5" cy="5" r="4" /><circle cx="10" cy="5" r="4" /></>}
+          </svg>
         </button>
       </div>
 
       {/* 7. Bottom Routing Slot (identical 44px height on Master & Tracks for horizontal fader alignment) */}
       <div className="mixer-channel-2__bottom">
         {isMaster ? (
-          <div className="mixer-channel-2__master-tag">Main out</div>
+          <div className="mixer-channel-2__master-tag">{t('mixer.mainOut')}</div>
         ) : (
           <SendAcceptButton targetTrack={track} sourceTrack={sourceTrack} />
         )}

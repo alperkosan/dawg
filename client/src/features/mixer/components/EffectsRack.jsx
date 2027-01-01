@@ -12,6 +12,7 @@
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { mixerStep } from '@/store/mixerHistory';
+import { followTouch } from '@/lib/ui/touchDrag';
 import { wouldLoop } from '@/lib/audio/mixerRoutes';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -83,6 +84,23 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
     },
   });
 
+  const places = () => [...cardRef.current.parentElement.children];
+  const handleSortKey = (e) => {
+    const to = index + ({ ArrowUp: -1, ArrowDown: 1 }[e.key] || 0);
+    if (to === index || to < 0 || to >= places().length) return;
+    e.preventDefault();
+    moveEffect(index, to);
+  };
+  // Browsers drag and drop with the mouse only. A finger on the handle carries the card past the others
+  const handleSortTouch = (e) => followTouch(e, {
+    move: ({ clientX, clientY }) => {
+      const from = places().indexOf(cardRef.current), to = places().indexOf(document.elementFromPoint(clientX, clientY)?.closest('.effects-rack__item'));
+      if (to >= 0 && to !== from) moveEffect(from, to);
+    },
+    end: () => {},
+    cancel: () => {},
+  });
+
   // Only the drag handle initiates drag; card receives drop & preview
   drag(dragHandleRef);
   preview(drop(cardRef));
@@ -116,7 +134,13 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
         <div
           ref={dragHandleRef}
           className="effects-rack__drag-handle"
-          title="Sıralamak için sürükle"
+          role="button"
+          tabIndex={0}
+          data-own-arrows
+          onKeyDown={handleSortKey}
+          onPointerDown={handleSortTouch}
+          aria-label={`${t(`fxkind.${effect.type}`)}. ${t('fx.drag')}`}
+          title={t('fx.drag')}
         >
           <GripVertical size={12} />
         </div>
@@ -137,7 +161,9 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
             type="button"
             className={`effects-rack__power-btn ${isEnabled ? 'active' : ''}`}
             onClick={() => mixerStep({ what: 'fxPower', id: track.id }, () => handleMixerEffectToggle(track.id, effect.id))}
-            title={isEnabled ? 'Bypass et' : 'Etkinleştir'}
+            aria-pressed={isEnabled}
+            aria-label={`${t(`fxkind.${effect.type}`)}: ${t(isEnabled ? 'fx.turnOff' : 'fx.turnOn')}`}
+            title={t(isEnabled ? 'fx.turnOff' : 'fx.turnOn')}
           >
             <Power size={12} />
           </button>
@@ -146,7 +172,8 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
             type="button"
             className="effects-rack__delete-btn"
             onClick={() => mixerStep({ what: 'fxRemove', id: track.id }, () => handleMixerEffectRemove(track.id, effect.id))}
-            title="Efekti kaldır"
+            aria-label={`${t(`fxkind.${effect.type}`)}: ${t('fx.remove')}`}
+            title={t('fx.remove')}
           >
             <Trash2 size={12} />
           </button>
@@ -186,7 +213,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
 // MAIN EFFECTS RACK
 // ============================================================================
 
-export const EffectsRack = ({ track }) => {
+export const EffectsRack = ({ track, onRemoveTrack }) => {
   const { t } = useLocale();
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -291,11 +318,17 @@ export const EffectsRack = ({ track }) => {
           </div>
         </div>
 
+        {track.type !== 'master' && onRemoveTrack && (
+          <button type="button" className="effects-rack__delete-btn" onClick={() => onRemoveTrack(track)} aria-label={`${t('mixer.removeTitle')}: ${track.name}`} title={`${t('mixer.removeTitle')} (Del)`}>
+            <Trash2 size={14} />
+          </button>
+        )}
         <button
           type="button"
           className={`effects-rack__add-btn ${showAddMenu ? 'effects-rack__add-btn--open' : ''}`}
           onClick={() => setShowAddMenu(prev => !prev)}
-          title={showAddMenu ? 'Kapat' : t('fx.addEffect')}
+          aria-label={t(showAddMenu ? 'fx.close' : 'fx.addEffect')}
+          title={t(showAddMenu ? 'fx.close' : 'fx.addEffect')}
         >
           {showAddMenu ? <X size={14} /> : <Plus size={14} />}
         </button>
@@ -381,7 +414,7 @@ export const EffectsRack = ({ track }) => {
                 onClick={() => setShowAddMenu(true)}
               >
                 <Plus size={13} strokeWidth={2.2} />
-                <span>{t('fx.addEffect') || 'Efekt Ekle'}</span>
+                <span>{t('fx.addEffect')}</span>
               </button>
             </div>
           ) : (
@@ -402,7 +435,7 @@ export const EffectsRack = ({ track }) => {
       {track.type === 'master' ? (
         <div className="effects-rack__routing">
           <div className="effects-rack__routing-label">{t('fx.output')}</div>
-          <div className="effects-rack__routing-badge">Main out</div>
+          <div className="effects-rack__routing-badge">{t('mixer.mainOut')}</div>
         </div>
       ) : (
         <div className="effects-rack__routing">

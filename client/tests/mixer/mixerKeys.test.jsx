@@ -156,3 +156,51 @@ it('"Active" shows every channel that plays: recordings, groups, and what is mut
   expect([...container.querySelectorAll('[data-channel-id]')].map((e) => e.dataset.channelId)).toEqual(['master', 'vocal', 'group', 'kick', 'quiet']);
   useArrangementStore.setState({ arrangementClips: [] }); useInstrumentsStore.setState({ instruments: [] });
 });
+
+describe('without a mouse', () => {
+  const show = () => { const view = render(<ToastProvider><DndProvider backend={HTML5Backend}><Mixer /></DndProvider></ToastProvider>); front('mixer'); return view; };
+  const effects = () => mixer().mixerTracks.find((t) => t.id === 'kick').insertEffects.map((fx) => fx.id);
+  const touch = (target, type, x = 0, y = 0) => act(() => { target.dispatchEvent(Object.assign(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y }), { pointerId: 1, pointerType: 'touch', isPrimary: true })); });
+  beforeEach(() => useMixerStore.setState({ mixerTracks: mixer().mixerTracks.map((t) => (t.id === 'kick' ? { ...t, insertEffects: ['a', 'b', 'c'].map((id) => ({ id, type: 'Clipper', settings: {} })) } : t)) }));
+
+  it('effects are sorted with the arrows on their handle and with a finger', () => {
+    show();
+    const handles = () => screen.getAllByRole('button', { name: /Sıralamak için/ });
+    fireEvent.keyDown(handles()[0], { key: 'ArrowDown' });
+    expect(effects()).toEqual(['b', 'a', 'c']);
+    const cards = [...document.querySelectorAll('.effects-rack__item')];
+    document.elementFromPoint = () => cards[2];
+    touch(handles()[0], 'pointerdown');
+    touch(window, 'pointermove', 5, 80);
+    touch(window, 'pointerup', 5, 80);
+    delete document.elementFromPoint;
+    expect(effects()).toEqual(['a', 'c', 'b']);
+  });
+
+  it('a channel can be deleted without the keyboard, the master not', () => {
+    show();
+    fireEvent.click(screen.getByRole('button', { name: 'Kanalı sil: kick' }));
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    act(() => useMixerStore.setState({ activeChannelId: 'master' }));
+    expect(screen.queryByRole('button', { name: /^Kanalı sil/ })).toBeNull();
+  });
+
+  it('a finger that stays on the send arrow opens its menu, one that swipes does not', () => {
+    vi.useFakeTimers();
+    show();
+    const arrow = screen.getByRole('button', { name: /^bass kanalına send ver/ }), menu = () => screen.queryByText('Çıkışı yalnız bu kanala ver');
+    touch(arrow, 'pointerdown'); touch(window, 'pointermove', 40); act(() => vi.advanceTimersByTime(600));
+    expect(menu()).toBeNull();
+    touch(arrow, 'pointerdown'); act(() => vi.advanceTimersByTime(600));
+    expect(menu()).not.toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('buttons say which channel they belong to and whether they are on', () => {
+    show();
+    act(() => mixer().toggleMute('kick'));
+    expect(screen.getByRole('button', { name: 'Sessize al: kick' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Solo: bass' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('slider', { name: 'kick, ses' })).toBeTruthy();
+  });
+});

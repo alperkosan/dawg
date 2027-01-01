@@ -12,6 +12,7 @@
 
 import React, { useRef, useCallback, useEffect, useState } from 'react';
 import { wheelTurn } from '@/lib/ui/wheelTurn';
+import { followTouch, isTouchEcho } from '@/lib/ui/touchDrag';
 import { useControlTheme } from '../useControlTheme';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 
@@ -175,6 +176,7 @@ export const Slider = ({
     (e) => {
       if (disabled) return;
       e.preventDefault();
+      if (isTouchEcho()) return;
       shiftRef.current = e.shiftKey;
       const clientPos = orientation === 'horizontal' ? e.clientX : e.clientY;
       onChangeRef.current?.(calculateValue(clientPos));
@@ -183,6 +185,19 @@ export const Slider = ({
     },
     [disabled, calculateValue, handleMouseMove, handleMouseUp, orientation]
   );
+
+  // A finger sets it by drawing along it or by a tap. Until then the page may be meant
+  const handlePointerDown = useCallback((e) => {
+    if (disabled) return;
+    const start = value;
+    const place = (event) => (orientation === 'horizontal' ? event.clientX : event.clientY);
+    followTouch(e, {
+      move: handleMouseMove,
+      end: (event) => { handleMouseUp(); onChangeRef.current?.(calculateValue(place(event))); },
+      cancel: () => { handleMouseUp(); onChangeRef.current?.(start); },
+    });
+  }, [disabled, value, orientation, calculateValue, handleMouseMove, handleMouseUp]);
+  const forTouch = { onPointerDown: handlePointerDown, 'data-slider-track': orientation };
 
   const handleDoubleClick = useCallback(() => {
     if (disabled) return;
@@ -320,7 +335,9 @@ export const Slider = ({
               backgroundColor: colors.track,
               cursor: disabled ? CURSORS.notAllowed : CURSORS.resizeEW,
               opacity: disabled ? 0.5 : 1,
+              touchAction: 'pan-y',
             }}
+            {...forTouch}
             onMouseDown={handleMouseDown}
             onDoubleClick={handleDoubleClick}
             title={`${label || ''}: ${formatDisplay(value)}\nDouble-click to reset • Scroll to fine-tune`}
@@ -411,7 +428,9 @@ export const Slider = ({
             backgroundColor: colors.track,
             cursor: disabled ? CURSORS.notAllowed : CURSORS.resizeNS,
             opacity: disabled ? 0.5 : 1,
+            touchAction: 'pan-x',
           }}
+          {...forTouch}
           onMouseDown={handleMouseDown}
           onDoubleClick={handleDoubleClick}
           title={`${label || ''}: ${formatDisplay(value)}\nDouble-click to reset`}

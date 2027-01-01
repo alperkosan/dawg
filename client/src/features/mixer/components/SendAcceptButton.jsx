@@ -15,7 +15,7 @@ import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useLocale } from '@/store/useLocaleStore';
 import { wouldLoop } from '@/lib/audio/mixerRoutes';
 import { mixerStep } from '@/store/mixerHistory';
-import { SendKnob } from './SendKnob';
+import { SendKnob, keepClick } from './SendKnob';
 import './SendAcceptButton.css';
 
 export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
@@ -95,6 +95,19 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     // Fallback: trigger menu here if mouseUp didn't
     setMenuPosition({ x: e.clientX, y: e.clientY });
     setShowMenu(true);
+  };
+
+  // There is no right button under a finger: it stays down instead
+  const handleHold = (e) => {
+    if (e.pointerType === 'mouse') return;
+    const { clientX: x, clientY: y } = e;
+    const stop = (event) => {
+      if (event?.type === 'pointermove' && Math.hypot(event.clientX - x, event.clientY - y) < 10) return;
+      clearTimeout(timer);
+      for (const name of ['pointermove', 'pointerup', 'pointercancel']) window.removeEventListener(name, stop);
+    };
+    const timer = setTimeout(() => { stop(); keepClick(true); setMenuPosition({ x, y }); setShowMenu(true); }, 450);
+    for (const name of ['pointermove', 'pointerup', 'pointercancel']) window.addEventListener(name, stop);
   };
 
   const handleMouseUp = (e) => {
@@ -179,7 +192,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   // ✅ CONNECTED (Parallel Send)
   if (isConnected) {
     return (
-      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
+      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onPointerDown={handleHold} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
         {menu}
         <div className="send-accept">
           <div className="send-accept__connected">
@@ -213,7 +226,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   // ✅ ROUTED (Exclusive) - Submix Connection
   if (isRouted) {
     return (
-      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
+      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onPointerDown={handleHold} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
         {menu}
         <div className="send-accept">
           <div className="send-accept__connected send-accept__connected--route">
@@ -249,7 +262,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
 
   // ✅ NOT CONNECTED: Show connect button
   return (
-    <div className="send-accept-container" onContextMenu={handleContextMenu}>
+    <div className="send-accept-container" onPointerDown={handleHold} onContextMenu={handleContextMenu}>
       {menu}
       <div className="send-accept">
         <button

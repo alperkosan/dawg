@@ -78,6 +78,14 @@
   transition: opacity 150ms ease;
   flex-shrink: 0;
   cursor: pointer;
+  position: relative;
+}
+
+/* A line of 2px is hard to hit */
+.mixer-channel-2__color::after {
+  content: '';
+  position: absolute;
+  inset: -5px 0 -6px;
 }
 
 .mixer-channel-2:hover .mixer-channel-2__color {
@@ -319,6 +327,10 @@
   font-weight: 500;
   cursor: pointer;
   transition: background-color 110ms ease, color 110ms ease;
+}
+
+@media (pointer: coarse) {
+  .mixer-channel-2__btn { height: 32px; }
 }
 
 .mixer-channel-2__btn:hover {

@@ -11,6 +11,8 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useLocale } from '@/store/useLocaleStore';
+import { followTouch, isTouchEcho, sliderKey } from '@/lib/ui/touchDrag';
 import { useControlTheme } from '../useControlTheme';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
@@ -49,6 +51,7 @@ export const Knob = ({
   const [dragTooltipPos, setDragTooltipPos] = useState(null);
   const dialRef = useRef(null);
   const { colors } = useControlTheme(variant, category);
+  const { t } = useLocale();
 
   const sizeMap = {
     small: 60,
@@ -65,6 +68,7 @@ export const Knob = ({
 
   const dragStartRef = useRef({ y: 0, value: 0 });
   const rafRef = useRef(null);
+  const applyRef = useRef(null);
   const latestEventRef = useRef({ clientY: 0, shiftKey: false });
   const onChangeRef = useRef(onChange);
   const onChangeEndRef = useRef(onChangeEnd);
@@ -102,7 +106,7 @@ export const Knob = ({
     latestEventRef.current = { clientY: e.clientY, shiftKey: e.shiftKey };
     if (rafRef.current !== null) return;
 
-    rafRef.current = requestAnimationFrame(() => {
+    const apply = applyRef.current = () => {
       const deltaY = dragStartRef.current.y - latestEventRef.current.clientY;
       const range = max - min;
       const fineMult = latestEventRef.current.shiftKey ? 0.2 : 1.0;
@@ -124,8 +128,8 @@ export const Knob = ({
       }
 
       onChangeRef.current?.(clampedValue);
-      rafRef.current = null;
-    });
+    };
+    rafRef.current = requestAnimationFrame(() => { rafRef.current = null; apply(); });
   }, [min, max, logarithmic, disabled, step]);
 
   const handleMouseUp = useCallback(() => {
@@ -133,9 +137,11 @@ export const Knob = ({
     setDragTooltipPos(null);
     clearGlobalCursor();
 
+    // The last move may not have been drawn yet
     if (rafRef.current !== null) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
+      applyRef.current?.();
     }
 
     onChangeEndRef.current?.();
@@ -150,6 +156,7 @@ export const Knob = ({
 
     e.preventDefault();
     e.stopPropagation();
+    if (isTouchEcho()) return;
     if (!showValue && dialRef.current) {
       const rect = dialRef.current.getBoundingClientRect();
       setDragTooltipPos({ x: rect.left + rect.width / 2, y: rect.top - 8 });
@@ -161,6 +168,38 @@ export const Knob = ({
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   }, [value, disabled, showValue, handleMouseMove, handleMouseUp]);
+
+  const handlePointerDown = useCallback((e) => {
+    if (disabled || typeof value !== 'number' || Number.isNaN(value)) return;
+    const start = value;
+    if (!followTouch(e, {
+      move: handleMouseMove,
+      end: handleMouseUp,
+      cancel: () => {
+        if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; }
+        onChangeRef.current?.(start);
+        handleMouseUp();
+      },
+    })) return;
+    e.stopPropagation();
+    if (!showValue && dialRef.current) {
+      const rect = dialRef.current.getBoundingClientRect();
+      setDragTooltipPos({ x: rect.left + rect.width / 2, y: rect.top - 8 });
+    }
+    setIsDragging(true);
+    dragStartRef.current = { y: e.clientY, value };
+  }, [value, disabled, showValue, handleMouseMove, handleMouseUp]);
+
+  const handleKeyDown = useCallback((e) => {
+    const key = !disabled && e.target === e.currentTarget && typeof value === 'number' && sliderKey(e);
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const amount = key.by * (e.shiftKey ? 0.2 : 1);
+    const next = key.to ? { min, max }[key.to] : logarithmic && min > 0 ? value * 1.06 ** amount : value + amount * (step || (max - min) / 100);
+    onChange?.(Math.max(min, Math.min(max, next)));
+    onChangeEnd?.();
+  }, [disabled, value, min, max, step, logarithmic, onChange, onChangeEnd]);
 
   const handleDoubleClick = useCallback((e) => {
     e.stopPropagation();
@@ -204,12 +243,15 @@ export const Knob = ({
     <div
       className={`relative flex flex-col items-center gap-1 select-none ${className}`}
       role="slider"
+      tabIndex={disabled ? -1 : 0}
+      onKeyDown={handleKeyDown}
       aria-label={ariaLabel}
+      aria-valuetext={String(formatValue(value))}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-disabled={disabled}
-      title={`${ariaLabel ? `${ariaLabel}: ` : ''}${formatValue(value)}\nShift+Drag: Hassas ayar • Çift tık: Sıfırla`}
+      title={`${ariaLabel ? `${ariaLabel}: ` : ''}${formatValue(value)}\n${t('control.knobHint')}`}
     >
       {/* Portaled live readout while dragging compact knobs (never clipped by overflow:hidden) */}
       {isDragging && !showValue && dragTooltipPos && typeof document !== 'undefined' && createPortal(
@@ -245,7 +287,8 @@ export const Knob = ({
       {/* Hardware Rotary Dial */}
       <div
         ref={dialRef}
-        style={{ width: knobSize, height: knobSize }}
+        style={{ width: knobSize, height: knobSize, touchAction: 'pan-x' }}
+        onPointerDown={handlePointerDown}
         className={`relative flex items-center justify-center ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-ns-resize'}`}
         onMouseDown={handleMouseDown}
         onDoubleClick={handleDoubleClick}

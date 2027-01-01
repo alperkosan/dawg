@@ -14,6 +14,8 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { createPortal } from 'react-dom';
+import { useLocale } from '@/store/useLocaleStore';
+import { followTouch, isTouchEcho, sliderKey } from '@/lib/ui/touchDrag';
 import { useControlTheme } from '../useControlTheme';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 import { dbToPosition, positionToDb } from '@/lib/utils/levelScale';
@@ -39,8 +41,10 @@ export const Fader = ({
   unit = 'dB',
   precision = 1,
   className = '',
+  'aria-label': ariaLabel = label || 'Fader',
 }) => {
   const { colors } = useControlTheme(variant);
+  const { t } = useLocale();
   const [isDragging, setIsDragging] = useState(false);
   const [hudPos, setHudPos] = useState(null);
 
@@ -117,6 +121,7 @@ export const Fader = ({
     if (disabled || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
+    if (isTouchEcho()) return;
 
     const rect = trackRef.current.getBoundingClientRect();
     let position = valueToPosition(value);
@@ -137,6 +142,28 @@ export const Fader = ({
     window.addEventListener('mousemove', handleMouseMove);
     window.addEventListener('mouseup', handleMouseUp);
   }, [disabled, value, showValue, valueToPosition, valueAt, placeHud, handleMouseMove, handleMouseUp]);
+
+  // A finger takes the cap from wherever it is put down: thrown to that place, a level would jump at every swipe over the mixer
+  const handlePointerDown = useCallback((e) => {
+    if (disabled) return;
+    const start = value;
+    const letGo = (change) => () => { if (change) onChangeRef.current?.(start); handleMouseUp(); };
+    if (!followTouch(e, { move: handleMouseMove, end: letGo(false), cancel: (event) => { if (rafRef.current !== null) { cancelAnimationFrame(rafRef.current); rafRef.current = null; } letGo(true)(event); } })) return;
+    e.stopPropagation();
+    dragStateRef.current = { y: e.clientY, position: valueToPosition(value) };
+    latestEventRef.current = { clientY: e.clientY, shiftKey: false };
+    if (!showValue) placeHud(value);
+    setIsDragging(true);
+  }, [disabled, value, showValue, valueToPosition, placeHud, handleMouseMove, handleMouseUp]);
+
+  const handleKeyDown = useCallback((e) => {
+    const key = !disabled && e.target === e.currentTarget && sliderKey(e);
+    if (!key) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onChange?.(key.to ? { min, max }[key.to] : Math.max(min, Math.min(max, value + key.by * (e.shiftKey ? 0.2 : 1))));
+    onChangeEnd?.();
+  }, [disabled, min, max, value, onChange, onChangeEnd]);
 
   const handleDoubleClick = useCallback((e) => {
     e.stopPropagation();
@@ -166,12 +193,16 @@ export const Fader = ({
       className={`inline-flex flex-col items-center gap-1.5 select-none ${className}`}
       style={{ height: height === '100%' ? '100%' : undefined }}
       role="slider"
-      aria-label={label || 'Fader'}
+      tabIndex={disabled ? -1 : 0}
+      onKeyDown={handleKeyDown}
+      aria-orientation="vertical"
+      aria-label={ariaLabel}
+      aria-valuetext={formatReadout(value)}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-disabled={disabled}
-      title={`${formatReadout(value)} • Shift+Sürükle: Hassas • Çift Tık: 0 dB`}
+      title={`${formatReadout(value)} • ${t('control.faderHint', { zero: formatReadout(defaultValue) })}`}
     >
       {label && (
         <div
@@ -207,7 +238,8 @@ export const Fader = ({
       <div
         ref={trackRef}
         className={`relative flex items-center justify-center ${disabled ? 'opacity-50 cursor-not-allowed' : 'cursor-ns-resize'}`}
-        style={{ width, height, flex: height === '100%' ? '1 1 auto' : undefined }}
+        style={{ width, height, flex: height === '100%' ? '1 1 auto' : undefined, touchAction: 'pan-x' }}
+        onPointerDown={handlePointerDown}
         onMouseDown={handleMouseDown}
         onDoubleClick={handleDoubleClick}
         onWheel={handleWheel}

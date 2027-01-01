@@ -230,7 +230,7 @@ const Row = ({
             className={`instrument-row__ms-btn instrument-row__ms-btn--mute ${isMuted ? 'is-active' : ''}`}
             onClick={handlePowerLedClick}
             onContextMenu={handlePowerLedContextMenu}
-            title={isMuted ? 'Sesi Aç (Mute Kapat)' : 'Sustur (Mute • Sağ/Alt+Tık: Solo)'}
+            title={isTr ? (isMuted ? 'Sesi aç' : 'Sessize al (sağ tık ya da Alt+tık: solo)') : (isMuted ? 'Unmute' : 'Mute (right-click or Alt+click: solo)')}
             aria-label={isMuted ? 'Unmute' : 'Mute'}
             aria-pressed={isMuted}
           >
@@ -243,7 +243,7 @@ const Row = ({
               e.stopPropagation();
               toggleSolo(mixerTrack.id);
             }}
-            title={isSoloed ? 'Soloyu Kapat' : 'Solo Dinle'}
+            title={isTr ? (isSoloed ? 'Soloyu kapat' : 'Solo dinle') : (isSoloed ? 'End the solo' : 'Solo')}
             aria-label={isSoloed ? 'Unsolo' : 'Solo'}
             aria-pressed={isSoloed}
           >
@@ -255,7 +255,7 @@ const Row = ({
         <div
           className="instrument-row__plate"
           onClick={(e) => { if (!selectWithKeys(e)) onEditClick(e); }}
-          title={`${instrument.name} — Enstrüman editörünü aç (Sağ tık: seçenekler)`}
+          title={`${instrument.name}: ${isTr ? 'çalgıyı aç (sağ tık: seçenekler)' : 'open the instrument (right-click for options)'}`}
         >
           <InstrumentIcon of={instrument} color={trackColor} size={24} />
           <span className="instrument-row__name">{instrument.name}</span>
@@ -274,7 +274,7 @@ const Row = ({
               bipolar={true}
               valueFormatter={formatPanValue}
               showValue={false}
-              aria-label="Pan"
+              aria-label={t('mixer.panOf', { name: mixerTrack.name })}
             />
           </div>
           <div className="instrument-row__control-item">
@@ -287,7 +287,7 @@ const Row = ({
               defaultValue={0}
               valueFormatter={formatDbValue}
               showValue={false}
-              aria-label="Volume"
+              aria-label={t('mixer.volumeOf', { name: mixerTrack.name })}
             />
           </div>
         </div>
@@ -306,7 +306,7 @@ const Row = ({
               e.stopPropagation();
               onPianoRollClick?.(e);
             }}
-            title="Piano Roll'da Aç"
+            title={isTr ? 'Piano Roll’da aç' : 'Open in the Piano Roll'}
           >
             <BrandIcon name="piano-roll" size={16} open={isPianoRollActive} />
           </button>
