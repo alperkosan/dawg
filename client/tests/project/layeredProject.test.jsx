@@ -72,7 +72,7 @@ it('is found among the sounds of its own recordings, and can be kept as a sound 
 
 const DRAWN = {
   'vocal-chop': 'voice', 'spiccato-strings': 'strings',
-  'concert-grand-piano': 'piano', 'rhodes-mk1': 'keys', wurlitzer: 'keys', 'spanish-guitar': 'guitar', 'electric-guitar': 'guitar', 'distorted-guitar': 'guitar',
+  'concert-grand-piano': 'piano', 'rhodes-mk1': 'keys', wurlitzer: 'keys', 'spanish-guitar': 'guitar', 'electric-guitar': 'guitar', 'driven-guitar': 'guitar',
   harp: 'harp', marimba: 'mallet', vibraphone: 'mallet', 'upright-bass': 'sub', 'finger-bass': 'sub', 'choir-ah': 'voice', 'choir-oh': 'voice', flute: 'flute', 'alto-flute': 'flute', cello: 'strings', 'studio-strings': 'strings',
 };
 it('is drawn as the instrument in front, and says that it is layered', () => {

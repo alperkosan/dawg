@@ -1,4 +1,4 @@
-import { RECORDINGS } from '@/config/layers';
+import { RECORDINGS, recordingById } from '@/config/layers';
 import { RECORDING, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc';
 import { WAVETABLE_NAMES, isCustomWavetable, isUserWave, userWaveName, waveHarmonics } from '@/lib/audio/synth/WavetableBank';
 
@@ -17,11 +17,14 @@ export const sourceOf = (osc) => (osc.waveform === RECORDING ? REC + osc.recordi
 
 /** Everything an oscillator can play, for a Pick. A wave made from the user's own sound shows its file name. */
 export function waveOptions(current, { noise, own, recordings }) {
+  // One that is no longer offered stays in the list of a sound that plays it
+  const before = recordings && current?.startsWith(REC) ? recordingById(chosenRecording(current)) : null;
+  const offered = before?.retired ? [before, ...RECORDINGS] : RECORDINGS;
   return [
     ...(isUserWave(current) ? [{ value: current, label: userWaveName(current) }] : []),
     { value: OWN, label: own },
     ...[...BASIC, ...WAVETABLE_NAMES.map((n) => [n, NAMES[n] || n.replace(/_/g, ' ')]), ...(noise ? NOISE : [])].map(([value, label]) => ({ value, label })),
-    ...(recordings ? RECORDINGS.map(({ id, name }) => ({ value: REC + id, label: name, group: 'Recordings' })) : []),
+    ...(recordings ? offered.map(({ id, name }) => ({ value: REC + id, label: name, group: 'Recordings' })) : []),
   ];
 }
 

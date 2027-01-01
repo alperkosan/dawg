@@ -58,7 +58,7 @@ function Oscillator({ p, index }) {
       <div className="inst-osc__head">
         <Switch label={String(index + 1)} on={true} off={false} {...at('enabled')} />
         <Pick value={sourceOf(osc)}
-          options={waveOptions(osc.waveform, { noise: p.type === 'zenith', own: own(locale), recordings: p.type === 'zenith' })}
+          options={waveOptions(sourceOf(osc), { noise: p.type === 'zenith', own: own(locale), recordings: p.type === 'zenith' })}
           onChange={(wave) => choose('waveform', wave)} />
         <input ref={file} type="file" accept="audio/*" hidden onChange={(e) => { load(e.target.files[0]); e.target.value = ''; }} />
       </div>

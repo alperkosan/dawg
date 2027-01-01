@@ -15,7 +15,7 @@ const FULL = 0.8; // the loudest recording of an instrument peaks here, like a w
 const HELD = 0.16; // RMS of a held moment, whatever was left of the sound there
 // The loudest sample of each recording, for a listen with a few of its keys only; the whole recording is measured itself
 export const PEAKS = {
-  'concert-grand-piano': 0.445, 'rhodes-mk1': 0.84, 'spanish-guitar': 0.84, vibraphone: 0.821, 'electric-guitar': 0.864, 'distorted-guitar': 1,
+  'concert-grand-piano': 0.445, 'rhodes-mk1': 0.84, 'spanish-guitar': 0.84, vibraphone: 0.821, 'electric-guitar': 0.864, 'distorted-guitar': 1, 'driven-guitar': 0.469,
   'upright-bass': 0.84, 'finger-bass': 0.841, wurlitzer: 0.777, 'choir-ah': 0.63, 'choir-oh': 0.547, flute: 0.53, 'alto-flute': 0.587, cello: 0.632,
   'vocal-chop': 0.496, 'spiccato-strings': 0.777, harp: 0.841, marimba: 0.841, 'studio-strings': 0.471, 'velvet-rhodes-mk1': 0.86,
   'acoustic-nylon-guitar': 0.86, 'cinematic-ensemble-strings': 0.84,

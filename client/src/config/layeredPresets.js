@@ -26,7 +26,7 @@ export const LAYERED_PRESETS = [
   ['walnut-road', 'Walnut Road', '#b07a3f', 'spanish-guitar', 'rec:cello', 'arpeggio', [0.25, 0.76], [850, 65], fit(58, 0, 130, -8, 0.363, -0.7, -0.28)],
   ['slow-neon', 'Slow Neon', '#d97aa8', 'electric-guitar', 'nova:Solar Drift Pad', 'chords', [0.25, 0.31], [850, 95.1], fit(63, 0, 170, 0, 0.364, -12.3, -0.3)],
   ['pale-harbor', 'Pale Harbor', '#8fb4c4', 'electric-guitar', 'rec:choir-oh', 'arpeggio', [0.25, 0.62], [585, 78.5], fit(61, 0, 160, 0, 0.313, -3.7, -0.27)],
-  ['iron-vesper', 'Iron Vesper', '#b0564c', 'distorted-guitar', 'rec:choir-ah', 'line', [0.3, 0.8], [713, 60], fit(61, 0, 160, 0, 0.415, -2, 0.26)],
+  ['iron-vesper', 'Iron Vesper', '#b0564c', 'driven-guitar', 'rec:choir-ah', 'line', [0.3, 0.8], [713, 60], fit(61, 0, 160, 0, 0.415, -2, 0.26)],
   ['snow-globe', 'Snow Globe', '#a9c3e6', 'vibraphone', 'nova:Angelic Choir Pad', 'arpeggio', [0.2, 0.43], [371, 90.3], fit(75, -1, 220, -5, 0.276, -6, -0.55)],
   ['paper-moon', 'Paper Moon', '#e0cf9b', 'vibraphone', 'nova:Lush Horizon Strings', 'slow', [0.3, 0.26], [454, 96.6], fit(75, -1, 220, -2, 0.402, -11.2, -0.34)],
   ['blue-lantern', 'Blue Lantern', '#4f8fd6', 'vibraphone', 'rec:alto-flute', 'slow', [0.3, 0.26], [557, 96.6], fit(71, -1, 220, 0, 0.441, -9.3, -0.35)],

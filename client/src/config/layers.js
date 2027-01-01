@@ -6,17 +6,19 @@ import { MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS } from './instrumentCategor
  * A project says it with `multiSamples` and with `back.presetName` or `back.recording` (see lib/audio/instruments/layer).
  */
 
-/** Recordings that play a melody, each with its envelope. Those that go on while a key is held can also stand behind. */
-export const RECORDINGS = Object.values(MULTI_SAMPLER_PRESETS).flatMap(({ presets }) => presets)
+const ALL = Object.values(MULTI_SAMPLER_PRESETS).flatMap(({ presets }) => presets)
   .map((preset) => ({ kind: instrumentKind(preset.name), ...preset }));
 
+/** Recordings that play a melody, each with its envelope. Those that go on while a key is held can also stand behind. */
+export const RECORDINGS = ALL.filter(({ retired }) => !retired);
+
 const folderOf = (url = '') => url.slice(0, url.lastIndexOf('/'));
-const IDS = new Map(RECORDINGS.map(({ id, multiSamples }) => [folderOf(multiSamples[0].url), id]));
+const IDS = new Map(ALL.map(({ id, multiSamples }) => [folderOf(multiSamples[0].url), id]));
 
 /** Which recording an instrument plays, or null when it is none of ours. */
 export const recordingOf = (instrument) => IDS.get(folderOf(instrument?.multiSamples?.[0]?.url)) || null;
 
-const RECORDED = new Map(RECORDINGS.map((recording) => [recording.id, recording]));
+const RECORDED = new Map(ALL.map((recording) => [recording.id, recording]));
 export const recordingById = (id) => RECORDED.get(id) || null;
 
 const NOVA = new Map(Object.values(ZENITH_SYNTH_PRESETS).flatMap(({ presets }) => presets).map((preset) => [preset.presetName, preset]));
@@ -93,7 +95,7 @@ const FITS = {
   marimba: ['nova:Dark Noir Atmos', 'nova:Glass Tide', 'nova:Solar Drift Pad', 'nova:Airline Pad', 'nova:Juno Dream Pad', 'nova:Lush Horizon Strings'],
   'studio-strings': ['rec:choir-ah', 'nova:Obsidian Tension Pad', 'nova:Ethereal Glass Pad', 'nova:Dark Noir Atmos', 'rec:choir-oh'],
 };
-const ALIKE = { 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };
+const ALIKE = { 'driven-guitar': 'distorted-guitar', 'velvet-rhodes-mk1': 'rhodes-mk1', 'acoustic-nylon-guitar': 'spanish-guitar', 'cinematic-ensemble-strings': 'studio-strings' };
 
 /** What suits a recording, best first; for one that is not ours, what suits most. */
 export const fitsWith = (recordingId) => FITS[ALIKE[recordingId] || recordingId] || FITS['concert-grand-piano'];

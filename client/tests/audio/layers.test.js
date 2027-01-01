@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { LAYERED_PRESETS } from '@/config/layeredPresets';
 import { BACK_GROUPS, BACKS, backId, backOf, fitsWith, recordingById, recordingOf, RECORDINGS } from '@/config/layers';
+import { waveOptions } from '@/features/instrument_editor/panel/waves';
 
 describe('what a layered sound is made of', () => {
   it('finds the recording an instrument plays, also when a project carries its own list', () => {
@@ -25,6 +26,18 @@ describe('what a layered sound is made of', () => {
     for (const { sound } of BACKS.filter((back) => back.sound.recording)) {
       expect(recordingById(sound.recording).multiSamples.every((sample) => sample.sustainLoop)).toBe(true);
     }
+  });
+
+  it('still knows a recording that is no longer offered, for what was saved with it', () => {
+    const before = recordingById('distorted-guitar');
+    expect(before.retired).toBe(true);
+    expect(recordingOf({ multiSamples: before.multiSamples })).toBe('distorted-guitar');
+    const names = RECORDINGS.map(({ name }) => name);
+    expect(new Set(names).size).toBe(names.length);
+    expect(RECORDINGS.find(({ name }) => name === 'Distorted Guitar').id).toBe('driven-guitar');
+    const offered = (current) => waveOptions(current, { recordings: true }).filter(({ label }) => label === 'Distorted Guitar').map(({ value }) => value);
+    expect(offered('saw')).toEqual(['rec:driven-guitar']);
+    expect(offered('rec:distorted-guitar')).toEqual(['rec:distorted-guitar', 'rec:driven-guitar']);
   });
 
   it('still knows a sound that left the shelf', () => {

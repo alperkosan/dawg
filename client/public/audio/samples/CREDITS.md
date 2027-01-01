@@ -6,6 +6,7 @@
 | `instruments/studio/rhodes-mk1` | jRhodes3d, 1977 Rhodes Mark I Stage 73, Jeff Learman (https://github.com/sfzinstruments/jlearman.jRhodes3d) | CC BY 4.0, shortened and levelled |
 | `instruments/studio/spanish-guitar` | Spanish Classical Guitar, FreePats project (https://freepats.zenvoid.org) | CC0 |
 | `instruments/studio/electric-guitar` | Electric Guitar FSBS (clean), a Fender through a clean amplifier, FreePats project (https://github.com/freepats/electric-guitar-FSBS-clean) | CC0, shortened, tuned and levelled |
+| `instruments/studio/driven-guitar` | Electric Guitar FSBS (clean), the recordings of `electric-guitar` played through the Pedalboard of DAWG: an overdrive in front of a clean amplifier, FreePats project (https://github.com/freepats/electric-guitar-FSBS-clean) | CC0, the end of each string lengthened at its own rate of decay, levelled |
 | `instruments/studio/distorted-guitar` | Electric Guitar FSBS (dist1), the same Fender through an overdriven amplifier, FreePats project (https://github.com/freepats/electric-guitar-FSBS-dist1) | CC0, shortened, tuned and levelled |
 | `instruments/studio/finger-bass` | Black And Blue Basses, Karoryfer Samples (https://github.com/sfzinstruments/karoryfer.black-and-blue-basses) | CC0, shortened, tuned and levelled |
 | `instruments/studio/wurlitzer` | Wurlitzer EP200, Greg Sullivan's E-Pianos (https://github.com/sfzinstruments/GregSullivan.E-Pianos) | CC BY 3.0, tuned, levelled, tails and missing notes made from its own recordings |
