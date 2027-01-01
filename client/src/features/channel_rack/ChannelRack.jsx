@@ -210,6 +210,8 @@ function ChannelRackComponent() {
 
   const organizedContent = useMemo(() => ({ type: 'instruments', data: inRackOrder(instruments, channelOrder) }), [instruments, channelOrder]);
 
+  const [renaming, setRenaming] = useState(null); // the channel whose name is being written
+
   /** A channel one place up or down, with the other selected ones if it is one of them. It stays in sight and lights up. */
   const moveRow = useCallback((id, by) => {
     const { selectedChannels: chosen } = useInstrumentsStore.getState(), ids = chosen.includes(id) ? chosen : [id];
@@ -225,7 +227,7 @@ function ChannelRackComponent() {
     });
   }, []);
   useRowWheel(instrumentListRef, moveRow, isChannelRackVisible);
-  const channelEditing = useChannelEditing(moveRow);
+  const channelEditing = useChannelEditing(moveRow, setRenaming);
 
   useEffect(() => {
     if (!isChannelRackVisible) return undefined;
@@ -717,6 +719,8 @@ function ChannelRackComponent() {
               onSelect={selectChannel}
               editing={channelEditing}
               onMove={moveRow}
+              isRenaming={renaming === inst.id}
+              onRename={setRenaming}
               patternNotes={activePattern?.data[inst.id] || []}
             />
           ))}

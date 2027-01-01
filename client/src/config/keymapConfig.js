@@ -110,6 +110,11 @@ export const keymap = {
         nameEn: 'Select All Channels',
         default: 'Ctrl + A',
       },
+      RACK_RENAME: {
+        name: 'Seçili Kanalın Adını Yaz',
+        nameEn: 'Rename Selected Channel',
+        default: 'F2',
+      },
       RACK_MOVE: {
         name: 'Seçili Kanalı Taşı / Adının Üstündeki Kanalı Taşı',
         nameEn: 'Move Selected Channel / Channel under the Pointer',

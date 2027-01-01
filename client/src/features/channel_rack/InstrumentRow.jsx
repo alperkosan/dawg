@@ -13,13 +13,14 @@ import { Knob } from '@/components/controls';
 import { MixerRouteControl } from './MixerRouteControl';
 import commandManager from '@/lib/commands/CommandManager';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
+import { RenameChannelCommand } from '@/lib/commands/RenameChannelCommand';
+import { NameField } from './NameField';
 import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
 import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
 import { mutedOnTheWay } from '@/lib/audio/mixerRoutes';
 import { PANEL_IDS } from '@/config/constants';
 
 const selectUpdateInstrument = (state) => state.updateInstrument;
-const selectSetTrackName = (state) => state.setTrackName;
 const selectHandleMixerParamChange = (state) => state.handleMixerParamChange;
 const selectSetActiveChannelId = (state) => state.setActiveChannelId;
 const selectToggleSolo = (state) => state.toggleSolo;
@@ -43,12 +44,13 @@ const Row = ({
   onEditClick,
   onSelect,
   onMove,
+  isRenaming = false,
+  onRename,
   editing,
 }) => {
   const { t, locale } = useLocale();
   const isTr = locale === 'tr';
   const updateInstrument = useInstrumentsStore(selectUpdateInstrument);
-  const setTrackName = useMixerStore(selectSetTrackName);
   const handleMixerParamChange = useMixerStore(selectHandleMixerParamChange);
   const setActiveChannelId = useMixerStore(selectSetActiveChannelId);
   const toggleSolo = useMixerStore(selectToggleSolo);
@@ -134,14 +136,11 @@ const Row = ({
     usePanelsStore.getState().openPanel(PANEL_IDS.MIXER);
   }, [mixerTrack.id, setActiveChannelId]);
 
-  const handleRename = useCallback(() => {
-    const newName = prompt('Yeni kanal adı:', instrument.name);
-    if (newName && newName.trim()) {
-      const trimmedName = newName.trim();
-      updateInstrument(instrument.id, { name: trimmedName });
-      setTrackName(mixerTrack.id, trimmedName);
-    }
-  }, [instrument.name, instrument.id, mixerTrack.id, updateInstrument, setTrackName]);
+  const handleRename = useCallback(() => onRename?.(instrument.id), [onRename, instrument.id]);
+  const finishRename = (name) => {
+    if (name) commandManager.execute(new RenameChannelCommand(instrument.id, name));
+    onRename?.(null);
+  };
 
   const handleToggleCutItself = useCallback(() => {
     const currentValue = instrument.cutItself !== undefined
@@ -190,7 +189,7 @@ const Row = ({
       { label: t('rack.moveUp') + many, shortcut: 'Alt+↑', action: () => onMove?.(instrument.id, -1) },
       { label: t('rack.moveDown') + many, shortcut: 'Alt+↓', action: () => onMove?.(instrument.id, 1) },
       { type: 'separator' },
-      { label: isTr ? 'Yeniden adlandır' : 'Rename', action: handleRename },
+      { label: isTr ? 'Yeniden adlandır' : 'Rename', shortcut: 'F2', action: handleRename },
       { label: 'Solo', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
       { label: isTr ? 'Mikserde göster' : 'Show in Mixer', action: openMixerAndFocus },
       { type: 'separator' },
@@ -260,7 +259,9 @@ const Row = ({
           title={`${instrument.name}: ${isTr ? 'çalgıyı aç (sağ tık: seçenekler, Shift+tekerlek: sırasını değiştir)' : 'open the instrument (right-click for options, Shift+wheel to move it)'}`}
         >
           <InstrumentIcon of={instrument} color={trackColor} size={24} />
-          <span className="instrument-row__name">{instrument.name}</span>
+          {isRenaming
+            ? <NameField name={instrument.name} label={t('rack.nameOf', { name: instrument.name })} onDone={finishRename} />
+            : <span className="instrument-row__name">{instrument.name}</span>}
         </div>
 
         {/* 3. Precision Pan & Volume Hardware Knobs */}

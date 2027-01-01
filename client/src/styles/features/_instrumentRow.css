@@ -163,6 +163,23 @@
   text-overflow: ellipsis;
 }
 
+.instrument-row__name-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 5px;
+  margin-left: -6px; /* the letters stay where they were */
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: 4px;
+  outline: none;
+  background: var(--zenith-bg-tertiary);
+  color: var(--zenith-text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  user-select: text;
+}
+
 .instrument-row__solo-tag {
   flex-shrink: 0;
   padding: 1px 4px;

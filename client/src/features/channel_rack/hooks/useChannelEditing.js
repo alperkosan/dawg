@@ -18,7 +18,7 @@ const TOAST_MS = 2200;
  * Copy, cut, paste and clear the notes of whole channels without opening the piano roll.
  * The keys belong to the rack while it is the window touched last.
  */
-export const useChannelEditing = (moveRow) => {
+export const useChannelEditing = (moveRow, rename) => {
   const { showToast } = useToast();
   const say = useCallback((key, values) => showToast(translate(key, values), 'info', TOAST_MS), [showToast]);
 
@@ -71,6 +71,7 @@ export const useChannelEditing = (moveRow) => {
       } else if (!e.shiftKey && some) {
         if (key === 'delete' || key === 'backspace') act = () => editing.clear(selectedChannels);
         else if (key === 'escape') act = clearChannelSelection;
+        else if (key === 'f2' && rename) act = () => rename(selectedChannels.at(-1));
       }
 
       if (!act) return false;
@@ -80,7 +81,7 @@ export const useChannelEditing = (moveRow) => {
     };
     ShortcutManager.registerContext('CHANNEL_RACK', SHORTCUT_PRIORITY.CONTEXTUAL + 2, { onKeyDown });
     return () => ShortcutManager.unregisterContext('CHANNEL_RACK');
-  }, [editing, moveRow]);
+  }, [editing, moveRow, rename]);
 
   return editing;
 };
