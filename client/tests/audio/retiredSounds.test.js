@@ -9,8 +9,10 @@ const ALL = Object.values(ZENITH_SYNTH_PRESETS).flatMap(({ presets }) => presets
 const RETIRED = ALL.filter(({ retired }) => retired);
 const ids = (playing) => listPresets('zenith', false, null, false, playing).factory.map((p) => p.id);
 
-it('six sounds of Nova are no longer offered, all others are', () => {
-  expect(RETIRED.map(({ name }) => name).sort()).toEqual(['Anthem Lead', 'Chrome Bass', 'Crystal Keys', 'Paper Harp', 'Punch Bass', 'Telephone']);
+it('thirteen sounds of Nova are no longer offered, all others are', () => {
+  expect(RETIRED.map(({ name }) => name).sort()).toEqual([
+    'Anthem Lead', 'Chrome Bass', 'Crystal Keys', 'Gold Brass', 'Kalimba', 'Midnight Keys', 'Paper Harp', 'Ping Pulse', 'Punch Bass', 'Shifting Keys', 'Stutter Lead', 'Telephone', 'Velvet Reed',
+  ]);
   expect(ids()).toEqual(ALL.filter(({ retired }) => !retired).map((p) => `factory:${p.presetName}`));
   for (const { presetName } of RETIRED) expect(BACKS.some((back) => back.sound.presetName === presetName)).toBe(false);
 });
