@@ -18,6 +18,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
 import { mixerStep } from '@/store/mixerHistory';
 import { bulkKey } from '@/lib/ui/bulkSwitch';
+import { groupOf, moveTogether } from '../channelSelection';
 import { channelSwitches } from '../channelSwitches';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
@@ -36,10 +37,13 @@ const formatPanReadout = (val) => {
   return val > 0 ? `R${Math.round(val)}` : `L${Math.round(-val)}`;
 };
 
+const isControl = (target) => Boolean(target?.closest?.('[role="slider"], button, input, .mixer-channel-2__volume-label'));
+
 const MixerChannelComponent = ({
   trackId,
   channelNumber = null,
   isActive,
+  isSelected = false,
   isMaster,
   isNarrow = false,
   onClick,
@@ -73,15 +77,18 @@ const MixerChannelComponent = ({
   const [isEditingName, setIsEditingName] = useState(false);
   const [editedName, setEditedName] = useState(track?.name || '');
   const colorBarRef = useRef(null);
+  const pressedControl = useRef(false);
 
   const resolvedTrackId = track?.id || trackId;
 
   const handleVolumeChange = useCallback((value) => {
+    if (groupOf(resolvedTrackId).length > 1) return moveTogether(resolvedTrackId, 'volume', value);
     MixerService.setTrackVolume(resolvedTrackId, value);
     mixerStep({ what: 'volume', id: resolvedTrackId, held: true }, () => handleMixerParamChange(resolvedTrackId, 'volume', value));
   }, [resolvedTrackId, handleMixerParamChange]);
 
   const handlePanChange = useCallback((normalizedPan) => {
+    if (groupOf(resolvedTrackId).length > 1) return moveTogether(resolvedTrackId, 'pan', normalizedPan);
     MixerService.setTrackPan(resolvedTrackId, normalizedPan);
     mixerStep({ what: 'pan', id: resolvedTrackId, held: true }, () => handleMixerParamChange(resolvedTrackId, 'pan', normalizedPan));
   }, [resolvedTrackId, handleMixerParamChange]);
@@ -106,11 +113,11 @@ const MixerChannelComponent = ({
   }, [resolvedTrackId, onClick]);
 
   const handleChannelSelect = useCallback((e) => {
-    if (e?.type === 'color-picker') {
-      onClick?.(e);
-    } else {
-      onClick?.();
-    }
+    // Using a fader or a button is no choice of this strip alone: those chosen with it stay. A drag can end beside its knob,
+    // and is then a click on the strip, so where it began counts
+    const onControl = isControl(e?.target) || pressedControl.current;
+    pressedControl.current = false;
+    onClick?.(onControl ? undefined : e);
   }, [onClick]);
 
   if (!track) return null;
@@ -177,9 +184,11 @@ const MixerChannelComponent = ({
 
   return (
     <div
-      className={`mixer-channel-2 ${isNarrow ? 'mixer-channel-2--narrow' : ''} ${isActive ? 'mixer-channel-2--active' : ''} ${isMaster ? 'mixer-channel-2--master' : ''} ${isMuted ? 'mixer-channel-2--muted' : ''}`}
+      className={`mixer-channel-2 ${isNarrow ? 'mixer-channel-2--narrow' : ''} ${isActive ? 'mixer-channel-2--active' : ''} ${isSelected ? 'mixer-channel-2--chosen' : ''} ${isMaster ? 'mixer-channel-2--master' : ''} ${isMuted ? 'mixer-channel-2--muted' : ''}`}
       onClick={handleChannelSelect}
+      onMouseDownCapture={(e) => { pressedControl.current = isControl(e.target); }}
       data-channel-id={track.id}
+      data-chosen={isSelected || undefined}
     >
       {/* 1. Header: Color Stripe + Channel Index + Name */}
       <div className="mixer-channel-2__header">
@@ -346,6 +355,7 @@ export const MixerChannel = memo(MixerChannelComponent, (prevProps, nextProps) =
     prevProps.trackId === nextProps.trackId &&
     prevProps.channelNumber === nextProps.channelNumber &&
     prevProps.isActive === nextProps.isActive &&
+    prevProps.isSelected === nextProps.isSelected &&
     prevProps.isMaster === nextProps.isMaster &&
     prevProps.isNarrow === nextProps.isNarrow &&
     prevProps.activeTrackId === nextProps.activeTrackId &&

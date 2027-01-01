@@ -34,6 +34,9 @@ import { PANEL_IDS } from '@/config/constants';
 import { activePanel } from '@/lib/utils/windowManager';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { mixerStep, redoMixer, undoMixer, useMixerHistory } from '@/store/mixerHistory';
+import { bulkKey } from '@/lib/ui/bulkSwitch';
+import { chosenOf, clearSelection, selectChannel, selectChannels, useMixerSelection } from './channelSelection';
+import { toggleMutes, toggleSolos } from './channelSwitches';
 import { useToast } from '@/providers/ToastProvider';
 import { TitleBar } from '@/components/layout/TitleBar';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
@@ -79,8 +82,6 @@ const Mixer = ({ isVisible = true }) => {
   const mixerTracks = useMixerStore(state => state.mixerTracks);
   const addTrack = useMixerStore(state => state.addTrack);
   const removeTrack = useMixerStore(state => state.removeTrack);
-  const toggleMute = useMixerStore(state => state.toggleMute);
-  const toggleSolo = useMixerStore(state => state.toggleSolo);
   const setTrackColor = useMixerStore(state => state.setTrackColor);
   const activeChannelId = useMixerStore(state => state.activeChannelId);
   const setActiveChannelId = useMixerStore(state => state.setActiveChannelId);
@@ -161,6 +162,9 @@ const Mixer = ({ isVisible = true }) => {
     [mixerTracks, activeChannelId, masterTrack]
   );
 
+  const chosenIds = useMixerSelection(state => state.ids);
+  const chosen = useMemo(() => new Set(chosenOf(chosenIds, mixerTracks)), [chosenIds, mixerTracks]);
+
   const activeTrackFxCount = (activeTrack?.insertEffects || activeTrack?.effects || []).length;
 
   const activeChannelBadge = useMemo(() => {
@@ -215,10 +219,12 @@ const Mixer = ({ isVisible = true }) => {
         trackId,
         position: { top, left }
       });
+    } else if (!event) {
+      setActiveChannelId(trackId); // a control of the strip: what is chosen with it stays
     } else {
-      setActiveChannelId(trackId);
+      selectChannel(trackId, event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : 'only', navOrderedTracks.map(({ id }) => id));
     }
-  }, [setActiveChannelId]);
+  }, [setActiveChannelId, navOrderedTracks]);
 
   const handleOpenEffectsRack = useCallback(() => {
     setShowEffectsRack(true);
@@ -271,7 +277,17 @@ const Mixer = ({ isVisible = true }) => {
         goBack(e.shiftKey || e.key.toLowerCase() === 'y');
         return true;
       }
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        selectChannels(visibleRegularTracks.map(({ id }) => id));
+        return true;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
+      if (e.key === 'Escape' && chosen.size) {
+        e.preventDefault();
+        clearSelection();
+        return true;
+      }
 
       const currentTrack = mixerTracks.find(tr => tr.id === activeChannelId);
       if (!currentTrack) return false;
@@ -283,13 +299,13 @@ const Mixer = ({ isVisible = true }) => {
       switch (e.key.toLowerCase()) {
         case 'm':
           e.preventDefault();
-          mixerStep({ what: 'mute', id: activeChannelId }, () => toggleMute(activeChannelId));
+          toggleMutes(activeChannelId);
           return true;
 
         case 's':
           if (currentTrack.type !== 'master') {
             e.preventDefault();
-            toggleSolo(activeChannelId);
+            toggleSolos(activeChannelId);
             return true;
           }
           break;
@@ -323,7 +339,7 @@ const Mixer = ({ isVisible = true }) => {
     });
 
     return () => ShortcutManager.unregisterContext('MIXER');
-  }, [activeChannelId, mixerTracks, isMobile, toggleMute, toggleSolo, navigateChannel, goBack]);
+  }, [activeChannelId, mixerTracks, isMobile, navigateChannel, goBack, chosen, visibleRegularTracks]);
 
   const handleConfirmDelete = useCallback(() => {
     if (pendingDeleteTrack) {
@@ -581,6 +597,7 @@ const Mixer = ({ isVisible = true }) => {
                       allTracks={allTracksOrdered}
                       activeTrackId={activeChannelId}
                       isActive={activeChannelId === track.id}
+                  isSelected={chosen.has(track.id)}
                       isMaster={false}
                       isNarrow={isNarrow}
                       onClick={handleChannelClick(track.id)}
@@ -604,6 +621,7 @@ const Mixer = ({ isVisible = true }) => {
                   allTracks={allTracksOrdered}
                   activeTrackId={activeChannelId}
                   isActive={activeChannelId === track.id}
+                  isSelected={chosen.has(track.id)}
                   isMaster={false}
                   isNarrow={isNarrow}
                   onClick={handleChannelClick(track.id)}
@@ -640,10 +658,12 @@ const Mixer = ({ isVisible = true }) => {
             <span><kbd>S</kbd> {t('mixer.solo')}</span>
             <span><kbd>←→</kbd> {t('mixer.navigate')}</span>
             <span><kbd>Del</kbd> {t('mixer.remove')}</span>
+            <span><kbd>{t('mixer.chooseKey', { key: bulkKey() })}</kbd> {t('mixer.choose')}</span>
             <span><kbd>{t('mixer.doubleClick')}</kbd> 0 dB</span>
             <span><kbd>{t('mixer.shiftDrag')}</kbd> {t('mixer.fine')}</span>
           </div>
           <div className="mixer-2__footer-stats">
+            {chosen.size > 0 && <span className="mixer-2__footer-chosen">{t('mixer.chosen', { count: chosen.size })} <kbd>Esc</kbd></span>}
             <span>{visibleRegularTracks.length}/{regularTracks.length} {t('mixer.channels')}</span>
             {busTracks.length > 0 && <span>{busTracks.length} bus</span>}
           </div>

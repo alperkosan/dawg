@@ -163,6 +163,12 @@ export const useMixerStore = create((set, get) => ({
     MixerService.setMonoState(trackId, newMonoChannels.has(trackId));
   },
 
+  /** The volume or pan of several channels at once. `values`: a Map from the channel to its own. */
+  setChannelLevels: (param, values) => {
+    set(({ mixerTracks }) => ({ mixerTracks: mixerTracks.map((track) => (values.has(track.id) && track[param] !== values.get(track.id) ? { ...track, [param]: values.get(track.id) } : track)) }));
+    for (const [id, value] of values) param === 'volume' ? MixerService.setTrackVolume(id, value) : MixerService.setTrackPan(id, value);
+  },
+
   handleMixerParamChange: (trackId, param, value) => {
     set(state => ({
       mixerTracks: state.mixerTracks.map(track => {

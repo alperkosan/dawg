@@ -36,6 +36,13 @@
   background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.048);
 }
 
+/* Chosen together: they move as one */
+.mixer-channel-2--chosen,
+.mixer-channel-2--chosen:hover {
+  background: rgba(var(--zenith-accent-cool-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px rgba(var(--zenith-accent-cool-rgb), 0.45);
+}
+
 /* Master Strip: slightly wider, anchored matte block */
 .mixer-channel-2--master {
   width: 86px;

@@ -147,6 +147,7 @@ describe('Alt + drag in the rack', () => {
     fireEvent.mouseMove(window, at(4, 60)); // one report for four steps: a straight line down
     expect(heard()).toEqual({ 0: 78, 1: 68, 2: 58, 3: 48, 4: 40 });
     expect(shown()).toBe('Velocity40');
+    expect(screen.getByRole('status').style.left).toBe(`${4.5 * STEP_WIDTH}px`);
     fireEvent.mouseMove(window, at(2, 60));
     expect(heard()).toEqual({ 0: 78, 1: 68, 2: 40, 3: 40, 4: 40 });
     fireEvent.mouseMove(window, at(-9, 60)); fireEvent.mouseMove(window, at(99, 60)); // off the grid on either side
