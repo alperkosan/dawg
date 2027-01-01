@@ -2,6 +2,7 @@ import { Command } from './Command';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { clampVelocity, velocityOf } from '../utils/velocity.js';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import { notesInCell, timeInGroove } from '../utils/stepCells.js';
@@ -35,19 +36,8 @@ export class FillPatternCommand extends Command {
 
         // Determine default pitch and velocity from existing notes or defaults
         const pads = useInstrumentsStore.getState().instruments.find((inst) => inst.id === this.instrumentId)?.pads;
-        let defaultPitch = pads?.[0]?.note ?? 'C4';
-        let defaultVelocity = 100;
-
-        if (currentNotes.length > 0) {
-            const firstNote = currentNotes[0];
-            defaultPitch = firstNote.pitch || 'C4';
-
-            if (firstNote.velocity !== undefined) {
-                defaultVelocity = firstNote.velocity <= 1.0
-                    ? Math.round(firstNote.velocity * 127)
-                    : Math.round(firstNote.velocity);
-            }
-        }
+        const last = currentNotes.at(-1); // as a hit put down by hand: like the last one
+        const defaultPitch = last ? last.pitch || 'C4' : pads?.[0]?.note ?? 'C4', defaultVelocity = clampVelocity(velocityOf(last));
 
         // Prepare new notes list
         let newNotes = this.clearExisting ? [] : [...currentNotes];

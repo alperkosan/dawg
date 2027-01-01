@@ -81,6 +81,16 @@ describe('steps done once more', () => {
   });
 });
 
+it('a new hit is as loud as the one put down last, wherever that one is', () => {
+  const put = (step) => { commandManager.execute(new AddNoteCommand('hat', step)); return song().patterns.p.data.hat.at(-1); };
+  commandManager.execute(Object.assign(new SetVelocityCommand('p', 'hat', [put(12)]), { velocity: 30 }));
+  expect(put(2).velocity).toBe(30); // the first of the row has 80
+  commandManager.execute(Object.assign(new SetVelocityCommand('p', 'hat', [song().patterns.p.data.hat.at(-1)]), { velocity: 110 }));
+  expect(put(14).velocity).toBe(110);
+  commandManager.execute(new AddNoteCommand('empty', 0));
+  expect(song().patterns.p.data.empty[0]).toMatchObject({ velocity: 100, pitch: 'C4' });
+});
+
 it('no way of writing a velocity ends at 1, which would be the loudest', () => {
   expect([-5, 0, 1, 1.4, 2, 64.6, 300].map(clampVelocity)).toEqual([2, 2, 2, 2, 2, 65, 127]);
   expect([{ velocity: 0.5 }, { velocity: 1 }, { velocity: 2 }, {}, undefined].map(velocityOf)).toEqual([63.5, 127, 2, 100, 100]);

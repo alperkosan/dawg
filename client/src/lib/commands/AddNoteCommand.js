@@ -1,6 +1,7 @@
 import { Command } from './Command';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { clampVelocity, velocityOf } from '../utils/velocity.js';
 import EventBus from '../core/EventBus.js';
 import { calculatePatternLoopLength } from '../utils/patternUtils.js';
 import { timeInGroove } from '../utils/stepCells.js';
@@ -85,35 +86,9 @@ export class AddNoteCommand extends Command {
       return '1n';
     };
 
-    // ✅ SMART PITCH DETECTION: Use existing note's pitch if available
-    // This ensures new notes match the instrument's configured pitch
-    let defaultPitch = 'C4'; // Fallback
-    let defaultVelocity = 100; // ✅ FIX: Use MIDI velocity range (0-127), default 100
-
-    if (currentNotes.length > 0) {
-      // Use pitch and velocity from the first existing note
-      const firstNote = currentNotes[0];
-      defaultPitch = firstNote.pitch || 'C4';
-
-      // ✅ FIX: Normalize velocity to 0-127 range
-      // Handle both 0-1 normalized and 0-127 MIDI formats
-      if (firstNote.velocity !== undefined) {
-        if (firstNote.velocity <= 1.0) {
-          // 0-1 normalized format, convert to 0-127
-          defaultVelocity = Math.round(firstNote.velocity * 127);
-        } else {
-          // Already in 0-127 format
-          defaultVelocity = Math.round(firstNote.velocity);
-        }
-      } else {
-        defaultVelocity = 100; // Default MIDI velocity
-      }
-
-      console.log(`📝 AddNoteCommand: Using template from existing notes:`, {
-        pitch: defaultPitch,
-        velocity: defaultVelocity
-      });
-    }
+    // A new hit follows the one put down last: who just wrote a quiet one goes on with quiet ones
+    const last = currentNotes.at(-1);
+    const defaultPitch = last?.pitch || 'C4', defaultVelocity = clampVelocity(velocityOf(last));
 
     const gateLengthInSteps = 1;
     const audioDuration = null;
