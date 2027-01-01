@@ -34,9 +34,10 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     };
 
     if (showMenu) {
-      document.addEventListener('mousedown', handleClickOutside);
+      // Not mousedown: a finger that lets go sends one more, and would close what it has just opened
+      document.addEventListener('pointerdown', handleClickOutside);
     }
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('pointerdown', handleClickOutside);
   }, [showMenu]);
 
   // Validation: Check if send is allowed

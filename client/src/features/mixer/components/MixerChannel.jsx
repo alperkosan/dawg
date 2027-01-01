@@ -292,7 +292,7 @@ const MixerChannelComponent = ({
           }}
           aria-pressed={isMuted}
           aria-label={t('mixer.muteOf', { name: track.name })}
-          title={`${t('mixer.mute')} (M)`}
+          title={`${t(isMaster ? 'mixer.muteMaster' : 'mixer.mute')} (M)`}
         >
           M
         </button>

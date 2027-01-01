@@ -192,7 +192,11 @@ describe('without a mouse', () => {
     touch(arrow, 'pointerdown'); touch(window, 'pointermove', 40); act(() => vi.advanceTimersByTime(600));
     expect(menu()).toBeNull();
     touch(arrow, 'pointerdown'); act(() => vi.advanceTimersByTime(600));
+    touch(window, 'pointerup');
+    fireEvent.mouseDown(arrow); // the echo of the browser
     expect(menu()).not.toBeNull();
+    touch(document.body, 'pointerdown');
+    expect(menu()).toBeNull();
     vi.useRealTimers();
   });
 
