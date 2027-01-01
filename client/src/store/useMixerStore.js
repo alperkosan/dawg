@@ -15,17 +15,35 @@ import { startingSound } from '@/lib/audio/effects/bugu/start';
 import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
+import { heardWithSolo } from '@/lib/audio/mixerRoutes';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
 const deepCloneSettings = (settings) => {
   return JSON.parse(JSON.stringify(settings));
 };
 
-/** Ids of the channels nobody hears now: muted ones, and with a solo all but the soloed. */
+let lastSolo = {};
+/** For the screens: ids of the channels a solo leaves audible, or null without one. The same Set as long as they stay the same. */
+export function soloHeard({ mixerTracks, soloedChannels }) {
+  if (!soloedChannels?.size) return null;
+  if (lastSolo.mixerTracks !== mixerTracks || lastSolo.soloedChannels !== soloedChannels) {
+    const heard = heardWithSolo(mixerTracks, soloedChannels), { heard: old } = lastSolo;
+    lastSolo = { mixerTracks, soloedChannels, heard: old?.size === heard.size && [...heard].every((id) => old.has(id)) ? old : heard };
+  }
+  return lastSolo.heard;
+}
+
+/** Ids of the channels nobody hears now: muted ones, and those a solo leaves out. */
 export function silentChannels() {
   const { mixerTracks, mutedChannels, soloedChannels } = useMixerStore.getState();
-  const outsideSolo = (id) => soloedChannels.size > 0 && id !== 'master' && !soloedChannels.has(id);
-  return new Set(mixerTracks.map((track) => track.id).filter((id) => mutedChannels.has(id) || outsideSolo(id)));
+  const heard = soloHeard({ mixerTracks, soloedChannels });
+  return new Set(mixerTracks.map((track) => track.id).filter((id) => mutedChannels.has(id) || (heard && !heard.has(id))));
+}
+
+/** A solo is heard through the routes of its channel: after a change of them, who is silent has to be settled again. */
+function settleSolo() {
+  const { soloedChannels, mutedChannels, mixerTracks } = useMixerStore.getState();
+  if (soloedChannels.size) MixerService.setSoloState(soloedChannels, mutedChannels, mixerTracks);
 }
 
 export const useMixerStore = create((set, get) => ({
@@ -112,7 +130,7 @@ export const useMixerStore = create((set, get) => ({
     newSoloedChannels.has(trackId) ? newSoloedChannels.delete(trackId) : newSoloedChannels.add(trackId);
     set({ soloedChannels: newSoloedChannels });
     // SES MOTORUNA KOMUT GÖNDER - mutedChannels'ı da gönder ki restore edebilsin
-    MixerService.setSoloState(newSoloedChannels, mutedChannels);
+    MixerService.setSoloState(newSoloedChannels, mutedChannels, get().mixerTracks);
   },
 
   toggleMono: (trackId) => {
@@ -601,6 +619,7 @@ export const useMixerStore = create((set, get) => ({
       }
     }
 
+    settleSolo();
     console.log(`✅ ${type} added: ${newTrack.name} (${newTrack.id})`);
     return newTrack.id;
   },
@@ -664,7 +683,7 @@ export const useMixerStore = create((set, get) => ({
 
     // 🎛️ DYNAMIC MIXER: Remove mixer insert for this track
     MixerService.removeMixerInsert(trackId);
-    MixerService.setSoloState(get().soloedChannels, get().mutedChannels);
+    MixerService.setSoloState(get().soloedChannels, get().mutedChannels, get().mixerTracks);
 
     console.log(`✅ Track removed: ${trackId}`);
   },
@@ -876,6 +895,7 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.createSend(trackId, busId, level, preFader);
     }
 
+    settleSolo();
     console.log(`✅ Send added: ${trackId} → ${busId} (level: ${level}, preFader: ${preFader})`);
   },
 
@@ -911,6 +931,7 @@ export const useMixerStore = create((set, get) => ({
         }
       }
     }
+    settleSolo();
     console.log(`🔀 Routed ${sourceId} exclusively to ${targetId}`);
   },
 
@@ -940,6 +961,7 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.removeSend(trackId, busId);
     }
 
+    settleSolo();
     console.log(`✅ Send removed: ${trackId} → ${busId}`);
   },
 
@@ -1035,6 +1057,7 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.setTrackOutput(trackId, targetId || 'master');
     }
 
+    settleSolo();
     console.log(`✅ Track output set: ${trackId} → ${targetId || 'master'}`);
   },
 

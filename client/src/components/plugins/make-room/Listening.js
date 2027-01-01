@@ -120,7 +120,7 @@ export class Listening {
     }
   }
 
-  _loud() { this._returnOutputs(); const { soloedChannels, mutedChannels } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels); }
+  _loud() { this._returnOutputs(); const { soloedChannels, mutedChannels, mixerTracks } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels, mixerTracks); }
 
   _rest() { if (this.old || this.trial || this.alone) return; this.stops?.forEach((stop) => stop()); this.stops = null; if (current === this) current = null; }
 

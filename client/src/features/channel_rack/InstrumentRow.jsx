@@ -1,6 +1,6 @@
 import React, { useState, memo, useCallback, useMemo } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
-import { useMixerStore } from '@/store/useMixerStore';
+import { soloHeard, useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
@@ -57,8 +57,7 @@ const Row = ({
     )
   );
 
-  const hasAnySolo = useMixerStore((state) => (state.soloedChannels?.size || 0) > 0);
-  const isMutedByOtherSolo = hasAnySolo && !isSoloed;
+  const isMutedByOtherSolo = useMixerStore((state) => soloHeard(state)?.has(instrument.mixerTrackId) === false);
 
   // Only highlight Piano Roll button when Piano Roll is actually open for THIS instrument
   const isPianoRollActive = usePanelsStore(
