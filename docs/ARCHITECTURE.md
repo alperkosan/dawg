@@ -245,7 +245,7 @@ Instrument → MixerInsert → Effect Chain → UnifiedMixer → Master Bus → 
 - **Dropdown**: Selection dropdown
 - **Canvas**: Visualization canvas
 - **PresetBrowser**: Preset browser
-- **PluginContainer**: Plugin container with preset management
+- **Faceplate**: Window of every effect and instrument: presets, A/B, undo
 
 ### Design System
 

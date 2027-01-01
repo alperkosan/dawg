@@ -16,7 +16,6 @@ import { panelRegistry, panelDefinitions } from '@/config/panelConfig';
 import { panelIcon, panelTitle } from '@/config/panelDefinitions';
 import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
-import PluginContainer from '@/components/plugins/container/PluginContainer';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { EffectService } from '@/lib/services/EffectService';
 import { CURSORS, setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
@@ -317,11 +316,7 @@ function WorkspacePanel() {
             // Get the effect node for visualization
             const effectNode = EffectService.getEffectNode(track.id, effect.id);
 
-            // These plugins render their own controls without the shared PluginContainer.
-            const usesV2Container = ['MultiBandEQ', 'ModernDelay', 'OTT', 'ModernReverb', 'Compressor', 'Saturator', 'TidalFilter', 'StardustChorus', 'VortexPhaser', 'OrbitPanner', 'ArcadeCrusher', 'Vinyl', 'Bugu', 'MakeRoom', 'PitchShifter', 'BassEnhancer808', 'TransientDesigner', 'DeEsser', 'Pedalboard', 'HalfTime', 'Limiter', 'Clipper', 'RhythmFX', 'Scratcher', 'Maximizer', 'Imager'].includes(effect.type);
-
-            PanelContent = usesV2Container ? (
-              // v2.0: Plugin has its own container
+            PanelContent = (
               <Suspense fallback={<div className="p-4">Loading UI...</div>}>
                 <PluginUIComponent
                   trackId={track.id}
@@ -331,19 +326,6 @@ function WorkspacePanel() {
                   definition={definition}
                 />
               </Suspense>
-            ) : (
-              // v1.0: Wrap with PluginContainer
-              <PluginContainer trackId={track.id} effect={effect} definition={definition}>
-                <Suspense fallback={<div className="p-4">Loading UI...</div>}>
-                  <PluginUIComponent
-                    trackId={track.id}
-                    effect={effect}
-                    effectNode={effectNode}
-                    onChange={handlePluginChange}
-                    definition={definition}
-                  />
-                </Suspense>
-              </PluginContainer>
             );
 
           } else {
