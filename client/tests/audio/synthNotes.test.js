@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
@@ -293,6 +293,108 @@ describe('keys held on a mono sound', () => {
       instrument.noteOff(36, 0.5);
       expect(sounds(voice)).toBe(false);
     });
+  });
+});
+
+describe.each(SYNTHS)('a poly %s, notes of one pitch that overlap', (_, Instrument, type) => {
+  const poly = (more) => play(Instrument, type, { voiceMode: 'poly', ...more });
+  const sounding = (context) => madeOf(context, 'Oscillator').filter((node) => node.started > 0 && node.stopped === null).map((node) => node.started);
+  afterEach(() => vi.useRealTimers());
+
+  // [start, end], as a list of ons and offs in the order they sound
+  it.each([
+    ['one reaches into the next', [[0.1, 0.21], [0.2, 0.3]]],
+    ['three in a chain', [[0.1, 0.21], [0.2, 0.31], [0.3, 0.4]]],
+    ['a short one inside a long one', [[0.1, 0.9], [0.3, 0.4]]],
+    ['two at once', [[0.1, 0.3], [0.1, 0.5]]],
+    ['one after the other', [[0.1, 0.2], [0.2, 0.3]]],
+  ])('end in the studio when they do in an export: %s', async (_, notes) => {
+    const ends = async (exported) => {
+      const { context, instrument } = await poly();
+      instrument._isOfflineContext = () => exported;
+      notes.flatMap(([on, off]) => [[on, 1], [off, 0]]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+        .forEach(([time, on]) => (on ? instrument.noteOn(36, 100, time) : instrument.noteOff(36, time)));
+      return madeOf(context, 'Oscillator').filter((node) => node.started > 0).map((node) => [node.started, node.stopped]);
+    };
+    const studio = await ends(false);
+    expect(studio).toHaveLength(notes.length);
+    expect(studio).toEqual(await ends(true));
+  });
+
+  it('leave the second one sounding when the first one ends, and nothing after both', async () => {
+    vi.useFakeTimers();
+    const { context, instrument } = await poly();
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOn(36, 100, 0.2);
+    instrument.noteOff(36, 0.21);
+    vi.advanceTimersByTime(3000); // the first one is taken out of the graph
+    expect(sounding(context)).toEqual([0.2]);
+    expect(instrument.isPlaying).toBe(true);
+    expect([...instrument.voices.values()].map((voice) => voice.isPlaying)).toEqual([true]);
+    instrument.noteOff(36, 0.3);
+    vi.advanceTimersByTime(3000);
+    expect(sounding(context)).toEqual([]);
+    expect([instrument.voices.size, instrument.activeNotes.size, instrument._releasingVoices.size, instrument.isPlaying]).toEqual([0, 0, 0, false]);
+  });
+
+  it.each(['stopAll', 'allNotesOff', 'noteOff'])('are all silenced by %s(), and the next note ends as it should', async (silence) => {
+    vi.useFakeTimers();
+    const { context, instrument } = await poly();
+    for (const time of [0.1, 0.2, 0.3]) instrument.noteOn(36, 100, time);
+    const voices = [...instrument.voices.values()];
+    expect(voices).toHaveLength(3);
+    const ended = voices.map((voice) => vi.spyOn(voice, silence === 'stopAll' ? 'dispose' : 'noteOff'));
+    instrument[silence]();
+    for (const end of ended) expect(end).toHaveBeenCalled();
+    vi.advanceTimersByTime(3000);
+    const before = sounding(context).length;
+    instrument.noteOn(36, 100, 4);
+    instrument.noteOff(36, 4.1);
+    expect(sounding(context)).toHaveLength(before);
+    vi.advanceTimersByTime(8000);
+    expect(instrument.voices.size).toBe(0);
+  });
+
+  it('follow a dial, the earlier one too', async () => {
+    const { instrument } = await poly();
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOn(36, 100, 0.2);
+    const turned = [...instrument.voices.values()].map((voice) => vi.spyOn(voice, 'setFilter'));
+    instrument.updateParameters({ filterSettings: { cutoff: 500 } });
+    expect(turned).toHaveLength(2);
+    for (const turn of turned) expect(turn).toHaveBeenCalled();
+  });
+
+  it.each([['poly', 'mono'], ['mono', 'poly']])('end when the sound goes from %s to %s, and so does what comes after', async (from, to) => {
+    const { context, instrument } = await poly({ voiceMode: from });
+    for (const mode of [to, from]) {
+      const at = context.currentTime;
+      instrument.noteOn(36, 100, at + 0.1);
+      instrument.noteOn(36, 100, at + 0.2);
+      instrument.updateParameters({ voiceMode: mode });
+      expect(sounding(context)).toEqual([]);
+      for (const time of [0.3, 0.4]) instrument.noteOff(36, at + time); // for notes of the other mode
+      context.currentTime += 1;
+    }
+    instrument.noteOn(36, 100, 3);
+    expect(sounding(context)).toEqual([3]);
+    instrument.noteOff(36, 3.1);
+    expect(sounding(context)).toEqual([]);
+  });
+
+  // The end of a voice that made room comes all the same
+  it('do not pay for a voice that was taken away', async () => {
+    const { context, instrument } = await poly();
+    instrument.maxVoices = 2;
+    instrument.noteOn(36, 100, 0.1);
+    instrument.noteOn(40, 100, 0.2);
+    instrument.noteOn(43, 100, 0.3); // takes the voice of the first
+    instrument.noteOff(40, 0.35);
+    instrument.noteOn(36, 100, 0.4);
+    instrument.noteOff(36, 0.45); // of the first
+    expect(sounding(context)).toContain(0.4);
+    instrument.noteOff(36, 0.5);
+    expect(sounding(context)).not.toContain(0.4);
   });
 });
 

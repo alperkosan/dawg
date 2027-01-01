@@ -13,6 +13,7 @@ import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { handOver, silence } from './handOver.js';
 import { liftKey, pressKey } from './heldKeys.js';
+import { endBeforeModeChange, endEarlier, nextToEnd, queueNote, stepAside } from './overlaps.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getZenithPreset } from '../../synth/zenithPresets.js';
 
@@ -35,7 +36,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         this._releasingVoices = new Set(); // Track retriggered/stolen voices awaiting dispose so stopAll() kills them too
         this._releasedAt = new Map(); // midiNote -> AudioContext release start time (for release-priority stealing & chord transitions)
         this._offlineVoices = []; // Track all voices created during OfflineAudioContext rendering
-        this._offlineNoteQueues = new Map(); // midiNote -> Array<ZenithSynth> FIFO for offline noteOff matching
+        this._noteQueues = new Map(); // midiNote -> voices waiting for their end, see overlaps.js
 
         // Master output + built-in studio stereo FX bus
         this.masterGain = null;
@@ -337,12 +338,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 
                     this._offlineVoices.push(voice);
-                    let queue = this._offlineNoteQueues.get(midiNote);
-                    if (!queue) {
-                        queue = [];
-                        this._offlineNoteQueues.set(midiNote, queue);
-                    }
-                    queue.push(voice);
+                    queueNote(this._noteQueues, midiNote, voice);
                     this._trackNoteOn(midiNote, velocity, time);
                     return;
                 }
@@ -351,10 +347,12 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 // so transitions (e.g. Act IV -> Act V) don't double-stack 100+ raw oscillators for 2.5s
                 this._crossfadeReleasingPadVoices(time);
 
-                // Handle retriggering (realtime)
+                // A note of this pitch is still held: it goes on until its own end
+                if (this.voices.get(midiNote)?.isPlaying && !this._releasedAt.has(midiNote)) stepAside(this.voices, midiNote);
+
+                // One that rings out makes room (realtime)
                 if (this.voices.has(midiNote)) {
                     const oldVoice = this.voices.get(midiNote);
-                    const wasReleasing = this._releasedAt.has(midiNote) || oldVoice?.isPlaying === false;
                     this._releasedAt.delete(midiNote);
 
                     // Cancel pending timeout
@@ -370,17 +368,13 @@ export class ZenithSynthInstrument extends BaseInstrument {
                         // An earlier note of this pitch may still be ringing into the next chord.
                         // Keep its scheduled release, as in export, unless the voice budget is exhausted.
                         let disposeAfter;
-                        if (wasReleasing && Number.isFinite(oldVoice.stopsAt)
+                        if (Number.isFinite(oldVoice.stopsAt)
                             && !this.lowLoadMode && this._releasingVoices.size <= this.maxVoices) {
                             disposeAfter = Math.max(0, oldVoice.stopsAt - this.audioContext.currentTime);
-                        } else if (wasReleasing && typeof oldVoice.fastStop === 'function') {
+                        } else {
                             const fadeSec = 0.12;
                             oldVoice.fastStop(time, fadeSec);
                             disposeAfter = futureOffset + fadeSec + 0.08;
-                        } else {
-                            oldVoice.noteOff(time);
-                            const presetRelease = this.preset?.amplitudeEnvelope?.release || 1.0;
-                            disposeAfter = futureOffset + Math.min(1.5, oldVoice.amplitudeEnvelope?.releaseTime || presetRelease) + 0.1;
                         }
                         // Key by voice, as several tails may now share the same pitch.
                         this.voiceTimeouts.set(oldVoice, setTimeout(() => {
@@ -443,6 +437,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
 
                 this.voices.set(midiNote, voice);
+                queueNote(this._noteQueues, midiNote, voice);
                 this._releasedAt.delete(midiNote);
                 if (verbose) {
                     console.log(`✅ Voice created and stored. Total voices: ${this.voices.size}`);
@@ -497,13 +492,18 @@ export class ZenithSynthInstrument extends BaseInstrument {
                     // Polyphonic mode: Stop specific voice
                     const isOffline = this._isOfflineContext();
                     if (isOffline) {
-                        const queue = this._offlineNoteQueues.get(midiNote);
-                        const voice = queue && queue.length > 0 ? queue.shift() : null;
+                        const voice = nextToEnd(this._noteQueues, midiNote);
                         if (voice) {
                             // Schedule release envelope & oscillator stop WITHOUT synchronous dispose()
                             voice.noteOff(time, releaseVelocity);
                         }
                         this._trackNoteOff(midiNote);
+                        return;
+                    }
+
+                    const first = nextToEnd(this._noteQueues, midiNote);
+                    if (first && first !== this.voices.get(midiNote)) {
+                        endEarlier(this, first, time, releaseVelocity);
                         return;
                     }
 
@@ -565,6 +565,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
                 });
 
                 this.activeNotes.clear();
+                this._noteQueues.clear();
                 this._isPlaying = false;
             }
 
@@ -583,6 +584,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
 
         this.voiceTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
         this.voiceTimeouts.clear();
+        this._noteQueues.clear();
 
         const isMono = this.preset?.voiceMode === 'mono';
 
@@ -664,6 +666,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
         this._releasedAt.clear();
 
         this.voices.clear();
+        this._noteQueues.clear();
         this.activeNotes.clear();
         this._isPlaying = false;
 
@@ -682,6 +685,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             return;
         }
 
+        endBeforeModeChange(this, newPreset.voiceMode);
         this.presetName = presetName;
         this.preset = newPreset;
         this._holdRecordings();
@@ -740,6 +744,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             }
         }
         if (updates.voiceMode !== undefined) {
+            endBeforeModeChange(this, updates.voiceMode);
             this.preset.voiceMode = updates.voiceMode;
         }
         if (updates.portamento !== undefined) {
@@ -845,7 +850,7 @@ export class ZenithSynthInstrument extends BaseInstrument {
             });
             this._offlineVoices = [];
         }
-        this._offlineNoteQueues?.clear();
+        this._noteQueues.clear();
 
         if (this.masterGain) {
             try {

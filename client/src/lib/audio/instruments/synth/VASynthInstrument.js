@@ -11,6 +11,7 @@ import { SynthMasterFX } from '../../synth/SynthMasterFX.js';
 import { BaseInstrument } from '../base/BaseInstrument.js';
 import { handOver, silence } from './handOver.js';
 import { liftKey, pressKey } from './heldKeys.js';
+import { endBeforeModeChange, endEarlier, nextToEnd, queueNote, stepAside } from './overlaps.js';
 import { patchToPreset } from '../../synth/synthPatch.js';
 import { getPreset } from '../../synth/presets.js';
 
@@ -51,7 +52,7 @@ export class VASynthInstrument extends BaseInstrument {
         this.noteCount = 0; // since the song started, see noteRandom
         this.voiceTimeouts = new Map(); // midiNote -> timeoutId (for cleanup)
         this._offlineVoices = [];
-        this._offlineNoteQueues = new Map();
+        this._noteQueues = new Map(); // midiNote -> voices waiting for their end, see overlaps.js
         this._releasingVoices = new Set(); // mono voices the next note takes over from
 
         // Master output
@@ -289,15 +290,13 @@ export class VASynthInstrument extends BaseInstrument {
                     }
                     voice.noteOn(midiNote, velocity, time, this._voiceParams(extendedParams));
                     this._offlineVoices.push(voice);
-                    let queue = this._offlineNoteQueues.get(midiNote);
-                    if (!queue) {
-                        queue = [];
-                        this._offlineNoteQueues.set(midiNote, queue);
-                    }
-                    queue.push(voice);
+                    queueNote(this._noteQueues, midiNote, voice);
                     this._trackNoteOn(midiNote, velocity, time);
                     return;
                 }
+
+                // A note of this pitch is still held: it goes on until its own end, unless the sound cuts itself
+                if (this.voices.get(midiNote)?.isPlaying && !this.preset?.cutItself) stepAside(this.voices, midiNote);
 
                 // ✅ RETRIGGER HANDLING: Respect instrument's cutItself parameter
                 if (this.voices.has(midiNote)) {
@@ -390,8 +389,8 @@ export class VASynthInstrument extends BaseInstrument {
                 // Check polyphony limit
                 if (this.voices.size >= this.maxVoices) {
                     // Voice stealing: stop oldest voice
-                    const oldestNote = Array.from(this.voices.keys())[0];
-                    this.noteOff(oldestNote);
+                    const [oldest, oldestVoice] = this.voices.entries().next().value;
+                    this._letGo(oldest, oldestVoice, this.audioContext.currentTime);
                 }
 
                 // Create new voice for this note
@@ -417,6 +416,7 @@ export class VASynthInstrument extends BaseInstrument {
 
                 // Store voice
                 this.voices.set(midiNote, voice);
+                queueNote(this._noteQueues, midiNote, voice);
                 console.log(`🎹 VASynth noteOn: midiNote=${midiNote}, velocity=${velocity}, voices.size=${this.voices.size}, instrumentName=${this.name}`);
             }
 
@@ -426,6 +426,23 @@ export class VASynthInstrument extends BaseInstrument {
         } catch (error) {
             console.error(`❌ VASynth noteOn failed:`, error);
         }
+    }
+
+    /** Ends a voice and takes it out once it has faded. `key`: its place in `voices`. */
+    _letGo(key, voice, time, releaseVelocity = null) {
+        clearTimeout(this.voiceTimeouts.get(key));
+        voice.noteOff(time, releaseVelocity);
+
+        const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
+        const futureOffset = Math.max(0, time - this.audioContext.currentTime);
+        this.voiceTimeouts.set(key, setTimeout(() => {
+            if (this.voices.get(key) === voice) {
+                this.voices.delete(key);
+            }
+            voice.dispose();
+            this.voiceTimeouts.delete(key);
+            this._trackNoteOff(key);
+        }, (futureOffset + releaseTime + 0.1) * 1000));
     }
 
     /**
@@ -467,12 +484,17 @@ export class VASynthInstrument extends BaseInstrument {
                 } else {
                     // ✅ POLYPHONIC MODE: Stop specific voice
                     if (this._isOfflineContext()) {
-                        const queue = this._offlineNoteQueues.get(midiNote);
-                        const voice = queue && queue.length > 0 ? queue.shift() : null;
+                        const voice = nextToEnd(this._noteQueues, midiNote);
                         if (voice) {
                             voice.noteOff(time, releaseVelocity);
                         }
                         this._trackNoteOff(midiNote);
+                        return;
+                    }
+
+                    const first = nextToEnd(this._noteQueues, midiNote);
+                    if (first && first !== this.voices.get(midiNote)) {
+                        endEarlier(this, first, time, releaseVelocity);
                         return;
                     }
 
@@ -481,20 +503,7 @@ export class VASynthInstrument extends BaseInstrument {
                     console.log(`🔴 VASynth noteOff: instrumentName=${this.name}, midiNote=${midiNote}, hasVoice=${!!voice}, voices.size=${this.voices.size}, voices.keys=[${Array.from(this.voices.keys()).join(',')}]`);
 
                     if (voice) {
-                        voice.noteOff(time, releaseVelocity);
-
-                        const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
-                        const futureOffset = Math.max(0, time - this.audioContext.currentTime);
-                        const timeoutId = setTimeout(() => {
-                            if (this.voices.get(midiNote) === voice) {
-                                this.voices.delete(midiNote);
-                            }
-                            voice.dispose();
-                            this.voiceTimeouts.delete(midiNote);
-                            this._trackNoteOff(midiNote);
-                        }, (futureOffset + releaseTime + 0.1) * 1000);
-
-                        this.voiceTimeouts.set(midiNote, timeoutId);
+                        this._letGo(midiNote, voice, time, releaseVelocity);
                     } else {
                         console.warn(`⚠️ VASynth noteOff: No voice found for midiNote=${midiNote}`);
                     }
@@ -514,6 +523,7 @@ export class VASynthInstrument extends BaseInstrument {
                     } else {
                         const releaseTime = voice.amplitudeEnvelope?.releaseTime || 0.5;
                         const timeoutId = setTimeout(() => {
+                            if (this.voices.get(note) === voice) this.voices.delete(note);
                             voice.dispose();
                         }, (releaseTime + 0.1) * 1000);
 
@@ -524,6 +534,7 @@ export class VASynthInstrument extends BaseInstrument {
                 // ✅ Don't clear voices immediately - let timeouts handle it
                 // But clear tracking state
                 this.activeNotes.clear();
+                this._noteQueues.clear();
                 this._isPlaying = false;
             }
 
@@ -546,6 +557,7 @@ export class VASynthInstrument extends BaseInstrument {
         // ✅ Cancel all pending timeouts
         this.voiceTimeouts.forEach(timeoutId => clearTimeout(timeoutId));
         this.voiceTimeouts.clear();
+        this._noteQueues.clear();
 
         // ✅ CRITICAL FIX: For mono mode, immediately dispose voice to prevent playback issues on loop restart
         // Mono voice reuse can cause problems when voice is in release phase during new loop
@@ -644,7 +656,7 @@ export class VASynthInstrument extends BaseInstrument {
             });
             this._offlineVoices = [];
         }
-        this._offlineNoteQueues?.clear();
+        this._noteQueues.clear();
         this.activeNotes.clear();
         this._isPlaying = false;
 
@@ -663,6 +675,7 @@ export class VASynthInstrument extends BaseInstrument {
             return;
         }
 
+        endBeforeModeChange(this, newPreset.voiceMode);
         this.presetName = presetName;
         this.preset = newPreset;
 
@@ -687,6 +700,8 @@ export class VASynthInstrument extends BaseInstrument {
             this.preset.voicing = updates.voicing;
             this.voices.forEach((voice) => voice.setVoicing(updates.voicing));
         }
+
+        if (updates.voiceMode !== undefined) endBeforeModeChange(this, updates.voiceMode);
 
         // Update preset data first (for future voices)
         if (updates.oscillatorSettings) {
@@ -839,7 +854,7 @@ export class VASynthInstrument extends BaseInstrument {
             });
             this._offlineVoices = [];
         }
-        this._offlineNoteQueues?.clear();
+        this._noteQueues.clear();
 
         // Disconnect master gain
         if (this.masterGain) {
