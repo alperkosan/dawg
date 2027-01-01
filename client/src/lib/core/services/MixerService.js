@@ -175,6 +175,13 @@ export class MixerService {
         const insert = this.mixerInserts.get(insertId);
         if (!insert) return false;
 
+        // Whoever played into it must not keep a way to a channel that is gone
+        for (const [id, other] of this.mixerInserts) {
+            if (other === insert) continue;
+            other.removeSend?.(insertId);
+            if (other.routedBusId === insertId) this.routeInsertToMaster(id);
+        }
+
         try {
             // insert.disconnect() doesn't exist on MixerInsert wrapper
             if (typeof insert.dispose === 'function') {

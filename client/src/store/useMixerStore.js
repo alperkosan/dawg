@@ -554,12 +554,14 @@ export const useMixerStore = create((set, get) => ({
 
   addTrack: (type = 'track') => {
     const { mixerTracks } = get();
-    const tracksOfType = mixerTracks.filter(t => t.type === type);
-    const nextNumber = tracksOfType.length + 1;
+    const names = new Set(mixerTracks.map((t) => t.name));
+    const label = type === 'bus' ? 'Bus' : 'Track';
+    let nextNumber = mixerTracks.filter(t => t.type === type).length + 1;
+    while (names.has(`${label} ${nextNumber}`)) nextNumber++;
 
     const newTrack = {
-      id: type === 'bus' ? `bus-${nextNumber}` : `${type}-${uuidv4()}`,
-      name: type === 'bus' ? `Bus ${nextNumber}` : `Track ${nextNumber}`,
+      id: `${type}-${uuidv4()}`, // never one that was used before: sends and automation would find the wrong channel
+      name: `${label} ${nextNumber}`,
       type: type,
       volume: 0,
       pan: 0,
@@ -626,8 +628,11 @@ export const useMixerStore = create((set, get) => ({
       });
     }
 
+    storeManager.sendInstrumentsToMaster(trackId);
+
     // Remove sends to this track from all other tracks
     set(state => {
+      const without = (ids) => (ids.has(trackId) ? new Set([...ids].filter((id) => id !== trackId)) : ids);
       const newTracks = state.mixerTracks
         .filter(t => t.id !== trackId)
         .map(t => {
@@ -649,12 +654,17 @@ export const useMixerStore = create((set, get) => ({
 
       return {
         mixerTracks: newTracks,
-        activeChannelId: newActiveId
+        activeChannelId: newActiveId,
+        // A solo without a channel would keep everything else silent, and no button to end it
+        soloedChannels: without(state.soloedChannels),
+        mutedChannels: without(state.mutedChannels),
+        monoChannels: without(state.monoChannels)
       };
     });
 
     // 🎛️ DYNAMIC MIXER: Remove mixer insert for this track
     MixerService.removeMixerInsert(trackId);
+    MixerService.setSoloState(get().soloedChannels, get().mutedChannels);
 
     console.log(`✅ Track removed: ${trackId}`);
   },
