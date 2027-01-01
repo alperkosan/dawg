@@ -26,6 +26,9 @@ import {
   Ear,
 } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { PANEL_IDS } from '@/config/constants';
+import { activePanel } from '@/lib/utils/windowManager';
+import { usePanelsStore } from '@/store/usePanelsStore';
 import { TitleBar } from '@/components/layout/TitleBar';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
 import { MixerChannel } from './components/MixerChannel';
@@ -234,9 +237,16 @@ const Mixer = ({ isVisible = true }) => {
       ) {
         return false;
       }
+      // The keys belong to the window touched last, and with Ctrl or Alt to the whole studio
+      if (!isMobile && activePanel(usePanelsStore.getState()) !== PANEL_IDS.MIXER) return false;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
 
       const currentTrack = mixerTracks.find(tr => tr.id === activeChannelId);
       if (!currentTrack) return false;
+      if (e.repeat && ['m', 's', 'delete', 'backspace'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        return true;
+      }
 
       switch (e.key.toLowerCase()) {
         case 'm':
@@ -276,12 +286,12 @@ const Mixer = ({ isVisible = true }) => {
       return false;
     };
 
-    ShortcutManager.registerContext('MIXER', SHORTCUT_PRIORITY.CONTEXTUAL, {
+    ShortcutManager.registerContext('MIXER', SHORTCUT_PRIORITY.CONTEXTUAL + 2, { // before the arrangement, which takes S and M whenever it is open
       onKeyDown: handleKeyDown
     });
 
     return () => ShortcutManager.unregisterContext('MIXER');
-  }, [activeChannelId, mixerTracks, toggleMute, toggleSolo, navigateChannel]);
+  }, [activeChannelId, mixerTracks, isMobile, toggleMute, toggleSolo, navigateChannel]);
 
   const handleConfirmDelete = useCallback(() => {
     if (pendingDeleteTrack) {
@@ -596,14 +606,10 @@ const Mixer = ({ isVisible = true }) => {
       {/* Obsidian Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={Boolean(pendingDeleteTrack)}
-        title="Kanalı Sil"
-        message={
-          pendingDeleteTrack
-            ? `"${pendingDeleteTrack.name}" mikser kanalını ve üzerindeki efektleri silmek istediğine emin misin?`
-            : ''
-        }
-        confirmText="Sil"
-        cancelText="Vazgeç"
+        title={t('mixer.removeTitle')}
+        message={pendingDeleteTrack ? t('mixer.removeAsk', { name: pendingDeleteTrack.name }) : ''}
+        confirmText={t('mixer.remove')}
+        cancelText={t('mixer.removeCancel')}
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={() => setPendingDeleteTrack(null)}
