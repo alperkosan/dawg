@@ -6,6 +6,7 @@ import { PEAKS, RecordedOsc, isRecorded, loadForListening, loadRecordings, recor
 import { RECORDED_PRESETS } from '@/lib/audio/synth/recordedPresets.js';
 import { RECORDED_LEADS } from '@/lib/audio/synth/recordedLeads.js';
 import { RECORDED_BASSES } from '@/lib/audio/synth/recordedBasses.js';
+import { RECORDED_KALIMBAS } from '@/lib/audio/synth/recordedKalimbas.js';
 import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
 import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
 
@@ -151,5 +152,17 @@ describe('the recorded basses of Nova', () => {
     expect(recorded.every(isRecorded)).toBe(true);
     expect(recorded.every((o) => o.octave === 1)).toBe(true);
     expect(slots.filter((o) => o.waveform !== 'recording').every((o) => o.octave === 0)).toBe(true);
+  });
+});
+
+describe('the kalimbas of Nova', () => {
+  it.each(Object.entries(RECORDED_KALIMBAS))('%s is one recording and a tine that rings for a moment', (name, { oscillators, filterEnvelope, modulation }) => {
+    const [body, tine, ...rest] = oscillators.filter((o) => o.enabled);
+    expect(rest).toEqual([]); // a second body at this pitch would take notes away
+    expect(isRecorded(body)).toBe(true);
+    expect(2 ** (tine.octave + tine.semitone / 12)).toBeCloseTo(5.66, 1);
+    expect(filterEnvelope).toMatchObject({ sustain: 0 });
+    expect(filterEnvelope.decay).toBeLessThan(0.2);
+    expect(modulation.some((m) => m.source === 'env_1' && m.destination === 'osc.2.level')).toBe(true);
   });
 });

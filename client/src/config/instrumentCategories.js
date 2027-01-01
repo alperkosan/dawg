@@ -231,6 +231,8 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-slow-rain-marimba', name: 'Rain Marimba', presetName: 'Slow Rain Marimba', added: '2027-01-01', color: '#5f9ea8' },
       { id: 'nova-moss-and-bark-mallet', name: 'Moss Mallet', presetName: 'Moss And Bark Mallet', added: '2027-01-01', color: '#7d9a5b' },
       { id: 'nova-cedar-step-mallet', name: 'Cedar Mallet', presetName: 'Cedar Step Mallet', added: '2027-01-01', color: '#b0784f' },
+      { id: 'nova-river-thumb-kalimba', name: 'Thumb Kalimba', presetName: 'River Thumb Kalimba', added: '2027-01-02', color: '#4f9d8f' },
+      { id: 'nova-soft-wood-kalimba', name: 'Soft Kalimba', presetName: 'Soft Wood Kalimba', added: '2027-01-02', color: '#c08a5a' },
     ],
   },
   lead: {

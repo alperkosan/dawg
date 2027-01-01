@@ -17,6 +17,7 @@ import { MOTION_PRESETS } from './motionPresets.js';
 import { RECORDED_PRESETS } from './recordedPresets.js';
 import { RECORDED_LEADS } from './recordedLeads.js';
 import { RECORDED_BASSES } from './recordedBasses.js';
+import { RECORDED_KALIMBAS } from './recordedKalimbas.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
 import { NOVA_TRIMS } from './presetTrims.js';
@@ -66,6 +67,7 @@ export const ZENITH_PRESETS = {
   ...RECORDED_PRESETS,
   ...RECORDED_LEADS,
   ...RECORDED_BASSES,
+  ...RECORDED_KALIMBAS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -958,6 +960,7 @@ export function getZenithPresetsByCategory() {
       'Skyline Trance Pluck', 'Harp Arpeggio', 'Cyber Marimba', 'Muted Guitar Pluck',
       'Lagos Sunset Pluck', 'Midnight Drill Bell', 'Satin Arp Pluck', 'Hyper Bubble Pluck', 'Paper Harp',
       'Still Water Harp', 'Slow Rain Marimba', 'Moss And Bark Mallet', 'Cedar Step Mallet',
+      'River Thumb Kalimba', 'Soft Wood Kalimba',
     ],
     Lead: [
       'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',

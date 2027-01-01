@@ -57,6 +57,8 @@ export const NOVA_TRIMS = {
   'Canyon Wire Lead': 3.7,
   'Soft Moon Lead': 0.2,
   'Dusk Keys Lead': 6.5,
+  'River Thumb Kalimba': 3,
+  'Soft Wood Kalimba': 3.3,
   'Deep Wood Bass': 1,
   'Night Saw Bass': 1.5,
   'Round Pulse Bass': 4.3,
