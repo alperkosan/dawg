@@ -158,24 +158,28 @@ export const MULTI_SAMPLER_PRESETS = {
       // In front of a layered sound only: by themselves they are not yet as good as the others
       { id: 'harp', name: 'Harp', added: '2026-12-31', color: '#a3e635', multiSamples: STUDIO_RECORDINGS.harp, ...dieAway(2200), layeredOnly: true },
       { id: 'marimba', name: 'Marimba', added: '2026-12-31', color: '#ea580c', multiSamples: STUDIO_RECORDINGS.marimba, ...dieAway(900), layeredOnly: true },
-      // The first generation stays for the ones who like it
+      // The first generation, nine short recordings each. No longer offered: in blind turns far behind the Rhodes, the Spanish
+      // Guitar and the Chamber Strings. What was saved with them sounds as it did
       {
         id: 'velvet-rhodes-mk1',
         name: 'Velvet Keys',
         color: '#a855f7',
         multiSamples: makeNineKeyMap('rhodes'),
+        retired: true,
       },
       {
         id: 'acoustic-nylon-guitar',
         name: 'Nylon Guitar',
         color: '#10b981',
         multiSamples: makeNineKeyMap('nylon'),
+        retired: true,
       },
       {
         id: 'cinematic-ensemble-strings',
         name: 'Cinema Strings',
         color: '#3b82f6',
         multiSamples: makeNineKeyMap('strings'),
+        retired: true,
       },
     ],
   },

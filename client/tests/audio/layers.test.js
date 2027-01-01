@@ -45,11 +45,19 @@ describe('what a layered sound is made of', () => {
     expect([backOf(null), backOf('rec:gone'), backId(null), backId({})]).toEqual([null, null, null, null]);
   });
 
+  it('no longer offers the first generation, but still knows it in what was saved with it', () => {
+    for (const id of ['velvet-rhodes-mk1', 'acoustic-nylon-guitar', 'cinematic-ensemble-strings']) {
+      const before = recordingById(id);
+      expect(RECORDINGS.some((recording) => recording.id === id)).toBe(false);
+      expect(recordingOf({ multiSamples: before.multiSamples })).toBe(id);
+      expect(before.multiSamples).toHaveLength(9);
+    }
+  });
+
   it('has something ready for every studio recording, about half of it with a recording behind', () => {
     const fronts = new Set(LAYERED_PRESETS.map((preset) => preset.front));
-    const older = ['velvet-rhodes-mk1', 'acoustic-nylon-guitar', 'cinematic-ensemble-strings'];
     const alone = ['chamber-strings']; // a whole section already; nothing was designed behind it yet
-    expect(RECORDINGS.map(({ id }) => id).filter((id) => !fronts.has(id))).toEqual([...alone, ...older]);
+    expect(RECORDINGS.map(({ id }) => id).filter((id) => !fronts.has(id))).toEqual(alone);
     const recorded = LAYERED_PRESETS.filter(({ patch }) => patch.back.recording).length;
     expect(recorded / LAYERED_PRESETS.length).toBeGreaterThan(0.4);
     for (const key of ['id', 'name', 'color']) expect(new Set(LAYERED_PRESETS.map((preset) => preset[key])).size).toBe(LAYERED_PRESETS.length);
