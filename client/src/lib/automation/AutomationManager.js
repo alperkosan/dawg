@@ -173,10 +173,10 @@ export class AutomationManager {
         this.setLanes(patternId, instrumentId, old ? lanes.map(l => (l === old ? lane : l)) : [...lanes, lane]);
     }
 
-    /** Lanes belong to a pattern, so its copy gets copies. */
-    copyLanes(patternId, instrumentId, toPatternId) {
+    /** Lanes belong to a pattern and a channel, so the copy of either gets copies. */
+    copyLanes(patternId, instrumentId, toPatternId, toInstrumentId = instrumentId) {
         const lanes = this.getLanes(patternId, instrumentId).map(({ ccNumber, name, ccData }) => new AutomationLane(ccNumber, name, ccData.clone()));
-        if (lanes.length) this.setLanes(toPatternId, instrumentId, lanes);
+        if (lanes.length) this.setLanes(toPatternId, toInstrumentId, lanes);
     }
 
     /**

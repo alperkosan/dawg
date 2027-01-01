@@ -2,10 +2,13 @@ import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { useState, useCallback } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useProjectAudioStore } from '@/store/useProjectAudioStore';
-import { channelFromAsset } from '@/lib/audio/sampleChannel';
+import { channelFromAsset, sourceFromAsset } from '@/lib/audio/sampleChannel';
 import { useFileBrowserStore } from '@/store/useFileBrowserStore';
 
-export const useSampleDrop = () => {
+/** A sound dropped on the rack becomes a channel. On the head of a channel it takes the place of the sound in there. */
+export const useSampleDrop = (onReplace) => {
+    const [overChannel, setOverChannel] = useState(null);
+    const channelAt = useCallback((e) => (onReplace && e.target.closest?.('[data-instrument-id]')?.dataset.instrumentId) || null, [onReplace]);
     const [isNativeDragOver, setIsNativeDragOver] = useState(false);
     const handleAddNewInstrument = useInstrumentsStore(state => state.handleAddNewInstrument);
 
@@ -13,7 +16,8 @@ export const useSampleDrop = () => {
         e.preventDefault();
         e.stopPropagation();
         setIsNativeDragOver(true);
-    }, []);
+        setOverChannel(channelAt(e));
+    }, [channelAt]);
 
     const handleNativeDragEnter = useCallback((e) => {
         e.preventDefault();
@@ -26,6 +30,7 @@ export const useSampleDrop = () => {
         e.stopPropagation();
         if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget)) {
             setIsNativeDragOver(false);
+            setOverChannel(null);
         }
     }, []);
 
@@ -34,12 +39,17 @@ export const useSampleDrop = () => {
         e.preventDefault();
         e.stopPropagation();
         setIsNativeDragOver(false);
+        setOverChannel(null);
+        const channel = channelAt(e);
+        // Several files: the first one goes into the channel, the others get one each
+        let free = channel;
+        const put = (source) => { if (free) { onReplace(free, source); free = null; } else handleAddNewInstrument(source); };
 
         // Files from the computer go into the library first: the project then finds them again anywhere
         if (e.dataTransfer.files.length) {
             const sounds = await useFileBrowserStore.getState().uploadFiles(e.dataTransfer.files);
             if (signal.aborted) return;
-            sounds.forEach(({ name, url }) => handleAddNewInstrument({ name, url, type: 'sample' }));
+            sounds.forEach(({ name, url }) => put({ name, url, type: 'sample' }));
             return;
         }
 
@@ -47,7 +57,11 @@ export const useSampleDrop = () => {
         const assetId = e.dataTransfer.getData('application/x-dawg-audio');
         if (assetId) {
             const name = useProjectAudioStore.getState().samples.find((s) => s.assetId === assetId)?.name;
-            await channelFromAsset(assetId, { name });
+            if (!channel) await channelFromAsset(assetId, { name });
+            else {
+                const source = await sourceFromAsset(assetId, { name });
+                if (source && !signal.aborted) put(source);
+            }
             return;
         }
 
@@ -74,7 +88,7 @@ export const useSampleDrop = () => {
 
                     console.log('✅ Audio buffer loaded:', audioBuffer.duration, 'seconds');
 
-                    handleAddNewInstrument({
+                    put({
                         name: fileData.name,
                         url: fileData.url,
                         audioBuffer: audioBuffer,
@@ -93,9 +107,10 @@ export const useSampleDrop = () => {
         } catch (error) {
             console.error('Failed to handle native drop:', error);
         }
-    }, [handleAddNewInstrument]);
+    }, [handleAddNewInstrument, channelAt, onReplace]);
 
     return {
+        overChannel,
         isNativeDragOver,
         handleNativeDragOver,
         handleNativeDragEnter,

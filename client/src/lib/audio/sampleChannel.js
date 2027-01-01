@@ -20,15 +20,26 @@ const asAddress = (blob) => new Promise((resolve, reject) => {
   reader.readAsDataURL(blob);
 });
 
-/** @returns the new channel, or null when another project was opened meanwhile */
-export async function channelFromSound({ name, buffer, url = null, ...settings }) {
-  const signal = workspaceSignal();
+/** What a channel needs to play it. cutItself off: a loop played again lets the end of the round before ring out. */
+async function sourceOf({ name, buffer, url = null, ...settings }) {
   const address = lasting(url) || await asAddress(wavBlob(buffer, lossless(buffer)));
+  return { cutItself: false, ...settings, name, type: 'sample', url: address, audioBuffer: buffer };
+}
+
+/** A sound of the arrangement or of its list, for a channel. Null when it is not there (yet). */
+export async function sourceFromAsset(assetId, { name, ...settings } = {}) {
+  const asset = audioAssetManager.getAsset(assetId);
+  return asset?.buffer ? sourceOf({ name: name || asset.name || 'Audio', buffer: asset.buffer, url: asset.url, ...settings }) : null;
+}
+
+/** @returns the new channel, or null when another project was opened meanwhile */
+export async function channelFromSound(sound) {
+  const signal = workspaceSignal();
+  const source = await sourceOf(sound);
   if (signal.aborted) return null;
   const store = useInstrumentsStore.getState();
   const before = new Set(store.instruments.map((i) => i.id));
-  // cutItself off: a loop played again lets the end of the round before ring out
-  store.handleAddNewInstrument({ cutItself: false, ...settings, name, type: 'sample', url: address, audioBuffer: buffer });
+  store.handleAddNewInstrument(source);
   const added = useInstrumentsStore.getState().instruments.find((i) => !before.has(i.id));
   if (added) usePanelsStore.getState().handleEditInstrument(added);
   return added || null;

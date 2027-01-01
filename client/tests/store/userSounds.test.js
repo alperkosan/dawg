@@ -104,4 +104,18 @@ describe('dropping a file from the computer on the channel rack', () => {
     expect(add).toHaveBeenCalledTimes(1);
     expect(add).toHaveBeenCalledWith(expect.objectContaining({ name: 'kick.wav', url: expect.stringContaining('/assets/id-kick.wav/file') }));
   });
+
+  it('on a channel the first one takes the place of its sound, the others get a channel each', async () => {
+    const add = vi.fn(), replace = vi.fn();
+    useInstrumentsStore.setState({ handleAddNewInstrument: add });
+    const { result } = renderHook(() => useSampleDrop(replace));
+    const row = document.createElement('div'), name = row.appendChild(document.createElement('span'));
+    row.dataset.instrumentId = 'kick';
+    act(() => result.current.handleNativeDragOver({ ...drop([]), target: name }));
+    expect(result.current.overChannel).toBe('kick');
+    await act(() => result.current.handleNativeDrop({ ...drop([file('kick.wav'), file('snare.wav')]), target: name }));
+    expect(result.current.overChannel).toBe(null);
+    expect(replace).toHaveBeenCalledWith('kick', expect.objectContaining({ name: 'kick.wav', type: 'sample' }));
+    expect(add.mock.calls.map(([{ name: n }]) => n)).toEqual(['snare.wav']);
+  });
 });

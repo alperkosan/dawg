@@ -353,6 +353,17 @@ export class EngineStateSyncService {
         }
     }
 
+    /** Another sound in the same channel. One that is still being built is waited for: it may be the one before. */
+    async rebuildInstrument(id) {
+        const signal = workspaceSignal();
+        await this._pendingInstrumentCreations?.get(id);
+        const engine = AudioEngineGlobal.get();
+        if (!engine || signal.aborted) return;
+        engine.removeInstrument(id);
+        engine.sampleBuffers?.delete(id);
+        await this.syncInstrumentsToMixerInserts(true);
+    }
+
     /**
      * Sync existing instruments to mixer inserts
      */

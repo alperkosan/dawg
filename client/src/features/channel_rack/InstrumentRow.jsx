@@ -40,6 +40,7 @@ const Row = ({
   instrument,
   mixerTrack,
   isSelected = false,
+  isDropTarget = false,
   onPianoRollClick,
   onEditClick,
   onSelect,
@@ -186,6 +187,10 @@ const Row = ({
       { label: t('rack.pasteNotes') + many, shortcut: 'Ctrl+V', action: () => editing.paste(ids) },
       { label: t('rack.clearNotes') + many, shortcut: 'Del', action: () => editing.clear(ids) },
       { type: 'separator' },
+      { label: t('rack.clone') + many, shortcut: 'Alt+C', action: () => editing.clone(ids) },
+      { label: t('rack.cloneNotes') + many, shortcut: 'Alt+Shift+C', action: () => editing.clone(ids, true) },
+      { label: t('rack.replace'), action: () => usePanelsStore.getState().setInstrumentPickerOpen(true, instrument.id) },
+      { type: 'separator' },
       { label: t('rack.moveUp') + many, shortcut: 'Alt+↑', action: () => onMove?.(instrument.id, -1) },
       { label: t('rack.moveDown') + many, shortcut: 'Alt+↓', action: () => onMove?.(instrument.id, 1) },
       { type: 'separator' },
@@ -217,6 +222,7 @@ const Row = ({
     isSoloed ? 'instrument-row--soloed' : '',
     isPianoRollActive ? 'instrument-row--selected' : '',
     isSelected ? 'instrument-row--channel-selected' : '',
+    isDropTarget ? 'instrument-row--drop-target' : '',
   ].filter(Boolean).join(' ');
 
   return (

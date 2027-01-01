@@ -1189,6 +1189,8 @@ const DICT = {
     // Instrument Picker
     'common.new': 'Yeni',
     'picker.title': 'Enstrüman Ekle',
+    'picker.replace': 'Değiştir',
+    'picker.replaceTitle': '{name}: yeni ses',
     'picker.search': 'Enstrüman ara',
     'picker.noMatch': 'Bulunamadı:',
 
@@ -1527,7 +1529,9 @@ const DICT = {
 
     // Channel Rack
     'rack.dropTitle': 'Yeni kanal için sample bırak',
-    'rack.dropSub': 'Sample direkt yeni kanal olarak açılır',
+    'rack.dropSub': 'Bir kanalın üstüne bırakırsan o kanalın sesi değişir',
+    'rack.dropReplace': '{name}: sesi bununla değiştir',
+    'rack.dropReplaceSub': 'Notaları ve mikser kanalı kalır',
     'rack.newPattern': 'Yeni Pattern',
     'rack.new': 'Yeni',
     'rack.duplicate': 'Çoğalt',
@@ -1555,6 +1559,13 @@ const DICT = {
     'rack.volumeOf': '{name}: kanalın sesi, mikserden önce',
     'rack.panOf': '{name}: kanalın pan’ı, mikserden önce',
     'rack.patternName': 'Pattern’in adı',
+    'rack.clone': 'Kanalı çoğalt',
+    'rack.cloneNotes': 'Notalarıyla çoğalt',
+    'rack.cloned': '“{name}” eklendi',
+    'rack.clonedMany': '{count} kanal çoğaltıldı',
+    'rack.replace': 'Sesi değiştir…',
+    'rack.replaced': '“{name}” kanalının sesi değişti • Ctrl+Z geri getirir',
+    'rack.replacedDry': '“{name}” kanalının sesi değişti. Mikser kanalı dolu veya ortak olduğundan bu sesin kendi efektleri eklenmedi.',
     'rack.moveUp': 'Yukarı taşı',
     'rack.moveDown': 'Aşağı taşı',
     'rack.select': '{name} kanalını seç',
@@ -2960,6 +2971,8 @@ const DICT = {
     // Instrument Picker
     'common.new': 'New',
     'picker.title': 'Add Instrument',
+    'picker.replace': 'Replace',
+    'picker.replaceTitle': '{name}: another sound',
     'picker.search': 'Search instruments',
     'picker.noMatch': 'Nothing found for',
 
@@ -3298,7 +3311,9 @@ const DICT = {
 
     // Channel Rack
     'rack.dropTitle': 'Drop sample to create new instrument',
-    'rack.dropSub': 'Sample will be added as a new channel',
+    'rack.dropSub': 'Dropped on a channel, it takes the place of the sound in there',
+    'rack.dropReplace': '{name}: replace its sound with this',
+    'rack.dropReplaceSub': 'Its notes and mixer channel stay',
     'rack.newPattern': 'New Pattern',
     'rack.new': 'New',
     'rack.duplicate': 'Duplicate',
@@ -3326,6 +3341,13 @@ const DICT = {
     'rack.volumeOf': '{name}: volume of the channel, before the mixer',
     'rack.panOf': '{name}: pan of the channel, before the mixer',
     'rack.patternName': 'Name of the pattern',
+    'rack.clone': 'Duplicate channel',
+    'rack.cloneNotes': 'Duplicate with notes',
+    'rack.cloned': '“{name}” added',
+    'rack.clonedMany': '{count} channels duplicated',
+    'rack.replace': 'Replace sound…',
+    'rack.replaced': '“{name}” has another sound • Ctrl+Z brings the old one back',
+    'rack.replacedDry': '“{name}” has another sound. Its mixer channel has effects or is shared, so the effects of this sound were not added.',
     'rack.moveUp': 'Move up',
     'rack.moveDown': 'Move down',
     'rack.select': 'Select {name}',

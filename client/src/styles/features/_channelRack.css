@@ -517,7 +517,8 @@
 }
 
 .instrument-row--drop-target {
-  border-top: 2px solid var(--zenith-accent-cool);
+  background: var(--zenith-lit);
+  box-shadow: inset 0 0 0 2px var(--zenith-accent-cool);
 }
 
 /* ==========================================================================
@@ -775,8 +776,10 @@
   position: relative;
 }
 
+/* Over the steps only: a sound can also go on a channel, so those stay in sight */
 .channel-rack-layout__drop-overlay {
   position: absolute;
+  grid-column: 2 / -1;
   top: 0;
   left: 0;
   right: 0;

@@ -1,19 +1,15 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
-import { savedRackLevel } from '@/lib/audio/rackLevel';
-import { savedOwnSwing } from '@/lib/audio/swing';
 import { getProjectBufferManager } from '@/lib/audio/ProjectBufferManager';
-import { isBass808, nameFromFile } from '@/config/instrumentNames';
+import { nameFromFile } from '@/config/instrumentNames';
+import { newInstrument as buildInstrument } from '@/lib/audio/newInstrument';
 import { create } from 'zustand';
 import { v4 as uuidv4 } from 'uuid';
 // ✅ Empty project - no initial data
-import { INSTRUMENT_TYPES } from '@/config/constants';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { InstrumentService } from '@/lib/services/InstrumentService';
 import { MixerService } from '@/lib/services/MixerService';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
-import { pickPatch } from '@/lib/audio/synth/synthPatch';
-import { createDefaultSampleChopPattern } from '@/lib/audio/instruments/sample/sampleChopUtils.js';
 import { storeManager } from './StoreManager';
 import { useMixerStore } from './useMixerStore';
 import { useArrangementStore } from './useArrangementStore';
@@ -131,41 +127,7 @@ export const useInstrumentsStore = create((set, get) => ({
       instrumentId = `inst-${uuidv4()}`;
     }
 
-    const newInstrument = {
-      id: instrumentId,
-      name: newName,
-      type: instrumentData.type || 'sample',
-      color: instrumentData.color || '#888888',
-      notes: [],
-      mixerTrackId,
-      envelope: instrumentData.envelope || { attack: 0.001, decay: 0.01, sustain: 1.0, release: 0.01 }, // ✅ DAW standard: Default values (not applied unless envelopeEnabled is true)
-      envelopeEnabled: instrumentData.envelopeEnabled !== undefined ? instrumentData.envelopeEnabled : false, // ✅ FL Studio behavior: Envelope OFF by default, preserves sample's natural character
-      precomputed: {},
-      effectChain: instrumentData.effectChain || [],
-      isMuted: instrumentData.isMuted !== undefined ? instrumentData.isMuted : false, // ✅ FIX: Preserve mute state from saved project
-      cutItself: instrumentData.cutItself ?? isBass808(instrumentData), // an 808 line is one voice; its tails would pile up
-      pianoRoll: instrumentData.pianoRoll !== undefined ? instrumentData.pianoRoll : true,
-      // The sound the instrument was saved with (see synthPatch.js)
-      ...pickPatch(instrumentData.type || 'sample', instrumentData),
-      ...(savedOwnSwing(instrumentData.swing) !== undefined && { swing: savedOwnSwing(instrumentData.swing) }),
-      ...savedRackLevel(instrumentData),
-      ...(instrumentData.presetId && { presetId: instrumentData.presetId }),
-      // Type-specific fields
-      ...(instrumentData.url && { url: instrumentData.url }),
-      ...(instrumentData.multiSamples && { multiSamples: instrumentData.multiSamples }),
-      ...(instrumentData.presetName && { presetName: instrumentData.presetName }),
-      ...(instrumentData.baseNote && { baseNote: instrumentData.baseNote }),
-      ...(instrumentData.assetId && { assetId: instrumentData.assetId }),
-      ...(instrumentData.audioBuffer && { audioBuffer: instrumentData.audioBuffer })
-    };
-
-    const resolvedType = newInstrument.type || INSTRUMENT_TYPES.SAMPLE;
-    newInstrument.type = resolvedType;
-
-    if (resolvedType === INSTRUMENT_TYPES.SAMPLE) {
-      newInstrument.sampleChop = createDefaultSampleChopPattern();
-      newInstrument.sampleChopMode = 'standard';
-    }
+    const newInstrument = buildInstrument(instrumentData, { id: instrumentId, name: newName, mixerTrackId });
 
     // ✅ AUTO-GROUP ASSIGNMENT: Detect instrument type and assign to appropriate group
     const detectInstrumentGroup = (name) => {
@@ -318,7 +280,8 @@ export const useInstrumentsStore = create((set, get) => ({
     // NOT: Ses motorunun yeniden zamanlanması artık ArrangementStore'dan tetikleniyor.
   },
 
-  removeInstrument: (instrumentId) => {
+  /** `keepTrack`: its mixer channel stays, even if nothing else plays through it. */
+  removeInstrument: (instrumentId, { keepTrack = false } = {}) => {
     const { instruments } = get();
     const instrument = instruments.find(i => i.id === instrumentId);
 
@@ -342,7 +305,7 @@ export const useInstrumentsStore = create((set, get) => ({
 
     // Only remove mixer track if NO OTHER instrument still uses it!
     const remainingInstruments = instruments.filter(i => i.id !== instrumentId);
-    if (instrument.mixerTrackId) {
+    if (instrument.mixerTrackId && !keepTrack) {
       const stillInUse = remainingInstruments.some(i => i.mixerTrackId === instrument.mixerTrackId);
       if (!stillInUse) {
         const mixerStore = useMixerStore.getState();

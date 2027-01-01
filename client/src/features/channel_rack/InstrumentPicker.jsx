@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, X } from 'lucide-react';
+import { ArrowLeftRight, Plus, Search, X } from 'lucide-react';
 import { InstrumentIcon } from '@/components/icons/InstrumentIcons';
 import { NewMark } from '@/components/common/NewMark';
 import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, ZENITH_SYNTH_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
@@ -291,7 +291,8 @@ async function playSampleAudition(ctx, item) {
 }
 
 /** Listen with one click, add with a double click, the plus, Enter or the button. */
-export default function InstrumentPicker({ onSelectInstrument, onClose }) {
+/** `replacing`: the channel that gets another sound, instead of a new channel. It keeps its name unless another is written. */
+export default function InstrumentPicker({ onSelectInstrument, onClose, replacing }) {
   const { locale, t } = useLocale();
   const isTr = locale === 'tr';
   const [group, setGroup] = useState('all');
@@ -310,7 +311,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
     return items.filter((i) => group === 'all' || i.group === group);
   }, [items, group, query]);
   const selected = visible.find((i) => i.key === selectedKey) || visible[0] || null;
-  useEffect(() => setName(selected?.name || ''), [selected?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setName(replacing?.name || selected?.name || ''), [selected?.key, replacing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Listening
   const context = useRef(null);
@@ -353,8 +354,11 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
   const add = useCallback((item, as) => {
     stop();
     markTried(item.key);
-    onSelectInstrument(item.make(as?.trim() || item.name));
-  }, [stop, onSelectInstrument, markTried]);
+    if (replacing) onSelectInstrument(item.make(item.name), as?.trim() || replacing.name);
+    else onSelectInstrument(item.make(as?.trim() || item.name));
+  }, [stop, onSelectInstrument, markTried, replacing]);
+  const addText = replacing ? t('picker.replace') : isTr ? 'Ekle' : 'Add';
+  const title = replacing ? t('picker.replaceTitle', { name: replacing.name }) : t('picker.title');
 
   const list = useRef(null);
   useEffect(() => {
@@ -383,9 +387,9 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
 
   return (
     <div className="instrument-picker__backdrop" onClick={onClose} onKeyDown={onKeyDown}>
-      <div className="instrument-picker" role="dialog" aria-modal="true" aria-label={t('picker.title')} onClick={(e) => e.stopPropagation()}>
+      <div className="instrument-picker" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header className="instrument-picker__header">
-          <h2>{t('picker.title')}</h2>
+          <h2>{title}</h2>
           <label className="instrument-picker__search">
             <Search size={14} />
             <input autoFocus type="text" value={query} placeholder={t('picker.search')} aria-label={t('picker.search')} onChange={(e) => setQuery(e.target.value)} />
@@ -400,14 +404,16 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
               {g !== 'all' && items.some((i) => i.group === g && isNew(i.key, i.added)) && <NewMark dot />}
             </button>
           ))}
-          <button type="button" className="instrument-picker__ai" onClick={() => { onClose(); usePanelsStore.getState().togglePanel('ai-instrument'); }}>
-            <InstrumentIcon kind="wave" />{isTr ? 'Yapay zekâ ile üret' : 'Create with AI'}
-          </button>
+          {!replacing && (
+            <button type="button" className="instrument-picker__ai" onClick={() => { onClose(); usePanelsStore.getState().togglePanel('ai-instrument'); }}>
+              <InstrumentIcon kind="wave" />{isTr ? 'Yapay zekâ ile üret' : 'Create with AI'}
+            </button>
+          )}
         </nav>
 
         <div className="instrument-picker__sounds">
           {visible.length ? (
-            <div ref={list} className="instrument-picker__grid" role="listbox" aria-label={t('picker.title')}>
+            <div ref={list} className="instrument-picker__grid" role="listbox" aria-label={title}>
               {visible.map((item) => (
                 <div key={item.key} className="instrument-picker__item" role="option" aria-selected={selected === item} data-playing={playing === item.key || undefined} title={item.made && `${item.name}: ${item.made}`}>
                   <button type="button" data-role="sound" onClick={() => { setSelectedKey(item.key); listen(item); }} onDoubleClick={() => add(item)}>
@@ -415,7 +421,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
                     <span><span>{item.name}</span>{item.made && <small>{item.made}</small>}</span>
                   </button>
                   {isNew(item.key, item.added) && <NewMark />}
-                  <button type="button" className="instrument-picker__plus" tabIndex={-1} title={isTr ? 'Ekle' : 'Add'} onClick={() => add(item)}><Plus size={15} /></button>
+                  <button type="button" className="instrument-picker__plus" tabIndex={-1} title={addText} onClick={() => add(item)}>{replacing ? <ArrowLeftRight size={15} /> : <Plus size={15} />}</button>
                 </div>
               ))}
             </div>
@@ -427,7 +433,7 @@ export default function InstrumentPicker({ onSelectInstrument, onClose }) {
             <>
               <InstrumentIcon kind={selected.icon} of={selected} color={selected.color} size={28} />
               <input data-role="name" type="text" value={name} aria-label={isTr ? 'Kanal adı' : 'Channel name'} title={isTr ? 'Kanal adı' : 'Channel name'} onChange={(e) => setName(e.target.value)} />
-              <button type="button" className="instrument-picker__add" onClick={() => add(selected, name)}>{isTr ? 'Ekle' : 'Add'}</button>
+              <button type="button" className="instrument-picker__add" onClick={() => add(selected, name)}>{addText}</button>
             </>
           )}
         </footer>

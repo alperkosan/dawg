@@ -55,6 +55,7 @@ export const usePanelsStore = create((set, get) => ({
   // ✅ NEW: Global modal states (rendered at App level to avoid overflow issues)
   isAudioExportPanelOpen: false,
   isInstrumentPickerOpen: false,
+  replacingChannelId: null, // the picker then looks for another sound for this channel
   isPresetLibraryOpen: false,
   isCoProducerOpen: false,
   isPerformanceTestOpen: false, // ✅ PHASE 1: Performance test panel
@@ -66,7 +67,7 @@ export const usePanelsStore = create((set, get) => ({
 
   // ✅ NEW: Modal state management
   setAudioExportPanelOpen: (isOpen) => set({ isAudioExportPanelOpen: isOpen }),
-  setInstrumentPickerOpen: (isOpen) => set({ isInstrumentPickerOpen: isOpen }),
+  setInstrumentPickerOpen: (isOpen, replacingChannelId = null) => set({ isInstrumentPickerOpen: isOpen, replacingChannelId }),
   setPresetLibraryOpen: (isOpen) => {
     console.log('🔧 usePanelsStore - setPresetLibraryOpen called with:', isOpen);
     set({ isPresetLibraryOpen: isOpen });

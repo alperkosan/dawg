@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { PANEL_IDS } from '@/config/constants';
 import commandManager from '@/lib/commands/CommandManager';
+import { CloneChannelsCommand } from '@/lib/commands/CloneChannelsCommand';
 import { RemoveChannelCommand } from '@/lib/commands/RemoveChannelCommand';
 import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { activePanel } from '@/lib/utils/windowManager';
 import { useToast } from '@/providers/ToastProvider';
+import { replaceSound } from '@/services/drumKits';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { translate } from '@/store/useLocaleStore';
 import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
@@ -18,7 +20,7 @@ const TOAST_MS = 2200;
  * Copy, cut, paste and clear the notes of whole channels without opening the piano roll.
  * The keys belong to the rack while it is the window touched last.
  */
-export const useChannelEditing = (moveRow, rename) => {
+export const useChannelEditing = (moveRow, rename, showRows) => {
   const { showToast } = useToast();
   const say = useCallback((key, values) => showToast(translate(key, values), 'info', TOAST_MS), [showToast]);
 
@@ -31,6 +33,22 @@ export const useChannelEditing = (moveRow, rename) => {
       copy: tell('copied'),
       cut: tell('cut'),
       clear: tell('cleared'),
+      clone: (ids, notes = false) => {
+        const { channelOrder } = useInstrumentsStore.getState();
+        const command = new CloneChannelsCommand(channelOrder.filter((id) => ids.includes(id)), { notes });
+        if (!command.clones.length) return;
+        commandManager.execute(command);
+        showRows?.(command.ids, 1);
+        const count = command.clones.length;
+        say(count > 1 ? 'rack.clonedMany' : 'rack.cloned', { count, name: command.clones[0].instrument.name });
+      },
+      /** `chosen`: what the instrument picker gives, or a sample */
+      replace: async (id, chosen, newName) => {
+        const name = newName || useInstrumentsStore.getState().instruments.find((each) => each.id === id)?.name;
+        if (!name) return;
+        if (await replaceSound(id, chosen, name)) say('rack.replaced', { name });
+        else showToast(translate('rack.replacedDry', { name }), 'info', 5000);
+      },
       remove: ({ id, name }) => {
         commandManager.execute(new RemoveChannelCommand(id));
         say('rack.removed', { name });
@@ -40,7 +58,7 @@ export const useChannelEditing = (moveRow, rename) => {
         say(pasted ? 'rack.pasted' : same ? 'rack.sameNotes' : 'rack.nothingToPaste', { count: pasted });
       }
     };
-  }, [say]);
+  }, [say, showToast, showRows]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -50,7 +68,9 @@ export const useChannelEditing = (moveRow, rename) => {
       const some = selectedChannels.length > 0;
       let act = null;
 
-      if (e.altKey) {
+      if (e.altKey && e.code === 'KeyC' && !e.ctrlKey && !e.metaKey) { // by its place: on a Mac Alt+C writes ç
+        act = some && (() => editing.clone(selectedChannels, e.shiftKey));
+      } else if (e.altKey) {
         const by = { arrowup: -1, arrowdown: 1 }[key];
         if (!by || !some || e.ctrlKey || e.metaKey || e.shiftKey || !moveRow) return false;
         e.preventDefault();

@@ -60,7 +60,7 @@ function Instrument({ instrument }) {
     if (!engine?.audioContext) return undefined;
     getPreviewManager(engine.audioContext, engine).setInstrument(useInstrumentsStore.getState().instruments.find((i) => i.id === id));
     return () => getPreviewManager()?.stopPreview();
-  }, [id, mixerTrackId]);
+  }, [id, mixerTrackId]); // another sound in the channel is another window
 
   const play = (note, velocity = 100) => { getPreviewManager()?.previewNote(note, velocity, null); press(note, velocity); };
   const stop = (note) => { getPreviewManager()?.stopNote(note); letGo(note); };
@@ -102,5 +102,5 @@ export function InstrumentWindow() {
   useEffect(() => {
     if (!instrument) usePanelsStore.getState().closePanel('instrument-editor');
   }, [instrument]);
-  return instrument ? <div className="inst"><Instrument key={id} instrument={instrument} /></div> : null;
+  return instrument ? <div className="inst"><Instrument key={`${id}:${instrument.soundNo || 0}`} instrument={instrument} /></div> : null;
 }

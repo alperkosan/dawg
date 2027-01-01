@@ -133,15 +133,6 @@ function ChannelRackComponent() {
   const setAudioExportPanelOpen = usePanelsStore(state => state.setAudioExportPanelOpen);
   const setInstrumentPickerOpen = usePanelsStore(state => state.setInstrumentPickerOpen);
 
-  // ✅ Native HTML5 drag-and-drop support for FileBrowser
-  const {
-    isNativeDragOver,
-    handleNativeDragOver,
-    handleNativeDragEnter,
-    handleNativeDragLeave,
-    handleNativeDrop
-  } = useSampleDrop();
-
   // ⚡ PERFORMANCE: Track scroll position for timeline + legacy mini views
   const [viewportWidth, setViewportWidth] = useState(1000);
 
@@ -213,22 +204,26 @@ function ChannelRackComponent() {
 
   const [renaming, setRenaming] = useState(null); // the channel whose name is being written
 
+  /** Brings rows into sight and lights them up. `by`: the side they went to. */
+  const showRows = useCallback((ids, by) => requestAnimationFrame(() => {
+    const rows = [...(instrumentListRef.current?.querySelectorAll('[data-instrument-id]') || [])], grid = scrollContainerRef.current;
+    const places = rows.flatMap((row, i) => (ids.includes(row.dataset.instrumentId) ? [i] : []));
+    for (const i of places) rows[i].animate?.([{ backgroundColor: 'var(--zenith-lit)' }, {}], { duration: 420, easing: 'ease-out' });
+    if (!grid || !places.length) return;
+    const edge = (by < 0 ? places[0] : places.at(-1) + 1) * ROW_HEIGHT;
+    if (by < 0 && edge < grid.scrollTop) grid.scrollTop = edge;
+    if (by > 0 && edge > grid.scrollTop + grid.clientHeight) grid.scrollTop = edge - grid.clientHeight;
+  }), []);
+
   /** A channel one place up or down, with the other selected ones if it is one of them. It stays in sight and lights up. */
   const moveRow = useCallback((id, by) => {
     const { selectedChannels: chosen } = useInstrumentsStore.getState(), ids = chosen.includes(id) ? chosen : [id];
-    if (!moveChannels(ids, by)) return;
-    requestAnimationFrame(() => {
-      const rows = [...(instrumentListRef.current?.querySelectorAll('[data-instrument-id]') || [])], grid = scrollContainerRef.current;
-      const places = rows.flatMap((row, i) => (ids.includes(row.dataset.instrumentId) ? [i] : []));
-      for (const i of places) rows[i].animate?.([{ backgroundColor: 'var(--zenith-lit)' }, {}], { duration: 420, easing: 'ease-out' });
-      if (!grid || !places.length) return;
-      const edge = (by < 0 ? places[0] : places.at(-1) + 1) * ROW_HEIGHT;
-      if (by < 0 && edge < grid.scrollTop) grid.scrollTop = edge;
-      if (by > 0 && edge > grid.scrollTop + grid.clientHeight) grid.scrollTop = edge - grid.clientHeight;
-    });
-  }, []);
+    if (moveChannels(ids, by)) showRows(ids, by);
+  }, [showRows]);
   useRowWheel(instrumentListRef, moveRow, isChannelRackVisible);
-  const channelEditing = useChannelEditing(moveRow, setRenaming);
+  const channelEditing = useChannelEditing(moveRow, setRenaming, showRows);
+  const { overChannel, isNativeDragOver, handleNativeDragOver, handleNativeDragEnter, handleNativeDragLeave, handleNativeDrop } = useSampleDrop(channelEditing.replace);
+  const replacedName = overChannel && instruments.find(({ id }) => id === overChannel)?.name;
 
   useEffect(() => {
     if (!isChannelRackVisible) return undefined;
@@ -593,8 +588,8 @@ function ChannelRackComponent() {
         <div className="channel-rack-layout__drop-overlay">
           <div className="channel-rack-layout__drop-indicator">
             <Upload size={48} />
-            <h3>{t('rack.dropTitle')}</h3>
-            <p>{t('rack.dropSub')}</p>
+            <h3>{replacedName ? t('rack.dropReplace', { name: replacedName }) : t('rack.dropTitle')}</h3>
+            <p>{t(replacedName ? 'rack.dropReplaceSub' : 'rack.dropSub')}</p>
           </div>
         </div>
       )}
@@ -726,6 +721,7 @@ function ChannelRackComponent() {
               instrument={inst}
               index={index}
               isSelected={selectedChannels.includes(inst.id)}
+              isDropTarget={overChannel === inst.id}
               onPianoRollClick={() => openPianoRollForInstrument(inst)}
               onEditClick={() => handleEditInstrument(inst)}
               onSelect={selectChannel}
