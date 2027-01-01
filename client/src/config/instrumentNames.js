@@ -77,6 +77,17 @@ export function instrumentKind(of) {
   return type && type !== 'sample' ? 'synth' : 'wave';
 }
 
+const NEAREST = { clap: 'snare', rim: 'snare', 'open-hat': 'hat' };
+
+/** The key a step of this channel plays: middle C, or in a drum kit the drum the channel is named after, else the first one. */
+export function stepKey(instrument) {
+  const pads = instrument?.pads;
+  if (!pads?.length) return 'C4';
+  const kind = instrumentKind({ ...instrument, pads: null });
+  const pad = (wanted) => wanted && pads.find(({ name }) => instrumentKind(name || '') === wanted);
+  return (pad(kind) || pad(NEAREST[kind]) || pads[0]).note;
+}
+
 const DRUM = /kick|snare|clap|snap|hat|hh|rim|tom|perc|cow ?bell|conga|clave|maraca|shaker|cymbal|crash|ride/i;
 
 /** A recorded 808 that is played as a bass line, not one of the drums of that machine. */

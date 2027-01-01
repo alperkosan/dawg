@@ -2,6 +2,7 @@
 // DAWG - Native Mixer Processor - Advanced mixing capabilities
 // ⚡ OPTIMIZED: Uses WebAssembly for high-performance DSP
 
+import './text-encoder-polyfill.js'; // first: the WASM glue makes a TextDecoder as it loads
 import init, { WasmAudioProcessor } from '/wasm/dawg_audio_dsp.js';
 
 class MixerProcessor extends AudioWorkletProcessor {

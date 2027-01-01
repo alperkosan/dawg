@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import commandManager from '@/lib/commands/CommandManager';
 import { CloneChannelsCommand } from '@/lib/commands/CloneChannelsCommand';
 import { ReplaceSoundCommand } from '@/lib/commands/ReplaceSoundCommand';
+import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
+import { stepKey } from '@/config/instrumentNames';
 import { nextName } from '@/lib/audio/newInstrument';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
@@ -130,6 +132,35 @@ describe('another sound in a channel', () => {
     expect([find('lead').name, mixer().mixerTracks[2].name]).toEqual(['Keys', 'Keys']);
     commandManager.undo();
     expect([find('lead').name, mixer().mixerTracks[2].name]).toEqual(['Lead', 'Lead']);
+  });
+
+  it('the steps go to the drum of a kit the channel is named after and back; a melody and a second drum stay', () => {
+    const kit = { type: 'sample', name: 'Kit', pads: [{ note: 36, name: 'Kick' }, { note: 38, name: 'Snare' }, { note: 42, name: 'Hat' }] };
+    const keys = (id) => ['a', 'b'].map((p) => (song().patterns[p].data[id] || []).map(({ pitch }) => pitch));
+    useInstrumentsStore.setState({ instruments: rack().instruments.map((each) => (each.id === 'kick' ? { ...each, name: 'Snare' } : each)) });
+    commandManager.execute(new ReplaceSoundCommand('kick', kit));
+    expect(keys('kick')).toEqual([[38, 38], [38]]);
+    expect(song().patterns.a.data.kick.map(({ id, time, velocity }) => [id, time, velocity])).toEqual([['k1', 0, 70], ['k2', 8, 70]]);
+    commandManager.undo();
+    expect(keys('kick')).toEqual([['C4', 'C4'], ['C4']]);
+    commandManager.redo();
+    commandManager.execute(new ReplaceSoundCommand('kick', piano));
+    expect(keys('kick')).toEqual([['C4', 'C4'], ['C4']]);
+
+    song().updatePatternNotes('a', 'kick', [note('k1', 0), { ...note('k2', 8), pitch: 'E4' }]);
+    commandManager.execute(new ReplaceSoundCommand('kick', kit));
+    expect(keys('kick')).toEqual([['C4', 'E4'], ['C4']]);
+  });
+
+  it('filling a pattern plays the drum the channel of the kit is named after', () => {
+    const pads = [{ note: 36, name: 'Kick' }, { note: 38, name: 'Snare' }, { note: 42, name: 'Hat' }];
+    expect(stepKey({ name: 'Dusty Boom Bap', pads })).toBe(36);
+    expect(stepKey({ name: 'Hi-Hat', pads })).toBe(42);
+    expect(stepKey({ name: 'Clap', pads })).toBe(38);
+    expect(stepKey({ name: 'Kick' })).toBe('C4');
+    useInstrumentsStore.setState({ instruments: [{ id: 'kit', name: 'Snare', type: 'sample', pads }] });
+    commandManager.execute(new FillPatternCommand('kit', 4, true));
+    expect(song().patterns.a.data.kit[0].pitch).toBe(38);
   });
 
   it('the engine plays the sound that is in the channel last, even if the one before is still loading', async () => {

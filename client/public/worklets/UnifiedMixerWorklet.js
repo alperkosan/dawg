@@ -3,6 +3,8 @@
  * Uses fetch + WebAssembly.instantiate for maximum compatibility
  */
 
+import './text-encoder-polyfill.js';
+
 // Global WASM module reference (loaded once, shared across instances)
 let wasmModuleCache = null;
 let wasmLoadingPromise = null;
