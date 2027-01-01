@@ -48,7 +48,8 @@ describe('what a layered sound is made of', () => {
   it('has something ready for every studio recording, about half of it with a recording behind', () => {
     const fronts = new Set(LAYERED_PRESETS.map((preset) => preset.front));
     const older = ['velvet-rhodes-mk1', 'acoustic-nylon-guitar', 'cinematic-ensemble-strings'];
-    expect(RECORDINGS.map(({ id }) => id).filter((id) => !fronts.has(id))).toEqual(older);
+    const alone = ['chamber-strings']; // a whole section already; nothing was designed behind it yet
+    expect(RECORDINGS.map(({ id }) => id).filter((id) => !fronts.has(id))).toEqual([...alone, ...older]);
     const recorded = LAYERED_PRESETS.filter(({ patch }) => patch.back.recording).length;
     expect(recorded / LAYERED_PRESETS.length).toBeGreaterThan(0.4);
     for (const key of ['id', 'name', 'color']) expect(new Set(LAYERED_PRESETS.map((preset) => preset[key])).size).toBe(LAYERED_PRESETS.length);
