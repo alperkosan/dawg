@@ -379,3 +379,49 @@
   font-weight: 500;
   flex-shrink: 0;
 }
+
+/* =================== NARROW STRIPS =================== */
+
+.mixer-channel-2--narrow {
+  width: 50px;
+  min-width: 50px;
+  padding-inline: 3px;
+}
+
+.mixer-channel-2--narrow .mixer-channel-2__fader-bay {
+  padding-inline: 0;
+}
+
+.mixer-channel-2--narrow .mixer-channel-2__name {
+  flex: 0 0 14px;
+  height: 100%;
+  padding: 0;
+  line-height: 14px;
+  text-align: left;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+/* Its line stays free above, so that the fader is level with the one of the master, where the dB are written */
+.mixer-channel-2--narrow .mixer-channel-2__name-container { position: relative; height: calc(1lh + 2px); font-size: 13px; }
+
+/* A name is written with room to read it, over the strip beside */
+.mixer-channel-2--narrow .mixer-channel-2__name-input { position: absolute; left: 0; width: 112px; z-index: 6; }
+
+.mixer-channel-2--narrow .mixer-channel-2__controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.mixer-channel-2--narrow .mixer-channel-2__btn--mono { grid-column: 1 / -1; height: 15px; }
+
+/* The knob of a send over its PRE or POST, so the slot is higher: on the master as well, that the faders stay in line */
+.mixer-2--narrow .mixer-channel-2__bottom { height: 54px; min-height: 54px; max-height: 54px; }
+.mixer-2--narrow .mixer-channel-2--master .mixer-channel-2__controls { margin-bottom: 18px; }
+
+.mixer-channel-2--narrow .send-accept__connected:not(.send-accept__connected--route) {
+  grid-template: 'end level' 11px 'knob knob' 24px 'tap tap' 17px / 1fr 1fr;
+  column-gap: 0;
+}
+
+.mixer-channel-2--narrow .send-accept__pre-post { padding: 0 3px; }

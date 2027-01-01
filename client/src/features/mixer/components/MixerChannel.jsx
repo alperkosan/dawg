@@ -41,6 +41,7 @@ const MixerChannelComponent = ({
   channelNumber = null,
   isActive,
   isMaster,
+  isNarrow = false,
   onClick,
   onOpenEffectsRack,
   activeTrackId,
@@ -152,9 +153,31 @@ const MixerChannelComponent = ({
     onOpenEffectsRack?.();
   };
 
+  // In a narrow strip the name stands beside the fader, where it has the whole height
+  const nameplate = isEditingName ? (
+    <input
+      type="text"
+      className="mixer-channel-2__name-input"
+      value={editedName}
+      onChange={(e) => setEditedName(e.target.value)}
+      onBlur={handleNameBlur}
+      onKeyDown={handleNameKeyDown}
+      autoFocus
+      onClick={(e) => e.stopPropagation()}
+    />
+  ) : (
+    <div
+      className="mixer-channel-2__name"
+      onDoubleClick={handleNameDoubleClick}
+      title={t('mixer.rename', { name: track.name })}
+    >
+      {track.name}
+    </div>
+  );
+
   return (
     <div
-      className={`mixer-channel-2 ${isActive ? 'mixer-channel-2--active' : ''} ${isMaster ? 'mixer-channel-2--master' : ''} ${isMuted ? 'mixer-channel-2--muted' : ''}`}
+      className={`mixer-channel-2 ${isNarrow ? 'mixer-channel-2--narrow' : ''} ${isActive ? 'mixer-channel-2--active' : ''} ${isMaster ? 'mixer-channel-2--master' : ''} ${isMuted ? 'mixer-channel-2--muted' : ''}`}
       onClick={handleChannelSelect}
       data-channel-id={track.id}
     >
@@ -184,28 +207,7 @@ const MixerChannelComponent = ({
             </span>
           )}
         </div>
-        <div className="mixer-channel-2__name-container">
-          {isEditingName ? (
-            <input
-              type="text"
-              className="mixer-channel-2__name-input"
-              value={editedName}
-              onChange={(e) => setEditedName(e.target.value)}
-              onBlur={handleNameBlur}
-              onKeyDown={handleNameKeyDown}
-              autoFocus
-              onClick={(e) => e.stopPropagation()}
-            />
-          ) : (
-            <div
-              className="mixer-channel-2__name"
-              onDoubleClick={handleNameDoubleClick}
-              title={t('mixer.rename', { name: track.name })}
-            >
-              {track.name}
-            </div>
-          )}
-        </div>
+        <div className="mixer-channel-2__name-container">{(!isNarrow || isEditingName) && nameplate}</div>
       </div>
 
       {/* 2. Per-Strip FX Mini-Slots (Instant Console FX Visibility) */}
@@ -221,7 +223,7 @@ const MixerChannelComponent = ({
       >
         {effectsList.length > 0 ? (
           <span className="mixer-channel-2__fx-summary">
-            {effectsList.slice(0, 3).map((fx) => <EffectIcon key={fx.id} type={fx.type} size={16} />)}
+            {effectsList.slice(0, isNarrow ? 2 : 3).map((fx) => <EffectIcon key={fx.id} type={fx.type} size={16} />)}
           </span>
         ) : (
           <span className="mixer-channel-2__fx-empty">+ FX</span>
@@ -248,6 +250,7 @@ const MixerChannelComponent = ({
 
       {/* 4. Side-by-Side Fader + Stereo Level Meter Bay */}
       <div className="mixer-channel-2__fader-bay">
+        {isNarrow && !isEditingName && nameplate}
         <div className="mixer-channel-2__fader-slot" onContextMenu={(e) => openAutomationMenu(e, volumeTarget, setVolume)}>
           <Fader
             value={volume}
@@ -256,7 +259,7 @@ const MixerChannelComponent = ({
             defaultValue={0}
             onChange={handleVolumeChange}
             height="100%"
-            width={30}
+            width={isNarrow ? 22 : 30}
             variant="mixer"
             showValue={false}
             unit="dB"
@@ -264,7 +267,7 @@ const MixerChannelComponent = ({
             aria-label={t('mixer.volumeOf', { name: track.name })}
           />
         </div>
-        <FaderScale />
+        {!isNarrow && <FaderScale />}
         <div className="mixer-channel-2__meter-slot">
           <ChannelMiniMeter trackId={track.id} isVisible={isVisible} />
         </div>
@@ -344,6 +347,7 @@ export const MixerChannel = memo(MixerChannelComponent, (prevProps, nextProps) =
     prevProps.channelNumber === nextProps.channelNumber &&
     prevProps.isActive === nextProps.isActive &&
     prevProps.isMaster === nextProps.isMaster &&
+    prevProps.isNarrow === nextProps.isNarrow &&
     prevProps.activeTrackId === nextProps.activeTrackId &&
     prevProps.isVisible === nextProps.isVisible
   );

@@ -274,6 +274,32 @@
   color: var(--zenith-text-primary);
 }
 
+/* Muted in the mixer: the same red as the M there */
+.instrument-row__route-chip.is-muted,
+.instrument-row__route-chip.is-muted:hover {
+  background: var(--zenith-error);
+  border-color: var(--zenith-error);
+  color: var(--zenith-on-error, #ffffff);
+}
+
+.mixer-route-popover__muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  background: rgba(var(--zenith-error-rgb), 0.16);
+  color: var(--zenith-text-primary);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mixer-route-popover__muted:hover { background: rgba(var(--zenith-error-rgb), 0.28); }
+.mixer-route-popover__muted span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.mixer-route-popover__muted strong { font-weight: 600; white-space: nowrap; }
+
 /* Live vertical drag scrub HUD */
 .mixer-route-hud {
   position: fixed;

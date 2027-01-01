@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { PANEL_IDS } from '@/config/constants';
 import commandManager from '@/lib/commands/CommandManager';
+import { RemoveChannelCommand } from '@/lib/commands/RemoveChannelCommand';
 import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { activePanel } from '@/lib/utils/windowManager';
@@ -30,6 +31,10 @@ export const useChannelEditing = () => {
       copy: tell('copied'),
       cut: tell('cut'),
       clear: tell('cleared'),
+      remove: ({ id, name }) => {
+        commandManager.execute(new RemoveChannelCommand(id));
+        say('rack.removed', { name });
+      },
       paste: (ids) => {
         const { pasted, same } = pasteChannels(ids);
         say(pasted ? 'rack.pasted' : same ? 'rack.sameNotes' : 'rack.nothingToPaste', { count: pasted });

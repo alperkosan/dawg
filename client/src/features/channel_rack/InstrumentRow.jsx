@@ -15,10 +15,10 @@ import commandManager from '@/lib/commands/CommandManager';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
 import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
 import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
+import { mutedOnTheWay } from '@/lib/audio/mixerRoutes';
 import { PANEL_IDS } from '@/config/constants';
 
 const selectUpdateInstrument = (state) => state.updateInstrument;
-const selectRemoveInstrument = (state) => state.removeInstrument;
 const selectSetTrackName = (state) => state.setTrackName;
 const selectHandleMixerParamChange = (state) => state.handleMixerParamChange;
 const selectSetActiveChannelId = (state) => state.setActiveChannelId;
@@ -47,7 +47,6 @@ const Row = ({
   const { t, locale } = useLocale();
   const isTr = locale === 'tr';
   const updateInstrument = useInstrumentsStore(selectUpdateInstrument);
-  const removeInstrument = useInstrumentsStore(selectRemoveInstrument);
   const setTrackName = useMixerStore(selectSetTrackName);
   const handleMixerParamChange = useMixerStore(selectHandleMixerParamChange);
   const setActiveChannelId = useMixerStore(selectSetActiveChannelId);
@@ -60,6 +59,9 @@ const Row = ({
     )
   );
 
+  // Muted in the mixer, here or further on: this row is not heard, whatever its own M says
+  const mutedAt = useMixerStore((state) => mutedOnTheWay(state.mixerTracks, state.mutedChannels, instrument.mixerTrackId));
+  const isSilent = mutedAt === instrument.mixerTrackId || mutedAt === 'master';
   const isMutedByOtherSolo = useMixerStore((state) => soloHeard(state)?.has(instrument.mixerTrackId) === false);
 
   // Only highlight Piano Roll button when Piano Roll is actually open for THIS instrument
@@ -160,9 +162,9 @@ const Row = ({
   }, []);
 
   const handleConfirmDelete = useCallback(() => {
-    removeInstrument(instrument.id);
+    editing.remove(instrument);
     setIsDeleteConfirmOpen(false);
-  }, [instrument.id, removeInstrument]);
+  }, [instrument, editing]);
 
   const handleCancelDelete = useCallback(() => {
     setIsDeleteConfirmOpen(false);
@@ -208,7 +210,7 @@ const Row = ({
 
   const rowClasses = [
     'instrument-row',
-    (isMuted || isMutedByOtherSolo) ? 'instrument-row--muted' : '',
+    (isMuted || isMutedByOtherSolo || isSilent) ? 'instrument-row--muted' : '',
     isSoloed ? 'instrument-row--soloed' : '',
     isPianoRollActive ? 'instrument-row--selected' : '',
     isSelected ? 'instrument-row--channel-selected' : '',
@@ -292,6 +294,7 @@ const Row = ({
           <MixerRouteControl
             instrumentId={instrument.id}
             currentTrackId={instrument.mixerTrackId}
+            mutedAt={mutedAt}
             onOpenInMixer={openMixerAndFocus}
           />
           <button

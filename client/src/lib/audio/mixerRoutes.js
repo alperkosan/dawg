@@ -11,6 +11,16 @@ export function busesFedBy(track) {
   return [outputBusOf(track), ...sends].filter(Boolean);
 }
 
+/** The first muted channel a track plays through, itself included, or null: behind it there is no sound. */
+export function mutedOnTheWay(tracks, muted, id) {
+  if (!muted?.size) return null;
+  for (let at = id, steps = 0; at && steps <= tracks.length; steps++) {
+    if (muted.has(at)) return at;
+    at = at === 'master' ? null : outputBusOf(tracks.find((track) => track.id === at)) || 'master';
+  }
+  return null;
+}
+
 /** Would the sound of `from` come back to it if it also went to `to`? Such a circle falls silent or feeds back. */
 export function wouldLoop(tracks, from, to) {
   const byId = new Map(tracks.map((track) => [track.id, track])), onward = new Set([to]);

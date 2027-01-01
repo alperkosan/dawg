@@ -190,13 +190,18 @@ export function mixerStep(step, act) {
   return result;
 }
 
+/** Takes back what changed between two moments, for a command that is no step of the mixer itself. */
+export function rewindMixer(from, to) {
+  listeners.forEach((listener) => listener());
+  const now = mixerMoment();
+  settle(now, rewind(now, from, to));
+}
+
 /** Takes the last step back. Returns it, or null without one. */
 export function undoMixer() {
   const { past, future } = useMixerHistory.getState(), step = past.at(-1);
   if (!step) return null;
-  listeners.forEach((listener) => listener());
-  const now = mixerMoment();
-  settle(now, rewind(now, step.after, step.before));
+  rewindMixer(step.after, step.before);
   useMixerHistory.setState({ past: past.slice(0, -1), future: [{ ...step, key: null, undoneAt: Date.now() }, ...future] });
   return step;
 }
@@ -204,9 +209,7 @@ export function undoMixer() {
 export function redoMixer() {
   const { past, future } = useMixerHistory.getState(), step = future[0];
   if (!step) return null;
-  listeners.forEach((listener) => listener());
-  const now = mixerMoment();
-  settle(now, rewind(now, step.before, step.after));
+  rewindMixer(step.before, step.after);
   useMixerHistory.setState({ past: [...past, { ...step, at: Date.now() }], future: future.slice(1) });
   return step;
 }

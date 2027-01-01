@@ -19,9 +19,15 @@
   cursor: move;
 }
 
-/* The window's own buttons hold the top right corner at every width, whichever way the tools wrap */
+/* The window's own buttons hold the top right corner at every width, whichever way the tools wrap: three of 24px with 6px
+   between them, 10px from the edge, and as much free before them */
 .tb-row:has(> .tb-window) {
-  padding-right: 80px;
+  padding-right: 104px;
+}
+
+/* Two of 36px there, see TopToolbar.css */
+:where(.workspace--compact) .tb-row:has(> .tb-window) {
+  padding-right: 98px;
 }
 
 .tb-row > .tb-window {

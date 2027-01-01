@@ -1,9 +1,10 @@
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { ExternalLink, Plus, Check } from 'lucide-react';
+import { ExternalLink, Plus, Check, VolumeX } from 'lucide-react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { mixerStep } from '@/store/mixerHistory';
+import { useLocale } from '@/store/useLocaleStore';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 /**
@@ -16,8 +17,10 @@ import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 export const MixerRouteControl = ({
   instrumentId,
   currentTrackId,
+  mutedAt = null,
   onOpenInMixer,
 }) => {
+  const { t } = useLocale();
   const mixerTracks = useMixerStore(state => state.mixerTracks);
   const addTrack = useMixerStore(state => state.addTrack);
   const route = useInstrumentsStore(state => state.routeInstrumentToTrack);
@@ -77,6 +80,9 @@ export const MixerRouteControl = ({
     color: 'var(--zenith-accent-cool)',
     isMaster: false,
   };
+
+  const mutedName = mutedAt && (routeOptions.find(opt => opt.id === mutedAt)?.name || mutedAt);
+  const unmute = () => mixerStep({ what: 'mute', id: mutedAt }, () => useMixerStore.getState().toggleMute(mutedAt));
 
   const applyRouteByIndex = useCallback((nextIdx) => {
     if (!routeOptions.length) return;
@@ -228,12 +234,12 @@ export const MixerRouteControl = ({
       <button
         ref={btnRef}
         type="button"
-        className={`instrument-row__route-chip ${currentOption.isMaster ? 'is-master' : ''} ${isOpen || isDragging ? 'is-active' : ''}`}
+        className={`instrument-row__route-chip ${currentOption.isMaster ? 'is-master' : ''} ${mutedAt ? 'is-muted' : ''} ${isOpen || isDragging ? 'is-active' : ''}`}
         onMouseDown={handleMouseDown}
         onWheel={handleWheel}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
-        title={`Mikser: ${currentOption.name} (${currentOption.badge})\nTıkla: Kanal seç • Sürükle veya Alt+Tekerlek: Değiştir • Çift/Sağ Tık: Mikserde Aç`}
+        title={`${mutedAt ? `${t('rack.mutedInMixer', { name: mutedName })}\n` : ''}Mikser: ${currentOption.name} (${currentOption.badge})\nTıkla: Kanal seç • Sürükle veya Alt+Tekerlek: Değiştir • Çift/Sağ Tık: Mikserde Aç`}
       >
         {currentOption.badge}
       </button>
@@ -283,6 +289,14 @@ export const MixerRouteControl = ({
               <ExternalLink size={11} />
             </button>
           </div>
+
+          {mutedAt && (
+            <button type="button" className="mixer-route-popover__muted" onClick={unmute}>
+              <VolumeX size={13} />
+              <span>{t('rack.mutedInMixer', { name: mutedName })}</span>
+              <strong>{t('rack.unmute')}</strong>
+            </button>
+          )}
 
           <div className="mixer-route-popover__list">
             {routeOptions.map((opt) => {

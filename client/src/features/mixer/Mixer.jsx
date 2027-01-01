@@ -24,7 +24,7 @@ import {
   AudioLines,
   ChevronDown,
   SlidersHorizontal,
-  Box,
+  Box, Columns4,
   Ear,
   Undo2,
   Redo2,
@@ -49,6 +49,9 @@ import './Mixer.css';
 const SpatialMixer3D = lazy(() => import('./components/SpatialMixer3D'));
 const ReferenceView = lazy(() => import('./reference/ReferenceView'));
 
+const NARROW_KEY = 'dawg.mixer.narrow';
+const readNarrow = () => { try { return localStorage.getItem(NARROW_KEY) === '1'; } catch { return false; } };
+
 const Mixer = ({ isVisible = true }) => {
   const { t } = useLocale();
   const referenceText = useReferenceTexts();
@@ -58,6 +61,9 @@ const Mixer = ({ isVisible = true }) => {
   const [showEffectsRack, setShowEffectsRack] = useState(!isMobile);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showActiveOnly, setShowActiveOnly] = useState(false);
+  const [narrowWanted, setNarrowWanted] = useState(() => readNarrow());
+  const isNarrow = narrowWanted && !isMobile;
+  const toggleNarrow = () => { setNarrowWanted(!narrowWanted); try { localStorage.setItem(NARROW_KEY, narrowWanted ? '0' : '1'); } catch { /* only for this time then */ } };
   const [pendingDeleteTrack, setPendingDeleteTrack] = useState(null);
   const addMenuRef = useRef(null);
   const instruments = useInstrumentsStore(state => state.instruments);
@@ -338,7 +344,7 @@ const Mixer = ({ isVisible = true }) => {
   };
 
   return (
-    <div className={`mixer-2 ${isMobile ? 'mixer-2--mobile' : ''}`}>
+    <div className={`mixer-2 ${isMobile ? 'mixer-2--mobile' : ''} ${isNarrow ? 'mixer-2--narrow' : ''}`}>
       {/* Console Header */}
       <TitleBar icon="mixer" title={t('toolbar.mixer')} className="mixer-2__bar">
         <div className="tb-side tb-side--main">
@@ -419,6 +425,18 @@ const Mixer = ({ isVisible = true }) => {
                 <span>{t('mixer.activeOnly')}</span>
                 <span className="tb-count">{activeRegularTracks.length}</span>
               </button>
+              {viewMode === '2d' && (
+                <button
+                  type="button"
+                  className={`tb-btn ${isNarrow ? 'is-active' : ''}`}
+                  aria-pressed={isNarrow}
+                  aria-label={t('mixer.narrow')}
+                  onClick={toggleNarrow}
+                  title={t('mixer.narrowHint')}
+                >
+                  <Columns4 size={15} />
+                </button>
+              )}
             </div>
           )}
 
@@ -564,6 +582,7 @@ const Mixer = ({ isVisible = true }) => {
                       activeTrackId={activeChannelId}
                       isActive={activeChannelId === track.id}
                       isMaster={false}
+                      isNarrow={isNarrow}
                       onClick={handleChannelClick(track.id)}
                       onOpenEffectsRack={handleOpenEffectsRack}
                       isVisible={isVisible}
@@ -586,6 +605,7 @@ const Mixer = ({ isVisible = true }) => {
                   activeTrackId={activeChannelId}
                   isActive={activeChannelId === track.id}
                   isMaster={false}
+                  isNarrow={isNarrow}
                   onClick={handleChannelClick(track.id)}
                   onOpenEffectsRack={handleOpenEffectsRack}
                   isVisible={isVisible}
