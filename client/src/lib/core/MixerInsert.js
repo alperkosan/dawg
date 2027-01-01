@@ -813,13 +813,24 @@ export class MixerInsert {
 
     this.isMuted = newMuteState;
 
-    // Gate dedicated muteGain node (never touches fader gainNode!)
-    if (this.muteGain) {
-      const now = this.audioContext.currentTime, { gate } = this;
+    // Gate dedicated muteGain node (never touches fader gainNode!), and the sends that leave before it
+    if (!this.muteGain) return;
+    const now = this.audioContext.currentTime, open = newMuteState ? 0 : 1;
+    for (const [gate, value] of [[this.gate, this.muteGain.gain.value], ...(this.preGate ? [[this.preGate.gain, this.preGate.gain.value]] : [])]) {
       gate.cancelScheduledValues(now);
-      gate.setValueAtTime(this.muteGain.gain.value, now);
-      gate.linearRampToValueAtTime(newMuteState ? 0 : 1, now + 0.01);
+      gate.setValueAtTime(now > 0 ? value : open, now); // nothing has sounded yet at 0: a file must not begin with a fade
+      if (now > 0) gate.linearRampToValueAtTime(open, now + 0.01);
     }
+  }
+
+  /** Where the sends before the fader leave. They do not pass the mute of the channel, so they have one of their own. */
+  _beforeFader() {
+    if (!this.preGate) {
+      this.preGate = this.audioContext.createGain();
+      this.preGate.gain.value = this.isMuted ? 0 : 1;
+      this.input.connect(this.preGate);
+    }
+    return this.preGate;
   }
 
   /**
@@ -972,8 +983,7 @@ export class MixerInsert {
     const sendGain = this.audioContext.createGain();
     sendGain.gain.value = sendLevel;
 
-    // Pre-fader taps from insert input; post-fader taps from analyzer/output
-    const tapNode = preFader ? this.input : this.getAnalyzer();
+    const tapNode = preFader ? this._beforeFader() : this.getAnalyzer();
 
     try {
       tapNode.connect(sendGain);
@@ -1027,7 +1037,7 @@ export class MixerInsert {
     if (!send) return false;
     const isPre = Boolean(preFader);
     if (send.preFader === isPre) return true;
-    const newTap = isPre ? this.input : this.getAnalyzer();
+    const newTap = isPre ? this._beforeFader() : this.getAnalyzer();
     try {
       send.tapNode?.disconnect(send.gain);
     } catch (e) {}
@@ -1300,6 +1310,7 @@ export class MixerInsert {
     // Disconnect all nodes
     try {
       this.input.disconnect();
+      this.preGate?.disconnect();
       this.gainNode.disconnect();
       this.panNode.disconnect();
       if (this._analyzer) {

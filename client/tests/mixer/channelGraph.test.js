@@ -93,3 +93,24 @@ describe('the chain of effects', () => {
     expect([...channel.input.to]).toEqual([channel.gainNode]);
   });
 });
+
+describe('a muted channel', () => {
+  it('sends nothing either, from before the fader or from behind it', () => {
+    channel.addSend('hall', bus, 0.5, true);
+    channel.setMute(true);
+    expect(sent()).toBe(0);
+    channel.addSend('late', bus, 0.5, true); // one that is added while it is silent
+    expect(sent()).toBe(0);
+    channel.setMute(false);
+    expect(sent()).toBe(1);
+    channel.setSoloMute(true);
+    expect(sent()).toBe(0);
+  });
+
+  it('is silent from the very first sample of a file', () => {
+    channel = new MixerInsert(context(0), 'kick');
+    channel.setMute(true);
+    expect(channel.muteGain.gain.events.slice(-1)).toEqual([['set', 0, 0]]);
+    expect(channel.muteGain.gain.events.some(([how]) => how === 'line')).toBe(false);
+  });
+});
