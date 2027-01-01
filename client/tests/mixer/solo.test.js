@@ -54,3 +54,32 @@ describe('in the studio and in the file', () => {
     expect([...silentChannels()]).toContain('drums');
   });
 });
+
+describe('a way back to where the sound comes from', () => {
+  const store = () => useMixerStore.getState();
+  const of = (id) => store().mixerTracks.find((t) => t.id === id);
+  beforeEach(() => {
+    vi.spyOn(AudioEngineGlobal, 'get').mockReturnValue(null);
+    useMixerStore.setState({ mixerTracks: TRACKS, soloedChannels: new Set(), mutedChannels: new Set() });
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('is refused for outputs: both channels would fall silent', () => {
+    store().routeToTrack('mix', 'kick'); // kick → drums → mix
+    store().setTrackOutput('drums', 'kick');
+    expect([of('mix').output, of('drums').output]).toEqual(['master', 'mix']);
+  });
+
+  it('is refused for sends, also when it leads through an output: it would feed back', () => {
+    store().addSend('mix', 'kick', 0.5);
+    store().addSend('hall', 'lead', 0.5);
+    store().routeToTrack('hall', 'snare');
+    expect([of('mix').sends, of('hall').sends, of('hall').output]).toEqual([[], [], 'master']);
+  });
+
+  it('is not seen where there is none', () => {
+    store().routeToTrack('pad', 'drums');
+    store().addSend('mix', 'hall', 0.5);
+    expect([of('pad').output, of('mix').sends.length]).toEqual(['drums', 1]);
+  });
+});

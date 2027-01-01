@@ -13,6 +13,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { ArrowUp } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useLocale } from '@/store/useLocaleStore';
+import { wouldLoop } from '@/lib/audio/mixerRoutes';
 import { SendKnob } from './SendKnob';
 import './SendAcceptButton.css';
 
@@ -22,6 +23,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   const [showMenu, setShowMenu] = React.useState(false);
   const [menuPosition, setMenuPosition] = React.useState({ x: 0, y: 0 });
   const menuRef = React.useRef(null);
+  const loops = useMixerStore((s) => Boolean(sourceTrack) && wouldLoop(s.mixerTracks, sourceTrack.id, targetTrack.id));
 
   React.useEffect(() => {
     const handleClickOutside = (event) => {
@@ -45,6 +47,8 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   if (isMasterTarget) disabledReason = t('mixer.send.toMaster');
   else if (isSelf) disabledReason = t('mixer.send.self');
   else if (isSourceMaster) disabledReason = t('mixer.send.fromMaster');
+
+  else if (loops && sourceTrack.output !== targetTrack.id && !sourceTrack.sends?.some?.((s) => s.busId === targetTrack.id)) disabledReason = t('mixer.send.loop', { from: sourceTrack.name, to: targetTrack.name });
 
   const isDisabled = !!disabledReason;
 

@@ -11,6 +11,13 @@ export function busesFedBy(track) {
   return [outputBusOf(track), ...sends].filter(Boolean);
 }
 
+/** Would the sound of `from` come back to it if it also went to `to`? Such a circle falls silent or feeds back. */
+export function wouldLoop(tracks, from, to) {
+  const byId = new Map(tracks.map((track) => [track.id, track])), onward = new Set([to]);
+  for (const id of onward) for (const next of busesFedBy(byId.get(id))) onward.add(next);
+  return onward.has(from);
+}
+
 /**
  * Who sounds while channels are soloed: they, everything they play into, and everything that plays into them. That is
  * "Alt Solo" of FL Studio. A solo that closed the group of a channel, or the channels of a group, would be silent.

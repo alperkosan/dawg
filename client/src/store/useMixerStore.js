@@ -15,7 +15,7 @@ import { startingSound } from '@/lib/audio/effects/bugu/start';
 import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
-import { heardWithSolo } from '@/lib/audio/mixerRoutes';
+import { heardWithSolo, wouldLoop } from '@/lib/audio/mixerRoutes';
 import { faderGain } from '@/lib/utils/levelScale';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
@@ -833,34 +833,7 @@ export const useMixerStore = create((set, get) => ({
    * @param {boolean} preFader - Send before or after fader
    */
   addSend: (trackId, busId, level = 0.5, preFader = false) => {
-    // ✅ SAFETY: Check for send loops before adding
-    const { mixerTracks } = get();
-
-    const wouldCreateSendLoop = (sourceId, targetId) => {
-      const visited = new Set();
-
-      const checkSendPath = (currentId) => {
-        if (currentId === sourceId) return true; // Loop detected!
-        if (visited.has(currentId)) return false;
-        visited.add(currentId);
-
-        const currentTrack = mixerTracks.find(t => t.id === currentId);
-        if (!currentTrack) return false;
-
-        // Check all sends from current track
-        const sends = currentTrack.sends || [];
-        for (const send of sends) {
-          if (checkSendPath(send.busId)) return true;
-        }
-
-        return false;
-      };
-
-      return checkSendPath(targetId);
-    };
-
-    // Check for loops
-    if (wouldCreateSendLoop(trackId, busId)) {
+    if (wouldLoop(get().mixerTracks, trackId, busId)) {
       console.error(`❌ Cannot add send: ${trackId} → ${busId} would create a feedback loop!`);
       return;
     }
@@ -904,7 +877,7 @@ export const useMixerStore = create((set, get) => ({
    */
   routeToTrack: (sourceId, targetId) => {
     // Prevent routing to self
-    if (sourceId === targetId) return;
+    if (sourceId === targetId || wouldLoop(get().mixerTracks, sourceId, targetId)) return;
 
     set(state => ({
       mixerTracks: state.mixerTracks.map(track => {
@@ -1049,6 +1022,7 @@ export const useMixerStore = create((set, get) => ({
    * @param {string} targetId - Target track/bus ID (null for master)
    */
   setTrackOutput: (trackId, targetId) => {
+    if (targetId && wouldLoop(get().mixerTracks, trackId, targetId)) return;
     set(state => {
       const newTracks = state.mixerTracks.map(track => {
         if (track.id === trackId) {
