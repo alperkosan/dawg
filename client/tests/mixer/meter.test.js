@@ -72,6 +72,16 @@ describe('the running meter', () => {
     expect(last.peak).toBe(-60);
   });
 
+  it('tells the sound itself beside the bar that falls slowly', () => {
+    played[0].fill(0.5, 0, Math.round(1.1 * RATE));
+    played[0].fill(0.05, Math.round(1.1 * RATE));
+    stop = meterService.subscribe('kick', () => {});
+    for (let i = 0; i < 15; i++) frame(16.7);
+    const { peak, now: heard } = meterService.getCurrentValue('kick');
+    expect(heard).toBeCloseTo(-26, 0);
+    expect(peak).toBeGreaterThan(-15);
+  });
+
   it('follows a channel that was made anew, and lets go when nobody looks', () => {
     stop = meterService.subscribe('kick', () => {});
     frame(16.7); frame(16.7);

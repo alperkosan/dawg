@@ -70,10 +70,10 @@ const readPaletteFromTheme = () => {
 function useTopPeak(trackId) {
   const top = useRef(-60);
   const [shown, setShown] = useState(-60);
-  const forget = useCallback(() => { top.current = -60; setShown(-60); }, []);
-  const note = useCallback((peak) => { if (peak > top.current) top.current = peak; }, []);
+  const forget = useCallback(() => { top.current = meterService.getCurrentValue(trackId).now ?? -60; setShown(top.current); }, [trackId]);
+  const note = useCallback(({ peak, now = peak }) => { if (now > top.current) top.current = now; }, []); // not the bar, which falls slowly
   const show = useCallback(() => setShown(top.current), []);
-  useEffect(forget, [trackId, forget]);
+  useEffect(forget, [forget]);
   useEffect(() => usePlaybackStore.subscribe((now, before) => { if (now.isPlaying && !before.isPlaying) forget(); }), [forget]);
   return { shown, note, show, forget };
 }
@@ -230,7 +230,7 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
 
     const handleLevels = (levels) => {
       lastLevelsRef.current = levels;
-      noteTop(levels.peak);
+      noteTop(levels);
       if (throttleRef.current) return;
 
       throttleRef.current = setTimeout(() => {
@@ -319,7 +319,7 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
 
     const unsubscribe = meterService.subscribe(trackId, (levels) => {
       const timestamp = performance.now();
-      noteTop(levels.peak);
+      noteTop(levels);
 
       if (uiUpdateTimerRef.current) return;
 

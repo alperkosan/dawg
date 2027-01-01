@@ -29,6 +29,18 @@ it('keeps the highest peak until it is pressed or the song starts again', () => 
   expect(top()).toBe('-30.0');
 });
 
+it('pressed while a sound goes on, shows that sound: not nothing, and not the bar that still falls', () => {
+  const current = vi.spyOn(meterService, 'getCurrentValue').mockReturnValue({ peak: -12, now: -12 });
+  render(<ChannelMeter trackId="kick" />);
+  hear(6);
+  fireEvent.click(screen.getByRole('button', { name: /tepe/i }));
+  expect(top()).toBe('-12.0'); // a steady sound sends no news
+  current.mockReturnValue({ peak: -4, now: -50 });
+  fireEvent.click(screen.getByRole('button', { name: /tepe/i }));
+  act(() => { tell({ peak: -6, rms: -20, left: -6, right: -6, now: -50 }); vi.advanceTimersByTime(80); });
+  expect(top()).toBe('-50.0');
+});
+
 it('says CLIP where a sound is cut: at the master, not in a channel', () => {
   const clip = () => document.querySelector('.channel-meter__clip-indicator')?.classList.contains('is-active') || false;
   const { rerender } = render(<ChannelMeter trackId="kick" />);

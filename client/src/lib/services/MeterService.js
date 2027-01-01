@@ -40,6 +40,7 @@ export function levelsOf(sides, fresh) {
   return { left: left.peak, right: right.peak, peak: Math.max(left.peak, right.peak), rms: Math.max(left.rms, right.rms) };
 }
 const SILENT = { left: -60, right: -60, peak: -60, rms: -60 };
+const BARS = Object.keys(SILENT);
 
 class MeterService {
   constructor() {
@@ -93,7 +94,7 @@ class MeterService {
   /**
    * Subscribe a component to meter updates
    * @param {string} trackId - Channel ID
-   * @param {Function} callback - Called with { peak, rms, left, right } in dB when values change
+   * @param {Function} callback - Called with { peak, rms, left, right } in dB, and `now`, the peak before it is smoothed, when values change
    * @returns {Function} Unsubscribe function
    */
   subscribe(trackId, callback) {
@@ -189,12 +190,12 @@ class MeterService {
 
       // Up at once, down at an even pace
       const cached = this.meterCache.get(trackId) || SILENT;
-      const fall = this.FALLOFF_RATE * deltaTime, shown = {};
-      for (const name of Object.keys(SILENT)) shown[name] = Math.max(levels[name], cached[name] - fall, -60);
+      const fall = this.FALLOFF_RATE * deltaTime, shown = { now: levels.peak }; // the sound itself, the rest is for the eye
+      for (const name of BARS) shown[name] = Math.max(levels[name], cached[name] - fall, -60);
       this.meterCache.set(trackId, shown);
 
       // Notify subscribers (only if values changed significantly)
-      if (Object.keys(SILENT).some((name) => Math.abs(shown[name] - cached[name]) > 0.1 || (shown[name] === -60 && cached[name] > -60))) {
+      if (BARS.some((name) => Math.abs(shown[name] - cached[name]) > 0.1 || (shown[name] === -60 && cached[name] > -60))) {
         for (const callback of callbacks) callback(shown);
       }
     }
@@ -250,7 +251,7 @@ class MeterService {
   /**
    * Get current meter value (synchronous, from cache)
    * @param {string} trackId
-   * @returns {{ peak: number, rms: number, left: number, right: number }}
+   * @returns {{ peak: number, rms: number, left: number, right: number, now?: number }}
    */
   getCurrentValue(trackId) {
     return this.meterCache.get(trackId) || SILENT;
