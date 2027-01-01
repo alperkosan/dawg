@@ -16,7 +16,10 @@ import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { Eye, RotateCcw } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { soloHeard, useMixerStore } from '@/store/useMixerStore';
-import { mixerMoment, mixerStep, recordMixerStep } from '@/store/mixerHistory';
+import { mixerMoment, recordMixerStep } from '@/store/mixerHistory';
+import { useLocale } from '@/store/useLocaleStore';
+import { bulkKey } from '@/lib/ui/bulkSwitch';
+import { channelSwitches } from '../channelSwitches';
 import { FIRST_VIEW, createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
 import { SpectrumTaps } from '../stage/SpectrumTaps';
 import { findCovered, lostShare } from '../stage/masking';
@@ -101,8 +104,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const [heldBand, setHeldBand] = useState(null);
 
   const change = useMixerStore((s) => s.handleMixerParamChange);
-  const toggleMute = useMixerStore((s) => s.toggleMute);
-  const toggleSolo = useMixerStore((s) => s.toggleSolo);
+  const { t: say } = useLocale();
   const muted = useMixerStore((s) => s.mutedChannels);
   const soloed = useMixerStore((s) => s.soloedChannels);
   const heardInSolo = useMixerStore(soloHeard); // the group and the reverb of a soloed channel sound as well
@@ -543,8 +545,8 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
               <span className="spatial-mixer-3d__inspector-val" title={text.lostHint}>{text.lost(lost[shown.id].percent, name(lost[shown.id].by))}</span>
             )}
             <div className="spatial-mixer-3d__inspector-actions">
-              <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} onClick={() => mixerStep({ what: 'mute', id: shown.id }, () => toggleMute(shown.id))} title={`${text.mute} (M)`}>M</button>
-              <button type="button" aria-pressed={soloed.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${soloed.has(shown.id) ? 'is-solo' : ''}`} onClick={() => toggleSolo(shown.id)} title={`${text.solo} (S)`}>S</button>
+              <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} {...channelSwitches(shown.id, { isMaster: shown.id === 'master' }).mute} title={`${text.mute} (M)\n${say(shown.id === 'master' ? 'mixer.allHint' : 'mixer.muteHint', { key: bulkKey() })}`}>M</button>
+              <button type="button" aria-pressed={soloed.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${soloed.has(shown.id) ? 'is-solo' : ''}`} {...channelSwitches(shown.id).solo} title={`${text.solo} (S)\n${say('mixer.soloHint', { key: bulkKey() })}`}>S</button>
               <button type="button" className="spatial-mixer-3d__mini-btn" onClick={() => once(() => { change(shown.id, 'pan', 0); change(shown.id, 'volume', 0); })} title={text.reset} aria-label={text.reset}><RotateCcw size={10} /></button>
             </div>
           </div>

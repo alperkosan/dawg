@@ -111,6 +111,25 @@ const cloneArrangementSnapshot = (state) => ({
   arrangementLoopRegions: state.arrangementLoopRegions.map(r => ({ ...r }))
 });
 
+/** Is a track muted or soloed in one of the lists and not in the other? */
+const otherSwitches = (tracks, next = tracks) => ['muted', 'solo'].some(name => {
+  const on = (list) => list.filter(t => t[name]).map(t => t.id).sort().join('\n');
+  return on(tracks) !== on(next);
+});
+
+/** Mute and solo of the tracks into their sound. */
+function settleTrackSwitches({ arrangementTracks, _audioEngine, _trackChannelMap }) {
+  const inserts = (_audioEngine || AudioEngineGlobal.get())?.mixerInserts;
+  const anySolo = arrangementTracks.some(t => t.solo);
+  for (const track of arrangementTracks) {
+    const insert = inserts?.get(_trackChannelMap.get(track.id));
+    if (typeof insert?.setSoloMute !== 'function') continue;
+    insert.userMuted = Boolean(track.muted);
+    insert.soloMuted = anySolo && !track.solo;
+    insert._updateEffectiveMute();
+  }
+}
+
 const createAudioClip = (trackId, startTime, assetId, duration, name) => ({
   id: `clip-${nanoid(8)}`,
   type: 'audio',
@@ -920,23 +939,33 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
 
     // Sync mute / solo across all arrangement tracks and notify Song mode scheduler
     if (updates.muted !== undefined || updates.solo !== undefined) {
-      const allTracks = get().arrangementTracks;
-      const anySolo = allTracks.some(t => t.solo);
-      if (audioEngine) {
-        allTracks.forEach(t => {
-          const insId = trackChannelMap.get(t.id);
-          const ins = insId ? audioEngine.mixerInserts?.get(insId) : null;
-          if (ins && typeof ins.setSoloMute === 'function') {
-            ins.userMuted = Boolean(t.muted);
-            ins.soloMuted = anySolo && !t.solo;
-            ins._updateEffectiveMute();
-          }
-        });
-      }
+      settleTrackSwitches(get());
       import('@/lib/core/EventBus').then(({ default: EventBus }) => {
         EventBus.emit('arrangement:changed', { trackId, updates });
       }).catch(() => {});
     }
+  },
+
+  /** Mute and solo of every track at once: `of` gives each its new ones. */
+  _switchTracks: (of) => {
+    set({ arrangementTracks: get().arrangementTracks.map(t => ({ ...t, ...of(t) })) });
+    settleTrackSwitches(get());
+    get()._notifyArrangementChanged({ type: 'switchTracks' });
+  },
+
+  /** Only this track; once more, and all are heard as before. */
+  soloTrackAlone: (trackId) => {
+    const alone = get().arrangementTracks.every(t => Boolean(t.solo) === (t.id === trackId));
+    get()._switchTracks(t => ({ solo: !alone && t.id === trackId }));
+  },
+
+  clearTrackSolo: () => { if (get().arrangementTracks.some(t => t.solo)) get()._switchTracks(() => ({ solo: false })); },
+
+  /** Opens every muted track and ends the solos. Solos alone are no step to take back: they are for listening. */
+  hearAllTracks: () => {
+    if (!get().arrangementTracks.some(t => t.muted)) return get().clearTrackSolo();
+    get().pushHistory({ type: 'HEAR_ALL_TRACKS', snapshot: cloneArrangementSnapshot(get()) });
+    get()._switchTracks(() => ({ muted: false, solo: false }));
   },
 
   reorderArrangementTracks: (fromIndex, toIndex) => {
@@ -1661,7 +1690,9 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       }
     }
 
+    const switched = otherSwitches(get().arrangementTracks, nextState.arrangementTracks);
     set(nextState);
+    if (switched) settleTrackSwitches(get());
     get()._notifyArrangementChanged({ type: 'undo', action: entry?.type });
   },
 
@@ -1696,7 +1727,9 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       }
     }
 
+    const switched = otherSwitches(get().arrangementTracks, nextState.arrangementTracks);
     set(nextState);
+    if (switched) settleTrackSwitches(get());
     get()._notifyArrangementChanged({ type: 'redo', action: entry?.type });
   },
 

@@ -134,6 +134,27 @@ export const useMixerStore = create((set, get) => ({
     MixerService.setSoloState(newSoloedChannels, mutedChannels, get().mixerTracks);
   },
 
+  /** Exactly these channels are soloed. What is muted stays muted. */
+  setSolo: (trackIds) => {
+    const soloedChannels = new Set(trackIds);
+    set({ soloedChannels });
+    MixerService.setSoloState(soloedChannels, get().mutedChannels, get().mixerTracks);
+  },
+
+  /** Only this channel; once more, and all are heard as before. */
+  soloAlone: (trackId) => {
+    const { soloedChannels, setSolo } = get();
+    setSolo(soloedChannels.size === 1 && soloedChannels.has(trackId) ? [] : [trackId]);
+  },
+
+  clearSolo: () => { if (get().soloedChannels.size) get().setSolo([]); },
+
+  /** Nothing is muted or left out by a solo any more. */
+  hearAll: () => {
+    set({ mutedChannels: new Set(), soloedChannels: new Set() });
+    MixerService.applySwitches(get());
+  },
+
   toggleMono: (trackId) => {
     const newMonoChannels = new Set(get().monoChannels);
     newMonoChannels.has(trackId) ? newMonoChannels.delete(trackId) : newMonoChannels.add(trackId);

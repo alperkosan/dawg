@@ -13,6 +13,8 @@ import { Knob } from '@/components/controls';
 import { MixerRouteControl } from './MixerRouteControl';
 import commandManager from '@/lib/commands/CommandManager';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
+import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
+import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
 import { PANEL_IDS } from '@/config/constants';
 
 const selectUpdateInstrument = (state) => state.updateInstrument;
@@ -106,20 +108,17 @@ const Row = ({
     onSelect(instrument.id, 'toggle');
   };
 
-  const handlePowerLedClick = useCallback((e) => {
-    e.stopPropagation();
-    if (e.altKey || e.shiftKey) {
-      toggleSolo(mixerTrack.id);
-    } else {
-      useInstrumentsStore.getState().handleToggleInstrumentMute(instrument.id);
-    }
+  // Several channels can share one of the mixer: a solo is of that one, a mute of this row
+  const switches = useMemo(() => {
+    const { soloAlone, clearSolo } = useMixerStore.getState();
+    const solo = () => toggleSolo(mixerTrack.id), only = () => soloAlone(mixerTrack.id);
+    const mute = () => useInstrumentsStore.getState().handleToggleInstrumentMute(instrument.id);
+    const all = () => (useInstrumentsStore.getState().instruments.some((each) => each.isMuted) ? commandManager.execute(new HearAllChannelsCommand()) : clearSolo());
+    return {
+      mute: bulkSwitch({ toggle: (e) => (e.altKey || e.shiftKey ? solo() : mute()), only, all, menu: solo }),
+      solo: bulkSwitch({ toggle: solo, only, all: clearSolo }),
+    };
   }, [instrument.id, mixerTrack.id, toggleSolo]);
-
-  const handlePowerLedContextMenu = useCallback((e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    toggleSolo(mixerTrack.id);
-  }, [mixerTrack.id, toggleSolo]);
 
   const openMixerAndFocus = useCallback((targetTrackIdOrEvent) => {
     const resolvedTrackId = typeof targetTrackIdOrEvent === 'string'
@@ -228,9 +227,8 @@ const Row = ({
           <button
             type="button"
             className={`instrument-row__ms-btn instrument-row__ms-btn--mute ${isMuted ? 'is-active' : ''}`}
-            onClick={handlePowerLedClick}
-            onContextMenu={handlePowerLedContextMenu}
-            title={isTr ? (isMuted ? 'Sesi aç' : 'Sessize al (sağ tık ya da Alt+tık: solo)') : (isMuted ? 'Unmute' : 'Mute (right-click or Alt+click: solo)')}
+            {...switches.mute}
+            title={`${isTr ? (isMuted ? 'Sesi aç' : 'Sessize al (sağ tık ya da Alt+tık: solo)') : (isMuted ? 'Unmute' : 'Mute (right-click or Alt+click: solo)')}\n${t('mixer.muteHint', { key: bulkKey() })}`}
             aria-label={isMuted ? 'Unmute' : 'Mute'}
             aria-pressed={isMuted}
           >
@@ -239,11 +237,8 @@ const Row = ({
           <button
             type="button"
             className={`instrument-row__ms-btn instrument-row__ms-btn--solo ${isSoloed ? 'is-active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleSolo(mixerTrack.id);
-            }}
-            title={isTr ? (isSoloed ? 'Soloyu kapat' : 'Solo dinle') : (isSoloed ? 'End the solo' : 'Solo')}
+            {...switches.solo}
+            title={`${isTr ? (isSoloed ? 'Soloyu kapat' : 'Solo dinle') : (isSoloed ? 'End the solo' : 'Solo')}\n${t('mixer.soloHint', { key: bulkKey() })}`}
             aria-label={isSoloed ? 'Unsolo' : 'Solo'}
             aria-pressed={isSoloed}
           >

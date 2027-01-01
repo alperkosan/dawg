@@ -17,6 +17,8 @@ import React, { useState, useRef, memo, useCallback, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
 import { mixerStep } from '@/store/mixerHistory';
+import { bulkKey } from '@/lib/ui/bulkSwitch';
+import { channelSwitches } from '../channelSwitches';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
 import { MIN_DB, MAX_DB } from '@/lib/utils/levelScale';
@@ -54,8 +56,7 @@ const MixerChannelComponent = ({
   );
 
   const handleMixerParamChange = useMixerStore(state => state.handleMixerParamChange);
-  const toggleMute = useMixerStore(state => state.toggleMute);
-  const toggleSolo = useMixerStore(state => state.toggleSolo);
+  const switches = channelSwitches(trackId, { isMaster });
   const toggleMono = useMixerStore(state => state.toggleMono);
   const setTrackName = useMixerStore(state => state.setTrackName);
   const isMuted = useMixerStore(
@@ -286,13 +287,10 @@ const MixerChannelComponent = ({
         <button
           type="button"
           className={`mixer-channel-2__btn mixer-channel-2__btn--mute ${isMuted ? 'active' : ''}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            mixerStep({ what: 'mute', id: track.id }, () => toggleMute(track.id));
-          }}
+          {...switches.mute}
           aria-pressed={isMuted}
           aria-label={t('mixer.muteOf', { name: track.name })}
-          title={`${t(isMaster ? 'mixer.muteMaster' : 'mixer.mute')} (M)`}
+          title={`${t(isMaster ? 'mixer.muteMaster' : 'mixer.mute')} (M)\n${t(isMaster ? 'mixer.allHint' : 'mixer.muteHint', { key: bulkKey() })}`}
         >
           M
         </button>
@@ -301,13 +299,10 @@ const MixerChannelComponent = ({
           <button
             type="button"
             className={`mixer-channel-2__btn mixer-channel-2__btn--solo ${isSolo ? 'active' : ''}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              toggleSolo(track.id);
-            }}
+            {...switches.solo}
             aria-pressed={isSolo}
             aria-label={t('mixer.soloOf', { name: track.name })}
-            title={`${t('mixer.solo')} (S)`}
+            title={`${t('mixer.solo')} (S)\n${t('mixer.soloHint', { key: bulkKey() })}`}
           >
             S
           </button>

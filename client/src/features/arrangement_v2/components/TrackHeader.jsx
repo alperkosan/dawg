@@ -17,7 +17,9 @@ import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
 import { Checkbox } from '@/components/controls/base/Checkbox';
 import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2 } from 'lucide-react';
-import { TRACK_COLORS } from '@/store/useArrangementStore';
+import { TRACK_COLORS, useArrangementStore } from '@/store/useArrangementStore';
+import { useLocale } from '@/store/useLocaleStore';
+import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
 import { useArrangementTexts } from '../arrangementTexts';
 import { TrackLevels } from './TrackLevels';
 import './TrackHeader.css';
@@ -37,6 +39,7 @@ export function TrackHeader({
   isSelected = false
 }) {
   const t = useArrangementTexts().track;
+  const { t: say } = useLocale();
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState(track.name);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -76,15 +79,10 @@ export function TrackHeader({
   };
 
   // Toggle buttons
-  const toggleMute = (e) => {
-    e.stopPropagation();
-    onUpdate?.({ muted: !track.muted });
-  };
-
-  const toggleSolo = (e) => {
-    e.stopPropagation();
-    onUpdate?.({ solo: !track.solo });
-  };
+  const { soloTrackAlone, clearTrackSolo, hearAllTracks } = useArrangementStore.getState();
+  const only = () => soloTrackAlone(track.id);
+  const mute = bulkSwitch({ toggle: () => onUpdate?.({ muted: !track.muted }), only, all: hearAllTracks });
+  const solo = bulkSwitch({ toggle: () => onUpdate?.({ solo: !track.solo }), only, all: clearTrackSolo });
 
   const toggleLock = (e) => {
     e.stopPropagation();
@@ -212,21 +210,21 @@ export function TrackHeader({
         <div className="arr-v2-track-buttons">
           <Button
             active={track.muted}
-            onClick={toggleMute}
+            {...mute}
             variant="default"
             size="sm"
             className="arr-v2-track-btn arr-v2-track-btn--mute"
-            title={track.muted ? t.unmute : t.mute}
+            title={`${track.muted ? t.unmute : t.mute}\n${say('mixer.muteHint', { key: bulkKey() })}`}
           >
             {track.muted ? <VolumeX size={14} /> : <Volume2 size={14} />}
           </Button>
           <Button
             active={track.solo}
-            onClick={toggleSolo}
+            {...solo}
             variant="default"
             size="sm"
             className="arr-v2-track-btn arr-v2-track-btn--solo"
-            title={track.solo ? t.unsolo : t.solo}
+            title={`${track.solo ? t.unsolo : t.solo}\n${say('mixer.soloHint', { key: bulkKey() })}`}
           >
             <Headphones size={14} />
           </Button>
