@@ -50,6 +50,27 @@ export function songOf(project, title = null) {
     return { title, rows, bars, end, arranged, all, here: new Set(), since: performance.now() };
 }
 
+const SLIVER = 0.04; // of the song
+
+/**
+ * Where each clip stands across the letters, 0..1. A row that begins a moment late or ends a moment early reaches the
+ * edge all the same: on the wall a sliver of song is no silence, it looks like a letter that was filled badly.
+ */
+export function acrossLetters({ bars, end }) {
+    const from = Math.min(...bars.map(({ start }) => start));
+    const span = end - from || 1;
+    const placed = bars.map(({ row, start, length }) => ({ row, left: (start - from) / span, right: (start + length - from) / span }));
+    for (const row of new Set(placed.map((bar) => bar.row))) {
+        const own = placed.filter((bar) => bar.row === row);
+        const first = Math.min(...own.map(({ left }) => left)), last = Math.max(...own.map(({ right }) => right));
+        for (const bar of own) {
+            if (bar.left === first && first < SLIVER) bar.left = 0;
+            if (bar.right === last && last > 1 - SLIVER) bar.right = 1;
+        }
+    }
+    return placed.map(({ left, right }) => ({ left, right }));
+}
+
 /** 0..1, of the whole song or of the sounds one row plays */
 export const arrivedPart = (song, needs = song.all) => {
     if (!needs.size) return 1;

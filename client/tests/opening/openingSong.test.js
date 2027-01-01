@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { arrivedPart, assetKey, openingSong, songOf } from '@/features/opening/openingSong';
+import { acrossLetters, arrivedPart, assetKey, openingSong, songOf } from '@/features/opening/openingSong';
 import { secondsLeft } from '@/features/opening/useWayIn';
 
 const note = { startTime: 0, length: 4 };
@@ -44,6 +44,11 @@ it('shows the instruments of a project that has no arrangement, and nothing for 
   const empty = songOf({});
   expect(empty.bars).toEqual([]);
   expect(arrivedPart(empty)).toBe(1);
+});
+
+it('fills the letters to their edges, and keeps the silences one can hear', () => {
+  const bars = [{ row: 0, start: 17, length: 199 }, { row: 1, start: 16, length: 196 }, { row: 2, start: 66, length: 50 }, { row: 2, start: 116, length: 100 }];
+  expect(acrossLetters({ bars, end: 216 })).toEqual([{ left: 0, right: 1 }, { left: 0, right: 1 }, { left: 0.25, right: 0.5 }, { left: 0.5, right: 1 }]);
 });
 
 it('reads patterns that are kept by their id', () => {

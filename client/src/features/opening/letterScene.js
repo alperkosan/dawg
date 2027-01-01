@@ -3,7 +3,7 @@
  * clip as its sounds arrive; when it is whole the clips leave the letters for their places in the studio.
  */
 import { clipHeightIn, clipInset } from '@/features/arrangement_v2/clipBox';
-import { arrivedPart } from './openingSong';
+import { acrossLetters, arrivedPart } from './openingSong';
 
 const GREY = '#94a3b8';
 const FLIGHT_MS = 720;
@@ -38,7 +38,15 @@ export function placeLetters(ctx, w, h, family) {
             return at;
         });
     });
-    return { x: pad, y, width, height, font: `900 ${size}px ${family}`, letters };
+    // What is inked, edge to edge: a letter does not fill its own box, and round ones reach above and below the others
+    const edges = letters.map(({ letter, x, y: foot, stretch }) => {
+        const { actualBoundingBoxLeft: l = 0, actualBoundingBoxRight: r = wide(letter) * 100, actualBoundingBoxAscent: a = cap * 100, actualBoundingBoxDescent: d = 0 } = ctx.measureText(letter);
+        const unit = size / 100;
+        return { left: x - l * unit * stretch, right: x + r * unit * stretch, top: foot - a * unit, bottom: foot + d * unit };
+    });
+    const left = Math.min(...edges.map((e) => e.left)), top = Math.min(...edges.map((e) => e.top));
+    const ink = { x: left, y: top, width: Math.max(...edges.map((e) => e.right)) - left, height: Math.max(...edges.map((e) => e.bottom)) - top };
+    return { x: pad, y, width, height, font: `900 ${size}px ${family}`, letters, ink };
 }
 
 export function createLetterScene(canvas) {
@@ -48,7 +56,7 @@ export function createLetterScene(canvas) {
     const mask = document.createElement('canvas'); // the letters, cut once
     const family = getComputedStyle(canvas).fontFamily;
     let place = null, box = null, size = '', scale = 1, w = 0, h = 0;
-    let song = null, rows = [], shown = 0;
+    let song = null, rows = [], across = [], shown = 0;
     let flight = null;
     let awake = 0, sweep = 0;
 
@@ -73,8 +81,9 @@ export function createLetterScene(canvas) {
         canvas.width = Math.round(w * scale);
         canvas.height = Math.round(h * scale);
         place = placeLetters(ctx, w, h, family);
-        const x = Math.floor(place.x) - 8, y = Math.floor(place.y) - 8;
-        box = { x, y, w: Math.ceil(place.width) + 24, h: Math.ceil(place.height) + 20 };
+        const { ink } = place;
+        const x = Math.floor(ink.x) - 2, y = Math.floor(ink.y) - 2;
+        box = { x, y, w: Math.ceil(ink.width) + 5, h: Math.ceil(ink.height) + 5 };
         for (const c of [layer, mask]) {
             c.width = Math.round(box.w * scale);
             c.height = Math.round(box.h * scale);
@@ -85,14 +94,17 @@ export function createLetterScene(canvas) {
     };
     const drawClips = (to, light, m, opacity) => {
         const count = song.rows.length;
-        const step = place.height / count;
-        const barHeight = step * (count > 12 ? 0.86 : 0.94);
+        const { ink } = place;
+        const filled = count > 12 ? 0.86 : 0.94; // of a row, the rest is the line between two
+        const step = ink.height / (count - 1 + filled);
+        const barHeight = step * filled;
         const dim = (light ? 0.2 : 0.17) * (1 - m) * opacity;
         const goal = flight?.place;
         const pixels = goal && goal.canvas.width / goal.canvas.clientWidth;
-        for (const { row, start, length } of song.bars) {
-            const full = clamp((rows[row] * song.end - start) / length);
-            const from = { x: place.x + (start / song.end) * place.width, y: place.y + row * step, w: (length / song.end) * place.width, h: barHeight };
+        song.bars.forEach(({ row, start, length }, i) => {
+            const { left: begins, right: ends } = across[i];
+            const full = clamp((rows[row] - begins) / (ends - begins));
+            const from = { x: ink.x + begins * ink.width, y: ink.y + row * step, w: (ends - begins) * ink.width, h: barHeight };
             to.fillStyle = song.rows[row].color || GREY;
             let { x, y, w: width, h: height } = from;
             let end = null;
@@ -103,7 +115,7 @@ export function createLetterScene(canvas) {
                 width = mix(width, end.w, m);
                 height = mix(height, end.h, m);
             }
-            const gap = Math.min(0.9, width * 0.2);
+            const gap = across[i].right < 1 || m > 0 ? Math.min(0.9, width * 0.2) : 0;
             if (full < 1) {
                 to.globalAlpha = dim * shown;
                 to.fillRect(x, y, width - gap, height);
@@ -111,15 +123,15 @@ export function createLetterScene(canvas) {
             // The colour gives way to the clip as the studio draws it
             to.globalAlpha = opacity * shown * (m > 0.6 ? (1 - m) / 0.4 : 1);
             if (full > 0) to.fillRect(x, y, (width - gap) * full, height);
-            if (!end || m <= 0) continue;
+            if (!end || m <= 0) return;
             const left = Math.max(0, end.x), right = Math.min(goal.rect.width, end.x + end.w);
             const top = Math.max(0, end.y), bottom = Math.min(goal.rect.height, end.y + end.h);
-            if (right - left < 1 || bottom - top < 1) continue; // it lands outside the window
+            if (right - left < 1 || bottom - top < 1) return; // it lands outside the window
             const kx = width / end.w, ky = height / end.h;
             to.globalAlpha = opacity * clamp(m * 1.6);
             to.drawImage(goal.canvas, left * pixels, top * pixels, (right - left) * pixels, (bottom - top) * pixels,
                 x + (left - end.x) * kx, y + (top - end.y) * ky, (right - left) * kx, (bottom - top) * ky);
-        }
+        });
         to.globalAlpha = 1;
     };
 
@@ -147,6 +159,7 @@ export function createLetterScene(canvas) {
             if (wanted !== song) {
                 song = wanted?.bars.length ? wanted : null;
                 rows = song ? song.rows.map(() => 0) : [];
+                across = song ? acrossLetters(song) : [];
                 shown = 0;
             }
             ctx.setTransform(1, 0, 0, 1, 0, 0);
