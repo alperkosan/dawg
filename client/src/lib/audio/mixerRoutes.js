@@ -67,22 +67,10 @@ function orderedEffects(track) {
 const latency = (fx, rate) => fx.bypass ? 0 :
   EffectFactory.getLatencySamples(fx.type, fx.settings || fx.parameters, rate) || 0;
 
-/** Live inserts use Maps, offline snapshots use plain objects. Master is common to all routes. */
+/** Samples from the input of a channel to the ear. Live inserts use Maps, offline snapshots use plain objects. Master is common to all routes. */
 export function routeLatency(trackId, tracks, sampleRate, includeMaster = true) {
-  let samples = 0;
-  const seen = new Set();
-  const live = tracks instanceof Map;
-  const waits = waitsOf(tracks, sampleRate);
-  for (let id = trackId; id && !seen.has(id);) {
-    if (id === 'master' && !includeMaster) break;
-    seen.add(id);
-    const track = live ? tracks.get(id) : tracks[id];
-    for (const fx of orderedEffects(track)) samples += latency(fx, sampleRate);
-    samples += waits.get(id) || 0;
-    if (id === 'master') break;
-    id = (live ? track?.routedBusId : outputBusOf(track)) || 'master';
-  }
-  return samples;
+  const { routes } = walk(tracks, sampleRate, waitsOf(tracks, sampleRate)), master = routes.get('master') || 0;
+  return (routes.get(trackId) ?? master) - (includeMaster ? 0 : master);
 }
 
 const NONE = new Map();
@@ -108,7 +96,7 @@ function listenersOf(tracks) {
  */
 function waitsOf(tracks, rate, listeners = listenersOf(tracks), plain = null) {
   if (!listeners.length) return NONE;
-  const timing = plain || walk(tracks, rate, NONE), waits = new Map();
+  const timing = plain || walk(tracks, rate, NONE), waits = new Map(); // on top of what the sends make it wait
   for (const { trackId, effectId, sources } of listeners) for (const id of sources) {
     if (isOwn(id, trackId) && !has(tracks, id)) continue; // it cannot come late to itself
     const wait = Math.round(((timing.effects.get(effectId)?.seconds ?? 0) - (placeOf(id, tracks, timing, rate) ?? Infinity)) * rate), channel = has(tracks, id) ? id : partsOf(id).track;
@@ -119,7 +107,8 @@ function waitsOf(tracks, rate, listeners = listenersOf(tracks), plain = null) {
 
 /**
  * How late every place of the mixer is, in seconds or samples. `keys`: what each listening effect hears, and how long that
- * has to wait on its way there. `waits`: how long a channel is held back behind its fader for those who listen to it.
+ * has to wait on its way there. `waits`: how long a channel is held back behind its fader, for those who listen to it and for
+ * a longer way it takes through a send. `sendWaits`: the same for each of its sends, channel -> bus -> samples.
  */
 export function mixerTiming(tracks, rate) {
   const listeners = listenersOf(tracks), plain = walk(tracks, rate, NONE), waits = waitsOf(tracks, rate, listeners, plain);
@@ -128,7 +117,7 @@ export function mixerTiming(tracks, rate) {
     trackId, effectId,
     sources: sources.map((id) => [id, placeOf(id, tracks, timing, rate)]).filter(([, place]) => place !== undefined).map(([id, place]) => ({ id, own: isOwn(id, trackId), under: partsOf(id).low ? UNDER : null, seconds: Math.max(0, place - timing.effects.get(effectId).seconds) })),
   }));
-  return { ...timing, waits, keys };
+  return { ...timing, keys };
 }
 
 /**
@@ -154,8 +143,11 @@ function echoOf(inserts, instruments, id, own) {
 }
 
 /** Puts the waits and the listening into running inserts, live or of a render. `instruments`: the running ones, only live. */
-export function connectKeys(inserts, { waits, keys }, rate, instruments = null) {
-  for (const [id, insert] of inserts) insert.setWait?.((waits.get(id) || 0) / rate);
+export function connectKeys(inserts, { waits, sendWaits, keys }, rate, instruments = null) {
+  for (const [id, insert] of inserts) {
+    insert.setWait?.((waits.get(id) || 0) / rate);
+    for (const busId of insert.sends?.keys() || []) insert.setSendWait?.(busId, (sendWaits.get(id)?.get(busId) || 0) / rate);
+  }
   const heard = new Map(keys.map(({ trackId, effectId, sources }) => [`${trackId} ${effectId}`, sources]));
   for (const [trackId, insert] of inserts) {
     // One that was switched off hears nobody
@@ -175,32 +167,44 @@ export function connectKeys(inserts, { waits, keys }, rate, instruments = null) 
   }
 }
 
-// Walk backwards from the fader. Each processor sees the signal before its own delay.
-function walk(tracks, rate, waits) {
-  const live = tracks instanceof Map;
-  const routes = new Map(), faders = new Map(), effects = new Map(), inserts = new Map();
+const sendsOf = ({ sends } = {}) => (sends instanceof Map ? Array.from(sends, ([busId, { preFader }]) => ({ busId, preFader })) : Array.isArray(sends) ? sends.filter((send) => send?.busId) : []);
+
+/**
+ * Walk backwards from the ear. Each processor sees the signal before its own delay. A sound that leaves a channel on several
+ * ways, its output and its sends, would be heard several times if one of them is longer: a comb instead of a parallel
+ * compressor. So the longest way counts for the channel, and the others wait. `held`: samples a channel waits besides.
+ */
+function walk(tracks, rate, held) {
+  const live = tracks instanceof Map, trackOf = (id) => (live ? tracks.get(id) : tracks[id]);
+  const routes = new Map(), faders = new Map(), effects = new Map(), inserts = new Map(), waits = new Map(), sendWaits = new Map();
   const visit = id => {
     if (routes.has(id)) return routes.get(id);
     routes.set(id, 0); // break malformed routing cycles
-    const track = live ? tracks.get(id) : tracks[id];
+    const track = trackOf(id);
     const output = live ? track?.routedBusId : outputBusOf(track);
-    let samples = (id === 'master' ? 0 : visit(output || 'master')) + (waits.get(id) || 0);
-    faders.set(id, samples / rate);
-    const chain = orderedEffects(track);
+    const chain = orderedEffects(track), lates = chain.map((fx) => latency(fx, rate)), own = lates.reduce((sum, n) => sum + n, 0);
+    const out = id === 'master' ? 0 : visit(output || 'master');
+    const ways = sendsOf(track).filter(({ busId }) => busId !== id && trackOf(busId)).map(({ busId, preFader }) => ({ busId, pre: Boolean(preFader), rest: visit(busId) }));
+    // From the fader to the ear. A send before the fader leaves before the effects as well
+    const behind = Math.max(out, ...ways.map(({ pre, rest }) => (pre ? rest - own : rest))) + (held.get(id) || 0);
+    let samples = behind + own;
+    if (behind > out) waits.set(id, behind - out);
+    const late = ways.map(({ busId, pre, rest }) => [busId, (pre ? samples : behind) - rest]).filter(([, n]) => n > 0);
+    if (late.length) sendWaits.set(id, new Map(late));
+    faders.set(id, behind / rate);
+    routes.set(id, samples);
     const offsets = new Map();
     inserts.set(id, offsets);
-    for (let i = chain.length - 1; i >= 0; --i) {
-      const fx = chain[i];
-      samples += latency(fx, rate);
+    chain.forEach((fx, i) => {
       const position = { node: fx.node, seconds: samples / rate };
       offsets.set(fx.id ?? i, position);
       effects.set(fx.id ?? i, position);
-    }
-    routes.set(id, samples);
-    return samples;
+      samples -= lates[i];
+    });
+    return routes.get(id);
   };
   for (const id of live ? tracks.keys() : Object.keys(tracks)) visit(id);
-  return { routes, faders, effects, inserts };
+  return { routes, faders, effects, inserts, waits, sendWaits };
 }
 
 export function renderOffsets(tracks, rate, trimSamples) {

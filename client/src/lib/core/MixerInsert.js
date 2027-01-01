@@ -907,6 +907,22 @@ export class MixerInsert {
     this.wait.delayTime.setValueAtTime(seconds, this.audioContext.currentTime);
   }
 
+  /** The same for one send: it waits for a longer way the sound of this channel takes. */
+  setSendWait(busId, seconds) {
+    const send = this.sends.get(busId), bus = send?.destination;
+    if (!bus) return;
+    if (!send.wait) {
+      if (!(seconds > 0)) return;
+      send.wait = this.audioContext.createDelay(0.25);
+      send.gain.disconnect();
+      send.gain.connect(send.wait);
+      send.wait.connect(bus);
+    }
+    if (send.waiting === seconds) return;
+    send.waiting = seconds;
+    send.wait.delayTime.setValueAtTime(seconds, this.audioContext.currentTime);
+  }
+
   /** The kicks an effect listens to, each `seconds` late: summed at its `keyNode`, or at its `ownNode` those of this very channel; `under`: only what is below that many Hz. */
   setKeys(effectId, sources) {
     const node = this.effects.get(effectId)?.node, old = this.keys?.get(effectId) || [], now = this.audioContext?.currentTime ?? 0;
@@ -1027,6 +1043,7 @@ export class MixerInsert {
     } catch (e) {}
     try {
       send.gain?.disconnect();
+      send.wait?.disconnect();
     } catch (e) {}
     this.sends.delete(busId);
     return true;

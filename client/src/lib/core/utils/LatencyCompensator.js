@@ -47,6 +47,7 @@ export class LatencyCompensator {
         const graph = [project.clips, project.tracks, project.audio.length], knobs = [];
         for (const [id, track] of this.inserts) {
             graph.push(id, track.routedBusId);
+            for (const [busId, send] of track.sends || []) graph.push(busId, Boolean(send.preFader));
             const chain = track.effects || track.insertEffects;
             if (!chain) continue;
             for (const key of track.effectOrder || chain.keys()) {
