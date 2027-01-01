@@ -27,7 +27,7 @@ const newId = () => `preset_${Date.now()}_${Math.random().toString(36).slice(2, 
 
 const FACTORY = Object.fromEntries(Object.entries({ zenith: ZENITH_SYNTH_PRESETS, vasynth: VA_SYNTH_PRESETS }).map(([type, groups]) => [
   type,
-  Object.values(groups).flatMap((g) => g.presets.map((p) => ({ id: `factory:${p.presetName}`, name: p.name, category: g.name, presetName: p.presetName }))),
+  Object.values(groups).flatMap((g) => g.presets.map((p) => ({ id: `factory:${p.presetName}`, name: p.name, category: g.name, presetName: p.presetName, ...(p.retired && { retired: true }) }))),
 ]));
 
 const KITS = DRUM_KITS.map(({ id, name, pads }) => ({ id: `factory:${id}`, name, category: 'Drum kits', patch: { pads, oneShot: true, cutItself: false } }));
@@ -52,8 +52,9 @@ export const completeSounds = (type) => ownSounds(type).filter((p) => isSynth(ty
 /**
  * What the window of an instrument offers. Drum kits and other samplers share an engine, but the sound of one means
  * nothing to the other. A layered instrument goes through all layered sounds, a recording by itself through its own.
+ * A sound we no longer offer is only there while it is the one that plays (`playing`, its id).
  */
-export function listPresets(type, kit = false, multiSamples = null, layered = false) {
+export function listPresets(type, kit = false, multiSamples = null, layered = false, playing = null) {
   const here = recordingOf({ multiSamples });
   const suits = (p) => p.recording === here || (layered && Boolean(p.recording && p.patch.back));
   // Sounds from before the recording was kept with them say nothing about it, and stay where they always were
@@ -62,7 +63,8 @@ export function listPresets(type, kit = false, multiSamples = null, layered = fa
   const community = load('downloaded_presets')
     .filter((p) => p.engineType?.toLowerCase() === type && (p.presetType || 'instrument') === 'instrument')
     .map((p) => ({ id: p.id, name: p.name, category: 'Community', patch: p.presetData }));
-  return { factory: [...(FACTORY[type] || (here ? LAYERED.filter(suits) : [])), ...community], user };
+  const offered = FACTORY[type]?.filter((p) => !p.retired || p.id === playing);
+  return { factory: [...(offered || (here ? LAYERED.filter(suits) : [])), ...community], user };
 }
 
 /** The complete patch of a listed preset. A factory sound can be asked for as an old project has it. */

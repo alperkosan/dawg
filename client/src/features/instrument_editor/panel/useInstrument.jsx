@@ -121,8 +121,8 @@ export function useInstrument(instrument, { onShare }) {
   const kit = Boolean(instrument.pads);
   const recording = recordingOf(v);
   const layered = Boolean(v.back);
-  const presets = useMemo(() => listPresets(type, kit, v.multiSamples, layered), [type, kit, version, recording, layered]); // eslint-disable-line react-hooks/exhaustive-deps
   const chosen = (v.multiSamples ? v.presetId : instrument.presetId) || `factory:${instrument.presetName}`;
+  const presets = useMemo(() => listPresets(type, kit, v.multiSamples, layered, chosen), [type, kit, version, recording, layered, chosen]); // eslint-disable-line react-hooks/exhaustive-deps
   // Undo brings the drums of the kit before back, so its name goes by what is on the pads
   const presetId = (kit && chosen.startsWith('factory:') && presets.factory.find((x) => soundsOf(x.patch.pads) === soundsOf(v.pads))?.id) || chosen;
   const all = [...presets.factory, ...presets.user];

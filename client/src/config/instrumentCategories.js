@@ -188,11 +188,13 @@ export const MULTI_SAMPLER_PRESETS = {
 // =========================================================================
 // ⚡ DAWG NOVA (FLAGSHIP WAVETABLE + FM + STEREO FX WORKSTATION)
 // =========================================================================
+// `retired`: came last when every sound was heard blind, and there is a better one of its kind. No longer offered, but what
+// was saved with it plays on, and its window still names it.
 export const ZENITH_SYNTH_PRESETS = {
   keys: {
     name: 'Keys & Bells',
     presets: [
-      { id: 'nova-crystal-fm-keys', name: 'Crystal Keys', presetName: 'Crystal FM Keys', color: '#38bdf8' },
+      { id: 'nova-crystal-fm-keys', name: 'Crystal Keys', presetName: 'Crystal FM Keys', color: '#38bdf8', retired: true },
       { id: 'nova-midnight-rhodes', name: 'Midnight Keys', presetName: 'Midnight Rhodes', color: '#a855f7' },
       { id: 'nova-felt-lofi-piano', name: 'Felt Piano', presetName: 'Felt Lo-Fi Piano', color: '#f59e0b' },
       { id: 'nova-gospel-b3-organ', name: 'Gospel Organ', presetName: 'Gospel B3 Organ', color: '#f97316' },
@@ -204,7 +206,7 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-dusty-cassette-keys', name: 'Cassette Keys', presetName: 'Dusty Cassette Keys', color: '#67e8f9' },
       { id: 'nova-glitch-candy-keys', name: 'Glitch Candy', presetName: 'Glitch Candy Keys', color: '#7dd3fc' },
       { id: 'nova-ping-pulse-keys', name: 'Ping Pulse', presetName: 'Ping Pulse Keys', color: '#22d3ee' },
-      { id: 'nova-telephone-keys', name: 'Telephone', presetName: 'Telephone Keys', color: '#f59e0b' },
+      { id: 'nova-telephone-keys', name: 'Telephone', presetName: 'Telephone Keys', color: '#f59e0b', retired: true },
       { id: 'nova-hushed-hour-piano', name: 'Hushed Piano', presetName: 'Hushed Hour Piano', added: '2027-01-01', color: '#b8a48c' },
       { id: 'nova-ink-and-wood-piano', name: 'Ink Piano', presetName: 'Ink And Wood Piano', added: '2027-01-01', color: '#8a7f98' },
       { id: 'nova-lantern-keys', name: 'Lantern Keys', presetName: 'Lantern Keys', added: '2027-01-01', color: '#e9b44c' },
@@ -224,7 +226,7 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-midnight-drill-bell', name: 'Drill Bell', presetName: 'Midnight Drill Bell', color: '#14b8a6' },
       { id: 'nova-satin-arp-pluck', name: 'Satin Pluck', presetName: 'Satin Arp Pluck', color: '#34d399' },
       { id: 'nova-hyper-bubble-pluck', name: 'Hyper Pluck', presetName: 'Hyper Bubble Pluck', color: '#2dd4bf' },
-      { id: 'nova-paper-harp', name: 'Paper Harp', presetName: 'Paper Harp', color: '#a7f3d0' },
+      { id: 'nova-paper-harp', name: 'Paper Harp', presetName: 'Paper Harp', color: '#a7f3d0', retired: true },
       { id: 'nova-still-water-harp', name: 'Still Harp', presetName: 'Still Water Harp', added: '2027-01-01', color: '#7aa7d9' },
       { id: 'nova-slow-rain-marimba', name: 'Rain Marimba', presetName: 'Slow Rain Marimba', added: '2027-01-01', color: '#5f9ea8' },
       { id: 'nova-moss-and-bark-mallet', name: 'Moss Mallet', presetName: 'Moss And Bark Mallet', added: '2027-01-01', color: '#7d9a5b' },
@@ -235,7 +237,7 @@ export const ZENITH_SYNTH_PRESETS = {
     name: 'Leads',
     presets: [
       { id: 'nova-stadium-supersaw', name: 'Stadium Saw', presetName: 'Stadium Supersaw', color: '#f43f5e' },
-      { id: 'nova-anthem-trance-lead', name: 'Anthem Lead', presetName: 'Anthem Trance Lead', color: '#fb7185' },
+      { id: 'nova-anthem-trance-lead', name: 'Anthem Lead', presetName: 'Anthem Trance Lead', color: '#fb7185', retired: true },
       { id: 'nova-west-coast-glide', name: 'West Coast Lead', presetName: 'West Coast Glide', color: '#c084fc' },
       { id: 'nova-jupiter-brass-lead', name: 'Gold Brass', presetName: 'Jupiter Brass Lead', color: '#f59e0b' },
       { id: 'nova-prophet-analog-lead', name: 'Analog Lead', presetName: 'Prophet Analog Lead', color: '#fb923c' },
