@@ -45,3 +45,13 @@ it('the fader and the pan are where they were put, while the sleeping studio has
   const { gain, pan } = song();
   expect(await pattern()).toMatchObject({ gain, pan });
 });
+
+it('a master switched to mono is mono in the file', async () => {
+  const { RenderEngine } = await import('@/lib/audio/RenderEngine');
+  const context = fakeContext();
+  for (const mono of [false, true]) {
+    context.made.length = 0;
+    await RenderEngine.prototype._createOfflineMixerChannel.call({}, context, context.createGain(), { id: 'master', gain: 1, pan: 0.2, mono, insertEffects: [] });
+    expect(context.made.find((node) => node.kind === 'StereoPanner').channelCount).toBe(mono ? 1 : undefined);
+  }
+});
