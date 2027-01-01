@@ -3,6 +3,7 @@ import { ZenithSynth } from '@/lib/audio/synth/ZenithSynth';
 import { VASynth } from '@/lib/audio/synth/VASynth';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
 import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
+import { SchedulerService } from '@/lib/core/services/SchedulerService';
 import { fakeContext, madeOf } from './fakeAudio';
 
 const osc = (more) => ({ enabled: true, waveform: 'sine', level: 0.5, unisonVoices: 1, ...more });
@@ -207,6 +208,91 @@ describe('keys held on a mono sound', () => {
     instrument.noteOn(60, 90, 0.5);
     instrument.noteOff(48, 0.6);
     expect(pitch()).toBe(60);
+  });
+
+  // Steps of 0.1 s; a note reaches a tenth of a step into the next one
+  describe.each(SYNTHS)('%s, the same key written twice', (_, Instrument, type) => {
+    const sounds = (voice) => voice().isPlaying;
+
+    it.each([['legato', { legato: true, portamento: 0.06 }], ['mono', {}]])('%s: the end of the first note leaves the second one sounding', async (_, more) => {
+      const { instrument, pitch, voice } = await play(Instrument, type, more);
+      instrument.noteOn(36, 100, 0.1);
+      instrument.noteOn(36, 100, 0.2);
+      instrument.noteOff(36, 0.21);
+      expect([sounds(voice), pitch()]).toEqual([true, 36]);
+      instrument.noteOff(36, 0.3);
+      expect(sounds(voice)).toBe(false);
+      expect(instrument.activeNotes.size).toBe(0);
+    });
+
+    it('sounds on when a slide comes back to a key whose first note has not ended', async () => {
+      const { instrument, pitch, voice } = await play(Instrument, type, { legato: true, portamento: 0.06 });
+      instrument.noteOn(36, 100, 0.1);
+      instrument.noteOn(38, 100, 0.15);
+      instrument.noteOn(36, 100, 0.2);
+      instrument.noteOff(36, 0.21);
+      instrument.noteOff(38, 0.22);
+      expect([sounds(voice), pitch()]).toEqual([true, 36]);
+      instrument.noteOff(36, 0.4);
+      expect(sounds(voice)).toBe(false);
+    });
+
+    // Going back plays the key again, which is not a second press
+    it('lets go after the voice went back to a key, however often', async () => {
+      const { instrument, pitch, voice } = await play(Instrument, type);
+      instrument.noteOn(36, 100, 0.1);
+      instrument.noteOn(36, 100, 0.2);
+      for (const time of [0.3, 0.5, 0.7]) {
+        instrument.noteOn(43, 100, time);
+        instrument.noteOff(43, time + 0.1);
+        expect([sounds(voice), pitch()]).toEqual([true, 36]);
+      }
+      instrument.noteOff(36, 0.9);
+      expect(sounds(voice)).toBe(true);
+      instrument.noteOff(36, 1);
+      expect(sounds(voice)).toBe(false);
+      expect(instrument.activeNotes.size).toBe(0);
+    });
+
+    it('takes an end too many without holding or cutting what comes next', async () => {
+      const { instrument, voice } = await play(Instrument, type);
+      instrument.noteOn(36, 100, 0.1);
+      for (const time of [0.2, 0.25, 0.3]) instrument.noteOff(36, time);
+      expect(sounds(voice)).toBe(false);
+      instrument.noteOn(36, 100, 0.4);
+      expect(sounds(voice)).toBe(true);
+      instrument.noteOff(36, 0.5);
+      expect(sounds(voice)).toBe(false);
+    });
+
+    it('ends with its last note in the studio too, and at once when the song jumps', async () => {
+      for (const jumps of [false, true]) {
+        const { context, instrument, voice } = await play(Instrument, type);
+        const scheduler = new SchedulerService({ audioContext: context, instruments: new Map([['x', instrument]]), transport: {} });
+        const until = (time) => { for (; context.currentTime < time; context.currentTime += 0.025) scheduler._tick(0.025); };
+        scheduler.scheduleNote('x', { id: 'a', pitch: 36, velocity: 100 }, 1, 0.11);
+        scheduler.scheduleNote('x', { id: 'b', pitch: 36, velocity: 100 }, 1.1, 0.3);
+        until(1.3);
+        expect(sounds(voice)).toBe(true);
+        if (jumps) scheduler.cancelAll(true, true);
+        else until(1.45);
+        expect(sounds(voice)).toBe(false);
+        expect(instrument.activeNotes.size).toBe(0);
+      }
+    });
+
+    it.each(['stopAll', 'allNotesOff', 'noteOff'])('remembers nothing of a key pressed twice after %s()', async (silence) => {
+      const { instrument, voice } = await play(Instrument, type);
+      instrument.noteOn(36, 100, 0.1);
+      instrument.noteOn(36, 100, 0.2);
+      instrument[silence]();
+      expect(Boolean(voice()?.isPlaying)).toBe(false);
+      expect(instrument.activeNotes.size).toBe(0);
+      instrument.noteOff(36, 0.25); // an end that was on its way
+      instrument.noteOn(36, 100, 0.4);
+      instrument.noteOff(36, 0.5);
+      expect(sounds(voice)).toBe(false);
+    });
   });
 });
 
