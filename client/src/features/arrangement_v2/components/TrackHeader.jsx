@@ -15,15 +15,16 @@ import React, { useState, useRef, useEffect } from 'react';
 // ✅ PHASE 2: Design Consistency - Using component library
 import { Button } from '@/components/controls/base/Button';
 import { Toggle } from '@/components/controls/base/Toggle';
-import { Slider } from '@/components/controls/base/Slider';
 import { Checkbox } from '@/components/controls/base/Checkbox';
 import { GripVertical, Volume2, VolumeX, Headphones, Lock, Copy, Trash2 } from 'lucide-react';
 import { TRACK_COLORS } from '@/store/useArrangementStore';
 import { useArrangementTexts } from '../arrangementTexts';
+import { TrackLevels } from './TrackLevels';
 import './TrackHeader.css';
 
 export function TrackHeader({
   track,
+  sound, // the fader it has in its hand, see trackSound.js
   index,
   height = 80,
   onUpdate,
@@ -241,48 +242,7 @@ export function TrackHeader({
           </Button>
         </div>
 
-        {/* Volume control - ✅ PHASE 2: Using component library Slider */}
-        <div className="arr-v2-track-control arr-v2-track-control--volume">
-          <label className="arr-v2-track-control-label">{t.volume}</label>
-          <Slider
-            value={track.volume}
-            min={0}
-            max={2}
-            step={0.01}
-            onChange={(value) => onUpdate?.({ volume: value })}
-            width={60}
-            showValue={false}
-            wheel={false}
-            precision={0}
-            variant="default"
-            className="arr-v2-track-volume-slider"
-          />
-          <span className="arr-v2-track-control-value">
-            {Math.round(track.volume * 100)}%
-          </span>
-        </div>
-
-        {/* Pan control - ✅ PHASE 2: Using component library Slider (bipolar) */}
-        <div className="arr-v2-track-control arr-v2-track-control--pan">
-          <label className="arr-v2-track-control-label">{t.pan}</label>
-          <Slider
-            value={track.pan}
-            min={-1}
-            max={1}
-            step={0.01}
-            bipolar={true}
-            onChange={(value) => onUpdate?.({ pan: value })}
-            width={60}
-            showValue={false}
-            wheel={false}
-            precision={0}
-            variant="default"
-            className="arr-v2-track-pan-slider"
-          />
-          <span className="arr-v2-track-control-value">
-            {track.pan === 0 ? 'C' : track.pan > 0 ? `R${Math.round(track.pan * 100)}` : `L${Math.abs(Math.round(track.pan * 100))}`}
-          </span>
-        </div>
+        <TrackLevels track={track} sound={sound} onUpdate={onUpdate} />
       </div>
     </div>
   );

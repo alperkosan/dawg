@@ -61,6 +61,9 @@ export const ARRANGEMENT_TEXTS = {
       duplicate: 'Kanalı klipleriyle çoğalt', remove: 'Kanalı sil', reorder: 'Sırasını değiştirmek için sürükle',
       mute: 'Kanalı sustur', unmute: 'Kanalın sesini aç', solo: 'Yalnız bu kanalı dinle', unsolo: 'Soloyu kapat',
       lock: 'Kanalı kilitle', unlock: 'Kanalın kilidini aç', volume: 'Ses', pan: 'Pan',
+      channel: (name) => `${name} mikser kanalının faderi. Çift tık: sıfırla`, own: 'Bu kanaldaki kayıtların sesi. Çift tık: sıfırla',
+      ownPart: 'Yalnız mikser kanalı olmayan kayıtların sesi. Çift tık: sıfırla',
+      channels: (n) => (n === 1 ? 'Master' : `Mikser (${n})`), openMixer: (names) => `Mikserde aç: ${names}`,
     },
     inspector: {
       tracks: () => 'kanal', clips: () => 'klip', bars: () => 'ölçü', tool: 'Araç',
@@ -191,6 +194,9 @@ export const ARRANGEMENT_TEXTS = {
       duplicate: 'Duplicate the track with its clips', remove: 'Delete the track', reorder: 'Drag to reorder',
       mute: 'Mute the track', unmute: 'Unmute the track', solo: 'Hear only this track', unsolo: 'Turn solo off',
       lock: 'Lock the track', unlock: 'Unlock the track', volume: 'Vol', pan: 'Pan',
+      channel: (name) => `Fader of the mixer channel ${name}. Double-click: reset`, own: 'Level of the recordings on this track. Double-click: reset',
+      ownPart: 'Level of the recordings without a mixer channel only. Double-click: reset',
+      channels: (n) => (n === 1 ? 'Master' : `Mixer (${n})`), openMixer: (names) => `Open in the mixer: ${names}`,
     },
     inspector: {
       tracks: (n) => (n === 1 ? 'track' : 'tracks'), clips: (n) => (n === 1 ? 'clip' : 'clips'), bars: (n) => (n === 1 ? 'bar' : 'bars'), tool: 'Tool',

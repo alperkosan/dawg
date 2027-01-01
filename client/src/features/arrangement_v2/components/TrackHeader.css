@@ -277,6 +277,26 @@
   font-family: var(--font-mono);
 }
 
+/* A track that plays through several channels shows the way to them instead of a fader */
+.arr-v2-track-channels {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--zenith-border-medium);
+  border-radius: var(--border-radius-sm);
+  background: transparent;
+  color: var(--zenith-text-secondary);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.arr-v2-track-channels span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.arr-v2-track-channels svg { flex-shrink: 0; }
+.arr-v2-track-channels:hover { background: var(--zenith-overlay-light); color: var(--zenith-text-primary); }
+
 /* A track is 40 to 240 pixels high. Lower than all four rows need, the volume moves beside the buttons;
    lower still, the pan goes and the rest closes up. No row is ever cut through. */
 @container arr-track (max-height: 104px) {
