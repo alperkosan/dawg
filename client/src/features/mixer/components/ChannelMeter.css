@@ -277,7 +277,20 @@
 }
 
 .channel-mini-meter__peak {
+  width: calc(50% - 0.5px); /* left and right */
   background: var(--zenith-success, #4ADE80);
+}
+
+.channel-mini-meter__peak--right {
+  left: auto;
+  right: 0;
+}
+
+button.channel-meter__telemetry-chip {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .channel-mini-meter__hold {

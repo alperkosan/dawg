@@ -15,10 +15,12 @@
  * - Memory pooling for analyzer buffers
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { meterService } from '@/lib/services/MeterService';
 import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/worker/CanvasWorkerBridge';
 import { useThemeStore } from '@/store/useThemeStore';
+import { useLocale } from '@/store/useLocaleStore';
+import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { dbToPosition } from '@/lib/utils/levelScale';
 import './ChannelMeter.css';
 
@@ -64,6 +66,38 @@ const readPaletteFromTheme = () => {
   };
 };
 
+/** The highest peak since it was pressed, the song was started or another channel is shown: one look after the chorus is enough. */
+function useTopPeak(trackId) {
+  const top = useRef(-60);
+  const [shown, setShown] = useState(-60);
+  const forget = useCallback(() => { top.current = -60; setShown(-60); }, []);
+  const note = useCallback((peak) => { if (peak > top.current) top.current = peak; }, []);
+  const show = useCallback(() => setShown(top.current), []);
+  useEffect(forget, [trackId, forget]);
+  useEffect(() => usePlaybackStore.subscribe((now, before) => { if (now.isPlaying && !before.isPlaying) forget(); }), [forget]);
+  return { shown, note, show, forget };
+}
+
+function Telemetry({ peak, rms, crest, onForget, legacy = false }) {
+  const { t } = useLocale();
+  return (
+    <div className={`channel-meter__telemetry-panel ${legacy ? 'channel-meter__telemetry-panel--legacy' : ''}`}>
+      <button type="button" className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak" onClick={onForget} title={t('mixer.meter.peak')} aria-label={`${t('mixer.meter.peak')}: ${formatDb(peak)}`}>
+        <span className="channel-meter__telemetry-label">PK</span>
+        <strong style={peak > 0 ? { color: 'var(--zenith-error)' } : undefined}>{formatDb(peak)}</strong>
+      </button>
+      <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms" title={t('mixer.meter.rms')}>
+        <span className="channel-meter__telemetry-label">RMS</span>
+        <strong>{formatDb(rms)}</strong>
+      </div>
+      <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn" title={t('mixer.meter.dyn')}>
+        <span className="channel-meter__telemetry-label">DYN</span>
+        <strong>{crest.toFixed(1)}</strong>
+      </div>
+    </div>
+  );
+}
+
 const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = '' }) => {
   const canvasRef = useRef(null);
   const surfaceIdRef = useRef(null);
@@ -82,6 +116,7 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
     crest: 0
   });
   const [clipPulse, setClipPulse] = useState(false);
+  const { shown: topPeak, note: noteTop, show: showTop, forget: forgetTop } = useTopPeak(trackId);
 
   useEffect(() => {
     if (isVisible) return;
@@ -186,6 +221,8 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
         levels: {
           peak: lastLevelsRef.current.peak,
           rms: lastLevelsRef.current.rms,
+          left: lastLevelsRef.current.left,
+          right: lastLevelsRef.current.right,
           timestamp: performance.now()
         }
       });
@@ -193,6 +230,7 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
 
     const handleLevels = (levels) => {
       lastLevelsRef.current = levels;
+      noteTop(levels.peak);
       if (throttleRef.current) return;
 
       throttleRef.current = setTimeout(() => {
@@ -201,8 +239,10 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
         const peak = lastLevelsRef.current.peak;
         const rms = lastLevelsRef.current.rms;
         const crest = Math.max(0, Math.max(-60, peak) - Math.max(-60, rms));
-        const clip = peak >= -0.1;
+        // A channel passes on more than 0 dBFS unharmed; behind the master it is cut
+        const clip = trackId === 'master' && peak > 0;
         setUiLevels({ peak, rms, clip, crest });
+        showTop();
         if (clip) {
           triggerClipPulse();
         }
@@ -228,7 +268,7 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
       }
       scheduleDestroySurface();
     };
-  }, [trackId, isVisible]);
+  }, [trackId, isVisible, noteTop, showTop]);
 
   useEffect(() => {
     if (!supportsOffscreenCanvas) return;
@@ -249,20 +289,7 @@ const ChannelMeterWorkerImpl = ({ trackId, isVisible, themeToken, className = ''
           CLIP
         </div>
       </div>
-      <div className="channel-meter__telemetry-panel">
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak" title="Peak (dBFS)">
-          <span className="channel-meter__telemetry-label">PK</span>
-          <strong>{formatDb(uiLevels.peak)}</strong>
-        </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms" title="RMS (dBFS)">
-          <span className="channel-meter__telemetry-label">RMS</span>
-          <strong>{formatDb(uiLevels.rms)}</strong>
-        </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn" title="Crest Factor (dB)">
-          <span className="channel-meter__telemetry-label">DYN</span>
-          <strong>{uiLevels.crest.toFixed(1)}</strong>
-        </div>
-      </div>
+      <Telemetry peak={topPeak} rms={uiLevels.rms} crest={uiLevels.crest || 0} onForget={forgetTop} />
     </div>
   );
 };
@@ -273,6 +300,7 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
   const [ghostTrail, setGhostTrail] = useState(-60);
   const [clipPulse, setClipPulse] = useState(false);
 
+  const { shown: topPeak, note: noteTop, show: showTop, forget: forgetTop } = useTopPeak(trackId);
   const peakHoldTimeRef = useRef(0);
   const ghostTrailTimeRef = useRef(0);
   const uiUpdateTimerRef = useRef(null);
@@ -291,12 +319,14 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
 
     const unsubscribe = meterService.subscribe(trackId, (levels) => {
       const timestamp = performance.now();
+      noteTop(levels.peak);
 
       if (uiUpdateTimerRef.current) return;
 
       uiUpdateTimerRef.current = setTimeout(() => {
         uiUpdateTimerRef.current = null;
         setMeterData(levels);
+        showTop();
 
         if (levels.peak > peakHoldRef.current || timestamp - peakHoldTimeRef.current > PEAK_HOLD_DURATION) {
           setPeakHold(levels.peak);
@@ -311,7 +341,7 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
           setGhostTrail(Math.max(-60, ghostTrailRef.current - (fadeProgress * 60)));
         }
 
-        if (levels.peak >= -0.1) {
+        if (trackId === 'master' && levels.peak > 0) {
           if (clipTimerRef.current) {
             clearTimeout(clipTimerRef.current);
           }
@@ -333,8 +363,9 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
         clearTimeout(clipTimerRef.current);
         clipTimerRef.current = null;
       }
+      uiUpdateTimerRef.current = null;
     };
-  }, [trackId, isVisible]);
+  }, [trackId, isVisible, noteTop, showTop]);
 
   const peakPercent = useMemo(() => dbToPercent(meterData.peak), [meterData.peak]);
   const rmsPercent = useMemo(() => dbToPercent(meterData.rms), [meterData.rms]);
@@ -415,27 +446,15 @@ const ChannelMeterLegacy = ({ trackId, isVisible = true, className = '' }) => {
           );
         })}
       </div>
-      <div className="channel-meter__telemetry-panel channel-meter__telemetry-panel--legacy">
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--peak" title="Peak (dBFS)">
-          <span className="channel-meter__telemetry-label">PK</span>
-          <strong>{formatDb(meterData.peak)}</strong>
-        </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--rms" title="RMS (dBFS)">
-          <span className="channel-meter__telemetry-label">RMS</span>
-          <strong>{formatDb(meterData.rms)}</strong>
-        </div>
-        <div className="channel-meter__telemetry-chip channel-meter__telemetry-chip--dyn" title="Crest Factor (dB)">
-          <span className="channel-meter__telemetry-label">DYN</span>
-          <strong>{crestValue.toFixed(1)}</strong>
-        </div>
-      </div>
+      <Telemetry legacy peak={topPeak} rms={meterData.rms} crest={crestValue} onForget={forgetTop} />
     </div>
   );
 };
 
 export const ChannelMiniMeter = ({ trackId, isVisible = true }) => {
   const rmsRef = useRef(null);
-  const peakRef = useRef(null);
+  const leftRef = useRef(null);
+  const rightRef = useRef(null);
   const holdRef = useRef(null);
 
   // Refs for current state to avoid closure staleness without re-renders
@@ -456,7 +475,7 @@ export const ChannelMiniMeter = ({ trackId, isVisible = true }) => {
 
     // Reset visual state when becoming visible or track changes
     if (rmsRef.current) rmsRef.current.style.transform = 'scaleY(0)';
-    if (peakRef.current) peakRef.current.style.transform = 'scaleY(0)';
+    for (const side of [leftRef, rightRef]) if (side.current) side.current.style.transform = 'scaleY(0)';
     if (holdRef.current) holdRef.current.style.bottom = '0%';
 
     // Reset internal state
@@ -494,9 +513,10 @@ export const ChannelMiniMeter = ({ trackId, isVisible = true }) => {
         rmsRef.current.style.transform = `scaleY(${dbToPercent(levels.rms) / 100})`;
         rmsRef.current.style.backgroundColor = getColor(levels.rms);
       }
-      if (peakRef.current) {
-        peakRef.current.style.transform = `scaleY(${dbToPercent(levels.peak) / 100})`;
-        peakRef.current.style.backgroundColor = getColor(levels.peak);
+      for (const [side, level] of [[leftRef, levels.left], [rightRef, levels.right]]) {
+        if (!side.current) continue;
+        side.current.style.transform = `scaleY(${dbToPercent(level) / 100})`;
+        side.current.style.backgroundColor = getColor(level);
       }
       if (holdRef.current) {
         const holdPercent = dbToPercent(stateRef.current.peakHold);
@@ -534,11 +554,14 @@ export const ChannelMiniMeter = ({ trackId, isVisible = true }) => {
           className="channel-mini-meter__rms"
           style={{ height: '100%', transform: 'scaleY(0)', transformOrigin: 'bottom' }}
         />
-        <div
-          ref={peakRef}
-          className="channel-mini-meter__peak"
-          style={{ height: '100%', transform: 'scaleY(0)', transformOrigin: 'bottom' }}
-        />
+        {[leftRef, rightRef].map((side, i) => (
+          <div
+            key={i}
+            ref={side}
+            className={`channel-mini-meter__peak ${i ? 'channel-mini-meter__peak--right' : ''}`}
+            style={{ height: '100%', transform: 'scaleY(0)', transformOrigin: 'bottom' }}
+          />
+        ))}
         <div
           ref={holdRef}
           className="channel-mini-meter__hold"

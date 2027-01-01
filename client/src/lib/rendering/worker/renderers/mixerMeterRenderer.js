@@ -40,6 +40,8 @@ export const mixerMeterRenderer = {
       devicePixelRatio: initialState.devicePixelRatio || 1,
       palette: { ...DEFAULT_PALETTE, ...(initialState.palette || {}) },
       peak: -60,
+      left: -60,
+      right: -60,
       rms: -60,
       peakHold: -60,
       ghostTrail: -60,
@@ -60,7 +62,9 @@ export const mixerMeterRenderer = {
       };
 
       if (nextState.levels) {
-        const { peak = -60, rms = -60 } = nextState.levels;
+        const { peak = -60, rms = -60, left = peak, right = peak } = nextState.levels;
+        state.left = left;
+        state.right = right;
         state.peak = peak;
         state.rms = rms;
 
@@ -185,10 +189,11 @@ export const mixerMeterRenderer = {
       drawSegments();
 
       const drawBar = (percent, color, options = {}) => {
-        const { opacity = 1, inset = 0, glow = false } = options;
+        const { opacity = 1, inset = 0, glow = false, side = null } = options;
         const barHeight = percent * railHeight;
-        const x = railX + inset;
-        const widthPx = railWidth - inset * 2;
+        const half = side === null ? railWidth : (railWidth - 2) / 2; // left and right, with a gap between them
+        const x = railX + inset + (side ? half + 2 : 0);
+        const widthPx = half - inset * 2;
         const y = railY + railHeight - barHeight;
         ctx.globalAlpha = opacity;
         ctx.fillStyle = color;
@@ -202,7 +207,6 @@ export const mixerMeterRenderer = {
         ctx.globalAlpha = 1;
       };
 
-      const peakPercent = dbToPosition(state.peak);
       const rmsPercent = dbToPosition(state.rms);
       const peakHoldPercent = dbToPosition(state.peakHold);
       const ghostPercent = dbToPosition(state.ghostTrail);
@@ -216,7 +220,7 @@ export const mixerMeterRenderer = {
 
       drawBar(rmsPercent, levelGradient, { opacity: 0.4, inset: 3 });
 
-      drawBar(peakPercent, levelGradient, { opacity: 1, inset: 0.5, glow: state.peak >= -3 });
+      [state.left, state.right].forEach((level, side) => drawBar(dbToPosition(level), levelGradient, { inset: 0.5, glow: level >= -3, side }));
 
       if (peakHoldPercent > 0) {
         const y = railY + railHeight - peakHoldPercent * railHeight;

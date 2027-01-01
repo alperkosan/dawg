@@ -8,7 +8,8 @@
  * - Batch processing: Read all analyzers once per frame
  * - Shared state: Subscribers get cached values (no redundant calculations)
  * - Lazy evaluation: Only process meters that have subscribers
- * - Memory pooling: Reuse TypedArrays to avoid GC pressure
+ * - One pair of buffers for all channels
+ * - Peaks in full precision over every sample since the last frame, left and right apart
  *
  * PERFORMANCE:
  * - 1 RAF loop vs N RAF loops (N = number of channels)
@@ -19,6 +20,26 @@
 import { AudioContextService } from './AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { idleDetector } from '../utils/IdleDetector.js';
+
+const WINDOW = 4096; // samples an analyser keeps: 93 ms, so a slow frame loses nothing
+const RMS = 2048;
+const toDb = (x) => (x > 0.001 ? 20 * Math.log10(x) : -60);
+
+/**
+ * Peak and RMS in dBFS of the two sides. A peak above 0 is shown as it is: a channel does not clip there, the master does.
+ * @param {Float32Array[]} sides left and right, the newest sample last
+ * @param {number} fresh how many of them came since the last look
+ */
+export function levelsOf(sides, fresh) {
+  const [left, right] = sides.map((x) => {
+    let peak = 0, sum = 0;
+    for (let i = Math.max(0, x.length - fresh); i < x.length; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
+    for (let i = Math.max(0, x.length - RMS); i < x.length; i++) sum += x[i] * x[i];
+    return { peak: toDb(peak), rms: toDb(Math.sqrt(sum / Math.min(RMS, x.length))) };
+  });
+  return { left: left.peak, right: right.peak, peak: Math.max(left.peak, right.peak), rms: Math.max(left.rms, right.rms) };
+}
+const SILENT = { left: -60, right: -60, peak: -60, rms: -60 };
 
 class MeterService {
   constructor() {
@@ -36,8 +57,8 @@ class MeterService {
     this.UPDATE_INTERVAL = 16; // 60fps
     this.FALLOFF_RATE = 30;    // dB per second
 
-    // Memory pooling: Reuse TypedArrays to avoid GC
-    this.bufferPool = new Map(); // trackId -> Uint8Array (reused)
+    this.taps = new Map(); // trackId -> what listens behind its fader, see _tap
+    this.buffers = [new Float32Array(WINDOW), new Float32Array(WINDOW)]; // for all of them, one after the other
 
     // ⚡ IDLE OPTIMIZATION: Setup idle detection
     this._setupIdleDetection();
@@ -72,7 +93,7 @@ class MeterService {
   /**
    * Subscribe a component to meter updates
    * @param {string} trackId - Channel ID
-   * @param {Function} callback - Called with { peak, rms } when values change
+   * @param {Function} callback - Called with { peak, rms, left, right } in dB when values change
    * @returns {Function} Unsubscribe function
    */
   subscribe(trackId, callback) {
@@ -97,7 +118,7 @@ class MeterService {
         if (subs.size === 0) {
           this.subscribers.delete(trackId);
           this.meterCache.delete(trackId);
-          this.bufferPool.delete(trackId);
+          this._untap(trackId);
         }
 
         // Stop the loop if no more subscribers
@@ -163,64 +184,18 @@ class MeterService {
     for (const [trackId, callbacks] of this.subscribers.entries()) {
       if (callbacks.size === 0) continue; // Skip if no active subscribers
 
-      let analyzer = null;
+      const levels = this._read(trackId, audioEngine);
+      if (!levels) continue;
 
-      // 🎛️ DYNAMIC MIXER: Try mixer insert first
-      // ✅ OPTIMIZATION: Use getAnalyzer() for lazy creation
-      if (audioEngine.mixerInserts) {
-        const insert = audioEngine.mixerInserts.get(trackId);
-        if (insert) {
-          // Use getAnalyzer() which creates analyzer only when needed
-          analyzer = insert.getAnalyzer ? insert.getAnalyzer() : insert._analyzer;
-        }
-      }
-
-      // Master track
-      if (!analyzer && trackId === 'master' && audioEngine.masterAnalyzer) {
-        analyzer = audioEngine.masterAnalyzer;
-      }
-
-      // ⚠️ REMOVED: mixerChannels fallback - Replaced by MixerInsert system
-
-      if (!analyzer) continue;
-
-      // Get or create pooled buffer (avoid GC)
-      let dataArray = this.bufferPool.get(trackId);
-      if (!dataArray) {
-        dataArray = new Uint8Array(analyzer.frequencyBinCount);
-        this.bufferPool.set(trackId, dataArray);
-      }
-
-      // Read analyzer data once
-      analyzer.getByteTimeDomainData(dataArray);
-
-      // Calculate peak and RMS in one pass
-      const { peak, rms } = this.calculateLevels(dataArray);
-
-      // Get cached values for smooth falloff
-      const cached = this.meterCache.get(trackId) || { peak: -60, rms: -60 };
-
-      // Apply smooth falloff
-      const smoothPeak = peak < cached.peak
-        ? Math.max(peak, cached.peak - (this.FALLOFF_RATE * deltaTime))
-        : peak;
-
-      const smoothRms = rms < cached.rms
-        ? Math.max(rms, cached.rms - (this.FALLOFF_RATE * deltaTime))
-        : rms;
-
-      // Update cache
-      this.meterCache.set(trackId, {
-        peak: smoothPeak,
-        rms: smoothRms,
-        timestamp
-      });
+      // Up at once, down at an even pace
+      const cached = this.meterCache.get(trackId) || SILENT;
+      const fall = this.FALLOFF_RATE * deltaTime, shown = {};
+      for (const name of Object.keys(SILENT)) shown[name] = Math.max(levels[name], cached[name] - fall, -60);
+      this.meterCache.set(trackId, shown);
 
       // Notify subscribers (only if values changed significantly)
-      if (Math.abs(smoothPeak - cached.peak) > 0.1 || Math.abs(smoothRms - cached.rms) > 0.1) {
-        for (const callback of callbacks) {
-          callback({ peak: smoothPeak, rms: smoothRms });
-        }
+      if (Object.keys(SILENT).some((name) => Math.abs(shown[name] - cached[name]) > 0.1 || (shown[name] === -60 && cached[name] > -60))) {
+        for (const callback of callbacks) callback(shown);
       }
     }
 
@@ -229,43 +204,56 @@ class MeterService {
   }
 
   /**
-   * Calculate peak and RMS from analyzer data
-   * @param {Uint8Array} dataArray - Time domain data (0-255)
-   * @returns {{ peak: number, rms: number }} dB values
+   * Listens to both sides of a channel behind its fader, pan and mute. Nothing in the channel is changed for it.
+   * A channel can be made anew under the same id.
    */
-  calculateLevels(dataArray) {
-    let peak = 0;
-    let sumSquares = 0;
-    const length = dataArray.length;
-
-    // Single pass: calculate both peak and RMS
-    for (let i = 0; i < length; i++) {
-      const normalized = (dataArray[i] - 128) / 128; // -1 to +1
-      const abs = Math.abs(normalized);
-
-      if (abs > peak) peak = abs;
-      sumSquares += normalized * normalized;
+  _tap(trackId, { audioContext, mixerInserts }) {
+    const source = mixerInserts?.get(trackId)?.output;
+    let tap = this.taps.get(trackId);
+    if (tap && tap.source !== source) { this._untap(trackId); tap = null; }
+    if (!source || !audioContext) return null;
+    if (!tap) {
+      const splitter = audioContext.createChannelSplitter(2);
+      const sides = [0, 1].map((side) => {
+        const analyser = audioContext.createAnalyser();
+        analyser.fftSize = WINDOW;
+        splitter.connect(analyser, side);
+        return analyser;
+      });
+      tap = { source, splitter, sides, seen: audioContext.currentTime };
+      source.connect(splitter);
+      this.taps.set(trackId, tap);
     }
+    return tap;
+  }
 
-    const rms = Math.sqrt(sumSquares / length);
+  _untap(trackId) {
+    const tap = this.taps.get(trackId);
+    if (!tap) return;
+    try { tap.source.disconnect(tap.splitter); } catch { /* that channel is gone */ }
+    tap.splitter.disconnect();
+    this.taps.delete(trackId);
+  }
 
-    // Convert to dB (with floor at -60dB)
-    const peakDb = peak > 0.00001 ? 20 * Math.log10(peak) : -60;
-    const rmsDb = rms > 0.00001 ? 20 * Math.log10(rms) : -60;
-
-    return {
-      peak: Math.max(-60, Math.min(12, peakDb)),
-      rms: Math.max(-60, Math.min(12, rmsDb))
-    };
+  _read(trackId, engine) {
+    const tap = this._tap(trackId, engine);
+    if (!tap) return null;
+    const { currentTime, sampleRate } = engine.audioContext;
+    // A little more than has passed: the clock of the sound moves in blocks
+    const fresh = Math.min(WINDOW, Math.ceil((currentTime - tap.seen) * sampleRate) + 256);
+    if (currentTime <= tap.seen) return SILENT; // it sleeps: nothing new was heard
+    tap.seen = currentTime;
+    tap.sides.forEach((analyser, side) => analyser.getFloatTimeDomainData(this.buffers[side]));
+    return levelsOf(this.buffers, fresh);
   }
 
   /**
    * Get current meter value (synchronous, from cache)
    * @param {string} trackId
-   * @returns {{ peak: number, rms: number }}
+   * @returns {{ peak: number, rms: number, left: number, right: number }}
    */
   getCurrentValue(trackId) {
-    return this.meterCache.get(trackId) || { peak: -60, rms: -60 };
+    return this.meterCache.get(trackId) || SILENT;
   }
 
   /**
@@ -275,7 +263,7 @@ class MeterService {
     this.stop();
     this.subscribers.clear();
     this.meterCache.clear();
-    this.bufferPool.clear();
+    for (const trackId of [...this.taps.keys()]) this._untap(trackId);
   }
 }
 
