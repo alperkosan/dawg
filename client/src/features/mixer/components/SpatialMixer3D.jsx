@@ -12,6 +12,7 @@
  * The scene lives in stage/stageScene, every change to the mix in stage/stageActions.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { Eye, RotateCcw, Undo2 } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { soloHeard, useMixerStore } from '@/store/useMixerStore';
@@ -323,7 +324,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       wheel ||= { before: capture() };
       clearTimeout(wheel.timer);
       wheel.timer = setTimeout(() => { remember(wheel.before); wheel = null; }, 400);
-      change(id, 'volume', Math.round(clamp((track.volume ?? 0) - Math.sign(e.deltaY) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
+      change(id, 'volume', Math.round(clamp((track.volume ?? 0) - wheelTurn(e) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
     };
     const leave = () => { if (!drag) { setTouch(null); setHoveredId(null); } };
     const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up, pointerleave: leave, wheel: turn };

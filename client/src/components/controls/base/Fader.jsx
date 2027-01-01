@@ -12,6 +12,7 @@
  */
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
+import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { createPortal } from 'react-dom';
 import { useControlTheme } from '../useControlTheme';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
@@ -149,7 +150,8 @@ export const Fader = ({
     e.preventDefault();
     e.stopPropagation();
     const step = e.shiftKey ? 0.2 : 1.0;
-    const dir = e.deltaY < 0 ? 1 : -1;
+    const dir = -wheelTurn(e);
+    if (!dir) return;
     const next = Math.max(min, Math.min(max, value + dir * step));
     onChange?.(next);
     onChangeEnd?.();
