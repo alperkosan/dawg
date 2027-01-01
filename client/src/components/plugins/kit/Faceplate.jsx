@@ -1,8 +1,9 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Minus, Power, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Copy, Maximize2, Minimize2, Minus, Pencil, Power, Redo2, RotateCcw, Trash2, Undo2, X } from 'lucide-react';
 import '@fontsource-variable/archivo/wdth.css';
 import './kit.css';
+import { NameField } from '@/components/common/NameField';
 import { WindowFrameContext } from '@/components/layout/WindowFrameContext';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -45,6 +46,7 @@ export function PresetMenu({ p, anchor, onClose }) {
   const ref = useRef(null);
   const [query, setQuery] = useState('');
   const [name, setName] = useState('');
+  const [naming, setNaming] = useState(null); // the preset whose name is being written
   const rect = anchor.getBoundingClientRect();
   const below = window.innerHeight - rect.bottom - 16;
   const up = below < 260 && rect.top > below;
@@ -52,7 +54,10 @@ export function PresetMenu({ p, anchor, onClose }) {
 
   useEffect(() => {
     const close = (e) => {
-      if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target) && !anchor.contains(e.target)) onClose();
+      if (e.type === 'keydown' ? e.key === 'Escape' : !ref.current?.contains(e.target) && !anchor.contains(e.target)) {
+        if (ref.current?.contains(document.activeElement)) document.activeElement.blur(); // a name being written is kept
+        onClose();
+      }
     };
     document.addEventListener('pointerdown', close, true);
     document.addEventListener('keydown', close);
@@ -86,7 +91,14 @@ export function PresetMenu({ p, anchor, onClose }) {
             <h4>{group}</h4>
             {items.map((x) => (
               <div key={x.id} className="fp-menu__item" data-current={x.id === p.presetId || undefined}>
-                <button type="button" title={x.description} onClick={() => { p.loadPreset(x); onClose(); }}>{x.name}</button>
+                {naming === x.id
+                  ? <NameField className="fp-menu__rename" name={x.name} label={t('plate.presetName')} onDone={(next) => { if (next) p.renamePreset(x.id, next); setNaming(null); }} />
+                  : <button type="button" title={x.description} onClick={() => { p.loadPreset(x); onClose(); }}>{x.name}</button>}
+                {x.mine && !x.isDownloaded && naming !== x.id && (
+                  <button type="button" className="fp-icon" title={`${t('plate.rename')}: ${x.name}`} aria-label={`${t('plate.rename')}: ${x.name}`} onClick={() => setNaming(x.id)}>
+                    <Pencil size={13} />
+                  </button>
+                )}
                 {x.mine && (
                   <button type="button" className="fp-icon" title={`${t('plate.delete')}: ${x.name}`} onClick={() => p.deletePreset(x.id)}>
                     <Trash2 size={14} />

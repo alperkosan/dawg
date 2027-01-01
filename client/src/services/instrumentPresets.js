@@ -7,6 +7,7 @@ import { DRUM_KITS } from '@/config/drumKits';
 import { VA_SYNTH_PRESETS, ZENITH_SYNTH_PRESETS } from '@/config/instrumentCategories';
 import { backId, backOf, recordingById, recordingOf } from '@/config/layers';
 import { LAYERED_PRESETS } from '@/config/layeredPresets';
+import { freeName } from '@/lib/utils/freeName';
 import { useAuthStore } from '@/store/useAuthStore';
 
 export const PACK_EXTENSION = '.dawgpack';
@@ -73,6 +74,11 @@ export function savePreset(type, name, patch) {
   const preset = { id: same?.id || newId(), name, presetType: 'instrument', engineType: type, createdAt: Date.now(), data: patch };
   store(type, same ? list.map((p) => (p === same ? preset : p)) : [...list, preset]);
   return { id: preset.id, name, patch };
+}
+
+export function renamePreset(type, id, name) {
+  const list = load(key(type)), free = freeName(name, list.filter((p) => p.id !== id));
+  store(type, list.map((p) => (p.id === id ? { ...p, name: free } : p)));
 }
 
 export const deletePreset = (type, id) => store(type, load(key(type)).filter((p) => p.id !== id));

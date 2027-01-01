@@ -106,6 +106,16 @@ class PresetStorage {
     }
   }
 
+  /** Another name for one of the user's own. False for any other, those from the community among them. */
+  rename(pluginType, presetId, name) {
+    const allPresets = JSON.parse(localStorage.getItem(this.storageKey) || '{}');
+    const preset = allPresets[pluginType]?.find(p => p.id === presetId);
+    if (!preset) return false;
+    preset.name = name;
+    localStorage.setItem(this.storageKey, JSON.stringify(allPresets));
+    return true;
+  }
+
   /**
    * Delete a preset
    */

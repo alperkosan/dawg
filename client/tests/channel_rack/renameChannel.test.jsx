@@ -21,7 +21,7 @@ beforeEach(() => {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(AudioEngineGlobal, 'get').mockReturnValue(null);
   useInstrumentsStore.setState({ instruments: [['a', 't1'], ['b', 'bus'], ['c', 'bus'], ['d', 'master'], ['e', 'group']].map(([id, mixerTrackId]) => ({ id, name: id, type: 'sample', mixerTrackId })) });
-  useMixerStore.setState({ mixerTracks: [track('master', 'master'), track('t1'), track('bus'), track('group', 'bus')], mutedChannels: new Set(), soloedChannels: new Set() });
+  useMixerStore.setState({ mixerTracks: [track('master', 'master'), { ...track('t1'), name: 'a' }, { ...track('bus'), name: 'b' }, track('group', 'bus')], mutedChannels: new Set(), soloedChannels: new Set() });
   commandManager.clear();
   render(<Rows />);
 });
@@ -33,15 +33,21 @@ it('writes the name in the row, with its own mixer channel, as one step', () => 
   act(() => rename('a'));
   expect([field().value, field().selectionStart, field().selectionEnd, document.activeElement === field()]).toEqual(['a', 0, 1, true]);
   write('a', '  Punch ');
-  expect([names(), field()]).toEqual([['Punch,b,c,d,e', 'master,Punch,bus,group'], null]);
+  expect([names(), field()]).toEqual([['Punch,b,c,d,e', 'master,Punch,b,group'], null]);
   expect(commandManager.history).toHaveLength(1);
-  act(() => commandManager.undo()); expect(names()).toEqual(['a,b,c,d,e', 'master,t1,bus,group']);
-  act(() => commandManager.redo()); expect(names()).toEqual(['Punch,b,c,d,e', 'master,Punch,bus,group']);
+  act(() => commandManager.undo()); expect(names()).toEqual(['a,b,c,d,e', 'master,a,b,group']);
+  act(() => commandManager.redo()); expect(names()).toEqual(['Punch,b,c,d,e', 'master,Punch,b,group']);
 });
 
 it('leaves the name of the master, of a bus and of a channel that others share', () => {
   for (const id of 'bde') write(id, id.toUpperCase());
-  expect(names()).toEqual(['a,B,c,D,E', 'master,t1,bus,group']);
+  expect(names()).toEqual(['a,B,c,D,E', 'master,a,b,group']);
+});
+
+it('leaves a name the mixer channel was given in the mixer', () => {
+  act(() => useMixerStore.getState().setTrackName('t1', 'My drums'));
+  write('a', 'Punch');
+  expect(names()).toEqual(['Punch,b,c,d,e', 'master,My drums,b,group']);
 });
 
 it('a click elsewhere keeps what was written; Escape, nothing and the same name change nothing', () => {

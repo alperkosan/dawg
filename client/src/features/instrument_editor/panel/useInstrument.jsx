@@ -6,7 +6,7 @@ import { padRecordings } from '@/config/drumKits';
 import { recordingById, recordingOf } from '@/config/layers';
 import { canHaveBack } from '@/lib/audio/instruments/layer/back';
 import { apiClient } from '@/services/api';
-import { completeSounds, deletePreset, downloadPack, importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
+import { completeSounds, deletePreset, downloadPack, importPack, listPresets, presetPatch, renamePreset, savePreset } from '@/services/instrumentPresets';
 import { isSynth, patchKeys, readPatch } from '@/lib/audio/synth/synthPatch';
 import { aimMacro, applyMacros, macroBase, macroOpen, macroSections, put, removeSlot } from '@/lib/audio/synth/macros';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -229,6 +229,7 @@ export function useInstrument(instrument, { onShare }) {
     ...steps,
     presets, presetId, presetName: current?.name || t('plate.presets'), edited: Boolean(current) && !same(defaults, v),
     loadPreset, stepPreset, savePreset: keep,
+    renamePreset: (which, name) => { renamePreset(type, which, name); setVersion((n) => n + 1); },
     deletePreset: (which) => { deletePreset(type, which); setVersion((n) => n + 1); },
     packs: isSynth(type) || recording ? packs : null,
   };

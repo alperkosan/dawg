@@ -37,6 +37,8 @@ import { useRowWheel } from './hooks/useRowWheel';
 import { moveChannels } from '@/lib/commands/MoveChannelsCommand';
 import { inRackOrder } from '@/lib/utils/channelOrder';
 import { notesInCell } from '@/lib/utils/stepCells';
+import { RenamePatternCommand } from '@/lib/commands/RenamePatternCommand';
+import { NameField } from '@/components/common/NameField';
 import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
 import { velocityOf } from '@/lib/utils/velocity';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
@@ -92,8 +94,7 @@ function ChannelRackComponent() {
     setActivePatternId,
     createPattern,
     duplicatePattern,
-    deletePattern,
-    renamePattern
+    deletePattern
   } = arrangementData;
 
   const {
@@ -542,14 +543,15 @@ function ChannelRackComponent() {
     setIsPatternDropdownOpen(false);
   }, [deletePattern, activePatternId, patternOrder.length]);
 
-  const handleRenamePattern = useCallback(() => {
-    const currentPattern = patterns[activePatternId];
-    const newName = prompt('Enter new pattern name:', currentPattern?.name || '');
-    if (newName && newName.trim()) {
-      renamePattern(activePatternId, newName.trim());
-    }
+  const [isNamingPattern, setIsNamingPattern] = useState(false);
+  const handleRenamePattern = () => {
     setIsPatternDropdownOpen(false);
-  }, [renamePattern, activePatternId, patterns]);
+    setIsNamingPattern(true);
+  };
+  const finishPatternName = (name) => {
+    if (name) commandManager.execute(new RenamePatternCommand(activePatternId, name));
+    setIsNamingPattern(false);
+  };
 
   // The active pattern as sound: into the list of the arrangement, or as a Sampler channel of its own
   const renderActivePattern = async (toSampler) => {
@@ -600,13 +602,23 @@ function ChannelRackComponent() {
       <div className="channel-rack-layout__corner">
         <div className="channel-rack-layout__corner-left">
           <div className="channel-rack-layout__pattern-selector" ref={patternDropdownRef}>
-            <button
-              className="channel-rack-layout__pattern-button"
-              onClick={() => setIsPatternDropdownOpen(!isPatternDropdownOpen)}
-            >
-              <span>{activePattern?.name || '...'}</span>
-              <ChevronDown size={14} />
-            </button>
+            {isNamingPattern && activePattern ? (
+              <NameField
+                key={activePatternId}
+                className="channel-rack-layout__pattern-name"
+                name={activePattern.name || ''}
+                label={t('rack.patternName')}
+                onDone={finishPatternName}
+              />
+            ) : (
+              <button
+                className="channel-rack-layout__pattern-button"
+                onClick={() => setIsPatternDropdownOpen(!isPatternDropdownOpen)}
+              >
+                <span>{activePattern?.name || '...'}</span>
+                <ChevronDown size={14} />
+              </button>
+            )}
 
             {isPatternDropdownOpen && (
               <div className="channel-rack-layout__pattern-dropdown" ref={fitMenu}>

@@ -206,6 +206,23 @@
   text-overflow: ellipsis;
 }
 
+.pattern-name-input {
+  width: 100%;
+  min-width: 0;
+  height: 20px;
+  margin: -2px 0 2px -5px; /* the letters stay where they were */
+  padding: 0 4px;
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: 4px;
+  outline: none;
+  background: var(--zenith-bg-primary);
+  color: var(--zenith-text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  user-select: text;
+}
+
 .pattern-details {
   font-size: var(--font-size-xs);
   color: var(--zenith-text-secondary);

@@ -15,6 +15,7 @@ import { useProjectAudioStore } from '@/store/useProjectAudioStore';
 import { channelFromAsset } from '@/lib/audio/sampleChannel';
 import { apiClient } from '@/services/api.js';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
+import { NameField } from '@/components/common/NameField';
 import { useArrangementTexts } from '../arrangementTexts';
 import './PatternBrowser.css';
 
@@ -34,6 +35,7 @@ export function PatternBrowser({
   const activePatternId = useArrangementStore(state => state.activePatternId);
   const setActivePatternId = useArrangementStore(state => state.setActivePatternId);
   const createPattern = useArrangementStore(state => state.createPattern);
+  const renamePattern = useArrangementStore(state => state.renamePattern);
 
   // Samples are now stored as array - stable reference
   const allSamples = useProjectAudioStore(state => state.samples);
@@ -77,16 +79,18 @@ export function PatternBrowser({
 
   // As in the picker of FL
   const [menu, setMenu] = useState(null);
+  const [naming, setNaming] = useState(null); // the pattern whose name is being written
   const closeMenu = useCallback(() => setMenu(null), []);
   const openMenu = (e, patternId, disabled) => {
-    if (!onRenderPattern) return;
     e.preventDefault();
     e.stopPropagation();
     const render = (how) => () => onRenderPattern(patternId, { ...how, onDone: () => setActiveTab('audio') });
     setMenu({ x: e.clientX, y: e.clientY, options: [
+      { label: t.rename, action: () => setNaming(patternId) },
+      ...(onRenderPattern ? [{ type: 'separator' },
       { label: t.quickRender, disabled, action: render({}) },
       { label: t.render, disabled, action: render({ ask: true }) },
-      { label: t.renderReplace, disabled, action: render({ ask: true, replace: true }) }
+      { label: t.renderReplace, disabled, action: render({ ask: true, replace: true }) }] : [])
     ] });
   };
 
@@ -167,7 +171,7 @@ export function PatternBrowser({
               <div
                 key={patternId}
                 className={`pattern-browser-item ${isActive ? 'active' : ''}`}
-                draggable
+                draggable={naming !== patternId}
                 onClick={() => setActivePatternId?.(patternId)}
                 onDoubleClick={() => onQuickInsertPattern?.(patternId)}
                 onDragStart={(e) => handleDragStart(e, patternId)}
@@ -177,7 +181,12 @@ export function PatternBrowser({
               >
                 <div className="pattern-icon">🎹</div>
                 <div className="pattern-info">
-                  <div className="pattern-name">{pattern.name}</div>
+                  {naming === patternId ? (
+                    <NameField className="pattern-name-input" name={pattern.name || ''} label={t.rename} onDone={(name) => {
+                      if (name) renamePattern(patternId, name, { step: true });
+                      setNaming(null);
+                    }} />
+                  ) : <div className="pattern-name">{pattern.name}</div>}
                   <div className="pattern-details">
                     {t.patternInfo(noteCount, steps / 4)}
                   </div>

@@ -165,6 +165,7 @@
 .fp-menu p { margin: 0; padding: 14px; color: rgba(242, 239, 234, .7); }
 .fp-menu__item { display: flex; align-items: center; }
 .fp-menu__item > button:first-child { flex: 1; padding: 7px 14px; text-align: left; }
+.fp-menu input.fp-menu__rename { flex: 1; min-width: 0; height: 30px; margin: 0 6px; padding: 0 7px; border: 1px solid currentColor; border-radius: 4px; outline: none; background: none; color: inherit; font: inherit; }
 .fp-menu__item:hover { background: rgba(242, 239, 234, .1); }
 .fp-menu__item[data-current] { background: #F2EFEA; color: #16130F; }
 .fp-menu .fp-icon { display: grid; place-items: center; width: 34px; height: 30px; }

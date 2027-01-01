@@ -110,6 +110,21 @@
   justify-content: space-between;
 }
 
+.channel-rack-layout__pattern-name {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 1px solid var(--zenith-border-strong);
+  border-radius: var(--zenith-radius-sm, 2px);
+  outline: none;
+  background: var(--zenith-bg-tertiary);
+  color: var(--zenith-text-primary);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  user-select: text;
+}
+
 .channel-rack-layout__pattern-button>span {
   overflow: hidden;
   text-overflow: ellipsis;

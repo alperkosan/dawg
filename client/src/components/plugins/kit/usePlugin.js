@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { PresetManager } from '@/services/PresetManager';
+import { freeName } from '@/lib/utils/freeName';
 import { parameterBatcher } from '@/services/ParameterBatcher';
 import { useAudioPlugin } from '@/hooks/useAudioPlugin';
 import { movesInEffect } from '@/lib/automation/targets';
@@ -68,6 +69,10 @@ export function usePlugin({ trackId, effect, effectNode, definition }) {
     setPresetVersion((n) => n + 1);
     if (saved?.id) change(trackId, effect.id, latest.current, null, { presetId: saved.id, presetName: name });
   }, [manager, change, trackId, effect.id]);
+  const renamePreset = useCallback((id, name) => {
+    manager.storage.rename(definition.type, id, freeName(name, manager.getUserPresets().filter((x) => x.id !== id)));
+    setPresetVersion((n) => n + 1);
+  }, [manager, definition.type]);
   const deletePreset = useCallback((id) => {
     manager.deletePreset(id);
     setPresetVersion((n) => n + 1);
@@ -93,7 +98,7 @@ export function usePlugin({ trackId, effect, effectNode, definition }) {
     reset: () => change(trackId, effect.id, { ...defaults }, null, { clearPreset: true }),
     ...steps,
     presets, presetName: current?.name || 'Default', presetId: effect.presetId, edited,
-    loadPreset, stepPreset, savePreset, deletePreset,
+    loadPreset, stepPreset, savePreset, renamePreset, deletePreset,
   };
 }
 

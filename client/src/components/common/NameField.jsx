@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
 
-/** The name of a channel while it is written, in its own row. Enter or a click elsewhere keeps it, Escape does not. */
-export function NameField({ name, label, onDone }) {
+/** A name while it is written, where it stands. Enter or a click elsewhere keeps it, Escape does not: then `onDone` gets null. */
+export function NameField({ name, label, onDone, className }) {
   const [text, setText] = useState(name);
   const done = useRef(false);
   const finish = (keep) => {
@@ -10,11 +10,11 @@ export function NameField({ name, label, onDone }) {
     const next = text.trim();
     onDone(keep && next && next !== name ? next : null);
   };
-  const stay = (e) => e.stopPropagation(); // a click on the plate opens the instrument
+  const stay = (e) => e.stopPropagation(); // what is around it opens something
   return (
     <input
       type="text"
-      className="instrument-row__name-input"
+      className={className}
       value={text}
       maxLength={60}
       aria-label={label}

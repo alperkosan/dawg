@@ -14,7 +14,7 @@ import { MixerRouteControl } from './MixerRouteControl';
 import commandManager from '@/lib/commands/CommandManager';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
 import { RenameChannelCommand } from '@/lib/commands/RenameChannelCommand';
-import { NameField } from './NameField';
+import { NameField } from '@/components/common/NameField';
 import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
 import { bulkKey, bulkSwitch } from '@/lib/ui/bulkSwitch';
 import { mutedOnTheWay } from '@/lib/audio/mixerRoutes';
@@ -260,7 +260,7 @@ const Row = ({
         >
           <InstrumentIcon of={instrument} color={trackColor} size={24} />
           {isRenaming
-            ? <NameField name={instrument.name} label={t('rack.nameOf', { name: instrument.name })} onDone={finishRename} />
+            ? <NameField className="instrument-row__name-input" name={instrument.name} label={t('rack.nameOf', { name: instrument.name })} onDone={finishRename} />
             : <span className="instrument-row__name">{instrument.name}</span>}
         </div>
 

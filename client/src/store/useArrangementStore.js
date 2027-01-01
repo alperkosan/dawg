@@ -112,6 +112,8 @@ const cloneArrangementSnapshot = (state) => ({
   arrangementLoopRegions: state.arrangementLoopRegions.map(r => ({ ...r }))
 });
 
+const withName = (patterns, id, name) => (patterns[id] ? { ...patterns, [id]: { ...patterns[id], name } } : patterns);
+
 /** Is a track muted or soloed in one of the lists and not in the other? */
 const otherSwitches = (tracks, next = tracks) => ['muted', 'solo'].some(name => {
   const on = (list) => list.filter(t => t[name]).map(t => t.id).sort().join('\n');
@@ -718,18 +720,17 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
   },
 
   /**
-   * Rename a pattern
+   * Another name for a pattern, and for its clips that carry the same one.
+   * @param {{ step?: boolean }} [options] step: one to take back in the arrangement. The rack has steps of its own.
    */
-  renamePattern: (patternId, newName) => {
-    set(state => ({
-      patterns: {
-        ...state.patterns,
-        [patternId]: {
-          ...state.patterns[patternId],
-          name: newName
-        }
-      }
-    }));
+  renamePattern: (patternId, newName, { step = false } = {}) => {
+    const { patterns, arrangementClips } = get(), pattern = patterns[patternId];
+    if (!pattern || pattern.name === newName) return;
+    if (step) get().pushHistory({ type: 'RENAME_PATTERN', snapshot: cloneArrangementSnapshot(get()), renamed: { id: patternId, from: pattern.name, to: newName } });
+    set({
+      patterns: { ...patterns, [patternId]: { ...pattern, name: newName } },
+      arrangementClips: arrangementClips.map(clip => (clip.type === 'pattern' && clip.patternId === patternId && clip.name === pattern.name ? { ...clip, name: newName } : clip))
+    });
   },
 
   /**
@@ -1693,6 +1694,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       }
     }
 
+    if (entry?.renamed) nextState.patterns = withName(nextState.patterns || patterns, entry.renamed.id, entry.renamed.from);
     const switched = otherSwitches(get().arrangementTracks, nextState.arrangementTracks);
     set(nextState);
     if (switched) settleTrackSwitches(get());
@@ -1730,6 +1732,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       }
     }
 
+    if (entry?.renamed) nextState.patterns = withName(nextState.patterns || get().patterns, entry.renamed.id, entry.renamed.to);
     const switched = otherSwitches(get().arrangementTracks, nextState.arrangementTracks);
     set(nextState);
     if (switched) settleTrackSwitches(get());
