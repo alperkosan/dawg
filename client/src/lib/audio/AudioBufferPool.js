@@ -1,5 +1,6 @@
 /* global WeakRef */
 import { fetchSound } from '@/lib/audio/fetchSound';
+import { throughDrops } from '@/lib/utils/throughDrops';
 
 /**
  * Decoded sounds, shared by everything that plays them.
@@ -16,18 +17,6 @@ const DECODE_LIMIT = 4;
 const SMALL_FILE = 2e6;
 
 const bytesOf = (buffer) => buffer.numberOfChannels * buffer.length * 4;
-/** Resolves when the connection is back; rejects when the project is gone before that. */
-const backOnline = (signal) => new Promise((resolve, reject) => {
-    const done = (settle, value) => () => {
-        window.removeEventListener('online', back);
-        signal.removeEventListener('abort', gone);
-        settle(value);
-    };
-    const back = done(resolve);
-    const gone = () => done(reject, signal.reason)();
-    window.addEventListener('online', back);
-    signal.addEventListener('abort', gone);
-});
 const shortName = (url = '') => (url.startsWith('data:') ? 'data URL' : url.split('/').pop() || url);
 
 class AudioBufferPool {
@@ -105,16 +94,18 @@ class AudioBufferPool {
 
     async _load(url, audioContext, signal) {
         try {
-            const response = await fetchSound(url, { signal });
-            if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-            const small = Number(response.headers?.get('content-length') || Infinity) <= SMALL_FILE;
-            let encoded = small ? await response.arrayBuffer() : null;
-            const buffer = await this._inTurn(async () => {
-                signal.throwIfAborted();
-                encoded ??= await response.arrayBuffer();
-                signal.throwIfAborted();
-                return audioContext.decodeAudioData(encoded);
-            });
+            const buffer = await throughDrops(async () => {
+                const response = await fetchSound(url, { signal });
+                if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                const small = Number(response.headers?.get('content-length') || Infinity) <= SMALL_FILE;
+                let encoded = small ? await response.arrayBuffer() : null;
+                return this._inTurn(async () => {
+                    signal.throwIfAborted();
+                    encoded ??= await response.arrayBuffer();
+                    signal.throwIfAborted();
+                    return audioContext.decodeAudioData(encoded);
+                });
+            }, signal);
             // decodeAudioData cannot be cancelled. Its late result belongs to the old project.
             signal.throwIfAborted();
             this.stats.totalLoaded++;
@@ -122,10 +113,6 @@ class AudioBufferPool {
             return buffer;
         } catch (error) {
             signal.throwIfAborted();
-            if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-                await backOnline(signal);
-                return this._load(url, audioContext, signal);
-            }
             console.error(`❌ AudioBufferPool: Failed to load ${shortName(url)}:`, error);
             throw error;
         }

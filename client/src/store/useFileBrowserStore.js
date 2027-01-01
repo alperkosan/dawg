@@ -6,6 +6,7 @@ import { apiClient } from '@/services/api.js';
 import { storageService } from '@/services/storage.js';
 import { uploadFile, UploadType } from '@/lib/services/uploadService.js';
 import { refusal } from '@/lib/audio/soundFile.js';
+import { throughDrops } from '@/lib/utils/throughDrops';
 import { translate } from '@/store/useLocaleStore';
 import { useAuthStore } from '@/store/useAuthStore.js';
 
@@ -117,13 +118,14 @@ const removeNode = (parent, nodeId) => {
  */
 async function loadAudioManifest() {
   try {
-    const response = await fetch('/audio-manifest.json');
-    if (!response.ok) {
-      console.warn('⚠️ Audio manifest not found, using empty structure');
-      return null;
-    }
-    const manifest = await response.json();
-    return manifest;
+    return await throughDrops(async () => {
+      const response = await fetch('/audio-manifest.json');
+      if (!response.ok) {
+        console.warn('⚠️ Audio manifest not found, using empty structure');
+        return null;
+      }
+      return response.json();
+    });
   } catch (error) {
     console.warn('⚠️ Failed to load audio manifest:', error);
     return null;
@@ -489,17 +491,17 @@ export const useFileBrowserStore = create((set, get) => ({
   // ✅ NEW: Load system assets from database
   loadSystemAssets: async () => {
     try {
-      const response = await apiClient.listSystemAssets({
+      const response = await throughDrops(() => apiClient.listSystemAssets({
         isActive: true,
         limit: 1000 // Get all active assets
-      });
+      }));
       const assets = response.assets || [];
 
       // Also load packs for organization
-      const packsResponse = await apiClient.listSystemPacks({
+      const packsResponse = await throughDrops(() => apiClient.listSystemPacks({
         isActive: true,
         limit: 100
-      });
+      }));
       const packs = packsResponse.packs || [];
 
       set({
@@ -553,7 +555,7 @@ export const useFileBrowserStore = create((set, get) => ({
   loadUserAssets: async (folderPath = '/', parentFolderId = null) => {
     try {
       // Load ALL user assets (not filtered by folder) to build complete tree
-      const response = await apiClient.listAssets({ limit: 1000 }); // Get all assets
+      const response = await throughDrops(() => apiClient.listAssets({ limit: 1000 })); // Get all assets
       const assets = response.assets || [];
 
       set({

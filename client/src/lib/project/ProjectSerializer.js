@@ -10,6 +10,7 @@ import { audioAssetManager } from '../audio/AudioAssetManager.js';
 import { localAudioCache } from '../audio/LocalAudioCache.js';
 import { audioCacheKey, audioSource } from './projectAudioSource.js';
 import { fetchSound } from '@/lib/audio/fetchSound';
+import { throughDrops } from '@/lib/utils/throughDrops';
 import { syncClipReferences, useArrangementStore, TRACK_COLORS } from '@/store/useArrangementStore';
 
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -767,9 +768,11 @@ export class ProjectSerializer {
         const remoteUrl = audioSource(sample);
         if (remoteUrl && !remoteUrl.startsWith('data:')) {
           try {
-            const resp = await fetchSound(remoteUrl, { signal });
-            if (resp.ok) {
-              const bytes = await resp.arrayBuffer();
+            const bytes = await throughDrops(async () => {
+              const resp = await fetchSound(remoteUrl, { signal });
+              return resp.ok ? resp.arrayBuffer() : null;
+            }, signal);
+            if (bytes) {
               const key = keys.get(assetId);
               // decodeAudioData detaches its argument.
               await restore(assetId, key ? bytes.slice(0) : bytes);

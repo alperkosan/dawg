@@ -9,6 +9,7 @@
  */
 import { workspaceSignal } from '../project/workspaceLifetime';
 import { fetchSound } from '@/lib/audio/fetchSound';
+import { throughDrops } from '@/lib/utils/throughDrops';
 
 class AudioAssetManager {
   constructor() {
@@ -97,12 +98,13 @@ class AudioAssetManager {
     }
 
     try {
-      const response = await fetchSound(url, { signal });
-      if (!response.ok) {
-        throw new Error(`Failed to fetch audio: ${response.statusText}`);
-      }
-
-      const arrayBuffer = await response.arrayBuffer();
+      const arrayBuffer = await throughDrops(async () => {
+        const response = await fetchSound(url, { signal });
+        if (!response.ok) {
+          throw new Error(`Failed to fetch audio: ${response.statusText}`);
+        }
+        return response.arrayBuffer();
+      }, signal);
       const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
 
       signal.throwIfAborted();

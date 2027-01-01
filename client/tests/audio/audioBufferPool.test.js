@@ -1,14 +1,14 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AudioBufferPool from '@/lib/audio/AudioBufferPool';
 
-vi.mock('@/lib/audio/fetchSound', () => ({ fetchSound: vi.fn(async (url) => ({ ok: !url.includes('gone'), status: 404, statusText: 'x', arrayBuffer: async () => url })) }));
+vi.mock('@/lib/audio/fetchSound', () => ({ fetchSound: vi.fn() }));
 const { fetchSound } = await import('@/lib/audio/fetchSound');
 
 const BYTES = 8000;
 const context = { decodeAudioData: async (url) => ({ url, numberOfChannels: 2, length: BYTES / 8 }) };
 let used; // what somebody holds on to; the rest is collected at once
 beforeEach(() => {
-  fetchSound.mockClear();
+  fetchSound.mockReset().mockImplementation(async (url) => ({ ok: !url.includes('gone'), status: 404, statusText: 'x', arrayBuffer: async () => url }));
   used = new Set();
   vi.stubGlobal('WeakRef', class { constructor(x) { this.x = x; } deref() { return used.has(this.x) ? this.x : undefined; } });
   vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -73,4 +73,55 @@ it('waits for the connection to come back instead of leaving the sound out, unle
   await new Promise((resolve) => { setTimeout(resolve, 5); });
   pool.clear();
   await expect(left).rejects.toMatchObject({ name: 'AbortError' });
+});
+
+describe('a request the browser drops', () => {
+  const dropped = () => new TypeError('Failed to fetch');
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is made again, so the sound is not left out', async () => {
+    fetchSound.mockRejectedValueOnce(dropped()).mockRejectedValueOnce(dropped());
+    const sound = new AudioBufferPool().getBuffer('kick', context);
+    await vi.runAllTimersAsync();
+    expect((await sound).url).toBe('kick');
+    expect(fetchSound).toHaveBeenCalledTimes(3);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it('is made again when it breaks off in the middle of the file', async () => {
+    fetchSound.mockResolvedValueOnce({ ok: true, arrayBuffer: async () => { throw new TypeError('network error'); } });
+    const sound = new AudioBufferPool().getBuffer('kick', context);
+    await vi.runAllTimersAsync();
+    expect((await sound).url).toBe('kick');
+    expect(fetchSound).toHaveBeenCalledTimes(2);
+  });
+
+  it('is given up after a few times', async () => {
+    fetchSound.mockImplementation(async () => { throw dropped(); });
+    const failed = expect(new AudioBufferPool().getBuffer('kick', context)).rejects.toThrow('Failed to fetch');
+    await vi.runAllTimersAsync();
+    await failed;
+    expect(fetchSound).toHaveBeenCalledTimes(3);
+  });
+
+  it('is not made again for a file that is broken or not there', async () => {
+    const pool = new AudioBufferPool();
+    const broken = { decodeAudioData: vi.fn(async () => { throw new DOMException('bad', 'EncodingError'); }) };
+    const failed = [expect(pool.getBuffer('gone', context)).rejects.toThrow('404'), expect(pool.getBuffer('noise', broken)).rejects.toThrow('bad')];
+    await vi.runAllTimersAsync();
+    await Promise.all(failed);
+    expect(fetchSound).toHaveBeenCalledTimes(2);
+  });
+
+  it('is not made again for a project that is gone', async () => {
+    const pool = new AudioBufferPool();
+    fetchSound.mockRejectedValueOnce(dropped());
+    const left = expect(pool.getBuffer('kick', context)).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(10);
+    pool.clear();
+    await vi.runAllTimersAsync();
+    await left;
+    expect(fetchSound).toHaveBeenCalledTimes(1);
+  });
 });
