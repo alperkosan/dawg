@@ -17,6 +17,8 @@ import { bendSource, moveSource } from '../voicePitch.js';
 import { STEP } from './leadHand.js';
 import { holdParam, rampParam, resetParam } from '../../utils/paramRamp.js';
 
+const GLINT = 4500; // Hz
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 /**
@@ -227,7 +229,12 @@ export class SampleVoice extends BaseVoice {
 
         // Connect source to envelope
         // Instruments recorded at several strengths already carry the difference in their recordings
-        if (sampleData.velocityRange || sliceParams) {
+        if (sampleData.tone) {
+            // Played far above its own key a recording takes its pick along: a metallic glint at every note
+            this.touchFilter.frequency.setValueAtTime(GLINT, time);
+            this.touchFilter.gain.setValueAtTime(sampleData.tone, time);
+            this.currentSource.connect(this.touchFilter);
+        } else if (sampleData.velocityRange || sliceParams) {
             this.currentSource.connect(this.envelopeGain);
         } else {
             const corner = clamp(frequency * 2 ** ((instrumentData?.pitch || 0) / 12) * 3, 400, 5000);

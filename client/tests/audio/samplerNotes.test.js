@@ -172,12 +172,13 @@ describe('a recording that could not be loaded', () => {
       const map = guitar._buildSampleMap();
       return (note, velocity = 110) => map.get(note).get(velocity);
     };
-    const plain = build({}), lead = build({ thickString: { from: 75, note: 64, gain: 6 } });
+    const plain = build({}), lead = build({ thickString: { from: 75, note: 64, gain: 6, tone: -12 } });
     expect(lead(74)).toEqual(plain(74));
     expect(plain(76).baseName).not.toBe('E4');
     for (const note of [75, 81, 88]) {
       const high = lead(note);
       expect(high.takes.map(({ url }) => url)).toEqual(plain(64).takes.map(({ url }) => url));
+      expect(high.takes.map(({ tone }) => tone)).toEqual([-12, -12]);
       expect(high.pitchShift - plain(64).pitchShift).toBeCloseTo(note - 64, 6);
       expect(high.takes.map(({ gain }, i) => 20 * Math.log10(gain / plain(64).takes[i].gain))).toEqual([expect.closeTo(6), expect.closeTo(6)]);
     }
@@ -255,5 +256,15 @@ describe('a lead', () => {
     expect(picked).toBe(0);
     expect(slid).toBeGreaterThan(0.09);
     expect(await play({})).toEqual([0, 0]);
+  });
+
+  it('darkens only the keys on the thicker string', async () => {
+    const { instrument } = await keyboard({ thickString: { from: 70, note: 60, gain: 6, tone: -9 } });
+    const shelf = (note) => {
+      instrument.noteOn(note, 100, 1);
+      const { touchFilter } = [...instrument.voicePool.activeVoices.get(note)][0];
+      return touchFilter.gain.setValueAtTime.mock.calls.at(-1)[0];
+    };
+    expect([shelf(69), shelf(72), shelf(60)]).toEqual([0, -9, 0]);
   });
 });

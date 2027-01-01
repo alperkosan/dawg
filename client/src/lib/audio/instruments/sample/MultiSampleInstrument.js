@@ -276,7 +276,7 @@ export class MultiSampleInstrument extends BaseInstrument {
     /** The recordings of the nearest recorded key; its numbered takes follow each other. */
     _mapTakes(samples, midiNote) {
         // High up a lead is played on a thicker string: the thin one has hardly any overtones and sounds like a whistle
-        const { from, note, gain: push = 0 } = this.data.thickString || {};
+        const { from, note, gain: push = 0, tone } = this.data.thickString || {};
         const thick = midiNote >= from && samples.find(s => s.midiNote === note);
         const nearest = thick || this._findNearestSample(midiNote, samples);
         if (!nearest) return null;
@@ -284,7 +284,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         const numbered = same.filter(s => s.roundRobinIndex !== undefined).sort((a, b) => a.roundRobinIndex - b.roundRobinIndex);
         const takes = (numbered.length ? numbered : [nearest])
             .map(s => ({ ...this._mapSample(s, this.sampleBuffers.get(s.url), midiNote), velocityRange: s.velocityRange }));
-        if (thick) takes.forEach((take) => { take.gain *= 10 ** (push / 20); });
+        if (thick) takes.forEach((take) => { take.gain *= 10 ** (push / 20); take.tone = tone; });
         return { ...takes[0], takes };
     }
 
