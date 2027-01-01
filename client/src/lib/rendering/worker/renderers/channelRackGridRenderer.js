@@ -315,7 +315,7 @@ function drawFreeHits(ctx, notes, padY, scrollX, viewportWidth, color, scale) {
 }
 
 /** 0 to 127 however the note stores it */
-function velocityOf(note) {
+export function velocityOf(note) {
   const raw = typeof note.velocity === 'number' ? note.velocity : 100;
   return raw <= 1 ? raw * 127 : raw;
 }

@@ -110,6 +110,11 @@ export const keymap = {
         nameEn: 'Select All Channels',
         default: 'Ctrl + A',
       },
+      RACK_VELOCITY: {
+        name: 'Vuruşun Velocity Değeri: Yukarı / Aşağı Sürükle',
+        nameEn: 'Velocity of a Hit: Drag Up / Down',
+        default: 'Alt + Drag',
+      },
       RACK_COPY_PASTE: {
         name: 'Seçili Kanalların Notalarını Kopyala / Kes / Yapıştır',
         nameEn: 'Copy / Cut / Paste Notes of Selected Channels',

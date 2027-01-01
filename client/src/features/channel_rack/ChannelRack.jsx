@@ -34,6 +34,8 @@ import InstrumentPicker from './InstrumentPicker'; // ✅ NEW: Instrument select
 import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
 import { notesInCell } from '@/lib/utils/stepCells';
+import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
+import { velocityOf } from '@/lib/rendering/worker/renderers/channelRackGridRenderer';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 
 const VIRTUAL_STEPS_BUFFER = 64;
@@ -418,6 +420,20 @@ function ChannelRackComponent() {
     }
   }, [handleExtendVirtualSteps]);
 
+  /** The hit on a step taken by hand, to make it louder or quieter; null if there is none. All of one drag is one step back. */
+  const handleGripHit = useCallback((instrumentId, step) => {
+    const { activePatternId: patternId, patterns: live } = useArrangementStore.getState();
+    const hits = notesInCell(live[patternId]?.data[instrumentId], step);
+    if (!hits.length) return null;
+    const command = new SetVelocityCommand(patternId, instrumentId, hits), from = Math.round(velocityOf(hits[0]));
+    return {
+      from,
+      hear: (velocity) => command.hear(velocity),
+      done: () => { if (command.velocity !== undefined && command.velocity !== from) commandManager.execute(command); else command.undo(); },
+      cancel: () => command.undo(),
+    };
+  }, []);
+
   const mixerTracks = useMixerStore(state => state.mixerTracks);
 
   // ✅ Get all visible instruments for grid rendering, enriched with resolved mixer track color
@@ -760,6 +776,7 @@ function ChannelRackComponent() {
           patternLength={audioLoopLength}
           onNoteToggle={handleNoteToggle}
           onSetStepNote={handleSetStepNote}
+          onGripHit={handleGripHit}
           onInstrumentClick={(instrumentId) => {
             const inst = visibleInstruments.find(i => i.id === instrumentId);
             if (inst) openPianoRollForInstrument(inst);

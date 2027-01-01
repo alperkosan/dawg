@@ -1,0 +1,104 @@
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import UnifiedGridCanvas from '@/features/channel_rack/UnifiedGridCanvas';
+import commandManager from '@/lib/commands/CommandManager';
+import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
+import EventBus from '@/lib/core/EventBus.js';
+import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
+import { useArrangementStore } from '@/store/useArrangementStore';
+
+const note = (id, time, velocity, more = {}) => ({ id, time, pitch: 'C4', length: 1, ...(velocity !== undefined && { velocity }), ...more });
+const song = () => useArrangementStore.getState();
+let before;
+beforeEach(() => {
+  before = song();
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.spyOn(console, 'log').mockImplementation(() => {});
+  useArrangementStore.setState({ patterns: { p: { id: 'p', name: 'p', data: { hat: [note('a', 0, 80), note('b', 4, 0.5), note('c', 8)] }, settings: { length: 16 } } }, patternOrder: ['p'], activePatternId: 'p', arrangementClips: [] });
+  commandManager.clear();
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); commandManager.clear(); useArrangementStore.setState(before); });
+
+describe('the velocity of a hit', () => {
+  const loud = () => song().patterns.p.data.hat.map((n) => n.velocity);
+
+  it('can be tried before it is a step, and goes back to what was written, in the form it was', () => {
+    const whole = structuredClone(song().patterns.p.data), heard = vi.fn();
+    EventBus.on('NOTE_MODIFIED', heard);
+    const command = new SetVelocityCommand('p', 'hat', song().patterns.p.data.hat.slice(1));
+    command.hear(90); command.hear(40);
+    expect(loud()).toEqual([80, 40, 40]);
+    expect(heard).toHaveBeenCalledTimes(4);
+    EventBus.off('NOTE_MODIFIED', heard);
+    expect(commandManager.history).toHaveLength(0);
+    commandManager.execute(command); commandManager.undo();
+    expect(song().patterns.p.data).toEqual(whole);
+    expect('velocity' in song().patterns.p.data.hat[2]).toBe(false);
+    commandManager.redo();
+    expect(loud()).toEqual([80, 40, 40]);
+  });
+
+  it('leaves hits alone that were written since, and a pattern that is gone', () => {
+    commandManager.execute(Object.assign(new SetVelocityCommand('p', 'hat', [song().patterns.p.data.hat[0]]), { velocity: 20 }));
+    song().updatePatternNotes('p', 'hat', [...song().patterns.p.data.hat, note('d', 12, 66)]);
+    commandManager.undo();
+    expect(loud()).toEqual([80, 0.5, undefined, 66]);
+    commandManager.redo();
+    useArrangementStore.setState({ patterns: {} });
+    expect(() => commandManager.undo()).not.toThrow();
+  });
+});
+
+describe('Alt + drag in the rack', () => {
+  const setStep = vi.fn(), openRoll = vi.fn();
+  let hit, take, area;
+  const at = (step, y = 20, more = {}) => ({ button: 0, buttons: 1, clientX: (step + 0.5) * STEP_WIDTH, clientY: y, ...more });
+  beforeEach(() => {
+    setStep.mockClear(); openRoll.mockClear();
+    hit = { from: 80, hear: vi.fn(), done: vi.fn(), cancel: vi.fn() };
+    take = vi.fn((id, step) => (step === 0 || step === 8 ? hit : null));
+    const instruments = [{ id: 'hat', type: 'sample' }, { id: 'lead', type: 'sample' }];
+    area = render(<UnifiedGridCanvas instruments={instruments} notesData={{ hat: [note('a', 0, 80), note('c', 8)], lead: [note('x', 0, 80, { pitch: 'E5' })] }} totalSteps={16} patternLength={16}
+      onSetStepNote={setStep} onGripHit={take} onInstrumentClick={openRoll} scrollXRef={{ current: 0 }} scrollYRef={{ current: 0 }} />).container.firstChild;
+  });
+  const shown = () => screen.queryByRole('status')?.textContent;
+
+  it('follows the hand, one for every pixel, and writes nothing else', () => {
+    fireEvent.mouseDown(area, at(0, 20, { altKey: true }));
+    expect(shown()).toBe('Velocity80');
+    fireEvent.mouseMove(window, at(0, 5)); // up is louder
+    expect([hit.hear.mock.calls.at(-1)[0], shown()]).toEqual([95, 'Velocity95']);
+    fireEvent.mouseMove(window, at(5, 50)); // off the hit, off Alt: it stays in the hand
+    expect(hit.hear.mock.calls.at(-1)[0]).toBe(50);
+    fireEvent.mouseMove(window, at(0, -400)); expect(hit.hear.mock.calls.at(-1)[0]).toBe(127);
+    fireEvent.mouseMove(window, at(0, 900)); expect(hit.hear.mock.calls.at(-1)[0]).toBe(2);
+    fireEvent.mouseUp(window);
+    expect([hit.done.mock.calls.length, hit.cancel.mock.calls.length, shown()]).toEqual([1, 0, undefined]);
+    fireEvent.mouseMove(window, at(0, 30));
+    expect(hit.hear).toHaveBeenCalledTimes(4);
+    expect(setStep).not.toHaveBeenCalled();
+  });
+
+  it('Escape puts it back', () => {
+    fireEvent.mouseDown(area, at(0, 20, { altKey: true })); fireEvent.mouseMove(window, at(0, 5));
+    fireEvent.keyDown(window, { key: 'Escape' }); fireEvent.mouseUp(window);
+    expect([hit.cancel.mock.calls.length, hit.done.mock.calls.length, shown()]).toEqual([1, 0, undefined]);
+  });
+
+  it('lets go when the button came up outside the window, and when the rack closes', () => {
+    fireEvent.mouseDown(area, at(0, 20, { altKey: true })); fireEvent.mouseMove(window, { ...at(0, 5), buttons: 0 });
+    expect(hit.done).toHaveBeenCalledTimes(1);
+    fireEvent.mouseDown(area, at(0, 20, { altKey: true })); act(() => cleanup());
+    expect(hit.done).toHaveBeenCalledTimes(2);
+  });
+
+  it('on an empty step it does nothing, a row of melody still opens, and without Alt a hit is erased as before', () => {
+    fireEvent.mouseDown(area, at(3, 20, { altKey: true })); fireEvent.mouseUp(window);
+    expect([setStep.mock.calls.length, shown()]).toEqual([0, undefined]);
+    fireEvent.mouseDown(area, at(0, ROW_HEIGHT + 20, { altKey: true })); fireEvent.mouseUp(window);
+    expect(openRoll).toHaveBeenCalledWith('lead');
+    fireEvent.mouseDown(area, at(0));
+    expect(setStep.mock.calls).toEqual([['hat', 0, false]]);
+  });
+});

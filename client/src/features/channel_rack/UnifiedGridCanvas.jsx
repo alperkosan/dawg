@@ -36,7 +36,8 @@ import { canvasWorkerBridge, supportsOffscreenCanvas } from '@/lib/rendering/wor
 import { channelRackGridRenderer } from '@/lib/rendering/worker/renderers/channelRackGridRenderer';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 import { renderManager } from '@/services/CanvasRenderManager';
-import { CURSORS } from '@/lib/ui/cursorSystem';
+import { createPortal } from 'react-dom';
+import { CURSORS, clearGlobalCursor, setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { shadeRgb, shadeStrength } from '@/lib/rendering/themeInk';
 
 const readDevicePixelRatio = () => {
@@ -46,6 +47,9 @@ const readDevicePixelRatio = () => {
   return window.devicePixelRatio || 1;
 };
 
+/** From 2: the instruments read 0 to 1 as a share of the whole, so a 1 would be as loud as it gets */
+const QUIETEST = 2, LOUDEST = 127;
+
 const UnifiedGridCanvas = React.memo(({
   instruments = [],
   notesData = {}, // { instrumentId: [notes...] }
@@ -53,6 +57,7 @@ const UnifiedGridCanvas = React.memo(({
   patternLength = null,
   onNoteToggle = null,
   onSetStepNote = null,
+  onGripHit = null, // (instrumentId, step) => { from, hear(velocity), done(), cancel() }
   onInstrumentClick = null,
   scrollXRef, // ⚡ PERFORMANCE: Refs instead of values (no re-renders)
   scrollYRef,
@@ -572,6 +577,7 @@ const UnifiedGridCanvas = React.memo(({
 
   // 🎯 INTERACTION: Map mouse to row/step
   const dragStrokeRef = useRef({ active: false, mode: null, visited: new Set(), lastCell: null });
+  const letGoRef = useRef(null); // set while a hit is held by its velocity
   const getInteractionCell = useCallback((mouseX, mouseY) => {
     const scrollX = scrollXRef?.current || 0;
     const scrollY = scrollYRef?.current || 0;
@@ -630,6 +636,7 @@ const UnifiedGridCanvas = React.memo(({
 
   // Mouse move handler (updates hover + continues drag paint / right-drag sweep erase with step interpolation)
   const handleMouseMove = useCallback((e) => {
+    if (letGoRef.current) return;
     const rect = canvasRef.current?.getBoundingClientRect();
     if (!rect) return;
     const mouseX = e.clientX - rect.left;
@@ -637,6 +644,11 @@ const UnifiedGridCanvas = React.memo(({
 
     const cell = getInteractionCell(mouseX, mouseY);
     setHoveredCell(cell);
+    if (canvasRef.current) {
+      const row = cell && notesData[cell.instrumentId];
+      const canTake = e.altKey && row?.some((note) => cellOf(note) === cell.step) && isStepSequencerMode(row, instruments[cell.row]);
+      canvasRef.current.style.cursor = canTake ? CURSORS.resizeNS : CURSORS.pointer;
+    }
 
     if (dragStrokeRef.current.active && cell) {
       if (e.buttons === 0) {
@@ -653,12 +665,44 @@ const UnifiedGridCanvas = React.memo(({
       applyCellAction(cell, dragStrokeRef.current.mode);
       dragStrokeRef.current.lastCell = cell;
     }
-  }, [getInteractionCell, applyCellAction]);
+  }, [getInteractionCell, applyCellAction, notesData, instruments, isStepSequencerMode]);
 
   // Mouse leave handler
   const handleMouseLeave = useCallback(() => {
     setHoveredCell(null);
   }, []);
+
+  // Alt + drag on a hit: up is louder, down is quieter, one for every pixel. Nothing is written or erased by it
+  const [grip, setGrip] = useState(null); // { x, y, velocity } for the number over the hit
+  useEffect(() => () => letGoRef.current?.(), []);
+  const takeHit = useCallback((e, { row, step, instrumentId }, rect) => {
+    const hit = onGripHit?.(instrumentId, step);
+    if (!hit) return;
+    const startY = e.clientY;
+    const over = { x: rect.left + (step + 0.5) * STEP_WIDTH - (scrollXRef?.current || 0), y: rect.top + row * ROW_HEIGHT - (scrollYRef?.current || 0) + 4 };
+    const move = (ev) => {
+      if (ev.buttons === 0) return letGo();
+      const velocity = Math.max(QUIETEST, Math.min(LOUDEST, hit.from + startY - ev.clientY));
+      hit.hear(velocity);
+      setGrip({ ...over, velocity });
+    };
+    const key = (ev) => {
+      if (ev.key !== 'Escape') return;
+      ev.preventDefault(); ev.stopPropagation();
+      letGo(hit.cancel);
+    };
+    const letGo = (end = hit.done) => {
+      window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up); window.removeEventListener('blur', up); window.removeEventListener('keydown', key, true);
+      letGoRef.current = null;
+      clearGlobalCursor(); setGrip(null);
+      end();
+    };
+    const up = () => letGo();
+    window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); window.addEventListener('blur', up); window.addEventListener('keydown', key, true);
+    letGoRef.current = letGo;
+    setGlobalCursor('resizeNS');
+    setGrip({ ...over, velocity: hit.from });
+  }, [onGripHit, scrollXRef, scrollYRef]);
 
   // Mouse down handler: Left = paint/toggle (drag-paint), Right = erase (drag batch erase)
   const handleMouseDown = useCallback((e) => {
@@ -686,6 +730,7 @@ const UnifiedGridCanvas = React.memo(({
     }
 
     e.preventDefault();
+    if (e.altKey && e.button === 0) return takeHit(e, cell, rect);
 
     let mode = 'paint';
     if (e.button === 2) {
@@ -697,7 +742,7 @@ const UnifiedGridCanvas = React.memo(({
 
     dragStrokeRef.current = { active: true, mode, visited: new Set(), lastCell: cell, shown: heardNotes };
     applyCellAction(cell, mode);
-  }, [getInteractionCell, instruments, notesData, heardNotes, isStepSequencerMode, onInstrumentClick, applyCellAction]);
+  }, [getInteractionCell, instruments, notesData, heardNotes, isStepSequencerMode, onInstrumentClick, applyCellAction, takeHit]);
 
   const handleContextMenu = useCallback((e) => {
     e.preventDefault();
@@ -718,7 +763,15 @@ const UnifiedGridCanvas = React.memo(({
       onContextMenu={handleContextMenu}
       onMouseMove={handleMouseMove}
       onMouseLeave={handleMouseLeave}
-    />
+    >
+      {grip && createPortal(
+        <div className="mixer-route-hud" style={{ left: `${grip.x}px`, top: `${grip.y}px` }} role="status">
+          <span className="mixer-route-hud__name">Velocity</span>
+          <span className="mixer-route-hud__code">{grip.velocity}</span>
+        </div>,
+        document.body
+      )}
+    </div>
   );
 });
 
