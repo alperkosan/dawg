@@ -18,6 +18,7 @@ import { FileManager } from './FileManager';
 import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton RenderEngine
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
 import { partOf } from './keyTracks.js';
+import { RUN_IN, openPatternAsClip, renderPart, throughMaster } from './songPart.js';
 import { audioAssetManager } from './AudioAssetManager';
 import {
   EXPORT_FORMATS,
@@ -1246,7 +1247,8 @@ export class AudioExportManager {
    * The project as a listener hears it: every audible clip of the arrangement, or
    * the open pattern when nothing is arranged yet. At its real level, not normalized.
    * @param {(share: number) => void} [onProgress] 0 to 1
-   * @param {{ includeEffects?: boolean, sampleRate?: number, bpm?: number }} [options]
+   * @param {{ includeEffects?: boolean, sampleRate?: number, bpm?: number, part?: [number, number], dry?: boolean }} [options]
+   *   `part`: only this stretch, in seconds of the song, as it sounds there. `dry`: as it arrives at the master.
    * @returns {Promise<AudioBuffer>}
    */
   async renderSong(onProgress = null, options = {}) {
@@ -1254,17 +1256,18 @@ export class AudioExportManager {
     const { useArrangementStore } = await import('../../store/useArrangementStore');
     const { usePlaybackStore } = await import('../../store/usePlaybackStore');
     const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
-    const { includeEffects = true, sampleRate = 44100, bpm = usePlaybackStore.getState().bpm || 120 } = options;
+    const { includeEffects = true, sampleRate = 44100, bpm = usePlaybackStore.getState().bpm || 120, part = null, dry = false } = options;
 
     const silent = silentTracks(arrangementTracks);
     // A solo in the mixer also silences recordings that play outside the mixer channels
     const mixerSolo = useMixerStore.getState().soloedChannels.size > 0;
     const { buildLiveConsolidationSnapshot, consolidationService, playedNow, songOrder } = await import('./ConsolidationService');
     const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
-    const audible = arrangementClips.filter((clip) => !clip.muted && !silent.has(clip.trackId));
+    const arranged = arrangementClips.some((clip) => !isAutomation(clip));
+    const audible = arranged || !part ? arrangementClips.filter((clip) => !clip.muted && !silent.has(clip.trackId)) : openPatternAsClip(useArrangementStore.getState());
     const clips = playedNow(audible, arrangementTracks, mixerTracks).filter((clip) => !(mixerSolo && clip.type === 'audio' && !clip.mixerChannelId));
 
-    if (!arrangementClips.some((clip) => !isAutomation(clip))) {
+    if (!arranged && !part) {
       const { audioBuffer } = await this.exportMaster(
         { normalize: false, fadeOut: false, download: false }, onProgress && ((percent) => onProgress(percent / 100))
       );
@@ -1284,7 +1287,7 @@ export class AudioExportManager {
     const sounding = await consolidationService.clipsAtRate(clips, sampleRate, onProgress && ((share) => { before = 0.3; onProgress(share * before); }));
     const unheard = silentChannels();
     Object.values(mixerTracks).forEach((track) => { track.mute = unheard.has(track.id); });
-    const { audioBuffer } = await getRenderEngine().renderClipsToAudio(sounding, {
+    const song = {
       instruments,
       mixerTracks,
       patterns,
@@ -1292,16 +1295,35 @@ export class AudioExportManager {
       sampleRate,
       automation: automationPlan(arrangementClips, arrangementTracks),
       arrangementTracks,
-      counted: songOrder(audible, arrangementClips),
+      counted: songOrder(audible, arranged ? arrangementClips : audible),
       includeTrackEffects: includeEffects,
-      includeMasterEffects: includeEffects,
-      applyMasterVolume: true,
+      includeMasterEffects: includeEffects && !dry,
+      applyMasterVolume: !dry,
       tailMode: 'leave',
       pcmViewOnly: options.pcmViewOnly,
       rangeStartBeats: 0,
       onProgress: onProgress && (({ progress }) => onProgress(before + (1 - before) * progress)),
-    });
+    };
+    if (part) return renderPart(sounding, song, part);
+    const { audioBuffer } = await getRenderEngine().renderClipsToAudio(sounding, song);
     return audioBuffer;
+  }
+
+  /**
+   * To try other effects on the master without making the song again each time: it is made once, up to there.
+   * @param {[number, number]} part in seconds
+   * @returns {Promise<(effects: object[]) => Promise<AudioBuffer>>}
+   */
+  async masterBench(part, onProgress = null) {
+    const { useArrangementStore } = await import('../../store/useArrangementStore');
+    const { usePlaybackStore } = await import('../../store/usePlaybackStore');
+    const { buildLiveConsolidationSnapshot } = await import('./ConsolidationService');
+    const { arrangementClips, arrangementTracks } = useArrangementStore.getState();
+    const early = [Math.max(0, part[0] - RUN_IN), part[1]];
+    const sound = await this.renderSong(onProgress, { part: early, dry: true });
+    const { mixerTracks: { master } } = buildLiveConsolidationSnapshot();
+    const song = { master, bpm: usePlaybackStore.getState().bpm || 120, sampleRate: sound.sampleRate, automation: automationPlan(arrangementClips, arrangementTracks) };
+    return (effects) => throughMaster(sound, early[0], part, { ...song, effects });
   }
 
   /** The song as a file to share. Its length is in seconds. */

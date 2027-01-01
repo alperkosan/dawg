@@ -140,6 +140,18 @@
 
 .mix-ref__result { margin-top: 14px; transition: opacity 160ms ease; }
 .mix-ref__result.is-old { opacity: 0.55; }
+.mix-ref__fix {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 12px;
+}
+
+.mix-ref__fix > p { color: var(--zenith-text-secondary); }
+.mix-ref__fix > .mix-ref__button { flex-shrink: 0; }
+.mix-ref__fix > .mix-ref__words { min-width: 0; }
+
 .mix-ref__result ul { margin: 0; padding: 0; list-style: none; }
 
 .mix-ref__result li {

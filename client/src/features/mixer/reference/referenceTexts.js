@@ -15,10 +15,19 @@ const TEXTS = {
     whole: (lufs) => `tamamı ${lufs} LUFS`, measuring: 'Şarkın ölçülüyor', reading: 'Referans ölçülüyor',
     outdated: 'Miks değişti', again: 'Yeniden ölç', before: (amount) => `önce ${amount}`,
     openMaster: 'Master efektleri', matches: 'Tutuyor', allMatch: 'Bu bölümde duyulur bir fark yok. Kulağınla da dene.',
+    fix: 'Düzelt', fixHint: 'Master\'da EQ, genişlik ve ses yüksekliğini referansa yaklaştırır. Kendi efektlerine dokunmaz.', fixing: 'Düzeltme deneniyor',
+    fixed: 'Master referansa yaklaştırıldı', rest: 'Kalan farkı master çözmez, aşağıdaki kanallardan düzelt.', takeBack: 'Geri al', hearBefore: 'Önce', hearAfter: 'Sonra',
+    measuringPart: 'Seçtiğin yer ölçülüyor', onlyPart: 'yalnız seçtiğin yer güncel',
+    moves: ['Fazlaydı, azaltıldı', 'Eksikti, artırıldı'], lowMiddle: 'Orta-alt',
+    notes: {
+      near: 'Master\'da düzeltecek duyulur bir fark yok.', done: 'Düzeltme zaten uygulanmış, üstüne eklenmedi.', noNearer: 'Denendi, referansa yaklaşmadı. Hiçbir şey değiştirilmedi.',
+      changed: 'Deneme sürerken miks değişti, düzeltme uygulanmadı. Yeniden dene.', cannotTry: 'Master\'da notalara ya da başka kanala göre çalışan bir efekt var. Onu kapatıp yeniden dene.',
+    },
     noSound: 'Seçtiğin yerde ses yok. Şeridi sürükleyip dolu bir yer seç.',
     errors: {
       unreadable: 'Bu dosya açılamadı. MP3, WAV, FLAC, M4A veya OGG dene.', tooLong: 'Parça 12 dakikadan uzun. Daha kısa bir dosya seç.',
       failed: 'Referans ölçülemedi. Yeniden dene.', renderFailed: 'Şarkın ölçülemedi. Ses veren bir klip olduğundan emin ol ve tekrar dene.',
+      fixFailed: 'Düzeltme denenemedi, hiçbir şey değiştirilmedi. Yeniden dene.',
     },
     names: { loud: 'Ses yüksekliği', width: 'Genişlik', punch: 'Vuruş canlılığı', sub: 'Dip', bass: 'Bas', warmth: 'Sıcaklık', mud: 'Boğukluk', body: 'Gövde', clarity: 'Netlik', bright: 'Parlaklık', air: 'Hava' },
     says: {
@@ -55,10 +64,19 @@ const TEXTS = {
     whole: (lufs) => `${lufs} LUFS overall`, measuring: 'Measuring your song', reading: 'Measuring the reference',
     outdated: 'The mix has changed', again: 'Measure again', before: (amount) => `was ${amount}`,
     openMaster: 'Master effects', matches: 'Matches', allMatch: 'No audible difference in this part. Check it by ear too.',
+    fix: 'Correct', fixHint: 'Brings EQ, width and loudness of the master nearer to the reference. Your own effects stay as they are.', fixing: 'Trying a correction',
+    fixed: 'The master is nearer to the reference', rest: 'The master cannot solve what is left. Use the channels below.', takeBack: 'Undo', hearBefore: 'Before', hearAfter: 'After',
+    measuringPart: 'Measuring the chosen part', onlyPart: 'only the chosen part is up to date',
+    moves: ['Too much, reduced', 'Too little, raised'], lowMiddle: 'Low middle',
+    notes: {
+      near: 'There is no audible difference the master could correct.', done: 'The correction is already there. Nothing was added to it.', noNearer: 'It was tried and came no nearer. Nothing was changed.',
+      changed: 'The mix changed meanwhile, so nothing was corrected. Try again.', cannotTry: 'An effect on the master follows notes or another channel. Switch it off and try again.',
+    },
     noSound: 'The chosen part is silent. Drag the strip to a fuller one.',
     errors: {
       unreadable: 'This file could not be opened. Try MP3, WAV, FLAC, M4A or OGG.', tooLong: 'The song is longer than 12 minutes. Choose a shorter file.',
       failed: 'The reference could not be measured. Try again.', renderFailed: 'Your song could not be measured. Check that a clip is audible and try again.',
+      fixFailed: 'The correction could not be tried and nothing was changed. Try again.',
     },
     names: { loud: 'Loudness', width: 'Width', punch: 'Punch', sub: 'Sub', bass: 'Bass', warmth: 'Warmth', mud: 'Mud', body: 'Body', clarity: 'Clarity', bright: 'Brightness', air: 'Air' },
     says: {
@@ -95,6 +113,10 @@ export function useReferenceTexts() {
     db: (amount) => `${num(amount, locale)} dB`,
     lufs: (value) => value.toLocaleString(locale, { maximumFractionDigits: 1, minimumFractionDigits: 1 }),
     hz: (value) => (value >= 1000 ? `${value / 1000} kHz` : `${value} Hz`),
+    moved: (moves) => text.moves.flatMap((why, up) => {
+      const list = moves.filter(({ amount }) => amount > 0 === Boolean(up));
+      return list.length ? [`${why}: ${list.map(({ id, amount }) => `${id === 'mud' ? text.lowMiddle : text.names[id]} ${num(amount, locale)} dB`).join(', ')}`] : [];
+    }),
     say: ({ id, amount }) => text.says[id][amount > 0 ? 1 : 0],
     advise: ({ id, amount, band }) => `${text.advice[id][amount > 0 ? 1 : 0]}${band && amount < -LARGE ? ` ${text.large}` : ''}`,
   };

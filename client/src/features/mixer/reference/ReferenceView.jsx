@@ -3,24 +3,24 @@
  * about it. Every line can be heard: the same part of both songs, equally loud, only that region.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Music, Play, RefreshCw, SlidersHorizontal, Square } from 'lucide-react';
+import { Check, Music, Play, RefreshCw, SlidersHorizontal, Square, Undo2, WandSparkles } from 'lucide-react';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
+import { undoMixer, useMixerHistory } from '@/store/mixerHistory';
 import { summarise } from './mixMeasure';
 import { compareMix, differences, isSilent } from './mixCompare';
 import { createReferencePlayer } from './referencePlayer';
-import { PART, choosePart, isOutdated, loadReference, measureMine, removeReference, useReferenceStore } from './referenceStore';
+import { PART, choosePart, covers, fixMine, isOutdated, loadReference, measureMine, partOf, removeReference, settle, useReferenceStore } from './referenceStore';
 import { useReferenceTexts } from './referenceTexts';
 import PartStrip from './PartStrip';
 import './ReferenceView.css';
 
 const FILES = 'audio/*,.mp3,.wav,.flac,.m4a,.ogg,.aac';
 const SETTLE_MS = 800;
-const partOf = (it) => (it ? summarise(it.mix, it.from, Math.min(it.mix.duration, it.from + PART)) : null);
 
 /** Whether the project was changed since it was measured. Looked up only once changes settle. */
 function useOutdated(mine) {
@@ -28,7 +28,7 @@ function useOutdated(mine) {
   useEffect(() => {
     let timer = null;
     setOutdated(false);
-    const look = () => { clearTimeout(timer); timer = setTimeout(() => setOutdated(Boolean(mine) && isOutdated(mine)), SETTLE_MS); };
+    const look = () => { clearTimeout(timer); timer = setTimeout(() => setOutdated(Boolean(mine) && !settle()), SETTLE_MS); };
     look();
     const stops = [useMixerStore, useInstrumentsStore, useArrangementStore].map((store) => store.subscribe(look));
     return () => { clearTimeout(timer); stops.forEach((stop) => stop()); };
@@ -36,7 +36,7 @@ function useOutdated(mine) {
   return outdated;
 }
 
-/** One sound at a time: `now` is what plays, as `${side}:${id}`. */
+/** One sound at a time: `now` is what plays, as `${side}:${id}`. `songs`: { buffer, from, to }, the stretch to play of each. */
 function useListening(songs, parts) {
   const [now, setNow] = useState(null);
   const playerRef = useRef(null);
@@ -51,28 +51,35 @@ function useListening(songs, parts) {
     playerRef.current ||= createReferencePlayer(context, AudioEngineGlobal.get()?.mixerService?.listening?.input);
     const song = songs[side];
     // Louder always seems better, so both play as loud as the quieter one, unless loudness is the question
-    const level = finding?.id === 'loud' ? 0 : Math.min(songs.mine ? parts.mine.lufs : 0, songs.reference ? parts.reference.lufs : 0) - parts[side].lufs;
-    playerRef.current.play({ buffer: song.buffer, from: song.from, to: Math.min(song.mix.duration, song.from + PART), level: Math.min(0, level), band: finding?.band });
+    const level = finding?.id === 'loud' ? 0 : Math.min(...Object.values(parts).filter(Boolean).map((part) => part.lufs)) - parts[side].lufs;
+    playerRef.current.play({ buffer: song.buffer, from: song.from, to: song.to, level: Math.min(0, level), band: finding?.band });
     setNow(key);
   };
 
   useEffect(() => () => playerRef.current?.stop(), []);
   useEffect(() => usePlaybackStore.subscribe((state) => { if (state.isPlaying) stop(); }), [stop]);
   // What plays would no longer be what is shown
-  useEffect(() => { stop(); }, [songs.mine?.mix, songs.mine?.from, songs.reference?.mix, songs.reference?.from, stop]);
+  useEffect(() => { stop(); }, [songs, stop]);
   return { now, listen };
 }
 
 const ReferenceView = ({ onOpenMaster }) => {
   const text = useReferenceTexts();
-  const { reference, mine, before, busy, error } = useReferenceStore();
+  const { reference, mine, busy, error, note } = useReferenceStore();
+  const before = mine?.take.before && covers(mine.take.before, mine.from, mine.seconds) ? mine.take.before : null, moves = mine?.take.moves;
+  const canTakeBack = useMixerHistory((s) => s.past.at(-1)?.what === 'reference');
   const [over, setOver] = useState(false);
   const inputRef = useRef(null);
   const outdated = useOutdated(mine);
 
-  const minePart = useMemo(() => partOf(mine), [mine]);
-  const referencePart = useMemo(() => partOf(reference), [reference]);
-  const { now, listen } = useListening({ mine, reference }, { mine: minePart, reference: referencePart });
+  const minePart = useMemo(() => (mine ? partOf(mine.take, mine.from) : null), [mine]);
+  const beforePart = useMemo(() => (before ? partOf(before, mine.from) : null), [before, mine]);
+  const referencePart = useMemo(() => (reference ? partOf(reference, reference.from) : null), [reference]);
+  const songs = useMemo(() => {
+    const stretch = (take, from) => take && { buffer: take.buffer, from: from - (take.from || 0), to: Math.min(take.buffer.duration, from - (take.from || 0) + PART) };
+    return { mine: mine && stretch(mine.take, mine.from), before: before && stretch(before, mine.from), reference: reference && stretch({ buffer: reference.buffer }, reference.from) };
+  }, [mine, before, reference]);
+  const { now, listen } = useListening(songs, { mine: minePart, before: beforePart, reference: referencePart });
 
   // The comparison is what the user came for, so their own song is measured without asking
   useEffect(() => {
@@ -82,7 +89,8 @@ const ReferenceView = ({ onOpenMaster }) => {
 
   const silent = minePart && referencePart && (isSilent(minePart) || isSilent(referencePart));
   const result = useMemo(() => (minePart && referencePart ? compareMix(minePart, referencePart) : null), [minePart, referencePart]);
-  const was = useMemo(() => (before && referencePart ? differences(partOf(before), referencePart) : null), [before, referencePart]);
+  const was = useMemo(() => (before && referencePart ? differences(beforePart, referencePart) : null), [before, beforePart, referencePart]);
+  const canFix = result?.findings.some(({ id }) => id !== 'punch');
 
   const pick = () => inputRef.current?.click();
   const take = (files) => { if (files?.[0]) loadReference(files[0]); };
@@ -105,7 +113,7 @@ const ReferenceView = ({ onOpenMaster }) => {
     <div className="mix-ref__song">
       <div className="mix-ref__song-head">
         <strong title={name}>{name}</strong>
-        <span>{text.whole(text.lufs(summarise(it.mix).lufs))}</span>
+        <span>{side === 'mine' && it.take.mix !== it.mix ? text.onlyPart : text.whole(text.lufs(summarise(it.mix).lufs))}</span>
         {action}
         {listenButton(side, null, text.hearAll, text.listen)}
       </div>
@@ -115,7 +123,7 @@ const ReferenceView = ({ onOpenMaster }) => {
 
   const progress = (side) => busy?.side === side && (
     <div className="mix-ref__busy" role="status">
-      <span>{side === 'mine' ? text.measuring : text.reading}</span>
+      <span>{side !== 'mine' ? text.reading : busy.fixing ? text.fixing : mine ? text.measuringPart : text.measuring}</span>
       <i><b className={busy.share === null ? 'is-unknown' : ''} style={busy.share === null ? undefined : { transform: `scaleX(${busy.share})` }} /></i>
     </div>
   );
@@ -160,7 +168,30 @@ const ReferenceView = ({ onOpenMaster }) => {
           {silent && <p className="mix-ref__note">{text.noSound}</p>}
           {result && !silent && busy?.side !== 'mine' && (
             <div className={`mix-ref__result ${outdated ? 'is-old' : ''}`}>
-              {result.findings.length === 0 && <p className="mix-ref__note">{text.allMatch}</p>}
+              <div className="mix-ref__fix">
+                {moves ? (
+                  <>
+                    <div className="mix-ref__words">
+                      <strong>{moves.length ? text.fixed : text.allMatch}</strong>
+                      {text.moved(moves).map((line) => <p key={line}>{line}</p>)}
+                      {canFix && <p>{text.rest}</p>}
+                    </div>
+                    <div className="mix-ref__pair">
+                      {before && listenButton('before', null, text.hearAll, text.hearBefore)}
+                      {listenButton('mine', null, text.hearAll, text.hearAfter)}
+                      {listenButton('reference', null, text.hearAll, text.hearReference)}
+                      {canTakeBack && !outdated && <button type="button" className="mix-ref__button" onClick={undoMixer} disabled={Boolean(busy)}><Undo2 size={11} />{text.takeBack}</button>}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="mix-ref__words">{text.fixHint}</p>
+                    <button type="button" className="mix-ref__button is-wanted" onClick={fixMine} disabled={Boolean(busy) || !canFix}><WandSparkles size={12} />{text.fix}</button>
+                  </>
+                )}
+              </div>
+              {note && <p className="mix-ref__note" role="status">{text.notes[note]}</p>}
+              {!moves && result.findings.length === 0 && <p className="mix-ref__note">{text.allMatch}</p>}
               <ul>
                 {result.findings.map((f) => (
                   <li key={f.id} className={f.weight >= 2 ? 'is-big' : ''}>
