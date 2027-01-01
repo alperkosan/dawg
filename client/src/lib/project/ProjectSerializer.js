@@ -4,6 +4,7 @@
  */
 
 import { inRackOrder } from '@/lib/utils/channelOrder';
+import { savedRackLevel } from '@/lib/audio/rackLevel';
 import { savedOwnSwing, savedSwing } from '@/lib/audio/swing';
 import { reportMissingSounds } from './missingSounds.js';
 import { assetKey, openingSong } from '@/features/opening/openingSong';
@@ -896,6 +897,7 @@ export class ProjectSerializer {
         // The sound itself: every setting made in the instrument window
         ...pickPatch(inst.type, inst),
         ...voicing(inst, false),
+        ...savedRackLevel(inst),
         // Don't serialize audioBuffer - it's too large
       };
     });

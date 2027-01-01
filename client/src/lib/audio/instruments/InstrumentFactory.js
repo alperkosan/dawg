@@ -32,7 +32,7 @@ export class InstrumentFactory {
      * @returns {Promise<BaseInstrument>}
      */
     static async createPlaybackInstrument(instrumentData, audioContext, options = {}) {
-        return attachAutomation(await this._createInstrument(instrumentData, audioContext, options));
+        return attachAutomation(await this._createInstrument(instrumentData, audioContext, options), instrumentData);
     }
 
     static async _createInstrument(instrumentData, audioContext, options) {

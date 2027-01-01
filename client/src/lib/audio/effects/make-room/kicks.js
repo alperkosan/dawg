@@ -6,6 +6,7 @@
  * or next to other samplers, that instrument or pad is listened to by itself (see `partsOf`). A recording of a whole drum loop
  * cannot be taken apart: where nothing better is there, its low part tells when the kick hits.
  */
+import { rackGain } from '../../rackLevel.js';
 import { padRecordings } from '@/config/drumKits';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { audioAssetManager } from '../../AudioAssetManager.js';
@@ -81,7 +82,7 @@ async function hearKinds(voices, run) {
   return (voice) => {
     const { instrument: i, pad } = voice, kind = known.get(keyOf(voice)), named = NAMED.test((pad || i).name || ''), short = pad ? pad.decay < SHORT : i.envelopeEnabled && !(i.sustain > 5) && i.decay > 0 && i.decay < SHORT;
     if (!kind || (!pad && i.multiSamples?.length)) return { kick: named, low: -20, kind: null, deep: null };
-    return { kind: kind.kind, deep: kind.deep, kick: kind.kind === 'kick' || (kind.kind === 'long' && (named || short)), low: kind.low + 20 * Math.log10(Math.max(1e-3, ((pad || i).gain ?? 1) * (pad ? i.gain ?? 1 : 1))) };
+    return { kind: kind.kind, deep: kind.deep, kick: kind.kind === 'kick' || (kind.kind === 'long' && (named || short)), low: kind.low + 20 * Math.log10(Math.max(1e-3, ((pad || i).gain ?? 1) * (pad ? i.gain ?? 1 : 1) * rackGain(i))) };
   };
 }
 

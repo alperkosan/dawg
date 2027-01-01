@@ -1,5 +1,6 @@
 // src/store/useInstrumentsStore.js
 // NativeAudioEngine ve AudioContextService ile tam entegre, olay tabanlı mimari.
+import { savedRackLevel } from '@/lib/audio/rackLevel';
 import { savedOwnSwing } from '@/lib/audio/swing';
 import { getProjectBufferManager } from '@/lib/audio/ProjectBufferManager';
 import { isBass808, nameFromFile } from '@/config/instrumentNames';
@@ -147,6 +148,7 @@ export const useInstrumentsStore = create((set, get) => ({
       // The sound the instrument was saved with (see synthPatch.js)
       ...pickPatch(instrumentData.type || 'sample', instrumentData),
       ...(savedOwnSwing(instrumentData.swing) !== undefined && { swing: savedOwnSwing(instrumentData.swing) }),
+      ...savedRackLevel(instrumentData),
       ...(instrumentData.presetId && { presetId: instrumentData.presetId }),
       // Type-specific fields
       ...(instrumentData.url && { url: instrumentData.url }),

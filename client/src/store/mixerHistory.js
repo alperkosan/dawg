@@ -35,6 +35,9 @@ if (typeof window !== 'undefined') {
   for (const name of ['pointerup', 'mouseup', 'dragend']) window.addEventListener(name, () => { down = false; }, true);
 }
 
+/** Which press of the mouse or finger this is, and whether it still goes on: for steps that are kept elsewhere. */
+export const gestureNow = () => ({ press, down });
+
 // --- The mix at one moment ---
 
 export function mixerMoment() {

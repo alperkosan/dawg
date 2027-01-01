@@ -1,5 +1,7 @@
 import { holdParam, rampParam } from '../audio/utils/paramRamp.js';
 import { originalOf } from '../audio/effects/make-room/settings.js';
+import { rackLevelOf } from '../audio/rackLevel.js';
+import { faderGain } from '../utils/levelScale.js';
 import { getAutomationManager } from './AutomationManager';
 import { NEUTRAL, partsNeeded, valuesAt } from './automationValues.js';
 
@@ -27,6 +29,7 @@ export class AutomationStage {
     this.filter = null;
     this.pitch = null; // voices add this to their detune, in cents
     this.tracks = { gain: this._track(this.input.gain), pan: this._track(this.panner.pan) };
+    this.own = null; // volume and pan of the channel in the rack, built when it has any
     this.echoes = []; // stages behind one drum of this instrument alone, moved with it
   }
 
@@ -36,8 +39,34 @@ export class AutomationStage {
     stage.input.gain.setValueAtTime(this.input.gain.value, this.context.currentTime);
     stage.panner.pan.setValueAtTime(this.panner.pan.value, this.context.currentTime);
     if (this.filter) stage.prepare({ filter: true });
+    if (this.own) stage.setOwn(this.own.level, true);
     this.echoes.push(stage);
     return stage;
+  }
+
+  /**
+   * The channel's own volume and pan (see rackLevel.js), after what the lanes do and apart from it. Without any the way out
+   * stays as it was, node by node. `atOnce`: before it sounds; else the change is smoothed.
+   */
+  setOwn(level, atOnce = false) {
+    this.echoes.forEach((echo) => echo.setOwn(level, atOnce));
+    const { context } = this, gain = faderGain(level.volume);
+    if (!this.own) {
+      if (!level.volume && !level.pan) return;
+      const fader = context.createGain(), panner = context.createStereoPanner();
+      panner.channelCount = 2;
+      panner.channelCountMode = 'explicit';
+      fader.connect(panner);
+      panner.connect(this.output);
+      this.panner.disconnect(this.output); // whoever else listens there stays
+      this.panner.connect(fader);
+      this.own = { fader, panner };
+    }
+    this.own.level = level;
+    for (const [param, value] of [[this.own.fader.gain, gain], [this.own.panner.pan, level.pan]]) {
+      if (atOnce) param.setValueAtTime(value, context.currentTime);
+      else param.setTargetAtTime(value, context.currentTime, 0.01);
+    }
   }
 
   _track(param, scale = (v) => v) {
@@ -130,7 +159,7 @@ export class AutomationStage {
     this.echoes.forEach((echo) => echo.dispose());
     this.bend?.stop();
     this.vibrato?.stop();
-    [this.input, this.filter, this.panner, this.output, this.bend, this.vibrato, this.vibratoDepth, this.pitch]
+    [this.own?.fader, this.own?.panner, this.input, this.filter, this.panner, this.output, this.bend, this.vibrato, this.vibratoDepth, this.pitch]
       .forEach((n) => n?.disconnect());
   }
 }
@@ -163,13 +192,16 @@ export function automateOffline(instrument, segments, instrumentId, stepAt) {
   return (until) => { at = writeSpan(stage, valuesFor, at, until); };
 }
 
-/** Put a stage behind an instrument. Everything that connects its `output` then goes through it. */
-export function attachAutomation(instrument) {
+/** Put a stage behind an instrument, at the volume and pan `data` gives its channel. Everything that connects its `output` then goes through it. */
+export function attachAutomation(instrument, data) {
   const source = instrument?.output;
-  if (!source || instrument.automation) return instrument;
-  const stage = new AutomationStage(instrument.audioContext);
-  source.connect(stage.input);
-  instrument.output = stage.output;
-  instrument.automation = stage;
+  if (!source) return instrument;
+  if (!instrument.automation) {
+    const stage = new AutomationStage(instrument.audioContext);
+    source.connect(stage.input);
+    instrument.output = stage.output;
+    instrument.automation = stage;
+  }
+  instrument.automation.setOwn(rackLevelOf(data), true);
   return instrument;
 }

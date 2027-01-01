@@ -7,6 +7,7 @@
  */
 import { TempoMap } from '@/lib/automation/tempoMap';
 import { toMidi } from '../../noteExpression.js';
+import { hasRackLevel, rackLevelOf } from '../../rackLevel.js';
 import { sign } from '../bugu/raw.js';
 import { notesOf } from '../bugu/song.js';
 import { RATE, partFor } from '../limiter/listen.js';
@@ -23,7 +24,7 @@ const heard = new Map(); // sound and its way here -> levels
 const keep = (name, levels) => { heard.delete(name); heard.set(name, levels); while (heard.size > KEEP) heard.delete(heard.keys().next().value); return levels; };
 const faders = (track) => [track?.gain ?? 1, track?.volume, track?.pan, track?.mono];
 /** Does it get here as its recording is? */
-const isStraight = ({ instrument, pad }, chain, trackId) => (instrument.mixerTrackId || 'master') === trackId && !chain.length && (pad || (instrument.type === 'sample' && !instrument.multiSamples?.length && !instrument.slices?.length && !instrument.back));
+const isStraight = ({ instrument, pad }, chain, trackId) => !hasRackLevel(instrument) && (instrument.mixerTrackId || 'master') === trackId && !chain.length && (pad || (instrument.type === 'sample' && !instrument.multiSamples?.length && !instrument.slices?.length && !instrument.back));
 
 /** A usual note of a sound: the middle one of all it plays */
 function usual({ patterns }, { instrument, pad }) {
@@ -43,7 +44,7 @@ export async function levelsFor(song, [trackId, effectId], sounds) {
   const way = sign(JSON.stringify([RATE, song.bpm, trackId, chain.map((fx) => [fx.type, fx.settings]), Object.values(tracks).filter((t) => t.id !== trackId).map((t) => [t.id, t.output, ...faders(t), (t.insertEffects || []).filter((fx) => !fx.bypass).map((fx) => [fx.type, fx.settings])])]));
   const nameOf = (sound) => {
     const { instrument: i, pad } = sound, voice = pad ? [pad.sound, pad.pitch, pad.gain, pad.decay, pad.pan] : [i.id, i.url, i.sampleStart, i.sampleEnd, i.pitch, i.gain, i.envelopeEnabled, i.attack, i.decay, i.sustain, i.audioBuffer?.length, i.preset, i.multiSamples?.length], straight = isStraight(sound, chain, trackId);
-    return sign(JSON.stringify([voice, straight ? RATE : [way, i.mixerTrackId, usual(song, sound)]]));
+    return sign(JSON.stringify([voice, ...Object.values(rackLevelOf(i)), straight ? RATE : [way, i.mixerTrackId, usual(song, sound)]]));
   };
   const names = sounds.map(nameOf), missing = sounds.filter((_, i) => !heard.has(names[i])), put = (sound, levels) => keep(names[sounds.indexOf(sound)], levels);
   const straight = [], struck = [];

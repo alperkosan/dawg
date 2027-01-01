@@ -1,7 +1,6 @@
 import React, { useState, memo, useCallback, useMemo } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { soloHeard, useMixerStore } from '@/store/useMixerStore';
-import { mixerStep } from '@/store/mixerHistory';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
@@ -13,6 +12,8 @@ import { Knob } from '@/components/controls';
 import { MixerRouteControl } from './MixerRouteControl';
 import commandManager from '@/lib/commands/CommandManager';
 import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
+import { MAX_RACK_DB, rackLevelOf } from '@/lib/audio/rackLevel';
+import { setRackLevel } from '@/lib/commands/RackLevelCommand';
 import { RenameChannelCommand } from '@/lib/commands/RenameChannelCommand';
 import { NameField } from '@/components/common/NameField';
 import { HearAllChannelsCommand } from '@/lib/commands/HearAllChannelsCommand';
@@ -21,7 +22,6 @@ import { mutedOnTheWay } from '@/lib/audio/mixerRoutes';
 import { PANEL_IDS } from '@/config/constants';
 
 const selectUpdateInstrument = (state) => state.updateInstrument;
-const selectHandleMixerParamChange = (state) => state.handleMixerParamChange;
 const selectSetActiveChannelId = (state) => state.setActiveChannelId;
 const selectToggleSolo = (state) => state.toggleSolo;
 
@@ -51,7 +51,6 @@ const Row = ({
   const { t, locale } = useLocale();
   const isTr = locale === 'tr';
   const updateInstrument = useInstrumentsStore(selectUpdateInstrument);
-  const handleMixerParamChange = useMixerStore(selectHandleMixerParamChange);
   const setActiveChannelId = useMixerStore(selectSetActiveChannelId);
   const toggleSolo = useMixerStore(selectToggleSolo);
 
@@ -82,6 +81,7 @@ const Row = ({
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState(null);
 
+  const level = rackLevelOf(instrument); // its own, before the mixer: channels that share one of the mixer each have theirs
   const isMuted = Boolean(instrument.isMuted);
   const trackNum = (mixerTrack.id.split('-')[1] || '1').padStart(2, '0');
   const trackColor = mixerTrack.color || 'var(--zenith-accent-cool)';
@@ -266,31 +266,31 @@ const Row = ({
 
         {/* 3. Precision Pan & Volume Hardware Knobs */}
         <div className="instrument-row__controls">
-          <div className="instrument-row__control-item">
+          <div className="instrument-row__control-item" title={`${t('rack.panOf', { name: instrument.name })} · ${formatPanValue(level.pan)}`}>
             <Knob
               size={24}
-              value={mixerTrack.pan}
-              onChange={(val) => mixerStep({ what: 'pan', id: mixerTrack.id, held: true }, () => handleMixerParamChange(mixerTrack.id, 'pan', val))}
+              value={level.pan}
+              onChange={(val) => setRackLevel(instrument.id, 'rackPan', val)}
               min={-1}
               max={1}
               defaultValue={0}
               bipolar={true}
               valueFormatter={formatPanValue}
               showValue={false}
-              aria-label={t('mixer.panOf', { name: mixerTrack.name })}
+              aria-label={t('rack.panOf', { name: instrument.name })}
             />
           </div>
-          <div className="instrument-row__control-item">
+          <div className="instrument-row__control-item" title={`${t('rack.volumeOf', { name: instrument.name })} · ${formatDbValue(level.volume)}`}>
             <Knob
               size={24}
-              value={mixerTrack.volume}
-              onChange={(val) => mixerStep({ what: 'volume', id: mixerTrack.id, held: true }, () => handleMixerParamChange(mixerTrack.id, 'volume', val))}
+              value={level.volume}
+              onChange={(val) => setRackLevel(instrument.id, 'rackVolume', val)}
               min={-60}
-              max={6}
+              max={MAX_RACK_DB}
               defaultValue={0}
               valueFormatter={formatDbValue}
               showValue={false}
-              aria-label={t('mixer.volumeOf', { name: mixerTrack.name })}
+              aria-label={t('rack.volumeOf', { name: instrument.name })}
             />
           </div>
         </div>

@@ -718,14 +718,14 @@ export class RenderEngine {
         const { VASynthInstrument } = await import('./instruments/synth/VASynthInstrument.js');
         const instrument = new VASynthInstrument(config, context);
         await instrument.initialize();
-        return { instrument, type: 'vasynth', output: attachAutomation(instrument).output };
+        return { instrument, type: 'vasynth', output: attachAutomation(instrument, config).output };
       }
 
       if (type === 'zenith') {
         const { ZenithSynthInstrument } = await import('./instruments/synth/ZenithSynthInstrument.js');
         const instrument = new ZenithSynthInstrument(config, context);
         await instrument.initialize();
-        return { instrument, type: 'zenith', output: attachAutomation(instrument).output };
+        return { instrument, type: 'zenith', output: attachAutomation(instrument, config).output };
       }
 
       if (type === 'sample' || type === 'sampler') {

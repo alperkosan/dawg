@@ -28,6 +28,7 @@
  */
 
 // Core systems
+import { rackLevelOf } from '../audio/rackLevel.js';
 import { NativeTransportSystem } from './NativeTransportSystem.js';
 import { ImprovedWorkletManager } from '../audio/ImprovedWorkletManager.js';
 // ✅ MIGRATION: Using PlaybackFacade instead of monolithic PlaybackManager
@@ -555,10 +556,18 @@ export class NativeAudioEngineFacade {
         return this.instrumentService.setInstrumentMute(instrumentId, isMuted);
     }
 
-    updateInstrumentParameters(instrumentId, params = {}) {
-        if (!instrumentId || !params) return false;
+    updateInstrumentParameters(instrumentId, changes) {
+        if (!instrumentId || !changes) return false;
+        const { rackVolume, rackPan, ...params } = changes;
         let instrument = this.instruments.get(instrumentId);
         let updated = false;
+
+        // The channel's own volume and pan are behind the instrument, which knows nothing of them
+        if (rackVolume !== undefined || rackPan !== undefined) {
+            const { volume, pan } = instrument?.automation?.own?.level || { volume: 0, pan: 0 };
+            instrument?.automation?.setOwn(rackLevelOf({ rackVolume: rackVolume ?? volume, rackPan: rackPan ?? pan }));
+            if (!Object.keys(params).length) return Boolean(instrument);
+        }
 
         if (params.mixerTrackId !== undefined) {
             this.routeInstrumentToInsert(instrumentId, params.mixerTrackId);
