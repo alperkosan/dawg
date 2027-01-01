@@ -292,6 +292,10 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-drill-glide-bass', name: 'Drill Glide', presetName: 'Drill Glide Bass', color: '#dc2626' },
       { id: 'nova-half-time-wobble', name: 'Wobble', presetName: 'Half Time Wobble', color: '#84cc16' },
       { id: 'nova-sixteenth-pulse-bass', name: 'Pulse Bass', presetName: 'Sixteenth Pulse Bass', color: '#f43f5e' },
+      { id: 'nova-deep-wood-bass', name: 'Wood Bass', presetName: 'Deep Wood Bass', added: '2027-01-02', color: '#a9744f' },
+      { id: 'nova-night-saw-bass', name: 'Saw Bass', presetName: 'Night Saw Bass', added: '2027-01-02', color: '#5f6fb3' },
+      { id: 'nova-round-pulse-bass', name: 'Round Bass', presetName: 'Round Pulse Bass', added: '2027-01-02', color: '#4fa3a0' },
+      { id: 'nova-silk-thread-bass', name: 'Silk Bass', presetName: 'Silk Thread Bass', added: '2027-01-02', color: '#c7a0bd' },
     ],
   },
   fx: {

@@ -16,6 +16,7 @@ import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { RECORDED_PRESETS } from './recordedPresets.js';
 import { RECORDED_LEADS } from './recordedLeads.js';
+import { RECORDED_BASSES } from './recordedBasses.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
 import { NOVA_TRIMS } from './presetTrims.js';
@@ -64,6 +65,7 @@ export const ZENITH_PRESETS = {
   ...MOTION_PRESETS,
   ...RECORDED_PRESETS,
   ...RECORDED_LEADS,
+  ...RECORDED_BASSES,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -971,6 +973,7 @@ export function getZenithPresetsByCategory() {
     Bass: [
       'Spinz 808 Sub', 'Dark Neuro Reese', 'Talking Bass', 'Future House Donk', 'Moog Punch Bass',
       'Amapiano Log Drum', 'Chrome Arp Bass', 'Garage Organ Bass', 'Drill Glide Bass', 'Half Time Wobble', 'Sixteenth Pulse Bass',
+      'Deep Wood Bass', 'Night Saw Bass', 'Round Pulse Bass', 'Silk Thread Bass',
     ],
     FX: ['Cinematic Impact', 'Noise Riser', 'Downlifter', 'Sub Drop', 'Siren Sweep', 'Laser Zap', 'Reverse Swell'],
   };

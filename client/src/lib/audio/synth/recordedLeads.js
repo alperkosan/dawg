@@ -5,9 +5,9 @@
  */
 import { env, fx, lfo, lfos, makePreset, mod, osc } from './studioPresets.js';
 
-const rec = (recording, opts = {}) => ({ ...osc('recording', opts), recording, start: opts.start ?? 0, hold: opts.hold ?? false });
-const held = (recording, start, opts) => rec(recording, { ...opts, start, hold: true });
-const grows = (slot, amount) => mod('env_1', `osc.${slot}.level`, amount);
+export const rec = (recording, opts = {}) => ({ ...osc('recording', opts), recording, start: opts.start ?? 0, hold: opts.hold ?? false });
+export const held = (recording, start, opts) => rec(recording, { ...opts, start, hold: true });
+export const grows = (slot, amount) => mod('env_1', `osc.${slot}.level`, amount);
 const shakes = (...slots) => slots.map((slot) => mod('lfo_1', `osc.${slot}.detune`, 0.006));
 
 const room = ({ drive = 0, wet = 0.2 } = {}) => fx({

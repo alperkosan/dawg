@@ -5,6 +5,7 @@ import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
 import { PEAKS, RecordedOsc, isRecorded, loadForListening, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
 import { RECORDED_PRESETS } from '@/lib/audio/synth/recordedPresets.js';
 import { RECORDED_LEADS } from '@/lib/audio/synth/recordedLeads.js';
+import { RECORDED_BASSES } from '@/lib/audio/synth/recordedBasses.js';
 import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
 import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
 
@@ -139,5 +140,16 @@ describe('the recorded leads of Nova', () => {
     expect(recorded.some((o) => !o.hold)).toBe(true);
     for (const wave of waves.filter((o) => o.waveform === 'sine')) expect(recorded.some((o) => o.octave === wave.octave)).toBe(false);
     for (const { destination } of modulation.filter((m) => m.source === 'env_1')) expect(oscillators[Number(destination.split('.')[1]) - 1].hold).toBe(true);
+  });
+});
+
+describe('the recorded basses of Nova', () => {
+  it.each(Object.entries(RECORDED_BASSES))('%s has a plain wave for its body, and every recording an octave above it', (name, { oscillators }) => {
+    const slots = oscillators.filter((o) => o.enabled);
+    const recorded = slots.filter((o) => o.waveform === 'recording');
+    expect(recorded.length).toBeGreaterThan(0);
+    expect(recorded.every(isRecorded)).toBe(true);
+    expect(recorded.every((o) => o.octave === 1)).toBe(true);
+    expect(slots.filter((o) => o.waveform !== 'recording').every((o) => o.octave === 0)).toBe(true);
   });
 });
