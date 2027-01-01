@@ -185,11 +185,6 @@ export class SampleVoice extends BaseVoice {
         this.currentSource.buffer = bufferToUse;
         this.currentBuffer = bufferToUse;
 
-        // 🔧 TEMP DEBUG: Log extreme pitch shifts that might cause aliasing
-        if (Math.abs(totalPitchShift) > 12) {
-            console.warn(`⚠️ Extreme pitch shift: ${totalPitchShift} semitones (${playbackRate.toFixed(2)}x)`);
-        }
-
         // ✅ TIME STRETCH: If using stretched buffer, playbackRate should be 1.0
         // (pitch is already shifted in the buffer)
         const finalPlaybackRate = useTimeStretch ? 1.0 : playbackRate;

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { LeadHand, STEP } from '@/lib/audio/instruments/sample/leadHand';
 import { readPatch, pickPatch } from '@/lib/audio/synth/synthPatch';
 
-const LEAD = { vibrato: 18, legato: true };
+const LEAD = { vibrato: 18, legato: true, thickString: { from: 75, note: 64, gain: 6 } };
 const at = (curve, seconds) => curve[Math.round(seconds / STEP)];
 
 describe('the left hand of a lead', () => {
@@ -49,5 +49,6 @@ describe('the left hand of a lead', () => {
     expect(pickPatch('sample', { multiSamples: [{}], ...LEAD })).toEqual(LEAD);
     expect(readPatch('sample', {})).not.toHaveProperty('vibrato');
     expect(readPatch('sample', {})).not.toHaveProperty('legato');
+    expect(readPatch('sample', {})).not.toHaveProperty('thickString');
   });
 });

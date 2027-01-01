@@ -164,6 +164,26 @@ describe('a recording that could not be loaded', () => {
     expect(file(64, 60)).toBe('E4_v1_1.flac');
     expect([file(45, 60), file(45, 60)]).toEqual(['A2_v1_2.flac', 'A2_v1_2.flac']);
   });
+
+  it('plays the high keys of a lead on a thicker string, harder and at the right pitch', () => {
+    const samples = STUDIO_RECORDINGS['electric-guitar'];
+    const build = (data) => {
+      const guitar = Object.assign(Object.create(MultiSampleInstrument.prototype), { data, multiSamples: samples, sampleBuffers: new Map(samples.map(({ url }) => [url, { url }])) });
+      const map = guitar._buildSampleMap();
+      return (note, velocity = 110) => map.get(note).get(velocity);
+    };
+    const plain = build({}), lead = build({ thickString: { from: 75, note: 64, gain: 6 } });
+    expect(lead(74)).toEqual(plain(74));
+    expect(plain(76).baseName).not.toBe('E4');
+    for (const note of [75, 81, 88]) {
+      const high = lead(note);
+      expect(high.takes.map(({ url }) => url)).toEqual(plain(64).takes.map(({ url }) => url));
+      expect(high.pitchShift - plain(64).pitchShift).toBeCloseTo(note - 64, 6);
+      expect(high.takes.map(({ gain }, i) => 20 * Math.log10(gain / plain(64).takes[i].gain))).toEqual([expect.closeTo(6), expect.closeTo(6)]);
+    }
+    expect(lead(81, 60).url).toContain('E4_v1');
+    expect(build({ thickString: { from: 75, note: 1, gain: 6 } })(81)).toEqual(plain(81)); // that string was not recorded
+  });
 });
 
 it('keeps a muted instrument silent while its dials move, and comes back at the new volume', async () => {

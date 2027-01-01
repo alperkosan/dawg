@@ -19,6 +19,7 @@ const SAMPLE_KEYS = [
   'sampleStart', 'sampleEnd', 'loop', 'loopStart', 'loopEnd', 'slices',
   'sampleStartModulation', 'timeStretchEnabled', 'velocityCurveType',
   'vibrato', 'legato', // the left hand of a lead: cents, and notes that slide into each other (see instruments/sample/leadHand.js)
+  'thickString', // no dial: { from, note, gain }, keys that play the recording of a lower string, and how much harder in dB
   'oneShot', 'chokeGroup', // drums: ring out after the note, silence the others of the group
   'pads', // a drum kit: what each key plays (see instruments/sample/pads.js)
   'back', // what sounds behind the recording (see instruments/layer/back.js)
