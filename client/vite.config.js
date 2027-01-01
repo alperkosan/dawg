@@ -59,7 +59,10 @@ function dawgTelemetryDiskLogger() {
 }
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ command }) => {
+  // What is built is for the people who use it, also where the settings of a site say NODE_ENV=development
+  if (command === 'build') process.env.NODE_ENV = 'production'
+  return {
   plugins: [react(), dawgTelemetryDiskLogger()],
   server: {
     headers: {
@@ -138,5 +141,6 @@ export default defineConfig({
     // Source maps for production debugging (optional)
     sourcemap: false,
   },
+  }
 })
 
