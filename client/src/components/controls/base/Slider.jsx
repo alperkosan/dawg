@@ -11,6 +11,7 @@
  */
 
 import React, { useRef, useCallback, useEffect, useState } from 'react';
+import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { useControlTheme } from '../useControlTheme';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 
@@ -194,8 +195,10 @@ export const Slider = ({
   const handleWheel = useCallback(
     (e) => {
       if (disabled || !wheel || e.ctrlKey || e.metaKey) return;
+      const turn = -wheelTurn(e);
+      if (!turn) return;
       const currentPos = valueToPosition(value);
-      const deltaPct = (e.deltaY < 0 ? 1 : -1) * (e.shiftKey ? 0.5 : 2.5);
+      const deltaPct = turn * (e.shiftKey ? 0.5 : 2.5);
       const nextVal = positionToValue(Math.max(0, Math.min(100, currentPos + deltaPct)));
       onChange?.(nextVal);
       onChangeEnd?.();

@@ -16,6 +16,8 @@
 
 import { AudioContextService } from './AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
+import { heardWithSolo } from '../audio/mixerRoutes.js';
+import { faderGain } from '../utils/levelScale.js';
 
 export class MixerService {
     /**
@@ -49,7 +51,7 @@ export class MixerService {
         const insert = engine.mixerInserts?.get(trackId);
         if (!insert) return;
 
-        const linearGain = db === -Infinity ? 0 : Math.pow(10, db / 20);
+        const linearGain = faderGain(db);
         if (typeof insert.setGain === 'function') {
             insert.setGain(linearGain);
         } else if (insert.gainNode) {
@@ -118,7 +120,7 @@ export class MixerService {
             if (solo) soloed.add(trackId);
             else soloed.delete(trackId);
 
-            this.setSoloState(soloed, muted);
+            this.setSoloState(soloed, muted, state.mixerTracks);
         } catch (error) {
             console.error('MixerService: Failed to set track solo:', error);
         }
@@ -288,29 +290,30 @@ export class MixerService {
      * Set solo state for multiple tracks
      * @param {Set<string>} soloedChannels - Set of soloed channel IDs
      * @param {Set<string>} mutedChannels - Set of muted channel IDs
+     * @param {Array} mixerTracks - the channels with their outputs and sends: a solo is heard through them
      */
-    static setSoloState(soloedChannels, mutedChannels = new Set()) {
+    static setSoloState(soloedChannels, mutedChannels = new Set(), mixerTracks = []) {
         const engine = this._getEngine();
         if (!engine?.mixerInserts) return;
 
-        const hasSoloed = soloedChannels.size > 0;
+        const heard = soloedChannels.size > 0 ? heardWithSolo(mixerTracks, soloedChannels) : null;
 
         for (const [trackId, insert] of engine.mixerInserts) {
             // Master channel should never be muted by solo logic
             if (trackId === 'master') continue;
             if (!insert) continue;
 
-            const isSoloed = soloedChannels.has(trackId);
+            const isOutsideSolo = Boolean(heard) && !heard.has(trackId);
             const isMuted = mutedChannels.has(trackId);
 
             // Use MixerInsert's independent muteGain state (preserves fader volume & user mute)
             if (typeof insert.setSoloMute === 'function' && typeof insert.setMute === 'function') {
                 // Arrangement tracks have their own mute, which is not in the mixer's list
                 if (!trackId.startsWith('arr-')) insert.userMuted = isMuted;
-                insert.soloMuted = hasSoloed && !isSoloed;
+                insert.soloMuted = isOutsideSolo;
                 insert._updateEffectiveMute();
             } else if (insert.muteGain?.gain) {
-                const targetGain = (hasSoloed && !isSoloed) || isMuted ? 0 : 1;
+                const targetGain = isOutsideSolo || isMuted ? 0 : 1;
                 insert.muteGain.gain.setTargetAtTime(targetGain, engine.audioContext?.currentTime || 0, 0.01);
             }
         }
@@ -321,7 +324,7 @@ export class MixerService {
      * a project has been opened.
      */
     static applySwitches({ mixerTracks, mutedChannels, soloedChannels, monoChannels }) {
-        this.setSoloState(soloedChannels, mutedChannels);
+        this.setSoloState(soloedChannels, mutedChannels, mixerTracks);
         this.setMuteState('master', mutedChannels.has('master'));
         mixerTracks.forEach(({ id }) => this.setMonoState(id, monoChannels.has(id)));
     }

@@ -165,6 +165,16 @@ class StoreManager {
   }
 
   /**
+   * Instruments whose mixer channel goes play into the master: without a channel they would vanish from the rack.
+   */
+  sendInstrumentsToMaster(mixerTrackId) {
+    if (!this.initialized || !this.stores.instruments) return;
+    const { instruments, routeInstrumentToTrack } = this.stores.instruments.getState();
+    instruments.filter((instrument) => instrument.mixerTrackId === mixerTrackId)
+      .forEach((instrument) => routeInstrumentToTrack(instrument.id, 'master'));
+  }
+
+  /**
    * ✅ PERFORMANCE: Centralized panel buffer update
    */
   updatePanelBuffer(instrumentId, newBuffer) {

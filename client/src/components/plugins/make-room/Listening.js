@@ -7,13 +7,14 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { outputBusOf } from '@/lib/audio/mixerRoutes';
 import { playInto } from '@/lib/audio/keyTracks';
 import { MixerService } from '@/lib/services/MixerService';
+import { faderGain } from '@/lib/utils/levelScale';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 
 let current = null;
 const running = (id) => AudioEngineGlobal.get()?.instruments?.get(id);
-const factor = (db) => 10 ** ((db ?? 0) / 20);
+const factor = (db) => faderGain(db ?? 0);
 
 /** Values for a running instrument, without a word to the project. */
 function lend(id, { audioBuffer, ...values }, loan) {
@@ -120,7 +121,7 @@ export class Listening {
     }
   }
 
-  _loud() { this._returnOutputs(); const { soloedChannels, mutedChannels } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels); }
+  _loud() { this._returnOutputs(); const { soloedChannels, mutedChannels, mixerTracks } = useMixerStore.getState(); MixerService.setSoloState(soloedChannels, mutedChannels, mixerTracks); }
 
   _rest() { if (this.old || this.trial || this.alone) return; this.stops?.forEach((stop) => stop()); this.stops = null; if (current === this) current = null; }
 

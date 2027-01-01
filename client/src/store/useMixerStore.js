@@ -15,17 +15,36 @@ import { startingSound } from '@/lib/audio/effects/bugu/start';
 import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
+import { heardWithSolo, wouldLoop } from '@/lib/audio/mixerRoutes';
+import { faderGain } from '@/lib/utils/levelScale';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
 const deepCloneSettings = (settings) => {
   return JSON.parse(JSON.stringify(settings));
 };
 
-/** Ids of the channels nobody hears now: muted ones, and with a solo all but the soloed. */
+let lastSolo = {};
+/** For the screens: ids of the channels a solo leaves audible, or null without one. The same Set as long as they stay the same. */
+export function soloHeard({ mixerTracks, soloedChannels }) {
+  if (!soloedChannels?.size) return null;
+  if (lastSolo.mixerTracks !== mixerTracks || lastSolo.soloedChannels !== soloedChannels) {
+    const heard = heardWithSolo(mixerTracks, soloedChannels), { heard: old } = lastSolo;
+    lastSolo = { mixerTracks, soloedChannels, heard: old?.size === heard.size && [...heard].every((id) => old.has(id)) ? old : heard };
+  }
+  return lastSolo.heard;
+}
+
+/** Ids of the channels nobody hears now: muted ones, and those a solo leaves out. */
 export function silentChannels() {
   const { mixerTracks, mutedChannels, soloedChannels } = useMixerStore.getState();
-  const outsideSolo = (id) => soloedChannels.size > 0 && id !== 'master' && !soloedChannels.has(id);
-  return new Set(mixerTracks.map((track) => track.id).filter((id) => mutedChannels.has(id) || outsideSolo(id)));
+  const heard = soloHeard({ mixerTracks, soloedChannels });
+  return new Set(mixerTracks.map((track) => track.id).filter((id) => mutedChannels.has(id) || (heard && !heard.has(id))));
+}
+
+/** A solo is heard through the routes of its channel: after a change of them, who is silent has to be settled again. */
+function settleSolo() {
+  const { soloedChannels, mutedChannels, mixerTracks } = useMixerStore.getState();
+  if (soloedChannels.size) MixerService.setSoloState(soloedChannels, mutedChannels, mixerTracks);
 }
 
 export const useMixerStore = create((set, get) => ({
@@ -112,7 +131,7 @@ export const useMixerStore = create((set, get) => ({
     newSoloedChannels.has(trackId) ? newSoloedChannels.delete(trackId) : newSoloedChannels.add(trackId);
     set({ soloedChannels: newSoloedChannels });
     // SES MOTORUNA KOMUT GÖNDER - mutedChannels'ı da gönder ki restore edebilsin
-    MixerService.setSoloState(newSoloedChannels, mutedChannels);
+    MixerService.setSoloState(newSoloedChannels, mutedChannels, get().mixerTracks);
   },
 
   toggleMono: (trackId) => {
@@ -150,9 +169,7 @@ export const useMixerStore = create((set, get) => ({
       const audioEngine = AudioEngineGlobal.get();
 
       if (param === 'volume' && audioEngine?.setMasterVolume) {
-        // Convert dB to linear gain (0 dB = 1.0, -6 dB = 0.5, etc.)
-        const linearGain = Math.pow(10, value / 20);
-        audioEngine.setMasterVolume(linearGain);
+        audioEngine.setMasterVolume(faderGain(value));
         return;
       }
 
@@ -163,9 +180,7 @@ export const useMixerStore = create((set, get) => ({
     } else {
       // Regular track controls - use dynamic mixer insert API
       if (param === 'volume') {
-        // Convert dB to linear gain
-        const linearGain = Math.pow(10, value / 20);
-        MixerService.setInsertGain(trackId, linearGain);
+        MixerService.setTrackVolume(trackId, value);
         return;
       }
 
@@ -554,12 +569,14 @@ export const useMixerStore = create((set, get) => ({
 
   addTrack: (type = 'track') => {
     const { mixerTracks } = get();
-    const tracksOfType = mixerTracks.filter(t => t.type === type);
-    const nextNumber = tracksOfType.length + 1;
+    const names = new Set(mixerTracks.map((t) => t.name));
+    const label = type === 'bus' ? 'Bus' : 'Track';
+    let nextNumber = mixerTracks.filter(t => t.type === type).length + 1;
+    while (names.has(`${label} ${nextNumber}`)) nextNumber++;
 
     const newTrack = {
-      id: type === 'bus' ? `bus-${nextNumber}` : `${type}-${uuidv4()}`,
-      name: type === 'bus' ? `Bus ${nextNumber}` : `Track ${nextNumber}`,
+      id: `${type}-${uuidv4()}`, // never one that was used before: sends and automation would find the wrong channel
+      name: `${label} ${nextNumber}`,
       type: type,
       volume: 0,
       pan: 0,
@@ -599,6 +616,7 @@ export const useMixerStore = create((set, get) => ({
       }
     }
 
+    settleSolo();
     console.log(`✅ ${type} added: ${newTrack.name} (${newTrack.id})`);
     return newTrack.id;
   },
@@ -626,8 +644,11 @@ export const useMixerStore = create((set, get) => ({
       });
     }
 
+    storeManager.sendInstrumentsToMaster(trackId);
+
     // Remove sends to this track from all other tracks
     set(state => {
+      const without = (ids) => (ids.has(trackId) ? new Set([...ids].filter((id) => id !== trackId)) : ids);
       const newTracks = state.mixerTracks
         .filter(t => t.id !== trackId)
         .map(t => {
@@ -649,12 +670,17 @@ export const useMixerStore = create((set, get) => ({
 
       return {
         mixerTracks: newTracks,
-        activeChannelId: newActiveId
+        activeChannelId: newActiveId,
+        // A solo without a channel would keep everything else silent, and no button to end it
+        soloedChannels: without(state.soloedChannels),
+        mutedChannels: without(state.mutedChannels),
+        monoChannels: without(state.monoChannels)
       };
     });
 
     // 🎛️ DYNAMIC MIXER: Remove mixer insert for this track
     MixerService.removeMixerInsert(trackId);
+    MixerService.setSoloState(get().soloedChannels, get().mutedChannels, get().mixerTracks);
 
     console.log(`✅ Track removed: ${trackId}`);
   },
@@ -807,34 +833,7 @@ export const useMixerStore = create((set, get) => ({
    * @param {boolean} preFader - Send before or after fader
    */
   addSend: (trackId, busId, level = 0.5, preFader = false) => {
-    // ✅ SAFETY: Check for send loops before adding
-    const { mixerTracks } = get();
-
-    const wouldCreateSendLoop = (sourceId, targetId) => {
-      const visited = new Set();
-
-      const checkSendPath = (currentId) => {
-        if (currentId === sourceId) return true; // Loop detected!
-        if (visited.has(currentId)) return false;
-        visited.add(currentId);
-
-        const currentTrack = mixerTracks.find(t => t.id === currentId);
-        if (!currentTrack) return false;
-
-        // Check all sends from current track
-        const sends = currentTrack.sends || [];
-        for (const send of sends) {
-          if (checkSendPath(send.busId)) return true;
-        }
-
-        return false;
-      };
-
-      return checkSendPath(targetId);
-    };
-
-    // Check for loops
-    if (wouldCreateSendLoop(trackId, busId)) {
+    if (wouldLoop(get().mixerTracks, trackId, busId)) {
       console.error(`❌ Cannot add send: ${trackId} → ${busId} would create a feedback loop!`);
       return;
     }
@@ -866,6 +865,7 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.createSend(trackId, busId, level, preFader);
     }
 
+    settleSolo();
     console.log(`✅ Send added: ${trackId} → ${busId} (level: ${level}, preFader: ${preFader})`);
   },
 
@@ -877,7 +877,7 @@ export const useMixerStore = create((set, get) => ({
    */
   routeToTrack: (sourceId, targetId) => {
     // Prevent routing to self
-    if (sourceId === targetId) return;
+    if (sourceId === targetId || wouldLoop(get().mixerTracks, sourceId, targetId)) return;
 
     set(state => ({
       mixerTracks: state.mixerTracks.map(track => {
@@ -901,6 +901,7 @@ export const useMixerStore = create((set, get) => ({
         }
       }
     }
+    settleSolo();
     console.log(`🔀 Routed ${sourceId} exclusively to ${targetId}`);
   },
 
@@ -930,7 +931,22 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.removeSend(trackId, busId);
     }
 
+    settleSolo();
     console.log(`✅ Send removed: ${trackId} → ${busId}`);
+  },
+
+  /**
+   * Duck a channel while another one plays: its compressor listens to that one. Without a compressor it gets one.
+   * @param {string} trackId - the channel that is ducked
+   * @param {string|null} sourceId - the one it listens to, null to end it
+   */
+  setSidechain: (trackId, sourceId) => {
+    const compressors = (get().mixerTracks.find((t) => t.id === trackId)?.insertEffects || []).filter((fx) => fx.type === 'Compressor');
+    const keyed = compressors.find((fx) => fx.settings?.scEnable);
+    const key = { scSourceId: sourceId || '', scEnable: sourceId ? 1 : 0 };
+    const chosen = keyed || (sourceId && compressors.find((fx) => !fx.bypass));
+    if (chosen) get().handleMixerEffectChange(trackId, chosen.id, key);
+    else if (sourceId) get().handleMixerEffectAdd(trackId, 'Compressor', key);
   },
 
   /**
@@ -1006,6 +1022,7 @@ export const useMixerStore = create((set, get) => ({
    * @param {string} targetId - Target track/bus ID (null for master)
    */
   setTrackOutput: (trackId, targetId) => {
+    if (targetId && wouldLoop(get().mixerTracks, trackId, targetId)) return;
     set(state => {
       const newTracks = state.mixerTracks.map(track => {
         if (track.id === trackId) {
@@ -1025,6 +1042,7 @@ export const useMixerStore = create((set, get) => ({
       audioEngine.setTrackOutput(trackId, targetId || 'master');
     }
 
+    settleSolo();
     console.log(`✅ Track output set: ${trackId} → ${targetId || 'master'}`);
   },
 

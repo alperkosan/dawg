@@ -43,6 +43,7 @@ import { renderAutomationClip } from './renderers/automationClipRenderer';
 import { clipToShow, onShowClip } from '@/components/automation/openMenu';
 import { TimelineRuler } from './components/TimelineRuler';
 import { TrackHeader } from './components/TrackHeader';
+import { useTrackSounds } from './trackSound';
 import { ClipContextMenu } from './components/ClipContextMenu';
 import { ArrangementToolbar } from './components/ArrangementToolbar';
 import { ArrangementMinimap } from './components/ArrangementMinimap';
@@ -93,6 +94,7 @@ export function ArrangementPanelV2() {
   // Arrangement state (from unified store)
   const tracks = useArrangementStore(state => state.arrangementTracks);
   const clips = useArrangementStore(state => state.arrangementClips);
+  const trackSounds = useTrackSounds(clips);
   const selectedClipIds = useArrangementStore(state => state.selectedClipIds);
   const clipboard = useArrangementStore(state => state.clipboard);
   const snapEnabled = useArrangementStore(state => state.snapEnabled);
@@ -3694,6 +3696,7 @@ export function ArrangementPanelV2() {
             <React.Fragment key={track.id}>
               <TrackHeader
                 track={track}
+                sound={trackSounds.get(track.id)}
                 index={index}
                 height={dimensions.trackHeight}
                 onUpdate={(updates) => handleTrackUpdate(track.id, updates)}

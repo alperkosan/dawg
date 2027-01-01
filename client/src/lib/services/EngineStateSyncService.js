@@ -11,6 +11,7 @@ import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { normalizeEffectParam, normalizeEffectSettings } from '../audio/effects/parameterMappings.js';
 import { effectRegistry } from '../audio/EffectRegistry';
 import { MixerService } from './MixerService';
+import { faderGain } from '../utils/levelScale.js';
 
 export class EngineStateSyncService {
     static instance = null;
@@ -213,7 +214,7 @@ export class EngineStateSyncService {
                     const insert = engine.mixerInserts?.get(track.id)
                         || engine.createMixerInsert(track.id, track.name || track.id);
                     if (insert) {
-                        if (typeof track.volume === 'number') insert.setGain(Math.pow(10, track.volume / 20));
+                        if (typeof track.volume === 'number') insert.setGain(faderGain(track.volume));
                         if (typeof track.pan === 'number') insert.setPan(track.pan);
                     }
                     return insert || null;

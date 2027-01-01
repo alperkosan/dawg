@@ -1517,8 +1517,9 @@ export class RenderEngine {
     console.log(`  ✅ Gain: ${gainValue.toFixed(2)} (${mixerTrack.gain !== undefined ? 'from insert' : 'default unity'})`);
 
     // 3. PAN (Stereo positioning)
-    if (running || (mixerTrack.pan !== undefined && mixerTrack.pan !== 0)) {
+    if (running || mixerTrack.mono || (mixerTrack.pan !== undefined && mixerTrack.pan !== 0)) {
       const panNode = offlineContext.createStereoPanner();
+      if (mixerTrack.mono) Object.assign(panNode, { channelCount: 1, channelCountMode: 'explicit' }); // as MixerInsert.setMono
       panNode.pan.setValueAtTime(mixerTrack.pan || 0, offlineContext.currentTime);
       if (running) running.panNode = panNode;
       currentNode.connect(panNode);

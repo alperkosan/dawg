@@ -19,7 +19,7 @@
  */
 
 import React, { useRef, useEffect, useState, useCallback } from 'react';
-import { useMixerStore } from '@/store/useMixerStore';
+import { soloHeard, useMixerStore } from '@/store/useMixerStore';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 import UnifiedGridCanvas from './UnifiedGridCanvas';
 
@@ -64,10 +64,10 @@ const UnifiedGridContainer = React.memo(({
   }
 
   // A channel silenced by another one's solo is as quiet as a muted one, in the list and here
-  const soloed = useMixerStore((state) => state.soloedChannels);
-  const shownInstruments = React.useMemo(() => (soloed?.size
-    ? instruments.map((inst) => (soloed.has(inst.mixerTrackId) ? inst : { ...inst, isMuted: true }))
-    : instruments), [instruments, soloed]);
+  const heard = useMixerStore(soloHeard);
+  const shownInstruments = React.useMemo(() => (heard
+    ? instruments.map((inst) => (heard.has(inst.mixerTrackId) ? inst : { ...inst, isMuted: true }))
+    : instruments), [instruments, heard]);
 
   // Transform pattern data to notesData format
   const notesData = React.useMemo(() => {

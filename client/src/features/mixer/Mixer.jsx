@@ -14,6 +14,8 @@ import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense, laz
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { busesFedBy } from '@/lib/audio/mixerRoutes';
 import { useLocale } from '@/store/useLocaleStore';
 import {
   Plus,
@@ -26,6 +28,9 @@ import {
   Ear,
 } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
+import { PANEL_IDS } from '@/config/constants';
+import { activePanel } from '@/lib/utils/windowManager';
+import { usePanelsStore } from '@/store/usePanelsStore';
 import { TitleBar } from '@/components/layout/TitleBar';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
 import { MixerChannel } from './components/MixerChannel';
@@ -86,14 +91,19 @@ const Mixer = ({ isVisible = true }) => {
     return map;
   }, [regularTracks, busTracks]);
 
-  // Instruments routed to mixer tracks
+  const recordedInto = useArrangementStore(state => [...new Set(state.arrangementClips.filter(c => c.type === 'audio').map(c => c.mixerChannelId || c.channelId))].filter(Boolean).sort().join('\n'));
+  const mutedChannels = useMixerStore(state => state.mutedChannels);
+  const soloedChannels = useMixerStore(state => state.soloedChannels);
+
+  // Who has something to play: instruments, recordings, other channels
   const routedTrackIds = useMemo(() => {
-    const ids = new Set();
+    const ids = new Set(recordedInto.split('\n'));
+    mixerTracks.forEach(track => busesFedBy(track).forEach(id => ids.add(id)));
     (instruments || []).forEach(inst => {
       if (inst?.mixerTrackId) ids.add(inst.mixerTrackId);
     });
     return ids;
-  }, [instruments]);
+  }, [instruments, recordedInto, mixerTracks]);
 
   const activeRegularTracks = useMemo(() => {
     return regularTracks.filter(track => {
@@ -103,12 +113,12 @@ const Mixer = ({ isVisible = true }) => {
         routedTrackIds.has(track.id) ||
         fxCount > 0 ||
         sendsCount > 0 ||
-        track.isMuted ||
-        track.isSolo ||
+        mutedChannels.has(track.id) ||
+        soloedChannels.has(track.id) ||
         track.id === activeChannelId
       );
     });
-  }, [regularTracks, routedTrackIds, activeChannelId]);
+  }, [regularTracks, routedTrackIds, activeChannelId, mutedChannels, soloedChannels]);
 
   const visibleRegularTracks = useMemo(() => {
     if (!showActiveOnly) return regularTracks;
@@ -234,9 +244,16 @@ const Mixer = ({ isVisible = true }) => {
       ) {
         return false;
       }
+      // The keys belong to the window touched last, and with Ctrl or Alt to the whole studio
+      if (!isMobile && activePanel(usePanelsStore.getState()) !== PANEL_IDS.MIXER) return false;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
 
       const currentTrack = mixerTracks.find(tr => tr.id === activeChannelId);
       if (!currentTrack) return false;
+      if (e.repeat && ['m', 's', 'delete', 'backspace'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        return true;
+      }
 
       switch (e.key.toLowerCase()) {
         case 'm':
@@ -276,12 +293,12 @@ const Mixer = ({ isVisible = true }) => {
       return false;
     };
 
-    ShortcutManager.registerContext('MIXER', SHORTCUT_PRIORITY.CONTEXTUAL, {
+    ShortcutManager.registerContext('MIXER', SHORTCUT_PRIORITY.CONTEXTUAL + 2, { // before the arrangement, which takes S and M whenever it is open
       onKeyDown: handleKeyDown
     });
 
     return () => ShortcutManager.unregisterContext('MIXER');
-  }, [activeChannelId, mixerTracks, toggleMute, toggleSolo, navigateChannel]);
+  }, [activeChannelId, mixerTracks, isMobile, toggleMute, toggleSolo, navigateChannel]);
 
   const handleConfirmDelete = useCallback(() => {
     if (pendingDeleteTrack) {
@@ -596,14 +613,10 @@ const Mixer = ({ isVisible = true }) => {
       {/* Obsidian Delete Confirmation Modal */}
       <ConfirmationModal
         isOpen={Boolean(pendingDeleteTrack)}
-        title="Kanalı Sil"
-        message={
-          pendingDeleteTrack
-            ? `"${pendingDeleteTrack.name}" mikser kanalını ve üzerindeki efektleri silmek istediğine emin misin?`
-            : ''
-        }
-        confirmText="Sil"
-        cancelText="Vazgeç"
+        title={t('mixer.removeTitle')}
+        message={pendingDeleteTrack ? t('mixer.removeAsk', { name: pendingDeleteTrack.name }) : ''}
+        confirmText={t('mixer.remove')}
+        cancelText={t('mixer.removeCancel')}
         variant="danger"
         onConfirm={handleConfirmDelete}
         onCancel={() => setPendingDeleteTrack(null)}

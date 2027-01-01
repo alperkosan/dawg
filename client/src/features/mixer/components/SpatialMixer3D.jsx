@@ -12,9 +12,10 @@
  * The scene lives in stage/stageScene, every change to the mix in stage/stageActions.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { wheelTurn } from '@/lib/ui/wheelTurn';
 import { Eye, RotateCcw, Undo2 } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
-import { useMixerStore } from '@/store/useMixerStore';
+import { soloHeard, useMixerStore } from '@/store/useMixerStore';
 import { FIRST_VIEW, createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
 import { SpectrumTaps } from '../stage/SpectrumTaps';
 import { findCovered, lostShare } from '../stage/masking';
@@ -105,6 +106,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const toggleSolo = useMixerStore((s) => s.toggleSolo);
   const muted = useMixerStore((s) => s.mutedChannels);
   const soloed = useMixerStore((s) => s.soloedChannels);
+  const heardInSolo = useMixerStore(soloHeard); // the group and the reverb of a soloed channel sound as well
 
   const active = tracks.find((t) => t.id === activeChannelId) || null;
   const bus = useMemo(() => spaceBus(), [tracks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -115,7 +117,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
 
   // The scene reads this object every frame, so React updates never restart it
   const live = useRef({ taps: null, covered: [] }).current;
-  Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed, bands, space, covered, touch, visible: isVisible });
+  Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed: heardInSolo || soloed, bands, space, covered, touch, visible: isVisible });
   useEffect(() => { stageRef.current?.wake(); });
 
   // --- One gesture is one undo step, stored only if it changed something ---
@@ -322,7 +324,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       wheel ||= { before: capture() };
       clearTimeout(wheel.timer);
       wheel.timer = setTimeout(() => { remember(wheel.before); wheel = null; }, 400);
-      change(id, 'volume', Math.round(clamp((track.volume ?? 0) - Math.sign(e.deltaY) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
+      change(id, 'volume', Math.round(clamp((track.volume ?? 0) - wheelTurn(e) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
     };
     const leave = () => { if (!drag) { setTouch(null); setHoveredId(null); } };
     const events = { pointerdown: down, pointermove: move, pointerup: up, pointercancel: up, lostpointercapture: up, pointerleave: leave, wheel: turn };

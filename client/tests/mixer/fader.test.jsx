@@ -1,5 +1,6 @@
 import React from 'react';
 import { act } from 'react-dom/test-utils';
+import { cleanup, fireEvent, render } from '@testing-library/react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Fader } from '@/components/controls/base/Fader';
@@ -83,4 +84,18 @@ describe('fader', () => {
     expect((dbToPosition(seen.at(-1)) - before) * HEIGHT).toBeCloseTo(2, 5);
     mouse(window, 'mouseup', start - 30);
   });
+});
+
+describe('the wheel over a fader', () => {
+  afterEach(cleanup);
+  const turn = (how) => {
+    const seen = [];
+    const { container } = render(<Fader value={-10} onChange={(v) => seen.push(v)} />);
+    fireEvent.wheel(container.querySelector('.cursor-ns-resize'), how);
+    cleanup();
+    return seen;
+  };
+  it('goes up and down', () => expect([turn({ deltaY: -100 }), turn({ deltaY: 100 })]).toEqual([[-9], [-11]]));
+  it('does nothing when two fingers go sideways over the mixer', () => expect(turn({ deltaX: 40 })).toEqual([]));
+  it('is fine with Shift, which the browser hands over as sideways', () => expect([turn({ deltaX: -100, shiftKey: true }), turn({ deltaX: 100, shiftKey: true })]).toEqual([[-9.8], [-10.2]]));
 });

@@ -11,6 +11,7 @@
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
+import { wouldLoop } from '@/lib/audio/mixerRoutes';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
 import { pluginRegistry } from '@/config/pluginConfig';
@@ -213,8 +214,9 @@ export const EffectsRack = ({ track }) => {
   const outputTargets = useMemo(() => {
     if (!track || track.type === 'master') return [];
     const master = mixerTracks.filter(tr => tr.type === 'master');
-    const buses = mixerTracks.filter(tr => tr.type === 'bus' && tr.id !== track.id);
-    const tracks = mixerTracks.filter(tr => tr.type === 'track' && tr.id !== track.id);
+    const open = mixerTracks.filter(tr => tr.id === track.output || !wouldLoop(mixerTracks, track.id, tr.id));
+    const buses = open.filter(tr => tr.type === 'bus');
+    const tracks = open.filter(tr => tr.type === 'track');
     return [...master, ...buses, ...tracks];
   }, [mixerTracks, track]);
 

@@ -119,16 +119,27 @@
 
 /* =================== CONNECTED - ULTRA COMPACT =================== */
 
+/* The slot is 36px high: knob and level beside PRE/POST, or that one lies below the strip where nobody reaches it */
 .send-accept__connected {
   position: relative;
+  display: grid;
+  grid-template: 'end level' 11px 'knob tap' 24px / 28px auto;
+  align-items: center;
+  justify-items: center;
+  column-gap: 4px;
+  row-gap: 1px;
+}
+
+.send-accept__connected--route {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1px;
+  gap: 4px;
 }
 
 /* Tiny triangle on top */
 .send-accept__disconnect-triangle {
+  grid-area: end;
+  position: relative;
   width: 0;
   height: 0;
   border-left: 5px solid transparent;
@@ -138,9 +149,15 @@
   cursor: pointer;
   transition: all 0.12s;
   padding: 0;
-  margin-bottom: -1px;
   z-index: 2;
   opacity: 0.85;
+}
+
+/* Easier to hit than it looks */
+.send-accept__disconnect-triangle::after {
+  content: '';
+  position: absolute;
+  inset: -6px -14px -8px;
 }
 
 .send-accept__disconnect-triangle:hover {
@@ -151,6 +168,7 @@
 
 /* Compact knob container */
 .send-accept__knob-container {
+  grid-area: knob;
   position: relative;
   display: flex;
   flex-direction: column;
@@ -158,50 +176,29 @@
   gap: 0;
   background: rgb(0 0 0 / calc(0.3 * var(--zenith-shade, 1)));
   border-radius: 3px;
-  padding: 2px;
-}
-
-/* Thin cable */
-.send-accept__cable {
-  width: 2px;
-  height: 6px;
-  border-radius: 1px;
-  box-shadow: 0 0 4px currentColor;
-  animation: cableGlow 2s ease-in-out infinite;
-}
-
-@keyframes cableGlow {
-  0%, 100% {
-    opacity: 0.7;
-  }
-  50% {
-    opacity: 1;
-  }
+  padding: 0 2px;
 }
 
 /* Compact level display */
 .send-accept__level {
+  grid-area: level;
   font-size: 11px;
   font-weight: 500;
   color: var(--zenith-text-primary);
   text-align: center;
   min-width: 22px;
-  padding: 1px 2px;
-  background: rgb(0 0 0 / calc(0.5 * var(--zenith-shade, 1)));
-  border-radius: 2px;
-  margin-top: 1px;
   line-height: 1;
 }
 
 /* Pre/Post fader toggle */
 .send-accept__pre-post {
+  grid-area: tap;
   font-size: 11px;
   font-weight: 500;
   padding: 2px 4px;
   border-radius: 2px;
   cursor: pointer;
   transition: all 0.15s;
-  margin-top: 1px;
   border: 1px solid;
 }
 

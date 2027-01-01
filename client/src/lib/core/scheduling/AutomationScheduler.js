@@ -10,6 +10,7 @@ import { SongMover } from '@/lib/automation/SongMover';
 import { showHeard } from '@/lib/automation/heard';
 import { laneValueAt } from '@/lib/automation/songAutomation';
 import { moveTempo } from '@/lib/audio/effects/songTempo';
+import { faderGain } from '@/lib/utils/levelScale';
 import { storeManager } from '@/store/StoreManager';
 
 const NONE = new Map();
@@ -22,7 +23,7 @@ function liveStudio(engine, adc) {
         instrument: (id) => engine.instruments?.get(id),
         channelSet: (id) => {
             const set = storeManager.stores.mixer?.getState().mixerTracks.find((x) => x.id === id);
-            return set && { gain: 10 ** ((set.volume ?? 0) / 20), pan: set.pan ?? 0, sends: set.sends, insertEffects: set.insertEffects };
+            return set && { gain: faderGain(set.volume ?? 0), pan: set.pan ?? 0, sends: set.sends, insertEffects: set.insertEffects };
         },
         instrumentSet: (id) => storeManager.stores.instruments?.getState().instruments.find((x) => x.id === id),
         delay: ({ kind, channelId, effectId, instrumentId }) => {

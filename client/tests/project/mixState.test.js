@@ -54,11 +54,15 @@ describe('mute, solo and mono', () => {
 });
 
 describe('channels an export leaves out', () => {
-  it('are the muted ones, and with a solo everything but the soloed ones and the master', () => {
+  // The rule was "all but the soloed ones". A solo now also keeps what its channel is routed to and from, as in FL Studio:
+  // a channel in a group was silent with its own solo. tests/mixer/solo.test.js has the routes
+  it('are the muted ones, and with a solo everything that is not routed to or from the soloed ones', () => {
     mixer({ mutedChannels: new Set(['lead']) });
     expect(ids(silentChannels())).toEqual(['lead']);
     mixer({ mutedChannels: new Set(['lead']), soloedChannels: new Set(['kick', 'lead']) });
     expect(ids(silentChannels())).toEqual(['hall', 'lead']);
+    useMixerStore.getState().routeToTrack('kick', 'hall');
+    expect(ids(silentChannels())).toEqual(['lead']);
     mixer({ mutedChannels: new Set(['master']) });
     expect(ids(silentChannels())).toEqual(['master']);
   });

@@ -18,7 +18,7 @@ import { localAudioCache } from './LocalAudioCache.js';
 import { leftOpen, playedParts, soundIdsOf } from './clipParts.js';
 import { lossless, wavBlob } from './wavWriter.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
-import { normalizeEffectSettings } from './effects/parameterMappings.js';
+import { channelStrip } from './channelStrip.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -103,12 +103,6 @@ export const DEFAULT_CONSOLIDATION_OPTIONS = {
   normalize: false             // Keep exact 1:1 mix levels by default
 };
 
-function dbToLinear(db) {
-  if (typeof db !== 'number' || !Number.isFinite(db)) return 1.0;
-  if (db <= -60) return 0;
-  return Math.pow(10, db / 20);
-}
-
 /**
  * Capture live 1:1 snapshots of all instruments & mixer tracks from live engine + stores.
  * Uses user's intended effect bypass state from useMixerStore so even while running
@@ -176,50 +170,7 @@ export function buildLiveConsolidationSnapshot() {
   for (const trackId of allTrackIds) {
     const storeTrack = storeTrackById.get(trackId);
     const liveInsert = audioEngine?.mixerInserts?.get(trackId);
-    const storeFxList = Array.isArray(storeTrack?.insertEffects) ? storeTrack.insertEffects : [];
-    const storeFxById = new Map(storeFxList.map(fx => [fx.id, fx]));
-
-    // Build insertEffects list: prefer store's user-intended bypass state (so Low Load's temporary
-    // quality bypass doesn't strip out the user's Reverb/EQ/Chorus during offline consolidation!)
-    let insertEffects = [];
-    if (liveInsert?.effects && liveInsert.effects.size > 0) {
-      const order = Array.isArray(liveInsert.effectOrder) && liveInsert.effectOrder.length > 0
-        ? liveInsert.effectOrder
-        : Array.from(liveInsert.effects.keys());
-
-      for (const fxId of order) {
-        const liveFx = liveInsert.effects.get(fxId);
-        if (!liveFx) continue;
-        const storeFx = storeFxById.get(fxId);
-        const isQualityBypassed = Boolean(audioEngine?._qualityBypassedEffects?.has?.(`${trackId}:${fxId}`));
-        const effectiveBypass = storeFx
-          ? Boolean(storeFx.bypass)
-          : (isQualityBypassed ? false : Boolean(liveFx.bypass));
-        const rawSettings = liveFx.settings || storeFx?.settings || {};
-        insertEffects.push({
-          id: fxId,
-          type: liveFx.type || storeFx?.type,
-          bypass: effectiveBypass,
-          settings: normalizeEffectSettings(liveFx.type || storeFx?.type, rawSettings)
-        });
-      }
-    } else if (storeFxList.length > 0) {
-      insertEffects = storeFxList.map(fx => ({
-        id: fx.id,
-        type: fx.type || fx.effectType,
-        bypass: Boolean(fx.bypass),
-        settings: normalizeEffectSettings(fx.type || fx.effectType, fx.settings || {})
-      }));
-    }
-
-    // Exact linear gain: prefer canonical storeTrack.volume (dB -> linear) so freshly deserialized
-    // or mid-ramp faders match 1:1 immediately; fall back to live insert fader if track is engine-only.
-    const gain = (typeof storeTrack?.volume === 'number' && Number.isFinite(storeTrack.volume))
-      ? dbToLinear(storeTrack.volume)
-      : (liveInsert?.gainNode?.gain?.value ?? 1.0);
-    const pan = (typeof storeTrack?.pan === 'number' && Number.isFinite(storeTrack.pan))
-      ? storeTrack.pan
-      : (liveInsert?.panNode?.pan?.value ?? 0);
+    const { gain, pan, insertEffects } = channelStrip(liveInsert, storeTrack, audioEngine?._qualityBypassedEffects);
 
     // Capture sends
     const sends = [];
