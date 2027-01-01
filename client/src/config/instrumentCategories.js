@@ -248,6 +248,12 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-vowel-band-lead', name: 'Vowel Lead', presetName: 'Vowel Band Lead', color: '#e879f9' },
       { id: 'nova-pressure-brass', name: 'Pressure Brass', presetName: 'Pressure Brass', color: '#fbbf24' },
       { id: 'nova-breath-reed-lead', name: 'Breath Reed', presetName: 'Breath Reed Lead', color: '#fdba74' },
+      { id: 'nova-night-tine-lead', name: 'Tine Lead', presetName: 'Night Tine Lead', added: '2027-01-01', color: '#d9a441' },
+      { id: 'nova-breath-square-lead', name: 'Breath Lead', presetName: 'Breath Square Lead', added: '2027-01-01', color: '#8fb7e0' },
+      { id: 'nova-far-choir-lead', name: 'Choir Lead', presetName: 'Far Choir Lead', added: '2027-01-01', color: '#b79ad6' },
+      { id: 'nova-canyon-wire-lead', name: 'Canyon Lead', presetName: 'Canyon Wire Lead', added: '2027-01-01', color: '#cf7a52' },
+      { id: 'nova-soft-moon-lead', name: 'Moon Lead', presetName: 'Soft Moon Lead', added: '2027-01-01', color: '#a9b4c9' },
+      { id: 'nova-dusk-keys-lead', name: 'Dusk Lead', presetName: 'Dusk Keys Lead', added: '2027-01-01', color: '#c98aa0' },
     ],
   },
   pad: {

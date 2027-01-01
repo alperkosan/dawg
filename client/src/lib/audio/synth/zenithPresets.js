@@ -15,6 +15,7 @@ import { changed, novaOrgan } from './organs.js';
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { RECORDED_PRESETS } from './recordedPresets.js';
+import { RECORDED_LEADS } from './recordedLeads.js';
 import { factoryMacros } from './zenithMacros.js';
 import { drivenBy, oldDriveLoss } from './novaDrive.js';
 import { NOVA_TRIMS } from './presetTrims.js';
@@ -62,6 +63,7 @@ export const ZENITH_PRESETS = {
   ...STUDIO_PRESETS,
   ...MOTION_PRESETS,
   ...RECORDED_PRESETS,
+  ...RECORDED_LEADS,
   // =========================================================================
   // KEYS & BELLS (Nexus / DX7 / Rhodes / Organ / Kalimba)
   // =========================================================================
@@ -959,6 +961,7 @@ export function getZenithPresetsByCategory() {
       'Stadium Supersaw', 'Anthem Trance Lead', 'West Coast Glide', 'Jupiter Brass Lead', 'Prophet Analog Lead', 'TB-303 Acid',
       'Outrun Sync Lead', 'Silk Flute Lead', 'Pixel Glitch Lead', 'Amber Bow Lead',
       'Stutter Lead', 'Vowel Band Lead', 'Pressure Brass', 'Breath Reed Lead',
+      'Night Tine Lead', 'Breath Square Lead', 'Far Choir Lead', 'Canyon Wire Lead', 'Soft Moon Lead', 'Dusk Keys Lead',
     ],
     Pad: [
       'Angelic Choir Pad', 'Juno Dream Pad', 'Lush Horizon Strings', 'Dark Noir Atmos', 'Ethereal Glass Pad', 'Glass Tide',

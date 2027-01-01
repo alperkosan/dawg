@@ -4,6 +4,7 @@ import { SampleLoader } from '@/lib/audio/instruments/loaders/SampleLoader.js';
 import { canRecord } from '@/lib/audio/instruments/layer/noteBank.js';
 import { PEAKS, RecordedOsc, isRecorded, loadForListening, loadRecordings, recordingNow, sampleFor, startOf } from '@/lib/audio/synth/recordedOsc.js';
 import { RECORDED_PRESETS } from '@/lib/audio/synth/recordedPresets.js';
+import { RECORDED_LEADS } from '@/lib/audio/synth/recordedLeads.js';
 import { patchToPreset, readPatch } from '@/lib/audio/synth/synthPatch.js';
 import { chosenRecording, sourceOf, waveOptions } from '@/features/instrument_editor/panel/waves.js';
 
@@ -127,5 +128,16 @@ describe('a recording in a slot of Nova', () => {
     for (const { destination } of modulation.filter((m) => m.source === 'env_1')) {
       expect(oscillators[Number(destination.split('.')[1]) - 1]).toMatchObject({ hold: true, level: 0.01 });
     }
+  });
+});
+
+describe('the recorded leads of Nova', () => {
+  it.each(Object.entries(RECORDED_LEADS))('%s begins with a recording that is there, and no wave stands on a struck one', (name, { oscillators, modulation }) => {
+    const slots = oscillators.filter((o) => o.enabled);
+    const [recorded, waves] = [slots.filter((o) => o.waveform === 'recording'), slots.filter((o) => o.waveform !== 'recording')];
+    expect(recorded.every(isRecorded)).toBe(true); // a mistyped id would only be silent
+    expect(recorded.some((o) => !o.hold)).toBe(true);
+    for (const wave of waves.filter((o) => o.waveform === 'sine')) expect(recorded.some((o) => o.octave === wave.octave)).toBe(false);
+    for (const { destination } of modulation.filter((m) => m.source === 'env_1')) expect(oscillators[Number(destination.split('.')[1]) - 1].hold).toBe(true);
   });
 });
