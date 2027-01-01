@@ -119,3 +119,16 @@ describe('the send slot under a channel', () => {
     expect(compressors()[0].settings).toMatchObject({ scSourceId: 'kick', scEnable: 1 });
   });
 });
+
+it('"Active" shows every channel that plays: recordings, groups, and what is muted or soloed', async () => {
+  const { useArrangementStore } = await import('@/store/useArrangementStore');
+  const ids = ['vocal', 'group', 'kick', 'quiet', 'empty'];
+  useMixerStore.setState({ mixerTracks: [track('master', { type: 'master' }), ...ids.map((id) => track(id, id === 'kick' ? { output: 'group' } : {}))], activeChannelId: 'master', mutedChannels: new Set(['quiet']) });
+  useArrangementStore.setState({ arrangementClips: [{ id: 'c', type: 'audio', mixerChannelId: 'vocal' }] });
+  const { useInstrumentsStore } = await import('@/store/useInstrumentsStore');
+  useInstrumentsStore.setState({ instruments: [{ id: 'i', name: 'i', mixerTrackId: 'kick' }] });
+  const { container } = render(<DndProvider backend={HTML5Backend}><Mixer /></DndProvider>);
+  fireEvent.click([...container.querySelectorAll('button')].find((b) => /^Aktif/.test(b.textContent)));
+  expect([...container.querySelectorAll('[data-channel-id]')].map((e) => e.dataset.channelId)).toEqual(['master', 'vocal', 'group', 'kick', 'quiet']);
+  useArrangementStore.setState({ arrangementClips: [] }); useInstrumentsStore.setState({ instruments: [] });
+});

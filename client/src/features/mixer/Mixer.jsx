@@ -14,6 +14,8 @@ import React, { useState, useMemo, useRef, useEffect, useCallback, Suspense, laz
 import { useCompactStudio } from '@/hooks/useCompactStudio';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useArrangementStore } from '@/store/useArrangementStore';
+import { busesFedBy } from '@/lib/audio/mixerRoutes';
 import { useLocale } from '@/store/useLocaleStore';
 import {
   Plus,
@@ -89,14 +91,19 @@ const Mixer = ({ isVisible = true }) => {
     return map;
   }, [regularTracks, busTracks]);
 
-  // Instruments routed to mixer tracks
+  const recordedInto = useArrangementStore(state => [...new Set(state.arrangementClips.filter(c => c.type === 'audio').map(c => c.mixerChannelId || c.channelId))].filter(Boolean).sort().join('\n'));
+  const mutedChannels = useMixerStore(state => state.mutedChannels);
+  const soloedChannels = useMixerStore(state => state.soloedChannels);
+
+  // Who has something to play: instruments, recordings, other channels
   const routedTrackIds = useMemo(() => {
-    const ids = new Set();
+    const ids = new Set(recordedInto.split('\n'));
+    mixerTracks.forEach(track => busesFedBy(track).forEach(id => ids.add(id)));
     (instruments || []).forEach(inst => {
       if (inst?.mixerTrackId) ids.add(inst.mixerTrackId);
     });
     return ids;
-  }, [instruments]);
+  }, [instruments, recordedInto, mixerTracks]);
 
   const activeRegularTracks = useMemo(() => {
     return regularTracks.filter(track => {
@@ -106,12 +113,12 @@ const Mixer = ({ isVisible = true }) => {
         routedTrackIds.has(track.id) ||
         fxCount > 0 ||
         sendsCount > 0 ||
-        track.isMuted ||
-        track.isSolo ||
+        mutedChannels.has(track.id) ||
+        soloedChannels.has(track.id) ||
         track.id === activeChannelId
       );
     });
-  }, [regularTracks, routedTrackIds, activeChannelId]);
+  }, [regularTracks, routedTrackIds, activeChannelId, mutedChannels, soloedChannels]);
 
   const visibleRegularTracks = useMemo(() => {
     if (!showActiveOnly) return regularTracks;
