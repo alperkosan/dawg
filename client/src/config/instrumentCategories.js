@@ -188,7 +188,7 @@ export const MULTI_SAMPLER_PRESETS = {
 // =========================================================================
 // ⚡ DAWG NOVA (FLAGSHIP WAVETABLE + FM + STEREO FX WORKSTATION)
 // =========================================================================
-// `retired`: came last when every sound was heard blind, and there is a better one of its kind. No longer offered, but what
+// `retired`: came last when every sound was heard blind, or sounds like another one, and there is a better one of its kind. No longer offered, but what
 // was saved with it plays on, and its window still names it.
 export const ZENITH_SYNTH_PRESETS = {
   keys: {
@@ -285,9 +285,9 @@ export const ZENITH_SYNTH_PRESETS = {
       { id: 'nova-dark-neuro-reese', name: 'Reese Bass', presetName: 'Dark Neuro Reese', color: '#9333ea' },
       { id: 'nova-talking-bass', name: 'Talking Bass', presetName: 'Talking Bass', color: '#f97316' },
       { id: 'nova-future-house-donk', name: 'Donk Bass', presetName: 'Future House Donk', color: '#ec4899' },
-      { id: 'nova-moog-punch-bass', name: 'Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316' },
+      { id: 'nova-moog-punch-bass', name: 'Punch Bass', presetName: 'Moog Punch Bass', color: '#f97316', retired: true },
       { id: 'nova-amapiano-log-drum', name: 'Amapiano Log', presetName: 'Amapiano Log Drum', color: '#ef4444' },
-      { id: 'nova-chrome-arp-bass', name: 'Chrome Bass', presetName: 'Chrome Arp Bass', color: '#f97316' },
+      { id: 'nova-chrome-arp-bass', name: 'Chrome Bass', presetName: 'Chrome Arp Bass', color: '#f97316', retired: true },
       { id: 'nova-garage-organ-bass', name: 'Garage Bass', presetName: 'Garage Organ Bass', color: '#e11d48' },
       { id: 'nova-drill-glide-bass', name: 'Drill Glide', presetName: 'Drill Glide Bass', color: '#dc2626' },
       { id: 'nova-half-time-wobble', name: 'Wobble', presetName: 'Half Time Wobble', color: '#84cc16' },
