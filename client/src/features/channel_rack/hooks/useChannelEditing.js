@@ -18,7 +18,7 @@ const TOAST_MS = 2200;
  * Copy, cut, paste and clear the notes of whole channels without opening the piano roll.
  * The keys belong to the rack while it is the window touched last.
  */
-export const useChannelEditing = () => {
+export const useChannelEditing = (moveRow) => {
   const { showToast } = useToast();
   const say = useCallback((key, values) => showToast(translate(key, values), 'info', TOAST_MS), [showToast]);
 
@@ -44,11 +44,19 @@ export const useChannelEditing = () => {
 
   useEffect(() => {
     const onKeyDown = (e) => {
-      if (activePanel(usePanelsStore.getState()) !== PANEL_IDS.CHANNEL_RACK || e.altKey) return false;
+      if (activePanel(usePanelsStore.getState()) !== PANEL_IDS.CHANNEL_RACK) return false;
       const { selectedChannels, channelOrder, clearChannelSelection } = useInstrumentsStore.getState();
       const key = e.key.toLowerCase();
       const some = selectedChannels.length > 0;
       let act = null;
+
+      if (e.altKey) {
+        const by = { arrowup: -1, arrowdown: 1 }[key];
+        if (!by || !some || e.ctrlKey || e.metaKey || e.shiftKey || !moveRow) return false;
+        e.preventDefault();
+        moveRow(selectedChannels[0], by);
+        return true;
+      }
 
       if (e.ctrlKey || e.metaKey) {
         const redo = key === 'y' || (key === 'z' && e.shiftKey);
@@ -72,7 +80,7 @@ export const useChannelEditing = () => {
     };
     ShortcutManager.registerContext('CHANNEL_RACK', SHORTCUT_PRIORITY.CONTEXTUAL + 2, { onKeyDown });
     return () => ShortcutManager.unregisterContext('CHANNEL_RACK');
-  }, [editing]);
+  }, [editing, moveRow]);
 
   return editing;
 };

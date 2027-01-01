@@ -3,6 +3,7 @@
  * Serializes and deserializes project state from Zustand stores
  */
 
+import { inRackOrder } from '@/lib/utils/channelOrder';
 import { savedOwnSwing, savedSwing } from '@/lib/audio/swing';
 import { reportMissingSounds } from './missingSounds.js';
 import { assetKey, openingSong } from '@/features/opening/openingSong';
@@ -869,7 +870,8 @@ export class ProjectSerializer {
       });
     };
 
-    return store.instruments.map(inst => {
+    // As they stand in the rack: opening the project adds them in this order
+    return inRackOrder(store.instruments, store.channelOrder).map(inst => {
       const resolvedUrl = this._resolveAssetUrl(inst.url, inst.assetId, assetMap);
       const resolvedSamples = mapSampleArray(inst.multiSamples);
 

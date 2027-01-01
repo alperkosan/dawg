@@ -33,6 +33,9 @@ import AudioExportPanel from '@/components/AudioExportPanel';
 import InstrumentPicker from './InstrumentPicker'; // ✅ NEW: Instrument selection UI
 import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
+import { useRowWheel } from './hooks/useRowWheel';
+import { moveChannels } from '@/lib/commands/MoveChannelsCommand';
+import { inRackOrder } from '@/lib/utils/channelOrder';
 import { notesInCell } from '@/lib/utils/stepCells';
 import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
 import { velocityOf } from '@/lib/utils/velocity';
@@ -99,7 +102,6 @@ function ChannelRackComponent() {
   } = panelsData;
 
   const isChannelRackVisible = usePanelsStore(selectChannelRackVisibility);
-  const channelEditing = useChannelEditing();
 
   // ✅ OPTIMIZED: Consolidated PlaybackStore subscription (reduces re-render triggers)
   // Use individual selectors to avoid getSnapshot caching issues
@@ -206,34 +208,24 @@ function ChannelRackComponent() {
     setVirtualSteps(prev => (prev >= target ? prev : target));
   }, []);
 
-  // ✅ PERFORMANCE: Pre-compute instruments lookup map - O(1) access
-  const instrumentsMap = useMemo(() =>
-    new Map(instruments.map(inst => [inst.id, inst])), [instruments]
-  );
+  const organizedContent = useMemo(() => ({ type: 'instruments', data: inRackOrder(instruments, channelOrder) }), [instruments, channelOrder]);
 
-  // ✅ FL Studio Style: All channels are always visible
-  const allChannels = useMemo(() => {
-    return instruments; // All instruments/channels are always visible
-  }, [instruments]);
-
-  // ✅ FL Studio Style: Global channel order (not pattern-specific)
-  const globalChannelOrder = useMemo(() => {
-    return channelOrder.length > 0 ? channelOrder : instruments.map(inst => inst.id);
-  }, [channelOrder, instruments]);
-
-  // ✅ PERFORMANCE: Simplified to flat view only - O(n) optimized
-  const organizedContent = useMemo(() => {
-    // Always use flat mode with global channel order
-    if (globalChannelOrder.length === 0) {
-      return { type: 'instruments', data: allChannels };
-    }
-
-    const orderedChannels = globalChannelOrder.map(id =>
-      instrumentsMap.get(id)
-    ).filter(Boolean);
-
-    return { type: 'instruments', data: orderedChannels };
-  }, [instrumentsMap, globalChannelOrder, allChannels]);
+  /** A channel one place up or down, with the other selected ones if it is one of them. It stays in sight and lights up. */
+  const moveRow = useCallback((id, by) => {
+    const { selectedChannels: chosen } = useInstrumentsStore.getState(), ids = chosen.includes(id) ? chosen : [id];
+    if (!moveChannels(ids, by)) return;
+    requestAnimationFrame(() => {
+      const rows = [...(instrumentListRef.current?.querySelectorAll('[data-instrument-id]') || [])], grid = scrollContainerRef.current;
+      const places = rows.flatMap((row, i) => (ids.includes(row.dataset.instrumentId) ? [i] : []));
+      for (const i of places) rows[i].animate?.([{ backgroundColor: 'var(--zenith-lit)' }, {}], { duration: 420, easing: 'ease-out' });
+      if (!grid || !places.length) return;
+      const edge = (by < 0 ? places[0] : places.at(-1) + 1) * ROW_HEIGHT;
+      if (by < 0 && edge < grid.scrollTop) grid.scrollTop = edge;
+      if (by > 0 && edge > grid.scrollTop + grid.clientHeight) grid.scrollTop = edge - grid.clientHeight;
+    });
+  }, []);
+  useRowWheel(instrumentListRef, moveRow, isChannelRackVisible);
+  const channelEditing = useChannelEditing(moveRow);
 
   useEffect(() => {
     if (!isChannelRackVisible) return undefined;
@@ -724,6 +716,7 @@ function ChannelRackComponent() {
               onEditClick={() => handleEditInstrument(inst)}
               onSelect={selectChannel}
               editing={channelEditing}
+              onMove={moveRow}
               patternNotes={activePattern?.data[inst.id] || []}
             />
           ))}

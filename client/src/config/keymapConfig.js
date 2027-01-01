@@ -110,6 +110,11 @@ export const keymap = {
         nameEn: 'Select All Channels',
         default: 'Ctrl + A',
       },
+      RACK_MOVE: {
+        name: 'Seçili Kanalı Taşı / Adının Üstündeki Kanalı Taşı',
+        nameEn: 'Move Selected Channel / Channel under the Pointer',
+        default: 'Alt + ↑ ↓ / Shift + Wheel',
+      },
       RACK_VELOCITY: {
         name: 'Vuruşun Velocity Değeri: Yukarı / Aşağı Sürükle',
         nameEn: 'Velocity of a Hit: Drag Up / Down',

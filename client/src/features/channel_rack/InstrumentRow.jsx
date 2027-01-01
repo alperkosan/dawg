@@ -42,6 +42,7 @@ const Row = ({
   onPianoRollClick,
   onEditClick,
   onSelect,
+  onMove,
   editing,
 }) => {
   const { t, locale } = useLocale();
@@ -186,6 +187,9 @@ const Row = ({
       { label: t('rack.pasteNotes') + many, shortcut: 'Ctrl+V', action: () => editing.paste(ids) },
       { label: t('rack.clearNotes') + many, shortcut: 'Del', action: () => editing.clear(ids) },
       { type: 'separator' },
+      { label: t('rack.moveUp') + many, shortcut: 'Alt+↑', action: () => onMove?.(instrument.id, -1) },
+      { label: t('rack.moveDown') + many, shortcut: 'Alt+↓', action: () => onMove?.(instrument.id, 1) },
+      { type: 'separator' },
       { label: isTr ? 'Yeniden adlandır' : 'Rename', action: handleRename },
       { label: 'Solo', action: () => toggleSolo(mixerTrack.id), isActive: isSoloed },
       { label: isTr ? 'Mikserde göster' : 'Show in Mixer', action: openMixerAndFocus },
@@ -206,7 +210,7 @@ const Row = ({
       { type: 'separator' },
       { label: isTr ? 'Enstrümanı sil' : 'Delete Instrument', action: handleDeleteRequest, danger: true },
     ];
-  }, [isTr, t, editing, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type, instrument.pads]);
+  }, [isTr, t, editing, onMove, instrument.id, handleRename, isSoloed, toggleSolo, mixerTrack.id, openMixerAndFocus, handleToggleCutItself, handleFillPattern, handleDeleteRequest, instrument.cutItself, instrument.type, instrument.pads]);
 
   const rowClasses = [
     'instrument-row',
@@ -220,6 +224,7 @@ const Row = ({
     <>
       <div
         className={rowClasses}
+        data-instrument-id={instrument.id}
         style={{ '--instrument-color': trackColor }}
         onContextMenu={handleContextMenu}
         onClick={selectWithKeys}
@@ -252,7 +257,7 @@ const Row = ({
         <div
           className="instrument-row__plate"
           onClick={(e) => { if (!selectWithKeys(e)) onEditClick(e); }}
-          title={`${instrument.name}: ${isTr ? 'çalgıyı aç (sağ tık: seçenekler)' : 'open the instrument (right-click for options)'}`}
+          title={`${instrument.name}: ${isTr ? 'çalgıyı aç (sağ tık: seçenekler, Shift+tekerlek: sırasını değiştir)' : 'open the instrument (right-click for options, Shift+wheel to move it)'}`}
         >
           <InstrumentIcon of={instrument} color={trackColor} size={24} />
           <span className="instrument-row__name">{instrument.name}</span>

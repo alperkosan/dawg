@@ -1,4 +1,5 @@
 import { clampVelocity, velocityOf } from '@/lib/utils/velocity';
+import { inRackOrder } from '@/lib/utils/channelOrder';
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
 import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 import { followsSession } from '@/features/sessions/useSessions';
@@ -322,7 +323,8 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
     const pianoRollInstrumentId = usePanelsStore(state => state.pianoRollInstrumentId);
     const storeVisibility = usePanelsStore(selectPianoRollVisibility);
     const isPianoRollVisible = panelVisibleProp && storeVisibility;
-    const instruments = useInstrumentsStore(state => state.instruments);
+    const allInstruments = useInstrumentsStore(state => state.instruments), channelOrder = useInstrumentsStore(state => state.channelOrder);
+    const instruments = useMemo(() => inRackOrder(allInstruments, channelOrder), [allInstruments, channelOrder]); // listed as in the rack
     // ✅ Optimized Store access
     const activePatternId = useArrangementStore(state => state.activePatternId);
     const patterns = useArrangementStore(state => state.patterns);

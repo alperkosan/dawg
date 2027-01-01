@@ -388,16 +388,6 @@ export const useInstrumentsStore = create((set, get) => ({
   }),
 
   /**
-   * Reorder channels via drag & drop
-   */
-  reorderChannels: (fromIndex, toIndex) => set((state) => {
-    const newOrder = [...state.channelOrder];
-    const [movedItem] = newOrder.splice(fromIndex, 1);
-    newOrder.splice(toIndex, 0, movedItem);
-    return { channelOrder: newOrder };
-  }),
-
-  /**
    * Toggle channel selection (multi-select support)
    */
   toggleChannelSelection: (instrumentId) => set((state) => {
