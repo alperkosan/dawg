@@ -410,16 +410,19 @@ function ChannelRackComponent() {
     }
   }, [handleExtendVirtualSteps]);
 
-  /** The hit on a step taken by hand, to make it louder or quieter; null if there is none. All of one drag is one step back. */
+  /**
+   * The hit on a step taken by hand, to make it louder or quieter; null if there is none. `hear` gets a Map from steps to
+   * velocities: the hand can go on over the others of the row. All of one drag is one step back.
+   */
   const handleGripHit = useCallback((instrumentId, step) => {
     const { activePatternId: patternId, patterns: live } = useArrangementStore.getState();
-    const hits = notesInCell(live[patternId]?.data[instrumentId], step);
+    const row = live[patternId]?.data[instrumentId] || [], hits = notesInCell(row, step);
     if (!hits.length) return null;
-    const command = new SetVelocityCommand(patternId, instrumentId, hits), from = Math.round(velocityOf(hits[0]));
+    const command = new SetVelocityCommand(patternId, instrumentId, row);
     return {
-      from,
-      hear: (velocity) => command.hear(velocity),
-      done: () => { if (command.velocity !== undefined && command.velocity !== from) commandManager.execute(command); else command.undo(); },
+      from: Math.round(velocityOf(hits[0])),
+      hear: (steps) => command.hear(new Map([...steps].flatMap(([at, velocity]) => notesInCell(row, at).map(({ id }) => [id, velocity])))),
+      done: () => { if (command.changes) commandManager.execute(command); else command.undo(); },
       cancel: () => command.undo(),
     };
   }, []);

@@ -670,19 +670,33 @@ const UnifiedGridCanvas = React.memo(({
     setHoveredCell(null);
   }, []);
 
-  // Alt + drag on a hit: up is louder, down is quieter, one for every pixel. Nothing is written or erased by it
+  // Alt + drag on a hit: up is louder, down is quieter, one for every pixel. Going on sideways gives every hit on the way the
+  // velocity the hand has there: a wave over the hi-hats is one stroke. Nothing is written or erased by it
   const [grip, setGrip] = useState(null); // { x, y, velocity } for the number over the hit
   useEffect(() => () => letGoRef.current?.(), []);
   const takeHit = useCallback((e, { row, step, instrumentId }, rect) => {
     const hit = onGripHit?.(instrumentId, step);
     if (!hit) return;
-    const startY = e.clientY;
-    const over = { x: rect.left + (step + 0.5) * STEP_WIDTH - (scrollXRef?.current || 0), y: rect.top + row * ROW_HEIGHT - (scrollYRef?.current || 0) + 4 };
+    const startX = e.clientX, startY = e.clientY, rowY = startY - rect.top;
+    const over = (at) => ({ x: rect.left + (at + 0.5) * STEP_WIDTH - (scrollXRef?.current || 0), y: rect.top + row * ROW_HEIGHT - (scrollYRef?.current || 0) + 4 });
+    const passed = new Map([[step, hit.from]]); // what the hand had over each step, the last time it was there
+    let sweeping = false, last = { x: startX, y: startY };
     const move = (ev) => {
       if (ev.buttons === 0) return letGo();
-      const velocity = clampVelocity(hit.from + startY - ev.clientY);
-      hit.hear(velocity);
-      setGrip({ ...over, velocity });
+      const { clientX: x, clientY: y } = ev, velocityAt = (height) => clampVelocity(hit.from + startY - height);
+      // The mouse reports a few points of a quick stroke: between them it went straight
+      const points = Math.max(1, Math.ceil(Math.abs(x - last.x) / (STEP_WIDTH / 4)));
+      let at = null;
+      for (let i = 1; i <= points; i++) {
+        at = getInteractionCell(last.x + (x - last.x) * i / points - rect.left, rowY)?.step;
+        if (at !== undefined) passed.set(at, velocityAt(last.y + (y - last.y) * i / points));
+      }
+      last = { x, y };
+      // A hand that goes up or down drifts a little to the side: that is not yet a stroke over the others
+      sweeping ||= Math.abs(x - startX) >= STEP_WIDTH && Math.abs(x - startX) * 2 >= Math.abs(y - startY);
+      const velocity = velocityAt(y);
+      hit.hear(sweeping ? new Map(passed) : new Map([[step, velocity]]));
+      setGrip({ ...over(sweeping ? at ?? step : step), velocity });
     };
     const key = (ev) => {
       if (ev.key !== 'Escape') return;
@@ -699,8 +713,8 @@ const UnifiedGridCanvas = React.memo(({
     window.addEventListener('mousemove', move); window.addEventListener('mouseup', up); window.addEventListener('blur', up); window.addEventListener('keydown', key, true);
     letGoRef.current = letGo;
     setGlobalCursor('resizeNS');
-    setGrip({ ...over, velocity: hit.from });
-  }, [onGripHit, scrollXRef, scrollYRef]);
+    setGrip({ ...over(step), velocity: hit.from });
+  }, [onGripHit, getInteractionCell, scrollXRef, scrollYRef]);
 
   // Mouse down handler: Left = paint/toggle (drag-paint), Right = erase (drag batch erase)
   const handleMouseDown = useCallback((e) => {
