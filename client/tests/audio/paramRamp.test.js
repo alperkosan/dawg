@@ -3,7 +3,8 @@ import { ADSREnvelope } from '../../src/lib/audio/synth/ADSREnvelope.js';
 import { holdParam, rampParam, resetParam } from '../../src/lib/audio/utils/paramRamp.js';
 
 /** An AudioParam as browsers behave: a ramp starts at the previous event, and
- *  cancelAndHoldAtTime leaves an event behind only while a ramp is running. */
+ *  cancelAndHoldAtTime leaves an event behind only while a ramp is running. Asked again at the
+ *  same moment it takes that event away (measured in Chrome). */
 class Param {
   constructor(value = 0) { this.initial = value; this.events = []; }
   add(type, value, time) { this.events.push({ type, value, time }); this.events.sort((a, b) => a.time - b.time); }
@@ -14,8 +15,9 @@ class Param {
   cancelAndHoldAtTime(t) {
     const held = this.at(t);
     const running = this.events.find((e) => e.time > t)?.type === 'ramp';
-    this.events = this.events.filter((e) => e.time <= t);
-    if (running) this.add('ramp', held, t);
+    const again = this.events.some((e) => e.type === 'ramp' && e.time === t);
+    this.events = this.events.filter((e) => e.time <= t && !(again && e.time === t));
+    if (running && !again) this.add('ramp', held, t);
   }
   at(t) {
     let last = { value: this.initial, time: 0 };
@@ -110,6 +112,17 @@ describe('cutting a note whose release is already planned', () => {
     expect(param.at(2.6)).toBeCloseTo(1, 5);
     expect(param.at(2.7)).toBeCloseTo(0.5, 5);
     expect(param.at(2.73)).toBeCloseTo(0, 5);
+  });
+
+  it('fades and does not click when the cut comes at the moment of the release, in the middle of a decay', () => {
+    for (const apart of [0, 1e-9, -1e-9]) {
+      const { param, fade } = ringing();
+      resetParam(param, 1, 0);
+      rampParam(param, 0, 2); // dies away like a string
+      fade(1, 0.6);
+      fade(1 + apart, 0.03);
+      expect([0.5, 1, 1.015, 1.03].map((t) => param.at(t))).toEqual([0.75, 0.5, 0.25, 0].map((v) => expect.closeTo(v, 5)));
+    }
   });
 
   it('forgets the old note when the voice starts a new one', () => {
