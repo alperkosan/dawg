@@ -391,96 +391,11 @@ export class MixerInsert {
       console.log(`🔄 Reordered effects in ${this.insertId}: [${this.effectOrder.join(', ')}]`);
     }
 
-    // ✅ OPTIMIZATION: Try incremental segment rebuild first
-    const minIndex = Math.min(sourceIndex, destinationIndex);
-    const maxIndex = Math.max(sourceIndex, destinationIndex);
-
-    const success = this._rebuildChainSegment(minIndex, maxIndex);
-
-    if (!success) {
-      // Fallback to full rebuild if segment rebuild fails
-      if (import.meta.env.DEV) {
-        console.log(`⚠️ Incremental reorder failed, falling back to full rebuild`);
-      }
-      this._rebuildChain();
-    }
-  }
-
-  /**
-   * ✅ OPTIMIZATION: Rebuild only a segment of the effect chain
-   * @param {number} startIndex - Start index (inclusive)
-   * @param {number} endIndex - End index (inclusive)
-   * @returns {boolean} Success status
-   */
-  _rebuildChainSegment(startIndex, endIndex) {
-    try {
-      // Get the node before the segment
-      const prevNode = this._getActiveNodeBefore(startIndex);
-      if (!prevNode) return false;
-
-      // Disconnect all nodes in the segment
-      for (let i = startIndex; i <= endIndex; i++) {
-        const effectId = this.effectOrder[i];
-        const effect = this.effects.get(effectId);
-        if (effect && effect.node) {
-          try {
-            // ✅ FIX: Disconnect outputNode if available (BaseEffect wrapper)
-            if (effect.node.outputNode) {
-              effect.node.outputNode.disconnect();
-            } else if (effect.node.disconnect) {
-              effect.node.disconnect();
-            }
-          } catch (e) { /* May not be connected */ }
-        }
-      }
-
-      // Also disconnect prevNode to break the chain
-      try {
-        prevNode.disconnect();
-      } catch (e) { /* May not be connected */ }
-
-      // Reconnect the segment in new order
-      let currentNode = prevNode;
-
-      for (let i = startIndex; i <= endIndex; i++) {
-        const effectId = this.effectOrder[i];
-        const effect = this.effects.get(effectId);
-
-        if (effect && !effect.bypass && effect.node) {
-          // ✅ FIX: Connect to inputNode, continue from outputNode (BaseEffect wrapper)
-          const input = effect.node.inputNode || effect.node;
-          const output = effect.node.outputNode || effect.node;
-
-          currentNode.connect(input);
-          currentNode = output;
-        }
-      }
-
-      // Connect to the next node after the segment
-      const nextNode = this._getActiveNodeAfter(endIndex);
-      if (nextNode) {
-        currentNode.connect(nextNode);
-      } else {
-        // Connect to gainNode if no more effects
-        currentNode.connect(this.gainNode);
-      }
-
-      if (import.meta.env.DEV) {
-        console.log(`✅ Segment rebuilt: indices ${startIndex}-${endIndex}`);
-      }
-
-      return true;
-    } catch (error) {
-      if (import.meta.env.DEV) {
-        console.warn(`⚠️ Segment rebuild failed:`, error);
-      }
-      return false;
-    }
+    this._connectEffects();
   }
 
   /**
    * Effect bypass toggle
-   * ✅ OPTIMIZED: Uses incremental chain update instead of full rebuild
    */
   setEffectBypass(effectId, bypass) {
     const effect = this.effects.get(effectId);
@@ -508,114 +423,43 @@ export class MixerInsert {
       this.updateEffectSettings(effectId, effect.settings);
     }
 
-    // ✅ OPTIMIZATION: Try incremental update first, fallback to full rebuild
-    const success = this._updateEffectBypassIncremental(effectId, bypass);
-
-    if (!success) {
-      // Fallback to full rebuild if incremental update fails
-      if (import.meta.env.DEV) {
-        console.log(`⚠️ Incremental bypass failed, falling back to full rebuild`);
-      }
-      this._rebuildChain();
-    }
+    this._connectEffects();
 
     // ✅ PERFORMANCE: Only log in DEV mode
     if (import.meta.env.DEV) {
-      console.log(`⏭️ Effect ${effectId} bypass: ${bypass} (incremental: ${success})`);
+      console.log(`⏭️ Effect ${effectId} bypass: ${bypass}`);
     }
   }
 
   /**
-   * ✅ OPTIMIZATION: Incremental bypass update
-   * Only reconnects the affected portion of the chain instead of full rebuild
-   * @returns {boolean} Success status
+   * The effects in their order, from the input to the fader. Every node in this line feeds exactly one other, and only the
+   * connections that change are cut: the input also feeds the sends before the fader, and those stay.
+   * @returns {number} how many effects the sound passes
    */
-  _updateEffectBypassIncremental(effectId, bypass) {
-    try {
-      const effectIndex = this.effectOrder.indexOf(effectId);
-      if (effectIndex === -1) return false;
-
+  _connectEffects() {
+    const line = new Map();
+    let last = this.input;
+    for (const effectId of this.effectOrder) {
       const effect = this.effects.get(effectId);
-      if (!effect || !effect.node) return false;
-
-      // Get previous and next active nodes in chain
-      const prevNode = this._getActiveNodeBefore(effectIndex);
-      const nextNode = this._getActiveNodeAfter(effectIndex);
-
-      if (!prevNode || !nextNode) return false;
-
-      if (bypass) {
-        // BYPASS ON: Disconnect effect input/output properly (support WorkletEffect wrappers!)
-        try {
-          const input = effect.node.inputNode || effect.node;
-          prevNode.disconnect(input);
-        } catch (e) { /* May not be connected */ }
-
-        try {
-          const output = effect.node.outputNode || effect.node;
-          output.disconnect(nextNode);
-        } catch (e) { /* May not be connected */ }
-
-        // Connect around the bypassed effect
-        prevNode.connect(nextNode);
-      } else {
-        // BYPASS OFF: Insert effect back into chain
-        try {
-          prevNode.disconnect(nextNode);
-        } catch (e) { /* May not be connected */ }
-
-        // Connect prev → effect → next
-        // ✅ FIX: Use inputNode/outputNode
-        const input = effect.node.inputNode || effect.node;
-        const output = effect.node.outputNode || effect.node;
-
-        prevNode.connect(input);
-        output.connect(nextNode);
+      if (!effect?.node || effect.bypass) continue;
+      const input = effect.node.inputNode || effect.node; // a BaseEffect has a way in and a way out
+      if (typeof input.connect !== 'function' && typeof input.setValueAtTime !== 'function') {
+        if (import.meta.env.DEV) console.warn(`⚠️ Invalid effect node for ${effectId}, skipping...`, input);
+        continue;
       }
-
-      return true;
-    } catch (error) {
-      if (import.meta.env.DEV) {
-        console.warn(`⚠️ Incremental bypass update failed:`, error);
-      }
-      return false;
+      line.set(last, input);
+      last = effect.node.outputNode || effect.node;
     }
-  }
+    line.set(last, this.gainNode);
 
-  /**
-   * Get the active (non-bypassed) node before the given index
-   * @private
-   */
-  _getActiveNodeBefore(index) {
-    // Search backwards for first non-bypassed effect
-    for (let i = index - 1; i >= 0; i--) {
-      const effectId = this.effectOrder[i];
-      const effect = this.effects.get(effectId);
-      if (effect && !effect.bypass && effect.node) {
-        // ✅ FIX: Return outputNode if available
-        return effect.node.outputNode || effect.node;
-      }
+    const before = this._line || new Map();
+    for (const [from, to] of before) {
+      if (line.get(from) === to) continue;
+      try { from.disconnect(to); } catch { /* an effect that was disposed has let go itself */ }
     }
-    // No active effect before, return input
-    return this.input;
-  }
-
-  /**
-   * Get the active (non-bypassed) node after the given index
-   * @private
-   */
-  _getActiveNodeAfter(index) {
-    // Search forwards for first non-bypassed effect
-    for (let i = index + 1; i < this.effectOrder.length; i++) {
-      const effectId = this.effectOrder[i];
-      const effect = this.effects.get(effectId);
-      if (effect && !effect.bypass && effect.node) {
-        // ✅ FIX: Return inputNode if available
-        return effect.node.inputNode || effect.node;
-      }
-    }
-    // No active effect after, return gainNode (next in chain)
-    return this.gainNode;
+    for (const [from, to] of line) if (before.get(from) !== to) from.connect(to);
+    this._line = line;
+    return line.size - 1;
   }
 
   /**
@@ -846,9 +690,6 @@ export class MixerInsert {
         console.log(`🔧 Rebuilding chain for ${this.insertId}`);
       }
 
-      // ✅ FIX: Don't disconnect input - it has sends connected to it!
-      // Only disconnect the output chain (gain, pan, analyzer, effects)
-      // Input should remain connected to any sends that are routing to it
       this.gainNode.disconnect();
       this.panNode.disconnect();
 
@@ -866,68 +707,8 @@ export class MixerInsert {
         }
       }
 
-      this.effects.forEach(effect => {
-        if (effect.node) {
-          try {
-            // ✅ FIX: Disconnect outputNode if available
-            if (effect.node.outputNode) {
-              effect.node.outputNode.disconnect();
-            } else if (effect.node.disconnect) {
-              effect.node.disconnect();
-            }
-          } catch (e) {
-            // Already disconnected
-          }
-        }
-      });
-
-      // ✅ FIX: Disconnect input only from its current output chain connections
-      // But preserve connections from sends (which connect TO input, not FROM input)
-      // Input can have multiple connections TO it (from sends), but only one FROM it (to gainNode)
-      try {
-        // Disconnect input from gainNode (if connected)
-        this.input.disconnect(this.gainNode);
-      } catch (e) {
-        // Not connected yet, that's fine
-      }
-
-      // Build chain
-      let currentNode = this.input;
-      let connectedEffects = 0;
-
-      // ✅ CRITICAL FIX: Auto-sleep should NOT skip effects - it's only for CPU telemetry
-      // Effects must always be in the chain, even when "sleeping" (silent)
-      // Auto-sleep is just a label for CPU optimization reporting, not an audio state
-      // Removing skipEffects logic - effects are always connected when not bypassed
-      for (const effectId of this.effectOrder) {
-        const effect = this.effects.get(effectId);
-        if (effect && !effect.bypass && effect.node) {
-          // ✅ FIX: Connect to inputNode, continue from outputNode (BaseEffect wrapper)
-          const input = effect.node.inputNode || effect.node;
-          const output = effect.node.outputNode || effect.node;
-
-          // Robust validation to prevent crashes if effect node is invalid
-          // Check if input is a valid AudioNode or AudioParam (has connect or setValueAtTime)
-          const isValidInput = input && (
-            typeof input.connect === 'function' ||
-            typeof input.setValueAtTime === 'function' ||
-            input instanceof AudioNode
-          );
-
-          if (isValidInput) {
-            currentNode.connect(input);
-            currentNode = output;
-            connectedEffects++;
-          } else {
-            if (isDev) {
-              console.warn(`⚠️ Invalid effect node for ${effectId}, skipping...`, input);
-            }
-          }
-        }
-      }
-
-      // Complete chain: effects → gain → muteGain → pan → [analyzer] → output
-      currentNode.connect(this.gainNode);
+      // effects → gain → muteGain → pan → [analyzer] → output
+      const connectedEffects = this._connectEffects();
       try { this.gainNode.disconnect(); } catch {}
       try { this.muteGain.disconnect(); } catch {}
       this.gainNode.connect(this.muteGain);
@@ -1288,35 +1069,6 @@ export class MixerInsert {
       send.gain.gain.cancelScheduledValues(now);
       send.gain.gain.setValueAtTime(send.gain.gain.value, now);
       send.gain.gain.linearRampToValueAtTime(level, now + 0.015);
-    }
-  }
-
-  /**
-   * Send'i kaldır
-   */
-  removeSend(busId) {
-    const send = this.sends.get(busId);
-    if (!send) {
-      return;
-    }
-
-    try {
-      // ✅ FIX: Use getAnalyzer() to ensure analyzer exists (lazy creation)
-      if (this._analyzer) {
-        this._analyzer.disconnect(send.gain);
-      }
-      send.gain.disconnect(send.destination);
-    } catch (error) {
-      // Already disconnected
-    }
-
-    this.sends.delete(busId);
-
-    // ✅ CRITICAL FIX: Prevent auto-sleep state change during send/unsend operations
-    // This prevents _rebuildChain() from being called, which would interrupt currently playing notes
-    // Auto-sleep will be re-evaluated by the monitor on next check, but we don't force it now
-    if (import.meta.env.DEV) {
-      console.log(`📥 Send removed: ${this.insertId} ✗ ${busId} (no chain rebuild)`);
     }
   }
 
