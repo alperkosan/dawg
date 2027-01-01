@@ -8,6 +8,7 @@
 import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { writeWavFile } from './wavWriter.js';
 import { busesFedBy } from './mixerRoutes.js';
+import { channelStrip } from './channelStrip.js';
 import { AudioContextService } from '../services/AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { AudioProcessor } from './AudioProcessor';
@@ -17,7 +18,6 @@ import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton Ren
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
 import { partOf } from './keyTracks.js';
 import { audioAssetManager } from './AudioAssetManager';
-import { normalizeEffectSettings } from './effects/parameterMappings.js';
 import {
   EXPORT_FORMATS,
   EXPORT_TYPES,
@@ -977,55 +977,14 @@ export class AudioExportManager {
   }
 
   _serializeInsert(insert, mixerTrackId, { trackMeta = null, forceType, sends: overrideSends } = {}) {
-    // ✅ DEBUG: Log effect serialization for bus channels
     const isBusChannel = mixerTrackId?.startsWith('bus-');
-    const effectsMap = insert.effects;
-    const effectsSize = effectsMap?.size || 0;
-
-    if (isBusChannel) {
-      console.log(`🔍 [SERIALIZE] Bus channel ${mixerTrackId}:`, {
-        hasEffectsMap: !!effectsMap,
-        effectsSize,
-        effectsEntries: effectsMap ? Array.from(effectsMap.entries()).map(([id, e]) => ({
-          id,
-          type: e.type,
-          bypass: e.bypass
-        })) : [],
-        insertType: insert.constructor?.name,
-        insertKeys: Object.keys(insert || {})
-      });
-    }
-
-    const insertEffects = effectsMap && effectsSize > 0
-      ? Array.from(effectsMap.entries()).map(([effectId, effect]) => {
-        const serialized = {
-          id: effectId,
-          type: effect.type,
-          bypass: effect.bypass || false,
-          settings: normalizeEffectSettings(effect.type, effect.settings || {})
-        };
-
-        if (isBusChannel) {
-          console.log(`  ✅ Serialized bus effect: ${effectId} (${effect.type})`);
-        }
-
-        return serialized;
-      })
-      : [];
-
-    if (isBusChannel && insertEffects.length === 0) {
-      console.warn(`⚠️ [SERIALIZE] Bus channel ${mixerTrackId} has NO effects!`, {
-        hasEffectsMap: !!effectsMap,
-        effectsSize,
-        insertType: insert.constructor?.name
-      });
-    }
+    const { gain, pan, insertEffects } = channelStrip(insert, trackMeta, AudioEngineGlobal.get()?._qualityBypassedEffects);
 
     const serialized = {
       id: mixerTrackId,
       name: insert.label || mixerTrackId,
-      gain: insert.gainNode?.gain?.value ?? 1,
-      pan: insert.panNode?.pan?.value ?? 0,
+      gain,
+      pan,
       mono: Boolean(insert.isMono),
       mute: trackMeta?.mute || trackMeta?.muted || false,  // ✅ FIX: Capture mute state
       lowGain: trackMeta?.eq?.low ?? 0,
