@@ -17,6 +17,7 @@ export const SHORTCUT_PRIORITY = {
     GLOBAL: 10
 };
 
+const TURNS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'];
 const NO_TEXT = ['range', 'checkbox', 'radio', 'button', 'color'];
 const isWriting = (target) => target instanceof Element
     && target.matches('input, textarea, [contenteditable="true"]')
@@ -96,9 +97,6 @@ class ShortcutManager {
         // A question is on screen: Space or Delete answers that, it must not reach the song behind it
         if (document.querySelector('[role="alertdialog"]')) return;
 
-        // A fader or knob that has the focus is turned by these, the window does not walk on with them
-        if (e.target?.closest?.('[role="slider"], [data-own-arrows]') && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) return;
-
         // 1. Always ignore if typing in input
         if (isWriting(e.target)) {
             // A key still down from a note goes on repeating in the box that was clicked meanwhile
@@ -110,7 +108,10 @@ class ShortcutManager {
         }
 
         // Sort context by priority (highest first)
-        const sortedContexts = this._contextsFor(e.target);
+        // A fader that has the focus is turned by the arrows: the mixer or song around it does not walk on with them.
+        // A plugin window is asked all the same, its controls may be turned there
+        const own = TURNS.includes(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey && e.target?.closest?.('[role="slider"], [data-own-arrows]');
+        const sortedContexts = this._contextsFor(e.target).filter((ctx) => !own || ctx.priority >= SHORTCUT_PRIORITY.MUSICAL_TYPING);
 
         for (const ctx of sortedContexts) {
             if (ctx.onKeyDown) {

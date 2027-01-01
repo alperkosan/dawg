@@ -200,6 +200,18 @@ describe('without a mouse', () => {
     vi.useRealTimers();
   });
 
+  it('the arrows turn the fader that has the focus and do not walk to the next channel; a plugin window is still asked', () => {
+    show();
+    const plugin = vi.fn();
+    ShortcutManager.registerContext('PLUGIN', SHORTCUT_PRIORITY.SYSTEM - 1, { onKeyDown: plugin });
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'bass, ses' }), { key: 'ArrowRight' });
+    expect([mixer().mixerTracks.find((t) => t.id === 'bass').volume, mixer().activeChannelId]).toEqual([1, 'kick']);
+    expect(plugin).toHaveBeenCalledTimes(1);
+    ShortcutManager.unregisterContext('PLUGIN');
+    press('ArrowRight');
+    expect(mixer().activeChannelId).toBe('bass');
+  });
+
   it('buttons say which channel they belong to and whether they are on', () => {
     show();
     act(() => mixer().toggleMute('kick'));
