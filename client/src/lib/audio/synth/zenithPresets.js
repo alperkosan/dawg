@@ -10,7 +10,8 @@
  * - Built-in per-preset Studio Stereo FX (Analog Drive, EQ, Dimension Chorus, Ping-Pong Delay, Lush Convolver Reverb)
  */
 
-import { VOICING } from './voicing.js';
+import { VOICING, organsInTune } from './voicing.js';
+import { changed, novaOrgan } from './organs.js';
 import { STUDIO_PRESETS } from './studioPresets.js';
 import { MOTION_PRESETS } from './motionPresets.js';
 import { RECORDED_PRESETS } from './recordedPresets.js';
@@ -924,7 +925,8 @@ export function getZenithPreset(presetName, voicing = VOICING) {
     : (LEGACY_ZENITH_ALIASES[presetName] || 'Crystal FM Keys');
   const factory = ZENITH_PRESETS[resolved];
   if (!factory) return null;
-  const preset = voicing === 0 ? factory : revoice(factory, resolved);
+  let preset = voicing === 0 ? factory : revoice(factory, resolved);
+  if (resolved === 'Gospel B3 Organ' && organsInTune(voicing)) preset = changed(preset, novaOrgan(osc));
   const category = Object.entries(getZenithPresetsByCategory()).find(([, names]) => names.includes(resolved))?.[0];
   return JSON.parse(JSON.stringify({ ...preset, voicing, macros: factoryMacros(preset, category) }));
 }

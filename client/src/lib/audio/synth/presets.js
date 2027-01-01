@@ -6,7 +6,8 @@
  * and dialed-in built-in Studio Stereo FX (Drive, EQ, Dimension Chorus, Delay, Reverb).
  */
 
-import { VOICING, roomyDrive } from './voicing.js';
+import { VOICING, organsInTune, roomyDrive } from './voicing.js';
+import { changed, voltOrgan } from './organs.js';
 import { VOLT_DRIVE_GAIN_DB, VOLT_HEADROOM_DB, VOLT_TRIMS } from './presetTrims.js';
 
 const osc = (overrides = {}) => ({
@@ -362,7 +363,8 @@ export function getPreset(name, voicing = VOICING) {
   const headroom = voicing === 0 ? 0 : VOLT_HEADROOM_DB[resolved] ?? 0;
   const masterVolume = preset.masterVolume * 10 ** (-headroom / 20);
   const trim = voicing === 0 ? 0 : VOLT_TRIMS[resolved] - (roomyDrive(voicing) ? VOLT_DRIVE_GAIN_DB[resolved] ?? 0 : 0);
-  return JSON.parse(JSON.stringify({ ...preset, masterVolume, voicing, effects: { ...preset.effects, trim } }));
+  const sound = { ...preset, masterVolume, voicing, effects: { ...preset.effects, trim } };
+  return JSON.parse(JSON.stringify(resolved === 'Organ' && organsInTune(voicing) ? changed(sound, voltOrgan(osc)) : sound));
 }
 
 /**

@@ -4,7 +4,7 @@ import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { importPack, listPresets, presetPatch, savePreset } from '@/services/instrumentPresets';
 import { patchToEngine, readPatch, savedPatch } from '@/lib/audio/synth/synthPatch';
 import { NOVA_TRIMS, VOLT_DRIVE_GAIN_DB, VOLT_TRIMS } from '@/lib/audio/synth/presetTrims';
-import { SYNTH_PRESETS, getPresetNames } from '@/lib/audio/synth/presets';
+import { SYNTH_PRESETS, getPreset, getPresetNames } from '@/lib/audio/synth/presets';
 import { ZenithSynthInstrument } from '@/lib/audio/instruments/synth/ZenithSynthInstrument';
 import { VASynthInstrument } from '@/lib/audio/instruments/synth/VASynthInstrument';
 import { ZENITH_PRESETS, getZenithPreset, getZenithPresetNames } from '@/lib/audio/synth/zenithPresets';
@@ -145,7 +145,7 @@ describe('the drive in front of the filter', () => {
 
   it('leaves the factory sounds as loud as they were', () => {
     for (const name of getZenithPresetNames()) {
-      const [now, before] = [getZenithPreset(name), getZenithPreset(name, 0)];
+      const [now, before] = [getZenithPreset(name, 2), getZenithPreset(name, 0)];
       const { drive } = now.filter;
       const out = (preset, voicing) => preset.masterVolume * (drive > 0.001 ? driveCurve(drive, voicing)[700] : 1);
       expect(out(now, 1) / out(before, 0), name).toBeCloseTo(1, 5);
@@ -238,5 +238,31 @@ describe('Volt factory headroom before the rack', () => {
     for (const presetName of getPresetNames().filter(n => !['E. Piano', 'Organ', 'Warm Pad'].includes(n))) {
       expect(readPatch('vasynth', { presetName }).masterVolume).toBe(SYNTH_PRESETS[presetName].masterVolume);
     }
+  });
+});
+
+describe('the organs', () => {
+  const ORGANS = [['Nova', getZenithPreset, 'Gospel B3 Organ', ZENITH_PRESETS], ['Volt', getPreset, 'Organ', SYNTH_PRESETS]];
+  const cents = ({ rate, depth }) => 1200 * Math.log2(1 + 2 * Math.PI * rate * depth); // how far a moving delay bends the pitch
+
+  it.each(ORGANS)('%s stays in tune under its turning speaker, with the 16\' pipe an octave below the key', (_, preset, name) => {
+    const { effects, oscillators } = preset(name);
+    expect(effects.chorus.mix).toBeGreaterThan(0);
+    expect(cents(effects.chorus)).toBeLessThan(20);
+    const loudest = oscillators.filter((o) => o.enabled).reduce((a, o) => (o.level > a.level ? o : a));
+    expect(loudest).toMatchObject({ waveform: 'organ_drawbar', octave: -1 });
+  });
+
+  it.each(ORGANS)('%s of a saved project sounds as it did', (_, preset, name, factory) => {
+    for (const voicing of [0, 1, 2]) {
+      const { oscillators, filter, effects } = preset(name, voicing);
+      const { trim: _trim, ...fx } = effects;
+      expect({ oscillators, filter, effects: fx }, voicing).toEqual(JSON.parse(JSON.stringify({ oscillators: factory[name].oscillators, filter: factory[name].filter, effects: factory[name].effects })));
+    }
+  });
+
+  it('no factory sound bends its pitch by more than a third of a semitone', () => {
+    const all = [...getZenithPresetNames().map((name) => [name, getZenithPreset(name)]), ...getPresetNames().map((name) => [name, getPreset(name)])];
+    for (const [name, { effects: { chorus } }] of all) if (chorus?.mix > 0 && chorus.depth) expect(cents(chorus), name).toBeLessThan(33);
   });
 });
