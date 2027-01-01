@@ -186,6 +186,8 @@ const Row = ({
       { label: t('rack.cutNotes') + many, shortcut: 'Ctrl+X', action: () => editing.cut(ids) },
       { label: t('rack.pasteNotes') + many, shortcut: 'Ctrl+V', action: () => editing.paste(ids) },
       { label: t('rack.clearNotes') + many, shortcut: 'Del', action: () => editing.clear(ids) },
+      { label: t('rack.shiftLeft') + many, shortcut: 'Ctrl+Shift+←', action: () => editing.shift(ids, -1) },
+      { label: t('rack.shiftRight') + many, shortcut: 'Ctrl+Shift+→', action: () => editing.shift(ids, 1) },
       { type: 'separator' },
       { label: t('rack.clone') + many, shortcut: 'Alt+C', action: () => editing.clone(ids) },
       { label: t('rack.cloneNotes') + many, shortcut: 'Alt+Shift+C', action: () => editing.clone(ids, true) },

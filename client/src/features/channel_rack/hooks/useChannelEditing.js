@@ -3,11 +3,13 @@ import { PANEL_IDS } from '@/config/constants';
 import commandManager from '@/lib/commands/CommandManager';
 import { CloneChannelsCommand } from '@/lib/commands/CloneChannelsCommand';
 import { RemoveChannelCommand } from '@/lib/commands/RemoveChannelCommand';
+import { ShiftStepsCommand } from '@/lib/commands/ShiftStepsCommand';
 import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { activePanel } from '@/lib/utils/windowManager';
 import { useToast } from '@/providers/ToastProvider';
 import { replaceSound } from '@/services/drumKits';
+import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { translate } from '@/store/useLocaleStore';
 import { useNoteClipboardStore } from '@/store/useNoteClipboardStore';
@@ -33,6 +35,11 @@ export const useChannelEditing = (moveRow, rename, showRows) => {
       copy: tell('copied'),
       cut: tell('cut'),
       clear: tell('cleared'),
+      shift: (ids, by) => {
+        const command = new ShiftStepsCommand(useArrangementStore.getState().activePatternId, ids, by);
+        if (command.channels.length) commandManager.execute(command);
+        else say('rack.noNotes');
+      },
       clone: (ids, notes = false) => {
         const { channelOrder } = useInstrumentsStore.getState();
         const command = new CloneChannelsCommand(channelOrder.filter((id) => ids.includes(id)), { notes });
@@ -82,6 +89,7 @@ export const useChannelEditing = (moveRow, rename, showRows) => {
         const redo = key === 'y' || (key === 'z' && e.shiftKey);
         // The volume, pan and route of a row are the mixer's: the last thing moved here goes back first
         if (redo) act = (commandManager.redoStack.length || canRedoFrom(PANEL_IDS.CHANNEL_RACK)(useMixerHistory.getState())) && (() => redoMixerFrom(PANEL_IDS.CHANNEL_RACK, commandManager.redoStack.at(-1)?.undoneAt) || commandManager.redo());
+        else if (e.shiftKey && !e.altKey && ['arrowleft', 'arrowright'].includes(key)) act = some && (() => editing.shift(selectedChannels, key === 'arrowleft' ? -1 : 1));
         else if (e.shiftKey) return false;
         else if (key === 'z') act = (commandManager.history.length || canUndoFrom(PANEL_IDS.CHANNEL_RACK)(useMixerHistory.getState())) && (() => undoMixerFrom(PANEL_IDS.CHANNEL_RACK, commandManager.history.at(-1)?.at) || commandManager.undo());
         else if (key === 'a') act = () => useInstrumentsStore.setState({ selectedChannels: [...channelOrder] });
