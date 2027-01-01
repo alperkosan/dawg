@@ -18,5 +18,8 @@ export const dbToPosition = (db, min = MIN_DB, max = MAX_DB) => (
   (bend(clamp(db, min, max)) - bend(min)) / (bend(max) - bend(min))
 );
 
+/** What a fader at this level multiplies the sound by. At its very bottom it reads -∞, and that is what is heard. */
+export const faderGain = (db) => (db < MIN_DB + 0.05 ? 0 : 10 ** (db / 20));
+
 export const positionToDb = (position, min = MIN_DB, max = MAX_DB) => clamp(
   BEND * Math.sinh(bend(min) + clamp(position, 0, 1) * (bend(max) - bend(min))), min, max);

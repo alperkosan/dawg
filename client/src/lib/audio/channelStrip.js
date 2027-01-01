@@ -1,3 +1,4 @@
+import { faderGain } from '../utils/levelScale.js';
 import { normalizeEffectSettings } from './effects/parameterMappings.js';
 
 const isNumber = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -27,7 +28,7 @@ export function channelStrip(insert, track, restingEffects) {
     });
   }
   return {
-    gain: isNumber(track?.volume) ? 10 ** (track.volume / 20) : insert?.gainNode?.gain?.value ?? 1,
+    gain: isNumber(track?.volume) ? faderGain(track.volume) : insert?.gainNode?.gain?.value ?? 1,
     pan: isNumber(track?.pan) ? track.pan : insert?.panNode?.pan?.value ?? 0,
     insertEffects,
   };

@@ -7,13 +7,14 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { outputBusOf } from '@/lib/audio/mixerRoutes';
 import { playInto } from '@/lib/audio/keyTracks';
 import { MixerService } from '@/lib/services/MixerService';
+import { faderGain } from '@/lib/utils/levelScale';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 
 let current = null;
 const running = (id) => AudioEngineGlobal.get()?.instruments?.get(id);
-const factor = (db) => 10 ** ((db ?? 0) / 20);
+const factor = (db) => faderGain(db ?? 0);
 
 /** Values for a running instrument, without a word to the project. */
 function lend(id, { audioBuffer, ...values }, loan) {

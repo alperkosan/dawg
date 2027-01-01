@@ -17,6 +17,7 @@
 import { AudioContextService } from './AudioContextService';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal';
 import { heardWithSolo } from '../audio/mixerRoutes.js';
+import { faderGain } from '../utils/levelScale.js';
 
 export class MixerService {
     /**
@@ -50,7 +51,7 @@ export class MixerService {
         const insert = engine.mixerInserts?.get(trackId);
         if (!insert) return;
 
-        const linearGain = db === -Infinity ? 0 : Math.pow(10, db / 20);
+        const linearGain = faderGain(db);
         if (typeof insert.setGain === 'function') {
             insert.setGain(linearGain);
         } else if (insert.gainNode) {

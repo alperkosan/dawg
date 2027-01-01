@@ -16,6 +16,7 @@ import { ENGINE as ORIGINAL_ROOM } from '@/lib/audio/effects/reverb/rules';
 import { routeOf } from '@/lib/audio/effects/delay/route';
 import { startingRecord } from '@/lib/audio/effects/crate/start';
 import { heardWithSolo } from '@/lib/audio/mixerRoutes';
+import { faderGain } from '@/lib/utils/levelScale';
 
 // ⚡ UTILITY: Deep clone for effect settings (prevents shared references)
 const deepCloneSettings = (settings) => {
@@ -168,9 +169,7 @@ export const useMixerStore = create((set, get) => ({
       const audioEngine = AudioEngineGlobal.get();
 
       if (param === 'volume' && audioEngine?.setMasterVolume) {
-        // Convert dB to linear gain (0 dB = 1.0, -6 dB = 0.5, etc.)
-        const linearGain = Math.pow(10, value / 20);
-        audioEngine.setMasterVolume(linearGain);
+        audioEngine.setMasterVolume(faderGain(value));
         return;
       }
 
@@ -181,9 +180,7 @@ export const useMixerStore = create((set, get) => ({
     } else {
       // Regular track controls - use dynamic mixer insert API
       if (param === 'volume') {
-        // Convert dB to linear gain
-        const linearGain = Math.pow(10, value / 20);
-        MixerService.setInsertGain(trackId, linearGain);
+        MixerService.setTrackVolume(trackId, value);
         return;
       }
 
