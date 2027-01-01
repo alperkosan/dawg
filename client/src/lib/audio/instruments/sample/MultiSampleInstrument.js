@@ -626,7 +626,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         });
 
         if (params.pads && params.multiSamples) this._loadRecordings(params.multiSamples);
-        else if (params.thickString && this.sampleMap) this.sampleMap = this._buildSampleMap();
+        else if (params.thickString !== undefined && this.sampleMap) this.sampleMap = this._buildSampleMap();
 
         // ✅ SAMPLE START MODULATION: Update sampleStart and sampleStartModulation
         if (params.sampleStart !== undefined) {

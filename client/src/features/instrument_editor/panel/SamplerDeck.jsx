@@ -206,7 +206,7 @@ export function KeymapDeck({ p, children }) {
         <SwingDial p={p} />
       </Group>
       <Envelope p={p} size="m" />
-      {p.v.vibrato !== undefined && (
+      {p.v.vibrato !== null && (
         <Group label={<Switch label="Legato" on={true} off={false} {...p.bind('legato')} />}>
           <Dial size="m" label="Vibrato" min={0} max={60} unit={depth} {...p.bind('vibrato')} />
         </Group>

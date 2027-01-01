@@ -56,6 +56,7 @@ const SAMPLE = {
   sampleStart: 0, sampleEnd: 1, loop: false, slices: [],
   sampleStartModulation: { enabled: false, source: 'envelope', depth: 0.5 }, timeStretchEnabled: false, velocityCurveType: 'linear',
   back: null,
+  vibrato: null, legato: false, thickString: null, // nobody's left hand, said out loud so that it can be taken away again
 };
 
 // An LFO nobody uses is stored at 0 Hz; give it a usable speed so it moves once it is routed
@@ -72,12 +73,14 @@ const effects = (...layers) => layers.filter(Boolean).reduce((all, fx) => {
 const looseEffects = ({ eq, chorus, delay, reverb } = {}) => ({ eq, chorus, delay, reverb });
 const full = (x) => Boolean(x) && typeof x === 'object' && Object.keys(x).length > 0;
 
+const NOBODY = new Set(['back', 'vibrato', 'thickString']);
+
 /** Only the sound keys that are set on `source`: what goes into a saved project. */
 export function pickPatch(type, source) {
   const patch = {};
-  // No back is null in the studio, so that it can be taken away; a project then says nothing. An instrument carries
+  // No back and no hand are null in the studio, so that they can be taken away; a project then says nothing. An instrument carries
   // its recordings themselves, and only a sound that is kept without them has to say which ones it was made with
-  const spared = (key) => (key === 'back' && !source.back) || (key === 'recording' && source.multiSamples);
+  const spared = (key) => (NOBODY.has(key) && source[key] === null) || (key === 'recording' && source.multiSamples);
   for (const key of patchKeys(type)) if (source?.[key] !== undefined && !spared(key)) patch[key] = copy(source[key]);
   return patch;
 }

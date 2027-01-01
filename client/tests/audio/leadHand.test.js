@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LeadHand, STEP } from '@/lib/audio/instruments/sample/leadHand';
+import { INSTRUMENT_CATEGORIES, MULTI_SAMPLER_PRESETS, createInstrumentFromPreset } from '@/config/instrumentCategories';
 import { readPatch, pickPatch } from '@/lib/audio/synth/synthPatch';
 
 const LEAD = { vibrato: 18, legato: true, thickString: { from: 75, note: 64, gain: 6 } };
@@ -47,8 +48,16 @@ describe('the left hand of a lead', () => {
 
   it('is saved with the channel, and leaves the others without it', () => {
     expect(pickPatch('sample', { multiSamples: [{}], ...LEAD })).toEqual(LEAD);
-    expect(readPatch('sample', {})).not.toHaveProperty('vibrato');
-    expect(readPatch('sample', {})).not.toHaveProperty('legato');
-    expect(readPatch('sample', {})).not.toHaveProperty('thickString');
+    const nobody = readPatch('sample', {});
+    expect(nobody).toMatchObject({ vibrato: null, legato: false, thickString: null });
+    expect(pickPatch('sample', nobody)).not.toHaveProperty('vibrato');
+    expect(pickPatch('sample', nobody)).not.toHaveProperty('thickString');
+  });
+
+  it('comes with the Distorted Guitar', () => {
+    const { presets } = MULTI_SAMPLER_PRESETS.acoustic;
+    const make = (id) => createInstrumentFromPreset(INSTRUMENT_CATEGORIES.MULTI_SAMPLER, presets.find((p) => p.id === id));
+    expect(make('driven-guitar')).toMatchObject({ vibrato: 16, legato: true });
+    expect(make('electric-guitar')).not.toHaveProperty('vibrato');
   });
 });

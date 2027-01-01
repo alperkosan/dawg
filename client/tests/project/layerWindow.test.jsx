@@ -201,6 +201,21 @@ describe('exchanging what is in front and behind', () => {
     expect(stored()).toMatchObject({ name: grand.name, multiSamples: grand.multiSamples, decay: 700, back: grand.patch.back });
   });
 
+  it('takes the hand of a guitar away with the guitar, and brings it back with it', async () => {
+    const hand = { vibrato: 16, legato: true, thickString: { from: 78, note: 64, gain: 6, tone: -9 } };
+    add({ ...layeredInstrument(grand), ...hand });
+    const { now, wait, finish } = open();
+    await wait();
+    await finish(0);
+    act(() => now().layer.choose({ front: 'rhodes-mk1' }));
+    await finish(1);
+    await wait(7000);
+    expect(stored()).toMatchObject({ vibrato: null, legato: false, thickString: null });
+    act(() => now().p.undo());
+    await wait(1000);
+    expect(stored()).toMatchObject(hand);
+  });
+
   it('leaves a name the user gave alone', async () => {
     add({ ...layeredInstrument(grand), name: 'Verse' });
     const { now, wait, finish } = open();

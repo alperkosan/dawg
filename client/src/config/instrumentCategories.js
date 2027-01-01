@@ -138,7 +138,7 @@ export const MULTI_SAMPLER_PRESETS = {
       { id: 'rhodes-mk1', name: 'Rhodes Mk I', color: '#a855f7', multiSamples: STUDIO_RECORDINGS['rhodes-mk1'], ...dieAway(800) },
       { id: 'spanish-guitar', name: 'Spanish Guitar', color: '#10b981', multiSamples: STUDIO_RECORDINGS['spanish-guitar'], ...dieAway(700) },
       { id: 'electric-guitar', name: 'Electric Guitar', added: '2026-12-26', color: '#f97316', multiSamples: STUDIO_RECORDINGS['electric-guitar'], ...dieAway(600) },
-      { id: 'driven-guitar', name: 'Distorted Guitar', added: '2027-01-01', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['driven-guitar'], ...dieAway(430) },
+      { id: 'driven-guitar', name: 'Distorted Guitar', added: '2027-01-01', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['driven-guitar'], ...dieAway(430), vibrato: 16, legato: true }, // one note at a time held still sounds like an organ; chords are left alone
       // The Distorted Guitar of before: it held a note as still as an organ. No longer offered, but what was saved with it sounds as it did
       { id: 'distorted-guitar', name: 'Distorted Guitar', color: '#ef4444', multiSamples: STUDIO_RECORDINGS['distorted-guitar'], ...dieAway(430), retired: true },
       { id: 'upright-bass', name: 'Upright Bass', color: '#84cc16', multiSamples: STUDIO_RECORDINGS['upright-bass'], ...dieAway(480) },
@@ -371,6 +371,7 @@ export function createInstrumentFromPreset(category, preset, options = {}) {
         ...(preset.sustain !== undefined ? { sustain: preset.sustain } : {}),
         ...(preset.release !== undefined ? { release: preset.release } : {}),
         ...(preset.releaseShape ? { releaseShape: preset.releaseShape } : {}),
+        ...(preset.vibrato !== undefined ? { vibrato: preset.vibrato, legato: preset.legato } : {}),
       };
 
     case INSTRUMENT_CATEGORIES.VA_SYNTH:

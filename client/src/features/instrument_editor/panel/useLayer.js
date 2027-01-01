@@ -18,7 +18,9 @@ const LONGEST_WAIT = 6000; // ms until a sound is played even if it says it is n
 
 const envelopeOf = (source) => Object.fromEntries(ENVELOPE.map((key) => [key, source[key]]));
 /** How a recording is played when nobody has touched it. */
-const untouched = ({ envelopeEnabled = false, attack = 0, decay = 0, sustain = 100, release = 50, releaseShape = 'straight' }) => ({ envelopeEnabled, attack, decay, sustain, release, releaseShape });
+const untouched = ({ envelopeEnabled = false, attack = 0, decay = 0, sustain = 100, release = 50, releaseShape = 'straight', vibrato = null, legato = false, thickString = null }) => ({
+  envelopeEnabled, attack, decay, sustain, release, releaseShape, vibrato, legato, thickString, // the hand of a guitar does not stay on a piano
+});
 const soundOf = ({ recording, presetName, voicing }) => (recording ? { recording } : { presetName, voicing });
 /** Names the pair: what is in front and what is behind it. */
 const pairOf = ({ multiSamples, back }) => `${multiSamples[0].url} ${backId(back)} ${back?.voicing ?? ''}`;
