@@ -963,6 +963,20 @@ export const useMixerStore = create((set, get) => ({
   },
 
   /**
+   * Duck a channel while another one plays: its compressor listens to that one. Without a compressor it gets one.
+   * @param {string} trackId - the channel that is ducked
+   * @param {string|null} sourceId - the one it listens to, null to end it
+   */
+  setSidechain: (trackId, sourceId) => {
+    const compressors = (get().mixerTracks.find((t) => t.id === trackId)?.insertEffects || []).filter((fx) => fx.type === 'Compressor');
+    const keyed = compressors.find((fx) => fx.settings?.scEnable);
+    const key = { scSourceId: sourceId || '', scEnable: sourceId ? 1 : 0 };
+    const chosen = keyed || (sourceId && compressors.find((fx) => !fx.bypass));
+    if (chosen) get().handleMixerEffectChange(trackId, chosen.id, key);
+    else if (sourceId) get().handleMixerEffectAdd(trackId, 'Compressor', key);
+  },
+
+  /**
    * Update send level
    * @param {string} trackId - Source track ID
    * @param {string} busId - Target bus ID

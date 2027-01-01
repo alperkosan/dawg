@@ -11,13 +11,14 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { useMixerStore } from '@/store/useMixerStore';
 import { ArrowUp } from 'lucide-react';
-import { Knob } from '@/components/controls/base/Knob';
 import { CURSORS } from '@/lib/ui/cursorSystem';
+import { useLocale } from '@/store/useLocaleStore';
 import { SendKnob } from './SendKnob';
 import './SendAcceptButton.css';
 
 export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
-  const { addSend, removeSend, updateSendLevel, toggleSendPreFader, routeToTrack } = useMixerStore();
+  const { t } = useLocale();
+  const { addSend, removeSend, updateSendLevel, toggleSendPreFader, routeToTrack, setSidechain } = useMixerStore.getState();
   const [showMenu, setShowMenu] = React.useState(false);
   const [menuPosition, setMenuPosition] = React.useState({ x: 0, y: 0 });
   const menuRef = React.useRef(null);
@@ -41,9 +42,9 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   const isSourceMaster = sourceTrack && sourceTrack.type === 'master';
 
   let disabledReason = null;
-  if (isMasterTarget) disabledReason = "Master cannot receive sends";
-  else if (isSelf) disabledReason = "Cannot send to itself";
-  else if (isSourceMaster) disabledReason = "Master cannot send to other tracks";
+  if (isMasterTarget) disabledReason = t('mixer.send.toMaster');
+  else if (isSelf) disabledReason = t('mixer.send.self');
+  else if (isSourceMaster) disabledReason = t('mixer.send.fromMaster');
 
   const isDisabled = !!disabledReason;
 
@@ -115,12 +116,10 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     setShowMenu(false);
   };
 
+  const isListening = (targetTrack.insertEffects || []).some((fx) => fx.type === 'Compressor' && fx.settings?.scEnable && fx.settings.scSourceId === sourceTrack.id);
   const handleSidechain = (e) => {
     e.stopPropagation();
-    // Sidechain = Send at 0 volume
-    if (!isConnected) {
-      addSend(sourceTrack.id, targetTrack.id, 0.0, true); // Pre-fader usually better for SC
-    }
+    setSidechain(targetTrack.id, isListening ? null : sourceTrack.id);
     setShowMenu(false);
   };
 
@@ -137,7 +136,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   };
 
   // Menu Component (Portaled to break stacking contexts)
-  const Menu = () => createPortal(
+  const menu = showMenu && createPortal(
     <div
       ref={menuRef}
       className="send-accept__menu"
@@ -147,23 +146,23 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     >
       <button className="send-accept__menu-item" onClick={handleRouteToTrack}>
         <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#22c55e', marginRight: 4 }}></div>
-        Route to this track only
+        {t('mixer.send.only')}
       </button>
       <button className="send-accept__menu-item" onClick={handleSidechain}>
         <div style={{ width: 8, height: 8, borderRadius: '50%', background: '#fbbf24', marginRight: 4 }}></div>
-        Sidechain to this track
+        {isListening ? t('mixer.sidechain.off') : t('mixer.sidechain.on', { from: sourceTrack.name, to: targetTrack.name })}
       </button>
       {(isConnected || isRouted) && (
         <>
           <div className="send-accept__menu-separator" />
           {isRouted && (
             <button className="send-accept__menu-item" onClick={handleResetRouting}>
-              Reset Routing (to Master)
+              {t('mixer.send.back')}
             </button>
           )}
           {isConnected && (
             <button className="send-accept__menu-item danger" onClick={() => { handleDisconnect({ stopPropagation: () => { } }); setShowMenu(false); }}>
-              Disconnect Send
+              {t('mixer.send.remove')}
             </button>
           )}
         </>
@@ -175,8 +174,8 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   // ✅ CONNECTED (Parallel Send)
   if (isConnected) {
     return (
-      <div className="send-accept-container" onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
-        {showMenu && <Menu />}
+      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
+        {menu}
         <div className="send-accept">
           <div className="send-accept__connected">
             {/* Disconnect triangle */}
@@ -184,7 +183,8 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
               className="send-accept__disconnect-triangle"
               onClick={handleDisconnect}
               onContextMenu={handleContextMenu} // ✅ Ensure context menu works on button
-              title={`Disconnect from ${targetTrack.name}`}
+              title={t('mixer.send.remove')}
+              aria-label={t('mixer.send.remove')}
               style={{ borderBottomColor: sourceTrack.color || '#60a5fa' }}
             />
 
@@ -194,7 +194,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
             <button
               className={`send-accept__pre-post ${existingSend.preFader ? 'pre' : 'post'}`}
               onClick={handlePreFaderToggle}
-              title={existingSend.preFader ? 'Pre-fader (before volume)' : 'Post-fader (after volume)'}
+              title={t(existingSend.preFader ? 'mixer.send.pre' : 'mixer.send.post')}
             >
               {existingSend.preFader ? 'PRE' : 'POST'}
             </button>
@@ -208,42 +208,20 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   // ✅ ROUTED (Exclusive) - Submix Connection
   if (isRouted) {
     return (
-      <div className="send-accept-container" onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
-        {showMenu && <Menu />}
+      <div className="send-accept-container" onClick={(e) => e.stopPropagation()} onContextMenu={handleContextMenu} onMouseUp={handleMouseUp}>
+        {menu}
         <div className="send-accept">
-          <div className="send-accept__connected">
+          <div className="send-accept__connected send-accept__connected--route">
             {/* Reset Routing Triangle - clearly visible */}
             <button
               className="send-accept__disconnect-triangle"
               onClick={handleResetRouting}
               onContextMenu={handleContextMenu}
               onMouseUp={handleMouseUp}
-              title="Reset routing to Master"
+              title={t('mixer.send.back')}
+              aria-label={t('mixer.send.back')}
               style={{ borderBottomColor: '#22c55e' }}
             />
-
-            {/* Knob container with Green Cable */}
-            <div className="send-accept__knob-container">
-              <div
-                className="send-accept__cable"
-                style={{ backgroundColor: '#22c55e' }}
-              />
-              <Knob
-                value={100}
-                min={0}
-                max={100}
-                onChange={() => { }} // Read-only
-                size={24}
-                showValue={false}
-                variant="mixer"
-                color="#22c55e"
-              />
-            </div>
-
-            {/* Indicator Label */}
-            <div className="send-accept__level" style={{ color: '#22c55e' }}>
-              100%
-            </div>
 
             {/* Route Badge */}
             <div
@@ -254,7 +232,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
                 cursor: CURSORS.default,
                 fontSize: 9
               }}
-              title="Exclusive Route (Output to this track)"
+              title={t('mixer.send.routed', { from: sourceTrack.name })}
             >
               ROUTE
             </div>
@@ -267,14 +245,15 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
   // ✅ NOT CONNECTED: Show connect button
   return (
     <div className="send-accept-container" onContextMenu={handleContextMenu}>
-      {showMenu && <Menu />}
+      {menu}
       <div className="send-accept">
         <button
           className="send-accept__arrow"
           onClick={handleConnect}
           onContextMenu={handleContextMenu}
           onMouseUp={handleMouseUp}
-          title={`Send to ${targetTrack.name} (Right-click for options)`}
+          title={t('mixer.send.add', { to: targetTrack.name })}
+          aria-label={t('mixer.send.add', { to: targetTrack.name })}
         >
           <ArrowUp size={11} strokeWidth={2} />
         </button>

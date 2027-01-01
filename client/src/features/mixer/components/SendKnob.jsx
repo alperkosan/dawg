@@ -6,6 +6,16 @@ import { targetOf } from '@/lib/automation/targets';
 import { useLocale } from '@/store/useLocaleStore';
 import { U } from '@/components/plugins/kit/units';
 
+/**
+ * The browser clicks what the places of pressing and letting go have in common. Turned and let go over the strip, the knob
+ * would choose that channel, and with the other channel chosen the knob itself is gone.
+ */
+function keepClick() {
+  const stop = (e) => e.stopPropagation();
+  window.addEventListener('click', stop, { capture: true, once: true });
+  window.addEventListener('mouseup', () => setTimeout(() => window.removeEventListener('click', stop, true)), { capture: true, once: true });
+}
+
 /** How much of a channel goes to another one. Right-click: an automation clip; the routing menu is on the rest of the slot. */
 export function SendKnob({ from, to, level, onChange }) {
   const { t } = useLocale();
@@ -15,10 +25,10 @@ export function SendKnob({ from, to, level, onChange }) {
     <>
       <div
         className="send-accept__knob-container"
+        onMouseDownCapture={keepClick}
         onContextMenu={(e) => openAutomationMenu(e, target, level)}
         onMouseUp={(e) => { if (e.button === 2) e.stopPropagation(); }}
       >
-        <div className="send-accept__cable" style={{ backgroundColor: from.color || '#60a5fa' }} />
         <Knob value={heard * 100} min={0} max={100} onChange={(x) => onChange(x / 100)} size={24} showValue={false} variant="mixer" />
       </div>
       <div className="send-accept__level">{Math.round(heard * 100)}</div>
