@@ -63,9 +63,14 @@ export class AutomationStage {
       this.own = { fader, panner };
     }
     this.own.level = level;
+    const now = context.currentTime;
     for (const [param, value] of [[this.own.fader.gain, gain], [this.own.panner.pan, level.pan]]) {
-      if (atOnce) param.setValueAtTime(value, context.currentTime);
-      else param.setTargetAtTime(value, context.currentTime, 0.01);
+      if (atOnce) { param.setValueAtTime(value, now); continue; }
+      // A ramp with an end: nodes rest while nothing sounds, and an open approach would only begin with the next hit, in its attack
+      const from = param.value;
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(from, now);
+      param.linearRampToValueAtTime(value, now + 0.02);
     }
   }
 

@@ -38,6 +38,15 @@ describe('the own volume and pan of a channel', () => {
     expect([automation.own.level, echo.own.level]).toEqual([{ volume: 0, pan: 0 }, { volume: 0, pan: 0 }]);
   });
 
+  it('a turn while nothing sounds is over before the next hit: every change has an end', () => {
+    const { automation } = instrument({ rackPan: 0.2 });
+    const calls = [], { pan } = automation.own.panner;
+    for (const name of ['cancelScheduledValues', 'setValueAtTime', 'linearRampToValueAtTime', 'setTargetAtTime', 'exponentialRampToValueAtTime']) pan[name] = (...how) => { calls.push([name, ...how]); };
+    automation.setOwn({ volume: 0, pan: -0.4 });
+    const now = automation.context.currentTime;
+    expect(calls).toEqual([['cancelScheduledValues', now], ['setValueAtTime', 0.2, now], ['linearRampToValueAtTime', -0.4, now + 0.02]]);
+  });
+
   it('is silent at the very bottom, kept within its knob, and saved only where there is one', () => {
     expect([rackGain({ rackVolume: -60 }), rackGain({}), rackLevelOf({ rackVolume: 40, rackPan: -7 })]).toEqual([0, 1, { volume: 6, pan: -1 }]);
     expect([savedRackLevel({ rackVolume: 0, rackPan: 0 }), savedRackLevel({ rackVolume: -3, rackPan: 0 }), hasRackLevel({ rackPan: 0.1 })]).toEqual([{}, { rackVolume: -3 }, true]);
