@@ -25,6 +25,7 @@ import { bringBack, canTakeBack, memory, put, step, takeBack } from '@/lib/audio
 import { studyOf } from '@/lib/audio/effects/limiter/study';
 import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { usePlugin } from '../kit';
@@ -246,8 +247,8 @@ export default function LimiterUI(props) {
 
   const files = useRef(null), refer = () => { if (reference) removeReference(); else files.current?.click(); };
   const toChannel = () => { const { setActiveChannelId } = useMixerStore.getState(); setActiveChannelId(seen.channel.id); usePanelsStore.getState().openPanel('mixer'); };
-  const flip = (id) => { study.setOff(id); useMixerStore.getState().handleMixerEffectToggle(trackId, id); };
-  const doings = { back: toBest, there: toBest, other: () => once({ gain: gainFor(seen.points, other) }), channel: toChannel, faderZero: () => useMixerStore.getState().handleMixerParamChange('master', 'volume', 0), behindOff: () => flip(outside.next.id), behindOn: () => flip(outside.next.id) };
+  const flip = (id) => { study.setOff(id); mixerStep({ what: 'fxPower', id: trackId }, () => useMixerStore.getState().handleMixerEffectToggle(trackId, id)); };
+  const doings = { back: toBest, there: toBest, other: () => once({ gain: gainFor(seen.points, other) }), channel: toChannel, faderZero: () => mixerStep({ what: 'volume', id: 'master' }, () => useMixerStore.getState().handleMixerParamChange('master', 'volume', 0)), behindOff: () => flip(outside.next.id), behindOn: () => flip(outside.next.id) };
 
   // ---- small and large
   const panelId = `effect-${effect.id}`;

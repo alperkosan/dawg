@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { PANEL_IDS } from '@/config/constants';
 import commandManager from '@/lib/commands/CommandManager';
+import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { activePanel } from '@/lib/utils/windowManager';
 import { useToast } from '@/providers/ToastProvider';
@@ -46,9 +47,10 @@ export const useChannelEditing = () => {
 
       if (e.ctrlKey || e.metaKey) {
         const redo = key === 'y' || (key === 'z' && e.shiftKey);
-        if (redo) act = commandManager.redoStack.length && (() => commandManager.redo());
+        // The volume, pan and route of a row are the mixer's: the last thing moved here goes back first
+        if (redo) act = (commandManager.redoStack.length || canRedoFrom(PANEL_IDS.CHANNEL_RACK)(useMixerHistory.getState())) && (() => redoMixerFrom(PANEL_IDS.CHANNEL_RACK, commandManager.redoStack.at(-1)?.undoneAt) || commandManager.redo());
         else if (e.shiftKey) return false;
-        else if (key === 'z') act = commandManager.history.length && (() => commandManager.undo());
+        else if (key === 'z') act = (commandManager.history.length || canUndoFrom(PANEL_IDS.CHANNEL_RACK)(useMixerHistory.getState())) && (() => undoMixerFrom(PANEL_IDS.CHANNEL_RACK, commandManager.history.at(-1)?.at) || commandManager.undo());
         else if (key === 'a') act = () => useInstrumentsStore.setState({ selectedChannels: [...channelOrder] });
         else if (key === 'c') act = some && (() => editing.copy(selectedChannels));
         else if (key === 'x') act = some && (() => editing.cut(selectedChannels));

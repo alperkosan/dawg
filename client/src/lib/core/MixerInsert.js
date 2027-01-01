@@ -394,6 +394,15 @@ export class MixerInsert {
     this._connectEffects();
   }
 
+  /** The effects in the order of `ids`; one that is not among them keeps to the end. */
+  arrangeEffects(ids) {
+    const at = new Map(ids.map((id, i) => [id, i])), place = (id) => at.get(id) ?? ids.length;
+    const order = [...this.effectOrder].sort((a, b) => place(a) - place(b));
+    if (order.every((id, i) => id === this.effectOrder[i])) return;
+    this.effectOrder = order;
+    this._connectEffects();
+  }
+
   /**
    * Effect bypass toggle
    */

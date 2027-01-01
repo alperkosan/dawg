@@ -1,6 +1,7 @@
 import React, { useState, memo, useCallback, useMemo } from 'react';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { soloHeard, useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import ChannelContextMenu from '@/components/ChannelContextMenu';
@@ -266,7 +267,7 @@ const Row = ({
             <Knob
               size={24}
               value={mixerTrack.pan}
-              onChange={(val) => handleMixerParamChange(mixerTrack.id, 'pan', val)}
+              onChange={(val) => mixerStep({ what: 'pan', id: mixerTrack.id, held: true }, () => handleMixerParamChange(mixerTrack.id, 'pan', val))}
               min={-1}
               max={1}
               defaultValue={0}
@@ -280,7 +281,7 @@ const Row = ({
             <Knob
               size={24}
               value={mixerTrack.volume}
-              onChange={(val) => handleMixerParamChange(mixerTrack.id, 'volume', val)}
+              onChange={(val) => mixerStep({ what: 'volume', id: mixerTrack.id, held: true }, () => handleMixerParamChange(mixerTrack.id, 'volume', val))}
               min={-60}
               max={6}
               defaultValue={0}

@@ -9,6 +9,8 @@ import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { useLocaleStore } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { clearMixerHistory, useMixerHistory } from '@/store/mixerHistory';
+import { ToastProvider } from '@/providers/ToastProvider';
 
 const track = (id, extra = {}) => ({ id, name: id, type: 'track', volume: 0, pan: 0, output: 'master', insertEffects: [], sends: [], ...extra });
 const mixer = () => useMixerStore.getState();
@@ -35,7 +37,8 @@ describe('the keys of the mixer', () => {
   beforeEach(() => {
     save.mockClear(); song.mockClear();
     ShortcutManager.registerContext('SAVE', SHORTCUT_PRIORITY.GLOBAL, { onKeyDown: (e) => e.ctrlKey && e.key === 's' && save() });
-    render(<DndProvider backend={HTML5Backend}><Mixer /></DndProvider>);
+    clearMixerHistory();
+    render(<ToastProvider><DndProvider backend={HTML5Backend}><Mixer /></DndProvider></ToastProvider>);
     front('mixer');
   });
   const question = () => screen.queryByRole('alertdialog');
@@ -51,6 +54,27 @@ describe('the keys of the mixer', () => {
     press('s'); press('m');
     press('s', { repeat: true }); // held down it does not flicker
     expect([[...mixer().soloedChannels], [...mixer().mutedChannels]]).toEqual([['kick'], ['kick']]);
+    expect(song).not.toHaveBeenCalled();
+  });
+
+  it('Ctrl+Z and Ctrl+Y walk through the mixer, never through the song behind it', async () => {
+    ShortcutManager.registerContext('ARRANGEMENT', SHORTCUT_PRIORITY.CONTEXTUAL + 1, { onKeyDown: song });
+    const undo = screen.getByLabelText('Geri al'), redo = screen.getByLabelText('Yinele');
+    expect([undo.disabled, redo.disabled]).toEqual([true, true]);
+    press('m');
+    press('Delete');
+    fireEvent.click([...question().querySelectorAll('button')].at(-1));
+    expect(mixer().mixerTracks.map((t) => t.id)).toEqual(['master', 'bass']);
+    press('z', { ctrlKey: true });
+    expect(mixer().mixerTracks.map((t) => t.id)).toEqual(['master', 'kick', 'bass']);
+    expect(await screen.findByText('Geri alındı: kick · silme')).toBeTruthy();
+    fireEvent.click(undo);
+    expect([...mixer().mutedChannels]).toEqual([]);
+    press('y', { ctrlKey: true });
+    expect([...mixer().mutedChannels]).toEqual(['kick']);
+    press('Z', { ctrlKey: true, shiftKey: true });
+    expect(useMixerHistory.getState().future).toEqual([]);
+    press('z', { ctrlKey: true }); press('z', { ctrlKey: true }); press('z', { ctrlKey: true });
     expect(song).not.toHaveBeenCalled();
   });
 
@@ -127,7 +151,7 @@ it('"Active" shows every channel that plays: recordings, groups, and what is mut
   useArrangementStore.setState({ arrangementClips: [{ id: 'c', type: 'audio', mixerChannelId: 'vocal' }] });
   const { useInstrumentsStore } = await import('@/store/useInstrumentsStore');
   useInstrumentsStore.setState({ instruments: [{ id: 'i', name: 'i', mixerTrackId: 'kick' }] });
-  const { container } = render(<DndProvider backend={HTML5Backend}><Mixer /></DndProvider>);
+  const { container } = render(<ToastProvider><DndProvider backend={HTML5Backend}><Mixer /></DndProvider></ToastProvider>);
   fireEvent.click([...container.querySelectorAll('button')].find((b) => /^Aktif/.test(b.textContent)));
   expect([...container.querySelectorAll('[data-channel-id]')].map((e) => e.dataset.channelId)).toEqual(['master', 'vocal', 'group', 'kick', 'quiet']);
   useArrangementStore.setState({ arrangementClips: [] }); useInstrumentsStore.setState({ instruments: [] });

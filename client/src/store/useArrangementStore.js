@@ -1608,7 +1608,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     if (undoStep) undoStep.recorded = true;
 
     const history = get().history;
-    const past = [...history.past, action];
+    const past = [...history.past, { ...action, at: Date.now() }];
 
     if (past.length > history.maxSize) {
       past.shift();
@@ -1635,7 +1635,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
       history: {
         ...history,
         past: newPast,
-        future: [{ ...entry, redoSnapshot }, ...history.future]
+        future: [{ ...entry, redoSnapshot, undoneAt: Date.now() }, ...history.future]
       }
     };
 
@@ -1676,7 +1676,7 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
     const nextState = {
       history: {
         ...history,
-        past: [...history.past, { ...entry, snapshot: prevSnapshot }],
+        past: [...history.past, { ...entry, snapshot: prevSnapshot, at: Date.now() }],
         future: newFuture
       }
     };

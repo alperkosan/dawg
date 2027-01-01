@@ -7,6 +7,7 @@
 import React from 'react';
 import { SlidersHorizontal, Sparkles } from 'lucide-react';
 import { useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import useInstrumentEditorStore from '@/store/useInstrumentEditorStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -27,7 +28,7 @@ const InstrumentEffectsPanel = ({ instrumentData }) => {
 
   const isRoutedToMaster = !mixerTrack || mixerTrack.type === 'master';
 
-  const handleCreateDedicatedChannel = () => {
+  const handleCreateDedicatedChannel = () => mixerStep({ what: 'add' }, () => {
     if (!instrumentData?.id) return;
     const beforeIds = new Set(useMixerStore.getState().mixerTracks.map((tr) => tr.id));
     addTrack('track');
@@ -39,7 +40,7 @@ const InstrumentEffectsPanel = ({ instrumentData }) => {
       const engine = AudioEngineGlobal.get();
       engine?.routeInstrumentToInsert?.(instrumentData.id, created.id);
     }
-  };
+  });
 
   return (
     <div className="instrument-effects-panel">

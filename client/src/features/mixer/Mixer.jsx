@@ -26,11 +26,15 @@ import {
   SlidersHorizontal,
   Box,
   Ear,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import ShortcutManager, { SHORTCUT_PRIORITY } from '@/lib/core/ShortcutManager';
 import { PANEL_IDS } from '@/config/constants';
 import { activePanel } from '@/lib/utils/windowManager';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { mixerStep, redoMixer, undoMixer, useMixerHistory } from '@/store/mixerHistory';
+import { useToast } from '@/providers/ToastProvider';
 import { TitleBar } from '@/components/layout/TitleBar';
 import ConfirmationModal from '@/components/common/ConfirmationModal';
 import { MixerChannel } from './components/MixerChannel';
@@ -225,7 +229,7 @@ const Mixer = ({ isVisible = true }) => {
 
   const handleColorSelect = useCallback((color) => {
     if (colorPickerState.trackId) {
-      setTrackColor(colorPickerState.trackId, color);
+      mixerStep({ what: 'color', id: colorPickerState.trackId }, () => setTrackColor(colorPickerState.trackId, color));
       setColorPickerState(prev => ({ ...prev, isOpen: false }));
     }
   }, [colorPickerState.trackId, setTrackColor]);
@@ -233,6 +237,16 @@ const Mixer = ({ isVisible = true }) => {
   const handleColorPickerClose = useCallback(() => {
     setColorPickerState(prev => ({ ...prev, isOpen: false }));
   }, []);
+
+  // Undo and redo say what they did: the channel may be out of sight
+  const { showToast } = useToast();
+  const lastStep = useMixerHistory(state => state.past.at(-1));
+  const nextStep = useMixerHistory(state => state.future[0]);
+  const nameOf = useCallback((step) => t(`mixer.step.${step.what}`, { name: step.name }), [t]);
+  const goBack = useCallback((forward = false) => {
+    const step = forward ? redoMixer() : undoMixer();
+    showToast(step ? t(forward ? 'mixer.redone' : 'mixer.undone', { what: nameOf(step) }) : t(forward ? 'mixer.noRedo' : 'mixer.noUndo'), 'info', 2200);
+  }, [showToast, t, nameOf]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -246,6 +260,11 @@ const Mixer = ({ isVisible = true }) => {
       }
       // The keys belong to the window touched last, and with Ctrl or Alt to the whole studio
       if (!isMobile && activePanel(usePanelsStore.getState()) !== PANEL_IDS.MIXER) return false;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && ['z', 'y'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        goBack(e.shiftKey || e.key.toLowerCase() === 'y');
+        return true;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return false;
 
       const currentTrack = mixerTracks.find(tr => tr.id === activeChannelId);
@@ -258,7 +277,7 @@ const Mixer = ({ isVisible = true }) => {
       switch (e.key.toLowerCase()) {
         case 'm':
           e.preventDefault();
-          toggleMute(activeChannelId);
+          mixerStep({ what: 'mute', id: activeChannelId }, () => toggleMute(activeChannelId));
           return true;
 
         case 's':
@@ -298,22 +317,23 @@ const Mixer = ({ isVisible = true }) => {
     });
 
     return () => ShortcutManager.unregisterContext('MIXER');
-  }, [activeChannelId, mixerTracks, isMobile, toggleMute, toggleSolo, navigateChannel]);
+  }, [activeChannelId, mixerTracks, isMobile, toggleMute, toggleSolo, navigateChannel, goBack]);
 
   const handleConfirmDelete = useCallback(() => {
     if (pendingDeleteTrack) {
-      removeTrack(pendingDeleteTrack.id);
+      mixerStep({ what: 'remove', id: pendingDeleteTrack.id }, () => removeTrack(pendingDeleteTrack.id));
       setPendingDeleteTrack(null);
+      showToast(t('mixer.removed', { name: pendingDeleteTrack.name }), 'info', 4000);
     }
-  }, [pendingDeleteTrack, removeTrack]);
+  }, [pendingDeleteTrack, removeTrack, showToast, t]);
 
   const handleAddTrack = () => {
-    addTrack('track');
+    mixerStep({ what: 'add' }, () => addTrack('track'));
     setShowAddMenu(false);
   };
 
   const handleAddBus = () => {
-    addTrack('bus');
+    mixerStep({ what: 'add' }, () => addTrack('bus'));
     setShowAddMenu(false);
   };
 
@@ -365,6 +385,15 @@ const Mixer = ({ isVisible = true }) => {
               </button>
             </div>
           )}
+
+          <div className="tb-group fp-nodrag">
+            <button type="button" className="tb-btn" disabled={!lastStep} onClick={() => goBack()} aria-label={t('mixer.undo')} title={`${t('mixer.undo')} (Ctrl+Z)${lastStep ? `: ${nameOf(lastStep)}` : ''}`}>
+              <Undo2 size={15} />
+            </button>
+            <button type="button" className="tb-btn" disabled={!nextStep} onClick={() => goBack(true)} aria-label={t('mixer.redo')} title={`${t('mixer.redo')} (Ctrl+Y)${nextStep ? `: ${nameOf(nextStep)}` : ''}`}>
+              <Redo2 size={15} />
+            </button>
+          </div>
 
           {/* Segmented Filter: All | Active */}
           {!isMobile && (

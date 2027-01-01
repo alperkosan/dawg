@@ -1,5 +1,6 @@
 /** Everything the stage changes in the mix. The values live in the mixer store and are saved with the project. */
 import { useMixerStore } from '@/store/useMixerStore';
+import { onMixerRewind } from '@/store/mixerHistory';
 import { pluginRegistry } from '@/config/pluginConfig';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 
@@ -14,6 +15,7 @@ export const bandsOf = (track) => effectOf(track, 'MultiBandEQ')?.settings?.band
 // A new effect needs a moment to load. The mix shows a change at once; its latest settings wait here for the sound.
 const waiting = new Map();
 const timers = new Set();
+onMixerRewind(() => waiting.clear()); // or an effect that was just taken back would be put there again
 const isLive = (trackId, effectId) => Boolean(AudioEngineGlobal.get()?.mixerInserts?.get(trackId)?.effects?.has(effectId));
 
 function deliver(trackId, type, tries = 0) {

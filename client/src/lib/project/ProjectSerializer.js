@@ -38,6 +38,7 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal.js'; // ✅ NEW
 import { EngineStateSyncService } from '@/lib/services/EngineStateSyncService.js'; // ✅ NEW
 import { createDevStarterProjectTemplate } from '@/config/devStarterProject.js';
 import commandManager from '@/lib/commands/CommandManager';
+import { clearMixerHistory } from '@/store/mixerHistory';
 import { getCommandStack } from '@/features/piano_roll_v7/lib/tools/CommandStack';
 import { v4 as uuidv4 } from 'uuid'; // ✅ For unique ID generation
 
@@ -345,6 +346,7 @@ export class ProjectSerializer {
     getAutomationManager().clearAllLanes();
     // Undo must not write the notes of this project into the next one
     commandManager.clear();
+    clearMixerHistory();
     getCommandStack().clear();
     getScaleSystem().clearScale();
 

@@ -23,6 +23,7 @@ import { neighbourMarker } from '@/lib/utils/markers';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import EventBus from '@/lib/core/EventBus';
 import { usePanelsStore } from '@/store/usePanelsStore';
+import { canRedoFrom, canUndoFrom, redoMixerFrom, undoMixerFrom, useMixerHistory } from '@/store/mixerHistory';
 import { useCompactStudio, useShortScreen } from '@/hooks/useCompactStudio';
 import { useTimelineTouch } from './hooks/useTimelineTouch';
 import { PANEL_IDS } from '@/config/constants';
@@ -130,10 +131,18 @@ export function ArrangementPanelV2() {
   const addLoopRegion = useArrangementStore(state => state.addArrangementLoopRegion);
   const removeLoopRegion = useArrangementStore(state => state.removeArrangementLoopRegion);
   const updateLoopRegion = useArrangementStore(state => state.updateArrangementLoopRegion);
-  const undoArrangement = useArrangementStore(state => state.undo);
-  const redoArrangement = useArrangementStore(state => state.redo);
-  const canUndo = useArrangementStore(state => (state.history?.past?.length || 0) > 0);
-  const canRedo = useArrangementStore(state => (state.history?.future?.length || 0) > 0);
+  // A fader in a track header is the mixer's: the last thing moved here goes back first
+  const undoArrangement = useCallback(() => {
+    const { history, undo } = useArrangementStore.getState();
+    if (!undoMixerFrom(PANEL_IDS.ARRANGEMENT, history.past.at(-1)?.at)) undo();
+  }, []);
+  const redoArrangement = useCallback(() => {
+    const { history, redo } = useArrangementStore.getState();
+    if (!redoMixerFrom(PANEL_IDS.ARRANGEMENT, history.future[0]?.undoneAt)) redo();
+  }, []);
+  const faderMoved = useMixerHistory(canUndoFrom(PANEL_IDS.ARRANGEMENT)), faderUndone = useMixerHistory(canRedoFrom(PANEL_IDS.ARRANGEMENT));
+  const canUndo = useArrangementStore(state => (state.history?.past?.length || 0) > 0) || faderMoved;
+  const canRedo = useArrangementStore(state => (state.history?.future?.length || 0) > 0) || faderUndone;
   const setActivePatternId = useArrangementStore(state => state.setActivePatternId);
 
   // ✅ PHASE 1: Transport System Unification - Read only non-ticking playback flags in React

@@ -17,6 +17,7 @@ class CommandManager {
    */
   execute(command) {
     command.execute();
+    command.at = Date.now();
     this.history.push(command);
 
     if (this.history.length > this.maxHistorySize) {
@@ -44,6 +45,7 @@ class CommandManager {
 
     const command = this.history.pop();
     command.undo();
+    command.undoneAt = Date.now();
     this.redoStack.push(command);
     console.log(`Undone: ${command.getDescription()}`);
   }
@@ -59,6 +61,7 @@ class CommandManager {
 
     const command = this.redoStack.pop();
     command.execute();
+    command.at = Date.now();
     this.history.push(command);
     console.log(`Redone: ${command.getDescription()}`);
   }

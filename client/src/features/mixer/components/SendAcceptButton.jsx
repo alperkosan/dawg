@@ -14,6 +14,7 @@ import { ArrowUp } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { useLocale } from '@/store/useLocaleStore';
 import { wouldLoop } from '@/lib/audio/mixerRoutes';
+import { mixerStep } from '@/store/mixerHistory';
 import { SendKnob } from './SendKnob';
 import './SendAcceptButton.css';
 
@@ -83,7 +84,7 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
     // Default click: Add Parallel Send (Standard behavior)
     // If routing (Submix) is desired, use Right Click or Menu
     if (!isConnected) {
-      addSend(sourceTrack.id, targetTrack.id, 0.7, false);
+      mixerStep({ what: 'sendAdd', id: sourceTrack.id }, () => addSend(sourceTrack.id, targetTrack.id, 0.7, false));
     }
   };
 
@@ -109,34 +110,34 @@ export const SendAcceptButton = ({ targetTrack, sourceTrack }) => {
 
   const handleRouteToTrack = (e) => {
     e.stopPropagation();
-    routeToTrack(sourceTrack.id, targetTrack.id);
+    mixerStep({ what: 'output', id: sourceTrack.id }, () => routeToTrack(sourceTrack.id, targetTrack.id));
     setShowMenu(false);
   };
 
   const handleResetRouting = (e) => {
     e.stopPropagation();
     // Reset to master
-    routeToTrack(sourceTrack.id, 'master');
+    mixerStep({ what: 'output', id: sourceTrack.id }, () => routeToTrack(sourceTrack.id, 'master'));
     setShowMenu(false);
   };
 
   const isListening = (targetTrack.insertEffects || []).some((fx) => fx.type === 'Compressor' && fx.settings?.scEnable && fx.settings.scSourceId === sourceTrack.id);
   const handleSidechain = (e) => {
     e.stopPropagation();
-    setSidechain(targetTrack.id, isListening ? null : sourceTrack.id);
+    mixerStep({ what: 'sidechain', id: targetTrack.id }, () => setSidechain(targetTrack.id, isListening ? null : sourceTrack.id));
     setShowMenu(false);
   };
 
   const handleDisconnect = (e) => {
     e.stopPropagation();
-    removeSend(sourceTrack.id, targetTrack.id);
+    mixerStep({ what: 'sendRemove', id: sourceTrack.id }, () => removeSend(sourceTrack.id, targetTrack.id));
   };
 
-  const handleLevelChange = (level) => updateSendLevel(sourceTrack.id, targetTrack.id, level);
+  const handleLevelChange = (level) => mixerStep({ what: 'sendLevel', id: sourceTrack.id, held: true, of: targetTrack.id }, () => updateSendLevel(sourceTrack.id, targetTrack.id, level));
 
   const handlePreFaderToggle = (e) => {
     e.stopPropagation();
-    toggleSendPreFader(sourceTrack.id, targetTrack.id);
+    mixerStep({ what: 'sendTap', id: sourceTrack.id }, () => toggleSendPreFader(sourceTrack.id, targetTrack.id));
   };
 
   // Menu Component (Portaled to break stacking contexts)

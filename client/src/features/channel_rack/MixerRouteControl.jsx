@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { ExternalLink, Plus, Check } from 'lucide-react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { setGlobalCursor, clearGlobalCursor } from '@/lib/ui/cursorSystem';
 
 /**
@@ -19,7 +20,8 @@ export const MixerRouteControl = ({
 }) => {
   const mixerTracks = useMixerStore(state => state.mixerTracks);
   const addTrack = useMixerStore(state => state.addTrack);
-  const routeInstrumentToTrack = useInstrumentsStore(state => state.routeInstrumentToTrack);
+  const route = useInstrumentsStore(state => state.routeInstrumentToTrack);
+  const routeInstrumentToTrack = useCallback((id, trackId) => mixerStep({ what: 'instrument', id: trackId, held: true, of: id }, () => route(id, trackId)), [route]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [popoverPos, setPopoverPos] = useState(null);
@@ -214,12 +216,12 @@ export const MixerRouteControl = ({
   }, [onOpenInMixer, currentOption.id]);
 
   const handleCreateAndRoute = useCallback(() => {
-    const newTrackId = addTrack('track');
-    if (newTrackId) {
-      routeInstrumentToTrack(instrumentId, newTrackId);
-    }
+    mixerStep({ what: 'add' }, () => {
+      const newTrackId = addTrack('track');
+      if (newTrackId) route(instrumentId, newTrackId);
+    });
     setIsOpen(false);
-  }, [addTrack, routeInstrumentToTrack, instrumentId]);
+  }, [addTrack, route, instrumentId]);
 
   return (
     <>

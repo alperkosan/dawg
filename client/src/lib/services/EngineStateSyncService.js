@@ -281,12 +281,16 @@ export class EngineStateSyncService {
                         }
                     }
                 }
+                // One that was missing was added at the end
+                if (desiredEffects.length > 1) insert.arrangeEffects?.(desiredEffects.map(e => e?.id));
             }
 
             engine.mixerService?.connectOutputs(normalizedTracks);
             engine.mixerService?.connectSidechains(normalizedTracks);
 
             for (const track of normalizedTracks) {
+                const wanted = new Set(track.sends.map(send => send.busId)), running = engine.mixerInserts?.get(track.id);
+                for (const busId of [...(running?.sends?.keys?.() || [])]) if (!wanted.has(busId)) running.removeSend?.(busId);
                 if (!track.sends.length) continue;
                 const sourceInsert = ensureInsertForTrack(track);
                 if (!sourceInsert) continue;
@@ -306,7 +310,10 @@ export class EngineStateSyncService {
                         : false;
 
                     if (hasSend) {
-                        try { sourceInsert.setSendLevel(send.busId, level); } catch (e) { console.warn(e); }
+                        try {
+                            sourceInsert.setSendLevel(send.busId, level);
+                            sourceInsert.updateSendPreFader?.(send.busId, !!send.preFader);
+                        } catch (e) { console.warn(e); }
                         continue;
                     }
                     try {

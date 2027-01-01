@@ -16,6 +16,7 @@ import { EffectIcon } from '@/components/plugins/kit/EffectIcon';
 import React, { useState, useRef, memo, useCallback, useMemo } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
 import { MixerService } from '@/lib/services/MixerService';
+import { mixerStep } from '@/store/mixerHistory';
 import { Fader } from '@/components/controls/base/Fader';
 import { Knob } from '@/components/controls/base/Knob';
 import { MIN_DB, MAX_DB } from '@/lib/utils/levelScale';
@@ -75,12 +76,12 @@ const MixerChannelComponent = ({
 
   const handleVolumeChange = useCallback((value) => {
     MixerService.setTrackVolume(resolvedTrackId, value);
-    handleMixerParamChange(resolvedTrackId, 'volume', value);
+    mixerStep({ what: 'volume', id: resolvedTrackId, held: true }, () => handleMixerParamChange(resolvedTrackId, 'volume', value));
   }, [resolvedTrackId, handleMixerParamChange]);
 
   const handlePanChange = useCallback((normalizedPan) => {
     MixerService.setTrackPan(resolvedTrackId, normalizedPan);
-    handleMixerParamChange(resolvedTrackId, 'pan', normalizedPan);
+    mixerStep({ what: 'pan', id: resolvedTrackId, held: true }, () => handleMixerParamChange(resolvedTrackId, 'pan', normalizedPan));
   }, [resolvedTrackId, handleMixerParamChange]);
 
   const place = { kind: 'channel', channelId: resolvedTrackId, owner: track?.name || resolvedTrackId };
@@ -128,7 +129,7 @@ const MixerChannelComponent = ({
 
   const handleNameBlur = () => {
     if (editedName.trim() && editedName !== track.name) {
-      setTrackName(track.id, editedName.trim());
+      mixerStep({ what: 'name', id: track.id }, () => setTrackName(track.id, editedName.trim()));
     } else {
       setEditedName(track.name);
     }
@@ -281,7 +282,7 @@ const MixerChannelComponent = ({
           className={`mixer-channel-2__btn mixer-channel-2__btn--mute ${isMuted ? 'active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
-            toggleMute(track.id);
+            mixerStep({ what: 'mute', id: track.id }, () => toggleMute(track.id));
           }}
           title="Sustur (M)"
         >
@@ -307,7 +308,7 @@ const MixerChannelComponent = ({
           className={`mixer-channel-2__btn mixer-channel-2__btn--mono ${isMono ? 'active' : ''}`}
           onClick={(e) => {
             e.stopPropagation();
-            toggleMono(track.id);
+            mixerStep({ what: 'mono', id: track.id }, () => toggleMono(track.id));
           }}
           title={isMono ? 'Mono aktif (Stereo için tıkla)' : 'Mono kontrol'}
         >

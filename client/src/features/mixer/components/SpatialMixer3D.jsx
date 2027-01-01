@@ -13,9 +13,10 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { wheelTurn } from '@/lib/ui/wheelTurn';
-import { Eye, RotateCcw, Undo2 } from 'lucide-react';
+import { Eye, RotateCcw } from 'lucide-react';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 import { soloHeard, useMixerStore } from '@/store/useMixerStore';
+import { mixerMoment, mixerStep, recordMixerStep } from '@/store/mixerHistory';
 import { FIRST_VIEW, createStage, panToX, volumeToZ, xToPan, zToVolume } from '../stage/stageScene';
 import { SpectrumTaps } from '../stage/SpectrumTaps';
 import { findCovered, lostShare } from '../stage/masking';
@@ -84,7 +85,6 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const ringEl = useRef(null);
   const tipEl = useRef(null);
   const selectionRef = useRef(null);
-  const undoRef = useRef([]);
   const firstRef = useRef(null);
   const heldRef = useRef(null);
 
@@ -96,7 +96,6 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   const [covered, setCovered] = useState([]);
   const [lost, setLost] = useState({});
   const [touch, setTouch] = useState(null); // { id, freq, mode: 'look' | 'listen' | 'pull', gain, by }
-  const [undoCount, setUndoCount] = useState(0);
   const [comparing, setComparing] = useState(false);
   const [note, setNote] = useState(null);
   const [heldBand, setHeldBand] = useState(null);
@@ -120,18 +119,9 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
   Object.assign(live, { tracks, activeId: active?.id, hoveredId, draggingId, muted, soloed: heardInSolo || soloed, bands, space, covered, touch, visible: isVisible });
   useEffect(() => { stageRef.current?.wake(); });
 
-  // --- One gesture is one undo step, stored only if it changed something ---
-  const remember = useCallback((before) => {
-    if (JSON.stringify(before) === JSON.stringify(capture())) return;
-    undoRef.current = [...undoRef.current.slice(-49), before];
-    setUndoCount(undoRef.current.length);
-  }, []);
-  const undo = useCallback(() => {
-    const before = undoRef.current.pop();
-    if (before) restore(before);
-    setUndoCount(undoRef.current.length);
-  }, []);
-  const once = (action) => { const before = capture(); action(); remember(before); };
+  // --- One gesture is one step in the history of the mixer ---
+  const remember = useCallback((before, id = live.activeId) => recordMixerStep({ what: 'stage', id }, before), [live]);
+  const once = (action) => { const before = mixerMoment(); action(); remember(before); };
 
   // --- Hold to hear the mix as it was; letting go always brings the current one back ---
   const compare = useCallback((on) => {
@@ -241,13 +231,13 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       const body = id ? null : stage.touch(e);
       if (body) {
         live.onSelect?.(body.id);
-        drag = { body, before: capture(), x: e.clientX, y: e.clientY, timer: setTimeout(beginListen, HOLD_MS) };
+        drag = { body, before: mixerMoment(), x: e.clientX, y: e.clientY, timer: setTimeout(beginListen, HOLD_MS) };
         point(body);
         return;
       }
       if (!id) { drag = { x: e.clientX, y: e.clientY }; return; }
       if (last?.id === id && e.timeStamp - last.time < 340) {
-        const before = capture();
+        const before = mixerMoment();
         change(id, 'pan', 0);
         change(id, 'volume', 0);
         remember(before);
@@ -258,7 +248,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       live.onSelect?.(id);
       const track = live.tracks.find((t) => t.id === id);
       // Hold the orb where it was grabbed: a click alone moves nothing
-      drag = { id, before: capture(), at: stage.ground(e, id), px: panToX(track.pan), pz: volumeToZ(track.volume ?? 0), x: e.clientX, y: e.clientY, lastY: e.clientY };
+      drag = { id, before: mixerMoment(), at: stage.ground(e, id), px: panToX(track.pan), pz: volumeToZ(track.volume ?? 0), x: e.clientX, y: e.clientY, lastY: e.clientY };
     };
     const move = (e) => {
       if (drag?.body) {
@@ -310,7 +300,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       clearTimeout(drag?.timer);
       listen.stop();
       if (drag?.body) setTouch(null);
-      if (drag?.moved || drag?.mode === 'pull') remember(drag.before);
+      if (drag?.moved || drag?.mode === 'pull') remember(drag.before, drag.id);
       drag = null;
       setDraggingId(null);
       canvas.style.cursor = CURSORS.default;
@@ -321,9 +311,9 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
       const id = stage.pick(e) || stage.touch(e)?.id;
       const track = id && live.tracks.find((t) => t.id === id);
       if (!track) { stage.zoom(e.deltaY); return; }
-      wheel ||= { before: capture() };
+      wheel ||= { before: mixerMoment(), id };
       clearTimeout(wheel.timer);
-      wheel.timer = setTimeout(() => { remember(wheel.before); wheel = null; }, 400);
+      wheel.timer = setTimeout(() => { remember(wheel.before, wheel.id); wheel = null; }, 400);
       change(id, 'volume', Math.round(clamp((track.volume ?? 0) - wheelTurn(e) * (e.shiftKey ? 0.1 : 0.5), -60, 12) * 10) / 10);
     };
     const leave = () => { if (!drag) { setTouch(null); setHoveredId(null); } };
@@ -352,7 +342,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
     const el = e.currentTarget;
     el.focus();
     el.setPointerCapture(e.pointerId);
-    const start = { x: e.clientX, y: e.clientY, before: capture(), scale: selectionRef.current };
+    const start = { x: e.clientX, y: e.clientY, before: mixerMoment(), scale: selectionRef.current };
     const moved = (m) => start.scale && onMove(m.clientX - start.x, m.clientY - start.y, start.scale, m);
     const done = () => {
       ['pointermove', 'pointerup', 'pointercancel'].forEach((n, i) => el.removeEventListener(n, i ? done : moved));
@@ -410,19 +400,6 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
     const timer = setTimeout(() => setNote(null), 5000);
     return () => clearTimeout(timer);
   }, [note]);
-
-  // Ctrl+Z belongs to the stage while the pointer or the focus is in it
-  useEffect(() => {
-    const onKey = (e) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.key.toLowerCase() !== 'z' || !undoRef.current.length) return;
-      if (!rootRef.current?.matches(':hover, :focus-within') || /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      undo();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [undo]);
 
   if (error) {
     return (
@@ -524,9 +501,6 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
             ))}
           </div>
           <div className="spatial-mixer-3d__group">
-            <button type="button" className="spatial-mixer-3d__btn" disabled={!undoCount || comparing} onClick={undo} title={`${text.undo} (Ctrl+Z)`}>
-              <Undo2 size={12} /> {text.undo}
-            </button>
             <button
               type="button"
               className={`spatial-mixer-3d__btn ${comparing ? 'is-active' : ''}`}
@@ -569,7 +543,7 @@ const SpatialMixer3D = ({ tracks = [], trackIndexMap, activeChannelId, onSelectC
               <span className="spatial-mixer-3d__inspector-val" title={text.lostHint}>{text.lost(lost[shown.id].percent, name(lost[shown.id].by))}</span>
             )}
             <div className="spatial-mixer-3d__inspector-actions">
-              <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} onClick={() => toggleMute(shown.id)} title={`${text.mute} (M)`}>M</button>
+              <button type="button" aria-pressed={muted.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${muted.has(shown.id) ? 'is-mute' : ''}`} onClick={() => mixerStep({ what: 'mute', id: shown.id }, () => toggleMute(shown.id))} title={`${text.mute} (M)`}>M</button>
               <button type="button" aria-pressed={soloed.has(shown.id)} className={`spatial-mixer-3d__mini-btn ${soloed.has(shown.id) ? 'is-solo' : ''}`} onClick={() => toggleSolo(shown.id)} title={`${text.solo} (S)`}>S</button>
               <button type="button" className="spatial-mixer-3d__mini-btn" onClick={() => once(() => { change(shown.id, 'pan', 0); change(shown.id, 'volume', 0); })} title={text.reset} aria-label={text.reset}><RotateCcw size={10} /></button>
             </div>

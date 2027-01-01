@@ -11,6 +11,7 @@
 
 import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { wouldLoop } from '@/lib/audio/mixerRoutes';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useLocale } from '@/store/useLocaleStore';
@@ -102,7 +103,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
   const isEnabled = !effect.bypass;
 
   const handleWetDryChange = (value) => {
-    handleMixerEffectChange(track.id, effect.id, blend.key, value);
+    mixerStep({ what: 'fxMix', id: track.id, held: true, of: effect.id }, () => handleMixerEffectChange(track.id, effect.id, blend.key, value));
   };
 
   return (
@@ -135,7 +136,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           <button
             type="button"
             className={`effects-rack__power-btn ${isEnabled ? 'active' : ''}`}
-            onClick={() => handleMixerEffectToggle(track.id, effect.id)}
+            onClick={() => mixerStep({ what: 'fxPower', id: track.id }, () => handleMixerEffectToggle(track.id, effect.id))}
             title={isEnabled ? 'Bypass et' : 'Etkinleştir'}
           >
             <Power size={12} />
@@ -144,7 +145,7 @@ const SortableEffectItem = ({ effect, track, index, moveEffect }) => {
           <button
             type="button"
             className="effects-rack__delete-btn"
-            onClick={() => handleMixerEffectRemove(track.id, effect.id)}
+            onClick={() => mixerStep({ what: 'fxRemove', id: track.id }, () => handleMixerEffectRemove(track.id, effect.id))}
             title="Efekti kaldır"
           >
             <Trash2 size={12} />
@@ -258,7 +259,7 @@ export const EffectsRack = ({ track }) => {
   const effects = track.insertEffects || track.effects || [];
 
   const handleAddEffect = (effectType) => {
-    handleMixerEffectAdd(track.id, effectType);
+    mixerStep({ what: 'fxAdd', id: track.id }, () => handleMixerEffectAdd(track.id, effectType));
     markTried(`effect:${effectType}`);
     setShowAddMenu(false);
     setSearchQuery('');
@@ -267,7 +268,7 @@ export const EffectsRack = ({ track }) => {
 
   const moveEffect = (dragIndex, hoverIndex) => {
     if (typeof reorderEffect === 'function') {
-      reorderEffect(track.id, dragIndex, hoverIndex);
+      mixerStep({ what: 'fxOrder', id: track.id, held: true }, () => reorderEffect(track.id, dragIndex, hoverIndex));
     }
   };
 
@@ -417,7 +418,7 @@ export const EffectsRack = ({ track }) => {
             value={track.output || 'master'}
             onChange={(e) => {
               if (typeof routeToTrack === 'function') {
-                routeToTrack(track.id, e.target.value);
+                mixerStep({ what: 'output', id: track.id }, () => routeToTrack(track.id, e.target.value));
               }
             }}
           >

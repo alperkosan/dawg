@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import { Power, ChevronDown, Save, Trash2, GitCompareArrows, Sparkles } from 'lucide-react';
 import { PluginColorPalette, PluginAnimations, PluginTypography, PluginSpacingHeader } from '../PluginDesignSystem';
 import { useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { CURSORS } from '@/lib/ui/cursorSystem';
 
 // Preset Menüsü (Portal) Bileşeni - Değişiklik Yok
@@ -69,7 +70,7 @@ const PluginContainer = ({ trackId, effect, definition, children }) => {
   const handleCopyToB = () => handleMixerEffectChange(trackId, effect.id, '__copy_a_to_b');
   const handleBypass = (e) => {
     e.stopPropagation();
-    handleMixerEffectChange(trackId, effect.id, 'bypass', !effect.bypass);
+    mixerStep({ what: 'fxPower', id: trackId }, () => handleMixerEffectChange(trackId, effect.id, 'bypass', !effect.bypass));
   };
 
   const containerStyle = {

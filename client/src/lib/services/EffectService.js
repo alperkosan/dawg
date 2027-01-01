@@ -30,14 +30,15 @@ export class EffectService {
      * @param {string} trackId - Mixer track ID
      * @param {string} effectType - Effect type (e.g., 'Compressor', 'Delay')
      * @param {object} settings - Initial effect settings
+     * @param {string|null} id - The id it has in the project, so that both know it by one name
      * @returns {Promise<string|null>} Effect ID or null if failed
      */
-    static async addEffect(trackId, effectType, settings = {}) {
+    static async addEffect(trackId, effectType, settings = {}, id = null) {
         const engine = this._getEngine();
         if (!engine?.addEffectToInsert) return null;
 
         try {
-            const effectId = await engine.addEffectToInsert(trackId, effectType, settings);
+            const effectId = await engine.addEffectToInsert(trackId, effectType, settings, id);
 
             // Sync instruments connected to this insert
             const insert = engine.mixerInserts?.get(trackId);

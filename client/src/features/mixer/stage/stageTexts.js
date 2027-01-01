@@ -4,7 +4,7 @@ const TEXTS = {
   tr: {
     views: { front: 'Frekans', perspective: 'Sahne' }, viewLabel: 'Kamera açısı',
     zones: { 60: 'Dip', 250: 'Sıcaklık', 1000: 'Gövde', 4000: 'Netlik', 12000: 'Hava' },
-    undo: 'Geri al', compare: 'İlk hali', compareHint: 'Basılı tut: sahneyi açtığındaki miksi duy',
+    compare: 'İlk hali', compareHint: 'Basılı tut: sahneyi açtığındaki miksi duy',
     space: 'Mekân', mute: 'Sustur', solo: 'Solo', reset: 'Pan ve sesi sıfırla',
     clashes: 'Örtülen sesler', clean: 'Örtülen ses yok', makeRoom: 'Yer aç',
     roomHint: (by, hz) => `${by} kanalını ${hz} civarında 3 dB kısar`,
@@ -25,7 +25,7 @@ const TEXTS = {
   en: {
     views: { front: 'Frequency', perspective: 'Stage' }, viewLabel: 'Camera angle',
     zones: { 60: 'Sub', 250: 'Warmth', 1000: 'Body', 4000: 'Clarity', 12000: 'Air' },
-    undo: 'Undo', compare: 'Before', compareHint: 'Hold to hear the mix as it was when you opened the stage',
+    compare: 'Before', compareHint: 'Hold to hear the mix as it was when you opened the stage',
     space: 'Space', mute: 'Mute', solo: 'Solo', reset: 'Reset pan and volume',
     clashes: 'Covered sounds', clean: 'Nothing is covered', makeRoom: 'Make room',
     roomHint: (by, hz) => `Turns ${by} down by 3 dB around ${hz}`,

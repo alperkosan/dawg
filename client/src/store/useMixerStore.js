@@ -289,7 +289,7 @@ export const useMixerStore = create((set, get) => ({
       });
 
       // Create in AudioEngine (async) - use cloned settings here too
-      EffectService.addEffect(trackId, effectType, clonedSettings)
+      EffectService.addEffect(trackId, effectType, clonedSettings, tempId)
         .then(effectId => {
           console.log('🔄 [useMixerStore] AudioEngine returned effectId:', {
             tempId,

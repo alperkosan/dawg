@@ -10,6 +10,7 @@ import { MixerService } from '@/lib/services/MixerService';
 import { MIN_DB, MAX_DB, dbToPosition, positionToDb } from '@/lib/utils/levelScale';
 import { useLocale } from '@/store/useLocaleStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { mixerStep } from '@/store/mixerHistory';
 import { usePanelsStore } from '@/store/usePanelsStore';
 import { useArrangementTexts } from '../arrangementTexts';
 
@@ -78,8 +79,8 @@ function ChannelLevels({ channelId }) {
       pan={pan}
       max={MAX_DB}
       title={t.channel(channel.name || channelId)}
-      onVolume={(db) => { MixerService.setTrackVolume(channelId, db); handleMixerParamChange(channelId, 'volume', db); }}
-      onPan={(value) => { MixerService.setTrackPan(channelId, value); handleMixerParamChange(channelId, 'pan', value); }}
+      onVolume={(db) => { MixerService.setTrackVolume(channelId, db); mixerStep({ what: 'volume', id: channelId, held: true }, () => handleMixerParamChange(channelId, 'volume', db)); }}
+      onPan={(value) => { MixerService.setTrackPan(channelId, value); mixerStep({ what: 'pan', id: channelId, held: true }, () => handleMixerParamChange(channelId, 'pan', value)); }}
       onVolumeMenu={menu(volumeTarget, channel.volume ?? 0)}
       onPanMenu={menu(panTarget, channel.pan ?? 0)}
     />
