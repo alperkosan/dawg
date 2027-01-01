@@ -7,6 +7,7 @@ import { joinPlan, joinRow, sourceAt } from '@/lib/utils/joinClips';
 import { patternSteps } from '@/lib/automation/automationValues';
 import { clipsAfterLength, nextPatternName, withNotes } from '@/lib/utils/patternUtils.js';
 import { laneOf } from '@/lib/ui/lanes';
+import { silentTracks } from '@/lib/utils/clipPlace';
 import { getAutomationManager } from '@/lib/automation/AutomationManager';
 import { create } from 'zustand';
 import { nanoid } from 'nanoid';
@@ -117,15 +118,17 @@ const otherSwitches = (tracks, next = tracks) => ['muted', 'solo'].some(name => 
   return on(tracks) !== on(next);
 });
 
-/** Mute and solo of the tracks into their sound. */
+/**
+ * Mute and solo of the tracks into their sound, by the rule of their patterns: with a solo only soloed tracks are heard. All
+ * of it is `userMuted`; `soloMuted` of these inserts belongs to the solo of the mixer, which may be on at the same time.
+ */
 function settleTrackSwitches({ arrangementTracks, _audioEngine, _trackChannelMap }) {
   const inserts = (_audioEngine || AudioEngineGlobal.get())?.mixerInserts;
-  const anySolo = arrangementTracks.some(t => t.solo);
+  const silent = silentTracks(arrangementTracks);
   for (const track of arrangementTracks) {
     const insert = inserts?.get(_trackChannelMap.get(track.id));
     if (typeof insert?.setSoloMute !== 'function') continue;
-    insert.userMuted = Boolean(track.muted);
-    insert.soloMuted = anySolo && !track.solo;
+    insert.userMuted = silent.has(track.id);
     insert._updateEffectiveMute();
   }
 }
@@ -1773,16 +1776,11 @@ export const useArrangementStore = create(arrangementStoreOrchestrator((set, get
         const linearGain = Math.max(0, Math.min(2, typeof track.volume === 'number' ? track.volume : 1.0));
         insert.setGain(linearGain);
         insert.setPan(track.pan || 0);
-        const anySolo = tracks.some(t => t.solo);
-        if (typeof insert.setSoloMute === 'function') {
-          insert.userMuted = Boolean(track.muted);
-          insert.soloMuted = anySolo && !track.solo;
-          insert._updateEffectiveMute();
-        }
       }
     }
 
     set({ _trackChannelMap: trackChannelMap, _audioEngine: audioEngine });
+    settleTrackSwitches(get());
     console.log(`🎛️ Synced ${tracks.length} arrangement tracks to audio engine`);
   },
 

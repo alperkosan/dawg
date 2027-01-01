@@ -1,3 +1,4 @@
+import { clampVelocity, velocityOf } from '@/lib/utils/velocity';
 import React, { useRef, useEffect, useLayoutEffect, useState, useMemo, useCallback } from 'react';
 import { BASE_STEP_WIDTH, MAX_ZOOM_X, MAX_ZOOM_Y, usePianoRollEngine } from './usePianoRollEngine';
 import { followsSession } from '@/features/sessions/useSessions';
@@ -871,8 +872,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
             noteIds.forEach(noteId => {
                 const note = noteInteractions.notes.find(n => n.id === noteId);
                 if (note) {
-                    const currentVelocity = note.velocity || 100;
-                    const newVelocity = Math.max(1, Math.min(127, currentVelocity + velocityChange));
+                    const newVelocity = clampVelocity(velocityOf(note) + velocityChange);
                     noteInteractions.updateNoteVelocity?.(noteId, newVelocity);
                 }
             });
@@ -1595,9 +1595,7 @@ function PianoRoll({ isVisible: panelVisibleProp = true }) {
 
                 // ±10% velocity variation
                 const velocityVariation = (Math.random() - 0.5) * 0.2;
-                const newVelocity = Math.max(1, Math.min(127,
-                    Math.round(note.velocity + velocityVariation * 127)
-                ));
+                const newVelocity = clampVelocity(velocityOf(note) + velocityVariation * 127);
 
                 noteInteractions.updateNote(note.id, {
                     startTime: newTime,

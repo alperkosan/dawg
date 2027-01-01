@@ -35,7 +35,7 @@ import { useSampleDrop } from './hooks/useSampleDrop';
 import { useChannelEditing } from './hooks/useChannelEditing';
 import { notesInCell } from '@/lib/utils/stepCells';
 import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
-import { velocityOf } from '@/lib/rendering/worker/renderers/channelRackGridRenderer';
+import { velocityOf } from '@/lib/utils/velocity';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 
 const VIRTUAL_STEPS_BUFFER = 64;

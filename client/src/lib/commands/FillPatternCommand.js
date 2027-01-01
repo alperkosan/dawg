@@ -17,8 +17,9 @@ export class FillPatternCommand extends Command {
     }
 
     execute() {
-        const activePatternId = useArrangementStore.getState().activePatternId;
+        const activePatternId = this.patternId || useArrangementStore.getState().activePatternId; // once more: where it was done
         if (!activePatternId) return;
+        const again = Boolean(this.patternId);
         this.patternId = activePatternId;
 
         const activePattern = useArrangementStore.getState().patterns[activePatternId];
@@ -52,8 +53,8 @@ export class FillPatternCommand extends Command {
         let newNotes = this.clearExisting ? [] : [...currentNotes];
 
         // Generate notes
-        const notesToAdd = [];
-        for (let step = 0; step < patternLengthInSteps; step += this.intervalSteps) {
+        const notesToAdd = again ? [...this.addedNotes] : []; // the same notes, as later steps know them by their ids
+        for (let step = 0; !again && step < patternLengthInSteps; step += this.intervalSteps) {
             // Check collision
             if (!this.clearExisting && notesInCell(currentNotes, step).length > 0) {
                 continue;

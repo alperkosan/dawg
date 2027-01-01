@@ -1,6 +1,7 @@
 import { Command } from './Command';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
+import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { mixerMoment, rewindMixer } from '@/store/mixerHistory';
 import EventBus from '../core/EventBus.js';
@@ -34,25 +35,44 @@ export class RemoveChannelCommand extends Command {
     if (!instrument) return;
     // First its mixer channel: the sound of the instrument is built into that one
     rewindMixer(this.mix.after, this.mix.before);
+    // Without one (deleted in the mixer since) it plays into the master, like every instrument whose channel goes
+    const { mixerTracks } = useMixerStore.getState();
+    const back = mixerTracks.some((track) => track.id === instrument.mixerTrackId) ? instrument : { ...instrument, mixerTrackId: 'master' };
     useInstrumentsStore.setState(({ instruments, channelOrder }) => ({
-      instruments: instruments.some((each) => each.id === id) ? instruments : [...instruments.slice(0, index), instrument, ...instruments.slice(index)],
+      instruments: instruments.some((each) => each.id === id) ? instruments : [...instruments.slice(0, index), back, ...instruments.slice(index)],
       channelOrder: place < 0 ? channelOrder : putAt(channelOrder, place, id),
     }));
     this._notesBack();
     usePlaybackStore.getState().updateLoopLength();
   }
 
-  /** What was not touched since is again exactly what it was, its length too. Into the rest only the notes go back. */
+  /**
+   * A pattern that is as the deletion left it is again exactly what it was, its length too. Into the others only the notes go
+   * back. A clip the deletion made shorter gets its length back unless it was given another one; one that was cut stays cut.
+   */
   _notesBack() {
-    const { patterns, arrangementClips, setPatternData, _notifyArrangementChanged } = useArrangementStore.getState();
-    const same = this.patterns.filter((pattern) => patterns[pattern.id] === pattern.after), notes = ({ before }) => before.data[this.id];
-    if (same.length === this.patterns.length && arrangementClips === this.clips.after) {
-      useArrangementStore.setState({ patterns: { ...patterns, ...Object.fromEntries(same.map(({ id, before }) => [id, before])) }, arrangementClips: this.clips.before });
-      _notifyArrangementChanged({ type: 'patternLength' });
-    } else {
-      setPatternData(Object.fromEntries(this.patterns.filter(({ id }) => patterns[id]).map((pattern) => [pattern.id, { ...patterns[pattern.id].data, [this.id]: notes(pattern) }])));
+    const store = useArrangementStore, { patterns, arrangementClips: now, _notifyArrangementChanged } = store.getState();
+    const exact = {}, merged = {}, spans = {};
+    for (const { id, before, after } of this.patterns) {
+      if (!patterns[id]) continue;
+      if (patterns[id] === after || JSON.stringify(patterns[id]) === JSON.stringify(after)) { exact[id] = before; continue; }
+      merged[id] = { ...patterns[id].data, [this.id]: before.data[this.id] };
+      if (before.settings?.keepSilence) spans[id] = before.settings.length;
     }
-    for (const pattern of this.patterns) if (patterns[pattern.id] && notes(pattern)?.length) EventBus.emit('NOTES_ADDED', { patternId: pattern.id, instrumentId: this.id, notes: notes(pattern) });
+    store.setState({ patterns: { ...patterns, ...exact } });
+    store.getState().setPatternData(merged, spans);
+
+    const [was, left, held] = [this.clips.before, this.clips.after, now].map((clips) => new Map(clips.map((clip) => [clip.id, clip])));
+    const clips = store.getState().arrangementClips.map((clip) => {
+      const before = was.get(clip.id);
+      if (!before) return clip; // put there since: it follows its pattern
+      const { duration } = held.get(clip.id);
+      const wanted = duration === left.get(clip.id)?.duration ? before.duration : duration;
+      return clip.duration === wanted ? clip : { ...clip, duration: wanted };
+    });
+    store.setState({ arrangementClips: clips });
+    _notifyArrangementChanged({ type: 'patternLength' });
+    for (const { id, before } of this.patterns) if (patterns[id] && before.data[this.id]?.length) EventBus.emit('NOTES_ADDED', { patternId: id, instrumentId: this.id, notes: before.data[this.id] });
   }
 
   getDescription() {

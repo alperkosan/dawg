@@ -17,7 +17,7 @@ export class DeleteNoteCommand extends Command {
    * Notayı state'ten kaldırır.
    */
   execute() {
-    const activePatternId = useArrangementStore.getState().activePatternId;
+    const activePatternId = this.patternId || useArrangementStore.getState().activePatternId; // once more: where it was done
     if (!activePatternId || !this.note) return;
     this.patternId = activePatternId;
 

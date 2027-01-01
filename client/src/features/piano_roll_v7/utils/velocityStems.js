@@ -1,3 +1,5 @@
+import { clampVelocity } from '@/lib/utils/velocity';
+
 /**
  * Layout of the velocity lane: every note gets its own slim stem. Notes that
  * start together (a chord, a strum) stand side by side instead of on top of
@@ -13,7 +15,7 @@ export const VELOCITY_RANGE = 0.8;
 
 /** Where the top of a stem is drawn, and the velocity that is meant by a place in the lane. */
 export const velocityTop = (velocity, height) => height * (1 - (velocity / 127) * VELOCITY_RANGE);
-export const velocityAt = (y, height) => Math.max(1, Math.min(127, Math.round(((1 - y / height) / VELOCITY_RANGE) * 127)));
+export const velocityAt = (y, height) => clampVelocity(((1 - y / height) / VELOCITY_RANGE) * 127);
 
 /** @returns {{groups: Array<{x:number, end:number, stems:Array<{note:object,x:number,width:number}>}>}} */
 export function layoutVelocityStems(notes, stepWidth) {

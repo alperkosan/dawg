@@ -3,6 +3,11 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import UnifiedGridCanvas from '@/features/channel_rack/UnifiedGridCanvas';
 import commandManager from '@/lib/commands/CommandManager';
+import { AddNoteCommand } from '@/lib/commands/AddNoteCommand';
+import { DeleteNoteCommand } from '@/lib/commands/DeleteNoteCommand';
+import { FillPatternCommand } from '@/lib/commands/FillPatternCommand';
+import { velocityAt } from '@/features/piano_roll_v7/utils/velocityStems';
+import { clampVelocity, velocityOf } from '@/lib/utils/velocity';
 import { SetVelocityCommand } from '@/lib/commands/SetVelocityCommand';
 import EventBus from '@/lib/core/EventBus.js';
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
@@ -48,6 +53,38 @@ describe('the velocity of a hit', () => {
     useArrangementStore.setState({ patterns: {} });
     expect(() => commandManager.undo()).not.toThrow();
   });
+});
+
+describe('steps done once more', () => {
+  const hat = () => song().patterns.p.data.hat.map(({ time, velocity }) => [time, velocity]);
+  const twice = (...commands) => { commands.forEach((make) => commandManager.execute(make())); const done = hat(); commands.forEach(() => commandManager.undo()); return done; };
+  const again = (n) => { for (let i = 0; i < n; i++) commandManager.redo(); return hat(); };
+  const last = () => song().patterns.p.data.hat.at(-1);
+
+  it('a new hit keeps the velocity it was given, and one that was deleted is gone again', () => {
+    const before = hat();
+    const done = twice(() => new AddNoteCommand('hat', 12), () => Object.assign(new SetVelocityCommand('p', 'hat', [last()]), { velocity: 30 }));
+    expect(done.at(-1)).toEqual([12, 30]);
+    expect(hat()).toEqual(before);
+    expect(again(2)).toEqual(done);
+    commandManager.undo(); commandManager.undo(); commandManager.clear();
+    expect(twice(() => new AddNoteCommand('hat', 12), () => new DeleteNoteCommand('hat', last()))).toEqual(before);
+    expect(again(2)).toEqual(before);
+  });
+
+  it('also after the pattern was filled, and in the pattern where it was done', () => {
+    const before = hat(), done = twice(() => new FillPatternCommand('hat', 2), () => new DeleteNoteCommand('hat', last()));
+    useArrangementStore.setState({ patterns: { ...song().patterns, q: { id: 'q', name: 'q', data: {}, settings: { length: 16 } } }, activePatternId: 'q' });
+    expect(hat()).toEqual(before);
+    expect(again(2)).toEqual(done);
+    expect(song().patterns.q.data).toEqual({});
+  });
+});
+
+it('no way of writing a velocity ends at 1, which would be the loudest', () => {
+  expect([-5, 0, 1, 1.4, 2, 64.6, 300].map(clampVelocity)).toEqual([2, 2, 2, 2, 2, 65, 127]);
+  expect([{ velocity: 0.5 }, { velocity: 1 }, { velocity: 2 }, {}, undefined].map(velocityOf)).toEqual([63.5, 127, 2, 100, 100]);
+  expect(velocityAt(1000, 100)).toBe(2);
 });
 
 describe('Alt + drag in the rack', () => {

@@ -47,6 +47,9 @@ export class AddNoteCommand extends Command {
       return;
     }
 
+    // Done once more after an undo: the same note, as the steps after this one know it by its id
+    if (this.note) return this._add(this.patternId);
+
     // ✅ Step Sequencer mode - create note with oval behavior
     const activePatternId = useArrangementStore.getState().activePatternId;
     if (!activePatternId) return;
@@ -147,23 +150,16 @@ export class AddNoteCommand extends Command {
       visualLength: gateLengthInSteps
     };
 
-    this.patternId = activePatternId;
-    const newNotes = [...currentNotes, this.note];
-    useArrangementStore.getState().updatePatternNotes(activePatternId, this.instrumentId, newNotes);
-    usePlaybackStore.getState().updateLoopLength();
+    this._add(activePatternId);
+  }
 
-    // ✅ CRITICAL FIX: Notify PlaybackManager via EventBus
-    console.log('📝 AddNoteCommand - Emitting NOTE_ADDED:', {
-      patternId: activePatternId,
-      instrumentId: this.instrumentId,
-      note: this.note,
-      totalNotes: newNotes.length
-    });
-    EventBus.emit('NOTE_ADDED', {
-      patternId: activePatternId,
-      instrumentId: this.instrumentId,
-      note: this.note
-    });
+  _add(patternId) {
+    this.patternId = patternId;
+    const pattern = useArrangementStore.getState().patterns[patternId];
+    if (!pattern) return;
+    useArrangementStore.getState().updatePatternNotes(patternId, this.instrumentId, [...(pattern.data[this.instrumentId] || []), this.note]);
+    usePlaybackStore.getState().updateLoopLength();
+    EventBus.emit('NOTE_ADDED', { patternId, instrumentId: this.instrumentId, note: this.note });
   }
 
   /**

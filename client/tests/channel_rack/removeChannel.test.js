@@ -4,6 +4,7 @@ import { MixerInsert } from '@/lib/core/MixerInsert';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { EngineStateSyncService } from '@/lib/services/EngineStateSyncService';
 import commandManager from '@/lib/commands/CommandManager';
+import { AddNoteCommand } from '@/lib/commands/AddNoteCommand';
 import { RemoveChannelCommand } from '@/lib/commands/RemoveChannelCommand';
 import { clearMixerHistory, mixerStep, undoMixer } from '@/store/mixerHistory';
 import { useMixerStore } from '@/store/useMixerStore';
@@ -132,5 +133,42 @@ describe('a channel deleted from the rack', () => {
     expect(b.data.lead).toBeUndefined();
     expect(Object.keys(song().patterns)).toEqual(['a', 'c']);
     expect(song().patterns.a.data.lead).toHaveLength(2);
+  });
+
+  it('plays into the master if its mixer channel was deleted meanwhile, and keeps its row', () => {
+    remove('kick');
+    mixer().removeTrack('drums');
+    commandManager.undo();
+    expect(rack().instruments.map((i) => [i.id, i.mixerTrackId])).toEqual([['kick', 'master'], ['layer', 'master'], ['lead', 'solo']]);
+  });
+
+  it('a cut clip stays cut and a whole one whole, also when another edit was made and taken back', () => {
+    const long = { ...song().patterns.a, settings: { length: 64 } };
+    const clip = (id, startTime, duration) => ({ id, type: 'pattern', patternId: 'a', trackId: 't', startTime, duration });
+    useArrangementStore.setState({ patterns: { ...song().patterns, a: long }, arrangementClips: [clip('whole', 0, 16), clip('cut', 20, 4)] });
+    const whole = picture(), lengths = () => song().arrangementClips.map((c) => c.duration);
+    remove('lead');
+    expect(lengths()).toEqual([4, 4]);
+    commandManager.execute(new AddNoteCommand('kick', 8)); commandManager.undo(); commandManager.undo();
+    expect(lengths()).toEqual([16, 4]);
+    expect(picture()).toEqual(whole);
+    remove('lead');
+    commandManager.execute(new AddNoteCommand('kick', 8));
+    useArrangementStore.setState({ arrangementClips: [...song().arrangementClips.map((c) => (c.id === 'cut' ? { ...c, startTime: 40 } : c)), clip('new', 60, 4)] });
+    commandManager.history.pop(); commandManager.undo(); // the hit stays
+    expect(lengths()).toEqual([16, 4, 16]);
+    expect(song().patterns.a.data.kick).toHaveLength(2);
+  });
+
+  it('a pattern with silence at its end keeps it, whatever was moved since', () => {
+    const quiet = { ...song().patterns.a, settings: { length: 128, keepSilence: true } };
+    useArrangementStore.setState({ patterns: { ...song().patterns, a: quiet }, arrangementClips: [{ id: 'clip', type: 'pattern', patternId: 'a', trackId: 't', startTime: 0, duration: 32 }] });
+    for (const since of [() => {}, () => song().updatePatternNotes('a', 'kick', [note('k1', 0), note('k9', 8)])]) {
+      remove('lead'); since();
+      useArrangementStore.setState({ arrangementClips: song().arrangementClips.map((c) => ({ ...c, startTime: c.startTime + 4 })) });
+      commandManager.undo();
+      expect(song().patterns.a.settings).toEqual({ length: 128, keepSilence: true });
+      expect(song().arrangementClips[0].duration).toBe(32);
+    }
   });
 });

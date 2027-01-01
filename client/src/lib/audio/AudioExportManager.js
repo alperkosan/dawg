@@ -5,6 +5,7 @@
  * Supports pattern-to-audio, batch processing, and file management
  */
 
+import { silentTracks } from '../utils/clipPlace.js';
 import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { writeWavFile } from './wavWriter.js';
 import { busesFedBy } from './mixerRoutes.js';
@@ -1255,8 +1256,7 @@ export class AudioExportManager {
     const { arrangementClips, arrangementTracks, patterns } = useArrangementStore.getState();
     const { includeEffects = true, sampleRate = 44100, bpm = usePlaybackStore.getState().bpm || 120 } = options;
 
-    const anySolo = arrangementTracks.some((track) => track.solo);
-    const silent = new Set(arrangementTracks.filter((t) => t.muted || (anySolo && !t.solo)).map((t) => t.id));
+    const silent = silentTracks(arrangementTracks);
     // A solo in the mixer also silences recordings that play outside the mixer channels
     const mixerSolo = useMixerStore.getState().soloedChannels.size > 0;
     const { buildLiveConsolidationSnapshot, consolidationService, playedNow, songOrder } = await import('./ConsolidationService');

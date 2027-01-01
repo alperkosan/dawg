@@ -37,6 +37,7 @@ import { channelRackGridRenderer } from '@/lib/rendering/worker/renderers/channe
 import { ROW_HEIGHT, STEP_WIDTH } from '@/lib/rendering/channelRackMetrics';
 import { renderManager } from '@/services/CanvasRenderManager';
 import { createPortal } from 'react-dom';
+import { clampVelocity } from '@/lib/utils/velocity';
 import { CURSORS, clearGlobalCursor, setGlobalCursor } from '@/lib/ui/cursorSystem';
 import { shadeRgb, shadeStrength } from '@/lib/rendering/themeInk';
 
@@ -46,9 +47,6 @@ const readDevicePixelRatio = () => {
   }
   return window.devicePixelRatio || 1;
 };
-
-/** From 2: the instruments read 0 to 1 as a share of the whole, so a 1 would be as loud as it gets */
-const QUIETEST = 2, LOUDEST = 127;
 
 const UnifiedGridCanvas = React.memo(({
   instruments = [],
@@ -682,7 +680,7 @@ const UnifiedGridCanvas = React.memo(({
     const over = { x: rect.left + (step + 0.5) * STEP_WIDTH - (scrollXRef?.current || 0), y: rect.top + row * ROW_HEIGHT - (scrollYRef?.current || 0) + 4 };
     const move = (ev) => {
       if (ev.buttons === 0) return letGo();
-      const velocity = Math.max(QUIETEST, Math.min(LOUDEST, hit.from + startY - ev.clientY));
+      const velocity = clampVelocity(hit.from + startY - ev.clientY);
       hit.hear(velocity);
       setGrip({ ...over, velocity });
     };

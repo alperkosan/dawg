@@ -6,7 +6,7 @@ const ids = (list) => list.map((note) => note.id);
 
 describe('velocity stems', () => {
     it('draws a stem up to the place that was pointed at', () => {
-        for (const velocity of [1, 40, 100, 127]) expect(velocityAt(velocityTop(velocity, 100), 100)).toBe(velocity);
+        for (const velocity of [2, 40, 100, 127]) expect(velocityAt(velocityTop(velocity, 100), 100)).toBe(velocity);
         expect(velocityAt(0, 100)).toBe(127);
     });
 

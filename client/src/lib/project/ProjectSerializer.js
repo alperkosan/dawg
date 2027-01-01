@@ -347,6 +347,7 @@ export class ProjectSerializer {
     getAutomationManager().clearAllLanes();
     // Undo must not write the notes of this project into the next one
     commandManager.clear();
+    useArrangementStore.setState(({ history }) => ({ history: { ...history, past: [], future: [] }, selectedClipIds: [] }));
     clearMixerHistory();
     getCommandStack().clear();
     getScaleSystem().clearScale();

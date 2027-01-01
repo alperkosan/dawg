@@ -6,6 +6,7 @@
  * @version 3.0.0
  */
 
+import { clampVelocity, velocityOf } from '@/lib/utils/velocity';
 import { wheelTurn } from '@/lib/ui/viewMotion';
 import { useReducer, useCallback, useRef, useEffect, useMemo, useState } from 'react';
 import { loadPianoRollPrefs, savePianoRollPrefs } from '@/features/piano_roll_v7/lib/pianoRollPrefs';
@@ -339,7 +340,7 @@ export function useNoteInteractionsV3({
         }
 
         if (typeof velocity === 'number' && Number.isFinite(velocity)) {
-            const clampedVel = Math.max(1, Math.min(127, Math.round(velocity)));
+            const clampedVel = clampVelocity(velocity);
             if (lastNoteVelocityRef.current !== clampedVel) {
                 lastNoteVelocityRef.current = clampedVel;
                 patch.lastNoteVelocity = clampedVel;
@@ -2308,7 +2309,7 @@ export function useNoteInteractionsV3({
 
 
     const updateNoteVelocity = useCallback((noteId, velocity, skipUndo = false) => {
-        const clamped = Math.max(1, Math.min(127, Math.round(velocity)));
+        const clamped = clampVelocity(velocity);
         rememberNoteIntent({ velocity: clamped });
         updateNote(noteId, { velocity: clamped }, skipUndo);
     }, [updateNote, rememberNoteIntent]);
@@ -2334,7 +2335,7 @@ export function useNoteInteractionsV3({
         if (skipUndo || !commandStackRef.current) {
             const updatesMap = new Map();
             entries.forEach(([noteId, vel]) => {
-                const clamped = Math.max(1, Math.min(127, Math.round(vel)));
+                const clamped = clampVelocity(vel);
                 const existing = currentNotes.find(n => n.id === noteId);
                 if (existing && (existing.velocity ?? 100) !== clamped) {
                     updatesMap.set(noteId, { velocity: clamped });
@@ -2351,7 +2352,7 @@ export function useNoteInteractionsV3({
         entries.forEach(([noteId, vel]) => {
             const note = currentNotes.find(n => n.id === noteId);
             if (!note) return;
-            const clamped = Math.max(1, Math.min(127, Math.round(vel)));
+            const clamped = clampVelocity(vel);
             const origVel = initialVelocities?.get?.(noteId) ?? (note.velocity ?? 100);
             if (origVel === clamped) return;
             noteUpdates.push({
@@ -2429,7 +2430,7 @@ export function useNoteInteractionsV3({
         if (notesToUpdate.length === 0) return;
 
         // Remember adjusted velocity for subsequent painted notes
-        const sampleNewVel = Math.max(1, Math.min(127, (notesToUpdate[0].velocity || 100) + velocityChange));
+        const sampleNewVel = clampVelocity(velocityOf(notesToUpdate[0]) + velocityChange);
         rememberNoteIntent({ velocity: sampleNewVel });
 
         // ✅ COMMAND STACK: Use BatchUpdateNotesCommand for all velocity updates
@@ -2438,8 +2439,7 @@ export function useNoteInteractionsV3({
             // Prepare note updates for BatchUpdateNotesCommand
             const noteUpdates = notesToUpdate.map(note => {
                 const oldState = { ...note };
-                const currentVelocity = note.velocity || 100;
-                const newVelocity = Math.max(1, Math.min(127, currentVelocity + velocityChange));
+                const newVelocity = clampVelocity(velocityOf(note) + velocityChange);
                 const newState = { ...note, velocity: newVelocity };
                 return { noteId: note.id, oldState, newState };
             });
@@ -2479,8 +2479,7 @@ export function useNoteInteractionsV3({
             // Fallback if CommandStack not available - use batch update
             const updatesMap = new Map();
             notesToUpdate.forEach(note => {
-                const currentVelocity = note.velocity || 100;
-                const newVelocity = Math.max(1, Math.min(127, currentVelocity + velocityChange));
+                const newVelocity = clampVelocity(velocityOf(note) + velocityChange);
                 updatesMap.set(note.id, { velocity: newVelocity });
             });
             _updateNotes(updatesMap);

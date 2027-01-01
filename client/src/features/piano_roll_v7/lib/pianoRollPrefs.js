@@ -1,3 +1,5 @@
+import { clampVelocity } from '@/lib/utils/velocity';
+
 /**
  * Persistent user preferences for Piano Roll v7.
  * Remembers tool, snap grid, musical scale, zoom, panel visibility,
@@ -118,7 +120,7 @@ function sanitizePrefs(raw) {
         : null,
     lastNoteVelocity:
       typeof raw.lastNoteVelocity === 'number' && Number.isFinite(raw.lastNoteVelocity)
-        ? Math.max(1, Math.min(127, Math.round(raw.lastNoteVelocity)))
+        ? clampVelocity(raw.lastNoteVelocity)
         : DEFAULT_PIANO_ROLL_PREFS.lastNoteVelocity,
   };
 }

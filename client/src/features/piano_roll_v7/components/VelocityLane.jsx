@@ -1,3 +1,4 @@
+import { clampVelocity, velocityOf } from '@/lib/utils/velocity';
 import { wheelTurn } from '@/lib/ui/viewMotion';
 import React, { useRef, useEffect, useCallback, useMemo } from 'react';
 import { useLocale } from '@/store/useLocaleStore';
@@ -372,7 +373,7 @@ function VelocityLane({
                 const diffBatch = new Map();
                 notesToAdjust.forEach((note, index) => {
                     const startVel = startVelocities[index].velocity;
-                    const newVelocity = Math.max(1, Math.min(127, Math.round(startVel + velocityChange)));
+                    const newVelocity = clampVelocity(startVel + velocityChange);
                     if (lastSentVelocities.get(note.id) !== newVelocity) {
                         lastSentVelocities.set(note.id, newVelocity);
                         diffBatch.set(note.id, newVelocity);
@@ -464,8 +465,7 @@ function VelocityLane({
                     selectedNoteIds.forEach(noteId => {
                         const note = notes.find(n => n.id === noteId);
                         if (note) {
-                            const currentVelocity = note.velocity || 100;
-                            const newVelocity = Math.max(1, Math.min(127, currentVelocity + change));
+                            const newVelocity = clampVelocity(velocityOf(note) + change);
                             onNoteVelocityChange?.(noteId, newVelocity);
                         }
                     });

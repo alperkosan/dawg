@@ -4,6 +4,7 @@
  */
 
 import { cellOf, showsAsPads } from '../../../utils/stepCells.js';
+import { velocityOf } from '../../../utils/velocity.js';
 import { hair, horizontals, scaleOf, snap, verticals } from '../../crisp.js';
 import { ROW_HEIGHT, STEP_WIDTH } from '../../channelRackMetrics.js';
 
@@ -312,12 +313,6 @@ function drawFreeHits(ctx, notes, padY, scrollX, viewportWidth, color, scale) {
       drawHit(ctx, x, padY, width, note, color, scale);
     }
   });
-}
-
-/** 0 to 127 however the note stores it */
-export function velocityOf(note) {
-  const raw = typeof note.velocity === 'number' ? note.velocity : 100;
-  return raw <= 1 ? raw * 127 : raw;
 }
 
 /** How much of the pad a hit fills; even the quietest one can be seen */

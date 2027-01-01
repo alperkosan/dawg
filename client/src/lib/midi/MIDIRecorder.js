@@ -14,6 +14,7 @@
  * - Undo/redo support
  */
 
+import { clampVelocity } from '@/lib/utils/velocity';
 import { swingAt, swingOf, unswung } from '@/lib/audio/swing';
 import { getMIDIDeviceManager, MIDI_MESSAGE_TYPE } from './MIDIDeviceManager';
 import { Metronome } from '@/lib/audio/Metronome.js';
@@ -621,7 +622,7 @@ export class MIDIRecorder {
         });
 
         if (type === 'noteOn' && velocity > 0) {
-            this.handleNoteOn(note, velocity, quantizedStep, timestamp);
+            this.handleNoteOn(note, clampVelocity(velocity), quantizedStep, timestamp);
         } else {
             this.handleNoteOff(note, quantizedStep, timestamp);
         }
