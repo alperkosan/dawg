@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { findNotes, trackPitch } from '@/lib/listening/melody';
 
 const RATE = 44100;
-/** A voice with overtones. `sung`: [begins, lasts, note, { from, shake }], sliding in from `from` and trembling by `shake` semitones */
+/** A voice with overtones. `sung`: [begins, lasts, note, { from, shake, stray }], sliding in from `from`, trembling by `shake` and slowly straying by `stray` semitones */
 function voice(sung, { off = 0, sink = 0, noise = 0.001 } = {}) {
   const x = new Float32Array(Math.round((Math.max(...sung.map(([a, d]) => a + d)) + 0.3) * RATE));
   let seed = 7, phase = 0;
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 1073741823.5 - 1; };
-  for (const [begins, lasts, note, { from = 0, shake = 0 } = {}] of sung) {
+  for (const [begins, lasts, note, { from = 0, shake = 0, stray = 0 } = {}] of sung) {
     for (let i = 0; i < lasts * RATE; i++) {
-      const t = i / RATE, p = note + off + sink * (begins + t) + from * Math.exp(-t / 0.022) + shake * Math.sin(2 * Math.PI * 5.5 * t) * Math.min(1, 4 * t);
+      const t = i / RATE, p = note + off + sink * (begins + t) + from * Math.exp(-t / 0.022) + shake * Math.sin(2 * Math.PI * 5.5 * t) * Math.min(1, 4 * t) + stray * Math.sin(2 * Math.PI * 1.2 * t);
       phase += (2 * Math.PI * 440 * 2 ** ((p - 69) / 12)) / RATE;
       const loud = Math.min(1, t / 0.03, (lasts - t) / 0.03);
       for (let h = 1; h < 8; h++) x[Math.round(begins * RATE) + i] += (0.12 * loud * Math.sin(h * phase)) / h ** 1.2;
@@ -47,6 +47,29 @@ describe('a melody from a voice', () => {
     expect(notes(new Float32Array(RATE))).toEqual([]);
     expect(notes(voice([[0, 0.05, 57]], { noise: 0.05 }).slice(Math.round(0.06 * RATE)))).toEqual([]);
     expect(notes(new Float32Array(100))).toEqual([]);
+  });
+  // What people do, as heard in recordings of them
+  it('takes a voice that wavers between two keys for one note', () => {
+    expect(notes(voice([[0.2, 1.8, 57.5, { stray: 0.35 }], [2.1, 0.5, 60], [2.7, 0.5, 64], [3.3, 0.8, 57]]))).toHaveLength(4);
+  });
+  it('keeps the notes of a fast run apart', () => {
+    const run = [48, 52, 55, 60, 55, 52, 48];
+    expect(notes(voice(run.map((n, i) => [0.2 + 0.13 * i, 0.13, n]))).map((n) => n.pitch)).toEqual(run);
+  });
+  it('takes the end of a note that a headset cuts into pieces for the same note', () => {
+    const x = voice([[0.2, 1.2, 57], [1.6, 0.5, 60]]);
+    for (let i = 0; i < 1.5 * RATE; i++) { const t = i / RATE - 0.2; x[i] *= t > 0.5 && (t * 1000) % 200 < 40 ? 0 : Math.exp(-3 * Math.max(0, t)); }
+    expect(notes(x).map((n) => n.pitch)).toEqual([57, 60]);
+  });
+  it('gives a note between two keys to the song, but leaves a clear one that is strange to it', () => {
+    const song = (odd) => [60, 62, 64, 65, 67, odd, 64, 62, 60, 67, 60].map((n, i) => [0.2 + 0.5 * i, 0.4, n]);
+    expect(notes(voice(song(65.6)))[5].pitch).toBe(65);
+    expect(notes(voice(song(66)))[5].pitch).toBe(66);
+  });
+  it('hears a voice over a fan and leaves out a hiss far above the melody', () => {
+    const x = voice([...TUNE, [2.75, 0.1, 93]]);
+    for (let i = 0; i < x.length; i++) x[i] += 0.15 * Math.sin((2 * Math.PI * 50 * i) / RATE);
+    expect(notes(x).map((n) => n.pitch)).toEqual([57, 60, 62, 60, 64]);
   });
   it('gives more notes when more detail is wished', () => {
     const track = trackPitch(voice([[0.2, 0.5, 57], [0.7, 0.07, 59], [0.77, 0.6, 57]]), RATE);

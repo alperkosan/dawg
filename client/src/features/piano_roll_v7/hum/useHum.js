@@ -5,7 +5,8 @@ import { workspaceSignal } from '@/lib/project/workspaceLifetime';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { speakers } from '@/lib/audio/speakers';
 import { idleDetector } from '@/lib/utils/IdleDetector';
-import { draftNotes, isInKey, keyOf, octaveFor } from './draft';
+import { isInKey, keyOf } from '@/lib/listening/key';
+import { draftNotes, octaveFor } from './draft';
 import { micError, startTake } from './take';
 
 /** Heard in a worker, so that the studio keeps moving. */

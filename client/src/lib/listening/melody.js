@@ -1,3 +1,5 @@
+import { isInKey, keyOf } from './key';
+
 /**
  * The notes of a melody that one voice hums, sings or whistles.
  *
@@ -12,8 +14,14 @@ const LOOK = 0.032; // how long the voice is compared with itself
 const BLINK = 0.016; // how long its loudness is taken over: a "d" is shorter than a look
 const LOWEST = 65, HIGHEST = 2100; // Hz: a deep hum, a high whistle
 const SPEECH_RATE = 16000; // all that is needed to hear a pitch
-const UNVOICED = 0.32; // how unlike itself a sound may be from one wave to the next and still have a pitch
+const RUMBLE = 75; // Hz: what lies below is a fan, the mains or a kick, not a voice
+const UNVOICED = 0.44; // how unlike itself a sound may be from one wave to the next and still have a pitch
 const LONGER = 0.04; // what every octave further down costs
+const FINE = 0.2, APART = 0.6; // semitones: how finely a voice is placed, and how far the next note is at least
+const TUNING = 20; // seconds to both sides that tell how a voice lies beside the keys
+const STRANGE = 0.3; // what a key costs that does not belong to the song: it is heard within 0.35 of a semitone
+const FAR = 14, SLIP = 0.25; // semitones and seconds: a short sound that far from the melody is an "s" or a breath
+const TAIL = 10, BREAK = 0.12; // dB and seconds: what comes back that much quieter and that soon is the end of the same note
 const SILENT = -120;
 
 const noteOfHz = (hz) => 69 + 12 * Math.log2(hz / 440);
@@ -31,6 +39,17 @@ function thin(x, by) {
     let sum = 0;
     for (let k = -reach; k <= reach; k++) sum += (x[i * by + k] || 0) * taps[k + reach];
     out[i] = sum / all;
+  }
+  return out;
+}
+
+/** Without what rumbles below the voice */
+function clear(x, rate) {
+  const keep = Math.exp((-2 * Math.PI * RUMBLE) / rate), out = new Float32Array(x.length);
+  for (let i = 0, was = 0, once = 0, twice = 0; i < x.length; i++) {
+    const first = keep * (once + x[i] - was);
+    twice = keep * (twice + first - once);
+    was = x[i]; once = first; out[i] = twice;
   }
   return out;
 }
@@ -62,7 +81,7 @@ function candidates(x, at, size, least, most, diff) {
  *   note as a MIDI number between the keys (NaN where there is none), the level in dB, and the same of a shorter moment
  */
 export function trackPitch(samples, rate) {
-  const by = Math.max(1, Math.round(rate / SPEECH_RATE)), x = thin(samples, by), slow = rate / by;
+  const by = Math.max(1, Math.round(rate / SPEECH_RATE)), slow = rate / by, x = clear(thin(samples, by), slow);
   const size = Math.round(LOOK * slow), most = Math.ceil(slow / LOWEST), least = Math.max(2, Math.floor(slow / HIGHEST));
   const hop = HOP * slow, count = Math.max(0, Math.floor((x.length - size - most - 2) / hop) + 1);
   const pitch = new Float32Array(count).fill(NaN), level = new Float32Array(count), pulse = new Float32Array(count);
@@ -112,15 +131,17 @@ export function trackPitch(samples, rate) {
   return { step: HOP, pitch, level, pulse };
 }
 
-/** How far the voice as a whole lies beside the keys of a piano, -0.5 to 0.5. Nobody hums to a tuning fork. */
-export function tuningOf(pitch, from = 0, to = pitch.length) {
+/**
+ * How far a voice lies beside the keys of a piano, -0.5 to 0.5, by the notes around one moment: nobody hums to a tuning
+ * fork, and without an instrument a voice sinks slowly.
+ */
+function tuningAt(notes, at, reach) {
   let re = 0, im = 0;
-  for (let f = Math.max(1, from); f < to; f++) {
-    const p = pitch[f];
-    if (!(Math.abs(p - pitch[f - 1]) < 0.15)) continue; // only where the voice rests
-    re += Math.cos(2 * Math.PI * p); im += Math.sin(2 * Math.PI * p);
+  for (const { from, to, sung } of notes) {
+    if (Math.abs((from + to) / 2 - at) > reach) continue;
+    re += (to - from) * Math.cos(2 * Math.PI * sung); im += (to - from) * Math.sin(2 * Math.PI * sung);
   }
-  return re || im ? Math.atan2(im, re) / (2 * Math.PI) : 0;
+  return Math.atan2(im, re) / (2 * Math.PI);
 }
 
 /** Stretches with a pitch; a hole that is too short to be a breath does not end one. */
@@ -135,27 +156,35 @@ function voiced(pitch, hole = 3) {
   return parts;
 }
 
-/** The keys a stretch rests on: every key costs something, so a slide or a vibrato does not earn one of its own. */
-function keysOf(pitch, { from, to }, price) {
-  const sung = [];
-  for (let f = from; f < to; f++) if (!Number.isNaN(pitch[f])) sung.push(pitch[f]);
-  const low = Math.floor(Math.min(...sung)) - 1, keys = Math.ceil(Math.max(...sung)) + 2 - low;
-  let cost = new Float64Array(keys).fill(price);
-  const came = [];
+/**
+ * The places a stretch rests on. They lie closer together than the keys, because people do: whoever sings between two
+ * keys stays there, and would go back and forth if only keys were known. Every place costs something, so a slide or a
+ * vibrato does not earn one of its own, and it is never next to the one before it.
+ */
+function restsOf(pitch, { from, to }, price) {
+  let low = Infinity, high = -Infinity;
+  for (let f = from; f < to; f++) if (!Number.isNaN(pitch[f])) { low = Math.min(low, pitch[f]); high = Math.max(high, pitch[f]); }
+  const places = Math.round((high - low) / FINE) + 1, apart = Math.round(APART / FINE), came = [];
+  let cost = new Float64Array(places);
+  const under = new Int16Array(places), over = new Int16Array(places); // the cheapest place up to here, and from here on
   for (let f = from; f < to; f++) {
-    const best = cost.reduce((b, c, i) => (c < cost[b] ? i : b), 0), next = new Float64Array(keys), source = new Int16Array(keys);
-    for (let k = 0; k < keys; k++) {
-      const change = f > from && cost[best] + price < cost[k];
-      source[k] = change ? best : k;
-      const off = pitch[f] - (low + k);
-      next[k] = (change ? cost[best] + price : cost[k]) + (Number.isNaN(off) ? 0 : Math.min(3, 4 * off * off));
+    for (let k = 0; k < places; k++) under[k] = k && cost[under[k - 1]] <= cost[k] ? under[k - 1] : k;
+    for (let k = places - 1; k >= 0; k--) over[k] = k < places - 1 && cost[over[k + 1]] <= cost[k] ? over[k + 1] : k;
+    const next = new Float64Array(places), source = new Int16Array(places);
+    for (let k = 0; k < places; k++) {
+      source[k] = k; next[k] = cost[k];
+      for (const other of f > from ? [under[k - apart], over[k + apart]] : []) {
+        if (cost[other] + price < next[k]) { source[k] = other; next[k] = cost[other] + price; }
+      }
+      const off = pitch[f] - low - k * FINE;
+      if (!Number.isNaN(off)) next[k] += Math.min(1.5, off * off);
     }
     came.push(source); cost = next;
   }
   const notes = [];
-  for (let f = to - 1, k = cost.reduce((b, c, i) => (c < cost[b] ? i : b), 0); f >= from; f--) {
-    if (notes[0]?.key === low + k) notes[0].from = f; else notes.unshift({ key: low + k, from: f, to: f + 1 });
-    k = came[f - from][k];
+  for (let f = to - 1, k = cost.indexOf(Math.min(...cost)), last = -1; f >= from; f--) {
+    if (k === last) notes[0].from = f; else notes.unshift({ sung: low + k * FINE, from: f, to: f + 1 });
+    last = k; k = came[f - from][k];
   }
   return notes;
 }
@@ -178,42 +207,55 @@ function repeats(level, { from, to }, dip) {
 /**
  * @param {ReturnType<typeof trackPitch>} track
  * @param {{ detail?: number }} wish 0: only what is surely a note, 1: every little one
- * @returns {{ start: number, end: number, pitch: number, velocity: number }[]} seconds and MIDI numbers, one after the other
+ * @returns {{ start: number, end: number, pitch: number, sung: number, velocity: number }[]} seconds and MIDI numbers, one
+ *   after the other; `sung` is where the voice was, between the keys
  */
 export function findNotes({ step, pitch, level, pulse }, { detail = 0.5 } = {}) {
-  const shortest = 0.16 - 0.1 * detail, price = 26 - 18 * detail, dip = 9 - 6 * detail;
-  const tuned = new Float32Array(pitch.length), reach = Math.round(5 / step);
-  // A voice without an instrument sinks slowly: what counts is how it lies around this moment
-  for (let f = 0, tuning = 0; f < pitch.length; f++) {
-    if (f % 25 === 0) { const now = tuningOf(pitch, f - reach, f + reach); tuning = f ? tuning + wrap(now - tuning) : now; }
-    tuned[f] = pitch[f] - tuning;
-  }
-  let notes = voiced(tuned).flatMap((part) => keysOf(tuned, part, price).map((n, i, all) => ({ ...n, joined: i > 0, goes: i < all.length - 1 })));
-
-  // Too short to be meant: the way into the next note, or out of the last one
-  const most = Math.round(shortest / step);
-  for (let i = 0; i < notes.length; i++) {
-    const n = notes[i];
-    if (n.to - n.from >= most) continue;
-    if (n.goes) { notes[i + 1].from = n.from; notes[i + 1].joined = n.joined; } else if (n.joined) { notes[i - 1].to = n.to; notes[i - 1].goes = false; }
-    notes.splice(i, 1); i = Math.max(-1, i - 2);
-  }
-  notes = notes.reduce((list, n) => { // one key again, without a pause: it was never left
-    const last = list.at(-1);
-    if (last && n.joined && last.key === n.key && last.to === n.from) last.to = n.to; else list.push({ ...n });
-    return list;
-  }, []);
-  notes = notes.flatMap((n) => {
-    const edges = [n.from, ...repeats(pulse, n, dip).filter((f, i, all) => f - (all[i - 1] ?? n.from) >= most && n.to - f >= most), n.to];
-    return edges.slice(1).map((to, i) => ({ ...n, from: edges[i], to }));
+  const shortest = Math.round((0.1 - 0.06 * detail) / step), price = 16 / 4 ** detail, dip = 10 - 6 * detail;
+  let notes = voiced(pitch).flatMap((part) => {
+    const rests = restsOf(pitch, part, price);
+    for (let i = 0; i < rests.length && rests.length > 1; i++) { // too short to be meant: the way into a note, or out of one
+      const { from, to, sung } = rests[i], before = rests[i - 1], after = rests[i + 1];
+      if (to - from >= shortest) continue;
+      if (after && !(Math.abs(before?.sung - sung) < Math.abs(after.sung - sung))) after.from = from; else before.to = to;
+      rests.splice(i, 1); i = Math.max(-1, i - 2);
+    }
+    return rests.filter((n) => n.to - n.from >= shortest);
+  }).flatMap((n) => {
+    const edges = [n.from, ...repeats(pulse, n, dip).filter((f, i, all) => f - (all[i - 1] ?? n.from) >= shortest && n.to - f >= shortest), n.to];
+    return edges.slice(1).map((to, i) => ({ sung: n.sung, from: edges[i], to }));
   });
 
-  const loudness = notes.map((n) => level.slice(n.from, n.to).reduce((a, b) => Math.max(a, b), SILENT)), usual = median(loudness);
+  // A note that dies away in an echo, or that a headset cuts into pieces, is still one note
+  notes = notes.reduce((list, n) => {
+    const last = list.at(-1), loud = level.slice(n.from, n.to).reduce((a, b) => Math.max(a, b), SILENT);
+    if (last && (n.from - last.to) * step <= BREAK && Math.abs(n.sung - last.sung) < 0.8 && loud < last.loud - TAIL) last.to = n.to;
+    else list.push({ ...n, loud });
+    return list;
+  }, []);
+  const centre = median(notes.map((n) => n.sung));
+  notes = notes.filter((n) => Math.abs(n.sung - centre) <= FAR || (n.to - n.from) * step > SLIP);
+
+  const reach = TUNING / step;
+  let beside = 0;
+  notes = notes.map((n) => {
+    beside += wrap(tuningAt(notes, (n.from + n.to) / 2, reach) - beside);
+    return { ...n, sung: n.sung - beside };
+  });
+
+  const usual = median(notes.map((n) => n.loud));
   const middle = LOOK / 2; // a look begins before the moment it tells about
-  return notes.map((n, i) => ({
-    start: n.from * step + middle, end: n.to * step + middle, pitch: clamp(n.key, 0, 127),
-    velocity: Math.round(clamp(96 + 2 * (loudness[i] - usual), 60, 120)),
+  const found = notes.map((n) => ({
+    start: n.from * step + middle, end: n.to * step + middle, pitch: clamp(Math.round(n.sung), 0, 127), sung: n.sung,
+    velocity: Math.round(clamp(96 + 2 * (n.loud - usual), 60, 120)),
   }));
+  // Who sings between two keys more likely means the one that belongs to the song. Who sings a strange key clearly means it
+  const key = keyOf(found);
+  for (const n of key ? found : []) {
+    const price = (p) => (n.sung - p) ** 2 + (isInKey(p, key) ? 0 : STRANGE), low = Math.floor(n.sung);
+    n.pitch = clamp(price(low) <= price(low + 1) ? low : low + 1, 0, 127);
+  }
+  return found;
 }
 
 const wrap = (x) => x - Math.round(x);

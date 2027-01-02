@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { draftNotes, isInKey, keyOf, octaveFor } from '@/features/piano_roll_v7/hum/draft';
+import { isInKey, keyOf } from '@/lib/listening/key';
+import { draftNotes, octaveFor } from '@/features/piano_roll_v7/hum/draft';
 
 const BPM = 120, STEP = 15 / BPM;
 /** [step, steps, note] as somebody sang it, `late` seconds after the beat */
@@ -28,6 +29,10 @@ describe('the draft of a hummed melody', () => {
     const key = { root: 0, scaleType: 'major' };
     expect(short(draftNotes(sung([[0, 2, 61], [2, 2, 62]]), { bpm: BPM, grid: 1, octave: 1, key }))).toEqual([[0, 2, 72], [2, 2, 74]]);
     expect(draftNotes(sung([[0, 2, 120]]), { bpm: BPM, grid: 1, octave: 1 })).toEqual([]);
+  });
+  it('moves a strange note to the side of the key where the voice was', () => {
+    const wish = { bpm: BPM, grid: 1, key: { root: 0, scaleType: 'major' } }, [note] = sung([[0, 2, 61]]);
+    expect([60.8, 61.2].map((at) => draftNotes([{ ...note, sung: at }], wish)[0].pitch)).toEqual([60, 62]);
   });
   it('hears the key, or says nothing when there is too little', () => {
     const minor = sung([[0, 4, 57], [4, 2, 60], [6, 2, 64], [8, 2, 62], [10, 2, 60], [12, 2, 59], [14, 6, 57]]);
