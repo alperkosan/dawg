@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { coProducerService } from '../services/CoProducerService.js';
+import { isAdmin } from '../services/auth.js';
 import { logger } from '../utils/logger.js';
 
 const ContextSchema = z.object({
@@ -33,13 +34,13 @@ export async function coProducerRoutes(server: FastifyInstance) {
 
     /**
      * POST /api/co-producer/generate
-     * Sign-in required: every call spends paid AI credits.
+     * Every call spends paid AI credits and there is no limit per member yet, so only an admin gets a real sound.
      * Triggers AI audio generation based on prompt and context
      */
     server.post('/generate', { preHandler: [server.authenticate] }, async (request: FastifyRequest, reply: FastifyReply) => {
         const { prompt, context, options } = GenerateSchema.parse(request.body);
         try {
-            const result = await coProducerService.generateVariation(prompt, context, options);
+            const result = await coProducerService.generateVariation(prompt, context, { ...options, paid: await isAdmin(request.user.userId) });
             return result;
         } catch (error) {
             logger.error('❌ Co-Producer generation failed:', error);

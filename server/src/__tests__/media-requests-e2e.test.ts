@@ -304,6 +304,11 @@ describe('the co-producer', () => {
   });
 });
 
+it('a member cannot spend the paid AI credits', async () => {
+  const { data } = await call('POST', '/co-producer/generate', can.token, { prompt: 'a dark pad' });
+  expect(data).toMatchObject({ mock: true, serviceError: 'AI sounds are not open to members yet' });
+});
+
 describe('the addresses in the client', () => {
   it('all exist on the server', async () => {
     // A variable, so that the compiler of the server does not follow it into the client

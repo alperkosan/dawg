@@ -142,8 +142,10 @@ export const coProducerService = {
         return enhanced;
     },
 
-    async generateVariation(prompt: string, context: ProjectContext, options: { promptInfluence?: number } = {}): Promise<any> {
+    async generateVariation(prompt: string, context: ProjectContext, options: { promptInfluence?: number; paid?: boolean } = {}): Promise<any> {
         logger.info(`🎨 CoProducer: Generating variation for prompt: "${prompt}" (Context: ${JSON.stringify(context)})`);
+
+        if (!options.paid) return this.generateMockVariation(prompt, new Error('AI sounds are not open to members yet'));
 
         const client = getElevenLabsClient();
         if (!client) {
