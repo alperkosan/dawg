@@ -502,6 +502,11 @@ export class EffectRegistry {
     });
 
     // Imager V3.0 - Multiband Stereo Imaging (Master Chain)
+    // Only show what passes through them
+    for (const type of ['Spectrum', 'Spectrogram', 'Loudness', 'StereoField', 'Scope']) {
+      this.register(type, { workletPath: '/worklets/effects/meter-processor.js', processorName: 'meter-processor', parameters: [] });
+    }
+
     this.register('Imager', {
       workletPath: '/worklets/effects/imager-processor.js',
       processorName: 'imager-processor',

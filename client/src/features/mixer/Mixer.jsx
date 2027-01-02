@@ -44,7 +44,6 @@ import { MixerChannel } from './components/MixerChannel';
 import { EffectsRack } from './components/EffectsRack';
 import { MixerPrimaryMeter } from './components/MixerPrimaryMeter';
 import { ColorPicker } from './components/ColorPicker';
-import { useAnalysisTexts } from './analysis/analysisTexts';
 import { useReferenceTexts } from './reference/referenceTexts';
 import { ListenAsBar, ListenAsButtons } from './listen/ListenAs';
 import { useListenAs } from './listen/useListenAs';
@@ -53,23 +52,21 @@ import { padChannels } from '@/lib/audio/padRoutes';
 
 const SpatialMixer3D = lazy(() => import('./components/SpatialMixer3D'));
 const ReferenceView = lazy(() => import('./reference/ReferenceView'));
-const AnalysisView = lazy(() => import('./analysis/AnalysisView'));
 
 const NARROW_KEY = 'dawg.mixer.narrow';
 const readNarrow = () => { try { return localStorage.getItem(NARROW_KEY) === '1'; } catch { return false; } };
 
 const Mixer = ({ isVisible = true }) => {
   const { t } = useLocale();
-  const referenceText = useReferenceTexts(), analysisText = useAnalysisTexts();
+  const referenceText = useReferenceTexts();
   const [speaker, setSpeaker] = useListenAs(isVisible);
-  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' | 'reference' | 'analysis'
+  const [viewMode, setViewMode] = useState('2d'); // '2d' | '3d' | 'reference'
   const isMobile = useCompactStudio();
   const [showEffectsRack, setShowEffectsRack] = useState(!isMobile);
   const [showAddMenu, setShowAddMenu] = useState(false);
   const [showActiveOnly, setShowActiveOnly] = useState(false);
   const [narrowWanted, setNarrowWanted] = useState(() => readNarrow());
   const isNarrow = narrowWanted && !isMobile;
-  const isPicture = viewMode === 'analysis' && !isMobile; // needs all the room there is, and opens an EQ by itself
   const toggleNarrow = () => { setNarrowWanted(!narrowWanted); try { localStorage.setItem(NARROW_KEY, narrowWanted ? '0' : '1'); } catch { /* only for this time then */ } };
   const [pendingDeleteTrack, setPendingDeleteTrack] = useState(null);
   const addMenuRef = useRef(null);
@@ -410,17 +407,6 @@ const Mixer = ({ isVisible = true }) => {
                 <Ear size={14} />
                 <span>{referenceText.tab}</span>
               </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={viewMode === 'analysis'}
-                className={`tb-btn ${viewMode === 'analysis' ? 'is-active' : ''}`}
-                onClick={() => setViewMode('analysis')}
-                title={analysisText.tabHint}
-              >
-                <AudioLines size={14} />
-                <span>{analysisText.tab}</span>
-              </button>
             </div>
           )}
 
@@ -551,14 +537,14 @@ const Mixer = ({ isVisible = true }) => {
       {/* Main Console Body */}
       <div className="mixer-2__content">
         {/* Left: Primary Output Meter Dock (Pinned) */}
-        {!isMobile && !isPicture && (
+        {!isMobile && (
           <div className="mixer-2__primary-panel">
             <MixerPrimaryMeter activeTrack={activeTrack} masterTrack={masterTrack} />
           </div>
         )}
 
         {/* Anchored Master Strip (Never scrolls out of view) */}
-        {masterTrack && !isPicture && (
+        {masterTrack && (
           <div className="mixer-2__master-dock">
             <MixerChannel
               key={masterTrack.id}
@@ -578,10 +564,6 @@ const Mixer = ({ isVisible = true }) => {
         {viewMode === 'reference' && !isMobile ? (
           <Suspense fallback={<div className="mixer-2__3d-loading" />}>
             <ReferenceView onOpenMaster={openMasterEffects} />
-          </Suspense>
-        ) : viewMode === 'analysis' && !isMobile ? (
-          <Suspense fallback={<div className="mixer-2__3d-loading" />}>
-            <AnalysisView />
           </Suspense>
         ) : viewMode === '3d' && !isMobile ? (
           <Suspense
@@ -654,7 +636,7 @@ const Mixer = ({ isVisible = true }) => {
         )}
 
         {/* Right: Effects Rack Panel */}
-        {showEffectsRack && !isPicture && (
+        {showEffectsRack && (
           <div className={`mixer-2__effects-panel ${isMobile ? 'mixer-2__effects-panel--mobile' : ''}`}>
             {isMobile && (
               <button

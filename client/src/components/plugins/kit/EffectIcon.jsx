@@ -50,6 +50,16 @@ const DRAWINGS = {
   // Open, shut, open, stutter
   Scratcher: <><circle cx="13" cy="14" r="9" fill="none" stroke="currentColor" strokeWidth="3" /><circle cx="13" cy="14" r="2" /><path d="M25 4h4v12l-7 7-3-3 6-6zM4 26h23v2H4zM10 24h5v6h-5z" /></>,
   RhythmFX: <>{bar(3, 18, 25, 6)}{bar(12, 18, 25, 3, FAINT)}{bar(17, 18, 25, 3)}{bar(22, 18, 25, 2)}{bar(26, 18, 25, 2)}</>,
+  // How much of every height there is
+  Spectrum: <>{line('M3 27h26', 2, FAINT)}{line('M3 22c2 0 2.500-13 5-13s2 9 4.500 9 2-12 4-12 2.500 15 4.500 15 2.500-5 4-5 2 6 4 6')}</>,
+  // The same, one moment after another
+  Spectrogram: <>{[[4, 20, 6], [4, 9, 3], [10, 19, 6], [10, 11, 3], [16, 14, 7], [16, 25, 3], [22, 12, 6], [22, 22, 5]].map(([x, y, h]) => <rect key={`${x}${y}`} x={x} y={y} width="5" height={h} rx="1" />)}{bar(4, 22, 28, 23, 0.16)}</>,
+  // A level between its marks
+  Loudness: <>{line('M6 25a13 13 0 1 1 20 0', 2.4, FAINT)}{line('M16 19L23 9.500', 3)}<circle cx="16" cy="19.500" r="2.800" /></>,
+  // Left against right
+  StereoField: <>{line('M16 3l13 13-13 13L3 16z', 2, FAINT)}<ellipse cx="16" cy="16" rx="4" ry="9" /></>,
+  // The wave itself
+  Scope: <>{line('M3 5v22h26', 2, FAINT)}{line('M6 16c2.500-12 5-12 7 0s4.500 12 7 0 4-8 6-4')}</>,
   PitchShifter: <><ellipse cx="9" cy="23" rx="4.500" ry="3.500" />{line('M13 23V6.500')}{line('M22 27V5m-4 4.500L22 5l4 4.500M18 22.500l4 4.500 4-4.500', 2.2)}</>,
 };
 

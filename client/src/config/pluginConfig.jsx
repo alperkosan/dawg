@@ -73,6 +73,7 @@ import ScratcherUI_V2 from '@/components/plugins/effects/ScratcherUI_V2'; // ✨
 // Master Chain
 import MaximizerUI_V2 from '@/components/plugins/effects/MaximizerUI_V2'; // ✨ v2.0
 import ImagerUI_V2 from '@/components/plugins/effects/ImagerUI_V2'; // ✨ v2.0
+import { METERS } from './meterPlugins';
 
 /**
  * @file pluginConfig.jsx
@@ -661,5 +662,8 @@ export const pluginRegistry = {
       wet: 1.0
     },
     presets: imagerPresets
-  }
+  },
+
+  // === SHOW, DO NOT TOUCH ===
+  ...METERS
 };

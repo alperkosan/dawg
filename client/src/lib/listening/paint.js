@@ -12,7 +12,8 @@ const rgba = ([r, g, b], a = 1) => `rgba(${r}, ${g}, ${b}, ${a})`;
 /** From the screen over brown and orange to bone: the same order in grey, so it can be read without colours. */
 const HEAT = [[0, SCREEN], [0.3, [74, 44, 42]], [0.55, [158, 72, 44]], [0.78, [226, 148, 72]], [1, [252, 240, 214]]];
 const heat = (v) => { for (let i = 1; i < HEAT.length; i++) if (v <= HEAT[i][0]) { const [a, from] = HEAT[i - 1], [b, to] = HEAT[i], t = (v - a) / (b - a); return from.map((c, k) => c + (to[k] - c) * t); } return HEAT[HEAT.length - 1][1]; };
-const HEATS = Array.from({ length: 256 }, (_, i) => heat(i / 255));
+/** 256 colours from silent to loud. */
+export const HEATS = Array.from({ length: 256 }, (_, i) => heat(i / 255));
 
 /** Where things are in the picture. `view`: { w, h, bar, bars, low, high } with notes for low and high. */
 export function places({ w, h, bar, bars, low, high }) {

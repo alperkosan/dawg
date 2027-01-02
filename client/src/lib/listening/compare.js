@@ -132,11 +132,3 @@ export function compareSongs(mine, theirs, own = null) {
   const map = (song, shift) => { const [from, to] = secondsOf(song); return stepNotes(soundMap(song.channels, song.rate, { from: from + shift, to: to + shift + 0.2, step: 0.01 }), { ...song.grid, start: song.grid.start + shift }, song.bar, song.bars); };
   return { gain, whole: { mine: a, theirs: b, off: differences(a, b) }, late: late * 1000, matrix, ranges, timing, notes: compareNotes(map(mine, late), map(theirs, 0), gain) };
 }
-
-/** One number for how near it is, in dB: the differences of all steps and ranges that are heard. */
-export function farness({ matrix }) {
-  const ear = RANGES.map(([low, high]) => 10 * Math.log10(kWeight(Math.sqrt(low * high), 44100))), top = Math.max(...matrix.theirs.flatMap((row, r) => row.map((v) => v + ear[r])));
-  let sum = 0, all = 0;
-  matrix.off.forEach((row, r) => row.forEach((v, s) => { const w = clamp((Math.max(matrix.theirs[r][s], matrix.mine[r][s]) + ear[r] - top + AUDIBLE) / 20, 0, 1); sum += w * v * v; all += w; }));
-  return Math.sqrt(sum / (all || 1));
-}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compareSongs, farness, findPlace } from '@/lib/listening/compare';
+import { compareSongs, findPlace } from '@/lib/listening/compare';
 import { song } from './knownSong';
 
 describe('two songs', () => {
@@ -8,7 +8,7 @@ describe('two songs', () => {
     const same = song({ bars: 4, bpm: 90, start: 0 });
     const result = compareSongs({ ...same, channels: same.channels.map((c) => c.map((v) => v / 2)) }, goal);
     expect(result.gain).toBeCloseTo(6, 0);
-    expect(farness(result)).toBeLessThan(1);
+    result.matrix.off.forEach((row, r) => row.forEach((off, s) => { if (result.matrix.theirs[r][s] > -45) expect(Math.abs(off)).toBeLessThan(3); }));
     expect(result.ranges).toEqual([]);
     expect(result.notes).toEqual([]);
     result.timing.forEach(({ late }) => expect(Math.abs(late)).toBeLessThan(2));

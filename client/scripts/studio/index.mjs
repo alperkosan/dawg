@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { RANGES, compareSongs, farness, findPlace } from '../../src/lib/listening/compare.js';
+import { RANGES, compareSongs, findPlace } from '../../src/lib/listening/compare.js';
 import { STEPS, barsIn, findGrid, placeOf, secondOf, stepSeconds } from '../../src/lib/listening/grid.js';
 import { hitShape } from '../../src/lib/listening/hits.js';
+import { OCTAVES, REGIONS, readMeters } from '../../src/lib/listening/meters.js';
 import { notesOf, stepNotes } from '../../src/lib/listening/notes.js';
 import { hzOf, nameOf, readNote, spell } from '../../src/lib/listening/pitch.js';
 import { soundMap } from '../../src/lib/listening/soundMap.js';
@@ -17,11 +18,13 @@ const HELP = `npm run studio -- <command> ...
   grid    <sound>                            tempo, first bar, how sure that is
   look    <sound> [--bars 5-8]               a picture of it: pitch against bars, PNG
   notes   <sound> --bars 5-8                 which notes sound on which step
+  meters  <mine> [<reference>] [--bars 5-8]  what Spectrum, Loudness and Stereo field show, side by side; --channel Bass for one
+                                             channel of a project
   hits    <sound> --steps 4,12 [--bars 5-20] what a drum hit is made of, ms by ms, and how late it is
   tone    <sound> --note A1 --at 5.0,7.8     how one tone goes on: overtones, glide, decay
   render  <project.json> [--bars 5-8]        the project as the studio plays it, and every channel of it
   compare <mine> <reference> [--bars 5-8]    what differs, the most audible first: on which step, in which range,
-                                             which of my channels. Notes, timing and a picture of the difference
+                                             which of my channels. Meters side by side, notes, timing and a picture of it
 
   <mine>: a project.json (is rendered), a folder that "render" made, or a sound.
   --bpm 82.04 --start 0.71     the grid of <sound> or <reference>, when you know it better than it is found
@@ -34,7 +37,7 @@ Bars count from 1, steps from 0 to 15. 5.8 is step 8 of bar 5.`;
 process.env.BROWSERSLIST_IGNORE_OLD_DATA = '1';
 const { values: flags, positionals: [command, ...names] } = parseArgs({
   allowPositionals: true,
-  options: Object.fromEntries(['bars', 'bpm', 'start', 'my-bpm', 'my-start', 'reference-bar', 'steps', 'note', 'at', 'range', 'out'].map((n) => [n, { type: 'string' }]).concat([['json', { type: 'boolean' }], ['no-picture', { type: 'boolean' }], ['help', { type: 'boolean' }]])),
+  options: Object.fromEntries(['bars', 'bpm', 'start', 'my-bpm', 'my-start', 'reference-bar', 'steps', 'note', 'at', 'range', 'out', 'channel'].map((n) => [n, { type: 'string' }]).concat([['json', { type: 'boolean' }], ['no-picture', { type: 'boolean' }], ['help', { type: 'boolean' }]])),
 });
 
 const say = (...lines) => { if (!flags.json) console.log(lines.join('\n')); };
@@ -91,7 +94,36 @@ function readRender(dir) {
   return { ...made, sound: readSound(path.join(dir, 'mix.wav')), sounds: new Map(made.channels.filter((c) => c.file).map((c) => [c.id, readSound(path.join(dir, c.file))])) };
 }
 
+const stretchOf = ({ channels, rate, grid, bar, bars }) => ({ rate, channels: channels.map((c) => c.subarray(Math.max(0, Math.round(secondOf(grid, bar) * rate)), Math.round(secondOf(grid, bar + bars) * rate))) });
+
+/** The readings of one or two sounds under each other, with what the first has more. Nothing is judged: that is for whoever reads it. */
+function sideBySide(sounds) {
+  const row = (name, unit, of, digits = 1) => { const values = sounds.map(([, m]) => of(m)), known = values.every((v) => Number.isFinite(v)); return `  ${name.padEnd(24)}${values.map((v) => (Number.isFinite(v) ? v.toFixed(digits) : '-').padStart(11)).join('')}${values.length > 1 ? (known ? signed(values[0] - values[1], digits) : '').padStart(11) : ''}  ${unit}`; };
+  const level = (m) => (sounds.length > 1 ? m.loudness.integrated : 0); // two sounds are only alike in tone when they are equally loud
+  return [
+    `  ${''.padEnd(24)}${sounds.map(([name]) => name.slice(0, 10).padStart(11)).join('')}${sounds.length > 1 ? 'mine has'.padStart(11) : ''}`,
+    row('Integrated', 'LUFS', (m) => m.loudness.integrated), row('Loudness range', 'LU', (m) => m.loudness.range), row('True peak', 'dBTP', (m) => m.loudness.truePeak), row('PLR, room for the hits', 'dB', (m) => m.loudness.plr),
+    `Spectrum, average of each octave${sounds.length > 1 ? ', against the loudness of its own song' : ''}`, ...OCTAVES.map((hz, i) => row(`${hertz(hz)} Hz`, 'dB', (m) => m.spectrum.octaves[i] - level(m))), row('Slope', 'dB/oct', (m) => m.spectrum.slope, 2),
+    'Dynamics, how far loud moments stand above the average: small is pressed flat', ...OCTAVES.map((hz, i) => row(`${hertz(hz)} Hz`, 'dB', (m) => m.dynamics[i])),
+    'Stereo, correlation: 1 is mono, below 0 is lost in mono', row('All', '', (m) => m.stereo.correlation, 2), ...REGIONS.map(([a, b], i) => row(`${hertz(a)}-${hertz(b)} Hz`, '', (m) => m.stereo.regions[i].correlation, 2)), row('Sides against middle', 'dB', (m) => m.stereo.width), row('Left louder by', 'dB', (m) => m.stereo.balance),
+  ];
+}
+
 const commands = {
+  async meters([own, other]) {
+    need(own, 'meters needs a project, a folder that "render" made, or a sound');
+    const isProject = /\.json$/i.test(own), made = isProject ? await inStudio((studio) => renderProject(studio, own, flags.bars ? barsOf(0) : [1, null])) : fs.statSync(own).isDirectory() ? readRender(own) : null, sounds = [];
+    if (flags.channel && !made) throw new Error('--channel is for a project or a render');
+    const wanted = flags.channel?.toLocaleLowerCase('tr'), channel = wanted && made.channels.find((c) => c.name.toLocaleLowerCase('tr').includes(wanted));
+    if (wanted && !channel) throw new Error(`No channel like that. There are: ${made.channels.map((c) => c.name).join(', ') || 'none (give --bars)'}`);
+    const cut = (sound, grid) => { if (!flags.bars) return sound; const [bar, bars] = barsOf(0); return stretchOf({ ...sound, grid, bar, bars }); };
+    if (made) sounds.push([channel?.name || 'mine', readMeters(cut(channel ? made.sounds.get(channel.id) : made.sound, { bpm: made.bpm, start: made.start }))]);
+    else { const sound = readSound(own); sounds.push(['mine', readMeters(cut(sound, flags.bars && gridFor(sound, number(other ? 'my-bpm' : 'bpm'), number(other ? 'my-start' : 'start'))))]); }
+    if (other) { const sound = readSound(other); sounds.push(['reference', readMeters(cut(sound, flags.bars && soundGrid(sound)))]); }
+    say(...sideBySide(sounds), `Tones that stand out: ${sounds.map(([name, m]) => `${name}: ${m.spectrum.tones.map((t) => `${hertz(t.hz)} Hz ${spell(t.note, 10)} ${t.level.toFixed(0)}`).join(', ') || 'none'}`).join('\n                      ')}`);
+    return Object.fromEntries(sounds);
+  },
+
   grid([file]) {
     const sound = readSound(need(file, 'grid needs a sound')), grid = soundGrid(sound), { sure } = grid;
     say(describe(grid), `${barsIn(grid, lengthOf(sound))} bars, ${fixed(lengthOf(sound), 2)} s. ${sound.channels.length < 2 || sound.channels[0].every((v, i) => v === sound.channels[1][i]) ? 'Mono.' : 'Stereo.'}`);
@@ -172,8 +204,8 @@ const commands = {
       else if (found) say(`The bars belong together (likeness ${found.fits.toFixed(2)}).`);
       if (found && found.fits < 0.35) say('Warning: no place near there sounds much like my bars. Check --bpm, --start and --reference-bar before you trust what follows.');
       if (Math.abs(theirGrid.bpm / grid.bpm - 1) > 0.04) say(`Warning: the tempos are ${(theirGrid.bpm / grid.bpm).toFixed(2)} times apart. Give --bpm for the reference.`);
-      say('', `Distance ${farness(result).toFixed(2)} dB (0 is the same; over all steps and ranges that are heard, at equal loudness)`,
-        `Mine ${fixed(whole.mine.lufs)} LUFS, reference ${fixed(whole.theirs.lufs)}. Punch ${signed(whole.off.punch)} dB, width ${signed(whole.off.width)} dB. Everything below is at equal loudness (${signed(gain)} dB).`,
+      say('', ...sideBySide([['mine', readMeters(stretchOf(mine))], ['reference', readMeters(stretchOf(theirs))]]));
+      say('', `Mine ${fixed(whole.mine.lufs)} LUFS, reference ${fixed(whole.theirs.lufs)}. Punch ${signed(whole.off.punch)} dB, width ${signed(whole.off.width)} dB. Everything below is at equal loudness (${signed(gain)} dB).`,
         Math.abs(late) < 3 ? 'The song sits where the reference does.' : `As a whole mine is ${fixed(Math.abs(late))} ms ${late > 0 ? 'late' : 'early'}; that is taken out below.`);
       say('', 'What is heard to differ, the most audible first');
       for (const f of ranges.slice(0, 14)) say(`  ${`${signed(f.amount)} dB`.padEnd(10)}${`${hertz(f.low)}-${hertz(f.high)} Hz`.padEnd(14)}${f.kind === 'always' ? 'on all steps' : `step ${f.steps.join(', ')}`}${f.by?.length ? `   mine there: ${f.by.map((c) => `${c.id} ${c.level.toFixed(0)}`).join(', ')}` : ''}`);
@@ -193,7 +225,7 @@ const commands = {
         fs.writeFileSync(picture, await studio.paint([{ title: 'Reference', view, sound: b }, { title: 'Mine', view, sound: a }, { title: 'Difference: orange is too much in mine, blue is missing', view, sound: a, against: b }]));
         say('', picture);
       }
-      return { grid, theirGrid, bar, bars, distance: farness(result), ...result, picture };
+      return { grid, theirGrid, bar, bars, ...result, picture };
     } finally { await studio?.close(); }
   },
 };
