@@ -15,7 +15,8 @@ export function joinPcm(context, blocks) {
     return { buffer, firstTime: blocks[0].start / context.sampleRate };
 }
 
-export async function createPcmCapture(context, onError) {
+/** @param onBlock hears every block when it comes; it must leave the samples as they are */
+export async function createPcmCapture(context, onError, onBlock) {
     if (!context.audioWorklet || typeof AudioWorkletNode !== 'function') return null;
     if (!loaded.has(context)) {
         await context.audioWorklet.addModule('/worklets/pcm-capture.js');
@@ -28,7 +29,10 @@ export async function createPcmCapture(context, onError) {
     let finish, fail, timeout;
     node.port.onmessage = ({ data }) => {
         if (data.done) finish?.();
-        else blocks.push(data);
+        else {
+            blocks.push(data);
+            onBlock?.(data);
+        }
     };
     node.onprocessorerror = () => {
         const error = new Error('captureFailed');

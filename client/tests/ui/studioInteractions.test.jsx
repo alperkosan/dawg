@@ -81,6 +81,19 @@ it('makes a slide from two successive clicks and undoes only the slide', () => {
   expect(store().patterns.p.data.bass).toHaveLength(2);
 });
 
+it('has nothing selected of notes that undo took away, and leaves the others selected', () => {
+  const note = (id) => ({ id, pitch: 60, startTime: Number(id) * 4, length: 4 });
+  useArrangementStore.setState({ activePatternId: 'p', patterns: { p: { id: 'p', data: { bass: [note('0')] } } } });
+  const engine = { viewport: {}, dimensions: { stepWidth: 20, keyHeight: 20 } }, currentInstrument = { id: 'bass' };
+  const { result } = renderHook(() => useNoteInteractionsV3({ engine, currentInstrument, activeTool: 'select' }));
+  const selected = () => [...result.current.selectedNoteIds];
+  act(() => { result.current.addNotes([note('1'), note('2')]); result.current.selectNote(['0', '1', '2']); });
+  expect(selected()).toEqual(['0', '1', '2']);
+  act(() => { result.current.undo(); });
+  expect(store().patterns.p.data.bass).toHaveLength(1);
+  expect(selected()).toEqual(['0']);
+});
+
 it('releases mouse focus and reserves Space on a keyboard-focused transport button', () => {
   const { container } = render(<TopToolbar />);
   const button = container.querySelector('[data-transport] [aria-pressed]');
