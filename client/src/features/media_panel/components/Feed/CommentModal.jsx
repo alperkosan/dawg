@@ -39,11 +39,11 @@ export default function CommentModal({ projectId, ownerId, isOpen, onClose, init
   useEffect(() => { if (answer) setCommentCount(answer.commentCount ?? 0); }, [answer]);
 
   useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
-    }
-  }, [newComment, replyText, editText]);
+    const box = textareaRef.current;
+    if (!box) return;
+    box.style.height = 'auto';
+    box.style.height = `${box.scrollHeight + box.offsetHeight - box.clientHeight}px`; // with its borders
+  }, [newComment, isOpen]);
 
   /** One at a time. What was written stays where it is until the server has it. */
   const send = async (job, failed) => {

@@ -72,7 +72,7 @@ describe('the library', () => {
     expect(ask).toHaveBeenCalledTimes(1);
     expect(listPresets('zenith').factory.filter((p) => p.category === 'Community').map((p) => p.name)).toEqual(['Bas 1']);
     expect(screen.getByText('7')).toBeInTheDocument();
-    expect(told).toEqual([['“Bas 1” indirildi. Çalgı penceresindeki preset listesinde, Community altında.', 'success']]);
+    expect(told).toEqual([['“Bas 1” indirildi. Çalgı penceresinde, Hazır sesler menüsünde Community altında.', 'success']]);
   });
 
   it('shows the rating of the server, and what failed in the language of the user', async () => {
@@ -142,6 +142,6 @@ describe('sharing a preset', () => {
 it('the preset menu of an instrument leads to the library', () => {
   const community = vi.fn(), at = document.createElement('button');
   render(<PresetMenu p={{ presets: { factory: [], user: [] }, packs: { community, save() {}, open() {} } }} anchor={at} onClose={() => {}} />);
-  fireEvent.click(button('Topluluk presetleri'));
+  fireEvent.click(button('Topluluk'));
   expect(community).toHaveBeenCalled();
 });

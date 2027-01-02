@@ -7,6 +7,8 @@ import { Download, Loader2, Star, Trash2, User, Calendar } from 'lucide-react';
 import { useLocale } from '@/store/useLocaleStore';
 import './PresetCard.css';
 
+const ENGINES = { zenith: 'Nova', vasynth: 'Volt' }; // what the instruments are called on screen
+
 /** "3 gün önce" */
 function timeAgo(date, locale) {
     const days = Math.max(0, Math.floor((Date.now() - new Date(date)) / 86_400_000));
@@ -41,7 +43,7 @@ export default function PresetCard({ preset, working, onDownload, onRate, onDele
                 <div className="preset-card-badges">
                     {category && <div className="preset-card-category">{category}</div>}
                     <div className={`preset-card-engine-badge ${presetType}`}>
-                        {engineType.toUpperCase()}
+                        {ENGINES[engineType] || engineType}
                     </div>
                 </div>
                 <div className="preset-card-badges">
