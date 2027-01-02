@@ -119,10 +119,10 @@ export function withDip(bands, freq, { step = -3, floor = -9 } = {}) {
   return [...bands, { id: `room-${n}`, type: 'peaking', frequency: Math.round(freq), gain: step, q: 1.4, active: true }];
 }
 
-/** EQ curve in dB, one value per point from bottom to top. */
+/** EQ curve in dB, one value per point from bottom to top. Bands on the sides only leave the middle alone, which is what is heard here. */
 export function eqCurve(bands, out, sampleRate = 48000) {
-  const filters = bands.filter((b) => b.active !== false)
-    .map((b) => EQCalculations.calculateBiquadCoefficients(b.type, b.frequency, b.gain || 0, b.q || 0.71, sampleRate));
+  const filters = bands.filter((b) => b.active !== false && b.place !== 'side')
+    .flatMap((b) => EQCalculations.bandSections({ ...b, gain: b.gain || 0, q: b.q || 0.71 }, sampleRate));
   for (let i = 0; i < out.length; i++) {
     const f = tToFreq(i / (out.length - 1));
     out[i] = filters.reduce((sum, c) => sum + EQCalculations.getFrequencyResponse(c, f, sampleRate).magnitudeDB, 0);
