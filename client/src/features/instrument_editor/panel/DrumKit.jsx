@@ -6,6 +6,10 @@ import { FIRST_PAD, FULL_DECAY, PAD_COUNT, padAt } from '@/lib/audio/instruments
 import { keyName } from '@/lib/audio/instruments/sample/slices';
 import { getPreviewManager } from '@/lib/audio/preview';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
+import { channelOfPad, withChannel } from '@/lib/audio/padRoutes';
+import { freeTrack } from '@/services/drumKits';
+import { mixerStep } from '@/store/mixerHistory';
+import { useMixerStore } from '@/store/useMixerStore';
 import { useRenderer } from '@/services/CanvasRenderManager';
 import { recordingFor } from './recording';
 import { SwingDial } from './SwingDial';
@@ -23,7 +27,7 @@ function sounding(id) {
   return players.flatMap((player) => (player?.hits || []).map((hit) => ({ ...hit, ago: player.audioContext.currentTime - hit.time }))).filter((hit) => hit.ago >= 0);
 }
 
-function Pads({ p, selected, onSelect, onPlay, onStop }) {
+function Pads({ p, channels, selected, onSelect, onPlay, onStop }) {
   const grid = useRef(null);
   const held = useRef(null);
   const letGo = () => {
@@ -72,7 +76,7 @@ function Pads({ p, selected, onSelect, onPlay, onStop }) {
             onPointerUp={letGo} onPointerCancel={letGo}
             onKeyDown={(e) => { if (/^( |Enter)$/.test(e.key) && !e.repeat) { e.preventDefault(); hit(note, 100); } }}
             onKeyUp={letGo}>
-            <b>{pad?.name}</b><span>{keyName(note)}</span>
+            <b>{pad?.name}</b><span>{keyName(note)}{channels[note] && ` → ${channels[note]}`}</span>
           </button>
         );
       })}
@@ -131,22 +135,39 @@ export function DrumKit({ p, played, onPlay, onStop }) {
   const change = (values) => p.set('pads', p.v.pads.map((x) => (x.note === selected ? { ...x, ...values } : x)));
   const made = DRUM_SOUNDS.find((x) => x.sound === pad?.sound);
   const bind = (key, rest) => ({ value: pad?.[key] ?? rest, defaultValue: made?.[key] ?? rest, disabled: !pad, onChange: (x) => change({ [key]: x }), automate: pad && p.place(`pads.${pad.note}.${key}`, pad.name) });
+  const tracks = useMixerStore((state) => state.mixerTracks), channel = channelOfPad(p.v.pads, pad, (id) => id !== p.trackId && tracks.some((track) => track.id === id));
+  const places = useMemo(() => [
+    { value: '', label: 'With the kit' }, { value: 'new', label: 'New channel' },
+    ...tracks.filter(({ id, type }) => type !== 'master' && id !== p.trackId).map(({ id, name }) => ({ value: id, label: name || id, group: 'Mixer' })),
+  ], [tracks, p.trackId]);
+  const channels = Object.fromEntries(p.v.pads.map((each) => [each.note, tracks.find(({ id }) => id !== p.trackId && id === channelOfPad(p.v.pads, each))?.name]));
+  const send = (to) => {
+    let id = to;
+    if (to === 'new') mixerStep({ what: 'add' }, () => {
+      id = freeTrack();
+      useMixerStore.getState().setTrackName(id, pad.name);
+      useMixerStore.getState().setTrackColor(id, useMixerStore.getState().mixerTracks.find((track) => track.id === p.trackId)?.color);
+    });
+    p.set('pads', withChannel(p.v.pads, pad.note, id));
+    if (id) useMixerStore.getState().setActiveChannelId(id); // its effects are what comes next
+  };
   const choose = (sound) => {
     const { kit, ...drum } = DRUM_SOUNDS.find((x) => x.sound === sound) || {}; // eslint-disable-line no-unused-vars
     const others = p.v.pads.filter((x) => x.note !== selected);
-    p.set('pads', drum.sound ? [...others, { ...drum, note: selected }].sort((a, b) => a.note - b.note) : others);
+    p.set('pads', drum.sound ? [...others, { ...drum, note: selected, ...(channel && { channel }) }].sort((a, b) => a.note - b.note) : others);
   };
 
   return (
     <Faceplate plugin={p} screen={(
       <div className="inst-kit">
-        <Pads p={p} selected={selected} onSelect={setSelected} onPlay={onPlay} onStop={onStop} />
+        <Pads p={p} channels={channels} selected={selected} onSelect={setSelected} onPlay={onPlay} onStop={onStop} />
         <PadScreen p={p} pad={pad} velocity={played?.velocity} onChange={change} />
       </div>
     )}>
       <Group label={<Pick label="Sound" options={SOUNDS} value={pad?.sound ?? ''} onChange={choose} />}>
         <Switch label="Mute" on={true} off={false} {...bind('muted', false)} />
       </Group>
+      <Group label={<Pick label="Mixer" options={places} value={channel ?? ''} disabled={!pad} onChange={send} />} />
       <div className="inst-kit-dials">
         <Group>
           <Dial size="l" label="Volume" min={0} max={2} unit={U.gainDb} {...bind('gain', 1)} />

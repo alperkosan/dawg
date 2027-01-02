@@ -582,6 +582,7 @@ export class NativeAudioEngineFacade {
         if (instrument) {
             if (typeof instrument.updateParameters === 'function') {
                 instrument.updateParameters(params);
+                if (params.pads !== undefined) this.mixerService.routePads(instrumentId);
                 if (params.back !== undefined) {
                     instrument = withBack(instrument, params.back);
                     this.instruments.set(instrumentId, instrument);

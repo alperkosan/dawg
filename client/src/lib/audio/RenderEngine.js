@@ -34,6 +34,7 @@ import { busesFedBy, connectKeys, mixerTiming, renderOffsets, routeLatency, ster
 import { complete, withKeys } from './keyTracks.js';
 import { heardPattern, heardPatterns } from './swing.js';
 import { originalOf } from './effects/make-room/settings.js';
+import { inParts, patternInParts } from './padRoutes.js';
 import { synthLatency } from './synth/synthLatency.js';
 import { backLead, backPatch, usable } from './instruments/layer/back.js';
 import { isSynth, readPatch } from './synth/synthPatch.js';
@@ -305,7 +306,7 @@ export class RenderEngine {
       this.isRendering = true;
 
       // 🕒 ADC PRE-CALCULATION: Determine latency before buffer creation
-      patternData = complete(patternData);
+      patternData = complete(patternInParts(patternData));
       patternData = heardPattern(patternData, patternData.instruments);
       const tracks = patternData.mixerTracks || {};
       const mixerTracks = Array.isArray(tracks) ? Object.fromEntries(tracks.map(t => [t.id, t])) : tracks;
@@ -1742,8 +1743,9 @@ export class RenderEngine {
     const map = options.tempo || tempoMapOf(options.automation, bpm); // `tempo`: these clips are parts of a song, with its tempo at each of them
     // Normalize the maps
     const byId = (list) => (Array.isArray(list) ? Object.fromEntries(list.map(item => [item.id, item])) : (list || {}));
+    const inMixer = byId(options.mixerTracks), parts = inParts({ instruments: byId(options.instruments), patterns: options.patterns || {} }, (id) => Boolean(inMixer[id]));
     const { clips: activeClips, patterns: written, instruments: instrumentMap, mixerTracks: mixerTrackMap } = withKeys(audible, {
-      patterns: options.patterns || {}, instruments: byId(options.instruments), mixerTracks: byId(options.mixerTracks),
+      ...parts, mixerTracks: inMixer,
       around: options.around && played(options.around.filter(c => !isAutomation(c))), bpm, tempo: map
     });
     const patterns = heardPatterns(written, instrumentMap);

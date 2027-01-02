@@ -28,6 +28,7 @@ import { chokeOthers, forgetHits } from '../base/chokeGroups.js';
 import { SampleLoader } from '../loaders/SampleLoader.js';
 import { FULL_DECAY, padAt, padPitch } from './pads.js';
 import { LeadHand } from './leadHand.js';
+import { channelOfPad } from '../../padRoutes.js';
 
 const CHOKE_FADE = 0.03; // a closing hi-hat is quick, but not a click
 const STOP_FADE = 0.05;
@@ -194,19 +195,56 @@ export class MultiSampleInstrument extends BaseInstrument {
         const own = this.data.pads?.some((pad) => pad.note === note);
         if (!own || !this.masterGain) return null;
         this.alone ||= new Map(); // note of the pad -> { gain, tone, stage }
-        if (!this.alone.has(note)) {
-            const gain = this.audioContext.createGain(), tone = this.audioContext.createBiquadFilter(), now = this.audioContext.currentTime;
-            gain.gain.setValueAtTime(this.masterGain.gain.value, now);
-            tone.type = 'lowpass';
-            tone.Q.value = -3;
-            tone.frequency.setValueAtTime(this.toneFilter.frequency.value, now);
-            gain.connect(tone);
-            const stage = this.automation?.echo() || null;
-            if (stage) tone.connect(stage.input);
-            this.alone.set(note, { gain, tone, stage });
-        }
+        if (!this.alone.has(note)) this.alone.set(note, this._wayOut());
         const { tone, stage } = this.alone.get(note);
         return stage?.output || tone;
+    }
+
+    /** Another way out of the instrument, like the one it has: its level, its tone and its automation. */
+    _wayOut() {
+        const gain = this.audioContext.createGain(), tone = this.audioContext.createBiquadFilter(), now = this.audioContext.currentTime;
+        gain.gain.setValueAtTime(this.masterGain.gain.value, now);
+        tone.type = 'lowpass';
+        tone.Q.value = -3;
+        tone.frequency.setValueAtTime(this.toneFilter.frequency.value, now);
+        gain.connect(tone);
+        const stage = this.automation?.echo() || null;
+        if (stage) tone.connect(stage.input);
+        return { gain, tone, stage };
+    }
+
+    /** Every way out there is, to turn them together. */
+    get _waysOut() {
+        return [{ gain: this.masterGain, tone: this.toneFilter }, ...(this.alone?.values() || []), ...(this.ways?.values() || [])];
+    }
+
+    /** What the pads with this mixer channel of their own play (see padRoutes.js). From now on it is missing in `output`. */
+    wayTo(channel) {
+        if (!this.masterGain) return null;
+        this.ways ||= new Map();
+        if (!this.ways.has(channel)) this.ways.set(channel, this._wayOut());
+        const { tone, stage } = this.ways.get(channel);
+        return stage?.output || tone;
+    }
+
+    /** The channel is gone, or no pad plays there any more: what still rings there ends where the kit plays. */
+    closeWay(channel) {
+        const way = this.ways?.get(channel);
+        if (!way) return;
+        this.ways.delete(channel);
+        this.voicePool?.voices.forEach((voice) => { if (voice.way === way.gain) this._send(voice, null); });
+        way.gain.disconnect();
+        way.tone.disconnect();
+        if (way.stage) this.automation?.dropEcho(way.stage);
+    }
+
+    /** Puts a voice on the way its pad goes. */
+    _send(voice, pad) {
+        const to = (pad && this.ways?.get(channelOfPad(this.data.pads, pad))?.gain) || this.masterGain, from = voice.way || this.masterGain;
+        if (from === to) return;
+        voice.gainNode.disconnect(from);
+        voice.gainNode.connect(to);
+        voice.way = to;
     }
 
     /** A voice plays another pad now: it leaves the way out of the one before. */
@@ -231,7 +269,7 @@ export class MultiSampleInstrument extends BaseInstrument {
 
     setMute(isMuted) {
         this.isMuted = Boolean(isMuted);
-        for (const { gain } of [{ gain: this.masterGain }, ...(this.alone?.values() || [])]) gain?.gain.setTargetAtTime(this._level(), this.audioContext.currentTime, 0.005);
+        for (const { gain } of this._waysOut) gain?.gain.setTargetAtTime(this._level(), this.audioContext.currentTime, 0.005);
     }
 
     /** Fully open lets everything through, up to the limit of this sample rate. */
@@ -436,6 +474,7 @@ export class MultiSampleInstrument extends BaseInstrument {
         const voice = this.voicePool.allocate(midiNote, true);
         if (!voice) return;
         if (this.alone) this._lead(voice, pad);
+        if (this.ways) this._send(voice, pad);
         const pan = Math.max(-1, Math.min(1, pad.pan + (extendedParams?.pan ?? 0)));
         const sound = {
             ...mapping,
@@ -659,11 +698,11 @@ export class MultiSampleInstrument extends BaseInstrument {
 
         // Update master gain if volume/gain changed
         if (params.gain !== undefined && this.masterGain) {
-            for (const { gain } of [{ gain: this.masterGain }, ...(this.alone?.values() || [])]) gain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
+            for (const { gain } of this._waysOut) gain.gain.setValueAtTime(this._level(), this.audioContext.currentTime);
         }
 
         if (params.filterCutoff !== undefined && this.toneFilter) {
-            for (const { tone } of [{ tone: this.toneFilter }, ...(this.alone?.values() || [])]) tone.frequency.setTargetAtTime(this._toneHz(), this.audioContext.currentTime, 0.015);
+            for (const { tone } of this._waysOut) tone.frequency.setTargetAtTime(this._toneHz(), this.audioContext.currentTime, 0.015);
         }
 
         // ADSR and pitch are used by the next noteOn via trigger()
@@ -688,8 +727,8 @@ export class MultiSampleInstrument extends BaseInstrument {
         this.sampleBuffers = new Map();
         this.sampleMap = null;
 
-        this.alone?.forEach(({ gain, tone }) => { gain.disconnect(); tone.disconnect(); });
-        this.alone = null;
+        for (const ways of [this.alone, this.ways]) ways?.forEach(({ gain, tone }) => { gain.disconnect(); tone.disconnect(); });
+        this.alone = this.ways = null;
 
         // Disconnect master gain
         if (this.masterGain) {

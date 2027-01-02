@@ -1,9 +1,14 @@
 import { keysOf } from '../../audio/effects/make-room/settings.js';
 import { connectKeys, mixerTiming, routeLatency } from '../../audio/mixerRoutes.js';
+import { padAt } from '../../audio/instruments/sample/pads.js';
+import { toMidi } from '../../audio/noteExpression.js';
+import { channelOfPad } from '../../audio/padRoutes.js';
 import { synthLatency } from '../../audio/synth/synthLatency.js';
 
 const channel = (engine, id) => engine.instrumentToInsert?.get(id) ?? engine.instruments?.get(id)?.mixerTrackId
     ?? engine.instruments?.get(id)?.data?.mixerTrackId ?? 'master';
+/** The channels the pads of a kit have for themselves, as they are connected */
+const ways = (engine, id) => engine.instruments?.get(id)?.ways;
 const same = (a, b) => a?.length === b.length && b.every((value, i) => Object.is(value, a[i]));
 const controls = ['lookahead', 'truePeak', 'oversample', 'oversampling', 'wow', 'flutter', 'wet', 'pitchAlgorithm', 'timing', 'engine'];
 
@@ -67,6 +72,7 @@ export class LatencyCompensator {
             graph.push(id, track, instrument?.output);
             knobs.push(instrument?.preset?.filter?.drive, instrument?.lead);
             routes.add(track);
+            for (const own of ways(engine, id)?.keys() || []) { graph.push(own); routes.add(own); }
         }
         const now = this.audioContext.currentTime;
         if (!force && same(this.graph, graph)) {
@@ -96,8 +102,13 @@ export class LatencyCompensator {
         return Math.min(0.2, (routes?.get(id) ?? routes?.get('master') ?? 0) / (this.audioContext.sampleRate || 48000));
     }
 
-    instrumentSeconds(engine, id) {
-        const { type, preset } = engine.instruments?.get(id) || {};
+    /** `pitch`: of a note, which on a kit may go to a channel of its own */
+    instrumentSeconds(engine, id, pitch = null) {
+        const { type, preset, data } = engine.instruments?.get(id) || {};
+        if (pitch !== null && ways(engine, id)?.size) {
+            const own = channelOfPad(data.pads, padAt(data.pads, toMidi(pitch)));
+            if (ways(engine, id).has(own)) return this.routeSeconds(own);
+        }
         const rate = this.audioContext.sampleRate || 48000;
         return Math.min(0.2, this.routeSeconds(channel(engine, id)) + synthLatency(type, preset, rate) / rate);
     }

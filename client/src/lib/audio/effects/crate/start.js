@@ -1,11 +1,12 @@
 /** What a new Crate opens with. */
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { FIRST, pick } from './discs.js';
+import { playsInto } from '@/lib/audio/padRoutes';
 
 const DRUMS = /kick|snare|drum|davul|hat|crash|ride|\btom|perc|clap|snap|rim|shaker|808|kit\b/i;
 /** On a channel of drums the dust stays level. */
 export function isDrums(trackId, tracks) {
-  const players = useInstrumentsStore.getState().instruments.filter((i) => i.mixerTrackId === trackId);
+  const players = useInstrumentsStore.getState().instruments.filter((i) => playsInto(i, trackId));
   return players.length ? players.every((i) => i.pads?.length || DRUMS.test(i.name || '')) : DRUMS.test(tracks.find((t) => t.id === trackId)?.name || '');
 }
 

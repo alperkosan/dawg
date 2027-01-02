@@ -2,6 +2,7 @@
 import { songTempoMap } from '@/lib/automation/songTempoMap';
 import { calculatePatternLoopLength } from '@/lib/utils/patternUtils';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
+import { inParts } from '../../padRoutes.js';
 import { heardPatterns } from '../../swing.js';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
@@ -21,8 +22,8 @@ export function songNow() {
     const tracks = new Map(arrangementTracks.map((t) => [t.id, t])), solo = arrangementTracks.some((t) => t.solo);
     clips = arrangementClips.filter((c) => { const t = tracks.get(c?.trackId); return c && !c.muted && (!t || (solo ? t.solo : !t.muted)); });
   } else clips = patterns[activePatternId] ? [{ patternId: activePatternId, startTime: 0, duration: calculatePatternLoopLength(patterns[activePatternId]) / 4, loop: true }] : [];
-  const { instruments, mixerTracks } = buildLiveConsolidationSnapshot();
-  return { clips, patterns: heardPatterns(patterns, instruments), instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120, tempo };
+  const snapshot = buildLiveConsolidationSnapshot(), { mixerTracks } = snapshot, { instruments, patterns: played } = inParts({ instruments: snapshot.instruments, patterns }, (id) => Boolean(mixerTracks[id]));
+  return { clips, patterns: heardPatterns(played, instruments), instruments: Object.values(instruments), tracks: Object.values(mixerTracks), bpm: bpm || 120, tempo };
 }
 
 export function follow(effect) {

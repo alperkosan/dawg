@@ -48,6 +48,7 @@ import { useReferenceTexts } from './reference/referenceTexts';
 import { ListenAsBar, ListenAsButtons } from './listen/ListenAs';
 import { useListenAs } from './listen/useListenAs';
 import './Mixer.css';
+import { padChannels } from '@/lib/audio/padRoutes';
 
 const SpatialMixer3D = lazy(() => import('./components/SpatialMixer3D'));
 const ReferenceView = lazy(() => import('./reference/ReferenceView'));
@@ -112,6 +113,7 @@ const Mixer = ({ isVisible = true }) => {
     mixerTracks.forEach(track => busesFedBy(track).forEach(id => ids.add(id)));
     (instruments || []).forEach(inst => {
       if (inst?.mixerTrackId) ids.add(inst.mixerTrackId);
+      padChannels(inst).forEach(id => ids.add(id));
     });
     return ids;
   }, [instruments, recordedInto, mixerTracks]);

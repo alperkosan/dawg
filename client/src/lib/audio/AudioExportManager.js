@@ -17,7 +17,9 @@ import { ceilingOf } from './exportLevel.js';
 import { FileManager } from './FileManager';
 import { getRenderEngine } from './RenderEngine'; // ✅ SYNC: Use singleton RenderEngine
 import { automationPlan, isAutomation } from '@/lib/automation/songAutomation';
+import { originalOf } from './effects/make-room/settings.js';
 import { partOf } from './keyTracks.js';
+import { padChannels, patternInParts } from './padRoutes.js';
 import { RUN_IN, openPatternAsClip, renderPart, throughMaster } from './songPart.js';
 import { audioAssetManager } from './AudioAssetManager';
 import {
@@ -265,7 +267,8 @@ export class AudioExportManager {
       const audioBlob = await this._convertToFormat(processedAudio, settings.format, settings.quality);
 
       // Save with instrument name
-      const instrumentName = await this._getInstrumentName(instrumentId);
+      const track = instrumentId !== originalOf(instrumentId) && patternData.mixerTracks?.[patternData.instruments[instrumentId]?.mixerTrackId]?.name;
+      const instrumentName = (await this._getInstrumentName(originalOf(instrumentId))) + (track ? `_${track}` : '');
       const filename = `${patternData.name || 'pattern'}_${instrumentName}_${Date.now()}.${this._getFileExtension(settings.format)}`;
       const fileInfo = await this.fileManager.saveAudioFile(audioBlob, filename);
 
@@ -865,8 +868,7 @@ export class AudioExportManager {
       };
 
       // Serialize mixer track for this instrument
-      const mixerTrackId = inst.mixerTrackId;
-      if (
+      for (const mixerTrackId of [inst.mixerTrackId, ...padChannels(inst)]) if (
         mixerTrackId &&
         audioEngine.mixerInserts &&
         !mixerTrackMap[mixerTrackId]
@@ -971,6 +973,7 @@ export class AudioExportManager {
 
     snapshot.instruments = instrumentMap;
     snapshot.mixerTracks = mixerTrackMap;
+    Object.assign(snapshot, patternInParts(snapshot));
 
     return {
       patternData: snapshot,
@@ -1077,7 +1080,7 @@ export class AudioExportManager {
     };
 
     for (const instrumentId of Object.keys(patternData)) {
-      const instrument = instruments.find(inst => inst.id === instrumentId);
+      const instrument = instruments.find(inst => inst.id === originalOf(instrumentId));
       if (!instrument) continue;
 
       // Classify instrument by name patterns
@@ -1467,7 +1470,6 @@ export class AudioExportManager {
     }
 
     const { useArrangementStore } = await import('../../store/useArrangementStore');
-    const { useInstrumentsStore } = await import('../../store/useInstrumentsStore');
 
     const arrangementStore = useArrangementStore.getState();
     const activePatternId = arrangementStore.activePatternId;
@@ -1476,25 +1478,14 @@ export class AudioExportManager {
     const pattern = arrangementStore.patterns[activePatternId];
     if (!pattern?.data) throw new Error('Pattern has no data');
 
-    // Identify instruments
-    const allInstruments = useInstrumentsStore.getState().instruments;
-    let targetInstruments = [];
-
-    if (channelId === 'master') {
-      targetInstruments = allInstruments; // Master gets everything
-    } else {
-      targetInstruments = allInstruments.filter(i => i.mixerTrackId === channelId);
-    }
-
-    const targetInstrumentIds = targetInstruments.map(i => i.id);
-
     if (onProgress) onProgress(20);
 
     const { patternData: snapshot } = await this._preparePatternSnapshot(pattern, {
       includeMasterChannel: channelId === 'master',
       asHeard: channelId === 'master'
     });
-    const fullPatternData = channelId === 'master' ? snapshot : partOf(snapshot, targetInstrumentIds);
+    // Of a kit only the drums that play here
+    const fullPatternData = channelId === 'master' ? snapshot : partOf(snapshot, Object.values(snapshot.instruments || {}).filter((i) => i.mixerTrackId === channelId).map(({ id }) => id));
 
     if (onProgress) onProgress(40);
 

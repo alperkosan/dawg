@@ -31,8 +31,10 @@ export function partsOf(id) {
   return instrument === undefined ? { track: id, instrument: null, note: null, mark: null, low: false } : { track, instrument, note: note === undefined ? null : Number(note), mark: mark || null, low: false };
 }
 
-/** Whose copy this is: the id an instrument or pattern has in the project (see keyTracks.js). */
-export function originalOf(id) {
+const whole = (id) => id.replace(/~.*$/s, '');
+/** Whose copy or part this is: the id an instrument or pattern has in the project (see keyTracks.js and padRoutes.js). */
+export const originalOf = (id) => whole(copyOf(id));
+function copyOf(id) {
   const [, copy] = /^(?:own|key):(.*)$/s.exec(id) || [];
   if (copy === undefined || !copy.includes('|')) return copy ?? id;
   return copy.includes(':') ? copy.slice(copy.indexOf(':') + 1) : partsOf(copy).instrument;

@@ -6,6 +6,7 @@ import { useMixerStore } from '@/store/useMixerStore';
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 import { songTempoMap } from '@/lib/automation/songTempoMap';
 import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
+import { inParts } from '../../padRoutes.js';
 import { heardPatterns } from '../../swing.js';
 import { connectKeys, mixerTiming } from '../../mixerRoutes.js';
 
@@ -19,15 +20,15 @@ export const effectIn = (state, [trackId, effectId]) => trackIn(state, trackId)?
 export function wholeSong([trackId, effectId]) {
   const { patterns, activePatternId, arrangementClips = [], arrangementTracks = [] } = useArrangementStore.getState(), muted = new Set(arrangementTracks.filter((t) => t.muted).map((t) => t.id));
   const clips = arrangementClips.filter((clip) => clip && !clip.muted && !muted.has(clip.trackId) && clip.type !== 'automation' && (clip.type === 'audio' || patterns[clip.patternId]));
-  const { instruments, mixerTracks } = buildLiveConsolidationSnapshot(), names = new Map(useMixerStore.getState().mixerTracks.map((t) => [t.id, t.name])), chain = mixerTracks[trackId]?.insertEffects || [];
+  const snapshot = buildLiveConsolidationSnapshot(), { mixerTracks } = snapshot, { instruments, patterns: played } = inParts({ instruments: snapshot.instruments, patterns }, (id) => Boolean(mixerTracks[id])), names = new Map(useMixerStore.getState().mixerTracks.map((t) => [t.id, t.name])), chain = mixerTracks[trackId]?.insertEffects || [];
   const tempo = songTempoMap(), soundsOf = ({ frozenSource: from }) => [...(from?.originalClips || []), ...arrangementClips.filter((c) => from?.mutedClipIds?.includes(c.id))];
   const compressor = chain.find((fx) => fx.type === 'Compressor' && !fx.bypass && fx.id !== effectId && fx.settings?.scEnable && fx.settings.scSourceId);
   return {
-    clips, patterns: heardPatterns(patterns, instruments), openId: activePatternId, instruments: Object.values(instruments), tracks: Object.values(mixerTracks).map((t) => ({ ...t, name: names.get(t.id) || t.name })), bpm: usePlaybackStore.getState().bpm || 120,
+    clips, patterns: heardPatterns(played, instruments), openId: activePatternId, instruments: Object.values(instruments), tracks: Object.values(mixerTracks).map((t) => ({ ...t, name: names.get(t.id) || t.name })), bpm: usePlaybackStore.getState().bpm || 120,
     tempo: tempo.moves ? tempo : null,
     compressor: compressor ? { id: compressor.id, source: compressor.settings.scSourceId } : null,
     // Its notes have become a recording with this effect in it
-    frozen: () => arrangementClips.some((clip) => clip.isFrozen && !clip.muted && soundsOf(clip).some((c) => Object.values(instruments).some((i) => i.mixerTrackId === trackId && patterns[c.patternId]?.data?.[i.id]?.length))),
+    frozen: () => arrangementClips.some((clip) => clip.isFrozen && !clip.muted && soundsOf(clip).some((c) => Object.values(instruments).some((i) => i.mixerTrackId === trackId && played[c.patternId]?.data?.[i.id]?.length))),
   };
 }
 

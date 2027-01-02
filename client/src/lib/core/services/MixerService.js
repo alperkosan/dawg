@@ -15,6 +15,7 @@ import { logger, NAMESPACES } from '../../utils/debugLogger.js';
 import AudioEngineConfig from '../AudioEngineConfig.js';
 import { ListeningOutput } from '../../audio/ListeningOutput.js';
 import { outputBusOf } from '../../audio/mixerRoutes.js';
+import { padChannels, partId } from '../../audio/padRoutes.js';
 
 export class MixerService {
     /**
@@ -164,6 +165,7 @@ export class MixerService {
         }
 
         logger.debug(NAMESPACES.AUDIO, `Created mixer insert: ${insertId}`);
+        this.routePads();
         return insert;
     }
 
@@ -189,6 +191,7 @@ export class MixerService {
             }
             this.mixerInserts.delete(insertId);
             this.channelAllocator.delete(insertId);
+            this.routePads();
 
             logger.debug(NAMESPACES.AUDIO, `Removed mixer insert: ${insertId}`);
             return true;
@@ -344,11 +347,36 @@ export class MixerService {
         } else if (insert?.instruments) {
             insert.instruments.delete(instrumentId);
         }
+        for (const channel of [...(instrument?.ways?.keys() || [])]) {
+            this.mixerInserts.get(channel)?.disconnectInstrument(partId(instrumentId, channel));
+            instrument.closeWay(channel);
+        }
 
         if (!trackId || this.instrumentToInsert.get(instrumentId) === trackId) {
             this.instrumentToInsert.delete(instrumentId);
         }
         return true;
+    }
+
+    /**
+     * Connects the pads of a kit that have a mixer channel of their own, and lets go of those that have none any more.
+     * Channels come and go, also by undo: without an id every kit is looked at again.
+     */
+    routePads(instrumentId = null) {
+        for (const id of instrumentId ? [instrumentId] : this.engine.instruments?.keys() || []) {
+            const instrument = this.engine.instruments?.get(id);
+            if (!instrument?.wayTo || !this.instrumentToInsert.has(id)) continue;
+            const wanted = new Set(padChannels({ pads: instrument.data.pads, mixerTrackId: this.instrumentToInsert.get(id) }, (channel) => this.mixerInserts.has(channel)));
+            for (const channel of [...(instrument.ways?.keys() || [])]) {
+                if (wanted.has(channel)) continue;
+                this.mixerInserts.get(channel)?.disconnectInstrument(partId(id, channel));
+                instrument.closeWay(channel);
+            }
+            for (const channel of wanted) {
+                const output = instrument.wayTo(channel);
+                if (output) this.mixerInserts.get(channel).connectInstrument(partId(id, channel), output);
+            }
+        }
     }
 
     /**
@@ -380,6 +408,7 @@ export class MixerService {
             if (prevInsertId === insertId &&
                 insert.instruments?.has(instrumentId) &&
                 insert._instrumentOutputs?.get(instrumentId) === instrument.output) {
+                this.routePads(instrumentId);
                 return true;
             }
 
@@ -409,6 +438,7 @@ export class MixerService {
                 insert.instruments?.add(instrumentId);
             }
             this.instrumentToInsert.set(instrumentId, insertId);
+            this.routePads(instrumentId);
 
             logger.debug(NAMESPACES.AUDIO, `Routed ${instrumentId} → ${insertId} (MixerInsert)`);
             return true;

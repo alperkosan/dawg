@@ -7,13 +7,14 @@ import { mixerMoment } from '@/store/mixerHistory';
 import { storeManager } from '@/store/StoreManager';
 import { useInstrumentsStore } from '@/store/useInstrumentsStore';
 import { useMixerStore } from '@/store/useMixerStore';
+import { playsInto } from '@/lib/audio/padRoutes';
 
 /** The mixer turns down a second effect on the same track within a tenth of a second. */
 const BETWEEN_EFFECTS_MS = 120;
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 
 /** A track nobody uses and nobody has worked on, or a new one. */
-function freeTrack() {
+export function freeTrack() {
   const unused = storeManager.findUnusedMixerTrack();
   return unused && !unused.insertEffects?.length ? unused.id : useMixerStore.getState().addTrack('track');
 }
@@ -53,7 +54,7 @@ export async function replaceSound(instrumentId, chosen, name) {
   const effects = (chosen.kit || chosen).effects || [];
   const { instruments } = useInstrumentsStore.getState(), { mixerTrackId } = instruments.find(({ id }) => id === instrumentId);
   const track = useMixerStore.getState().mixerTracks.find(({ id }) => id === mixerTrackId);
-  const free = track?.type === 'track' && !track.insertEffects?.length && !instruments.some((each) => each.id !== instrumentId && each.mixerTrackId === mixerTrackId);
+  const free = track?.type === 'track' && !track.insertEffects?.length && !instruments.some((each) => each.id !== instrumentId && playsInto(each, mixerTrackId));
   let mix = null;
   if (effects.length && free) {
     const signal = workspaceSignal(), before = mixerMoment();

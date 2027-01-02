@@ -1,3 +1,4 @@
+import { padChannels } from '@/lib/audio/padRoutes';
 /**
  * Store Manager - Central orchestration for all store interactions
  * Prevents circular dependencies and provides a clean interface for store communication
@@ -109,7 +110,7 @@ class StoreManager {
       const { instruments } = this.stores.instruments.getState();
 
       // ✅ PERFORMANCE: Use Set for O(1) lookup instead of array.includes() O(n)
-      const usedTrackIds = new Set(instruments.map(inst => inst.mixerTrackId));
+      const usedTrackIds = new Set(instruments.flatMap(inst => [inst.mixerTrackId, ...padChannels(inst)]));
       
       // Find first unused track (early return)
       for (const track of mixerTracks) {

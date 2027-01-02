@@ -1,5 +1,5 @@
 import { EffectFactory } from './effects/EffectFactory.js';
-import { UNDER, keysOf, partsOf } from './effects/make-room/settings.js';
+import { UNDER, keysOf, originalOf, partsOf } from './effects/make-room/settings.js';
 import { MixerInsert } from '../core/MixerInsert.js';
 
 /** The bus a track plays through instead of going straight to the master, or null. */
@@ -136,7 +136,7 @@ export function mixerTiming(tracks, rate) {
  */
 function echoOf(inserts, instruments, id, own) {
   const { track, instrument, note } = partsOf(id), insert = inserts.get(track), name = own ? `own:${id}` : id;
-  const source = note === null ? insert?._instrumentOutputs?.get(instrument) : insert?._instrumentOutputs?.has(instrument) && instruments?.get(instrument)?.apart?.(note);
+  const source = note === null ? insert?._instrumentOutputs?.get(instrument) : insert?._instrumentOutputs?.has(instrument) && instruments?.get(originalOf(instrument))?.apart?.(note); // a pad with a channel of its own belongs to a part of its kit
   if (!source) return null;
   insert.kicks ||= new Map();
   if (!insert.kicks.has(name)) {

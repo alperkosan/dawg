@@ -15,6 +15,7 @@ import { getRenderEngine } from './RenderEngine.js';
 import { audioAssetManager } from './AudioAssetManager.js';
 import { workspaceSignal } from '../project/workspaceLifetime';
 import { localAudioCache } from './LocalAudioCache.js';
+import { inParts } from './padRoutes.js';
 import { leftOpen, playedParts, soundIdsOf } from './clipParts.js';
 import { lossless, wavBlob } from './wavWriter.js';
 import { AudioEngineGlobal } from '../core/AudioEngineGlobal.js';
@@ -337,7 +338,8 @@ const atOnce = (bytes) => Math.max(1, Math.min(4, Math.floor((navigator.hardware
 const isAsInSong = (opts) => opts.tailMode === 'leave' && opts.includeTrackEffects && !opts.includeMasterEffects && !opts.normalize;
 
 /** These clips as they sound where they are in the song, and what they play into the channels they share. */
-async function renderInSong(clips, { arrangementClips, arrangementTracks, patterns }, { instruments, mixerTracks, bpm, sampleRate, rangeStartBeats = null, opts, onProgress, many = false }) {
+async function renderInSong(clips, { arrangementClips, arrangementTracks, patterns: written }, { instruments: whole, mixerTracks, bpm, sampleRate, rangeStartBeats = null, opts, onProgress, many = false }) {
+  const { instruments, patterns } = inParts({ instruments: whole, patterns: written }, (id) => Boolean(mixerTracks[id]));
   const heard = heardClips({ arrangementClips, arrangementTracks }), ids = new Set(clips.map((c) => c.id));
   const song = {
     automation: automationPlan(arrangementClips, arrangementTracks),

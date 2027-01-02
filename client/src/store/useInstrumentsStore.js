@@ -13,6 +13,7 @@ import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { storeManager } from './StoreManager';
 import { useMixerStore } from './useMixerStore';
 import { useArrangementStore } from './useArrangementStore';
+import { padChannels, playsInto } from '@/lib/audio/padRoutes';
 
 export const useInstrumentsStore = create((set, get) => ({
   instruments: [], // ✅ Empty project - start with no instruments
@@ -305,11 +306,11 @@ export const useInstrumentsStore = create((set, get) => ({
 
     // Only remove mixer track if NO OTHER instrument still uses it!
     const remainingInstruments = instruments.filter(i => i.id !== instrumentId);
-    if (instrument.mixerTrackId && !keepTrack) {
-      const stillInUse = remainingInstruments.some(i => i.mixerTrackId === instrument.mixerTrackId);
+    if (!keepTrack) for (const trackId of [instrument.mixerTrackId, ...padChannels(instrument)].filter(Boolean)) {
+      const stillInUse = remainingInstruments.some(i => playsInto(i, trackId));
       if (!stillInUse) {
         const mixerStore = useMixerStore.getState();
-        mixerStore.removeTrack?.(instrument.mixerTrackId);
+        mixerStore.removeTrack?.(trackId);
       }
     }
 

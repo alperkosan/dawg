@@ -10,6 +10,7 @@
 import { readPatch, patchToEngine } from '@/lib/audio/synth/synthPatch';
 import { macroSections, put } from '@/lib/audio/synth/macros';
 import { rampParam } from '@/lib/audio/utils/paramRamp';
+import { originalOf } from '@/lib/audio/effects/make-room/settings';
 import { laneValueAt, valueOf } from './songAutomation';
 
 export const STEP = 0.025; // seconds between two words to a running part, the pace of the live clock
@@ -182,7 +183,7 @@ export class SongMover {
     if (set.type !== 'sample') return set;
     const own = {};
     for (const lane of plan.values()) {
-      if (lane.target.kind !== 'instrument' || lane.target.instrumentId !== set.id) continue;
+      if (lane.target.kind !== 'instrument' || lane.target.instrumentId !== originalOf(set.id)) continue;
       const value = laneValueAt(lane, beat);
       if (value !== undefined) own[lane.target.key] = value;
     }

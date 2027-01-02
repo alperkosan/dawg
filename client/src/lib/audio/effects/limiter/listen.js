@@ -15,6 +15,7 @@ import { buildLiveConsolidationSnapshot } from '../../ConsolidationService.js';
 import { heardPatterns } from '../../swing.js';
 import { padAt } from '../../instruments/sample/pads.js';
 import { playInto } from '../../keyTracks.js';
+import { inParts } from '../../padRoutes.js';
 import { toMidi } from '../../noteExpression.js';
 import { before, sign, wordsOf } from '../bugu/raw.js';
 
@@ -37,9 +38,10 @@ export function songNow() {
   const arranged = arrangementClips.some((clip) => !isAutomation(clip)), open = patterns[activePatternId];
   const clips = arranged ? arrangementClips.filter((clip) => clip && !clip.muted && !closed.has(clip.trackId) && !isAutomation(clip) && (clip.type === 'audio' || patterns[clip.patternId]))
     : open ? [{ id: 'open', type: 'pattern', patternId: activePatternId, startTime: 0, duration: patternSteps(open) / 4 }] : [];
-  const { instruments, mixerTracks } = buildLiveConsolidationSnapshot(), bpm = usePlaybackStore.getState().bpm || 120, plan = arranged ? automationPlan(arrangementClips, arrangementTracks) : new Map();
+  const snapshot = buildLiveConsolidationSnapshot(), { mixerTracks } = snapshot, bpm = usePlaybackStore.getState().bpm || 120, plan = arranged ? automationPlan(arrangementClips, arrangementTracks) : new Map();
   Object.values(mixerTracks).forEach((track) => { track.mute = mutedChannels.has(track.id); });
-  return { line: arranged ? 'song' : activePatternId, clips, patterns: heardPatterns(patterns, instruments), instruments: Object.values(instruments), tracks: mixerTracks, bpm, plan, map: tempoMapOf(plan, bpm), beats: Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4))) };
+  const { instruments, patterns: played } = inParts({ instruments: snapshot.instruments, patterns }, (id) => Boolean(mixerTracks[id]));
+  return { line: arranged ? 'song' : activePatternId, clips, patterns: heardPatterns(played, instruments), instruments: Object.values(instruments), tracks: mixerTracks, bpm, plan, map: tempoMapOf(plan, bpm), beats: Math.max(0, ...clips.map((clip) => (Number(clip.startTime) || 0) + (Number(clip.duration) || 4))) };
 }
 
 /** The part of the song that reaches the Limiter: the options of the renderer, and what tells two of them apart */

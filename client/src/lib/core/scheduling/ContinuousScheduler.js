@@ -238,7 +238,7 @@ export class ContinuousScheduler {
                 if (!this._startClip(event, time)) this.scheduledEvents.delete(event.id);
             } else {
                 const id = event.schedulerEventId;
-                const time = this._noteTime(event.instrumentId, heard);
+                const time = this._noteTime(event.instrumentId, heard, event.pitch);
                 if (tempo && this.schedulerService.cancelPending(id)) {
                     event.time = time;
                     this._scheduleAudioEvent(event);
@@ -250,8 +250,8 @@ export class ContinuousScheduler {
         return true;
     }
 
-    _noteTime(id, heard) {
-        return Math.max(this.audioContext.currentTime, heard - this.adc.instrumentSeconds(this.audioEngine, id));
+    _noteTime(id, heard, pitch) {
+        return Math.max(this.audioContext.currentTime, heard - this.adc.instrumentSeconds(this.audioEngine, id, pitch));
     }
 
     _clipTime(clip, heard) {
@@ -1031,7 +1031,7 @@ export class ContinuousScheduler {
         const eventId = this._generateEventId(noteData);
 
         // Clamp to >= audioContext.currentTime so notes on an exact seek boundary trigger immediately
-        const safeTime = this._noteTime(noteData.instrumentId, noteData.time);
+        const safeTime = this._noteTime(noteData.instrumentId, noteData.time, noteData.pitch);
 
         // Create scheduled event record
         const scheduledEvent = {

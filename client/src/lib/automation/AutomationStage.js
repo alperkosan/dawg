@@ -44,6 +44,12 @@ export class AutomationStage {
     return stage;
   }
 
+  /** That way out is closed. */
+  dropEcho(stage) {
+    this.echoes = this.echoes.filter((echo) => echo !== stage);
+    stage.output.disconnect();
+  }
+
   /**
    * The channel's own volume and pan (see rackLevel.js), after what the lanes do and apart from it. Without any the way out
    * stays as it was, node by node. `atOnce`: before it sounds; else the change is smoothed.

@@ -8,6 +8,8 @@
 import { fetchSound } from '@/lib/audio/fetchSound';
 import { InstrumentFactory } from '../instruments/index.js';
 import { speakers } from '@/lib/audio/speakers';
+import { padAt } from '../instruments/sample/pads.js';
+import { channelOfPad } from '../padRoutes.js';
 
 export class PreviewManager {
   constructor(audioContext, audioEngine = null) {
@@ -142,6 +144,14 @@ export class PreviewManager {
     }
   }
 
+  /** A pad with a mixer channel of its own is heard through that one here too. */
+  _followPad(midiNote) {
+    const { pads } = this.previewInstrument.data || {}, inserts = this.audioEngine?.mixerInserts;
+    if (!pads || !this.currentMixerInsert) return;
+    const to = inserts.get(channelOfPad(pads, padAt(pads, midiNote), (id) => inserts.has(id)))?.input || this.currentMixerInsert.input;
+    if (this.previewGainDestination !== to) this._setPreviewGainDestination(to);
+  }
+
   _connectPreviewGainToFallback() {
     this._setPreviewGainDestination(this.fallbackOutput);
     this.currentMixerInsert = null;
@@ -182,6 +192,7 @@ export class PreviewManager {
     }
 
     try {
+      this._followPad(midiNote);
       this.previewInstrument.noteOn(midiNote, velocity);
       this.isPlaying = true;
       this.currentNote = midiNote;

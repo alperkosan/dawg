@@ -149,6 +149,8 @@ export function useInstrument(instrument, { onShare }) {
   };
   const keep = async (name) => {
     const { multiSamples, presetId: before, swing: _swing, ...patch } = latest.current; // eslint-disable-line no-unused-vars
+    // Mixer channels belong to this song, not to the sound
+    if (patch.pads) patch.pads = patch.pads.map(({ channel, ...pad }) => pad); // eslint-disable-line no-unused-vars
     const saved = savePreset(type, name, type === 'sample' && !kit ? { ...patch, recording } : patch);
     setVersion((n) => n + 1);
     replace({ ...latest.current, ...(multiSamples && { presetId: saved.id }) }, { presetId: saved.id });
