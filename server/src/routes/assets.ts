@@ -8,13 +8,13 @@ import { z } from 'zod';
 import { assetsService } from '../services/assets.js';
 import { storageService } from '../services/storage.js';
 import { CHUNK_SIZE, MAX_UPLOAD_SIZE, saveChunk } from '../services/chunkedUpload.js';
-import { BadRequestError } from '../utils/errors.js';
+import { BadRequestError, NotFoundError } from '../utils/errors.js';
 import { currentUserId } from '../middleware/auth.js';
 import { acceptChunks, audioMimeType, sendAudio } from '../utils/http.js';
 
 // Validation schemas
 const uploadRequestSchema = z.object({
-  filename: z.string().min(1).max(255),
+  filename: z.string().min(1).max(255).transform((name) => name.normalize('NFC')),
   size: z.number().int().positive().max(MAX_UPLOAD_SIZE),
   mimeType: z.string().refine((val) => val.startsWith('audio/'), { // ✅ FIX: More flexible mimeType validation
     message: 'Mime type must start with "audio/"'
@@ -34,23 +34,32 @@ const listAssetsSchema = z.object({
 // run into the general limit. The storage quota is what bounds uploads.
 const uploadLimit = { rateLimit: { max: 1000, timeWindow: 60_000 } };
 
-const nameSchema = z.string().trim().min(1).max(255);
+// macOS writes "Ö" as two characters; the same name from two computers is then two names
+const nameSchema = z.string().trim().min(1).max(255).transform((name) => name.normalize('NFC'));
+const folderSchema = z.string().uuid('Invalid id').nullish().transform((id) => id ?? null); // null: outside every folder
 
 const renameAssetSchema = z.object({
   newName: nameSchema,
 });
 
-const moveAssetSchema = z.object({
-  folderPath: z.string(),
-  parentFolderId: z.string().uuid().nullish(), // null: out of every folder
-});
+const moveAssetSchema = z.object({ parentFolderId: folderSchema });
 
 const createFolderSchema = z.object({
   name: nameSchema,
-  parentFolderId: z.string().uuid().nullish(),
+  parentFolderId: folderSchema,
+});
+
+const ensureFoldersSchema = z.object({
+  paths: z.array(z.array(nameSchema).min(1).max(40)).min(1).max(500),
+  parentFolderId: folderSchema,
+});
+
+const AssetIds = z.object({
+  ids: z.array(z.string().uuid('Invalid id')).min(1).max(1000).transform((ids) => [...new Set(ids)]),
 });
 
 const AssetParams = z.object({ assetId: z.string().uuid('Invalid id') });
+const FolderParams = z.object({ folderId: z.string().uuid('Invalid id') });
 
 export async function assetsRoutes(fastify: FastifyInstance) {
   acceptChunks(fastify);
@@ -74,17 +83,11 @@ export async function assetsRoutes(fastify: FastifyInstance) {
       const userId = request.user.userId;
       const query = listAssetsSchema.parse(request.query);
       
-      const assets = await assetsService.listUserAssets(
-        userId,
-        query.folderPath,
-        query.parentFolderId,
-        query.limit,
-        query.offset
-      );
-      
+      const { assets, total } = await assetsService.listUserAssets(userId, query);
+
       return reply.send({
         assets,
-        total: assets.length,
+        total,
         limit: query.limit,
         offset: query.offset,
       });
@@ -126,10 +129,19 @@ export async function assetsRoutes(fastify: FastifyInstance) {
     return assetsService.finishUpload(request.user.userId, assetId);
   });
 
-  // Which of the owner's projects would fall silent without this sound
-  fastify.get('/:assetId/usage', { preHandler: [fastify.authenticate] }, async (request) => {
-    const { assetId } = AssetParams.parse(request.params);
-    return { projects: await assetsService.getAssetUsage(request.user.userId, assetId) };
+  // What would go with these sounds and folders, and which projects of the member would fall silent
+  fastify.post('/usage', { preHandler: [fastify.authenticate] }, async (request) =>
+    assetsService.getUsage(request.user.userId, AssetIds.parse(request.body).ids));
+
+  // Many sounds and folders at once. What could be done is done; the answer names the rest.
+  fastify.post('/delete', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { userId } = request.user;
+    const result = await assetsService.deleteAssets(userId, AssetIds.parse(request.body).ids);
+    return { ...result, quota: await assetsService.getUserQuota(userId) };
+  });
+  fastify.post('/move', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { ids, parentFolderId } = AssetIds.merge(moveAssetSchema).parse(request.body);
+    return assetsService.moveAssets(request.user.userId, ids, parentFolderId);
   });
 
   // The owner's file, or a sound of a project the viewer may open. Read through the
@@ -148,113 +160,48 @@ export async function assetsRoutes(fastify: FastifyInstance) {
     }
   );
 
-  // Delete asset
-  fastify.delete<{ Params: { assetId: string } }>(
-    '/:assetId',
-    { preHandler: [fastify.authenticate] },
-    async (request, reply) => {
-      const userId = request.user.userId;
-      const { assetId } = request.params;
+  // One sound, or an upload that is taken back
+  fastify.delete('/:assetId', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { userId } = request.user;
+    const { assetId } = AssetParams.parse(request.params);
+    const { failed } = await assetsService.deleteAssets(userId, [assetId]);
+    if (failed.length) throw new NotFoundError('Asset not found');
+    return { success: true, quota: await assetsService.getUserQuota(userId) };
+  });
 
-      // ✅ FIX: Delete asset (trigger will update quota automatically)
-      await assetsService.deleteAsset(userId, assetId);
-      
-      // ✅ FIX: Return updated quota in response
-      const quota = await assetsService.getUserQuota(userId);
-      
-      return reply.send({ 
-        success: true,
-        quota // ✅ Include updated quota in response
-      });
-    }
-  );
+  fastify.patch('/:assetId/rename', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { assetId } = AssetParams.parse(request.params);
+    return assetsService.renameAsset(request.user.userId, assetId, renameAssetSchema.parse(request.body).newName);
+  });
 
-  // Rename asset
-  fastify.patch<{ Params: { assetId: string }; Body: z.infer<typeof renameAssetSchema> }>(
-    '/:assetId/rename',
-    { preHandler: [fastify.authenticate] },
-    async (
-      request,
-      reply
-    ) => {
-      const userId = request.user.userId;
-      const { assetId } = request.params;
-      const body = renameAssetSchema.parse(request.body);
+  fastify.patch('/:assetId/move', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { assetId } = AssetParams.parse(request.params);
+    return assetsService.moveAsset(request.user.userId, assetId, moveAssetSchema.parse(request.body).parentFolderId);
+  });
 
-      const asset = await assetsService.renameAsset(userId, assetId, body.newName);
-      return reply.send(asset);
-    }
-  );
+  fastify.post('/folders', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { name, parentFolderId } = createFolderSchema.parse(request.body);
+    return assetsService.createFolder(request.user.userId, name, parentFolderId);
+  });
 
-  // Move asset (change folder)
-  fastify.patch<{ Params: { assetId: string }; Body: z.infer<typeof moveAssetSchema> }>(
-    '/:assetId/move',
-    { preHandler: [fastify.authenticate] },
-    async (
-      request,
-      reply
-    ) => {
-      const userId = request.user.userId;
-      const { assetId } = request.params;
-      const body = moveAssetSchema.parse(request.body);
+  // The folders of a pack in one request
+  fastify.post('/folders/paths', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { paths, parentFolderId } = ensureFoldersSchema.parse(request.body);
+    return { ids: await assetsService.ensureFolders(request.user.userId, paths, parentFolderId) };
+  });
 
-      const asset = await assetsService.moveAsset(userId, assetId, body.folderPath, body.parentFolderId);
-      return reply.send(asset);
-    }
-  );
+  fastify.get('/folders', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { parentFolderId } = z.object({ parentFolderId: z.string().uuid('Invalid id').optional() }).parse(request.query);
+    return { folders: await assetsService.listUserFolders(request.user.userId, parentFolderId) };
+  });
 
-  // Create folder
-  fastify.post<{ Body: z.infer<typeof createFolderSchema> }>(
-    '/folders',
-    { preHandler: [fastify.authenticate] },
-    async (
-      request,
-      reply
-    ) => {
-      const userId = request.user.userId;
-      const { name, parentFolderId } = createFolderSchema.parse(request.body);
-
-      // ✅ FIX: Create folder in database
-      const folder = await assetsService.createFolder(userId, name, parentFolderId || undefined);
-      return reply.send(folder);
-    }
-  );
-
-  // List folders
-  fastify.get<{ Querystring: { parentFolderId?: string } }>(
-    '/folders',
-    { preHandler: [fastify.authenticate] },
-    async (
-      request,
-      reply
-    ) => {
-      const userId = request.user.userId;
-      const { parentFolderId } = request.query;
-      
-      const folders = await assetsService.listUserFolders(userId, parentFolderId);
-      return reply.send({ folders });
-    }
-  );
-
-  // Delete folder
-  fastify.delete<{ Params: { folderId: string } }>(
-    '/folders/:folderId',
-    { preHandler: [fastify.authenticate] },
-    async (request, reply) => {
-      const userId = request.user.userId;
-      const { folderId } = request.params;
-
-      // ✅ FIX: Delete folder (recursively deletes all contents)
-      await assetsService.deleteFolder(userId, folderId);
-      
-      // ✅ FIX: Return updated quota in response
-      const quota = await assetsService.getUserQuota(userId);
-      
-      return reply.send({ 
-        success: true,
-        quota // ✅ Include updated quota in response
-      });
-    }
-  );
+  // A folder with everything in it
+  fastify.delete('/folders/:folderId', { preHandler: [fastify.authenticate] }, async (request) => {
+    const { userId } = request.user;
+    const { folderId } = FolderParams.parse(request.params);
+    const folder = await assetsService.getAssetById(userId, folderId);
+    if (folder.mime_type !== 'folder') throw new BadRequestError('Asset is not a folder');
+    await assetsService.deleteAssets(userId, [folderId]);
+    return { success: true, quota: await assetsService.getUserQuota(userId) };
+  });
 }
-

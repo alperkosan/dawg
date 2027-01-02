@@ -18,7 +18,8 @@ export const MAX_PROJECT_SIZE = 64 * 1024 * 1024;
 const partKey = (uploadId: string, index: number) => `upload-parts/${uploadId}/${index}`;
 export const chunkCount = (size: number) => Math.max(1, Math.ceil(size / CHUNK_SIZE));
 
-async function inBatches<T>(count: number, run: (index: number) => Promise<T>, batch = 6): Promise<T[]> {
+/** Runs count jobs, a few at a time. */
+export async function inBatches<T>(count: number, run: (index: number) => Promise<T>, batch = 6): Promise<T[]> {
   const results: T[] = [];
   for (let start = 0; start < count; start += batch) {
     const indexes = Array.from({ length: Math.min(batch, count - start) }, (_, i) => start + i);
@@ -43,9 +44,12 @@ export async function saveChunk(uploadId: string, indexParam: string, totalSize:
   await storageService.putFile(partKey(uploadId, index), chunk);
 }
 
-/** Removes the pieces of an upload that will not be finished. */
-export async function discardChunks(uploadId: string, size: number): Promise<void> {
-  await inBatches(chunkCount(size), (index) => storageService.deleteFile(partKey(uploadId, index)));
+/** Where the pieces of an upload wait. */
+export const partKeys = (uploadId: string, size: number) => Array.from({ length: chunkCount(size) }, (_, index) => partKey(uploadId, index));
+
+async function discardChunks(uploadId: string, size: number): Promise<void> {
+  const keys = partKeys(uploadId, size);
+  await inBatches(keys.length, (index) => storageService.deleteFile(keys[index]));
 }
 
 /** Joins the pieces and checks the size. */
