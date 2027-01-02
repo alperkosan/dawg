@@ -1,4 +1,4 @@
-/** Short messages in the corner. One stays while the mouse is on it, and leaves by itself. */
+/** Short messages in the corner. One stays while the mouse moves over it (not when it appears under a resting one), and leaves by itself. */
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, XCircle, Info, AlertCircle, X } from 'lucide-react';
 import { useLocale } from '../../store/useLocaleStore';
@@ -30,7 +30,7 @@ export function Toast({ message, type = 'info', duration = 4000, action, onClose
 
   return (
     <div className={`toast toast--${type} ${leaving ? 'toast--leaving' : ''}`} role={type === 'error' ? 'alert' : undefined}
-      onPointerEnter={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
+      onPointerMove={() => setHeld(true)} onPointerLeave={() => setHeld(false)}>
       <Icon size={20} className="toast__icon" aria-hidden="true" />
       <span className="toast__message">{message}</span>
       {action && (

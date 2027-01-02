@@ -537,32 +537,34 @@ export default function ProjectsPage() {
                       <span className="projects-page__checkbox-custom" />
                     </label>
 
-                    <div className="projects-page__card-badges">
-                      <span
-                        className={`projects-page__badge ${
-                          project.isPublic ? 'projects-page__badge--public' : 'projects-page__badge--private'
-                        }`}
-                      >
-                        {project.isPublic ? <Eye size={11} /> : <EyeOff size={11} />}
-                        <span>{project.isPublic ? t('projects.public') : t('projects.private')}</span>
-                      </span>
-
-                      {project.isUnlisted && (
-                        <span className="projects-page__badge projects-page__badge--unlisted">
-                          {t('projects.unlisted')}
+                    {!inTrash && (
+                      <div className="projects-page__card-badges">
+                        <span
+                          className={`projects-page__badge ${
+                            project.isPublic ? 'projects-page__badge--public' : 'projects-page__badge--private'
+                          }`}
+                        >
+                          {project.isPublic ? <Eye size={11} /> : <EyeOff size={11} />}
+                          <span>{project.isPublic ? t('projects.public') : t('projects.private')}</span>
                         </span>
-                      )}
 
-                      {project.isPublic && project.previewAudioStatus && (
-                        <span className={`projects-page__badge projects-page__badge--status-${project.previewAudioStatus}`}>
-                          {project.previewAudioStatus === 'ready' && t('projects.previewReady')}
-                          {project.previewAudioStatus === 'outdated' && t('projects.previewOutdated')}
-                          {project.previewAudioStatus === 'rendering' && t('projects.previewRendering')}
-                          {project.previewAudioStatus === 'failed' && t('projects.previewFailed')}
-                          {project.previewAudioStatus === 'pending' && t('projects.previewPending')}
-                        </span>
-                      )}
-                    </div>
+                        {project.isUnlisted && (
+                          <span className="projects-page__badge projects-page__badge--unlisted">
+                            {t('projects.unlisted')}
+                          </span>
+                        )}
+
+                        {project.isPublic && project.previewAudioStatus && (
+                          <span className={`projects-page__badge projects-page__badge--status-${project.previewAudioStatus}`}>
+                            {project.previewAudioStatus === 'ready' && t('projects.previewReady')}
+                            {project.previewAudioStatus === 'outdated' && t('projects.previewOutdated')}
+                            {project.previewAudioStatus === 'rendering' && t('projects.previewRendering')}
+                            {project.previewAudioStatus === 'failed' && t('projects.previewFailed')}
+                            {project.previewAudioStatus === 'pending' && t('projects.previewPending')}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="projects-page__card-body">

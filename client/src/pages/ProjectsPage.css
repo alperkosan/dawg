@@ -907,3 +907,6 @@
   font-size: 12px;
   color: var(--zenith-text-secondary);
 }
+
+/* The foot of the window, edge to edge as in the other ones */
+.projects-modal__form .projects-modal__actions { margin: 4px -18px -18px; }

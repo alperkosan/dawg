@@ -36,10 +36,18 @@ it('a flood keeps the newest four', async () => {
   expect(texts()).toEqual(['mesaj 26', 'mesaj 27', 'mesaj 28', 'mesaj 29']);
 });
 
+it('does not stay just because it appeared under a resting mouse', async () => {
+  await show('silindi', 'success', 1000);
+  fireEvent.pointerEnter(document.querySelector('.toast'));
+  await wait(1000);
+  await wait(300);
+  expect(texts()).toEqual([]);
+});
+
 it('stays under the mouse, and its button works once', async () => {
   const undo = vi.fn();
   await show('silindi', 'success', 1000, { label: 'Geri al', onClick: undo });
-  fireEvent.pointerEnter(document.querySelector('.toast'));
+  fireEvent.pointerMove(document.querySelector('.toast'));
   await wait(5000);
   expect(texts()).toEqual(['silindi']);
   fireEvent.click(screen.getByRole('button', { name: 'Geri al' }));
