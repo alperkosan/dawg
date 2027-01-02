@@ -308,7 +308,7 @@ export function useNoteInteractionsV3({
     isRecording = false,
     onRecordToggle = null
 }) {
-    const [state, dispatch] = useReducer(reducer, null, createInitialState);
+    const [kept, dispatch] = useReducer(reducer, null, createInitialState);
     const commandStackRef = useRef(null);
     const lastPreviewedPitchRef = useRef(null); // Track last previewed pitch during drag
     const previewThrottleRef = useRef(null); // Throttle preview to avoid excessive calls
@@ -459,7 +459,14 @@ export function useNoteInteractionsV3({
         }
 
         return validNotes;
-    }, [patterns, activePatternId, currentInstrument, state.mode]); // Re-fetch when mode changes
+    }, [patterns, activePatternId, currentInstrument, kept.mode]); // Re-fetch when mode changes
+
+    // Only what is there is selected: undo, another tool or another instrument may have taken notes away
+    const state = useMemo(() => {
+        const there = kept.selection.size ? new Set(notes.map(note => note.id)) : null;
+        const selection = there && new Set([...kept.selection].filter(id => there.has(id)));
+        return !there || selection.size === kept.selection.size ? kept : { ...kept, selection };
+    }, [kept, notes]);
 
     // ===================================================================
     // HELPERS - Coordinate conversion
