@@ -73,3 +73,27 @@ describe('a compressor that listens to another channel', () => {
     expect(service.mixerInserts.get('bass').sidechainConnections.size).toBe(0);
   });
 });
+
+describe('an EQ whose bands listen to another channel', () => {
+  it('is wired because it has a second input, and keeps hearing after that channel is routed to a bus', () => {
+    const bass = service.mixerInserts.get('bass');
+    const postMessage = vi.fn();
+    const eq = { type: 'MultiBandEQ', node: node({ numberOfInputs: 2, port: { postMessage } }), settings: {} };
+    const clipper = { type: 'Clipper', node: node({ numberOfInputs: 1 }), settings: {} };
+    bass.effects.set('eq', eq);
+    bass.effects.set('clip', clipper);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    window.audioEngine = { mixerInserts: service.mixerInserts };
+    try {
+      bass.updateEffectSettings('eq', { scSourceId: 'kick' });
+      bass.updateEffectSettings('clip', { scSourceId: 'kick' });
+    } finally {
+      delete window.audioEngine;
+    }
+    expect(kick().output.out.has(eq.node)).toBe(true);
+    expect(kick().output.out.has(clipper.node)).toBe(false);
+    expect(postMessage).toHaveBeenCalledWith({ type: 'sidechain', connected: true });
+    service.setTrackOutput('kick', 'drums');
+    expect(kick().output.out.has(eq.node)).toBe(true);
+  });
+});
