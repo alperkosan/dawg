@@ -16,6 +16,8 @@
 `compare` finds by ear which bars belong together and says so; look at that line first. A stem works as `<sound>` too, and is clearer for `hits` and `notes` than a whole mix. Everything also comes as data with `--json`.
 
 - No command gives a score, on purpose. A remake whose numbers came nearer has sounded worse (narrow EQs, sounds piled up). Read the meters as an engineer does, change one thing with a reason, and listen to both, equally loud.
+- Opening a project also says which of its settings do nothing or are out of reach. A share from 0 to 1 where the dial counts to 100 kept five remakes in mono.
+- `--channel "Muted Tom"` asks `notes`, `hits`, `tone` and `meters` about one channel of a folder that `render` or `compare` made.
 - A project file is only read. The studio here reaches nothing but this computer: sounds of a project that lie on a server are missing, and it says which.
 - WAV is read directly, other files need ffmpeg. Chrome is needed for `look`, `render` and for the picture of `compare` (`--no-picture` does without, when `<mine>` was rendered before).
 - Something you want to know cannot be asked? Put it into `src/lib/listening`, with a test on a sound whose answer is known, and give it a command here. A script of your own beside the project helps once, and nobody after you.

@@ -21,6 +21,11 @@ describe('two songs', () => {
     expect(first.amount).toBeLessThan(-6);
     expect(first.by[0].id).toBe('drums');
   });
+  it('is not misled by a note that only every other bar has', () => {
+    const every = (x) => ({ ...x, channels: x.channels.map((c) => { const y = c.slice(); for (const bar of [1, 3]) for (let i = 0, from = Math.round((x.grid.start + ((bar - 1) * 16 + 14) * (15 / 90)) * x.rate); i < 0.3 * x.rate; i++) y[from + i] += 0.3 * Math.sin((2 * Math.PI * 49 * i) / x.rate); return y; }) });
+    const { matrix } = compareSongs(every(song({ bars: 4, bpm: 90, hat: 0.1 })), every(song({ bars: 4, bpm: 90, start: 0.4 })));
+    expect(Math.abs(matrix.off[0][14])).toBeLessThan(2);
+  });
   it('hears that the snare is late, and not the whole song', () => {
     const { timing, late } = compareSongs(song({ bars: 4, bpm: 90, snare: { late: 0.02 } }), goal);
     expect(Math.abs(late)).toBeLessThan(6);

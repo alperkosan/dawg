@@ -6,6 +6,7 @@ import { NativeAudioEngineFacade } from '@/lib/core/NativeAudioEngineFacade';
 import { AudioEngineGlobal } from '@/lib/core/AudioEngineGlobal';
 import { AudioContextService } from '@/lib/services/AudioContextService';
 import { EngineStateSyncService } from '@/lib/services/EngineStateSyncService';
+import { effectRegistry } from '@/lib/audio/EffectRegistry';
 import { EffectFactory } from '@/lib/audio/effects/EffectFactory';
 import { ProjectSerializer } from '@/lib/project/ProjectSerializer';
 import { exportManager } from '@/lib/audio/AudioExportManager';
@@ -64,4 +65,7 @@ async function paint(pictures, width, height) {
   return canvas.toDataURL('image/png');
 }
 
-const studio = window.studio = { gridFor, open, render, paint, sounds: [] };
+/** What every effect takes, for `check`. */
+const effects = () => [...effectRegistry.effects].map(([type, { parameters }]) => [type, parameters || []]);
+
+const studio = window.studio = { effects, gridFor, open, render, paint, sounds: [] };

@@ -84,14 +84,15 @@ export function compareSongs(mine, theirs, own = null) {
   const common = timing.length ? median(timing.map((t) => t.mine - t.theirs)) : 0, late = near + common / 1000;
   for (const t of timing) { t.mine -= common; t.late = t.mine - t.theirs; }
 
-  const [levels, goal] = [stepLevels(mine, late), stepLevels(theirs)].map((rows) => rows.map(perStep));
+  const both = [stepLevels(mine, late), stepLevels(theirs)], [levels, goal] = both.map((rows) => rows.map(perStep));
   // How loud a range is for the ear, so that a large difference in what nobody hears does not come first
   const ear = RANGES.map(([low, high]) => 10 * Math.log10(kWeight(Math.sqrt(low * high), 44100)));
   const top = Math.max(...goal.flatMap((row, r) => row.map((v) => v + ear[r])));
   const loud = (r, s) => Math.max(goal[r][s], levels[r][s] + gain) + ear[r], beside = goal[0].map((_, s) => Math.max(...RANGES.map((_, r) => loud(r, s))));
   // Nor does anyone hear what is far below the rest of its own step
   const counts = (r, s) => clamp(Math.min(loud(r, s) - top + AUDIBLE, loud(r, s) - beside[s] + AUDIBLE - 6) / 20, 0, 1);
-  const off = levels.map((row, r) => row.map((v, s) => clamp(v + gain - goal[r][s], -40, 40)));
+  // Bar against bar first, and then the median of that: a note of every other bar would be in one of two medians and not in the other
+  const off = both[0].map((row, r) => Array.from({ length: STEPS }, (_, s) => { const all = []; for (let i = s; i < row.length; i += STEPS) all.push(clamp(Math.max(-75, row[i] + gain) - Math.max(-75, both[1][r][i]), -40, 40)); return median(all); }));
   const matrix = { off, mine: levels.map((row) => row.map((v) => v + gain)), theirs: goal };
 
   const channels = own && [...own].map(([id, song]) => ({ id, levels: stepLevels(song, late).map(perStep) }));

@@ -3,6 +3,7 @@
  * reached, so a project can neither be changed nor sent anywhere.
  */
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -25,13 +26,16 @@ function takeCache() {
   }
 }
 
+/** Asked of the system: left to itself Vite takes its usual port, and two that start together take the same one. */
+const freePort = () => new Promise((resolve, reject) => { const probe = net.createServer(); probe.once('error', reject); probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => resolve(port)); }); });
+
 export async function openStudio() {
   const { createServer } = await import('vite'), chrome = CHROMES.find((file) => file && fs.existsSync(file));
   if (!chrome) throw new Error('Chrome was not found. Set CHROME_PATH to it.');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'dawg-studio-')), files = new Map(), cache = takeCache();
   const server = await createServer({
     root: ROOT, logLevel: 'error', cacheDir: cache.dir, optimizeDeps: { entries: ['src/dev/studioPage.js'] },
-    server: { host: '127.0.0.1', port: 0, hmr: false, watch: null, headers: HEADERS, proxy: {}, fs: { allow: [ROOT, fs.realpathSync(path.join(ROOT, 'node_modules'))] } },
+    server: { host: '127.0.0.1', port: await freePort(), strictPort: true, hmr: false, watch: null, headers: HEADERS, proxy: {}, fs: { allow: [ROOT, fs.realpathSync(path.join(ROOT, 'node_modules'))] } },
     plugins: [{ name: 'studio-page', configureServer(s) {
       s.middlewares.use((request, response, next) => {
         const url = request.url.split('?')[0];
@@ -77,12 +81,14 @@ export async function openStudio() {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' }), { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     for (const domain of ['Runtime', 'Inspector', 'Page']) await send(`${domain}.enable`, {}, sessionId);
     await send('Fetch.enable', { patterns: [{ urlPattern: 'http*' }] }, sessionId);
-    await send('Page.navigate', { url: `${address}/studio.html` }, sessionId); await wait(300);
+    await send('Page.navigate', { url: `${address}/studio.html` }, sessionId);
     const evaluate = async (code, returnByValue = true) => {
       const { result, exceptionDetails } = await send('Runtime.evaluate', { expression: `(async () => { ${code} })()`, awaitPromise: true, returnByValue }, sessionId);
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
       return returnByValue ? result.value : result;
     };
+    // On a busy computer the page takes its time, and until then this would be said to an empty one
+    for (let i = 0; await evaluate('return document.title').catch(() => null) !== 'studio'; i++) { if (i > 300) throw new Error('The page did not open'); await wait(100); }
     await evaluate("await import('/src/dev/studioPage.js')");
 
     /** Numbers of the page, without the limit that one message has. */
@@ -97,6 +103,7 @@ export async function openStudio() {
     return {
       said, blocked, close, raw: evaluate,
       open: (project) => evaluate(`return studio.open(await (await fetch('${give(Buffer.from(JSON.stringify(project)))}')).json())`),
+      effects: async () => new Map(await evaluate('return studio.effects()')),
       gridFor: (bar, bars) => evaluate(`return studio.gridFor(${bar}, ${bars})`),
       async render(part, withChannels) {
         const { rate, channels } = await evaluate(`return studio.render(${JSON.stringify(part)}, ${Boolean(withChannels)})`), sounds = [];

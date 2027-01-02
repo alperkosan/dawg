@@ -11,6 +11,7 @@ import { notesOf, stepNotes } from '../../src/lib/listening/notes.js';
 import { hzOf, nameOf, readNote, spell } from '../../src/lib/listening/pitch.js';
 import { soundMap } from '../../src/lib/listening/soundMap.js';
 import { followTone, tonesIn } from '../../src/lib/listening/tones.js';
+import { checkProject } from './check.mjs';
 import { readSound, writeSound } from './wav.mjs';
 
 const HELP = `npm run studio -- <command> ...
@@ -31,6 +32,8 @@ const HELP = `npm run studio -- <command> ...
   --my-bpm, --my-start         the same for <mine> when it is a sound
   --reference-bar 17           the bar of the reference that the first of --bars is compared with (default: found by ear)
   --range C1-C5                notes shown, for look and compare      --out folder    for what is written
+  --channel Bass               notes, hits, tone and meters of one channel, when <sound> is a folder that "render" or "compare" made
+                               (its bars keep their numbers; hits also takes --bars 5,7,9)
   --no-picture                 compare without starting a browser     --json          everything as data
 Bars count from 1, steps from 0 to 15. 5.8 is step 8 of bar 5.`;
 
@@ -60,6 +63,21 @@ function gridFor({ channels, rate }, bpm, start) {
   return start === null ? grid : { ...grid, start };
 }
 const soundGrid = (sound) => gridFor(sound, number('bpm'), number('start'));
+const channelOf = (made) => {
+  if (!flags.channel) return null;
+  const wanted = flags.channel.toLocaleLowerCase('tr'), found = made.channels.find((c) => c.name.toLocaleLowerCase('tr') === wanted) || made.channels.find((c) => c.name.toLocaleLowerCase('tr').includes(wanted));
+  if (!found) throw new Error(`No channel like that. There are: ${made.channels.map((c) => c.name).join(', ') || 'none (give --bars)'}`);
+  return found;
+};
+/** A sound with its bars: a file, or what "render" made, there all of it or one --channel, and its bars keep their numbers. */
+function openSound(file) {
+  if (!fs.existsSync(file)) throw new Error(`No such file: ${file}`);
+  if (!fs.statSync(file).isDirectory()) { if (flags.channel) throw new Error('--channel is for a project or a render'); const sound = readSound(file); return { sound, grid: soundGrid(sound) }; }
+  const made = readRender(file), channel = channelOf(made);
+  return { sound: channel ? made.sounds.get(channel.id) : made.sound, grid: { bpm: made.bpm, start: made.start }, usual: [made.bar, made.bars] };
+}
+/** --bars as a list: 5-8 or 5,7,9 or both. */
+const eachBar = (usual) => { if (!flags.bars) return usual; return flags.bars.split(',').flatMap((part) => { const [a, b = a] = part.split('-').map(Number); if (!(a >= 1 && b >= a)) throw new Error('--bars looks like 5-8 or 5,7,9'); return Array.from({ length: b - a + 1 }, (_, i) => a + i); }); };
 function folder(name) { const out = path.resolve(flags.out || path.join('studio-out', name)); fs.mkdirSync(out, { recursive: true }); return out; }
 const stem = (file) => path.basename(file).replace(/\.[^.]+$/, '');
 const lengthOf = ({ channels, rate }) => channels[0].length / rate;
@@ -74,7 +92,8 @@ function rangeOf(usual) { if (!flags.range) return usual; const [low, high] = fl
 
 /** Renders a project, all of it or some bars, and writes what came out. */
 async function renderProject(studio, file, [bar, bars] = [1, null], out = null) {
-  const project = JSON.parse(fs.readFileSync(file, 'utf8')), { bpm, seconds, channels } = await studio.open(project.project_data || project);
+  const read = JSON.parse(fs.readFileSync(file, 'utf8')), project = read.project_data || read, { bpm, seconds, channels } = await studio.open(project), doubts = checkProject(project, await studio.effects());
+  if (doubts.length) console.error(`Settings that are probably not what was meant:\n  ${doubts.slice(0, 12).join('\n  ')}${doubts.length > 12 ? `\n  and ${doubts.length - 12} more` : ''}`);
   const count = bars ?? barsIn({ bpm, start: 0 }, seconds), grid = await studio.gridFor(bar, count), part = bars ? [secondOf(grid, bar), secondOf(grid, bar + count) + 0.25] : null;
   // All channels of a whole song would not fit into memory
   const { mix, channels: sounds } = await studio.render(part, count * STEPS * stepSeconds(grid) < 75), names = new Map(channels.map((c) => [c.id, c]));
@@ -84,7 +103,7 @@ async function renderProject(studio, file, [bar, bars] = [1, null], out = null) 
     made.channels.forEach((c, i) => { c.file = `${String(i + 1).padStart(2, '0')}-${c.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || c.id}.wav`; writeSound(path.join(out, c.file), sounds.get(c.id)); });
     fs.writeFileSync(path.join(out, 'part.json'), JSON.stringify(made, null, 2));
   }
-  const trouble = [...new Set(studio.said)].filter((line) => /not (be )?(loaded|found|registered)|failed|missing/i.test(line)).slice(0, 6);
+  const trouble = [...new Set(studio.said)].filter((line) => /not (be )?(loaded|found|registered)|failed|missing/i.test(line) && !/WASM Audio Engine/.test(line)).slice(0, 6);
   if (studio.blocked.size) console.error(`Warning: sounds that are not on this computer were not loaded, so they are missing here:\n  ${[...studio.blocked].filter((u) => !/fonts\.|\/api/.test(u)).slice(0, 8).join('\n  ')}`);
   if (trouble.length) console.error(`The studio said:\n  ${trouble.join('\n  ')}`);
   return { ...made, sound: mix, sounds };
@@ -114,8 +133,7 @@ const commands = {
     need(own, 'meters needs a project, a folder that "render" made, or a sound');
     const isProject = /\.json$/i.test(own), made = isProject ? await inStudio((studio) => renderProject(studio, own, flags.bars ? barsOf(0) : [1, null])) : fs.statSync(own).isDirectory() ? readRender(own) : null, sounds = [];
     if (flags.channel && !made) throw new Error('--channel is for a project or a render');
-    const wanted = flags.channel?.toLocaleLowerCase('tr'), channel = wanted && made.channels.find((c) => c.name.toLocaleLowerCase('tr').includes(wanted));
-    if (wanted && !channel) throw new Error(`No channel like that. There are: ${made.channels.map((c) => c.name).join(', ') || 'none (give --bars)'}`);
+    const channel = made && channelOf(made);
     const cut = (sound, grid) => { if (!flags.bars) return sound; const [bar, bars] = barsOf(0); return stretchOf({ ...sound, grid, bar, bars }); };
     if (made) sounds.push([channel?.name || 'mine', readMeters(cut(channel ? made.sounds.get(channel.id) : made.sound, { bpm: made.bpm, start: made.start }))]);
     else { const sound = readSound(own); sounds.push(['mine', readMeters(cut(sound, flags.bars && gridFor(sound, number(other ? 'my-bpm' : 'bpm'), number(other ? 'my-start' : 'start'))))]); }
@@ -145,7 +163,7 @@ const commands = {
   },
 
   notes([file]) {
-    const sound = readSound(need(file, 'notes needs a sound')), grid = soundGrid(sound), [bar, bars] = barsOf(0, [1, 4]);
+    const { sound, grid, usual } = openSound(need(file, 'notes needs a sound')), [bar, bars] = barsOf(0, usual || [1, 4]);
     const steps = stepNotes(soundMap(sound.channels, sound.rate, { from: secondOf(grid, bar), to: secondOf(grid, bar + bars) + 0.2 }), grid, bar, bars), floor = Math.max(...steps.flatMap((s) => [...s])) - 34;
     say(describe(grid), 'step  the strongest notes with their dB; in brackets what is probably an overtone');
     const found = steps.map((levels, i) => ({ bar: bar + Math.floor(i / STEPS), step: i % STEPS, notes: notesOf(levels, { floor }).slice(0, 8) }));
@@ -154,8 +172,8 @@ const commands = {
   },
 
   hits([file]) {
-    const sound = readSound(need(file, 'hits needs a sound')), grid = soundGrid(sound), [bar, bars] = barsOf(barsIn(grid, lengthOf(sound))), steps = list(need(flags.steps, 'hits needs --steps, such as 4,12'));
-    const shape = hitShape(sound.channels, sound.rate, Array.from({ length: bars }, (_, b) => steps.map((s) => secondOf(grid, bar + b, s))).flat());
+    const { sound, grid, usual } = openSound(need(file, 'hits needs a sound')), wanted = eachBar(usual ? Array.from({ length: usual[1] }, (_, i) => usual[0] + i) : Array.from({ length: barsIn(grid, lengthOf(sound)) }, (_, i) => i + 1)), steps = list(need(flags.steps, 'hits needs --steps, such as 4,12'));
+    const shape = hitShape(sound.channels, sound.rate, wanted.flatMap((bar) => steps.map((s) => secondOf(grid, bar, s))));
     if (!shape) throw new Error('There is no sound at these steps');
     say(describe(grid), `${shape.count} hits, the median of them in dB. Begins ${shape.late === null ? 'nowhere clearly' : `${signed(shape.late)} ms from the step, strays ${fixed(shape.hand)} ms`}. Sides against middle ${shape.width <= -60 ? 'none (mono)' : `${fixed(shape.width)} dB`}.`);
     say(`${'Hz \\ ms'.padEnd(13)}${shape.moments.map((m) => String(m).padStart(5)).join('')}   strays`);
@@ -165,7 +183,7 @@ const commands = {
   },
 
   tone([file]) {
-    const sound = readSound(need(file, 'tone needs a sound')), grid = soundGrid(sound), note = readNote(need(flags.note, 'tone needs --note, such as A1 or 55'));
+    const { sound, grid } = openSound(need(file, 'tone needs a sound')), note = readNote(need(flags.note, 'tone needs --note, such as A1 or 55'));
     if (note === null) throw new Error('--note is a name like F#2 or a number of hertz');
     const at = need(flags.at, 'tone needs --at, such as 5.0,7.8').split(',').map((p) => { const [b, s = 0] = p.split('.').map(Number); return secondOf(grid, b, s); });
     const found = followTone(sound.channels, sound.rate, hzOf(note), at), around = tonesIn(sound.channels, sound.rate, at[0] + 0.03, at[0] + 0.25);
