@@ -485,8 +485,8 @@ export class MixerInsert {
     // Update stored settings
     effect.settings = { ...effect.settings, ...settings };
 
-    // 🎛️ SIDECHAIN: Handle sidechain source routing for Compressor
-    if ((effect.type === 'Compressor' || effect.type === 'compressor') && settings.scSourceId !== undefined) {
+    // 🎛️ SIDECHAIN: an effect with a second input listens to the channel in scSourceId (compressor, EQ)
+    if (settings.scSourceId !== undefined && (effect.node.workletNode || effect.node).numberOfInputs >= 2) {
       const getSourceInsert = (id) => (typeof window !== 'undefined' ? window.audioEngine?.mixerInserts?.get(id) : null);
       this.updateSidechainSource(effectId, settings.scSourceId, getSourceInsert);
     }

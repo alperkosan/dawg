@@ -209,7 +209,8 @@ export const pluginRegistry = {
         { id: 'band-5', type: 'highshelf', frequency: 10000, gain: 0, q: 0.71, active: true } // Air
       ],
       wet: 1.0,
-      output: 1.0
+      output: 1.0,
+      scSourceId: '' // the channel that dynamic bands with key 'side' listen to
     },
     // v2.0: Factory presets managed by PresetManager
     presets: EQ_FACTORY_PRESETS

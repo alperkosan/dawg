@@ -60,6 +60,7 @@ export class EffectRegistry {
     this.register('Compressor', {
       workletPath: '/worklets/effects/compressor-processor.js',
       processorName: 'compressor-processor',
+      inputs: 2, // the second one hears the channel in scSourceId
       parameters: [
         { name: 'threshold', defaultValue: -24, minValue: -60, maxValue: 0 },
         { name: 'ratio', defaultValue: 4, minValue: 1, maxValue: 20 },
@@ -163,6 +164,7 @@ export class EffectRegistry {
     this.register('MultiBandEQ', {
       workletPath: '/worklets/effects/multiband-eq-processor-v2.js',
       processorName: 'multiband-eq-processor-v2',
+      inputs: 2, // dynamic bands can listen to the channel in scSourceId
       parameters: [
         { name: 'wet', defaultValue: 1.0, minValue: 0, maxValue: 1 },
         { name: 'output', defaultValue: 1.0, minValue: 0, maxValue: 2 }
@@ -562,6 +564,12 @@ export class EffectRegistry {
     return this.effects.get(effectType);
   }
 
+  /** Inputs of the node for a processor: 2 for one that can listen to another channel (sidechain) */
+  inputsOf(processorName) {
+    for (const config of this.effects.values()) if (config.processorName === processorName) return config.inputs || 1;
+    return 1;
+  }
+
   /**
    * Get all registered effects
    */
@@ -628,9 +636,8 @@ export class EffectRegistry {
       return EffectFactory.createEffect(audioContext, effectType, settings);
     }
 
-    // 🎛️ SIDECHAIN: Compressor needs 2 inputs (main + sidechain)
-    const needsSidechain = effectType === 'Compressor';
-    const numberOfInputs = needsSidechain ? 2 : 1;
+    // 🎛️ SIDECHAIN: an effect that can listen to another channel has a second input for it
+    const numberOfInputs = config.inputs || 1;
 
     // Create parameter descriptors for the node
     const nodeOptions = {
