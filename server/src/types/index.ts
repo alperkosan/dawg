@@ -48,6 +48,7 @@ export interface Project {
   timeSignature?: string; // Alias
   project_data: Record<string, any>; // Serialized project state
   projectData?: Record<string, any>; // Alias
+  data_bytes?: number | null; // size of project_data as JSON; null until it is measured
   version: number;
   is_public: boolean;
   isPublic?: boolean; // Alias

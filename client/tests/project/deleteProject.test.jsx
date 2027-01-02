@@ -121,6 +121,18 @@ describe('deleting a project in the studio', () => {
   });
 });
 
+it('a project that is taken back from the trash and opened again is saved again', async () => {
+  vi.useFakeTimers();
+  const { result } = await openStudio();
+  const [gece] = projects;
+  await act(async () => { await result.current.handleDeleteProject('p1'); });
+  projects.push(gece);
+  await act(async () => { await result.current.handleProjectSelect('p1'); });
+  await edit('E4');
+  await wait(HALF_MINUTE);
+  expect(sent).toEqual(['p1']);
+});
+
 describe('the project list', () => {
   const openMenu = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Projects' })); });
   const press = (name) => act(async () => { fireEvent.click(screen.getByRole('button', { name })); });
@@ -131,7 +143,7 @@ describe('the project list', () => {
     await openMenu();
     await press('Delete project: Gece');
     const dialog = screen.getByRole('alertdialog');
-    expect(dialog.textContent).toContain('“Gece” will be deleted');
+    expect(dialog.textContent).toContain('“Gece” moves to Deleted');
     expect(dialog.textContent).toContain('disappears from Media');
     expect(dialog.textContent).toContain('goes on with another one');
     expect(document.activeElement.textContent).toBe('Cancel');
@@ -150,8 +162,9 @@ describe('the project list', () => {
     await press('Delete');
     await press('Delete');
     expect(onDelete.mock.calls).toEqual([['p2']]);
+    expect(screen.getByRole('alertdialog').textContent).toContain('Deleting…');
     await act(async () => { fail(new Error('no connection')); });
-    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    expect(screen.getByRole('alertdialog').textContent).toContain('It could not be deleted');
     onDelete.mockImplementation(async () => {});
     apiClient.getProjects.mockImplementation(() => new Promise(() => {}));
     await press('Delete');

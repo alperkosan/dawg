@@ -145,7 +145,8 @@
     color: light-dark(var(--zenith-text-primary), #e0e0e0);
 }
 
-.category-tab.active {
+.category-tab.active,
+.quick-action-btn.active {
     background: rgba(var(--zenith-accent-cool-rgb), 0.1);
     border-color: var(--zenith-accent-cool);
     color: var(--zenith-accent-cool);
@@ -189,22 +190,6 @@
     box-shadow: 0 0 20px rgba(var(--zenith-accent-cool-rgb), 0.1);
 }
 
-.preset-library-filter-btn {
-    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.05);
-    border: 1px solid rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
-    border-radius: 8px;
-    padding: 10px;
-    color: light-dark(var(--zenith-text-secondary), #999);
-    cursor: pointer;
-    transition: all 0.2s;
-}
-
-.preset-library-filter-btn:hover {
-    background: rgba(var(--zenith-lift-rgb, 255, 255, 255), 0.1);
-    border-color: rgba(0, 255, 255, 0.3);
-    color: light-dark(#007070, #00ffff);
-}
-
 /* Quick Actions */
 .preset-library-quick-actions {
     display: flex;
@@ -237,39 +222,6 @@
 .quick-action-btn svg {
     width: 14px;
     height: 14px;
-}
-
-/* Upload Button */
-.preset-library-actions {
-    padding: 16px 20px;
-    border-bottom: 1px solid var(--zenith-border-subtle);
-}
-
-.preset-library-upload-btn {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 12px;
-    background: linear-gradient(135deg,
-            rgba(var(--zenith-accent-cool-rgb), 0.15) 0%,
-            rgba(var(--zenith-accent-hot-rgb), 0.15) 100%);
-    border: 1px solid var(--zenith-accent-cool);
-    border-radius: var(--zenith-radius-md);
-    color: var(--zenith-accent-cool);
-    font-size: 14px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.2s;
-}
-
-.preset-library-upload-btn:hover {
-    background: linear-gradient(135deg,
-            rgba(var(--zenith-accent-cool-rgb), 0.25) 0%,
-            rgba(var(--zenith-accent-hot-rgb), 0.25) 100%);
-    box-shadow: 0 0 30px rgba(var(--zenith-accent-cool-rgb), 0.3);
-    transform: translateY(-1px);
 }
 
 /* Content */

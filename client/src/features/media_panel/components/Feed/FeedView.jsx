@@ -1,114 +1,51 @@
 /**
  * Feed View - Main nocturnal sound feed container
- * Features:
- * - Project feed with server filters + live client search
- * - Infinite scroll pagination
- * - Curated studio sidebar with real follow & studio actions
+ * Published songs with filters and search, and the rail of the studio beside them
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { apiClient } from '@/services/api.js';
+import { usePagedList } from '@/hooks/usePagedList';
 import { matchesCollaborator } from '@/lib/project/collaborators';
-import { useLocale } from '@/store/useLocaleStore';
+import { useAuthStore } from '@/store/useAuthStore';
+import MembersOnly from '../MembersOnly';
 import FeedHeader from './FeedHeader';
 import FeedContent from './FeedContent';
 import FeedSidebar from './FeedSidebar';
 import TrendingSection from './TrendingSection';
 import './FeedView.css';
 
+/** What the server will find as well: for the songs that are here already, without waiting for it. */
+function matches(song, text) {
+  const q = text.toLowerCase();
+  return [song.title, song.description, song.keySignature, song.bpm && `${song.bpm} bpm`, song.author?.username && `@${song.author.username}`, song.author?.displayName]
+    .some((words) => words?.toLowerCase().includes(q)) || matchesCollaborator(song, q) || (q === 'collab' && song.collaborators?.length > 0);
+}
+
 export default function FeedView() {
-  const { t } = useLocale();
+  const member = useAuthStore((s) => s.user?.id);
   const [filters, setFilters] = useState({
     sort: 'recent', // 'recent' | 'popular' | 'trending'
     filter: 'all', // 'all' | 'following' | 'trending'
-    genre: null,
   });
   const [searchQuery, setSearchQuery] = useState('');
-
-  const [projects, setProjects] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [currentPage, setCurrentPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-  const [isFetchingNextPage, setIsFetchingNextPage] = useState(false);
-
-  const loadFeed = useCallback(async (page = 1, append = false) => {
-    try {
-      if (page === 1) {
-        setIsLoading(true);
-        setError(null);
-      } else {
-        setIsFetchingNextPage(true);
-      }
-
-      const response = await apiClient.getFeed({
-        page,
-        limit: 20,
-        ...filters,
-      });
-
-      const incoming = response.projects || [];
-      if (append) {
-        setProjects((prev) => [...prev, ...incoming]);
-      } else {
-        setProjects(incoming);
-      }
-
-      setHasNextPage(Boolean(response.pagination?.hasMore));
-      setCurrentPage(page);
-    } catch (err) {
-      setError(err);
-      setTimeout(() => {
-        apiClient.showToast(t('media.feedError'), 'error');
-      }, 0);
-    } finally {
-      setIsLoading(false);
-      setIsFetchingNextPage(false);
-    }
-  }, [filters, t]);
+  const query = searchQuery.trim();
+  const [asked, setAsked] = useState(''); // what the server was asked for
 
   useEffect(() => {
-    if (filters.filter === 'trending') return;
-    loadFeed(1, false);
-  }, [filters, loadFeed]);
-
-  const handleFilterChange = useCallback((newFilters) => {
-    setFilters((prev) => ({ ...prev, ...newFilters }));
-    setCurrentPage(1);
-    setProjects([]);
-  }, []);
-
-  const handleLoadMore = useCallback(() => {
-    if (!isFetchingNextPage && hasNextPage) {
-      loadFeed(currentPage + 1, true);
-    }
-  }, [currentPage, hasNextPage, isFetchingNextPage, loadFeed]);
-
-  const handleRefresh = useCallback(() => {
-    loadFeed(1, false);
-  }, [loadFeed]);
-
-  const visibleProjects = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return projects;
-    return projects.filter((p) => {
-      const hay = [
-        p.title,
-        p.description,
-        p.genre,
-        p.keySignature,
-        p.bpm ? `${p.bpm} bpm` : '',
-        p.author?.username && '@' + p.author.username,
-        p.author?.displayName,
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q) || matchesCollaborator(p, q) || (q === 'collab' && p.collaborators?.length);
-    });
-  }, [projects, searchQuery]);
+    const timer = setTimeout(() => setAsked(query), query ? 350 : 0);
+    return () => clearTimeout(timer);
+  }, [query]);
 
   const showTrending = filters.filter === 'trending';
+  const closed = filters.filter === 'following' && !member;
+  // Another member is another feed: what is liked and who is followed comes with it
+  const fetchPage = useMemo(() => (showTrending || closed ? null
+    : (page, limit) => apiClient.getFeed({ page, limit, ...filters, search: asked })), [filters, asked, showTrending, closed, member]); // eslint-disable-line react-hooks/exhaustive-deps
+  const list = usePagedList(fetchPage, 'projects');
+
+  const handleFilterChange = useCallback((newFilters) => setFilters((prev) => ({ ...prev, ...newFilters })), []);
+  const songs = useMemo(() => (query === asked ? list.items : list.items.filter((song) => matches(song, query))), [list.items, query, asked]);
 
   return (
     <div className="feed-view">
@@ -117,32 +54,27 @@ export default function FeedView() {
         onFilterChange={handleFilterChange}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        onRefresh={handleRefresh}
-        isLoading={isLoading}
+        onRefresh={list.reload}
+        isLoading={list.loading && !closed}
       />
       <div className="feed-view__scroll">
         <div className="feed-view__body">
           <div className="feed-view__content">
-            {showTrending ? (
-              <TrendingSection />
-            ) : (
+            {showTrending ? <TrendingSection /> : closed ? <MembersOnly /> : (
               <FeedContent
-                projects={visibleProjects}
-                isLoading={isLoading}
-                error={error}
-                hasNextPage={hasNextPage && !searchQuery.trim()}
-                isFetchingNextPage={isFetchingNextPage}
-                onLoadMore={handleLoadMore}
-                onRefresh={handleRefresh}
-                searchQuery={searchQuery}
+                projects={songs}
+                list={list}
+                searching={query !== asked}
+                searchQuery={query}
+                following={filters.filter === 'following'}
                 onClearSearch={() => setSearchQuery('')}
               />
             )}
           </div>
           {!showTrending && (
             <FeedSidebar
-              projects={projects}
-              onRefresh={handleRefresh}
+              projects={list.items}
+              onRefresh={closed ? undefined : list.reload}
               onResetFilters={() => {
                 setSearchQuery('');
                 handleFilterChange({ filter: 'all', sort: 'recent' });

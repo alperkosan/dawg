@@ -39,3 +39,17 @@ export async function throughDrops(load, signal) {
     }
   }
 }
+
+const LIMIT_WAIT = 5000, LIMIT_WINDOW = 70_000; // the server counts requests by the minute
+
+/** Waits for the next minute when there were too many requests in this one, as a large pack can make. */
+export async function throughLimit(load, signal) {
+  for (let waited = 0; ; waited += LIMIT_WAIT) {
+    try {
+      return await load();
+    } catch (error) {
+      if (error?.status !== 429 || waited >= LIMIT_WINDOW) throw error;
+      await pause(LIMIT_WAIT, signal);
+    }
+  }
+}

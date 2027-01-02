@@ -1,246 +1,73 @@
 /**
- * Quick Auth Modal
- * In-app authentication without route change
- * Opens as modal overlay in DAW
+ * Signing in without leaving the page: what is open in the studio stays open.
  */
 
-import React, { useState } from 'react';
-import { useAuthStore } from '../../store/useAuthStore';
-import { authService } from '../../services/authService';
-import { X, Mail, Lock, User, LogIn } from 'lucide-react';
+import React, { useId } from 'react';
+import { createPortal } from 'react-dom';
+import { Lock, LogIn, Mail, User, X } from 'lucide-react';
+import { useLocale } from '@/store/useLocaleStore';
+import { useAuthForm } from '../auth/useAuthForm.js';
 import './QuickAuthModal.css';
 
-export default function QuickAuthModal({ isOpen, onClose, onSuccess }) {
-  const [mode, setMode] = useState('login'); // 'login' | 'register'
-  const [formData, setFormData] = useState({
-    email: '',
-    username: '',
-    password: '',
-    displayName: '',
-  });
-  const [errors, setErrors] = useState({});
-  const [isLoading, setIsLoading] = useState(false);
+export default function QuickAuthModal({ isOpen, ...rest }) {
+  return isOpen ? createPortal(<AuthWindow {...rest} />, document.body) : null;
+}
 
-  const { error: storeError } = useAuthStore();
+/** @param {'login'|'register'} [initialMode] */
+function AuthWindow({ onClose, onSuccess, initialMode }) {
+  const { t } = useLocale();
+  const id = useId();
+  const { mode, setMode, values, change, error, busy, submit } = useAuthForm(() => {
+    sessionStorage.setItem('user-has-chosen', JSON.stringify(true));
+    onClose();
+    onSuccess?.();
+  }, initialMode);
+  const signingUp = mode === 'register';
+  const close = () => { if (!busy) onClose(); };
 
-  const handleInputChange = (field, value) => {
-    setFormData(prev => ({ ...prev, [field]: value }));
-    // Clear error for this field
-    if (errors[field]) {
-      setErrors(prev => {
-        const newErrors = { ...prev };
-        delete newErrors[field];
-        return newErrors;
-      });
-    }
-  };
-
-  const validateForm = () => {
-    const newErrors = {};
-
-    if (mode === 'register') {
-      if (!formData.email) newErrors.email = 'Email gereklidir';
-      else if (!/\S+@\S+\.\S+/.test(formData.email)) newErrors.email = 'Geçerli bir email giriniz';
-
-      if (!formData.username) newErrors.username = 'Kullanıcı adı gereklidir';
-      else if (formData.username.length < 3) newErrors.username = 'Kullanıcı adı en az 3 karakter olmalıdır';
-
-      if (!formData.displayName) newErrors.displayName = 'İsim gereklidir';
-
-      if (!formData.password) newErrors.password = 'Şifre gereklidir';
-      else if (formData.password.length < 6) newErrors.password = 'Şifre en az 6 karakter olmalıdır';
-    } else {
-      if (!formData.email) newErrors.email = 'Email gereklidir';
-      if (!formData.password) newErrors.password = 'Şifre gereklidir';
-    }
-
-    setErrors(newErrors);
-    return Object.keys(newErrors).length === 0;
-  };
-
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-
-    if (!validateForm()) return;
-
-    setIsLoading(true);
-    setErrors({});
-
-    try {
-      if (mode === 'register') {
-        await authService.register(formData);
-      } else {
-        await authService.login(formData.email, formData.password);
-      }
-
-      // Success - update session storage
-      sessionStorage.setItem('user-has-chosen', JSON.stringify(true));
-
-      // Call success callback
-      if (onSuccess) {
-        onSuccess();
-      }
-
-      // Close modal
-      onClose();
-
-      // Reset form
-      setFormData({
-        email: '',
-        username: '',
-        password: '',
-        displayName: '',
-      });
-    } catch (error) {
-      setErrors({ submit: error.message || 'Bir hata oluştu' });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  if (!isOpen) return null;
+  const field = (name, label, Icon, props) => (
+    <div className="quick-auth-modal__field">
+      <label className="quick-auth-modal__label" htmlFor={id + name}><Icon size={16} aria-hidden="true" />{t(label)}</label>
+      <input id={id + name} name={name} value={values[name]} onChange={change} disabled={busy}
+        aria-invalid={Boolean(error(name))} className={`quick-auth-modal__input ${error(name) ? 'error' : ''}`} {...props} />
+      {error(name) && <span className="quick-auth-modal__error" role="alert">{error(name)}</span>}
+    </div>
+  );
 
   return (
-    <div className="quick-auth-modal-overlay" onClick={onClose}>
-      <div className="quick-auth-modal" onClick={(e) => e.stopPropagation()}>
+    <div className="quick-auth-modal-overlay" data-session-ui onPointerDown={(e) => { if (e.target === e.currentTarget) close(); }}
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') close(); }}>
+      <div className="quick-auth-modal" role="dialog" aria-modal="true" aria-labelledby={`${id}title`} aria-busy={busy}>
         <div className="quick-auth-modal__header">
           <div className="quick-auth-modal__header-content">
-            <div className="quick-auth-modal__icon-wrapper">
-              {mode === 'login' ? <LogIn size={24} /> : <User size={24} />}
-            </div>
-            <h2 className="quick-auth-modal__title">
-              {mode === 'login' ? 'Giriş Yap' : 'Kayıt Ol'}
-            </h2>
+            <div className="quick-auth-modal__icon-wrapper">{signingUp ? <User size={24} /> : <LogIn size={24} />}</div>
+            <h2 id={`${id}title`} className="quick-auth-modal__title">{t(signingUp ? 'auth.signUp' : 'auth.signIn')}</h2>
           </div>
-          <button
-            className="quick-auth-modal__close"
-            onClick={onClose}
-            aria-label="Kapat"
-          >
+          <button type="button" className="quick-auth-modal__close" onClick={close} disabled={busy} aria-label={t('auth.close')}>
             <X size={20} />
           </button>
         </div>
 
         <div className="quick-auth-modal__tabs">
-          <button
-            className={`quick-auth-modal__tab ${mode === 'login' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('login');
-              setErrors({});
-            }}
-          >
-            <LogIn size={18} />
-            Giriş Yap
-          </button>
-          <button
-            className={`quick-auth-modal__tab ${mode === 'register' ? 'active' : ''}`}
-            onClick={() => {
-              setMode('register');
-              setErrors({});
-            }}
-          >
-            <User size={18} />
-            Kayıt Ol
-          </button>
+          {[['login', 'auth.signIn', <LogIn key="i" size={18} />], ['register', 'auth.signUp', <User key="i" size={18} />]].map(([name, label, icon]) => (
+            <button key={name} type="button" disabled={busy} aria-pressed={mode === name}
+              className={`quick-auth-modal__tab ${mode === name ? 'active' : ''}`} onClick={() => setMode(name)}>
+              {icon}{t(label)}
+            </button>
+          ))}
         </div>
 
-        <form className="quick-auth-modal__form" onSubmit={handleSubmit} autoComplete="off">
-          <div className="quick-auth-modal__field">
-            <label className="quick-auth-modal__label">
-              <Mail size={16} />
-              Email
-            </label>
-            <input
-              type="email"
-              value={formData.email}
-              onChange={(e) => handleInputChange('email', e.target.value)}
-              className={`quick-auth-modal__input ${errors.email ? 'error' : ''}`}
-              placeholder="ornek@email.com"
-              disabled={isLoading}
-              autoComplete="off"
-            />
-            {errors.email && (
-              <span className="quick-auth-modal__error">{errors.email}</span>
-            )}
-          </div>
-
-          {mode === 'register' && (
-            <>
-              <div className="quick-auth-modal__field">
-                <label className="quick-auth-modal__label">
-                  <User size={16} />
-                  Kullanıcı Adı
-                </label>
-                <input
-                  type="text"
-                  value={formData.username}
-                  onChange={(e) => handleInputChange('username', e.target.value)}
-                  className={`quick-auth-modal__input ${errors.username ? 'error' : ''}`}
-                  placeholder="kullaniciadi"
-                  disabled={isLoading}
-                  autoComplete="off"
-                />
-                {errors.username && (
-                  <span className="quick-auth-modal__error">{errors.username}</span>
-                )}
-              </div>
-
-              <div className="quick-auth-modal__field">
-                <label className="quick-auth-modal__label">
-                  <User size={16} />
-                  İsim
-                </label>
-                <input
-                  type="text"
-                  value={formData.displayName}
-                  onChange={(e) => handleInputChange('displayName', e.target.value)}
-                  className={`quick-auth-modal__input ${errors.displayName ? 'error' : ''}`}
-                  placeholder="Adınız Soyadınız"
-                  disabled={isLoading}
-                  autoComplete="off"
-                />
-                {errors.displayName && (
-                  <span className="quick-auth-modal__error">{errors.displayName}</span>
-                )}
-              </div>
-            </>
-          )}
-
-          <div className="quick-auth-modal__field">
-            <label className="quick-auth-modal__label">
-              <Lock size={16} />
-              Şifre
-            </label>
-            <input
-              type="password"
-              value={formData.password}
-              onChange={(e) => handleInputChange('password', e.target.value)}
-              className={`quick-auth-modal__input ${errors.password ? 'error' : ''}`}
-              placeholder="••••••••"
-              disabled={isLoading}
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-            />
-            {errors.password && (
-              <span className="quick-auth-modal__error">{errors.password}</span>
-            )}
-          </div>
-
-          {(errors.submit || storeError) && (
-            <div className="quick-auth-modal__error-message">
-              {errors.submit || storeError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            className="quick-auth-modal__submit"
-            disabled={isLoading}
-          >
-            {isLoading ? 'İşleniyor...' : mode === 'login' ? 'Giriş Yap' : 'Kayıt Ol'}
+        <form className="quick-auth-modal__form" onSubmit={submit} noValidate>
+          {field('email', 'auth.email', Mail, { type: 'email', autoComplete: 'email', placeholder: t('auth.emailExample'), autoFocus: true })}
+          {signingUp && field('username', 'auth.username', User, { type: 'text', autoComplete: 'username', maxLength: 30 })}
+          {signingUp && field('displayName', 'auth.displayName', User, { type: 'text', autoComplete: 'name', maxLength: 100 })}
+          {field('password', 'auth.password', Lock, { type: 'password', autoComplete: signingUp ? 'new-password' : 'current-password' })}
+          {error('form') && <div className="quick-auth-modal__error-message" role="alert">{error('form')}</div>}
+          <button type="submit" className="quick-auth-modal__submit" disabled={busy}>
+            {t(busy ? (signingUp ? 'auth.signingUp' : 'auth.signingIn') : (signingUp ? 'auth.signUp' : 'auth.signIn'))}
           </button>
         </form>
       </div>
     </div>
   );
 }
-

@@ -45,17 +45,20 @@ export async function createProject(data: {
   keySignature?: string;
   timeSignature?: string;
   projectData: Record<string, any>;
+  isPublic?: boolean;
+  isUnlisted?: boolean;
 }): Promise<Project> {
   const db = getDatabase();
+  const text = JSON.stringify(withoutCredits(data.projectData));
 
   const result = await db.query<Project>(
     `INSERT INTO projects (
       user_id, title, description, thumbnail_url, bpm, key_signature,
-      time_signature, project_data, version, is_public, is_unlisted
+      time_signature, project_data, version, is_public, is_unlisted, data_bytes, published_at
     )
-    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, CASE WHEN $10 THEN NOW() END)
     RETURNING id, user_id, title, description, thumbnail_url, bpm, key_signature,
-              time_signature, project_data, version, is_public, is_unlisted,
+              time_signature, project_data, version, is_public, is_unlisted, data_bytes,
               share_token, play_count, like_count, remix_count, created_at,
               updated_at, published_at, deleted_at, '[]'::jsonb AS collaborators`,
     [
@@ -66,10 +69,11 @@ export async function createProject(data: {
       data.bpm || 120,
       data.keySignature || null,
       data.timeSignature || '4/4',
-      JSON.stringify(withoutCredits(data.projectData)),
+      text,
       1,
-      false,
-      false,
+      data.isPublic ?? false,
+      data.isUnlisted ?? false,
+      Buffer.byteLength(text),
     ]
   );
 
@@ -131,16 +135,16 @@ export async function findProjectByShareToken(token: string): Promise<Project | 
 }
 
 /**
- * Update project
+ * Update project. The project that comes back has no project_data: whoever sent it has it, and nobody else needs megabytes.
  */
 export async function updateProject(
   id: string,
   data: {
     title?: string;
-    description?: string;
+    description?: string | null;
     thumbnailUrl?: string;
     bpm?: number;
-    keySignature?: string;
+    keySignature?: string | null;
     timeSignature?: string;
     projectData?: Record<string, any>;
     expectedVersion?: number;
@@ -183,8 +187,11 @@ export async function updateProject(
     values.push(data.timeSignature);
   }
   if (data.projectData !== undefined) {
+    const text = JSON.stringify(withoutCredits(data.projectData));
     updates.push(`project_data = $${paramIndex++}`);
-    values.push(JSON.stringify(withoutCredits(data.projectData)));
+    values.push(text);
+    updates.push(`data_bytes = $${paramIndex++}`);
+    values.push(Buffer.byteLength(text));
     updates.push(`version = version + 1`);
     // The published audio no longer matches the music
     if (data.previewAudioStatus === undefined) {
@@ -272,7 +279,7 @@ export async function updateProject(
      SET ${updates.join(', ')}
      WHERE id = $${paramIndex} AND deleted_at IS NULL AND studio_session_id IS NULL${versionClause}
      RETURNING id, user_id, title, description, thumbnail_url, bpm, key_signature,
-               time_signature, project_data, version, is_public, is_unlisted,
+               time_signature, data_bytes, version, is_public, is_unlisted,
                share_token, play_count, like_count, remix_count, created_at,
                updated_at, published_at, deleted_at, preview_audio_url,
                preview_audio_duration, preview_audio_rendered_at, preview_audio_status, ${projectCreditsSql}`,
@@ -390,20 +397,77 @@ async function explainBlockedWrite(id: string): Promise<never> {
   throw new ConflictError('This project was saved elsewhere. Save your changes as a copy.', 'PROJECT_VERSION_CONFLICT');
 }
 
-/**
- * Delete project (soft delete)
- */
+/** One project to the trash, by its owner or somebody the owner lets delete it. */
 export async function deleteProject(id: string): Promise<void> {
-  const db = getDatabase();
-
-  const result = await db.query(
-    `UPDATE projects
-     SET deleted_at = NOW()
+  const result = await getDatabase().query(
+    `UPDATE projects SET deleted_at = NOW()
      WHERE id = $1 AND deleted_at IS NULL AND studio_session_id IS NULL`,
     [id]
   );
-
   if (result.rowCount === 0) await explainBlockedWrite(id);
+}
+
+/** What was done for each of the asked projects; the others did not stop because of a failed one. */
+export interface BulkResult {
+  done: string[];
+  failed: { id: string; code: 'NOT_FOUND' | 'SESSION_ACTIVE' }[];
+}
+
+/** Moves projects of this user to the trash, out of every list and out of Media. */
+export async function trashProjects(userId: string, ids: string[]): Promise<BulkResult> {
+  const db = getDatabase();
+  const { rows } = await db.query<{ id: string }>(
+    `UPDATE projects SET deleted_at = NOW()
+     WHERE id = ANY($1::uuid[]) AND user_id = $2 AND deleted_at IS NULL AND studio_session_id IS NULL
+     RETURNING id`,
+    [ids, userId]
+  );
+  const done = new Set(rows.map((row) => row.id));
+  const left = ids.filter((id) => !done.has(id));
+  if (!left.length) return { done: [...done], failed: [] };
+  const { rows: busy } = await db.query<{ id: string }>(
+    'SELECT id FROM projects WHERE id = ANY($1::uuid[]) AND user_id = $2 AND deleted_at IS NULL', [left, userId]);
+  const inSession = new Set(busy.map((row) => row.id));
+  return { done: [...done], failed: left.map((id) => ({ id, code: inSession.has(id) ? 'SESSION_ACTIVE' : 'NOT_FOUND' })) };
+}
+
+const withMissing = (ids: string[], rows: { id: string }[]): BulkResult => {
+  const done = new Set(rows.map((row) => row.id));
+  return { done: [...done], failed: ids.filter((id) => !done.has(id)).map((id) => ({ id, code: 'NOT_FOUND' })) };
+};
+
+/** Takes projects out of the trash, just as they were. */
+export async function restoreProjects(userId: string, ids: string[]): Promise<BulkResult> {
+  const { rows } = await getDatabase().query<{ id: string }>(
+    `UPDATE projects SET deleted_at = NULL
+     WHERE id = ANY($1::uuid[]) AND user_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
+    [ids, userId]
+  );
+  return withMissing(ids, rows);
+}
+
+/** Deletes projects for good. Only what is in the trash already. */
+export async function purgeProjects(userId: string, ids: string[]): Promise<BulkResult> {
+  const { rows } = await getDatabase().query<{ id: string }>(
+    `DELETE FROM projects
+     WHERE id = ANY($1::uuid[]) AND user_id = $2 AND deleted_at IS NOT NULL RETURNING id`,
+    [ids, userId]
+  );
+  return withMissing(ids, rows);
+}
+
+const MEASURED_AT_ONCE = 40;
+/** The size of projects that were last saved before sizes were kept. A few at a time: each one is read whole. */
+async function measureOlder(rows: Project[]): Promise<void> {
+  const ids = rows.filter((row) => row.data_bytes == null).slice(0, MEASURED_AT_ONCE).map((row) => row.id);
+  if (!ids.length) return;
+  const { rows: sizes } = await getDatabase().query<{ id: string; data_bytes: number }>(
+    `UPDATE projects SET data_bytes = octet_length(project_data::text)
+     WHERE id = ANY($1::uuid[]) AND data_bytes IS NULL RETURNING id, data_bytes`,
+    [ids]
+  );
+  const sizeOf = new Map(sizes.map((row) => [row.id, row.data_bytes]));
+  for (const row of rows) row.data_bytes ??= sizeOf.get(row.id);
 }
 
 /**
@@ -414,6 +478,8 @@ export async function listProjects(options: {
   isPublic?: boolean;
   /** Only public projects and those of this user (null = visitor). Leave out for an admin. */
   visibleTo?: string | null;
+  /** The trash of `userId` instead of the projects */
+  deleted?: boolean;
   search?: string;
   page?: number;
   limit?: number;
@@ -429,7 +495,7 @@ export async function listProjects(options: {
   // Goes into the SQL text, so only these two words are possible
   const sortOrder = options.sortOrder === 'asc' ? 'ASC' : 'DESC';
 
-  const conditions: string[] = ['p.deleted_at IS NULL'];
+  const conditions: string[] = [`p.deleted_at IS ${options.deleted ? 'NOT NULL' : 'NULL'}`];
   const values: any[] = [];
   let paramIndex = 1;
 
@@ -463,8 +529,9 @@ export async function listProjects(options: {
   );
   const total = parseInt(countResult.rows[0].total, 10);
 
-  const safeSortCol =
-    sortBy === 'updated_at'
+  const safeSortCol = options.deleted
+    ? 'p.deleted_at'
+    : sortBy === 'updated_at'
       ? 'p.updated_at'
       : sortBy === 'play_count'
       ? 'p.play_count'
@@ -475,7 +542,7 @@ export async function listProjects(options: {
   // Get projects with author handle and live counts
   const projectsResult = await db.query<Project>(
     `SELECT p.id, p.user_id, p.title, p.description, p.thumbnail_url, p.bpm, p.key_signature,
-            p.time_signature, p.version, p.is_public, p.is_unlisted,
+            p.time_signature, p.version, p.is_public, p.is_unlisted, p.data_bytes,
             p.share_token, p.play_count, p.created_at,
             p.updated_at, p.published_at, p.deleted_at, p.preview_audio_url,
             p.preview_audio_duration, p.preview_audio_rendered_at, p.preview_audio_status,
@@ -488,10 +555,13 @@ export async function listProjects(options: {
      FROM projects p
      LEFT JOIN users u ON p.user_id = u.id
      WHERE ${whereClause}
-     ORDER BY ${safeSortCol} ${sortOrder}
+     ORDER BY ${safeSortCol} ${sortOrder}, p.id
      LIMIT $${paramIndex} OFFSET $${paramIndex + 1}`,
     [...values, limit, offset]
   );
+
+  // Only for the member's own list: nobody else is shown sizes
+  if (options.userId && options.visibleTo === options.userId) await measureOlder(projectsResult.rows);
 
   return {
     projects: projectsResult.rows,
@@ -499,71 +569,43 @@ export async function listProjects(options: {
   };
 }
 
-/**
- * Check if user can access project
- */
+/** May this person, or a visitor (null), open the project? Everybody who has the link of an unlisted one may. */
 export async function canAccessProject(userId: string | null, projectId: string): Promise<boolean> {
-  const db = getDatabase();
-
-  const project = await findProjectById(projectId);
-  if (!project) {
-    return false;
-  }
-
-  // Owner can always access
-  if (project.user_id === userId) {
-    return true;
-  }
-
-  // Public projects
-  if (project.is_public) {
-    return true;
-  }
-
-  // Check if user is collaborator
-  if (userId) {
-    const collaboratorResult = await db.query(
-      `SELECT 1 FROM project_collaborators
-       WHERE project_id = $1 AND user_id = $2 AND is_active = true`,
-      [projectId, userId]
-    );
-
-    if (collaboratorResult.rows.length > 0) {
-      return true;
-    }
-  }
-
-  return false;
-}
-
-/**
- * Check if user can edit project
- */
-export async function canEditProject(userId: string, projectId: string): Promise<boolean> {
-  const db = getDatabase();
-
-  const project = await findProjectById(projectId);
-  if (!project) {
-    return false;
-  }
-
-  // Owner can always edit
-  if (project.user_id === userId) {
-    return true;
-  }
-
-  // Check collaborator permissions
-  const collaboratorResult = await db.query(
-    `SELECT can_edit FROM project_collaborators
-     WHERE project_id = $1 AND user_id = $2 AND is_active = true`,
+  const { rows } = await getDatabase().query(
+    `SELECT 1 FROM projects p
+     WHERE p.id = $1 AND p.deleted_at IS NULL AND (
+       p.is_public OR p.is_unlisted OR p.user_id = $2::uuid OR EXISTS (
+         SELECT 1 FROM project_collaborators c WHERE c.project_id = p.id AND c.user_id = $2::uuid AND c.is_active))`,
     [projectId, userId]
   );
+  return rows.length > 0;
+}
 
-  if (collaboratorResult.rows.length > 0) {
-    return collaboratorResult.rows[0].can_edit;
-  }
+/** May this member save the project? */
+export async function canEditProject(userId: string, projectId: string): Promise<boolean> {
+  return hasRight(userId, projectId, 'can_edit');
+}
 
-  return false;
+/** May this member move the project to the trash? */
+export async function canDeleteProject(userId: string, projectId: string): Promise<boolean> {
+  return hasRight(userId, projectId, 'can_delete');
+}
+
+async function hasRight(userId: string, projectId: string, right: 'can_edit' | 'can_delete'): Promise<boolean> {
+  const { rows } = await getDatabase().query(
+    `SELECT 1 FROM projects p
+     WHERE p.id = $1 AND p.deleted_at IS NULL AND (
+       p.user_id = $2::uuid OR EXISTS (
+         SELECT 1 FROM project_collaborators c
+         WHERE c.project_id = p.id AND c.user_id = $2::uuid AND c.is_active AND c.can_edit AND c.${right}))`,
+    [projectId, userId]
+  );
+  return rows.length > 0;
+}
+
+export async function projectExists(projectId: string): Promise<boolean> {
+  const { rows } = await getDatabase().query('SELECT 1 FROM projects WHERE id = $1 AND deleted_at IS NULL', [projectId]);
+  return rows.length > 0;
 }
 
 /**
@@ -584,7 +626,7 @@ export async function duplicateProject(projectId: string, userId: string, newTit
   // Create new project
   const newProject = await createProject({
     userId,
-    title: newTitle || `${original.title} (Copy)`,
+    title: newTitle || `${original.title.slice(0, 248)} (Copy)`,
     description: original.description || undefined,
     thumbnailUrl: original.thumbnail_url || undefined,
     bpm: original.bpm || undefined,

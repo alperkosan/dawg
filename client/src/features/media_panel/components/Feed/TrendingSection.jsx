@@ -2,23 +2,22 @@
  * Trending Section - Nocturnal Charts & Rising Sessions
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useMemo, useState } from 'react';
 import { TrendingUp, RefreshCw } from 'lucide-react';
 import { apiClient } from '@/services/api.js';
+import { usePagedList } from '@/hooks/usePagedList';
+import { useAuthStore } from '@/store/useAuthStore';
 import { useLocale } from '@/store/useLocaleStore';
 import ProjectCard from './ProjectCard';
 import ProjectCardSkeleton from './ProjectCardSkeleton';
 import './TrendingSection.css';
 
-export default function TrendingSection({
-  onProjectClick,
-  limit = 20,
-}) {
+export default function TrendingSection() {
   const { t } = useLocale();
   const [timeframe, setTimeframe] = useState('24h');
-  const [projects, setProjects] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const member = useAuthStore((s) => s.user?.id);
+  const fetchPage = useMemo(() => (_page, limit) => apiClient.getTrending({ timeframe, limit }), [timeframe, member]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { items: projects, loading, error, reload } = usePagedList(fetchPage, 'projects');
 
   const timeframes = [
     { label: t('media.trending24h'), value: '24h' },
@@ -26,38 +25,6 @@ export default function TrendingSection({
     { label: t('media.trending30d'), value: '30d' },
     { label: t('media.trendingAll'), value: 'all' },
   ];
-
-  const loadTrending = useCallback(async () => {
-    setIsLoading(true);
-    setError(null);
-
-    try {
-      if (apiClient.getTrending) {
-        const response = await apiClient.getTrending({
-          timeframe,
-          limit,
-        });
-        setProjects(response.projects || []);
-      } else {
-        const response = await apiClient.getFeed({
-          sort: 'trending',
-          filter: 'all',
-          limit,
-        });
-        setProjects(response.projects || []);
-      }
-    } catch (err) {
-      setError(err);
-      console.error('Failed to load trending:', err);
-      apiClient.showToast(t('media.trendingError'), 'error');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [timeframe, limit, t]);
-
-  useEffect(() => {
-    loadTrending();
-  }, [loadTrending]);
 
   return (
     <div className="trending-section">
@@ -84,16 +51,16 @@ export default function TrendingSection({
         </div>
       </div>
 
-      {isLoading ? (
+      {loading && projects.length === 0 ? (
         <div className="trending-section__list">
           {Array.from({ length: 4 }).map((_, i) => (
             <ProjectCardSkeleton key={i} />
           ))}
         </div>
       ) : error ? (
-        <div className="trending-section__state">
-          <p>{t('media.trendingError')}</p>
-          <button type="button" onClick={loadTrending}>
+        <div className="trending-section__state" role="alert">
+          <p>{t('media.trendingError')}: {error}</p>
+          <button type="button" onClick={reload}>
             <RefreshCw size={14} />
             <span>{t('media.retry')}</span>
           </button>
@@ -121,10 +88,7 @@ export default function TrendingSection({
                 <span>{String(index + 1).padStart(2, '0')}</span>
               </div>
               <div className="trending-section__card-wrap">
-                <ProjectCard
-                  project={project}
-                  onClick={() => onProjectClick?.(project)}
-                />
+                <ProjectCard project={project} />
               </div>
             </div>
           ))}

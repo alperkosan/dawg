@@ -17,7 +17,7 @@ export const projectService = {
   /**
    * Create a new project
    */
-  async createProject(projectData) {
+  async createProject(projectData, options) {
     try {
       const serialized = await soundsOutside(ProjectSerializer.serialize(projectData));
       
@@ -30,7 +30,7 @@ export const projectService = {
         projectData: serialized,
         isPublic: projectData.isPublic || false,
         isUnlisted: projectData.isUnlisted || false,
-      });
+      }, options);
 
       // ✅ FIX: Backend returns { project: { id, ... } }, extract project object
       const project = response.project || response;
@@ -151,21 +151,31 @@ export const projectService = {
   /**
    * List user's projects
    */
-  async listProjects(params = {}) {
+  async listProjects(params = {}, options) {
     try {
-      return await apiClient.getProjects(params);
+      return await apiClient.getProjects(params, options);
     } catch (error) {
       console.error('Failed to list projects:', error);
       throw error;
     }
   },
 
+  /** Every project, however many there are: the server hands out a thousand at a time. */
+  async listAllProjects(params = {}, options) {
+    const projects = [];
+    for (let page = 1; ; page++) {
+      const answer = await apiClient.getProjects({ ...params, limit: 1000, page }, options);
+      projects.push(...(answer.projects || []));
+      if (page >= (answer.pagination?.totalPages ?? 1)) return { ...answer, projects };
+    }
+  },
+
   /**
    * Delete project
    */
-  async deleteProject(projectId, options) {
+  async deleteProject(projectId) {
     try {
-      return await apiClient.deleteProject(projectId, options);
+      return await apiClient.deleteProject(projectId);
     } catch (error) {
       console.error('Failed to delete project:', error);
       throw error;

@@ -153,8 +153,11 @@ server/
 ## 🧪 Testing
 
 ```bash
-npm test
+npm test          # starts a PostgreSQL in memory and the API on it, runs everything, ~20 s
+npm run dev:local # keeps such a server open on PORT, to try things in the browser
 ```
+
+Both ignore the values in `.env`, so they never touch the live database or file storage.
 
 ---
 

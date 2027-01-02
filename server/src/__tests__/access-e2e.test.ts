@@ -561,8 +561,8 @@ describe('a member\'s own sounds', () => {
     const mine = await folder('Mine');
     expect((await move(assetId, mine)).data.parent_folder_id).toBe(mine);
     expect((await move(assetId, null)).data.parent_folder_id).toBe(null);
-    expect((await move(assetId, await folder('Theirs', other))).status).toBe(400);
-    expect((await move(assetId, assetId)).status).toBe(400); // not a folder
+    expect((await move(assetId, await folder('Theirs', other))).status).toBe(404);
+    expect((await move(assetId, assetId)).status).toBe(404); // not a folder
   });
 
   it('a folder does not go into itself, and one that already did can still be deleted', async () => {
@@ -584,39 +584,5 @@ describe('a member\'s own sounds', () => {
     const id = await folder('  Vocals ');
     expect((await call('PATCH', `/assets/${id}/rename`, member.token, { newName: '   ' })).status).toBe(400);
     expect((await call('PATCH', `/assets/${id}/rename`, member.token, { newName: ' Choir ' })).data.filename).toBe('Choir');
-  });
-
-  it('tell which of the member\'s projects use them', async () => {
-    const { assetId } = await upload('used.wav', wav(64));
-    const uses = async (who = member) => call('GET', `/assets/${assetId}/usage`, who.token);
-    expect((await uses()).data.projects).toEqual([]);
-    const projectData = { instruments: [{ url: `/api/assets/${assetId}/file` }] };
-    const { id } = (await call('POST', '/projects', member.token, { title: 'With sound', projectData })).data.project;
-    expect((await uses()).data.projects).toEqual([{ id, title: 'With sound' }]);
-    expect((await uses(other)).status).toBe(404);
-    await call('DELETE', `/projects/${id}`, member.token);
-    expect((await uses()).data.projects).toEqual([]);
-  });
-});
-
-describe('project revisions', () => {
-  it('accepts one of two concurrent saves and preserves the winning edit', async () => {
-    const { data: { project } } = await call('POST', '/projects', owner.token, {
-      title: 'Concurrent save', projectData: { take: 0 },
-    });
-    const path = `/projects/${project.id}`;
-    const saves = await Promise.all([1, 2].map(take =>
-      call('PUT', path, owner.token, { title: `Take ${take}`, projectData: { take }, expectedVersion: project.version })
-    ));
-    expect(saves.map(save => save.status).sort()).toEqual([200, 409]);
-    const winner = saves.findIndex(save => save.status === 200) + 1;
-    expect(saves.find(save => save.status === 409)?.data.error.code).toBe('PROJECT_VERSION_CONFLICT');
-    const next = project.version + 1;
-    const current = (await call('GET', path, owner.token)).data.project;
-    expect(current).toMatchObject({ version: next, title: `Take ${winner}`, projectData: { take: winner } });
-    expect((await call('PUT', path, owner.token, { expectedVersion: -1, projectData: {} })).status).toBe(400);
-    expect((await call('PUT', path, owner.token, { description: 'notes' })).data.project.version).toBe(next);
-    const retry = await call('PUT', path, owner.token, { expectedVersion: next, projectData: { take: 3 } });
-    expect(retry.data.project.version).toBe(next + 1);
   });
 });

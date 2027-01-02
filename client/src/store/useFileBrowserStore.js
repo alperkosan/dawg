@@ -4,10 +4,9 @@ import { isCompactStudio } from '@/hooks/useCompactStudio';
 import { FILE_SYSTEM_TYPES } from '@/config/constants';
 import { apiClient } from '@/services/api.js';
 import { storageService } from '@/services/storage.js';
-import { uploadFile, UploadType } from '@/lib/services/uploadService.js';
-import { refusal } from '@/lib/audio/soundFile.js';
-import { throughDrops } from '@/lib/utils/throughDrops';
-import { translate } from '@/store/useLocaleStore';
+import { throughDrops, throughLimit } from '@/lib/utils/throughDrops';
+import { sameName, soundUploads, whyNot } from '@/store/soundUploads.js';
+import { translate, useLocaleStore } from '@/store/useLocaleStore';
 import { useAuthStore } from '@/store/useAuthStore.js';
 
 /**
@@ -88,28 +87,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const uploadTarget = (node) =>
   (node?.type === FILE_SYSTEM_TYPES.FOLDER && !node.readOnly && UUID.test(node.id) ? node.id : null);
 
-/** How long the outcome of an upload stays on screen */
-const SHOW_DONE_MS = 2000;
-const SHOW_ERROR_MS = 8000;
+export const closedFolders = (state) => state.closedInSearch ?? state.closed;
 
-// Bir düğümü ağaç yapısı içinde ID'sine göre bulan yardımcı fonksiyon.
-const findNode = (node, nodeId) => {
+/** What the member may rename, move and delete: files of the server carry an assetId, folders have its id */
+export const isOwn = (node) => Boolean(node && !node.readOnly && (node.assetId || uploadTarget(node)));
+
+const MANY = 1000; // ids or sounds in one request, as the server takes them
+
+export const findNode = (node, nodeId) => {
   if (node.id === nodeId) return node;
-  if (node.children) {
-    for (const child of node.children) {
-      const found = findNode(child, nodeId);
-      if (found) return found;
-    }
+  for (const child of node.children || []) {
+    const found = findNode(child, nodeId);
+    if (found) return found;
   }
   return null;
-};
-
-// Bir düğümü ağaçtan kaldıran yardımcı fonksiyon.
-const removeNode = (parent, nodeId) => {
-  if (!parent.children) return parent;
-  parent.children = parent.children.filter(child => child.id !== nodeId);
-  parent.children.forEach(child => removeNode(child, nodeId));
-  return parent;
 };
 
 /**
@@ -130,6 +121,36 @@ async function loadAudioManifest() {
     console.warn('⚠️ Failed to load audio manifest:', error);
     return null;
   }
+}
+
+/** By name, as every browser of files shows them: a pack arrives in no particular order */
+function byName(nodes) {
+  const { compare } = new Intl.Collator(useLocaleStore.getState().locale, { numeric: true, sensitivity: 'base' });
+  const shown = (node) => (node.children ? node.name : node.name.replace(/\.[^.]+$/, '')); // "Hat" before "Hat 2"
+  return nodes.sort((a, b) => Boolean(b.children) - Boolean(a.children) || compare(shown(a), shown(b)));
+}
+
+/** The member's folders with what is in them, and the sounds that are in none. */
+function ownTree(assets) {
+  const nodes = new Map(assets.map((asset) => [asset.id, asset.mime_type === 'folder'
+    ? { id: asset.id, type: FILE_SYSTEM_TYPES.FOLDER, name: asset.filename, parentFolderId: asset.parent_folder_id ?? null, children: [] }
+    : {
+      id: asset.id,
+      type: FILE_SYSTEM_TYPES.FILE,
+      name: asset.filename,
+      url: normalizeAssetUrl(asset.storage_url, asset.id, false, asset.storage_key),
+      readOnly: false,
+      assetId: asset.id,
+      parentFolderId: asset.parent_folder_id ?? null
+    }]));
+  const outside = [];
+  for (const node of nodes.values()) (nodes.get(node.parentFolderId)?.children ?? outside).push(node);
+  for (const node of nodes.values()) if (node.children) byName(node.children);
+  byName(outside);
+  return {
+    folders: outside.filter((node) => node.children),
+    sounds: outside.filter((node) => !node.children)
+  };
 }
 
 /**
@@ -327,108 +348,15 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
     }
   }
 
-  // ✅ DYNAMIC: Separate folders and files from user assets
-  const userFoldersFromDB = userAssets.filter(asset => asset.mime_type === 'folder');
-  const userFiles = userAssets.filter(asset => asset.mime_type !== 'folder');
-
-  // ✅ DYNAMIC: Organize user files by parent_folder_id
-  const filesByParentId = {};
-  const rootFiles = [];
-
-  userFiles.forEach(asset => {
-    if (asset.parent_folder_id) {
-      if (!filesByParentId[asset.parent_folder_id]) {
-        filesByParentId[asset.parent_folder_id] = [];
-      }
-      filesByParentId[asset.parent_folder_id].push({
-        id: asset.id,
-        type: FILE_SYSTEM_TYPES.FILE,
-        name: asset.filename,
-        url: normalizeAssetUrl(asset.storage_url, asset.id, false, asset.storage_key), // ✅ FIX: Normalize URL
-        readOnly: false,
-        assetId: asset.id,
-        folderPath: asset.folder_path,
-        parentFolderId: asset.parent_folder_id
-      });
-    } else {
-      // Root level files (no parent folder)
-      rootFiles.push({
-        id: asset.id,
-        type: FILE_SYSTEM_TYPES.FILE,
-        name: asset.filename,
-        url: normalizeAssetUrl(asset.storage_url, asset.id, false, asset.storage_key), // ✅ FIX: Normalize URL
-        readOnly: false,
-        assetId: asset.id,
-        folderPath: asset.folder_path || '/',
-        parentFolderId: null
-      });
-    }
-  });
-
-  // ✅ DYNAMIC: Build folder tree structure from DB folders
-  const folderMap = new Map(); // id -> folder node
-  const rootFolders = [];
-
-  // First pass: Create folder nodes
-  userFoldersFromDB.forEach(folder => {
-    const folderNode = {
-      id: folder.id, // ✅ FIX: Use DB ID instead of generated ID
-      name: folder.filename,
-      type: FILE_SYSTEM_TYPES.FOLDER,
-      folderPath: folder.folder_path || '/',
-      parentFolderId: folder.parent_folder_id,
-      children: filesByParentId[folder.id] || [] // Add files that belong to this folder
-    };
-    folderMap.set(folder.id, folderNode);
-  });
-
-  // Second pass: Build hierarchy
-  userFoldersFromDB.forEach(folder => {
-    const folderNode = folderMap.get(folder.id);
-    if (folder.parent_folder_id) {
-      // Add to parent folder's children
-      const parentFolder = folderMap.get(folder.parent_folder_id);
-      if (parentFolder) {
-        if (!parentFolder.children) {
-          parentFolder.children = [];
-        }
-        parentFolder.children.push(folderNode);
-      } else {
-        // Parent not found, add to root
-        rootFolders.push(folderNode);
-      }
-    } else {
-      // Root level folder
-      rootFolders.push(folderNode);
-    }
-  });
-
-  // ✅ DYNAMIC: Combine root folders and root files
-  const userFolderChildren = [...rootFolders, ...rootFiles];
-
   // The member's own sounds first: below the factory library nobody found them
-  const rootChildren = [];
-
-  // ✅ FIX: Add user-created root folders (folders with no parent or parent not in DB)
-  // These are folders created at root level
-  const rootUserFolders = userFolderChildren.filter(item =>
-    item.type === FILE_SYSTEM_TYPES.FOLDER && (!item.parentFolderId || item.parentFolderId === null)
-  );
-
-  rootChildren.push(...rootUserFolders);
-
-  // ✅ DYNAMIC: Only add "My Samples" folder if there are user files or folders with parent
-  const userFilesAndNestedFolders = userFolderChildren.filter(item =>
-    item.type === FILE_SYSTEM_TYPES.FILE ||
-    (item.type === FILE_SYSTEM_TYPES.FOLDER && item.parentFolderId)
-  );
-
-  if (userFilesAndNestedFolders.length > 0) {
+  const { folders, sounds } = ownTree(userAssets);
+  const rootChildren = [...folders];
+  if (sounds.length > 0) {
     rootChildren.push({
       id: 'folder-user-samples',
       name: 'My Samples',
       type: FILE_SYSTEM_TYPES.FOLDER,
-      children: userFilesAndNestedFolders
+      children: sounds
     });
   }
 
@@ -458,464 +386,251 @@ function buildFileTreeFromManifest(manifest, userAssets = [], systemAssets = [],
 // ✅ DYNAMIC: Initialize with empty tree, will be populated after manifest, user assets, and system assets load
 const initialFileTree = buildFileTreeFromManifest(null, [], [], []);
 
+/** In portions the server takes. */
+async function inPortions(ids, ask) {
+  const all = { done: [], failed: [] };
+  for (let i = 0; i < ids.length; i += MANY) {
+    const { done, failed, ...rest } = await ask(ids.slice(i, i + MANY));
+    all.done.push(...done);
+    all.failed.push(...failed);
+    Object.assign(all, rest);
+  }
+  return all;
+}
+
+const sayFailed = (key, error) => apiClient.showToast(`${translate(key)}: ${whyNot(error)}`, 'error', 6000);
+const memberId = () => useAuthStore.getState().user?.id;
+
+let loading = null; // the newest loading of the member's sounds: an older one may come back later
+
+/** The tree from what is there, and nothing chosen any more that is gone. */
+const rebuild = () => useFileBrowserStore.setState((state) => {
+  const fileTree = buildFileTreeFromManifest(state.manifest, state.userAssets, state.systemAssets, state.systemPacks);
+  return { fileTree, selectedNode: state.selectedNode && findNode(fileTree, state.selectedNode.id) };
+});
+
+async function withManifest() {
+  if (useFileBrowserStore.getState().manifest) return;
+  const manifest = await loadAudioManifest();
+  if (manifest) useFileBrowserStore.setState({ manifest });
+}
+
+/** Marks rows while the server works on them. */
+async function busyWith(ids, work) {
+  const mark = (on) => useFileBrowserStore.setState((state) => {
+    const busy = new Set(state.busy);
+    ids.forEach((id) => (on ? busy.add(id) : busy.delete(id)));
+    return { busy };
+  });
+  mark(true);
+  try {
+    await work();
+  } finally {
+    mark(false);
+  }
+}
+
 export const useFileBrowserStore = create((set, get) => ({
   fileTree: initialFileTree,
-  selectedNode: null,
+  manifest: null,
   manifestLoaded: false,
+  selectedNode: null, // the one pressed last: it is heard, and the place for uploads
+  arrived: null, // id of the row an upload lit: it was not chosen as a place for the next one
+  picked: new Set(), // ids of the rows that are lit, the pressed one too
+  closed: new Set(), // ids of folders
+  closedInSearch: null, // instead of `closed` during a search, which starts with all of them open
+  busy: new Set(), // ids the server is working on
+  member: null, // whose sounds these are
   quota: null,
+  userAssets: [],
   userAssetsLoaded: false,
-  userAssets: [], // Store user assets for tree building
-  uploads: [], // { key, name, status: 'uploading' | 'success' | 'error', progress }
+  userAssetsError: null, // why the last loading failed; what was there stays
+  systemAssets: [],
+  systemPacks: [],
+  systemAssetsLoaded: false,
+  systemAssetsError: null,
   isBrowserVisible: !isCompactStudio(),
 
-  setSelectedNode: (node) => set({ selectedNode: node }),
+  setSelectedNode: (node) => set({ selectedNode: node, arrived: null, picked: new Set(node ? [node.id] : []) }),
+  setPicked: (ids) => set({ picked: new Set(ids) }),
+  /** @param {boolean} [open] otherwise the other way round */
+  toggleFolder: (id, open) => set((state) => {
+    const [now, closed] = [new Set(state.closedInSearch), new Set(state.closed)];
+    const shown = state.closedInSearch ? now : closed;
+    if (open ?? shown.has(id)) {
+      now.delete(id);
+      closed.delete(id);
+    } else shown.add(id);
+    return { closed, closedInSearch: state.closedInSearch && now };
+  }),
   toggleBrowser: () => set(state => ({ isBrowserVisible: !state.isBrowserVisible })),
   setBrowserVisible: (visible) => set({ isBrowserVisible: visible }),
 
-  // ✅ DYNAMIC: Load audio manifest and rebuild file tree
   loadAudioManifest: async () => {
     const manifest = await loadAudioManifest();
-    const currentUserAssets = get().userAssets || [];
-    const currentSystemAssets = get().systemAssets || [];
-    const currentSystemPacks = get().systemPacks || [];
-
-    // Rebuild tree with manifest, user assets, and system assets
-    const newTree = buildFileTreeFromManifest(manifest, currentUserAssets, currentSystemAssets, currentSystemPacks);
-    set({ fileTree: newTree, manifestLoaded: true });
-
-    if (manifest) {
-      console.log('✅ Audio manifest loaded:', manifest.totalFiles, 'files in', manifest.directories.length, 'directories');
-    }
+    if (manifest) set({ manifest });
+    set({ manifestLoaded: true });
+    rebuild();
   },
 
-  // ✅ NEW: Load system assets from database
+  // The sounds of DAWG, for everybody
   loadSystemAssets: async () => {
     try {
-      const response = await throughDrops(() => apiClient.listSystemAssets({
-        isActive: true,
-        limit: 1000 // Get all active assets
-      }));
-      const assets = response.assets || [];
-
-      // Also load packs for organization
-      const packsResponse = await throughDrops(() => apiClient.listSystemPacks({
-        isActive: true,
-        limit: 100
-      }));
-      const packs = packsResponse.packs || [];
-
-      set({
-        systemAssets: assets,
-        systemPacks: packs,
-        systemAssetsLoaded: true
-      });
-
-      // ✅ DYNAMIC: Rebuild file tree with system assets
-      const manifest = await loadAudioManifest().catch(() => null);
-      const currentUserAssets = get().userAssets || [];
-      const newTree = buildFileTreeFromManifest(manifest, currentUserAssets, assets, packs);
-      set({ fileTree: newTree });
-
-      console.log(`✅ System assets loaded: ${assets.length} assets, ${packs.length} packs`);
+      const [{ assets = [] }, { packs = [] }] = await Promise.all([
+        throughDrops(() => apiClient.listSystemAssets({ isActive: true, limit: 1000 })),
+        throughDrops(() => apiClient.listSystemPacks({ isActive: true, limit: 100 })),
+        withManifest(),
+      ]);
+      set({ systemAssets: assets, systemPacks: packs, systemAssetsLoaded: true, systemAssetsError: null });
+      rebuild();
       return { assets, packs };
     } catch (error) {
-      // Silently fail if backend is not available
-      if (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED')) {
-        console.log('⚠️ Backend not available, skipping system assets load');
-        set({
-          systemAssets: [],
-          systemPacks: [],
-          systemAssetsLoaded: true
-        });
-        return { assets: [], packs: [] };
-      }
       console.error('Failed to load system assets:', error);
+      set({ systemAssetsError: whyNot(error) });
       return { assets: [], packs: [] };
     }
   },
 
-  // ✅ BACKEND: Load user storage quota
   loadStorageQuota: async () => {
+    const member = memberId();
     try {
-      const quota = await apiClient.getStorageQuota();
-      set({ quota });
+      const quota = await throughDrops(() => apiClient.getStorageQuota());
+      if (member === memberId()) set({ quota });
       return quota;
     } catch (error) {
-      // Silently fail if backend is not available (guest mode or server not running)
-      if (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED')) {
-        console.log('⚠️ Backend not available, skipping quota load');
-        return null;
-      }
       console.error('Failed to load storage quota:', error);
       return null;
     }
   },
 
-  // ✅ BACKEND: Load user assets from server
-  loadUserAssets: async (folderPath = '/', parentFolderId = null) => {
-    try {
-      // Load ALL user assets (not filtered by folder) to build complete tree
-      const response = await throughDrops(() => apiClient.listAssets({ limit: 1000 })); // Get all assets
-      const assets = response.assets || [];
-
-      set({
-        userAssets: assets,
-        userAssetsLoaded: true
-      });
-
-      // ✅ DYNAMIC: Rebuild file tree with user assets, system assets, and manifest
-      const manifest = await loadAudioManifest().catch(() => null);
-      const currentSystemAssets = get().systemAssets || [];
-      const currentSystemPacks = get().systemPacks || [];
-      const newTree = buildFileTreeFromManifest(manifest, assets, currentSystemAssets, currentSystemPacks);
-      set({ fileTree: newTree });
-
-      return assets;
-    } catch (error) {
-      // Silently fail if backend is not available (guest mode or server not running)
-      if (error.message?.includes('Failed to fetch') || error.message?.includes('ERR_CONNECTION_REFUSED')) {
-        console.log('⚠️ Backend not available, skipping user assets load');
-        set({
-          userAssets: [],
-          userAssetsLoaded: true
-        }); // Mark as loaded to prevent retries
-        return [];
+  /** All sounds and folders of the member, however many. On a failure the old ones stay and `userAssetsError` tells why. */
+  loadUserAssets: () => {
+    const member = memberId();
+    const mine = (async () => {
+      try {
+        const assets = new Map();
+        for (let offset = 0, total = 1; offset < total;) {
+          const page = await throughLimit(() => throughDrops(() => apiClient.listAssets({ limit: MANY, offset })));
+          for (const asset of page.assets || []) assets.set(asset.id, asset);
+          offset += page.assets?.length || Infinity;
+          total = page.total ?? 0;
+        }
+        await withManifest();
+        if (loading !== mine) return loading ?? [];
+        if (member !== memberId()) return [];
+        set({ userAssets: [...assets.values()], userAssetsLoaded: true, userAssetsError: null });
+        rebuild();
+      } catch (error) {
+        if (loading !== mine) return loading ?? [];
+        console.error('Failed to load user assets:', error);
+        set({ userAssetsError: whyNot(error) });
       }
-      console.error('Failed to load user assets:', error);
-      return [];
-    }
+      return get().userAssets;
+    })();
+    loading = mine;
+    return mine;
   },
 
-  /**
-   * Uploads sounds into the member's library, however they were picked: button, or dropped on
-   * the library, the channel rack or the arrangement.
-   * @returns the library nodes of the files that made it
-   */
-  uploadFiles: async (files, parentFolderId = null) => {
+  /** Nothing of a member stays when they leave. */
+  changeMember: (member) => {
+    loading = null;
+    get().uploads.forEach(({ id }) => get().stopUpload(id));
+    set({ member, userAssets: [], userAssetsLoaded: false, userAssetsError: null, quota: null, picked: new Set() });
+    rebuild();
+  },
+
+  ...soundUploads(set, get),
+
+  /** The library row of a sound, also when the library itself could not be loaded again. */
+  soundNode: (id, name) => findNode(get().fileTree, id)
+    ?? { id, type: FILE_SYSTEM_TYPES.FILE, name, url: normalizeAssetUrl('', id), readOnly: false, assetId: id },
+
+  /** Shows where an upload went: the sound itself, or the folder of a pack, `depth` folders above it. */
+  showUploaded: (sound, depth) => {
+    let node = sound;
+    for (let i = 0; i < depth; i++) node = findNode(get().fileTree, node.parentFolderId) ?? node;
+    for (let id = node.parentFolderId; id; id = findNode(get().fileTree, id)?.parentFolderId) get().toggleFolder(id, true);
+    get().setSelectedNode(node);
+    set({ arrived: node.id });
+  },
+
+  /** @returns {Promise<string|null>} the id of the new folder, whose name is then asked for */
+  createFolder: async (parentId = null) => {
     const { isAuthenticated, isGuest } = useAuthStore.getState();
     if (!isAuthenticated || isGuest) {
       apiClient.showToast(translate('browser.signIn'), 'info', 5000);
-      return [];
+      return null;
     }
-
-    const jobs = Array.from(files, (file) => ({ file, key: crypto.randomUUID() }));
-    const update = (key, change) =>
-      set((state) => ({ uploads: state.uploads.map((u) => (u.key === key ? { ...u, ...change } : u)) }));
-    const finish = (key, status) => {
-      update(key, { status, progress: 100 });
-      setTimeout(() => set((state) => ({ uploads: state.uploads.filter((u) => u.key !== key) })),
-        status === 'error' ? SHOW_ERROR_MS : SHOW_DONE_MS);
-    };
-    set((state) => ({
-      uploads: [...state.uploads, ...jobs.map(({ file, key }) => ({ key, name: file.name, status: 'uploading', progress: 0 }))]
-    }));
-
-    const ids = [];
-    let sent = 0;
-    for (const { file, key } of jobs) {
-      let reason = await refusal(file);
-      const quota = get().quota;
-      if (!reason && quota && quota.used_bytes + sent + file.size > quota.quota_bytes) reason = 'room';
-      if (!reason) {
-        try {
-          const asset = await uploadFile(file, {
-            type: UploadType.USER_ASSET,
-            parentFolderId,
-            onProgress: (progress) => update(key, { progress }),
-          });
-          ids.push(asset.id);
-          sent += file.size;
-        } catch (error) {
-          reason = /storage/i.test(error.message) ? 'room' : 'failed';
-        }
-      }
-      finish(key, reason ? 'error' : 'success');
-      if (reason) {
-        apiClient.showToast(translate('browser.refused', { name: file.name, reason: translate(`browser.refused.${reason}`) }), 'error', 8000);
-      }
-    }
-    if (!ids.length) return [];
-
-    await Promise.all([get().loadUserAssets(), get().loadStorageQuota()]);
-    const nodes = ids.map((id) => findNode(get().fileTree, id)).filter(Boolean);
-    if (nodes.length) {
-      set({ selectedNode: nodes.at(-1) });
-      const message = nodes.length === 1
-        ? translate('browser.uploadedOne', { name: nodes[0].name })
-        : translate('browser.uploadedMany', { n: nodes.length });
-      apiClient.showToast(message, 'success', 3000);
-    }
-    return nodes;
-  },
-
-  // ✅ BACKEND: Create folder in database
-  createFolder: async (parentId = 'root') => {
+    const taken = new Set(get().userAssets
+      .filter((a) => a.mime_type === 'folder' && (a.parent_folder_id ?? null) === parentId).map((a) => sameName(a.filename)));
+    const base = translate('browser.newFolder');
+    let name = base;
+    for (let n = 2; taken.has(sameName(name)); n++) name = `${base} (${n})`;
     try {
-      // Check if user is authenticated
-      const authState = useAuthStore.getState();
-
-      if (!authState.isAuthenticated || authState.isGuest) {
-        throw new Error(translate('browser.signIn'));
-      }
-
-      // ✅ FIX: System folders that should not be used as parent (always add to root level)
-      const systemFolders = ['folder-dawg-library', 'folder-user-samples', 'folder-dawg-'];
-      const isSystemFolder = systemFolders.some(sysFolder =>
-        parentId === sysFolder || parentId.startsWith('folder-dawg-')
-      );
-
-      // Determine parent folder ID for backend (null for root/system folders)
-      const backendParentId = (parentId === 'root' || isSystemFolder) ? null : parentId;
-
-      // Generate unique name
-      const state = get();
-      const newTree = JSON.parse(JSON.stringify(state.fileTree));
-      const rootNode = newTree;
-      const baseName = translate('browser.newFolder');
-      let newName = baseName;
-      let counter = 2;
-      while (rootNode.children.some(child => child.name === newName)) {
-        newName = `${baseName} (${counter++})`;
-      }
-
-      // ✅ FIX: Create folder in backend
-      const folder = await apiClient.createFolder(newName, backendParentId);
-
-      // ✅ FIX: Add folder to local tree
-      if (parentId === 'root' || isSystemFolder) {
-        rootNode.children.push({
-          id: folder.id,
-          name: folder.name,
-          type: FILE_SYSTEM_TYPES.FOLDER,
-          children: [],
-          folderPath: '/',
-          parentFolderId: null,
-        });
-        console.log(`✅ Created folder "${folder.name}" at root level (DB ID: ${folder.id})`);
-      } else {
-        // For other parent IDs (user-created folders), find the parent node and add to its children
-        const parentNode = findNode(newTree, parentId);
-        if (parentNode && parentNode.type === FILE_SYSTEM_TYPES.FOLDER) {
-          parentNode.children.push({
-            id: folder.id,
-            name: folder.name,
-            type: FILE_SYSTEM_TYPES.FOLDER,
-            children: [],
-            folderPath: `/${folder.name}`,
-            parentFolderId: folder.parentFolderId,
-          });
-          console.log(`✅ Created folder "${folder.name}" inside "${parentNode.name}" (DB ID: ${folder.id})`);
-        } else {
-          console.warn(`⚠️ Parent node not found: ${parentId}, adding to root instead`);
-          // Fallback: add to root if parent not found
-          rootNode.children.push({
-            id: folder.id,
-            name: folder.name,
-            type: FILE_SYSTEM_TYPES.FOLDER,
-            children: [],
-            folderPath: '/',
-            parentFolderId: null,
-          });
-        }
-      }
-
-      set({ fileTree: newTree });
-
-      // ✅ FIX: Reload user assets to sync with backend
+      const folder = await apiClient.createFolder(name, parentId);
+      if (parentId) get().toggleFolder(parentId, true);
       await get().loadUserAssets();
-
-      return folder;
+      return folder.id;
     } catch (error) {
-      console.error('Failed to create folder:', error);
-      throw error;
+      sayFailed('browser.createFailed', error);
+      get().loadUserAssets(); // what stands in the way may come from another tab
+      return null;
     }
   },
 
-  deleteNode: async (nodeId) => {
-    // ✅ Prevent deletion of root, DAWG Library, and its contents (dynamic check)
-    if (nodeId === 'root' || nodeId === 'folder-dawg-library' || nodeId?.startsWith('folder-dawg-')) {
-      console.warn('⚠️ Cannot delete DAWG Library or its contents');
-      return;
+  /** What deleting these would take away, see apiClient.getAssetsUsage. */
+  usageOf: async (ids) => {
+    const all = { sounds: 0, bytes: 0, projects: new Map() };
+    for (let i = 0; i < ids.length; i += MANY) {
+      const { sounds, bytes, projects } = await apiClient.getAssetsUsage(ids.slice(i, i + MANY));
+      all.sounds += sounds;
+      all.bytes += bytes;
+      projects.forEach((project) => all.projects.set(project.id, project));
     }
+    return { ...all, projects: [...all.projects.values()] };
+  },
 
+  /** Deletes sounds and folders, folders with everything in them. Throws when it could not be done: the window that asked says so. */
+  deleteNodes: async (ids) => {
     try {
-      const nodeToDelete = findNode(get().fileTree, nodeId);
-      if (!nodeToDelete) {
-        console.warn('⚠️ Node not found:', nodeId);
-        return;
-      }
-
-      // ✅ FIX: Check if it's a read-only system file
-      if (nodeToDelete.readOnly) {
-        console.warn('⚠️ Cannot delete read-only file');
-        return;
-      }
-
-      // ✅ FIX: Delete from backend based on node type
-      if (nodeToDelete.type === FILE_SYSTEM_TYPES.FILE) {
-        // Delete file from backend
-        await apiClient.deleteAsset(nodeId);
-        console.log(`✅ Deleted file: ${nodeToDelete.name}`);
-      } else if (nodeToDelete.type === FILE_SYSTEM_TYPES.FOLDER) {
-        // Check if folder is empty
-        if (nodeToDelete.children && nodeToDelete.children.length > 0) {
-          // Check if folder has any non-read-only files
-          const hasUserFiles = nodeToDelete.children.some(child => !child.readOnly);
-          if (hasUserFiles) {
-            throw new Error(translate('browser.folderNotEmpty'));
-          }
-        }
-
-        // Delete folder from backend
-        await apiClient.deleteFolder(nodeId);
-        console.log(`✅ Deleted folder: ${nodeToDelete.name}`);
-      }
-
-      // ✅ FIX: Reload user assets to sync with backend
+      const { quota } = await inPortions(ids, (some) => apiClient.deleteAssets(some)); // failed ones were gone already
+      if (quota) set({ quota });
+    } finally {
+      // Also after a failure: an answer that got lost does not mean that nothing was deleted
       await get().loadUserAssets();
-
-      // ✅ FIX: Update quota after deletion
-      await get().loadStorageQuota();
-    } catch (error) {
-      console.error('Failed to delete node:', error);
-      // What the server refused is on screen already
-      if (!error.status) apiClient.showToast(translate('browser.failed', { reason: error.message }), 'error', 5000);
     }
   },
 
   renameNode: async (nodeId, newName) => {
     const node = findNode(get().fileTree, nodeId);
     const name = newName?.trim();
-    // Files of the server carry an assetId; folders of the server have its id
-    if (!node || node.readOnly || !(node.assetId || uploadTarget(node)) || !name || name === node.name) return;
-    await apiClient.renameAsset(nodeId, name);
-    await get().loadUserAssets();
-  },
-
-  // ✅ NEW: Move file or folder to another folder
-  moveNode: async (nodeId, targetFolderId) => {
-    try {
-      // Check if user is authenticated
-      const authState = useAuthStore.getState();
-
-      if (!authState.isAuthenticated || authState.isGuest) {
-        throw new Error(translate('browser.signIn'));
+    if (!isOwn(node) || !name || name === node.name) return;
+    await busyWith([nodeId], async () => {
+      try {
+        await apiClient.renameAsset(nodeId, name);
+      } catch (error) {
+        sayFailed('browser.renameFailed', error);
       }
-
-      const state = get();
-      const nodeToMove = findNode(state.fileTree, nodeId);
-      if (!nodeToMove) {
-        throw new Error('Node not found');
-      }
-
-      // ✅ Prevent moving system files/folders
-      if (nodeToMove.readOnly ||
-        nodeId === 'root' ||
-        nodeId === 'folder-dawg-library' ||
-        nodeId?.startsWith('folder-dawg-') ||
-        nodeId === 'folder-user-samples') {
-        throw new Error('Cannot move system files or folders');
-      }
-
-      // ✅ Prevent moving to system folders
-      if (targetFolderId === 'folder-dawg-library' ||
-        targetFolderId?.startsWith('folder-dawg-') ||
-        targetFolderId === 'folder-user-samples') {
-        throw new Error('Cannot move files to system folders');
-      }
-
-      // ✅ Prevent moving folder into itself or its children
-      if (nodeToMove.type === FILE_SYSTEM_TYPES.FOLDER) {
-        const isDescendant = (parentId, childId) => {
-          const parent = findNode(state.fileTree, parentId);
-          if (!parent || !parent.children) return false;
-          for (const child of parent.children) {
-            if (child.id === childId) return true;
-            if (child.type === FILE_SYSTEM_TYPES.FOLDER && isDescendant(child.id, childId)) {
-              return true;
-            }
-          }
-          return false;
-        };
-        if (targetFolderId === nodeId || isDescendant(nodeId, targetFolderId)) {
-          throw new Error('Cannot move folder into itself or its children');
-        }
-      }
-
-      // Determine target folder path and parent ID
-      let targetFolderPath = '/';
-      let targetParentFolderId = null;
-
-      if (targetFolderId === 'root') {
-        targetFolderPath = '/';
-        targetParentFolderId = null;
-      } else {
-        const targetFolder = findNode(state.fileTree, targetFolderId);
-        if (!targetFolder || targetFolder.type !== FILE_SYSTEM_TYPES.FOLDER) {
-          throw new Error('Target must be a folder');
-        }
-        targetFolderPath = targetFolder.folderPath || '/';
-        // If target is a user-created folder (has UUID), use its ID as parent
-        if (UUID.test(targetFolderId)) {
-          targetParentFolderId = targetFolderId;
-        }
-      }
-
-      // Move file or folder via backend
-      if (nodeToMove.type === FILE_SYSTEM_TYPES.FILE) {
-        // Move file
-        await apiClient.moveAsset(nodeId, targetFolderPath, targetParentFolderId);
-        console.log(`✅ Moved file "${nodeToMove.name}" to folder`);
-      } else if (nodeToMove.type === FILE_SYSTEM_TYPES.FOLDER) {
-        // For folders, we need to move all files inside
-        // For now, we'll just update the folder's parent in the tree
-        // Backend should handle folder moves if we add that endpoint
-        throw new Error('Moving folders is not yet supported. Please move files individually.');
-      }
-
-      // ✅ Reload user assets to sync with backend
       await get().loadUserAssets();
-
-      return true;
-    } catch (error) {
-      console.error('Failed to move node:', error);
-      throw error;
-    }
+    });
   },
 
-  // ✅ NEW: Add frozen/bounced samples to File Browser
-  addFrozenSample: (sampleData) => {
-    set(state => {
-      const newTree = JSON.parse(JSON.stringify(state.fileTree));
-
-      // Find or create "Loops" folder
-      let loopsFolder = findNode(newTree, 'folder-loops');
-
-      if (!loopsFolder) {
-        // If Loops folder doesn't exist, create it
-        newTree.children.push({
-          id: 'folder-loops',
-          name: 'Loops',
-          type: FILE_SYSTEM_TYPES.FOLDER,
-          children: []
-        });
-        loopsFolder = newTree.children[newTree.children.length - 1];
+  /** @param {string|null} targetId null: out of every folder */
+  moveNodes: async (ids, targetId) => {
+    const moving = ids.map((id) => findNode(get().fileTree, id))
+      .filter((node) => isOwn(node) && node.id !== targetId && node.parentFolderId !== targetId).map((node) => node.id);
+    if (!moving.length) return;
+    await busyWith(moving, async () => {
+      try {
+        const { failed } = await inPortions(moving, (some) => apiClient.moveAssets(some, targetId));
+        if (failed.length) {
+          const why = [...new Set(failed.map(whyNot))].join(', ');
+          apiClient.showToast(`${translate(moving.length === 1 ? 'browser.moveFailed' : 'browser.moveFailedMany', { n: failed.length })}: ${why}`, 'error', 6000);
+        } else if (targetId) get().toggleFolder(targetId, true);
+      } catch (error) {
+        sayFailed('browser.moveFailed', error);
       }
-
-      // Check if sample already exists
-      if (!loopsFolder.children.some(child => child.id === sampleData.id)) {
-        loopsFolder.children.push({
-          id: sampleData.id,
-          name: sampleData.name,
-          type: FILE_SYSTEM_TYPES.FILE,
-          url: sampleData.url,
-          frozen: true,
-          originalPattern: sampleData.originalPattern
-        });
-        console.log(`📁 Added frozen sample to Loops: ${sampleData.name}`);
-      }
-
-      return { fileTree: newTree };
+      await get().loadUserAssets();
     });
   },
 }));
