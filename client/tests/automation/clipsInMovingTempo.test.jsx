@@ -13,6 +13,7 @@ import { uiUpdateManager } from '@/lib/core/UIUpdateManager';
 import { beatsInSong } from '@/lib/utils/audioDuration';
 import { useArrangementStore } from '@/store/useArrangementStore';
 import { useArrangementWorkspaceStore } from '@/store/useArrangementWorkspaceStore';
+import '@/store/useMixerStore'; // an export asks for it, with every effect window behind it: loaded here it costs no test its time
 import { usePlaybackStore } from '@/store/usePlaybackStore';
 
 // Its frame loop would outlive the test page
@@ -176,7 +177,7 @@ describe('the length of a recording', () => {
     expect(await beats()).toBeCloseTo(20, 3);
     song(voice);
     expect(await beats()).toBeCloseTo(buffer.duration / 0.6, 10);
-  }, 20000); // the whole panel opens: next to other work that takes longer
+  });
 
   it('of a range of the song follows its tempo, of a range in a pattern it does not', () => {
     const shown = (props) => {

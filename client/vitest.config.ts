@@ -7,6 +7,8 @@ export default defineConfig({
     test: {
         globals: true,
         environment: 'jsdom',
+        // Tests that compute sound or read all of src take seconds, and several times that while a build or other shards run
+        testTimeout: 20000,
         setupFiles: ['./tests/setup.ts'],
         include: ['tests/**/*.test.{ts,tsx,js,jsx}'],
         coverage: {
